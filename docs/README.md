@@ -23,6 +23,7 @@ d'intrusivité adaptatif selon l'âge.
 | [`13-I18N.md`](13-I18N.md) | **LOT 9** — **internationalisation** : architecture i18n (console web + app Android), **procédure pour ajouter une langue**, règle « plus jamais de texte en dur », sens d'écriture **RTL** |
 | [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md) | **LOT 14** — **prévenir le parent** : centre d'alertes, notifications Web Push (VAPID), file d'envoi signée sans `service_role`, état vrai du SOS, **mise en service** |
 | [`14-APPAIRAGE.md`](14-APPAIRAGE.md) | **LOT 12** — **appairage** de l'appareil enfant : session anonyme Supabase + RPC `pairing_complete`, code de 10 caractères, erreurs, révocation, re-appairage (contrat de l'app Android) |
+| [`15-LOT13-FIABILITE.md`](15-LOT13-FIABILITE.md) | **LOT 13d** — tenue du **service de supervision** sous Android 8 à 15 (type `specialUse`, matrice de démarrage, surveillance), **commandes** avec date limite et résultat rapporté, pause avec durée, sonnerie, administrateur de l'appareil |
 
 ## État du projet
 

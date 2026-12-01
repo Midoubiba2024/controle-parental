@@ -9,6 +9,7 @@ import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
 import { useObservation } from "../lib/observation";
+import { deviceReportBadge } from "../lib/commands";
 import { fmtAgo } from "../lib/format";
 import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
@@ -98,8 +99,6 @@ const NAV: { section: "follow" | "protect" | "exchange" | "account"; items: { ke
 ];
 const ALL_VIEWS = NAV.flatMap((s) => s.items.map((i) => i.key));
 
-// Au-delà de ce délai, la pastille d'appareil passe en ton neutre (relevé ancien).
-const FRESH_MS = 30 * 60_000;
 // Même seuil que le tiroir dans styles.css (dont iPhone en paysage).
 const MOBILE_QUERY = "(max-width: 900px), (max-height: 500px)";
 const MINUTE = 60_000;
@@ -322,7 +321,9 @@ export function Dashboard({ session }: { session: Session }) {
   const st = !obs.loading && currentChild
     ? obs.status.find((s) => liveIds.has(s.device_id) && (s.child_id == null || s.child_id === currentChild.id)) ?? null
     : null;
-  const fresh = st ? now - new Date(st.captured_at).getTime() < FRESH_MS : false;
+  // Date d'un RELEVÉ COMPLET (jamais d'une ligne réduite) ; sans relevé complet :
+  // « aucun relevé, dernier signal … », jamais en vert (lib/commands.ts).
+  const badge = st ? deviceReportBadge(st, now) : null;
   const youngChild = currentChild?.age_profile === "young_child";
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
@@ -463,10 +464,11 @@ export function Dashboard({ session }: { session: Session }) {
                   </select>
                 </div>
               )}
-              {showChildPicker && st && currentChild && (
-                <div className={`status-pill${fresh ? "" : " stale"}`}>
+              {showChildPicker && badge && currentChild && (
+                <div className={`status-pill${badge.fresh ? "" : " stale"}`}>
                   <span className="dot" aria-hidden="true" />
-                  {t("dashboard.deviceFreshness", { name: currentChild.display_name, ago: fmtAgo(st.captured_at) })}
+                  {t(badge.kind === "report" ? "dashboard.deviceFreshness" : "dashboard.deviceSignalOnly",
+                    { name: currentChild.display_name, ago: fmtAgo(badge.at) })}
                 </div>
               )}
             </div>
@@ -555,7 +557,14 @@ function initial(name: string | null | undefined): string {
 //   - superposition (overlay) : seulement en mode Standard (en Renforcé le blocage
 //     passe par Device Policy Manager, l'overlay est légitimement absent).
 // On ignore aussi les appareils RÉVOQUÉS (cohérent avec les autres vues).
-type ProtectionKey = "perm_usage_access" | "perm_overlay" | "perm_notifications" | "perm_location";
+// LOT 13d : « supervision_stopped » — le service de supervision ne tourne plus sur
+// l'appareil (arrêté par Android, démarrage refusé) : limites de temps et partage
+// suspendus jusqu'à ce que l'enfant rouvre l'application.
+// Tour 1 (S4) : « perm_device_admin » — administrateur de l'appareil RETIRÉ (il était
+// actif, il ne l'est plus : device_admin_removed, lib/commands.ts). Jamais d'alerte
+// pour un administrateur qui n'a jamais été activé.
+type ProtectionKey = "perm_usage_access" | "perm_overlay" | "perm_notifications" | "perm_location"
+  | "perm_device_admin" | "supervision_stopped";
 
 function ProtectionBanner({ childId, status, devices }: {
   childId: string | null;
@@ -587,7 +596,12 @@ function ProtectionBanner({ childId, status, devices }: {
     if (s.perm_usage_access === false) off.add("perm_usage_access");
     if (s.perm_notifications === false) off.add("perm_notifications");
     if (s.perm_location === false && locationExpected) off.add("perm_location");
-    if (s.perm_overlay === false && dev.mode === "standard") off.add("perm_overlay");
+    // Renforcé demandé mais non actif (l'app n'est pas propriétaire de l'appareil) :
+    // le blocage repasse par l'écran de pause, la superposition est donc attendue.
+    const pauseScreenNeeded = dev.mode === "standard" || s.is_device_owner === false;
+    if (s.perm_overlay === false && pauseScreenNeeded) off.add("perm_overlay");
+    if (s.device_admin_removed) off.add("perm_device_admin");
+    if (s.supervision_state != null && s.supervision_state !== "active") off.add("supervision_stopped");
   }
   if (off.size === 0) return null;
   const labels = [...off].map((k) => t(`enums.protection.${k}`)).join(t("dashboard.protection.separator"));

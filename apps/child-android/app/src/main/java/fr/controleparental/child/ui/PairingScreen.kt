@@ -30,6 +30,7 @@ import fr.controleparental.child.pairing.PairingCode
 import fr.controleparental.child.pairing.PairingMessage
 import fr.controleparental.child.pairing.PairingMessages
 import fr.controleparental.child.pairing.PairingProtocol
+import fr.controleparental.child.service.Unenrollment
 import kotlinx.coroutines.delay
 
 /**
@@ -38,8 +39,11 @@ import kotlinx.coroutines.delay
  * ignorés, U refusé), affiché `XXXXX-XXXXX`, collage tolérant.
  *
  * [notice] : raison d'un désenrôlement subi (session perdue, appareil retiré),
- * affichée en tête jusqu'au prochain essai. Le passage à « mes données » après
- * succès est piloté par MainActivity (SupervisionStore.current).
+ * affichée en tête jusqu'au prochain essai. Appareil retiré avec statut de
+ * propriétaire rendu (LOT 13d) : le texte dit aussi que l'application peut être
+ * désinstallée — relu à la fin du démontage, selon l'état RÉEL du téléphone. Le
+ * passage à « mes données » après succès est piloté par MainActivity
+ * (SupervisionStore.current).
  */
 @Composable
 fun PairingScreen(
@@ -58,6 +62,8 @@ fun PairingScreen(
     var blockedUntil by remember { mutableLongStateOf(store.pairingBlockedUntil) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val context = LocalContext.current
+    // Fin d'un démontage (statut de propriétaire éventuellement rendu) : message relu.
+    val teardownsDone by Unenrollment.finished.collectAsState()
 
     // Nouvelle erreur : relire le blocage ; après un code expiré/déjà utilisé,
     // VIDER le champ, une seule fois par erreur (l'ancien code est définitivement
@@ -113,13 +119,9 @@ fun PairingScreen(
         verticalArrangement = Arrangement.Center,
     ) {
         notice?.let {
+            val noticeRes = remember(it, teardownsDone) { Unenrollment.messageRes(context, it) }
             Text(
-                stringResource(
-                    when (it) {
-                        SupervisionStore.UnenrollReason.SESSION_LOST -> R.string.pairing_session_expired
-                        SupervisionStore.UnenrollReason.DEVICE_REVOKED -> R.string.pairing_device_revoked
-                    },
-                ),
+                stringResource(noticeRes),
                 modifier = announce,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium,

@@ -13,9 +13,12 @@ import kotlinx.coroutines.launch
 /**
  * Au redémarrage de l'appareil OU après une mise à jour de l'app
  * (MY_PACKAGE_REPLACED — report L8a) :
- *  1. relance la supervision (notification persistante) — marquée `fromBoot` pour
- *     respecter les restrictions Android 14/15 sur le démarrage d'un service de
- *     premier plan depuis le boot (voir SupervisionService.onStartCommand) ;
+ *  1. relance la supervision (notification persistante). LOT 13d : le service est
+ *     de type `specialUse`, qu'Android accepte de démarrer depuis BOOT_COMPLETED
+ *     et MY_PACKAGE_REPLACED sur toutes les versions (8 à 15) — l'ancien type
+ *     `dataSync` était refusé au redémarrage sous Android 15. Si le démarrage est
+ *     malgré tout refusé, la surveillance (SupervisionWatchdog) prévient l'enfant
+ *     et le parent et retente ;
  *  2. RELANCE le filtrage web (VpnService) s'il était activé — best-effort en mode
  *     Standard ; en device owner, le VPN always-on système l'a déjà relancé ;
  *  3. RÉ-ENREGISTRE les geofences — les geofences OS ne survivent pas au reboot
@@ -49,7 +52,13 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        SupervisionService.start(context, fromBoot = true)
+        val origin = if (intent.action == Intent.ACTION_BOOT_COMPLETED) FgsPolicy.Origin.BOOT else FgsPolicy.Origin.UPDATE
+        if (!SupervisionService.start(context, origin)) {
+            SupervisionWatchdog.onStartRefused(context, origin)
+        }
+        // Filet : la tâche périodique vérifie que le service tient (et le relance).
+        SupervisionWatchdog.schedule(context)
+        SupervisionWatchdog.checkSoon(context)
 
         // Relance du filtrage de contenu (report L8a) — best-effort, ne plante jamais.
         runCatching { LocalDnsVpnService.restartIfDesired(context) }

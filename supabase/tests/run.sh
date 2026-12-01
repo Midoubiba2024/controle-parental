@@ -6,10 +6,15 @@
 #   2. stubs Supabase (tests/stubs.sql) ;
 #   3. TOUTES les migrations supabase/migrations/*.sql, dans l'ordre ;
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
-#      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
-#      LOT 13b : filter_status (04) et garde des demandes d'accès (05), puis
-#      LOT 13a : demandes de l'enfant et bonus (06), garde des demandes en
-#      attente (07) ;
+#      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql : effacement,
+#      purge, fins d'appareil), LOT 13b : filter_status (04) et garde des
+#      demandes d'accès (05), LOT 13a : demandes de l'enfant et bonus (06),
+#      garde des demandes en attente (07), LOT 13d (06_commands_test.sql :
+#      commandes, compte rendu tardif, état de supervision, SOS,
+#      device_supervision_state) — ses trois migrations (003[456]_l13d_*.sql) sont
+#      ensuite rejouées chacune deux fois de suite (idempotence) —, puis LOT 14
+#      (rejeu de 0040–0044 APRÈS celui de 0036 : la garde des SOS unifiée de 0043
+#      doit être la dernière installée ; 04_alerts_test.sql) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -158,7 +163,32 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 "${PSQL[@]}" -d postgres -f "$HERE/07_requests_guard_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes (LOT 13a, K16)"; exit 1; }
 
-# --- 4c sexies) LOT 14 : idempotence des migrations 0040–0044, puis alertes / envoi / SOS ---
+# --- 4c sexies) LOT 13d : commandes (date limite, résultat), état supervision, SOS --
+"${PSQL[@]}" -d postgres -f "$HERE/06_commands_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests LOT 13d (commandes)"; exit 1; }
+# Idempotence des trois migrations du LOT 13d : rejouées APRÈS les tests, chacune
+# DEUX FOIS DE SUITE (une 2e passe sur un état déjà « rejoué » doit aussi tenir).
+L13D=("$MIGRATIONS"/003[456]_l13d_*.sql)
+if [ "${#L13D[@]}" -ne 3 ] || [ ! -f "${L13D[0]}" ]; then
+  echo "!! migrations LOT 13d attendues : 3 fichiers 003[456]_l13d_*.sql (trouvé : ${L13D[*]})"; exit 1
+fi
+for f in "${L13D[@]}"; do
+  for pass in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$f") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+  echo "OK  L13D $(basename "$f") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+done
+# Après rejeu : les objets du lot sont toujours en place (rien de supprimé / doublé).
+"${PSQL[@]}" -d postgres -At >>"$OUT" 2>&1 <<'SQL' || { cat "$OUT"; echo "!! ÉCHEC après rejeu LOT 13d"; exit 1; }
+select t.ok((select count(*) from pg_trigger where tgrelid = 'public.devices'::regclass and tgname = 'trg_devices_record_ending') = 1
+            and to_regprocedure('public.device_supervision_state(uuid)') is not null
+            and (select count(*) from pg_constraint where conname in ('commands_result_code_format', 'device_status_supervision_state_known')) = 2
+            and not has_function_privilege('anon', 'public.device_supervision_state(uuid)', 'execute'),
+            'L13D après rejeu : trigger, RPC, contraintes et droits inchangés');
+SQL
+
+# --- 4c septies) LOT 14 : idempotence des migrations 0040–0044, puis alertes / envoi / SOS ---
 for f in "$MIGRATIONS"/004[0-4]_*.sql; do
   "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
     echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }

@@ -31,6 +31,8 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `messages` | **365 j** | Messagerie interne parent↔enfant. |
 | `sos_events` | **365 j** | Épisodes de sécurité — conservés un an. |
 | `privacy_pauses` | **90 j après clôture** | Métadonnées de durée (K8). |
+| `app.device_endings` (LOT 13d) | **30 j** après la fin de l'appareil | Trace minimale « cet appareil a été retiré / effacé » : identifiant de l'appareil, identifiant de son compte anonyme, raison (`parent_removed` ou `erased`), date. Aucune donnée de l'enfant. **Finalité** : permettre au téléphone, quand il se reconnecte, de savoir avec certitude qu'il doit rendre le mode Renforcé (statut de propriétaire de l'appareil) — sans elle, il resterait impossible à désinstaller sans réinitialisation. Inaccessible aux comptes (RLS sans policy). Purgée par `app.purge_orphan_device_users`. |
+| Comptes anonymes des appareils retirés (`auth.users`) | **jusqu'à 30 j** après le retrait (au moins 7 j après création) | Sans appartenance ni appareil actif, ils ne donnent plus aucun accès ; conservés tant qu'une trace `device_endings` récente existe, pour que le téléphone puisse la lire en se reconnectant, puis purgés par `app.purge_orphan_device_users` (planification : `SETUP.md`). |
 | `audit_log` | **730 j** | **Conservé le plus longtemps** : traçabilité (K3), responsabilité RGPD. Purgé hors de la fonction (table sensible — voir §3‑E). |
 
 **Observabilité** : `app.run_data_retention()` renvoie un JSON
@@ -247,6 +249,9 @@ un état :
   `device_status` porte l'état de ces permissions (colonnes `perm_*`, migration 0024,
   déjà en live). La console affiche une bannière **« ⚠️ Une protection est
   désactivée »** dès qu'une d'elles est `false`.
+- **Administrateur de l'appareil, supervision arrêtée** (LOT 13d) : colonnes
+  `perm_device_admin` et `supervision_state` (migration 0034) ; voir
+  `docs/15-LOT13-FIABILITE.md` §1.5 et §3.
 - **VPN de filtrage** : déjà couvert par `filter_status.vpn_active` /
   `last_revoked_at` (onglet Filtrage) — `onRevoke()` le signale immédiatement.
 - **Accès aux notifications (analyse ado L6)** : déjà couvert par

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { dayKey } from "./format";
 import { errorMessage, labelMap, t } from "../i18n";
@@ -24,9 +24,20 @@ export interface RulesData {
   grantsToday: TimeGrant[];        // bonus du jour
   validatedApps: Set<string>;      // nouvelles applications déjà validées (B2)
   commands: Command[];             // dernières commandes (statut)
+  // Heure (ms) de la dernière LECTURE réussie des commandes (début de la requête) :
+  // le statut affiché se calcule par rapport à elle (lib/commands.ts commandView).
+  commandsFetchedAt: number | null;
   loading: boolean;
   error: string | null;
   reload: () => void;
+  /** Relecture LÉGÈRE des seules commandes (sans squelette) ; rien si l'enfant a changé. */
+  refreshCommands: () => Promise<void>;
+}
+
+/** Les 20 dernières commandes de l'enfant (statut + compte rendu). */
+function commandsQuery(childId: string) {
+  return supabase.from("commands").select("*").eq("child_id", childId)
+    .order("created_at", { ascending: false }).limit(20);
 }
 
 export function useRules(familyId: string | null, childId: string | null): RulesData {
@@ -39,14 +50,22 @@ export function useRules(familyId: string | null, childId: string | null): Rules
   const [grantsToday, setGrantsToday] = useState<TimeGrant[]>([]);
   const [validatedApps, setValidatedApps] = useState<Set<string>>(new Set());
   const [commands, setCommands] = useState<Command[]>([]);
+  const [commandsFetchedAt, setCommandsFetchedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Garde des lectures de commandes : seule la PLUS RÉCENTE est appliquée, et
+  // jamais pour un enfant qui n'est plus affiché (vie privée).
+  const commandsSeq = useRef(0);
+  const childRef = useRef(childId);
+  childRef.current = childId;
 
   const load = useCallback(async () => {
     if (!familyId || !childId) { setLoading(false); return; }
     setLoading(true);
     setError(null);
     const today = dayKey(0);
+    const seq = ++commandsSeq.current;
+    const startedAt = Date.now();
 
     const [pol, lim, ar, sch, cs, gr, cmd, val] = await Promise.all([
       supabase.from("access_policies").select("*").eq("child_id", childId).maybeSingle(),
@@ -55,8 +74,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
       supabase.from("schedules").select("*").eq("family_id", familyId).order("created_at"),
       supabase.from("child_schedules").select("*").eq("child_id", childId),
       supabase.from("time_grants").select("*").eq("child_id", childId).eq("grant_date", today),
-      supabase.from("commands").select("*").eq("child_id", childId)
-        .order("created_at", { ascending: false }).limit(20),
+      commandsQuery(childId),
       supabase.from("requests").select("payload").eq("child_id", childId)
         .eq("kind", "unblock_app").eq("status", "approved").eq("payload->>reason", NEW_APP_REASON)
         .order("created_at", { ascending: false }).limit(500),
@@ -67,10 +85,13 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     if (!ar.error) setAppRules(ar.data as AppRule[]);
     if (!cs.error) setChildSchedules(cs.data as ChildSchedule[]);
     if (!gr.error) setGrantsToday(gr.data as TimeGrant[]);
-    if (!cmd.error) setCommands(cmd.data as Command[]);
     if (!val.error) {
       setValidatedApps(new Set((val.data as { payload: AccessRequest["payload"] }[])
         .map((v) => v.payload?.package_name).filter((x): x is string => typeof x === "string")));
+    }
+    if (!cmd.error && seq === commandsSeq.current && childRef.current === childId) {
+      setCommands(cmd.data as Command[]);
+      setCommandsFetchedAt(startedAt);
     }
 
     const scheduleList = (sch.error ? [] : (sch.data as Schedule[]));
@@ -89,9 +110,19 @@ export function useRules(familyId: string | null, childId: string | null): Rules
 
   useEffect(() => { void load(); }, [load]);
 
+  const refreshCommands = useCallback(async () => {
+    if (!childId) return;
+    const seq = ++commandsSeq.current;
+    const startedAt = Date.now();
+    const { data, error: e } = await commandsQuery(childId);
+    if (e || seq !== commandsSeq.current || childRef.current !== childId) return;
+    setCommands(data as Command[]);
+    setCommandsFetchedAt(startedAt);
+  }, [childId]);
+
   return {
     policy, limits, appRules, schedules, windows, childSchedules, grantsToday,
-    validatedApps, commands, loading, error, reload: load,
+    validatedApps, commands, commandsFetchedAt, loading, error, reload: load, refreshCommands,
   };
 }
 

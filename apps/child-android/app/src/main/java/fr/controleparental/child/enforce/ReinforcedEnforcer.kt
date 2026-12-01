@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.UserManager
+import fr.controleparental.child.R
 import fr.controleparental.child.service.AdminReceiver
 
 /**
@@ -62,6 +63,62 @@ class ReinforcedEnforcer(private val context: Context) {
         if (!isDeviceOwner()) return
         runCatching {
             dpm.setAlwaysOnVpnPackage(admin, if (enabled) context.packageName else null, false)
+        }
+    }
+
+    /**
+     * LOT 13d — Retrait EXPLICITE du statut « propriétaire de l'appareil » et de
+     * l'administrateur, quand le PARENT retire l'appareil de la famille : sans
+     * cela, l'app resterait impossible à désinstaller sans réinitialisation
+     * d'usine alors qu'elle ne supervise plus rien. À appeler APRÈS la levée des
+     * restrictions (suspensions, verrou des réglages, VPN permanent).
+     * Retourne vrai si un statut a réellement été retiré.
+     */
+    fun relinquishDeviceControl(): Boolean {
+        var changed = false
+        if (isDeviceOwner()) {
+            // API marquée obsolète (prévue pour les tests) mais fonctionnelle : c'est
+            // la seule façon pour un propriétaire de l'appareil de se retirer lui-même.
+            @Suppress("DEPRECATION")
+            runCatching { dpm.clearDeviceOwnerApp(context.packageName); changed = true }
+        }
+        if (isAdminActive()) {
+            runCatching { dpm.removeActiveAdmin(admin); changed = true }
+        }
+        return changed
+    }
+
+    /**
+     * LOT 13d (T10) — Texte des dialogues système « bloqué par l'administrateur »
+     * (appli en pause, réglage verrouillé) : nos phrases au tutoiement à la place de
+     * « contact your IT admin » (SupportMessagePolicy). À appeler AVANT de poser les
+     * suspensions, à chaque synchro (idempotent : rien n'est réécrit s'il est déjà
+     * en place). [enrolled] faux → effacés.
+     */
+    fun applySupportMessages(enrolled: Boolean) {
+        when (SupportMessagePolicy.choose(enrolled, isDeviceOwner())) {
+            SupportMessagePolicy.Texts.REINFORCED -> setSupportMessages(
+                context.getText(R.string.admin_support_short),
+                context.getText(R.string.admin_support_long),
+            )
+            SupportMessagePolicy.Texts.NONE -> clearSupportMessages()
+        }
+    }
+
+    /**
+     * Efface les deux messages (Android reprend son texte par défaut). Au
+     * désenrôlement, AVANT tout retrait du statut : ensuite l'app n'est plus
+     * administrateur et ne peut plus les effacer.
+     */
+    fun clearSupportMessages() = setSupportMessages(null, null)
+
+    private fun setSupportMessages(short: CharSequence?, long: CharSequence?) {
+        if (!isAdminActive()) return
+        runCatching {
+            if (dpm.getShortSupportMessage(admin)?.toString() != short?.toString()) dpm.setShortSupportMessage(admin, short)
+        }
+        runCatching {
+            if (dpm.getLongSupportMessage(admin)?.toString() != long?.toString()) dpm.setLongSupportMessage(admin, long)
         }
     }
 

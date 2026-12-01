@@ -82,7 +82,21 @@ export interface DeviceStatus {
   perm_overlay: boolean | null;
   perm_notifications: boolean | null;
   perm_location: boolean | null;
+  // LOT 13d — état du service de supervision et protections supplémentaires
+  // (absents = ancien client ou migration 0034 non appliquée).
+  supervision_state?: "active" | "stopped" | "start_refused" | "timed_out" | null;
+  perm_device_admin?: boolean | null;
+  battery_unrestricted?: boolean | null;
+  // Tour 1 (migration 0034) — l'app est RÉELLEMENT propriétaire de l'appareil
+  // (mode Renforcé actif). null/absent = ancien client : inconnu.
+  is_device_owner?: boolean | null;
   captured_at: string;
+  // Calculés par latestStatusPerDevice (lib/commands.ts) : date de la ligne la plus
+  // récente (même réduite), « aucun relevé complet connu » et administrateur de
+  // l'appareil RETIRÉ (passé de oui à non).
+  signal_at?: string;
+  reduced?: boolean;
+  device_admin_removed?: boolean;
 }
 
 export type CommDirection = "incoming" | "outgoing" | "missed" | "rejected" | "blocked";
@@ -165,7 +179,7 @@ export interface ChildSchedule {
 }
 
 export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate";
-export type CommandStatus = "pending" | "delivered" | "acked" | "expired" | "cancelled";
+export type CommandStatus = "pending" | "delivered" | "acked" | "failed" | "expired" | "cancelled";
 
 export interface Command {
   id: string;
@@ -175,6 +189,8 @@ export interface Command {
   type: CommandType;
   payload: Record<string, unknown>;
   status: CommandStatus;
+  /** LOT 13d — ce qui s'est réellement passé sur l'appareil (code court). */
+  result_code?: string | null;
   expires_at: string;
   delivered_at: string | null;
   acked_at: string | null;

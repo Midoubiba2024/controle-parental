@@ -1,7 +1,15 @@
 package fr.controleparental.child.location
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.os.PowerManager
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import fr.controleparental.child.Config
+import fr.controleparental.child.MainActivity
+import fr.controleparental.child.R
 import fr.controleparental.child.data.DeviceStatusCollector
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.SupervisionService
@@ -46,6 +54,18 @@ class LocationCoordinator(context: Context) {
         hasFineLocation = client.hasFine(),
         hasBackgroundLocation = client.hasBackground(),
         geofenceAlertsEnabled = known?.geofenceAlertsEnabled ?: false,
+    )
+
+    /**
+     * LOT 13d (S5) — une position peut-elle être demandée MAINTENANT ? Avec la
+     * position « pendant l'utilisation » seulement, il faut l'app à l'écran ou un
+     * service avec un accès effectif (SupervisionService.locationAccessEffective).
+     */
+    private fun access(): LocationAccess.Access = LocationAccess.classify(
+        hasPermission = client.hasAnyLocationPermission(),
+        hasBackground = client.hasBackground(),
+        appVisibleNow = SupervisionService.appOnScreen(appContext),
+        fgsLocationEffective = SupervisionService.locationAccessEffective,
     )
 
     private var lastPeriodicMs = 0L
@@ -94,6 +114,8 @@ class LocationCoordinator(context: Context) {
     @Volatile private var lockRenewAt = 0L
     @Volatile private var watchedLoop: Job? = null
 
+    private var rebootChecked = false
+
     /** Rafraîchit le réglage de partage + ré-enregistre les geofences si besoin. */
     suspend fun onSync() {
         refreshSettings()
@@ -134,6 +156,9 @@ class LocationCoordinator(context: Context) {
         // Sans SOS local (courant ou précédent) dans sa fenêtre : aucune requête.
         val boot = BootClock.bootCount(appContext)
         val nowElapsed = BootClock.elapsedMs()
+        // LOT 13d — après un REDÉMARRAGE, le SOS local est recalé sur le nouveau
+        // démarrage pour le temps RESTANT de sa fenêtre (jamais plus).
+        resumeAfterReboot(boot, nowElapsed, now)
         fun inWindow(s: SupervisionStore.LocalSos?) = s != null && SosWindow.isLive(
             rowId = s.id, localId = s.id, localBoot = s.boot, currentBoot = boot,
             startedElapsedMs = s.startedElapsedMs, nowElapsedMs = nowElapsed, maxMs = MAX_SOS_LIVE_MS,
@@ -143,7 +168,7 @@ class LocationCoordinator(context: Context) {
         // Lus ici ; suivis par followOutsideWindow une fois sortis de la fenêtre.
         inWindowIds = setOfNotNull(current?.id, previous?.id)
         liveOpen = inWindowIds.any { SosFollow.liveKeepsAwake(lastRow[it]) }
-        if (current == null && previous == null) { sosId = null; return }
+        if (current == null && previous == null) { sosId = null; updateSosNotice(null, null); return }
         // État de CES SOS (clos ? jamais créé ?), à cadence modérée. Erreur réseau :
         // on garde le choix courant ; ligne courante absente : relais du précédent (V2).
         if (now - lastSosPollMs >= SOS_POLL_MS) {
@@ -163,11 +188,28 @@ class LocationCoordinator(context: Context) {
             // SOS lu clos ou inconnu du serveur à l'instant : wake lock relâché dès ce passage.
             liveOpen = inWindowIds.any { SosFollow.liveKeepsAwake(lastRow[it]) }
         }
-        val active = sosId ?: return
+        val active = sosId
         // Toujours un SOS LOCAL encore dans sa fenêtre.
-        if (active != current?.id && active != previous?.id) return
+        if (active == null || (active != current?.id && active != previous?.id)) {
+            updateSosNotice(null, null)
+            return
+        }
         if (now - lastSosFixMs < SOS_FIX_MS) return
         lastSosFixMs = now
+        // Temps consommé mémorisé à chaque relevé : sert à la reprise après redémarrage.
+        current?.let { c ->
+            if (c.id == active) store.localSos = c.copy(consumedMs = (nowElapsed - c.startedElapsedMs).coerceAtLeast(0L))
+        }
+        // S5 — SOS repris sans accès possible à la position (après un redémarrage,
+        // une mise à jour ou une relance, avec la position « pendant l'utilisation »
+        // seulement) : le SOS reste actif, mais on ne tente pas un relevé voué à
+        // l'échec ; on le DIT à l'enfant (une fois par épisode : « ouvre
+        // l'application »). Le parent voit dans la console qu'aucune position
+        // n'arrive pour ce SOS. Dès que l'enfant ouvre l'app, le service est relancé
+        // avec l'accès et la diffusion reprend.
+        val access = access()
+        updateSosNotice(access, active)
+        if (access != LocationAccess.Access.OK) return
         val loc = client.currentFix(highAccuracy = true) ?: return
         repo.insertFix(loc, source = "sos", batteryLevel = batteryLevel())
     }
@@ -293,6 +335,22 @@ class LocationCoordinator(context: Context) {
         }
     }
 
+    /** Affiche, garde ou retire l'avis « SOS sans position » (LocationAccess.sosNotice). */
+    private fun updateSosNotice(access: LocationAccess.Access?, episode: String?) {
+        when (LocationAccess.sosNotice(access, episode, sosNoticeEpisode, sosNoticeShown)) {
+            LocationAccess.SosNotice.NONE -> Unit
+            LocationAccess.SosNotice.CANCEL -> {
+                runCatching { notificationManager().cancel(SOS_NOTICE_ID) }
+                sosNoticeShown = false
+            }
+            LocationAccess.SosNotice.SHOW -> {
+                runCatching { showSosNotice(noPermission = access == LocationAccess.Access.NO_PERMISSION) }
+                sosNoticeEpisode = episode
+                sosNoticeShown = true
+            }
+        }
+    }
+
     /**
      * P3 — « Aide en route affichée » : les « vues » (notification vue, notification
      * touchée, carte SOS lisible ; mémoire locale, FOLLOW_MAX_MS au plus) sont
@@ -362,6 +420,61 @@ class LocationCoordinator(context: Context) {
         }
     }
 
+    private fun notificationManager(): NotificationManager =
+        appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun showSosNotice(noPermission: Boolean) {
+        val nm = notificationManager()
+        nm.createNotificationChannel(
+            NotificationChannel(
+                SOS_NOTICE_CHANNEL, appContext.getString(R.string.sos_no_position_channel), NotificationManager.IMPORTANCE_HIGH,
+            ),
+        )
+        val open = PendingIntent.getActivity(
+            appContext, 0, Intent(appContext, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val text = appContext.getString(
+            if (noPermission) R.string.sos_no_position_permission_text else R.string.sos_no_position_text,
+            Config.EMERGENCY_NUMBER,
+        )
+        val n = NotificationCompat.Builder(appContext, SOS_NOTICE_CHANNEL)
+            .setContentTitle(appContext.getString(R.string.sos_no_position_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setContentIntent(open)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(SOS_NOTICE_ID, n)
+    }
+
+    /**
+     * Recale les SOS locaux (courant et précédent) enregistrés AVANT le dernier
+     * redémarrage. Hors fenêtre ou non mesurable : inchangés (ils restent « non
+     * diffusables », comme avant ce lot).
+     */
+    private fun resumeAfterReboot(boot: Int, nowElapsed: Long, nowWall: Long) {
+        // Une seule fois par processus : un redémarrage crée toujours un processus neuf.
+        if (rebootChecked) return
+        rebootChecked = true
+        fun rebase(s: SupervisionStore.LocalSos?): SupervisionStore.LocalSos? {
+            if (s == null) return null
+            val start = SosWindow.resumeAfterReboot(
+                localBoot = s.boot, currentBoot = boot, consumedMs = s.consumedMs,
+                startedWallMs = s.startedWallMs, nowWallMs = nowWall, nowElapsedMs = nowElapsed,
+                maxMs = MAX_SOS_LIVE_MS,
+            ) ?: return null
+            return s.copy(boot = boot, startedElapsedMs = start, consumedMs = nowElapsed - start)
+        }
+        runCatching {
+            rebase(store.localSos)?.let { store.localSos = it }
+            rebase(store.localSosPrevious)?.let { store.localSosPrevious = it }
+        }
+    }
+
     private suspend fun handlePeriodic(now: Long) {
         val s = settings
         if (!s.enabled || s.mode != "periodic") return
@@ -371,29 +484,36 @@ class LocationCoordinator(context: Context) {
         val intervalMs = s.periodicIntervalSec.coerceAtLeast(MIN_PERIODIC_INTERVAL_SEC) * 1000L
         if (now - lastPeriodicMs < intervalMs) return
         lastPeriodicMs = now
+        // S5 : pas de relevé voué à l'échec (service sans accès, app fermée).
+        if (access() != LocationAccess.Access.OK) return
         val loc = client.currentFix(highAccuracy = s.highAccuracy) ?: return
         repo.insertFix(loc, source = "periodic", batteryLevel = batteryLevel())
     }
 
-    /** Issue d'un check-in à la demande. */
-    enum class CheckIn { SENT, NOT_SENT, SUPERVISION_NOT_VISIBLE }
-
     /** Check-in ponctuel (commande 'locate', D2). */
-    suspend fun checkInOnDemand(): CheckIn {
+    suspend fun checkInOnDemand(): CheckInResult {
         // Collecte demandée par le parent : jamais sans notification de supervision
         // visible (LOT 12b). L'appelant (CommandExecutor) laisse alors la commande
-        // en attente si l'état est transitoire, sinon l'acquitte sans position.
-        if (!SupervisionService.supervisionVisible(appContext)) return CheckIn.SUPERVISION_NOT_VISIBLE
+        // en attente si l'état est transitoire, sinon rapporte l'échec et sa raison.
+        if (!SupervisionService.supervisionVisible(appContext)) return CheckInResult.SUPERVISION_NOT_VISIBLE
         // On RECHARGE le réglage (il a pu changer) et on RESPECTE le choix du
         // parent : si le partage est désactivé (off / !enabled), on ne remonte
         // AUCUNE position — cohérent avec l'écran « mes données » qui dit alors
         // « partage désactivé ». Le SOS enfant (child-initiated) reste, lui,
         // toujours autorisé par un autre chemin.
         val s = refreshSettings()
-        if (!s.enabled || s.mode == "off") return CheckIn.NOT_SENT
-        val loc = client.currentFix(highAccuracy = s.highAccuracy) ?: return CheckIn.NOT_SENT
+        if (!s.enabled || s.mode == "off") return CheckInResult.SHARING_OFF
+        // LOT 13d : chaque cas où rien ne part est distingué, pour que la console
+        // l'explique au parent au lieu d'afficher une commande « appliquée ».
+        // S5 : position « pendant l'utilisation » seulement et service relancé sans
+        // accès (redémarrage, mise à jour, relance automatique), app fermée : on ne
+        // tente pas un relevé voué à l'échec (qui serait annoncé à tort
+        // « localisation impossible ») ; le parent apprend que l'enfant doit ouvrir
+        // l'application (NEEDS_APP_OPEN).
+        LocationAccess.checkInBlocked(access())?.let { return it }
+        val loc = client.currentFix(highAccuracy = s.highAccuracy) ?: return CheckInResult.NO_FIX
         val sent = repo.insertFix(loc, source = "on_demand", batteryLevel = batteryLevel())
-        return if (sent) CheckIn.SENT else CheckIn.NOT_SENT
+        return if (sent) CheckInResult.SENT else CheckInResult.UPLOAD_FAILED
     }
 
     /** Batterie faible (D7) : remonte la dernière position + une alerte. Respecte
@@ -404,10 +524,14 @@ class LocationCoordinator(context: Context) {
         val s = refreshSettings()
         if (!s.enabled || s.mode == "off") return
         val battery = batteryLevel()
-        // Jamais une position mise en cache AVANT l'appairage (LOT 12b).
+        // Jamais une position mise en cache AVANT l'appairage (LOT 12b). S5 : sans
+        // accès effectif, pas de relevé voué à l'échec ; l'alerte part quand même.
         val enrolledAt = store.enrolledAt
-        val loc = client.lastKnown()?.takeIf { it.time >= enrolledAt }
-            ?: client.currentFix(highAccuracy = false)
+        val loc = if (access() == LocationAccess.Access.OK) {
+            client.lastKnown()?.takeIf { it.time >= enrolledAt } ?: client.currentFix(highAccuracy = false)
+        } else {
+            null
+        }
         if (loc != null) repo.insertFix(loc, source = "periodic", batteryLevel = battery)
         repo.insertSafetyAlert("low_battery", battery)
     }
@@ -422,6 +546,17 @@ class LocationCoordinator(context: Context) {
         private const val ACK_RETRY_MS = 15_000L    // nouvel essai du signal « Aide en route affichée »
         // Étiquette explicite du wake lock du suivi SOS (visible dans les outils système).
         private const val WAKE_LOCK_TAG = "controleparental:sos-follow"
+
+        // S5 — avis « SOS sans position » (un par épisode), état du processus.
+        // Canal PROPRE à cet avis (intégration LOT 14) : « sos_status » est celui des
+        // notifications de suivi du SOS (SosNotifier, « Tes parents ont vu… »), qui
+        // portent le même id avec l'id du SOS en étiquette (aucun écrasement mutuel).
+        private const val SOS_NOTICE_CHANNEL = "sos_position"
+        private const val SOS_NOTICE_ID = 2020
+        @Volatile private var sosNoticeEpisode: String? = null
+        // Vrai au départ : un avis laissé par un processus précédent est retiré au
+        // premier passage s'il n'est plus vrai (une seule annulation).
+        @Volatile private var sosNoticeShown = true
         // Lues aussi par l'écran « mes données » : le texte affiché à l'enfant suit
         // le comportement réel.
         const val MAX_SOS_LIVE_MS = 15 * 60_000L  // diffusion bornée à 15 min
