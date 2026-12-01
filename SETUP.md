@@ -32,8 +32,25 @@ Certaines opérations ne passent pas par les migrations SQL :
    [« Déploiement du LOT 12 »](#déploiement-du-lot-12--appairage-par-session-anonyme)
    ci-dessous (étapes à suivre dans l'ordre).
 
-4. **FCM (push)** — à l'arrivée des notifications (lot ultérieur) : stocker la clé de
-   service Google dans Supabase Vault, jamais en clair.
+4. **Notifications aux parents (LOT 14, Web Push)** : suivre
+   [`docs/17-ALERTES-PARENT.md`](docs/17-ALERTES-PARENT.md) §9, dans l'ordre (prérequis,
+   vérifications et recette y sont détaillés). En bref :
+   - paire de clés **VAPID**, générée une seule fois :
+     `node supabase/functions/push-send/gen-vapid.mjs` ;
+   - **secrets de la fonction** `push-send` (Dashboard → Edge Functions → Secrets, ou
+     `supabase secrets set`) : `PUSH_HMAC_SECRET` (recopié depuis la base,
+     `select hmac_secret from app.push_config;`), `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+     `VAPID_SUBJECT` (`mailto:` d'une adresse de contact du responsable) ;
+   - **déploiement** sans vérification de JWT (la requête est signée par la base) :
+     `supabase functions deploy push-send --no-verify-jwt --project-ref xjfuaszukuumqxgzitzq` ;
+   - **configuration de la base** (SQL Editor) :
+     `select app.push_configure('https://xjfuaszukuumqxgzitzq.supabase.co/functions/v1/push-send', '<clé publique VAPID>');`
+     → `{"ready": true}`.
+
+   **Ni Firebase ni Supabase Vault** : aucun projet Firebase, aucune clé de service
+   Google. Les adresses `fcm.googleapis.com` des abonnements sont le service de push de
+   Chrome, utilisé avec les clés VAPID. La clé **privée** VAPID ne va que dans le secret
+   de la fonction, jamais dans le dépôt.
 
 ## Déploiement du LOT 12 — appairage par session anonyme
 
@@ -91,7 +108,8 @@ Faites les étapes **dans cet ordre** :
    aucune clé, aucun accès à la base), puis les supprimer plus tard.
    Supprimer aussi le secret Edge `PAIRING_PEPPER` s'il existe :
    `supabase secrets unset PAIRING_PEPPER --project-ref xjfuaszukuumqxgzitzq`.
-   `dispatch-push` reste en place.
+   `dispatch-push` est retirée au LOT 14 : la supprimer aussi, avec ses secrets `FCM_*`
+   s'ils existent (docs/17-ALERTES-PARENT.md §9).
 
 **Ensuite** : l'appairage fonctionnera dès que l'appli enfant Android utilisera la
 session anonyme et la fonction `pairing_complete` (mise à jour de l'appli à part).
@@ -240,10 +258,12 @@ Faites les étapes **dans cet ordre** :
 | `create-family` | ✅ | **À supprimer** (étape d) → RPC `public.create_family` |
 | `pairing-start` | ✅ | **À supprimer** (étape d) → RPC `public.pairing_start` |
 | `pairing-complete` | ❌ (public) | **À supprimer** (étape d) → session anonyme + RPC `public.pairing_complete` |
-| `dispatch-push` | ✅ | Réveil push des appareils |
+| `dispatch-push` | ✅ | **À supprimer** (LOT 14) — ne pouvait rien envoyer |
+| `push-send` | ❌ (requête signée HMAC) | Notifications Web Push aux parents — mise en service : `docs/17-ALERTES-PARENT.md` §9 |
 
-Le dépôt ne garde de ces trois fonctions que des bouchons inertes (réponse 410, aucune
-clé ni accès à la base), au cas où on les redéploierait par erreur.
+Le dépôt ne garde de `create-family`, `pairing-start` et `pairing-complete` que des
+bouchons inertes (réponse 410, aucune clé ni accès à la base), au cas où on les
+redéploierait par erreur. `dispatch-push` n'y est plus du tout.
 
 ## État de la base (note technique)
 

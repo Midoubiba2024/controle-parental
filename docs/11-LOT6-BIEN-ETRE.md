@@ -189,12 +189,14 @@ parent) : il sait **qu'**une pause est active (et depuis quand / jusqu'à quand)
 masqué. C'est l'ado qui ouvre et **clôt** sa pause ; le parent ne peut pas la lever (garde-fou trigger).
 Visibilité mutuelle, symétrique — conforme à l'esprit co-régulation (CNIL) plutôt que surveillance.
 
-## Push best-effort (optionnel, hors socle)
+## Notification aux parents (LOT 14)
 
-`dispatch-push` existe (infra-flaggé, FCM non configuré — décision du propriétaire). Une alerte de
-**gravité haute** *pourrait*, en option, déclencher un push best-effort **contenant uniquement des
-métadonnées** (catégorie/gravité/app), **jamais** de contenu. **Le polling de la console reste le
-socle** ; aucun push n'est câblé dans cette tranche.
+`dispatch-push` est **retirée** (LOT 14). Un signal de bien-être (profil préado / ado,
+analyse activée, hors pause de confidentialité) crée une alerte dans le centre d'alertes
+des parents et une **notification Web Push** sur leurs appareils abonnés. L'alerte ne
+contient que la **catégorie et la gravité** ; la notification, qui peut s'afficher sur un
+écran verrouillé, dit seulement « Léa : alerte de bien-être » — ni catégorie, ni
+application, ni contenu. Détails : [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md).
 
 ---
 

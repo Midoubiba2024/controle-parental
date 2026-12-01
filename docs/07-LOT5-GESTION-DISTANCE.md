@@ -1,7 +1,7 @@
 # LOT 5 — Gestion à distance & communication (tranche 1)
 
 > Suite de L2. Cette tranche livre la **messagerie interne** parent↔enfant et
-> l'**accélération FCM** des commandes. Le **verrouillage/pause visible** (H1) et
+> l'ancienne accélération FCM des commandes (retirée au LOT 14). Le **verrouillage/pause visible** (H1) et
 > les **demandes/approbations** (H3) sont déjà livrés en L2 (`commands`,
 > `requests`). Respecte la ligne rouge : messagerie propriétaire uniquement,
 > jamais d'interception d'apps tierces ; urgence 112 jamais entravée.
@@ -14,22 +14,19 @@
   R/W sa famille, enfant lit/écrit **son** fil. Pas de contenu de tiers, pas de
   pièces jointes dans cette tranche.
 
-### Edge Function `dispatch-push` (FCM HTTP v1)
-- Envoie un push **data-only** `{type:"sync"}` aux appareils actifs de l'enfant
-  pour déclencher une synchro immédiate (commandes + messages). **N'embarque aucun
-  contenu** : l'action visible vient du contenu lu ensuite sous RLS.
-- **Infra-flaggé** : actif seulement si les secrets `FCM_PROJECT_ID`,
-  `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` (compte de service, Vault/env) sont
-  définis ; sinon `reason:"fcm_not_configured"` (non bloquant). Côté app enfant,
-  nécessite `google-services.json` + un `FirebaseMessagingService` (branchement
-  réception → déclenche la boucle de synchro). **À finaliser en L8** (secrets +
-  déclaration). Le polling (SupervisionService ~15 s + WorkManager) reste le socle.
+### Réveil par push : RETIRÉ (LOT 14)
+- L'Edge Function `dispatch-push` (FCM) visait le téléphone de l'enfant, que
+  l'application n'intègre pas et pour lequel aucun jeton ne pouvait être enregistré :
+  elle n'a jamais rien pu envoyer, et c'était le dernier usage de `service_role`.
+  Elle est **supprimée**, ainsi que ses appels dans la console.
+- Les commandes et les messages sont relevés par le téléphone **toutes les ~15 s**
+  (`SupervisionService`) ; c'est le seul chemin, et il est fiable sous Doze.
+- Les notifications vers les **parents** sont décrites dans
+  [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md).
 
 ### Console parent
 - Onglet **Messages** : fil de discussion (bulles), envoi, accusé de lecture des
-  messages de l'enfant, appel best-effort de `dispatch-push` après envoi. `rules.ts`
-  appelle aussi `dispatch-push` après chaque commande (pause/verrouillage) pour la
-  réactivité. `typecheck` + `build` OK.
+  messages de l'enfant. `typecheck` + `build` OK.
 
 ### Application enfant (relue, non compilable ici)
 - `SupervisionService` récupère les nouveaux messages du parent au même rythme que

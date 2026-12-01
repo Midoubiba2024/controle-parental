@@ -83,3 +83,30 @@ alter default privileges in schema public grant all on functions to anon, authen
 do $$ begin
   create publication supabase_realtime;
 exception when duplicate_object then null; end $$;
+
+-- LOT 14 — bouchon de pg_net (schéma `net`) : les requêtes sont seulement
+-- ENREGISTRÉES (rien ne sort du banc) ; les tests écrivent eux-mêmes les réponses
+-- dans net._http_response pour simuler l'Edge Function d'envoi.
+create schema if not exists net;
+create sequence if not exists net.http_request_queue_id_seq;
+create table if not exists net.http_request_queue (
+  id bigint primary key default nextval('net.http_request_queue_id_seq'),
+  method text not null, url text not null, headers jsonb not null, body bytea,
+  timeout_milliseconds integer not null
+);
+create table if not exists net._http_response (
+  id bigint, status_code integer, content_type text, headers jsonb, content text,
+  timed_out boolean, error_msg text, created timestamptz not null default now()
+);
+create or replace function net.http_post(
+  url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{"Content-Type": "application/json"}'::jsonb,
+  timeout_milliseconds integer default 2000
+) returns bigint language plpgsql security definer as $$
+declare v_id bigint;
+begin
+  insert into net.http_request_queue (method, url, headers, body, timeout_milliseconds)
+  values ('POST', url, headers, convert_to(body::text, 'UTF8'), timeout_milliseconds)
+  returning id into v_id;
+  return v_id;
+end $$;

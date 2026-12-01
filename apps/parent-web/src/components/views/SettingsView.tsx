@@ -6,11 +6,13 @@ import {
   DEFAULT_PALETTE, loadPaletteFonts, PALETTE_IDS, THEMES, useAppearance, type Theme,
 } from "../../lib/theme";
 import { LanguageSwitcher } from "../LanguageSwitcher";
+import { NotificationSettings } from "../NotificationSettings";
 import { ic } from "../icons";
 import { AccountSection } from "../settings/AccountSection";
 
 /* =============================================================================
-   LOT 11 — Réglages de la console (préférences d'AFFICHAGE uniquement).
+   LOT 11 — Réglages de la console : préférences d'affichage, et (LOT 14)
+   alertes et notifications du parent connecté (components/NotificationSettings).
    - Apparence : identité visuelle (Cocon, Clarté, Jardin) et mode (clair,
      sombre, automatique). Deux groupes de VRAIS boutons radio (flèches du
      clavier, lecteurs d'écran) ; le choix s'applique immédiatement, est
@@ -22,7 +24,7 @@ import { AccountSection } from "../settings/AccountSection";
 
 const MODE_ICONS: Record<Theme, LucideIcon> = { light: Sun, dark: Moon, system: Monitor };
 
-export function SettingsView() {
+export function SettingsView({ userId }: { userId: string }) {
   const { t } = useI18n();
   const { palette, theme, setPalette, setTheme } = useAppearance();
 
@@ -31,6 +33,8 @@ export function SettingsView() {
 
   return (
     <div className="stack settings" style={{ gap: 20 }}>
+      <NotificationSettings userId={userId} />
+
       <section className="card" aria-labelledby="settings-appearance">
         <div className="card-head">
           <div>

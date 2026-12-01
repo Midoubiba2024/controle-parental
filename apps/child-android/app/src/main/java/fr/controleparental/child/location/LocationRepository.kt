@@ -3,13 +3,16 @@ package fr.controleparental.child.location
 import android.content.Context
 import android.location.Location
 import android.os.SystemClock
+import fr.controleparental.child.data.Http
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.Unenrollment
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,6 +27,12 @@ import org.json.JSONObject
 class LocationRepository(private val store: SupervisionStore) {
 
     private val client = SupabaseClient(store)
+
+    // LOT 14 — suivi de l'état d'un SOS : chaque requête HTTP vers la base est bornée
+    // à 8 s (elles tournent aussi dans la boucle du service, qui retire l'écran de
+    // blocage). Un rafraîchissement du jeton de session, s'il est nécessaire avant la
+    // requête, passe par AuthClient, SANS cette borne.
+    private val sosClient = SupabaseClient(store, SOS_HTTP)
 
     data class Settings(
         val enabled: Boolean,
@@ -137,16 +146,24 @@ class LocationRepository(private val store: SupervisionStore) {
     }
 
     /**
-     * Déclenche un SOS (déclenché par l'enfant → transparent). L'identifiant est
-     * généré ICI et mémorisé avec l'instant de déclenchement (temps écoulé) : seul
-     * ce SOS local pourra être diffusé en direct (T1 — une ligne rouverte côté
-     * serveur ne déclenche jamais de suivi).
+     * Déclenche un SOS (déclenché par l'enfant → transparent). L'identifiant [id]
+     * est généré SUR L'APPAREIL (ici par défaut ; l'écran le fournit pour lier un
+     * échec d'envoi au SOS TENTÉ) et mémorisé avec l'instant de déclenchement (temps
+     * écoulé) : seul ce SOS local pourra être diffusé en direct (T1 — une ligne
+     * rouverte côté serveur ne déclenche jamais de suivi).
      */
-    suspend fun startSos(context: Context, message: String?): Boolean {
+    suspend fun startSos(context: Context, message: String?, id: String = UUID.randomUUID().toString()): Boolean {
         val e = store.load() ?: return false
-        val id = UUID.randomUUID().toString()
         val boot = BootClock.bootCount(context)
         val startedElapsed = BootClock.elapsedMs()
+        // Mémoire locale bornée du suivi : heure murale du déclenchement (borne de repli
+        // de l'âge de ce SOS après un redémarrage, SosFollow.localAge) ; un nouveau SOS
+        // tenté remplace le refus affiché pour le précédent.
+        val follow = SosFollowStore(context)
+        runCatching {
+            follow.clearFailures()
+            follow.recordStart(id, System.currentTimeMillis())
+        }
         val row = JSONObject()
             .put("id", id)
             .put("family_id", e.familyId)
@@ -170,10 +187,13 @@ class LocationRepository(private val store: SupervisionStore) {
             // Idempotent sur l'identifiant local : un rejeu (OkHttp ou manuel) ne
             // donne jamais de conflit 409.
             val res = client.upsert("sos_events", JSONArray().put(row), onConflict = "id", ignoreDuplicates = true)
-            // Échec CERTAIN (refus 4xx reçu) seulement : on restaure l'ancien SOS local.
-            if (res is SupabaseClient.Result.Error && res.code.startsWith("http_4")) {
+            // Échec CERTAIN (refus 4xx reçu) seulement : on restaure l'ancien SOS local,
+            // et le refus de CE SOS est mémorisé hors de l'écran (relu à sa réouverture,
+            // même après la mort du processus ; FOLLOW_MAX_MS au plus).
+            if (res is SupabaseClient.Result.Error && SosCard.certainRefusal(res.code)) {
                 Unenrollment.ifStillEnrolled(e.deviceId) {
                     if (store.localSos?.id == id) store.localSos = previous
+                    runCatching { follow.recordFailure(id, System.currentTimeMillis()) }
                 }
             }
             res is SupabaseClient.Result.Ok
@@ -181,16 +201,48 @@ class LocationRepository(private val store: SupervisionStore) {
     }
 
     /**
-     * État d'UN SOS précis (un SOS local) : présent (actif/acquitté), absent, ou
-     * erreur — jamais « le plus récent de l'enfant », qui peut venir d'un autre
-     * appareil.
+     * LOT 14 — État VRAI de la prise en charge d'UN SOS (RPC `sos_delivery_state`,
+     * qui fait aussi avancer l'envoi côté serveur). Serveur pas encore à jour
+     * (RPC absente, HTTP 404) : repli sur la lecture directe de la ligne — on sait
+     * alors seulement si le SOS existe, jamais qu'il a été envoyé ou vu.
      */
-    suspend fun sosState(id: String): SosChoice.RowState {
-        val res = client.get("sos_events", "id=eq.$id&status=in.(active,acked)&select=id,status&limit=1")
-        // Erreur (réseau, HTTP) ≠ ligne absente (2xx, tableau vide) — V2.
-        val arr = asArray(res) ?: return SosChoice.RowState.ERROR
-        return if (arr.length() > 0) SosChoice.RowState.PRESENT else SosChoice.RowState.ABSENT
+    suspend fun sosDeliveryState(id: String): SosDelivery.Read {
+        return when (val res = sosRpc("sos_delivery_state", id)) {
+            is SupabaseClient.GetResult.Ok -> SosDelivery.parse(res.body)
+            is SupabaseClient.GetResult.Error ->
+                if (SosDelivery.rpcMissing(res.code)) legacySosState(id) else SosDelivery.Read.Error
+        }
     }
+
+    private suspend fun legacySosState(id: String): SosDelivery.Read {
+        val res = sosClient.get("sos_events", "id=eq.$id&select=status,acked_at,ended_at&limit=1")
+        val body = (res as? SupabaseClient.GetResult.Ok)?.body ?: return SosDelivery.Read.Error
+        val arr = try { JSONArray(body) } catch (_: Exception) { return SosDelivery.Read.Error }
+        val row = arr.optJSONObject(0) ?: return SosDelivery.Read.Absent
+        // can_notify absent : inconnu (ni « envoi en cours », ni « aucun appareil »).
+        return SosDelivery.parse(row.toString())
+    }
+
+    /**
+     * Signale au serveur que l'appli a réellement AFFICHÉ « Aide en route » à
+     * l'enfant (RPC `sos_ack_shown`) — le parent le voit dans sa console.
+     */
+    suspend fun sosAckShown(id: String): Boolean {
+        val res = sosRpc("sos_ack_shown", id)
+        // Serveur pas encore à jour (RPC absente) : rien à signaler, inutile de réessayer.
+        return res is SupabaseClient.GetResult.Ok ||
+            (res is SupabaseClient.GetResult.Error && SosDelivery.rpcMissing(res.code))
+    }
+
+    /**
+     * SEUL point d'appel des RPC du SOS (`sos_delivery_state`, `sos_ack_shown`,
+     * argument `p_sos`), par le client borné. Repose uniquement sur
+     * `SupabaseClient.rpc(name, args): GetResult` — même signature que celle du
+     * LOT 13d : à la fusion, rien ne change ici. « Fonction absente » : préfixe de
+     * statut `http_404` ([SosDelivery.rpcMissing]), quel que soit le format du code.
+     */
+    private suspend fun sosRpc(name: String, sosId: String): SupabaseClient.GetResult =
+        sosClient.rpc(name, JSONObject().put("p_sos", sosId))
 
     /** L'enfant clôt son propre SOS (status → resolved). */
     suspend fun resolveSos(id: String): Boolean {
@@ -233,4 +285,17 @@ class LocationRepository(private val store: SupervisionStore) {
     private fun round5(v: Double): Double = Math.round(v * 1e5) / 1e5
 
     private fun iso(epochMs: Long): String = Instant.ofEpochMilli(epochMs).toString()
+
+    private companion object {
+        /**
+         * Durée maximale d'UNE requête HTTP du suivi SOS vers la base (DNS, connexion,
+         * envoi, réponse). Ne couvre pas le rafraîchissement du jeton (AuthClient).
+         */
+        const val SOS_CALL_TIMEOUT_S = 8L
+
+        /** Dérivé du client partagé (même pool de connexions et mêmes threads). */
+        val SOS_HTTP: OkHttpClient by lazy {
+            Http.client.newBuilder().callTimeout(SOS_CALL_TIMEOUT_S, TimeUnit.SECONDS).build()
+        }
+    }
 }

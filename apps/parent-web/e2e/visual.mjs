@@ -42,7 +42,7 @@ const STORAGE_KEY = "sb-demo-cocon-auth-token";
 const OUT = process.env.SHOTS_DIR || join(tmpdir(), "cocon-shots");
 const ALL_VIEWS = [
   "overview", "screen", "apps", "calls", "rules", "filter", "location",
-  "security", "wellbeing", "requests", "messages", "family", "privacy", "settings",
+  "security", "wellbeing", "alerts", "requests", "messages", "family", "privacy", "settings",
 ];
 const list = (name, all) => (process.env[name] ? process.env[name].split(",").map((x) => x.trim()).filter(Boolean) : all);
 const VIEWS = list("E2E_VIEWS", ALL_VIEWS);
@@ -51,7 +51,8 @@ const PALETTES = list("E2E_PALETTES", ["cocon", "clarte", "jardin"]);
 const LAZY_FONTS = /(sora|manrope|outfit|nunito-sans)-latin/;
 const IOS_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 // Langue et fuseau FRANÇAIS : champs date/heure, dates relatives comme chez l'utilisateur.
-const CONTEXT = { locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce" };
+// serviceWorkers « block » : les captures n'enregistrent pas le service worker des notifications.
+const CONTEXT = { locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", serviceWorkers: "block" };
 const VIEWPORTS = {
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
   iphone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: IOS_UA },

@@ -38,6 +38,7 @@ const fr = {
     location: "Localisation",
     security: "Sécurité / SOS",
     wellbeing: "Sécurité ado",
+    alerts: "Alertes",
     requests: "Demandes",
     messages: "Messages",
     family: "Famille",
@@ -64,6 +65,7 @@ const fr = {
       location: "Localisation",
       security: "Sécurité & SOS",
       wellbeing: "Sécurité ado — bien-être",
+      alerts: "Alertes",
       requests: "Demandes",
       messages: "Messages",
       family: "Famille & appareils",
@@ -117,6 +119,11 @@ const fr = {
     },
     signOut: "Déconnexion",
     noChild: "Ajoutez un enfant dans l’onglet <b>Famille</b> pour voir ses données.",
+    // Cloche d'en-tête (LOT 14) : alertes non lues de la famille affichée.
+    bell: {
+      label: "Alertes",
+      unread: { one: "Alertes : {count} non lue", other: "Alertes : {count} non lues" },
+    },
     protection: {
       title: "Une protection est désactivée",
       body: "Sur l’appareil : <b>{labels}</b>. Une autorisation nécessaire a été retirée. Demandez à l’enfant de la réactiver depuis son écran « Mes données » (rien n’est caché — l’app reste visible et transparente).",
@@ -473,6 +480,21 @@ const fr = {
       sexual_content: { label: "Contenu sexuel", hint: "Sollicitation de photos / propos à caractère sexuel." },
       self_harm: { label: "Mal-être", hint: "Détresse, auto-agression, idées noires." },
       drugs: { label: "Drogues", hint: "Substances / produits illicites." },
+    },
+    // Types d'alerte du centre d'alertes (LOT 14).
+    alertType: {
+      sos: "SOS",
+      sos_ended: "Fin du SOS",
+      message: "Message de l’enfant",
+      zone_enter: "Arrivée dans une zone",
+      zone_exit: "Sortie d’une zone",
+      request: "Demande de l’enfant",
+      low_battery: "Batterie faible",
+      protection_off: "Protection désactivée",
+      wellbeing: "Bien-être",
+      new_app: "Nouvelle application",
+      device_silent: "Téléphone silencieux",
+      device_removed: "Appareil retiré",
     },
     // Autorisations Android surveillées (bannière de protection, LOT 8b).
     protection: {
@@ -1023,8 +1045,17 @@ const fr = {
         title: "SOS — {status}",
         triggered: "Déclenché {ago} · {date}",
         triggeredWithMessage: "Déclenché {ago} · {date} · « {message} »",
-        ackTitle: "Prévenir l’enfant que l’aide arrive",
+        // Aucun délai promis : le téléphone peut être en veille, hors réseau, ou ne plus suivre ce SOS.
+        ackTitle: "Répond « Aide en route » à l’enfant. Cette page indique ensuite s’il est apparu sur l’écran allumé de son téléphone.",
         ackButton: "Aide en route",
+        // État RÉEL de la prise en charge (LOT 14). {time} = heure ; {name} = prénom.
+        notifiedAt: "Notification envoyée aux parents à {time}.",
+        notNotified: "Aucune notification n’est encore partie pour ce SOS.",
+        // L'app de l'enfant ne confirme « Aide en route » que s'il est apparu sur l'écran ALLUMÉ.
+        ackPending: "« Aide en route » n’est pas encore confirmé sur l’écran allumé de {name}. Si vous le pouvez, appelez aussi {name}.",
+        ackShown: "« Aide en route » est apparu sur l’écran allumé du téléphone de {name} à {time}.",
+        // {duration} = durée de suivi du SOS par l'app de l'enfant (« 2 h »).
+        notFollowed: "Ce SOS date de plus de {duration} : le téléphone de {name} ne le suit plus. Appelez {name}.",
         resolveButton: "Clôturer",
         // Popups de carte
         sosPositionLabel: "Position SOS · {date}",
@@ -1188,7 +1219,144 @@ const fr = {
       attribution: "&copy; contributeurs OpenStreetMap",
     },
     // LOT 11 — Réglages : apparence (identité visuelle + mode) et langue.
+    // ---------------------------------------------------------------------
+    // LOT 14 — Page « Alertes » (centre d'alertes de la famille)
+    // ---------------------------------------------------------------------
+    alerts: {
+      title: "Alertes de la famille",
+      sub: "Tout ce qui mérite votre attention, du plus récent au plus ancien. Conservées 90 jours (un an pour un SOS).",
+      live: "Mise à jour en direct",
+      filterStatus: "Afficher",
+      filterAll: "Toutes",
+      filterUnread: "Non lues",
+      filterType: "Type",
+      filterAllTypes: "Tous les types",
+      filterChild: "Enfant",
+      filterAllChildren: "Tous les enfants",
+      markAllRead: "Tout marquer comme lu",
+      markRead: "Marquer comme lue",
+      open: "Ouvrir la page",
+      unread: "Non lue",
+      emptyTitle: "Aucune alerte",
+      emptyHint: "Les alertes de vos enfants apparaîtront ici.",
+      emptyFilteredTitle: "Aucune alerte pour ces filtres",
+      emptyFilteredHint: "Modifiez les filtres pour voir les autres alertes.",
+      // Liste bornée : la cloche compte toutes les alertes non lues.
+      limited: "Seules les {count} alertes les plus récentes sont affichées.",
+      // {count} = nombre de fois où le même événement s'est répété
+      repeated: { one: "{count} fois", other: "{count} fois" },
+      unknownChild: "votre enfant",
+      // Phrase de chaque alerte. {name} = prénom de l'enfant.
+      text: {
+        sos: "{name} a appuyé sur le bouton SOS.",
+        sos_ended: "Le SOS de {name} est terminé.",
+        message: "{name} vous a envoyé un message.",
+        zone_enter: "{name} est dans la zone « {zone} ».",
+        zone_enter_unnamed: "{name} est dans une zone.",
+        zone_exit: "{name} a quitté la zone « {zone} ».",
+        zone_exit_unnamed: "{name} a quitté une zone.",
+        request: "{name} a envoyé une demande.",
+        low_battery: "Batterie du téléphone de {name} : {level} %.",
+        low_battery_unknown: "La batterie du téléphone de {name} est faible.",
+        protection_off: "Sur le téléphone de {name}, une protection est désactivée : {labels}.",
+        wellbeing: "Signal « {category} » pour {name} (gravité : {severity}). L’alerte ne contient que la catégorie et la gravité, jamais le contenu.",
+        new_app: "Nouvelle application sur le téléphone de {name} : {apps}.",
+        device_silent: "Le téléphone de {name} n’a rien envoyé depuis {since}.",
+        device_removed: "Un appareil de {name} n’est plus relié à la famille.",
+      },
+      // Protections signalées par le téléphone, en plus des autorisations Android.
+      protections: {
+        filter_vpn: "Filtre Internet",
+        wellbeing_analysis: "Analyse de bien-être",
+      },
+      listSeparator: ", ",
+      // État d'envoi de la notification liée à l'alerte.
+      push: {
+        sent: { one: "Notification envoyée ({sent} appareil sur {targets})", other: "Notification envoyée ({sent} appareils sur {targets})" },
+        pending: "Notification en cours d’envoi",
+        failed: "La notification n’a pas pu être envoyée",
+        no_subscriber: "Aucun appareil abonné : pas de notification",
+        // Raison commune à toute la famille : chaque parent abonné a coupé ce type.
+        muted: "Pas de notification : les parents abonnés ont coupé ce type d’alerte",
+        throttled: "Alertes trop rapprochées : pas de notification",
+        // Aucun délai promis : le SOS différé peut être couvert par un plus récent, vu ou pris en charge entre-temps.
+        deferred: "SOS très rapprochés : notification différée",
+        sos_not_notified: "Pas de notification : le SOS n’en avait pas eu",
+      },
+      severity: { info: "Information", warning: "À regarder", critical: "Urgent" },
+    },
+
     settings: {
+      // LOT 14 — Alertes et notifications (préférences du parent connecté).
+      notifications: {
+        title: "Alertes et notifications",
+        sub: "Choisissez les alertes qui déclenchent une notification, et les appareils qui la reçoivent. Toutes les alertes restent visibles dans la page « Alertes ».",
+        deviceTitle: "Sur cet appareil",
+        enable: "Recevoir les alertes sur cet appareil",
+        enabling: "Activation…",
+        disable: "Ne plus recevoir les alertes sur cet appareil",
+        enabledHere: "Cet appareil reçoit les alertes.",
+        explain: "Une notification s’affiche même quand la console est fermée. Elle ne contient ni position ni détail : par exemple « SOS de Léa ». Le détail se lit dans la console.",
+        serverNotReady: "Les notifications ne sont pas encore activées sur le serveur. En attendant, les alertes s’affichent dans la console ouverte.",
+        unsupported: "Ce navigateur ne sait pas recevoir de notifications. Les alertes s’affichent dans la console ouverte.",
+        iosInstallTitle: "Sur iPhone ou iPad, installez d’abord la console",
+        iosInstall: "1. Dans Safari, touchez Partager.\n2. Choisissez « Sur l’écran d’accueil ».\n3. Ouvrez la console depuis sa nouvelle icône.\n4. Revenez dans Réglages et activez les alertes.",
+        denied: "Les notifications sont bloquées pour la console dans ce navigateur. Autorisez-les dans les réglages du navigateur (ou du téléphone), puis revenez ici.",
+        dismissed: "Vous n’avez pas autorisé les notifications. Appuyez de nouveau sur le bouton et choisissez « Autoriser ».",
+        subscribeFailed: "L’abonnement n’a pas pu être créé. Vérifiez la connexion et réessayez.",
+        in_use: "Ce navigateur reçoit déjà les alertes d’un autre compte. Retirez-le d’abord depuis ce compte, ou utilisez un autre navigateur.",
+        lastFailed: "les derniers envois vers cet appareil ont échoué",
+        test: "Envoyer une notification d’essai",
+        testSending: "Envoi…",
+        testSent: "Notification d’essai envoyée. Elle doit s’afficher dans quelques secondes. Si rien n’apparaît, vérifiez que les notifications du navigateur sont autorisées et que le mode « Ne pas déranger » est coupé.",
+        testPending: "L’envoi prend plus de temps que prévu. La notification peut encore arriver.",
+        testFailed: "La notification d’essai n’a pas pu être envoyée.",
+        // Essai refusé (abonnement expiré) : la console demande aussitôt une nouvelle adresse.
+        testRenewed: "L’abonnement de cet appareil avait expiré : il vient d’être renouvelé. Envoyez une nouvelle notification d’essai pour vérifier.",
+        testGone: "Cet appareil ne reçoit plus les alertes et son abonnement n’a pas pu être renouvelé. Appuyez sur « Recevoir les alertes sur cet appareil ».",
+        // Déconnexion alors que cet appareil reçoit les alertes du compte (confirmation).
+        signOutConfirm: "Cet appareil ne recevra plus les alertes, SOS compris. Se déconnecter quand même ?",
+        // Rappel discret après la connexion : notifications autorisées, mais aucun abonnement de ce compte ici.
+        reminder: "Les notifications sont autorisées sur cet appareil, mais il ne reçoit pas les alertes de ce compte.",
+        reminderOpen: "Activer dans Réglages",
+        reminderLater: "Plus tard",
+        devicesTitle: "Appareils abonnés",
+        devicesEmpty: "Aucun appareil abonné pour l’instant.",
+        thisDevice: "Cet appareil",
+        unnamedDevice: "Appareil",
+        // {date} = date d'abonnement ; {ago} = temps relatif
+        subscribedOn: "Abonné le {date}",
+        lastSuccess: "dernière notification {ago}",
+        neverSent: "aucune notification envoyée pour l’instant",
+        expired: "Expiré : cet appareil ne reçoit plus les alertes",
+        remove: "Retirer",
+        removeLabel: "Retirer l’appareil {label}",
+        // Nom donné à l'appareil abonné : {device} · {browser}
+        deviceLabel: "{device} · {browser}",
+        deviceKinds: { iphone: "iPhone", ipad: "iPad", android: "Android", mac: "Mac", windows: "Windows", linux: "Linux", other: "Appareil" },
+        browsers: { chrome: "Chrome", safari: "Safari", firefox: "Firefox", edge: "Edge", samsung: "Samsung Internet", app: "Console installée", other: "Navigateur" },
+        typesTitle: "Notifications par type d’alerte",
+        typesHint: "Ces choix valent pour tous vos appareils abonnés. Une alerte sans notification reste dans la page « Alertes ».",
+        sosLocked: "Toujours activé",
+        emailTitle: "E-mail en cas de SOS",
+        emailUnavailable: "L’envoi d’un e-mail en cas de SOS n’est pas disponible pour l’instant.",
+        emailToggle: "Recevoir aussi un e-mail quand un enfant déclenche un SOS",
+        saveFailed: "Le réglage n’a pas pu être enregistré.",
+        typeHints: {
+          sos: "Votre enfant a appuyé sur le bouton SOS, puis la fin du SOS.",
+          sos_ended: "Fin du SOS.",
+          message: "Nouveau message de l’enfant (jamais le texte dans la notification).",
+          zone_enter: "Arrivée dans une zone (« bien arrivé »).",
+          zone_exit: "Sortie d’une zone, si vous l’avez demandé pour cette zone.",
+          request: "Temps en plus, application ou site à débloquer.",
+          low_battery: "Le téléphone de l’enfant va bientôt s’éteindre.",
+          protection_off: "Autorisation retirée, filtre Internet ou analyse coupés.",
+          wellbeing: "Signal détecté sur le téléphone d’un préado ou d’un ado.",
+          new_app: "Application installée après la mise en service.",
+          device_silent: "Aucune nouvelle du téléphone depuis une journée.",
+          device_removed: "Un appareil n’est plus relié à la famille.",
+        },
+      },
       appearance: {
         title: "Apparence",
         sub: "Le changement est immédiat. Il est enregistré sur cet appareil et dans votre compte, pour vous suivre sur vos autres appareils.",
@@ -1217,7 +1385,7 @@ const fr = {
         sub: "Langue de la console sur cet appareil.",
       },
       // Rappel : ces réglages ne changent RIEN à ce qui est observé chez l'enfant.
-      note: "Les réglages d’apparence et de langue ne changent que l’affichage de votre console : ni les données recueillies, ni ce que voit l’enfant dans « Mes données ».",
+      note: "Les réglages d’apparence, de langue et de notifications ne changent que l’affichage de votre console et vos notifications : ni les données recueillies, ni ce que voit l’enfant dans « Mes données ».",
 
       // LOT 15 — Compte et sécurité.
       account: {
@@ -1940,6 +2108,62 @@ const fr = {
   },
 
   // Actions du journal d'audit → phrases lisibles.
+  // -------------------------------------------------------------------------
+  // LOT 14 — Bandeau SOS affiché sur TOUTES les pages tant qu'un SOS est ouvert.
+  // -------------------------------------------------------------------------
+  sosAlarm: {
+    title: "SOS de {name}",
+    unknownChild: "votre enfant",
+    triggered: "Déclenché {ago}.",
+    acked: "Vous avez répondu « Aide en route ».",
+    ackedByOther: "Un autre parent a répondu « Aide en route ».",
+    // Affichage chez l'enfant : confirmé seulement sur un écran ALLUMÉ. {time} = heure.
+    ackShown: "Il est apparu sur l’écran allumé de {name} à {time}.",
+    ackPending: "Pas encore confirmé sur l’écran allumé de {name} : si vous le pouvez, appelez aussi {name}.",
+    // {duration} = durée de suivi du SOS par l'app de l'enfant (« 2 h »).
+    notFollowed: "Ce SOS date de plus de {duration} : le téléphone ne le suit plus, appelez {name}.",
+    // Annonces aux lecteurs d'écran (changement d'état d'un SOS).
+    ackedAnnounce: "SOS de {name} : vous avez répondu « Aide en route ».",
+    ackedByOtherAnnounce: "SOS de {name} : un autre parent a répondu « Aide en route ».",
+    endedAnnounce: "Le SOS de {name} est terminé.",
+    regionLabel: "SOS en cours",
+    open: "Voir le SOS",
+    mute: "Couper le son",
+    unmute: "Remettre le son",
+    soundBlocked: "Le navigateur bloque le son tant que vous n’avez pas touché la page.",
+    enableSound: "Activer le son",
+    // Titre de l'onglet tant qu'un SOS est ouvert.
+    tabTitle: "🆘 SOS de {name}",
+  },
+
+  // -------------------------------------------------------------------------
+  // LOT 14 — Texte des NOTIFICATIONS (affichées par le service worker, y compris
+  // sur un écran verrouillé) : sobre, jamais de position ni de détail.
+  // {name} = prénom de l'enfant.
+  // -------------------------------------------------------------------------
+  push: {
+    fallbackName: "votre enfant",
+    title: {
+      sos: "SOS de {name}",
+      sos_ended: "SOS de {name} terminé",
+      message: "Message de {name}",
+      zone_enter: "{name} : arrivée dans une zone",
+      zone_exit: "{name} : sortie d’une zone",
+      request: "Demande de {name}",
+      low_battery: "{name} : batterie faible",
+      protection_off: "{name} : une protection est désactivée",
+      wellbeing: "{name} : alerte de bien-être",
+      new_app: "{name} : nouvelle application",
+      device_silent: "{name} : téléphone silencieux",
+      device_removed: "{name} : appareil retiré",
+    },
+    body: "Ouvrez la console pour voir le détail.",
+    sosBody: "Ouvrez la console tout de suite.",
+    genericTitle: "Nouvelle alerte",
+    testTitle: "Notification d’essai",
+    testBody: "Les alertes arrivent bien sur cet appareil.",
+  },
+
   audit: {
     // Action inconnue de cette version de la console : jamais de code technique à l'écran.
     fallback: "Autre action",

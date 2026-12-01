@@ -153,6 +153,7 @@ class NotificationIdsTest {
             "filter/FilterNotifications.kt:FILTER_BLOCKED",
             "filter/LocalDnsVpnService.kt:FILTER_STATUS",
             "enforce/PauseScreenController.kt:PAUSE_WARNING",
+            "location/SosNotifier.kt:SOS_FOLLOW",
         )) assertTrue("$expected non relevé (expression régulière à revoir ?) parmi $seen", expected in seen)
     }
 }

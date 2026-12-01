@@ -4,6 +4,7 @@ import {
   ackSos, resolveSos, acknowledgeAlert, GEOFENCE_TYPE_LABEL, geofenceColor,
 } from "../../lib/location";
 import { fmtAgo, fmtDateTime, fmtDuration } from "../../lib/format";
+import { SOS_FOLLOW_MAX_MS, sosNoLongerFollowed } from "../../lib/sosWatch";
 import { isSosFixOf, sosPositionState } from "../../lib/commands";
 import type { CSSProperties } from "react";
 import { BatteryLow, Check, House, LifeBuoy, MapPin, Plus, School, Siren, Trash2 } from "lucide-react";
@@ -39,7 +40,7 @@ export function SecurityView({ familyId, child }: { familyId: string; child: Chi
       {loc.error && <p className="msg error">{loc.error}</p>}
       {msg && <p className="msg error">{msg}</p>}
 
-      {openSos.map((s) => <SosBanner key={s.id} sos={s} loc={loc} run={run} />)}
+      {openSos.map((s) => <SosBanner key={s.id} sos={s} loc={loc} run={run} childName={child.display_name} />)}
 
       <SettingsCard familyId={familyId} child={child} loc={loc} run={run} />
 
@@ -79,12 +80,13 @@ function sosStatusLabel(s: SosEvent): string {
 }
 
 /* ------------------------------ Bandeau SOS actif ----------------------- */
-function SosBanner({ sos, loc, run }: {
+function SosBanner({ sos, loc, run, childName }: {
   sos: SosEvent;
   loc: ReturnType<typeof useLocation>;
   run: (fn: () => Promise<{ error: string | null }>) => void;
+  childName: string;
 }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
   // L'heure avance (« aucune position depuis … ») même sans nouvelle donnée.
   useClockTick(15_000, true);
   // Positions diffusées pendant CET épisode (source sos, même appareil, après son démarrage).
@@ -129,6 +131,16 @@ function SosBanner({ sos, loc, run }: {
           <button className="ghost" onClick={() => run(() => resolveSos(sos.id))}>{t("views.security.banner.resolveButton")}</button>
         </div>
       </div>
+      {/* LOT 14 — état RÉEL : notification partie ? « Aide en route » apparu sur l'écran
+          allumé de l'enfant ? Sinon, conseil d'appeler (SOS de plus de 2 h : plus suivi). */}
+      <p className="muted small" style={{ margin: "10px 0 0" }}>
+        {sos.notified_at ? t("views.security.banner.notifiedAt", { time: fmt.time(sos.notified_at) }) : t("views.security.banner.notNotified")}
+        {sos.status === "acked" && sos.ack_shown_at
+          ? <> {t("views.security.banner.ackShown", { name: childName, time: fmt.time(sos.ack_shown_at) })}</>
+          : sosNoLongerFollowed(sos.started_at)
+            ? <> {t("views.security.banner.notFollowed", { name: childName, duration: fmt.duration(SOS_FOLLOW_MAX_MS) })}</>
+            : sos.status === "acked" && <> {t("views.security.banner.ackPending", { name: childName })}</>}
+      </p>
       {head ? (
         <div style={{ marginTop: 12 }}>
           <div className="map-frame"><MapCanvas markers={markers} path={path} height={300} /></div>
