@@ -172,9 +172,14 @@ limite du jour.
 - Le composeur est **toujours tenté**, quel que soit le libellé. S'il ne s'ouvre
   pas — exception (tablette sans téléphonie, constructeur) ou lancement bloqué
   **sans** exception (l'appli recouverte est toujours devant 3 s après l'appui) —
-  l'écran de pause **reste ou revient** et affiche : « Cet appareil ne peut pas
-  appeler. Va voir un adulte, ou utilise un téléphone pour appeler le 112. » Le
-  libellé « Urgence (112) : que faire ? » n'apparaît que si l'appareil ne déclare
+  l'écran de pause **reste ou revient** avec une consigne qui dépend de ce que
+  l'appareil déclare (`DismissHold.failure`, testé) :
+  - l'appareil sait appeler : « L'appel ne s'est pas ouvert. Appuie sur Accueil,
+    ouvre l'appli Téléphone et compose le 112, ou va voir un adulte. » ;
+  - l'appareil ne déclare pas savoir appeler : « Cet appareil ne peut pas
+    appeler. Va voir un adulte, ou utilise un téléphone pour appeler le 112. »
+
+  Le libellé « Urgence (112) : que faire ? » n'apparaît que si l'appareil ne déclare
   ni `TelephonyManager.isVoiceCapable` ni `FEATURE_TELEPHONY_CALLING` (les
   téléphones mis à jour d'avant 2024 peuvent manquer de la seconde). Même
   traitement pour « Retour à l'accueil ».
@@ -284,12 +289,15 @@ d'administrateur de l'appareil ; ses limites sont assumées et visibles :
   l'enfant peut les ouvrir pendant une pause, un horaire ou une limite. Ils sont
   soumis par le moteur à la pause, aux horaires et à la limite DU JOUR, mais
   Android n'y affiche pas l'écran de pause.
-- **Changer l'heure** (même fuseau, même journée) est **sans effet sur le temps
-  compté** : le temps du jour est recalculé à partir des événements du système,
-  jamais remis à zéro, et reculer la date avant l'appairage ne remet plus le
-  compteur à zéro. Avancer la DATE d'un jour, en revanche, fait commencer un
-  nouveau jour (compteur à zéro tant que la date reste fausse). En revanche, cela reste un contournement des **horaires**
-  (coucher, créneaux) : l'appareil croit qu'il est une autre heure.
+- **Changer la date ou l'heure** : Android recale l'historique d'usage sur la
+  nouvelle horloge, et le temps du jour est recalculé à partir de cet historique.
+  - Changer **seulement la date** est **sans effet** sur le temps compté : l'usage
+    déjà fait suit l'horloge et reste dans « aujourd'hui ».
+  - **Reculer l'heure** fait **sortir du jour l'usage fait plus tôt** : à 10:00,
+    régler l'heure sur 02:00 fait passer la veille tout l'usage d'avant 08:00 ; il
+    ne compte plus dans les limites du jour tant que l'heure reste fausse.
+  - Changer l'heure contourne aussi les **horaires** (coucher, créneaux) :
+    l'appareil croit qu'il est une autre heure.
 - **Changer de fuseau** déplace le début du jour : la limite du jour peut repartir
   de zéro tant que le fuseau reste faux, et l'usage revient au retour au bon
   fuseau (limite connue, figée par un test).
@@ -306,6 +314,10 @@ d'administrateur de l'appareil ; ses limites sont assumées et visibles :
 - **Touches physiques** : l'écran de pause n'est pas focalisable (choix assumé) :
   Retour, volume et clavier ou manette physiques atteignent l'appli sous l'écran
   de pause (sans la voir).
+- **Clavier à l'écran** : le clavier à l'écran, s'il était ouvert dans l'appli
+  bloquée, reste affiché au-dessus de l'écran de pause et écrit dans l'appli
+  cachée. La correction (fenêtre focalisable) viendra dans un lot suivant,
+  testée sur émulateur.
 - **Écran partagé, image dans l'image** : seule la dernière appli reprise est
   évaluée (voir §2.1).
 - **Pendant un appel téléphonique**, aucune appli n'est recouverte (règle n° 3).
