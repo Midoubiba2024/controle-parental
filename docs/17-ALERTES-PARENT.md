@@ -303,12 +303,15 @@ réabonne à sa prochaine activation (l'ancienne clé invalide les abonnements e
 
 ## 10. Tests
 
-- `supabase/tests/run.sh` : 128 assertions du lot (déclencheurs par famille,
-  cloisonnement, gardes du SOS, dédoublonnage, limitation, file et reprise, abonnement
-  expiré, rétention, effacement), idempotence de `0040`–`0044`, contrat de signature.
-- `node --test supabase/functions/push-send/core.test.ts` : 19 tests (vecteur RFC 8291,
-  VAPID, signature refusée, rejeu, abonnement expiré, liste fermée, e-mail).
-- `npm run e2e:alerts` (console) : 31 contrôles avec le **service worker réel** — un push
+- `supabase/tests/run.sh` : 162 assertions du lot (déclencheurs par famille,
+  cloisonnement, gardes du SOS, dédoublonnage, limitation et rafales, pause de
+  confidentialité, file et reprise, abonnement expiré ou repris par un autre compte,
+  rétention, effacement), idempotence de `0040`–`0044`, contrat de signature, absence
+  de `service_role` dans les fonctions.
+- `node --test supabase/functions/push-send/core.test.ts` : 25 tests (vecteur RFC 8291,
+  VAPID et cohérence de la paire, signature refusée, rejeu, abonnement expiré, liste
+  fermée, codes repris ou définitifs, e-mail).
+- `npm run e2e:alerts` (console) : 35 contrôles avec le **service worker réel** — un push
   réel lui est remis par le protocole DevTools.
   **Limite** : Chromium sans interface refuse `pushManager.subscribe` (aucun service de
   push n'y est branché) ; l'abonnement du navigateur est donc simulé dans cet essai, et
