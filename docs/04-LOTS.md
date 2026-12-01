@@ -31,7 +31,9 @@ OEM** (Pixel / Samsung / Xiaomi — différences Doze) et que la fiche **Data sa
 - Squelette **app enfant** Kotlin : foreground service + **notification de supervision persistante** (K1).
 - Squelette **console parent** React : création famille, appairage d'un appareil.
 - **Onboarding permissions** guidé + **double consentement** (K4).
-- Intégration **FCM** (Edge Function `dispatch-push`, clés en Vault).
+- Intégration **FCM** (Edge Function `dispatch-push`, clés en Vault). *Abandonnée :
+  `dispatch-push` est retirée au LOT 14 ; les notifications aux parents passent par
+  Web Push (`push-send`, ni Firebase ni Vault), voir [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md).*
 - Base conformité : politique de confidentialité + notice enfant, fiche Data safety initiale, `isMonitoringTool=child_monitoring`.
 
 **Critère d'acceptation** : un parent crée une famille, appaire un appareil enfant **visible et

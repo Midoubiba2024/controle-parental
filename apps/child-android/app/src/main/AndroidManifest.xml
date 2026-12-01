@@ -58,6 +58,12 @@
          Déclaration Play à fournir (usage « core » de supervision transparente). -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
 
+    <!-- LOT 14 — Suivi d'un SOS écran éteint : wake lock PARTIEL et BORNÉ
+         (« controleparental:sos-follow », 20 min, renouvelé tant que le suivi
+         continue, relâché à sa fin) pour que la réponse « Aide en route » des
+         parents arrive. Permission normale (aucune demande à l'utilisateur). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Inventaire des apps : on évite QUERY_ALL_PACKAGES. LauncherApps liste les
          apps LANÇABLES sans permission large ; <queries> ci-dessous couvre la
          résolution de libellés/catégories des apps à interface de lancement. -->

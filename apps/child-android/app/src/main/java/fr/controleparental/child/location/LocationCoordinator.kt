@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.Config
@@ -13,6 +14,8 @@ import fr.controleparental.child.R
 import fr.controleparental.child.data.DeviceStatusCollector
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.SupervisionService
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 
 /**
  * LOT 3 — Orchestration de la localisation côté appareil enfant, pilotée par la
@@ -72,6 +75,46 @@ class LocationCoordinator(context: Context) {
     // Épisode SOS actif côté serveur (id) ; null si aucun. Diffusé seulement s'il
     // est le SOS local (SosWindow).
     private var sosId: String? = null
+    // LOT 14 — suivi de l'ÉTAT (lecture seule) des SOS locaux hors fenêtre de
+    // diffusion, jusqu'à SosDelivery.FOLLOW_MAX_MS : SOS clos, trop ancien, inconnu
+    // du serveur, ou « Aide en route » déjà montrée → plus suivi (SosFollow.settled ;
+    // mémoire du processus).
+    private val followDone = HashSet<String>()
+    private var lastFollowPollMs = 0L
+    // SOS locaux dans leur fenêtre de diffusion à ce passage (lus par handleSos).
+    private var inWindowIds: Set<String> = emptySet()
+    // Dernier état lu de chaque SOS de la fenêtre (présent / clos ou jamais créé /
+    // erreur) : un SOS lu clos ou inconnu du serveur ne garde pas le wake lock.
+    private val lastRow = HashMap<String, SosChoice.RowState>()
+    // SOS hors fenêtre dont une lecture réussie DANS CE PROCESSUS a confirmé le suivi.
+    private val followConfirmed = HashSet<String>()
+    // Début du suivi hors fenêtre dans ce processus (temps écoulé), par SOS : borne
+    // les relectures en échec (SosFollow.stopAfterReadError).
+    private val followSince = HashMap<String, Long>()
+    // Un SOS diffusable non clos / un SOS hors fenêtre encore à suivre (wake lock).
+    private var liveOpen = false
+    private var followPending = false
+    // Un appel du suivi a échoué à ce passage : les suivants attendent le prochain
+    // passage (au plus un délai d'attente réseau par passage de la boucle).
+    private var sosNetDown = false
+    private var nextAckTryMs = 0L
+
+    // Mémoire locale du suivi (survit au processus : heure de déclenchement,
+    // « Aide en route » en attente ou vue) et état réel de l'écran (P3).
+    private val follow = SosFollowStore(appContext)
+    private val screen = SosScreen(appContext)
+
+    private val power = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    // P4 — processeur gardé éveillé pendant le suivi d'un SOS non clos : sans lui, la
+    // boucle (~3 s) s'arrête écran éteint et « Aide en route » peut ne jamais
+    // arriver. Partiel (écran non concerné), BORNÉ (SosFollow.WAKE_LOCK_TIMEOUT_MS),
+    // renouvelé tant que le suivi continue, relâché à sa fin ou à l'arrêt de la boucle.
+    private val followLock: PowerManager.WakeLock? = runCatching {
+        power?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)?.apply { setReferenceCounted(false) }
+    }.getOrNull()
+    @Volatile private var lockRenewAt = 0L
+    @Volatile private var watchedLoop: Job? = null
+
     private var rebootChecked = false
 
     /** Rafraîchit le réglage de partage + ré-enregistre les geofences si besoin. */
@@ -91,8 +134,18 @@ class LocationCoordinator(context: Context) {
 
     /** Appelé à chaque tick de la boucle (~3 s). Gère SOS live + relevé périodique. */
     suspend fun onTick() {
+        attachToLoop()
         val now = System.currentTimeMillis()
-        handleSos(now)
+        // Cadences du SOS en temps ÉCOULÉ : un recul de l'horloge murale ne les fige pas.
+        val elapsed = BootClock.elapsedMs()
+        sosNetDown = false
+        try {
+            handleSos(elapsed)
+            followOutsideWindow(elapsed, now)
+            confirmHelpShown(elapsed, now)
+        } finally {
+            holdCpuForSos(elapsed, now)
+        }
         handlePeriodic(now)
     }
 
@@ -113,17 +166,28 @@ class LocationCoordinator(context: Context) {
         )
         val current = store.localSos?.takeIf { inWindow(it) }
         val previous = store.localSosPrevious?.takeIf { inWindow(it) && it.id != current?.id }
+        // Lus ici ; suivis par followOutsideWindow une fois sortis de la fenêtre.
+        inWindowIds = setOfNotNull(current?.id, previous?.id)
+        liveOpen = inWindowIds.any { SosFollow.liveKeepsAwake(lastRow[it]) }
         if (current == null && previous == null) { sosId = null; updateSosNotice(null, null); return }
         // État de CES SOS (clos ? jamais créé ?), à cadence modérée. Erreur réseau :
         // on garde le choix courant ; ligne courante absente : relais du précédent (V2).
         if (now - lastSosPollMs >= SOS_POLL_MS) {
             lastSosPollMs = now
-            val cs = current?.let { runCatching { repo.sosState(it.id) }.getOrDefault(SosChoice.RowState.ERROR) }
-                ?: SosChoice.RowState.ABSENT
-            val ps = if (cs == SosChoice.RowState.ABSENT && previous != null) {
-                runCatching { repo.sosState(previous.id) }.getOrDefault(SosChoice.RowState.ERROR)
-            } else null
+            val cr = current?.let { readSos(it.id) }
+            val cs = cr?.let(SosDelivery::rowState) ?: SosChoice.RowState.ABSENT
+            // LOT 14 (P10) : le précédent est lu aussi quand le courant existe, tant
+            // qu'il reste à annoncer à l'enfant (« Aide en route » sur le premier SOS).
+            val pr = previous?.takeIf { SosFollow.readPrevious(cs, it.id in followDone) }?.let { readSos(it.id) }
+            val ps = pr?.let(SosDelivery::rowState)
             sosId = SosChoice.next(current?.id, cs, previous?.id, ps, kept = sosId)
+            if (current != null) lastRow[current.id] = cs
+            if (previous != null && ps != null) lastRow[previous.id] = ps
+            // LOT 14 : la réponse des parents est annoncée à l'enfant par une notification.
+            if (current != null && cr is SosDelivery.Read.Ok) notifySosProgress(current.id, cr.snapshot)
+            if (previous != null && pr is SosDelivery.Read.Ok) notifySosProgress(previous.id, pr.snapshot)
+            // SOS lu clos ou inconnu du serveur à l'instant : wake lock relâché dès ce passage.
+            liveOpen = inWindowIds.any { SosFollow.liveKeepsAwake(lastRow[it]) }
         }
         val active = sosId
         // Toujours un SOS LOCAL encore dans sa fenêtre.
@@ -151,6 +215,127 @@ class LocationCoordinator(context: Context) {
         repo.insertFix(loc, source = "sos", batteryLevel = batteryLevel())
     }
 
+    /**
+     * Lecture de l'état d'un SOS (requête HTTP bornée à 8 s ; un rafraîchissement du
+     * jeton, s'il le faut, ne l'est pas) ; rien après un échec à ce passage.
+     */
+    private suspend fun readSos(id: String): SosDelivery.Read {
+        if (sosNetDown) return SosDelivery.Read.Error
+        val r = runCatching { repo.sosDeliveryState(id) }.getOrDefault(SosDelivery.Read.Error)
+        if (r == SosDelivery.Read.Error) sosNetDown = true
+        return r
+    }
+
+    /**
+     * Suivi de l'état des SOS locaux HORS de la fenêtre de diffusion (au-delà de
+     * 15 min, ou après un redémarrage) : un parent qui répond tard atteint encore
+     * l'enfant. Lecture seule de SON SOS (aucune collecte, aucune position). Les SOS
+     * de la fenêtre ([inWindowIds]) sont lus par la boucle de diffusion.
+     * [now] : temps écoulé ; [nowWall] : heure murale (âge de repli après un redémarrage).
+     */
+    private suspend fun followOutsideWindow(now: Long, nowWall: Long) {
+        val locals = listOfNotNull(store.localSos, store.localSosPrevious)
+            .distinctBy { it.id }.filter { it.id !in inWindowIds && it.id !in followDone }
+        val boot = BootClock.bootCount(appContext)
+        fun sameBootAge(s: SupervisionStore.LocalSos) = SosFollow.sameBootAge(s.boot, boot, s.startedElapsedMs, now)
+        // Wake lock : seulement un SOS dont l'âge est mesuré dans ce démarrage, ou dont
+        // une lecture réussie dans ce processus a confirmé le suivi — jamais un ancien
+        // SOS d'avant un redémarrage que personne n'a pu relire (pas de réseau).
+        fun keepsAwake(s: SupervisionStore.LocalSos) =
+            SosFollow.followKeepsAwake(sameBootAge = sameBootAge(s) != null, confirmedByRead = s.id in followConfirmed)
+        followPending = locals.any { keepsAwake(it) }
+        if (locals.isEmpty() || now - lastFollowPollMs < SOS_POLL_MS) return
+        lastFollowPollMs = now
+        for (sos in locals) {
+            if (sosNetDown) break                      // réseau en échec : passage suivant
+            val id = sos.id
+            // Âge local : temps écoulé dans ce démarrage, sinon heure murale mémorisée au
+            // déclenchement (SosFollowStore) ; inconnu sinon.
+            val localAge = SosFollow.localAge(sameBootAge(sos), nowWall, follow.startOf(id, nowWall))
+            val since = followSince.getOrPut(id) { now }
+            when (val r = readSos(id)) {
+                is SosDelivery.Read.Ok -> {
+                    if (!SosDelivery.followable(r.snapshot, localAge)) { followDone += id; continue }
+                    followConfirmed += id
+                    notifySosProgress(id, r.snapshot)
+                }
+                SosDelivery.Read.Absent -> followDone += id
+                // Réessayé au prochain passage, jamais au-delà de FOLLOW_MAX_MS (P11).
+                SosDelivery.Read.Error ->
+                    if (SosFollow.stopAfterReadError(localAge, now - since)) followDone += id
+            }
+        }
+        followPending = locals.any { it.id !in followDone && keepsAwake(it) }
+    }
+
+    /**
+     * Notification visible pour l'enfant quand ses parents ont VU son SOS, puis
+     * quand ils ont répondu « Aide en route » — une fois par étape et par SOS, sauf
+     * si l'écran l'a déjà montré au premier plan ([SosNotifier.alreadyShown]).
+     * « Aide en route » n'est signalée au serveur qu'après un affichage que l'enfant
+     * a pu voir (P3, [evaluateWaitingHelp], SosFollow.childCanSee) : notification
+     * postée ou encore affichée pendant qu'il peut la voir ; notification touchée ou
+     * carte SOS lisible (écran « Mes données »).
+     */
+    private fun notifySosProgress(id: String, snapshot: SosDelivery.Snapshot) {
+        val stage = SosDelivery.stage(snapshot)
+        val help = stage == SosDelivery.Stage.HELP_COMING
+        if (help && snapshot.ackShown) {
+            // Déjà confirmé au serveur lors d'un affichage réel : rien à refaire.
+            SosNotifier.markShown(id, stage)
+            follow.removeSeen(id)
+            follow.removeWaiting(id)
+        } else if ((stage == SosDelivery.Stage.SEEN || help) && !SosNotifier.alreadyShown(id, stage)) {
+            if (help && (follow.hasSeen(id) || (follow.hasWaiting(id) && SosNotifier.isShowing(appContext, id) == true))) {
+                // Postée par un processus précédent (vue, ou toujours affichée et en
+                // attente) : pas de seconde alerte ; la mémoire locale fait le reste.
+                SosNotifier.markShown(id, stage)
+            } else {
+                if (!SosNotifier.show(appContext, id, stage)) return    // réessayé au prochain passage
+                SosNotifier.markShown(id, stage)
+                if (help) {
+                    val nowWall = System.currentTimeMillis()
+                    // Tout juste postée : affichée ; vue seulement si l'enfant peut la voir.
+                    when (SosFollow.notificationAck(screen.childCanSee(), notificationShowing = true, sincePostedMs = 0L)) {
+                        SosFollow.AckStep.SEND -> follow.markSeen(id, nowWall)
+                        SosFollow.AckStep.WAIT -> follow.markWaiting(id, nowWall)
+                        SosFollow.AckStep.DROP -> Unit
+                    }
+                }
+            }
+        }
+        val helpDisplayed = SosNotifier.alreadyShown(id, SosDelivery.Stage.HELP_COMING)
+        if (SosFollow.settled(stage, helpDisplayed, snapshot.ackShown)) followDone += id
+    }
+
+    /**
+     * P3 — Notifications « Aide en route » en attente (mémoire locale : elles
+     * survivent au processus) : « vues » dès que l'enfant PEUT les voir
+     * (SosScreen.childCanSee : écran principal allumé, aucun appel, déverrouillé,
+     * pas d'économiseur ni de « Ne pas déranger ») et qu'elles sont toujours
+     * affichées ; disparues avant : oubliées. Appelée à chaque passage de la boucle
+     * ET, sans attendre, quand l'écran s'allume, se déverrouille ou quitte
+     * l'économiseur (récepteur, fil principal). Aucune requête réseau.
+     */
+    private fun evaluateWaitingHelp() {
+        val nowWall = System.currentTimeMillis()
+        val waiting = follow.waiting(nowWall)
+        if (waiting.isEmpty()) return
+        val canSee = screen.childCanSee()
+        for ((id, postedAt) in waiting) {
+            // Rien ne peut être vu : inutile de regarder la liste des notifications.
+            val showing = if (canSee) SosNotifier.isShowing(appContext, id) else null
+            when (SosFollow.notificationAck(canSee, showing, nowWall - postedAt)) {
+                SosFollow.AckStep.SEND -> {
+                    follow.markSeen(id, nowWall)
+                    follow.removeWaiting(id)
+                }
+                SosFollow.AckStep.DROP -> follow.removeWaiting(id)
+                SosFollow.AckStep.WAIT -> Unit
+            }
+        }
+    }
+
     /** Affiche, garde ou retire l'avis « SOS sans position » (LocationAccess.sosNotice). */
     private fun updateSosNotice(access: LocationAccess.Access?, episode: String?) {
         when (LocationAccess.sosNotice(access, episode, sosNoticeEpisode, sosNoticeShown)) {
@@ -163,6 +348,75 @@ class LocationCoordinator(context: Context) {
                 runCatching { showSosNotice(noPermission = access == LocationAccess.Access.NO_PERMISSION) }
                 sosNoticeEpisode = episode
                 sosNoticeShown = true
+            }
+        }
+    }
+
+    /**
+     * P3 — « Aide en route affichée » : les « vues » (notification vue, notification
+     * touchée, carte SOS lisible ; mémoire locale, FOLLOW_MAX_MS au plus) sont
+     * signalées au serveur (`sos_ack_shown`), réessayées toutes les [ACK_RETRY_MS].
+     */
+    private suspend fun confirmHelpShown(nowElapsed: Long, nowWall: Long) {
+        evaluateWaitingHelp()
+        val seen = follow.seen(nowWall)
+        if (seen.isEmpty() || sosNetDown || nowElapsed < nextAckTryMs) return
+        for (id in seen.keys) {
+            if (runCatching { repo.sosAckShown(id) }.getOrDefault(false)) {
+                follow.removeSeen(id)
+            } else {
+                nextAckTryMs = nowElapsed + ACK_RETRY_MS
+                sosNetDown = true
+                break
+            }
+        }
+    }
+
+    /** P4 — prend, renouvelle ou relâche le wake lock du suivi (SosFollow.keepAwake). */
+    private fun holdCpuForSos(nowElapsed: Long, nowWall: Long) {
+        val keep = SosFollow.keepAwake(
+            liveOpen = liveOpen,
+            followPending = followPending,
+            notificationsAllowed = followPending && SosNotifier.canNotify(appContext),
+            // Confirmation à envoyer : quelques minutes au plus (hors ligne, elle reste
+            // mémorisée et réessayée quand le processeur tourne).
+            ackToSend = follow.seen(nowWall).values.any { SosFollow.ackKeepsAwake(nowWall, it) },
+        )
+        if (keep) acquireFollowLock(nowElapsed) else releaseFollowLock()
+    }
+
+    private fun acquireFollowLock(nowElapsed: Long) {
+        val lock = followLock ?: return
+        runCatching {
+            if (SosFollow.renewWakeLock(lock.isHeld, nowElapsed, lockRenewAt)) {
+                lock.acquire(SosFollow.WAKE_LOCK_TIMEOUT_MS)
+                lockRenewAt = nowElapsed + SosFollow.WAKE_LOCK_RENEW_MS
+            }
+        }
+    }
+
+    private fun releaseFollowLock() {
+        val lock = followLock ?: return
+        runCatching { if (lock.isHeld) lock.release() }
+    }
+
+    /**
+     * Lié à la boucle du service : le service n'appelle aucune méthode d'arrêt du
+     * coordinateur, mais [onTick] tourne dans la coroutine de sa boucle. Au premier
+     * passage, le récepteur d'écran (SosScreen) est posé ; quand cette coroutine se
+     * termine (service détruit : portée annulée ; boucle arrêtée après un
+     * désappairage), le wake lock est relâché et le récepteur retiré. Sinon, le
+     * délai du wake lock le borne.
+     */
+    private suspend fun attachToLoop() {
+        val job = currentCoroutineContext()[Job] ?: return
+        if (job === watchedLoop) return
+        watchedLoop = job
+        screen.register { runCatching { evaluateWaitingHelp() } }
+        job.invokeOnCompletion {
+            if (watchedLoop === job) {
+                releaseFollowLock()
+                screen.unregister()
             }
         }
     }
@@ -290,6 +544,9 @@ class LocationCoordinator(context: Context) {
     companion object {
         private const val SOS_POLL_MS = 15_000L     // vérif de l'état SOS
         private const val SOS_FIX_MS = 12_000L      // cadence de diffusion live pendant SOS
+        private const val ACK_RETRY_MS = 15_000L    // nouvel essai du signal « Aide en route affichée »
+        // Étiquette explicite du wake lock du suivi SOS (visible dans les outils système).
+        private const val WAKE_LOCK_TAG = "controleparental:sos-follow"
 
         // S5 — avis « SOS sans position » (un par épisode), état du processus.
         private const val SOS_NOTICE_CHANNEL = "sos_status"

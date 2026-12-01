@@ -1,5 +1,9 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { build as esbuildBuild, transform as esbuildTransform } from "esbuild";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * Précharge la police de TEXTE (Figtree, sous-ensemble latin) : sans cela, le
@@ -26,11 +30,57 @@ function preloadTextFont(): Plugin {
   };
 }
 
+/**
+ * LOT 14 — Service worker des notifications (src/sw/sw.ts → sw.js, à la racine
+ * du site, nom stable). Construit À PART, en un seul fichier classique (pas de
+ * module : compatible avec tous les navigateurs qui savent recevoir un push).
+ * Les textes des notifications viennent du catalogue i18n : la section `push`
+ * de chaque langue est injectée à la construction (aucun texte en dur).
+ */
+const here = dirname(fileURLToPath(import.meta.url));
+async function pushMessages(): Promise<Record<string, unknown>> {
+  const dir = join(here, "src/i18n/locales");
+  const out: Record<string, unknown> = {};
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".ts"))) {
+    const js = (await esbuildTransform(readFileSync(join(dir, file), "utf8"), { loader: "ts", format: "esm" })).code;
+    const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`) as { default: { push?: unknown } };
+    if (mod.default.push) out[file.replace(/\.ts$/, "")] = mod.default.push;
+  }
+  return out;
+}
+async function buildServiceWorker(minify: boolean): Promise<string> {
+  const res = await esbuildBuild({
+    entryPoints: [join(here, "src/sw/sw.ts")], bundle: true, format: "iife", write: false, minify,
+    target: "es2019", legalComments: "none",
+    define: { __PUSH_MESSAGES__: JSON.stringify(await pushMessages()), __DEFAULT_LOCALE__: JSON.stringify("fr") },
+  });
+  return res.outputFiles[0].text;
+}
+function serviceWorker(): Plugin {
+  return {
+    name: "cp-service-worker",
+    // Développement : /sw.js construit à la volée.
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if ((req.url ?? "").split("?")[0] !== "/sw.js") { next(); return; }
+        buildServiceWorker(false).then((code) => {
+          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          res.end(code);
+        }).catch(next);
+      });
+    },
+    async generateBundle() {
+      this.emitFile({ type: "asset", fileName: "sw.js", source: await buildServiceWorker(true) });
+    },
+  };
+}
+
 export default defineConfig({
   // Chemins d'actifs RELATIFS : le build fonctionne aussi bien à la racine d'un
   // domaine qu'à un sous-chemin (ex. GitHub Pages projet : /controle-parental/).
   base: "./",
-  plugins: [react(), preloadTextFont()],
+  plugins: [react(), preloadTextFont(), serviceWorker()],
   server: { port: 5173 },
   build: {
     rollupOptions: {

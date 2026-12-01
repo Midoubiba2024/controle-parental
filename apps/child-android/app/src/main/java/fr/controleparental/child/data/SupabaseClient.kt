@@ -6,8 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -32,9 +32,11 @@ import org.json.JSONObject
  */
 class SupabaseClient(
     private val store: SupervisionStore,
-    // LOT 13a : client HTTP injectable (Http.syncClient pour la boucle réseau).
+    // Client HTTP injectable : le client partagé par défaut ; LOT 13a : Http.syncClient
+    // pour la boucle réseau ; LOT 14 : client à délai borné pour le suivi du SOS.
     private val http: OkHttpClient = Http.client,
 ) {
+
     private val jsonType = "application/json".toMediaType()
 
     /** Réponse HTTP brute : statut (0 = réseau), corps, lignes touchées (PATCH). */
@@ -111,7 +113,10 @@ class SupabaseClient(
     private suspend fun rpcCall(name: String, args: JSONObject, verifyOn403: Boolean): GetResult = withContext(Dispatchers.IO) {
         var token = when (val t = accessToken()) {
             is Token.Ok -> t.value
-            is Token.Error -> return@withContext GetResult.Error(t.code)
+            // LOT 14 — préfixe `auth_` : une erreur de JETON (ex. `http_404` d'un portail
+            // captif pendant le rafraîchissement) n'est jamais prise pour une réponse de
+            // la RPC elle-même (« fonction absente », SosDelivery.rpcMissing).
+            is Token.Error -> return@withContext GetResult.Error("auth_${t.code}")
         }
         for (attempt in 1..2) {
             val resp = rpcRequest(name, args, token)

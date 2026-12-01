@@ -91,7 +91,7 @@ ré-enregistrement au boot (`RECEIVE_BOOT_COMPLETED`).
 
 | # | Fonction | 6a | 12a | Prio | API / Moyen Android | Garde-fou |
 |---|----------|----|----|------|---------------------|-----------|
-| E1 | **Bouton SOS / panique** déclenché **par l'enfant** | ✓ | ✓ | must | Foreground service one-shot (position HP) → FCM high priority → parents | Déclenché par l'enfant = transparent par nature |
+| E1 | **Bouton SOS / panique** déclenché **par l'enfant** | ✓ | ✓ | must | Foreground service one-shot (position HP) → `sos_events` → notification Web Push aux parents (LOT 14, [`17`](17-ALERTES-PARENT.md)) | Déclenché par l'enfant = transparent par nature |
 | E2 | **Diffusion de localisation en direct** pendant un SOS | ✓ | ✓ | must | Realtime Broadcast de positions | Durée bornée à l'épisode |
 | E3 | **Contacts d'urgence (ICE)** + fiche médicale | ✓ | ✓ | should | Données famille | Données santé = sensibles (chiffrement) |
 | E4 | **SOS silencieux / discret** (sans alerter l'entourage) | — | opt | should | UI discrète côté enfant | Pour l'ado en situation de danger |

@@ -54,11 +54,14 @@ class GeofenceManager(private val context: Context) {
 
     /**
      * Désenrôlement (LOT 12b) : retire INCONDITIONNELLEMENT toutes nos geofences et
-     * vide le cache local (idempotent, sans appel réseau).
+     * vide le cache local (idempotent, sans appel réseau). Seul appel de la
+     * localisation par le démontage (Unenrollment) : la mémoire locale du suivi SOS
+     * (LOT 14, SosFollowStore) y est vidée aussi — rien de l'ancien enfant ne subsiste.
      */
     suspend fun removeAll() = withContext(Dispatchers.IO) {
         // Borné : le démontage ne doit jamais rester bloqué sur Play services.
         runCatching { Tasks.await(client.removeGeofences(pendingIntent()), AWAIT_S, TimeUnit.SECONDS) }
+        runCatching { SosFollowStore(context).clear() }
         names.edit().clear().commit()
     }
 
