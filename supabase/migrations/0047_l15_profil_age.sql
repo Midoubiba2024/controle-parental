@@ -110,6 +110,11 @@ create table if not exists public.child_notices (
   unique (child_id, kind, dedupe_key)
 );
 create index if not exists idx_child_notices_family on public.child_notices (family_id, created_at desc);
+-- Liste des types tenue à jour même si la table existait déjà (rejeu de la migration).
+alter table public.child_notices drop constraint if exists child_notices_kind_check;
+alter table public.child_notices add constraint child_notices_kind_check
+  check (kind in ('profile_changed', 'age_15', 'majority_soon', 'majority_reached',
+                  'location_review', 'settings_reconciled'));
 create index if not exists idx_child_notices_dismissed_by on public.child_notices (dismissed_by);
 
 comment on table public.child_notices is

@@ -56,7 +56,9 @@ export function ConsentsCard({ child }: { child: Child }) {
               <span className={`badge ${c.granted ? "sage" : "sand"}`}>{state(c)}</span>
               <span style={{ flex: "1 1 200px", minWidth: 0 }}>
                 <span style={{ fontWeight: 600 }}>{purpose(c.purpose)}</span>
-                <span className="small muted" style={{ display: "block" }}>{t("views.privacy.consents.meta", { who: who(c), origin: origin(c), version: version(c.version) })}</span>
+                <span className="small muted" style={{ display: "block" }}>{c.version === "legacy"
+                  ? t("views.privacy.consents.metaLegacy", { who: who(c), origin: origin(c) })
+                  : t("views.privacy.consents.meta", { who: who(c), origin: origin(c), version: version(c.version) })}</span>
               </span>
               <time className="small muted" dateTime={c.created_at}>{fmtDateTime(c.created_at)}</time>
             </li>

@@ -1242,8 +1242,10 @@ const fr = {
           answer: "réponse depuis son appareil",
           activation: "activation d’une fonction",
           deactivation: "coupure d’une fonction",
-          legacy: "réglage antérieur au 1er décembre 2026",
+          legacy: "réglage antérieur aux accords datés",
         },
+        // Accord repris d'un réglage antérieur (version « legacy ») : aucun texte n'a été montré.
+        metaLegacy: "{who} · {origin} · aucun texte daté",
         purposes: {
           parental_authority: "Exercice de l’autorité parentale",
           child_informed: "Enfant informé de la supervision",
@@ -1486,6 +1488,8 @@ const fr = {
         locationHint: "Vous pourrez demander « où es-tu ? ». Votre enfant sait que c’est possible : son écran « Mes données » l’indique (la demande elle-même ne s’affiche pas sur le moment). Désactivé si vous ne cochez pas.",
         zonesLabel: "Être prévenu des arrivées dans une zone",
         zonesHint: "Par exemple « bien arrivé à l’école ». Les zones se créent ensuite dans la page Sécurité / SOS.",
+        // Jeune enfant : le journal complet des sites et le bien-être ne sont pas proposés.
+        notHereYoung: "Le suivi régulier de la position ne s’active pas ici, mais dans sa page : l’activer y inscrit votre accord (daté, visible dans Confidentialité) et l’enfant le voit dans « Mes données ». Le journal de tous les sites visités et l’analyse de bien-être ne sont pas proposés avant 11 ans.",
         notHere: "Le suivi régulier de la position, le journal de tous les sites visités et l’analyse de bien-être ne s’activent pas ici, mais dans leur page. Les activer y inscrit votre accord (daté, visible dans Confidentialité) et l’enfant le voit dans « Mes données ».",
         create: "Créer le profil",
         birthIssue: {
@@ -1514,7 +1518,7 @@ const fr = {
         locationReviewHint: "Pour un nouvel enfant, le partage de position est désormais désactivé au départ. Pour {name}, rien n’a changé : la position reste disponible à la demande, avec les alertes de zones. Vérifiez que ce choix vous convient.",
         // Réglages sensibles activés avant le LOT 15 et non proposés à cet âge (0052).
         settingsReconciled: "Réglages de {name} mis en cohérence avec son âge",
-        settingsReconciledHint: "Le journal de tous les sites visités ou l’analyse de bien-être, activés avant le 1er décembre 2026, ne sont pas proposés à cet âge (ou après la fin de la supervision) : ils ont été coupés, et c’est inscrit au journal. Rien d’autre n’a changé.",
+        settingsReconciledHint: "Le journal de tous les sites visités ou l’analyse de bien-être, activés avant la mise en place des accords datés, ne sont pas proposés à cet âge (ou après la fin de la supervision) : ils ont été coupés, et c’est inscrit au journal. Rien d’autre n’a changé.",
         other: "Une note concerne {name}",
         seeLocation: "Vérifier le réglage de position",
       },
@@ -1861,7 +1865,7 @@ const fr = {
       },
       s2: {
         title: "2. Ce que le service enregistre sur l’enfant",
-        body: "Surtout des informations générales et des totaux. Seule exception : les messages écrits dans l’application entre les parents et l’enfant sont gardés en entier, pour que chacun puisse les relire.\n\n• Le profil : prénom, date de naissance, tranche d’âge.\n• Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.\n• La liste des applications installées, avec leur date d’installation.\n• L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives.\n• Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code, qui ne l’affiche pas (un numéro déjà connu peut toutefois être reconnu) ; ni nom de contact, ni contenu.\n• La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant le 1er décembre 2026, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.\n• Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.\n• Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).\n• L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.\n• Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.\n• Les règles choisies par les parents, les accords enregistrés et le journal des actions.",
+        body: "Surtout des informations générales et des totaux. Seule exception : les messages écrits dans l’application entre les parents et l’enfant sont gardés en entier, pour que chacun puisse les relire.\n\n• Le profil : prénom, date de naissance, tranche d’âge.\n• Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.\n• La liste des applications installées, avec leur date d’installation.\n• L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives.\n• Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code, qui ne l’affiche pas (un numéro déjà connu peut toutefois être reconnu) ; ni nom de contact, ni contenu.\n• La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant cette version du service, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.\n• Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.\n• Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).\n• L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.\n• Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.\n• Les règles choisies par les parents, les accords enregistrés et le journal des actions.",
       },
       s3: {
         title: "3. Ce que le service n’enregistre jamais",

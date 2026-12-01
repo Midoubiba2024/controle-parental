@@ -72,8 +72,9 @@ function MfaBlock() {
   }, []);
   useEffect(() => { void reload(); }, [reload]);
 
-  // Désactiver exige un NOUVEAU code (comme une suppression) : une session laissée
-  // ouverte ne suffit pas à retirer la protection.
+  // La console demande un NOUVEAU code avant de désactiver (comme une suppression).
+  // Supabase Auth, lui, n'exige qu'une session aal2 : un retrait fait hors de la
+  // console est retracé au chargement suivant (App → recordMfaChange).
   const offReauth = useReauth();
   async function turnOff() {
     if (!mfa?.factorId || !offReauth.ready) return;
@@ -192,6 +193,7 @@ function PasswordBlock({ email }: { email: string | null }) {
     const r = await changePassword(pw, codeSent ? nonce.trim() : undefined);
     setBusy(false);
     if (r.needsCode) { setCodeSent(true); setInfo(t("views.settings.account.password.codeSent", { email: email ?? "" })); return; }
+    if (r.codeInvalid) { setCodeSent(false); setNonce(""); }
     if (r.error) { setErr(r.error); return; }
     setPw(""); setConfirm(""); setNonce(""); setCodeSent(false); setInfo(t("views.settings.account.password.done"));
   }

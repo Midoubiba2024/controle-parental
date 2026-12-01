@@ -91,9 +91,10 @@ end $$;
 --    sauvegarde de la page Filtrage échouerait avec un message incompréhensible.
 --      * jeune enfant ou supervision terminée : journal complet et analyse
 --        coupés, tracé (audit système + retrait d'accord), note au parent ;
---      * préado / ado : fonction sensible laissée active SANS accord inscrit →
---        accord « legacy » (granted, auteur inconnu) pour que le registre dise
---        vrai, sans rien changer au réglage.
+--      * toute fonction sensible active SANS accord inscrit → accord « legacy »
+--        (granted, auteur et texte inconnus : version 'legacy') pour que le
+--        registre dise vrai ; réglages inchangés hors des cas ci-dessus.
+--    Tranche d'âge EFFECTIVE (d'après la date de naissance), 18 ans = terminé.
 --    Rejouer la migration ne refait rien (marqueur app.lot15_markers).
 create or replace function app.reconcile_sensitive_settings()
 returns jsonb
@@ -107,7 +108,13 @@ declare
   v_n      integer;
 begin
   for r in
-    select c.id, c.family_id, c.age_profile::text as profile, c.supervision_ended_at is not null as ended,
+    select c.id, c.family_id,
+           -- Tranche EFFECTIVE d'après la date de naissance : la tranche stockée
+           -- n'est recalculée qu'à la première passe quotidienne.
+           case when c.birth_date is null then c.age_profile::text
+                else app.age_profile_for(c.birth_date)::text end as profile,
+           c.supervision_ended_at is not null
+             or (c.birth_date is not null and app.age_years(c.birth_date) >= 18) as ended,
            coalesce(fp.log_allowed, false) as log_on, coalesce(ss.analysis_enabled, false) as wb_on,
            coalesce(ls.enabled, false) and ls.mode::text = 'periodic' as periodic_on
     from public.children c
@@ -115,6 +122,19 @@ begin
     left join public.safety_settings ss on ss.child_id = c.id
     left join public.location_settings ls on ls.child_id = c.id
   loop
+    -- Registre : toute fonction sensible active SANS accord inscrit reçoit un
+    -- accord « legacy » (réglage antérieur, auteur et texte inconnus), y compris
+    -- celle qui va être coupée juste après (sinon un « retrait » sans accord).
+    -- Le suivi régulier de la position est permis à tout âge.
+    insert into public.consents (family_id, child_id, purpose, basis, granted, granted_by, version, source)
+    select r.family_id, r.id, p.purpose, 'parental_authority', true, null, 'legacy', 'legacy'
+    from (values ('full_web_history', r.log_on), ('wellbeing_analysis', r.wb_on),
+                 ('location_tracking', r.periodic_on and not r.ended)) p(purpose, active)
+    where p.active
+      and not exists (select 1 from public.consents k where k.child_id = r.id and k.purpose = p.purpose);
+    get diagnostics v_n = row_count;
+    v_legacy := v_legacy + v_n;
+
     if r.profile = 'young_child' or r.ended then
       v_fields := array[]::text[];
       if r.log_on then
@@ -133,14 +153,6 @@ begin
         values (r.family_id, r.id, 'settings_reconciled', 'lot15', jsonb_build_object('fields', to_jsonb(v_fields)))
         on conflict (child_id, kind, dedupe_key) do nothing;
       end if;
-    else
-      insert into public.consents (family_id, child_id, purpose, basis, granted, granted_by, version, source)
-      select r.family_id, r.id, p.purpose, 'parental_authority', true, null, app.legal_version(), 'legacy'
-      from (values ('full_web_history', r.log_on), ('wellbeing_analysis', r.wb_on), ('location_tracking', r.periodic_on)) p(purpose, active)
-      where p.active
-        and not exists (select 1 from public.consents k where k.child_id = r.id and k.purpose = p.purpose);
-      get diagnostics v_n = row_count;
-      v_legacy := v_legacy + v_n;
     end if;
   end loop;
   return jsonb_build_object('children_reconciled', v_off, 'legacy_consents', v_legacy);

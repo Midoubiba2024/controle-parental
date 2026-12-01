@@ -312,6 +312,16 @@ revoke execute on function app.audit_account(text, jsonb) from public, anon, aut
 -- déclaration du client) et n'écrit que s'il a changé depuis la dernière trace
 -- (account.mfa_enabled / account.mfa_disabled ; un code de secours utilisé
 -- compte comme une désactivation). Renvoie { logged, mfa_enabled }.
+-- Dernier état CONNU, par compte (indépendant des familles : la double
+-- authentification peut être activée avant d'en avoir une).
+create table if not exists app.account_mfa_state (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  enabled     boolean not null,
+  changed_at  timestamptz not null default now()
+);
+alter table app.account_mfa_state enable row level security;
+revoke all on table app.account_mfa_state from public, anon, authenticated;
+
 create or replace function public.account_mfa_changed()
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -319,22 +329,24 @@ as $$
 declare
   v_uid    uuid := app.assert_adult();
   v_on     boolean := app.has_verified_mfa(v_uid);
-  v_action text := case when v_on then 'account.mfa_enabled' else 'account.mfa_disabled' end;
-  v_last   text;
+  v_known  boolean;
+  v_fams   integer;
 begin
-  select case when a.action = 'account.mfa_recovery_used' then 'account.mfa_disabled' else a.action end
-    into v_last
-  from public.audit_log a
-  where a.actor_id = v_uid
-    and a.action in ('account.mfa_enabled', 'account.mfa_disabled', 'account.mfa_recovery_used')
-  order by a.created_at desc, a.id desc
-  limit 1;
-  -- Jamais activée et toujours inactive : rien à tracer.
-  if (v_last is null and not v_on) or v_last = v_action then
+  select s.enabled into v_known from app.account_mfa_state s where s.user_id = v_uid for update;
+  -- Inchangé, ou jamais activée et toujours inactive : rien à tracer.
+  if v_known is not distinct from v_on or (v_known is null and not v_on) then
+    if v_known is null then
+      insert into app.account_mfa_state (user_id, enabled) values (v_uid, v_on) on conflict (user_id) do nothing;
+    end if;
     return jsonb_build_object('logged', false, 'mfa_enabled', v_on);
   end if;
-  perform app.audit_account(v_action);
-  return jsonb_build_object('logged', true, 'mfa_enabled', v_on);
+  insert into app.account_mfa_state (user_id, enabled, changed_at) values (v_uid, v_on, now())
+  on conflict (user_id) do update set enabled = excluded.enabled, changed_at = excluded.changed_at;
+  perform app.audit_account(case when v_on then 'account.mfa_enabled' else 'account.mfa_disabled' end);
+  select count(*) into v_fams from public.memberships m
+  where m.user_id = v_uid and m.role in ('owner', 'parent', 'guardian');
+  -- `logged` : une trace a été écrite (il faut au moins une famille pour cela).
+  return jsonb_build_object('logged', v_fams > 0, 'mfa_enabled', v_on);
 end;
 $$;
 revoke execute on function public.account_mfa_changed() from public, anon;
@@ -502,6 +514,8 @@ begin
   -- Journal AVANT le retrait (l'appelant est encore membre ; l'entrée reste).
   perform app.audit_account('account.mfa_recovery_used');
   delete from auth.mfa_factors f where f.user_id = v_uid;
+  -- La trace « code de secours utilisé » vaut désactivation (pas de doublon ensuite).
+  update app.account_mfa_state set enabled = false, changed_at = now() where user_id = v_uid;
   delete from app.mfa_recovery_codes c where c.user_id = v_uid;
   insert into app.mfa_recovery_attempts (user_id, succeeded) values (v_uid, true);
   return jsonb_build_object('recovered', true);

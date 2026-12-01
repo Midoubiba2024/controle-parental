@@ -146,9 +146,11 @@ export async function updatePassword(password: string): Promise<string | null> {
  * (`auth.reauthenticate()`), puis on renvoie le mot de passe AVEC ce code
  * (`nonce`). Vérifier un code TOTP ne suffit pas (il ne rajeunit pas la connexion).
  */
-export async function changePassword(password: string, nonce?: string): Promise<{ error: string | null; needsCode?: boolean }> {
+export async function changePassword(password: string, nonce?: string): Promise<{ error: string | null; needsCode?: boolean; codeInvalid?: boolean }> {
   const { error } = await supabase.auth.updateUser(nonce ? { password, nonce } : { password });
   if (!error) return { error: null };
+  // Code faux ou expiré : le prochain envoi en redemandera un (pas de blocage).
+  if ((error as { code?: string }).code === "reauthentication_not_valid") return { error: errorMessage(error), codeInvalid: true };
   if ((error as { code?: string }).code === "reauthentication_needed" && !nonce) {
     const sent = await supabase.auth.reauthenticate();
     if (sent.error) return { error: errorMessage(sent.error) };

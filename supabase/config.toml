@@ -35,7 +35,8 @@ verify_enabled = true
 # enable_confirmations = false ICI (Supabase local, sans SMTP : on doit pouvoir se
 # connecter juste après l'inscription). Sur le projet HÉBERGÉ, la confirmation
 # d'adresse est ACTIVÉE (SETUP.md, LOT 15 étape b) : une invitation de second
-# parent exige un e-mail confirmé.
+# parent exige un e-mail confirmé. NE PAS pousser ce fichier vers le projet hébergé
+# (`supabase config push`) sans remettre enable_confirmations = true.
 [auth.email]
 enable_signup = true
 enable_confirmations = false

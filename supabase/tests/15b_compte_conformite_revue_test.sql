@@ -380,6 +380,21 @@ select t.act3(:'W1', false, 'aal2'); set role authenticated;
 select t.ok((public.create_family('FAMILLE W1'))->>'id' is not null, 'W14 au niveau aal2 : création permise');
 reset role;
 
+-- W8 (relecture) — Activée AVANT d'avoir une famille, puis désactivée : tracée.
+\set W4b 'ffffffff-0000-0000-0000-000000000024'
+insert into auth.users (id, email, is_anonymous) values (:'W4b', 'w4b@exemple.fr', false);
+insert into auth.mfa_factors (user_id, status) values (:'W4b', 'verified');
+select t.act3(:'W4b', false, 'aal2'); set role authenticated;
+select t.ok((public.account_mfa_changed())->>'logged' = 'false', 'W8 activation sans famille : état retenu, rien d''écrit (pas de famille)');
+select (public.create_family('FAMILLE W4b'))->>'id' as fw4b \gset
+reset role;
+delete from auth.mfa_factors where user_id = :'W4b';
+select t.act3(:'W4b', false, 'aal1'); set role authenticated;
+select t.ok((public.account_mfa_changed())->>'logged' = 'true', 'W8 désactivation ensuite : tracée (l''état d''avant la famille est connu)');
+reset role;
+select t.ok(exists (select 1 from public.audit_log where family_id = :'fw4b' and action = 'account.mfa_disabled' and actor_id = :'W4b'),
+            'W8 … dans le journal de la famille créée entre-temps');
+
 -- W8 — Activation / désactivation de la double authentification tracées (état réel lu).
 select t.act3(:'W2', false, 'aal1'); set role authenticated;
 select (public.create_family('FAMILLE W2'))->>'id' as fw2 \gset
@@ -412,6 +427,22 @@ insert into public.safety_settings (family_id, child_id, analysis_enabled) value
   on conflict (child_id) do update set analysis_enabled = true;
 alter table public.filter_policy enable trigger user;
 alter table public.safety_settings enable trigger user;
+-- Jeune enfant en suivi régulier de la position (permis à tout âge), sans accord.
+alter table public.location_settings disable trigger user;
+update public.location_settings set enabled = true, mode = 'periodic' where child_id = :'jy';
+alter table public.location_settings enable trigger user;
+delete from public.consents where child_id = :'jy' and purpose = 'location_tracking';
+-- Enfant de 13 ans dont la tranche STOCKÉE est restée « jeune enfant » (recalcul
+-- à la première passe quotidienne seulement), journal complet actif.
+select t.act3(:'W3', false, 'aal1'); set role authenticated;
+select (public.child_create(:'fw3', 'Ugo', (current_date - interval '13 years')::date, :'ATT'::jsonb))->>'id' as ju \gset
+reset role;
+alter table public.children disable trigger user;
+update public.children set age_profile = 'young_child' where id = :'ju';
+alter table public.children enable trigger user;
+alter table public.filter_policy disable trigger user;
+update public.filter_policy set log_allowed = true where child_id = :'ju';
+alter table public.filter_policy enable trigger user;
 select t.ok(not exists (select 1 from public.consents where child_id = :'jt' and purpose in ('full_web_history', 'wellbeing_analysis')),
             'W5 (avant) ado avec fonctions sensibles actives sans accord inscrit');
 delete from app.lot15_markers where name = 'sensitive_reconcile';
@@ -425,12 +456,22 @@ select t.ok(exists (select 1 from public.audit_log where action = 'child.sensiti
             and exists (select 1 from public.consents where child_id = :'jy' and purpose = 'full_web_history' and not granted),
             'W5 … tracé au journal, retrait d''accord inscrit, note au parent');
 select t.ok((select count(*) = 2 from public.consents where child_id = :'jt' and source = 'legacy' and granted
-               and purpose in ('full_web_history', 'wellbeing_analysis'))
+               and version = 'legacy' and purpose in ('full_web_history', 'wellbeing_analysis'))
             and (select log_allowed from public.filter_policy where child_id = :'jt'),
-            'W5 ado : réglages inchangés, accords « legacy » inscrits pour que le registre dise vrai');
+            'W5 ado : réglages inchangés, accords « legacy » (version « legacy ») inscrits pour que le registre dise vrai');
+select t.ok(exists (select 1 from public.consents where child_id = :'jy' and purpose = 'location_tracking' and source = 'legacy' and granted)
+            and (select mode = 'periodic' from public.location_settings where child_id = :'jy'),
+            'W5 jeune enfant en suivi régulier : accord « legacy » inscrit, réglage inchangé');
+select t.ok((select array_agg(granted order by created_at, id) = array[true, false] from public.consents
+             where child_id = :'jy' and purpose = 'full_web_history'),
+            'W5 coupure : un accord « legacy » PUIS le retrait (jamais un retrait sans accord)');
+select t.ok((select log_allowed from public.filter_policy where child_id = :'ju')
+            and not exists (select 1 from public.child_notices where child_id = :'ju' and kind = 'settings_reconciled'),
+            'W5 13 ans avec tranche stockée périmée : rien n''est coupé (tranche effective d''après la date de naissance)');
 select app.reconcile_sensitive_settings() \g /dev/null
 select t.ok((select count(*) = 1 from public.child_notices where child_id = :'jy' and kind = 'settings_reconciled')
-            and (select count(*) = 2 from public.consents where child_id = :'jt' and source = 'legacy'),
+            and (select count(*) = 2 from public.consents where child_id = :'jt' and source = 'legacy')
+            and (select count(*) = 3 from public.consents where child_id = :'jy' and source = 'legacy'),
             'W5 la mise en cohérence est sans doublon si on la relance');
 alter table public.filter_policy disable trigger user;
 update public.filter_policy set log_allowed = true where child_id = :'jy';
@@ -479,3 +520,12 @@ reset role;
 -- Les aides de test restent actives pour les fichiers suivants (autre session).
 select t.ok((select count(*) = 2 from pg_trigger where tgname in ('trg_t_auto_attest', 'a_t_auto_birth') and tgenabled = 'O'),
             'W3 déclencheurs de test du LOT 12 toujours présents et actifs pour les tests des autres lots');
+
+-- Rejeu de 0047 sur une base qui avait l'ANCIENNE liste de types de notes : la
+-- contrainte est mise à jour (sinon 0052 échouerait en écrivant settings_reconciled).
+alter table public.child_notices drop constraint child_notices_kind_check;
+alter table public.child_notices add constraint child_notices_kind_check
+  check (kind in ('profile_changed', 'age_15', 'majority_soon', 'majority_reached', 'location_review')) not valid;
+\ir ../migrations/0047_l15_profil_age.sql
+select t.ok(pg_get_constraintdef((select oid from pg_constraint where conname = 'child_notices_kind_check')) like '%settings_reconciled%',
+            'Rejeu de 0047 : la liste des types de notes est mise à jour');

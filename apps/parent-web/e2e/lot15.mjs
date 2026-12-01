@@ -283,6 +283,7 @@ const LOT15_TABLES = {
     { id: "cs1", family_id: FAM, child_id: CHILD, purpose: "parental_authority", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
     { id: "cs2", family_id: FAM, child_id: CHILD, purpose: "child_informed", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
     { id: "cs3", family_id: FAM, child_id: CHILD, purpose: "supervision", basis: "child_assent", granted: true, granted_by: "x", version: "2026-12-01", source: "rpc", created_at: new Date(Date.now() - 8e7).toISOString() },
+    { id: "cs4", family_id: FAM, child_id: CHILD, purpose: "location_tracking", basis: "parental_authority", granted: true, granted_by: null, version: "legacy", source: "legacy", created_at: new Date(Date.now() - 9e7).toISOString() },
   ],
   child_notices: [
     { id: "n1", family_id: FAM, child_id: CHILD, kind: "profile_changed", dedupe_key: "preteen", payload: { from: "young_child", to: "preteen" }, created_at: new Date().toISOString(), dismissed_at: null },
@@ -536,6 +537,7 @@ try {
     await page.getByRole("heading", { name: "Compte et sécurité" }).waitFor();
     const block = page.getByTestId("mfa-block");
     await block.getByText("Activée").waitFor();
+    expect(calls(st, "account_mfa_changed").length >= 1, "au chargement, l'état de la double authentification est retracé (changements faits hors console)");
     expect(await block.getByText("6 codes de secours restants.").isVisible(), "codes de secours restants affichés");
     await block.getByRole("button", { name: "Créer de nouveaux codes de secours" }).click();
     expect(await block.getByText("Les anciens codes ne fonctionneront plus.").first().isVisible()
@@ -553,6 +555,13 @@ try {
     await page.getByLabel("Code reçu par e-mail").waitFor();
     expect(calls(st, "update_user_refused").length === 1 && calls(st, "reauthenticate").length === 1,
       "mot de passe refusé (reauthentication_needed) : code envoyé par e-mail");
+    // Code faux : message, puis le clic suivant redemande un code (pas de blocage).
+    await page.getByLabel("Code reçu par e-mail").fill("000000");
+    await page.getByRole("button", { name: "Changer le mot de passe" }).click();
+    await page.getByRole("alert").filter({ hasText: "incorrect ou a expiré" }).waitFor();
+    await page.getByRole("button", { name: "Changer le mot de passe" }).click();
+    await page.getByLabel("Code reçu par e-mail").waitFor();
+    expect(calls(st, "reauthenticate").length === 2, "code faux ou expiré : un nouveau code est envoyé au clic suivant");
     await page.getByLabel("Code reçu par e-mail").fill("246810");
     await page.getByRole("button", { name: "Changer le mot de passe" }).click();
     await page.getByRole("status").filter({ hasText: "Mot de passe modifié." }).waitFor();
@@ -799,6 +808,8 @@ try {
     expect(await consents.getByText("Supervision (réponse de l’enfant)").isVisible(), "accord de l'enfant affiché");
     expect(await consents.getByText("Enfant (assentiment) · réponse depuis son appareil · texte du 1 décembre 2026").isVisible(), "auteur, origine et version affichés");
     expect(await consents.getByText("Parent · attestation · texte du 1 décembre 2026").first().isVisible(), "attestation du parent : origine affichée");
+    expect(await consents.getByText("Automatique · réglage antérieur aux accords datés · aucun texte daté").isVisible(),
+      "accord repris d'un réglage antérieur : jamais présenté comme un accord sur un texte daté");
     const dr = page.getByTestId("data-requests");
     expect(await dr.getByText("Son message : « Je voudrais voir mes données »").isVisible(), "demande de l'enfant affichée");
     await dr.getByRole("button", { name: "Refuser…" }).click();

@@ -13,7 +13,7 @@ import { MfaOffer } from "./components/auth/MfaOffer";
 import { ResetPassword } from "./components/auth/ResetPassword";
 import { useI18n } from "./i18n";
 import { useAccountAppearanceSync } from "./lib/appearanceSync";
-import { loadMfaState, markMfaOfferSeen, mfaOfferSeen, type MfaState } from "./lib/account";
+import { loadMfaState, markMfaOfferSeen, mfaOfferSeen, recordMfaChange, type MfaState } from "./lib/account";
 
 /* =============================================================================
    Enchaînement de la console (LOT 15) :
@@ -107,6 +107,15 @@ export function App() {
     void loadMfaState().then((s) => { if (active) setMfa(keep(s)); });
     return () => { active = false; };
   }, [userId, token]);
+  // Changement de double authentification fait HORS de la console (outils de
+  // développement, autre client) : retracé au journal au chargement suivant. Le
+  // serveur lit l'état réel et n'écrit rien s'il n'a pas changé.
+  const traced = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userId || !mfa || mfa.needsChallenge || traced.current === userId) return;
+    traced.current = userId;
+    void recordMfaChange();
+  }, [userId, mfa]);
   const mustEnroll = !!mfa && mfa.required && !mfa.enabled;
   useEffect(() => { if (mustEnroll) setEnrolling(true); }, [mustEnroll]);
   const metadata = session?.user.user_metadata;

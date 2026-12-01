@@ -173,7 +173,7 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
             setup.location === "on_demand", (v) => setSetup((s) => ({ ...s, location: v ? "on_demand" : "off" })))}
           {check("wiz-zones", t("views.family.wizard.zonesLabel"), t("views.family.wizard.zonesHint"),
             setup.geofence_alerts, (v) => setSetup((s) => ({ ...s, geofence_alerts: v })))}
-          <p className="note" style={{ margin: 0 }}>{t("views.family.wizard.notHere")}</p>
+          <p className="note" style={{ margin: 0 }}>{t(profile === "young_child" ? "views.family.wizard.notHereYoung" : "views.family.wizard.notHere")}</p>
         </fieldset>
       )}
 
