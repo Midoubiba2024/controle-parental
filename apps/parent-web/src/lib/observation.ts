@@ -29,6 +29,10 @@ export interface ObservationData {
   loading: boolean;
   refreshing: boolean;
   error: string | null;
+  // Heure (ms) à laquelle les APPAREILS ont été lus avec succès (début de la
+  // requête) ; null = pas encore lus. Le silence d'un téléphone se mesure à cette
+  // heure-là, jamais à l'horloge de la page qui avance (lib/commands.ts deviceSignal).
+  fetchedAt: number | null;
   reload: () => void;
 }
 
@@ -51,6 +55,7 @@ export function useObservation(childId: string | null): ObservationData {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
 
   const reload = useCallback(() => setReloadToken((t) => t + 1), []);
   const loadedFor = useRef<string | null>(null);
@@ -65,13 +70,15 @@ export function useObservation(childId: string | null): ObservationData {
     // Un simple rechargement du même enfant garde l'affichage en place.
     const firstLoad = childId !== loadedFor.current;
     if (firstLoad) {
-      setUsage([]); setInventory([]); setStatus([]); setComms([]); setDevices([]);
+      setUsage([]); setInventory([]); setStatus([]); setComms([]); setDevices([]); setFetchedAt(null);
       loadedFor.current = childId;
     }
     if (!childId) { setLoading(false); setRefreshing(false); return; }
     if (firstLoad) setLoading(true); else setRefreshing(true);
     setError(null);
     const since = dayKey(USAGE_WINDOW_DAYS);
+    // Début de la requête : les lignes lues sont au moins aussi récentes que cet instant.
+    const startedAt = Date.now();
 
     void (async () => {
       const [u, inv, st, cm, dv] = await Promise.all([
@@ -100,7 +107,7 @@ export function useObservation(childId: string | null): ObservationData {
       if (!inv.error) setInventory(inv.data as AppInventory[]);
       if (!st.error) setStatus(latestStatusPerDevice(st.data as DeviceStatus[]));
       if (!cm.error) setComms(cm.data as CommEvent[]);
-      if (!dv.error) setDevices(dv.data as Device[]);
+      if (!dv.error) { setDevices(dv.data as Device[]); setFetchedAt(startedAt); }
       setLoading(false);
       setRefreshing(false);
     })();
@@ -108,7 +115,7 @@ export function useObservation(childId: string | null): ObservationData {
     return () => { active = false; };
   }, [childId, reloadToken]);
 
-  return { usage, inventory, status, comms, devices, anchorDay, loading, refreshing, error, reload };
+  return { usage, inventory, status, comms, devices, anchorDay, loading, refreshing, error, fetchedAt, reload };
 }
 
 /* --------------------------- Agrégations pures --------------------------- */

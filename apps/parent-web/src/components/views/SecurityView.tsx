@@ -3,10 +3,11 @@ import {
   useLocation, saveGeofence, deleteGeofence, saveLocationSettings, saveGeofenceAlerts,
   ackSos, resolveSos, acknowledgeAlert, GEOFENCE_TYPE_LABEL, geofenceColor,
 } from "../../lib/location";
-import { fmtAgo, fmtDateTime } from "../../lib/format";
+import { fmtAgo, fmtDateTime, fmtDuration } from "../../lib/format";
+import { isSosFixOf, sosPositionState } from "../../lib/commands";
 import type { CSSProperties } from "react";
 import { BatteryLow, Check, House, LifeBuoy, MapPin, Plus, School, Siren, Trash2 } from "lucide-react";
-import { EmptyState, ViewSkeleton } from "../Ui";
+import { EmptyState, ViewSkeleton, useClockTick } from "../Ui";
 import { ic } from "../icons";
 import { Trans, useI18n, t as tr } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
@@ -84,10 +85,15 @@ function SosBanner({ sos, loc, run }: {
   run: (fn: () => Promise<{ error: string | null }>) => void;
 }) {
   const { t } = useI18n();
-  // Positions diffusées pendant CET épisode (source sos, après son démarrage).
+  // L'heure avance (« aucune position depuis … ») même sans nouvelle donnée.
+  useClockTick(15_000, true);
+  // Positions diffusées pendant CET épisode (source sos, même appareil, après son démarrage).
   const liveFixes = loc.fixes
-    .filter((f) => f.source === "sos" && f.captured_at >= sos.started_at)
+    .filter((f) => isSosFixOf(sos, f))
     .slice().sort((a, b) => a.captured_at.localeCompare(b.captured_at));
+  // Plus aucune position depuis 2 min (ou diffusion terminée) : on le dit, au lieu
+  // d'annoncer une « diffusion en direct ».
+  const pos = sosPositionState(sos, loc.fixes, Date.now());
   // Vraie position SOS si disponible ; sinon on affiche, EN NEUTRE, la dernière
   // position connue AVANT le SOS (ne jamais la faire passer pour une position SOS).
   const liveHead = liveFixes[liveFixes.length - 1] ?? null;
@@ -128,7 +134,7 @@ function SosBanner({ sos, loc, run }: {
           <div className="map-frame"><MapCanvas markers={markers} path={path} height={300} /></div>
           <p className="muted small" style={{ marginBottom: 0 }}>
             {isLive
-              ? t(loc.live ? "views.security.banner.liveCaptionStreaming" : "views.security.banner.liveCaption",
+              ? t(loc.live && pos.state === "receiving" ? "views.security.banner.liveCaptionStreaming" : "views.security.banner.liveCaption",
                 { ago: fmtAgo(head.captured_at), accuracy: Math.round(head.accuracy_m ?? 0) })
               : t("views.security.banner.noSosPositionCaption",
                 { ago: fmtAgo(head.captured_at), accuracy: Math.round(head.accuracy_m ?? 0) })}
@@ -136,6 +142,14 @@ function SosBanner({ sos, loc, run }: {
         </div>
       ) : (
         <p className="muted small" style={{ marginBottom: 0 }}>{t("views.security.banner.waitingFirstPosition")}</p>
+      )}
+      {pos.state === "silent" && (
+        <p className="msg error" style={{ marginBottom: 0 }}>
+          {t("views.location.sos.silent", { duration: fmtDuration(pos.silentMs) })}
+        </p>
+      )}
+      {pos.state === "window_over" && (
+        <p className="muted small" style={{ marginBottom: 0 }}>{t("views.location.sos.windowOver")}</p>
       )}
     </div>
   );

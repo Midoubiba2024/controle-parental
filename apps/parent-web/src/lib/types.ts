@@ -87,11 +87,16 @@ export interface DeviceStatus {
   supervision_state?: "active" | "stopped" | "start_refused" | "timed_out" | null;
   perm_device_admin?: boolean | null;
   battery_unrestricted?: boolean | null;
+  // Tour 1 (migration 0034) — l'app est RÉELLEMENT propriétaire de l'appareil
+  // (mode Renforcé actif). null/absent = ancien client : inconnu.
+  is_device_owner?: boolean | null;
   captured_at: string;
   // Calculés par latestStatusPerDevice (lib/commands.ts) : date de la ligne la plus
-  // récente (même réduite) et « aucun relevé complet connu ».
+  // récente (même réduite), « aucun relevé complet connu » et administrateur de
+  // l'appareil RETIRÉ (passé de oui à non).
   signal_at?: string;
   reduced?: boolean;
+  device_admin_removed?: boolean;
 }
 
 export type CommDirection = "incoming" | "outgoing" | "missed" | "rejected" | "blocked";

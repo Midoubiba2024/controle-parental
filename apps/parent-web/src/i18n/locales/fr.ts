@@ -74,6 +74,9 @@ const fr = {
     familyBadgeTitle: "Famille",
     // Pastille d'état : {name} = prénom, {ago} = temps relatif (« il y a 5 min »).
     deviceFreshness: "Appareil de {name} · relevé {ago}",
+    // Seule une ligne d'état RÉDUITE existe (aucun relevé complet) : jamais présentée
+    // comme un relevé, jamais en vert.
+    deviceSignalOnly: "Appareil de {name} · aucun relevé, dernier signal {ago}",
     // Ligne au-dessus des commandes : {date} = date du jour en toutes lettres.
     headerDate: "{date}",
     // Profil de l’enfant à la suite de la date (masqué sur petit écran ; repris, pour
@@ -325,7 +328,9 @@ const fr = {
       perm_overlay: "Écran de pause (superposition)",
       perm_notifications: "Notifications",
       perm_location: "Localisation",
-      supervision_stopped: "Supervision arrêtée (l’enfant doit rouvrir l’application)",
+      // Signalé seulement quand l'autorisation était ACTIVE puis a été retirée.
+      perm_device_admin: "Verrouillage de l’écran à distance (retiré ; Android l’exige avant une désinstallation)",
+      supervision_stopped: "Supervision arrêtée : limites de temps et partage suspendus (l’enfant doit rouvrir l’application)",
     },
     // Jours de la semaine, index 0 = dimanche (aligné sur Date.getDay()).
     dowShort: {
@@ -397,15 +402,17 @@ const fr = {
         lock: "Verrouiller",
         ring: "Faire sonner",
         messagePlaceholder: "Message à afficher",
-        messageHint: "Par exemple : « À table ! » — affiché dans une notification sur le téléphone de l’enfant. Écrit avant « Pause » ou « Verrouiller », il est joint à la commande.",
+        messageHint: "Par exemple : « À table ! » — affiché dans une notification sur le téléphone de l’enfant (pas sur l’écran de pause). Écrit avant « Pause » ou « Verrouiller », il part juste après, dans un message séparé qui a son propre compte rendu.",
         send: "Envoyer",
         pauseDuration: "Durée de la pause",
         pauseUntilResume: "Jusqu’à « Reprendre »",
         pauseMinutes: { one: "{count} minute", other: "{count} minutes" },
         pauseDurationHint: "La pause se termine toute seule à la fin de la durée, même si le téléphone n’a plus de réseau.",
-        ringHint: "« Faire sonner » : le téléphone sonne une minute, même en silencieux ou en vibreur (pas en mode « Ne pas déranger — silence total »). L’enfant peut arrêter la sonnerie.",
+        ringHint: "« Faire sonner » : le téléphone sonne jusqu’à une minute, même en silencieux ou en vibreur. Il ne sonne pas pendant un appel, quand la supervision est arrêtée, ni quand « Ne pas déranger » coupe les alarmes. L’enfant peut arrêter la sonnerie.",
+        lockHint: "« Verrouiller » verrouille l’écran comme le bouton marche-arrêt : l’enfant le déverrouille comme d’habitude et aucune pause n’est posée. Pour empêcher l’usage du téléphone, choisissez « Pause ».",
         lockNeedsAdmin: "Sur ce téléphone, « Verrouiller » affichera seulement l’écran de pause : l’autorisation « Verrouillage de l’écran à distance » n’est pas activée dans l’application de l’enfant.",
-        supervisionStopped: "La supervision est arrêtée sur ce téléphone : les règles ne s’appliquent plus tant que l’enfant n’a pas rouvert l’application. Une pause ne s’affichera qu’à sa reprise.",
+        lockNothingNow: "Sur ce téléphone, « Verrouiller » ne fera rien pour l’instant : la supervision est arrêtée et l’autorisation « Verrouillage de l’écran à distance » n’est pas activée.",
+        supervisionStopped: "La supervision est arrêtée sur ce téléphone, jusqu’à ce que l’enfant rouvre l’application. En attendant, les limites de temps et d’applications ne s’appliquent plus, et ni l’activité ni la position ne sont partagées. Continuent : le filtrage web, les blocages du mode Renforcé, « Verrouiller » (si le verrouillage de l’écran à distance est activé) et les messages. « Faire sonner » ne fonctionne pas, et une pause ne s’affichera qu’à la reprise.",
         deviceSilent: "Dernier signal de ce téléphone : {ago}. Depuis, plus rien. Il est peut-être éteint ou sans réseau, ou l’application a été désinstallée. Les commandes envoyées maintenant risquent d’expirer.",
         lastSignal: "Dernier signal du téléphone : {ago}.",
         recentCommands: "Dernières commandes",
@@ -417,22 +424,25 @@ const fr = {
           failed: "Échec",
           expired: "Expirée",
           cancelled: "Annulée",
+          // Date limite passée DEPUIS la dernière lecture : compte rendu pas encore relu.
+          awaiting_report: "En attente de confirmation du téléphone",
         },
+        awaitingReportHint: "La date limite est passée depuis la dernière lecture : la console relit le compte rendu du téléphone.",
         // Ce qui s'est réellement passé sur le téléphone (commands.result_code).
         result: {
           paused: "Écran de pause affiché.",
           paused_supervision_stopped: "Pause enregistrée, mais la supervision est arrêtée sur le téléphone : elle s’affichera quand l’enfant rouvrira l’application.",
           resumed: "Pause levée.",
-          screen_locked: "Écran verrouillé.",
+          screen_locked: "Écran verrouillé. Aucune pause n’est posée : l’enfant peut le déverrouiller comme d’habitude.",
           paused_no_device_admin: "Écran non verrouillé : simple écran de pause. Pour un vrai verrouillage, activez « Verrouillage de l’écran à distance » dans l’application de l’enfant.",
           overlay_permission_missing: "Rien n’a été affiché : l’autorisation « Affichage de l’écran de pause » est retirée sur le téléphone.",
           ringing: "Le téléphone a sonné.",
-          ring_blocked_dnd: "Le téléphone n’a pas sonné : il est en mode « Ne pas déranger — silence total ».",
+          ring_blocked_dnd: "Le téléphone n’a pas sonné : le mode « Ne pas déranger » coupe les alarmes.",
           ring_failed: "Le téléphone n’a pas pu sonner.",
           message_shown: "Message affiché dans une notification.",
           notifications_off: "Message non affiché : les notifications sont coupées sur le téléphone. Utilisez l’onglet Messages : l’enfant y retrouve vos messages dans son écran « Mes données ».",
           position_sent: "Position envoyée.",
-          location_sharing_off: "Aucune position : le partage de position est désactivé pour cet enfant (onglet Localisation).",
+          location_sharing_off: "Aucune position : le partage de position est désactivé pour cet enfant (onglet Sécurité / SOS, « Partage de position »).",
           location_permission_denied: "Aucune position : l’autorisation de localisation est refusée sur le téléphone.",
           location_unavailable: "Aucune position : le téléphone n’a pas pu se localiser (localisation éteinte ou pas de signal).",
           position_upload_failed: "Position obtenue mais non envoyée (problème de réseau). Réessayez.",
@@ -440,8 +450,12 @@ const fr = {
           supervision_stopped: "Aucune position : la supervision est arrêtée sur le téléphone.",
           expired_on_device: "Reçue trop tard par le téléphone : non exécutée.",
           expired_before_delivery: "Le téléphone ne l’a pas reçue à temps (éteint ou sans réseau) : non exécutée.",
-          expired_before_execution: "Reçue, mais non exécutée à temps.",
+          expired_before_execution: "Aucun compte rendu du téléphone avant la date limite : exécution non confirmée.",
           unsupported_command: "Cette version de l’application de l’enfant ne connaît pas cette commande : mettez-la à jour.",
+          location_needs_app_open: "Aucune position : l’enfant doit ouvrir l’application — la position n’est autorisée que pendant son utilisation.",
+          lock_supervision_stopped: "Écran non verrouillé : la supervision est arrêtée sur le téléphone et l’administrateur de l’appareil (« Verrouillage de l’écran à distance ») n’est pas activé ; rien n’a été posé.",
+          ring_in_call: "Le téléphone n’a pas sonné : un appel est en cours.",
+          ring_supervision_stopped: "Le téléphone n’a pas sonné : la supervision est arrêtée sur le téléphone (l’enfant doit rouvrir l’application).",
         },
       },
 
@@ -825,7 +839,19 @@ const fr = {
     },
     location: {
       loading: "Chargement de la localisation…",
-      checkInRequested: "Position demandée — elle arrivera dès que l’appareil répondra.",
+      // Demande envoyée, pas encore relevée par le téléphone (suivi toutes les 5 s).
+      checkInRequested: "Position demandée — en attente du téléphone.",
+      // Suivi de la demande de position (statut affiché de la commande « locate »).
+      locateStatus: {
+        delivered: "Demande reçue par le téléphone — en attente de sa position.",
+        awaiting_report: "Date limite passée — en attente du compte rendu du téléphone.",
+        acked: "Le téléphone a répondu : la position s’affiche sur la carte dès qu’elle arrive.",
+        failed: "Le téléphone n’a pas envoyé de position.",
+        expired: "Aucune position : la demande a expiré.",
+        cancelled: "Demande annulée.",
+      },
+      // Bouton désactivé : le téléphone répondrait « partage désactivé ».
+      locateSharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Pour demander sa position, activez le partage dans l’onglet Sécurité / SOS (« Partage de position »).",
       transparency: {
         title: "Localisation transparente.",
         // <b> = mode de partage actuel
@@ -838,7 +864,13 @@ const fr = {
       },
       sos: {
         title: "<strong>SOS en cours</strong> — déclenché {ago}.",
-        hint: "La position est diffusée en direct ci-dessous. Détails et accusé de réception dans l’onglet <b>Sécurité / SOS</b>.",
+        hint: "Pendant les 15 premières minutes, le téléphone partage sa position toutes les 12 secondes environ ; elle s’affiche ci-dessous. Détails et accusé de réception dans l’onglet <b>Sécurité / SOS</b>.",
+        // {ago} = temps relatif, {time} = heure de la position.
+        lastFix: "Dernière position SOS reçue {ago} ({time}).",
+        noFixYet: "Aucune position SOS reçue pour l’instant.",
+        // {duration} = durée (« 3 min »).
+        silent: "Aucune position reçue depuis {duration} : le téléphone ne peut peut-être pas la partager — application fermée ou localisation coupée.",
+        windowOver: "La diffusion de la position s’arrête 15 minutes après le déclenchement du SOS.",
       },
       tiles: {
         lastPosition: "Dernière position",
@@ -998,12 +1030,17 @@ const fr = {
       deviceRevoke: "Retirer",
       deviceRevokeLabel: "Retirer l’appareil {name}",
       deviceRevokeConfirm: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Pour le réutiliser, il faudra l’appairer à nouveau avec un nouveau code.",
+      // Appareil en mode Renforcé (app propriétaire de l'appareil) : le retrait le fait
+      // sortir DÉFINITIVEMENT de ce mode.
+      deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra refaire toute son installation (réinitialisation du téléphone comprise).",
       deviceRevokeConfirmButton: "Retirer l’appareil",
       deviceRevokeCancel: "Annuler",
       // Mode d'appareil (valeurs de l'enum DeviceMode).
       deviceMode: {
         standard: "Standard",
         reinforced: "Renforcé",
+        // Renforcé choisi à l'appairage, mais l'app n'est pas propriétaire de l'appareil.
+        reinforced_inactive: "Renforcé demandé — non actif sur le téléphone",
       },
 
       // Journal d'audit : <muted>…</muted> = précision atténuée.
