@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
-  b64urlDecode, b64urlEncode, canonical, encryptPayload, endpointAllowed, handle,
-  outcomeForPushStatus, sign, vapidAuthorization, verifySignature,
+  b64urlDecode, b64urlEncode, cachedVapidAuthorization, canonical, clearVapidCache, encryptPayload, endpointAllowed, handle,
+  outcomeForPushStatus, PAD_BLOCK, sign, vapidAuthorization, vapidPairIsConsistent, verifySignature,
   type Env, type Fetch, type SignedRequest,
 } from "./core.ts";
 
@@ -48,8 +48,11 @@ async function decrypt(body: Uint8Array, uaPrivate: CryptoKey, uaPublic: Uint8Ar
   const nonce = await hkdf(salt, ikm, te.encode("Content-Encoding: nonce\0"), 12);
   const aes = await crypto.subtle.importKey("raw", cek.buffer, "AES-GCM", false, ["decrypt"]);
   const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce.buffer }, aes, cipher.buffer));
-  assert.equal(plain[plain.length - 1], 2, "délimiteur de dernier enregistrement");
-  return plain.slice(0, -1);
+  // RFC 8188 §2 : bourrage = zéros APRÈS le délimiteur 0x02 du dernier enregistrement.
+  let end = plain.length - 1;
+  while (end >= 0 && plain[end] === 0) end--;
+  assert.equal(plain[end], 2, "délimiteur de dernier enregistrement");
+  return plain.slice(0, end);
 }
 
 async function signedBody(over: Partial<SignedRequest> = {}, secret = SECRET): Promise<string> {
@@ -85,9 +88,27 @@ test("RFC 8291, annexe A : le chiffrement reproduit le vecteur de référence", 
     te.encode("When I grow up, I want to be a watermelon"),
     "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
     "BTBZMqHH6r4Tts7J_aSIgg",
-    { salt: b64urlDecode("DGv6ra1nlYgDCS1FRnbzlw"), localKeyPair });
+    { salt: b64urlDecode("DGv6ra1nlYgDCS1FRnbzlw"), localKeyPair, pad: false });
   assert.equal(b64urlEncode(out),
     "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN");
+});
+
+test("bourrage : la taille chiffrée ne trahit ni le type ni la gravité de l'alerte", async () => {
+  const sub = await subscription();
+  const sizes = new Set<number>();
+  for (const type of ["sos", "zone_exit", "new_app", "low_battery", "wellbeing", "device_silent", "protection_off"]) {
+    for (const severity of ["info", "warning", "critical"]) {
+      const msg = JSON.stringify({ v: 1, kind: "alert", type, severity, alert_id: crypto.randomUUID(), family_id: crypto.randomUUID(),
+        child_id: crypto.randomUUID(), child_name: "Léa", ts: 1_800_000_000 });
+      const body = await encryptPayload(te.encode(msg), sub.p256dh, sub.auth);
+      sizes.add(body.length);
+      assert.equal(td.decode(await decrypt(body, sub.privateKey, sub.publicRaw, sub.authRaw)), msg);
+    }
+  }
+  assert.deepEqual([...sizes], [21 + 65 + PAD_BLOCK + 16]);
+  // Message long : multiple du bloc, plafonné à la taille d'enregistrement (4096).
+  const big = await encryptPayload(te.encode("x".repeat(3000)), sub.p256dh, sub.auth);
+  assert.ok(big.length <= 21 + 65 + 4096, `taille ${big.length}`);
 });
 
 test("chiffrement : le navigateur destinataire retrouve le message (aller-retour)", async () => {
@@ -215,8 +236,8 @@ test("abonnement expiré (410 ou 404) → gone", async () => {
   }
 });
 
-test("refus temporaire (429, 503) ou réseau coupé → retry", async () => {
-  for (const status of [429, 500, 503]) {
+test("refus temporaire (406 limitation Windows, 429, 503) ou réseau coupé → retry", async () => {
+  for (const status of [406, 429, 500, 503]) {
     const res = await handle(post(await signedBody()), await env(), pushService(status), () => NOW);
     assert.deepEqual(await res.json(), { outcome: "retry", push_status: status });
   }
@@ -234,6 +255,8 @@ test("refus définitif (400, 403, 413) → rejected", async () => {
 
 test("adresse hors liste fermée, même correctement signée → rejected, AUCUN appel", async () => {
   assert.equal(endpointAllowed("https://fcm.googleapis.com/fcm/send/abcdef"), true);
+  assert.equal(endpointAllowed("https://jmt17.google.com/fcm/send/abcdef"), true);
+  assert.equal(endpointAllowed("https://jmt17.google.com.evil.fr/fcm/send/abcdef"), false);
   assert.equal(endpointAllowed("https://updates.push.services.mozilla.com/wpush/v2/abc"), true);
   assert.equal(endpointAllowed("https://web.push.apple.com/abcdefgh"), true);
   assert.equal(endpointAllowed("https://db5.notify.windows.com/w/?token=abc"), true);
@@ -273,4 +296,53 @@ test("e-mail configuré : SOS seulement, texte sobre (ni position ni détail)", 
   assert.equal((await other.json()).error, "email_invalid");
   const badTo = await handle(post(await mk({ type: "sos", to: "a@b.fr, c@d.fr" })), e, mustNotFetch, () => NOW);
   assert.equal((await badTo.json()).error, "email_invalid");
+});
+
+test("délai maximal de l'appel sortant : un service de push muet donne retry (pas de doublon après la reprise de la base)", async () => {
+  // Le minuteur d'AbortSignal.timeout ne retient pas la boucle d'événements de Node :
+  // on vérifie que le signal est passé, puis on simule son expiration.
+  let signal: AbortSignal | undefined;
+  const hang: Fetch = (_url, init) => {
+    signal = init?.signal ?? undefined;
+    return Promise.reject(new DOMException("délai dépassé", "TimeoutError"));
+  };
+  const res = await handle(post(await signedBody()), await env(), hang, () => NOW);
+  assert.ok(signal, "un signal d'expiration est passé à fetch");
+  assert.deepEqual(await res.json(), { outcome: "retry", push_status: null, error: "network" });
+});
+
+test("paire VAPID incohérente ou mal collée → 500 (la base reprend), AUCUN envoi", async () => {
+  const a = await vapidPair();
+  const b = await vapidPair();
+  assert.equal(await vapidPairIsConsistent(a.publicKey, a.privateKey), true);
+  assert.equal(await vapidPairIsConsistent(a.publicKey, b.privateKey), false);
+  assert.equal(await vapidPairIsConsistent(a.publicKey, `VAPID_PRIVATE_KEY=${a.privateKey}`), false);
+  const res = await handle(post(await signedBody()),
+    { hmacSecret: SECRET, vapidPublicKey: a.publicKey, vapidPrivateKey: b.privateKey, vapidSubject: "mailto:parent@exemple.fr" },
+    mustNotFetch, () => NOW);
+  assert.equal(res.status, 500);
+  assert.deepEqual(await res.json(), { error: "vapid_misconfigured" });
+});
+
+test("jeton VAPID réutilisé par origine moins d'une heure, puis renouvelé", async () => {
+  clearVapidCache();
+  const v = await vapidPair();
+  const ep = "https://web.push.apple.com/abonnement-exemple";
+  const t0 = 1_800_000_000;
+  const first = await cachedVapidAuthorization(ep, v.publicKey, v.privateKey, "mailto:parent@exemple.fr", t0);
+  assert.equal(await cachedVapidAuthorization(ep, v.publicKey, v.privateKey, "mailto:parent@exemple.fr", t0 + 54 * 60), first);
+  assert.notEqual(await cachedVapidAuthorization(ep, v.publicKey, v.privateKey, "mailto:parent@exemple.fr", t0 + 56 * 60), first);
+  // Autre origine : autre jeton (audience différente).
+  assert.notEqual(await cachedVapidAuthorization("https://fcm.googleapis.com/fcm/send/x", v.publicKey, v.privateKey, "mailto:parent@exemple.fr", t0), first);
+});
+
+test("e-mail : clé d'idempotence (une reprise n'envoie pas un 2e e-mail) et numéro d'urgence configuré", async () => {
+  const e: Env = { ...(await env()), emailProvider: "resend", emailApiKey: "cle-de-test", emailFrom: "alertes@exemple.fr", emergencyNumber: "112" };
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const body = await signedBody({ channel: "email", endpoint: "", p256dh: "", auth: "", payload: JSON.stringify({ type: "sos", child_name: "Léa", to: "parent@exemple.fr" }) });
+  await handle(post(body), e, pushService(200, calls), () => NOW);
+  const h = calls[0].init?.headers as Record<string, string>;
+  assert.equal(h["Idempotency-Key"], "cp-11111111-2222-3333-4444-555555555555");
+  assert.ok(calls[0].init?.signal, "délai maximal aussi pour l'e-mail");
+  assert.match(JSON.parse(calls[0].init?.body as string).text, /appelez le 112\./);
 });

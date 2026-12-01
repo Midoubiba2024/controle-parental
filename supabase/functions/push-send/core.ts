@@ -24,6 +24,7 @@ export interface Env {
   emailApiKey?: string;       // EMAIL_API_KEY
   emailFrom?: string;         // EMAIL_FROM        (expéditeur vérifié chez le fournisseur)
   consoleUrl?: string;        // CONSOLE_URL       (lien placé dans l'e-mail)
+  emergencyNumber?: string;   // EMERGENCY_NUMBER  (numéro d'urgence cité dans l'e-mail ; défaut 112)
 }
 
 export type Outcome = "sent" | "gone" | "retry" | "rejected";
@@ -34,10 +35,20 @@ export const MAX_SKEW_SECONDS = 300;
 const MAX_BODY_BYTES = 16 * 1024;
 /** Limite pratique d'un message Web Push chiffré (4096 octets, marge comprise). */
 const MAX_PAYLOAD_BYTES = 3000;
+/**
+ * Bourrage : le message clair est complété jusqu'à un multiple de cette taille
+ * (RFC 8188 §2) — la longueur chiffrée ne trahit ni le type ni la gravité de
+ * l'alerte auprès de l'opérateur du service de push.
+ */
+export const PAD_BLOCK = 512;
+/** Délai maximal d'un appel sortant (pg_net abandonne la requête à 8 s). */
+export const OUTBOUND_TIMEOUT_MS = 5000;
 
 // Services de push acceptés — même liste fermée que app.push_endpoint_allowed().
 const ALLOWED_ENDPOINTS = [
   /^https:\/\/fcm\.googleapis\.com\//,
+  // Chromium hors canal stable (distributions Linux, Beta, Dev, Canary).
+  /^https:\/\/jmt17\.google\.com\//,
   /^https:\/\/([a-z0-9-]+\.)+push\.services\.mozilla\.com\//,
   /^https:\/\/([a-z0-9-]+\.)+notify\.windows\.com\//,
   /^https:\/\/([a-z0-9-]+\.)+push\.apple\.com\//,
@@ -120,6 +131,8 @@ export interface EncryptOptions {
   /** Tests uniquement (vecteur de la RFC 8291) : sel et clé éphémère imposés. */
   salt?: Uint8Array;
   localKeyPair?: CryptoKeyPair;
+  /** Tests uniquement : false = pas de bourrage (vecteur de la RFC 8291). */
+  pad?: boolean;
 }
 
 export async function encryptPayload(
@@ -142,9 +155,15 @@ export async function encryptPayload(
   const nonce = await hkdf(salt, ikm, te.encode("Content-Encoding: nonce\0"), 12);
 
   const aes = await crypto.subtle.importKey("raw", buf(cek), "AES-GCM", false, ["encrypt"]);
-  // Un seul enregistrement : données + délimiteur 0x02 (dernier enregistrement).
+  // Un seul enregistrement : données + délimiteur 0x02 (dernier enregistrement),
+  // puis des zéros jusqu'au multiple de PAD_BLOCK (plafonné à rs - 16 = 4080).
+  const unpadded = plaintext.length + 1;
+  const target = opts.pad === false ? unpadded : Math.min(4080, Math.max(unpadded, Math.ceil(unpadded / PAD_BLOCK) * PAD_BLOCK));
+  const record = new Uint8Array(target);
+  record.set(plaintext, 0);
+  record[plaintext.length] = 2;
   const cipher = new Uint8Array(await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: buf(nonce) }, aes, buf(concat(plaintext, new Uint8Array([2])))));
+    { name: "AES-GCM", iv: buf(nonce) }, aes, buf(record)));
 
   const header = new Uint8Array(16 + 4 + 1 + asPublic.length);
   header.set(salt, 0);
@@ -155,6 +174,61 @@ export async function encryptPayload(
 }
 
 // --- VAPID (RFC 8292) : jeton ES256 ---------------------------------------------------
+/**
+ * Jetons réutilisés par audience (origine du service de push) tant qu'ils ont
+ * moins de 55 min (Apple demande de ne pas renouveler le jeton plus d'une fois
+ * par heure) ; validité 12 h. Mémoire du module : perdue au recyclage du worker.
+ */
+const VAPID_REUSE_SECONDS = 55 * 60;
+const vapidCache = new Map<string, { header: string; iat: number; key: string }>();
+
+export async function cachedVapidAuthorization(
+  endpoint: string, publicKeyB64: string, privateKeyB64: string, subject: string, nowSeconds: number,
+): Promise<string> {
+  const aud = new URL(endpoint).origin;
+  const hit = vapidCache.get(aud);
+  if (hit && hit.key === publicKeyB64 && nowSeconds - hit.iat >= 0 && nowSeconds - hit.iat < VAPID_REUSE_SECONDS) {
+    return hit.header;
+  }
+  const header = await vapidAuthorization(endpoint, publicKeyB64, privateKeyB64, subject, nowSeconds);
+  vapidCache.set(aud, { header, iat: nowSeconds, key: publicKeyB64 });
+  return header;
+}
+
+/** Tests uniquement. */
+export function clearVapidCache(): void { vapidCache.clear(); }
+
+/**
+ * Contrôle de cohérence de la paire VAPID de l'environnement (clé privée et clé
+ * publique de la MÊME paire, bien formées). Une paire incohérente ferait refuser
+ * tous les envois (401/403) : c'est une erreur de CONFIGURATION, pas un refus
+ * de l'abonnement — on répond 500 pour que la base reprenne l'envoi.
+ */
+const vapidChecked = new Map<string, boolean>();
+export async function vapidPairIsConsistent(publicKeyB64: string, privateKeyB64: string): Promise<boolean> {
+  // Clé de cache : la paire complète (déjà en mémoire via l'environnement ; jamais journalisée).
+  const k = `${publicKeyB64}:${privateKeyB64}`;
+  const known = vapidChecked.get(k);
+  if (known !== undefined) return known;
+  let ok = false;
+  try {
+    const pub = b64urlDecode(publicKeyB64);
+    const d = b64urlDecode(privateKeyB64);
+    if (pub.length === 65 && pub[0] === 4 && d.length === 32) {
+      const jwk = { kty: "EC", crv: "P-256", x: b64urlEncode(pub.slice(1, 33)), y: b64urlEncode(pub.slice(33, 65)) };
+      const signKey = await crypto.subtle.importKey("jwk", { ...jwk, d: b64urlEncode(d) }, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+      const verifyKey = await crypto.subtle.importKey("raw", buf(pub), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      const probe = te.encode("cp-vapid-probe");
+      const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signKey, buf(probe));
+      ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, verifyKey, sig, buf(probe));
+    }
+  } catch {
+    ok = false;
+  }
+  vapidChecked.set(k, ok);
+  return ok;
+}
+
 export async function vapidAuthorization(
   endpoint: string, publicKeyB64: string, privateKeyB64: string, subject: string, nowSeconds: number,
 ): Promise<string> {
@@ -178,22 +252,24 @@ export async function vapidAuthorization(
 export function outcomeForPushStatus(status: number): Outcome {
   if (status >= 200 && status < 300) return "sent";
   if (status === 404 || status === 410) return "gone";
-  if (status === 408 || status === 429 || status >= 500) return "retry";
+  // 406 : limitation de débit de Windows (WNS, « throttle limit … Retry-After »).
+  if (status === 406 || status === 408 || status === 429 || status >= 500) return "retry";
   return "rejected";                                       // 400, 401, 403, 413…
 }
 
 // --- E-mail du SOS (option ; inactif tant qu'aucun fournisseur n'est configuré) -------
 // Texte volontairement minimal : ni position, ni détail. Seul fournisseur prévu :
 // Resend (API HTTP simple). Ajouter un fournisseur = une branche ici + ses secrets.
+// Le numéro d'urgence vient de la configuration (EMERGENCY_NUMBER), jamais en dur.
 export const EMAIL_TEXT = {
   subject: (child: string) => (child ? `SOS de ${child}` : "SOS"),
-  body: (child: string, url: string) =>
+  body: (child: string, url: string, emergency: string) =>
     `${child || "Votre enfant"} a appuyé sur le bouton SOS.\n\n` +
     `Ouvrez la console pour voir ce qui se passe${url ? ` : ${url}` : "."}\n\n` +
-    "En cas de danger immédiat, appelez le 112.",
+    `En cas de danger immédiat, appelez le ${emergency}.`,
 };
 
-async function sendEmail(env: Env, payload: Record<string, unknown>, doFetch: Fetch): Promise<{ outcome: Outcome; status: number | null; error?: string }> {
+async function sendEmail(env: Env, payload: Record<string, unknown>, doFetch: Fetch, idempotencyKey: string): Promise<{ outcome: Outcome; status: number | null; error?: string }> {
   if (env.emailProvider !== "resend" || !env.emailApiKey || !env.emailFrom) {
     return { outcome: "rejected", status: null, error: "email_not_configured" };
   }
@@ -206,10 +282,13 @@ async function sendEmail(env: Env, payload: Record<string, unknown>, doFetch: Fe
   try {
     res = await doFetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: `Bearer ${env.emailApiKey}`, "Content-Type": "application/json" },
+      // Idempotency-Key : une reprise après délai dépassé n'envoie pas un 2e e-mail.
+      headers: { Authorization: `Bearer ${env.emailApiKey}`, "Content-Type": "application/json", "Idempotency-Key": `cp-${idempotencyKey}` },
+      signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
       body: JSON.stringify({
         from: env.emailFrom, to: [to],
-        subject: EMAIL_TEXT.subject(child), text: EMAIL_TEXT.body(child, env.consoleUrl ?? ""),
+        subject: EMAIL_TEXT.subject(child),
+        text: EMAIL_TEXT.body(child, env.consoleUrl ?? "", /^[0-9+]{2,15}$/.test(env.emergencyNumber ?? "") ? env.emergencyNumber! : "112"),
       }),
     });
   } catch {
@@ -251,12 +330,15 @@ export async function handle(req: Request, env: Env, doFetch: Fetch = fetch, now
   if (!payload || typeof payload !== "object") return json({ error: "bad_request" }, 400);
 
   if (r.channel === "email") {
-    const e = await sendEmail(env, payload, doFetch);
+    const e = await sendEmail(env, payload, doFetch, r.id);
     return json({ outcome: e.outcome, push_status: e.status, ...(e.error ? { error: e.error } : {}) });
   }
   if (r.channel !== "push") return json({ error: "bad_request" }, 400);
 
   if (!env.vapidPublicKey || !env.vapidPrivateKey || !env.vapidSubject) return json({ error: "not_configured" }, 500);
+  if (!(await vapidPairIsConsistent(env.vapidPublicKey, env.vapidPrivateKey))) {
+    return json({ error: "vapid_misconfigured" }, 500);
+  }
   if (!endpointAllowed(r.endpoint)) return json({ outcome: "rejected", push_status: null, error: "endpoint_not_allowed" });
   const message = te.encode(r.payload);
   if (message.length > MAX_PAYLOAD_BYTES) return json({ outcome: "rejected", push_status: null, error: "payload_too_large" });
@@ -269,7 +351,7 @@ export async function handle(req: Request, env: Env, doFetch: Fetch = fetch, now
   let authorization: string;
   try {
     body = await encryptPayload(message, r.p256dh, r.auth);
-    authorization = await vapidAuthorization(r.endpoint, env.vapidPublicKey, env.vapidPrivateKey, env.vapidSubject, nowSeconds);
+    authorization = await cachedVapidAuthorization(r.endpoint, env.vapidPublicKey, env.vapidPrivateKey, env.vapidSubject, nowSeconds);
   } catch {
     // Clés d'abonnement ou clés VAPID inutilisables : réessayer ne servirait à rien.
     return json({ outcome: "rejected", push_status: null, error: "crypto" });
@@ -289,6 +371,7 @@ export async function handle(req: Request, env: Env, doFetch: Fetch = fetch, now
       },
       body: buf(body),
       redirect: "error",
+      signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
     });
   } catch {
     return json({ outcome: "retry", push_status: null, error: "network" });

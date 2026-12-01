@@ -7,7 +7,7 @@
 //
 // Secrets d'environnement (jamais dans le dépôt — docs/17-ALERTES-PARENT.md) :
 //   PUSH_HMAC_SECRET, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
-//   option e-mail du SOS : EMAIL_PROVIDER=resend, EMAIL_API_KEY, EMAIL_FROM, CONSOLE_URL
+//   option e-mail du SOS : EMAIL_PROVIDER=resend, EMAIL_API_KEY, EMAIL_FROM, CONSOLE_URL, EMERGENCY_NUMBER
 import { handle } from "./core.ts";
 
 Deno.serve((req: Request) =>
@@ -20,4 +20,5 @@ Deno.serve((req: Request) =>
     emailApiKey: Deno.env.get("EMAIL_API_KEY"),
     emailFrom: Deno.env.get("EMAIL_FROM"),
     consoleUrl: Deno.env.get("CONSOLE_URL"),
+    emergencyNumber: Deno.env.get("EMERGENCY_NUMBER"),
   }));
