@@ -107,6 +107,7 @@ async function mockNetwork(context, state) {
         case "push_subscribe": {
           const hash = await sha256Hex(args.p_endpoint);
           let row = state.subscriptions.find((s) => s.endpoint_hash === hash);
+          if (args.p_refresh_only) return json(row ? { id: row.id } : { error: "not_found" });
           if (!row) {
             row = { id: `sub-${state.subscriptions.length + 1}`, label: args.p_label, created_at: iso(0), last_success_at: null, last_failure_at: null, last_error: null, disabled_at: null, endpoint_hash: hash };
             state.subscriptions.push(row);
@@ -166,8 +167,9 @@ async function mockNetwork(context, state) {
 const FAKE_PUSH = `(() => {
   let sub = null;
   const key = (n) => new Uint8Array(n).fill(7).buffer;
+  let counter = 0;
   const make = (options) => ({
-    endpoint: "https://fcm.googleapis.com/fcm/send/abonnement-factice-e2e",
+    endpoint: "https://fcm.googleapis.com/fcm/send/abonnement-factice-e2e" + (counter++ ? "-" + counter : ""),
     options: { applicationServerKey: options.applicationServerKey.buffer ?? options.applicationServerKey, userVisibleOnly: true },
     getKey: (name) => key(name === "p256dh" ? 65 : 16),
     unsubscribe: async () => { sub = null; return true; },
@@ -175,13 +177,20 @@ const FAKE_PUSH = `(() => {
   });
   PushManager.prototype.subscribe = async function (options) { sub = make(options); return sub; };
   PushManager.prototype.getSubscription = async function () { return sub; };
+  // Abonnement déjà présent au démarrage (clé VAPID donnée), pour les essais de synchronisation.
+  const seed = globalThis.__cpSeedKey;
+  if (seed) {
+    const b = Uint8Array.from(atob(seed.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    sub = make({ applicationServerKey: b });
+  }
 })();`;
 
-async function openConsole(state, { view = "settings", contextOptions = {}, fakePush = true, grant = true } = {}) {
+async function openConsole(state, { view = "settings", contextOptions = {}, fakePush = true, grant = true, seedKey = null } = {}) {
   const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, ...contextOptions });
   if (grant) await context.grantPermissions(["notifications"], { origin: new URL(base).origin });
   await mockNetwork(context, state);
   await context.addInitScript(([k, s, v]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", v); }, [STORAGE_KEY, JSON.stringify(session()), view]);
+  if (seedKey) await context.addInitScript((k) => { globalThis.__cpSeedKey = k; }, seedKey);
   if (fakePush) await context.addInitScript(FAKE_PUSH);
   const page = await context.newPage();
   const errors = [];
@@ -258,6 +267,17 @@ try {
     list = await waitNotifications(3);
     assert.ok(list.some((n) => n.title === "Notification d’essai" && n.body === "Les alertes arrivent bien sur cet appareil."));
     ok("push « test » → notification d'essai");
+
+    // « SOS terminé » du même épisode remplace la notification « SOS ».
+    await push({ v: 1, kind: "alert", type: "sos", alert_id: "a-sos2", episode: "11111111-2222-3333-4444-555555555555", child_name: "Léa", ts: 6 });
+    await push({ v: 1, kind: "alert", type: "sos_ended", alert_id: "a-end2", episode: "11111111-2222-3333-4444-555555555555", child_name: "Léa", ts: 7 });
+    await page.waitForTimeout(500);
+    const episode = (await notifications()).filter((n) => n.tag === "cp-sos-11111111-2222-3333-4444-555555555555");
+    assert.equal(episode.length, 1);
+    assert.equal(episode[0].title, "SOS de Léa terminé");
+    await page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications())
+      .filter((n) => n.tag.startsWith("cp-sos-")).forEach((n) => n.close()));
+    ok("« SOS terminé » remplace la notification « SOS » du même épisode");
 
     await push({ v: 1, kind: "alert", type: "type_inconnu_du_futur", ts: 5 });
     list = await waitNotifications(4);
@@ -386,6 +406,31 @@ try {
     await context.close();
   }
 
+  {
+    // Rotation des clés VAPID : au démarrage, l'abonnement fait avec l'ancienne clé
+    // est remplacé sans geste (permission déjà accordée).
+    const OLD = "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM";
+    const oldHash = await sha256Hex("https://fcm.googleapis.com/fcm/send/abonnement-factice-e2e");
+    const state = serverState({ subscriptions: [{ id: "sub-old", label: "Ancien", created_at: iso(0), last_success_at: null, last_failure_at: iso(1000), last_error: "rejected", disabled_at: null, endpoint_hash: oldHash }] });
+    const { context, page } = await openConsole(state, { seedKey: OLD, view: "overview" });
+    for (let i = 0; i < 50 && !state.calls.some((c) => c.fn === "push_subscribe" && !c.args.p_refresh_only); i++) await page.waitForTimeout(100);
+    const fns = state.calls.filter((c) => c.fn.startsWith("push_")).map((c) => c.fn + (c.args.p_refresh_only ? ":refresh" : ""));
+    assert.deepEqual(fns.slice(0, 3), ["push_subscribe:refresh", "push_unsubscribe", "push_subscribe"]);
+    ok("rotation des clés VAPID → réabonnement automatique avec la nouvelle clé");
+    await context.close();
+  }
+  {
+    // Appareil retiré depuis un autre appareil : son rafraîchissement ne le recrée pas.
+    const state = serverState();
+    const { context, page } = await openConsole(state, { seedKey: VAPID });
+    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).waitFor();
+    assert.equal(state.subscriptions.length, 0);
+    assert.ok(state.calls.some((c) => c.fn === "push_subscribe" && c.args.p_refresh_only));
+    assert.equal(state.calls.some((c) => c.fn === "push_subscribe" && !c.args.p_refresh_only), false);
+    ok("appareil retiré depuis un autre appareil → il ne se réabonne pas en silence");
+    await context.close();
+  }
+
   // ===========================================================================
   // 3 — Cloche, page « Alertes », bandeau SOS
   // ===========================================================================
@@ -449,19 +494,25 @@ try {
   }
   {
     const sos = { id: "sos-live", family_id: FAM, child_id: CHILD, device_id: DEV, status: "active", message: null,
-      started_at: iso(40_000), acked_by: null, acked_at: null, ended_at: null, notified_at: iso(35_000), seen_at: null, seen_by: null, ack_shown_at: null };
+      started_at: iso(40_000), acked_by: null, acked_at: null, ended_at: null, notified_at: iso(35_000), seen_at: null, seen_by: null, ack_shown_at: null,
+      children: { display_name: "Léa" } };
     const state = serverState({ sos: [sos] });
     const { context, page, errors } = await openConsole(state, { view: "screen" });
     const banner = page.locator(".sos-alarm");
     await banner.waitFor();
     assert.match(await banner.innerText(), /SOS de Léa/);
-    assert.equal(await banner.getAttribute("role"), "alert");
-    ok("SOS ouvert → bandeau « SOS de Léa » sur une page sans rapport (Temps d'écran)");
+    assert.equal(await banner.getAttribute("aria-label"), "SOS en cours");
+    assert.equal(await page.locator('[role="alert"]', { hasText: "SOS de Léa" }).count(), 1);
+    ok("SOS ouvert → bandeau « SOS de Léa » sur une page sans rapport, annoncé une fois aux lecteurs d'écran");
     await page.waitForFunction(() => document.title.includes("SOS de Léa"), null, { timeout: 4000 });
     ok("titre de l'onglet remplacé par « 🆘 SOS de Léa »");
+    await page.waitForTimeout(1500);
+    assert.equal(state.calls.some((c) => c.fn === "sos_mark_seen"), false);
+    ok("bandeau affiché sans personne devant → le SOS n'est PAS marqué « vu »");
+    await page.locator("main h1").click();
     for (let i = 0; i < 30 && !state.calls.some((c) => c.fn === "sos_mark_seen"); i++) await page.waitForTimeout(100);
     assert.ok(state.calls.some((c) => c.fn === "sos_mark_seen" && c.args.p_sos === "sos-live"));
-    ok("bandeau affiché dans un onglet visible → SOS marqué « vu » (l'enfant le lit)");
+    ok("premier geste d'un parent pendant que le bandeau est affiché → SOS marqué « vu » (l'enfant le lit)");
     // Son : bloqué tant que la page n'a reçu aucun geste → l'interface le DIT.
     const blocked = await page.getByText("Le navigateur bloque le son", { exact: false }).count();
     const audioState = await page.evaluate(() => { try { return new AudioContext().state; } catch { return "indisponible"; } });

@@ -8,17 +8,20 @@ import type { SosEvent } from "./types";
    et le titre de l'onglet. Realtime + relecture toutes les 20 s (repli).
    ============================================================================= */
 
-export function useOpenSos(): { open: SosEvent[]; reload: () => void } {
-  const [open, setOpen] = useState<SosEvent[]>([]);
+/** SOS ouvert, avec le prénom de l'enfant (y compris d'une autre famille du parent). */
+export type OpenSos = SosEvent & { children?: { display_name: string } | null };
+
+export function useOpenSos(): { open: OpenSos[]; reload: () => void } {
+  const [open, setOpen] = useState<OpenSos[]>([]);
   const [token, setToken] = useState(0);
   const reload = useCallback(() => setToken((v) => v + 1), []);
 
   useEffect(() => {
     let active = true;
     void (async () => {
-      const { data, error } = await supabase.from("sos_events").select("*")
+      const { data, error } = await supabase.from("sos_events").select("*, children(display_name)")
         .in("status", ["active", "acked"]).order("started_at", { ascending: false }).limit(20);
-      if (active && !error) setOpen((data ?? []) as SosEvent[]);
+      if (active && !error) setOpen((data ?? []) as OpenSos[]);
     })();
     return () => { active = false; };
   }, [token]);
@@ -48,14 +51,25 @@ export async function markSosSeen(sosId: string): Promise<void> {
 
 /* ------------------------------ Signal sonore ------------------------------ */
 // Deux notes brèves répétées, synthétisées (aucun fichier son). Les navigateurs
-// bloquent le son tant que la page n'a reçu aucun geste : `blocked` le signale,
-// et l'interface propose alors un bouton — jamais de promesse de son non tenue.
+// bloquent le son tant que la page n'a reçu aucun geste — et `resume()` reste
+// alors EN ATTENTE sans jamais échouer : on ne l'attend donc jamais. L'état réel
+// (`ctx.state`) dit si le son joue ; sinon l'interface l'affiche et le premier
+// geste sur la page débloque le son.
 
 type AudioCtor = typeof AudioContext;
 
 export function useSosSound(playing: boolean): { blocked: boolean; unlock: () => void } {
   const ctxRef = useRef<AudioContext | null>(null);
   const [blocked, setBlocked] = useState(false);
+
+  const context = useCallback((): AudioContext | null => {
+    if (ctxRef.current) return ctxRef.current;
+    const Ctor: AudioCtor | undefined = window.AudioContext
+      ?? (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext;
+    if (!Ctor) return null;
+    try { ctxRef.current = new Ctor(); } catch { return null; }
+    return ctxRef.current;
+  }, []);
 
   const beep = useCallback(() => {
     const ctx = ctxRef.current;
@@ -75,36 +89,39 @@ export function useSosSound(playing: boolean): { blocked: boolean; unlock: () =>
     });
   }, []);
 
-  const ensure = useCallback(async (): Promise<boolean> => {
-    const Ctor: AudioCtor | undefined = window.AudioContext
-      ?? (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext;
-    if (!Ctor) return false;
-    ctxRef.current ??= new Ctor();
-    const ctx = ctxRef.current;
-    if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
-    return ctx.state === "running";
-  }, []);
+  const unlock = useCallback(() => {
+    const ctx = context();
+    if (!ctx) { setBlocked(true); return; }
+    if (ctx.state !== "running") void ctx.resume().catch(() => undefined);   // jamais attendu
+  }, [context]);
 
   useEffect(() => {
     if (!playing) { setBlocked(false); return; }
-    let timer: number | undefined;
-    let stopped = false;
-    void ensure().then((ok) => {
-      if (stopped) return;
-      setBlocked(!ok);
-      if (!ok) return;
-      beep();
-      timer = window.setInterval(beep, 2500);
-    });
-    return () => { stopped = true; if (timer !== undefined) window.clearInterval(timer); };
-  }, [playing, ensure, beep, blocked]);
+    const ctx = context();
+    if (!ctx) { setBlocked(true); return; }
+    const sync = () => setBlocked(ctx.state !== "running");
+    ctx.addEventListener("statechange", sync);
+    if (ctx.state !== "running") void ctx.resume().catch(() => undefined);
+    // Le navigateur ne signale pas toujours le refus : on constate l'état peu après.
+    const check = window.setTimeout(sync, 300);
+    sync();
+    // Tant que l'alarme sonne, le premier geste sur la page débloque le son.
+    const onGesture = () => { if (ctx.state !== "running") void ctx.resume().catch(() => undefined); };
+    document.addEventListener("pointerdown", onGesture, true);
+    document.addEventListener("keydown", onGesture, true);
+    beep();
+    const timer = window.setInterval(beep, 2500);
+    return () => {
+      ctx.removeEventListener("statechange", sync);
+      window.clearTimeout(check);
+      window.clearInterval(timer);
+      document.removeEventListener("pointerdown", onGesture, true);
+      document.removeEventListener("keydown", onGesture, true);
+    };
+  }, [playing, context, beep]);
 
   // Fermeture du contexte audio au démontage.
   useEffect(() => () => { void ctxRef.current?.close().catch(() => undefined); ctxRef.current = null; }, []);
-
-  const unlock = useCallback(() => {
-    void ensure().then((ok) => setBlocked(!ok));
-  }, [ensure]);
 
   return { blocked, unlock };
 }

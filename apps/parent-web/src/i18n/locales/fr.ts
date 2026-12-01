@@ -329,6 +329,8 @@ const fr = {
     // Types d'alerte du centre d'alertes (LOT 14).
     alertType: {
       sos: "SOS",
+      sos_ended: "Fin du SOS",
+      message: "Message de l’enfant",
       zone_enter: "Arrivée dans une zone",
       zone_exit: "Sortie d’une zone",
       request: "Demande de l’enfant",
@@ -727,7 +729,7 @@ const fr = {
         // État RÉEL de la prise en charge (LOT 14). {time} = heure ; {name} = prénom.
         notifiedAt: "Notification envoyée aux parents à {time}.",
         notNotified: "Aucune notification n’est encore partie pour ce SOS.",
-        ackPending: "« Aide en route » s’affichera sur le téléphone de {name} en quelques secondes, s’il est connecté. Tant que ce n’est pas confirmé ici, appelez {name} directement.",
+        ackPending: "« Aide en route » s’affichera sur le téléphone de {name} dès qu’il se connecte (en général en moins de 20 secondes). Tant que ce n’est pas confirmé ici, appelez {name} directement.",
         ackShown: "« Aide en route » s’est affiché sur le téléphone de {name} à {time}.",
         resolveButton: "Clôturer",
         // Popups de carte
@@ -895,12 +897,16 @@ const fr = {
       emptyHint: "Les alertes de vos enfants apparaîtront ici.",
       emptyFilteredTitle: "Aucune alerte pour ces filtres",
       emptyFilteredHint: "Modifiez les filtres pour voir les autres alertes.",
+      // Liste bornée : la cloche compte toutes les alertes non lues.
+      limited: "Seules les {count} alertes les plus récentes sont affichées.",
       // {count} = nombre de fois où le même événement s'est répété
       repeated: { one: "{count} fois", other: "{count} fois" },
       unknownChild: "votre enfant",
       // Phrase de chaque alerte. {name} = prénom de l'enfant.
       text: {
         sos: "{name} a appuyé sur le bouton SOS.",
+        sos_ended: "Le SOS de {name} est terminé.",
+        message: "{name} vous a envoyé un message.",
         zone_enter: "{name} est dans la zone « {zone} ».",
         zone_enter_unnamed: "{name} est dans une zone.",
         zone_exit: "{name} a quitté la zone « {zone} ».",
@@ -909,7 +915,7 @@ const fr = {
         low_battery: "Batterie du téléphone de {name} : {level} %.",
         low_battery_unknown: "La batterie du téléphone de {name} est faible.",
         protection_off: "Sur le téléphone de {name}, une protection est désactivée : {labels}.",
-        wellbeing: "Signal « {category} » pour {name} (gravité : {severity}). Seules la catégorie et la gravité sont transmises, jamais le contenu.",
+        wellbeing: "Signal « {category} » pour {name} (gravité : {severity}). L’alerte ne contient que la catégorie et la gravité, jamais le contenu.",
         new_app: "Nouvelle application sur le téléphone de {name} : {apps}.",
         device_silent: "Le téléphone de {name} n’a rien envoyé depuis {since}.",
         device_removed: "Un appareil de {name} n’est plus relié à la famille.",
@@ -926,7 +932,6 @@ const fr = {
         pending: "Notification en cours d’envoi",
         failed: "La notification n’a pas pu être envoyée",
         no_subscriber: "Aucun appareil abonné : pas de notification",
-        stale: "Événement reçu en retard : pas de notification",
         throttled: "Alertes trop rapprochées : pas de notification",
       },
       severity: { info: "Information", warning: "À regarder", critical: "Urgent" },
@@ -950,6 +955,8 @@ const fr = {
         denied: "Les notifications sont bloquées pour la console dans ce navigateur. Autorisez-les dans les réglages du navigateur (ou du téléphone), puis revenez ici.",
         dismissed: "Vous n’avez pas autorisé les notifications. Appuyez de nouveau sur le bouton et choisissez « Autoriser ».",
         subscribeFailed: "L’abonnement n’a pas pu être créé. Vérifiez la connexion et réessayez.",
+        in_use: "Ce navigateur reçoit déjà les alertes d’un autre compte. Retirez-le d’abord depuis ce compte, ou utilisez un autre navigateur.",
+        lastFailed: "les derniers envois vers cet appareil ont échoué",
         test: "Envoyer une notification d’essai",
         testSending: "Envoi…",
         testSent: "Notification d’essai envoyée. Elle doit s’afficher dans quelques secondes. Si rien n’apparaît, vérifiez que les notifications du navigateur sont autorisées et que le mode « Ne pas déranger » est coupé.",
@@ -979,7 +986,9 @@ const fr = {
         emailToggle: "Recevoir aussi un e-mail quand un enfant déclenche un SOS",
         saveFailed: "Le réglage n’a pas pu être enregistré.",
         typeHints: {
-          sos: "Votre enfant a appuyé sur le bouton SOS.",
+          sos: "Votre enfant a appuyé sur le bouton SOS, puis la fin du SOS.",
+          sos_ended: "Fin du SOS.",
+          message: "Nouveau message de l’enfant (jamais le texte dans la notification).",
           zone_enter: "Arrivée dans une zone (« bien arrivé »).",
           zone_exit: "Sortie d’une zone, si vous l’avez demandé pour cette zone.",
           request: "Temps en plus, application ou site à débloquer.",
@@ -1340,6 +1349,8 @@ const fr = {
     unknownChild: "votre enfant",
     triggered: "Déclenché {ago}.",
     acked: "Vous avez répondu « Aide en route ».",
+    ackedByOther: "Un autre parent a répondu « Aide en route ».",
+    regionLabel: "SOS en cours",
     open: "Voir le SOS",
     mute: "Couper le son",
     unmute: "Remettre le son",
@@ -1358,6 +1369,8 @@ const fr = {
     fallbackName: "votre enfant",
     title: {
       sos: "SOS de {name}",
+      sos_ended: "SOS de {name} terminé",
+      message: "Message de {name}",
       zone_enter: "{name} : arrivée dans une zone",
       zone_exit: "{name} : sortie d’une zone",
       request: "Demande de {name}",

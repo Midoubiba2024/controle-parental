@@ -13,9 +13,11 @@ import type { Child } from "./types";
    ============================================================================= */
 
 export const ALERT_TYPES = [
-  "sos", "zone_enter", "zone_exit", "request", "low_battery",
+  "sos", "sos_ended", "zone_enter", "zone_exit", "request", "message", "low_battery",
   "protection_off", "wellbeing", "new_app", "device_silent", "device_removed",
 ] as const;
+/** Types que le parent ne peut pas couper (SOS et sa fin). */
+export const LOCKED_TYPES: readonly AlertType[] = ["sos", "sos_ended"];
 export type AlertType = (typeof ALERT_TYPES)[number];
 export type AlertSeverity = "info" | "warning" | "critical";
 export type AlertPushState = "none" | "pending" | "sent" | "failed" | "skipped";
@@ -35,7 +37,7 @@ export interface ParentAlert {
   last_occurred_at: string;
   created_at: string;
   push_state: AlertPushState;
-  push_skip_reason: "no_subscriber" | "stale" | "throttled" | null;
+  push_skip_reason: "no_subscriber" | "throttled" | null;
   push_targets: number;
   push_sent: number;
   first_notified_at: string | null;
@@ -51,7 +53,8 @@ export const isRead = (a: ParentAlert): boolean => (a.parent_alert_reads?.length
 /** Page de la console concernée par une alerte. */
 export function alertView(type: AlertType): View {
   switch (type) {
-    case "sos": case "low_battery": return "security";
+    case "sos": case "sos_ended": case "low_battery": return "security";
+    case "message": return "messages";
     case "zone_enter": case "zone_exit": return "location";
     case "request": return "requests";
     case "wellbeing": return "wellbeing";
@@ -61,7 +64,8 @@ export function alertView(type: AlertType): View {
   }
 }
 
-const ALERT_LIMIT = 150;
+/** Nombre maximal d'alertes chargées dans la page (les plus récentes). */
+export const ALERT_LIMIT = 150;
 const SELECT = "*,parent_alert_reads(read_at)";
 
 export interface AlertsData {

@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  BatteryLow, BellRing, Blocks, CheckCheck, Inbox, MapPin, ShieldOff, Siren, SmartphoneNfc, Unplug, UserRoundCheck,
+  BatteryLow, BellRing, Blocks, CheckCheck, CircleCheck, Inbox, MapPin, MessageCircle, ShieldOff, Siren, SmartphoneNfc, Unplug, UserRoundCheck,
 } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
 import {
-  ALERT_TYPES, alertPushLabel, alertText, alertView, isAlertType, isRead,
+  ALERT_LIMIT, ALERT_TYPES, alertPushLabel, alertText, alertView, isAlertType, isRead,
   type AlertsData, type AlertType, type ParentAlert,
 } from "../../lib/alerts";
 import type { Child } from "../../lib/types";
@@ -21,7 +21,7 @@ import { ic } from "../icons";
    ============================================================================= */
 
 const ICONS: Record<AlertType, LucideIcon> = {
-  sos: Siren, zone_enter: MapPin, zone_exit: MapPin, request: Inbox, low_battery: BatteryLow,
+  sos: Siren, sos_ended: CircleCheck, message: MessageCircle, zone_enter: MapPin, zone_exit: MapPin, request: Inbox, low_battery: BatteryLow,
   protection_off: ShieldOff, wellbeing: UserRoundCheck, new_app: Blocks,
   device_silent: SmartphoneNfc, device_removed: Unplug,
 };
@@ -129,6 +129,9 @@ export function AlertsView({ data, children, onNavigate }: {
               })}
             </ul>
             {more.button}
+            {data.alerts.length >= ALERT_LIMIT && (
+              <p className="settings-hint">{t("views.alerts.limited", { count: ALERT_LIMIT })}</p>
+            )}
           </>
         )}
       </section>

@@ -11,7 +11,7 @@ import { flushAppearance } from "../lib/appearanceSync";
 import { useObservation } from "../lib/observation";
 import { fmtAgo } from "../lib/format";
 import { ageProfileLabel } from "../lib/labels";
-import { alertView, isAlertType, useAlerts } from "../lib/alerts";
+import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
 import { registerServiceWorker, syncSubscription, unsubscribeThisDevice } from "../lib/push";
 import { SosAlarm } from "./SosAlarm";
 import { errorMessage, Trans, useI18n } from "../i18n";
@@ -140,7 +140,8 @@ export function Dashboard({ session }: { session: Session }) {
     if (error) { setError(errorMessage(error)); setLoading(false); return; }
     const list = (data ?? []) as Family[];
     setFamilies(list);
-    setFamilyId((cur) => cur ?? list[0]?.id ?? null);
+    // Famille inconnue (adresse d'une notification, famille quittée) : la première.
+    setFamilyId((cur) => (cur && list.some((f) => f.id === cur)) ? cur : list[0]?.id ?? null);
     setError(null);
     setLoading(false);
   }, []);
@@ -157,13 +158,19 @@ export function Dashboard({ session }: { session: Session }) {
 
   // --- LOT 14 : alertes de la famille (cloche + page), service worker ---------
   const alerts = useAlerts(familyId);
+  const familiesRef = useRef<Family[]>([]);
+  familiesRef.current = families;
   const openTarget = useCallback((v: View, targetFamily: string | null, targetChild: string | null) => {
-    if (targetFamily) setFamilyId(targetFamily);
+    // Famille vérifiée (liste déjà chargée) ; sinon loadFamilies la vérifiera.
+    const known = familiesRef.current;
+    if (targetFamily && (known.length === 0 || known.some((f) => f.id === targetFamily))) setFamilyId(targetFamily);
     if (targetChild) setChildId(targetChild);
     setView(v);
   }, []);
   useEffect(() => {
-    void registerServiceWorker().then(() => syncSubscription());
+    void registerServiceWorker()
+      .then(() => loadCapabilities())
+      .then((caps) => syncSubscription(caps.vapid_public_key));
     // Clic sur une notification : la console ouverte va à la page concernée.
     const open = (type: unknown, family: unknown, child: unknown) => {
       openTarget(isAlertType(type) ? alertView(type) : "alerts",
@@ -463,7 +470,7 @@ export function Dashboard({ session }: { session: Session }) {
           </div>
         </header>
 
-        <SosAlarm names={new Map(children.map((c) => [c.id, c.display_name]))}
+        <SosAlarm userId={session.user.id} obscured={drawerOpen}
           onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
         {error && <p className="msg error">{error}</p>}
         {obs.error && <p className="msg error">{obs.error}</p>}

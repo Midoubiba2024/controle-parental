@@ -3,12 +3,12 @@ import { BellOff, BellRing, Send, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
 import {
-  ALERT_TYPES, loadAlertPreferences, loadCapabilities, saveAlertPreference,
+  ALERT_TYPES, LOCKED_TYPES, loadAlertPreferences, loadCapabilities, saveAlertPreference,
   type AlertCapabilities, type AlertPreference, type AlertType,
 } from "../lib/alerts";
 import {
   currentSubscription, listSubscribedDevices, pushSupport, removeSubscribedDevice, sendTestNotification,
-  sha256Hex, subscribeThisDevice, unsubscribeThisDevice, type SubscribedDevice, type TestResult,
+  sha256Hex, subscribeThisDevice, subscriptionKey, unsubscribeThisDevice, type SubscribedDevice, type TestResult,
 } from "../lib/push";
 import { ic } from "./icons";
 
@@ -29,6 +29,9 @@ export function NotificationSettings({ userId }: { userId: string }) {
   const [caps, setCaps] = useState<AlertCapabilities | null>(null);
   const [devices, setDevices] = useState<SubscribedDevice[]>([]);
   const [hereHash, setHereHash] = useState<string | null>(null);
+  // Clé du serveur avec laquelle CE navigateur est abonné (rotation VAPID : un
+  // abonnement fait avec l'ancienne clé ne reçoit plus rien → « non activé »).
+  const [hereKey, setHereKey] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<AlertPreference[]>([]);
   const [busy, setBusy] = useState<"subscribe" | "test" | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
@@ -38,6 +41,7 @@ export function NotificationSettings({ userId }: { userId: string }) {
     const [list, sub] = await Promise.all([listSubscribedDevices(), currentSubscription()]);
     setDevices(list);
     setHereHash(sub ? await sha256Hex(sub.endpoint) : null);
+    setHereKey(sub ? subscriptionKey(sub) : null);
   }, []);
 
   useEffect(() => {
@@ -53,8 +57,12 @@ export function NotificationSettings({ userId }: { userId: string }) {
     return () => { active = false; };
   }, [userId, refresh]);
 
-  const here = devices.find((d) => d.endpoint_hash === hereHash && !d.disabled_at) ?? null;
-  const pushOn = (type: AlertType) => type === "sos" || (prefs.find((p) => p.alert_type === type)?.push_enabled ?? true);
+  const here = (caps?.vapid_public_key && hereKey === caps.vapid_public_key)
+    ? devices.find((d) => d.endpoint_hash === hereHash && !d.disabled_at) ?? null
+    : null;
+  const locked = (type: AlertType) => LOCKED_TYPES.includes(type);
+  const pushOn = (type: AlertType) => locked(type) || (prefs.find((p) => p.alert_type === type)?.push_enabled ?? true);
+  const failing = (d: SubscribedDevice) => !!d.last_failure_at && (!d.last_success_at || d.last_failure_at > d.last_success_at);
   const sosEmail = prefs.find((p) => p.alert_type === "sos")?.email_enabled ?? false;
 
   async function enable() {
@@ -168,9 +176,11 @@ export function NotificationSettings({ userId }: { userId: string }) {
                         : <>
                             {t("views.settings.notifications.subscribedOn", { date: fmt.date(d.created_at) })}
                             {" · "}
-                            {d.last_success_at
-                              ? t("views.settings.notifications.lastSuccess", { ago: fmtAgo(d.last_success_at) })
-                              : t("views.settings.notifications.neverSent")}
+                            {failing(d)
+                              ? t("views.settings.notifications.lastFailed")
+                              : d.last_success_at
+                                ? t("views.settings.notifications.lastSuccess", { ago: fmtAgo(d.last_success_at) })
+                                : t("views.settings.notifications.neverSent")}
                           </>}
                     </p>
                   </div>
@@ -196,10 +206,10 @@ export function NotificationSettings({ userId }: { userId: string }) {
         <legend>{t("views.settings.notifications.typesTitle")}</legend>
         <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.typesHint")}</p>
         <ul className="pref-list">
-          {ALERT_TYPES.map((type) => (
+          {ALERT_TYPES.filter((type) => type !== "sos_ended").map((type) => (
             <li key={type}>
               <label className="pref-row">
-                <input type="checkbox" checked={pushOn(type)} disabled={type === "sos"}
+                <input type="checkbox" checked={pushOn(type)} disabled={locked(type)}
                   onChange={(e) => { void setPref(type, { push_enabled: e.target.checked }); }} />
                 <span>
                   <span className="pref-name">

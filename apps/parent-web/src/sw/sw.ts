@@ -70,7 +70,7 @@ async function messages(): Promise<PushMessages> {
 }
 
 interface AlertPayload {
-  kind?: string; type?: string; severity?: string;
+  kind?: string; type?: string; severity?: string; episode?: string;
   alert_id?: string; family_id?: string; child_id?: string; child_name?: string;
 }
 
@@ -89,11 +89,13 @@ async function show(payload: AlertPayload): Promise<void> {
   const name = raw || m.fallbackName;
   const template = m.title[type];
   const sos = type === "sos";
+  // Même épisode SOS : « SOS terminé » remplace la notification « SOS ».
+  const episode = typeof payload.episode === "string" && /^[0-9a-f-]{36}$/.test(payload.episode) ? payload.episode : null;
   const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
     ...base,
     body: sos ? m.sosBody : m.body,
     // Une reprise d'envoi remplace la notification de la même alerte.
-    tag: payload.alert_id ? `cp-alert-${payload.alert_id}` : `cp-${type || "alert"}`,
+    tag: episode ? `cp-sos-${episode}` : payload.alert_id ? `cp-alert-${payload.alert_id}` : `cp-${type || "alert"}`,
     renotify: true,
     requireInteraction: sos,
     data: {

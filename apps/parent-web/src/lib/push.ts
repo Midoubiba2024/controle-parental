@@ -49,10 +49,21 @@ export function registerServiceWorker(): Promise<ServiceWorkerRegistration | nul
   return registration;
 }
 
+/**
+ * `navigator.serviceWorker.ready` ne se résout jamais si le service worker ne
+ * s'active pas (bloqué, erreur) : jamais d'attente sans borne dans l'interface.
+ */
+function workerReady(ms = 10_000): Promise<ServiceWorkerRegistration | null> {
+  if (!("serviceWorker" in navigator)) return Promise.resolve(null);
+  return Promise.race([
+    navigator.serviceWorker.ready.catch(() => null),
+    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), ms)),
+  ]);
+}
+
 /** Le service worker affiche les notifications dans la langue de la console. */
 export async function sendLocaleToWorker(): Promise<void> {
-  if (!("serviceWorker" in navigator)) return;
-  const reg = await navigator.serviceWorker.ready.catch(() => null);
+  const reg = await workerReady();
   reg?.active?.postMessage({ type: "cp-locale", locale: getLocale() });
 }
 
@@ -104,45 +115,59 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   return reg.pushManager.getSubscription().catch(() => null);
 }
 
-async function saveSubscription(sub: PushSubscription): Promise<string | null> {
+/** Clé du serveur (VAPID publique) avec laquelle cet abonnement a été créé. */
+export function subscriptionKey(sub: PushSubscription): string {
+  return toB64Url(sub.options.applicationServerKey);
+}
+
+async function saveSubscription(sub: PushSubscription, refreshOnly = false): Promise<{ id: string | null; error: string | null }> {
   const { data, error } = await supabase.rpc("push_subscribe", {
     p_endpoint: sub.endpoint,
     p_p256dh: toB64Url(sub.getKey("p256dh")),
     p_auth: toB64Url(sub.getKey("auth")),
     p_label: deviceLabel(),
+    p_refresh_only: refreshOnly,
   });
   const res = (data ?? {}) as { id?: string; error?: string };
-  if (error || !res.id) return null;
-  return res.id;
+  if (error) return { id: null, error: "network" };
+  return { id: res.id ?? null, error: res.error ?? (res.id ? null : "unknown") };
 }
 
 export type SubscribeResult =
   | { ok: true; id: string }
-  | { ok: false; reason: "denied" | "dismissed" | "failed" };
+  | { ok: false; reason: "denied" | "dismissed" | "failed" | "in_use" };
 
-/** À appeler depuis un GESTE de l'utilisateur (exigé par Safari et Firefox). */
+async function freshSubscription(reg: ServiceWorkerRegistration, vapidPublicKey: string): Promise<PushSubscription> {
+  let sub = await reg.pushManager.getSubscription();
+  // Clé du serveur changée depuis l'abonnement : on repart d'un abonnement neuf.
+  if (sub && subscriptionKey(sub) !== vapidPublicKey) {
+    await supabase.rpc("push_unsubscribe", { p_endpoint: sub.endpoint });
+    await sub.unsubscribe().catch(() => false);
+    sub = null;
+  }
+  return sub ?? reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToBytes(vapidPublicKey) as BufferSource,
+  });
+}
+
+/**
+ * À appeler depuis un GESTE de l'utilisateur : la permission est demandée EN
+ * PREMIER, sans attente préalable (Safari exige une activation utilisateur).
+ */
 export async function subscribeThisDevice(vapidPublicKey: string): Promise<SubscribeResult> {
-  const reg = await registerServiceWorker();
-  if (!reg) return { ok: false, reason: "failed" };
   const permission = await Notification.requestPermission();
   if (permission === "denied") return { ok: false, reason: "denied" };
   if (permission !== "granted") return { ok: false, reason: "dismissed" };
+  const reg = await registerServiceWorker();
+  if (!reg || !(await workerReady())) return { ok: false, reason: "failed" };
   try {
-    await navigator.serviceWorker.ready;
-    let sub = await reg.pushManager.getSubscription();
-    // Clé du serveur changée depuis l'abonnement : on repart d'un abonnement neuf.
-    if (sub && toB64Url(sub.options.applicationServerKey) !== vapidPublicKey) {
-      await sub.unsubscribe();
-      sub = null;
-    }
-    sub ??= await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToBytes(vapidPublicKey) as BufferSource,
-    });
-    const id = await saveSubscription(sub);
-    if (!id) return { ok: false, reason: "failed" };
+    const sub = await freshSubscription(reg, vapidPublicKey);
+    const saved = await saveSubscription(sub);
+    if (saved.error === "endpoint_in_use") return { ok: false, reason: "in_use" };
+    if (!saved.id) return { ok: false, reason: "failed" };
     void sendLocaleToWorker();
-    return { ok: true, id };
+    return { ok: true, id: saved.id };
   } catch (e) {
     console.error("Abonnement push impossible", e);
     return { ok: false, reason: "failed" };
@@ -153,18 +178,34 @@ export async function subscribeThisDevice(vapidPublicKey: string): Promise<Subsc
 export async function unsubscribeThisDevice(): Promise<void> {
   const sub = await currentSubscription();
   if (!sub) return;
-  await supabase.rpc("push_unsubscribe", { p_endpoint: sub.endpoint });
+  // Côté serveur d'abord (la session peut avoir expiré : on désabonne quand même
+  // le navigateur, l'abonnement serveur expirera alors en 410 au premier envoi).
+  await Promise.resolve(supabase.rpc("push_unsubscribe", { p_endpoint: sub.endpoint })).catch(() => undefined);
   await sub.unsubscribe().catch(() => false);
 }
 
 /**
- * Au démarrage : si ce navigateur est abonné, on rafraîchit l'abonnement côté
- * serveur (clés renouvelées par le navigateur, abonnement désactivé à tort).
+ * Au démarrage : RAFRAÎCHIT l'abonnement de ce navigateur côté serveur (clés
+ * renouvelées par le navigateur) sans jamais en créer un :
+ * - retiré depuis un autre appareil (ligne absente) → désabonné localement ;
+ * - clé du serveur changée (rotation VAPID) → réabonné avec la nouvelle clé
+ *   (la permission est déjà accordée : aucun geste n'est nécessaire).
  */
-export async function syncSubscription(): Promise<void> {
+export async function syncSubscription(vapidPublicKey: string | null): Promise<void> {
   if (!hasPushApis() || Notification.permission !== "granted") return;
   const sub = await currentSubscription();
-  if (sub) await saveSubscription(sub);
+  if (!sub) return;
+  const saved = await saveSubscription(sub, true);
+  if (saved.error === "not_found") { await sub.unsubscribe().catch(() => false); return; }
+  if (saved.error || !vapidPublicKey || subscriptionKey(sub) === vapidPublicKey) return;
+  try {
+    const reg = await registerServiceWorker();
+    if (!reg) return;
+    const fresh = await freshSubscription(reg, vapidPublicKey);
+    await saveSubscription(fresh);
+  } catch (e) {
+    console.error("Réabonnement après changement de clé impossible", e);
+  }
 }
 
 export interface SubscribedDevice {
