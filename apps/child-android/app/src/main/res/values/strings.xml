@@ -88,10 +88,27 @@
     <string name="mydata_list_item">"•  %1$s"</string>
     <string name="sos_title">Besoin d\'aide ? SOS</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
-    <string name="sos_intro">Envoie une alerte à tes parents avec ta position en direct. C\'est toi qui le déclenches. Les appels d\'urgence (%1$s) restent toujours possibles, séparément.</string>
+    <string name="sos_intro">Envoie une alerte à tes parents, avec ta position en direct si elle est autorisée. C\'est toi qui le déclenches, et tu vois ici si l\'alerte est bien partie. Les appels d\'urgence (%1$s) restent toujours possibles, séparément.</string>
     <string name="sos_button">"🆘  Envoyer un SOS"</string>
     <string name="sos_sending">Envoi…</string>
-    <string name="sos_sent">SOS envoyé. Tes parents sont prévenus et voient ta position en direct.</string>
+    <!-- LOT 14 — état VRAI du SOS : chaque phrase correspond à un fait confirmé par le serveur. Ne jamais promettre plus. -->
+    <string name="sos_stage_recorded">SOS enregistré.</string>
+    <string name="sos_stage_recorded_sending">SOS enregistré. Envoi de l\'alerte à tes parents…</string>
+    <string name="sos_stage_notified">SOS enregistré. L\'alerte est partie sur le téléphone de tes parents. On ne sait pas encore s\'ils l\'ont vue.</string>
+    <string name="sos_stage_seen">Tes parents ont vu ton SOS.</string>
+    <string name="sos_stage_help">Aide en route. Tes parents ont vu ton SOS et t\'ont répondu « Aide en route ».</string>
+    <string name="sos_stage_resolved">Ce SOS est terminé.</string>
+    <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
+    <string name="sos_advice_call">Tes parents n\'ont pas encore vu ton SOS. Appelle tout de suite un proche, ou le %1$s si tu es en danger.</string>
+    <string name="sos_advice_no_device">Le téléphone de tes parents ne peut pas recevoir l\'alerte pour l\'instant. Appelle tout de suite un proche, ou le %1$s si tu es en danger.</string>
+    <string name="sos_call_emergency">Appeler le %1$s</string>
+    <string name="sos_call_someone">Appeler quelqu\'un</string>
+    <string name="sos_channel">SOS</string>
+    <string name="sos_channel_description">Te prévient quand tes parents ont vu ton SOS ou t\'ont répondu.</string>
+    <string name="sos_notif_seen_title">Tes parents ont vu ton SOS</string>
+    <string name="sos_notif_seen_text">Ils savent que tu as besoin d\'aide.</string>
+    <string name="sos_notif_help_title">Aide en route</string>
+    <string name="sos_notif_help_text">Tes parents ont vu ton SOS et t\'ont répondu « Aide en route ».</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="sos_failed">Impossible d\'envoyer le SOS (pas de réseau ?). Réessaie ou appelle le %1$s.</string>
     <string name="supervision_level_label">Niveau de supervision</string>
@@ -113,9 +130,9 @@
     <string name="shared_location_unknown">Ta position peut être partagée de temps en temps. Le réglage n\'a pas pu être vérifié (pas de connexion) : ta position peut être envoyée régulièrement, quand tes parents demandent où tu es, et quand ta batterie est presque vide.</string>
     <string name="shared_location_details">Ce que tes parents voient de ta position. Chaque position sur une carte, avec la date, l\'heure, la précision et la batterie à ce moment-là. Ils peuvent revoir le chemin parcouru dans une journée. Quand ta batterie est presque vide, ils reçoivent aussi une alerte.</string>
     <plurals name="shared_sos">
-        <item quantity="one">Le SOS, si tu le déclenches. Tes parents reçoivent l\'alerte avec l\'heure, et voient ta position en direct pendant %1$d minute au plus (si la position est autorisée).</item>
-        <item quantity="many">Le SOS, si tu le déclenches. Tes parents reçoivent l\'alerte avec l\'heure, et voient ta position en direct pendant %1$d minutes au plus (si la position est autorisée).</item>
-        <item quantity="other">Le SOS, si tu le déclenches. Tes parents reçoivent l\'alerte avec l\'heure, et voient ta position en direct pendant %1$d minutes au plus (si la position est autorisée).</item>
+        <item quantity="one">Le SOS, si tu le déclenches. L\'alerte est envoyée à tes parents avec l\'heure (tu vois sur cet écran si elle est partie et s\'ils l\'ont vue), et ils peuvent voir ta position en direct pendant %1$d minute au plus (si la position est autorisée).</item>
+        <item quantity="many">Le SOS, si tu le déclenches. L\'alerte est envoyée à tes parents avec l\'heure (tu vois sur cet écran si elle est partie et s\'ils l\'ont vue), et ils peuvent voir ta position en direct pendant %1$d minutes au plus (si la position est autorisée).</item>
+        <item quantity="other">Le SOS, si tu le déclenches. L\'alerte est envoyée à tes parents avec l\'heure (tu vois sur cet écran si elle est partie et s\'ils l\'ont vue), et ils peuvent voir ta position en direct pendant %1$d minutes au plus (si la position est autorisée).</item>
     </plurals>
     <string name="shared_zones">Les zones (maison, école…). Quand tu arrives dans une zone créée par tes parents (ou quand tu la quittes, si tes parents l\'ont choisi), ils voient le nom de la zone, la date et l\'heure : ils savent alors que tu es à cet endroit.</string>
     <string name="shared_zones_location_off">Les zones (maison, école…). Quand tu arrives dans une zone créée par tes parents (ou quand tu la quittes, si tes parents l\'ont choisi), ils voient le nom de la zone, la date et l\'heure : ils savent alors que tu es à cet endroit. Cela marche même si le partage de ta position est désactivé.</string>

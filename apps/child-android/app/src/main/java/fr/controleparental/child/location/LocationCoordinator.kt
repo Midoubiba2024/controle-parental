@@ -51,6 +51,8 @@ class LocationCoordinator(context: Context) {
     // Épisode SOS actif côté serveur (id) ; null si aucun. Diffusé seulement s'il
     // est le SOS local (SosWindow).
     private var sosId: String? = null
+    // Dernière étape déjà notifiée à l'enfant, par SOS (mémoire du processus).
+    private val sosNotified = HashMap<String, SosDelivery.Stage>()
 
     /** Rafraîchit le réglage de partage + ré-enregistre les geofences si besoin. */
     suspend fun onSync() {
@@ -88,17 +90,19 @@ class LocationCoordinator(context: Context) {
         )
         val current = store.localSos?.takeIf { inWindow(it) }
         val previous = store.localSosPrevious?.takeIf { inWindow(it) && it.id != current?.id }
-        if (current == null && previous == null) { sosId = null; return }
+        if (current == null && previous == null) { sosId = null; sosNotified.clear(); return }
         // État de CES SOS (clos ? jamais créé ?), à cadence modérée. Erreur réseau :
         // on garde le choix courant ; ligne courante absente : relais du précédent (V2).
         if (now - lastSosPollMs >= SOS_POLL_MS) {
             lastSosPollMs = now
-            val cs = current?.let { runCatching { repo.sosState(it.id) }.getOrDefault(SosChoice.RowState.ERROR) }
-                ?: SosChoice.RowState.ABSENT
-            val ps = if (cs == SosChoice.RowState.ABSENT && previous != null) {
-                runCatching { repo.sosState(previous.id) }.getOrDefault(SosChoice.RowState.ERROR)
-            } else null
+            val cr = current?.let { readSos(it.id) }
+            val cs = cr?.let(SosDelivery::rowState) ?: SosChoice.RowState.ABSENT
+            val pr = if (cs == SosChoice.RowState.ABSENT && previous != null) readSos(previous.id) else null
+            val ps = pr?.let(SosDelivery::rowState)
             sosId = SosChoice.next(current?.id, cs, previous?.id, ps, kept = sosId)
+            // LOT 14 : la réponse des parents atteint l'enfant même écran fermé.
+            if (current != null && cr is SosDelivery.Read.Ok) notifySosProgress(current.id, cr.snapshot)
+            if (previous != null && pr is SosDelivery.Read.Ok) notifySosProgress(previous.id, pr.snapshot)
         }
         val active = sosId ?: return
         // Toujours un SOS LOCAL encore dans sa fenêtre.
@@ -107,6 +111,29 @@ class LocationCoordinator(context: Context) {
         lastSosFixMs = now
         val loc = client.currentFix(highAccuracy = true) ?: return
         repo.insertFix(loc, source = "sos", batteryLevel = batteryLevel())
+    }
+
+    private suspend fun readSos(id: String): SosDelivery.Read =
+        runCatching { repo.sosDeliveryState(id) }.getOrDefault(SosDelivery.Read.Error)
+
+    /**
+     * Notification visible pour l'enfant quand ses parents ont VU son SOS, puis
+     * quand ils ont répondu « Aide en route » — une fois par étape et par SOS.
+     * « Aide en route » déjà affichée par l'écran (ack_shown) : rien à refaire.
+     * L'affichage n'est signalé au serveur que s'il a réellement eu lieu.
+     */
+    private suspend fun notifySosProgress(id: String, snapshot: SosDelivery.Snapshot) {
+        val stage = SosDelivery.stage(snapshot)
+        if (stage != SosDelivery.Stage.SEEN && stage != SosDelivery.Stage.HELP_COMING) return
+        if (stage == SosDelivery.Stage.HELP_COMING && snapshot.ackShown) {
+            sosNotified[id] = stage
+            return
+        }
+        val already = sosNotified[id]
+        if (already != null && already >= stage) return
+        if (!SosNotifier.show(appContext, stage)) return        // réessayé au prochain passage
+        sosNotified[id] = stage
+        if (stage == SosDelivery.Stage.HELP_COMING) runCatching { repo.sosAckShown(id) }
     }
 
     private suspend fun handlePeriodic(now: Long) {

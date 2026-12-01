@@ -81,6 +81,49 @@ class SupabaseClient(private val store: SupervisionStore) {
     }
 
     /**
+     * Appel d'une RPC PostgREST (`POST /rest/v1/rpc/<name>`) avec un corps JSON,
+     * sous la session de l'appareil ; renvoie le corps de la réponse. Même
+     * rafraîchissement de session que [get] (LOT 14 : état de livraison du SOS).
+     */
+    suspend fun rpc(name: String, args: JSONObject): GetResult = withContext(Dispatchers.IO) {
+        var token = when (val t = accessToken()) {
+            is Token.Ok -> t.value
+            is Token.Error -> return@withContext GetResult.Error(t.code)
+        }
+        // 2 tentatives max : la 2e (après rafraîchissement sur 401) retourne toujours.
+        for (attempt in 1..2) {
+            val (code, body) = rpcRequest(name, args, token)
+            when {
+                code == 401 && attempt == 1 -> {
+                    when (val r = refreshAfter(token)) {
+                        is Token.Ok -> token = r.value
+                        is Token.Error -> return@withContext GetResult.Error("refresh_${r.code}")
+                    }
+                }
+                code in 200..299 -> return@withContext GetResult.Ok(body)
+                else -> return@withContext GetResult.Error("http_$code")
+            }
+        }
+        GetResult.Error("http_401")
+    }
+
+    private fun rpcRequest(name: String, args: JSONObject, accessToken: String): Pair<Int, String> {
+        val req = Request.Builder()
+            .url(Config.restUrl("rpc/$name"))
+            .addHeader("apikey", Config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer $accessToken")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "application/json")
+            .post(args.toString().toRequestBody(jsonType))
+            .build()
+        return try {
+            http.newCall(req).execute().use { it.code to (it.body?.string().orEmpty()) }
+        } catch (_: Exception) {
+            0 to ""
+        }
+    }
+
+    /**
      * Upsert d'un lot de lignes dans [table]. [onConflict] = colonnes de la
      * contrainte d'unicité (merge) ; null = simple insert. Rafraîchit la session
      * et rejoue une fois en cas de 401. Un 403 (RLS, clause WITH CHECK) peut

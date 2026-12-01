@@ -181,15 +181,35 @@ class LocationRepository(private val store: SupervisionStore) {
     }
 
     /**
-     * État d'UN SOS précis (un SOS local) : présent (actif/acquitté), absent, ou
-     * erreur — jamais « le plus récent de l'enfant », qui peut venir d'un autre
-     * appareil.
+     * LOT 14 — État VRAI de la prise en charge d'UN SOS (RPC `sos_delivery_state`,
+     * qui fait aussi avancer l'envoi côté serveur). Serveur pas encore à jour
+     * (RPC absente, HTTP 404) : repli sur la lecture directe de la ligne — on sait
+     * alors seulement si le SOS existe, jamais qu'il a été envoyé ou vu.
      */
-    suspend fun sosState(id: String): SosChoice.RowState {
-        val res = client.get("sos_events", "id=eq.$id&status=in.(active,acked)&select=id,status&limit=1")
-        // Erreur (réseau, HTTP) ≠ ligne absente (2xx, tableau vide) — V2.
-        val arr = asArray(res) ?: return SosChoice.RowState.ERROR
-        return if (arr.length() > 0) SosChoice.RowState.PRESENT else SosChoice.RowState.ABSENT
+    suspend fun sosDeliveryState(id: String): SosDelivery.Read {
+        return when (val res = client.rpc("sos_delivery_state", JSONObject().put("p_sos", id))) {
+            is SupabaseClient.GetResult.Ok -> SosDelivery.parse(res.body)
+            is SupabaseClient.GetResult.Error ->
+                if (res.code == "http_404") legacySosState(id) else SosDelivery.Read.Error
+        }
+    }
+
+    private suspend fun legacySosState(id: String): SosDelivery.Read {
+        val res = client.get("sos_events", "id=eq.$id&select=status,acked_at,ended_at&limit=1")
+        val body = (res as? SupabaseClient.GetResult.Ok)?.body ?: return SosDelivery.Read.Error
+        val arr = try { JSONArray(body) } catch (_: Exception) { return SosDelivery.Read.Error }
+        val row = arr.optJSONObject(0) ?: return SosDelivery.Read.Absent
+        // can_notify inconnu : on ne prétend pas qu'aucun parent n'est joignable.
+        return SosDelivery.parse(row.put("can_notify", true).toString())
+    }
+
+    /**
+     * Signale au serveur que l'appli a réellement AFFICHÉ « Aide en route » à
+     * l'enfant (RPC `sos_ack_shown`) — le parent le voit dans sa console.
+     */
+    suspend fun sosAckShown(id: String): Boolean {
+        val res = client.rpc("sos_ack_shown", JSONObject().put("p_sos", id))
+        return res is SupabaseClient.GetResult.Ok
     }
 
     /** L'enfant clôt son propre SOS (status → resolved). */
