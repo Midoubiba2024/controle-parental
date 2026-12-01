@@ -29,16 +29,42 @@ export function inventaireNotifications(racineSources) {
       for (const o of texte.matchAll(/(?:object|class) (\w+)/g)) constantes.set(`${o[1]}.${m[1]}`, decl);
     }
   }
+  // Alias (LOT 13d : registre NotificationIds) : « const val NOTIF_ID = NotificationIds.RING »
+  // renvoie à la DÉCLARATION du registre — un même numéro utilisé partout reste un seul numéro.
+  for (let tour = 0; tour < 3; tour++) {
+    for (const { fichier, texte } of sources) {
+      for (const m of texte.matchAll(/const val ([A-Z][A-Z0-9_]*)\s*(?::\s*Int\s*)?=\s*([A-Za-z_]\w*(?:\.[A-Z][A-Z0-9_]*)?)\s*$/gm)) {
+        const cible = constantes.get(m[2]) ?? constantes.get(`${fichier}::${m[2]}`);
+        if (!cible) continue;
+        constantes.set(`${fichier}::${m[1]}`, cible);
+        for (const o of texte.matchAll(/(?:object|class) (\w+)/g)) constantes.set(`${o[1]}.${m[1]}`, cible);
+      }
+    }
+  }
   const numeros = [];
   const ajouter = (valeur, plage, nom, fichier) => {
     if (!numeros.some((n) => n.nom === nom && n.fichier === fichier)) numeros.push({ valeur, plage, nom, fichier });
   };
+  // Registre unique (object NotificationIds) : chacun de ses numéros compte, même s'il n'est
+  // pas (encore) utilisé ; une plage se déclare par XXX_FIRST + XXX_COUNT.
+  for (const { fichier, texte } of sources) {
+    if (!/object NotificationIds\b/.test(texte)) continue;
+    const court = relative(racineSources, fichier);
+    const valeurs = new Map([...texte.matchAll(/const val ([A-Z][A-Z0-9_]*)\s*(?::\s*Int\s*)?=\s*(\d+)\b/g)].map((m) => [m[1], Number(m[2])]));
+    for (const [nom, valeur] of valeurs) {
+      if (nom.endsWith("_COUNT")) continue;
+      const compte = nom.endsWith("_FIRST") ? valeurs.get(nom.replace(/_FIRST$/, "_COUNT")) : undefined;
+      ajouter(valeur, compte ?? 1, nom, court);
+    }
+  }
   for (const { fichier, texte } of sources) {
     const court = relative(racineSources, fichier);
     for (const m of texte.matchAll(/(?:\.notify|startForeground)\(\s*(?:this\s*,\s*)?([A-Za-z_][\w.]*)/g)) {
       const decl = constantes.get(`${fichier}::${m[1]}`) ?? constantes.get(m[1]);
       if (decl) ajouter(decl.valeur, 1, decl.nom, decl.fichier);
     }
+    // Numéro écrit en dur dans l'appel : compté aussi.
+    for (const m of texte.matchAll(/(?:\.notify|startForeground)\(\s*(?:this\s*,\s*)?(\d+)\s*,/g)) ajouter(Number(m[1]), 1, `littéral ${m[1]}`, court);
     // Numéros calculés à partir d'une base (ex. messages : BASE + 0..999).
     for (const m of texte.matchAll(/const val ([A-Z0-9_]*NOTIF[A-Z0-9_]*BASE)\s*=\s*(\d+)/g)) ajouter(Number(m[2]), 1000, m[1], court);
     // Constantes de numéro de notification déclarées même si l'appel passe par une variable.
