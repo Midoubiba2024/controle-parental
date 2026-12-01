@@ -49,6 +49,7 @@ import fr.controleparental.child.safety.SafetyCache
 import fr.controleparental.child.safety.SafetyClient
 import fr.controleparental.child.safety.SafetyNotificationListener
 import fr.controleparental.child.service.AdminReceiver
+import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -137,7 +138,7 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
         fineGranted = locationClient.hasFine()
         // Relance le service pour activer le type de premier plan `location`
         // (nécessite la permission au démarrage sur Android 14).
-        if (fineGranted) SupervisionService.start(context)
+        if (fineGranted) SupervisionService.start(context, FgsPolicy.Origin.APP)
     }
 
     var bgGranted by remember { mutableStateOf(locationClient.hasBackground()) }

@@ -22,6 +22,8 @@ export const COMMAND_RESULT_CODES = [
   "expired_on_device", "expired_before_delivery", "expired_before_execution", "unsupported_command",
   // Tour 1 de revue (PR #32) : nouveaux comptes rendus de l'appareil.
   "location_needs_app_open", "lock_supervision_stopped", "ring_in_call", "ring_supervision_stopped",
+  // Tour 3 : « Verrouiller » pendant un appel téléphonique, plus le temps d'attendre.
+  "lock_in_call",
 ] as const;
 export type CommandResultCode = (typeof COMMAND_RESULT_CODES)[number];
 
@@ -154,6 +156,21 @@ export const SILENT_AFTER_MS = 30 * 60_000;
  * supervision arrêtée… ou application désinstallée (Android ne prévient pas l'app,
  * elle ne peut rien envoyer : le silence est le seul indice).
  */
+/** Les appareils sont relus chaque minute tant que la page est visible (tour 3, T1). */
+export const DEVICES_REFRESH_MS = 60_000;
+
+/**
+ * Âge du dernier signal d'un téléphone À L'HEURE DE LECTURE des appareils (tour 3,
+ * T1) — jamais à l'horloge de la page qui avance : sinon une page restée ouverte
+ * affiche « il y a 2 h » alors que le téléphone relève toutes les 15 s. null = pas
+ * de signal connu ou appareils pas encore lus. Jamais négatif (horloges décalées).
+ */
+export function signalAgeMs(lastSeenAt: string | null, readAtMs: number | null): number | null {
+  const seen = lastSeenAt ? Date.parse(lastSeenAt) : NaN;
+  if (Number.isNaN(seen) || readAtMs == null) return null;
+  return Math.max(0, readAtMs - seen);
+}
+
 export function deviceSignal(lastSeenAt: string | null, readAtMs: number | null): "unknown" | "recent" | "silent" {
   const seen = lastSeenAt ? Date.parse(lastSeenAt) : NaN;
   if (Number.isNaN(seen) || readAtMs == null) return "unknown";

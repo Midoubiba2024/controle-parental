@@ -5,8 +5,8 @@ import { useRules, AGE_PRESETS, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   isVacationActive, minutesToHHMM, sendCommand } from "../../lib/rules";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtAgo, fmtDateTime, fmtDuration, shiftDay } from "../../lib/format";
-import { COMMAND_RESULT_CODES, MESSAGE_MAX, PAUSE_DURATIONS, commandPollDelay, commandView, deviceSignal,
-  messagePayload, pausePayload, type CommandDisplayStatus } from "../../lib/commands";
+import { COMMAND_RESULT_CODES, DEVICES_REFRESH_MS, MESSAGE_MAX, PAUSE_DURATIONS, commandPollDelay, commandView, deviceSignal,
+  messagePayload, pausePayload, signalAgeMs, type CommandDisplayStatus } from "../../lib/commands";
 import type { CSSProperties } from "react";
 import { BellRing, CalendarDays, Lock, Pause, Play, Plus, Send, Smartphone, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
@@ -87,6 +87,7 @@ export function RulesView({ familyId, child, obs }: {
         <div className="rs rs-instant">
           <InstantControlCard familyId={familyId} childId={childId} devices={obs.devices}
             status={obs.status} devicesReadAt={obs.fetchedAt} onDeviceAnswered={obs.reload}
+            refreshDevices={obs.refreshDevices}
             busy={busy} run={run} commands={r.commands} commandsFetchedAt={r.commandsFetchedAt}
             refreshCommands={r.refreshCommands} />
         </div>
@@ -236,9 +237,11 @@ function WeekdayLimit({ label, value, busy, onSave }: {
 
 /* ------------------------- Pause / verrouillage instantané --------------- */
 function InstantControlCard({
-  familyId, childId, devices, status, devicesReadAt, onDeviceAnswered, busy, run,
+  familyId, childId, devices, status, devicesReadAt, onDeviceAnswered, refreshDevices, busy, run,
   commands, commandsFetchedAt, refreshCommands,
 }: {
+  /** Relecture légère des appareils (dernier signal à jour, tour 3 T1). */
+  refreshDevices: () => Promise<void>;
   familyId: string; childId: string; devices: ObservationData["devices"];
   status: ObservationData["status"];
   /** Heure de lecture des appareils : le silence d'un téléphone se mesure à elle. */
@@ -305,6 +308,15 @@ function InstantControlCard({
   const target = active.find((d) => d.id === deviceId) ?? null;
   const targetStatus = status.find((s) => s.device_id === deviceId) ?? null;
   const signal = deviceSignal(target?.last_seen_at ?? null, devicesReadAt);
+  // « il y a … » mesuré à l'heure de LECTURE (tour 3, T1), relue chaque minute
+  // tant que la page est visible : l'âge affiché ne dérive pas quand la page reste ouverte.
+  const signalAge = signalAgeMs(target?.last_seen_at ?? null, devicesReadAt);
+  const signalAgo = signalAge == null ? null : fmtAgo(new Date(Date.now() - signalAge));
+  useEffect(() => {
+    const tick = () => { if (document.visibilityState === "visible") void refreshDevices(); };
+    const id = window.setInterval(tick, DEVICES_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [refreshDevices]);
   const supervisionStopped = targetStatus?.supervision_state != null && targetStatus.supervision_state !== "active";
   // Sans « administrateur de l'appareil », « Verrouiller » n'affiche que l'écran de
   // pause — et rien du tout si la supervision est arrêtée (lock_supervision_stopped).
@@ -364,11 +376,11 @@ function InstantControlCard({
           )}
           {signal === "silent" && target?.last_seen_at && (
             <p className="msg error" role="status">
-              {t("views.rules.instantControl.deviceSilent", { ago: fmtAgo(target.last_seen_at) })}
+              {t("views.rules.instantControl.deviceSilent", { ago: signalAgo ?? fmtAgo(target.last_seen_at) })}
             </p>
           )}
           {signal === "recent" && target?.last_seen_at && (
-            <p className="muted small">{t("views.rules.instantControl.lastSignal", { ago: fmtAgo(target.last_seen_at) })}</p>
+            <p className="muted small">{t("views.rules.instantControl.lastSignal", { ago: signalAgo ?? fmtAgo(target.last_seen_at) })}</p>
           )}
           {/* Grille 2×2 régulière : une seule action pleine (Verrouiller). */}
           <div className="grid cols-2 actions-2x2">

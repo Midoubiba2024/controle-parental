@@ -11,8 +11,8 @@ const { outputText } = ts.transpileModule(src, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 });
 const m = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
-const { commandView, pausePayload, deviceSignal, latestStatusPerDevice, isReducedStatus,
-  COMMAND_RESULT_CODES, PAUSE_DURATIONS, SILENT_AFTER_MS } = m;
+const { commandView, pausePayload, deviceSignal, signalAgeMs, latestStatusPerDevice, isReducedStatus,
+  COMMAND_RESULT_CODES, PAUSE_DURATIONS, SILENT_AFTER_MS, DEVICES_REFRESH_MS } = m;
 const { commandPollDelay, isOpenCommand, messagePayload, deviceReportBadge, deviceModeState,
   locateAvailability, sosPositionState, COMMAND_POLL_FAST_MS, COMMAND_POLL_SLOW_MS,
   REPORT_FRESH_MS, SOS_LIVE_WINDOW_MS } = m;
@@ -110,6 +110,15 @@ assert.equal(deviceSignal("2026-12-01T09:50:00Z", null), "unknown", "appareils p
 // Lu à 10:00 (dernier signal 09:50) puis page ouverte une heure : toujours « récent »
 // à la lecture — jamais « silencieux » parce que la console n'a pas relu.
 assert.equal(deviceSignal("2026-12-01T09:50:00Z", readAt), "recent", "le silence se mesure à la lecture, pas à l'horloge qui avance");
+// Tour 3, T1 — « Dernier signal : il y a … » : âge mesuré à l'heure de LECTURE des
+// appareils, jamais à l'horloge de la page qui avance (sinon « il y a 2 h » alors que
+// le téléphone relève toutes les 15 s).
+assert.equal(signalAgeMs("2026-12-01T09:59:45Z", Date.parse("2026-12-01T10:00:00Z")), 15_000, "âge à la lecture");
+assert.equal(signalAgeMs("2026-12-01T10:00:05Z", Date.parse("2026-12-01T10:00:00Z")), 0, "horloges décalées : jamais d'âge négatif");
+assert.equal(signalAgeMs(null, Date.parse("2026-12-01T10:00:00Z")), null);
+assert.equal(signalAgeMs("2026-12-01T09:59:45Z", null), null, "appareils pas encore lus");
+assert.equal(signalAgeMs("illisible", Date.parse("2026-12-01T10:00:00Z")), null);
+assert.equal(DEVICES_REFRESH_MS, 60_000, "appareils relus chaque minute tant que la page est visible");
 
 // --- Dernier relevé : une ligne réduite ne rafraîchit pas sa date -----------------
 const row = (o) => ({

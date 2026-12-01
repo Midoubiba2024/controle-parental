@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     val enrollment = remember(current) { if (current != null) store.load() else null }
                     LaunchedEffect(current) {
                         // (Re)démarre la notification de supervision dès qu'on est enrôlé.
-                        if (current != null) SupervisionService.start(this@MainActivity)
+                        if (current != null) SupervisionService.start(this@MainActivity, FgsPolicy.Origin.APP)
                     }
                     if (enrollment != null) {
                         Column {

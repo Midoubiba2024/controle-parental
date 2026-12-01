@@ -229,7 +229,15 @@ object SupervisionWatchdog {
         val open = PendingIntent.getActivity(
             app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
-        val text = app.getString(R.string.supervision_stopped_text)
+        // Tour 3, T3 — « tes parents peuvent encore verrouiller » seulement si
+        // l'administrateur de l'appareil est réellement actif.
+        val canLock = runCatching { ReinforcedEnforcer(app).canLock() }.getOrNull()
+        val text = app.getString(
+            when (FgsPolicy.stoppedNotice(canLock)) {
+                FgsPolicy.StoppedNotice.CAN_LOCK -> R.string.supervision_stopped_text_can_lock
+                FgsPolicy.StoppedNotice.DEFAULT -> R.string.supervision_stopped_text
+            },
+        )
         val n = NotificationCompat.Builder(app, CHANNEL_ID)
             .setContentTitle(app.getString(R.string.supervision_stopped_title))
             .setContentText(text)

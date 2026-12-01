@@ -92,6 +92,7 @@ croire que la supervision tourne.
 | Déclencheur | Composant | Fréquence |
 |---|---|---|
 | Retour de l'app au premier plan | `MainActivity.onResume` (origine « app » : ajoute `location`) | à chaque retour |
+| Fin de l'appairage | `PairingController` (origine « app » seulement si l'app est encore à l'écran) | une fois |
 | Redémarrage, mise à jour | `BootReceiver` (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`) | à l'événement |
 | Service tué par le système | `START_STICKY` + `SupervisionWatchdog.checkSoon` | ~20 s après (seulement si le service avait tourné) |
 | Filet | `SupervisionWatchdogWorker` (WorkManager, sans contrainte réseau) | toutes les 15 min |
@@ -109,14 +110,17 @@ est mémorisé et signalé. Avec `specialUse`, Android ne l'appelle pas en prati
 - **L'enfant** voit une notification : « La supervision est arrêtée — ouvre
   l'application pour la reprendre. En attendant, tes limites de temps et
   d'applications ne s'appliquent plus et ton activité n'est plus partagée. Tes
-  parents sont prévenus : ils peuvent encore verrouiller le téléphone ou t'envoyer un
-  message. » Toucher la notification ouvre l'app, ce qui relance le service.
+  parents sont prévenus : ils peuvent encore t'envoyer un message. » La mention « ou
+  verrouiller le téléphone » n'apparaît que si l'administrateur de l'appareil est
+  réellement actif (`FgsPolicy.stoppedNotice`). Toucher la notification ouvre l'app,
+  ce qui relance le service.
 - **Le parent** voit dans la console la bannière « Supervision arrêtée » et, dans la
   carte « Pause & verrouillage », ce qui continue et ce qui s'arrête : les limites de
   temps et d'applications et le partage d'activité et de position s'arrêtent ; le
-  filtrage web, les blocages du mode Renforcé, « Verrouiller » (avec administrateur)
-  et les messages continuent ; « Faire sonner » ne marche pas ; une pause ne
-  s'affichera qu'à la reprise. L'état voyage dans `device_status.supervision_state`
+  filtrage web et les blocages du mode Renforcé continuent ; « Verrouiller » (avec
+  administrateur) et les messages passent encore, mais avec du retard (relève par la
+  tâche de fond, environ toutes les 15 minutes) ; « Faire sonner » ne marche pas ; une
+  pause ne s'affichera qu'à la reprise. L'état voyage dans `device_status.supervision_state`
   (`active`, `start_refused`, `timed_out`, `stopped`) par une **ligne réduite** :
   des booléens et un code d'état, sans batterie ni stockage. Tout changement part
   tout de suite ; un arrêt qui dure est rappelé au plus toutes les 6 heures.
@@ -191,7 +195,7 @@ HTTP 500), `42501` pour le reste (autre appareil, champ immuable, statut interdi
 
 | Commande | Résultats possibles (affichés en clair dans la console) |
 |---|---|
-| Verrouiller | écran verrouillé (une notification « Tes parents ont verrouillé l'écran » est visible sur l'écran verrouillé) · **simple écran de pause** (administrateur de l'appareil non activé) · rien posé : supervision arrêtée sans administrateur · rien affiché (autorisation « superposition » retirée). Pendant un appel téléphonique (112 compris), le verrouillage attend la fin de l'appel ; un appel par internet (jeu, messagerie) ne retarde rien |
+| Verrouiller | écran verrouillé (une notification « Tes parents ont verrouillé l'écran » est visible sur l'écran verrouillé) · **simple écran de pause** (administrateur de l'appareil non activé) · rien posé : supervision arrêtée sans administrateur · rien affiché (autorisation « superposition » retirée). Pendant un appel téléphonique (112 compris), le verrouillage attend la fin de l'appel — mais pas sans fin : s'il reste moins de 30 s avant la date limite, ou si la supervision est arrêtée (relève suivante trop tardive), échec rapporté « un appel était en cours » (`lock_in_call`) ; un appel par internet (jeu, messagerie) ne retarde rien |
 | Pause | écran de pause affiché · pause enregistrée mais supervision arrêtée · rien affiché (superposition retirée) |
 | Faire sonner | a sonné · pas pendant un appel · pas quand la supervision est arrêtée · pas quand « Ne pas déranger » coupe les alarmes (silence total, ou prioritaires sans les alarmes) · échec |
 | Message | affiché en notification · non affiché (notifications coupées) |
@@ -247,15 +251,17 @@ Le téléphone ne sonne **pas** :
 - pendant un appel (112 compris) ; une sonnerie s'arrête si un appel commence ;
 - quand la supervision est arrêtée (commande relevée par la tâche de fond) : pas
   d'audio depuis une tâche de fond, Android 15 refusant le focus audio en arrière-plan ;
-- quand « Ne pas déranger » coupe les alarmes. Ce réglage n'est jamais modifié.
+- quand « Ne pas déranger » coupe les alarmes (règle effective lue sous Android 11+
+  : politique consolidée, qui tient compte des modes et horaires actifs ; politique
+  par défaut sous Android 9 et 10). Ce réglage n'est jamais modifié.
 Chaque cas est rapporté au parent.
 
 ### 2.6 Repli quand le service ne tourne pas
 
 La surveillance (§1.4) relève les commandes quand le service est arrêté :
 - « Verrouiller » fonctionne si l'administrateur de l'appareil est actif ; sans lui,
-  rien n'est posé (`lock_supervision_stopped`). Un verrouillage différé par un appel
-  n'est retenté qu'au passage suivant (15 min) ;
+  rien n'est posé (`lock_supervision_stopped`). Pendant un appel téléphonique, il
+  n'est pas différé (le passage suivant serait dans 15 min) : échec `lock_in_call` ;
 - une pause est enregistrée et s'affichera à la reprise (le parent le voit) ;
 - un message s'affiche en notification ;
 - « Faire sonner » ne sonne pas (`ring_supervision_stopped`) ;
@@ -296,17 +302,22 @@ La surveillance (§1.4) relève les commandes quand le service est arrêté :
   - `app.purge_orphan_device_users` épargne 30 jours les comptes qui ont une trace
     récente, pour que le téléphone puisse encore la lire en se reconnectant ; les
     traces de plus de 30 jours sont supprimées ;
-  - la console avertit, à la confirmation du retrait d'un appareil Renforcé, qu'il
-    quitte définitivement ce mode (un nouvel appairage ne le rétablit pas sans refaire
-    l'installation du mode Renforcé), et sa pastille dit « Renforcé demandé — non
-    actif » quand `device_status.is_device_owner` vaut faux.
+  - la console avertit, à la confirmation du retrait d'un appareil Renforcé (et à
+    l'effacement RGPD d'un enfant ou de la famille), qu'il quitte définitivement ce
+    mode (un nouvel appairage ne le rétablit pas sans refaire l'installation du mode
+    Renforcé), et que le téléphone doit être **allumé et connecté à Internet dans les
+    30 jours** : au-delà, la trace est purgée, il reste dans ce mode et l'application
+    ne peut être retirée qu'en réinitialisant le téléphone. Sa pastille dit « Renforcé
+    demandé — non actif » quand `device_status.is_device_owner` vaut faux ;
+  - conservation (RGPD) : la trace et le compte anonyme de l'appareil, 30 jours au
+    plus (`docs/12-RETENTION-RGPD.md` §1).
 
 ## 4. Suivi de la PR #27 et de la revue
 
 | Point | État |
 |---|---|
 | Heure modifiée pendant une coupure observée | **corrigé** : la coupure garde la plus petite et la plus grande heure observées (`VisibilityGaps`) |
-| Heure modifiée pendant une coupure NON observée (app arrêtée de force) | **corrigé** sur un même démarrage : chaque constat garde son heure et son temps écoulé ; un écart de plus de 2 min entre les deux élargit la coupure et relève le plancher des appels. Après un redémarrage, l'écart n'est pas mesurable ; un recul de plus de 2 min sous la plus grande heure déjà observée relève quand même le plancher |
+| Heure modifiée pendant une coupure NON observée (app arrêtée de force) | **corrigé** sur un même démarrage : chaque constat garde son heure et son temps écoulé ; un écart de plus de 2 min entre les deux élargit la coupure et relève le plancher de toute collecte. Après un redémarrage, l'écart n'est pas mesurable : le plancher des **appels** est relevé au début de la coupure (dernier battement visible), et un recul prouvé (plus de 2 min sous la plus grande heure déjà observée) le relève à la date du dernier appel du journal (`VisibilityGaps.callsFloorAt`, tour 3) |
 | Coupure purgée par un saut d'horloge | **corrigé** : la fin d'une coupure purgée devient le plancher de toute collecte (usage compris) |
 | Fusion et plafond de la liste des coupures | **corrigé** : fusion des chevauchements, 48 coupures au plus (les plus proches sont réunies : on exclut plus, jamais moins) |
 | Quotas désactivés si l'horloge est en retard sur l'appairage | **corrigé** : `CollectionWindows.quotaFloor` / `quotaCountFrom` (comptage local seulement) ; le LOT 13a doit brancher `pump()` sur `quotaCountFrom` (§2.4) |

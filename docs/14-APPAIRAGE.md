@@ -220,7 +220,9 @@ Réponse 200 : même forme que §2 (nouvel `access_token`, **nouveau `refresh_to
   liée à un appareil retiré reçoit `device_already_paired` : ne jamais la réutiliser.
 - Le parent voit chaque appairage (`device.enrolled`) et chaque retrait
   (`device.revoked`) dans le journal d'audit ; les comptes anonymes orphelins sont
-  purgés côté serveur après 7 jours.
+  purgés côté serveur après 7 jours — **jusqu'à 30 jours** pour le compte d'un
+  appareil retiré ou effacé (LOT 13d : il doit pouvoir lire la trace de fin
+  d'appareil en se reconnectant ; `docs/12-RETENTION-RGPD.md` §1).
 
 ---
 

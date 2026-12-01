@@ -45,6 +45,7 @@ object CommandPolicy {
     const val LOCATION_NEEDS_APP_OPEN = "location_needs_app_open"
     /** « Verrouiller » sans administrateur, supervision arrêtée : RIEN n'est posé (S11). */
     const val LOCK_SUPERVISION_STOPPED = "lock_supervision_stopped"
+    const val LOCK_IN_CALL = "lock_in_call"
     /** Appel en cours (112 compris) : le téléphone ne sonne pas. */
     const val RING_IN_CALL = "ring_in_call"
     /** Commande relevée par la tâche de fond : pas de son depuis un Worker (Android 15+). */
@@ -161,17 +162,37 @@ object CommandPolicy {
         else -> Outcome.done(PAUSED_NO_DEVICE_ADMIN)
     }
 
+    /** Décision pour « Verrouiller » pendant un appel téléphonique (tour 3, T4). */
+    enum class LockCall {
+        /** Pas d'appel téléphonique : on verrouille. */
+        PROCEED,
+        /** Appel en cours, assez de temps : on attend la fin de l'appel (relève suivante, ~15 s). */
+        DEFER,
+        /** Appel en cours et plus le temps d'attendre : échec rapporté (`lock_in_call`). */
+        FAIL,
+    }
+
+    /** En dessous de ce temps restant, une relève suivante (~15 s) risque d'arriver trop tard. */
+    const val LOCK_CALL_MIN_REMAINING_MS = 30_000L
+
     /**
-     * « Verrouiller » attend la fin d'un appel TÉLÉPHONIQUE (112 compris, appel
-     * entrant, filtrage) : lockNow() ne coupe pas l'appel, mais éteint l'écran
-     * d'appel (haut-parleur, clavier pour un serveur vocal, raccrocher). Le
-     * téléphone ne sait pas si l'appel est le 112 : tous les appels téléphoniques
-     * sont traités pareil. La commande reste « reçue » et est rejouée à la relève
-     * suivante (~15 s), jusqu'à sa date limite. Un appel VoIP (MODE_IN_COMMUNICATION :
-     * jeu, messagerie) n'est pas un canal d'urgence : il ne retarde rien, sinon un
-     * salon vocal rendrait le verrouillage impossible.
+     * Appel téléphonique en cours (112 compris) : `lockNow()` ne coupe pas l'appel mais
+     * éteint l'écran d'appel (haut-parleur, clavier, raccrocher), et le téléphone ne
+     * peut pas savoir si l'appel est le 112. On attend donc la fin de l'appel — mais
+     * pas sans fin (tour 3, T4) :
+     *  - repli (service arrêté) : la relève suivante est dans ~15 min, la commande
+     *    sera échue → échec tout de suite, le parent le sait ;
+     *  - il reste moins de [LOCK_CALL_MIN_REMAINING_MS] → échec ;
+     *  - sinon → la commande reste « reçue » et est rejouée à la relève suivante.
+     * Un appel par internet (MODE_IN_COMMUNICATION : jeu, messagerie) ne retarde
+     * rien, sinon un salon vocal rendrait le verrouillage impossible.
      */
-    fun lockDeferredByCall(audioMode: Int): Boolean = audioMode in PHONE_CALL_MODES
+    fun lockCallDecision(audioMode: Int, remainingMs: Long, serviceRunning: Boolean): LockCall = when {
+        audioMode !in PHONE_CALL_MODES -> LockCall.PROCEED
+        !serviceRunning -> LockCall.FAIL
+        remainingMs < LOCK_CALL_MIN_REMAINING_MS -> LockCall.FAIL
+        else -> LockCall.DEFER
+    }
 
     private val PHONE_CALL_MODES = setOf(
         RingPolicy.MODE_RINGTONE, RingPolicy.MODE_IN_CALL, RingPolicy.MODE_CALL_SCREENING, RingPolicy.MODE_CALL_REDIRECT,

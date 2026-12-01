@@ -34,6 +34,8 @@ export interface ObservationData {
   // heure-là, jamais à l'horloge de la page qui avance (lib/commands.ts deviceSignal).
   fetchedAt: number | null;
   reload: () => void;
+  /** Relecture LÉGÈRE des seuls appareils (dernier signal), sans squelette (tour 3, T1). */
+  refreshDevices: () => Promise<void>;
 }
 
 // Fenêtre de récupération du temps d'écran. Doit couvrir DEUX périodes de
@@ -59,6 +61,16 @@ export function useObservation(childId: string | null): ObservationData {
 
   const reload = useCallback(() => setReloadToken((t) => t + 1), []);
   const loadedFor = useRef<string | null>(null);
+
+  // Relecture légère des appareils : seule la réponse de l'enfant COURANT compte.
+  const refreshDevices = useCallback(async () => {
+    if (!childId) return;
+    const startedAt = Date.now();
+    const dv = await supabase.from("devices").select("*").eq("child_id", childId).order("created_at");
+    if (dv.error || loadedFor.current !== childId) return;
+    setDevices(dv.data as Device[]);
+    setFetchedAt(startedAt);
+  }, [childId]);
 
   useEffect(() => {
     // Garde anti-réponse-périmée (VIE PRIVÉE) : si l'enfant sélectionné change
@@ -115,7 +127,7 @@ export function useObservation(childId: string | null): ObservationData {
     return () => { active = false; };
   }, [childId, reloadToken]);
 
-  return { usage, inventory, status, comms, devices, anchorDay, loading, refreshing, error, fetchedAt, reload };
+  return { usage, inventory, status, comms, devices, anchorDay, loading, refreshing, error, fetchedAt, reload, refreshDevices };
 }
 
 /* --------------------------- Agrégations pures --------------------------- */

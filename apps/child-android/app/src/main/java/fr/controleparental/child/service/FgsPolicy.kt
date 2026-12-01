@@ -40,10 +40,32 @@ object FgsPolicy {
     /**
      * Origine retenue pour un démarrage : « app ouverte » dès que l'app est à
      * l'écran au moment du démarrage, quel que soit le demandeur (surveillance,
-     * relance système…) ; sinon celle que porte la demande.
+     * relance système…) ; sinon celle que porte la demande — mais JAMAIS « app »
+     * quand l'app n'est pas à l'écran (tour 3, T6) : sous Android 11 à 13, l'accès à
+     * la position serait déclaré effectif alors qu'Android ne l'a pas accordé
+     * (démarrage demandé à la fin d'un appairage, écran quitté entre-temps).
      */
-    fun originFor(appOnScreen: Boolean, wire: String?): Origin =
-        if (appOnScreen) Origin.APP else Origin.fromWire(wire)
+    fun originFor(appOnScreen: Boolean, wire: String?): Origin {
+        if (appOnScreen) return Origin.APP
+        val asked = Origin.fromWire(wire)
+        return if (asked == Origin.APP) Origin.SYSTEM_RESTART else asked
+    }
+
+    /** Texte de la notification « supervision arrêtée » (tour 3, T3). */
+    enum class StoppedNotice {
+        /** L'administrateur de l'appareil est actif : les parents peuvent encore verrouiller. */
+        CAN_LOCK,
+        /** Sans administrateur (ou état illisible) : aucune promesse de verrouillage. */
+        DEFAULT,
+    }
+
+    /**
+     * La notification ne promet « tes parents peuvent encore verrouiller » que si
+     * l'administrateur de l'appareil est RÉELLEMENT actif ([canLock] vrai) ; état
+     * illisible (null) → pas de promesse.
+     */
+    fun stoppedNotice(canLock: Boolean?): StoppedNotice =
+        if (canLock == true) StoppedNotice.CAN_LOCK else StoppedNotice.DEFAULT
 
     /**
      * Types à essayer, DANS L'ORDRE, pour `startForeground`. Le premier accepté

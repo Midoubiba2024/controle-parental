@@ -99,6 +99,7 @@ class SupervisionStore(context: Context) {
             .remove(KEY_VIS_CHECK_ELAPSED)
             .remove(KEY_INVISIBLE_GAPS)
             .remove(KEY_PURGED_THROUGH)
+            .remove(KEY_CALLS_FLOOR_AT)
             .remove(KEY_INVISIBLE_HIGH)
             .remove(KEY_SUPERVISION_STOP)
             .remove(KEY_SUPERVISION_REPORTED)
@@ -275,6 +276,7 @@ class SupervisionStore(context: Context) {
         invisibleHigh = prefs.getLong(KEY_INVISIBLE_HIGH, 0L),
         lastCheckAt = prefs.getLong(KEY_VIS_CHECK_AT, 0L),
         lastCheckElapsed = prefs.getLong(KEY_VIS_CHECK_ELAPSED, 0L),
+        callsFloorAt = prefs.getLong(KEY_CALLS_FLOOR_AT, 0L),
     )
 
     /**
@@ -294,7 +296,13 @@ class SupervisionStore(context: Context) {
             visibilityState(), visible, now, nowElapsed, PROCESS_TOKEN, BootClock.bootCount(appContext),
         )
         if (!step.persist) return
-        val st = step.state
+        var st = step.state
+        // T2 — recul d'horloge prouvé sans mesure : aucun appel déjà présent dans le
+        // journal n'est plus relu (lecture seule de la plus grande date, si permise).
+        if (step.callLogFloorNeeded) {
+            val maxDate = runCatching { CallLogCollector(appContext).maxCallDate() }.getOrNull()
+            st = VisibilityGaps.withCallLogFloor(st, maxDate)
+        }
         prefs.edit()
             .putLong(KEY_LAST_VISIBLE_AT, st.lastVisibleAt)
             .putLong(KEY_INVISIBLE_FROM, st.invisibleFrom)
@@ -305,10 +313,11 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_INVISIBLE_HIGH, st.invisibleHigh)
             .putLong(KEY_VIS_CHECK_AT, st.lastCheckAt)
             .putLong(KEY_VIS_CHECK_ELAPSED, st.lastCheckElapsed)
+            .putLong(KEY_CALLS_FLOOR_AT, st.callsFloorAt)
             .apply()
     }
 
-    /** Borne basse de lecture des appels : appairage ET coupures purgées (V4). */
+    /** Borne basse de lecture des appels : appairage, coupures purgées (V4), plancher propre aux appels (T2). */
     fun callsFloor(): Long = VisibilityGaps.callsFloor(enrolledAt, visibilityState())
 
     /** Borne basse de TOUTE collecte (usage compris) : appairage ET coupures purgées (LOT 13d). */
@@ -497,6 +506,7 @@ class SupervisionStore(context: Context) {
         private const val KEY_VIS_CHECK_ELAPSED = "supervision_last_check_elapsed"
         private const val KEY_INVISIBLE_GAPS = "supervision_invisible_gaps"
         private const val KEY_PURGED_THROUGH = "supervision_gaps_purged_through"
+        private const val KEY_CALLS_FLOOR_AT = "supervision_calls_floor_at"
         private const val KEY_INVISIBLE_HIGH = "supervision_invisible_high"
         private const val KEY_SUPERVISION_STOP = "supervision_stop_state"
         private const val KEY_SUPERVISION_REPORTED = "supervision_reported_state"

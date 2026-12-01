@@ -341,4 +341,52 @@ class VisibilityGapsTest {
         assertEquals(0L, floor)
         assertEquals(d0 - 24 * h to d0, CollectionWindows.usageWindow(d0 - 24 * h, d0, floor))
     }
+
+    // --- Tour 3 (T2) : plancher propre aux appels ---
+
+    @Test fun rebootWithClockSetBackLessThanTheGapDoesNotLeakCallsDatedBeforeTheCut() {
+        // Dernier battement visible à 10 h ; arrêt ; redémarrage ; l'heure a été reculée
+        // pendant l'arrêt (appel daté 9 h 10) puis a « rattrapé » : 10 h 05 au constat.
+        val enrolledAt = d0 + 6 * h
+        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        s = visible(s, d0 + 10 * h + 5 * m, token = "processus-2", b = boot + 1, elapsed = 30_000)
+        val callDuringCut = d0 + 9 * h + 10 * m
+        // Hors de la coupure [10 h, 10 h 05] : la coupure seule ne l'exclurait pas…
+        assertFalse(CollectionWindows.inGap(callDuringCut, s.gaps))
+        // … le plancher des appels, relevé au début de la coupure, l'exclut.
+        assertEquals(d0 + 10 * h, VisibilityGaps.callsFloor(enrolledAt, s))
+        assertTrue(callDuringCut < VisibilityGaps.callsFloor(enrolledAt, s))
+        // L'usage, lui, garde son plancher (fenêtres + coupures, inchangé).
+        assertEquals(enrolledAt, VisibilityGaps.collectionFloor(enrolledAt, s))
+    }
+
+    @Test fun sameBootWithoutClockChangeKeepsTheCallsFloor() {
+        // Processus tué puis relancé sur le MÊME démarrage, heure inchangée : les dates
+        // sont fiables, la coupure suffit ; les appels d'avant la coupure restent lisibles.
+        val enrolledAt = d0 + 6 * h
+        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        s = visible(s, d0 + 11 * h, token = "processus-2")
+        assertEquals(enrolledAt, VisibilityGaps.callsFloor(enrolledAt, s))
+        assertTrue(CollectionWindows.inGap(d0 + 10 * h + 30 * m, s.gaps))
+    }
+
+    @Test fun provenSetBackAfterARebootAsksForTheCallLogFloor() {
+        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        // Redémarrage, heure affichée 8 h : recul prouvé, non mesurable.
+        val step = VisibilityGaps.observe(s, true, d0 + 8 * h, 40_000, "processus-2", boot + 1)
+        assertTrue(step.callLogFloorNeeded)
+        s = step.state
+        // Le dernier appel du journal (daté de l'ancienne heure, après le battement) borne les appels.
+        val lastCall = d0 + 10 * h + 40 * m
+        s = VisibilityGaps.withCallLogFloor(s, lastCall)
+        assertEquals(lastCall, VisibilityGaps.callsFloor(0L, s))
+        // Journal illisible : le plancher déjà relevé reste.
+        assertEquals(s, VisibilityGaps.withCallLogFloor(s, null))
+        assertEquals(s, VisibilityGaps.withCallLogFloor(s, d0))
+        // Pas de recul : pas de lecture du journal.
+        val calm = VisibilityGaps.observe(visible(VisibilityGaps.State(), d0 + 10 * h), true, d0 + 11 * h, 40_000, "processus-3", boot + 1)
+        assertFalse(calm.callLogFloorNeeded)
+        // Constat ordinaire du même processus : jamais.
+        assertFalse(VisibilityGaps.observe(calm.state, true, d0 + 11 * h + m, 100_000, "processus-3", boot + 1).callLogFloorNeeded)
+    }
 }

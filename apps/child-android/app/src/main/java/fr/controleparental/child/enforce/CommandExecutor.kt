@@ -172,11 +172,12 @@ class CommandExecutor(
             }
             // Appel téléphonique en cours (112 compris) : rien n'éteint ni ne recouvre
             // l'écran d'appel ; la commande reste « reçue » et est rejouée à la relève
-            // suivante, jusqu'à sa date limite (CommandPolicy.lockDeferredByCall).
-            "lock_now" -> if (CommandPolicy.lockDeferredByCall(audioMode())) {
-                null
-            } else {
-                Unenrollment.ifStillEnrolled(deviceId) {
+            // suivante — mais pas sans fin : en repli, ou à moins de 30 s de la date
+            // limite, échec rapporté au parent (CommandPolicy.lockCallDecision, tour 3 T4).
+            "lock_now" -> when (CommandPolicy.lockCallDecision(audioMode(), remainingMs, serviceRunning)) {
+                CommandPolicy.LockCall.DEFER -> null
+                CommandPolicy.LockCall.FAIL -> CommandPolicy.Outcome.failed(CommandPolicy.LOCK_IN_CALL)
+                CommandPolicy.LockCall.PROCEED -> Unenrollment.ifStillEnrolled(deviceId) {
                     // Supervision arrêtée sans administrateur : RIEN n'est posé (S11).
                     val outcome = CommandPolicy.lockOutcome(lockScreen(), canShowPause, serviceRunning)
                     if (CommandPolicy.appliesPause(outcome)) cache.startPause(null, message)

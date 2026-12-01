@@ -66,8 +66,10 @@ Faites les étapes **dans cet ordre** :
      Ne pas l'activer sans adapter d'abord l'appli enfant, sinon l'appairage échoue.
 
 **c) Planifier la purge des comptes anonymes orphelins** (sessions d'appareils retirés
-   ou jamais appairés, effacées au bout de 7 jours). Dans le SQL Editor, extension
-   `pg_cron` activée :
+   ou jamais appairés, effacées au bout de 7 jours ; depuis le LOT 13d, le compte d'un
+   appareil retiré ou effacé est conservé **jusqu'à 30 jours**, le temps que le
+   téléphone lise la trace de fin d'appareil — `docs/12-RETENTION-RGPD.md` §1). Dans
+   le SQL Editor, extension `pg_cron` activée :
    ```sql
    select cron.schedule('purge-orphan-device-users', '30 3 * * *',
      $cron$ select app.purge_orphan_device_users(); $cron$);

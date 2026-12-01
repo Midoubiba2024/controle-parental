@@ -193,18 +193,26 @@ object RingController {
     }.getOrDefault(RingPolicy.MODE_IN_CALL)
 
     /**
-     * Catégories de « Ne pas déranger — prioritaires » (Android 9+ : les alarmes y
-     * sont optionnelles). null avant Android 9 (alarmes toujours permises) ou si
-     * illisible. Lecture seule : le réglage n'est jamais modifié. Si un mode
-     * « Ne pas déranger » a ses propres règles (Android 15), le contrôle
-     * isStreamMute après le réglage du volume prend le relais.
+     * Catégories de « Ne pas déranger — prioritaires » EFFECTIVES (tour 3, T5) :
+     *  - Android 11+ (API 30) : politique CONSOLIDÉE (`consolidatedNotificationPolicy`),
+     *    qui tient compte des règles automatiques actives (horaires, modes) — la
+     *    politique par défaut de l'utilisateur peut exclure les alarmes alors que
+     *    la règle active les autorise, ou l'inverse ;
+     *  - Android 9 et 10 : politique par défaut (`notificationPolicy`), seule lisible ;
+     *  - avant Android 9 : null (les alarmes sont toujours permises en « prioritaires »).
+     * null aussi si illisible. Lecture seule : le réglage n'est jamais modifié. En
+     * dernier recours, le contrôle isStreamMute après le réglage du volume prend
+     * le relais.
      */
-    private fun priorityCategories(nm: NotificationManager): Int? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+    private fun priorityCategories(nm: NotificationManager): Int? = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+            runCatching { nm.consolidatedNotificationPolicy.priorityCategories }
+                .recoverCatching { nm.notificationPolicy.priorityCategories }
+                .getOrNull()
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
             runCatching { nm.notificationPolicy.priorityCategories }.getOrNull()
-        } else {
-            null
-        }
+        else -> null
+    }
 
     private fun cache(app: Context): PolicyCache? =
         cacheRef ?: runCatching { PolicyCache(app) }.getOrNull()?.also { cacheRef = it }

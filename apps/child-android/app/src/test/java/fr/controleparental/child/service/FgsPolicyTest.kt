@@ -63,8 +63,9 @@ class FgsPolicyTest {
         assertEquals(Origin.APP, FgsPolicy.originFor(appOnScreen = true, wire = null))
         assertEquals(Origin.BOOT, FgsPolicy.originFor(appOnScreen = false, wire = "boot"))
         assertEquals(Origin.SYSTEM_RESTART, FgsPolicy.originFor(appOnScreen = false, wire = null))
-        // Demandé par l'app à l'écran, qui vient de passer en arrière-plan.
-        assertEquals(Origin.APP, FgsPolicy.originFor(appOnScreen = false, wire = "app"))
+        // Demandé « app » mais l'app n'est plus à l'écran au démarrage (tour 3, T6) :
+        // Android n'accorde pas l'accès « pendant l'utilisation », ce n'est pas « app ».
+        assertEquals(Origin.SYSTEM_RESTART, FgsPolicy.originFor(appOnScreen = false, wire = "app"))
     }
 
     // --- S5 : accès EFFECTIF à la position, app fermée -------------------------
@@ -191,5 +192,34 @@ class FgsPolicyTest {
         assertEquals(null, State.fromWire("inconnu"))
         assertEquals(Origin.BOOT, Origin.fromWire("boot"))
         assertEquals(Origin.SYSTEM_RESTART, Origin.fromWire(null))
+    }
+
+    // --- Tour 3 (T6, T3) ---
+
+    @Test fun originIsNeverAppWhenTheAppIsNotOnScreen() {
+        // Démarrage demandé « app » (fin d'appairage) mais écran quitté entre-temps.
+        assertEquals(Origin.SYSTEM_RESTART, FgsPolicy.originFor(appOnScreen = false, wire = "app"))
+        assertEquals(Origin.APP, FgsPolicy.originFor(appOnScreen = true, wire = "restart"))
+        assertEquals(Origin.BOOT, FgsPolicy.originFor(appOnScreen = false, wire = "boot"))
+        assertEquals(Origin.SYSTEM_RESTART, FgsPolicy.originFor(appOnScreen = false, wire = null))
+    }
+
+    @Test fun android11To13LocationIsNotEffectiveAfterABackgroundStart() {
+        // Le type location est accepté en arrière-plan mais Android ne donne pas l'accès.
+        for (sdk in 30..33) {
+            assertFalse(
+                "sdk $sdk",
+                FgsPolicy.locationEffective(
+                    sdk = sdk, obtainedType = FgsPolicy.TYPE_LOCATION, origin = Origin.SYSTEM_RESTART,
+                    deviceOwner = false, hasLocationPermission = true, hasBackgroundLocation = false, wasEffective = false,
+                ),
+            )
+        }
+    }
+
+    @Test fun stoppedNoticePromisesLockingOnlyWithAnActiveDeviceAdmin() {
+        assertEquals(FgsPolicy.StoppedNotice.CAN_LOCK, FgsPolicy.stoppedNotice(true))
+        assertEquals(FgsPolicy.StoppedNotice.DEFAULT, FgsPolicy.stoppedNotice(false))
+        assertEquals(FgsPolicy.StoppedNotice.DEFAULT, FgsPolicy.stoppedNotice(null))
     }
 }

@@ -457,7 +457,7 @@ class SupervisionService : Service() {
          * (API 31+ : démarrage en arrière-plan sans exemption) — l'appelant décide
          * alors quoi dire à l'enfant et au parent (SupervisionWatchdog).
          */
-        fun start(context: Context, origin: FgsPolicy.Origin = FgsPolicy.Origin.APP): Boolean {
+        fun start(context: Context, origin: FgsPolicy.Origin): Boolean {
             val intent = Intent(context, SupervisionService::class.java)
                 .putExtra(EXTRA_ORIGIN, origin.wire)
             return runCatching {

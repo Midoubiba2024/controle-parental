@@ -221,7 +221,8 @@
     <!-- LOT 13d — tenue du service, sonnerie, administrateur de l'appareil -->
     <string name="supervision_stopped_channel">Supervision arrêtée</string>
     <string name="supervision_stopped_title">La supervision est arrêtée</string>
-    <string name="supervision_stopped_text">Ouvre l\'application pour la reprendre. En attendant, tes limites de temps et d\'applications ne s\'appliquent plus et ton activité n\'est plus partagée. Tes parents sont prévenus : ils peuvent encore verrouiller le téléphone ou t\'envoyer un message.</string>
+    <string name="supervision_stopped_text">Ouvre l\'application pour la reprendre. En attendant, tes limites de temps et d\'applications ne s\'appliquent plus et ton activité n\'est plus partagée. Tes parents sont prévenus : ils peuvent encore t\'envoyer un message.</string>
+    <string name="supervision_stopped_text_can_lock">Ouvre l\'application pour la reprendre. En attendant, tes limites de temps et d\'applications ne s\'appliquent plus et ton activité n\'est plus partagée. Tes parents sont prévenus : ils peuvent encore verrouiller le téléphone ou t\'envoyer un message.</string>
     <string name="ring_channel">Sonnerie du téléphone</string>
     <string name="ring_notification_title">Tes parents font sonner ton téléphone</string>
     <string name="ring_notification_text">Touche pour arrêter la sonnerie. Elle dure jusqu\'à une minute, puis s\'arrête toute seule.</string>

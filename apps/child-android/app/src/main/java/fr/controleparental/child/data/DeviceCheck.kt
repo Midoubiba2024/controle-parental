@@ -20,7 +20,7 @@ import org.json.JSONObject
  */
 object DeviceCheck {
 
-    /** RPC LOT 13d (migration 0034+) ; argument `p_device`. */
+    /** RPC LOT 13d `public.device_supervision_state` (migration 0036_l13d_sos_guard_device_endings) ; argument `p_device`. */
     const val RPC = "device_supervision_state"
 
     /** Raisons de fin d'appareil du contrat serveur (`app.device_endings.reason`). */

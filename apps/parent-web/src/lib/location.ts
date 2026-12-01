@@ -267,8 +267,9 @@ export async function requestLocate(
     type: "locate", payload: {},
   }).select(LOCATE_COLUMNS).single();
   if (error) return { error: errorMessage(error), command: null };
-  // Accélération best-effort (comme sendCommand) : réveille l'appareil. Non bloquant.
-  void supabase.functions.invoke("dispatch-push", { body: { child_id: childId } }).catch(() => {});
+  // Pas d'appel à l'Edge Function dispatch-push (tour 3, T7 : elle utilise
+  // service_role, n'est pas déployée et sera supprimée par le LOT 14). Le téléphone
+  // relève ses commandes toutes les ~15 s : la vue suit la demande jusqu'au compte rendu.
   return { error: null, command: data as LocateCommand };
 }
 

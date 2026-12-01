@@ -412,7 +412,7 @@ const fr = {
         lockHint: "« Verrouiller » verrouille l’écran comme le bouton marche-arrêt : l’enfant le déverrouille comme d’habitude et aucune pause n’est posée. Pour empêcher l’usage du téléphone, choisissez « Pause ».",
         lockNeedsAdmin: "Sur ce téléphone, « Verrouiller » affichera seulement l’écran de pause : l’autorisation « Verrouillage de l’écran à distance » n’est pas activée dans l’application de l’enfant.",
         lockNothingNow: "Sur ce téléphone, « Verrouiller » ne fera rien pour l’instant : la supervision est arrêtée et l’autorisation « Verrouillage de l’écran à distance » n’est pas activée.",
-        supervisionStopped: "La supervision est arrêtée sur ce téléphone, jusqu’à ce que l’enfant rouvre l’application. En attendant, les limites de temps et d’applications ne s’appliquent plus, et ni l’activité ni la position ne sont partagées. Continuent : le filtrage web, les blocages du mode Renforcé, « Verrouiller » (si le verrouillage de l’écran à distance est activé) et les messages. « Faire sonner » ne fonctionne pas, et une pause ne s’affichera qu’à la reprise.",
+        supervisionStopped: "La supervision est arrêtée sur ce téléphone, jusqu’à ce que l’enfant rouvre l’application. En attendant, les limites de temps et d’applications ne s’appliquent plus, et ni l’activité ni la position ne sont partagées. Continuent : le filtrage web et les blocages du mode Renforcé. « Verrouiller » (si le verrouillage de l’écran à distance est activé) et les messages passent encore, mais avec du retard : le téléphone ne relève alors ses commandes qu’environ toutes les 15 minutes. « Faire sonner » ne fonctionne pas, et une pause ne s’affichera qu’à la reprise.",
         deviceSilent: "Dernier signal de ce téléphone : {ago}. Depuis, plus rien. Il est peut-être éteint ou sans réseau, ou l’application a été désinstallée. Les commandes envoyées maintenant risquent d’expirer.",
         lastSignal: "Dernier signal du téléphone : {ago}.",
         recentCommands: "Dernières commandes",
@@ -456,6 +456,7 @@ const fr = {
           lock_supervision_stopped: "Écran non verrouillé : la supervision est arrêtée sur le téléphone et l’administrateur de l’appareil (« Verrouillage de l’écran à distance ») n’est pas activé ; rien n’a été posé.",
           ring_in_call: "Le téléphone n’a pas sonné : un appel est en cours.",
           ring_supervision_stopped: "Le téléphone n’a pas sonné : la supervision est arrêtée sur le téléphone (l’enfant doit rouvrir l’application).",
+          lock_in_call: "Écran non verrouillé : un appel téléphonique était en cours (le 112 peut-être) et a duré jusqu’à la date limite de la commande. Réessayez après l’appel.",
         },
       },
 
@@ -991,7 +992,7 @@ const fr = {
       // doit ressaisir à l'identique pour confirmer (comparaison non traduite).
       deleteChild: {
         title: "Supprimer les données de {name} <muted>(droit à l’effacement)</muted>",
-        intro: "Efface <b>définitivement</b> cet enfant et toutes ses données (positions, temps d’écran, messages, signaux…). Les autres membres de la famille ne sont pas affectés. <b>Action irréversible.</b>",
+        intro: "Efface <b>définitivement</b> cet enfant et toutes ses données (positions, temps d’écran, messages, signaux…). Les autres membres de la famille ne sont pas affectés. Un téléphone de cet enfant en mode <b>Renforcé</b> quitte ce mode quand il reçoit l’effacement (il doit être allumé et connecté à Internet dans les 30 jours ; au-delà, seule une réinitialisation du téléphone retire l’application). <b>Action irréversible.</b>",
         button: "Supprimer cet enfant…",
         confirmPrompt: "Confirmation : saisissez le prénom <b>{name}</b> pour confirmer.",
         confirmLabel: "Saisissez « {name} » pour confirmer",
@@ -1001,7 +1002,7 @@ const fr = {
       // Droit à l'effacement — toute la famille. {name} = nom du foyer, à ressaisir.
       deleteFamily: {
         title: "Supprimer toute la famille « {name} » <muted>(réservé au propriétaire)</muted>",
-        intro: "Efface <b>définitivement</b> la famille entière : tous les enfants, appareils, règles et données. Seul le <b>propriétaire</b> du foyer peut le faire.<b> Action irréversible.</b>",
+        intro: "Efface <b>définitivement</b> la famille entière : tous les enfants, appareils, règles et données. Seul le <b>propriétaire</b> du foyer peut le faire. Un téléphone en mode <b>Renforcé</b> quitte ce mode quand il reçoit l’effacement (il doit être allumé et connecté à Internet dans les 30 jours ; au-delà, seule une réinitialisation du téléphone retire l’application).<b> Action irréversible.</b>",
         button: "Supprimer toute la famille…",
         confirmPrompt: "Confirmation : saisissez le nom du foyer <b>{name}</b> pour confirmer.",
         confirmLabel: "Saisissez « {name} » pour confirmer",
@@ -1032,7 +1033,7 @@ const fr = {
       deviceRevokeConfirm: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Pour le réutiliser, il faudra l’appairer à nouveau avec un nouveau code.",
       // Appareil en mode Renforcé (app propriétaire de l'appareil) : le retrait le fait
       // sortir DÉFINITIVEMENT de ce mode.
-      deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra refaire toute son installation (réinitialisation du téléphone comprise).",
+      deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra refaire toute son installation (réinitialisation du téléphone comprise). Pour recevoir ce retrait, le téléphone doit être allumé et connecté à Internet dans les 30 jours ; au-delà, il reste dans ce mode et l’application ne pourra être retirée qu’en réinitialisant le téléphone.",
       deviceRevokeConfirmButton: "Retirer l’appareil",
       deviceRevokeCancel: "Annuler",
       // Mode d'appareil (valeurs de l'enum DeviceMode).
