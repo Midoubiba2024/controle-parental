@@ -34,8 +34,12 @@
 --   * APPAREIL (ou tâche interne) :
 --       - INSERT (y compris la 1re étape d'un upsert PostgREST) : ni demande ni
 --         accusé forgés (NULL) ;
---       - la demande n'est ni forgée ni effacée, SAUF quand vpn_active passe de
---         false à true : elle est alors satisfaite (consommée → NULL) ;
+--       - la demande est CONSOMMÉE (→ NULL) par toute écriture où new.vpn_active
+--         est vrai : pas seulement au passage false → true, aussi par un battement
+--         « actif » d'une ligne déjà active (true → true) alors qu'une demande
+--         traîne — ex. demande envoyée pendant un contournement par DNS privé. Tant
+--         que new.vpn_active est faux, elle reste inchangée : l'appareil ne peut ni
+--         la forger ni l'effacer ;
 --       - accusé : toute nouvelle valeur non nulle est remplacée par now() ;
 --         l'appareil ne peut pas l'effacer (seule une nouvelle demande le fait).
 --         Un upsert ne peut donc pas accuser réception (sa valeur EXCLUDED a été
@@ -54,7 +58,7 @@ alter table public.filter_status
 comment on column public.filter_status.bypass_reason is
   'Écrit par l''appareil. private_dns : contourné (vpn_active = true) ou filtrage suspendu car DNS privé strict (vpn_active = false) ; other_vpn : un autre VPN occupe la place (vpn_active = false). NULL = aucun.';
 comment on column public.filter_status.reactivation_requested_at is
-  'Dernière demande de réactivation envoyée par un parent (horloge du serveur). Remise à NULL quand le filtre redevient actif (vpn_active false → true).';
+  'Dernière demande de réactivation envoyée par un parent (horloge du serveur). Consommée (remise à NULL) par toute écriture de l''appareil où vpn_active est vrai, y compris un battement « actif » d''une ligne déjà active ; tant que vpn_active est faux, l''appareil ne peut ni la forger ni l''effacer.';
 comment on column public.filter_status.reactivation_notified_at is
   'Date à laquelle l''appareil a affiché la notification « Réactiver » (horloge du serveur : la date envoyée par l''appareil est remplacée par now()). Remise à NULL par chaque nouvelle demande du parent.';
 comment on column public.filter_status.notifications_blocked is
@@ -100,8 +104,10 @@ begin
   end if;
 
   -- APPAREIL (ou tâche interne).
-  -- Demande : satisfaite quand le filtre redevient actif ; sinon ni forgée ni effacée.
-  if new.vpn_active and not old.vpn_active then
+  -- Demande : consommée dès que l'appareil se déclare actif (new.vpn_active vrai),
+  -- même si la ligne l'était déjà (battement true → true alors qu'une demande
+  -- traîne) ; sinon (vpn_active faux) ni forgée ni effacée.
+  if new.vpn_active then
     new.reactivation_requested_at := null;
   else
     new.reactivation_requested_at := old.reactivation_requested_at;

@@ -14,16 +14,24 @@
 set client_min_messages = notice;
 
 -- Outil de nettoyage (même définition que dans 04 : ce fichier reste autonome).
-create or replace function t.leftovers(p_ids uuid[])
+-- Ne regarde QUE les tables p_tables (celles que le fichier écrit ou fait écrire) :
+-- une table de rétention d'un autre lot n'est jamais comptée (convention de run.sh).
+create or replace function t.leftovers(p_tables text[], p_ids uuid[])
 returns table (tbl text, col text, n bigint) language plpgsql as $$
-declare r record;
+declare r record; v_tbl text;
 begin
+  foreach v_tbl in array p_tables loop
+    if to_regclass(v_tbl) is null then
+      raise exception 'ECHEC t.leftovers : table % introuvable (liste des tables écrites à mettre à jour)', v_tbl;
+    end if;
+  end loop;
   for r in
     select format('%I.%I', s.nspname, c.relname) as rel, a.attname
       from pg_attribute a
-      join pg_class c     on c.oid = a.attrelid and c.relkind in ('r', 'p')
-      join pg_namespace s on s.oid = c.relnamespace and s.nspname in ('public', 'app', 'auth')
-     where a.atttypid = 'uuid'::regtype and a.attnum > 0 and not a.attisdropped
+      join pg_class c     on c.oid = a.attrelid
+      join pg_namespace s on s.oid = c.relnamespace
+     where c.oid in (select to_regclass(x) from unnest(p_tables) x)
+       and a.atttypid = 'uuid'::regtype and a.attnum > 0 and not a.attisdropped
      order by 1, 2
   loop
     execute format('select count(*) from %s where %I = any($1)', r.rel, r.attname) into n using p_ids;
@@ -136,8 +144,8 @@ select t.act(:'AM', true); set role authenticated;
 insert into public.requests (family_id, child_id, device_id, kind, payload)
 select :'fm', :'cm', :'dm', 'browse', jsonb_build_object('domain', 'site' || i || '.exemple.fr') from generate_series(1, 20) i;
 select t.errstate(format($$insert into public.requests (family_id, child_id, device_id, kind, payload)
-                          values (%L, %L, %L, 'browse', '{"domain":"site21.exemple.fr"}')$$, :'fm', :'cm', :'dm'), '54000',
-                  'G13B au plus 20 demandes d''accès en attente par enfant');
+                          values (%L, %L, %L, 'browse', '{"domain":"site21.exemple.fr"}')$$, :'fm', :'cm', :'dm'), 'PT429',
+                  'G13B au plus 20 demandes d''accès en attente par enfant ; refus PT429 = HTTP 429 via PostgREST (distinct d''une panne 500)');
 reset role;
 
 -- --- Le parent décide (approuve) : non bloqué par la garde ------------------------------
@@ -202,10 +210,15 @@ select t.ok(not exists (select 1 from public.families where id = :'fm'),
             'G13B effacement RGPD de la famille par le parent : la garde ne bloque pas la cascade');
 
 -- --- Nettoyage : comptes auth, puis vérification qu'il ne reste rien --------------------
+-- Vérification limitée aux tables que CE fichier écrit ou fait écrire (écritures
+-- directes, RPC create_family / pairing_start / pairing_complete / rgpd_delete_family,
+-- triggers d'audit, cascades) — relevé tenu à jour avec le fichier, cf. run.sh.
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.filter_policy,public.requests}'
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from auth.users where id in (:'PM', :'AM', :'AM2');
 select coalesce(string_agg(format('%s.%s=%s', tbl, col, n), ', '), '') as restes
-  from t.leftovers(array[:'PM', :'AM', :'AM2', :'fm', :'cm', :'dm', :'dm2']::uuid[]) \gset
+  from t.leftovers(:'TABLES_ECRITES'::text[],
+                   array[:'PM', :'AM', :'AM2', :'fm', :'cm', :'dm', :'dm2']::uuid[]) \gset
 select t.ok(:'restes' = '',
-            'G13B nettoyage : plus aucune ligne (public, app, auth) ne référence la famille, l''enfant, les appareils et comptes du fichier'
+            'G13B nettoyage : plus aucune ligne des tables écrites par le fichier ne référence sa famille, son enfant, ses appareils et comptes'
             || coalesce(' — restes : ' || nullif(:'restes', ''), ''));

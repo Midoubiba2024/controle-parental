@@ -17,7 +17,8 @@
 --   * payload réduit à { "domain": <nom de site normalisé> } : un nom d'hôte nu,
 --     jamais une adresse complète ni un texte libre (minimisation) ;
 --   * au plus 20 demandes « browse » en attente par enfant (pas d'inondation de
---     la file du parent ; compte sérialisé par enfant) ;
+--     la file du parent ; compte sérialisé par enfant). Constante DUPLIQUÉE côté
+--     app (BrowseRequestPolicy.MAX_PENDING, FilterLogic.kt) : les deux restent égales ;
 --   * une demande envoyée est FIGÉE pour l'enfant : seule l'annulation d'une
 --     demande EN ATTENTE est permise (pending → cancelled, rien d'autre ne
 --     change). Ni réécriture du site, ni changement de type (dans un sens ou dans
@@ -26,6 +27,12 @@
 --   * exception : les actions référentielles ON DELETE SET NULL (appareil
 --     supprimé, compte effacé — ex. effacement RGPD en cascade, où le parent n'est
 --     déjà plus membre) restent possibles.
+-- Codes d'erreur — l'app enfant les distingue par le statut HTTP de PostgREST :
+--   * 42501 : refus (demandes désactivées, appareil retiré, demande figée) → 403 ;
+--   * 22023 : nom de site invalide                                         → 400 ;
+--   * PT429 : plafond de demandes en attente atteint                       → 429.
+--     PostgREST traduit un SQLSTATE « PTxyz » en statut HTTP xyz ; l'ancien
+--     54000 (program_limit_exceeded) sortait en HTTP 500, indiscernable d'une panne.
 -- Un appareil RETIRÉ ne crée plus rien : la RLS de 0008 (requests_insert_child :
 -- child_id = app.current_child_id()) le refuse déjà, current_child_id() étant
 -- NULL pour lui depuis 0031. Le parent n'est pas concerné. Les autres types de
@@ -93,10 +100,14 @@ begin
 
   -- Plafond exact : les créations d'un même enfant sont sérialisées.
   perform pg_advisory_xact_lock(hashtext('app.requests_browse_guard'), hashtext(new.child_id::text));
+  -- 20 : constante DUPLIQUÉE côté app — BrowseRequestPolicy.MAX_PENDING dans
+  -- apps/child-android/app/src/main/java/fr/controleparental/child/filter/FilterLogic.kt.
+  -- Les deux valeurs DOIVENT rester égales (l'écran prévient l'enfant avant d'essayer).
   if (select count(*) from public.requests r
        where r.child_id = new.child_id and r.kind::text = 'browse' and r.status = 'pending') >= 20 then
+    -- PT429 : PostgREST répond HTTP 429 (et non 500 comme pour 54000).
     raise exception 'demande d''accès : trop de demandes en attente'
-      using errcode = '54000';
+      using errcode = 'PT429';
   end if;
 
   new.payload := jsonb_build_object('domain', v_domain);

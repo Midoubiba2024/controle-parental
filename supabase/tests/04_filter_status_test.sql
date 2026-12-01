@@ -14,18 +14,28 @@
 \pset format unaligned
 set client_min_messages = notice;
 
--- Outil de nettoyage : colonnes uuid (schémas public, app, auth) qui référencent
--- encore l'un des identifiants donnés. Superutilisateur : la RLS ne masque rien.
-create or replace function t.leftovers(p_ids uuid[])
+-- Outil de nettoyage : colonnes uuid des tables p_tables — et d'elles SEULES — qui
+-- référencent encore l'un des identifiants donnés. p_tables = les tables que le
+-- fichier écrit ou fait écrire (convention de run.sh) : une table de rétention d'un
+-- autre lot n'est jamais comptée. Une table listée absente de la base fait échouer
+-- le test (la liste ne se périme pas en silence). Superutilisateur : la RLS ne
+-- masque rien.
+create or replace function t.leftovers(p_tables text[], p_ids uuid[])
 returns table (tbl text, col text, n bigint) language plpgsql as $$
-declare r record;
+declare r record; v_tbl text;
 begin
+  foreach v_tbl in array p_tables loop
+    if to_regclass(v_tbl) is null then
+      raise exception 'ECHEC t.leftovers : table % introuvable (liste des tables écrites à mettre à jour)', v_tbl;
+    end if;
+  end loop;
   for r in
     select format('%I.%I', s.nspname, c.relname) as rel, a.attname
       from pg_attribute a
-      join pg_class c     on c.oid = a.attrelid and c.relkind in ('r', 'p')
-      join pg_namespace s on s.oid = c.relnamespace and s.nspname in ('public', 'app', 'auth')
-     where a.atttypid = 'uuid'::regtype and a.attnum > 0 and not a.attisdropped
+      join pg_class c     on c.oid = a.attrelid
+      join pg_namespace s on s.oid = c.relnamespace
+     where c.oid in (select to_regclass(x) from unnest(p_tables) x)
+       and a.atttypid = 'uuid'::regtype and a.attnum > 0 and not a.attisdropped
      order by 1, 2
   loop
     execute format('select count(*) from %s where %I = any($1)', r.rel, r.attname) into n using p_ids;
@@ -208,6 +218,11 @@ reset role;
 select t.ok((select not vpn_active and bypass_reason = 'other_vpn' and reactivation_requested_at = :'req2'::timestamptz
                from public.filter_status where device_id = :'dl'),
             'F13B battement pendant la coupure (vpn_active reste false) : la demande est conservée');
+select t.act(:'AL', true); set role authenticated;
+update public.filter_status set reactivation_requested_at = '2000-01-01T00:00:00Z', vpn_active = false where device_id = :'dl';
+reset role;
+select t.ok((select reactivation_requested_at = :'req2'::timestamptz from public.filter_status where device_id = :'dl'),
+            'F13B appareil inactif (vpn_active false) : il ne peut pas forger la date de la demande');
 
 -- Le filtre redevient actif (false → true) : la demande est satisfaite.
 select t.act(:'AL', true); set role authenticated;
@@ -222,21 +237,24 @@ select t.ok((select vpn_active and updated_at > :'before_upd'::timestamptz and r
                from public.filter_status where device_id = :'dl'),
             'F13B battement « filtre de nouveau actif » (false → true) : updated_at avance, la demande est consommée, l''accusé reste');
 
--- Demande pendant que le tunnel tourne (ex. contourné par le DNS privé) : un
--- battement true → true ne la consomme pas, même s'il réécrit la colonne (upsert).
+-- Demande qui traîne alors que la ligne est DÉJÀ active (ex. contournée par le DNS
+-- privé) : le battement « actif » suivant (true → true) la consomme aussi. Battement
+-- comme l'app : il n'écrit PAS reactivation_requested_at (c'est la garde qui consomme).
 select t.act(:'PD', false); set role authenticated;
 update public.filter_status set reactivation_requested_at = now() where device_id = :'dl';
 reset role;
+select t.ok((select vpn_active and reactivation_requested_at is not null from public.filter_status where device_id = :'dl'),
+            'F13B demande du parent alors que la ligne est déjà active : enregistrée');
 select t.act(:'AL', true); set role authenticated;
-insert into public.filter_status (family_id, child_id, device_id, vpn_active, last_active_at, bypass_reason, reactivation_requested_at)
-values (:'fd', :'cl', :'dl', true, now(), 'private_dns', null)
+insert into public.filter_status (family_id, child_id, device_id, vpn_active, last_active_at, bypass_reason, notifications_blocked)
+values (:'fd', :'cl', :'dl', true, now(), 'private_dns', false)
 on conflict (device_id) do update
   set vpn_active = excluded.vpn_active, last_active_at = excluded.last_active_at,
-      bypass_reason = excluded.bypass_reason, reactivation_requested_at = excluded.reactivation_requested_at;
+      bypass_reason = excluded.bypass_reason, notifications_blocked = excluded.notifications_blocked;
 reset role;
-select t.ok((select vpn_active and bypass_reason = 'private_dns' and reactivation_requested_at is not null
+select t.ok((select vpn_active and bypass_reason = 'private_dns' and reactivation_requested_at is null
                from public.filter_status where device_id = :'dl'),
-            'F13B battement true → true (tunnel déjà actif, contourné) : la demande reste en cours');
+            'F13B battement true → true (tunnel déjà actif, contourné) : la demande qui traînait est consommée');
 
 -- L'appareil d'une autre famille ne voit ni ne modifie la ligne de Léa.
 select t.act(:'AX', true); set role authenticated;
@@ -273,11 +291,16 @@ select t.ok(not has_function_privilege('anon', 'app.filter_status_guard()', 'exe
 -- Familles → cascade (enfants, appareils, filter_status, codes, appartenances,
 -- audit_log : append-only pour son CONTENU, mais sa suppression en cascade avec la
 -- famille est permise — RGPD). Puis comptes auth (→ app.pairing_attempts en cascade).
+-- Vérification limitée aux tables que CE fichier écrit ou fait écrire (écritures
+-- directes, RPC create_family / pairing_start / pairing_complete, triggers d'audit,
+-- cascades) — relevé tenu à jour avec le fichier, cf. convention de run.sh.
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.filter_status}'
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id in (:'fd', :'fx');
 delete from auth.users where id in (:'PD', :'PX', :'AL', :'AX', :'AL2');
 select coalesce(string_agg(format('%s.%s=%s', tbl, col, n), ', '), '') as restes
-  from t.leftovers(array[:'PD', :'PX', :'AL', :'AX', :'AL2', :'fd', :'fx', :'cl', :'cx', :'dl', :'dx', :'dl2']::uuid[]) \gset
+  from t.leftovers(:'TABLES_ECRITES'::text[],
+                   array[:'PD', :'PX', :'AL', :'AX', :'AL2', :'fd', :'fx', :'cl', :'cx', :'dl', :'dx', :'dl2']::uuid[]) \gset
 select t.ok(:'restes' = '',
-            'F13B nettoyage : plus aucune ligne (public, app, auth) ne référence les familles, enfants, appareils et comptes du fichier'
+            'F13B nettoyage : plus aucune ligne des tables écrites par le fichier ne référence ses familles, enfants, appareils et comptes'
             || coalesce(' — restes : ' || nullif(:'restes', ''), ''));

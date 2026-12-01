@@ -24,11 +24,19 @@
 #     parent-13b04@exemple.fr) ; données fictives uniquement (dépôt public) ;
 #   * chaque fichier SUPPRIME en fin de parcours tout ce qu'il a créé (familles →
 #     cascade : enfants, appareils, demandes, filter_status, audit_log… ; puis ses
-#     comptes auth.users → app.pairing_attempts en cascade) et le VÉRIFIE
-#     (t.leftovers : aucune colonne uuid des schémas public, app et auth ne
-#     référence plus ses identifiants). audit_log est append-only pour son
+#     comptes auth.users → app.pairing_attempts en cascade) et le VÉRIFIE avec
+#     t.leftovers(<tables>, <identifiants>) : aucune colonne uuid de ces tables ne
+#     référence plus ses identifiants. audit_log est append-only pour son
 #     CONTENU (UPDATE refusé) mais part en cascade avec sa famille (RGPD) : il n'est
-#     jamais nettoyé directement.
+#     jamais nettoyé directement ;
+#   * LA VÉRIFICATION DE NETTOYAGE NE PORTE QUE SUR LES TABLES QUE LE FICHIER ÉCRIT
+#     (directement, ou par ses RPC, triggers d'audit et cascades) : liste EXPLICITE
+#     dans le fichier (variable psql TABLES_ECRITES), tenue à jour avec lui ; une
+#     table listée absente de la base fait échouer le test. UNE TABLE DE RÉTENTION
+#     D'UN AUTRE LOT N'EST JAMAIS COMPTÉE, même alimentée par un trigger pendant le
+#     nettoyage (ex. app.device_endings du LOT 13d, qui garde l'identifiant d'un
+#     appareil après sa suppression) : on ne balaie plus tous les schémas, sinon
+#     chaque lot qui ajoute une telle table casserait les tests des précédents.
 #   01-03 (LOT 12, antérieurs) partagent volontairement leur état (03 et la course
 #   réutilisent les données de 01) : ils gardent leurs identifiants historiques
 #   (1111…, 2222…, 3333…, 4444…, 5555…, aaaaaaaa-…) et ne sont pas nettoyés ; ne
