@@ -158,6 +158,21 @@ Faites les étapes **dans cet ordre** :
 
 **h) Console** : la fusion sur `main` la publie (GitHub Pages). À la connexion suivante,
    chaque parent se voit proposer la double authentification (reportable).
+   Hébergement : toutes les pages GitHub Pages d'un même compte partagent la même origine
+   (et donc l'accès à la session stockée dans le navigateur) : ne publier que la console sur
+   ce compte Pages, ou lui donner un domaine personnalisé (docs/18 §1.7 bis).
+
+**i) Rendre la double authentification OBLIGATOIRE** (recommandé, dès que chaque parent de
+   la famille l'a activée — visible dans la page Famille, « Adultes de la famille ») :
+   ```sql
+   update app.security_settings set mfa_mode = 'required', updated_at = now();
+   ```
+   Effet immédiat : un adulte sans facteur ne voit plus rien et la console lui impose
+   l'inscription ; les appareils des enfants ne sont pas concernés. Retour arrière :
+   `update app.security_settings set mfa_mode = 'opt_in', updated_at = now();`
+   **Parent bloqué** (téléphone perdu, plus de code de secours) : dans le SQL Editor,
+   `delete from auth.mfa_factors where user_id = (select id from auth.users where email = '<son e-mail>');`
+   après avoir vérifié son identité hors ligne. Il pourra se connecter et réinscrire un facteur.
 
 ## Edge Functions déployées
 

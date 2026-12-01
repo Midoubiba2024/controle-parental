@@ -31,9 +31,17 @@ banc de test `supabase/tests/run.sh` (fichier `04_lot15_test.sql`). Côté conso
   Les RPC `SECURITY DEFINER`, qui contournent la RLS, appellent `app.assert_adult()`
   (anonyme, appareil, enfant refusés ; niveau insuffisant → `mfa_required`) ; la
   création d'un code d'appairage est en plus gardée par un déclencheur.
-- **Comptes d'appareils (sessions anonymes) : non concernés** — `app.mfa_ok()`
-  est vrai pour une session anonyme ; l'appairage et la collecte sont inchangés
-  (vérifié par le banc : B0, B5).
+- **Comptes d'appareils (sessions anonymes, comptes liés à un appareil, comptes
+  enfant historiques) : non concernés** — `app.mfa_ok()` est toujours vrai pour
+  eux ; l'appairage et la collecte sont inchangés (banc : B0, B5, B9).
+- **Interrupteur « obligatoire »** : `app.security_settings.mfa_mode` vaut
+  `opt_in` (défaut, ci-dessus) ou `required`. En mode `required`, un adulte sans
+  facteur vérifié ne lit plus rien ; la console lui impose l'inscription (sans
+  « Plus tard ») et masque « Désactiver ». C'est la seule parade à un risque réel
+  du mode `opt_in` : quelqu'un qui a volé le mot de passe d'un compte **sans**
+  facteur peut y inscrire **son** facteur et enfermer le parent dehors. Docs/02 et
+  docs/03 demandent l'obligation : **basculer en `required` dès que les parents de
+  la famille ont activé la leur** (SETUP.md, LOT 15 étape i).
 - **Codes de secours** (Supabase n'en fournit pas) : 8 codes de 10 caractères
   Crockford, affichés **une seule fois**, stockés hachés (bcrypt), dans le schéma
   `app` sans aucun accès client. Un code valide **retire** la double
@@ -73,6 +81,13 @@ propriétaire (et, si le dernier adulte disparaît hors RPC, supprime la famille
 plutôt que de garder des données d'enfants dont plus personne ne répond).
 
 ### 1.4 Suppression du compte parent sans `service_role`
+
+Exige une **authentification de moins de 10 minutes** (claim `amr` du jeton, que le
+rafraîchissement ne renouvelle pas) : une session volée ou oubliée ouverte ne
+suffit pas. La console redemande juste avant le mot de passe, ou un code à
+6 chiffres si la double authentification est active (le code est vérifié sur la
+session courante, qui reste au niveau `aal2`).
+
 
 RPC `public.delete_my_account` (`SECURITY DEFINER`, propriétaire `postgres`) :
 supprime la ligne `auth.users` de l'appelant (sessions, facteurs, codes de secours
@@ -116,6 +131,14 @@ par adulte, enfant et page toutes les 30 min). **Limite assumée** : une lecture
 faite autrement qu'avec la console n'est pas tracée (la base ne sait pas
 déclencher sur une lecture) ; les textes le disent (« depuis la console »).
 
+### 1.7 bis Risque d'hébergement : origine partagée sur GitHub Pages
+
+Toutes les pages GitHub Pages d'un même compte (`https://midoubiba2024.github.io/…`)
+partagent la **même origine** : une autre page publiée par ce compte pourrait lire
+la session de la console (stockée dans le navigateur). Recommandation : ne publier
+que cette console sur ce compte Pages, ou lui donner un **domaine personnalisé**.
+La double authentification limite la portée d'un vol de session sans la supprimer.
+
 ### 1.8 Réglages protecteurs par défaut
 
 Nouvel enfant : ligne `location_settings` explicite **désactivée** (mode `off`,
@@ -124,6 +147,15 @@ une ligne qui reprend **exactement** ce que son appareil appliquait (à la deman
 zones actives) — rien n'est coupé ni élargi, le réglage devient visible.
 
 ---
+
+### 1.9 Coordination avec le LOT 13d
+
+La trace des fins d'appareil (`app.device_endings`) et la RPC d'état
+`public.device_supervision_state` appartiennent au **LOT 13d** : ce lot ne les crée
+pas. À 18 ans, `app.end_supervision` **révoque** les appareils (même chemin que le
+retrait par un parent : appartenance supprimée, `device.revoked` journalisé).
+Après la fusion de 13d, une migration ajoutera la raison « majorité » (et « famille
+fermée » pour une famille supprimée) en s'appuyant sur ses objets.
 
 ## 2. Contrat pour l'application enfant (lot Android ultérieur)
 
@@ -215,11 +247,11 @@ authentification.
 
 | RPC | Rôle |
 |---|---|
-| `mfa_recovery_status()` | `{ mfa_enabled, codes_remaining, generated_at }` |
+| `mfa_recovery_status()` | `{ mfa_mode, mfa_enabled, codes_remaining, generated_at }` (lisible au niveau `aal1`) |
 | `mfa_recovery_generate()` | 8 nouveaux codes (exige `aal2`) ; anciens codes invalidés |
 | `mfa_recovery_consume(p_code)` | erreurs **renvoyées** `{error}` (essai compté) ; succès `{recovered:true}` |
 | `account_deletion_preview()` | sort de chaque famille (`sole_owner`, `sole_adult`, `other_adults`) |
-| `delete_my_account(p_decisions)` | `[{family_id, action:"delete"}]` ou `[{family_id, action:"transfer", new_owner}]` |
+| `delete_my_account(p_decisions)` | `[{family_id, action:"delete"}]` ou `[{family_id, action:"transfer", new_owner}]` ; authentification de moins de 10 min (`reauthentication_needed` sinon) |
 
 ### 3.2 Famille
 
