@@ -1,0 +1,183 @@
+# LOT 13c — Le « téléphone virtuel »
+
+Avant de relier un vrai téléphone, toute la suite est essayée **virtuellement** : un
+téléphone Android simulé (émulateur), un serveur de test jetable, la vraie console
+parent, et une famille fictive — la famille **DURAND**, le parent `parent@exemple.fr`,
+**Léa** (6 ans) et **Hugo** (12 ans). Aucune donnée réelle, aucun vrai compte, aucun
+appel réel (et jamais le 112).
+
+L'essai se rejoue tout seul à chaque modification du projet. Il produit un **rapport en
+français**, fonction par fonction, avec des captures d'écran.
+
+---
+
+## 1. Lancer l'essai
+
+Il n'y a rien à installer : l'essai tourne sur les machines de GitHub.
+
+- **Automatiquement** : à chaque pull request et à chaque fusion sur `main`.
+- **À la demande** : onglet **Actions** du dépôt → « **Téléphone virtuel (E2E)** » →
+  bouton **Run workflow**.
+
+Deux téléphones virtuels sont essayés en parallèle : **Android 14** et **Android 15**.
+Comptez environ une heure.
+
+## 2. Lire le rapport
+
+Dans l'onglet **Actions**, ouvrez la dernière exécution de « Téléphone virtuel (E2E) » :
+
+1. le **résumé** (en bas de la page) affiche le tableau « fonction par fonction » pour
+   chaque version d'Android ;
+2. l'**artefact** `telephone-virtuel-android-14-…` (ou `-15-…`) contient
+   `rapport.html` — le même tableau **avec les captures d'écran** — à ouvrir dans un
+   navigateur, ainsi que les journaux techniques.
+
+Chaque ligne porte l'un de ces résultats :
+
+| Résultat | Ce que cela veut dire |
+|---|---|
+| ✅ Réussi | La fonction a été essayée et marche. |
+| ❌ Échoué | La fonction ne marche pas : la modification en cours ne doit pas être fusionnée. |
+| ⚠️ Défaut déjà connu | L'essai confirme un défaut déjà identifié, en cours de correction dans le lot indiqué. Il ne bloque pas. |
+| 🎉 Défaut connu désormais corrigé | Le correctif est arrivé : la ligne doit être retirée de la liste des défauts connus. |
+| ➖ Non vérifiable sur émulateur | Un téléphone virtuel ne peut pas le prouver (raison indiquée) : **à vérifier sur le vrai téléphone**, voir § 5. |
+| ⏭️ Non exécuté | Une étape précédente a échoué ; compte comme un échec. |
+
+Le job est **vert** si tout le « socle » est réussi. Les défauts déjà connus sont
+rappelés en avertissement, sans rendre le job rouge.
+
+## 3. Ce qui est essayé
+
+| N° | Scénario |
+|---|---|
+| S00 | Serveur de test démarré à neuf avec toutes les migrations ; installation de l'appli |
+| S01 | Appairage : code affiché par la **vraie console**, saisi sur le téléphone ; codes faux, expirés, déjà utilisés ; blocage après cinq essais |
+| S02 | Collecte : applications, temps d'écran (tâche horaire), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
+| S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
+| S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
+| S05 | Heure du coucher (horloge du téléphone avancée), mode vacances, plage réservée |
+| S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
+| S07 | Appel pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
+| S08 | Filtrage web : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée |
+| S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier, partage désactivé, zones |
+| S10 | SOS : alerte, position en direct même partage désactivé, clôture par le parent |
+| S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité |
+| S12 | Transparence : notifications coupées → plus rien n'est collecté, le parent est prévenu, le SOS passe quand même |
+| S13 | Redémarrage du téléphone |
+| S14 | Android 15 : durée maximale des services (6 heures, raccourcie pour l'essai) |
+| S15 | Retrait de l'appareil par le parent (depuis la console), puis nouvel appairage |
+| S16 | Cloisonnement : autre famille, autre enfant, visiteur sans compte |
+| S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée |
+| S18 | Mode Renforcé (téléphone dédié) |
+
+## 4. Comment c'est fait (pour les développeurs)
+
+Tout est dans `e2e/telephone-virtuel/` et dans le workflow
+`.github/workflows/telephone-virtuel.yml`.
+
+| Rôle | Réalisation |
+|---|---|
+| Serveur | Supabase **local** : `supabase start` (CLI + Docker) avec `supabase/config.toml` et toutes les migrations du dépôt, sur une base neuve à chaque exécution |
+| Parent | La vraie console (`apps/parent-web`, construite pour le serveur local) pilotée par Playwright pour l'appairage et le retrait ; l'API du serveur (mêmes écritures que la console, sous le jeton du parent — jamais de clé de service) pour les réglages et commandes |
+| Enfant | Émulateur Android (API 34 et 35, image *Google APIs*, accélération KVM) piloté par `adb` : toucher, saisir, lancer une appli, changer l'heure, simuler une position |
+| Œil | `apps/child-android/essais/robot` : lit l'écran, toutes fenêtres confondues (UI Automator, **code de test uniquement**) |
+| Applis à bloquer | `apps/child-android/essais/jeufictif` : « Jeu fictif » et « Vidéo fictive », qui savent aussi publier une notification de test |
+| Juge | Lecture directe de la base : lignes attendues, et surtout lignes **absentes** quand rien ne doit être collecté |
+
+**Variante de build « e2e ».** L'application essayée est exactement le code livré, plus
+une seule différence : elle a le droit de parler en HTTP simple à `10.0.2.2`, l'adresse
+de l'ordinateur hôte vue depuis l'émulateur, où tourne le serveur local
+(`app/src/e2e/`). Elle n'est jamais publiée. Le contrôle `garde-fous-apk.mjs` vérifie à
+chaque exécution que les APK **livrés** (debug et release) n'ont ni cette permission ni
+aucun trafic en clair.
+
+**Deux écarts assumés avec la production**, sur la copie jetable de la CI uniquement :
+la limite d'inscriptions anonymes par heure (10 en production) est relevée, parce que
+l'essai appaire plusieurs appareils depuis une seule machine ; et si le résolveur DNS
+public de l'appli (Quad9) n'est pas joignable depuis la machine d'essai, la variante
+d'essai utilise celui de l'émulateur.
+
+**Accélérer sans tricher.** Trois attentes de la vraie vie sont raccourcies, et le
+rapport le dit à chaque fois :
+- les règles sont relues toutes les 5 minutes : l'essai ferme puis rouvre l'appli (elle
+  relit alors tout de suite) ;
+- la collecte part toutes les heures : l'horloge du téléphone est avancée de 61 minutes,
+  puis Android est prié d'exécuter la tâche planifiée ;
+- la limite Android 15 de 6 heures est ramenée à 40 secondes avec le réglage de test
+  prévu par Android.
+
+**Liste unique des défauts connus** : `e2e/telephone-virtuel/defauts-connus.json`.
+Chaque vérification qui échoue aujourd'hui pour une raison connue y figure avec le lot
+qui la corrige. Rien n'est désactivé : tout tourne et tout est rapporté. Quand un
+correctif est fusionné, on **supprime la ligne** ; la vérification rejoint le socle et
+tout retour en arrière rendra la CI rouge.
+
+**Nouvelle autorisation Android** : elle fait échouer la CI tant qu'elle n'est pas
+ajoutée, en connaissance de cause, à `apps/child-android/autorisations-attendues.txt`.
+
+**Ajouter un scénario** : créer `scenarios/sNN-….mjs` (déclarer ses `fonctions`, écrire
+`executer`), l'ajouter à `parcours.mjs`. Rejouer une partie seulement :
+variable `SCENARIOS=S00,S01,S03`.
+
+## 5. Ce que le téléphone virtuel ne peut pas prouver
+
+Un émulateur est un téléphone idéal : pas de constructeur, pas d'opérateur, pas de
+vrais capteurs, une batterie toujours pleine. Ce qui suit **reste à vérifier sur le
+vrai téléphone**. C'est la liste de contrôle du parent, à dérouler après l'installation
+(docs/10-INSTALLATION.md).
+
+### Le jour de l'installation
+
+- [ ] **Appairage** : le code de la console (10 caractères) est accepté ; la
+      notification « Supervision parentale active » apparaît aussitôt.
+- [ ] **Économie de batterie du constructeur** (Samsung, Xiaomi, Oppo, Huawei…) : dans
+      Réglages → Batterie, mettre « Supervision familiale » en **« Non restreinte »** /
+      « Ne pas optimiser », et l'autoriser à démarrer automatiquement. C'est la première
+      cause d'arrêt silencieux sur un vrai téléphone ; l'émulateur n'a rien de tel.
+- [ ] **Autorisations** accordées une à une dans « Mes données » : temps d'écran, écran
+      de pause, localisation (« Toujours autoriser »), filtrage web. La console ne doit
+      plus afficher « Une protection est désactivée ».
+- [ ] **Paramètres restreints** (Android 13+) : pour une appli installée hors magasin,
+      l'accès aux notifications (analyse de bien-être) exige « Autoriser les paramètres
+      restreints » depuis la fiche de l'appli.
+
+### Le lendemain
+
+- [ ] La notification de supervision est **toujours là** après une nuit (téléphone en
+      veille, écran éteint).
+- [ ] Le temps d'écran de la veille est arrivé dans la console (la collecte horaire a
+      survécu à la veille et au mode économie d'énergie).
+- [ ] **Redémarrer le téléphone** : la notification revient-elle sans ouvrir l'appli ?
+      (Sur Android 15, voir le défaut connu S13.)
+
+### Ce qui dépend du matériel réel
+
+- [ ] **Sonnerie** : téléphone en silencieux, envoyer « Faire sonner » depuis la
+      console → il doit sonner **fort**. L'émulateur n'a pas de haut-parleur : l'essai
+      vérifie qu'un son est lancé, pas qu'on l'entend.
+- [ ] **Localisation réelle** : « Où es-tu ? » en intérieur et en extérieur ; précision
+      affichée ; délai de réponse (le vrai GPS met parfois 30 secondes).
+- [ ] **Zones** (maison, école) : entrer et sortir réellement d'une zone. Les zones
+      dépendent des services Google et des capteurs ; sur émulateur elles sont souvent
+      « non vérifiables ».
+- [ ] **Vrai appel** pendant une pause : appeler le téléphone de l'enfant depuis un autre
+      téléphone → l'écran d'appel n'est pas recouvert, on peut décrocher. **Ne jamais
+      composer le 112 pour essayer** : vérifier seulement que le bouton « Appel
+      d'urgence » ouvre le composeur avec le numéro déjà saisi, puis revenir en arrière.
+- [ ] **Filtrage web sur le vrai réseau** : en Wi-Fi puis en 4G/5G, un site interdit ne
+      s'ouvre pas, les sites habituels s'ouvrent. Certains opérateurs et certains
+      navigateurs (« DNS privé », « DNS sécurisé ») contournent un filtre DNS : le
+      désactiver dans les réglages si un site interdit s'ouvre quand même.
+- [ ] **Batterie** : noter le niveau le soir pendant quelques jours ; une consommation
+      anormale de « Supervision familiale » se voit dans Réglages → Batterie.
+- [ ] **Batterie faible** : l'alerte « batterie presque vide » arrive dans la console.
+- [ ] **Mode Renforcé** (téléphone dédié) : il ne s'installe que sur un téléphone remis à
+      zéro, sans compte Google (docs/10-INSTALLATION.md).
+
+### Ce que l'enfant doit pouvoir constater lui-même
+
+- [ ] L'écran « Mes données » lui dit ce qui est partagé, et le bouton SOS est en haut.
+- [ ] Quand une appli est en pause, l'écran explique pourquoi et propose de demander du
+      temps, de revenir à l'accueil et d'appeler les urgences.
+- [ ] S'il coupe les notifications de l'appli, plus rien n'est collecté et un bandeau
+      lui explique comment rétablir la supervision — rien n'est caché.
