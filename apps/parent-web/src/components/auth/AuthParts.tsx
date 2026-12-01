@@ -31,7 +31,7 @@ export function PasswordField({ id, label, value, onChange, autoComplete = "new-
       <span className="pw-field">
         {/* Pas de minLength natif : la règle est vérifiée par passwordIssue, avec un
             message en français clair (la bulle du navigateur bloquait l'envoi). */}
-        <input id={id} type={show ? "text" : "password"} value={value} required
+        <input id={id} type={show ? "text" : "password"} value={value} required style={{ width: "100%" }}
           aria-describedby={hint ? `${id}-hint` : undefined}
           onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} />
         <button type="button" className="pw-toggle" onClick={() => setShow((v) => !v)}
@@ -46,15 +46,17 @@ export function PasswordField({ id, label, value, onChange, autoComplete = "new-
 }
 
 /** Champ du code à 6 chiffres (clavier numérique, saisie automatique du code). */
-export function TotpField({ id, value, onChange, autoFocus = true }: {
+export function TotpField({ id, value, onChange, autoFocus = true, inputRef }: {
   id: string; value: string; onChange: (v: string) => void; autoFocus?: boolean;
+  /** Pour remettre le focus dans le champ après un code refusé. */
+  inputRef?: React.Ref<HTMLInputElement>;
 }) {
   const { t } = useI18n();
   return (
     <label htmlFor={id}>{t("auth.codeLabel")}
       {/* Pas de maxLength : un code collé « 123 456 » serait tronqué ; les chiffres
           sont extraits puis limités à 6 dans onChange. */}
-      <input id={id} value={value} required inputMode="numeric" pattern="[0-9]{6}"
+      <input id={id} ref={inputRef} value={value} required inputMode="numeric" pattern="[0-9]{6}"
         autoComplete="one-time-code" autoFocus={autoFocus} translate="no"
         style={{ fontSize: 22, letterSpacing: "0.3em", fontVariantNumeric: "tabular-nums" }}
         onChange={(e) => onChange(e.target.value.replace(/\D+/g, "").slice(0, 6))} />

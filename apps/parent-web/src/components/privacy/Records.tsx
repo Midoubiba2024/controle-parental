@@ -5,6 +5,8 @@ import { handleDataRequest, listConsents, listDataRequests } from "../../lib/fam
 import { fmtDateTime } from "../../lib/format";
 import type { Child, Consent, DataRequest } from "../../lib/types";
 import { CardHead, EmptyState, useShowMore } from "../Ui";
+import { ConfirmBox } from "../ConfirmBox";
+import { useReturnFocus } from "../../lib/focus";
 
 const PURPOSES = ["parental_authority", "child_informed", "supervision", "wellbeing_analysis", "full_web_history", "location_tracking"] as const;
 type Purpose = (typeof PURPOSES)[number];
@@ -65,6 +67,9 @@ export function DataRequestsCard({ child }: { child: Child }) {
   const [rows, setRows] = useState<DataRequest[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [declining, setDeclining] = useState<string | null>(null);
+  // Bouton « Refuser… » qui a ouvert le motif : il reprend le focus à l'annulation.
+  const [lastOpener, setLastOpener] = useState<string | null>(null);
+  const declineBtn = useReturnFocus<HTMLButtonElement>(declining !== null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -85,7 +90,14 @@ export function DataRequestsCard({ child }: { child: Child }) {
   const status = (s: DataRequest["status"]) => t(s === "pending" ? "views.privacy.dataRequests.statusPending"
     : s === "done" ? "views.privacy.dataRequests.statusDone" : s === "declined" ? "views.privacy.dataRequests.statusDeclined"
     : "views.privacy.dataRequests.statusCancelled");
-  const due = (iso: string) => { const d = new Date(iso); d.setMonth(d.getMonth() + 1); return fmt.date(d, { day: "numeric", month: "long", year: "numeric" }); };
+  // Un mois plus tard, borné au dernier jour du mois (31 janvier → 28 ou 29 février).
+  const due = (iso: string) => {
+    const d = new Date(iso);
+    const day = d.getDate();
+    d.setDate(1); d.setMonth(d.getMonth() + 1);
+    d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+    return fmt.date(d, { day: "numeric", month: "long", year: "numeric" });
+  };
 
   return (
     <section className="card stack" style={{ gap: 12 }} aria-labelledby="dr-title" data-testid="data-requests">
@@ -107,23 +119,25 @@ export function DataRequestsCard({ child }: { child: Child }) {
           {q.status === "pending" && (
             <>
               <p className="card-sub" style={{ margin: 0 }}>{q.kind === "access" ? t("views.privacy.dataRequests.accessHint") : t("views.privacy.dataRequests.erasureHint")}</p>
-              {declining === q.id ? (
-                <div className="confirm-box stack" style={{ gap: 8 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" disabled={busy || declining === q.id} onClick={() => void answer(q.id, "done")}>{t("views.privacy.dataRequests.markDone")}</button>
+                <button type="button" className="ghost" disabled={busy} aria-expanded={declining === q.id}
+                  ref={lastOpener === q.id ? declineBtn : undefined}
+                  onClick={() => { setLastOpener(q.id); setDeclining(declining === q.id ? null : q.id); setNote(""); }}>
+                  {t("views.privacy.dataRequests.decline")}
+                </button>
+              </div>
+              {declining === q.id && (
+                <ConfirmBox question={t("views.privacy.dataRequests.declineQuestion")} actions={<>
+                  <button type="button" className="btn-danger solid" disabled={busy || !note.trim()} onClick={() => void answer(q.id, "declined")}>
+                    {busy ? t("common.busy") : t("views.privacy.dataRequests.declineSubmit")}
+                  </button>
+                  <button type="button" className="ghost" disabled={busy} onClick={() => { setDeclining(null); setNote(""); }}>{t("views.privacy.dataRequests.cancel")}</button>
+                </>}>
                   <label htmlFor={`decline-${q.id}`}>{t("views.privacy.dataRequests.declineLabel")}
                     <textarea id={`decline-${q.id}`} value={note} maxLength={500} rows={3} onChange={(e) => setNote(e.target.value)} />
                   </label>
-                  <div className="row" style={{ gap: 8 }}>
-                    <button type="button" className="btn-danger solid" disabled={busy || !note.trim()} onClick={() => void answer(q.id, "declined")}>
-                      {busy ? t("common.busy") : t("views.privacy.dataRequests.declineSubmit")}
-                    </button>
-                    <button type="button" className="ghost" disabled={busy} onClick={() => { setDeclining(null); setNote(""); }}>{t("views.privacy.dataRequests.cancel")}</button>
-                  </div>
-                </div>
-              ) : (
-                <div className="row" style={{ gap: 8 }}>
-                  <button type="button" disabled={busy} onClick={() => void answer(q.id, "done")}>{t("views.privacy.dataRequests.markDone")}</button>
-                  <button type="button" className="ghost" disabled={busy} onClick={() => { setDeclining(q.id); setNote(""); }}>{t("views.privacy.dataRequests.decline")}</button>
-                </div>
+                </ConfirmBox>
               )}
             </>
           )}

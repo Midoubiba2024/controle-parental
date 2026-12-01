@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, LogOut, Mail, ShieldCheck, ShieldOff, UserPlus, UserRound, Users } from "lucide-react";
 import { useI18n } from "../../i18n";
 import {
@@ -9,6 +9,8 @@ import { isCode, normalizeCode } from "../../lib/accountLogic";
 import { roleLabel } from "../../lib/labels";
 import type { FamilyInvitation, FamilyMember } from "../../lib/types";
 import { CardHead } from "../Ui";
+import { ConfirmBox } from "../ConfirmBox";
+import { useReturnFocus } from "../../lib/focus";
 import { ic } from "../icons";
 
 /* =============================================================================
@@ -64,50 +66,11 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
       <CardHead id="fam-members" icon={Users} title={t("views.family.members.title")} sub={t("views.family.members.sub")} />
       <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0, gap: 10 }}>
         {members.map((m) => (
-          <li key={m.user_id} className="stack" style={{ gap: 6 }}>
-            {/* Passe à la ligne dans une colonne étroite : identité d'abord, actions dessous. */}
-            <div className="device-item" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
-              <span className="ic"><UserRound {...ic} /></span>
-              <span style={{ flex: "1 1 160px", minWidth: 0 }}>
-                <span style={{ fontWeight: 600, overflowWrap: "anywhere", unicodeBidi: "isolate" }}>
-                  {nameOf(m)}{m.is_self && <span className="muted"> ({t("views.family.members.you")})</span>}
-                </span>
-                {m.display_name && m.email && <span className="small muted" style={{ display: "block", overflowWrap: "anywhere" }}>{m.email}</span>}
-                <span className="small muted" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  {m.mfa_enabled ? <ShieldCheck {...ic} size={14} /> : <ShieldOff {...ic} size={14} />}
-                  {m.mfa_enabled ? t("views.family.members.mfaOn") : t("views.family.members.mfaOff")}
-                </span>
-              </span>
-              <span className="row" style={{ gap: 8, flex: "1 1 100%", justifyContent: "flex-end" }}>
-              {isOwner ? (
-                <select aria-label={t("views.family.members.roleLabel", { name: nameOf(m) })} value={m.role} disabled={busy}
-                  onChange={(e) => void changeRole(m, e.target.value)}>
-                  {ADULT_ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
-                </select>
-              ) : <span className="badge sand">{roleLabel(m.role)}</span>}
-              {confirming !== m.user_id && (m.is_self ? members.length > 1 : isOwner) && (
-                <button type="button" className="ghost"
-                  aria-label={m.is_self ? undefined : t("views.family.members.removeLabel", { name: nameOf(m) })}
-                  onClick={() => { setConfirming(m.user_id); setErr(null); }}>
-                  {m.is_self ? <><LogOut {...ic} size={16} className="flip-rtl" />{t("views.family.members.leave")}</> : t("views.family.members.remove")}
-                </button>
-              )}
-              </span>
-            </div>
-            {confirming === m.user_id && (
-              <div className="confirm-box" role="group">
-                <p style={{ margin: 0, unicodeBidi: "isolate" }}>
-                  {m.is_self ? t("views.family.members.leaveConfirm") : t("views.family.members.removeConfirm", { name: nameOf(m) })}
-                </p>
-                <div className="row" style={{ gap: 8 }}>
-                  <button type="button" className="btn-danger solid" disabled={busy} onClick={() => void remove(m)}>
-                    {busy ? t("common.busy") : m.is_self ? t("views.family.members.leaveButton") : t("views.family.members.removeButton")}
-                  </button>
-                  <button type="button" className="ghost" disabled={busy} onClick={() => setConfirming(null)}>{t("views.family.members.cancel")}</button>
-                </div>
-              </div>
-            )}
-          </li>
+          <MemberRow key={m.user_id} m={m} name={nameOf(m)} isOwner={isOwner} busy={busy}
+            canRemove={m.is_self ? members.length > 1 : isOwner}
+            confirming={confirming === m.user_id}
+            onConfirm={(open) => { setConfirming(open ? m.user_id : null); setErr(null); }}
+            onRemove={() => void remove(m)} onRole={(r) => void changeRole(m, r)} />
         ))}
       </ul>
       <p className="small muted" style={{ margin: 0 }}>
@@ -117,6 +80,70 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
       {me && <MyName familyId={familyId} current={me.display_name ?? ""} onSaved={refresh} />}
       {isOwner && <InviteForm familyId={familyId} invitations={invitations} onChanged={refresh} />}
     </section>
+  );
+}
+
+/** Un adulte : identité, rôle (propriétaire : liste + bouton « Changer le rôle »), retrait. */
+function MemberRow({ m, name, isOwner, busy, canRemove, confirming, onConfirm, onRemove, onRole }: {
+  m: FamilyMember; name: string; isOwner: boolean; busy: boolean; canRemove: boolean; confirming: boolean;
+  onConfirm: (open: boolean) => void; onRemove: () => void; onRole: (role: string) => void;
+}) {
+  const { t } = useI18n();
+  // Le rôle n'est appliqué qu'au bouton : parcourir la liste au clavier ne doit
+  // pas changer le rôle à chaque flèche.
+  const [role, setRole] = useState<string>(m.role);
+  useEffect(() => { setRole(m.role); }, [m.role]);
+  const opener = useReturnFocus<HTMLButtonElement>(confirming);
+  const roleId = `role-${m.user_id}`;
+  return (
+    <li className="stack" style={{ gap: 6 }}>
+      {/* Passe à la ligne dans une colonne étroite : identité d'abord, actions dessous. */}
+      <div className="device-item" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
+        <span className="ic"><UserRound {...ic} /></span>
+        <span style={{ flex: "1 1 160px", minWidth: 0 }}>
+          <span style={{ fontWeight: 600, overflowWrap: "anywhere", unicodeBidi: "isolate" }}>
+            {name}{m.is_self && <span className="muted"> {t("views.family.members.youSuffix")}</span>}
+          </span>
+          {m.display_name && m.email && <span className="small muted" style={{ display: "block", overflowWrap: "anywhere" }}>{m.email}</span>}
+          <span className="small muted" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            {m.mfa_enabled ? <ShieldCheck {...ic} size={14} /> : <ShieldOff {...ic} size={14} />}
+            {m.mfa_enabled ? t("views.family.members.mfaOn") : t("views.family.members.mfaOff")}
+          </span>
+        </span>
+        <span className="row" style={{ gap: 8, flex: "1 1 100%", justifyContent: "flex-end", flexWrap: "wrap" }}>
+          {isOwner ? (
+            <>
+              <select id={roleId} aria-label={t("views.family.members.roleLabel", { name })} value={role} disabled={busy}
+                onChange={(e) => setRole(e.target.value)}>
+                {ADULT_ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
+              </select>
+              {role !== m.role && (
+                <button type="button" disabled={busy} onClick={() => onRole(role)}
+                  aria-label={t("views.family.members.applyRoleLabel", { name, role: roleLabel(role) })}>
+                  {t("views.family.members.applyRole")}
+                </button>
+              )}
+            </>
+          ) : <span className="badge sand">{roleLabel(m.role)}</span>}
+          {canRemove && (
+            <button type="button" className="ghost" ref={opener} aria-expanded={confirming}
+              aria-label={m.is_self ? undefined : t("views.family.members.removeLabel", { name })}
+              onClick={() => onConfirm(!confirming)}>
+              {m.is_self ? <><LogOut {...ic} size={16} className="flip-rtl" />{t("views.family.members.leave")}</> : t("views.family.members.remove")}
+            </button>
+          )}
+        </span>
+      </div>
+      {confirming && (
+        <ConfirmBox question={m.is_self ? t("views.family.members.leaveConfirm") : t("views.family.members.removeConfirm", { name })}
+          actions={<>
+            <button type="button" className="btn-danger solid" disabled={busy} onClick={onRemove}>
+              {busy ? t("common.busy") : m.is_self ? t("views.family.members.leaveButton") : t("views.family.members.removeButton")}
+            </button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => onConfirm(false)}>{t("views.family.members.cancel")}</button>
+          </>} />
+      )}
+    </li>
   );
 }
 
@@ -161,6 +188,10 @@ function InviteForm({ familyId, invitations, onChanged }: {
   const [err, setErr] = useState<string | null>(null);
   const [created, setCreated] = useState<InviteResult | null>(null);
   const [copied, setCopied] = useState(false);
+  // Le code créé n'est affiché qu'une fois : le ticket reçoit le focus (annoncé par
+  // un lecteur d'écran) ; la zone « Copié » est annoncée poliment.
+  const ticketRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { if (created) ticketRef.current?.focus(); }, [created]);
   const when = (iso: string) => fmt.date(iso, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
   async function submit(e: React.FormEvent) {
@@ -205,7 +236,8 @@ function InviteForm({ familyId, invitations, onChanged }: {
         {err && <p className="msg error" role="alert">{err}</p>}
       </form>
       {created && (
-        <div className="ticket" data-testid="invite-ticket">
+        <div className="ticket" data-testid="invite-ticket" tabIndex={-1} ref={ticketRef}
+          role="group" aria-label={t("views.family.invite.ticketLabel", { email: created.email })}>
           <div style={{ minWidth: 0 }}>
             <p className="kicker" style={{ overflowWrap: "anywhere" }}>{t("views.family.invite.kicker", { email: created.email })}</p>
             <p className="digits" translate="no" style={{ fontSize: 26, whiteSpace: "nowrap" }}>{created.code_display}</p>
@@ -214,7 +246,7 @@ function InviteForm({ familyId, invitations, onChanged }: {
           </div>
           <button type="button" className={`copy${copied ? " done" : ""}`} onClick={copy}>
             {copied ? <Check {...ic} /> : <Copy {...ic} />}
-            <span>{copied ? t("views.family.invite.copied") : t("views.family.invite.copy")}</span>
+            <span aria-live="polite">{copied ? t("views.family.invite.copied") : t("views.family.invite.copy")}</span>
           </button>
         </div>
       )}
@@ -261,7 +293,7 @@ export function JoinByCode({ onJoined }: { onJoined: (familyId: string, familyNa
       <p className="card-sub" style={{ margin: 0 }}>{t("views.family.join.intro")}</p>
       <label htmlFor="join-code">{t("views.family.join.codeLabel")}
         <input id="join-code" value={code} required autoComplete="off" autoCapitalize="characters" autoCorrect="off"
-          spellCheck={false} translate="no" placeholder="7KQ2M-X9D4F" maxLength={24} onChange={(e) => setCode(e.target.value)} />
+          spellCheck={false} translate="no" placeholder={t("auth.recovery.placeholder")} maxLength={24} onChange={(e) => setCode(e.target.value)} />
       </label>
       <div><button type="submit" className="ghost" disabled={busy || !isCode(normalizeCode(code))}>{busy ? t("common.busy") : t("views.family.join.submit")}</button></div>
       {msg && <p className={`msg${msg.error ? " error" : ""}`} role={msg.error ? "alert" : "status"}>{msg.text}</p>}

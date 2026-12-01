@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, FileText, LogIn, Mail, ShieldCheck, UserPlus, Waypoints } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { errorMessage, useI18n } from "../i18n";
@@ -20,6 +20,17 @@ export function Login({ notice }: { notice?: string | null }) {
   // info (compte créé) en role=status, erreur en role=alert.
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(notice ? { text: notice, error: true } : null);
   const [busy, setBusy] = useState(false);
+  // Focus (accessibilité) : sur l'adresse en passant à « mot de passe oublié » ;
+  // après une erreur, de retour dans le champ à corriger (le bouton, désactivé
+  // pendant l'envoi, perdait le focus).
+  const emailRef = useRef<HTMLInputElement | null>(null);
+  const pwRef = useRef<HTMLInputElement | null>(null);
+  const firstMode = useRef(true);
+  useEffect(() => {
+    if (firstMode.current) { firstMode.current = false; return; }
+    if (mode === "forgot") emailRef.current?.focus();
+  }, [mode]);
+  const refocus = () => window.requestAnimationFrame(() => (mode === "forgot" ? emailRef : pwRef).current?.focus());
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -30,9 +41,10 @@ export function Login({ notice }: { notice?: string | null }) {
         const error = await requestPasswordReset(email);
         // Même message que le compte existe ou non ; seule une vraie panne est signalée.
         setMsg(error ? { text: error, error: true } : { text: t("login.forgotSent"), error: false });
+        if (error) refocus();
       } else if (mode === "signup") {
         const issue = passwordIssue(password, confirm, email);
-        if (issue) { setMsg({ text: t(`login.passwordIssue.${issue}`, { min: PASSWORD_MIN }), error: true }); return; }
+        if (issue) { setMsg({ text: t(`login.passwordIssue.${issue}`, { min: PASSWORD_MIN }), error: true }); refocus(); return; }
         const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: emailRedirectUrl() } });
         if (error) throw error;
         setMsg({ text: t("login.accountCreated"), error: false });
@@ -44,6 +56,7 @@ export function Login({ notice }: { notice?: string | null }) {
       }
     } catch (err) {
       setMsg({ text: errorMessage(err), error: true });
+      refocus();
     } finally {
       setBusy(false);
     }
@@ -73,7 +86,7 @@ export function Login({ notice }: { notice?: string | null }) {
           <p className="card-sub">{mode === "signin" ? t("login.signInSubtitle") : mode === "signup" ? t("login.signUpSubtitle") : t("login.forgotSubtitle")}</p>
           <form onSubmit={submit}>
             <label htmlFor="login-email">{t("login.email")}
-              <input id="login-email" type="email" value={email} required inputMode="email"
+              <input id="login-email" ref={emailRef} type="email" value={email} required inputMode="email"
                 autoCapitalize="none" autoCorrect="off" spellCheck={false}
                 onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
             </label>
@@ -82,7 +95,7 @@ export function Login({ notice }: { notice?: string | null }) {
               <label htmlFor="login-password">{t("login.password")}</label>
               <span className="pw-field">
                 {/* Longueur minimale des NOUVEAUX mots de passe : vérifiée par passwordIssue (message clair). */}
-                <input id="login-password" type={showPw ? "text" : "password"} value={password} required
+                <input id="login-password" ref={pwRef} style={{ width: "100%" }} type={showPw ? "text" : "password"} value={password} required
                   aria-describedby={mode === "signup" ? "login-password-hint" : undefined}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete={mode === "signup" ? "new-password" : "current-password"} />

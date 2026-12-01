@@ -12,6 +12,8 @@ import { JoinByCode, MembersCard } from "../family/Members";
 import { ChildWizard } from "../family/ChildWizard";
 import { AttestBox, ChildAgeNote, ChildEdit, NoticesCard } from "../family/ChildExtras";
 import { Journal } from "../family/Journal";
+import { ConfirmBox } from "../ConfirmBox";
+import { useReturnFocus } from "../../lib/focus";
 
 /** Libellé du mode d'appareil (valeur inconnue → affichée brute). */
 function deviceModeLabel(mode: string): string {
@@ -207,7 +209,7 @@ function DeviceItem({ device: d, childName, onRevoked }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const name = d.label ?? d.model ?? d.platform;
-  const promptId = `revoke-${d.id}`;
+  const opener = useReturnFocus<HTMLButtonElement>(confirming);
 
   async function revoke() {
     setBusy(true); setErr(null);
@@ -230,27 +232,23 @@ function DeviceItem({ device: d, childName, onRevoked }: {
             name, mode: deviceModeLabel(d.mode),
           })}
         </span>
-        {!d.revoked_at && !confirming && (
-          <button type="button" className="ghost" aria-label={t("views.family.deviceRevokeLabel", { name })}
-            onClick={() => { setConfirming(true); setErr(null); }}>
+        {!d.revoked_at && (
+          <button type="button" className="ghost" ref={opener} aria-expanded={confirming}
+            aria-label={t("views.family.deviceRevokeLabel", { name })}
+            onClick={() => { setConfirming(!confirming); setErr(null); }}>
             {t("views.family.deviceRevoke")}
           </button>
         )}
       </div>
       {confirming && !d.revoked_at && (
-        <div className="confirm-box" role="group" aria-describedby={promptId}>
-          <p id={promptId} style={{ margin: 0, unicodeBidi: "isolate" }}>
-            {t("views.family.deviceRevokeConfirm", { name, child: childName })}
-          </p>
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn-danger solid" disabled={busy} onClick={revoke}>
-              {busy ? t("common.busy") : t("views.family.deviceRevokeConfirmButton")}
-            </button>
-            <button type="button" className="ghost" disabled={busy} onClick={() => setConfirming(false)}>
-              {t("views.family.deviceRevokeCancel")}
-            </button>
-          </div>
-        </div>
+        <ConfirmBox question={t("views.family.deviceRevokeConfirm", { name, child: childName })} actions={<>
+          <button type="button" className="btn-danger solid" disabled={busy} onClick={revoke}>
+            {busy ? t("common.busy") : t("views.family.deviceRevokeConfirmButton")}
+          </button>
+          <button type="button" className="ghost" disabled={busy} onClick={() => setConfirming(false)}>
+            {t("views.family.deviceRevokeCancel")}
+          </button>
+        </>} />
       )}
       {err && <p className="msg error">{err}</p>}
     </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { KeyRound, Mail, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 import { Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
@@ -14,6 +14,8 @@ import { roleLabel } from "../../lib/labels";
 import { ic } from "../icons";
 import { Feedback, PasswordField } from "../auth/AuthParts";
 import { ReauthFields, useReauth } from "../auth/Reauth";
+import { ConfirmBox } from "../ConfirmBox";
+import { useReturnFocus } from "../../lib/focus";
 import { MfaSetup, RecoveryCodes } from "../auth/MfaSetup";
 
 /* =============================================================================
@@ -52,7 +54,13 @@ function MfaBlock() {
   const { t } = useI18n();
   const [mfa, setMfa] = useState<MfaState | null>(null);
   const [rec, setRec] = useState<RecoveryStatus | null>(null);
-  const [mode, setMode] = useState<"idle" | "setup" | "confirmOff" | "codes">("idle");
+  const [mode, setMode] = useState<"idle" | "setup" | "confirmOff" | "confirmRegen" | "codes">("idle");
+  // Focus : retour au bouton d'origine à l'annulation ; sur le titre du bloc quand
+  // l'écran d'inscription ou de codes se referme (le bouton n'existe plus).
+  const offBtn = useReturnFocus<HTMLButtonElement>(mode === "confirmOff");
+  const regenBtn = useReturnFocus<HTMLButtonElement>(mode === "confirmRegen");
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const backToTitle = () => window.requestAnimationFrame(() => titleRef.current?.focus());
   const [codes, setCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -70,7 +78,7 @@ function MfaBlock() {
     const error = await disableMfa(mfa.factorId);
     setBusy(false);
     if (error) { setErr(error); return; }
-    setMode("idle"); setInfo(t("views.settings.account.mfa.disabled"));
+    setMode("idle"); setInfo(t("views.settings.account.mfa.disabled")); backToTitle();
     void reload();
   }
   async function regenerate() {
@@ -85,14 +93,14 @@ function MfaBlock() {
   return (
     <div className="stack" style={{ gap: 12 }} data-testid="mfa-block">
       <div className="row between" style={{ gap: 12 }}>
-        <h3 style={{ margin: 0 }}>{t("views.settings.account.mfa.title")}</h3>
+        <h3 style={{ margin: 0 }} tabIndex={-1} ref={titleRef}>{t("views.settings.account.mfa.title")}</h3>
         {mfa && <span className={`badge ${on ? "sage" : "sand"}`}>{on ? t("views.settings.account.mfa.statusOn") : t("views.settings.account.mfa.statusOff")}</span>}
       </div>
       {mode === "setup" ? (
-        <MfaSetup onCancel={() => setMode("idle")}
-          onDone={() => { setMode("idle"); setInfo(t("views.settings.account.mfa.enabledDone")); void reload(); }} />
+        <MfaSetup onCancel={() => { setMode("idle"); backToTitle(); }}
+          onDone={() => { setMode("idle"); setInfo(t("views.settings.account.mfa.enabledDone")); backToTitle(); void reload(); }} />
       ) : mode === "codes" ? (
-        <RecoveryCodes codes={codes} onDone={() => { setMode("idle"); setCodes([]); void reload(); }} />
+        <RecoveryCodes codes={codes} onDone={() => { setMode("idle"); setCodes([]); backToTitle(); void reload(); }} />
       ) : (
         <>
           <p className="card-sub" style={{ margin: 0 }}>{on ? t("views.settings.account.mfa.descOn") : t("views.settings.account.mfa.descOff")}</p>
@@ -101,17 +109,7 @@ function MfaBlock() {
               {rec.codes_remaining === 0 ? t("views.settings.account.mfa.codesNone") : t("views.settings.account.mfa.codesLeft", { count: rec.codes_remaining })}
             </p>
           )}
-          {mode === "confirmOff" ? (
-            <div className="confirm-box" role="group">
-              <p style={{ margin: 0 }}>{t("views.settings.account.mfa.disableConfirm")}</p>
-              <div className="row" style={{ gap: 8 }}>
-                <button type="button" className="btn-danger solid" disabled={busy} onClick={turnOff}>
-                  {busy ? t("common.busy") : t("views.settings.account.mfa.disableButton")}
-                </button>
-                <button type="button" className="ghost" disabled={busy} onClick={() => setMode("idle")}>{t("views.settings.account.mfa.cancel")}</button>
-              </div>
-            </div>
-          ) : mfa && (
+          {mfa && (
             <div className="row" style={{ gap: 8 }}>
               {!on && (
                 <button type="button" onClick={() => { setMode("setup"); setInfo(null); setErr(null); }}>
@@ -120,17 +118,36 @@ function MfaBlock() {
               )}
               {on && (
                 <>
-                  <button type="button" className="ghost" disabled={busy} onClick={regenerate} title={t("views.settings.account.mfa.regenerateHint")}>
-                    <KeyRound {...ic} size={18} />{busy ? t("common.busy") : t("views.settings.account.mfa.regenerate")}
+                  <button type="button" className="ghost" disabled={busy} ref={regenBtn} aria-expanded={mode === "confirmRegen"}
+                    onClick={() => { setMode(mode === "confirmRegen" ? "idle" : "confirmRegen"); setInfo(null); setErr(null); }}>
+                    <KeyRound {...ic} size={18} />{t("views.settings.account.mfa.regenerate")}
                   </button>
                   {!mfa.required && (
-                    <button type="button" className="ghost" onClick={() => { setMode("confirmOff"); setInfo(null); setErr(null); }}>
+                    <button type="button" className="ghost" ref={offBtn} aria-expanded={mode === "confirmOff"}
+                      onClick={() => { setMode(mode === "confirmOff" ? "idle" : "confirmOff"); setInfo(null); setErr(null); }}>
                       <ShieldOff {...ic} size={18} />{t("views.settings.account.mfa.disable")}
                     </button>
                   )}
                 </>
               )}
             </div>
+          )}
+          {mode === "confirmRegen" && (
+            // Créer de nouveaux codes invalide les anciens : on le dit avant.
+            <ConfirmBox question={t("views.settings.account.mfa.regenerateConfirm")} actions={<>
+              <button type="button" disabled={busy} onClick={regenerate}>
+                {busy ? t("common.busy") : t("views.settings.account.mfa.regenerateButton")}
+              </button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => setMode("idle")}>{t("views.settings.account.mfa.cancel")}</button>
+            </>} />
+          )}
+          {mode === "confirmOff" && (
+            <ConfirmBox question={t("views.settings.account.mfa.disableConfirm")} actions={<>
+              <button type="button" className="btn-danger solid" disabled={busy} onClick={turnOff}>
+                {busy ? t("common.busy") : t("views.settings.account.mfa.disableButton")}
+              </button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => setMode("idle")}>{t("views.settings.account.mfa.cancel")}</button>
+            </>} />
           )}
           {on && <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.mfa.regenerateHint")}</p>}
           {on && mfa?.required && <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.mfa.requiredNote")}</p>}
@@ -211,6 +228,10 @@ function DeleteBlock({ email }: { email: string | null }) {
   // Nouvelle authentification juste avant la suppression (exigée par le serveur).
   const reauth = useReauth();
   const [busy, setBusy] = useState(false);
+  // Focus : sur la boîte de confirmation quand elle s'affiche, retour au bouton
+  // « Supprimer mon compte… » à l'annulation.
+  const opener = useReturnFocus<HTMLButtonElement>(open);
+  const boxRef = useRef<HTMLDivElement | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   async function start() {
@@ -219,6 +240,7 @@ function DeleteBlock({ email }: { email: string | null }) {
     if (r.error || !r.families) { setErr(r.error ?? t("errors.generic")); setOpen(false); return; }
     setFamilies(r.families);
   }
+  useEffect(() => { if (open && families) boxRef.current?.focus(); }, [open, families]);
   const decisions = families ? buildDeletionDecisions(families, choices) : null;
   const typed = !!email && confirm.trim().toLowerCase() === email.toLowerCase();
 
@@ -239,12 +261,17 @@ function DeleteBlock({ email }: { email: string | null }) {
     <div className="stack danger-zone" style={{ gap: 12 }} data-testid="delete-account">
       <h3 style={{ margin: 0 }}>{t("views.settings.account.delete.title")}</h3>
       <p className="muted small" style={{ margin: 0 }}><Trans k="views.settings.account.delete.intro" tags={B} /></p>
-      {!open ? (
-        <div><button type="button" className="btn-danger" onClick={start}><Trash2 {...ic} size={18} />{t("views.settings.account.delete.button")}</button></div>
-      ) : !families ? (
-        <p className="muted">{t("views.settings.account.delete.loading")}</p>
+      <div>
+        <button type="button" className="btn-danger" ref={opener} aria-expanded={open}
+          onClick={() => (open ? setOpen(false) : void start())}>
+          <Trash2 {...ic} size={18} />{t("views.settings.account.delete.button")}
+        </button>
+      </div>
+      {!open ? null : !families ? (
+        <p className="muted" role="status">{t("views.settings.account.delete.loading")}</p>
       ) : (
-        <div className="confirm-box stack" style={{ gap: 12 }}>
+        <div className="confirm-box stack" style={{ gap: 12 }} tabIndex={-1} ref={boxRef}
+          role="group" aria-label={t("views.settings.account.delete.title")}>
           {families.length === 0 && <p style={{ margin: 0 }}>{t("views.settings.account.delete.none")}</p>}
           {families.map((f) => {
             const outcome = deletionOutcome(f);

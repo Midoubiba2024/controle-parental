@@ -8,6 +8,8 @@ import { renderExportHtml } from "../../lib/exportHtml";
 import { exportLabels } from "../../lib/exportLabels";
 import { LegalCard } from "../privacy/Legal";
 import { ReauthFields, useReauth } from "../auth/Reauth";
+import { ConfirmBox } from "../ConfirmBox";
+import { useReturnFocus } from "../../lib/focus";
 import { ConsentsCard, DataRequestsCard } from "../privacy/Records";
 
 /* =============================================================================
@@ -183,6 +185,8 @@ function DeleteChildCard({ child, onChanged }: { child: Child; onChanged: () => 
 
   // Le serveur exige une authentification récente (moins de 10 minutes).
   const reauth = useReauth();
+  const opener = useReturnFocus<HTMLButtonElement>(step === 1);
+  const cancel = () => { setStep(0); setConfirmText(""); setErr(null); reauth.reset(); };
   const canConfirm = confirmText.trim() === child.display_name && reauth.ready;
 
   async function doDelete() {
@@ -203,30 +207,23 @@ function DeleteChildCard({ child, onChanged }: { child: Child; onChanged: () => 
       <p className="muted small" style={{ marginTop: 0 }}>
         <Trans k="views.privacy.deleteChild.intro" tags={B_TAG} />
       </p>
-      {step === 0 ? (
-        <button className="btn-danger" onClick={() => { setStep(1); setErr(null); void reauth.prepare(); }}>
-          <Trash2 {...ic} size={18} />{t("views.privacy.deleteChild.button")}
-        </button>
-      ) : (
-        <div className="confirm-box">
-          <p className="small" id={`del-child-prompt-${child.id}`} style={{ marginTop: 0 }}>
-            <Trans k="views.privacy.deleteChild.confirmPrompt" params={{ name: child.display_name }} tags={B_TAG} />
-          </p>
-          <input aria-label={t("views.privacy.deleteChild.confirmLabel", { name: child.display_name })}
-            aria-describedby={`del-child-prompt-${child.id}`} value={confirmText} placeholder={child.display_name}
-            onChange={(e) => setConfirmText(e.target.value)} />
-          <div className="stack" style={{ gap: 8, marginTop: 10 }}>
-            <ReauthFields r={reauth} idPrefix={`del-child-reauth-${child.id}`} />
-          </div>
-          <div className="row" style={{ gap: 8, marginTop: 10 }}>
+      {/* Le bouton reste affiché (aria-expanded) : il reprend le focus à l'annulation. */}
+      <button className="btn-danger" ref={opener} aria-expanded={step === 1}
+        onClick={() => { if (step === 1) { cancel(); return; } setStep(1); setErr(null); void reauth.prepare(); }}>
+        <Trash2 {...ic} size={18} />{t("views.privacy.deleteChild.button")}
+      </button>
+      {step === 1 && (
+        <ConfirmBox style={{ marginTop: 10 }} question={<Trans k="views.privacy.deleteChild.confirmPrompt" params={{ name: child.display_name }} tags={B_TAG} />}
+          actions={<>
             <button className="btn-danger solid" disabled={!canConfirm || busy} onClick={doDelete}>
               {busy ? t("views.privacy.deleting") : t("views.privacy.deleteChild.confirmButton")}
             </button>
-            <button className="ghost" disabled={busy} onClick={() => { setStep(0); setConfirmText(""); setErr(null); reauth.reset(); }}>
-              {t("views.privacy.cancel")}
-            </button>
-          </div>
-        </div>
+            <button className="ghost" disabled={busy} onClick={cancel}>{t("views.privacy.cancel")}</button>
+          </>}>
+          <input aria-label={t("views.privacy.deleteChild.confirmLabel", { name: child.display_name })} value={confirmText} placeholder={child.display_name}
+            autoComplete="off" onChange={(e) => setConfirmText(e.target.value)} />
+          <ReauthFields r={reauth} idPrefix={`del-child-reauth-${child.id}`} />
+        </ConfirmBox>
       )}
       {err && <p className="msg error" style={{ marginTop: 10 }}>{err}</p>}
     </div>
@@ -243,6 +240,8 @@ function DeleteFamilyCard({ family, onChanged }: { family: Family; onChanged: ()
 
   // Le serveur exige une authentification récente (moins de 10 minutes).
   const reauth = useReauth();
+  const opener = useReturnFocus<HTMLButtonElement>(step === 1);
+  const cancel = () => { setStep(0); setConfirmText(""); setErr(null); reauth.reset(); };
   const canConfirm = confirmText.trim() === family.name && reauth.ready;
 
   async function doDelete() {
@@ -263,30 +262,23 @@ function DeleteFamilyCard({ family, onChanged }: { family: Family; onChanged: ()
       <p className="muted small" style={{ marginTop: 0 }}>
         <Trans k="views.privacy.deleteFamily.intro" tags={B_TAG} />
       </p>
-      {step === 0 ? (
-        <button className="btn-danger" onClick={() => { setStep(1); setErr(null); void reauth.prepare(); }}>
-          <Trash2 {...ic} size={18} />{t("views.privacy.deleteFamily.button")}
-        </button>
-      ) : (
-        <div className="confirm-box">
-          <p className="small" id={`del-fam-prompt-${family.id}`} style={{ marginTop: 0 }}>
-            <Trans k="views.privacy.deleteFamily.confirmPrompt" params={{ name: family.name }} tags={B_TAG} />
-          </p>
-          <input aria-label={t("views.privacy.deleteFamily.confirmLabel", { name: family.name })}
-            aria-describedby={`del-fam-prompt-${family.id}`} value={confirmText} placeholder={family.name}
-            onChange={(e) => setConfirmText(e.target.value)} />
-          <div className="stack" style={{ gap: 8, marginTop: 10 }}>
-            <ReauthFields r={reauth} idPrefix={`del-fam-reauth-${family.id}`} />
-          </div>
-          <div className="row" style={{ gap: 8, marginTop: 10 }}>
+      {/* Le bouton reste affiché (aria-expanded) : il reprend le focus à l'annulation. */}
+      <button className="btn-danger" ref={opener} aria-expanded={step === 1}
+        onClick={() => { if (step === 1) { cancel(); return; } setStep(1); setErr(null); void reauth.prepare(); }}>
+        <Trash2 {...ic} size={18} />{t("views.privacy.deleteFamily.button")}
+      </button>
+      {step === 1 && (
+        <ConfirmBox style={{ marginTop: 10 }} question={<Trans k="views.privacy.deleteFamily.confirmPrompt" params={{ name: family.name }} tags={B_TAG} />}
+          actions={<>
             <button className="btn-danger solid" disabled={!canConfirm || busy} onClick={doDelete}>
               {busy ? t("views.privacy.deleting") : t("views.privacy.deleteFamily.confirmButton")}
             </button>
-            <button className="ghost" disabled={busy} onClick={() => { setStep(0); setConfirmText(""); setErr(null); reauth.reset(); }}>
-              {t("views.privacy.cancel")}
-            </button>
-          </div>
-        </div>
+            <button className="ghost" disabled={busy} onClick={cancel}>{t("views.privacy.cancel")}</button>
+          </>}>
+          <input aria-label={t("views.privacy.deleteFamily.confirmLabel", { name: family.name })} value={confirmText} placeholder={family.name}
+            autoComplete="off" onChange={(e) => setConfirmText(e.target.value)} />
+          <ReauthFields r={reauth} idPrefix={`del-fam-reauth-${family.id}`} />
+        </ConfirmBox>
       )}
       {err && <p className="msg error" style={{ marginTop: 10 }}>{err}</p>}
     </div>

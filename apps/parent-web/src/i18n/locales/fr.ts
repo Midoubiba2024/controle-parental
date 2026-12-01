@@ -186,6 +186,8 @@ const fr = {
       lostPhone: "Je n’ai plus accès à mon application de codes",
     },
     recovery: {
+      // Exemple de code (10 caractères en 2 groupes), affiché dans les champs de saisie.
+      placeholder: "7KQ2M-X9D4F",
       title: "Utiliser un code de secours",
       intro: "Saisissez l’un des codes de secours que vous avez notés en activant la double authentification. Un code ne sert qu’une fois.",
       consequence: "La double authentification sera ensuite retirée de votre compte : votre mot de passe suffira de nouveau. Pensez à la réactiver.",
@@ -224,7 +226,10 @@ const fr = {
       step2Title: "2. Scannez ce QR code",
       step2Body: "Dans l’application, choisissez « Ajouter un compte », puis visez l’image ci-dessous.",
       qrAlt: "QR code à scanner avec votre application de codes",
+      // Lien otpauth:// : utile quand la console est ouverte sur le téléphone même.
+      openApp: "Sur ce téléphone ? Ouvrir dans l’application de codes",
       manualLabel: "Impossible de scanner ? Saisissez cette clé dans l’application :",
+      copyKey: "Copier la clé",
       step3Title: "3. Saisissez le code affiché par l’application",
       verify: "Activer",
       cancel: "Annuler",
@@ -238,7 +243,8 @@ const fr = {
       // Contenu du fichier texte téléchargé.
       fileTitle: "Codes de secours — console parent (double authentification)",
       fileNote: "Chaque code ne sert qu’une fois. Conservez ce document à l’abri.",
-      fileName: "codes-de-secours.txt",
+      // {date} = date du jour (AAAA-MM-JJ).
+      fileName: "codes-de-secours-{date}.txt",
       confirmSaved: "J’ai noté mes codes de secours en lieu sûr",
       finish: "Terminer",
     },
@@ -1034,6 +1040,8 @@ const fr = {
           codesNone: "Vous n’avez aucun code de secours : si vous perdez votre téléphone, vous resterez bloqué. Créez-en maintenant.",
           regenerate: "Créer de nouveaux codes de secours",
           regenerateHint: "Les anciens codes ne fonctionneront plus.",
+          regenerateConfirm: "Créer de nouveaux codes de secours ? Les anciens codes ne fonctionneront plus.",
+          regenerateButton: "Créer les nouveaux codes",
           requiredNote: "La double authentification est obligatoire pour tous les adultes de ce service : elle ne peut pas être désactivée.",
         },
         password: {
@@ -1254,6 +1262,7 @@ const fr = {
         erasureHint: "Parlez-en avec votre enfant. Vous pouvez désactiver une fonction, réduire une durée de conservation, ou supprimer le profil plus bas. Si vous refusez, expliquez pourquoi.",
         markDone: "Marquer comme traitée",
         decline: "Refuser…",
+        declineQuestion: "Refuser cette demande ? Expliquez votre refus à votre enfant : le motif lui sera montré.",
         declineLabel: "Motif du refus (montré à l’enfant)",
         declineSubmit: "Envoyer le refus",
         cancel: "Annuler",
@@ -1365,6 +1374,10 @@ const fr = {
         title: "Adultes de la famille",
         sub: "Les personnes qui peuvent voir et régler la supervision des enfants.",
         you: "vous",
+        // Marque « (vous) » après le nom de l'adulte connecté.
+        youSuffix: "(vous)",
+        applyRole: "Changer le rôle",
+        applyRoleLabel: "Donner le rôle « {role} » à {name}",
         mfaOn: "Double authentification activée",
         mfaOff: "Sans double authentification",
         roleLabel: "Rôle de {name}",
@@ -1390,6 +1403,7 @@ const fr = {
         emailLabel: "Adresse e-mail de la personne",
         roleLabel: "Rôle",
         submit: "Créer l’invitation",
+        ticketLabel: "Code d’invitation pour {email} (affiché une seule fois)",
         kicker: "Code d’invitation pour {email}",
         howTo: "Cette personne crée son compte (ou se connecte) avec cette adresse, puis saisit le code dans « J’ai reçu un code d’invitation ».",
         expiresAt: "Valable jusqu’au {date} · usage unique",
@@ -1424,6 +1438,10 @@ const fr = {
       attest: {
         needed: "Avant d’appairer un appareil pour {name}, merci de confirmer :",
         authority: "J’exerce l’autorité parentale sur cet enfant.",
+        // Notice à lire avec l'enfant, affichée dans l'attestation. {name} = prénom.
+        readChild6: "Lire la notice à expliquer à {name} (6-10 ans)",
+        readChild11: "Lire la notice à expliquer à {name} (11 ans et plus)",
+        theChild: "l’enfant",
         informed: "J’ai expliqué à l’enfant ce que fait cette application, avec la notice qui lui est destinée.",
         readTexts: "La notice destinée à l’enfant et la politique de confidentialité sont dans la page Confidentialité.",
         version: "Textes en vigueur : version du {version}.",
@@ -1442,6 +1460,7 @@ const fr = {
         choicesIntro: "Rien n’est obligatoire, et rien d’intrusif n’est coché d’avance. Tout se modifie ensuite dans les pages de la console.",
         screenTimeLabel: "Limiter le temps d’écran",
         screenTimeHint: "Suggestion pour cet âge : {minutes} minutes par jour. L’enfant voit le temps qu’il lui reste.",
+        minutesIssue: "Indiquez une durée entre 15 et 720 minutes par jour.",
         minutesLabel: "Minutes par jour",
         filteringLabel: "Filtrer les sites inadaptés",
         filteringHint: "Bloque les sites pour adultes. Vous voyez le nom des sites bloqués, jamais les pages consultées.",

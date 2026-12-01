@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { KeyRound, LogOut, ShieldCheck } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
@@ -22,6 +22,11 @@ export function MfaChallenge({ factorId, onDone, intro }: {
   const [recovery, setRecovery] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Après un code refusé, le focus revient dans le champ (le bouton, désactivé
+  // pendant la vérification, l'avait perdu).
+  const codeRef = useRef<HTMLInputElement | null>(null);
+  const recRef = useRef<HTMLInputElement | null>(null);
+  const refocus = (r: React.RefObject<HTMLInputElement | null>) => window.requestAnimationFrame(() => r.current?.focus());
 
   async function submitTotp(e: React.FormEvent) {
     e.preventDefault();
@@ -29,7 +34,7 @@ export function MfaChallenge({ factorId, onDone, intro }: {
     setBusy(true); setErr(null);
     const error = await verifyTotp(factorId, code);
     setBusy(false);
-    if (error) { setErr(error); setCode(""); return; }
+    if (error) { setErr(error); setCode(""); refocus(codeRef); return; }
     onDone("totp");
   }
 
@@ -38,7 +43,7 @@ export function MfaChallenge({ factorId, onDone, intro }: {
     setBusy(true); setErr(null);
     const r = await consumeRecoveryCode(normalizeCode(recovery));
     setBusy(false);
-    if (!r.ok) { setErr(r.error ?? t("errors.generic")); return; }
+    if (!r.ok) { setErr(r.error ?? t("errors.generic")); refocus(recRef); return; }
     onDone("recovery");
   }
 
@@ -47,7 +52,7 @@ export function MfaChallenge({ factorId, onDone, intro }: {
       {mode === "totp" ? (
         <form onSubmit={submitTotp} className="stack" style={{ gap: 14 }}>
           <p className="card-sub" style={{ margin: 0 }}>{intro ?? t("auth.challenge.intro")}</p>
-          <TotpField id="mfa-code" value={code} onChange={setCode} />
+          <TotpField id="mfa-code" value={code} onChange={setCode} inputRef={codeRef} />
           <button type="submit" className="block" disabled={busy || !isTotp(code)}>
             <ShieldCheck {...ic} size={18} />{busy ? t("common.busy") : t("auth.challenge.submit")}
           </button>
@@ -61,8 +66,8 @@ export function MfaChallenge({ factorId, onDone, intro }: {
           <p className="card-sub" style={{ margin: 0 }}>{t("auth.recovery.intro")}</p>
           <p className="note" style={{ margin: 0 }}>{t("auth.recovery.consequence")}</p>
           <label htmlFor="mfa-recovery">{t("auth.recovery.label")}
-            <input id="mfa-recovery" value={recovery} required autoComplete="off" autoCapitalize="characters"
-              autoCorrect="off" spellCheck={false} translate="no" placeholder="7KQ2M-X9D4F" maxLength={24}
+            <input id="mfa-recovery" ref={recRef} autoFocus value={recovery} required autoComplete="off" autoCapitalize="characters"
+              autoCorrect="off" spellCheck={false} translate="no" placeholder={t("auth.recovery.placeholder")} maxLength={24}
               onChange={(e) => setRecovery(e.target.value)} />
           </label>
           <button type="submit" className="block" disabled={busy || !isCode(normalizeCode(recovery))}>

@@ -43,7 +43,8 @@ export async function verifyTotp(factorId: string, code: string): Promise<string
   return error ? errorMessage(error) : null;
 }
 
-export interface Enrollment { factorId: string; qr: string; secret: string }
+/** `uri` : lien otpauth:// (ouvre directement l'application de codes sur le téléphone). */
+export interface Enrollment { factorId: string; qr: string; secret: string; uri: string }
 
 /** Démarre l'inscription d'un facteur TOTP (les essais inachevés sont retirés d'abord). */
 // Inscriptions sérialisées : en développement, StrictMode lance l'effet deux fois
@@ -67,7 +68,7 @@ async function doStartEnrollment(): Promise<{ data?: Enrollment; error?: string 
     factorType: "totp", issuer: t("dashboard.brand"), friendlyName: `${t("dashboard.brandSub")} ${suffix}`,
   });
   if (error || !data) return { error: errorMessage(error) };
-  return { data: { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret } };
+  return { data: { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret, uri: data.totp.uri } };
 }
 
 export async function cancelEnrollment(factorId: string): Promise<void> {

@@ -425,6 +425,7 @@ try {
     await page.getByRole("button", { name: "Activer", exact: true }).click();
     await page.getByTestId("recovery-codes").waitFor();
     expect(await page.getByTestId("recovery-codes").locator("li").count() === 8, "8 codes de secours affichés");
+    expect(await page.evaluate(() => document.activeElement?.textContent) === "Notez vos codes de secours", "focus sur le titre des codes de secours");
     const finish = page.getByRole("button", { name: "Terminer" });
     expect(await finish.isDisabled(), "« Terminer » exige d'avoir noté les codes");
     await shot(page, "F-codes-de-secours");
@@ -496,6 +497,9 @@ try {
     await block.getByText("Activée").waitFor();
     expect(await block.getByText("6 codes de secours restants.").isVisible(), "codes de secours restants affichés");
     await block.getByRole("button", { name: "Créer de nouveaux codes de secours" }).click();
+    expect(await block.getByText("Les anciens codes ne fonctionneront plus.").first().isVisible()
+           && !calls(st, "mfa_recovery_generate").length, "confirmation demandée avant de remplacer les codes");
+    await block.getByRole("button", { name: "Créer les nouveaux codes" }).click();
     await page.getByTestId("recovery-codes").waitFor();
     expect(calls(st, "mfa_recovery_generate").length === 1, "nouveaux codes demandés au serveur");
     await page.getByLabel("J’ai noté mes codes de secours en lieu sûr").check();
@@ -551,6 +555,11 @@ try {
 
     // Adultes et invitation.
     expect(await page.getByLabel("Rôle de parent2@exemple.fr").isVisible(), "le propriétaire peut changer le rôle d'un adulte");
+    await page.getByLabel("Rôle de parent2@exemple.fr").selectOption("guardian");
+    expect(!calls(st, "family_member_set_role").length, "choisir dans la liste n'applique rien (clavier : pas de changement à chaque flèche)");
+    await page.getByRole("button", { name: "Donner le rôle « Tuteur » à parent2@exemple.fr" }).click();
+    await settle(page);
+    expect(calls(st, "family_member_set_role")[0]?.body?.p_role === "guardian", "rôle appliqué au bouton « Changer le rôle »");
     await page.getByLabel("Adresse e-mail de la personne").fill(" Parent2@Exemple.fr ");
     await page.locator("#invite-role").selectOption("guardian");
     await page.getByRole("button", { name: "Créer l’invitation" }).click();
@@ -612,6 +621,9 @@ try {
     await wiz.getByRole("button", { name: "Continuer" }).click();
     const cont = wiz.getByRole("button", { name: "Continuer" });
     expect(await cont.isDisabled(), "assistant : engagement exigé");
+    expect(await page.evaluate(() => document.activeElement?.tagName) === "LEGEND", "assistant : le focus passe au titre de l'étape");
+    await wiz.getByText("Lire la notice à expliquer à Inès (11 ans et plus)").click();
+    expect(await wiz.getByText("Ce qui est partagé avec tes parents").isVisible(), "assistant : notice adaptée à l'âge lisible sur place");
     await wiz.getByLabel("J’exerce l’autorité parentale sur cet enfant.").check();
     await wiz.getByLabel(/J’ai expliqué à l’enfant/).check();
     await cont.click();

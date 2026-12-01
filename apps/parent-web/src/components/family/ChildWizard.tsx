@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { createChild } from "../../lib/family";
@@ -7,6 +7,8 @@ import {
 } from "../../lib/accountLogic";
 import { LEGAL_VERSION, parentalAttestation } from "../../lib/legal";
 import { ageProfileLabel } from "../../lib/labels";
+import { useReturnFocus } from "../../lib/focus";
+import { LegalText } from "../privacy/Legal";
 import { ic } from "../icons";
 
 /* =============================================================================
@@ -20,6 +22,25 @@ import { ic } from "../icons";
    Une seule écriture, à la fin : RPC public.child_create (0048).
    ============================================================================= */
 const TOTAL = 3;
+const FIELDSET: React.CSSProperties = { border: 0, padding: 0, margin: 0, gap: 14, minWidth: 0 };
+const LEGEND: React.CSSProperties = { padding: 0, margin: "0 0 4px", fontWeight: 700 };
+
+/**
+ * La notice à lire avec l'enfant, choisie d'après son âge (6-10 ans, 11 ans et
+ * plus), lisible sur place : l'engagement « je l'ai informé » porte sur ce texte.
+ */
+export function NoticeToRead({ profile, name }: { profile: string | null; name: string }) {
+  const { t } = useI18n();
+  const doc = profile === "young_child" ? "child6" : "child11";
+  return (
+    <details>
+      <summary style={{ cursor: "pointer", fontWeight: 600, minHeight: 44, display: "flex", alignItems: "center" }}>
+        {t(doc === "child6" ? "views.family.attest.readChild6" : "views.family.attest.readChild11", { name: name || t("views.family.attest.theChild") })}
+      </summary>
+      <LegalText doc={doc} headingLevel={4} />
+    </details>
+  );
+}
 
 export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreated: () => void }) {
   const { t, fmt } = useI18n();
@@ -35,6 +56,17 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
   const [err, setErr] = useState<string | null>(null);
 
   const profile = ageProfileFor(birth || null);
+  // Focus (accessibilité) : titre de l'étape à chaque changement d'étape ; retour
+  // au bouton « Ajouter un enfant » à l'annulation ou après la création.
+  const opener = useReturnFocus<HTMLButtonElement>(open);
+  const stepRef = useRef<HTMLLegendElement | null>(null);
+  const firstStep = useRef(true);
+  useEffect(() => {
+    if (!open) { firstStep.current = true; return; }
+    if (firstStep.current) { firstStep.current = false; return; }   // étape 1 : focus sur le prénom
+    stepRef.current?.focus();
+  }, [step, open]);
+  const versionDate = fmt.date(`${LEGAL_VERSION}T12:00:00`, { day: "numeric", month: "long", year: "numeric" });
   const reset = () => {
     setOpen(false); setStep(1); setName(""); setBirth(""); setAuthority(false); setInformed(false);
     setSetup(defaultSetup()); setLimit(false); setErr(null);
@@ -49,7 +81,12 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
       setSetup((s) => ({ ...s, screen_time_minutes: suggestedScreenMinutes(ageProfileFor(birth)) }));
       setStep(2);
     } else if (step === 2) setStep(3);
-    else void create();
+    else {
+      // Pas de validation native (noValidate) : messages en français clair.
+      const m = setup.screen_time_minutes;
+      if (limit && (m == null || !Number.isFinite(m) || m < 15 || m > 720)) { setErr(t("views.family.wizard.minutesIssue")); return; }
+      void create();
+    }
   }
 
   async function create() {
@@ -64,7 +101,7 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
 
   if (!open) {
     return (
-      <div><button type="button" onClick={() => setOpen(true)} data-testid="add-child">
+      <div><button type="button" ref={opener} onClick={() => setOpen(true)} data-testid="add-child">
         <Plus {...ic} size={18} strokeWidth={2} />{t("views.family.addChild.title")}
       </button></div>
     );
@@ -81,18 +118,18 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
   );
 
   return (
-    <form onSubmit={next} className="panel stack add-child" style={{ gap: 14 }} aria-labelledby="add-child-title" data-testid="child-wizard">
+    <form onSubmit={next} noValidate className="panel stack add-child" style={{ gap: 14 }} aria-labelledby="add-child-title" data-testid="child-wizard">
       <div className="row between">
         <h3 id="add-child-title" style={{ margin: 0 }}>{t("views.family.addChild.title")}</h3>
         <span className="small muted" aria-live="polite">{t("views.family.wizard.step", { n: step, total: TOTAL })}</span>
       </div>
 
       {step === 1 && (
-        <>
-          <p style={{ margin: 0, fontWeight: 700 }}>{t("views.family.wizard.identityTitle")}</p>
+        <fieldset className="stack" style={FIELDSET}>
+          <legend style={LEGEND}>{t("views.family.wizard.identityTitle")}</legend>
           <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "14px 16px", alignItems: "start" }}>
             <label htmlFor="child-name">{t("views.family.addChild.nameLabel")}
-              <input id="child-name" placeholder={t("views.family.addChild.namePlaceholder")} value={name} required maxLength={80}
+              <input id="child-name" autoFocus placeholder={t("views.family.addChild.namePlaceholder")} value={name} required maxLength={80}
                 autoComplete="off" onChange={(e) => setName(e.target.value)} />
             </label>
             <div className="fld">
@@ -105,27 +142,28 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
           {birth && !birthIssue(birth) && (
             <p className="small" style={{ margin: 0 }}><span className="badge sage">{t("views.family.wizard.profilePreview", { profile: ageProfileLabel(profile) })}</span></p>
           )}
-        </>
+        </fieldset>
       )}
 
       {step === 2 && (
-        <>
-          <p style={{ margin: 0, fontWeight: 700 }}>{t("views.family.wizard.attestTitle")}</p>
+        <fieldset className="stack" style={FIELDSET}>
+          <legend style={LEGEND} tabIndex={-1} ref={stepRef}>{t("views.family.wizard.attestTitle")}</legend>
           {check("wiz-authority", t("views.family.attest.authority"), t("views.family.attest.readTexts"), authority, setAuthority)}
           {check("wiz-informed", t("views.family.attest.informed"),
-            t("views.family.attest.version", { version: fmt.date(LEGAL_VERSION, { day: "numeric", month: "long", year: "numeric" }) }), informed, setInformed)}
-        </>
+            t("views.family.attest.version", { version: versionDate }), informed, setInformed)}
+          <NoticeToRead profile={profile} name={name.trim()} />
+        </fieldset>
       )}
 
       {step === 3 && (
-        <>
-          <p style={{ margin: 0, fontWeight: 700 }}>{t("views.family.wizard.choicesTitle", { name: name.trim() })}</p>
+        <fieldset className="stack" style={FIELDSET}>
+          <legend style={LEGEND} tabIndex={-1} ref={stepRef}>{t("views.family.wizard.choicesTitle", { name: name.trim() })}</legend>
           <p className="card-sub" style={{ margin: 0 }}>{t("views.family.wizard.choicesIntro")}</p>
           {check("wiz-screen", t("views.family.wizard.screenTimeLabel"),
             t("views.family.wizard.screenTimeHint", { minutes: suggestedScreenMinutes(profile) }), limit, setLimit)}
           {limit && (
             <label htmlFor="wiz-minutes" style={{ maxWidth: 220, marginInlineStart: 26 }}>{t("views.family.wizard.minutesLabel")}
-              <input id="wiz-minutes" type="number" min={15} max={720} step={15} value={setup.screen_time_minutes ?? ""} required
+              <input id="wiz-minutes" type="number" inputMode="numeric" min={15} max={720} value={setup.screen_time_minutes ?? ""} required
                 onChange={(e) => setSetup((s) => ({ ...s, screen_time_minutes: e.target.value === "" ? null : Number(e.target.value) }))} />
             </label>
           )}
@@ -136,7 +174,7 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
           {check("wiz-zones", t("views.family.wizard.zonesLabel"), t("views.family.wizard.zonesHint"),
             setup.geofence_alerts, (v) => setSetup((s) => ({ ...s, geofence_alerts: v })))}
           <p className="note" style={{ margin: 0 }}>{t("views.family.wizard.notHere")}</p>
-        </>
+        </fieldset>
       )}
 
       {err && <p className="msg error" role="alert">{err}</p>}

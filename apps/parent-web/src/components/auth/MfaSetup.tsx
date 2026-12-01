@@ -3,6 +3,7 @@ import { Check, Copy, Download, ShieldCheck } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { cancelEnrollment, generateRecoveryCodes, startEnrollment, verifyTotp, type Enrollment } from "../../lib/account";
 import { isTotp } from "../../lib/accountLogic";
+import { useFocusOnMount } from "../../lib/focus";
 import { ic } from "../icons";
 import { Feedback, TotpField } from "./AuthParts";
 
@@ -63,8 +64,14 @@ export function MfaSetup({ onDone, onCancel }: { onDone: () => void; onCancel: (
             {/* Fond blanc imposé : un QR code doit rester lisible en mode sombre. */}
             <img src={enroll.qr} alt={t("auth.setup.qrAlt")} width={184} height={184}
               style={{ background: "#fff", padding: 8, borderRadius: 12, display: "block" }} />
+            {/* Sur le téléphone lui-même, on ne peut pas scanner son propre écran : le
+                lien otpauth:// ouvre directement l'application de codes. */}
+            <p style={{ margin: "10px 0 0" }}><a href={enroll.uri} className="link">{t("auth.setup.openApp")}</a></p>
             <p className="card-sub" style={{ margin: "10px 0 4px" }}>{t("auth.setup.manualLabel")}</p>
-            <code translate="no" style={{ overflowWrap: "anywhere", fontSize: 14, userSelect: "all" }} data-testid="mfa-secret">{enroll.secret}</code>
+            <div className="row" style={{ gap: 8, alignItems: "center" }}>
+              <code translate="no" style={{ overflowWrap: "anywhere", fontSize: 14, userSelect: "all" }} data-testid="mfa-secret">{enroll.secret}</code>
+              <CopyButton text={enroll.secret} label={t("auth.setup.copyKey")} />
+            </div>
           </>
         ) : !err && <p className="muted">{t("auth.setup.preparing")}</p>}
       </div>
@@ -83,21 +90,40 @@ export function MfaSetup({ onDone, onCancel }: { onDone: () => void; onCancel: (
   );
 }
 
+/** Bouton « Copier » avec retour annoncé (« Copié »). */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try { await navigator.clipboard.writeText(text); setCopied(true); window.setTimeout(() => setCopied(false), 2200); }
+    catch { /* presse-papiers refusé : le texte reste sélectionnable */ }
+  }
+  return (
+    <button type="button" className="ghost" onClick={copy} aria-live="polite">
+      {copied ? <Check {...ic} size={18} /> : <Copy {...ic} size={18} />}{copied ? t("auth.setup.copied") : label}
+    </button>
+  );
+}
+
+/** Date locale AAAA-MM-JJ (nom de fichier). */
+function localDay(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 /** Codes de secours : affichés UNE fois ; copie, téléchargement, puis confirmation. */
 export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const { t } = useI18n();
   const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState(false);
+  // Le titre reçoit le focus à l'affichage : un lecteur d'écran annonce le nouvel
+  // écran au lieu de rester sur le bouton « Activer », qui a disparu.
+  const titleRef = useFocusOnMount<HTMLHeadingElement>();
   const text = [t("auth.setup.fileTitle"), "", ...codes, "", t("auth.setup.fileNote")].join("\n");
 
-  async function copy() {
-    try { await navigator.clipboard.writeText(codes.join("\n")); setCopied(true); window.setTimeout(() => setCopied(false), 2200); }
-    catch { /* presse-papiers refusé : les codes restent sélectionnables */ }
-  }
   function download() {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     const a = document.createElement("a");
-    a.href = url; a.download = t("auth.setup.fileName");
+    a.href = url; a.download = t("auth.setup.fileName", { date: localDay() });
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
   }
@@ -105,14 +131,14 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () =
   if (codes.length === 0) {
     return (
       <div className="stack" style={{ gap: 14 }}>
-        <p className="msg error" role="alert">{t("auth.setup.codesUnavailable")}</p>
+        <p className="msg error" role="alert" tabIndex={-1} ref={titleRef as unknown as React.Ref<HTMLParagraphElement>}>{t("auth.setup.codesUnavailable")}</p>
         <button type="button" onClick={onDone}>{t("auth.setup.finish")}</button>
       </div>
     );
   }
   return (
     <div className="stack" style={{ gap: 14 }}>
-      <h3 style={{ margin: 0 }}>{t("auth.setup.codesTitle")}</h3>
+      <h3 style={{ margin: 0 }} tabIndex={-1} ref={titleRef}>{t("auth.setup.codesTitle")}</h3>
       <p className="card-sub" style={{ margin: 0 }}>{t("auth.setup.codesIntro")}</p>
       <ul translate="no" data-testid="recovery-codes" style={{
         listStyle: "none", margin: 0, padding: 14, display: "grid", gap: "8px 20px",
@@ -122,9 +148,7 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () =
         {codes.map((c) => <li key={c}>{c}</li>)}
       </ul>
       <div className="row" style={{ gap: 8 }}>
-        <button type="button" className="ghost" onClick={copy}>
-          {copied ? <Check {...ic} size={18} /> : <Copy {...ic} size={18} />}{copied ? t("auth.setup.copied") : t("auth.setup.copy")}
-        </button>
+        <CopyButton text={codes.join("\n")} label={t("auth.setup.copy")} />
         <button type="button" className="ghost" onClick={download}><Download {...ic} size={18} />{t("auth.setup.download")}</button>
       </div>
       <label className="row" style={{ gap: 10, fontWeight: 600, alignItems: "flex-start" }}>
