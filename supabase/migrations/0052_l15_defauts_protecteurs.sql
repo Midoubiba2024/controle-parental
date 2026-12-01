@@ -126,8 +126,10 @@ begin
     -- accord « legacy » (réglage antérieur, auteur et texte inconnus), y compris
     -- celle qui va être coupée juste après (sinon un « retrait » sans accord).
     -- Le suivi régulier de la position est permis à tout âge.
-    insert into public.consents (family_id, child_id, purpose, basis, granted, granted_by, version, source)
-    select r.family_id, r.id, p.purpose, 'parental_authority', true, null, 'legacy', 'legacy'
+    -- Daté juste AVANT la passe : il représente un réglage antérieur, et le retrait
+    -- éventuel (même transaction, même now()) doit toujours venir après lui.
+    insert into public.consents (family_id, child_id, purpose, basis, granted, granted_by, version, source, created_at)
+    select r.family_id, r.id, p.purpose, 'parental_authority', true, null, 'legacy', 'legacy', now() - interval '1 millisecond'
     from (values ('full_web_history', r.log_on), ('wellbeing_analysis', r.wb_on),
                  ('location_tracking', r.periodic_on and not r.ended)) p(purpose, active)
     where p.active
