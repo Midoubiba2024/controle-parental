@@ -117,6 +117,9 @@
     <string name="block_emergency_call">Appel d\'urgence (%1$s)</string>
     <!-- Appareil sans téléphonie (tablette) : le bouton d'urgence donne une consigne au lieu d'une fausse promesse. -->
     <string name="block_emergency_help">Urgence (%1$s) : que faire ?</string>
+    <!-- V1 : l'appareil sait appeler mais le composeur ne s'est pas ouvert (lancement bloqué). -->
+    <string name="block_emergency_not_opened">L\'appel ne s\'est pas ouvert. Appuie sur Accueil, ouvre l\'appli Téléphone et compose le %1$s, ou va voir un adulte.</string>
+    <!-- L'appareil ne déclare pas savoir appeler (tablette). -->
     <string name="block_emergency_unavailable">Cet appareil ne peut pas appeler. Va voir un adulte, ou utilise un téléphone pour appeler le %1$s.</string>
     <string name="block_home_failed">L\'écran d\'accueil ne s\'ouvre pas. Utilise le bouton Accueil du téléphone.</string>
     <!-- Motif, en clair -->

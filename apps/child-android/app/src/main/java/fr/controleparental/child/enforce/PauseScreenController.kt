@@ -104,15 +104,16 @@ class PauseScreenController(
             hideNow()
         } else {
             // Composeur introuvable : l'écran de pause reste, avec une consigne
-            // honnête (rien ne disparaît sans effet).
+            // honnête (rien ne disparaît sans effet) qui dépend de canCall.
             manager.cancelDismiss()
             overlay.showNoticeFor(model.pkg, model.reason, dismissFailedText(DismissHold.Kind.EMERGENCY))
         }
     }
 
-    private fun dismissFailedText(kind: DismissHold.Kind): String = when (kind) {
-        DismissHold.Kind.EMERGENCY -> context.getString(R.string.block_emergency_unavailable, Config.EMERGENCY_NUMBER)
-        DismissHold.Kind.HOME -> context.getString(R.string.block_home_failed)
+    private fun dismissFailedText(kind: DismissHold.Kind): String = when (DismissHold.failure(kind, overlay.canCall)) {
+        DismissHold.Failure.CALL_NOT_OPENED -> context.getString(R.string.block_emergency_not_opened, Config.EMERGENCY_NUMBER)
+        DismissHold.Failure.CANNOT_CALL -> context.getString(R.string.block_emergency_unavailable, Config.EMERGENCY_NUMBER)
+        DismissHold.Failure.HOME_NOT_OPENED -> context.getString(R.string.block_home_failed)
     }
 
     /** true si l'activité a été lancée. */

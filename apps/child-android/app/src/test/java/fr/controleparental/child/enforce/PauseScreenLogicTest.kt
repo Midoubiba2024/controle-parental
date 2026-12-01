@@ -130,4 +130,15 @@ class PauseScreenLogicTest {
         assertFalse(commands.fullSync); assertTrue(commands.commands)
         assertTrue(NetworkCadence.due(301_000, 1_000, 286_000, 300_000, 15_000).fullSync)
     }
+
+    // --- V1 (tour final) : consigne honnête selon que l'appareil sait appeler -------
+
+    @Test fun failedEmergencyOnACallCapableDeviceDoesNotClaimItCannotCall() {
+        // Avant : « Cet appareil ne peut pas appeler » même sur un téléphone dont le
+        // lancement du composeur avait seulement été bloqué.
+        assertEquals(DismissHold.Failure.CALL_NOT_OPENED, DismissHold.failure(DismissHold.Kind.EMERGENCY, canCall = true))
+        assertEquals(DismissHold.Failure.CANNOT_CALL, DismissHold.failure(DismissHold.Kind.EMERGENCY, canCall = false))
+        assertEquals(DismissHold.Failure.HOME_NOT_OPENED, DismissHold.failure(DismissHold.Kind.HOME, canCall = true))
+        assertEquals(DismissHold.Failure.HOME_NOT_OPENED, DismissHold.failure(DismissHold.Kind.HOME, canCall = false))
+    }
 }

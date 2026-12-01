@@ -86,9 +86,30 @@ class DismissHold {
         return s.kind.takeIf { waited >= SILENT_FAILURE_MS && waited < HOLD_MS }
     }
 
+    /** Consigne affichée quand l'appui est resté sans effet. */
+    enum class Failure {
+        /** L'appareil sait appeler, mais le composeur ne s'est pas ouvert. */
+        CALL_NOT_OPENED,
+        /** L'appareil ne déclare pas savoir appeler (tablette). */
+        CANNOT_CALL,
+        /** L'écran d'accueil ne s'est pas ouvert. */
+        HOME_NOT_OPENED,
+    }
+
     companion object {
         const val HOLD_MS = 10_000L
         const val SILENT_FAILURE_MS = 3_000L
+
+        /**
+         * V1 (tour final) : « Cet appareil ne peut pas appeler » seulement si
+         * l'appareil ne déclare pas savoir appeler ([canCall] faux). Sinon le
+         * lancement a été bloqué (exception ou silence) : le dire tel quel et
+         * donner un autre chemin vers le composeur.
+         */
+        fun failure(kind: Kind, canCall: Boolean): Failure = when (kind) {
+            Kind.EMERGENCY -> if (canCall) Failure.CALL_NOT_OPENED else Failure.CANNOT_CALL
+            Kind.HOME -> Failure.HOME_NOT_OPENED
+        }
     }
 }
 
