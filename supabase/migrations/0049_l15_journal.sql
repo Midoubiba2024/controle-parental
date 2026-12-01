@@ -11,6 +11,12 @@
 --      n'écrit plus rien quand une écriture ne change aucune valeur.
 --   2. Nouveaux déclencheurs : réglages de position, zones, commandes.
 --      (Bien-être et filtrage étaient déjà branchés sur app.log_rule_change.)
+--      Correctif (revue LOT 15) : supprimer le compte d'un parent AUTEUR d'une règle
+--      de filtrage ou d'une zone échouait. L'action ON DELETE SET NULL sur
+--      created_by déclenchait ce journal avec, pour acteur, le compte en cours de
+--      suppression → clé étrangère audit_log.actor_id violée → tout était annulé.
+--      Ces mises à NULL référentielles ne sont plus journalisées, et un acteur
+--      disparu est inscrit comme NULL.
 --   3. public.audit_view : la console signale l'ouverture d'une page sensible
 --      (carte, historique des sites, alertes de bien-être, journal des appels).
 --      Une entrée au plus par adulte, par enfant et par page toutes les 30 min.
@@ -46,7 +52,8 @@ as $$
 declare
   v_family uuid;
   v_child  uuid;
-  v_uid    uuid := (select auth.uid());
+  -- Acteur : seulement s'il existe encore (voir l'en-tête).
+  v_uid    uuid := (select u.id from auth.users u where u.id = (select auth.uid()));
   v_role   text;
   v_id     uuid;
   v_row    jsonb;
@@ -79,6 +86,12 @@ begin
       and n.value is distinct from (to_jsonb(old) -> n.key);
     -- Écriture sans aucun changement (ré-enregistrement à l'identique) : pas d'entrée.
     if v_fields is null then
+      return new;
+    end if;
+    -- Seules des colonnes d'auteur (*_by) passées à NULL : action référentielle
+    -- ON DELETE SET NULL (suppression d'un compte), pas une modification de règle.
+    if not exists (select 1 from jsonb_array_elements_text(v_fields) f
+                   where f.value !~ '_by$' or v_row ->> f.value is not null) then
       return new;
     end if;
     v_detail := jsonb_build_object('fields', v_fields, 'values', coalesce(v_values, '{}'::jsonb));

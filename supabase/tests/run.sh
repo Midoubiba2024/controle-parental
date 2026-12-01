@@ -7,7 +7,7 @@
 #   3. TOUTES les migrations supabase/migrations/*.sql, dans l'ordre ;
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
 #      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
-#      LOT 15 (04_lot15_test.sql) ;
+#      LOT 15 (15_compte_conformite_test.sql) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -119,7 +119,7 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
   cat "$OUT"; echo "!! ÉCHEC des tests RGPD"; exit 1; }
 
 # --- 4c bis) LOT 15 : compte, second parent, âge, consentements, journal, purge --
-"${PSQL[@]}" -d postgres -f "$HERE/04_lot15_test.sql" >>"$OUT" 2>&1 || {
+"${PSQL[@]}" -d postgres -f "$HERE/15_compte_conformite_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du LOT 15"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --

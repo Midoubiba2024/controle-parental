@@ -77,7 +77,7 @@ end $$;
 -- LOT 15 (0048) : aucun code d'appairage sans attestation du parent. Les tests
 -- ci-dessous (LOT 12) créent leurs enfants par INSERT direct : ce déclencheur DE
 -- TEST enregistre l'attestation à leur place. Il est retiré au début des tests du
--- LOT 15 (04_…), qui vérifient le vrai parcours (child_create / child_attest).
+-- LOT 15 (15_compte_conformite_test.sql), qui vérifient le vrai parcours (child_create / child_attest).
 create or replace function t.auto_attest()
 returns trigger language plpgsql security definer as $$
 begin

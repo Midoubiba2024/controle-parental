@@ -427,6 +427,36 @@ reset role;
 select t.ok(not exists (select 1 from auth.users where id = :'Q7') and not exists (select 1 from public.families where id = :'f7')
             and not exists (select 1 from public.children where id = :'tom'),
             'C9 compte, famille et données de l''enfant effacés');
+
+-- Suppression d'un parent AUTEUR de règles (filter_rules.created_by, geofences.created_by :
+-- ON DELETE SET NULL → déclencheurs de journal) dans une famille qui subsiste.
+\set R1 'dddddddd-0000-0000-0000-000000000001'
+\set R2 'dddddddd-0000-0000-0000-000000000002'
+insert into auth.users (id, email, is_anonymous) values (:'R1', 'r1@exemple.fr', false), (:'R2', 'r2@exemple.fr', false);
+select t.act3(:'R1', false, 'aal1'); set role authenticated;
+select (public.create_family('Famille auteur'))->>'id' as fr \gset
+select (public.child_create(:'fr', 'Nina', (current_date - interval '9 years')::date, :'ATT'::jsonb))->>'id' as nina \gset
+select (public.family_invite_create(:'fr', 'r2@exemple.fr'))->>'code' as cr2 \gset
+reset role;
+select t.act3(:'R2', false, 'aal1'); set role authenticated;
+select public.family_invite_accept(:'cr2') \g /dev/null
+reset role;
+select t.act3(:'R1', false, 'aal1'); set role authenticated;
+insert into public.filter_rules (family_id, child_id, domain, action, created_by) values (:'fr', :'nina', 'exemple.com', 'block', :'R1');
+insert into public.geofences (family_id, child_id, name, type, center_lat, center_lng, created_by) values (:'fr', :'nina', 'École', 'school', 48.85, 2.35, :'R1');
+select count(*) as audit_before from public.audit_log where family_id = :'fr' \gset
+select t.ok((public.delete_my_account(jsonb_build_array(jsonb_build_object('family_id', :'fr', 'action', 'transfer', 'new_owner', :'R2'))))->>'deleted' = 'true',
+            'C11 un parent auteur de règles et de zones peut supprimer son compte');
+reset role;
+select t.ok(not exists (select 1 from auth.users where id = :'R1')
+            and (select created_by is null from public.filter_rules where family_id = :'fr')
+            and (select created_by is null from public.geofences where family_id = :'fr'),
+            'C11 compte supprimé ; règles et zones conservées, auteur effacé');
+select t.ok(not exists (select 1 from public.audit_log where family_id = :'fr'
+                        and action in ('filter_rules.update', 'geofences.update') and created_at >= now() - interval '1 minute'
+                        and detail -> 'fields' ?| array['created_by']),
+            'C11 l''effacement de l''auteur n''est pas journalisé comme une modification de règle');
+
 select t.act(:'X1', true); set role authenticated;
 select t.err($$select public.delete_my_account()$$, 'adult_account_required', 'C9 un appareil ne peut pas appeler delete_my_account');
 reset role;

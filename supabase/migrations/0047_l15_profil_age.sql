@@ -131,7 +131,9 @@ revoke execute on function public.child_notice_dismiss(uuid) from public, anon;
 grant  execute on function public.child_notice_dismiss(uuid) to authenticated;
 
 -- Écriture interne d'une entrée de journal (acteur = appelant s'il y en a un,
--- sinon action du système : acteur et rôle NULL).
+-- sinon action du système : acteur et rôle NULL). Un appelant dont le compte
+-- n'existe plus (déclencheur exécuté PENDANT la suppression de ce compte) est
+-- inscrit comme NULL : sinon la clé étrangère actor_id ferait échouer la suppression.
 create or replace function app.audit_system(
   p_family uuid, p_action text, p_child uuid, p_table text, p_target uuid, p_detail jsonb
 )
@@ -139,7 +141,7 @@ returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_uid uuid := (select auth.uid());
+  v_uid uuid := (select u.id from auth.users u where u.id = (select auth.uid()));
 begin
   insert into public.audit_log (family_id, actor_id, actor_role, action,
                                 subject_child_id, target_table, target_id, detail)
