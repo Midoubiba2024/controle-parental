@@ -25,6 +25,8 @@ export default {
       if (etat.resteProprietaire) throw new NonVerifiable("Le mode Renforcé n'a pas pu être retiré après S18 : l'appli ne peut plus être relancée proprement.");
       const tempsJeu = async () => Number((await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${hugo.appareilId}' and package_name = '${JEU}'`))[0].ms);
 
+      await tel.accueil();
+      await tel.shell(`am force-stop ${JEU}`, { tolere: true });   // aucune session de jeu ouverte au redémarrage
       etape("comportement normal d'Android rétabli (correction de l'historique au changement d'heure), redémarrage");
       await tel.shell("su 0 setprop persist.debug.time_correction true", { tolere: true });
       if ((await tel.shell("getprop persist.debug.time_correction", { tolere: true })).trim() === "false") throw new NonVerifiable("Impossible de rétablir le comportement normal d'Android sur cette image.");
@@ -44,6 +46,11 @@ export default {
       };
       await collecter();
       const avant = await tempsJeu();
+      // Témoin : sans changer l'heure, une seconde collecte ne change rien.
+      await collecter();
+      const temoin = await tempsJeu();
+      if (Math.abs(temoin - avant) > 1_000) throw new NonVerifiable(`Le temps de jeu varie sans changement d'heure (${avant} → ${temoin} ms) : mesure instable.`);
+      const jourAvant = await tel.jour();
 
       // Avance de l'heure : un peu plus que le temps écoulé depuis l'appairage de Hugo. Le
       // jeu ouvert juste AVANT cet appairage (S15) se retrouve alors daté d'après.
@@ -51,8 +58,11 @@ export default {
       const minutes = Math.ceil(ecoule / 60) + 10;
       etape(`l'heure du téléphone est avancée de ${minutes} minutes`);
       await tel.avancerHorloge(minutes);
-      const trace = (await tel.shell("logcat -d | grep -i 'Time changed in UsageStats' | tail -1", { tolere: true })).trim();
+      await dormir(10_000);   // la supervision note l'heure nouvelle avant la collecte (sinon une « coupure » masquerait l'effet)
       await collecter();
+      const trace = (await tel.shell("logcat -d | grep -i 'Time changed in UsageStats' | tail -1", { tolere: true })).trim();
+      if (!trace) throw new NonVerifiable("Android n'a pas signalé de correction de l'historique d'usage : l'essai ne prouve rien.");
+      if ((await tel.jour()) !== jourAvant) throw new NonVerifiable("L'avance d'heure a changé de jour : mesure non comparable.");
       const apres = await tempsJeu();
       const gain = Math.round((apres - avant) / 1000);
       exiger(gain <= 3, `Après une avance de ${minutes} min de l'heure, ${gain} s de jeu qui n'auraient jamais dû remonter (avant l'appairage de Hugo ou pendant une coupure de la supervision) arrivent chez le parent ; le jeu n'a pas été ouvert entre-temps.${trace ? ` Android : « ${trace.replace(/\s+/g, " ").slice(-90)} ».` : ""}`);

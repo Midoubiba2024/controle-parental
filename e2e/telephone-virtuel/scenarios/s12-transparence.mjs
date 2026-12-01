@@ -1,6 +1,6 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir } from "../lib/outils.mjs";
-import { exiger, notificationSupervision, refuserSiDemande } from "./commun.mjs";
+import { exiger, notificationSupervision, refuserSiDemande , cibleActive } from "./commun.mjs";
 import { declencherSos, cloreSos } from "./s10-sos.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
@@ -17,7 +17,7 @@ export default {
   },
 
   async executer({ tel, base, verifier, etat, etape }) {
-    const cible = etat.hugo ?? etat.lea;
+    const cible = cibleActive(etat);
     const parent = etat.parent;
     const tempsJeu = async () => Number((await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${cible.appareilId}' and package_name = '${JEU}'`))[0].ms);
     const collecter = async () => {

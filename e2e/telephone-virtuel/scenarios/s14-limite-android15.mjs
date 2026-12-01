@@ -20,6 +20,13 @@ export default {
       return;
     }
 
+    const types = (await tel.shell(`dumpsys activity services ${APPLI} | grep -i -E 'types=|foregroundServiceType' | head -3`, { tolere: true })).trim();
+    if (types && !/dataSync|DATA_SYNC|0x1\b/i.test(types)) {
+      const raison = `Le service de supervision n'est plus de type « synchronisation » (${types.replace(/\s+/g, " ").slice(0, 120)}) : la limite de 6 heures d'Android 15 ne le concerne pas.`;
+      await verifier("S14.1", async () => raison);
+      await verifier("S14.2", async () => raison);
+      return;
+    }
     // La limite ne s'applique qu'à un service de type « synchronisation » seul : c'est le cas
     // d'un téléphone où la localisation n'est pas accordée. On la retire donc pour l'essai,
     // et on ramène la limite de 6 heures à 40 secondes avec le réglage de test d'Android.

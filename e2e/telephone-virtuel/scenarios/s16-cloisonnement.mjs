@@ -29,7 +29,8 @@ export default {
       await autre.creerFamille("MARTIN");
       let vues = 0;
       for (const table of TABLES) {
-        const lignes = await autre.lire(table, "select=*");
+        const r = await autre.rest(`${table}?select=*`, { brut: true });
+        const lignes = Array.isArray(r.donnees) ? r.donnees : [];   // un refus de lecture est aussi une réussite
         const fuites = lignes.filter((l) => (l.family_id ?? l.id) === lea.familleId);
         exiger(fuites.length === 0, `Le parent de la famille MARTIN lit ${fuites.length} ligne(s) de la famille DURAND dans « ${table} ».`);
         vues += lignes.length;
@@ -50,7 +51,16 @@ export default {
       exiger(actif === 1, "Un parent étranger a pu retirer l'appareil de Léa.");
       const code = await autre.rest("rpc/pairing_start", { methode: "POST", brut: true, corps: { p_family_id: lea.familleId, p_child_id: lea.enfantId, p_mode: "standard" } });
       exiger(code.statut >= 400, "Un parent étranger a pu générer un code d'appairage pour Léa.");
-      return `Commande refusée (HTTP ${commande.statut}), règle refusée (HTTP ${regle.statut}), retrait de l'appareil sans effet, code d'appairage refusé (HTTP ${code.statut}).`;
+      // Commande forgée : famille et enfant de l'autre parent, mais APPAREIL de Léa (corrigé par la migration 0023).
+      const [martin] = await autre.lire("families", "select=id");
+      const [enfantMartin] = await autre.inserer("children", { family_id: martin.id, display_name: "Jules", age_profile: "young_child" });
+      const forgee = await autre.rest("commands", { methode: "POST", brut: true, corps: { family_id: martin.id, child_id: enfantMartin.id, device_id: lea.appareilId, type: "pause", payload: {} } });
+      exiger(forgee.statut >= 400, `Commande forgée vers l'appareil de Léa acceptée (HTTP ${forgee.statut}).`);
+      for (const table of ["safety_settings", "location_settings", "filter_policy"]) {
+        const r = await autre.rest(`${table}?on_conflict=child_id`, { methode: "POST", brut: true, prefer: "resolution=merge-duplicates", corps: { family_id: lea.familleId, child_id: lea.enfantId } });
+        exiger(r.statut >= 400, `Réglage « ${table} » de Léa modifiable par un parent étranger (HTTP ${r.statut}).`);
+      }
+      return `Commande refusée (HTTP ${commande.statut}), commande forgée vers l'appareil de Léa refusée (HTTP ${forgee.statut}), règle et réglages refusés, retrait de l'appareil sans effet, code d'appairage refusé (HTTP ${code.statut}).`;
     });
 
     await verifier("S16.3", async () => {
@@ -68,7 +78,18 @@ export default {
       }
       const toutes = await tablette.lire("app_rules?select=child_id,target_value");
       exiger((toutes.donnees ?? []).every((l) => l.child_id === hugo.enfantId), "Sans filtre, la tablette de Hugo reçoit des règles d'un autre enfant.");
-      return "La tablette de Hugo lit sa propre règle (témoin) mais aucune règle, aucun temps d'écran, aucune position, aucun message de Léa.";
+      for (const table of ["safety_signals", "safety_settings", "comm_events", "domain_events", "geofences", "geofence_events", "location_settings", "filter_policy", "filter_rules"]) {
+        const r = await tablette.lire(`${table}?child_id=eq.${lea.enfantId}&select=*`);
+        exiger(Array.isArray(r.donnees) ? r.donnees.length === 0 : r.statut >= 400, `La tablette de Hugo lit ${r.donnees?.length} ligne(s) de Léa dans « ${table} ».`);
+      }
+      // Constat (sans jugement automatique) : ce qu'un appareil voit des frères et sœurs.
+      const fratrie = await tablette.lire(`children?id=eq.${lea.enfantId}&select=display_name,birth_date`);
+      const appareils = await tablette.lire(`devices?child_id=eq.${lea.enfantId}&select=id`);
+      const vu = (fratrie.donnees?.length ? "le prénom et la date de naissance de Léa" : "") + (appareils.donnees?.length ? `${fratrie.donnees?.length ? " et " : ""}la liste de ses appareils` : "");
+      // Nettoyage : la tablette fictive ne reste pas reliée à Hugo.
+      await parent.retirerAppareil(tablette.resultat.device_id).catch(() => {});
+      await parent.supprimer("app_rules", `child_id=eq.${hugo.enfantId}`).catch(() => {});
+      return `La tablette de Hugo lit sa propre règle (témoin) mais aucune règle, aucun temps d'écran, aucune position, aucun message, aucun réglage ni signal de Léa.${vu ? ` À savoir : elle voit ${vu} (membres de la même famille).` : ""}`;
     });
 
     await verifier("S16.4", async () => {

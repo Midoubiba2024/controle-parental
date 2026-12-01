@@ -32,7 +32,7 @@
       "api": [
         35
       ],
-      "resume": "Sous Android 15, la supervision ne repart pas seule après un redémarrage."
+      "resume": "Sous Android 15, sans l'accès aux notifications (enfant jeune, ou ado qui le refuse), la supervision ne repart pas seule après un redémarrage (dataSync interdit depuis BOOT_COMPLETED)."
     },
     "S13.2": {
       "lot": "13d",
@@ -60,7 +60,7 @@
       "api": [
         35
       ],
-      "resume": "Sous Android 15, sans l'autorisation « affichage par-dessus », la supervision ne repartirait pas seule après un redémarrage (audit ; avec cette autorisation, l'essai du 1er décembre l'a vue repartir)."
+      "resume": "Sous Android 15, sans l'autorisation « affichage par-dessus » ni l'accès aux notifications, la supervision ne repartirait pas seule après un redémarrage (audit)."
     },
     "S15.2": {
       "lot": "à attribuer (découvert par le LOT 13c)",
@@ -73,6 +73,10 @@
     "S11.5": {
       "lot": "à attribuer (découvert par le LOT 13c)",
       "resume": "La pause de confidentialité de l'ado n'est pas respectée tout de suite : l'écouteur de notifications garde son propre instantané des réglages et ne le relit que toutes les 2 minutes (SafetyNotificationListener.kt:121, SETTINGS_TTL_MS). Observé le 1er décembre sous Android 14 : signal émis pendant la pause."
+    },
+    "S11.6": {
+      "lot": "à attribuer (découvert par le LOT 13c)",
+      "resume": "« Mes données » ne relit l'état de l'analyse de bien-être qu'à la création de l'écran (MyDataScreen.kt, LaunchedEffect(Unit)) : quand l'ado y revient sans fermer l'appli, il lit « non activée par tes parents » alors que ses notifications sont analysées, et le bouton « Mettre en pause » manque. Observé le 1er décembre sous Android 15."
     }
   }
 }

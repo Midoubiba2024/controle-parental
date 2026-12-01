@@ -1,6 +1,6 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
-import { exiger, relireLesRegles, ouvrirSansPause } from "./commun.mjs";
+import { exiger, relireLesRegles, ouvrirSansPause, cibleActive } from "./commun.mjs";
 
 const ADMIN = `${APPLI}/.service.AdminReceiver`;
 
@@ -15,7 +15,7 @@ export default {
 
   async executer(ctx) {
     const { tel, verifier, etat } = ctx;
-    const cible = { ...(etat.hugo ?? etat.lea), paquet: JEU };
+    const cible = { ...cibleActive(etat), paquet: JEU };
     const parent = etat.parent;
     const suspendu = async () => /suspended=true/.test(await tel.shell(`dumpsys package ${JEU} | grep -m1 'suspended='`, { tolere: true }));
     let proprietaire = false;

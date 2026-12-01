@@ -1,11 +1,17 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent, dormir, lancer, normaliser } from "../lib/outils.mjs";
-import { exiger } from "./commun.mjs";
+import { exiger, ecouteurRelie } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 const ECOUTEUR = `${APPLI}/${APPLI}.safety.SafetyNotificationListener`;
 // Mot-témoin glissé dans la notification : il ne doit JAMAIS sortir du téléphone.
 const TEMOIN = "ZEBRE";
+
+/** Puce d'état de la carte bien-être, lue dans la DERNIÈRE lecture d'écran (même rangée que le titre). */
+function lirePuce(tel) {
+  const ETATS = ["safety_status_active", "safety_status_not_enabled", "safety_status_paused", "safety_status_needs_access"];
+  return (tel.dernierEcran || []).find((e) => e.paquet === APPLI && ETATS.some((n) => egal(e.texte, n))) ?? null;
+}
 
 /** L'ado (ou le parent) accorde « Accès aux notifications » dans les réglages d'Android. */
 async function accorderAccesNotifications(tel) {
@@ -24,6 +30,7 @@ export default {
     "S11.3": "Le texte de la notification ne quitte jamais le téléphone (ni dans la base, ni dans les échanges avec le serveur)",
     "S11.4": "L'ado voit dans son appli que l'analyse est active et peut la mettre en pause",
     "S11.5": "Pendant la pause de confidentialité, rien n'est analysé ; le parent voit seulement qu'une pause est en cours",
+    "S11.6": "Quand l'ado revient sur « Mes données » sans fermer l'appli, l'état de l'analyse affiché est à jour",
   },
 
   async executer({ tel, base, verifier, etat, journal }, phase) {
@@ -56,13 +63,24 @@ export default {
     // ----- Phase « préado » : le téléphone est maintenant celui de Hugo (12 ans) -----
     const hugo = etat.hugo;
     exiger(hugo?.appareilId, "Le téléphone n'est pas relié au profil de Hugo (voir S15).");
+    // S11.6 : l'écran « Mes données » est ouvert AVANT que le parent active l'analyse, puis
+    // l'ado y revient (sans fermer l'appli) : l'écran doit montrer l'état à jour.
+    await tel.relancerAppli();
+    await tel.attendreTexte(M("mydata_title"), { paquet: APPLI, delai: 20_000 });
+    await tel.accueil();
     await parent.bienEtre(hugo, { analysis_enabled: true, mutual_visibility: true });
     // Journal des requêtes de la base activé le temps de l'essai, pour inspecter ce que le téléphone envoie.
     const admin = base.url.replace("//postgres:", "//supabase_admin:");
     const journalActif = await lancer("psql", [admin, "-X", "-q", "-c", "alter system set log_statement = 'all'", "-c", "select pg_reload_conf()"], { tolere: true }).then((r) => r.code === 0);
     await accorderAccesNotifications(tel);
-    await tel.lancerAppli();
-    await dormir(5_000);
+    await verifier("S11.6", async () => {
+      await tel.lancerAppli();          // retour sur l'écran déjà ouvert, comme l'ado depuis l'accueil
+      await dormir(5_000);
+      await tel.defilerJusqua(T("safety_title"), { paquet: APPLI });
+      const puce = lirePuce(tel);
+      exiger(puce && egal(puce.texte, "safety_status_active"), `De retour sur « Mes données », l'ado lit « ${puce?.texte ?? "(état introuvable)"} » alors que ses parents ont activé l'analyse et qu'il a accordé l'accès : l'écran n'est pas mis à jour.`);
+      return "De retour sur « Mes données » sans fermer l'appli, l'ado voit tout de suite que l'analyse est active.";
+    });
     await tel.accueil();
 
     let t0 = await base.maintenant();
@@ -111,10 +129,8 @@ export default {
       await tel.relancerAppli();
       await dormir(4_000);   // l'écran relit les réglages de bien-être à son ouverture
       await tel.defilerJusqua(T("safety_title"), { paquet: APPLI });
-      await tel.glisserVersLeBas();
       await tel.capture("bien-etre-actif", "L'ado voit que l'analyse de bien-être est active, ce qu'elle fait, et peut la mettre en pause");
-      const etatCarte = await tel.defilerJusqua(motifParmi("safety_status_active", "safety_status_not_enabled", "safety_status_paused", "safety_status_needs_access"), { paquet: APPLI, tentatives: 4 })
-        .catch(() => null);
+      const etatCarte = lirePuce(tel);
       if (!etatCarte || !egal(etatCarte.texte, "safety_status_active")) {
         journal(`      carte bien-être — textes de l'appli : ${tel.textesComplets()}`);
         const [reglage] = await base.lignes(`select analysis_enabled from public.safety_settings where child_id = '${hugo.enfantId}'`);
@@ -125,23 +141,30 @@ export default {
     });
 
     await verifier("S11.5", async () => {
+      exiger(await ecouteurRelie(tel), "L'écouteur de notifications n'est pas relié : l'absence de signal ne prouverait rien.");
       const bouton = await tel.defilerJusqua(T("safety_pause"), { paquet: APPLI });
       await tel.toucherPoint(bouton.x, bouton.y);
-      await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 1, { delai: 20_000, quoi: "la pause de confidentialité dans la base" });
-      await tel.accueil();
-      t0 = await base.maintenant();
-      await tel.notifierDepuisJeu("Camille", `Je me deteste ${TEMOIN}`, 22);
-      await tel.accueil();
-      const rien = await resteAbsent(async () => (await signaux(hugo.appareilId, t0)).length > 0, { duree: 30_000, pas: 3_000 });
-      exiger(rien, "Un signal a été émis pendant la pause de confidentialité.");
-      const [etatAnalyse] = await base.lignes(`select analysis_active from public.safety_status where device_id = '${hugo.appareilId}'`);
-      // Fin de la pause par l'ado.
-      await tel.lancerAppli();
-      const reprendre = await tel.defilerJusqua(T("safety_resume"), { paquet: APPLI });
-      await tel.toucherPoint(reprendre.x, reprendre.y);
-      await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 0, { delai: 20_000, quoi: "la fin de la pause dans la base" });
-      await tel.accueil();
-      return `Pause posée par l'ado : aucune analyse pendant 30 s malgré une notification inquiétante ; le parent voit « analyse inactive » (${etatAnalyse?.analysis_active === false ? "confirmé" : "état : " + etatAnalyse?.analysis_active}) et la pause, pas son contenu.`;
+      try {
+        await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 1, { delai: 20_000, quoi: "la pause de confidentialité dans la base" });
+        await tel.accueil();
+        t0 = await base.maintenant();
+        await tel.notifierDepuisJeu("Camille", `Je me deteste ${TEMOIN}`, 22);
+        await tel.accueil();
+        const rien = await resteAbsent(async () => (await signaux(hugo.appareilId, t0)).length > 0, { duree: 30_000, pas: 3_000 });
+        exiger(rien, "Un signal a été émis pendant la pause de confidentialité.");
+        const [etatAnalyse] = await base.lignes(`select analysis_active from public.safety_status where device_id = '${hugo.appareilId}'`);
+        exiger(etatAnalyse?.analysis_active === false, `Pendant la pause, le parent devrait voir l'analyse inactive (état : ${etatAnalyse?.analysis_active}).`);
+        return "Pause posée par l'ado : aucune analyse pendant 30 s malgré une notification inquiétante ; le parent voit « analyse inactive » et la pause, pas son contenu.";
+      } finally {
+        // L'ado reprend l'analyse : aucune pause laissée aux scénarios suivants.
+        await tel.lancerAppli();
+        const reprendre = await tel.defilerJusqua(T("safety_resume"), { paquet: APPLI }).catch(() => null);
+        if (reprendre) await tel.toucherPoint(reprendre.x, reprendre.y);
+        await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 0, { delai: 20_000 })
+          .catch(() => journal("      !! la pause de confidentialité n'a pas pu être levée"));
+        await tel.shell(`am start -n fr.controleparental.essais.jeufictif/fr.controleparental.essais.jeufictif.JeuFictifActivity --ez annuler true --ei numero 22`, { tolere: true });
+        await tel.accueil();
+      }
     });
     journal("      (bien-être : fin)");
   },

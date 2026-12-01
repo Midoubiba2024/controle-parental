@@ -89,7 +89,7 @@ export async function ouvrirEtAttendrePause(tel, { video = false, delai = 25_000
 }
 
 /** Ouvre le jeu (ou la vidéo) et vérifie qu'AUCUN écran de pause n'apparaît pendant `duree`. */
-export async function ouvrirSansPause(tel, { video = false, duree = 12_000 } = {}) {
+export async function ouvrirSansPause(tel, { video = false, duree = 12_000, supervisionAttendue = true } = {}) {
   await tel.accueil();
   await (video ? tel.lancerVideo() : tel.lancerJeu());
   const tranquille = await resteAbsent(() => tel.ecranPause(), { duree, pas: 2_000 });
@@ -98,8 +98,8 @@ export async function ouvrirSansPause(tel, { video = false, duree = 12_000 } = {
   exiger(await tel.visible(`${titre} — partie en cours`), `L'appli « ${titre} » n'est pas à l'écran.`);
   // Double preuve d'absence : ni le robot ni le gestionnaire de fenêtres ne voient l'écran de pause…
   exiger(!(await tel.fenetrePausePosee()), "Le gestionnaire de fenêtres montre l'écran de pause alors que le robot ne le lit pas : incohérence, essai non probant.");
-  // … et la supervision tournait bien pendant l'observation.
-  exiger(await notificationSupervision(tel), "La supervision ne tourne plus : l'absence d'écran de pause ne prouve rien.");
+  // … et la supervision tournait bien pendant l'observation (sauf appareil retiré, où elle doit être arrêtée).
+  if (supervisionAttendue) exiger(await notificationSupervision(tel), "La supervision ne tourne plus : l'absence d'écran de pause ne prouve rien.");
 }
 
 /** Envoie une commande du parent et attend que le téléphone en accuse réception. */
@@ -123,3 +123,21 @@ export async function commander(ctx, cible, type, charge = {}, { delai = 50_000 
 
 /** Si Android redemande « Autoriser les notifications ? », l'enfant répond non (essais de coupure). */
 export function refuserSiDemande(tel) { return repondreDemandeNotifications(tel, false, { delai: 6_000 }); }
+
+/**
+ * Appareil actuellement relié : Hugo après le nouvel appairage (S15.7), sinon Léa tant
+ * qu'elle n'a pas été retirée. Si le téléphone n'est plus relié à personne (S15.7 en
+ * échec), les scénarios suivants n'ont pas d'objet : on le dit au lieu d'enchaîner des échecs.
+ */
+export function cibleActive(etat) {
+  if (etat.hugo?.appareilId) return etat.hugo;
+  if (etat.lea?.appareilId && !etat.retraitLe) return etat.lea;
+  throw new Error("Le téléphone n'est plus relié à aucun enfant (nouvel appairage de S15 en échec) : scénario sans objet.");
+}
+
+/** L'écouteur de notifications de l'appli est-il relié par le système ? */
+export async function ecouteurRelie(tel) {
+  const brut = await tel.shell("dumpsys notification", { tolere: true, delai: 30_000 });
+  const zone = brut.split(/Live notification listeners/i)[1]?.split(/\n\s*\n/)[0] ?? "";
+  return /SafetyNotificationListener/.test(zone);
+}

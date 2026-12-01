@@ -66,7 +66,7 @@ export default {
     });
 
     await verifier("S15.4", async () => {
-      await ouvrirSansPause(tel, { duree: 14_000 });
+      await ouvrirSansPause(tel, { duree: 14_000, supervisionAttendue: false });
       return "La règle « bloquer » et la pause existent toujours côté serveur, mais le téléphone retiré ne les applique plus : le jeu s'ouvre.";
     });
 
@@ -80,6 +80,11 @@ export default {
       const lignes = await base.collecte(lea.appareilId, t0, { etats: true });
       const total = Object.values(lignes).reduce((a, b) => a + b, 0);
       exiger(total === 0, `Des données ont encore été envoyées après le retrait : ${JSON.stringify(lignes)}`);
+      // Preuves côté téléphone (le serveur refuserait de toute façon ces écritures) : plus de service, plus de tâche planifiée.
+      const services = await tel.shell(`dumpsys activity services ${APPLI} | grep -c SupervisionService`, { tolere: true });
+      exiger(Number(services.trim() || 0) === 0, "Le service de supervision tourne encore sur le téléphone retiré.");
+      const taches = await tel.tachesPlanifiees();
+      exiger(taches.length === 0, `Des tâches de collecte restent planifiées sur le téléphone retiré (${taches.map((t) => t.numero).join(", ")}).`);
       return "Plus de notification de supervision ; 25 secondes de jeu plus tard, aucune ligne nouvelle dans la base.";
     });
 
@@ -108,6 +113,8 @@ export default {
       await dormir(4_000);
       const [usage] = await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${appareil.id}'`);
       exiger(usage.ms < 90_000, `Le nouvel appairage remonte ${Math.round(usage.ms / 1000)} s de temps d'écran : des données de l'ancien appairage ont suivi.`);
+      const video = await base.compter("public.usage_daily", `device_id = '${appareil.id}' and package_name = 'fr.controleparental.essais.jeufictif.video'`);
+      exiger(video === 0, "La « Vidéo fictive », utilisée seulement pendant l'appairage de Léa, apparaît dans le temps d'écran de Hugo.");
       const anciennes = await base.collecte(lea.appareilId, etat.retraitLe, { etats: true });
       exiger(Object.values(anciennes).every((n) => n === 0), `L'ancien appareil reçoit encore des données : ${JSON.stringify(anciennes)}`);
       return `Nouvel appareil relié à Hugo (12 ans, profil « préado ») ; le jeu s'ouvre sans pause ; seul le temps d'écran d'après ce nouvel appairage est remonté (${Math.round(usage.ms / 1000)} s).`;

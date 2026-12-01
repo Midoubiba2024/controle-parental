@@ -19,7 +19,8 @@ export function classer(resultats, defauts) {
     const connu = defauts[r.id];
     if (!connu) return { ...r, groupe: "socle", statutFinal: r.statut };
     let statutFinal = r.statut;
-    if (r.statut === "echoue" || r.statut === "non_execute") statutFinal = "defaut_connu";
+    if (r.statut === "echoue") statutFinal = "defaut_connu";
+    else if (r.statut === "non_execute") statutFinal = "non_execute";   // non confirmé : ni succès, ni défaut constaté
     else if (r.statut === "reussi") statutFinal = "corrige";
     return { ...r, groupe: "defauts_connus", lot: connu.lot, resume: connu.resume, statutFinal };
   });
@@ -28,6 +29,7 @@ export function classer(resultats, defauts) {
 export function verdict(classes) {
   const socle = classes.filter((r) => r.groupe === "socle");
   const bloquants = socle.filter((r) => r.statutFinal === "echoue" || r.statutFinal === "non_execute");
+  // (un défaut connu non exécuté n'est pas bloquant : il est seulement rapporté « non exécuté »)
   return {
     vert: bloquants.length === 0,
     bloquants: bloquants.map((r) => r.id),

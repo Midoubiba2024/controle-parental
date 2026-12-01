@@ -30,7 +30,7 @@ export class Base {
   async collecte(deviceId, depuis = null, { etats = false } = {}) {
     // Une remontée peut METTRE À JOUR une ligne existante (upsert) : elle compte aussi.
     const tables = {
-      usage_daily: "greatest(created_at, updated_at)", app_inventory: "greatest(first_seen_at, last_seen_at, updated_at)",
+      usage_daily: "greatest(created_at, updated_at)", app_inventory: "greatest(first_seen_at, updated_at)",
       device_status: "created_at", comm_events: "created_at", location_fixes: "created_at", geofence_events: "created_at",
       domain_events: "created_at", safety_signals: "created_at",
       ...(etats ? { safety_status: "updated_at", filter_status: "updated_at" } : {}),
