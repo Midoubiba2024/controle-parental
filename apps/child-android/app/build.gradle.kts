@@ -208,4 +208,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Vraie implémentation org.json en test JVM (celle d'android.jar n'est qu'un bouchon).
     testImplementation("org.json:json:20240303")
+    // Vecteurs dorés DNS : nos réponses fabriquées relues par une implémentation indépendante (DnsGoldenTest).
+    testImplementation("dnsjava:dnsjava:3.6.3")
 }

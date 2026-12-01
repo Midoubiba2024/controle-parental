@@ -1,120 +1,237 @@
 package fr.controleparental.child.filter
 
 /**
- * LOT 4 — Listes de domaines embarquées et réécritures SafeSearch (données
- * statiques, pures). Approche DNS : on ne connaît QUE des noms de domaine.
+ * LOT 4 / 13b — Listes de domaines embarquées (données statiques, pures).
+ * Approche DNS : on ne connaît QUE des noms de domaine.
  *
- * ⚠️ Ces listes sont des GRAINES de démonstration (quelques domaines par
- * catégorie), pas un blocage exhaustif. En production, elles seraient
- * complétées/mises à jour depuis une source de listes maintenue (sync
- * périodique) — voir docs/09-LOT4-FILTRAGE.md (reporté tranche 2). La LIGNE
- * ROUGE reste identique quelle que soit la taille des listes : filtrage par
- * nom de domaine uniquement, aucun MITM.
+ * ⚠️ Les listes de CATÉGORIES sont des EXEMPLES (quelques sites très connus par
+ * catégorie), pas un blocage exhaustif ; « weapons » et « hate » sont VIDES. La
+ * console le dit au parent. Elles seront remplacées par des listes maintenues
+ * dans un lot suivant, au format décrit par [DomainListParser].
  */
 object DomainLists {
 
     /**
-     * Liste blanche SYSTÈME/ESSENTIELLE — toujours résolue, même en liste blanche
-     * stricte, pour ne JAMAIS casser la connectivité vitale ni entraver les
-     * services d'urgence/OS (docs/02-CONFORMITE.md). Inclut la mise à jour de
-     * l'heure, la connectivité Android, les services d'urgence en ligne, et les
-     * cibles de réécriture SafeSearch (qui doivent pouvoir se résoudre).
-     *
-     * Note : les appels d'urgence (112) passent par le réseau TÉLÉPHONIQUE, pas
-     * par le DNS — ils ne sont de toute façon jamais concernés par ce filtrage.
+     * INVIOLABLES — toujours résolus, AVANT même la liste noire du parent : sans
+     * eux le téléphone perd Internet (sondes de connectivité, heure) ou la
+     * supervision elle-même (notre serveur : une règle « bloquer supabase.co »
+     * empêcherait à jamais le téléphone de recevoir la règle qui l'annule).
      */
-    val ESSENTIAL: Set<String> = setOf(
-        // Connectivité / captive portal / heure. NB : google.com et googleapis.com
-        // sont volontairement ABSENTS — non vitaux, et leur présence court-circuiterait
-        // la réécriture SafeSearch/YouTube (on ne garde ici que les sondes de
-        // connectivité et l'heure, listées explicitement).
-        "android.com", "gstatic.com",
-        "connectivitycheck.gstatic.com", "clients3.google.com",
-        "pool.ntp.org", "time.android.com", "time.google.com",
-        // Mises à jour système & store (ne pas bloquer)
-        "play.google.com", "googleusercontent.com",
-        // Services d'urgence / secours en ligne (France)
-        "sgma.sante.gouv.fr", "service-public.fr", "gouv.fr",
-        "sante.fr", "sos-medecins-france.fr",
-        // Notre propre backend (supervision + transparence)
-        "supabase.co", "supabase.com",
-        // Cibles de réécriture SafeSearch / YouTube restreint (doivent résoudre)
-        "forcesafesearch.google.com", "strict.bing.com", "safe.duckduckgo.com",
-        "restrict.youtube.com", "restrictmoderate.youtube.com",
-        "safesearch.pixabay.com",
+    val INVIOLABLE: DomainSet = DomainSet.of(
+        "connectivitycheck.gstatic.com", "connectivitycheck.android.com",
+        "clients3.google.com", "clients4.google.com",
+        "connectivitycheck.platform.hicloud.com", "connect.rom.miui.com",
+        "time.android.com", "time.google.com", "pool.ntp.org",
+        "supabase.co",
     )
 
     /**
-     * Domaines → catégorie (app.filter_category). Graines de démonstration.
-     * La correspondance se fait par SUFFIXE (domaine et sous-domaines).
+     * ESSENTIELS — toujours résolus, même en mode « seulement les sites
+     * autorisés », pour ne pas casser le système (services Google du téléphone,
+     * mises à jour, notifications) ni entraver les secours en ligne. La liste
+     * noire explicite du parent passe AVANT (son choix prime).
+     *
+     * Note : l'appel d'urgence (112) passe par le réseau TÉLÉPHONIQUE, jamais par
+     * le DNS — il n'est de toute façon pas concerné par ce filtrage.
+     *
+     * La console en garde une copie miroir, vérifiée par un test qui lit ce
+     * fichier : toute modification de cette liste doit y être reportée.
      */
-    val CATEGORY_OF: Map<String, String> = buildMap {
-        // adult (C7)
-        for (d in listOf("pornhub.com", "xvideos.com", "xnxx.com", "youporn.com",
-            "redtube.com", "xhamster.com", "onlyfans.com")) put(d, "adult")
-        // gambling
-        for (d in listOf("bet365.com", "pokerstars.com", "winamax.fr", "unibet.fr",
-            "betclic.fr", "pmu.fr", "888casino.com")) put(d, "gambling")
-        // violence / hate (démonstration)
-        for (d in listOf("liveleak.com")) put(d, "violence")
-        // drugs
-        for (d in listOf("leafly.com", "weedmaps.com")) put(d, "drugs")
-        // dating
-        for (d in listOf("tinder.com", "badoo.com", "meetic.fr", "adopteunmec.com")) put(d, "dating")
-        // social (médiation par âge — bloqué seulement si la catégorie est activée)
-        for (d in listOf("facebook.com", "instagram.com", "tiktok.com", "snapchat.com",
-            "x.com", "twitter.com")) put(d, "social")
-        // piracy
-        for (d in listOf("thepiratebay.org", "1337x.to", "yggtorrent.wtf")) put(d, "piracy")
-        // malware / phishing (démonstration — en prod : flux type Quad9/ threat feeds)
-        for (d in listOf("testsafebrowsing.appspot.com")) put(d, "malware")
-        // ads_trackers (démonstration)
-        for (d in listOf("doubleclick.net", "googlesyndication.com", "adservice.google.com",
-            "ads.yahoo.com", "scorecardresearch.com")) put(d, "ads_trackers")
+    val ESSENTIAL: DomainSet = DomainSet.of(
+        // Système Android / services Google du téléphone / boutique d'applications.
+        // google.com lui-même est volontairement ABSENT (c'est un moteur de recherche).
+        "android.com", "gstatic.com", "googleapis.com", "googleusercontent.com",
+        "play.google.com", "android.clients.google.com",
+        // Notifications, Firebase Cloud Messaging : hôtes publiés par Google sur
+        // firebase.google.com/docs/cloud-messaging/network-configuration
+        "mtalk.google.com", "mtalk4.google.com",
+        "alt1-mtalk.google.com", "alt2-mtalk.google.com", "alt3-mtalk.google.com", "alt4-mtalk.google.com",
+        "alt5-mtalk.google.com", "alt6-mtalk.google.com", "alt7-mtalk.google.com", "alt8-mtalk.google.com",
+        "android.apis.google.com",
+        "accounts.google.com", "dl.google.com", "gvt1.com", "gvt2.com",
+        "clients1.google.com", "clients2.google.com", "clients5.google.com", "clients6.google.com",
+        // Services d'urgence / secours en ligne (France)
+        "gouv.fr", "service-public.fr", "sante.fr", "sos-medecins-france.fr",
+        "supabase.com",
+    )
+
+    /**
+     * HÉBERGEMENT DE CONTENU PUBLIC sous des domaines « essentiels » : n'importe qui
+     * peut y publier un site, des images ou des vidéos. Exclus de l'exception
+     * [ESSENTIAL] (sinon le mode « seulement les sites autorisés » les laisserait
+     * ouverts) ; le parent peut les autoriser par la liste blanche.
+     */
+    val USER_CONTENT_HOSTING: DomainSet = DomainSet.of(
+        "storage.googleapis.com", "firebasestorage.googleapis.com",
+        "commondatastorage.googleapis.com", "script.googleusercontent.com",
+    )
+
+    /** Listes de catégories (exemples). Clé = valeur de app.filter_category. */
+    val CATEGORIES: CategoryLists = CategoryLists(
+        mapOf(
+            "adult" to DomainSet.of(
+                "pornhub.com", "xvideos.com", "xnxx.com", "youporn.com",
+                "redtube.com", "xhamster.com", "onlyfans.com",
+            ),
+            "gambling" to DomainSet.of(
+                "bet365.com", "pokerstars.com", "winamax.fr", "unibet.fr",
+                "betclic.fr", "pmu.fr", "888casino.com",
+            ),
+            "violence" to DomainSet.of("liveleak.com"),
+            "drugs" to DomainSet.of("leafly.com", "weedmaps.com"),
+            "dating" to DomainSet.of("tinder.com", "badoo.com", "meetic.fr", "adopteunmec.com"),
+            "social" to DomainSet.of(
+                "facebook.com", "instagram.com", "tiktok.com", "snapchat.com", "x.com", "twitter.com",
+            ),
+            "piracy" to DomainSet.of("thepiratebay.org", "1337x.to", "yggtorrent.wtf"),
+            "malware" to DomainSet.of("testsafebrowsing.appspot.com"),
+            "ads_trackers" to DomainSet.of(
+                "doubleclick.net", "googlesyndication.com", "adservice.google.com",
+                "ads.yahoo.com", "scorecardresearch.com",
+            ),
+            // "weapons" et "hate" : AUCUNE liste pour l'instant → ne bloquent rien.
+        ),
+    )
+
+    /** Toutes les valeurs de app.filter_category (migration 0015). */
+    val ALL_CATEGORIES: Set<String> = setOf(
+        "adult", "violence", "gambling", "drugs", "weapons", "hate",
+        "dating", "social", "piracy", "malware", "ads_trackers",
+    )
+
+    /**
+     * Catégories dont on ne signale pas le blocage à l'enfant (« Site bloqué —
+     * demander l'accès ? ») : ce sont des adresses techniques contactées par les
+     * applis, pas des sites qu'il a voulu ouvrir.
+     */
+    val SILENT_CATEGORIES: Set<String> = setOf("ads_trackers", "malware")
+
+    // ---------------------------------------------------------------- Recherche sécurisée
+
+    const val GOOGLE_SAFE = "forcesafesearch.google.com"
+    const val BING_SAFE = "strict.bing.com"
+    const val DUCKDUCKGO_SAFE = "safe.duckduckgo.com"
+    const val BRAVE_SAFE = "forcesafe.search.brave.com"
+    const val ECOSIA_SAFE = "strict-safe-search.ecosia.org"
+    const val PIXABAY_SAFE = "safesearch.pixabay.com"
+    const val YOUTUBE_STRICT = "restrict.youtube.com"
+    const val YOUTUBE_MODERATE = "restrictmoderate.youtube.com"
+
+    /**
+     * Recherche sécurisée (C3) : hôte EXACT du moteur → hôte « sécurisé » publié
+     * par le moteur lui-même (sources : docs/09 §Recherche sécurisée). Le filtre
+     * répond les adresses de la cible sous le nom demandé.
+     *
+     * Correspondance EXACTE (jamais par suffixe) : on ne réécrit que les hôtes
+     * que chaque moteur documente — réécrire « images.exemple.com » ou une cible
+     * casserait le service.
+     */
+    val SAFE_SEARCH_REWRITE: Map<String, String> = buildMap {
+        for (d in GoogleDomains.DOMAINS) { put(d, GOOGLE_SAFE); put("www.$d", GOOGLE_SAFE) }
+        for (h in listOf("bing.com", "www.bing.com", "edgeservices.bing.com")) put(h, BING_SAFE)
+        for (h in listOf("duckduckgo.com", "www.duckduckgo.com")) put(h, DUCKDUCKGO_SAFE)
+        put("search.brave.com", BRAVE_SAFE)
+        for (h in listOf("ecosia.org", "www.ecosia.org")) put(h, ECOSIA_SAFE)
+        put("pixabay.com", PIXABAY_SAFE)
     }
 
     /**
-     * Réécritures SafeSearch (C3) : domaine de recherche → hôte « forcé ». On
-     * répond un CNAME host→cible ; le client résout alors la cible (essentielle).
+     * YouTube restreint (C4) : hôtes EXACTS documentés par Google. Ne surtout pas
+     * ajouter youtube.com (sans www), youtu.be, ytimg.com ni googleapis.com : Google
+     * précise que YouTube peut alors cesser de fonctionner.
+     * youtubei.googleapis.com est l'adresse qu'utilise l'APPLI YouTube.
      */
-    val SAFE_SEARCH_REWRITE: Map<String, String> = mapOf(
-        "google.com" to "forcesafesearch.google.com",
-        "www.google.com" to "forcesafesearch.google.com",
-        "google.fr" to "forcesafesearch.google.com",
-        "www.google.fr" to "forcesafesearch.google.com",
-        "bing.com" to "strict.bing.com",
-        "www.bing.com" to "strict.bing.com",
-        "duckduckgo.com" to "safe.duckduckgo.com",
-        "www.duckduckgo.com" to "safe.duckduckgo.com",
-    )
-
-    /** Domaines YouTube à réécrire selon le mode restreint (C4). */
     val YOUTUBE_HOSTS: Set<String> = setOf(
-        "youtube.com", "www.youtube.com", "m.youtube.com", "youtubei.googleapis.com",
+        "www.youtube.com", "m.youtube.com", "youtubei.googleapis.com",
         "youtube.googleapis.com", "www.youtube-nocookie.com",
     )
 
     fun youtubeTarget(mode: String): String? = when (mode) {
-        "strict" -> "restrict.youtube.com"
-        "moderate" -> "restrictmoderate.youtube.com"
+        "strict" -> YOUTUBE_STRICT
+        "moderate" -> YOUTUBE_MODERATE
         else -> null
     }
 
-    /** Vrai si [host] correspond (suffixe) à un domaine de [set]. */
-    fun matches(host: String, set: Set<String>): Boolean {
-        for (d in set) if (host == d || host.endsWith(".$d")) return true
-        return false
-    }
+    /**
+     * Cibles de réécriture : JAMAIS réécrites (aucune n'est une clé de
+     * [SAFE_SEARCH_REWRITE] ni de [YOUTUBE_HOSTS]). Demandées directement, elles
+     * suivent les règles ordinaires (liste noire, liste blanche) ; le résolveur, lui,
+     * les résout en amont sans passer par le moteur de décision.
+     */
+    val REWRITE_TARGETS: Set<String> =
+        SAFE_SEARCH_REWRITE.values.toSet() + setOf(YOUTUBE_STRICT, YOUTUBE_MODERATE)
 
-    /** Catégorie de [host] par suffixe, ou null. Renvoie la correspondance la plus longue. */
-    fun categoryOf(host: String): String? {
-        var best: String? = null
-        var bestLen = -1
-        for ((d, cat) in CATEGORY_OF) {
-            if ((host == d || host.endsWith(".$d")) && d.length > bestLen) {
-                best = cat; bestLen = d.length
-            }
-        }
-        return best
-    }
+    /**
+     * ADRESSES ANNEXES d'un site : une règle du parent sur le site (clé) vaut aussi
+     * pour ces domaines, sans lesquels le site ne fonctionne pas (ou n'est pas
+     * vraiment bloqué). Volontairement minimal ; la console propose d'autoriser
+     * les autres adresses annexes depuis le journal.
+     */
+    val COMPANIONS: Map<String, List<String>> = mapOf(
+        "youtube.com" to listOf(
+            "googlevideo.com", "ytimg.com", "youtu.be", "youtube-nocookie.com",
+            "youtubei.googleapis.com", "youtube.googleapis.com",
+        ),
+    )
+
+    /** Nom de site sous lequel [SITE_ALIASES] sont regroupés. */
+    const val YOUTUBE_SITE = "youtube.com"
+
+    /**
+     * Adresses techniques de YouTube (le site et ses adresses annexes) : un hôte
+     * couvert est présenté à l'enfant, et demandé au parent, sous le nom
+     * [YOUTUBE_SITE] (SiteName) — pas « googleapis.com » ni « googlevideo.com ».
+     */
+    val SITE_ALIASES: DomainSet = DomainSet.of(listOf(YOUTUBE_SITE) + COMPANIONS.getValue(YOUTUBE_SITE))
+
+    // ---------------------------------------------------------------- Contournements
+
+    /**
+     * Domaine « canari » : les navigateurs qui chiffrent eux-mêmes leurs
+     * requêtes (Firefox) l'interrogent ; une réponse « n'existe pas » leur demande
+     * de continuer à utiliser le DNS du système, donc le filtre.
+     */
+    const val CANARY = "use-application-dns.net"
+
+    /**
+     * Domaines spéciaux servant à DÉCOUVRIR un résolveur chiffré (RFC 9462,
+     * « resolver.arpa ») : sans réponse, le client reste sur le DNS du système.
+     */
+    val DISCOVERY: DomainSet = DomainSet.of(CANARY, "resolver.arpa")
+
+    /**
+     * Résolveurs DNS CHIFFRÉS publics connus (DNS sur HTTPS / sur TLS). Quand le
+     * filtrage est actif, leur NOM ne se résout pas : un navigateur réglé sur l'un
+     * d'eux ne peut pas contourner le filtre en silence.
+     *
+     * Liste DOCUMENTÉE et MODIFIABLE (docs/09 §Contournements) : ajouter un
+     * domaine suffit. Limites assumées : un résolveur absent de la liste, ou
+     * joint directement par son adresse IP, n'est pas arrêté.
+     */
+    val ENCRYPTED_RESOLVERS: DomainSet = DomainSet.of(
+        // Google
+        "dns.google", "dns.google.com", "dns64.dns.google",
+        // Cloudflare (mozilla., chrome., family., security.… sont des sous-domaines)
+        "cloudflare-dns.com", "one.one.one.one", "1dot1dot1dot1.cloudflare-dns.com",
+        // Quad9
+        "dns.quad9.net", "dns9.quad9.net", "dns10.quad9.net", "dns11.quad9.net", "dns12.quad9.net",
+        // OpenDNS / Cisco Umbrella
+        "doh.opendns.com", "dns.opendns.com", "doh.familyshield.opendns.com",
+        "doh.umbrella.com", "dns.umbrella.com",
+        // AdGuard, NextDNS, CleanBrowsing, Control D, Mullvad
+        "dns.adguard.com", "dns-family.adguard.com", "dns-unfiltered.adguard.com", "adguard-dns.com",
+        "dns.nextdns.io",
+        "doh.cleanbrowsing.org", "family-filter-dns.cleanbrowsing.org",
+        "adult-filter-dns.cleanbrowsing.org", "security-filter-dns.cleanbrowsing.org",
+        "dns.controld.com", "freedns.controld.com",
+        "dns.mullvad.net", "doh.mullvad.net",
+        // Autres résolveurs publics proposés par les navigateurs ou très répandus
+        "dns0.eu", "doh.dns.sb", "dot.sb", "doh.libredns.gr", "dns.switch.ch",
+        "dns.digitale-gesellschaft.ch", "doh.applied-privacy.net", "dns.njal.la",
+        "odvr.nic.cz", "dnsforge.de", "ordns.he.net", "doh.ffmuc.net", "dot.ffmuc.net",
+        "blahdns.com", "doh.li", "dns.aa.net.uk", "public.dns.iij.jp", "dns.twnic.tw",
+        "dns.alidns.com", "doh.pub", "dot.pub", "doh.360.cn",
+        "doh.xfinity.com", "doh.cox.net", "doh.quickline.ch", "dnsnl.alekberg.net",
+        "doh-01.spectrum.com", "doh-02.spectrum.com",
+    )
 }
