@@ -110,6 +110,10 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 "${PSQL[@]}" -d postgres -f "$HERE/03_rgpd_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests RGPD"; exit 1; }
 
+# --- 4c bis) LOT 13b : filter_status (état « contourné », demande de réactivation) --
+"${PSQL[@]}" -d postgres -f "$HERE/04_filter_status_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests filter_status (LOT 13b)"; exit 1; }
+
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
 for fn in pairing-complete pairing-start create-family; do
