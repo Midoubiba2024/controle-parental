@@ -64,6 +64,52 @@ class SupabaseClient(private val store: SupervisionStore) {
         GetResult.Error("http_401")
     }
 
+    /**
+     * Appel d'une fonction RPC PostgREST (`POST /rpc/<name>`) sous la session de
+     * l'appareil ; même rafraîchissement de session que [get]. LOT 13d : relève
+     * des commandes (`commands_pull`). Un 403 peut signifier que l'appareil a été
+     * retiré : on le vérifie (§5).
+     */
+    suspend fun rpc(name: String, args: JSONObject): GetResult = withContext(Dispatchers.IO) {
+        var token = when (val t = accessToken()) {
+            is Token.Ok -> t.value
+            is Token.Error -> return@withContext GetResult.Error(t.code)
+        }
+        for (attempt in 1..2) {
+            val (code, body) = rpcRequest(name, args, token)
+            when {
+                code == 401 && attempt == 1 -> {
+                    when (val r = refreshAfter(token)) {
+                        is Token.Ok -> token = r.value
+                        is Token.Error -> return@withContext GetResult.Error("refresh_${r.code}")
+                    }
+                }
+                code in 200..299 -> return@withContext GetResult.Ok(body)
+                else -> {
+                    if (code == 403) verifyDeviceActive()
+                    return@withContext GetResult.Error("http_$code")
+                }
+            }
+        }
+        GetResult.Error("http_401")
+    }
+
+    private fun rpcRequest(name: String, args: JSONObject, accessToken: String): Pair<Int, String> {
+        val req = Request.Builder()
+            .url(Config.restUrl("rpc/$name"))
+            .addHeader("apikey", Config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer $accessToken")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "application/json")
+            .post(args.toString().toRequestBody(jsonType))
+            .build()
+        return try {
+            http.newCall(req).execute().use { it.code to (it.body?.string().orEmpty()) }
+        } catch (_: Exception) {
+            0 to ""
+        }
+    }
+
     private fun getRequest(table: String, query: String, accessToken: String): Pair<Int, String> {
         val url = Config.restUrl(table) + "?" + query
         val req = Request.Builder()

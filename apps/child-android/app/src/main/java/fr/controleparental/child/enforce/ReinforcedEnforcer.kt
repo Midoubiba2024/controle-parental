@@ -65,6 +65,28 @@ class ReinforcedEnforcer(private val context: Context) {
         }
     }
 
+    /**
+     * LOT 13d — Retrait EXPLICITE du statut « propriétaire de l'appareil » et de
+     * l'administrateur, quand le PARENT retire l'appareil de la famille : sans
+     * cela, l'app resterait impossible à désinstaller sans réinitialisation
+     * d'usine alors qu'elle ne supervise plus rien. À appeler APRÈS la levée des
+     * restrictions (suspensions, verrou des réglages, VPN permanent).
+     * Retourne vrai si un statut a réellement été retiré.
+     */
+    fun relinquishDeviceControl(): Boolean {
+        var changed = false
+        if (isDeviceOwner()) {
+            // API marquée obsolète (prévue pour les tests) mais fonctionnelle : c'est
+            // la seule façon pour un propriétaire de l'appareil de se retirer lui-même.
+            @Suppress("DEPRECATION")
+            runCatching { dpm.clearDeviceOwnerApp(context.packageName); changed = true }
+        }
+        if (isAdminActive()) {
+            runCatching { dpm.removeActiveAdmin(admin); changed = true }
+        }
+        return changed
+    }
+
     /** Active/lève les restrictions système anti-contournement (device owner). */
     fun setSystemSettingsLock(enabled: Boolean) {
         if (!isDeviceOwner()) return

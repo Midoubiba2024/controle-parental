@@ -8,6 +8,14 @@ package fr.controleparental.child.data
  */
 object CollectionWindows {
 
+    /**
+     * Borne basse de l'usage compté pour les QUOTAS (application des règles SUR
+     * l'appareil, rien n'est envoyé). Normalement l'appairage. Si l'horloge du
+     * téléphone est EN RETARD sur l'appairage (heure reculée), on compte depuis
+     * le début du jour : reculer l'heure ne désactive plus les limites (LOT 13d).
+     */
+    fun quotaFloor(enrolledAt: Long, now: Long): Long = if (now < enrolledAt) 0L else enrolledAt
+
     /** Début de lecture du journal d'appels (epoch ms). */
     fun callsSince(watermark: Long, enrolledAt: Long): Long = maxOf(watermark, enrolledAt)
 

@@ -218,4 +218,23 @@
     <string name="rule_vacation">Un mode vacances est programmé (du %1$s au %2$s).</string>
     <string name="rule_block_new_apps">Les nouvelles applications attendent l\'accord de tes parents.</string>
     <string name="rule_lock_settings">Certains réglages du téléphone sont verrouillés.</string>
+    <!-- LOT 13d — tenue du service, sonnerie, administrateur de l'appareil -->
+    <string name="supervision_stopped_channel">Supervision arrêtée</string>
+    <string name="supervision_stopped_title">La supervision est arrêtée</string>
+    <string name="supervision_stopped_text">Ouvre l\'application pour la reprendre. En attendant, tes règles ne s\'appliquent plus et rien n\'est partagé. Tes parents sont prévenus.</string>
+    <string name="ring_channel">Sonnerie du téléphone</string>
+    <string name="ring_notification_title">Tes parents font sonner ton téléphone</string>
+    <string name="ring_notification_text">Touche pour arrêter la sonnerie. Elle s\'arrête toute seule au bout d\'une minute.</string>
+    <string name="ring_stop_action">Arrêter la sonnerie</string>
+    <string name="protection_channel">Changements de protection</string>
+    <string name="device_admin_disable_warning">Si tu désactives cette autorisation, tes parents ne pourront plus verrouiller l\'écran à distance. Ils seront prévenus.</string>
+    <string name="device_admin_removed_title">Autorisation retirée</string>
+    <string name="device_admin_removed_text">L\'autorisation « administrateur de l\'appareil » a été retirée. Tes parents ne peuvent plus verrouiller l\'écran à distance. Ils sont prévenus.</string>
+    <string name="permission_device_admin_title">Verrouillage de l\'écran à distance</string>
+    <string name="permission_device_admin_explanation">Permet à tes parents de verrouiller l\'écran de ce téléphone (« administrateur de l\'appareil »). Sans cette autorisation, « Verrouiller » affiche seulement l\'écran de pause. Elle ne donne accès à rien d\'autre : ni tes messages, ni tes photos, ni l\'effacement du téléphone.</string>
+    <string name="permission_device_admin_action">Activer le verrouillage</string>
+    <string name="permission_device_admin_system_explanation">Supervision familiale demande seulement le droit de verrouiller l\'écran quand un parent le demande. L\'appel d\'urgence reste toujours possible.</string>
+    <string name="permission_battery_title">Fonctionnement en arrière-plan</string>
+    <string name="permission_battery_explanation">Permet à la supervision de redémarrer toute seule si le téléphone l\'arrête. Sans cette autorisation, il faudra parfois rouvrir l\'application pour la reprendre.</string>
+    <string name="permission_battery_action">Autoriser en arrière-plan</string>
 </resources>

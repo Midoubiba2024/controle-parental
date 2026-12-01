@@ -51,6 +51,7 @@ class LocationCoordinator(context: Context) {
     // Épisode SOS actif côté serveur (id) ; null si aucun. Diffusé seulement s'il
     // est le SOS local (SosWindow).
     private var sosId: String? = null
+    private var rebootChecked = false
 
     /** Rafraîchit le réglage de partage + ré-enregistre les geofences si besoin. */
     suspend fun onSync() {
@@ -82,6 +83,9 @@ class LocationCoordinator(context: Context) {
         // Sans SOS local (courant ou précédent) dans sa fenêtre : aucune requête.
         val boot = BootClock.bootCount(appContext)
         val nowElapsed = BootClock.elapsedMs()
+        // LOT 13d — après un REDÉMARRAGE, le SOS local est recalé sur le nouveau
+        // démarrage pour le temps RESTANT de sa fenêtre (jamais plus).
+        resumeAfterReboot(boot, nowElapsed, now)
         fun inWindow(s: SupervisionStore.LocalSos?) = s != null && SosWindow.isLive(
             rowId = s.id, localId = s.id, localBoot = s.boot, currentBoot = boot,
             startedElapsedMs = s.startedElapsedMs, nowElapsedMs = nowElapsed, maxMs = MAX_SOS_LIVE_MS,
@@ -105,8 +109,36 @@ class LocationCoordinator(context: Context) {
         if (active != current?.id && active != previous?.id) return
         if (now - lastSosFixMs < SOS_FIX_MS) return
         lastSosFixMs = now
+        // Temps consommé mémorisé à chaque relevé : sert à la reprise après redémarrage.
+        current?.let { c ->
+            if (c.id == active) store.localSos = c.copy(consumedMs = (nowElapsed - c.startedElapsedMs).coerceAtLeast(0L))
+        }
         val loc = client.currentFix(highAccuracy = true) ?: return
         repo.insertFix(loc, source = "sos", batteryLevel = batteryLevel())
+    }
+
+    /**
+     * Recale les SOS locaux (courant et précédent) enregistrés AVANT le dernier
+     * redémarrage. Hors fenêtre ou non mesurable : inchangés (ils restent « non
+     * diffusables », comme avant ce lot).
+     */
+    private fun resumeAfterReboot(boot: Int, nowElapsed: Long, nowWall: Long) {
+        // Une seule fois par processus : un redémarrage crée toujours un processus neuf.
+        if (rebootChecked) return
+        rebootChecked = true
+        fun rebase(s: SupervisionStore.LocalSos?): SupervisionStore.LocalSos? {
+            if (s == null) return null
+            val start = SosWindow.resumeAfterReboot(
+                localBoot = s.boot, currentBoot = boot, consumedMs = s.consumedMs,
+                startedWallMs = s.startedWallMs, nowWallMs = nowWall, nowElapsedMs = nowElapsed,
+                maxMs = MAX_SOS_LIVE_MS,
+            ) ?: return null
+            return s.copy(boot = boot, startedElapsedMs = start, consumedMs = nowElapsed - start)
+        }
+        runCatching {
+            rebase(store.localSos)?.let { store.localSos = it }
+            rebase(store.localSosPrevious)?.let { store.localSosPrevious = it }
+        }
     }
 
     private suspend fun handlePeriodic(now: Long) {
@@ -122,25 +154,25 @@ class LocationCoordinator(context: Context) {
         repo.insertFix(loc, source = "periodic", batteryLevel = batteryLevel())
     }
 
-    /** Issue d'un check-in à la demande. */
-    enum class CheckIn { SENT, NOT_SENT, SUPERVISION_NOT_VISIBLE }
-
     /** Check-in ponctuel (commande 'locate', D2). */
-    suspend fun checkInOnDemand(): CheckIn {
+    suspend fun checkInOnDemand(): CheckInResult {
         // Collecte demandée par le parent : jamais sans notification de supervision
         // visible (LOT 12b). L'appelant (CommandExecutor) laisse alors la commande
-        // en attente si l'état est transitoire, sinon l'acquitte sans position.
-        if (!SupervisionService.supervisionVisible(appContext)) return CheckIn.SUPERVISION_NOT_VISIBLE
+        // en attente si l'état est transitoire, sinon rapporte l'échec et sa raison.
+        if (!SupervisionService.supervisionVisible(appContext)) return CheckInResult.SUPERVISION_NOT_VISIBLE
         // On RECHARGE le réglage (il a pu changer) et on RESPECTE le choix du
         // parent : si le partage est désactivé (off / !enabled), on ne remonte
         // AUCUNE position — cohérent avec l'écran « mes données » qui dit alors
         // « partage désactivé ». Le SOS enfant (child-initiated) reste, lui,
         // toujours autorisé par un autre chemin.
         val s = refreshSettings()
-        if (!s.enabled || s.mode == "off") return CheckIn.NOT_SENT
-        val loc = client.currentFix(highAccuracy = s.highAccuracy) ?: return CheckIn.NOT_SENT
+        if (!s.enabled || s.mode == "off") return CheckInResult.SHARING_OFF
+        // LOT 13d : chaque cas où rien ne part est distingué, pour que la console
+        // l'explique au parent au lieu d'afficher une commande « appliquée ».
+        if (!client.hasAnyLocationPermission()) return CheckInResult.NO_PERMISSION
+        val loc = client.currentFix(highAccuracy = s.highAccuracy) ?: return CheckInResult.NO_FIX
         val sent = repo.insertFix(loc, source = "on_demand", batteryLevel = batteryLevel())
-        return if (sent) CheckIn.SENT else CheckIn.NOT_SENT
+        return if (sent) CheckInResult.SENT else CheckInResult.UPLOAD_FAILED
     }
 
     /** Batterie faible (D7) : remonte la dernière position + une alerte. Respecte

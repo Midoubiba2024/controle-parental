@@ -3,11 +3,8 @@ package fr.controleparental.child.enforce
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import android.media.AudioManager
-import android.media.RingtoneManager
 import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.R
@@ -15,21 +12,34 @@ import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.SupervisionService
 import fr.controleparental.child.data.SupervisionSignal
 import fr.controleparental.child.service.Unenrollment
+import fr.controleparental.child.location.BootClock
+import fr.controleparental.child.location.CheckInResult
 import fr.controleparental.child.location.LocationCoordinator
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
- * LOT 2/3 — Applique les COMMANDES parent → enfant récupérées par PolicyClient,
- * puis les acquitte. Toutes les actions sont VISIBLES par l'enfant :
- *   * pause / lock_now  → l'overlay de pause s'affiche (via la boucle du service)
- *   * resume            → la pause est levée
- *   * ring              → l'appareil sonne (même en silencieux) — « où est le tél. »
- *   * message           → notification visible avec le message du parent
- *   * locate            → check-in de position ponctuel (LOT 3, D2) — un relevé,
- *                         remonté et visible de l'enfant (jamais occulte)
+ * LOT 2/3/13d — Applique les COMMANDES parent → enfant relevées par PolicyClient,
+ * puis RAPPORTE au parent ce qui s'est réellement passé (CommandPolicy). Toutes
+ * les actions sont VISIBLES par l'enfant :
+ *   * pause / lock_now  → l'écran de pause s'affiche (via la boucle du service) ;
+ *                         pause avec durée : fin appliquée par le téléphone ;
+ *   * resume            → la pause est levée ;
+ *   * ring              → l'appareil sonne sur le flux alarme, 60 s au plus,
+ *                         avec une notification « Arrêter la sonnerie » ;
+ *   * message           → notification visible avec le message du parent ;
+ *   * locate            → check-in de position ponctuel (LOT 3, D2), jamais sans
+ *                         notification de supervision visible.
  *
- * Le verrouillage réel passe par ReinforcedEnforcer.lockNow() si l'app est admin ;
- * sinon on bascule en pause visible (overlay). L'urgence 112 reste toujours
- * joignable (l'overlay propose l'appel, aucune capture d'appel).
+ * Une commande dont la DATE LIMITE est passée n'est jamais exécutée : elle est
+ * marquée « expirée ». Le verrouillage réel passe par ReinforcedEnforcer.lockNow()
+ * si l'app est administrateur de l'appareil ; sinon simple pause — et le parent
+ * en est informé. L'urgence 112 reste toujours joignable (l'écran de pause
+ * propose l'appel, aucune capture d'appel).
+ *
+ * Appelé par la boucle du service ET, en repli, par la tâche de surveillance
+ * (SupervisionWatchdog) quand le service ne tourne pas : un verrou de processus
+ * empêche toute double exécution.
  */
 class CommandExecutor(
     private val context: Context,
@@ -40,15 +50,34 @@ class CommandExecutor(
     private val store = SupervisionStore(context)
     private val policyClient = PolicyClient(store)
 
-    suspend fun processPending() {
+    suspend fun processPending() = processLock.withLock {
         // Enrôlement capturé AVANT le réseau (garde LOT 12b, voir apply()).
-        val deviceId = SupervisionStore.current.value?.deviceId ?: return
-        for (c in policyClient.pendingCommands()) {
-            // false : état transitoire (notification de supervision pas encore
-            // affichée) → la commande reste « pending », retraitée au tick suivant.
-            // NB : rien n'applique aujourd'hui commands.expires_at (ni l'appareil ni
-            // le serveur) — suivi LOT 13 « expiration des commandes ».
-            if (apply(c, deviceId)) policyClient.ackCommand(c.id, "acked")
+        val deviceId = SupervisionStore.current.value?.deviceId ?: return@withLock
+        val pulled = policyClient.pullCommands(BootClock.elapsedMs()) ?: return@withLock
+        for (c in pulled.commands) {
+            // Déjà exécutée, compte rendu resté en route : on le renvoie, sans réexécuter.
+            val known = CommandPolicy.ledgerGet(cache.commandLedger, c.id)
+            val nowElapsed = BootClock.elapsedMs()
+            val outcome = when {
+                known != null -> known
+                // Date limite passée (temps restant donné par le serveur, moins le temps
+                // écoulé depuis la relève) : JAMAIS exécutée.
+                CommandPolicy.isExpired(c.remainingMs, pulled.fetchedElapsedMs, nowElapsed) ->
+                    CommandPolicy.Outcome.expired()
+                // null : état transitoire (notification de supervision pas encore
+                // affichée) ou désenrôlement en cours → la commande reste « reçue ».
+                else -> apply(c, deviceId, CommandPolicy.remainingNow(c.remainingMs, pulled.fetchedElapsedMs, nowElapsed))
+            } ?: continue
+            if (known == null) {
+                Unenrollment.ifStillEnrolled(deviceId) {
+                    cache.commandLedger = CommandPolicy.ledgerPut(cache.commandLedger, c.id, outcome)
+                } ?: return@withLock
+            }
+            if (policyClient.reportCommand(c.id, outcome, pulled.legacy)) {
+                Unenrollment.ifStillEnrolled(deviceId) {
+                    cache.commandLedger = CommandPolicy.ledgerRemove(cache.commandLedger, c.id)
+                }
+            }
         }
     }
 
@@ -89,47 +118,57 @@ class CommandExecutor(
      *  commande `message` (#4/#8) → pas de collision ni de spam au re-sondage. */
     private fun messageNotifId(id: String): Int = MSG_NOTIF_BASE + ((id.hashCode() and 0x7fffffff) % 1000)
 
-    /** Applique la commande ; false = ne pas l'acquitter maintenant (transitoire). */
-    private suspend fun apply(c: PolicyClient.CommandRow, deviceId: String): Boolean {
-        when (c.type) {
+    /** Applique la commande ; null = ne rien rapporter maintenant (transitoire). */
+    private suspend fun apply(c: CommandPolicy.Command, deviceId: String, remainingMs: Long): CommandPolicy.Outcome? {
+        val serviceRunning = SupervisionService.foregroundActive
+        // Écran de pause affichable ? (mode Standard : autorisation « superposition »).
+        val canShowPause = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+        val message = CommandPolicy.messageOf(c.payload)
+        return when (c.type) {
             // Écritures de cache / appels DPM : jamais après (ou pendant) un démontage.
-            "pause" -> Unenrollment.ifStillEnrolled(deviceId) { cache.pauseActive = true }
-            "resume" -> Unenrollment.ifStillEnrolled(deviceId) { cache.pauseActive = false }
+            "pause" -> Unenrollment.ifStillEnrolled(deviceId) {
+                val outcome = CommandPolicy.pauseOutcome(canShowPause, serviceRunning)
+                if (CommandPolicy.appliesPause(outcome)) {
+                    cache.startPause(CommandPolicy.pauseDurationMs(c.payload, remainingMs), message)
+                }
+                outcome
+            }
+            "resume" -> Unenrollment.ifStillEnrolled(deviceId) {
+                cache.clearPause()
+                CommandPolicy.Outcome.done(CommandPolicy.RESUMED)
+            }
             "lock_now" -> Unenrollment.ifStillEnrolled(deviceId) {
-                if (!reinforced.lockNow()) cache.pauseActive = true
+                val outcome = CommandPolicy.lockOutcome(reinforced.lockNow(), canShowPause, serviceRunning)
+                if (CommandPolicy.appliesPause(outcome)) cache.startPause(null, message)
+                outcome
             }
-            "ring" -> ring()
-            "message" -> notifyMessage(c.payload.optString("message").ifBlank { context.getString(R.string.parent_message_default) }, CMD_MSG_NOTIF_ID)
-            // Supervision non visible : AUCUNE position.
-            //  - notifications autorisées : état transitoire (notification pas encore
-            //    affichée / republiée) → pas d'acquittement, nouvel essai au tick suivant ;
-            //  - notifications coupées : commande acquittée (le serveur n'autorise à
-            //    l'appareil aucun statut d'échec — app.commands_guard_child_update) et
-            //    parent informé par le canal device_status.
-            "locate" -> if (location?.checkInOnDemand() == LocationCoordinator.CheckIn.SUPERVISION_NOT_VISIBLE) {
-                if (SupervisionService.notificationsAllowed(context)) return false
-                SupervisionSignal.reportNotificationsOff(context, store)
+            "ring" -> Unenrollment.ifStillEnrolled(deviceId) {
+                val code = RingController.start(context, serviceRunning)
+                if (code == CommandPolicy.RINGING) CommandPolicy.Outcome.done(code) else CommandPolicy.Outcome.failed(code)
             }
-        }
-        return true
-    }
-
-    private fun ring() {
-        runCatching {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            am.setStreamVolume(AudioManager.STREAM_ALARM,
-                am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            RingtoneManager.getRingtone(context, uri)?.play()
-        }
-        runCatching {
-            val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vib.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 300, 600), -1))
-            } else {
-                @Suppress("DEPRECATION") vib.vibrate(longArrayOf(0, 600, 300, 600), -1)
+            "message" -> Unenrollment.ifStillEnrolled(deviceId) {
+                val text = message ?: context.getString(R.string.parent_message_default)
+                // Disponible pour l'écran de pause si une pause est en cours (LOT 13a).
+                cache.setPauseMessage(text)
+                if (canNotify()) {
+                    notifyMessage(text, CMD_MSG_NOTIF_ID)
+                    CommandPolicy.Outcome.done(CommandPolicy.MESSAGE_SHOWN)
+                } else {
+                    CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
+                }
             }
+            // Supervision non visible : AUCUNE position. Le résultat dit pourquoi
+            // (CommandPolicy.locateOutcome) ; notifications coupées → le parent est
+            // aussi informé par le canal device_status.
+            "locate" -> {
+                val result = location?.checkInOnDemand()
+                val notificationsAllowed = SupervisionService.notificationsAllowed(context)
+                if (result == CheckInResult.SUPERVISION_NOT_VISIBLE && !notificationsAllowed) {
+                    SupervisionSignal.reportNotificationsOff(context, store)
+                }
+                CommandPolicy.locateOutcome(result, SupervisionService.foregroundActive, notificationsAllowed)
+            }
+            else -> CommandPolicy.Outcome.failed(CommandPolicy.UNSUPPORTED_COMMAND)
         }
     }
 
@@ -153,6 +192,9 @@ class CommandExecutor(
     }
 
     private companion object {
+        /** Une seule relève à la fois dans le processus (boucle du service, tâche de fond). */
+        val processLock = Mutex()
+
         const val CHANNEL = "parent_messages"
         // Plages d'ID DISJOINTES : la commande `message` (one-shot) a son ID dédié,
         // les messages sondés occupent [3000,3999] via un hash stable de leur id.

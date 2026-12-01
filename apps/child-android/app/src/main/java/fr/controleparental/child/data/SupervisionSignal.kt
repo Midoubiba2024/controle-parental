@@ -7,23 +7,30 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
-import org.json.JSONObject
 
 /**
- * Signal de TRANSPARENCE vers le parent (LOT 12b) : « notifications coupées sur
- * l'appareil de l'enfant ». Depuis que toute collecte s'arrête sans notification
- * de supervision visible, le relevé device_status complet ne part plus dans ce
- * cas ; on envoie donc une ligne réduite à l'ÉTAT DES PERMISSIONS (booléens, sans
- * batterie ni stockage ni contenu) dans le canal existant — la console affiche
- * déjà la bannière « protections désactivées ». Aucune migration.
- * Au plus une fois par heure après un succès, 5 min après un échec ; jamais deux
- * envois simultanés ; hors du chemin critique de la boucle.
+ * Signaux de TRANSPARENCE vers le parent quand la collecte normale est suspendue
+ * (LOT 12b, étendu au LOT 13d) : « notifications coupées », « supervision
+ * arrêtée », « administrateur de l'appareil retiré ». Depuis que toute collecte
+ * s'arrête sans notification de supervision visible, le relevé device_status
+ * complet ne part plus dans ces cas ; on envoie donc une ligne RÉDUITE à l'état
+ * des protections (booléens + état du service, sans batterie ni stockage ni
+ * contenu — StatusRows.reduced) dans le canal existant. La console affiche la
+ * bannière « protections désactivées ».
+ *
+ * Notifications coupées : au plus une fois par heure après un succès, 5 min après
+ * un échec ; jamais deux envois simultanés ; hors du chemin critique de la boucle.
+ * Changement d'état (arrêt, reprise, protection retirée) : envoyé tout de suite,
+ * l'appelant gérant ses propres rappels (FgsPolicy.shouldReport).
  */
 object SupervisionSignal {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlight = AtomicBoolean(false)
+    private val sendLock = Mutex()
     @Volatile private var nextAllowedMs = 0L
     private const val SUCCESS_INTERVAL_MS = 60 * 60_000L
     private const val FAILURE_BACKOFF_MS = 5 * 60_000L
@@ -40,25 +47,53 @@ object SupervisionSignal {
         // Recul armé AVANT la tentative : une panne ne provoque jamais un envoi par tick.
         nextAllowedMs = now + FAILURE_BACKOFF_MS
         try {
-            val e = store.load() ?: return
-            val perms = runCatching { DeviceStatusCollector(context).collect() }.getOrNull()
-            val row = JSONObject()
-                .put("family_id", e.familyId)
-                .put("child_id", e.childId)
-                .put("device_id", e.deviceId)
-                // Coupées au sens de la supervision : autorisation OU canal « supervision ».
-                .put("perm_notifications", false)
-                .put("perm_usage_access", perms?.permUsageAccess ?: JSONObject.NULL)
-                .put("perm_overlay", perms?.permOverlay ?: JSONObject.NULL)
-                .put("perm_location", perms?.permLocation ?: JSONObject.NULL)
-                .put("captured_at", Instant.ofEpochMilli(now).toString())
-            val res = SupabaseClient(store).upsert(
-                "device_status", JSONArray().put(row),
-                onConflict = "device_id,captured_at", ignoreDuplicates = true,
-            )
-            if (res is SupabaseClient.Result.Ok) nextAllowedMs = now + SUCCESS_INTERVAL_MS
+            // Coupées au sens de la supervision : autorisation OU canal « supervision ».
+            if (send(context, store, notificationsOff = true, now = now)) nextAllowedMs = now + SUCCESS_INTERVAL_MS
         } finally {
             inFlight.set(false)
         }
     }
+
+    /**
+     * LOT 13d — envoie MAINTENANT l'état des protections et de la supervision
+     * (ligne réduite). Retourne vrai si le serveur l'a reçue. Sans effet si
+     * l'appareil n'est pas enrôlé.
+     */
+    suspend fun reportProtections(context: Context, store: SupervisionStore): Boolean =
+        send(context.applicationContext ?: context, store, notificationsOff = false, now = System.currentTimeMillis())
+
+    /** Variante sans attente (récepteurs, service). */
+    fun reportProtectionsAsync(context: Context, onSent: ((SupervisionStore) -> Unit)? = null) {
+        val app = context.applicationContext ?: context
+        scope.launch {
+            val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return@launch
+            if (reportProtections(app, store)) onSent?.invoke(store)
+        }
+    }
+
+    private suspend fun send(context: Context, store: SupervisionStore, notificationsOff: Boolean, now: Long): Boolean =
+        sendLock.withLock {
+            val e = store.load() ?: return@withLock false
+            val protections = runCatching { DeviceStatusCollector(context).collectProtections() }
+                .getOrDefault(StatusRows.Protections())
+            val row = StatusRows.reduced(
+                StatusRows.Ids(e.familyId, e.childId, e.deviceId),
+                protections,
+                Instant.ofEpochMilli(now).toString(),
+                notificationsOff = notificationsOff,
+            )
+            val client = SupabaseClient(store)
+            var res = client.upsert(
+                "device_status", JSONArray().put(row),
+                onConflict = "device_id,captured_at", ignoreDuplicates = true,
+            )
+            // Serveur sans la migration 0034 : l'état des autorisations part quand même.
+            if (res is SupabaseClient.Result.Error && StatusRows.shouldRetryWithoutLot13dColumns(res.code)) {
+                res = client.upsert(
+                    "device_status", JSONArray().put(StatusRows.withoutLot13dColumns(row)),
+                    onConflict = "device_id,captured_at", ignoreDuplicates = true,
+                )
+            }
+            res is SupabaseClient.Result.Ok
+        }
 }

@@ -142,8 +142,9 @@ class EnforcementManager(private val context: Context) {
 
     private fun refreshUsageIfStale(now: Long) {
         if (now - usageAt < 60_000 && usageAt != 0L) return
-        // Quotas : seul l'usage depuis l'appairage compte (LOT 12b).
-        val rows = runCatching { UsageStatsCollector(context).collect(daysBack = 1, notBefore = store.enrolledAt) }
+        // Quotas : seul l'usage depuis l'appairage compte (LOT 12b) — sauf horloge en
+        // retard sur l'appairage, où tout le jour compte (LOT 13d, quotaFloor).
+        val rows = runCatching { UsageStatsCollector(context).collect(daysBack = 1, notBefore = store.quotaFloor(now)) }
             .getOrDefault(emptyList())
         val pkg = HashMap<String, Long>()
         val cat = HashMap<String, Long>()

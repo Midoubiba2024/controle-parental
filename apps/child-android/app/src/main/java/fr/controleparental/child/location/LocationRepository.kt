@@ -164,7 +164,7 @@ class LocationRepository(private val store: SupervisionStore) {
             val previous = Unenrollment.ifStillEnrolled(e.deviceId) {
                 store.localSos.also { old ->
                     if (old != null) store.localSosPrevious = old
-                    store.localSos = SupervisionStore.LocalSos(id, boot, startedElapsed)
+                    store.localSos = SupervisionStore.LocalSos(id, boot, startedElapsed, startedWallMs = System.currentTimeMillis())
                 }
             }
             // Idempotent sur l'identifiant local : un rejeu (OkHttp ou manuel) ne

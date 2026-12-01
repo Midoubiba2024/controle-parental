@@ -1,7 +1,10 @@
 package fr.controleparental.child.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
@@ -23,11 +26,13 @@ import android.content.res.Resources
 import android.os.Build
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.data.DeviceStatusCollector
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
+import fr.controleparental.child.enforce.ReinforcedEnforcer
 import fr.controleparental.child.enforce.RuleSet
 import fr.controleparental.child.filter.FilterCache
 import fr.controleparental.child.filter.FilterClient
@@ -40,6 +45,7 @@ import fr.controleparental.child.location.LocationRepository
 import fr.controleparental.child.safety.SafetyCache
 import fr.controleparental.child.safety.SafetyClient
 import fr.controleparental.child.safety.SafetyNotificationListener
+import fr.controleparental.child.service.AdminReceiver
 import fr.controleparental.child.service.SupervisionService
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -67,6 +73,21 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
     val overlaySettings = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { overlayGranted = overlay.canDraw() }
+
+    // LOT 13d — administrateur de l'appareil (verrouillage à distance) : étape
+    // expliquée, écran système de confirmation ; état relu au retour.
+    val enforcer = remember { ReinforcedEnforcer(context) }
+    var adminGranted by remember { mutableStateOf(enforcer.canLock()) }
+    val adminRequest = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { adminGranted = enforcer.canLock() }
+
+    // LOT 13d — exemption de l'optimisation de batterie (relance fiable du service).
+    val statusCollector = remember { DeviceStatusCollector(context) }
+    var batteryGranted by remember { mutableStateOf(statusCollector.batteryUnrestricted() == true) }
+    val batteryRequest = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { batteryGranted = statusCollector.batteryUnrestricted() == true }
 
     // Règles actives (lues depuis le cache chiffré, synchronisé par le service).
     val rules = remember {
@@ -383,6 +404,45 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
                     Intent(Settings.ACTION_SETTINGS)
                 }
                 overlaySettings.launch(intent)
+            },
+        )
+
+        Spacer(Modifier.height(12.dp))
+        PermissionCard(
+            title = stringResource(R.string.permission_device_admin_title),
+            granted = adminGranted,
+            explanation = stringResource(R.string.permission_device_admin_explanation),
+            actionLabel = stringResource(
+                if (adminGranted) R.string.permission_enabled else R.string.permission_device_admin_action,
+            ),
+            onAction = {
+                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(context, AdminReceiver::class.java))
+                    .putExtra(
+                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        context.getString(R.string.permission_device_admin_system_explanation),
+                    )
+                runCatching { adminRequest.launch(intent) }
+            },
+        )
+
+        Spacer(Modifier.height(12.dp))
+        PermissionCard(
+            title = stringResource(R.string.permission_battery_title),
+            granted = batteryGranted,
+            explanation = stringResource(R.string.permission_battery_explanation),
+            actionLabel = stringResource(
+                if (batteryGranted) R.string.permission_enabled else R.string.permission_battery_action,
+            ),
+            onAction = {
+                // Écran système de confirmation ; repli sur la liste des apps si absent.
+                @SuppressLint("BatteryLife")
+                val direct = Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName),
+                )
+                runCatching { batteryRequest.launch(direct) }.onFailure {
+                    runCatching { batteryRequest.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                }
             },
         )
 

@@ -1,5 +1,6 @@
 package fr.controleparental.child.service
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,7 +9,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.widget.Toast
@@ -55,11 +55,17 @@ import org.json.JSONObject
  *   * ~5 min: resynchronise les règles + applique les suspensions (Renforcé)
  * Repli fiable sous Doze pour la collecte via WorkManager (MetricsWorker) ;
  * accélération par push FCM prévue au LOT 5 (le modèle ne dépend pas de FCM).
+ *
+ * LOT 13d — tenue du service : type `specialUse` (+ `location` quand Android
+ * l'accepte), relance après redémarrage / mise à jour (BootReceiver) et par une
+ * tâche périodique (SupervisionWatchdog). S'il ne peut pas tourner, l'enfant et
+ * le parent en sont informés ; rien n'est collecté sans notification visible.
  */
 class SupervisionService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loopStarted = false
+    private var timedOut = false
 
     private lateinit var overlay: BlockOverlay
     private lateinit var manager: EnforcementManager
@@ -90,35 +96,69 @@ class SupervisionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Type de service de premier plan calculé À L'EXÉCUTION : dataSync toujours
-        // (observation L1), + location UNIQUEMENT si la permission est accordée ET
-        // qu'on ne démarre PAS depuis le boot. Deux garde-fous Android 14/15 :
-        //   * le type `location` exige la permission au démarrage (sinon crash) ;
-        //   * depuis un BOOT_COMPLETED, démarrer un FGS `location` (et `dataSync`
-        //     sous Android 15) est restreint → on n'y ajoute jamais `location`,
-        //     et on entoure startForeground d'un try/catch (repli gracieux : le
-        //     service always-on ne doit JAMAIS tomber à cause de la localisation).
-        // Après l'octroi de la permission, l'app relance le service (foreground)
-        // pour « upgrader » au type `location`.
-        val fromBoot = intent?.getBooleanExtra(EXTRA_FROM_BOOT, false) == true
-        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        if (!fromBoot && LocationClient(this).hasAnyLocationPermission()) {
-            type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        // LOT 13d — type de service calculé À L'EXÉCUTION (FgsPolicy, matrice dans
+        // docs/15-LOT13-FIABILITE.md) : `specialUse` toujours (démarrable depuis le
+        // redémarrage sous Android 15, sans limite de 6 h), + `location` seulement
+        // quand Android l'accepte (permission accordée ET app à l'écran ou position
+        // « toujours autorisée »). Les types sont ESSAYÉS dans l'ordre : le dernier
+        // n'a aucune condition préalable, le service ne tombe donc jamais à cause de
+        // la localisation. Après l'octroi de la permission, l'app relance le service
+        // (à l'écran) pour ajouter le type `location`.
+        // Intention nulle = relance par le système (START_STICKY).
+        val origin = FgsPolicy.Origin.fromWire(intent?.getStringExtra(EXTRA_ORIGIN))
+        val locationClient = LocationClient(this)
+        val attempts = FgsPolicy.typeAttempts(
+            sdk = Build.VERSION.SDK_INT,
+            appVisible = appOnScreen(this),
+            hasLocationPermission = locationClient.hasAnyLocationPermission(),
+            hasBackgroundLocation = locationClient.hasBackground(),
+        )
+        val notification = buildNotification()
+        var started = false
+        for (type in attempts) {
+            try {
+                ServiceCompat.startForeground(this, NOTIF_ID, notification, type)
+                started = true
+                break
+            } catch (_: Exception) {
+                // SecurityException (type refusé dans cet état) ou
+                // ForegroundServiceStartNotAllowedException (API 31+, démarrage en
+                // arrière-plan refusé) : on essaie le type suivant.
+            }
         }
-        try {
-            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(), type)
-            foregroundActive = true
-        } catch (e: Exception) {
-            // ForegroundServiceStartNotAllowedException (API 31+) / SecurityException :
-            // démarrage FGS refusé dans cet état (ex. dataSync depuis le boot sur
-            // Android 15). On s'arrête proprement ; le service repartira à la
-            // prochaine ouverture de l'app (point d'entrée foreground).
+        if (!started) {
+            // Android refuse le démarrage (origine : $origin). AUCUNE règle n'est
+            // appliquée et rien n'est collecté : l'enfant le voit (notification
+            // « ouvre l'application »), le parent aussi (état de l'appareil).
+            foregroundActive = false
+            SupervisionWatchdog.onStartRefused(applicationContext, origin)
             stopSelf()
             return START_NOT_STICKY
         }
+        foregroundActive = true
+        SupervisionWatchdog.onStarted(applicationContext)
         MetricsWorker.schedule(this)
         if (!loopStarted) { loopStarted = true; scope.launch { loop() } }
         return START_STICKY
+    }
+
+    /**
+     * LOT 13d — limite de durée d'Android (Android 15 : 6 h par 24 h pour certains
+     * types, dont l'ancien `dataSync`). Le type `specialUse` n'y est pas soumis ;
+     * si le système l'appelle quand même, on s'arrête PROPREMENT dans le délai
+     * imposé (sinon l'app est tuée) et on prévient l'enfant et le parent.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) { handleTimeout() }
+
+    /** Variante Android 14 (services de courte durée). */
+    override fun onTimeout(startId: Int) { handleTimeout() }
+
+    private fun handleTimeout() {
+        timedOut = true
+        foregroundActive = false
+        SupervisionWatchdog.onTimedOut(applicationContext)
+        runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -126,6 +166,9 @@ class SupervisionService : Service() {
         scope.cancel()
         runCatching { overlay.hide() }
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+        // Arrêt non voulu (tué par le système…) d'un appareil toujours enrôlé : la
+        // surveillance tente une relance et, à défaut, prévient l'enfant et le parent.
+        if (!timedOut) SupervisionWatchdog.onDestroyed(applicationContext)
         super.onDestroy()
     }
 
@@ -296,7 +339,17 @@ class SupervisionService : Service() {
         private const val TICK_MS = 3_000L
         private const val COMMANDS_EVERY = 5L     // ~15 s
         private const val SYNC_EVERY = 100L       // ~5 min
-        const val EXTRA_FROM_BOOT = "from_boot"
+        const val EXTRA_ORIGIN = "origin"
+
+        /**
+         * L'app est-elle à l'écran (activité au premier plan) ? Condition d'Android
+         * pour ajouter le type `location` sans la position « toujours autorisée ».
+         */
+        fun appOnScreen(context: Context): Boolean = runCatching {
+            val info = ActivityManager.RunningAppProcessInfo()
+            ActivityManager.getMyMemoryState(info)
+            info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        }.getOrDefault(false)
 
         /**
          * Service au premier plan dans ce processus (vrai après un startForeground
@@ -352,18 +405,21 @@ class SupervisionService : Service() {
             runCatching { context.stopService(Intent(context, SupervisionService::class.java)) }
         }
 
-        fun start(context: Context, fromBoot: Boolean = false) {
+        /**
+         * Demande le démarrage. Retourne false si Android le refuse tout de suite
+         * (API 31+ : démarrage en arrière-plan sans exemption) — l'appelant décide
+         * alors quoi dire à l'enfant et au parent (SupervisionWatchdog).
+         */
+        fun start(context: Context, origin: FgsPolicy.Origin = FgsPolicy.Origin.APP): Boolean {
             val intent = Intent(context, SupervisionService::class.java)
-                .putExtra(EXTRA_FROM_BOOT, fromBoot)
-            // Le démarrage lui-même peut être refusé depuis certains états (boot
-            // Android 15) → runCatching pour ne pas faire tomber l'appelant.
-            runCatching {
+                .putExtra(EXTRA_ORIGIN, origin.wire)
+            return runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {
                     context.startService(intent)
                 }
-            }
+            }.isSuccess
         }
     }
 }

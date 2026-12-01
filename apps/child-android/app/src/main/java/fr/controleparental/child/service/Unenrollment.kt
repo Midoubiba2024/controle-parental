@@ -13,6 +13,7 @@ import fr.controleparental.child.data.AppInventoryCollector
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.ReinforcedEnforcer
+import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.filter.FilterCache
 import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.location.GeofenceManager
@@ -38,7 +39,8 @@ import kotlinx.coroutines.sync.withLock
  * dans le même commit que l'effacement) au démarrage de l'appli et au boot si le
  * processus a été tué en cours de route.
  *
- * Hors périmètre (point ouvert) : le statut device owner lui-même n'est pas retiré.
+ * Statut « propriétaire de l'appareil » (LOT 13d) : rendu quand le PARENT retire
+ * l'appareil (étape 6) ; conservé après une simple perte de session.
  */
 object Unenrollment {
 
@@ -103,10 +105,23 @@ object Unenrollment {
         runCatching { SafetyCache(context).clear() }
         // 4 bis. Plus aucune collecte planifiée (périodique et ponctuelle).
         runCatching { MetricsWorker.cancel(context) }
+        // 4 ter. Surveillance du service, notification « supervision arrêtée » et
+        //        sonnerie en cours (LOT 13d) : rien ne survit au désenrôlement.
+        runCatching { SupervisionWatchdog.cancel(context) }
+        runCatching { RingController.stop(context) }
         // 5. Information visible, puis arrêt de la supervision (overlay masqué à l'arrêt).
         val shown = reason ?: SupervisionStore.unenrolled.value
         if (shown != null) runCatching { notifyUnenrolled(context, shown) }
         runCatching { SupervisionService.stop(context) }
+
+        // 6. LOT 13d — appareil RETIRÉ PAR LE PARENT : l'app rend aussi le statut
+        //    « propriétaire de l'appareil » et l'administrateur. Sinon elle resterait
+        //    impossible à désinstaller sans réinitialisation d'usine alors qu'elle ne
+        //    supervise plus rien. Session perdue : statuts conservés (un nouvel
+        //    appairage est attendu ; toutes les restrictions sont déjà levées).
+        if (shown == SupervisionStore.UnenrollReason.DEVICE_REVOKED) {
+            runCatching { ReinforcedEnforcer(context).relinquishDeviceControl() }
+        }
 
         store.teardownPending = false
     }

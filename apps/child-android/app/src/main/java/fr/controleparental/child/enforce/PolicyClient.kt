@@ -17,7 +17,6 @@ class PolicyClient(private val store: SupervisionStore) {
 
     private val client = SupabaseClient(store)
 
-    data class CommandRow(val id: String, val type: String, val payload: JSONObject)
     data class MessageRow(val id: String, val body: String, val createdAt: String)
 
     /** Règles lues du serveur : JSON normalisé (pour le cache) + jeu de règles. */
@@ -80,29 +79,53 @@ class PolicyClient(private val store: SupervisionStore) {
         return FetchedRules(combined.toString(), parseRuleSet(combined))
     }
 
-    /** Commandes en attente pour cet appareil (pause/verrouillage/sonner/message). */
-    suspend fun pendingCommands(): List<CommandRow> {
-        val e = store.load() ?: return emptyList()
-        val res = client.get("commands",
-            "device_id=eq.${e.deviceId}&status=eq.pending&select=id,type,payload&order=created_at.asc")
-        val arr = rows(res) ?: return emptyList()
-        val out = mutableListOf<CommandRow>()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            out += CommandRow(
-                id = o.optString("id"),
-                type = o.optString("type"),
-                payload = o.optJSONObject("payload") ?: JSONObject(),
-            )
+    /** Commandes relevées + instant de la relève (temps écoulé depuis le démarrage). */
+    class Pulled(val commands: List<CommandPolicy.Command>, val fetchedElapsedMs: Long, val legacy: Boolean)
+
+    /**
+     * LOT 13d — Relève des commandes de CET appareil par la RPC `commands_pull` :
+     * le serveur marque « expiré » ce qui est échu, « reçu » ce qui est en attente,
+     * et renvoie le temps restant de chaque commande (l'horloge du téléphone ne
+     * compte pas). null = relève impossible (réseau, session) : rien n'est traité.
+     *
+     * Repli si la RPC n'existe pas encore sur le serveur (404, migration 0035 non
+     * appliquée) : lecture directe des commandes en attente, date limite vérifiée
+     * avec l'horloge du téléphone.
+     */
+    suspend fun pullCommands(nowElapsedMs: Long, nowWallMs: Long = System.currentTimeMillis()): Pulled? {
+        val e = store.load() ?: return null
+        when (val res = client.rpc("commands_pull", JSONObject().put("p_device", e.deviceId))) {
+            is SupabaseClient.GetResult.Ok -> return Pulled(CommandPolicy.parsePull(res.body), nowElapsedMs, legacy = false)
+            is SupabaseClient.GetResult.Error -> if (res.code != "http_404") return null
         }
-        return out
+        val legacy = client.get(
+            "commands",
+            "device_id=eq.${e.deviceId}&status=in.(pending,delivered)&select=id,type,payload,expires_at&order=created_at.asc",
+        )
+        return when (legacy) {
+            is SupabaseClient.GetResult.Ok -> Pulled(CommandPolicy.parseLegacy(legacy.body, nowWallMs), nowElapsedMs, legacy = true)
+            is SupabaseClient.GetResult.Error -> null
+        }
     }
 
-    /** Accuse réception / clôture une commande (status = delivered|acked). */
-    suspend fun ackCommand(id: String, status: String): Boolean {
-        val patch = JSONObject().put("status", status)
-        if (status == "delivered") patch.put("delivered_at", nowIso())
-        if (status == "acked") patch.put("acked_at", nowIso())
+    /**
+     * Compte rendu d'une commande : exécutée / échec / expirée + code de résultat
+     * (ce qui s'est réellement passé). Le garde-fou serveur n'accepte que ces
+     * transitions, et seulement pour les commandes de cet appareil.
+     * [legacy] (ou un 400 d'un serveur sans la migration 0034) : ancien accusé
+     * « acked » seul.
+     */
+    suspend fun reportCommand(id: String, outcome: CommandPolicy.Outcome, legacy: Boolean = false): Boolean {
+        if (!legacy) {
+            val patch = JSONObject().put("status", outcome.status).put("result_code", outcome.code)
+            if (outcome.status == CommandPolicy.STATUS_ACKED) patch.put("acked_at", nowIso())
+            when (val res = client.patch("commands", "id=eq.$id", patch)) {
+                is SupabaseClient.Result.Ok -> return true
+                is SupabaseClient.Result.Error -> if (res.code != "http_400") return false
+            }
+        }
+        val status = CommandPolicy.legacyStatus(outcome) ?: return true
+        val patch = JSONObject().put("status", status).put("acked_at", nowIso())
         return client.patch("commands", "id=eq.$id", patch) is SupabaseClient.Result.Ok
     }
 
