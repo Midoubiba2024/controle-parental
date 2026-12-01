@@ -199,8 +199,8 @@ class LocationRepository(private val store: SupervisionStore) {
         val body = (res as? SupabaseClient.GetResult.Ok)?.body ?: return SosDelivery.Read.Error
         val arr = try { JSONArray(body) } catch (_: Exception) { return SosDelivery.Read.Error }
         val row = arr.optJSONObject(0) ?: return SosDelivery.Read.Absent
-        // can_notify inconnu : on ne prétend pas qu'aucun parent n'est joignable.
-        return SosDelivery.parse(row.put("can_notify", true).toString())
+        // can_notify absent : inconnu (ni « envoi en cours », ni « aucun appareil »).
+        return SosDelivery.parse(row.toString())
     }
 
     /**
@@ -209,7 +209,9 @@ class LocationRepository(private val store: SupervisionStore) {
      */
     suspend fun sosAckShown(id: String): Boolean {
         val res = client.rpc("sos_ack_shown", JSONObject().put("p_sos", id))
-        return res is SupabaseClient.GetResult.Ok
+        // Serveur pas encore à jour (RPC absente) : rien à signaler, inutile de réessayer.
+        return res is SupabaseClient.GetResult.Ok ||
+            (res is SupabaseClient.GetResult.Error && res.code == "http_404")
     }
 
     /** L'enfant clôt son propre SOS (status → resolved). */

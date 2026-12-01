@@ -51,8 +51,11 @@ class LocationCoordinator(context: Context) {
     // Épisode SOS actif côté serveur (id) ; null si aucun. Diffusé seulement s'il
     // est le SOS local (SosWindow).
     private var sosId: String? = null
-    // Dernière étape déjà notifiée à l'enfant, par SOS (mémoire du processus).
-    private val sosNotified = HashMap<String, SosDelivery.Stage>()
+    // LOT 14 — suivi de l'ÉTAT (lecture seule) des SOS locaux hors fenêtre de
+    // diffusion, jusqu'à SosDelivery.FOLLOW_MAX_MS : SOS clos, trop ancien ou
+    // inconnu du serveur → plus suivi (mémoire du processus).
+    private val followDone = HashSet<String>()
+    private var lastFollowPollMs = 0L
 
     /** Rafraîchit le réglage de partage + ré-enregistre les geofences si besoin. */
     suspend fun onSync() {
@@ -72,7 +75,8 @@ class LocationCoordinator(context: Context) {
     /** Appelé à chaque tick de la boucle (~3 s). Gère SOS live + relevé périodique. */
     suspend fun onTick() {
         val now = System.currentTimeMillis()
-        handleSos(now)
+        // Cadences du SOS en temps ÉCOULÉ : un recul de l'horloge murale ne les fige pas.
+        handleSos(BootClock.elapsedMs())
         handlePeriodic(now)
     }
 
@@ -90,7 +94,8 @@ class LocationCoordinator(context: Context) {
         )
         val current = store.localSos?.takeIf { inWindow(it) }
         val previous = store.localSosPrevious?.takeIf { inWindow(it) && it.id != current?.id }
-        if (current == null && previous == null) { sosId = null; sosNotified.clear(); return }
+        followOutsideWindow(now, setOfNotNull(current?.id, previous?.id))
+        if (current == null && previous == null) { sosId = null; return }
         // État de CES SOS (clos ? jamais créé ?), à cadence modérée. Erreur réseau :
         // on garde le choix courant ; ligne courante absente : relais du précédent (V2).
         if (now - lastSosPollMs >= SOS_POLL_MS) {
@@ -117,22 +122,49 @@ class LocationCoordinator(context: Context) {
         runCatching { repo.sosDeliveryState(id) }.getOrDefault(SosDelivery.Read.Error)
 
     /**
+     * Suivi de l'état des SOS locaux HORS de la fenêtre de diffusion (au-delà de
+     * 15 min, ou après un redémarrage) : un parent qui répond tard atteint encore
+     * l'enfant. Lecture seule de SON SOS (aucune collecte, aucune position).
+     * [inWindow] : SOS déjà lus par la boucle de diffusion.
+     */
+    private suspend fun followOutsideWindow(now: Long, inWindow: Set<String>) {
+        if (now - lastFollowPollMs < SOS_POLL_MS) return
+        val ids = listOfNotNull(store.localSos?.id, store.localSosPrevious?.id)
+            .distinct().filter { it !in inWindow && it !in followDone }
+        if (ids.isEmpty()) return
+        lastFollowPollMs = now
+        for (id in ids) {
+            when (val r = readSos(id)) {
+                is SosDelivery.Read.Ok -> {
+                    notifySosProgress(id, r.snapshot)
+                    if (!SosDelivery.followable(r.snapshot)) followDone += id
+                }
+                SosDelivery.Read.Absent -> followDone += id
+                SosDelivery.Read.Error -> Unit             // réessayé au prochain passage
+            }
+        }
+    }
+
+    /**
      * Notification visible pour l'enfant quand ses parents ont VU son SOS, puis
-     * quand ils ont répondu « Aide en route » — une fois par étape et par SOS.
-     * « Aide en route » déjà affichée par l'écran (ack_shown) : rien à refaire.
-     * L'affichage n'est signalé au serveur que s'il a réellement eu lieu.
+     * quand ils ont répondu « Aide en route » — une fois par étape et par SOS, sauf
+     * si l'écran l'a déjà montré au premier plan ([SosNotifier.alreadyShown]).
+     * « Aide en route » est signalée au serveur seulement après un affichage réel
+     * (écran au premier plan ou notification), et ce signal est réessayé tant que
+     * le serveur ne l'a pas enregistré.
      */
     private suspend fun notifySosProgress(id: String, snapshot: SosDelivery.Snapshot) {
         val stage = SosDelivery.stage(snapshot)
         if (stage != SosDelivery.Stage.SEEN && stage != SosDelivery.Stage.HELP_COMING) return
+        // Déjà confirmé au serveur lors d'un affichage réel (processus précédent) : rien à refaire.
         if (stage == SosDelivery.Stage.HELP_COMING && snapshot.ackShown) {
-            sosNotified[id] = stage
+            SosNotifier.markShown(id, stage)
             return
         }
-        val already = sosNotified[id]
-        if (already != null && already >= stage) return
-        if (!SosNotifier.show(appContext, stage)) return        // réessayé au prochain passage
-        sosNotified[id] = stage
+        if (!SosNotifier.alreadyShown(id, stage)) {
+            if (!SosNotifier.show(appContext, stage)) return    // réessayé au prochain passage
+            SosNotifier.markShown(id, stage)
+        }
         if (stage == SosDelivery.Stage.HELP_COMING) runCatching { repo.sosAckShown(id) }
     }
 

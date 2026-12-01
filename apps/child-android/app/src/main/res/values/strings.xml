@@ -92,14 +92,15 @@
     <string name="sos_button">"🆘  Envoyer un SOS"</string>
     <string name="sos_sending">Envoi…</string>
     <!-- LOT 14 — état VRAI du SOS : chaque phrase correspond à un fait confirmé par le serveur. Ne jamais promettre plus. -->
+    <string name="sos_stage_checking">On vérifie que ton SOS est bien arrivé…</string>
     <string name="sos_stage_recorded">SOS enregistré.</string>
     <string name="sos_stage_recorded_sending">SOS enregistré. Envoi de l\'alerte à tes parents…</string>
-    <string name="sos_stage_notified">SOS enregistré. L\'alerte est partie sur le téléphone de tes parents. On ne sait pas encore s\'ils l\'ont vue.</string>
+    <string name="sos_stage_notified">SOS enregistré. L\'alerte est partie vers tes parents. On ne sait pas encore s\'ils l\'ont vue.</string>
     <string name="sos_stage_seen">Tes parents ont vu ton SOS.</string>
     <string name="sos_stage_help">Aide en route. Tes parents ont vu ton SOS et t\'ont répondu « Aide en route ».</string>
     <string name="sos_stage_resolved">Ce SOS est terminé.</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
-    <string name="sos_advice_call">Tes parents n\'ont pas encore vu ton SOS. Appelle tout de suite un proche, ou le %1$s si tu es en danger.</string>
+    <string name="sos_advice_call">Tes parents n\'ont pas encore confirmé avoir vu ton SOS. Appelle tout de suite un proche, ou le %1$s si tu es en danger.</string>
     <string name="sos_advice_no_device">Le téléphone de tes parents ne peut pas recevoir l\'alerte pour l\'instant. Appelle tout de suite un proche, ou le %1$s si tu es en danger.</string>
     <string name="sos_call_emergency">Appeler le %1$s</string>
     <string name="sos_call_someone">Appeler quelqu\'un</string>

@@ -1,6 +1,7 @@
 package fr.controleparental.child.location
 
 import org.json.JSONObject
+import java.time.OffsetDateTime
 
 /**
  * LOT 14 — État VRAI d'un SOS, tel que le serveur le connaît (RPC
@@ -23,8 +24,22 @@ object SosDelivery {
     /** État illisible (réseau) depuis ce délai : conseiller d'appeler. */
     const val ADVISE_UNREADABLE_AFTER_MS = 45_000L
 
-    /** Étapes, de la moins à la plus avancée (l'ordre de déclaration compte). */
-    enum class Stage { RECORDED, NOTIFIED, SEEN, HELP_COMING, RESOLVED }
+    /** SOS inconnu du serveur ce délai après l'appui : l'envoi a échoué. */
+    const val ABSENT_MEANS_FAILED_AFTER_MS = 15_000L
+
+    /**
+     * Suivi de l'état (lecture seule de SON SOS, aucune collecte) jusqu'à ce délai —
+     * au-delà de la fenêtre de diffusion de position (15 min) : un parent qui répond
+     * « Aide en route » à la 20e minute doit encore atteindre l'enfant. Même durée
+     * que la file d'envoi du SOS côté serveur (0041 : 2 h).
+     */
+    const val FOLLOW_MAX_MS = 2 * 60 * 60_000L
+
+    /**
+     * Étapes, de la moins à la plus avancée (l'ordre de déclaration compte).
+     * UNCONFIRMED : aucune lecture réussie — on ne dit PAS « enregistré ».
+     */
+    enum class Stage { UNCONFIRMED, RECORDED, NOTIFIED, SEEN, HELP_COMING, RESOLVED }
 
     /** Pourquoi on conseille d'appeler (choix du texte). */
     enum class Advice { NONE, NOT_CONFIRMED, NO_PARENT_DEVICE }
@@ -36,8 +51,11 @@ object SosDelivery {
         val seen: Boolean,           // seen_at : un parent a eu le SOS sous les yeux
         val acked: Boolean,          // acked_at : un parent a appuyé sur « Aide en route »
         val ended: Boolean,          // ended_at : épisode clos
-        val canNotify: Boolean,      // au moins un appareil de parent peut recevoir l'alerte
+        /** Au moins un appareil de parent peut recevoir l'alerte ; null = inconnu (serveur ancien). */
+        val canNotify: Boolean?,
         val ackShown: Boolean = false, // l'appli a déjà signalé l'affichage de « Aide en route »
+        /** Âge du SOS selon l'horloge du SERVEUR (server_time - started_at) ; null = inconnu. */
+        val ageMs: Long? = null,
     )
 
     /** Résultat d'une lecture. */
@@ -53,6 +71,10 @@ object SosDelivery {
         val adviseCall: Boolean get() = advice != Advice.NONE
     }
 
+    /** Le suivi de ce SOS doit-il continuer ? (pas clos, et dans les [FOLLOW_MAX_MS]). */
+    fun followable(s: Snapshot): Boolean =
+        stage(s) != Stage.RESOLVED && (s.ageMs == null || s.ageMs <= FOLLOW_MAX_MS)
+
     /** Étape la plus avancée attestée par [s]. Clos > aide en route > vu > envoyé > enregistré. */
     fun stage(s: Snapshot): Stage = when {
         s.ended || s.status == "resolved" -> Stage.RESOLVED
@@ -65,22 +87,30 @@ object SosDelivery {
     /**
      * Ce qu'il faut afficher.
      * @param last dernier instantané lu avec succès (null : aucune lecture réussie) ;
-     * @param elapsedMs temps écoulé depuis l'appui sur le bouton SOS ;
+     * @param elapsedMs temps écoulé depuis l'appui sur le bouton SOS, en temps
+     *   monotone (null : inconnu, par ex. après un redémarrage) — l'âge donné par
+     *   le serveur est pris en compte s'il est plus grand ;
      * @param unreadableForMs depuis combien de temps l'état est illisible (null :
-     *   la dernière lecture a réussi).
+     *   la dernière lecture a réussi) ;
+     * @param previous vue précédente : un conseil d'appel déjà affiché RESTE affiché
+     *   tant qu'aucun parent n'a vu le SOS (pas de boutons qui disparaissent pendant
+     *   que l'enfant vise ; l'acceptation par un service de push ne prouve rien).
      */
-    fun view(last: Snapshot?, elapsedMs: Long, unreadableForMs: Long?): View {
-        val stage = last?.let(::stage) ?: Stage.RECORDED
+    fun view(last: Snapshot?, elapsedMs: Long?, unreadableForMs: Long?, previous: View? = null): View {
+        val stage = last?.let(::stage) ?: Stage.UNCONFIRMED
         // Un parent a vu ou répondu, ou l'épisode est clos : plus de conseil d'appel.
         if (stage == Stage.SEEN || stage == Stage.HELP_COMING || stage == Stage.RESOLVED) {
             return View(stage, Advice.NONE)
         }
+        val elapsed = maxOf(elapsedMs ?: 0L, last?.ageMs ?: 0L)
+        val waiting = stage == Stage.UNCONFIRMED || stage == Stage.RECORDED
         val advice = when {
             // Aucun appareil de parent abonné : l'alerte ne peut pas sonner chez eux.
-            last != null && !last.canNotify && stage == Stage.RECORDED -> Advice.NO_PARENT_DEVICE
-            stage == Stage.RECORDED && elapsedMs >= ADVISE_UNSENT_AFTER_MS -> Advice.NOT_CONFIRMED
-            stage == Stage.NOTIFIED && elapsedMs >= ADVISE_UNSEEN_AFTER_MS -> Advice.NOT_CONFIRMED
+            last?.canNotify == false && stage == Stage.RECORDED -> Advice.NO_PARENT_DEVICE
+            waiting && elapsed >= ADVISE_UNSENT_AFTER_MS -> Advice.NOT_CONFIRMED
+            stage == Stage.NOTIFIED && elapsed >= ADVISE_UNSEEN_AFTER_MS -> Advice.NOT_CONFIRMED
             unreadableForMs != null && unreadableForMs >= ADVISE_UNREADABLE_AFTER_MS -> Advice.NOT_CONFIRMED
+            previous != null && previous.adviseCall -> previous.advice
             else -> Advice.NONE
         }
         return View(stage, advice)
@@ -109,6 +139,10 @@ object SosDelivery {
         val status = o.optString("status")
         if (status !in setOf("active", "acked", "resolved")) return Read.Error
         fun set(key: String) = o.has(key) && !o.isNull(key)
+        fun instantMs(key: String): Long? = if (!set(key)) null else
+            runCatching { OffsetDateTime.parse(o.getString(key)).toInstant().toEpochMilli() }.getOrNull()
+        val started = instantMs("started_at")
+        val serverNow = instantMs("server_time")
         return Read.Ok(
             Snapshot(
                 status = status,
@@ -116,8 +150,9 @@ object SosDelivery {
                 seen = set("seen_at"),
                 acked = set("acked_at"),
                 ended = set("ended_at"),
-                canNotify = o.optBoolean("can_notify", false),
+                canNotify = if (set("can_notify")) o.optBoolean("can_notify") else null,
                 ackShown = set("ack_shown_at"),
+                ageMs = if (started != null && serverNow != null) (serverNow - started).coerceAtLeast(0L) else null,
             ),
         )
     }

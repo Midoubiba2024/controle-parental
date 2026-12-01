@@ -6,6 +6,7 @@ import fr.controleparental.child.location.SosDelivery.Snapshot
 import fr.controleparental.child.location.SosDelivery.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,8 +15,9 @@ class SosDeliveryTest {
 
     private fun snap(
         status: String = "active", notified: Boolean = false, seen: Boolean = false,
-        acked: Boolean = false, ended: Boolean = false, canNotify: Boolean = true, ackShown: Boolean = false,
-    ) = Snapshot(status, notified, seen, acked, ended, canNotify, ackShown)
+        acked: Boolean = false, ended: Boolean = false, canNotify: Boolean? = true, ackShown: Boolean = false,
+        ageMs: Long? = null,
+    ) = Snapshot(status, notified, seen, acked, ended, canNotify, ackShown, ageMs)
 
     private val unsent = SosDelivery.ADVISE_UNSENT_AFTER_MS
     private val unseen = SosDelivery.ADVISE_UNSEEN_AFTER_MS
@@ -24,7 +26,15 @@ class SosDeliveryTest {
     // --- Étapes ---------------------------------------------------------------
     @Test fun recordedUntilTheServerConfirmsASend() {
         assertEquals(Stage.RECORDED, SosDelivery.stage(snap()))
-        assertEquals(Stage.RECORDED, SosDelivery.view(null, 0, null).stage)
+    }
+
+    @Test fun neverSayRecordedWithoutASuccessfulRead() {
+        // Aucune lecture réussie (envoi en cours, réseau coupé, écran rouvert) : « on vérifie ».
+        assertEquals(Stage.UNCONFIRMED, SosDelivery.view(null, 0, null).stage)
+        assertEquals(Stage.UNCONFIRMED, SosDelivery.view(null, null, null).stage)
+        // Pas encore confirmé au bout du délai : conseil d'appel.
+        assertEquals(Advice.NONE, SosDelivery.view(null, unsent - 1, null).advice)
+        assertEquals(Advice.NOT_CONFIRMED, SosDelivery.view(null, unsent, null).advice)
     }
 
     @Test fun notifiedOnlyWithNotifiedAt() {
@@ -117,7 +127,7 @@ class SosDeliveryTest {
             """{"id":"x","status":"active","started_at":"2026-12-01T10:00:00Z","notified_at":null,"seen_at":null,
                "acked_at":null,"ack_shown_at":null,"ended_at":null,"can_notify":true,"server_time":"2026-12-01T10:00:01Z"}""",
         )
-        assertEquals(Read.Ok(snap()), r)
+        assertEquals(Read.Ok(snap(ageMs = 1_000)), r)
     }
 
     @Test fun parsesEveryServerFact() {
@@ -130,9 +140,49 @@ class SosDeliveryTest {
         assertEquals(Read.Ok(snap(status = "resolved", ended = true, canNotify = false)), closed)
     }
 
-    @Test fun missingCanNotifyIsNotAPromise() {
+    @Test fun missingCanNotifyIsUnknownNotAPromiseNorAnAlarm() {
         val r = SosDelivery.parse("""{"status":"active"}""") as Read.Ok
-        assertFalse(r.snapshot.canNotify)
+        assertNull(r.snapshot.canNotify)
+        // Inconnu (serveur ancien) : ni « envoi en cours », ni « aucun appareil » — le délai décide.
+        assertEquals(Advice.NONE, SosDelivery.view(r.snapshot, 0, null).advice)
+        assertEquals(Advice.NOT_CONFIRMED, SosDelivery.view(r.snapshot, unsent, null).advice)
+    }
+
+    @Test fun serverAgeIsUsedWhenTheLocalClockIsUnknown() {
+        val r = SosDelivery.parse(
+            """{"status":"active","started_at":"2026-12-01T10:00:00.123456+00:00","notified_at":"2026-12-01T10:00:02+00:00",
+               "can_notify":true,"server_time":"2026-12-01T10:03:00.123456+00:00"}""",
+        ) as Read.Ok
+        assertEquals(180_000L, r.snapshot.ageMs)
+        // Après un redémarrage (temps local inconnu) : l'âge serveur déclenche le conseil.
+        assertEquals(Advice.NOT_CONFIRMED, SosDelivery.view(r.snapshot, null, null).advice)
+        // Le plus grand des deux compte.
+        assertEquals(Advice.NOT_CONFIRMED, SosDelivery.view(r.snapshot.copy(ageMs = 1_000), unseen, null).advice)
+        // Horodatage illisible : âge inconnu, jamais une erreur de lecture.
+        val odd = SosDelivery.parse("""{"status":"active","started_at":"hier","server_time":"maintenant"}""") as Read.Ok
+        assertNull(odd.snapshot.ageMs)
+    }
+
+    @Test fun adviceStaysOnceShownUntilAParentHasSeen() {
+        val advised = SosDelivery.view(snap(), unsent, null)
+        assertEquals(Advice.NOT_CONFIRMED, advised.advice)
+        // L'alerte part juste après : le conseil ne disparaît pas pendant que l'enfant vise.
+        val later = SosDelivery.view(snap(notified = true), unsent + 5_000, null, previous = advised)
+        assertEquals(Stage.NOTIFIED, later.stage)
+        assertEquals(Advice.NOT_CONFIRMED, later.advice)
+        // Réseau revenu : toujours affiché.
+        assertEquals(Advice.NOT_CONFIRMED, SosDelivery.view(snap(notified = true), 60_000, null, previous = later).advice)
+        // Un parent a vu : le conseil disparaît.
+        assertEquals(Advice.NONE, SosDelivery.view(snap(notified = true, seen = true), 60_000, null, previous = later).advice)
+    }
+
+    @Test fun followedUpToTwoHoursUnlessClosed() {
+        assertTrue(SosDelivery.followable(snap(ageMs = null)))
+        assertTrue(SosDelivery.followable(snap(ageMs = SosDelivery.FOLLOW_MAX_MS)))
+        assertFalse(SosDelivery.followable(snap(ageMs = SosDelivery.FOLLOW_MAX_MS + 1)))
+        assertFalse(SosDelivery.followable(snap(status = "resolved")))
+        // « Aide en route » à la 20e minute : toujours suivi (au-delà de la diffusion de 15 min).
+        assertTrue(SosDelivery.followable(snap(status = "acked", acked = true, ageMs = 20 * 60_000L)))
     }
 
     @Test fun unknownSosIsAbsentAndGarbageIsAnError() {

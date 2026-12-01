@@ -21,6 +21,21 @@ object SosNotifier {
     private const val NOTIF_ID = 2020
 
     /**
+     * Étape la plus avancée déjà MONTRÉE à l'enfant, par SOS, pour ce processus :
+     * par la carte SOS (écran au premier plan) ou par une notification. Partagé
+     * entre l'écran et la boucle du service (même processus) : pas de seconde
+     * notification pour ce que l'enfant a déjà vu à l'écran.
+     */
+    private val shown = java.util.concurrent.ConcurrentHashMap<String, SosDelivery.Stage>()
+
+    fun alreadyShown(sosId: String, stage: SosDelivery.Stage): Boolean =
+        shown[sosId]?.let { it >= stage } == true
+
+    fun markShown(sosId: String, stage: SosDelivery.Stage) {
+        shown.merge(sosId, stage) { a, b -> if (a >= b) a else b }
+    }
+
+    /**
      * Affiche la notification de l'étape [stage] (SEEN ou HELP_COMING).
      * @return true seulement si elle a RÉELLEMENT pu être affichée (notifications
      *   autorisées, canal non coupé) — l'appelant ne signale « affiché » au
