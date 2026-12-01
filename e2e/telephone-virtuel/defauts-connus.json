@@ -7,14 +7,6 @@
     "Champ facultatif \"api\" : niveaux d'API Android concernés (ex. [35] = Android 15 seulement)."
   ],
   "defauts": {
-    "S03.3": {
-      "lot": "13a",
-      "resume": "L'écran de pause disparaît une dizaine de secondes après l'ouverture de l'appli bloquée."
-    },
-    "S04.1": {
-      "lot": "13a",
-      "resume": "Une limite atteinte PENDANT l'utilisation ne déclenche pas l'écran de pause tant que l'enfant ne change pas d'appli."
-    },
     "S06.6": {
       "lot": "13d",
       "resume": "« Faire sonner » reste muet quand le téléphone est en silencieux."
