@@ -76,7 +76,9 @@ enum class FilterState {
         private const val REASON_OTHER_VPN = "other_vpn"
 
         /**
-         * [running] : tunnel établi. [paused] : le parent a désactivé le filtrage
+         * [running] : tunnel établi. [desired] : le filtrage a été activé sur ce
+         * téléphone (SupervisionStore.filterDesired) ; tunnel arrêté et jamais voulu →
+         * OFF, sans autre détail. [paused] : le parent a désactivé le filtrage
          * (policy.enabled = false). Si [running] : [paused] → PAUSED (prime),
          * [bypass] non nul → BYPASSED, sinon ACTIVE. Sinon : [suspendedForPrivateDns]
          * → SUSPENDED_PRIVATE_DNS, [otherVpn] → OTHER_VPN, sinon OFF.
@@ -87,7 +89,10 @@ enum class FilterState {
             bypass: BypassDetector.Bypass?,
             suspendedForPrivateDns: Boolean,
             otherVpn: Boolean,
+            desired: Boolean,
         ): FilterState = when {
+            // Filtrage jamais voulu sur ce téléphone : rien à signaler (pas « autre VPN »).
+            !running && !desired -> OFF
             running && paused -> PAUSED
             running && bypass != null -> BYPASSED
             running -> ACTIVE
@@ -224,11 +229,16 @@ class RecentBlocks(private val max: Int = 30) {
     companion object {
         /**
          * Ce que l'enfant demande au parent d'autoriser : la RÈGLE du parent qui
-         * bloque (liste noire), sinon le site ([SiteName] : « youtube.com » pour
-         * googlevideo.com).
+         * bloque (liste noire), sinon l'hébergement de contenu public précis
+         * (firebasestorage.googleapis.com…), sinon le site ([SiteName] :
+         * « youtube.com » pour googlevideo.com). Jamais une entrée des essentiels.
          */
         fun requestTarget(host: String, block: DnsFilterEngine.Decision.Block): String =
-            block.rule ?: SiteName.of(host)
+            block.rule
+                // Hébergement de contenu public : la demande porte sur CET hébergement,
+                // jamais sur « googleapis.com » (essentiel : l'ouvrir ouvrirait tout).
+                ?: DomainLists.USER_CONTENT_HOSTING.match(host)
+                ?: SiteName.of(host)
     }
 }
 
@@ -248,4 +258,109 @@ object ReactivationRequest {
         if (iso.isNullOrBlank()) null
         else runCatching { java.time.OffsetDateTime.parse(iso).toInstant() }
             .recoverCatching { java.time.Instant.parse(iso) }.getOrNull()
+}
+
+/**
+ * LOT 13b — Décisions de la veille du filtrage (FilterWatchdog), PURES.
+ *
+ * Règle absolue : ne JAMAIS appeler VpnService.prepare() (ni démarrer notre tunnel)
+ * en arrière-plan quand un autre VPN est actif. Si notre appli a déjà le
+ * consentement, Android remplace alors l'autre VPN sans aucun geste de l'enfant.
+ */
+object WatchdogPolicy {
+
+    /** Essais de relance silencieuse par épisode de suspension « DNS privé ». */
+    const val MAX_SILENT_ATTEMPTS = 2
+
+    enum class Resume {
+        /** Rien à faire (pas suspendu, ou DNS privé strict toujours réglé). */
+        NONE,
+        /** Le filtrage n'est plus voulu : oublier la suspension. */
+        CLEAR,
+        /** Relancer le tunnel sans geste (si le consentement VPN existe encore). */
+        TRY_SILENT,
+        /** Demander à l'enfant de toucher « Réactiver ». */
+        ASK_CHILD,
+        /** Un autre VPN tourne : ne surtout pas le détrôner ; « Réactiver » l'arrêtera, après accord. */
+        ASK_CHILD_OTHER_VPN,
+    }
+
+    fun resume(suspended: Boolean, filterDesired: Boolean, bypass: BypassDetector.Bypass?, otherVpn: Boolean, attempts: Int): Resume = when {
+        !suspended -> Resume.NONE
+        !filterDesired -> Resume.CLEAR
+        otherVpn -> Resume.ASK_CHILD_OTHER_VPN
+        bypass != null -> Resume.NONE
+        attempts < MAX_SILENT_ATTEMPTS -> Resume.TRY_SILENT
+        else -> Resume.ASK_CHILD
+    }
+
+    /** Vrai seulement quand une relance sans geste est permise (jamais avec un autre VPN actif). */
+    fun canResumeSilently(suspended: Boolean, filterDesired: Boolean, bypass: BypassDetector.Bypass?, otherVpn: Boolean, attempts: Int): Boolean =
+        resume(suspended, filterDesired, bypass, otherVpn, attempts) == Resume.TRY_SILENT
+
+    enum class Reactivation {
+        NONE,
+        /** Notification déjà affichée, accusé perdu : le renvoyer seul. */
+        RETRY_ACK,
+        /** Les alertes ne peuvent pas s'afficher : ni notification ni accusé. */
+        CANNOT_ALERT,
+        /** Afficher « Réactiver », puis accuser réception si Android l'a affichée. */
+        SHOW,
+    }
+
+    /** Que faire d'une demande de réactivation du parent ([requestedAt], horloge du serveur) ? */
+    fun reactivation(
+        requestedAt: String?, lastHandled: String?, ackPending: String?,
+        running: Boolean, paused: Boolean, canAlert: Boolean,
+    ): Reactivation = when {
+        requestedAt == null -> Reactivation.NONE
+        ackPending == requestedAt -> Reactivation.RETRY_ACK
+        !ReactivationRequest.isNew(requestedAt, lastHandled) -> Reactivation.NONE
+        running || paused -> Reactivation.NONE
+        !canAlert -> Reactivation.CANNOT_ALERT
+        else -> Reactivation.SHOW
+    }
+}
+
+/** Compteur d'essais de relance silencieuse, remis à zéro dès que le tunnel tourne (nouvel épisode). */
+class ResumeAttempts {
+    @Volatile var count = 0
+        private set
+    fun recordAttempt() { count++ }
+    fun onTunnelRunning() { count = 0 }
+}
+
+/** Demandes d'accès à un site (C6). */
+object BrowseRequestPolicy {
+    /**
+     * Demandes « browse » en attente au plus par enfant. DOIT rester égal à la
+     * constante de la migration 0038 (app.requests_browse_guard), qui refuse au-delà
+     * (HTTP 429) : l'écran le dit à l'enfant avant même d'essayer.
+     */
+    const val MAX_PENDING = 20
+
+    /** [statuses] : statut le plus récent par site (FilterClient.browseRequestStatuses). */
+    fun capReached(statuses: Map<String, String>): Boolean = statuses.values.count { it == "pending" } >= MAX_PENDING
+
+    /** Résultat d'une demande d'accès, pour dire à l'enfant ce qui s'est vraiment passé. */
+    enum class Result {
+        /** Demande enregistrée. */
+        SENT,
+        /** Refusée par le serveur : demandes désactivées par le parent (HTTP 403). */
+        FORBIDDEN,
+        /** Trop de demandes en attente (HTTP 429, plafond de la migration 0038). */
+        TOO_MANY,
+        /** Refusée comme invalide (HTTP 400 : nom de site refusé). */
+        REJECTED,
+        /** Pas de réseau, serveur injoignable ou autre panne : réessayer plus tard. */
+        NETWORK,
+    }
+
+    /** Code d'erreur de SupabaseClient (« http_403 »…) → résultat montré à l'enfant. */
+    fun resultOf(errorCode: String): Result = when (errorCode) {
+        "http_403" -> Result.FORBIDDEN
+        "http_429" -> Result.TOO_MANY
+        "http_400" -> Result.REJECTED
+        else -> Result.NETWORK
+    }
 }

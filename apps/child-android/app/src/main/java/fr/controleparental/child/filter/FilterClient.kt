@@ -133,11 +133,11 @@ class FilterClient(private val store: SupervisionStore) {
     }
 
     /**
-     * L'enfant demande l'accès à un site bloqué (C6). L'appelant vérifie que le
-     * parent a autorisé les demandes (filter_policy.ask_to_browse).
+     * L'enfant demande l'accès à un site bloqué (C6). Le serveur (0038) refuse si le
+     * parent n'a pas autorisé les demandes, au-delà du plafond, ou pour un nom invalide.
      */
-    suspend fun createBrowseRequest(domain: String, note: String?): Boolean {
-        val e = store.load() ?: return false
+    suspend fun createBrowseRequest(domain: String, note: String?): BrowseRequestPolicy.Result {
+        val e = store.load() ?: return BrowseRequestPolicy.Result.NETWORK
         val row = JSONObject()
             .put("family_id", e.familyId)
             .put("child_id", e.childId)
@@ -145,7 +145,10 @@ class FilterClient(private val store: SupervisionStore) {
             .put("kind", "browse")
             .put("payload", JSONObject().put("domain", domain))
         if (note != null) row.put("child_note", note)
-        return client.upsert("requests", JSONArray().put(row)) is SupabaseClient.Result.Ok
+        return when (val res = client.upsert("requests", JSONArray().put(row))) {
+            is SupabaseClient.Result.Ok -> BrowseRequestPolicy.Result.SENT
+            is SupabaseClient.Result.Error -> BrowseRequestPolicy.resultOf(res.code)
+        }
     }
 
     /** Événement de domaine à journaliser (métadonnée). */

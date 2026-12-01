@@ -37,8 +37,21 @@ class FilterLogicTest {
 
     private fun state(
         running: Boolean = true, paused: Boolean = false, bypass: BypassDetector.Bypass? = null,
-        suspended: Boolean = false, otherVpn: Boolean = false,
-    ) = FilterState.of(running = running, paused = paused, bypass = bypass, suspendedForPrivateDns = suspended, otherVpn = otherVpn)
+        suspended: Boolean = false, otherVpn: Boolean = false, desired: Boolean = true,
+    ) = FilterState.of(
+        running = running, paused = paused, bypass = bypass,
+        suspendedForPrivateDns = suspended, otherVpn = otherVpn, desired = desired,
+    )
+
+    @Test
+    fun aFilterThatWasNeverWantedIsJustOffEvenWithAnotherVpn() {
+        // U3. AVANT : « autre VPN » remonté au parent (pastille rouge) alors que le
+        // filtrage n'avait jamais été activé sur ce téléphone.
+        assertEquals(FilterState.OFF, state(running = false, otherVpn = true, desired = false))
+        assertEquals(FilterState.OFF, state(running = false, suspended = true, desired = false))
+        assertEquals(FilterState.OTHER_VPN, state(running = false, otherVpn = true, desired = true))
+        assertEquals("un tunnel qui tourne reste décrit tel quel", FilterState.ACTIVE, state(running = true, desired = false))
+    }
 
     @Test
     fun filterStateCombinesTunnelAndBypass() {
@@ -207,6 +220,41 @@ class FilterLogicTest {
         assertEquals("exemple.fr", RecentBlocks.requestTarget("www.exemple.fr", block(BlockReason.BLACKLIST, rule = "exemple.fr")))
         assertEquals("pub.exemple.fr", RecentBlocks.requestTarget("a.pub.exemple.fr", block(BlockReason.BLACKLIST, rule = "pub.exemple.fr")))
         assertEquals("exemple.fr", RecentBlocks.requestTarget("a.pub.exemple.fr", notListed))
+    }
+
+    @Test
+    fun aRequestForPublicContentHostingNamesThatHostNotTheWholeProvider() {
+        // U5. AVANT : la demande portait sur « googleapis.com » / « googleusercontent.com » :
+        // l'accepter aurait ouvert tous les services Google, essentiels compris.
+        val wl = block(BlockReason.WHITELIST_ONLY)
+        assertEquals("firebasestorage.googleapis.com", RecentBlocks.requestTarget("firebasestorage.googleapis.com", wl))
+        assertEquals("storage.googleapis.com", RecentBlocks.requestTarget("mon-seau.storage.googleapis.com", wl))
+        assertEquals("script.googleusercontent.com", RecentBlocks.requestTarget("script.googleusercontent.com", wl))
+        assertEquals("la règle du parent prime", "exemple.fr",
+            RecentBlocks.requestTarget("firebasestorage.googleapis.com", block(BlockReason.BLACKLIST, rule = "exemple.fr")))
+    }
+
+    @Test
+    fun aRequestTargetIsNeverAnEssentialEntry() {
+        // Tout hôte que le moteur peut bloquer sans règle du parent (mode « seulement les
+        // sites autorisés » ou catégorie) donne une cible qui n'est pas une entrée des
+        // essentiels ni des inviolables.
+        val engine = DnsFilterEngine(FilterConfig.of(FilterPolicyData.SAFE_DEFAULT.copy(whitelistOnly = true), emptyList()))
+        val hosts = listOf(
+            "firebasestorage.googleapis.com", "storage.googleapis.com", "a.storage.googleapis.com",
+            "commondatastorage.googleapis.com", "script.googleusercontent.com", "maps.google.com", "exemple.fr",
+        )
+        val protected = setOf(
+            "android.com", "gstatic.com", "googleapis.com", "googleusercontent.com", "play.google.com",
+            "gvt1.com", "gvt2.com", "supabase.co", "supabase.com",
+        )
+        for (h in hosts) {
+            val d = engine.decide(h)
+            assertTrue(h, d is Block)
+            val target = RecentBlocks.requestTarget(h, d as Block)
+            assertFalse("$h → $target", target in protected)
+            assertFalse("$h → $target", DomainLists.ESSENTIAL.matches(target) && !DomainLists.USER_CONTENT_HOSTING.matches(target))
+        }
     }
 
     @Test

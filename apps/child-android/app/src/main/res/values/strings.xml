@@ -43,6 +43,7 @@
     <string name="filter_paused_text">Tes parents ont mis le filtrage en pause : aucun site n\'est bloqué pour le moment.</string>
     <string name="filter_suspended_title">Filtrage suspendu : DNS privé</string>
     <string name="filter_suspended_text">Le réglage « DNS privé » de ton téléphone ne marche pas avec le filtrage : en le gardant, Internet ne fonctionnerait plus. Le filtrage est donc suspendu : aucun site n\'est filtré en ce moment, et tes parents le voient. Pour le rétablir : Réglages &gt; Réseau et Internet &gt; DNS privé, puis choisis « Automatique » ou « Désactivé ». Le filtrage repart alors (Android peut te demander de toucher « Réactiver »).</string>
+    <string name="filter_other_vpn_notice">Un autre VPN tourne sur ce téléphone : « Réactiver » l\'arrêtera, après ton accord.</string>
     <string name="filter_bypassed_host">DNS privé réglé sur : %1$s</string>
     <string name="filter_bypassed_open_settings">Ouvrir les réglages réseau</string>
     <string name="filter_blocked_channel">Sites bloqués</string>
@@ -79,7 +80,7 @@
     <string name="filter_see_blocked">Le nom des sites bloqués et l\'heure.</string>
     <string name="filter_see_search">Quand un moteur de recherche est utilisé (Google, Bing…) et l\'heure. Jamais ce que tu cherches.</string>
     <string name="filter_see_youtube">Quand YouTube est utilisé (site ou appli) et l\'heure. Jamais les vidéos que tu regardes.</string>
-    <string name="filter_see_state">Si le filtrage est actif, en pause, coupé ou contourné, et depuis quand.</string>
+    <string name="filter_see_state">Si le filtrage est actif, en pause, coupé ou contourné, et depuis quand, et si les alertes du filtrage peuvent s\'afficher sur ce téléphone (jamais le contenu de tes notifications).</string>
     <string name="filter_see_never">Jamais les pages, ni ce que tu écris.</string>
     <string name="filter_blocked_list_title">Sites bloqués récemment</string>
     <string name="filter_blocked_list_empty">Aucun site bloqué récemment.</string>
@@ -91,6 +92,8 @@
     <string name="filter_request_approved_still_blocked">Demande acceptée, mais une autre règle de tes parents bloque encore ce site. Parles-en avec eux.</string>
     <string name="filter_request_denied">Demande refusée par tes parents.</string>
     <string name="filter_request_failed">La demande n\'est pas partie. Vérifie la connexion et réessaie.</string>
+    <string name="filter_request_too_many">Tu as déjà 20 demandes en attente : attends la réponse de tes parents avant d\'en envoyer d\'autres, ou parle-leur-en.</string>
+    <string name="filter_request_rejected">Ce nom de site n\'a pas pu être envoyé tel quel. Parle-en directement à tes parents.</string>
     <string name="filter_block_reason_blacklist">Bloqué par tes parents</string>
     <string name="filter_block_reason_whitelist">Pas dans la liste des sites autorisés</string>
     <string name="filter_block_reason_category">Type de site bloqué : %1$s</string>

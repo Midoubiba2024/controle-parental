@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.controleparental.child.R
 import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.filter.BrowseRequestPolicy
 import fr.controleparental.child.filter.DnsFilterEngine
 import fr.controleparental.child.filter.FilterCache
 import fr.controleparental.child.filter.FilterClient
@@ -78,9 +79,10 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     var probedBypass by remember { mutableStateOf(runCatching { PrivateDnsProbe.detect(context) }.getOrNull()) }
     var suspended by remember { mutableStateOf(runCatching { cache.suspendedPrivateDns }.getOrDefault(false)) }
     var otherVpn by remember { mutableStateOf(false) }
+    var desired by remember { mutableStateOf(runCatching { store.filterDesired }.getOrDefault(false)) }
     val blocksVersion by FilterRuntime.blocksVersion.collectAsState()
     var statuses by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var requestError by remember { mutableStateOf(false) }
+    var requestError by remember { mutableStateOf<BrowseRequestPolicy.Result?>(null) }
 
     // L'état affiché suit l'état RÉEL du tunnel (relu toutes les 2 s tant que l'écran est ouvert).
     LaunchedEffect(Unit) {
@@ -92,7 +94,9 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
             running = LocalDnsVpnService.isRunning
             probedBypass = runCatching { PrivateDnsProbe.detect(context) }.getOrNull()
             suspended = runCatching { cache.suspendedPrivateDns }.getOrDefault(false)
-            otherVpn = !running && PrivateDnsProbe.otherVpnActive(context)
+            desired = runCatching { store.filterDesired }.getOrDefault(false)
+            // Un autre VPN n'est cherché que si le filtrage est voulu (sinon rien à dire).
+            otherVpn = !running && desired && PrivateDnsProbe.otherVpnActive(context)
             delay(2_000)
         }
     }
@@ -119,7 +123,10 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     val policy = config?.policy
     val p = policy ?: FilterPolicyData.SAFE_DEFAULT
     val bypass = liveBypass ?: probedBypass
-    val state = FilterState.of(running, paused = !p.enabled, bypass = bypass, suspendedForPrivateDns = suspended, otherVpn = otherVpn)
+    val state = FilterState.of(
+        running, paused = !p.enabled, bypass = bypass, suspendedForPrivateDns = suspended,
+        otherVpn = otherVpn, desired = desired,
+    )
     // Moteur local (réglages fraîchement synchronisés) : une demande acceptée dont le
     // site reste bloqué par une autre règle ne doit pas être annoncée « ouverte ».
     val localEngine = remember(config) { config?.let { DnsFilterEngine(it) } }
@@ -252,10 +259,17 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                         Text(stringResource(R.string.filter_blocked_list_empty), style = MaterialTheme.typography.bodySmall)
                     } else {
                         Text(stringResource(R.string.filter_blocked_list_hint), style = MaterialTheme.typography.bodySmall)
-                        if (requestError) {
+                        val capReached = BrowseRequestPolicy.capReached(statuses)
+                        val message = when {
+                            requestError == BrowseRequestPolicy.Result.TOO_MANY || capReached -> R.string.filter_request_too_many
+                            requestError == BrowseRequestPolicy.Result.REJECTED -> R.string.filter_request_rejected
+                            requestError == BrowseRequestPolicy.Result.NETWORK -> R.string.filter_request_failed
+                            else -> null
+                        }
+                        if (message != null) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                stringResource(R.string.filter_request_failed),
+                                stringResource(message),
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -270,11 +284,20 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                                 block = b,
                                 status = statuses[b.site],
                                 stillBlocked = stillBlocked,
+                                canRequest = !capReached,
                                 onRequest = {
-                                    requestError = false
+                                    requestError = null
                                     scope.launch {
-                                        val ok = runCatching { client.createBrowseRequest(b.site, null) }.getOrDefault(false)
-                                        if (ok) statuses = statuses + (b.site to "pending") else requestError = true
+                                        val res = runCatching { client.createBrowseRequest(b.site, null) }
+                                            .getOrDefault(BrowseRequestPolicy.Result.NETWORK)
+                                        when (res) {
+                                            BrowseRequestPolicy.Result.SENT -> statuses = statuses + (b.site to "pending")
+                                            // Le parent vient de désactiver les demandes : on relit ses
+                                            // réglages, la carte dit alors que les demandes sont désactivées.
+                                            BrowseRequestPolicy.Result.FORBIDDEN ->
+                                                runCatching { client.syncAndCache(cache) }.getOrNull()?.let { config = it }
+                                            else -> requestError = res
+                                        }
                                     }
                                 },
                             )
@@ -295,7 +318,9 @@ private fun Bullets(lines: List<String>) {
 }
 
 @Composable
-private fun BlockedSiteRow(block: RecentBlocks.Entry, status: String?, stillBlocked: Boolean, onRequest: () -> Unit) {
+private fun BlockedSiteRow(
+    block: RecentBlocks.Entry, status: String?, stillBlocked: Boolean, canRequest: Boolean, onRequest: () -> Unit,
+) {
     Column(Modifier.fillMaxWidth()) {
         Text(block.site, style = MaterialTheme.typography.titleSmall)
         val reason = when (block.reason) {
@@ -313,7 +338,7 @@ private fun BlockedSiteRow(block: RecentBlocks.Entry, status: String?, stillBloc
                 style = MaterialTheme.typography.bodySmall,
             )
             "denied" -> Text(stringResource(R.string.filter_request_denied), style = MaterialTheme.typography.bodySmall)
-            else -> OutlinedButton(onClick = onRequest) { Text(stringResource(R.string.filter_request_action)) }
+            else -> OutlinedButton(onClick = onRequest, enabled = canRequest) { Text(stringResource(R.string.filter_request_action)) }
         }
     }
 }

@@ -398,7 +398,7 @@ class LocalDnsVpnService : VpnService() {
         }
         engine.setPrivateDnsHost(bypass?.host)
         FilterRuntime.setBypass(bypass)
-        val next = FilterState.of(running = true, paused = paused, bypass = bypass, suspendedForPrivateDns = false, otherVpn = false)
+        val next = FilterState.of(running = true, paused = paused, bypass = bypass, suspendedForPrivateDns = false, otherVpn = false, desired = true)
         if (next == state && !force) return false
         state = next
         FilterNotifications.updateStatus(this, next)
@@ -532,7 +532,12 @@ class LocalDnsVpnService : VpnService() {
             }
         }
 
-        /** Le consentement VPN d'Android existe encore : le tunnel peut repartir sans geste. */
+        /**
+         * Le consentement VPN d'Android existe encore : le tunnel peut repartir sans geste.
+         * ATTENTION : VpnService.prepare() n'est pas une simple lecture ; si un autre VPN
+         * tourne et que notre appli a déjà le consentement, Android le remplace. À
+         * n'appeler que si aucun autre VPN n'est actif (WatchdogPolicy, restartIfDesired).
+         */
         fun hasConsent(context: Context): Boolean =
             runCatching { VpnService.prepare(context) }.getOrNull() == null
 
@@ -552,6 +557,9 @@ class LocalDnsVpnService : VpnService() {
         fun restartIfDesired(context: Context) {
             val store = SupervisionStore(context)
             if (!store.isEnrolled || !store.filterDesired) return
+            // Un autre VPN tourne déjà : prepare() le remplacerait sans geste de l'enfant.
+            // On ne touche à rien ; la veille signale « autre VPN ».
+            if (PrivateDnsProbe.otherVpnActive(context)) return
             if (!hasConsent(context)) {
                 val paused = runCatching {
                     FilterClient(store).fromCache(FilterCache(context))?.policy?.enabled == false

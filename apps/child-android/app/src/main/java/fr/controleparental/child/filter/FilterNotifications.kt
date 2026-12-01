@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.R
 import fr.controleparental.child.ui.FilterActivity
@@ -47,13 +48,16 @@ object FilterNotifications {
 
     /**
      * Les ALERTES du filtrage peuvent-elles réellement s'afficher ? Faux si l'enfant a
-     * coupé les notifications de l'appli ou le canal « Filtrage désactivé ». Dans ce
+     * coupé les notifications de l'appli ou le canal « Filtrage désactivé », ou si
+     * les notifications de l'appli sont suspendues (Android 10+). Dans ce
      * cas Android ignore notify() sans rien dire : on ne doit jamais prétendre (au
      * parent) qu'une alerte a été montrée.
      */
     fun canAlert(context: Context): Boolean = runCatching {
         ensureChannels(context)
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return@runCatching false
+        // « Ne pas déranger » / notifications suspendues pour l'appli (Android 10+).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && manager(context).areNotificationsPaused()) return@runCatching false
         val ch = manager(context).getNotificationChannel(CHANNEL_ALERT)
         ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
     }.getOrDefault(false)
@@ -103,16 +107,19 @@ object FilterNotifications {
     /**
      * Filtrage COUPÉ : l'enfant est prévenu, avec un bouton « Réactiver ».
      * [askedByParent] : le parent vient de demander la réactivation depuis sa console.
+     * [otherVpn] : un autre VPN tourne ; le texte dit que « Réactiver » l'arrêtera.
      * Renvoie vrai seulement si la notification a réellement pu s'afficher.
      */
-    fun showOff(context: Context, askedByParent: Boolean): Boolean {
+    fun showOff(context: Context, askedByParent: Boolean, otherVpn: Boolean = false): Boolean {
         val reactivate = open(context, FilterActivity.ACTION_REACTIVATE, 1)
         val action = Notification.Action.Builder(null, context.getString(R.string.filter_reactivate_action), reactivate).build()
+        val text = context.getString(if (askedByParent) R.string.filter_reactivate_asked_text else R.string.filter_disabled_text)
+        // Un autre VPN occupe la place : « Réactiver » l'arrêtera (après l'accord de l'enfant).
+        val full = if (otherVpn) text + " " + context.getString(R.string.filter_other_vpn_notice) else text
         return alert(
             context,
             if (askedByParent) R.string.filter_reactivate_asked_title else R.string.filter_disabled_title,
-            context.getString(if (askedByParent) R.string.filter_reactivate_asked_text else R.string.filter_disabled_text),
-            reactivate, action,
+            full, reactivate, action,
         )
     }
 
