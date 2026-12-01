@@ -512,10 +512,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
 
         {/* Clé = vue ET enfant : changer d'enfant remonte la vue (état neuf). Jamais
             les données (commandes, règles, validations) de l'enfant précédent.
-            Vues familiales (Famille, Demandes, Réglages) : pas d'enfant dans la clé —
-            créer le premier enfant ou retirer l'enfant sélectionné change childId et
-            ne doit pas remonter la page (message, ticket d'invitation, assistant). */}
-        <ViewErrorBoundary key={`${view}:${familyWide ? "" : childId ?? ""}`} onRetry={resetFailedViews}>
+            Page Famille seule exceptée (elle a sa propre clé, la famille) : y créer le
+            premier enfant ou retirer l'enfant sélectionné change childId et ne doit
+            pas la remonter (ticket d'invitation, focus). Demandes et Réglages gardent
+            l'enfant dans la clé : remontées au changement de famille et au premier
+            chargement des enfants (bonus manuel jamais adressé à un enfant périmé). */}
+        <ViewErrorBoundary key={`${view}:${view === "family" ? "" : childId ?? ""}`} onRetry={resetFailedViews}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
             <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}

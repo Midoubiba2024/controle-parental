@@ -824,6 +824,33 @@ try {
     await context.close();
   });
 
+  // … et la page Demandes, elle, est remontée au changement de famille : le bonus
+  // manuel n'est jamais adressé à un enfant de la famille précédente.
+  await run("H5 — Demandes : bonus après un changement de famille", async () => {
+    const FAM2 = "f0a1b2c3-0000-4000-8000-0000000000f2";
+    const TOM = "c0a1b2c3-0000-4000-8000-0000000000f2";
+    const st = makeState({
+      aal: "aal2", factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }],
+      tables: {
+        ...LOT15_TABLES,
+        families: [...TABLES.families, { id: FAM2, name: "DURAND (grands-parents)", created_at: new Date().toISOString() }],
+        children: [...TABLES.children, { id: TOM, family_id: FAM2, display_name: "Tom", birth_date: `${new Date().getFullYear() - 9}-05-02`, age_profile: "young_child", user_id: null, created_at: new Date().toISOString() }],
+      },
+    });
+    const { context, page, errors } = await open(st, { view: "requests" });
+    await page.getByRole("button", { name: "Offrir" }).waitFor();
+    await page.locator("#family-picker").selectOption(FAM2);
+    await settle(page);
+    await page.getByRole("button", { name: "Offrir" }).click();
+    await settle(page);
+    const post = calls(st, "POST time_grants")[0]?.body;
+    const row = Array.isArray(post) ? post[0] : post;
+    expect(row?.family_id === FAM2 && row?.child_id === TOM,
+      `bonus adressé à l'enfant de la famille affichée (${JSON.stringify(row)})`);
+    expect(errors.length === 0, `aucune erreur JavaScript (${errors.join(" | ")})`);
+    await context.close();
+  });
+
   await run("J — pages sensibles signalées", async () => {
     const st = makeState({ aal: "aal2", factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }] });
     const { context, page } = await open(st, { view: "location" });
