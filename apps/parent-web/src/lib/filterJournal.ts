@@ -6,8 +6,8 @@ import type {
    LOT 13b — Logique PURE du filtrage côté console (aucun import d'exécution :
    testée par scripts/check-filter.mjs, lancé avant chaque build).
    LIGNE ROUGE : on ne manipule que des NOMS de sites et des heures. Les vues
-   « moteurs de recherche » et « vidéo » disent QUEL service a été utilisé,
-   jamais ce qui y a été cherché ou regardé (l'appareil ne le sait pas).
+   « moteurs de recherche » et « vidéo » disent QUELLES adresses ont été
+   contactées, jamais ce qui a été cherché ou regardé (l'appareil ne le sait pas).
    ============================================================================= */
 
 /* --------------------------- Réglages par défaut ------------------------- */
@@ -33,6 +33,51 @@ export const DEFAULT_POLICY: {
 // Catégories SANS liste de sites dans l'app enfant : les cocher ne bloque rien
 // pour l'instant. Miroir de DomainLists (test Android categoriesWithoutAListBlockNothing).
 export const CATEGORIES_WITHOUT_LIST: readonly FilterCategory[] = ["weapons", "hate"];
+
+/** Retire les catégories sans liste (le téléphone les compterait comme « bloquées »). */
+export function withoutListlessCategories(cats: readonly FilterCategory[]): FilterCategory[] {
+  return cats.filter((c) => !CATEGORIES_WITHOUT_LIST.includes(c));
+}
+
+/* --------------------------- Préréglages par âge (C5) --------------------- */
+// Repères d'aide à la décision, ajustables. « adult » (C7) est dans TOUS les
+// préréglages ; « weapons » et « hate » n'y sont PAS tant qu'elles n'ont pas de
+// liste (sinon le téléphone les annoncerait bloquées sans rien bloquer).
+// Libellés traduits : lib/filter.ts (FILTER_PRESETS).
+export interface PresetSettings {
+  blocked_categories: FilterCategory[];
+  safe_search: boolean;
+  youtube_restriction: YoutubeMode;
+  whitelist_only: boolean;
+  ask_to_browse: boolean;
+}
+
+export const FILTER_PRESET_SETTINGS: Readonly<Record<AgeProfile, PresetSettings>> = {
+  // Jeune enfant → liste blanche stricte.
+  young_child: {
+    blocked_categories: ["adult", "violence", "gambling", "drugs", "dating", "piracy", "malware", "ads_trackers"],
+    safe_search: true,
+    youtube_restriction: "strict",
+    whitelist_only: true,
+    ask_to_browse: false,
+  },
+  // Préado : 'dating' et 'social' bloqués par défaut (paramètres protecteurs K5 ;
+  // décision du propriétaire pour ~12 ans) + co-régulation (demandes d'accès).
+  preteen: {
+    blocked_categories: ["adult", "violence", "gambling", "drugs", "dating", "social", "piracy", "malware"],
+    safe_search: true,
+    youtube_restriction: "moderate",
+    whitelist_only: false,
+    ask_to_browse: true,
+  },
+  teen: {
+    blocked_categories: ["adult", "gambling", "malware"],
+    safe_search: false,
+    youtube_restriction: "off",
+    whitelist_only: false,
+    ask_to_browse: true,
+  },
+};
 
 /* --------------------------- Normalisation de domaine -------------------- */
 export interface NormalizedDomain { domain: string; strippedWww: boolean }
@@ -69,21 +114,155 @@ export function coversHost(domain: string, host: string): boolean {
   return host === domain || host.endsWith(`.${domain}`);
 }
 
+const cleanHost = (host: string) => host.trim().toLowerCase().replace(/\.$/, "");
+
+/**
+ * Domaine d'une règle TEL QUE LE TÉLÉPHONE L'APPLIQUE (DomainRules.normalizeRule) :
+ * une ancienne règle « www.exemple.fr » vaut pour tout exemple.fr.
+ */
+export function ruleDomain(domain: string): string {
+  return normalizeDomain(domain) ?? cleanHost(domain);
+}
+
+/* --------------------------- Adresses protégées --------------------------- */
+// MIROIR de DomainLists.INVIOLABLE et DomainLists.ESSENTIAL (app enfant) :
+// check-filter.mjs relit le fichier Kotlin et échoue si les listes divergent.
+//  * INVIOLABLES : toujours résolues, même contre la liste noire du parent
+//    (connexion à Internet, heure, supervision) ;
+//  * ESSENTIELLES : autorisées même en mode « seulement les sites autorisés »
+//    (services Google du téléphone, boutique, notifications, secours en ligne),
+//    MAIS la liste noire du parent passe avant : bloquer googleapis.com coupe les
+//    notifications push, le Play Store et les services Google.
+export const INVIOLABLE_DOMAINS: readonly string[] = [
+  "connectivitycheck.gstatic.com", "connectivitycheck.android.com",
+  "clients3.google.com", "clients4.google.com",
+  "connectivitycheck.platform.hicloud.com", "connect.rom.miui.com",
+  "time.android.com", "time.google.com", "pool.ntp.org",
+  "supabase.co",
+];
+
+export const ESSENTIAL_DOMAINS: readonly string[] = [
+  "android.com", "gstatic.com", "googleapis.com", "googleusercontent.com",
+  "play.google.com", "android.clients.google.com",
+  "mtalk.google.com", "mtalk4.google.com",
+  "alt1-mtalk.google.com", "alt2-mtalk.google.com", "alt3-mtalk.google.com", "alt4-mtalk.google.com",
+  "alt5-mtalk.google.com", "alt6-mtalk.google.com", "alt7-mtalk.google.com", "alt8-mtalk.google.com",
+  "android.apis.google.com", "accounts.google.com", "dl.google.com", "gvt1.com", "gvt2.com",
+  "clients1.google.com", "clients2.google.com", "clients5.google.com", "clients6.google.com",
+  "gouv.fr", "service-public.fr", "sante.fr", "sos-medecins-france.fr",
+  "supabase.com",
+];
+
+/** Sous-ensemble d'ESSENTIAL_DOMAINS : sites publics, de santé et d'urgence. */
+export const PUBLIC_SERVICE_DOMAINS: readonly string[] = ["gouv.fr", "service-public.fr", "sante.fr", "sos-medecins-france.fr"];
+
+export const PROTECTED_DOMAINS: readonly string[] = [...INVIOLABLE_DOMAINS, ...ESSENTIAL_DOMAINS];
+
+const touches = (domain: string, p: string) => coversHost(domain, p) || coversHost(p, domain);
+
+/**
+ * Vrai si une règle sur [domain] toucherait une adresse protégée : elle en
+ * couvrirait une (google.com couvre play.google.com) ou elle est elle-même
+ * dans un domaine protégé (fonts.googleapis.com, impots.gouv.fr).
+ */
+export function touchesProtected(domain: string): boolean {
+  const d = ruleDomain(domain);
+  return PROTECTED_DOMAINS.some((p) => touches(d, p));
+}
+
+export interface ProtectedImpact {
+  /** Adresses inviolables touchées : la règle n'aura AUCUN effet sur elles. */
+  vital: string[];
+  /** Adresses essentielles touchées : une règle « Bloquer » les couperait. */
+  essential: string[];
+  /** Services du téléphone touchés (notifications, Play Store, compte Google…). */
+  phone: boolean;
+  /** Sites publics, de santé ou d'urgence touchés. */
+  publicServices: boolean;
+}
+
+/** Ce qu'une règle « Bloquer » sur [domain] toucherait parmi les adresses protégées. */
+export function protectedImpact(domain: string): ProtectedImpact {
+  const d = ruleDomain(domain);
+  const vital = INVIOLABLE_DOMAINS.filter((p) => touches(d, p));
+  const essential = ESSENTIAL_DOMAINS.filter((p) => touches(d, p));
+  const pub = essential.filter((p) => PUBLIC_SERVICE_DOMAINS.includes(p));
+  return { vital, essential, phone: essential.length > pub.length, publicServices: pub.length > 0 };
+}
+
 /* --------------------------- Domaine principal --------------------------- */
 const SECOND_LEVEL = new Set(["co", "com", "net", "org", "gov", "gouv", "edu", "ac", "or", "ne", "go", "asso"]);
 
 /**
- * « Domaine principal » d'un nom d'hôte : video.cdn.exemple.fr → exemple.fr.
- * Même approximation que l'app enfant (SiteName) : les suffixes à deux niveaux
- * courants (co.uk, com.br, gouv.fr…) sont reconnus, pas la liste officielle.
+ * ADRESSES ANNEXES rangées sous leur site : une règle du parent sur
+ * « youtube.com » vaut aussi pour elles sur le téléphone (DomainLists.COMPANIONS,
+ * DomainLists.SITE_ALIASES — synchronisation vérifiée par check-filter.mjs).
  */
-export function siteOf(host: string): string {
-  const labels = host.trim().toLowerCase().replace(/\.$/, "").split(".").filter(Boolean);
+export const SITE_ALIASES: Readonly<Record<string, string>> = {
+  "googlevideo.com": "youtube.com",
+  "ytimg.com": "youtube.com",
+  "youtu.be": "youtube.com",
+  "youtube-nocookie.com": "youtube.com",
+  "youtubei.googleapis.com": "youtube.com",
+  "youtube.googleapis.com": "youtube.com",
+};
+
+/** Adresses annexes d'un site (vide si aucune). */
+export function companionsOf(site: string): string[] {
+  return Object.keys(SITE_ALIASES).filter((k) => SITE_ALIASES[k] === site);
+}
+
+/** Domaine principal SANS les adresses annexes (même approximation que SiteName côté enfant). */
+function baseSiteOf(host: string): string {
+  const labels = cleanHost(host).split(".").filter(Boolean);
   if (labels.length <= 2) return labels.join(".");
   const tld = labels[labels.length - 1];
   const sld = labels[labels.length - 2];
   const keep = tld.length === 2 && SECOND_LEVEL.has(sld) ? 3 : 2;
   return labels.slice(-keep).join(".");
+}
+
+/**
+ * « Domaine principal » d'un nom d'hôte : video.cdn.exemple.fr → exemple.fr ;
+ * les adresses annexes de YouTube (googlevideo.com, ytimg.com,
+ * youtubei.googleapis.com…) → youtube.com. Les suffixes à deux niveaux courants
+ * (co.uk, com.br, gouv.fr…) sont reconnus, pas la liste officielle.
+ */
+export function siteOf(host: string): string {
+  const h = cleanHost(host);
+  const alias = Object.keys(SITE_ALIASES).find((k) => coversHost(k, h));
+  return alias ? SITE_ALIASES[alias] : baseSiteOf(h);
+}
+
+/* --------------------------- Règles du parent ------------------------------ */
+type RuleLike = Pick<FilterRule, "domain" | "action">;
+
+/** Vrai si une règle sur [rule] s'applique à [host] sur le téléphone (www. retiré, adresses annexes comprises). */
+export function ruleCoversHost(rule: string, host: string): boolean {
+  const d = ruleDomain(rule);
+  const h = cleanHost(host);
+  return [d, ...companionsOf(d)].some((x) => coversHost(x, h));
+}
+
+/** Règles [action] qui s'appliquent au site entier [site]. */
+export function rulesCovering<R extends RuleLike>(site: string, rules: readonly R[], action: R["action"]): R[] {
+  return rules.filter((r) => r.action === action && ruleCoversHost(r.domain, site));
+}
+
+/**
+ * Règles « Bloquer » qui bloquent ENCORE [site] (ou l'un des hôtes vus pour lui),
+ * même sous une autre forme : sous-domaine, ancien « www. », adresse annexe de
+ * youtube.com. Sur le téléphone, la liste noire passe AVANT la liste blanche :
+ * tant qu'elles existent, « Autoriser » ce site reste sans effet.
+ */
+export function blockingRulesFor<R extends RuleLike>(site: string, hosts: readonly string[], rules: readonly R[]): R[] {
+  const s = ruleDomain(site);
+  const youtube = siteOf(s) === "youtube.com";
+  // youtube.com et ses adresses annexes forment un tout : un blocage de
+  // googlevideo.com empêche les vidéos même si youtube.com est autorisé.
+  const targets = [s, ...hosts.map(cleanHost), ...(youtube ? ["youtube.com", ...companionsOf("youtube.com")] : [])];
+  return rules.filter((r) => r.action === "block"
+    && (targets.some((h) => ruleCoversHost(r.domain, h)) || (youtube && ruleDomain(r.domain) === "youtube.com")));
 }
 
 /* --------------------------- Services reconnus --------------------------- */
@@ -104,6 +283,8 @@ const SEARCH_ENGINES: { key: string; label: string; test: (host: string, site: s
   { key: "baidu", label: "Baidu", test: (_h, s) => s === "baidu.com" },
 ];
 
+// ytimg.com (vignettes) est volontairement ABSENT : les résultats d'un moteur de
+// recherche en affichent sans qu'aucune vidéo ne soit ouverte.
 const VIDEO_SERVICES: { key: string; label: string; sites: string[]; hosts?: string[] }[] = [
   { key: "youtube", label: "YouTube", sites: ["youtube.com", "youtu.be", "googlevideo.com", "youtube-nocookie.com"],
     hosts: ["youtubei.googleapis.com", "youtube.googleapis.com"] },
@@ -124,14 +305,14 @@ const VIDEO_SERVICES: { key: string; label: string; sites: string[]; hosts?: str
 
 export function searchEngineOf(host: string): KnownService | null {
   const h = host.toLowerCase();
-  const s = siteOf(h);
+  const s = baseSiteOf(h);
   const hit = SEARCH_ENGINES.find((e) => e.test(h, s));
   return hit ? { key: hit.key, label: hit.label } : null;
 }
 
 export function videoServiceOf(host: string): KnownService | null {
   const h = host.toLowerCase();
-  const s = siteOf(h);
+  const s = baseSiteOf(h);
   const hit = VIDEO_SERVICES.find((v) => v.sites.includes(s) || (v.hosts ?? []).includes(h));
   return hit ? { key: hit.key, label: hit.label } : null;
 }
@@ -149,7 +330,7 @@ export type EventReason =
   | { kind: "parentRule" };
 
 export interface ReasonContext {
-  rules: Pick<FilterRule, "domain" | "action">[];
+  rules: RuleLike[];
   whitelistOnly: boolean;
 }
 
@@ -160,8 +341,9 @@ export function eventReason(ev: Pick<DomainEvent, "domain" | "category" | "actio
   }
   if (ev.category) return { kind: "category", category: ev.category };
   // Blocage sans catégorie : le téléphone ne dit pas lequel des deux réglages a
-  // joué ; on le déduit des règles ACTUELLES (approximation assumée et affichée telle quelle).
-  if (ctx.rules.some((r) => r.action === "block" && coversHost(r.domain, ev.domain))) return { kind: "blacklist" };
+  // joué ; on le déduit des règles ACTUELLES, appliquées comme sur le téléphone
+  // (« www. » retiré, adresses annexes) — approximation assumée et affichée telle quelle.
+  if (ctx.rules.some((r) => r.action === "block" && ruleCoversHost(r.domain, ev.domain))) return { kind: "blacklist" };
   if (ctx.whitelistOnly) return { kind: "notWhitelisted" };
   return { kind: "parentRule" };
 }
@@ -178,7 +360,7 @@ export interface SiteGroup {
   hosts: string[];            // adresses distinctes vues pour ce site, ce jour-là
   count: number;
   blocked: number;
-  allowed: number;            // autorisé + réécrit (le site s'est ouvert)
+  allowed: number;            // autorisé + réécrit (l'adresse a été jointe)
   lastAt: string;
   reasons: EventReason[];     // motifs distincts
 }
@@ -191,8 +373,8 @@ function localDay(iso: string): string {
 
 /**
  * Regroupe le journal par JOUR (fuseau du navigateur du parent) puis par SITE
- * (domaine principal), après recherche et filtre. Jours et sites du plus
- * récent au plus ancien.
+ * (domaine principal, adresses annexes de YouTube comprises), après recherche
+ * et filtre. Jours et sites du plus récent au plus ancien.
  */
 export function groupJournal(
   events: Pick<DomainEvent, "domain" | "category" | "action" | "occurred_at">[],
@@ -236,6 +418,68 @@ export function groupJournal(
     });
 }
 
+/* --------------------------- Pagination du journal ------------------------ */
+// PostgREST plafonne une réponse (max-rows, 1 000 sur Supabase) : le journal se
+// lit par pages, avec un CURSEUR (occurred_at, id) décroissant — jamais par
+// range(0, n), qui s'arrêtait en silence au plafond.
+export const JOURNAL_PAGE_SIZE = 500;
+
+/** Échappe les caractères spéciaux d'ILIKE (« % », « _ » et « \ », caractère d'échappement). */
+export function escapeIlike(text: string): string {
+  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+/** Motif ILIKE « contient » pour la recherche de site, côté serveur ; null si rien à chercher. */
+export function domainSearchPattern(query: string): string | null {
+  const q = query.trim().toLowerCase();
+  return q ? `%${escapeIlike(q)}%` : null;
+}
+
+/** Valeur entre guillemets pour un filtre PostgREST `or=(…)` (« , . : ( ) » y sont réservés). */
+export function pgrstQuote(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Filtre `.or(…)` des lignes STRICTEMENT plus anciennes que [last] dans l'ordre
+ * (occurred_at desc, id desc). La date est reprise TELLE QUE LE SERVEUR L'A
+ * RENDUE (microsecondes comprises) : la reformater ferait sauter ou répéter des lignes.
+ */
+export function journalCursorFilter(last: Pick<DomainEvent, "occurred_at" | "id">): string {
+  const at = pgrstQuote(last.occurred_at);
+  return `occurred_at.lt.${at},and(occurred_at.eq.${at},id.lt.${pgrstQuote(last.id)})`;
+}
+
+/** Ajoute une page au journal déjà chargé, sans doublon (par id), dans l'ordre. */
+export function mergeJournalPages<T extends { id: string }>(existing: readonly T[], page: readonly T[]): T[] {
+  const seen = new Set(existing.map((e) => e.id));
+  const out = existing.slice();
+  for (const row of page) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    out.push(row);
+  }
+  return out;
+}
+
+/** Une page pleine laisse supposer des lignes plus anciennes. */
+export function journalHasMore(page: readonly unknown[], size = JOURNAL_PAGE_SIZE): boolean {
+  return page.length >= size;
+}
+
+/** Période RÉELLEMENT couverte par les lignes chargées (null si aucune). */
+export function loadedPeriod(events: readonly Pick<DomainEvent, "occurred_at">[]): { from: string; to: string } | null {
+  let from: string | null = null;
+  let to: string | null = null;
+  for (const e of events) {
+    const t = Date.parse(e.occurred_at);
+    if (Number.isNaN(t)) continue;
+    if (from === null || t < Date.parse(from)) from = e.occurred_at;
+    if (to === null || t > Date.parse(to)) to = e.occurred_at;
+  }
+  return from && to ? { from, to } : null;
+}
+
 /* --------------------------- Vues « moteurs » et « vidéo » ---------------- */
 export interface ServiceUsage {
   key: string;
@@ -243,7 +487,7 @@ export interface ServiceUsage {
   days: number;       // nombre de jours distincts où le service apparaît
   lastAt: string;
   blocked: boolean;   // au moins une tentative bloquée
-  opened: boolean;    // au moins une ouverture (autorisée ou réécrite)
+  opened: boolean;    // au moins une adresse jointe (autorisée ou réécrite)
   safe: boolean;      // au moins un passage par la version sécurisée / restreinte
 }
 
@@ -270,42 +514,113 @@ function usage(
     .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
 }
 
-/** Moteurs de recherche vus dans le journal. JAMAIS les mots recherchés. */
+/** Moteurs de recherche dont une adresse a été contactée. JAMAIS les mots recherchés. */
 export function searchEnginesUsed(events: Pick<DomainEvent, "domain" | "action" | "occurred_at">[]): ServiceUsage[] {
   return usage(events, searchEngineOf);
 }
 
-/** Services de vidéo vus dans le journal. JAMAIS les vidéos regardées. */
+/** Services de vidéo dont une adresse a été contactée. JAMAIS les vidéos regardées. */
 export function videoServicesUsed(events: Pick<DomainEvent, "domain" | "action" | "occurred_at">[]): ServiceUsage[] {
   return usage(events, videoServiceOf);
 }
 
 /* --------------------------- État de la protection ------------------------ */
-// Au-delà de ce délai sans nouvelles, « actif » devient « silencieux » (le
-// téléphone donne de ses nouvelles environ toutes les 2 minutes).
-export const STALE_MS = 5 * 60_000;
+// Le téléphone donne de ses nouvelles environ toutes les 2 minutes quand il est
+// réveillé ; en veille (Doze), il peut se taire bien plus longtemps.
+//  * au-delà de QUIET_MS : « actif — dernier signal il y a X, peut-être en veille » ;
+//  * au-delà de STALE_MS : « état incertain » (on ne sait plus).
+export const QUIET_MS = 5 * 60_000;
+export const STALE_MS = 45 * 60_000;
 
-export type DeviceFilterState = "off" | "bypassed" | "stale" | "active";
+export type DeviceFilterState =
+  | "paused"     // le parent a désactivé le filtrage
+  | "off"        // tunnel coupé
+  | "suspended"  // suspendu par le téléphone : DNS privé strict réglé
+  | "otherVpn"   // un autre VPN occupe la place
+  | "bypassed"   // tunnel actif mais contourné (DNS privé avec « Bloquer les connexions sans VPN »)
+  | "stale"      // plus de nouvelles depuis STALE_MS
+  | "quiet"      // actif, sans nouvelles depuis QUIET_MS (veille ?)
+  | "active";
 
 export function deviceFilterState(
-  s: Pick<FilterStatus, "vpn_active" | "bypass_reason" | "updated_at">, nowMs: number,
+  s: Pick<FilterStatus, "vpn_active" | "bypass_reason" | "updated_at">, nowMs: number, policyEnabled = true,
 ): DeviceFilterState {
-  if (!s.vpn_active) return "off";
+  // Filtrage désactivé par le parent : le téléphone laisse tout passer, même tunnel actif.
+  if (!policyEnabled) return "paused";
+  if (!s.vpn_active) {
+    if (s.bypass_reason === "private_dns") return "suspended";
+    if (s.bypass_reason === "other_vpn") return "otherVpn";
+    return "off";
+  }
+  const silent = nowMs - new Date(s.updated_at).getTime();
   // Un battement périmé ne doit PAS afficher « actif » ni « contourné » : on ne sait plus.
-  if (nowMs - new Date(s.updated_at).getTime() > STALE_MS) return "stale";
-  return s.bypass_reason ? "bypassed" : "active";
+  if (silent > STALE_MS) return "stale";
+  if (s.bypass_reason) return "bypassed";
+  return silent > QUIET_MS ? "quiet" : "active";
 }
 
-export type ReactivationState = "none" | "sent" | "shown";
+/** États où « Demander la réactivation » a un sens (pas en pause, pas suspendu pour le DNS privé). */
+export function canAskReactivation(state: DeviceFilterState): boolean {
+  return state === "off" || state === "otherVpn";
+}
 
-/** Où en est la « demande de réactivation » envoyée au téléphone. */
+export type OffDetail =
+  | { kind: "never" }                       // jamais activé sur ce téléphone
+  | { kind: "cut"; at: string }             // coupé à cette heure
+  | { kind: "lastActive"; at: string };     // coupé, dernier signal « actif » à cette heure
+
+/** Détail d'un filtrage coupé. « Jamais activé » SEULEMENT si aucun signal actif ni coupure connus. */
+export function offDetail(s: Pick<FilterStatus, "last_active_at" | "last_revoked_at">): OffDetail {
+  const active = s.last_active_at ? Date.parse(s.last_active_at) : NaN;
+  const revoked = s.last_revoked_at ? Date.parse(s.last_revoked_at) : NaN;
+  if (s.last_revoked_at && !(active > revoked)) return { kind: "cut", at: s.last_revoked_at };
+  if (s.last_active_at) return { kind: "lastActive", at: s.last_active_at };
+  return { kind: "never" };
+}
+
+export type ReactivationState = "none" | "sent" | "shown" | "blocked";
+
+/**
+ * Où en est la « demande de réactivation » envoyée au téléphone. « Affichée »
+ * seulement si le serveur a horodaté l'affichage APRÈS la demande (aucune
+ * tolérance : un accusé antérieur est celui d'une ancienne demande).
+ * « blocked » : les notifications de l'appli sont coupées, elle ne peut pas s'afficher.
+ */
 export function reactivationState(
-  s: Pick<FilterStatus, "vpn_active" | "reactivation_requested_at" | "reactivation_notified_at">,
+  s: Pick<FilterStatus, "vpn_active" | "reactivation_requested_at" | "reactivation_notified_at" | "notifications_blocked">,
 ): ReactivationState {
   if (s.vpn_active || !s.reactivation_requested_at) return "none";
-  const shown = s.reactivation_notified_at
-    && new Date(s.reactivation_notified_at).getTime() >= new Date(s.reactivation_requested_at).getTime() - 5 * 60_000;
-  return shown ? "shown" : "sent";
+  const requested = Date.parse(s.reactivation_requested_at);
+  const notified = s.reactivation_notified_at ? Date.parse(s.reactivation_notified_at) : NaN;
+  if (notified >= requested) return "shown";
+  return s.notifications_blocked === true ? "blocked" : "sent";
+}
+
+/** Appareil joint à une ligne filter_status (select devices!inner(…)). */
+export interface FilterDeviceRef { label: string | null; model: string | null; revoked_at: string | null }
+
+/**
+ * Appareils à montrer dans « État de la protection » : seulement ceux qui ne
+ * sont PAS retirés, avec leur nom (libellé, sinon modèle ; null → « Appareil »).
+ */
+export function activeFilterDevices<S extends { devices?: FilterDeviceRef | FilterDeviceRef[] | null }>(
+  rows: readonly S[],
+): { status: S; name: string | null }[] {
+  const out: { status: S; name: string | null }[] = [];
+  for (const row of rows) {
+    const d = Array.isArray(row.devices) ? row.devices[0] : row.devices;
+    if (!d || d.revoked_at) continue;
+    out.push({ status: row, name: d.label?.trim() || d.model?.trim() || null });
+  }
+  return out;
+}
+
+/* --------------------------- Réglages ------------------------------------- */
+/** Durée de conservation réellement enregistrée : bornée à 1–365 jours ; saisie illisible → valeur actuelle. */
+export function clampRetention(raw: string, current: number): number {
+  const n = Number.parseInt(raw.trim(), 10);
+  if (!Number.isFinite(n)) return current;
+  return Math.min(365, Math.max(1, n));
 }
 
 /** Réglages effectivement appliqués : ceux du parent, sinon les réglages par défaut. */

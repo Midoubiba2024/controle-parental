@@ -3,9 +3,12 @@ import { supabase } from "./supabase";
 import { errorMessage, labelMap, t } from "../i18n";
 import type {
   AccessRequest, AgeProfile, DomainEvent, FilterCategory, FilterPolicy,
-  FilterRule, FilterStatus, YoutubeMode,
+  FilterRule, FilterStatusWithDevice, YoutubeMode,
 } from "./types";
-import { DEFAULT_POLICY, type EventReason } from "./filterJournal";
+import {
+  DEFAULT_POLICY, FILTER_PRESET_SETTINGS, JOURNAL_PAGE_SIZE, activeFilterDevices, domainSearchPattern,
+  journalCursorFilter, journalHasMore, mergeJournalPages, type EventReason, type JournalFilter,
+} from "./filterJournal";
 
 export { normalizeDomain, normalizeDomainInput } from "./filterJournal";
 
@@ -17,75 +20,134 @@ export { normalizeDomain, normalizeDomainInput } from "./filterJournal";
    de requête ni de contenu. Filtrage = sinkhole DNS LOCAL, aucun MITM.
    ============================================================================= */
 
+/** État du filtrage d'un appareil NON retiré, avec son nom (null → « Appareil »). */
+export interface FilterDeviceStatus { status: FilterStatusWithDevice; name: string | null }
+
+/** Recherche et filtre du journal, appliqués CÔTÉ SERVEUR. */
+export interface JournalSearch { query: string; filter: JournalFilter }
+
 export interface FilterData {
   policy: FilterPolicy | null;
   rules: FilterRule[];
-  events: DomainEvent[];         // journal de domaines (métadonnées)
-  status: FilterStatus[];        // état du VPN par appareil (anti-contournement C9)
+  events: DomainEvent[];         // journal de domaines (métadonnées), pages chargées
+  status: FilterDeviceStatus[];  // état du VPN par appareil en service (anti-contournement C9)
   browseRequests: AccessRequest[]; // demandes Ask-to-Browse (C6) en attente
+  /** Recherche / filtre appliqués au journal chargé. */
+  journalSearch: JournalSearch;
+  /** Change la recherche ou le filtre : le journal repart de sa première page. */
+  setJournalSearch: (search: JournalSearch) => void;
   /** Il reste des lignes plus anciennes à charger dans le journal. */
   hasMoreEvents: boolean;
+  eventsLoading: boolean;
+  eventsError: string | null;
   loadMoreEvents: () => void;
   loading: boolean;
   error: string | null;
+  /** Recharge tout ; le journal repart de zéro (première page). */
   reload: () => void;
+  /** Recharge réglages, règles, état et demandes, sans toucher au journal déjà chargé. */
+  reloadSettings: () => void;
 }
 
-// Taille d'une page du journal (pagination : « Charger les lignes plus anciennes »).
-export const JOURNAL_PAGE = 200;
+const NO_SEARCH: JournalSearch = { query: "", filter: "all" };
 
 export function useFilter(familyId: string | null, childId: string | null): FilterData {
   const [policy, setPolicy] = useState<FilterPolicy | null>(null);
   const [rules, setRules] = useState<FilterRule[]>([]);
-  const [events, setEvents] = useState<DomainEvent[]>([]);
-  const [status, setStatus] = useState<FilterStatus[]>([]);
+  const [status, setStatus] = useState<FilterDeviceStatus[]>([]);
   const [browseRequests, setBrowseRequests] = useState<AccessRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [eventsLimit, setEventsLimit] = useState(JOURNAL_PAGE);
-  const [hasMoreEvents, setHasMoreEvents] = useState(false);
   // Squelette au PREMIER chargement d'un enfant seulement : un rechargement après
   // une action (ou « charger plus ») ne doit pas faire clignoter toute la vue.
   const loadedFor = useRef<string | null>(null);
 
-  useEffect(() => { setEventsLimit(JOURNAL_PAGE); }, [childId]);
+  // --- Journal : pages par curseur, recherche et filtre côté serveur ----------
+  const [events, setEvents] = useState<DomainEvent[]>([]);
+  const [hasMoreEvents, setHasMoreEvents] = useState(false);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  // Recherche rattachée à l'enfant : changer d'enfant la remet à zéro sans requête en trop.
+  const [searchState, setSearchState] = useState<{ childId: string | null } & JournalSearch>({ childId, ...NO_SEARCH });
+  const journalSearch: JournalSearch = searchState.childId === childId
+    ? { query: searchState.query, filter: searchState.filter } : NO_SEARCH;
+  const { query, filter } = journalSearch;
+  const eventsRef = useRef<DomainEvent[]>([]);
+  const journalFor = useRef<string | null>(null);
+  const journalSeq = useRef(0);
 
-  const load = useCallback(async () => {
+  const loadSettings = useCallback(async () => {
     if (!familyId || !childId) { setLoading(false); return; }
     if (loadedFor.current !== childId) setLoading(true);
     setError(null);
 
-    const [pol, fr, ev, st, br] = await Promise.all([
+    const [pol, fr, st, br] = await Promise.all([
       supabase.from("filter_policy").select("*").eq("child_id", childId).maybeSingle(),
       supabase.from("filter_rules").select("*").eq("child_id", childId).order("created_at"),
-      supabase.from("domain_events").select("*").eq("child_id", childId)
-        .order("occurred_at", { ascending: false }).order("id", { ascending: false })
-        .range(0, eventsLimit - 1),
-      supabase.from("filter_status").select("*").eq("child_id", childId),
+      // Jointure devices : seuls les appareils NON retirés, avec leur nom.
+      supabase.from("filter_status").select("*, devices!inner(id, label, model, revoked_at)")
+        .eq("child_id", childId).is("devices.revoked_at", null),
       supabase.from("requests").select("*").eq("child_id", childId)
         .eq("kind", "browse").eq("status", "pending").order("created_at", { ascending: false }),
     ]);
 
     if (pol.error) setError(errorMessage(pol.error)); else setPolicy((pol.data as FilterPolicy) ?? null);
     if (!fr.error) setRules(fr.data as FilterRule[]);
-    if (!ev.error) {
-      setEvents(ev.data as DomainEvent[]);
-      setHasMoreEvents((ev.data ?? []).length >= eventsLimit);
-    }
-    if (!st.error) setStatus(st.data as FilterStatus[]);
+    if (!st.error) setStatus(activeFilterDevices((st.data ?? []) as FilterStatusWithDevice[]));
     if (!br.error) setBrowseRequests(br.data as AccessRequest[]);
 
     loadedFor.current = childId;
     setLoading(false);
-  }, [familyId, childId, eventsLimit]);
+  }, [familyId, childId]);
 
-  useEffect(() => { void load(); }, [load]);
+  /** Première page (reset) ou page suivante, après la dernière ligne chargée. */
+  const loadJournal = useCallback(async (reset: boolean) => {
+    if (!familyId || !childId) return;
+    if (journalFor.current !== childId) {
+      // Jamais le journal d'un autre enfant, même un instant.
+      journalFor.current = childId;
+      eventsRef.current = [];
+      setEvents([]);
+      setHasMoreEvents(false);
+    }
+    const seq = ++journalSeq.current;
+    setEventsLoading(true);
+    setEventsError(null);
+    const after = reset ? null : eventsRef.current[eventsRef.current.length - 1] ?? null;
 
-  const loadMoreEvents = useCallback(() => setEventsLimit((n) => n + JOURNAL_PAGE), []);
+    let q = supabase.from("domain_events").select("*").eq("child_id", childId);
+    if (filter === "blocked") q = q.eq("action", "blocked");
+    else if (filter === "allowed") q = q.in("action", ["allowed", "rewritten"]);
+    const pattern = domainSearchPattern(query);
+    if (pattern) q = q.ilike("domain", pattern);
+    if (after) q = q.or(journalCursorFilter(after));
+    const res = await q.order("occurred_at", { ascending: false }).order("id", { ascending: false })
+      .limit(JOURNAL_PAGE_SIZE);
+
+    if (seq !== journalSeq.current) return;   // réponse d'une recherche dépassée
+    setEventsLoading(false);
+    if (res.error) { setEventsError(errorMessage(res.error)); return; }
+    const page = (res.data ?? []) as DomainEvent[];
+    const next = mergeJournalPages(reset ? [] : eventsRef.current, page);
+    eventsRef.current = next;
+    setEvents(next);
+    setHasMoreEvents(journalHasMore(page));
+  }, [familyId, childId, query, filter]);
+
+  useEffect(() => { void loadSettings(); }, [loadSettings]);
+  useEffect(() => { void loadJournal(true); }, [loadJournal]);
+
+  const loadMoreEvents = useCallback(() => { void loadJournal(false); }, [loadJournal]);
+  const setJournalSearch = useCallback((s: JournalSearch) => {
+    setSearchState({ childId, query: s.query.trim(), filter: s.filter });
+  }, [childId]);
+  const reloadSettings = useCallback(() => { void loadSettings(); }, [loadSettings]);
+  const reload = useCallback(() => { void loadSettings(); void loadJournal(true); }, [loadSettings, loadJournal]);
 
   return {
-    policy, rules, events, status, browseRequests, hasMoreEvents, loadMoreEvents,
-    loading, error, reload: load,
+    policy, rules, events, status, browseRequests, journalSearch, setJournalSearch,
+    hasMoreEvents, eventsLoading, eventsError, loadMoreEvents,
+    loading, error, reload, reloadSettings,
   };
 }
 
@@ -131,8 +193,9 @@ export function filterCategoryColor(cat: FilterCategory | null): string {
 
 /* --------------------------- Presets par âge (C5) ------------------------ */
 // Repères d'aide à la décision — ajustables par le parent à tout moment.
-// adult (C7) est 'must' dans TOUS les presets. Graduation par âge :
-//   jeune enfant → liste blanche stricte ; (pré)ado → catégories + Ask-to-Browse.
+// Contenu (testé) : lib/filterJournal.ts, FILTER_PRESET_SETTINGS — adult (C7)
+// dans TOUS les presets ; jamais de catégorie sans liste (armes, haine).
+// Graduation : jeune enfant → liste blanche stricte ; (pré)ado → catégories + Ask-to-Browse.
 export interface FilterPreset {
   readonly label: string;    // traduit (getter : relu dans la langue active)
   blocked_categories: FilterCategory[];
@@ -142,39 +205,22 @@ export interface FilterPreset {
   ask_to_browse: boolean;
 }
 
+function preset(profile: AgeProfile): FilterPreset {
+  const s = FILTER_PRESET_SETTINGS[profile];
+  return {
+    get label() { return t(`enums.ageProfilePreset.${profile}`); },
+    blocked_categories: [...s.blocked_categories],
+    safe_search: s.safe_search,
+    youtube_restriction: s.youtube_restriction,
+    whitelist_only: s.whitelist_only,
+    ask_to_browse: s.ask_to_browse,
+  };
+}
+
 export const FILTER_PRESETS: Record<AgeProfile, FilterPreset> = {
-  young_child: {
-    get label() { return t("enums.ageProfilePreset.young_child"); },
-    blocked_categories: [
-      "adult", "violence", "gambling", "drugs", "weapons", "hate",
-      "dating", "piracy", "malware", "ads_trackers",
-    ],
-    safe_search: true,
-    youtube_restriction: "strict",
-    whitelist_only: true,   // liste blanche stricte
-    ask_to_browse: false,
-  },
-  preteen: {
-    get label() { return t("enums.ageProfilePreset.preteen"); },
-    // 'dating' et 'social' bloqués par défaut (paramètres protecteurs K5 ; décision
-    // du propriétaire pour ~12 ans). Le parent peut rouvrir chaque catégorie.
-    blocked_categories: [
-      "adult", "violence", "gambling", "drugs", "weapons", "hate", "dating", "social",
-      "piracy", "malware",
-    ],
-    safe_search: true,
-    youtube_restriction: "moderate",
-    whitelist_only: false,
-    ask_to_browse: true,    // co-régulation
-  },
-  teen: {
-    get label() { return t("enums.ageProfilePreset.teen"); },
-    blocked_categories: ["adult", "gambling", "malware"],
-    safe_search: false,
-    youtube_restriction: "off",
-    whitelist_only: false,
-    ask_to_browse: true,
-  },
+  young_child: preset("young_child"),
+  preteen: preset("preteen"),
+  teen: preset("teen"),
 };
 
 export const YOUTUBE_MODE_LABEL: Readonly<Record<YoutubeMode, string>> = labelMap(

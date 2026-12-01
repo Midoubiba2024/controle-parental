@@ -13,6 +13,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Listes de l'app enfant (miroir vérifié plus bas).
+const KOTLIN_LISTS = join(root, "../child-android/app/src/main/java/fr/controleparental/child/filter/DomainLists.kt");
 const out = ts.transpileModule(readFileSync(join(root, "src/lib/filterJournal.ts"), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 }).outputText;
@@ -57,7 +59,7 @@ test("domaine principal", () => {
   assert.equal(m.siteOf("video.cdn.exemple.fr"), "exemple.fr");
   assert.equal(m.siteOf("www.bbc.co.uk"), "bbc.co.uk");
   assert.equal(m.siteOf("www.impots.gouv.fr"), "impots.gouv.fr");
-  assert.equal(m.siteOf("rr1---sn-xyz.googlevideo.com"), "googlevideo.com");
+  assert.equal(m.siteOf("rr1---sn-xyz.googlevideo.com"), "youtube.com", "adresse annexe de YouTube (M2)");
   assert.equal(m.siteOf("Exemple.FR."), "exemple.fr");
 });
 
@@ -178,6 +180,322 @@ test("avant le premier enregistrement, la console montre ce que le téléphone a
 });
 test("catégories sans liste : annoncées comme telles", () => {
   assert.deepEqual([...m.CATEGORIES_WITHOUT_LIST].sort(), ["hate", "weapons"]);
+});
+
+// =============================================================================
+// Revue LOT 13b — chaque correctif a son test (échoue sur la version précédente).
+// =============================================================================
+
+// --- Préréglages : jamais de catégorie sans liste (le téléphone la compterait bloquée)
+test("préréglages : ni « armes » ni « haine », « adulte » partout", () => {
+  for (const [k, p] of Object.entries(m.FILTER_PRESET_SETTINGS)) {
+    assert.ok(p.blocked_categories.includes("adult"), `${k} : adult`);
+    for (const c of m.CATEGORIES_WITHOUT_LIST) assert.ok(!p.blocked_categories.includes(c), `${k} : ${c}`);
+  }
+  assert.deepEqual(m.withoutListlessCategories(["adult", "weapons", "hate", "social"]), ["adult", "social"]);
+});
+test("lib/filter.ts tire ses préréglages de FILTER_PRESET_SETTINGS (aucune liste en dur)", () => {
+  const src = readFileSync(join(root, "src/lib/filter.ts"), "utf8");
+  const block = src.slice(src.indexOf("export const FILTER_PRESETS"));
+  const body = block.slice(0, block.indexOf("};") + 2);
+  assert.ok(!/"(weapons|hate)"/.test(body), "FILTER_PRESETS ne doit lister aucune catégorie sans liste");
+  assert.ok(/FILTER_PRESET_SETTINGS/.test(src), "FILTER_PRESETS doit venir de filterJournal.ts");
+});
+
+// --- M2 (1) : adresses annexes de YouTube rangées sous youtube.com ----------------
+test("M2 : les adresses annexes de YouTube sont rangées sous youtube.com", () => {
+  for (const h of ["rr3---sn-a5mekn7z.googlevideo.com", "i.ytimg.com", "youtu.be", "www.youtube-nocookie.com",
+    "youtubei.googleapis.com", "youtube.googleapis.com", "m.youtube.com"]) {
+    assert.equal(m.siteOf(h), "youtube.com", h);
+  }
+  assert.equal(m.siteOf("fonts.googleapis.com"), "googleapis.com", "les autres adresses googleapis.com restent à part");
+  assert.deepEqual(Object.keys(m.SITE_ALIASES).sort(), ["googlevideo.com", "youtu.be", "youtube-nocookie.com",
+    "youtube.googleapis.com", "youtubei.googleapis.com", "ytimg.com"]);
+  const days = m.groupJournal([
+    ev("youtubei.googleapis.com", "rewritten", at(3, 9)), ev("rr1---sn-x.googlevideo.com", "allowed", at(3, 9, 1)),
+    ev("i.ytimg.com", "allowed", at(3, 9, 2)), ev("fonts.googleapis.com", "allowed", at(3, 9, 3)),
+  ], noRules);
+  assert.deepEqual(days[0].sites.map((s) => s.site), ["googleapis.com", "youtube.com"]);
+  assert.equal(days[0].sites[1].count, 3);
+  // Les vignettes (ytimg.com) s'affichent aussi dans les résultats d'un moteur : pas « YouTube » dans la vue vidéo.
+  assert.equal(m.videoServiceOf("i.ytimg.com"), null);
+});
+
+// --- M2 (2) : adresses protégées, miroir de DomainLists.kt ---------------------------
+/** Contenu entre la parenthèse ouvrante qui suit `val NAME … =` et sa parenthèse fermante. */
+function kotlinBlock(src, name) {
+  const m0 = new RegExp(`\\bval\\s+${name}\\b[^=]*=`).exec(src);
+  if (!m0) return null;
+  const open = src.indexOf("(", m0.index + m0[0].length);
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"') { i++; while (i < src.length && src[i] !== '"') i += src[i] === "\\" ? 2 : 1; continue; }
+    if (c === "/" && src[i + 1] === "/") { i = src.indexOf("\n", i); if (i < 0) break; continue; }
+    if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i) + 1; continue; }
+    if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return src.slice(open + 1, i);
+  }
+  throw new Error(`${name} : parenthèse fermante introuvable dans DomainLists.kt`);
+}
+/** Bloc Kotlin sans commentaires (les chaînes sont préservées). */
+function stripKotlinComments(block) {
+  let out = "";
+  for (let i = 0; i < block.length; i++) {
+    const c = block[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < block.length && block[j] !== '"') j += block[j] === "\\" ? 2 : 1;
+      out += block.slice(i, j + 1); i = j; continue;
+    }
+    if (c === "/" && block[i + 1] === "/") { const nl = block.indexOf("\n", i); i = nl < 0 ? block.length : nl - 1; continue; }
+    if (c === "/" && block[i + 1] === "*") { i = block.indexOf("*/", i) + 1; continue; }
+    out += c;
+  }
+  return out;
+}
+const KT_STRING = /"((?:[^"\\]|\\.)*)"/g;
+const ktLiteral = (s, name) => {
+  if (s.includes("$")) throw new Error(`${name} : gabarit Kotlin « ${s} » non pris en charge — écrire chaque domaine en toutes lettres`);
+  return s.replace(/\\(.)/g, "$1");
+};
+/** Constantes `const val NOM = "valeur"` du fichier. */
+const kotlinConsts = (src) => new Map([...src.matchAll(/\bconst\s+val\s+(\w+)\s*=\s*"([^"]*)"/g)].map((x) => [x[1], x[2]]));
+/** DomainLists.COMPANIONS : site → adresses annexes (clé littérale ou constante). */
+function kotlinCompanions(src, consts) {
+  const block = kotlinBlock(src, "COMPANIONS");
+  if (block === null) return null;
+  const map = new Map();
+  for (const [, key, list] of stripKotlinComments(block).matchAll(/("[^"]+"|[A-Z][A-Z0-9_]*)\s+to\s+listOf\(([^)]*)\)/g)) {
+    const site = key.startsWith('"') ? key.slice(1, -1) : consts.get(key);
+    if (!site) throw new Error(`COMPANIONS : constante « ${key} » introuvable`);
+    map.set(site, [...list.matchAll(KT_STRING)].map((x) => ktLiteral(x[1], "COMPANIONS")));
+  }
+  return map;
+}
+/**
+ * Valeurs d'un ensemble Kotlin `val NOM … = DomainSet.of(…)` : chaînes littérales,
+ * constantes `const val` et `COMPANIONS.getValue(X)` / `COMPANIONS[X]`. Toute autre
+ * expression fait ÉCHOUER le test (mieux vaut un échec explicite qu'un miroir faux).
+ */
+function kotlinValues(src, name) {
+  const block = kotlinBlock(src, name);
+  if (block === null) return null;
+  const consts = kotlinConsts(src);
+  const companions = kotlinCompanions(src, consts);
+  const resolve = (tok) => (tok.startsWith('"') ? tok.slice(1, -1) : consts.get(tok));
+  const out = [];
+  const rest = stripKotlinComments(block)
+    .replace(/\bCOMPANIONS\s*(?:\.getValue\(\s*([^)]+?)\s*\)|\[\s*([^\]]+?)\s*\])/g, (_, a, b) => {
+      const site = resolve((a ?? b).trim());
+      const list = site ? companions?.get(site) : undefined;
+      if (!list) throw new Error(`${name} : COMPANIONS[${(a ?? b).trim()}] introuvable`);
+      out.push(...list);
+      return " ";
+    })
+    .replace(KT_STRING, (_, s) => { out.push(ktLiteral(s, name)); return " "; })
+    .replace(/\b(?:DomainSet\.of|listOf|setOf|arrayOf)\b/g, " ")
+    .replace(/\b[A-Z][A-Z0-9_]*\b/g, (id) => {
+      if (!consts.has(id)) throw new Error(`${name} : « ${id} » non résolu`);
+      out.push(consts.get(id));
+      return " ";
+    });
+  if (/[^\s(),+]/.test(rest)) throw new Error(`${name} : expression Kotlin non prise en charge : ${rest.replace(/\s+/g, " ").trim()}`);
+  return out;
+}
+function sameList(kotlinName, kotlin, tsName, tsList) {
+  const k = new Set(kotlin);
+  const t = new Set(tsList);
+  const missing = [...k].filter((x) => !t.has(x));
+  const extra = [...t].filter((x) => !k.has(x));
+  assert.ok(missing.length === 0 && extra.length === 0,
+    `DomainLists.${kotlinName} (téléphone) et ${tsName} (console) divergent :\n`
+    + `      absents de la console : ${missing.join(", ") || "—"}\n`
+    + `      absents du téléphone  : ${extra.join(", ") || "—"}`);
+  assert.equal(tsList.length, t.size, `${tsName} : doublons`);
+}
+test("M2 : PROTECTED_DOMAINS est le miroir exact de DomainLists.INVIOLABLE + ESSENTIAL (fichier Kotlin relu)", () => {
+  const src = readFileSync(KOTLIN_LISTS, "utf8");
+  for (const [kt, tsName] of [["INVIOLABLE", "INVIOLABLE_DOMAINS"], ["ESSENTIAL", "ESSENTIAL_DOMAINS"]]) {
+    const values = kotlinValues(src, kt);
+    assert.ok(values !== null, `bloc « val ${kt} » introuvable dans DomainLists.kt`);
+    sameList(kt, values, tsName, m[tsName]);
+  }
+  assert.deepEqual([...m.PROTECTED_DOMAINS], [...m.INVIOLABLE_DOMAINS, ...m.ESSENTIAL_DOMAINS]);
+  for (const p of m.PUBLIC_SERVICE_DOMAINS) assert.ok(m.ESSENTIAL_DOMAINS.includes(p), p);
+});
+test("M2 : SITE_ALIASES est le miroir de DomainLists (SITE_ALIASES s'il existe, COMPANIONS)", () => {
+  const src = readFileSync(KOTLIN_LISTS, "utf8");
+  const aliasBlock = kotlinBlock(src, "SITE_ALIASES");
+  if (aliasBlock !== null && /\bto\b/.test(stripKotlinComments(aliasBlock))) {
+    // mapOf("annexe" to "site", …)
+    const consts = kotlinConsts(src);
+    const tok = (t) => (t.startsWith('"') ? t.slice(1, -1) : consts.get(t) ?? `?${t}`);
+    const pairs = [...stripKotlinComments(aliasBlock).matchAll(/("[^"]+"|[A-Z][A-Z0-9_]*)\s+to\s+("[^"]+"|[A-Z][A-Z0-9_]*)/g)]
+      .map(([, a, b]) => `${tok(a)} → ${tok(b)}`);
+    sameList("SITE_ALIASES", pairs, "SITE_ALIASES", Object.entries(m.SITE_ALIASES).map(([k, v]) => `${k} → ${v}`));
+  } else if (aliasBlock !== null) {
+    // DomainSet.of(site, annexes…)
+    sameList("SITE_ALIASES", kotlinValues(src, "SITE_ALIASES"), "SITE_ALIASES (sites + annexes)",
+      [...new Set([...Object.values(m.SITE_ALIASES), ...Object.keys(m.SITE_ALIASES)])]);
+  }
+  const companions = kotlinCompanions(src, kotlinConsts(src));
+  assert.ok(companions !== null && companions.size > 0, "bloc « val COMPANIONS » introuvable ou vide dans DomainLists.kt");
+  for (const [site, list] of companions) sameList(`COMPANIONS["${site}"]`, list, `companionsOf("${site}")`, m.companionsOf(site));
+  for (const site of new Set(Object.values(m.SITE_ALIASES))) {
+    assert.ok(companions.has(site), `${site} : absent de DomainLists.COMPANIONS`);
+  }
+});
+test("M2 : pas de « Bloquer » en un clic sur une adresse protégée", () => {
+  for (const d of ["googleapis.com", "fonts.googleapis.com", "google.com", "gstatic.com", "android.com",
+    "googleusercontent.com", "impots.gouv.fr", "www.gouv.fr", "supabase.co", "ntp.org"]) {
+    assert.ok(m.touchesProtected(d), d);
+  }
+  for (const d of ["youtube.com", "googlevideo.com", "exemple.fr", "google.fr", "bing.com", "gouv.com"]) {
+    assert.ok(!m.touchesProtected(d), d);
+  }
+});
+test("M2 : la confirmation dit ce qui casserait", () => {
+  const g = m.protectedImpact("google.com");
+  assert.ok(g.essential.includes("play.google.com") && g.essential.includes("mtalk.google.com") && g.essential.includes("accounts.google.com"));
+  assert.deepEqual(g.vital.sort(), ["clients3.google.com", "clients4.google.com", "time.google.com"]);
+  assert.deepEqual([g.phone, g.publicServices], [true, false]);
+  assert.deepEqual(m.protectedImpact("fonts.googleapis.com"), { vital: [], essential: ["googleapis.com"], phone: true, publicServices: false });
+  assert.deepEqual(m.protectedImpact("impots.gouv.fr"), { vital: [], essential: ["gouv.fr"], phone: false, publicServices: true });
+  assert.deepEqual(m.protectedImpact("ntp.org"), { vital: ["pool.ntp.org"], essential: [], phone: false, publicServices: false });
+  assert.deepEqual(m.protectedImpact("exemple.fr"), { vital: [], essential: [], phone: false, publicServices: false });
+});
+
+// --- m14 : « Autoriser » sans effet quand une règle « Bloquer » couvre encore le site -----
+const rule = (domain, action, id = domain) => ({ id, domain, action });
+test("m14 : règles « Bloquer » qui bloquent encore un site (sous-domaine, ancien www., annexe YouTube)", () => {
+  const ids = (rs) => rs.map((r) => r.id).sort();
+  // Ancienne règle « www. » : le téléphone la normalise et bloque tout exemple.fr.
+  assert.deepEqual(ids(m.blockingRulesFor("exemple.fr", ["exemple.fr"], [rule("www.exemple.fr", "block")])), ["www.exemple.fr"]);
+  // Sous-domaine vu dans le journal.
+  assert.deepEqual(ids(m.blockingRulesFor("exemple.fr", ["m.exemple.fr", "exemple.fr"],
+    [rule("m.exemple.fr", "block"), rule("cdn.exemple.fr", "block"), rule("exemple.fr", "allow")])), ["m.exemple.fr"]);
+  // youtube.com et ses adresses annexes.
+  assert.deepEqual(ids(m.blockingRulesFor("youtube.com", ["rr1---sn-x.googlevideo.com"], [rule("youtube.com", "block")])), ["youtube.com"]);
+  assert.deepEqual(ids(m.blockingRulesFor("youtube.com", ["www.youtube.com"], [rule("googlevideo.com", "block")])), ["googlevideo.com"]);
+  assert.deepEqual(ids(m.blockingRulesFor("googlevideo.com", ["googlevideo.com"], [rule("youtube.com", "block")])), ["youtube.com"]);
+  assert.deepEqual(m.blockingRulesFor("exemple.fr", ["exemple.fr"], [rule("autre.fr", "block"), rule("monexemple.fr", "block")]), []);
+});
+test("m14 : une règle couvre le site comme sur le téléphone (www. retiré, annexes)", () => {
+  assert.ok(m.ruleCoversHost("www.exemple.fr", "exemple.fr"));
+  assert.ok(m.ruleCoversHost("youtube.com", "rr1---sn-x.googlevideo.com"));
+  assert.ok(!m.ruleCoversHost("googlevideo.com", "www.youtube.com"));
+  assert.equal(m.rulesCovering("exemple.fr", [rule("www.exemple.fr", "allow")], "allow").length, 1);
+  assert.equal(m.rulesCovering("exemple.fr", [rule("www.exemple.fr", "allow")], "block").length, 0);
+  // Motif du journal : ancienne règle « www. » et annexe YouTube → « liste noire ».
+  assert.deepEqual(m.eventReason(ev("exemple.fr", "blocked", at(1, 10)), { rules: [rule("www.exemple.fr", "block")], whitelistOnly: false }),
+    { kind: "blacklist" });
+  assert.deepEqual(m.eventReason(ev("rr1---sn-x.googlevideo.com", "blocked", at(1, 10)), { rules: [rule("youtube.com", "block")], whitelistOnly: true }),
+    { kind: "blacklist" });
+});
+
+// --- M3 : journal par curseur, recherche et filtre côté serveur ----------------------------
+test("M3 : pages de 500, fusion sans doublon, page pleine = lignes plus anciennes", () => {
+  assert.equal(m.JOURNAL_PAGE_SIZE, 500);
+  const a = [{ id: "a" }, { id: "b" }];
+  const merged = m.mergeJournalPages(a, [{ id: "b" }, { id: "c" }, { id: "c" }]);
+  assert.deepEqual(merged.map((r) => r.id), ["a", "b", "c"]);
+  assert.deepEqual(a.map((r) => r.id), ["a", "b"], "le tableau existant n'est pas modifié");
+  assert.deepEqual(m.mergeJournalPages([], [{ id: "x" }]).map((r) => r.id), ["x"]);
+  assert.ok(m.journalHasMore(new Array(500)));
+  assert.ok(!m.journalHasMore(new Array(499)));
+});
+test("M3 : filtre curseur (occurred_at, id) décroissant, dates échappées et jamais reformatées", () => {
+  const last = { occurred_at: "2026-12-01T11:59:00.123456+00:00", id: "0b6c2f1e-3a4d-4c5e-8f90-112233445566" };
+  assert.equal(m.journalCursorFilter(last),
+    'occurred_at.lt."2026-12-01T11:59:00.123456+00:00",'
+    + 'and(occurred_at.eq."2026-12-01T11:59:00.123456+00:00",id.lt."0b6c2f1e-3a4d-4c5e-8f90-112233445566")');
+  assert.equal(m.pgrstQuote('a"b\\c'), '"a\\"b\\\\c"');
+});
+test("M3 : recherche ILIKE côté serveur, % _ \\ échappés", () => {
+  assert.equal(m.escapeIlike("100%_a\\b"), "100\\%\\_a\\\\b");
+  assert.equal(m.domainSearchPattern("  Mon_Site "), "%mon\\_site%");
+  assert.equal(m.domainSearchPattern("   "), null);
+  assert.equal(m.domainSearchPattern(""), null);
+});
+test("M3 : période réellement couverte par les lignes chargées", () => {
+  assert.equal(m.loadedPeriod([]), null);
+  assert.deepEqual(m.loadedPeriod([
+    { occurred_at: "2026-12-01T10:00:00+00:00" }, { occurred_at: "2026-11-28T08:00:00Z" }, { occurred_at: "2026-12-01T12:30:00+02:00" },
+  ]), { from: "2026-11-28T08:00:00Z", to: "2026-12-01T12:30:00+02:00" });
+});
+
+// --- M4 / B18 / B19 : appareils retirés, nom, accusé d'affichage, notifications coupées -----
+test("M4 : seuls les appareils NON retirés, avec leur nom", () => {
+  const rows = [
+    { id: "1", devices: { label: "Téléphone de Léa", model: "Pixel 8", revoked_at: null } },
+    { id: "2", devices: { label: null, model: "Galaxy A15", revoked_at: null } },
+    { id: "3", devices: { label: "  ", model: null, revoked_at: null } },
+    { id: "4", devices: { label: "Ancien", model: null, revoked_at: "2026-11-01T10:00:00Z" } },
+    { id: "5", devices: null },
+    { id: "6", devices: [{ label: "Tablette", model: null, revoked_at: null }] },
+  ];
+  assert.deepEqual(m.activeFilterDevices(rows).map((d) => [d.status.id, d.name]),
+    [["1", "Téléphone de Léa"], ["2", "Galaxy A15"], ["3", null], ["6", "Tablette"]]);
+});
+test("B18 : « affichée » seulement si l'affichage est postérieur à la demande (aucune tolérance)", () => {
+  const req = "2026-12-01T11:50:00Z";
+  assert.equal(m.reactivationState(status({ vpn_active: false, reactivation_requested_at: req,
+    reactivation_notified_at: "2026-12-01T11:49:20Z" })), "sent", "accusé 40 s AVANT la demande : ancienne demande");
+  assert.equal(m.reactivationState(status({ vpn_active: false, reactivation_requested_at: req, reactivation_notified_at: req })), "shown");
+});
+test("B19 : notifications coupées sur le téléphone : dit honnêtement", () => {
+  const req = "2026-12-01T11:50:00Z";
+  assert.equal(m.reactivationState(status({ vpn_active: false, reactivation_requested_at: req, notifications_blocked: true })), "blocked");
+  assert.equal(m.reactivationState(status({ vpn_active: false, reactivation_requested_at: req, notifications_blocked: null })), "sent");
+  assert.equal(m.reactivationState(status({ vpn_active: false, reactivation_requested_at: req,
+    reactivation_notified_at: "2026-12-01T11:50:30Z", notifications_blocked: true })), "shown", "déjà affichée avant la coupure");
+});
+
+// --- M1 : en pause, suspendu (DNS privé), autre VPN, contourné ------------------------------
+test("M1 : nouveaux états de la protection", () => {
+  assert.equal(m.deviceFilterState(status({}), now, false), "paused", "filtrage désactivé par le parent");
+  assert.equal(m.deviceFilterState(status({ vpn_active: false }), now, false), "paused");
+  assert.equal(m.deviceFilterState(status({ vpn_active: false, bypass_reason: "private_dns" }), now), "suspended");
+  assert.equal(m.deviceFilterState(status({ vpn_active: false, bypass_reason: "other_vpn" }), now), "otherVpn");
+  assert.equal(m.deviceFilterState(status({ bypass_reason: "private_dns" }), now), "bypassed");
+  assert.equal(m.deviceFilterState(status({ vpn_active: false }), now), "off");
+});
+test("M1 : « Demander la réactivation » jamais en pause ni pendant une suspension pour DNS privé", () => {
+  assert.deepEqual(["paused", "off", "suspended", "otherVpn", "bypassed", "stale", "quiet", "active"].filter(m.canAskReactivation),
+    ["off", "otherVpn"]);
+});
+
+// --- m10 : téléphone en veille, « jamais activé » seulement sans aucun signal ----------------
+test("m10 : 5 à 45 min sans nouvelles = actif (peut-être en veille), au-delà = incertain", () => {
+  assert.equal(m.STALE_MS, 45 * 60_000);
+  assert.equal(m.QUIET_MS, 5 * 60_000);
+  const ago = (min) => new Date(now - min * 60_000).toISOString();
+  assert.equal(m.deviceFilterState(status({ updated_at: ago(3) }), now), "active");
+  assert.equal(m.deviceFilterState(status({ updated_at: ago(20) }), now), "quiet");
+  assert.equal(m.deviceFilterState(status({ updated_at: ago(50) }), now), "stale");
+  assert.equal(m.deviceFilterState(status({ bypass_reason: "private_dns", updated_at: ago(20) }), now), "bypassed");
+});
+test("m10 : « pas encore activé » seulement si aucun signal actif ni coupure connus", () => {
+  assert.deepEqual(m.offDetail({ last_active_at: null, last_revoked_at: null }), { kind: "never" });
+  assert.deepEqual(m.offDetail({ last_active_at: "2026-12-01T09:00:00Z", last_revoked_at: null }),
+    { kind: "lastActive", at: "2026-12-01T09:00:00Z" });
+  assert.deepEqual(m.offDetail({ last_active_at: "2026-12-01T09:00:00Z", last_revoked_at: "2026-12-01T10:00:00Z" }),
+    { kind: "cut", at: "2026-12-01T10:00:00Z" });
+  assert.deepEqual(m.offDetail({ last_active_at: "2026-12-01T11:00:00Z", last_revoked_at: "2026-12-01T10:00:00Z" }),
+    { kind: "lastActive", at: "2026-12-01T11:00:00Z" }, "réactivé après la coupure, puis éteint");
+  assert.deepEqual(m.offDetail({ last_active_at: null, last_revoked_at: "2026-12-01T10:00:00Z" }),
+    { kind: "cut", at: "2026-12-01T10:00:00Z" });
+});
+
+// --- C20 : conservation affichée = valeur bornée réellement enregistrée ----------------------
+test("C20 : durée de conservation bornée (1–365), saisie illisible → valeur actuelle", () => {
+  assert.equal(m.clampRetention("0", 30), 1, "« 0 » donnait 30 (parseInt || 30)");
+  assert.equal(m.clampRetention("-3", 30), 1);
+  assert.equal(m.clampRetention("400", 30), 365);
+  assert.equal(m.clampRetention(" 90 ", 30), 90);
+  assert.equal(m.clampRetention("abc", 45), 45);
+  assert.equal(m.clampRetention("", 45), 45);
 });
 
 if (failures.length) {

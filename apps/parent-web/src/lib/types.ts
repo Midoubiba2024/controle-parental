@@ -366,11 +366,19 @@ export interface FilterStatus {
   last_active_at: string | null;
   last_revoked_at: string | null;
   // LOT 13b (migration 0037) — absents tant que le serveur n'est pas migré.
-  bypass_reason?: string | null;                 // ex. "private_dns" : filtre contourné
+  // bypass_reason : "private_dns" + vpn_active → CONTOURNÉ ; "private_dns" sans
+  // vpn_active → SUSPENDU par le téléphone ; "other_vpn" → un autre VPN occupe la place.
+  bypass_reason?: string | null;
   reactivation_requested_at?: string | null;     // demande du parent (horloge serveur)
-  reactivation_notified_at?: string | null;      // notification affichée sur le téléphone
+  reactivation_notified_at?: string | null;      // notification VRAIMENT affichée (horloge serveur)
+  notifications_blocked?: boolean | null;        // notifications de l'appli coupées sur le téléphone
   updated_at: string;
 }
+
+/** Ligne filter_status avec son appareil (select devices!inner(…)). */
+export type FilterStatusWithDevice = FilterStatus & {
+  devices?: Pick<Device, "id" | "label" | "model" | "revoked_at"> | null;
+};
 
 // Déduit un profil d'âge par défaut à partir de la date de naissance.
 export function ageProfileFromBirth(birth: string | null): AgeProfile {
@@ -422,10 +430,6 @@ export interface SafetyStatus {
   analysis_active: boolean;     // l'analyse tourne (transparence on/off)
   last_active_at: string | null;
   last_revoked_at: string | null;
-  // LOT 13b (migration 0037) — absents tant que le serveur n'est pas migré.
-  bypass_reason?: string | null;                 // ex. "private_dns" : filtre contourné
-  reactivation_requested_at?: string | null;     // demande du parent (horloge serveur)
-  reactivation_notified_at?: string | null;      // notification affichée sur le téléphone
   updated_at: string;
 }
 

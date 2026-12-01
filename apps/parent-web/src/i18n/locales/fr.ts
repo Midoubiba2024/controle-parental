@@ -528,25 +528,38 @@ const fr = {
         intro: "Filtrage par <b>nom de site</b>, directement sur l’appareil — aucune lecture des pages, aucun déchiffrement. Visible par l’enfant dans « Mes données ».",
         enableToggle: "<b>Activer le filtrage</b> pour {name}",
         protectionTitle: "État de la protection",
-        noDevice: "Aucun appareil n’a encore signalé l’état du filtrage. Il apparaîtra ici une fois le filtrage autorisé sur l’appareil enfant.",
+        noDevice: "Aucun appareil en service n’a encore signalé l’état du filtrage. Il apparaîtra ici une fois le filtrage autorisé sur l’appareil enfant (les appareils retirés ne sont pas affichés).",
+        // Nom d'un appareil sans libellé ni modèle connus
         device: "Appareil",
+        badgePaused: "en pause",
         badgeDisabled: "coupé",
+        badgeSuspended: "suspendu (DNS privé)",
+        badgeOtherVpn: "autre VPN",
         badgeBypassed: "contourné",
         badgeUncertain: "état incertain",
         badgeActive: "actif",
-        // {ago} = temps relatif (« il y a 5 min »), {when} = date/heure courte
+        // {ago} = temps relatif (« il y a 5 min »), {when} = date/heure dans une phrase
         cutAgo: "coupé {ago}",
+        cutLastActive: "coupé — dernier signal actif {when}",
         neverOn: "pas encore activé sur le téléphone",
+        pausedDetail: "vous avez désactivé le filtrage : aucun site n’est filtré",
+        quietSince: "dernier signal {ago} — téléphone peut-être en veille",
         defaultsNotice: "Vous n’avez encore rien enregistré : les réglages affichés ici sont ceux que le téléphone applique déjà par défaut (contenu adulte bloqué, recherche sécurisée, YouTube modéré).",
-        bypassPrivateDns: "Le filtrage tourne, mais il ne voit plus rien : le réglage Android « DNS privé » du téléphone envoie les demandes de sites ailleurs, hors du filtre. Aucun site n’est bloqué en ce moment. L’enfant en est informé. Pour rétablir le filtrage, sur le téléphone : Réglages > Réseau et Internet > DNS privé, puis « Automatique » ou « Désactivé ».",
-        bypassOther: "Le filtrage tourne, mais il est contourné sur le téléphone : aucun site n’est bloqué en ce moment. L’enfant en est informé.",
+        // Tunnel actif MAIS contourné : cas rare où le téléphone ne peut pas suspendre le filtrage.
+        bypassPrivateDns: "Le filtrage tourne mais ne voit plus rien : le réglage Android « DNS privé » envoie les demandes de sites à un autre service, et le téléphone ne peut pas suspendre le filtrage parce que « Bloquer les connexions sans VPN » y est activé (cas rare). Aucun site n’est filtré en ce moment. L’enfant en est informé. Pour rétablir le filtrage, sur le téléphone : Réglages > Réseau et Internet > DNS privé, puis « Automatique ».",
+        bypassOther: "Le filtrage tourne, mais il est contourné sur le téléphone : aucun site n’est filtré en ce moment. L’enfant en est informé.",
+        // Filtrage mis en suspens par le téléphone lui-même (DNS privé strict réglé).
+        suspendedPrivateDns: "Filtrage suspendu par le téléphone : le réglage Android « DNS privé » y est réglé sur un fournisseur précis, ce qui rendrait Internet inutilisable avec le filtrage. Tant qu’il reste réglé ainsi, aucun site n’est filtré. L’enfant en est prévenu et doit remettre « Automatique » : Réglages > Réseau et Internet > DNS privé.",
+        otherVpn: "Un autre VPN est actif sur le téléphone. Android n’en fait tourner qu’un à la fois : le filtrage ne peut pas fonctionner et aucun site n’est filtré. L’enfant en est prévenu. Pour le rétablir, il faut couper l’autre VPN, puis toucher « Réactiver » sur le téléphone.",
         askReactivation: "Demander la réactivation",
-        reactivationSent: "Demande envoyée {ago} — le téléphone l’affichera dès qu’il sera allumé et connecté.",
+        reactivationSent: "Demande envoyée {ago} — pas encore affichée sur le téléphone. Elle le sera quand il sera allumé et connecté, si les notifications de l’appli n’y sont pas coupées.",
         reactivationShown: "Demande envoyée {ago} — notification « Réactiver » affichée sur le téléphone.",
-        reactivationHonest: "Android ne permet pas de rallumer un filtrage à distance : l’enfant doit toucher lui-même « Réactiver » sur son téléphone, et parfois donner à nouveau son accord. Après un redémarrage du téléphone, le filtrage repart seul si cet accord existe toujours. Pour éviter les coupures, activez « VPN permanent » dans les réglages du téléphone (Réseau et Internet > VPN > Filtrage parental).",
-        silentSince: "silencieux depuis {ago}",
+        reactivationBlocked: "Demande envoyée {ago}, mais les notifications de l’appli sont coupées sur le téléphone : la demande ne peut pas s’y afficher. Parlez-en avec l’enfant.",
+        notificationsBlocked: "Les notifications de l’appli sont coupées sur le téléphone : une demande de réactivation ne pourrait pas s’y afficher. Parlez-en avec l’enfant.",
+        reactivationHonest: "Android ne permet pas de rallumer un filtrage à distance : l’enfant doit toucher lui-même « Réactiver » sur son téléphone, et parfois donner à nouveau son accord. Après un redémarrage du téléphone, le filtrage repart seul si cet accord existe toujours. Pour éviter les coupures, activez « VPN permanent » sur le téléphone : Réglages > Réseau et Internet > VPN, roue dentée à côté de « Supervision familiale », puis « VPN permanent » (le chemin peut varier selon la marque). Ne cochez pas « Bloquer les connexions sans VPN » : le reste d’Internet serait coupé.",
+        silentSince: "aucune nouvelle depuis {ago}",
         lastSeen: "dernier signal {when}",
-        antiBypass: "Protection contre le contournement, <b>en toute transparence</b> : si le filtrage est coupé, contourné (ou ne donne plus de nouvelles), c’est signalé ici et à l’enfant — jamais en cachette.",
+        antiBypass: "<b>En toute transparence</b> : ce qui s’affiche ici est ce que le téléphone a lui-même signalé. Une coupure, une suspension ou un contournement qu’il détecte sont montrés ici et à l’enfant, jamais en cachette. Un téléphone éteint, en veille ou hors connexion ne peut rien signaler : après 45 minutes sans nouvelles, l’état est dit incertain. Certains contournements ne sont pas détectables (une appli qui interroge elle-même un serveur de noms, par exemple).",
         presetsTitle: "Préréglages par âge",
         presetsHint: "Jeune enfant : seulement les sites autorisés. Préado et ado : catégories bloquées et demandes d’accès. Chaque réglage reste ajustable.",
       },
@@ -568,7 +581,7 @@ const fr = {
         },
         whitelistTitle: "Liste blanche stricte",
         whitelistOnly: "N’autoriser <b>que</b> les sites de la liste blanche (+ services essentiels)",
-        whitelistHint: "Recommandé pour le jeune enfant. Les services système et les urgences restent toujours accessibles.",
+        whitelistHint: "Recommandé pour le jeune enfant. Les services du téléphone (notifications, Play Store, connexion au compte) et les sites publics de santé et d’urgence restent accessibles, sauf si vous les bloquez vous-même dans la liste noire. Seules quelques adresses indispensables (connexion à Internet, heure, supervision) passent quoi qu’il arrive.",
         askToBrowseTitle: "Demande d’accès à un site",
         askToBrowse: "Permettre à l’enfant de <b>demander l’accès</b> à un site bloqué",
         journalTitle: "Journal des sites",
@@ -604,8 +617,18 @@ const fr = {
       // Listes blanche / noire
       lists: {
         title: "Listes de sites",
-        intro: "Une règle s’applique au site <b>entier</b> : « exemple.com » couvre aussi www.exemple.com et m.exemple.com (inutile de saisir « www. »). « Autoriser » passe avant un blocage de catégorie ; « Bloquer » passe avant tout.",
+        intro: "Une règle s’applique au site <b>entier</b> : « exemple.com » couvre aussi www.exemple.com et m.exemple.com (inutile de saisir « www. »). « Autoriser » passe avant un blocage de catégorie. « Bloquer » passe avant « Autoriser » et avant les services du téléphone : seules quelques adresses indispensables (connexion à Internet, heure, supervision) passent quoi qu’il arrive.",
         wwwStripped: "« www. » retiré : la règle couvre tout le site {domain}.",
+        // Confirmation avant de bloquer un domaine qui touche des adresses protégées.
+        // {domain} = domaine saisi, {list} = adresses protégées concernées
+        confirmBlockProtected: "Bloquer {domain} toucherait des adresses dont le téléphone a besoin : {list}.",
+        impactPhone: "Les notifications des applis, le Play Store, les mises à jour et la connexion au compte Google pourraient cesser de fonctionner sur le téléphone.",
+        impactPublic: "Des sites publics, de santé ou d’urgence deviendraient inaccessibles.",
+        impactVital: "Ces adresses indispensables restent ouvertes quoi qu’il arrive, la règle n’aura aucun effet sur elles : {list}.",
+        confirmBlockButton: "Bloquer quand même",
+        cancel: "Annuler",
+        // {list} = premières adresses citées, {count} = nombre d'adresses non citées
+        andMore: { one: "{list} et {count} autre", other: "{list} et {count} autres" },
         domainPlaceholder: "exemple.com",
         actionBlock: "Bloquer (liste noire)",
         actionAllow: "Autoriser (liste blanche)",
@@ -622,6 +645,23 @@ const fr = {
         actionLabel: "Action (bloquer ou autoriser)",
         // Bouton icône (accessible) de retrait d'un domaine.
         remove: "Retirer {domain}",
+      },
+
+      // Conflit : « Autoriser » un site qu'une règle « Bloquer » couvre encore sous une
+      // autre forme (sous-domaine, ancien « www. », adresse annexe de youtube.com).
+      // {site} = site à autoriser, {rules} = règles de la liste noire concernées
+      conflict: {
+        body: {
+          one: "Votre liste noire bloque encore {site} avec la règle {rules}. Sur le téléphone, la liste noire passe avant la liste blanche : autoriser ce site n’aurait aucun effet tant que cette règle existe.",
+          other: "Votre liste noire bloque encore {site} avec les règles {rules}. Sur le téléphone, la liste noire passe avant la liste blanche : autoriser ce site n’aurait aucun effet tant que ces règles existent.",
+        },
+        question: { one: "Retirer cette règle et autoriser {site} ?", other: "Retirer ces règles et autoriser {site} ?" },
+        confirm: { one: "Retirer la règle et autoriser", other: "Retirer les règles et autoriser" },
+        cancel: "Annuler",
+        inline: {
+          one: "Dans votre liste blanche, mais encore bloqué par la règle {rules} de la liste noire.",
+          other: "Dans votre liste blanche, mais encore bloqué par les règles {rules} de la liste noire.",
+        },
       },
 
       // Journal des domaines (métadonnées)
@@ -641,7 +681,8 @@ const fr = {
         searchPlaceholder: "Rechercher un site…",
         filterLabel: "Afficher",
         filter: { all: "Tout", blocked: "Bloqués", allowed: "Autorisés" },
-        technicalHint: "Les applications contactent aussi des adresses techniques (mises à jour, images, publicité) : elles apparaissent ici au même titre que les sites ouverts par l’enfant, regroupées sous leur site principal.",
+        technicalHint: "Les applications contactent aussi des adresses techniques (mises à jour, images, publicité) : elles apparaissent ici au même titre que les sites ouverts, regroupées sous leur site principal (les adresses annexes de YouTube sous youtube.com).",
+        countNote: "« Contacté » et « bloqué » ne comptent pas des visites : une même adresse est notée au plus une fois toutes les 10 minutes, et le navigateur contacte parfois Google tout seul.",
         noMatch: "Aucun site ne correspond.",
         colSite: "Site",
         colReason: "Motif",
@@ -651,21 +692,30 @@ const fr = {
         daySites: { one: "({count} site)", other: "({count} sites)" },
         // {list} = jusqu'à trois adresses du site, {count} = nombre total d'adresses
         addresses: { one: "{count} adresse : {list}", other: "{count} adresses, dont {list}" },
-        blockedCount: { one: "{count} blocage", other: "{count} blocages" },
-        openedCount: { one: "{count} ouverture", other: "{count} ouvertures" },
+        blockedCount: { one: "bloqué {count} fois", other: "bloqué {count} fois" },
+        openedCount: { one: "contacté {count} fois", other: "contacté {count} fois" },
         allowButton: "Autoriser",
         blockButton: "Bloquer",
         allowSite: "Autoriser {site}",
         blockSite: "Bloquer {site}",
+        // Site touchant une adresse protégée : pas de bouton en un clic (voir protectedNote).
+        protectedShort: "Adresse protégée",
+        protectedNote: "« Adresse protégée » : le téléphone en a besoin (notifications, Play Store, connexion au compte Google) ou c’est un site public de santé ou d’urgence. Pas de « Bloquer » ni d’« Autoriser » en un clic : bloquer googleapis.com, par exemple, couperait les notifications et le Play Store. Pour agir quand même, passez par « Listes de sites », qui vous dira ce qui serait touché.",
         loaded: { one: "{count} ligne chargée", other: "{count} lignes chargées" },
         loadMore: "Charger les lignes plus anciennes",
-        searchIntro: "Moteurs de recherche repérés dans le journal. On sait quel moteur a été utilisé et quand — jamais les mots recherchés.",
-        videoIntro: "Services de vidéo repérés dans le journal. On sait quel service a été utilisé et quand — jamais les vidéos regardées.",
+        loadingEvents: "Chargement du journal…",
+        // Période réellement couverte par les lignes chargées
+        periodRange: "Lignes chargées : du {fromDay} à {fromTime} au {toDay} à {toTime}.",
+        periodSameDay: "Lignes chargées : le {day}, de {fromTime} à {toTime}.",
+        periodMore: "Il y a des lignes plus anciennes : « Charger les lignes plus anciennes », en bas du journal.",
+        periodAll: "Pas de ligne plus ancienne.",
+        searchIntro: "Moteurs de recherche dont une adresse a été contactée par le téléphone, y compris en arrière-plan : le navigateur contacte parfois Google tout seul. Cela ne prouve pas une recherche, et les mots recherchés ne sont jamais connus.",
+        videoIntro: "Services de vidéo dont une adresse a été contactée par le téléphone, y compris en arrière-plan ou par une vidéo intégrée à un autre site. Cela ne prouve pas qu’une vidéo a été regardée, et les vidéos ne sont jamais connues.",
         searchEmpty: "Aucun moteur de recherche dans le journal chargé",
         videoEmpty: "Aucun service de vidéo dans le journal chargé",
-        partialHint: "Seuls les blocages et les passages par la recherche sécurisée sont consignés. Pour voir aussi les services simplement ouverts, cochez « Consigner aussi les sites autorisés ».",
+        partialHint: "Seuls les blocages et les passages par la recherche sécurisée sont consignés. Pour voir aussi les services simplement contactés, cochez « Consigner aussi les sites autorisés ».",
         // {count} = nombre de jours distincts, {when} = dernière fois
-        serviceSeen: { one: "vu {count} jour — dernière fois {when}", other: "vu {count} jours — dernière fois {when}" },
+        serviceSeen: { one: "relevé sur {count} jour — dernière fois {when}", other: "relevé sur {count} jours — dernière fois {when}" },
         safeBadgeSearch: "recherche sécurisée",
         safeBadgeVideo: "mode restreint",
         blockedBadge: "bloqué",
