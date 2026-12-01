@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.net.Uri
 import android.content.res.Resources
 import android.os.Build
@@ -176,8 +177,17 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
     var pauseActive by remember { mutableStateOf(safetyCache.pauseActive) }
     var mySignals by remember { mutableStateOf<List<SafetyClient.MySignal>>(emptyList()) }
     var safetyBusy by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (Config.featureSafetySignals) {
+    // Relu à CHAQUE retour sur l'écran (ON_RESUME), pas seulement à sa création : l'ado
+    // qui revient sans fermer l'appli lit l'état à jour (accès aux notifications accordé
+    // entre-temps, analyse activée par ses parents…) — défaut S11.6 du téléphone virtuel.
+    var safetyResumes by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        safetyResumes++
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(safetyResumes) {
+        if (safetyResumes > 0 && Config.featureSafetySignals) {
+            listenerEnabled = SafetyNotificationListener.isEnabled(context)
             safetyClient.syncSettings(safetyCache)
             teenProfile = safetyCache.teenProfile
             analysisEnabled = safetyCache.analysisEnabled
