@@ -41,26 +41,35 @@ export default {
       for (const p of ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION"]) await tel.shell(`pm grant ${APPLI} android.permission.${p}`, { tolere: true });
       await relireLesRegles(tel);
 
+      let noteEquilibree = "";
       await verifier("S09.2", async () => {
         const t0 = await base.maintenant();
-        await commander(ctx, cible, "locate", {}, { delai: 80_000 });
-        let recues = await jusqua(async () => { const l = await positions(t0, "on_demand"); return l.length ? l : null; }, { delai: 20_000, quoi: "la position demandée" }).catch(() => null);
-        if (!recues) {
-          // Le GPS simulé met parfois un moment à donner son premier relevé : seconde demande.
+        const demander = async () => {
           await commander(ctx, cible, "locate", {}, { delai: 80_000 });
-          recues = await jusqua(async () => { const l = await positions(t0, "on_demand"); return l.length ? l : null; }, { delai: 30_000, quoi: "la position demandée (seconde demande)" });
+          return jusqua(async () => { const l = await positions(t0, "on_demand"); return l.length ? l : null; }, { delai: 30_000, quoi: "la position demandée" }).catch(() => null);
+        };
+        let recues = await demander();
+        if (!recues) {
+          // Précision « équilibrée » (réglage par défaut) : sur un vrai téléphone, Wi-Fi et
+          // antennes la fournissent ; l'émulateur n'en simule aucun, seul son GPS répond.
+          // Le parent règle donc « précision élevée » pour la suite de l'essai.
+          noteEquilibree = " En précision « équilibrée » (réglage par défaut), aucune position : l'émulateur n'a ni Wi-Fi ni antennes simulés — à vérifier sur le vrai téléphone. Essai poursuivi en précision élevée (GPS simulé).";
+          await parent.localisation(cible, { high_accuracy: true });
+          await relireLesRegles(tel);
+          recues = await demander();
         }
+        exiger(recues, "Aucune position reçue, même en précision élevée (GPS simulé).");
         const p = recues[recues.length - 1];
         exiger(Math.abs(p.latitude - PLACE.latitude) < 0.002 && Math.abs(p.longitude - PLACE.longitude) < 0.002, `Position inattendue : ${p.latitude}, ${p.longitude}`);
-        return `Position reçue : ${p.latitude}, ${p.longitude} (place de la Concorde simulée), précision ${Math.round(p.accuracy_m)} m.`;
+        return `Position reçue : ${p.latitude}, ${p.longitude} (place de la Concorde simulée), précision ${Math.round(p.accuracy_m)} m.${noteEquilibree}`;
       });
 
       await verifier("S09.3", async () => {
         const t0 = await base.maintenant();
-        await parent.localisation(cible, { mode: "periodic", periodic_interval_sec: 300 });
+        await parent.localisation(cible, { mode: "periodic", periodic_interval_sec: 300, high_accuracy: true });
         await relireLesRegles(tel);
         const recues = await jusqua(async () => { const l = await positions(t0, "periodic"); return l.length ? l : null; }, { delai: 75_000, pas: 3_000, quoi: "un relevé régulier" });
-        return `Mode régulier (toutes les 5 minutes) : ${recues.length} relevé(s) reçu(s) sans demande du parent.`;
+        return `Mode régulier (toutes les 5 minutes, précision élevée) : ${recues.length} relevé(s) reçu(s) sans demande du parent.`;
       });
 
       await verifier("S09.4", async () => {

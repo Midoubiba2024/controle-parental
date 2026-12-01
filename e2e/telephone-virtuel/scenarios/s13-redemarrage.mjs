@@ -1,6 +1,12 @@
 import { APPLI } from "../lib/telephone.mjs";
-import { jusqua } from "../lib/outils.mjs";
+import { jusqua, dormir } from "../lib/outils.mjs";
 import { notificationSupervision } from "./commun.mjs";
+
+/** Ce que le journal système dit du démarrage de la supervision après le redémarrage. */
+async function tracesDuDemarrage(tel) {
+  const brut = await tel.shell(`logcat -d -v time | grep -E "${APPLI}|ForegroundService" | grep -i -E "foreground|boot|not allowed|startService|SupervisionService" | tail -6`, { tolere: true });
+  return brut.trim().replace(/\s+/g, " ").slice(0, 600) || "(aucune trace)";
+}
 
 export default {
   id: "S13",
@@ -9,25 +15,25 @@ export default {
     "S13.1": "Après un redémarrage, la supervision repart toute seule (notification visible sans ouvrir l'appli)",
     "S13.2": "Après un redémarrage, la collecte reprend toute seule",
     "S13.3": "En rouvrant l'appli après un redémarrage, la supervision est de nouveau visible et la collecte reprend",
+    "S13.4": "Sans l'autorisation « affichage par-dessus les autres applis », la supervision repart quand même seule après un redémarrage",
   },
 
   async executer(ctx) {
-    const { tel, base, verifier, etat, etape } = ctx;
+    const { tel, base, verifier, etat, etape, journal } = ctx;
     const cible = etat.hugo ?? etat.lea;
-    const t0 = await base.maintenant();
     const collecteDepuis = (t) => base.compter("public.device_status", `device_id = '${cible.appareilId}' and created_at > '${t}' and battery_level is not null`);
-    etape("redémarrage du téléphone virtuel");
-    await tel.redemarrer();
-    ctx.reprendreJournalSysteme?.();
+    const redemarrer = async () => { await tel.redemarrer(); await ctx.reprendreJournalSysteme?.(); };
+
+    const t0 = await base.maintenant();
+    etape("redémarrage du téléphone virtuel (toutes les autorisations accordées)");
+    await redemarrer();
 
     let seule = false;
     await verifier("S13.1", async () => {
       const n = await jusqua(() => notificationSupervision(tel), { delai: 120_000, pas: 5_000, quoi: "la notification de supervision après le redémarrage (sans ouvrir l'appli)" })
-        .catch(async (e) => {
-          const refus = await tel.shell(`logcat -d -t 4000 | grep -i -E 'ForegroundServiceStartNotAllowed|not allowed.*${APPLI}|${APPLI}.*not allowed|BOOT_COMPLETED.*${APPLI}' | tail -4`, { tolere: true });
-          throw new Error(`Deux minutes après le redémarrage, aucune notification de supervision : la supervision ne repart pas seule.${refus.trim() ? ` Journal système : ${refus.trim().replace(/\s+/g, " ").slice(0, 400)}` : ""}`);
-        });
+        .catch(async () => { throw new Error(`Deux minutes après le redémarrage, aucune notification de supervision : la supervision ne repart pas seule. Journal système : ${await tracesDuDemarrage(tel)}`); });
       seule = true;
+      journal(`      démarrage après redémarrage — journal système : ${await tracesDuDemarrage(tel)}`);
       return `Sans aucune action, « ${n.titre} » est de retour après le redémarrage.`;
     });
 
@@ -45,6 +51,25 @@ export default {
       await jusqua(async () => (await collecteDepuis(seule ? t0 : t1)) > 0, { delai: 120_000, pas: 5_000, quoi: "une collecte après ouverture de l'appli" });
       await tel.accueil();
       return `Appli rouverte : « ${n.titre} » visible et collecte reprise.`;
+    });
+
+    // Une appli qui détient « affichage par-dessus les autres applis » est dispensée de
+    // certaines restrictions de démarrage en arrière-plan d'Android. Sans elle (cas d'un
+    // parent qui ne l'a pas accordée), la supervision repart-elle encore seule ?
+    await verifier("S13.4", async () => {
+      etape("redémarrage sans l'autorisation « affichage par-dessus les autres applis »");
+      await tel.shell(`appops set ${APPLI} SYSTEM_ALERT_WINDOW deny`);
+      try {
+        await redemarrer();
+        const n = await jusqua(() => notificationSupervision(tel), { delai: 120_000, pas: 5_000, quoi: "la notification de supervision après le redémarrage" })
+          .catch(async () => { throw new Error(`Sans l'autorisation « affichage par-dessus », la supervision ne repart pas seule après un redémarrage. Journal système : ${await tracesDuDemarrage(tel)}`); });
+        return `Sans cette autorisation aussi, « ${n.titre} » revient seule après le redémarrage.`;
+      } finally {
+        await tel.shell(`appops set ${APPLI} SYSTEM_ALERT_WINDOW allow`, { tolere: true });
+        await tel.lancerAppli();
+        await dormir(5_000);
+        await tel.accueil();
+      }
     });
   },
 };

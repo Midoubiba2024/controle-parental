@@ -65,7 +65,10 @@ export default {
       const actifs = await base.compter("public.pairing_codes", `child_id = '${etat.lea.enfantId}' and consumed_at is null and expires_at > now()`);
       exiger(actifs === 1, `${actifs} code(s) actif(s) en base au lieu de 1.`);
       const [code] = await base.lignes(`select code_hash, round(extract(epoch from (expires_at - created_at)) / 60) as minutes from public.pairing_codes where child_id = '${etat.lea.enfantId}' order by created_at desc limit 1`);
-      exiger(!code.code_hash.includes(premierCode.code), "Le code est stocké en clair dans la base.");
+      const [{ empreinte }] = await base.lignes(`select count(*)::int as empreinte from public.pairing_codes where child_id = '${etat.lea.enfantId}' and code_hash = app.pairing_code_hash('${premierCode.code}', false)`);
+      exiger(empreinte === 1, "L'empreinte stockée ne correspond pas au code affiché.");
+      const [{ clair }] = await base.lignes(`select count(*)::int as clair from public.pairing_codes pc where pc::text ilike '%${premierCode.code}%' or pc::text ilike '%${premierCode.affiche}%'`);
+      exiger(clair === 0, "Le code figure en clair dans la table des codes.");
       return `Code de la forme XXXXX-XXXXX, valable ${code.minutes} minutes, stocké sous forme d'empreinte (jamais en clair).`;
     });
 
@@ -99,6 +102,8 @@ export default {
       etat.tablette = { appareilId: tablette.resultat.device_id, lire: tablette.lire };
       await refus(code.code, "Ce code a déjà été utilisé");
       essaisRates += 1;
+      // La tablette fictive ne sert qu'à consommer le code : le parent la retire aussitôt.
+      await parent.retirerAppareil(etat.tablette.appareilId);
       return "Un second appareil (tablette fictive) a consommé le code ; le téléphone reçoit « Ce code a déjà été utilisé ».";
     });
 
@@ -122,13 +127,15 @@ export default {
       const bon = await parent.genererCode(etat.lea.familleId, etat.lea.enfantId);
       const bouton = (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.texte === "Associer");
       ctx.journal(`      bouton « Associer » pendant le blocage : ${bouton ? (bouton.actif ? "actif" : "grisé") : "absent"}`);
-      await saisirCode(tel, bon.code).catch(() => {});   // un bouton grisé fait échouer la saisie : c'est attendu
+      const grise = bouton && !bouton.actif;
+      await saisirCode(tel, bon.code, { exigerActif: false });   // le doigt touche « Associer », grisé ou non
       await dormir(8_000);
       exiger(!(await tel.visible("Mes données", { paquet: APPLI })), "Pendant le blocage, un code valide a quand même relié l'appareil.");
       const consomme = await base.compter("public.pairing_codes", `child_id = '${etat.lea.enfantId}' and consumed_at > '${avantBonCode}'`);
       exiger(consomme === 0, "Pendant le blocage, un code valide a été consommé.");
       const [{ n }] = await base.lignes("select count(*)::int as n from app.pairing_attempts where not succeeded");
-      return `Après ${bloqueApres - 1} essais ratés, l'essai suivant est refusé (« ${message} ») et même un code valide n'est plus accepté ; ${n} échec(s) enregistré(s) côté serveur.`;
+      exiger(grise, "Pendant le blocage, le bouton « Associer » reste utilisable (le code valide a toutefois été refusé par le serveur).");
+      return `Après ${bloqueApres - 1} essais ratés, l'essai suivant est refusé (« ${message} »), le bouton « Associer » est grisé et même un code valide n'est plus accepté ; ${n} échec(s) enregistré(s) côté serveur.`;
     });
 
     // ----- Avant l'appairage : l'enfant regarde une vidéo (rien ne devra en remonter) ------
@@ -177,10 +184,12 @@ export default {
     });
 
     await verifier("S01.9", async () => {
-      const texte = await ctx.console.texteVueFamille();
-      await ctx.console.capture("appareil-relie", "Console parent : l'appareil de Léa apparaît, ainsi que le journal d'audit", "S01");
       const [a] = await base.lignes(`select coalesce(nullif(label, ''), model) as nom from public.devices where id = '${etat.lea.appareilId}'`);
-      exiger(texte.includes(a.nom), `La console n'affiche pas l'appareil « ${a.nom} ».`);
+      let texte = "";
+      const vu = await jusqua(async () => { texte = await ctx.console.texteVueFamille(); return texte.includes(a.nom); },
+        { delai: 30_000, pas: 3_000, quoi: `l'appareil « ${a.nom} » dans la console` }).catch(() => false);
+      await ctx.console.capture("appareil-relie", "Console parent : l'appareil de Léa apparaît, ainsi que le journal d'audit", "S01");
+      exiger(vu, `La console n'affiche pas l'appareil « ${a.nom} » (texte de la vue : ${texte.slice(0, 400)}).`);
       return `La vue « Famille » de la console affiche l'appareil « ${a.nom} ».`;
     });
 

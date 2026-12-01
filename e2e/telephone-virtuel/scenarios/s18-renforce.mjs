@@ -31,7 +31,18 @@ export default {
         if (!proprietaire) throw new NonVerifiable("Le mode Renforcé n'a pas pu être installé sur ce téléphone virtuel.");
         await parent.regleAppli(cible, "block");
         await relireLesRegles(tel);
-        await jusqua(suspendu, { delai: 30_000, quoi: "la suspension du jeu par Android" });
+        let ok = await jusqua(suspendu, { delai: 30_000, quoi: "la suspension du jeu par Android" }).then(() => true).catch(() => false);
+        if (!ok) {
+          // Seconde chance : l'appli relit les règles une nouvelle fois.
+          await relireLesRegles(tel);
+          ok = await jusqua(suspendu, { delai: 30_000, quoi: "la suspension du jeu par Android" }).then(() => true).catch(() => false);
+        }
+        if (!ok) {
+          const etatPaquet = (await tel.shell(`dumpsys package ${JEU} | grep -m2 -E 'suspended|User 0:'`, { tolere: true })).replace(/\s+/g, " ").slice(0, 300);
+          const proprietaire = (await tel.shell("dumpsys device_policy | grep -i -m3 -E 'Device Owner|admin=|package='", { tolere: true })).replace(/\s+/g, " ").slice(0, 300);
+          const traces = (await tel.shell(`logcat -d -v time | grep -i -E 'setPackagesSuspended|suspend' | tail -4`, { tolere: true })).replace(/\s+/g, " ").slice(0, 400);
+          throw new Error(`Mode Renforcé actif et règle « bloquer » posée, mais Android ne suspend pas le jeu après deux relectures des règles. État du paquet : ${etatPaquet || "?"} ; propriétaire : ${proprietaire || "?"} ; journal : ${traces || "(rien)"}`);
+        }
         await tel.lancerJeu();
         await dormir(2_500);
         const ecran = await tel.lireEcran();

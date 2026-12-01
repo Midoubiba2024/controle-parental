@@ -42,6 +42,7 @@ export default {
       await tel.capture("ecran-appairage", "Première ouverture : l'écran d'appairage, qui annonce que rien n'est caché");
       const bouton = (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.texte === "Associer");
       journal(`      bouton « Associer » sans code saisi : ${bouton ? (bouton.actif ? "actif" : "grisé") : "absent"}`);
+      exiger(bouton && !bouton.actif, `Sans code saisi, le bouton « Associer » devrait être grisé (${bouton ? "il est actif" : "il est absent"}).`);
       const transparence = await tel.visible("Rien n'est caché", { paquet: APPLI });
       exiger(transparence, "L'écran d'appairage n'affiche pas la mention de transparence « Rien n'est caché ».");
       return `Écran « Associer cet appareil » affiché${demande ? ", après la question d'Android sur les notifications (acceptée)" : ""}.`;

@@ -79,8 +79,10 @@ export default {
     });
 
     await verifier("S02.5", async () => {
-      const video = await base.compter("public.usage_daily", `device_id = '${appareil}' and package_name = '${VIDEO}'`);
-      exiger(video === 0, "La vidéo regardée AVANT l'appairage apparaît dans le temps d'écran.");
+      const collecte = await base.compter("public.usage_daily", `device_id = '${appareil}'`);
+      exiger(collecte > 0, "Aucune collecte de temps d'écran n'a eu lieu : impossible de prouver que rien d'avant l'appairage n'est remonté.");
+      const video = await base.lignes(`select total_foreground_ms, launch_count, last_used_at, day from public.usage_daily where device_id = '${appareil}' and package_name = '${VIDEO}'`);
+      exiger(video.length === 0, `La vidéo regardée AVANT l'appairage apparaît dans le temps d'écran : ${JSON.stringify(video)} (appairage à ${new Date(etat.appairageTel * 1000).toISOString()}, heure du téléphone).`);
       const [{ premier }] = await base.lignes(`select extract(epoch from min(last_used_at))::bigint as premier from public.usage_daily where device_id = '${appareil}'`);
       exiger(!premier || premier >= etat.appairageTel - 10, "Une ligne de temps d'écran porte une date antérieure à l'appairage.");
       const autres = await base.collecte(appareil);

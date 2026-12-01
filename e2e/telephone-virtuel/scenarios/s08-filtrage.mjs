@@ -6,6 +6,9 @@ const SITE_INTERDIT = "example.org";      // mis en liste noire par le parent po
 const SITE_TEMOIN = "example.com";        // jamais bloqué : prouve que le reste d'Internet fonctionne
 const SITE_JEUX_ARGENT = "pmu.fr";        // présent dans la liste embarquée « jeux d'argent »
 const SITE_AUTORISE = "wikipedia.org";    // seul site de la liste blanche
+// Android garde en cache les réponses DNS du réseau VPN : pour prouver un blocage APRÈS un
+// changement de règle, on interroge un nom jamais demandé auparavant sur ce réseau.
+const SITE_NON_LISTE = "example.net";
 const TOUJOURS_JOIGNABLES = ["google.com", "www.google.com", "bing.com", "youtube.com", "www.youtube.com"];
 
 export default {
@@ -93,9 +96,12 @@ export default {
       await parent.filtrage(cible, { whitelist_only: true });
       try {
         // Le filtre relit ses réglages toutes les 2 minutes environ.
-        await jusqua(async () => !(await resolu(SITE_TEMOIN)), { delai: 190_000, pas: 8_000, quoi: `le passage en liste blanche (blocage de ${SITE_TEMOIN})` });
+        // Le filtre relit sa politique environ toutes les 2 minutes : on attend ce délai sans
+        // rien demander, puis on interroge des noms encore jamais résolus.
+        await dormir(150_000);
+        exiger(!(await resolu(SITE_NON_LISTE)), `En liste blanche, ${SITE_NON_LISTE} (non listé) se résout encore.`);
         exiger(await resolu(SITE_AUTORISE), `${SITE_AUTORISE}, seul site autorisé, ne se résout pas.`);
-        return `En liste blanche : ${SITE_AUTORISE} (autorisé) se résout, ${SITE_TEMOIN} (non listé) ne se résout plus.`;
+        return `En liste blanche : ${SITE_AUTORISE} (autorisé) se résout, ${SITE_NON_LISTE} (non listé) ne se résout pas.`;
       } finally {
         await parent.filtrage(cible, { whitelist_only: false });
       }

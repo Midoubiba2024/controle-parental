@@ -1,33 +1,37 @@
 // Gestes communs à plusieurs scénarios.
 import { APPLI } from "../lib/telephone.mjs";
-import { dormir, jusqua, resteAbsent } from "../lib/outils.mjs";
+import { dormir, jusqua, resteAbsent, normaliser } from "../lib/outils.mjs";
 
 export const exiger = (condition, message) => { if (!condition) throw new Error(message); };
 
+const BOUTONS_ACCEPTER = { ids: ["permission_allow_button"], textes: ["Allow", "Autoriser"] };
+const BOUTONS_REFUSER = { ids: ["permission_deny_button", "permission_deny_and_dont_ask_again_button"], textes: ["Don't allow", "Don’t allow", "Ne pas autoriser", "Refuser"] };
+
+/** Bouton de la question d'Android « Autoriser … à envoyer des notifications ? », s'il est affiché. */
+export async function boutonDemande(tel, accepter) {
+  const voulu = accepter ? BOUTONS_ACCEPTER : BOUTONS_REFUSER;
+  const ecran = await tel.lireEcran();
+  return ecran.find((e) => /permissioncontroller|packageinstaller/.test(e.paquet) &&
+    (voulu.ids.some((id) => e.identifiant.endsWith(id)) || voulu.textes.includes(e.texte))) ?? null;
+}
+
 /**
- * À la première ouverture, Android demande : « Autoriser Supervision familiale à envoyer
- * des notifications ? ». `accepter` : le parent touche « Autoriser » ; sinon « Refuser ».
- * Rend vrai si la question a été posée.
+ * À la première ouverture (et après un retrait de l'autorisation), Android demande :
+ * « Autoriser Supervision familiale à envoyer des notifications ? ». `accepter` : on
+ * touche « Autoriser » ; sinon « Ne pas autoriser ». Rend vrai si la question a été posée.
  */
-export async function repondreDemandeNotifications(tel, accepter) {
-  const bouton = accepter ? "permission_allow_button" : "permission_deny_button";
-  for (let i = 0; i < 6; i++) {
-    const [element] = await tel.chercher(null, { identifiant: bouton });
-    if (element) { await tel.toucherPoint(element.x, element.y); await dormir(1_000); return true; }
-    if (await tel.visible("Associer cet appareil", { paquet: APPLI })) {
-      // La question peut arriver une seconde après l'écran : on regarde encore une fois.
-      await dormir(1_500);
-      const [tardif] = await tel.chercher(null, { identifiant: bouton });
-      if (tardif) { await tel.toucherPoint(tardif.x, tardif.y); await dormir(1_000); return true; }
-      return false;
-    }
-    await dormir(1_000);
+export async function repondreDemandeNotifications(tel, accepter, { delai = 8_000 } = {}) {
+  const fin = Date.now() + delai;
+  while (Date.now() < fin) {
+    const bouton = await boutonDemande(tel, accepter);
+    if (bouton) { await tel.toucherPoint(bouton.x, bouton.y); await dormir(1_000); return true; }
+    await dormir(800);
   }
   return false;
 }
 
 /** L'enfant saisit un code dans le champ d'appairage puis touche « Associer ». */
-export async function saisirCode(tel, code) {
+export async function saisirCode(tel, code, { exigerActif = true } = {}) {
   const champ = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.classe === "android.widget.EditText"),
     { delai: 20_000, quoi: "le champ « Code d'appairage »" });
   await tel.toucherPoint(champ.x, champ.y);
@@ -36,10 +40,16 @@ export async function saisirCode(tel, code) {
   await tel.shell(`input keyevent ${Array(12).fill("KEYCODE_DEL").join(" ")}`);
   await tel.saisir(code);
   await tel.fermerClavier();
-  const bouton = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.texte === "Associer"),
-    { delai: 10_000, quoi: "le bouton « Associer »" });
-  exiger(bouton.actif, `Le bouton « Associer » est resté grisé après la saisie du code (${tel.textesAffiches(APPLI).join(" | ")})`);
+  const ecran = await tel.lireEcran();
+  // La saisie a-t-elle vraiment eu lieu ? (le champ affiche le code groupé « XXXXX-XXXXX »)
+  const saisi = ecran.find((e) => e.paquet === APPLI && e.classe === "android.widget.EditText");
+  exiger(saisi && normaliser(saisi.texte).replace(/[-\s]/g, "").toUpperCase() === code.toUpperCase(),
+    `Le code n'a pas pu être saisi dans le champ (contenu : « ${saisi?.texte ?? "?"} ») : l'essai ne prouverait rien.`);
+  const bouton = ecran.find((e) => e.paquet === APPLI && e.texte === "Associer");
+  exiger(bouton, "Bouton « Associer » introuvable.");
+  if (exigerActif) exiger(bouton.actif, `Le bouton « Associer » est resté grisé après la saisie du code (${tel.textesComplets()})`);
   await tel.toucherPoint(bouton.x, bouton.y);
+  return { boutonActif: bouton.actif };
 }
 
 /** Notification de supervision (id 1001) telle que le système la connaît. */
@@ -94,8 +104,4 @@ export async function commander(ctx, cible, type, charge = {}, { delai = 50_000 
 }
 
 /** Si Android redemande « Autoriser les notifications ? », l'enfant répond non (essais de coupure). */
-export async function refuserSiDemande(tel) {
-  await dormir(1_500);
-  const [refuser] = await tel.chercher(null, { identifiant: "permission_deny_button" });
-  if (refuser) { await tel.toucherPoint(refuser.x, refuser.y); await dormir(800); }
-}
+export function refuserSiDemande(tel) { return repondreDemandeNotifications(tel, false, { delai: 6_000 }); }

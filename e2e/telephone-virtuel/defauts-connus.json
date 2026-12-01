@@ -54,6 +54,17 @@
         35
       ],
       "resume": "Sous Android 15, la supervision s'arrête quand la limite de 6 heures est atteinte."
+    },
+    "S13.4": {
+      "lot": "13d",
+      "api": [
+        35
+      ],
+      "resume": "Sous Android 15, sans l'autorisation « affichage par-dessus », la supervision ne repartirait pas seule après un redémarrage (audit ; avec cette autorisation, l'essai du 1er décembre l'a vue repartir)."
+    },
+    "S15.2": {
+      "lot": "à attribuer (découvert par le LOT 13c)",
+      "resume": "Le retrait de l'appareil n'est détecté qu'à l'ouverture de l'appli ou après une écriture refusée par le serveur : jusqu'à une heure de restrictions (pause, blocages) sans supervision. Constaté le 1er décembre sur Android 14 : pause toujours appliquée 95 s après le retrait."
     }
   }
 }

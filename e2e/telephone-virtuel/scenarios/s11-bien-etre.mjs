@@ -1,5 +1,5 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
-import { jusqua, resteAbsent, dormir, lancer } from "../lib/outils.mjs";
+import { jusqua, resteAbsent, dormir, lancer, normaliser } from "../lib/outils.mjs";
 import { exiger } from "./commun.mjs";
 
 const ECOUTEUR = `${APPLI}/${APPLI}.safety.SafetyNotificationListener`;
@@ -77,18 +77,15 @@ export default {
 
     await verifier("S11.3", async () => {
       await dormir(3_000);
-      const tables = ["safety_signals", "safety_status", "device_status", "audit_log", "requests", "messages", "usage_daily", "app_inventory", "domain_events", "privacy_pauses"];
-      const union = tables.map((t) => `select '${t}' as source, row_to_json(x)::text as contenu from public.${t} x`).join(" union all ");
-      const fuites = await base.lignes(`select source from (${union}) tout where contenu ilike '%${TEMOIN}%' or contenu ilike '%habites%' or contenu ilike '%Camille%'`);
-      exiger(fuites.length === 0, `Le texte de la notification se retrouve dans la base : ${[...new Set(fuites.map((f) => f.source))].join(", ")}`);
-      const [colonnes] = await base.lignes("select string_agg(column_name, ', ' order by ordinal_position) as liste from information_schema.columns where table_schema = 'public' and table_name = 'safety_signals'");
-      // Ce que le serveur a REÇU du téléphone (journaux de la base et de la passerelle).
+      // 1) D'ABORD ce que le serveur a REÇU du téléphone (journaux de la base et de la
+      //    passerelle), avant toute requête de l'essai lui-même : nos propres requêtes de
+      //    recherche ne doivent pas se retrouver dans ces journaux.
       let reseau = "journaux du serveur non consultables ici";
       const conteneurs = (await lancer("sh", ["-c", "docker ps --format '{{.Names}}' | grep '^supabase_' || true"], { tolere: true })).sortie.split("\n").filter(Boolean);
       if (conteneurs.length) {
         let temoin = 0; let fuite = 0;
         for (const c of conteneurs) {
-          const { sortie } = await lancer("sh", ["-c", `docker logs --since 10m ${c} 2>&1 | grep -c -i -E '${TEMOIN}|habites' ; docker logs --since 10m ${c} 2>&1 | grep -c 'grooming'`], { tolere: true });
+          const { sortie } = await lancer("sh", ["-c", `docker logs --since 10m ${c} 2>&1 | grep -c -i -E "$1|$2" ; docker logs --since 10m ${c} 2>&1 | grep -c 'grooming'`, "recherche", TEMOIN, "habites"], { tolere: true });
           const [f, t] = sortie.trim().split("\n").map(Number);
           fuite += f || 0; temoin += t || 0;
         }
@@ -97,15 +94,31 @@ export default {
           ? `journaux du serveur : la catégorie y figure (${temoin} fois, témoin), le texte jamais`
           : "journaux du serveur : le texte n'y figure pas (témoin de journalisation indisponible)";
       }
+      // 2) Puis la base. Les mots cherchés sont reconstitués par la base elle-même, pour
+      //    que le texte de la notification n'apparaisse jamais en clair dans nos requêtes.
+      const tables = ["safety_signals", "safety_status", "device_status", "audit_log", "requests", "messages", "usage_daily", "app_inventory", "domain_events", "privacy_pauses"];
+      const union = tables.map((t) => `select '${t}' as source, row_to_json(x)::text as contenu from public.${t} x`).join(" union all ");
+      const motifs = [TEMOIN, "habites", "Camille"].map((m) => `contenu ilike '%' || reverse('${[...m].reverse().join("")}') || '%'`).join(" or ");
+      const fuites = await base.lignes(`select source from (${union}) tout where ${motifs}`);
+      exiger(fuites.length === 0, `Le texte de la notification se retrouve dans la base : ${[...new Set(fuites.map((f) => f.source))].join(", ")}`);
+      const [colonnes] = await base.lignes("select string_agg(column_name, ', ' order by ordinal_position) as liste from information_schema.columns where table_schema = 'public' and table_name = 'safety_signals'");
       return `Colonnes du signal : ${colonnes.liste} — aucune ne contient de texte libre ; recherche du texte dans ${tables.length} tables : rien ; ${reseau}.`;
     });
     if (journalActif) await lancer("psql", [admin, "-X", "-q", "-c", "alter system reset log_statement", "-c", "select pg_reload_conf()"], { tolere: true });
 
     await verifier("S11.4", async () => {
-      await tel.lancerAppli();
+      await tel.relancerAppli();
+      await dormir(4_000);   // l'écran relit les réglages de bien-être à son ouverture
       await tel.defilerJusqua("Analyse de bien-être (sur l'appareil)", { paquet: APPLI });
+      await tel.glisserVersLeBas();
       await tel.capture("bien-etre-actif", "L'ado voit que l'analyse de bien-être est active, ce qu'elle fait, et peut la mettre en pause");
-      exiger(await tel.visible("✓ active", { paquet: APPLI }), `L'état « ✓ active » n'est pas affiché : ${tel.textesAffiches(APPLI).slice(-12).join(" | ")}`);
+      const etatCarte = await tel.defilerJusqua(/^(✓ active|non activée par tes parents|en pause|accès à accorder)$/, { paquet: APPLI, tentatives: 4 })
+        .catch(() => null);
+      if (!etatCarte || normaliser(etatCarte.texte) !== "✓ active") {
+        journal(`      carte bien-être — textes de l'appli : ${tel.textesComplets()}`);
+        const [reglage] = await base.lignes(`select analysis_enabled from public.safety_settings where child_id = '${hugo.enfantId}'`);
+        throw new Error(`La carte « Analyse de bien-être » indique « ${etatCarte?.texte ?? "(état introuvable)"} » alors que l'analyse est activée par le parent (analysis_enabled=${reglage?.analysis_enabled}), que l'accès aux notifications est accordé et qu'un signal vient d'être émis.`);
+      }
       await tel.defilerJusqua("Mettre en pause", { paquet: APPLI });
       return "Carte « Analyse de bien-être (sur l'appareil) — ✓ active » avec son explication et le bouton « Mettre en pause ».";
     });

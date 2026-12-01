@@ -17,21 +17,32 @@ const decoder = (s) => s.replace(/&(#x?[0-9a-fA-F]+|\w+);/g, (tout, nom) => {
   return ENTITES[nom] ?? tout;
 });
 
-/** Transforme la description XML de l'écran (UI Automator) en liste d'éléments. */
+/**
+ * Transforme la description XML de l'écran (UI Automator) en liste d'éléments.
+ * L'imbrication compte : avec Compose, le texte « Associer » est un nœud ENFANT du
+ * bouton ; c'est le bouton (ancêtre cliquable) qui porte l'état grisé / actif.
+ */
 export function analyserEcran(xml) {
   const elements = [];
-  for (const m of xml.matchAll(/<node\b([^>]*)>/g)) {
+  const pile = [];
+  for (const m of xml.matchAll(/<node\b([^>]*?)(\/?)>|<\/node>/g)) {
+    if (m[0] === "</node>") { pile.pop(); continue; }
     const attributs = {};
     for (const a of m[1].matchAll(/([\w:-]+)="([^"]*)"/g)) attributs[a[1]] = decoder(a[2]);
     const b = /\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(attributs.bounds || "");
-    if (!b) continue;
-    const [gauche, haut, droite, bas] = b.slice(1).map(Number);
-    elements.push({
-      texte: attributs.text || "", description: attributs["content-desc"] || "",
-      identifiant: attributs["resource-id"] || "", classe: attributs.class || "", paquet: attributs.package || "",
-      cliquable: attributs.clickable === "true", actif: attributs.enabled !== "false",
-      gauche, haut, droite, bas, x: Math.round((gauche + droite) / 2), y: Math.round((haut + bas) / 2),
-    });
+    const propre = { cliquable: attributs.clickable === "true", actif: attributs.enabled !== "false" };
+    // Ancêtre cliquable le plus proche (ou le nœud lui-même) : c'est lui que le doigt actionne.
+    const porteur = propre.cliquable ? propre : [...pile].reverse().find((n) => n.cliquable) ?? null;
+    if (b) {
+      const [gauche, haut, droite, bas] = b.slice(1).map(Number);
+      elements.push({
+        texte: attributs.text || "", description: attributs["content-desc"] || "",
+        identifiant: attributs["resource-id"] || "", classe: attributs.class || "", paquet: attributs.package || "",
+        cliquable: Boolean(porteur), actif: porteur ? porteur.actif && propre.actif : propre.actif,
+        gauche, haut, droite, bas, x: Math.round((gauche + droite) / 2), y: Math.round((haut + bas) / 2),
+      });
+    }
+    if (m[2] !== "/") pile.push(propre);
   }
   return elements;
 }
@@ -89,6 +100,12 @@ export class Telephone {
   textesAffiches(paquet) {
     return (this.dernierEcran || []).filter((e) => (e.texte || e.description) && (!paquet || e.paquet === paquet))
       .map((e) => normaliser(e.texte || e.description)).filter(Boolean);
+  }
+
+  /** Tous les textes d'une appli à l'écran, en entier (diagnostic détaillé dans le journal du job). */
+  textesComplets(paquet = APPLI) {
+    return (this.dernierEcran || []).filter((e) => e.paquet === paquet && (e.texte || e.description))
+      .map((e) => `${normaliser(e.texte || e.description)}${e.cliquable && !e.actif ? " [grisé]" : ""}`).join(" ¦ ");
   }
 
   /** Résumé de l'écran pour le journal du job (diagnostic sans télécharger l'artefact). */
@@ -183,7 +200,10 @@ export class Telephone {
   async lancerVideo() { await this.shell(`am start -n ${VIDEO}/${ACTIVITE_FICTIVE}`); await dormir(1_500); }
   /** Le jeu fictif publie une notification (titre + texte) comme le ferait une messagerie. */
   async notifierDepuisJeu(titre, texte, numero) {
-    await lancer("adb", ["shell", "am", "start", "-n", `${JEU}/${ACTIVITE_FICTIVE}`, "--es", "titre", `'${titre}'`, "--es", "texte", `'${texte}'`, "--ei", "numero", String(numero)]);
+    // adb recolle les arguments et le shell du téléphone les relit : chaque texte est
+    // protégé par des apostrophes droites (les apostrophes du texte sont échappées).
+    const q = (v) => `'${String(v).replace(/'/g, "'\\''")}'`;
+    await lancer("adb", ["shell", `am start -n ${JEU}/${ACTIVITE_FICTIVE} --es titre ${q(titre)} --es texte ${q(texte)} --ei numero ${Number(numero)}`]);
     await dormir(1_500);
   }
   async arreterAppli() { await this.shell(`am force-stop ${APPLI}`); await dormir(800); }
@@ -192,9 +212,14 @@ export class Telephone {
   async effacerDonneesAppli() { await this.shell(`pm clear ${APPLI}`); await dormir(1_000); }
 
   async premierPlan() {
-    const sortie = await this.shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity' | head -3", { tolere: true });
-    const m = /\s([\w.]+)\/[\w.$]+/.exec(sortie);
-    this.dernierPremierPlan = m ? m[1] : "";
+    const activites = await this.shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity' | head -3", { tolere: true });
+    let m = /\s([\w.]+)\/[\w.$]+/.exec(activites);
+    if (!m) {
+      const fenetres = await this.shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -2", { tolere: true });
+      m = /\s([\w.]+)\/[\w.$]+/.exec(fenetres);
+    }
+    if (!m) throw new Error("Premier plan illisible (ni activité reprise, ni fenêtre focalisée).");
+    this.dernierPremierPlan = m[1];
     return this.dernierPremierPlan;
   }
 
@@ -226,7 +251,7 @@ export class Telephone {
   async fenetrePausePosee() {
     const brut = await this.shell("dumpsys window windows", { tolere: true });
     return brut.split(/\n\s*Window #\d+ /).some((bloc) =>
-      bloc.includes(`package=${APPLI}`) && /ty=APPLICATION_OVERLAY/.test(bloc) && /isOnScreen=true|mHasSurface=true/.test(bloc));
+      bloc.includes(`package=${APPLI}`) && /ty=APPLICATION_OVERLAY/.test(bloc) && /isOnScreen=true/.test(bloc) && !/isVisible=false/.test(bloc));
   }
 
   /** Ce que l'enfant voit de l'écran de pause (titre « Pause » appartenant à l'appli de supervision). */
@@ -255,12 +280,16 @@ export class Telephone {
 
   /** Fuseau horaire choisi pour qu'il soit environ 10 h du matin sur le téléphone (loin de minuit). */
   async fuseauDuMatin() {
-    const heureUtc = new Date((await this.secondes()) * 1000).getUTCHours();
+    // Calcul sur l'heure RÉELLE (celle du serveur), pas sur l'horloge reculée du téléphone.
+    const heureUtc = new Date().getUTCHours();
     const decalage = Math.max(-12, Math.min(12, 10 - heureUtc));
     const fuseau = decalage === 0 ? "Etc/UTC" : `Etc/GMT${decalage > 0 ? "-" : "+"}${Math.abs(decalage)}`;
+    const actuel = async () => (await this.shell("getprop persist.sys.timezone", { tolere: true })).trim();
     await this.shell(`cmd alarm set-timezone ${fuseau}`, { tolere: true });
-    if (!(await this.shell("getprop persist.sys.timezone")).includes(fuseau)) await this.shell(`su 0 setprop persist.sys.timezone ${fuseau}`, { tolere: true });
-    return fuseau;
+    if ((await actuel()) !== fuseau) await this.shell(`service call alarm 3 s16 ${fuseau}`, { tolere: true });
+    if ((await actuel()) !== fuseau) await this.shell(`su 0 setprop persist.sys.timezone ${fuseau}`, { tolere: true });
+    if ((await actuel()) !== fuseau) throw new Error(`Fuseau horaire non appliqué (voulu ${fuseau}, obtenu « ${await actuel()} »).`);
+    return `${fuseau} (décalage ${(await this.shell("date +%z")).trim()})`;
   }
 
   /** Date locale du téléphone (AAAA-MM-JJ), avec un décalage en jours. */
@@ -278,20 +307,43 @@ export class Telephone {
    */
   async declencherTacheHoraire() {
     await this.avancerHorloge(61);
-    const taches = await this.tachesPlanifiees();
-    for (const t of taches) {
+    let taches = await this.tachesPlanifiees();
+    // Repli : WorkManager numérote ses tâches à partir de 0 ; on force les premiers numéros.
+    const forcees = taches.length ? taches : Array.from({ length: 25 }, (_, i) => ({ espace: null, numero: String(i) }));
+    for (const t of forcees) {
       await this.shell(`cmd jobscheduler run -f ${t.espace ? `-n ${t.espace} ` : ""}${APPLI} ${t.numero}`, { tolere: true });
     }
+    if (!taches.length) taches = forcees.map((t) => ({ ...t, devine: true }));
     return taches.map((t) => t.numero);
+  }
+
+  /**
+   * Android « corrige » l'historique d'usage quand l'heure change : tout l'historique est
+   * décalé du même saut. Les essais qui avancent l'horloge (tâche horaire, coucher)
+   * feraient alors passer un usage d'AVANT l'appairage pour un usage d'après. Cette
+   * correction est désactivée sur le téléphone virtuel (propriété de débogage d'Android,
+   * prise en compte au démarrage) : l'historique garde ses vraies dates.
+   */
+  async figerHistoriqueUsage() {
+    if ((await this.shell("getprop persist.debug.time_correction", { tolere: true })).trim() === "false") return "déjà figé";
+    await this.shell("su 0 setprop persist.debug.time_correction false", { tolere: true });
+    if ((await this.shell("getprop persist.debug.time_correction", { tolere: true })).trim() !== "false") return "impossible (pas d'accès administrateur sur cette image)";
+    await this.redemarrer();
+    return "figé (téléphone redémarré)";
   }
   /** Tâches WorkManager de l'appli connues du planificateur d'Android (numéro, espace de noms éventuel). */
   async tachesPlanifiees() {
-    const brut = await this.shell(`dumpsys jobscheduler ${APPLI}`, { tolere: true });
+    let brut = await this.shell(`dumpsys jobscheduler ${APPLI}`, { tolere: true });
+    if (!brut.includes(`${APPLI}/androidx.work`)) brut = await this.shell("dumpsys jobscheduler", { tolere: true, delai: 30_000 });
     const taches = new Map();
     for (const ligne of brut.split("\n")) {
       if (!ligne.includes("JOB ") || !ligne.includes(`${APPLI}/androidx.work`)) continue;
       const m = /JOB (?:@(\S+?)@)?#u\d+a\d+\/(\d+)/.exec(ligne);
       if (m) taches.set(`${m[1] ?? ""}/${m[2]}`, { espace: m[1] ?? null, numero: m[2] });
+    }
+    if (!taches.size) {
+      const indices = brut.split("\n").filter((l) => l.includes(APPLI)).slice(0, 12).map((l) => l.trim().slice(0, 200));
+      this.journal(`      aucune tâche WorkManager repérée ; lignes du planificateur qui citent l'appli : ${indices.join(" ¦ ") || "(aucune)"}`);
     }
     return [...taches.values()];
   }
@@ -314,27 +366,71 @@ export class Telephone {
   }
   arreterPosition() { if (this.suiviPosition) clearInterval(this.suiviPosition); this.suiviPosition = null; }
 
-  async tunnelVpn() { return /tun\d+/.test(await this.shell("ip -o link show", { tolere: true })); }
+  /** Un VPN est-il connecté ? (L'interface tun n'est pas visible du shell : on interroge le système.) */
+  async tunnelVpn() {
+    const brut = await this.shell("dumpsys connectivity", { tolere: true, delai: 30_000 });
+    return /VPN CONNECTED|Transports: VPN|transports=VPN|TRANSPORT_VPN[^\n]*CONNECTED/i.test(brut) ||
+      brut.split("\n").some((l) => /NetworkAgentInfo/.test(l) && /VPN/.test(l) && /CONNECTED/.test(l));
+  }
 
-  async appelEnCours() { return !/mCallState=0/.test(await this.shell("dumpsys telephony.registry | grep -m1 mCallState", { tolere: true })); }
-  async raccrocher() { await this.shell("input keyevent KEYCODE_ENDCALL", { tolere: true }); await dormir(1_500); }
+  /** Un appel est-il en cours ? Deux sources : la téléphonie d'Android et le modem simulé de l'émulateur. */
+  async appelEnCours() {
+    const sortie = await this.shell("dumpsys telephony.registry | grep -m1 mCallState", { tolere: true });
+    const m = /mCallState=(\d)/.exec(sortie);
+    if (!m) throw new Error(`État d'appel illisible : ${sortie.slice(0, 200)}`);
+    return m[1] !== "0";
+  }
+  async appelsDuModem() {
+    return (await lancer("adb", ["emu", "gsm", "list"], { tolere: true, delai: 10_000 })).sortie.split("\n").map((l) => l.trim()).filter((l) => /bound|active|ringing|held|dialing|alerting/i.test(l));
+  }
+  /** Appel ENTRANT simulé par le modem de l'émulateur (numéro fictif). */
+  async appelEntrant(numero) { await lancer("adb", ["emu", "gsm", "call", numero], { delai: 10_000 }); }
+  /** Raccroche un appel simulé ; ne touche à rien s'il n'y a pas d'appel (la touche « fin d'appel » éteindrait l'écran). */
+  async raccrocher(numero) {
+    if (numero) await lancer("adb", ["emu", "gsm", "cancel", numero], { tolere: true, delai: 10_000 });
+    await dormir(1_500);
+    if (await this.appelEnCours().catch(() => false)) { await this.shell("input keyevent KEYCODE_ENDCALL", { tolere: true }); await dormir(1_500); }
+    await this.reveiller();
+  }
+  async reveiller() { await this.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", { tolere: true }); }
 
   /** Lecteurs audio actifs de l'appli de supervision (pour la commande « faire sonner »). */
   async sonnerie() {
     const brut = await this.shell("dumpsys audio", { tolere: true });
-    const uid = /userId=(\d+)/.exec(await this.shell(`dumpsys package ${APPLI} | grep -m1 userId=`, { tolere: true }))?.[1];
+    this.uidAppli ??= /uid:(\d+)/.exec(await this.shell(`cmd package list packages -U ${APPLI}`, { tolere: true }))?.[1];
+    const uid = this.uidAppli;
     const lecteurs = brut.split("\n").filter((l) => /state:started/.test(l) && uid && new RegExp(`u/pid:${uid}/`).test(l));
-    const mode = /ringer mode[^\n]*?(SILENT|VIBRATE|NORMAL)/i.exec(brut)?.[1] ?? /- mode \(internal\) = (\w+)/.exec(brut)?.[1] ?? "?";
+    const reglage = (await this.shell("settings get global mode_ringer", { tolere: true })).trim();
+    const mode = { 0: "SILENT", 1: "VIBRATE", 2: "NORMAL" }[reglage] ?? /- mode \(internal\) = (\w+)/.exec(brut)?.[1] ?? "?";
     return { lecteurs, alarme: lecteurs.some((l) => /USAGE_ALARM/.test(l)), mode };
   }
 
   async redemarrer() {
+    const ancien = (await this.shell("cat /proc/sys/kernel/random/boot_id", { tolere: true })).trim();
     await this.adb(["reboot"], { tolere: true });
-    await dormir(10_000);
+    await lancer("adb", ["wait-for-disconnect"], { tolere: true, delai: 60_000 });
     await this.adb(["wait-for-device"], { delai: 300_000 });
-    await jusqua(async () => (await this.shell("getprop sys.boot_completed", { tolere: true })).trim() === "1", { delai: 300_000, pas: 3_000, quoi: "la fin du redémarrage du téléphone" });
+    await jusqua(async () => {
+      const id = (await this.shell("cat /proc/sys/kernel/random/boot_id", { tolere: true })).trim();
+      return id && id !== ancien && (await this.shell("getprop sys.boot_completed", { tolere: true })).trim() === "1";
+    }, { delai: 300_000, pas: 3_000, quoi: "la fin du redémarrage du téléphone" });
     await dormir(5_000);
-    await this.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", { tolere: true });
+    this.uidAppli = undefined;
+    this.tailleEcran = null;
+    await this.reveiller();
+  }
+
+  /** Met le téléphone en silencieux (plusieurs méthodes selon la version d'Android) ; rend le mode obtenu. */
+  async silencieux() {
+    const mode = async () => (await this.sonnerie()).mode;
+    await this.shell("cmd notification set_dnd off", { tolere: true });
+    await this.shell("cmd audio set-ringer-mode SILENT", { tolere: true });
+    if ((await mode()) !== "SILENT") await this.shell("cmd audio set-ringer-mode silent", { tolere: true });
+    if ((await mode()) !== "SILENT") {
+      // Comme un doigt : volume de la sonnerie au minimum, jusqu'au vibreur puis au silence.
+      for (let i = 0; i < 12 && (await mode()) !== "SILENT"; i++) await this.shell("input keyevent KEYCODE_VOLUME_DOWN", { tolere: true });
+    }
+    return mode();
   }
 
   async heure() {

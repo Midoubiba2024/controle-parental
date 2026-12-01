@@ -1,5 +1,5 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
-import { jusqua, dormir, resteAbsent } from "../lib/outils.mjs";
+import { jusqua, dormir, resteAbsent, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, commander, ouvrirEtAttendrePause, ouvrirSansPause } from "./commun.mjs";
 
 const ADMIN = `${APPLI}/.service.AdminReceiver`;
@@ -63,9 +63,10 @@ export default {
 
     let sonnerie = null;
     await verifier("S06.5", async () => {
-      await tel.shell("cmd audio set-ringer-mode SILENT", { tolere: true });
       await tel.shell("cmd notification set_dnd off", { tolere: true });
+      const modeObtenu = await tel.silencieux();
       const avant = await tel.sonnerie();
+      if (modeObtenu !== "SILENT") ctx.journal(`      silencieux impossible à obtenir (mode : ${modeObtenu}) ; extrait : ${(await tel.shell("dumpsys audio | grep -i -A2 'ringer mode'", { tolere: true })).replace(/\s+/g, " ").slice(0, 300)}`);
       const [commande] = await etat.parent.commande(cible, "ring");
       // On écoute pendant que la commande arrive : la sonnerie peut être brève.
       await jusqua(async () => {
@@ -80,6 +81,7 @@ export default {
 
     await verifier("S06.6", async () => {
       try {
+        if (etat.modeSonnerie !== "SILENT" && !sonnerie) throw new NonVerifiable(`Le téléphone virtuel n'a pas pu être mis en silencieux (mode ${etat.modeSonnerie}), et aucun son n'a été détecté : à vérifier à l'oreille sur le vrai téléphone.`);
         exiger(sonnerie, "Téléphone en silencieux : aucun son n'a été joué par l'appli à la réception de « faire sonner ».");
         exiger(sonnerie.alarme || sonnerie.mode === "NORMAL", `Un son est lancé, mais sur un canal coupé par le mode silencieux : ${sonnerie.lecteurs[0]?.trim().slice(0, 160)}`);
         return "Un son d'alarme est joué malgré le mode silencieux. (Le volume réel reste à vérifier à l'oreille sur le vrai téléphone.)";

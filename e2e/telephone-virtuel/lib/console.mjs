@@ -121,6 +121,7 @@ export class ConsoleParent {
   async carteEnfant(prenom) {
     await this.page.reload();
     await this.allerFamille();
+    await this.page.locator(".child-card").first().waitFor({ timeout: 20_000 });
     const carte = this.page.locator(".child-card").filter({ hasText: prenom }).first();
     await carte.waitFor({ timeout: 20_000 });
     return (await carte.innerText()).replace(/\s+/g, " ");
@@ -129,6 +130,8 @@ export class ConsoleParent {
   async texteVueFamille() {
     await this.page.reload();
     await this.allerFamille();
+    // Le formulaire s'affiche avant que les enfants et appareils soient chargés.
+    await this.page.locator(".child-card").first().waitFor({ timeout: 20_000 });
     return (await this.page.locator("main").innerText().catch(() => this.page.locator("body").innerText())).replace(/\s+/g, " ");
   }
 

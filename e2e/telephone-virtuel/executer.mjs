@@ -102,12 +102,19 @@ const ctx = {
         await tel.diagnostic(`echec-${id}`).catch(() => {});
       }
     }
-    resultats.push({ id, scenario: scenario.id, fonction, statut, detail, dureeS: Math.round((Date.now() - debut) / 1000) });
+    const ligne = { id, scenario: scenario.id, fonction, statut, detail, dureeS: Math.round((Date.now() - debut) / 1000) };
+    const deja = resultats.findIndex((r) => r.id === id);
+    if (deja >= 0) resultats[deja] = ligne; else resultats.push(ligne);
     journal(`${statut === "reussi" ? "OK    " : statut === "echoue" ? "ÉCHEC " : "N/V   "} ${id} ${fonction}${detail ? ` — ${detail}` : ""}`);
     publier();
     return statut === "reussi";
   },
 };
+
+async function preparerEcran() {
+  await tel.shell("svc power stayon true; locksettings set-disabled true; wm size 720x1600; wm density 280; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", { tolere: true });
+  tel.tailleEcran = null;
+}
 
 /** Journal système du téléphone (logcat) enregistré pendant tout l'essai, pour le diagnostic. */
 function enregistrerJournalSysteme() {
@@ -121,8 +128,10 @@ function enregistrerJournalSysteme() {
 
 async function principal() {
   journal(`Téléphone virtuel — ${contexte.android} — ${scenarios.map((s) => s.id).join(", ")}`);
+  // Historique d'usage figé face aux changements d'heure des essais (voir Telephone.figerHistoriqueUsage).
+  journal(`Historique d'usage du téléphone : ${await tel.figerHistoriqueUsage().catch((e) => `non figé (${e.message})`)}.`);
   // Téléphone toujours allumé, sans écran de verrouillage ; écran réduit pour des captures légères.
-  await tel.shell("svc power stayon true; locksettings set-disabled true; wm size 720x1600; wm density 280; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", { tolere: true });
+  await preparerEcran();
   // Horloge du téléphone : fuseau choisi pour qu'il soit le matin (loin de minuit), et
   // 70 minutes de RETARD au départ. Les essais l'avancent ensuite (tâche horaire : +61 min,
   // heure du coucher : +4 min) sans jamais dépasser l'heure réelle du serveur.
@@ -132,13 +141,26 @@ async function principal() {
   } catch (e) { journal(`!! Horloge du téléphone non réglable : ${e.message}`); }
   let arreterJournal = enregistrerJournalSysteme();
   // Après un redémarrage du téléphone, l'enregistrement du journal système doit reprendre.
-  ctx.reprendreJournalSysteme = () => { arreterJournal(); arreterJournal = enregistrerJournalSysteme(); };
+  ctx.reprendreJournalSysteme = async () => { arreterJournal(); arreterJournal = enregistrerJournalSysteme(); await preparerEcran(); };
   try { await derouler(); } finally { arreterJournal(); tel.arreterPosition(); }
 }
 
 async function derouler() {
+  // Toutes les vérifications prévues partent « non exécutées » : si l'essai est coupé
+  // (délai du job, annulation), le rapport ne peut jamais paraître plus vert qu'il n'est.
+  for (const scenario of new Set(etapes.map((e) => e.scenario))) {
+    for (const [id, fonction] of Object.entries(scenario.fonctions)) {
+      resultats.push({ id, scenario: scenario.id, fonction, statut: "non_execute", detail: "Essai interrompu avant cette vérification." });
+    }
+  }
+  const finBudget = Date.now() + Number(env("BUDGET_MINUTES", "88")) * 60_000;
   const pannes = new Map();
   for (const { scenario, phase } of etapes) {
+    if (Date.now() > finBudget) {
+      journal(`!! Budget de temps épuisé : ${scenario.id}${phase ? ` (${phase})` : ""} n'est pas lancé (rapporté « non exécuté »).`);
+      continue;
+    }
+    await tel.reveiller().catch(() => {});
     ctx.scenario = scenario;
     tel.scenarioCourant = scenario.id;
     journal(`=== ${scenario.id} — ${scenario.titre}${phase ? ` (${phase})` : ""}`);
@@ -156,13 +178,10 @@ async function derouler() {
     publier();
   }
   // Rien n'est passé sous silence : une vérification non atteinte est rapportée comme telle.
-  for (const scenario of new Set(etapes.map((e) => e.scenario))) {
-    const panne = pannes.get(scenario.id);
-    for (const [id, fonction] of Object.entries(scenario.fonctions)) {
-      if (resultats.some((r) => r.id === id)) continue;
-      resultats.push({ id, scenario: scenario.id, fonction, statut: "non_execute",
-        detail: panne ? `Étape précédente en échec : ${panne.message}` : "Vérification non atteinte par le scénario." });
-    }
+  for (const r of resultats) {
+    if (r.statut !== "non_execute" || r.detail !== "Essai interrompu avant cette vérification.") continue;
+    const panne = pannes.get(r.scenario);
+    r.detail = panne ? `Étape précédente en échec : ${panne.message}` : "Vérification non atteinte (budget de temps ou scénario incomplet).";
   }
   await ctx.console?.fermer().catch(() => {});
   const v = publier();

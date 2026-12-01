@@ -8,11 +8,12 @@ export default {
   titre: "Retrait de l'appareil par le parent, puis nouvel appairage",
   fonctions: {
     "S15.1": "Le parent retire l'appareil depuis la console ; le retrait est inscrit au journal d'audit",
-    "S15.2": "L'enfant est informé : notification « Supervision arrêtée » et message sur l'écran d'appairage",
-    "S15.3": "L'application lève toutes les restrictions (le jeu bloqué s'ouvre de nouveau)",
-    "S15.4": "La notification de supervision disparaît et plus rien n'est collecté",
-    "S15.5": "L'ancien code ne permet pas de relier l'appareil à nouveau",
-    "S15.6": "Un nouveau code relie l'appareil (au profil de Hugo, 12 ans) sans rien reprendre de l'ancien appairage",
+    "S15.2": "Sans aucune action de l'enfant, l'appli s'aperçoit du retrait en moins de 3 minutes et l'en informe",
+    "S15.3": "Quand l'enfant ouvre l'appli, elle lui dit que l'appareil a été retiré (notification et écran d'appairage)",
+    "S15.4": "L'application lève toutes les restrictions (le jeu bloqué et mis en pause s'ouvre de nouveau)",
+    "S15.5": "La notification de supervision disparaît et plus rien n'est collecté",
+    "S15.6": "L'ancien code ne permet pas de relier l'appareil à nouveau",
+    "S15.7": "Un nouveau code relie l'appareil (au profil de Hugo, 12 ans) sans rien reprendre de l'ancien appairage",
   },
 
   async executer(ctx) {
@@ -28,7 +29,6 @@ export default {
     await ouvrirEtAttendrePause(tel);
     await tel.accueil();
 
-    let passif = false;
     await verifier("S15.1", async () => {
       const [a] = await base.lignes(`select coalesce(nullif(label, ''), model) as nom from public.devices where id = '${lea.appareilId}'`);
       await ctx.console.retirerAppareil("Léa", a.nom);
@@ -40,37 +40,48 @@ export default {
       return `Appareil « ${a.nom} » retiré depuis la console (${String(retire.revoked_at).slice(11, 19)} UTC) ; entrée « device.revoked » au journal d'audit.`;
     });
 
+    const arret = (liste) => liste.find((n) => n.numero === 2010);
     await verifier("S15.2", async () => {
-      // L'appli s'en aperçoit-elle seule ? On lui laisse 45 secondes, puis l'enfant ouvre l'appli.
-      const arret = (liste) => liste.find((n) => n.numero === 2010);
-      passif = Boolean(await jusqua(async () => arret(await tel.notifications(APPLI)), { delai: 45_000, pas: 3_000 }).catch(() => null));
-      await tel.lancerAppli();
+      // Le téléphone reste posé : personne n'ouvre l'appli.
+      const debut = Date.now();
+      const n = await jusqua(async () => arret(await tel.notifications(APPLI)), { delai: 180_000, pas: 5_000, quoi: "la notification « Supervision arrêtée » (sans action de l'enfant)" })
+        .catch(async () => {
+          const pause = await tel.accueil().then(() => tel.lancerJeu()).then(() => jusqua(() => tel.ecranPause(), { delai: 10_000 })).then(() => true).catch(() => false);
+          await tel.accueil();
+          throw new Error(`Trois minutes après le retrait, l'appli ne s'en est pas aperçue : notification de supervision toujours affichée${pause ? ", jeu toujours mis en pause" : ""}, rien n'est dit à l'enfant. Le retrait n'est détecté que si l'enfant rouvre l'appli ou qu'une écriture est refusée (jusqu'à une heure).`);
+        });
+      return `L'appli s'aperçoit seule du retrait en ${Math.round((Date.now() - debut) / 1000)} s et affiche « ${n.titre} ».`;
+    });
+
+    await verifier("S15.3", async () => {
+      // Démarrage « à froid » de l'appli, comme après une fermeture : c'est là qu'elle vérifie l'appareil.
+      await tel.relancerAppli();
       await tel.attendreTexte("Cet appareil a été retiré par ton parent", { paquet: APPLI, delai: 40_000 });
       await tel.capture("appareil-retire-enfant", "L'enfant est informé : l'appareil a été retiré, retour à l'écran d'appairage");
       const n = await jusqua(async () => arret(await tel.notifications(APPLI)), { delai: 20_000, quoi: "la notification « Supervision arrêtée »" });
       exiger(n.titre === "Supervision arrêtée sur cet appareil", `Titre inattendu : « ${n.titre} »`);
-      return `Notification « ${n.titre} » et message « Cet appareil a été retiré par ton parent… » sur l'écran d'appairage. ${passif ? "L'appli s'en est aperçue seule en moins de 45 s." : "L'appli ne s'en est aperçue qu'à son ouverture par l'enfant (pas de vérification périodique)."}`;
+      return `Notification « ${n.titre} » et message « Cet appareil a été retiré par ton parent… » sur l'écran d'appairage.`;
     });
 
-    await verifier("S15.3", async () => {
+    await verifier("S15.4", async () => {
       await ouvrirSansPause(tel, { duree: 14_000 });
       return "La règle « bloquer » et la pause existent toujours côté serveur, mais le téléphone retiré ne les applique plus : le jeu s'ouvre.";
     });
 
-    await verifier("S15.4", async () => {
+    await verifier("S15.5", async () => {
       await tel.accueil();
       await jusqua(async () => !(await notificationSupervision(tel)), { delai: 20_000, quoi: "la disparition de la notification de supervision" });
       const t0 = await base.maintenant();
       await tel.lancerJeu();
       await dormir(25_000);
       await tel.accueil();
-      const lignes = await base.collecte(lea.appareilId, t0);
+      const lignes = await base.collecte(lea.appareilId, t0, { etats: true });
       const total = Object.values(lignes).reduce((a, b) => a + b, 0);
       exiger(total === 0, `Des données ont encore été envoyées après le retrait : ${JSON.stringify(lignes)}`);
       return "Plus de notification de supervision ; 25 secondes de jeu plus tard, aucune ligne nouvelle dans la base.";
     });
 
-    await verifier("S15.5", async () => {
+    await verifier("S15.6", async () => {
       exiger(etat.dernierCodeLea, "Ancien code inconnu.");
       await tel.lancerAppli();
       await saisirCode(tel, etat.dernierCodeLea);
@@ -78,7 +89,7 @@ export default {
       return "Le code du premier appairage est refusé : « Ce code a déjà été utilisé. Demande un nouveau code à ton parent. »";
     });
 
-    await verifier("S15.6", async () => {
+    await verifier("S15.7", async () => {
       etat.hugoEnfant ??= await parent.creerEnfant(lea.familleId, "Hugo", nePour(12), "preteen");
       const code = await parent.genererCode(lea.familleId, etat.hugoEnfant.id);
       const t0 = await base.maintenant();
@@ -95,7 +106,7 @@ export default {
       await dormir(4_000);
       const [usage] = await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${appareil.id}'`);
       exiger(usage.ms < 90_000, `Le nouvel appairage remonte ${Math.round(usage.ms / 1000)} s de temps d'écran : des données de l'ancien appairage ont suivi.`);
-      const anciennes = await base.collecte(lea.appareilId, etat.retraitLe);
+      const anciennes = await base.collecte(lea.appareilId, etat.retraitLe, { etats: true });
       exiger(Object.values(anciennes).every((n) => n === 0), `L'ancien appareil reçoit encore des données : ${JSON.stringify(anciennes)}`);
       return `Nouvel appareil relié à Hugo (12 ans, profil « préado ») ; le jeu s'ouvre sans pause ; seul le temps d'écran d'après ce nouvel appairage est remonté (${Math.round(usage.ms / 1000)} s).`;
     });
