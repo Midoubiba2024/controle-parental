@@ -7,11 +7,41 @@
 #   3. TOUTES les migrations supabase/migrations/*.sql, dans l'ordre ;
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
 #      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
-#      LOT 15 (15_compte_conformite_test.sql) ;
+#      LOT 13b : filter_status (04) et garde des demandes d'accès (05), puis
+#      LOT 15 (15_compte_conformite_test.sql, 15b_…) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
 # Aucune connexion à la production. Aucun secret.
+#
+# CONVENTION D'IDENTIFIANTS DES FICHIERS DE TEST (à partir du LOT 13b) — les
+# fichiers s'enchaînent dans la MÊME base, ils ne doivent jamais se marcher dessus :
+#   * UUID posés à la main (parents, comptes anonymes d'appareils…) préfixés par
+#     le numéro du LOT écrit en hexadécimal valide, puis des zéros :
+#       LOT 13b → 13b00000-0000-0000-0000-0000000000NN   (LOT 14 → 14000000-…,
+#       LOT 15a → 15a00000-…) ; NN = <chiffre du fichier><rang de l'acteur>
+#       (04 → …41, …42 ; 05 → …51, …52) ;
+#   * noms de familles et e-mails PROPRES AU FICHIER (« DURAND 13b-04 »,
+#     parent-13b04@exemple.fr) ; données fictives uniquement (dépôt public) ;
+#   * chaque fichier SUPPRIME en fin de parcours tout ce qu'il a créé (familles →
+#     cascade : enfants, appareils, demandes, filter_status, audit_log… ; puis ses
+#     comptes auth.users → app.pairing_attempts en cascade) et le VÉRIFIE avec
+#     t.leftovers(<tables>, <identifiants>) : aucune colonne uuid de ces tables ne
+#     référence plus ses identifiants. audit_log est append-only pour son
+#     CONTENU (UPDATE refusé) mais part en cascade avec sa famille (RGPD) : il n'est
+#     jamais nettoyé directement ;
+#   * LA VÉRIFICATION DE NETTOYAGE NE PORTE QUE SUR LES TABLES QUE LE FICHIER ÉCRIT
+#     (directement, ou par ses RPC, triggers d'audit et cascades) : liste EXPLICITE
+#     dans le fichier (variable psql TABLES_ECRITES), tenue à jour avec lui ; une
+#     table listée absente de la base fait échouer le test. UNE TABLE DE RÉTENTION
+#     D'UN AUTRE LOT N'EST JAMAIS COMPTÉE, même alimentée par un trigger pendant le
+#     nettoyage (ex. app.device_endings du LOT 13d, qui garde l'identifiant d'un
+#     appareil après sa suppression) : on ne balaie plus tous les schémas, sinon
+#     chaque lot qui ajoute une telle table casserait les tests des précédents.
+#   01-03 (LOT 12, antérieurs) partagent volontairement leur état (03 et la course
+#   réutilisent les données de 01) : ils gardent leurs identifiants historiques
+#   (1111…, 2222…, 3333…, 4444…, 5555…, aaaaaaaa-…) et ne sont pas nettoyés ; ne
+#   pas réutiliser ces préfixes.
 # =============================================================================
 set -euo pipefail
 
@@ -118,7 +148,15 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 "${PSQL[@]}" -d postgres -f "$HERE/03_rgpd_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests RGPD"; exit 1; }
 
-# --- 4c bis) LOT 15 : compte, second parent, âge, consentements, journal, purge --
+# --- 4c bis) LOT 13b : filter_status (état « contourné », demande de réactivation) --
+"${PSQL[@]}" -d postgres -f "$HERE/04_filter_status_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests filter_status (LOT 13b)"; exit 1; }
+
+# --- 4c ter) LOT 13b : garde serveur des demandes d'accès à un site (0038) --------
+"${PSQL[@]}" -d postgres -f "$HERE/05_browse_guard_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes d'accès (LOT 13b)"; exit 1; }
+
+# --- 4c quater) LOT 15 : compte, second parent, âge, consentements, journal, purge
 "${PSQL[@]}" -d postgres -f "$HERE/15_compte_conformite_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du LOT 15"; exit 1; }
 # Tests issus de la revue de couverture (mutations) : à la suite, mêmes aides.
