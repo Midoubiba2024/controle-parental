@@ -81,9 +81,8 @@ export function Login({ notice }: { notice?: string | null }) {
             {mode !== "forgot" && <div className="fld">
               <label htmlFor="login-password">{t("login.password")}</label>
               <span className="pw-field">
-                {/* Longueur minimale imposée aux NOUVEAUX mots de passe seulement. */}
+                {/* Longueur minimale des NOUVEAUX mots de passe : vérifiée par passwordIssue (message clair). */}
                 <input id="login-password" type={showPw ? "text" : "password"} value={password} required
-                  minLength={mode === "signup" ? PASSWORD_MIN : undefined}
                   aria-describedby={mode === "signup" ? "login-password-hint" : undefined}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete={mode === "signup" ? "new-password" : "current-password"} />

@@ -11,7 +11,9 @@ type Purpose = (typeof PURPOSES)[number];
 
 /** Accords enregistrés (K4) : attestation du parent, réponse de l'enfant, fonctions sensibles. */
 export function ConsentsCard({ child }: { child: Child }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
+  // Version des textes : une date (« 2026-12-01 ») est affichée en toutes lettres.
+  const version = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? fmt.date(`${v}T12:00:00`, { day: "numeric", month: "long", year: "numeric" }) : v);
   const [rows, setRows] = useState<Consent[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -45,7 +47,7 @@ export function ConsentsCard({ child }: { child: Child }) {
               <span className={`badge ${c.granted ? "sage" : "sand"}`}>{state(c)}</span>
               <span style={{ flex: "1 1 200px", minWidth: 0 }}>
                 <span style={{ fontWeight: 600 }}>{purpose(c.purpose)}</span>
-                <span className="small muted" style={{ display: "block" }}>{t("views.privacy.consents.meta", { who: who(c), version: c.version })}</span>
+                <span className="small muted" style={{ display: "block" }}>{t("views.privacy.consents.meta", { who: who(c), version: version(c.version) })}</span>
               </span>
               <time className="small muted" dateTime={c.created_at}>{fmtDateTime(c.created_at)}</time>
             </li>

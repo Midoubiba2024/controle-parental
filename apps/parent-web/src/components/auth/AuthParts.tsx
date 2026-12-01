@@ -7,7 +7,7 @@ import { ic, Logo } from "../icons";
 /** Carte centrée des écrans de sécurité du compte (hors console). */
 export function AuthCard({ title, children, wide = false }: { title: string; children: ReactNode; wide?: boolean }) {
   return (
-    <main className="center" style={{ padding: "24px 16px", alignItems: "flex-start" }}>
+    <main className="center" style={{ padding: "24px 16px", justifyContent: "flex-start" }}>
       <div className="card stack" style={{ width: `min(${wide ? 620 : 440}px, 100%)`, gap: 16, marginTop: "min(8vh, 64px)" }}>
         <div className="brand" style={{ padding: 0, color: "var(--c-ink)" }}>
           <span className="brand-logo"><Logo /></span>
@@ -29,8 +29,9 @@ export function PasswordField({ id, label, value, onChange, autoComplete = "new-
     <div className="fld">
       <label htmlFor={id}>{label}</label>
       <span className="pw-field">
+        {/* Pas de minLength natif : la règle est vérifiée par passwordIssue, avec un
+            message en français clair (la bulle du navigateur bloquait l'envoi). */}
         <input id={id} type={show ? "text" : "password"} value={value} required
-          minLength={autoComplete === "new-password" ? PASSWORD_MIN : undefined}
           aria-describedby={hint ? `${id}-hint` : undefined}
           onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} />
         <button type="button" className="pw-toggle" onClick={() => setShow((v) => !v)}
@@ -51,7 +52,9 @@ export function TotpField({ id, value, onChange, autoFocus = true }: {
   const { t } = useI18n();
   return (
     <label htmlFor={id}>{t("auth.codeLabel")}
-      <input id={id} value={value} required inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
+      {/* Pas de maxLength : un code collé « 123 456 » serait tronqué ; les chiffres
+          sont extraits puis limités à 6 dans onChange. */}
+      <input id={id} value={value} required inputMode="numeric" pattern="[0-9]{6}"
         autoComplete="one-time-code" autoFocus={autoFocus} translate="no"
         style={{ fontSize: 22, letterSpacing: "0.3em", fontVariantNumeric: "tabular-nums" }}
         onChange={(e) => onChange(e.target.value.replace(/\D+/g, "").slice(0, 6))} />

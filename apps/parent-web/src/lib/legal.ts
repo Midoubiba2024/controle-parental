@@ -19,24 +19,11 @@ export const LEGAL_SECTIONS: Record<LegalDocId, readonly string[]> = {
   child11: ["s1", "s2", "s3", "s4", "s5", "s6"],
 };
 
-export interface LegalSection { title: string; blocks: LegalBlock[] }
-export type LegalBlock = { kind: "p"; text: string } | { kind: "ul"; items: string[] };
+import { parseLegalBody, type LegalBlock } from "./legalParse";
+export type { LegalBlock } from "./legalParse";
+export { parseLegalBody } from "./legalParse";
 
-/** Découpe un corps de texte : paragraphes séparés par une ligne vide, « • » = puce. */
-export function parseLegalBody(body: string): LegalBlock[] {
-  const blocks: LegalBlock[] = [];
-  for (const chunk of body.split(/\n\s*\n/)) {
-    const lines = chunk.split("\n").map((l) => l.trim()).filter(Boolean);
-    let list: string[] = [];
-    const flush = () => { if (list.length) { blocks.push({ kind: "ul", items: list }); list = []; } };
-    for (const line of lines) {
-      if (line.startsWith("•")) list.push(line.replace(/^•\s*/, ""));
-      else { flush(); blocks.push({ kind: "p", text: line }); }
-    }
-    flush();
-  }
-  return blocks;
-}
+export interface LegalSection { title: string; blocks: LegalBlock[] }
 
 // Clés construites dynamiquement (legal.<doc>.<section>.title|body) : toutes sans paramètre.
 const tx = t as unknown as (key: string) => string;

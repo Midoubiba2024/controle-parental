@@ -91,7 +91,7 @@ export function AttestBox({ child, onDone }: { child: Child; onDone: () => void 
     onDone();
   }
   return (
-    <form onSubmit={submit} className="confirm-box stack" style={{ gap: 10 }} data-testid="attest-box">
+    <form onSubmit={submit} className="panel stack" style={{ gap: 10, borderInlineStart: "4px solid var(--c-accent)" }} data-testid="attest-box">
       <p style={{ margin: 0, fontWeight: 700 }}>{t("views.family.attest.needed", { name: child.display_name })}</p>
       <label className="row" style={{ gap: 10, alignItems: "flex-start", flexWrap: "nowrap", fontWeight: 500 }}>
         <input type="checkbox" checked={authority} style={{ width: "auto", marginTop: 3 }} onChange={(e) => setAuthority(e.target.checked)} />

@@ -65,9 +65,10 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
       <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0, gap: 10 }}>
         {members.map((m) => (
           <li key={m.user_id} className="stack" style={{ gap: 6 }}>
-            <div className="device-item">
+            {/* Passe à la ligne dans une colonne étroite : identité d'abord, actions dessous. */}
+            <div className="device-item" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
               <span className="ic"><UserRound {...ic} /></span>
-              <span style={{ flex: "1 1 180px", minWidth: 0 }}>
+              <span style={{ flex: "1 1 160px", minWidth: 0 }}>
                 <span style={{ fontWeight: 600, overflowWrap: "anywhere", unicodeBidi: "isolate" }}>
                   {nameOf(m)}{m.is_self && <span className="muted"> ({t("views.family.members.you")})</span>}
                 </span>
@@ -77,6 +78,7 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
                   {m.mfa_enabled ? t("views.family.members.mfaOn") : t("views.family.members.mfaOff")}
                 </span>
               </span>
+              <span className="row" style={{ gap: 8, flex: "1 1 100%", justifyContent: "flex-end" }}>
               {isOwner ? (
                 <select aria-label={t("views.family.members.roleLabel", { name: nameOf(m) })} value={m.role} disabled={busy}
                   onChange={(e) => void changeRole(m, e.target.value)}>
@@ -90,6 +92,7 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
                   {m.is_self ? <><LogOut {...ic} size={16} className="flip-rtl" />{t("views.family.members.leave")}</> : t("views.family.members.remove")}
                 </button>
               )}
+              </span>
             </div>
             {confirming === m.user_id && (
               <div className="confirm-box" role="group">
@@ -205,7 +208,7 @@ function InviteForm({ familyId, invitations, onChanged }: {
         <div className="ticket" data-testid="invite-ticket">
           <div style={{ minWidth: 0 }}>
             <p className="kicker" style={{ overflowWrap: "anywhere" }}>{t("views.family.invite.kicker", { email: created.email })}</p>
-            <p className="digits" translate="no">{created.code_display}</p>
+            <p className="digits" translate="no" style={{ fontSize: 26, whiteSpace: "nowrap" }}>{created.code_display}</p>
             <p className="exp">{t("views.family.invite.howTo")}</p>
             <p className="exp">{t("views.family.invite.expiresAt", { date: when(created.expires_at) })}</p>
           </div>
@@ -219,9 +222,9 @@ function InviteForm({ familyId, invitations, onChanged }: {
         <div className="stack" style={{ gap: 8 }}>
           <h4 className="sub-title">{t("views.family.invite.pendingTitle")}</h4>
           {invitations.map((i) => (
-            <div key={i.id} className="device-item">
+            <div key={i.id} className="device-item" style={{ flexWrap: "wrap" }}>
               <span className="ic"><Mail {...ic} /></span>
-              <span style={{ flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere" }}>
+              <span style={{ flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>
                 {t("views.family.invite.pendingItem", { email: i.email, role: roleLabel(i.role), date: when(i.expires_at) })}
               </span>
               <button type="button" className="ghost" aria-label={t("views.family.invite.revokeLabel", { email: i.email })}

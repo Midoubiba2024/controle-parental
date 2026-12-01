@@ -335,6 +335,8 @@ const fr = {
     wellbeingNotAllowed: "L’analyse de bien-être n’est pas proposée pour un jeune enfant.",
     noteRequired: "Expliquez votre réponse en quelques mots.",
     alreadyHandled: "Cette demande a déjà reçu une réponse.",
+    deviceRequired: "Cette action se fait depuis l’appareil de l’enfant.",
+    alreadyPending: "Une demande du même type attend déjà une réponse.",
   },
 
   enums: {

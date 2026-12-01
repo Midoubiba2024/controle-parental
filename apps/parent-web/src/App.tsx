@@ -33,7 +33,10 @@ export function App() {
   // undefined : lecture en cours ; null : lecture impossible (réseau).
   const [mfa, setMfa] = useState<MfaState | null | undefined>(undefined);
   const [setupOpen, setSetupOpen] = useState(false);
-  const [offerSkipped, setOfferSkipped] = useState(false);
+  // Proposition de première connexion : décidée UNE fois par compte connecté (à
+  // la première lecture de l'état), jamais réévaluée en cours de session — une
+  // mise à jour des préférences du compte ne doit pas la faire réapparaître.
+  const [offer, setOffer] = useState<{ userId: string; show: boolean } | null>(null);
   const [linkError] = useState(() => INITIAL_AUTH_CALLBACK.kind === "error");
 
   useEffect(() => {
@@ -45,7 +48,7 @@ export function App() {
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "PASSWORD_RECOVERY") { setRecoveryPending(true); setRecovery(true); }
-      if (event === "SIGNED_OUT") { setRecoveryPending(false); setRecovery(false); setSetupOpen(false); setOfferSkipped(false); }
+      if (event === "SIGNED_OUT") { setRecoveryPending(false); setRecovery(false); setSetupOpen(false); setOffer(null); }
       setSession(s);
     });
     return () => sub.subscription.unsubscribe();
@@ -65,10 +68,15 @@ export function App() {
     void loadMfaState().then((s) => { if (active) setMfa(s); });
     return () => { active = false; };
   }, [userId, token]);
+  const metadata = session?.user.user_metadata;
+  useEffect(() => {
+    if (!userId || !mfa || offer?.userId === userId) return;
+    setOffer({ userId, show: !mfa.enabled && !mfaOfferSeen(metadata) });
+  }, [userId, mfa, metadata, offer]);
 
   if (!ready) return <div className="center muted">{t("app.loading")}</div>;
   if (!session) return <div className="app"><Login notice={linkError ? t("login.linkExpired") : null} /></div>;
-  if (mfa === undefined) return <div className="center muted">{t("app.loading")}</div>;
+  if (mfa === undefined || (mfa && offer?.userId !== userId)) return <div className="center muted">{t("app.loading")}</div>;
   if (mfa === null) {
     return (
       <div className="center">
@@ -90,9 +98,12 @@ export function App() {
     screen = <ResetPassword mfa={mfa} email={session.user.email ?? null} onMfaDone={reloadMfa} onDone={endRecovery} />;
   } else if (mfa.needsChallenge && mfa.factorId) {
     screen = <MfaChallenge factorId={mfa.factorId} onDone={reloadMfa} />;
-  } else if (!mfa.enabled && (setupOpen || (!offerSkipped && !mfaOfferSeen(session.user.user_metadata)))) {
-    const later = () => { setSetupOpen(false); setOfferSkipped(true); void markMfaOfferSeen(); };
-    screen = <MfaOffer direct={setupOpen} onDone={() => { setSetupOpen(false); void markMfaOfferSeen(); void reloadMfa(); }} onLater={later} />;
+  } else if (setupOpen || (offer?.userId === userId && offer.show)) {
+    // PAS de condition sur mfa.enabled : dès le code vérifié, le jeton passe en aal2
+    // et l'état est relu (enabled = vrai) ; l'écran doit pourtant rester affiché
+    // jusqu'à « Terminer », sinon les codes de secours ne seraient jamais montrés.
+    const close = () => { setSetupOpen(false); setOffer({ userId: userId!, show: false }); void markMfaOfferSeen(); };
+    screen = <MfaOffer direct={setupOpen} onDone={() => { close(); void reloadMfa(); }} onLater={close} />;
   } else {
     screen = (
       <ErrorBoundary>

@@ -13,7 +13,9 @@
     "check:theme": "node scripts/check-theme-colors.mjs",
     "check:fonts": "node scripts/check-lazy-fonts.mjs",
     "check:devices": "node scripts/check-devices.mjs",
-    "e2e:visual": "node e2e/visual.mjs"
+    "e2e:visual": "node e2e/visual.mjs",
+    "test:logic": "node --test scripts/test-logic.mjs",
+    "e2e:lot15": "node e2e/lot15.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.0",

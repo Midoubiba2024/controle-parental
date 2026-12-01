@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+/* =============================================================================
+   LOT 15 — Tests de la logique PURE de la console (exécutés en CI :
+   npm run test:logic). Sans dépendance : les modules .ts sont transpilés avec le
+   compilateur TypeScript du projet (comme check-i18n), puis testés avec
+   node:test. Compatible Node 20 (pas de « type stripping »).
+
+   Contrôles croisés console ↔ serveur (supabase/migrations) :
+     * LEGAL_VERSION (console) = app.legal_version() (migration 0048) ;
+     * chaque action écrite au journal par une migration a un libellé français ;
+     * chaque code d'erreur des RPC du LOT 15 est traduit (src/i18n/errors.ts) ;
+     * normalisation des codes identique à app.pairing_code_normalize.
+   ============================================================================= */
+import { readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import ts from "typescript";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const migrationsDir = join(root, "../../supabase/migrations");
+const work = mkdtempSync(join(tmpdir(), "logic-"));
+process.on("exit", () => rmSync(work, { recursive: true, force: true }));
+
+/** Transpile un module .ts PUR (imports de types seulement) et l'importe. */
+async function load(rel) {
+  const src = readFileSync(join(root, rel), "utf8");
+  const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } }).outputText;
+  if (/^\s*import\s(?!type)/m.test(out)) throw new Error(`${rel} n'est pas pur (import à l'exécution)`);
+  const file = join(work, rel.replace(/[\\/]/g, "_").replace(/\.tsx?$/, ".mjs"));
+  writeFileSync(file, out);
+  return import(pathToFileURL(file).href);
+}
+
+const L = await load("src/lib/accountLogic.ts");
+const X = await load("src/lib/exportHtml.ts");
+const P = await load("src/lib/legalParse.ts");
+const fr = (await load("src/i18n/locales/fr.ts")).default;
+const migrations = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()
+  .map((f) => ({ f, sql: readFileSync(join(migrationsDir, f), "utf8") }));
+const lot15 = migrations.filter((m) => /^00(4[5-9]|5[0-2])_/.test(m.f));
+const day = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d, 12); };
+
+test("mot de passe : longueur, confirmation, différent de l'e-mail", () => {
+  assert.equal(L.PASSWORD_MIN, 10);
+  assert.equal(L.passwordIssue("court"), "tooShort");
+  assert.equal(L.passwordIssue("une phrase longue", "autre chose"), "mismatch");
+  assert.equal(L.passwordIssue("parent@exemple.fr", "parent@exemple.fr", "Parent@Exemple.fr"), "sameAsEmail");
+  assert.equal(L.passwordIssue("une phrase longue", "une phrase longue", "parent@exemple.fr"), null);
+  assert.equal(L.passwordIssue("une phrase longue"), null, "sans confirmation (formulaire à un champ)");
+});
+
+test("code à 6 chiffres", () => {
+  assert.equal(L.normalizeTotp(" 12 34-56 7"), "123456");
+  assert.ok(L.isTotp("012345"));
+  assert.ok(!L.isTotp("12345"));
+  assert.ok(!L.isTotp("12345a"));
+});
+
+test("codes de 10 caractères : même normalisation que le serveur", () => {
+  assert.equal(L.normalizeCode("oa-Ib OC-lD 2e"), "0A1B0C1D2E");
+  assert.equal(L.normalizeCode("7kq2m x9d4f"), "7KQ2MX9D4F");
+  assert.equal(L.normalizeCode("7KQ2M–X9D4F"), "7KQ2MX9D4F", "tiret demi-cadratin");
+  assert.equal(L.normalizeCode("7KQ2M​X9D4F"), "7KQ2MX9D4F", "espace de largeur nulle");
+  assert.ok(L.isCode("7KQ2MX9D4F"));
+  assert.ok(!L.isCode("7KQ2MX9D4U"), "U n'appartient pas à l'alphabet de Crockford");
+  assert.ok(!L.isCode("7KQ2MX9D4"), "9 caractères");
+  assert.ok(!L.isCode("7KQ2MX9D4FF"), "11 caractères");
+  assert.equal(L.formatCode("7kq2mx9d4f"), "7KQ2M-X9D4F");
+  assert.equal(L.formatCode("ABC"), "ABC");
+  // Le serveur normalise avec ce même jeu de caractères (0031).
+  const sql = migrations.find((m) => m.f.startsWith("0031")).sql;
+  assert.match(sql, /translate\(\s*upper\(regexp_replace\(p_code,\s*'\[\[:space:\]\\u00A0\\u2007\\u200B-\\u200D\\u202F\\u2060\\uFEFF\\u2010-\\u2015\\u2212\\uFE58\\uFE63\\uFF0D-\]'/);
+  assert.match(sql, /'OIL', '011'/);
+});
+
+test("retour d'un lien reçu par e-mail", () => {
+  assert.deepEqual(L.parseAuthCallback("#access_token=x&refresh_token=y&type=recovery"), { kind: "recovery" });
+  assert.deepEqual(L.parseAuthCallback("#error=access_denied&error_code=otp_expired&error_description=Email+link"), { kind: "error", code: "otp_expired" });
+  assert.deepEqual(L.parseAuthCallback("", "?error=server_error"), { kind: "error", code: "server_error" });
+  assert.deepEqual(L.parseAuthCallback("", "?code=abc&type=recovery"), { kind: "recovery" });
+  assert.deepEqual(L.parseAuthCallback("#access_token=x&type=signup"), { kind: "none" });
+  assert.deepEqual(L.parseAuthCallback(""), { kind: "none" });
+});
+
+test("adresse de retour : chemin relatif de GitHub Pages conservé, sans fragment", () => {
+  assert.equal(L.appBaseUrl({ origin: "https://famille.github.io", pathname: "/controle-parental/" }), "https://famille.github.io/controle-parental/");
+  assert.equal(L.appBaseUrl({ origin: "http://localhost:5173", pathname: "/" }), "http://localhost:5173/");
+});
+
+test("âge : calcul à la date du jour, tranches identiques au serveur (0047)", () => {
+  const today = day("2026-12-01");
+  assert.equal(L.ageYears("2016-12-01", today), 10);
+  assert.equal(L.ageYears("2016-12-02", today), 9, "anniversaire demain");
+  assert.equal(L.ageYears("2027-01-01", today), null, "date future");
+  assert.equal(L.ageYears("2026-02-30", today), null, "date impossible");
+  assert.equal(L.ageYears(null, today), null);
+  assert.equal(L.ageProfileFor("2015-12-02", today), "young_child", "10 ans la veille des 11 ans");
+  assert.equal(L.ageProfileFor("2015-12-01", today), "preteen", "11 ans le jour même");
+  assert.equal(L.ageProfileFor("2011-12-02", today), "preteen", "14 ans");
+  assert.equal(L.ageProfileFor("2011-12-01", today), "teen", "15 ans");
+  assert.equal(L.ageProfileFor(null, today), "young_child", "sans date : profil le plus encadré");
+  const sql = lot15.find((m) => m.f.startsWith("0047")).sql;
+  assert.match(sql, /< 11 then 'young_child'/);
+  assert.match(sql, /< 15 then 'preteen'/);
+});
+
+test("date de naissance : contrôles de saisie", () => {
+  const today = day("2026-12-01");
+  assert.equal(L.birthIssue("", today), "missing");
+  assert.equal(L.birthIssue("2020-13-01", today), "invalid");
+  assert.equal(L.birthIssue("2027-01-01", today), "future");
+  assert.equal(L.birthIssue("2008-12-01", today), "adult");
+  assert.equal(L.birthIssue("2008-12-02", today), null, "17 ans et 364 jours");
+});
+
+test("date des 18 ans (29 février compris)", () => {
+  assert.equal(L.majorityDate("2010-06-15"), "2028-06-15");
+  assert.equal(L.majorityDate("2008-02-29"), "2026-02-28");
+  assert.equal(L.majorityDate("2012-02-29"), "2030-02-28");
+  assert.equal(L.majorityDate("2014-02-29"), null, "date impossible");
+});
+
+test("assistant : rien d'intrusif coché d'avance", () => {
+  const s = L.defaultSetup();
+  assert.equal(s.location, "off");
+  assert.equal(s.geofence_alerts, false);
+  assert.equal(s.screen_time_minutes, null);
+  assert.deepEqual(L.setupPayload(s), { filtering: true, location: "off", geofence_alerts: false });
+  assert.deepEqual(L.setupPayload({ ...s, screen_time_minutes: 89.6, location: "on_demand" }),
+    { filtering: true, location: "on_demand", geofence_alerts: false, screen_time_minutes: 90 });
+  assert.ok(["young_child", "preteen", "teen"].every((p) => L.suggestedScreenMinutes(p) > 0));
+  // Le serveur refuse le suivi régulier depuis l'assistant (0048).
+  assert.match(lot15.find((m) => m.f.startsWith("0048")).sql, /v_loc not in \('off', 'on_demand'\)/);
+});
+
+test("suppression du compte : décisions exigées famille par famille", () => {
+  const adults = [{ user_id: "u2", role: "parent", display_name: "Papa", email: "parent2@exemple.fr" }];
+  const fams = [
+    { family_id: "f1", name: "DURAND", role: "owner", children: 1, sole_owner: true, sole_adult: false, other_adults: adults },
+    { family_id: "f2", name: "Seul", role: "owner", children: 2, sole_owner: true, sole_adult: true, other_adults: [] },
+    { family_id: "f3", name: "Amis", role: "parent", children: 1, sole_owner: false, sole_adult: false, other_adults: [] },
+  ];
+  assert.equal(L.deletionOutcome(fams[0]), "decision_needed");
+  assert.equal(L.deletionOutcome(fams[1]), "family_deleted");
+  assert.equal(L.deletionOutcome(fams[2]), "leave");
+  assert.equal(L.buildDeletionDecisions(fams, {}), null, "décision manquante");
+  assert.equal(L.buildDeletionDecisions(fams, { f1: { action: "transfer", new_owner: "inconnu" } }), null, "transfert à un non-membre");
+  assert.deepEqual(L.buildDeletionDecisions(fams, { f1: { action: "transfer", new_owner: "u2" } }), [
+    { family_id: "f1", action: "transfer", new_owner: "u2" },
+    { family_id: "f2", action: "delete" },
+  ]);
+  assert.deepEqual(L.buildDeletionDecisions(fams, { f1: { action: "delete" } })?.map((d) => d.action), ["delete", "delete"]);
+  assert.deepEqual(L.buildDeletionDecisions([], {}), []);
+});
+
+test("pages sensibles signalées au journal", () => {
+  assert.equal(L.sensitiveViewFor("location"), "location_map");
+  assert.equal(L.sensitiveViewFor("security"), "location_map");
+  assert.equal(L.sensitiveViewFor("filter"), "web_history");
+  assert.equal(L.sensitiveViewFor("wellbeing"), "wellbeing_alerts");
+  assert.equal(L.sensitiveViewFor("calls"), "call_log");
+  assert.equal(L.sensitiveViewFor("overview"), null);
+  const sql = lot15.find((m) => m.f.startsWith("0049")).sql;
+  for (const w of ["location_map", "web_history", "wellbeing_alerts", "call_log"]) assert.ok(sql.includes(`'${w}'`), w);
+});
+
+test("export lisible : tout est échappé, colonnes techniques masquées, volume borné", () => {
+  const labels = {
+    title: "Données de <b>Léa</b>", generated: "g", intro: "i", empty: "vide", yes: "oui", no: "non", lang: "fr",
+    rows: (n) => `${n} lignes`, truncated: (a, b) => `${a}/${b}`,
+    section: (k) => (k === "ignoree" ? null : `S:${k}`), column: (k) => (k === "masquee" ? null : `C:${k}`),
+    date: () => "DATE",
+  };
+  const html = X.renderExportHtml({
+    export_metadata: { secret: "x" }, family: { name: "x" },
+    child: { id: "c", display_name: "<img src=x onerror=alert(1)>", birth_date: "2016-03-14", user_id: "u", masquee: "m" },
+    messages: [{ body: "\"'&<>", created_at: "2026-11-30T10:00:00Z", flag: true }],
+    location_fixes: Array.from({ length: X.MAX_ROWS + 3 }, (_, i) => ({ latitude: i })),
+    vide: [], ignoree: [{ a: 1 }],
+  }, labels);
+  assert.ok(!html.includes("<img"), "balise injectée échappée");
+  assert.ok(html.includes("&lt;img src=x onerror=alert(1)&gt;"));
+  assert.ok(html.includes("&quot;&#39;&amp;&lt;&gt;"));
+  assert.ok(html.includes("Données de &lt;b&gt;Léa&lt;/b&gt;"));
+  assert.ok(!html.includes("C:id<") && !html.includes("C:user_id") && !html.includes("C:masquee"), "colonnes techniques masquées");
+  assert.ok(html.includes("DATE") && html.includes(">oui<"));
+  assert.ok(html.includes(`${X.MAX_ROWS}/${X.MAX_ROWS + 3}`), "troncature annoncée");
+  assert.ok(html.includes("S:vide") && html.includes(">vide<"));
+  assert.ok(!html.includes("S:ignoree") && !html.includes("S:export_metadata") && !html.includes("S:family"));
+});
+
+test("textes légaux : paragraphes et puces", () => {
+  assert.deepEqual(P.parseLegalBody("Intro.\n\n• un\n• deux\nSuite."), [
+    { kind: "p", text: "Intro." }, { kind: "ul", items: ["un", "deux"] }, { kind: "p", text: "Suite." },
+  ]);
+  for (const doc of ["policy", "child6", "child11"]) {
+    for (const [k, v] of Object.entries(fr.legal[doc])) {
+      if (k === "title") continue;
+      assert.ok(v.title && P.parseLegalBody(v.body).length > 0, `${doc}.${k}`);
+    }
+  }
+});
+
+test("version des textes : console = serveur", () => {
+  const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
+  const client = legal.match(/LEGAL_VERSION = "([^"]+)"/)?.[1];
+  const server = lot15.find((m) => m.f.startsWith("0048")).sql.match(/select '([^']+)'::text; \$\$;/)?.[1];
+  assert.ok(client && server);
+  assert.equal(client, server);
+});
+
+test("journal : chaque action écrite par le serveur a un libellé français", () => {
+  const all = migrations.map((m) => m.sql).join("\n");
+  const actions = new Set();
+  // app.audit(..., 'x.y', ...), app.audit_system(..., 'x.y', ...), app.audit_account('x.y')
+  for (const m of all.matchAll(/app\.audit(?:_system|_account)?\(\s*[^,']*?,?\s*'([a-z_]+\.[a-z_]+)'/g)) actions.add(m[1]);
+  for (const m of all.matchAll(/app\.audit_account\('([a-z_]+\.[a-z_]+)'/g)) actions.add(m[1]);
+  // insertions directes : values (…, 'x.y', …) dans audit_log
+  for (const m of all.matchAll(/insert into public\.audit_log[^;]*?values\s*\([^;]*?'([a-z_]+\.[a-z_]+)'/g)) actions.add(m[1]);
+  // action calculée : case when … then 'member.left' else 'member.removed'
+  for (const m of all.matchAll(/then '((?:member|view|command)\.[a-z_]+)' else '([a-z_]+\.[a-z_]+)'/g)) { actions.add(m[1]); actions.add(m[2]); }
+  // command.<type> : chaque valeur de app.command_type
+  for (const m of all.matchAll(/command_type as enum \(([^)]+)\)/g)) for (const v of m[1].matchAll(/'([a-z_]+)'/g)) actions.add(`command.${v[1]}`);
+  for (const m of all.matchAll(/alter type app\.command_type add value if not exists '([a-z_]+)'/g)) actions.add(`command.${m[1]}`);
+  actions.add("command.cancelled");
+  // view.<page>
+  for (const w of ["location_map", "web_history", "wellbeing_alerts", "call_log"]) actions.add(`view.${w}`);
+  // <table>.insert|update|delete pour chaque table branchée sur app.log_rule_change
+  for (const m of all.matchAll(/on public\.([a-z_]+)\s+for each row execute function app\.log_rule_change/g)) {
+    for (const op of ["insert", "update", "delete"]) actions.add(`${m[1]}.${op}`);
+  }
+  assert.ok(actions.size > 40, `actions détectées : ${actions.size}`);
+  const labels = readFileSync(join(root, "src/lib/labels.ts"), "utf8");
+  const missing = [...actions].map((a) => a.replace(/\./g, "_"))
+    .filter((k) => !fr.audit.actions[k] || !labels.includes(`"${k}"`));
+  assert.deepEqual(missing, [], `actions sans libellé : ${missing.join(", ")}`);
+});
+
+test("erreurs des RPC du LOT 15 : toutes traduites", () => {
+  const errors = readFileSync(join(root, "src/i18n/errors.ts"), "utf8");
+  const sql = lot15.map((m) => m.sql).join("\n");
+  const raised = new Set([...sql.matchAll(/raise exception '([a-z_]+)'/g)].map((m) => m[1]));
+  // Erreurs RENVOYÉES par les RPC à compteur : traduites par lib/family.ts et lib/account.ts.
+  const returned = new Set([...sql.matchAll(/'error', '([a-z_]+)'/g)].map((m) => m[1]));
+  const family = readFileSync(join(root, "src/lib/family.ts"), "utf8");
+  const account = readFileSync(join(root, "src/lib/account.ts"), "utf8");
+  const missingRaised = [...raised].filter((c) => !new RegExp(`\\b${c}:`).test(errors));
+  assert.deepEqual(missingRaised, [], `codes levés non traduits : ${missingRaised.join(", ")}`);
+  const missingReturned = [...returned].filter((c) =>
+    !new RegExp(`\\b${c}:`).test(errors) && !family.includes(`"${c}"`) && !account.includes(`"${c}"`));
+  assert.deepEqual(missingReturned, [], `codes renvoyés non traduits : ${missingReturned.join(", ")}`);
+  for (const k of errors.matchAll(/"errors\.([A-Za-z0-9]+)"/g)) assert.ok(fr.errors[k[1]], `errors.${k[1]} absent du catalogue`);
+});

@@ -3,11 +3,40 @@ project_id = "controle-parental"
 
 [auth]
 enable_signup = true
-# MFA (TOTP) obligatoire pour les comptes parents — voir SETUP.md.
+# LOT 15 — adresse de la console : les liens reçus par e-mail (confirmation,
+# mot de passe oublié, changement d'adresse) y ramènent. La console utilise des
+# chemins RELATIFS : la page elle-même, sans route serveur (GitHub Pages).
+# Hébergé : Authentication > URL Configuration (Site URL + Redirect URLs),
+# avec https://midoubiba2024.github.io/controle-parental/ — SETUP.md, LOT 15.
+site_url = "http://127.0.0.1:5173/"
+additional_redirect_urls = ["http://localhost:5173/", "http://127.0.0.1:4173/"]
+# LOT 15 — nouveaux mots de passe : 10 caractères au moins (même règle dans la console).
+minimum_password_length = 10
+# Double authentification par application de codes (TOTP) : FORTEMENT PROPOSÉE à
+# la première connexion, puis EXIGÉE par la base pour tout adulte qui l'a activée
+# (migration 0045, règles d'accès « restrictives » fondées sur le claim aal).
 # LOT 12 : l'appareil enfant ouvre une session ANONYME puis appelle la RPC
 # public.pairing_complete (code de 10 caractères base32 ; pas de CAPTCHA).
 # Hébergé : Authentication > Sign In / Providers > Allow anonymous sign-ins.
 enable_anonymous_sign_ins = true
+
+# LOT 15 — double authentification par application de codes (TOTP).
+# Hébergé : Authentication > Multi-Factor > TOTP « Enabled ».
+[auth.mfa]
+max_enrolled_factors = 10
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+# LOT 15 — e-mails : adresse confirmée avant toute connexion (une invitation de
+# second parent exige un e-mail confirmé) ; changement d'adresse confirmé sur
+# l'ancienne ET la nouvelle ; changement de mot de passe après connexion récente.
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+double_confirm_changes = true
+secure_password_change = true
 
 # Limite d'inscriptions anonymes par IP et par heure (défaut 30) — SETUP.md, étape b.
 [auth.rate_limit]

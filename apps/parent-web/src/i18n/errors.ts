@@ -19,6 +19,7 @@ type ErrorKey = Extract<MessageKey, `errors.${string}`>;
  */
 const CODE_KEYS = new Map<string, ErrorKey>(Object.entries({
   unauthenticated: "errors.unauthenticated",
+  not_authenticated: "errors.unauthenticated",
   forbidden: "errors.forbidden",
   invalid_name: "errors.invalidName",
   missing_params: "errors.missingParams",
@@ -73,6 +74,12 @@ const CODE_KEYS = new Map<string, ErrorKey>(Object.entries({
   already_handled: "errors.alreadyHandled",
   not_found: "errors.notFound",
   invalid_setup: "errors.invalidInput",
+  invalid_decisions: "errors.invalidInput",
+  invalid_view: "errors.invalidInput",
+  invalid_kind: "errors.invalidInput",
+  invalid_status: "errors.invalidInput",
+  device_required: "errors.deviceRequired",
+  already_pending: "errors.alreadyPending",
 } satisfies Record<string, ErrorKey>));
 
 /** SQLSTATE PostgreSQL (repli après les codes métier et les messages connus). */

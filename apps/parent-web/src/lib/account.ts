@@ -17,11 +17,13 @@ export interface MfaState {
 
 /** État de la double authentification ; null si la lecture a échoué (réseau). */
 export async function loadMfaState(): Promise<MfaState | null> {
+  // Toute exception (jeton illisible, réseau) donne null : la console propose alors
+  // de réessayer ou de se déconnecter, au lieu de rester bloquée sur « Chargement… ».
   const [aal, factors] = await Promise.all([
     supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
     supabase.auth.mfa.listFactors(),
-  ]);
-  if (aal.error || factors.error) return null;
+  ]).catch(() => [null, null] as const);
+  if (!aal || !factors || aal.error || factors.error) return null;
   const verified = factors.data.totp[0] ?? null;
   const level = aal.data.currentLevel === "aal2" ? "aal2" : "aal1";
   return { level, enabled: !!verified, factorId: verified?.id ?? null, needsChallenge: !!verified && level !== "aal2" };
