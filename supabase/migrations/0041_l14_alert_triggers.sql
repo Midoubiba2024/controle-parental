@@ -761,16 +761,34 @@ create or replace trigger trg_alert_on_device_status
   for each row execute function app.alert_on_device_status();
 
 -- --- Protection coupée : filtre Internet arrêté (ou contourné) -------------------
--- filter_status.vpn_active passe de vrai à faux alors que le filtrage est demandé.
+-- Alors que le filtrage est demandé (filter_policy.enabled), sur une TRANSITION :
+--   * coupé : vpn_active passe de vrai à faux (VPN coupé, autre VPN, filtrage
+--     suspendu par un « DNS privé » strict — bypass_reason le précise, LOT 13b) ;
+--   * contourné (LOT 13b, 0037) : le tunnel tourne (vpn_active vrai) mais
+--     bypass_reason devient non nul (« DNS privé » strict avec « bloquer les
+--     connexions sans VPN » : les requêtes DNS sortent du filtre). Un battement qui
+--     répète le même état contourné ne crée rien.
+-- Même alerte « Filtre Internet » (même clé de dédoublonnage) dans les deux cas : le
+-- filtre ne filtre plus. bypass_reason est lu par to_jsonb : une base où 0037 n'est
+-- pas (encore) appliquée garde l'alerte « coupé ». Seul l'appareil fait foi : une
+-- écriture d'un parent ne crée rien (il ne peut d'ailleurs que demander la
+-- réactivation, 0037).
 create or replace function app.alert_on_filter_status()
 returns trigger
 language plpgsql security definer set search_path = ''
 as $$
+declare
+  v_old_bypass text := to_jsonb(old) ->> 'bypass_reason';
+  v_new_bypass text := to_jsonb(new) ->> 'bypass_reason';
 begin
   begin
     -- Une écriture d'un PARENT ne fabrique pas d'alerte (seul l'appareil fait foi).
     if app.is_parent_of(new.family_id) then return null; end if;
-    if not (old.vpn_active is true and new.vpn_active is false) then return null; end if;
+    if not ((old.vpn_active is true and new.vpn_active is false)
+            or (new.vpn_active is true and v_new_bypass is not null
+                and not (old.vpn_active is true and v_old_bypass is not distinct from v_new_bypass))) then
+      return null;
+    end if;
     if not exists (select 1 from public.filter_policy fp where fp.child_id = new.child_id and fp.enabled) then
       return null;
     end if;
@@ -787,9 +805,22 @@ begin
 end;
 $$;
 revoke execute on function app.alert_on_filter_status() from public, anon, authenticated;
-create or replace trigger trg_alert_on_filter_status
-  after update of vpn_active on public.filter_status
-  for each row execute function app.alert_on_filter_status();
+-- Déclenché aussi par un changement de bypass_reason seul (contournement), si la
+-- colonne existe (0037) ; sinon, comme avant, par vpn_active seul (rejouer 0041
+-- après 0037 si celle-ci est appliquée plus tard).
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'filter_status' and column_name = 'bypass_reason') then
+    create or replace trigger trg_alert_on_filter_status
+      after update of vpn_active, bypass_reason on public.filter_status
+      for each row execute function app.alert_on_filter_status();
+  else
+    create or replace trigger trg_alert_on_filter_status
+      after update of vpn_active on public.filter_status
+      for each row execute function app.alert_on_filter_status();
+  end if;
+end $$;
 
 -- --- Protection coupée : analyse de bien-être arrêtée ----------------------------
 -- Seulement préado / ado, seulement si le parent l'a activée, et JAMAIS pendant

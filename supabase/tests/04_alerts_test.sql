@@ -1,23 +1,26 @@
 -- =============================================================================
 -- Tests LOT 14 — centre d'alertes, file d'envoi Web Push, état VRAI du SOS.
--- Lancé par run.sh après 01–03 (réutilise les outils du schéma t).
+-- Lancé par run.sh après 01–05 (réutilise t.act / t.ok / t.err / t.errstate de 01) ;
+-- crée ses propres acteurs : ne dépend d'aucune donnée des tests précédents.
 -- pg_net est un BOUCHON (stubs.sql) : les requêtes sont enregistrées dans
 -- net.http_request_queue et les tests écrivent les réponses de l'Edge Function.
--- Données fictives : famille DURAND (Léa, Tom), famille MARTIN (Zoé).
+-- Données fictives : familles « DURAND 14-04 » (Léa, Tom) et « MARTIN 14-04 » (Zoé),
+-- e-mails *-1404@exemple.fr.
 -- =============================================================================
 \set ON_ERROR_STOP 1
 \pset tuples_only on
 \pset format unaligned
 set client_min_messages = notice;
 
--- Identifiants propres à ce fichier (dddddddd-…) : le banc fusionné avec le LOT 13d
--- exécute aussi 04_commands_test.sql, qui utilise bbbbbbbb-…-0001 à 0005.
-\set PA  'dddddddd-0000-0000-0000-000000000001'
-\set PA2 'dddddddd-0000-0000-0000-000000000002'
-\set PB  'dddddddd-0000-0000-0000-000000000003'
-\set AL  'cccccccc-0000-0000-0000-000000000001'
-\set ATM 'cccccccc-0000-0000-0000-000000000002'
-\set AZ  'cccccccc-0000-0000-0000-000000000003'
+-- Identifiants (convention du banc, cf. en-tête de run.sh) : UUID
+-- 14000000-0000-0000-0000-00000000004N (LOT 14, 4 = ce fichier). Tout ce que ce
+-- fichier crée est supprimé à la fin, et vérifié (t.leftovers, TABLES_ECRITES).
+\set PA  '14000000-0000-0000-0000-000000000041'
+\set PA2 '14000000-0000-0000-0000-000000000042'
+\set PB  '14000000-0000-0000-0000-000000000043'
+\set AL  '14000000-0000-0000-0000-000000000044'
+\set ATM '14000000-0000-0000-0000-000000000045'
+\set AZ  '14000000-0000-0000-0000-000000000046'
 \set VAPID 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U'
 \set EP1 'https://fcm.googleapis.com/fcm/send/durand-parent-1'
 \set EP2 'https://updates.push.services.mozilla.com/wpush/v2/durand-parent-2'
@@ -42,15 +45,44 @@ returns boolean language sql as $$
            (select hmac_secret from app.push_config), 'sha256'), 'hex')
     from b;
 $$;
+-- Outil de nettoyage (même définition que 04_filter_status_test.sql et
+-- 05_browse_guard_test.sql, cf. convention de run.sh) : colonnes uuid des tables
+-- p_tables — et d'elles SEULES — qui référencent encore l'un des identifiants
+-- donnés ; une table listée absente de la base fait échouer le test.
+create or replace function t.leftovers(p_tables text[], p_ids uuid[])
+returns table (tbl text, col text, n bigint) language plpgsql as $$
+declare r record; v_tbl text;
+begin
+  foreach v_tbl in array p_tables loop
+    if to_regclass(v_tbl) is null then
+      raise exception 'ECHEC t.leftovers : table % introuvable (liste des tables écrites à mettre à jour)', v_tbl;
+    end if;
+  end loop;
+  for r in
+    select format('%I.%I', s.nspname, c.relname) as rel, a.attname
+      from pg_attribute a
+      join pg_class c     on c.oid = a.attrelid
+      join pg_namespace s on s.oid = c.relnamespace
+     where c.oid in (select to_regclass(x) from unnest(p_tables) x)
+       and a.atttypid = 'uuid'::regtype and a.attnum > 0 and not a.attisdropped
+     order by 1, 2
+  loop
+    execute format('select count(*) from %s where %I = any($1)', r.rel, r.attname) into n using p_ids;
+    if n > 0 then
+      tbl := r.rel; col := r.attname;
+      return next;
+    end if;
+  end loop;
+end $$;
 grant execute on all functions in schema t to public;
 
 insert into auth.users (id, email, is_anonymous) values
-  (:'PA', 'parent@exemple.fr', false), (:'PA2', 'parent2@exemple.fr', false), (:'PB', 'autre@exemple.fr', false);
+  (:'PA', 'parent-1404@exemple.fr', false), (:'PA2', 'parent2-1404@exemple.fr', false), (:'PB', 'autre-1404@exemple.fr', false);
 insert into auth.users (id, is_anonymous) values (:'AL', true), (:'ATM', true), (:'AZ', true);
 
 -- --- Familles, enfants, appareils (chemins légitimes) ----------------------------
 select t.act(:'PA', false); set role authenticated;
-select (public.create_family('Famille DURAND'))->>'id' as fd \gset
+select (public.create_family('DURAND 14-04'))->>'id' as fd \gset
 insert into public.children (family_id, display_name, age_profile) values (:'fd', 'Léa', 'preteen') returning id as lea \gset
 insert into public.children (family_id, display_name, age_profile) values (:'fd', 'Tom', 'young_child') returning id as tom \gset
 insert into public.memberships (family_id, user_id, role) values (:'fd', :'PA2', 'parent');
@@ -58,7 +90,7 @@ select (public.pairing_start(:'fd', :'lea'))->>'code' as code_l \gset
 select (public.pairing_start(:'fd', :'tom'))->>'code' as code_t \gset
 reset role;
 select t.act(:'PB', false); set role authenticated;
-select (public.create_family('Famille MARTIN'))->>'id' as fm \gset
+select (public.create_family('MARTIN 14-04'))->>'id' as fm \gset
 insert into public.children (family_id, display_name, age_profile) values (:'fm', 'Zoé', 'teen') returning id as zoe \gset
 select (public.pairing_start(:'fm', :'zoe'))->>'code' as code_z \gset
 reset role;
@@ -148,12 +180,19 @@ select t.ok((select count(*) = 0 from public.parent_alerts where family_id = :'f
 select t.ok((select count(*) = 2 and count(distinct user_id) = 2 and bool_and(status = 'sending' and urgency = 'high')
                from app.push_outbox where alert_id = :'al1'), 'B2 file : une notification par abonnement des 2 parents DURAND, partie');
 select t.ok(not exists (select 1 from app.push_outbox where user_id = :'PB'), 'B2 rien n''est envoyé au parent MARTIN');
+-- File pg_net partagée par tout le banc (jamais nettoyée) : requêtes de CE SOS seulement.
 select t.ok((select count(*) = 2 and bool_and(t.sig_ok(q.id)) and bool_and(q.url = 'https://projet-exemple.supabase.co/functions/v1/push-send')
-               from net.http_request_queue q), 'B3 deux requêtes pg_net, signature HMAC valide');
+               from net.http_request_queue q
+              where (convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'alert_id' = :'al1'),
+            'B3 deux requêtes pg_net, signature HMAC valide');
 select t.ok((select bool_and((convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ?& array['type','child_name','alert_id']
                          and not (convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ?| array['latitude','longitude','lat','lng','detail','category','message'])
-               from net.http_request_queue q), 'B3 message poussé sobre : type et prénom, ni position ni détail');
-select t.ok((convert_from((select body from net.http_request_queue order by id limit 1), 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'child_name' = 'Léa',
+               from net.http_request_queue q
+              where (convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'family_id' = :'fd'),
+            'B3 message poussé sobre : type et prénom, ni position ni détail');
+select t.ok((convert_from((select q.body from net.http_request_queue q
+                            where (convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'alert_id' = :'al1'
+                            order by q.id limit 1), 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'child_name' = 'Léa',
             'B3 le prénom accentué traverse la sérialisation intact');
 select t.ok((:'st1'::jsonb ->> 'status') = 'active' and (:'st1'::jsonb -> 'notified_at') = 'null'::jsonb and (:'st1'::jsonb ->> 'can_notify') = 'true',
             'B4 état vu par l''enfant : SOS enregistré, PAS encore notifié, un parent est joignable');
@@ -540,7 +579,7 @@ reset role;
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos6 \gset
 reset role;
-select t.ok((select count(*) = 1 and bool_and(o.payload ->> 'to' = 'parent@exemple.fr' and o.user_id = :'PA')
+select t.ok((select count(*) = 1 and bool_and(o.payload ->> 'to' = 'parent-1404@exemple.fr' and o.user_id = :'PA')
                from app.push_outbox o join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos6' and o.channel = 'email'),
             'D9 SOS → un e-mail en file pour le seul parent qui l''a demandé');
 select app.push_configure('https://projet-exemple.supabase.co/functions/v1/push-send', :'VAPID', false) \g /dev/null
@@ -551,7 +590,7 @@ select t.ok((select count(*) = 1 and bool_and(source = 'alert_fanout') from app.
 -- =============================================================================
 -- E — Corrections de la revue adversariale (sécurité, honnêteté, robustesse)
 -- =============================================================================
-\set PX 'dddddddd-0000-0000-0000-000000000009'
+\set PX '14000000-0000-0000-0000-000000000047'
 \set EP4 'https://fcm.googleapis.com/fcm/send/durand-parent-4'
 
 -- E1 : droits EXPLICITES (indépendants des privilèges par défaut du schéma public).
@@ -575,7 +614,7 @@ select t.ok(not exists (
   'E1 aucune fonction app.* du lot n''est exécutable par un client');
 
 -- E2 : un abonnement ne se « vole » pas par son adresse.
-insert into auth.users (id, email, is_anonymous) values (:'PX', 'sansfamille@exemple.fr', false);
+insert into auth.users (id, email, is_anonymous) values (:'PX', 'sansfamille-1404@exemple.fr', false);
 select t.act(:'PX', false); set role authenticated;
 select t.ok((public.push_subscribe(:'EP1', :'K1', :'K2', 'x') ->> 'error') = 'forbidden', 'E2 un compte sans famille ne peut pas s''abonner');
 reset role;
@@ -628,14 +667,22 @@ select t.ok((select status = 'sending' from app.push_outbox o
             'E4 … le parent restant reçoit l''envoi');
 insert into public.memberships (family_id, user_id, role) values (:'fd', :'PA2', 'parent');
 
--- E5 : une écriture d'un PARENT sur l'état du filtre ne fabrique pas d'alerte.
+-- E5 : le parent n'écrit pas l'état du filtre (garde du LOT 13b, 0037 : il ne peut
+-- que demander la réactivation) et rien de ce qu'il écrit ne fabrique d'alerte.
 select count(*) as prot_before from public.parent_alerts where family_id = :'fd' and type = 'protection_off' \gset
-select t.act(:'PA', false); set role authenticated;
-update public.filter_status set vpn_active = true where device_id = :'dl';
-update public.filter_status set vpn_active = false where device_id = :'dl';
+select t.act(:'AL', true); set role authenticated;
+update public.filter_status set vpn_active = true where device_id = :'dl';   -- l'appareil redevient actif
 reset role;
-select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'protection_off') = :prot_before,
-            'E5 un parent qui coupe l''état du filtre ne crée pas d''alerte « protection coupée »');
+select t.act(:'PA', false); set role authenticated;
+select t.errstate(format($$update public.filter_status set vpn_active = false where device_id = %L$$, :'dl'), '42501',
+                  'E5 le parent ne peut pas « couper » l''état du filtre (garde du LOT 13b)');
+select t.errstate(format($$update public.filter_status set bypass_reason = 'private_dns' where device_id = %L$$, :'dl'), '42501',
+                  'E5 … ni le déclarer « contourné »');
+update public.filter_status set reactivation_requested_at = now() where device_id = :'dl';
+reset role;
+select t.ok((select vpn_active and reactivation_requested_at is not null from public.filter_status where device_id = :'dl')
+            and (select count(*) from public.parent_alerts where family_id = :'fd' and type = 'protection_off') = :prot_before,
+            'E5 demande de réactivation du parent permise ; aucune écriture du parent ne crée d''alerte « protection coupée »');
 
 -- E6 : « vu » = heure serveur et compte qui agit, jamais des valeurs du client.
 select t.act(:'PA', false); set role authenticated;
@@ -703,7 +750,7 @@ select t.act(:'AL', true); set role authenticated;
 select t.ok((public.sos_delivery_state(:'sos_def') -> 'can_notify') = 'null'::jsonb,
             'E8 SOS couvert par un plus récent : ni « envoi en cours » ni « aucun appareil » (état inconnu → conseil d''appeler)');
 reset role;
-create temp table l14_subs0 as select id from app.push_subscriptions where disabled_at is null;
+create temp table l14_subs0 as select id from app.push_subscriptions where disabled_at is null and user_id in (:'PA', :'PA2', :'PB');
 update app.push_subscriptions set disabled_at = now() where id in (select id from l14_subs0);
 select t.act(:'AL', true); set role authenticated;
 select t.ok((public.sos_delivery_state(:'sos_def') ->> 'can_notify') = 'false',
@@ -760,7 +807,7 @@ reset role;
 update public.parent_alerts set created_at = created_at - interval '11 minutes' where family_id = :'fd' and type in ('sos', 'sos_ended');
 update app.push_outbox o set created_at = o.created_at - interval '11 minutes'
   from public.parent_alerts a where a.id = o.alert_id and a.child_id = :'lea' and a.type in ('sos', 'sos_ended');
-create temp table l14_subs as select id from app.push_subscriptions where disabled_at is null;
+create temp table l14_subs as select id from app.push_subscriptions where disabled_at is null and user_id in (:'PA', :'PA2', :'PB');
 update app.push_subscriptions set disabled_at = now() where id in (select id from l14_subs);
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) select :'fd', :'lea', :'dl' from generate_series(1, 12);
@@ -910,7 +957,7 @@ select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' a
 
 -- E17 : e-mail du SOS plafonné à 3 par enfant et par parent en 10 min ; un e-mail
 -- jamais parti (périmé) ne compte pas dans le plafond.
-update app.push_outbox set created_at = created_at - interval '11 minutes' where channel = 'email';
+update app.push_outbox set created_at = created_at - interval '11 minutes' where channel = 'email' and user_id in (:'PA', :'PA2', :'PB');
 select app.push_configure('https://projet-exemple.supabase.co/functions/v1/push-send', :'VAPID', true) \g /dev/null
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) select :'fd', :'lea', :'dl' from generate_series(1, 4);
@@ -929,7 +976,7 @@ select app.push_collect(null, null) \g /dev/null
 select t.act(:'AL', true); set role authenticated;
 update public.sos_events set status = 'resolved', ended_at = now() where child_id = :'lea' and status <> 'resolved';
 reset role;
-update app.push_outbox set next_attempt_at = now() where channel = 'email' and status = 'pending';
+update app.push_outbox set next_attempt_at = now() where channel = 'email' and status = 'pending' and user_id in (:'PA', :'PA2', :'PB');
 select app.push_dispatch(null, null, 50) \g /dev/null
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos_mail \gset
@@ -965,12 +1012,12 @@ select app.push_configure('https://projet-exemple.supabase.co/functions/v1/push-
 \set EP7  'https://fcm.googleapis.com/fcm/send/durand-parent-7'
 \set EP8  'https://fcm.googleapis.com/fcm/send/durand-parent-8'
 \set EP9  'https://fcm.googleapis.com/fcm/send/durand-parent-9'
-\set PY   'dddddddd-0000-0000-0000-000000000004'
+\set PY   '14000000-0000-0000-0000-000000000048'
 -- Fenêtres de rafale et de dédoublonnage des essais précédents écoulées (la batterie
 -- faible, fenêtre de 60 min, reste dans la sienne : F2).
 update public.parent_alerts set created_at = created_at - interval '11 minutes',
        last_occurred_at = last_occurred_at - interval '11 minutes' where family_id = :'fd';
-update app.push_outbox set created_at = created_at - interval '11 minutes';
+update app.push_outbox set created_at = created_at - interval '11 minutes' where user_id in (:'PA', :'PA2', :'PB');
 select t.act(:'PA', false); set role authenticated;
 select (public.push_subscribe(:'EP5', :'K1', :'K2', 'Ordinateur')) ->> 'id' as s5 \gset
 reset role;
@@ -1208,7 +1255,7 @@ select t.ok((select not p.prosecdef and p.proconfig @> array['search_path=""']
                from pg_proc p where p.oid = 'app.sos_guard_child_update()'::regprocedure),
             'F8 garde unifiée en place : SECURITY INVOKER, search_path vide (0043 appliquée après 0036)');
 -- Action référentielle (écriture serveur) : le compte qui avait acquitté est supprimé.
-insert into auth.users (id, email, is_anonymous) values (:'PY', 'parent3@exemple.fr', false);
+insert into auth.users (id, email, is_anonymous) values (:'PY', 'parent3-1404@exemple.fr', false);
 select t.act(:'PA', false); set role authenticated;
 insert into public.memberships (family_id, user_id, role) values (:'fd', :'PY', 'parent');
 reset role;
@@ -1253,7 +1300,7 @@ reset role;
 -- SOS couvert qui repart, SOS déjà vu, SOS envoyé tout de suite qui couvre.
 update public.parent_alerts set created_at = created_at - interval '11 minutes',
        last_occurred_at = last_occurred_at - interval '11 minutes' where family_id = :'fd';
-update app.push_outbox set created_at = created_at - interval '11 minutes';
+update app.push_outbox set created_at = created_at - interval '11 minutes' where user_id in (:'PA', :'PA2', :'PB');
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) select :'fd', :'lea', :'dl' from generate_series(1, 10);
 update public.sos_events set status = 'resolved', ended_at = now() where child_id = :'lea' and status::text <> 'resolved';
@@ -1469,6 +1516,37 @@ select t.ok(not exists (select 1 from public.parent_alerts a join public.parent_
             'F12 … aucune marque de lecture au-delà de ce qui a été vu (heure de lecture = dernière occurrence de chaque alerte)');
 reset role;
 
+-- F13 : filtre « contourné » (LOT 13b, 0037) : le tunnel tourne mais les requêtes DNS
+-- sortent du filtre → « protection coupée » (Filtre Internet), comme une coupure.
+select id as fvpn, repeat_count as fvpn_n from public.parent_alerts
+ where family_id = :'fd' and type = 'protection_off' and device_id = :'dl' and detail -> 'protections' = '["filter_vpn"]'::jsonb
+ order by created_at desc limit 1 \gset
+select t.act(:'AL', true); set role authenticated;
+update public.filter_status set bypass_reason = 'private_dns' where device_id = :'dl';
+reset role;
+select t.ok((select repeat_count = :fvpn_n + 1 from public.parent_alerts where id = :'fvpn'),
+            'F13 filtre actif → contourné (DNS privé) : alerte « protection coupée » (Filtre Internet)');
+select t.act(:'AL', true); set role authenticated;
+update public.filter_status set vpn_active = true, bypass_reason = 'private_dns' where device_id = :'dl';   -- battement
+update public.filter_status set bypass_reason = null where device_id = :'dl';                             -- de nouveau actif
+reset role;
+select t.ok((select repeat_count = :fvpn_n + 1 from public.parent_alerts where id = :'fvpn'),
+            'F13 … un battement qui répète l''état contourné, puis le retour à « actif », ne créent rien');
+select t.act(:'PA', false); set role authenticated;
+update public.filter_policy set enabled = false where child_id = :'lea';
+reset role;
+select t.act(:'AL', true); set role authenticated;
+update public.filter_status set bypass_reason = 'private_dns' where device_id = :'dl';
+update public.filter_status set bypass_reason = null where device_id = :'dl';
+reset role;
+select t.act(:'PA', false); set role authenticated;
+update public.filter_policy set enabled = true where child_id = :'lea';
+reset role;
+select t.ok((select repeat_count = :fvpn_n + 1 from public.parent_alerts where id = :'fvpn')
+            and (select count(*) = 1 from public.parent_alerts
+                  where family_id = :'fd' and type = 'protection_off' and device_id = :'dl' and detail -> 'protections' = '["filter_vpn"]'::jsonb),
+            'F13 filtrage mis en pause par le parent : un contournement ne crée pas d''alerte');
+
 -- D10 : lu / non lu en masse, rétention, effacement.
 select t.act(:'PA', false); set role authenticated;
 select t.ok(public.alerts_mark_all_read(:'fd') > 0, 'D10 « tout marquer comme lu »');
@@ -1492,3 +1570,29 @@ select t.ok(not exists (select 1 from public.parent_alerts where child_id = :'le
             'D10 effacement RGPD de l''enfant → ses alertes et leurs envois disparaissent (cascade)');
 delete from auth.users where id = :'PA2';
 select t.ok(not exists (select 1 from app.push_subscriptions where user_id = :'PA2'), 'D10 compte parent supprimé → ses abonnements disparaissent');
+
+-- --- Nettoyage : tout ce que ce fichier a créé ----------------------------------------
+-- Familles → cascade (enfants, appareils, alertes et leurs envois, SOS, messages,
+-- demandes, zones et passages, relevés, filtre, bien-être, inventaire, pauses,
+-- codes, appartenances, audit_log : append-only pour son CONTENU, mais sa
+-- suppression en cascade avec la famille est permise — RGPD). Puis comptes auth
+-- (→ abonnements Web Push, préférences, marques de lecture, envois restants,
+-- app.pairing_attempts en cascade).
+-- Non comptées (aucune colonne uuid, ou partagées par tout le banc) : la file pg_net
+-- (net.http_request_queue, net._http_response — run.sh y relit APRÈS ce fichier une
+-- requête signée pour le contrat base ↔ push-send), app.push_config (ligne unique)
+-- et app.alert_errors (journal technique, sans identifiant).
+-- Vérification limitée aux tables que CE fichier écrit ou fait écrire (écritures
+-- directes, RPC, déclencheurs du lot 14 et d'audit, cascades) — relevé tenu à jour
+-- avec le fichier, cf. convention de run.sh.
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.parent_alerts,public.parent_alert_reads,public.alert_preferences,app.push_subscriptions,app.push_outbox,public.geofences,public.geofence_events,public.location_settings,public.requests,public.safety_alerts,public.device_status,public.filter_policy,public.filter_status,public.safety_settings,public.safety_signals,public.app_inventory,public.privacy_pauses,public.messages}'
+select set_config('request.jwt.claims', '', false) \g /dev/null
+delete from public.families where id in (:'fd', :'fm');
+delete from auth.users where id in (:'PA', :'PA2', :'PB', :'AL', :'ATM', :'AZ', :'PX', :'PY');
+select coalesce(string_agg(format('%s.%s=%s', tbl, col, n), ', '), '') as restes
+  from t.leftovers(:'TABLES_ECRITES'::text[],
+                   array[:'PA', :'PA2', :'PB', :'AL', :'ATM', :'AZ', :'PX', :'PY',
+                         :'fd', :'fm', :'lea', :'tom', :'zoe', :'dl', :'dt', :'dz']::uuid[]) \gset
+select t.ok(:'restes' = '',
+            'L14 nettoyage : plus aucune ligne des tables écrites par le fichier ne référence ses familles, enfants, appareils et comptes'
+            || coalesce(' — restes : ' || nullif(:'restes', ''), ''));

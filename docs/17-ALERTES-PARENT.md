@@ -48,7 +48,7 @@ part ; la console l'affiche en direct. La notification n'est qu'un signal.
 | `request` | `requests` créée par l'enfant (pas par un parent) | info | jamais | Demandes |
 | `message` | message de l'enfant à ses parents (`messages`, `sender = child`) — **jamais le texte** | info | même enfant, 5 min | Messages |
 | `low_battery` | `safety_alerts` | à regarder | même appareil, 60 min | Sécurité |
-| `protection_off` | autorisation retirée (`device_status.perm_*`, sur la **transition**, hors 30 premières minutes après l'appairage), filtre coupé (`filter_status.vpn_active` vrai → faux), analyse de bien-être coupée (`safety_status`, hors pause de confidentialité) — **seul l'appareil fait foi** (une écriture d'un parent ne crée rien) | à regarder | même appareil et mêmes protections, 6 h | Vue d'ensemble |
+| `protection_off` | autorisation retirée (`device_status.perm_*`, sur la **transition**, hors 30 premières minutes après l'appairage), filtre coupé (`filter_status.vpn_active` vrai → faux : coupure, autre VPN, filtrage suspendu par un « DNS privé » strict) ou **contourné** (tunnel actif mais `bypass_reason` renseigné, LOT 13b ; un battement qui répète cet état ne crée rien), filtrage demandé seulement (pas en pause), analyse de bien-être coupée (`safety_status`, hors pause de confidentialité) — **seul l'appareil fait foi** (une écriture d'un parent ne crée rien ; il ne peut d'ailleurs que demander la réactivation du filtre, `0037`) | à regarder | même appareil et mêmes protections, 6 h | Vue d'ensemble |
 | `wellbeing` | `safety_signals` — **catégorie et gravité seulement**, préado / ado seulement, analyse activée, hors pause de confidentialité, appareil non retiré | selon la gravité | même enfant, même catégorie **et même gravité**, 30 min (une montée de gravité notifie) | Sécurité ado |
 | `new_app` | `app_inventory`, **après la liste de départ**, hors applications système | info | même appareil, 10 min (noms regroupés) | Applications |
 | `device_silent` | tâche planifiée : aucun relevé depuis 24 h (`app.push_config.silent_after_hours`) | à regarder | une alerte par épisode de silence | Famille |
@@ -259,7 +259,7 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
 | « L'alerte est partie vers tes parents. » | `notified_at` : au moins une notification **push** acceptée par un service de push (un e-mail ne compte pas) |
 | « Tes parents ont vu ton SOS. » | `seen_at` : un parent a fait un **geste réel et abouti** dans la console (toucher ou clic relâché, touche nouvellement enfoncée — pas un simple appui, qui peut commencer un défilement, ni la répétition d'une touche maintenue, ni un clic déclenché par le code) **commencé** au moins **2 s** après l'apparition du bandeau SOS, page au premier plan et bandeau non masqué, ou a répondu — jamais au simple affichage, ni par un appui commencé avant l'apparition, même relâché bien après (le délai repart de zéro quand la page revient au premier plan) |
 | « Aide en route. » | `acked_at` : un parent a appuyé sur « Aide en route » (`seen_at` / `seen_by` posés par le serveur : heure serveur, compte qui agit) |
-| « Impossible d'envoyer le SOS… » | refus du serveur à l'envoi, ou SOS toujours inconnu du serveur 15 s après l'appui. Le message reste lié au SOS **tenté** : la lecture d'un SOS précédent (de nouveau suivi après un refus) ne l'efface pas, une rotation de l'écran non plus ; seul un nouvel appui, ou le serveur qui finit par connaître CE SOS, le retire |
+| « Impossible d'envoyer le SOS… » | refus du serveur à l'envoi, ou SOS toujours inconnu du serveur 15 s après l'appui. Le message reste lié au SOS **tenté** : la lecture d'un SOS précédent (de nouveau suivi après un refus) ne l'efface pas, une rotation de l'écran non plus. Un refus **certain** (réponse 4xx reçue) est mémorisé sur le téléphone (identifiant du SOS tenté et heure) : il s'affiche encore après la fermeture de l'écran ou la mort de l'app ; une erreur réseau ou serveur ne l'est pas (le SOS est peut-être créé : il reste suivi, et l'absence après 15 s est constatée de nouveau). Seul un nouvel appui, ou le serveur qui finit par connaître CE SOS (lecture réussie), le retire ; un refus mémorisé expire au plus tard après 2 h et est effacé au désappairage |
 
 - **Conseil d'appeler** un proche ou le 112, avec les boutons d'appel : tout de suite si
   aucun appareil de parent ne peut recevoir l'alerte (aucun abonné, abonnements expirés
@@ -435,6 +435,9 @@ d'une famille ou d'un compte parent supprime alertes, envois et abonnements en c
    (`sos_ack_shown`) échouent alors sur un SOS acquitté. Dans ce cas, **rejouer `0043`**
    (idempotente). Contrôle (SQL Editor), `false` attendu :
    `select prosecdef from pg_proc where oid = 'app.sos_guard_child_update()'::regprocedure;`
+   De même, si `0037` (LOT 13b, état « contourné » du filtre) a été appliquée **après**
+   `0041`, **rejouer `0041`** (idempotente) : sans cela, l'alerte « filtre contourné »
+   ne se déclenche pas (le déclencheur ne surveille alors que `vpn_active`).
 3. **Clés VAPID** (une seule fois) : `node supabase/functions/push-send/gen-vapid.mjs`.
    La clé **privée** ne va que dans le secret de la fonction — jamais dans le dépôt, un
    ticket ou une conversation. Ne **pas** relancer le script pour « retrouver » la clé
@@ -475,16 +478,18 @@ réabonne à sa prochaine activation (l'ancienne clé invalide les abonnements e
 
 ## 10. Tests
 
-- `supabase/tests/run.sh` : 247 assertions du lot dans `04_alerts_test.sql`
+- `supabase/tests/run.sh` : 253 assertions du lot dans `04_alerts_test.sql`
   (déclencheurs par famille, cloisonnement, gardes du SOS — dont les règles du LOT 13d —,
   dédoublonnage, répétitions notifiées et de nouveau non lues, flux continu, limitation,
   rafales de SOS différées puis envoyées (vrai SOS après des SOS clos ou jamais partis,
   verrou tenu par une autre session, panne de la libération, SOS couvert qui repart),
   fin de SOS, plafond d'e-mails, notification coupée, pause de confidentialité, file et
   reprise, état vrai du SOS après réponses 410 / 403, abonnement expiré jamais réactivé
-  ou repris par un autre compte, mise à jour d'une base existante, rétention,
-  effacement), idempotence de `0040`–`0044`, contrat de signature, absence de
-  `service_role` dans les fonctions.
+  ou repris par un autre compte, mise à jour d'une base existante, filtre coupé ou
+  contourné (LOT 13b), rétention, effacement, puis **nettoyage vérifié** de tout ce
+  que le fichier a créé — identifiants `14000000-…-00000000004N`, familles
+  « DURAND 14-04 » / « MARTIN 14-04 », convention de `run.sh`), idempotence de
+  `0040`–`0044`, contrat de signature, absence de `service_role` dans les fonctions.
 - `node --test supabase/functions/push-send/core.test.ts` : 26 tests (vecteur RFC 8291,
   VAPID et cohérence de la paire, signature refusée, rejeu, abonnement expiré, liste
   fermée, codes repris ou définitifs, e-mail).
