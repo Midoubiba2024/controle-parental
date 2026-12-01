@@ -136,6 +136,10 @@ revoke execute on function app.alert_refresh_push_state(uuid) from public, anon,
 --     PÉREMPTION (2 h) — une panne de la fonction ne doit pas faire abandonner un
 --     SOS au bout de quelques minutes. Normal : 30 s, 2 min, 8 min, 30 min, puis
 --     abandon après max_attempts.
+--     Ligne d'une notification PRÉCÉDENTE de l'alerte (alert_round < push_round :
+--     l'alerte a été notifiée de nouveau depuis, voir 0041) : jamais reprise
+--     (« superseded ») — sinon elle repartirait et ferait sonner une seconde fois,
+--     même pour une alerte déjà lue.
 create or replace function app.push_mark_retry(p_id uuid, p_status integer, p_error text)
 returns void
 language plpgsql security definer set search_path = ''
@@ -146,8 +150,13 @@ declare
 begin
   select * into o from app.push_outbox where id = p_id for update;
   if not found then return; end if;
+  if o.alert_id is not null
+     and exists (select 1 from public.parent_alerts a where a.id = o.alert_id and a.push_round > o.alert_round) then
+    update app.push_outbox
+       set status = 'expired', last_status = p_status, last_error = 'superseded'
+     where id = p_id;
   -- Notification d'essai : urgente mais bornée à ses essais (pas une alerte réelle).
-  if o.expires_at <= now() or ((o.urgency <> 'high' or o.kind = 'test') and o.attempts >= o.max_attempts) then
+  elsif o.expires_at <= now() or ((o.urgency <> 'high' or o.kind = 'test') and o.attempts >= o.max_attempts) then
     update app.push_outbox
        set status = case when o.expires_at <= now() then 'expired' else 'failed' end,
            last_status = p_status, last_error = left(p_error, 200)
@@ -195,7 +204,7 @@ begin
 
   for r in
     select o.id, o.kind, o.user_id, o.channel, o.alert_id, o.payload, o.urgency, o.ttl_seconds, o.expires_at,
-           o.subscription_id, s.endpoint, s.p256dh, s.auth, s.disabled_at, s.user_id as sub_user
+           o.alert_round, o.subscription_id, s.endpoint, s.p256dh, s.auth, s.disabled_at, s.user_id as sub_user
       from app.push_outbox o
       left join app.push_subscriptions s on s.id = o.subscription_id
      where o.status = 'pending' and o.next_attempt_at <= now()
@@ -208,6 +217,13 @@ begin
     if r.expires_at <= now() then
       update app.push_outbox set status = 'expired', last_error = 'expired' where id = r.id;
       perform app.alert_refresh_push_state(r.alert_id);
+      continue;
+    end if;
+    -- Ligne d'une notification précédente de l'alerte (notifiée de nouveau depuis) :
+    -- elle ne part plus (voir push_mark_retry).
+    if r.alert_id is not null
+       and exists (select 1 from public.parent_alerts a where a.id = r.alert_id and a.push_round > r.alert_round) then
+      update app.push_outbox set status = 'expired', last_error = 'superseded' where id = r.id;
       continue;
     end if;
     -- SOS clos entre-temps : une reprise du « SOS » ne doit pas repasser après

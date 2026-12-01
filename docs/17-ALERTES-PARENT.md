@@ -70,9 +70,9 @@ Règles communes (`app.alert_raise`) :
   même type pour un enfant en 10 min par ce chemin. L'état d'envoi affiché (« n
   appareils sur m ») est celui de la **dernière** notification de l'alerte ;
 - **notification coupée** : si des appareils de la famille sont abonnés mais que chaque
-  parent abonné a coupé ce type d'alerte, la console l'indique (« Notification coupée
-  pour ce type d'alerte ») ; « Aucun appareil abonné » seulement si aucun adulte de la
-  famille n'a d'appareil abonné ;
+  parent abonné a coupé ce type d'alerte, la console l'indique (« Pas de notification :
+  les parents abonnés ont coupé ce type d'alerte ») ; « Aucun appareil abonné »
+  seulement si aucun adulte de la famille n'a d'appareil abonné ;
 - **limitation** : plus de 5 alertes du même type pour un enfant en 10 min → créées
   **sans notification** ; plus de 30 → plus créées (l'événement d'origine reste en base) ;
   le **SOS et sa fin sont toujours créés**, et la notification d'un SOS n'est **jamais
@@ -121,7 +121,7 @@ s'affiche **que dans la console**, après connexion. La notification, elle, dit 
 | Objet | Rôle | Parent | Appareil enfant |
 |---|---|---|---|
 | `public.parent_alerts` | centre d'alertes | lecture (sa famille) | **lecture de SES alertes** (transparence) |
-| `public.parent_alert_reads` | lu / non lu **par parent** : lue si `read_at >= last_occurred_at` (lue après sa dernière répétition) ; marquer lu repose `read_at` à l'heure de l'appel | lecture des siennes ; écriture par RPC | aucun |
+| `public.parent_alert_reads` | lu / non lu **par parent** : lue si `read_at >= last_occurred_at` (lue après sa dernière répétition) ; la lecture porte sur ce que le parent a **vu** : la console transmet la dernière occurrence affichée (`alerts_mark_read(p_ids, p_seen_last)`, `alerts_mark_all_read(p_family, p_seen_until)`), si bien qu'une répétition enregistrée entre l'affichage et le clic reste non lue | lecture des siennes ; écriture par RPC | aucun |
 | `public.alert_preferences` | notification par type (le SOS ne se coupe pas) ; e-mail pour le SOS seulement | lecture / écriture des siennes | aucun |
 | `app.push_subscriptions` | abonnements Web Push | **aucune lecture directe** (RPC `push_*`) | aucun |
 | `app.push_config` | secret HMAC, adresse de la fonction, clé **publique** VAPID | aucun | aucun |
@@ -237,8 +237,10 @@ réponses gardées 6 h, délai par défaut court). D'où la **file** `app.push_o
   supprimé pendant l'envoi → « échec ».
 - L'état agrégé est **visible** sur chaque alerte (« Notification envoyée (1 appareil
   sur 2) », « La notification n'a pas pu être envoyée », « Aucun appareil abonné »,
-  « Notification coupée pour ce type d'alerte », « SOS très rapprochés : notification
-  envoyée dans la minute », « Pas de notification : le SOS n'en avait pas eu »). Pour
+  « Pas de notification : les parents abonnés ont coupé ce type d'alerte », « SOS très
+  rapprochés : notification différée » — sans délai promis : un SOS différé peut être
+  couvert par un plus récent, vu ou pris en charge entre-temps —, « Pas de
+  notification : le SOS n'en avait pas eu »). Pour
   une alerte notifiée plusieurs fois (répétition), seule la dernière notification compte.
 - `can_notify` (lu par l'enfant) est calculé **après** lecture des réponses, sur les
   seuls envois en cours ou acceptés : si tous les appareils ont expiré ou refusé,
@@ -255,7 +257,7 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
 | « On vérifie que ton SOS est bien arrivé… » | aucune lecture réussie encore (envoi en cours, réseau coupé) |
 | « SOS enregistré. » | la ligne `sos_events` existe (lue sur le serveur) |
 | « L'alerte est partie vers tes parents. » | `notified_at` : au moins une notification **push** acceptée par un service de push (un e-mail ne compte pas) |
-| « Tes parents ont vu ton SOS. » | `seen_at` : un parent a fait un **geste abouti** dans la console (toucher ou clic relâché, touche du clavier — pas un simple appui, qui peut commencer un défilement) alors que le bandeau SOS était à l'écran depuis **au moins 2 s**, page au premier plan et bandeau non masqué, ou a répondu — jamais au simple affichage, ni par un geste déjà en cours quand le bandeau apparaît (le délai repart de zéro quand la page revient au premier plan) |
+| « Tes parents ont vu ton SOS. » | `seen_at` : un parent a fait un **geste réel et abouti** dans la console (toucher ou clic relâché, touche nouvellement enfoncée — pas un simple appui, qui peut commencer un défilement, ni la répétition d'une touche maintenue, ni un clic déclenché par le code) **commencé** au moins **2 s** après l'apparition du bandeau SOS, page au premier plan et bandeau non masqué, ou a répondu — jamais au simple affichage, ni par un appui commencé avant l'apparition, même relâché bien après (le délai repart de zéro quand la page revient au premier plan) |
 | « Aide en route. » | `acked_at` : un parent a appuyé sur « Aide en route » (`seen_at` / `seen_by` posés par le serveur : heure serveur, compte qui agit) |
 | « Impossible d'envoyer le SOS… » | refus du serveur à l'envoi, ou SOS toujours inconnu du serveur 15 s après l'appui. Le message reste lié au SOS **tenté** : la lecture d'un SOS précédent (de nouveau suivi après un refus) ne l'efface pas, une rotation de l'écran non plus ; seul un nouvel appui, ou le serveur qui finit par connaître CE SOS, le retire |
 
@@ -335,7 +337,9 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
   quand la liste montre cet appareil « expiré ») et quand une notification d'essai est
   refusée (« il vient d'être renouvelé », puis nouvel essai possible). **Une seule
   tentative par action** : une nouvelle adresse refusée à son tour n'est pas relancée,
-  la page le dit et propose « Recevoir les alertes ».
+  la page le dit et propose « Recevoir les alertes ». Les opérations sur l'abonnement
+  passent une par une, y compris entre onglets (verrou Web Locks `cp-push-subscription`,
+  file propre à l'onglet si le navigateur ne l'a pas).
 - **iPhone / iPad** : Web Push n'existe que pour une console **installée sur l'écran
   d'accueil** (iOS 16.4 ou plus récent). Dans Safari, la page explique comment
   l'installer, sans proposer de bouton qui échouerait.
@@ -345,11 +349,17 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
   ne peut pas le vérifier), confirmation « Cet appareil ne recevra plus les alertes, SOS
   compris » ; l'abonnement est alors retiré, côté serveur puis navigateur.
   `push_unsubscribe` renvoie `false` pour l'abonnement d'un **autre** parent sur un
-  navigateur partagé : le navigateur le garde. Serveur injoignable : impossible de
-  vérifier, le navigateur est désabonné quand même.
+  navigateur partagé : le navigateur le garde. Serveur injoignable (hors ligne) : le
+  propriétaire noté sur ce navigateur à chaque enregistrement réussi (`cp.push.owner` :
+  empreinte de l'adresse → compte) décide — un autre compte → le navigateur garde
+  l'abonnement ; ce compte, ou propriétaire inconnu → désabonné quand même.
 - **Rappel après la connexion** : notifications autorisées, mais aucun abonnement de ce
-  compte sur cet appareil → une ligne discrète avec un lien vers Réglages (« Plus tard »
-  la masque ; elle disparaît dès que Réglages est ouvert). Aucun abonnement automatique.
+  compte sur cet appareil → une ligne discrète avec un lien vers Réglages. Aucun
+  abonnement automatique. Pas de rappel quand l'abonnement du navigateur est celui d'un
+  **autre** parent (« Recevoir les alertes » le lui retirerait sans le prévenir), ni pour
+  un résultat arrivé pendant que Réglages est ouvert, ni après un abonnement ; il
+  disparaît dès que Réglages est ouvert. « Plus tard » le masque **30 jours** pour ce
+  compte sur ce navigateur.
 
 ## 7. E-mail du SOS (prévu, inactif)
 
@@ -402,6 +412,15 @@ d'une famille ou d'un compte parent supprime alertes, envois et abonnements en c
    (`alerts-push-tick` toutes les 15 s, `alerts-silent-devices`, `alerts-retention`).
    Vérifier : `select jobname, schedule from cron.job where jobname like 'alerts-%';`
    (`15 seconds` attendu sur Postgres 17).
+   **Toutes les migrations s'appliquent dans l'ordre NUMÉRIQUE**, y compris celles du
+   LOT 13d (`0034`–`0036`), qui passent **avant** `0040`. `0036` et `0043` redéfinissent
+   la même garde des SOS (`app.sos_guard_child_update`) ; seule celle de `0043` (garde
+   unifiée, SECURITY INVOKER) laisse passer les écritures du serveur. Si `0034`–`0036`
+   ont été appliquées **après** `0043` (déploiement hors ordre), la garde de `0036`
+   (SECURITY DEFINER) la remplace : la pose de `notified_at` et « Aide en route affichée »
+   (`sos_ack_shown`) échouent alors sur un SOS acquitté. Dans ce cas, **rejouer `0043`**
+   (idempotente). Contrôle (SQL Editor), `false` attendu :
+   `select prosecdef from pg_proc where oid = 'app.sos_guard_child_update()'::regprocedure;`
 3. **Clés VAPID** (une seule fois) : `node supabase/functions/push-send/gen-vapid.mjs`.
    La clé **privée** ne va que dans le secret de la fonction — jamais dans le dépôt, un
    ticket ou une conversation. Ne **pas** relancer le script pour « retrouver » la clé
@@ -424,12 +443,14 @@ d'une famille ou d'un compte parent supprime alertes, envois et abonnements en c
    - console installée → Réglages → activer les alertes → notification d'essai reçue ;
    - SOS sur le téléphone de l'enfant → notification « SOS de … » ; l'enfant lit « l'alerte
      est partie » ; console ouverte : ni l'ouverture seule, ni un défilement, ni un clic
-     dans les 2 premières secondes du bandeau ne font lire « tes parents ont vu » ; un
-     clic (ou une touche) après 2 s, oui ; puis « Aide en route » ;
+     dans les 2 premières secondes du bandeau, ni un appui commencé avant son apparition
+     ne font lire « tes parents ont vu » ; un clic (ou une touche) commencé après 2 s,
+     oui ; puis « Aide en route » ;
    - écran de l'enfant allumé : la console indique « apparu sur l'écran allumé à … » ;
      écran éteint : « pas encore confirmé… si vous le pouvez, appelez aussi … » ;
    - déconnexion de la console abonnée → confirmation « Cet appareil ne recevra plus les
-     alertes, SOS compris » ; à la reconnexion, rappel discret vers Réglages ;
+     alertes, SOS compris » ; à la reconnexion, rappel discret vers Réglages (« Plus tard »
+     le masque 30 jours) ;
    - `select status, count(*) from app.push_outbox group by 1;` et
      `select * from app.alert_errors order by id desc limit 20;` (doit être vide).
 
@@ -440,7 +461,7 @@ réabonne à sa prochaine activation (l'ancienne clé invalide les abonnements e
 
 ## 10. Tests
 
-- `supabase/tests/run.sh` : 234 assertions du lot dans `04_alerts_test.sql`
+- `supabase/tests/run.sh` : 247 assertions du lot dans `04_alerts_test.sql`
   (déclencheurs par famille, cloisonnement, gardes du SOS — dont les règles du LOT 13d —,
   dédoublonnage, répétitions notifiées et de nouveau non lues, flux continu, limitation,
   rafales de SOS différées puis envoyées (vrai SOS après des SOS clos ou jamais partis,
@@ -453,10 +474,12 @@ réabonne à sa prochaine activation (l'ancienne clé invalide les abonnements e
 - `node --test supabase/functions/push-send/core.test.ts` : 26 tests (vecteur RFC 8291,
   VAPID et cohérence de la paire, signature refusée, rejeu, abonnement expiré, liste
   fermée, codes repris ou définitifs, e-mail).
-- `npm run e2e:alerts` (console) : 53 contrôles avec le **service worker réel** — un push
+- `npm run e2e:alerts` (console) : 63 contrôles avec le **service worker réel** — un push
   réel lui est remis par le protocole DevTools ; abonnement expiré remplacé une seule
-  fois, navigateur partagé, confirmation de déconnexion, rappel, « vu » seulement après
-  un geste abouti et 2 s d'affichage, « Aide en route » confirmé sur écran allumé.
+  fois, navigateur partagé, déconnexion (confirmation, hors ligne), rappel (« Plus tard »,
+  après un abonnement), « vu » seulement après un geste réel commencé 2 s après
+  l'affichage (ni clic du code, ni touche maintenue, ni appui commencé avant), « Aide en
+  route » confirmé sur écran allumé, états « coupée » et « différée ».
   **Limite** : Chromium sans interface refuse `pushManager.subscribe` (aucun service de
   push n'y est branché) ; l'abonnement du navigateur est donc simulé dans cet essai, et
   le trajet navigateur ↔ service de push se vérifie par la recette ci-dessus.

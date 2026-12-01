@@ -947,55 +947,76 @@ create or replace trigger trg_alert_on_device_revoked
 -- RPC parent : lu / non lu.
 --   Une alerte est LUE par un parent si sa marque de lecture est postérieure à la
 --   dernière répétition (read_at >= last_occurred_at) : une répétition la rend de
---   nouveau non lue. Marquer lu pose read_at à l'heure RÉELLE de l'appel
---   (clock_timestamp : postérieure à toute répétition déjà enregistrée) ; seules
---   les alertes non lues sont touchées (le nombre renvoyé = alertes passées à « lue »).
+--   nouveau non lue. Seules les alertes non lues sont touchées (le nombre renvoyé
+--   = alertes passées à « lue »).
+--   La lecture porte sur ce que le parent a VU, pas sur l'heure de son clic : une
+--   répétition en cours d'enregistrement (transaction commencée avant le clic,
+--   validée après) ne doit pas être avalée.
+--     alerts_mark_read(p_ids, p_seen_last) : p_seen_last = last_occurred_at de
+--       l'alerte affichée (horodatage SERVEUR, transmis tel quel) ; read_at =
+--       min(heure réelle, p_seen_last) ; une alerte répétée depuis reste non lue.
+--     alerts_mark_all_read(p_family, p_seen_until) : p_seen_until = le plus grand
+--       last_occurred_at des alertes chargées ; seules les alertes dont la dernière
+--       occurrence est <= p_seen_until sont marquées, avec read_at = cette occurrence.
+--   Sans ces paramètres (ancienne console) : heure réelle de l'appel, comme avant.
 -- =============================================================================
-create or replace function public.alerts_mark_read(p_ids uuid[])
+-- Anciennes signatures retirées : une seule fonction exposée (sinon appel ambigu).
+drop function if exists public.alerts_mark_read(uuid[]);
+drop function if exists public.alerts_mark_all_read(uuid);
+create or replace function public.alerts_mark_read(p_ids uuid[], p_seen_last timestamptz default null)
 returns integer
 language plpgsql security definer set search_path = ''
 as $$
 declare
   v_uid uuid := (select auth.uid());
+  v_at  timestamptz := clock_timestamp();
   n     integer;
 begin
   if v_uid is null or app.jwt_is_anonymous() or p_ids is null then return 0; end if;
+  v_at := least(v_at, coalesce(p_seen_last, v_at));       -- jamais dans le futur
   insert into public.parent_alert_reads (alert_id, user_id, read_at)
-  select a.id, v_uid, clock_timestamp()
+  select a.id, v_uid, v_at
     from public.parent_alerts a
    where a.id = any (p_ids[1:500]) and app.is_parent_of(a.family_id)
+     and a.last_occurred_at <= v_at                       -- dernière occurrence vue
      and not exists (select 1 from public.parent_alert_reads r
                       where r.alert_id = a.id and r.user_id = v_uid and r.read_at >= a.last_occurred_at)
-  on conflict (alert_id, user_id) do update set read_at = excluded.read_at;
+  on conflict (alert_id, user_id) do update
+     set read_at = greatest(public.parent_alert_reads.read_at, excluded.read_at);
   get diagnostics n = row_count;
   return n;
 end;
 $$;
-revoke execute on function public.alerts_mark_read(uuid[]) from public, anon;
-grant execute on function public.alerts_mark_read(uuid[]) to authenticated;
+revoke execute on function public.alerts_mark_read(uuid[], timestamptz) from public, anon;
+grant execute on function public.alerts_mark_read(uuid[], timestamptz) to authenticated;
 
-create or replace function public.alerts_mark_all_read(p_family uuid)
+create or replace function public.alerts_mark_all_read(p_family uuid, p_seen_until timestamptz default null)
 returns integer
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_uid uuid := (select auth.uid());
-  n     integer;
+  v_uid   uuid := (select auth.uid());
+  v_now   timestamptz := clock_timestamp();
+  v_until timestamptz;
+  n       integer;
 begin
   if v_uid is null or app.jwt_is_anonymous() or not app.is_parent_of(p_family) then return 0; end if;
+  v_until := least(v_now, coalesce(p_seen_until, v_now));
   insert into public.parent_alert_reads (alert_id, user_id, read_at)
-  select a.id, v_uid, clock_timestamp()
+  select a.id, v_uid, case when p_seen_until is null then v_now else least(v_now, a.last_occurred_at) end
     from public.parent_alerts a
    where a.family_id = p_family
+     and a.last_occurred_at <= v_until
      and not exists (select 1 from public.parent_alert_reads r
                       where r.alert_id = a.id and r.user_id = v_uid and r.read_at >= a.last_occurred_at)
-  on conflict (alert_id, user_id) do update set read_at = excluded.read_at;
+  on conflict (alert_id, user_id) do update
+     set read_at = greatest(public.parent_alert_reads.read_at, excluded.read_at);
   get diagnostics n = row_count;
   return n;
 end;
 $$;
-revoke execute on function public.alerts_mark_all_read(uuid) from public, anon;
-grant execute on function public.alerts_mark_all_read(uuid) to authenticated;
+revoke execute on function public.alerts_mark_all_read(uuid, timestamptz) from public, anon;
+grant execute on function public.alerts_mark_all_read(uuid, timestamptz) to authenticated;
 
 -- Compteur de la cloche : alertes non lues par le parent courant (jamais lues, ou
 -- répétées depuis sa dernière lecture).

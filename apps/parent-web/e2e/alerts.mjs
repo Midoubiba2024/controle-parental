@@ -71,6 +71,7 @@ function serverState(over = {}) {
     goneAlways: false,          // le service de push refuse toute adresse (404 / 410)
     legacyServer: false,        // serveur antérieur : « disabled » au lieu de « gone »
     testGone: null,             // essai → 410 : "renew" (une fois), "dead" (puis toute adresse refusée)
+    unsubscribeFails: false,    // push_unsubscribe en échec (hors ligne, serveur en panne)
     alerts: [],
     reads: new Set(),
     sos: [],
@@ -137,6 +138,7 @@ async function mockNetwork(context, state) {
           return json({ id: row.id });
         }
         case "push_unsubscribe": {
+          if (state.unsubscribeFails) return json({ message: "service indisponible" }, 503);
           // Comme le serveur : seulement les abonnements du compte connecté ; vrai si retiré.
           const hash = args.p_endpoint ? await sha256Hex(args.p_endpoint) : null;
           const mine = (s) => s.owner !== "other" && (s.id === args.p_id || s.endpoint_hash === hash);
@@ -225,11 +227,23 @@ const FAKE_PUSH = `(() => {
   }
 })();`;
 
-async function openConsole(state, { view = "settings", contextOptions = {}, fakePush = true, grant = true, seedKey = null } = {}) {
+/** Verrous Web Locks demandés par la page (noms), pour vérifier la sérialisation entre onglets. */
+const LOCK_LOG = `(() => {
+  globalThis.__cpLocks = [];
+  if (typeof LockManager === "undefined") return;
+  const request = LockManager.prototype.request;
+  LockManager.prototype.request = function (name, ...rest) { globalThis.__cpLocks.push(name); return request.call(this, name, ...rest); };
+})();`;
+
+async function openConsole(state, { view = "settings", contextOptions = {}, fakePush = true, grant = true, seedKey = null, storage = {} } = {}) {
   const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, ...contextOptions });
   if (grant) await context.grantPermissions(["notifications"], { origin: new URL(base).origin });
   await mockNetwork(context, state);
-  await context.addInitScript(([k, s, v]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", v); }, [STORAGE_KEY, JSON.stringify(session()), view]);
+  await context.addInitScript(([k, s, v, extra]) => {
+    localStorage.setItem(k, s); localStorage.setItem("cp.view", v);
+    for (const [key, value] of Object.entries(extra)) localStorage.setItem(key, value);
+  }, [STORAGE_KEY, JSON.stringify(session()), view, storage]);
+  await context.addInitScript(LOCK_LOG);
   if (seedKey) await context.addInitScript((k) => { globalThis.__cpSeedKey = k; }, seedKey);
   if (fakePush) await context.addInitScript(FAKE_PUSH);
   const page = await context.newPage();
@@ -244,6 +258,8 @@ async function openConsole(state, { view = "settings", contextOptions = {}, fake
 // Adresses successives données par l'abonnement simulé du navigateur.
 const E1 = "https://fcm.googleapis.com/fcm/send/abonnement-factice-e2e";
 const E2 = `${E1}-2`;
+/** Bouton d'activation — nom EXACT : « Ne plus recevoir les alertes sur cet appareil » le contient aussi. */
+const ENABLE = { name: "Recevoir les alertes sur cet appareil", exact: true };
 /** Adresse de l'abonnement du NAVIGATEUR (simulé), null s'il n'y en a pas. */
 const browserEndpoint = (page) => page.evaluate(async () =>
   (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint ?? null);
@@ -381,7 +397,7 @@ try {
   {
     const state = serverState();
     const { context, page, errors } = await openConsole(state);
-    const enable = page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" });
+    const enable = page.getByRole("button", ENABLE);
     await enable.waitFor();
     assert.equal(await page.getByText("Aucun appareil abonné pour l’instant.").count(), 1);
     await enable.click();
@@ -392,6 +408,9 @@ try {
     assert.match(call.args.p_auth, /^[A-Za-z0-9_-]{22}$/);
     assert.match(call.args.p_label, / · /);
     ok("« Recevoir les alertes sur cet appareil » → abonnement enregistré (adresse, clés, nom de l'appareil)");
+    assert.ok((await page.evaluate(() => globalThis.__cpLocks)).includes("cp-push-subscription"));
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("cp.push.owner")).user), USER.id);
+    ok("abonnement : verrou partagé entre onglets (Web Locks), propriétaire noté sur cet appareil");
     const row = page.locator(".device-list li");
     await row.first().waitFor();
     assert.equal(await row.count(), 1);
@@ -429,7 +448,7 @@ try {
     const state = serverState({ capabilities: { push_ready: false, vapid_public_key: null, email_available: false } });
     const { context, page } = await openConsole(state);
     await page.getByText("Les notifications ne sont pas encore activées sur le serveur.", { exact: false }).waitFor();
-    assert.equal(await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).count(), 0);
+    assert.equal(await page.getByRole("button", ENABLE).count(), 0);
     ok("serveur non configuré → message honnête, pas de bouton d'activation");
     await context.close();
   }
@@ -449,7 +468,7 @@ try {
     const { context, page } = await openConsole(serverState(), { contextOptions: { userAgent: IOS_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } });
     await page.getByText("Sur iPhone ou iPad, installez d’abord la console").waitFor();
     assert.equal(await page.getByText("Choisissez « Sur l’écran d’accueil »", { exact: false }).count(), 1);
-    assert.equal(await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).count(), 0);
+    assert.equal(await page.getByRole("button", ENABLE).count(), 0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 0, `débordement horizontal de ${overflow}px sur iPhone`);
     ok("iPhone dans Safari (pas sur l'écran d'accueil) → explication d'installation, pas de bouton");
@@ -460,7 +479,7 @@ try {
     const { context, page } = await openConsole(serverState(), { grant: false });
     await page.addInitScript(() => {});
     await page.evaluate(() => { Notification.requestPermission = async () => "denied"; });
-    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).click();
+    await page.getByRole("button", ENABLE).click();
     await page.getByText("Les notifications sont bloquées pour la console dans ce navigateur.", { exact: false }).waitFor();
     ok("notifications refusées dans le navigateur → explication, aucun abonnement");
     await context.close();
@@ -483,7 +502,7 @@ try {
     // Appareil retiré depuis un autre appareil : son rafraîchissement ne le recrée pas.
     const state = serverState();
     const { context, page } = await openConsole(state, { seedKey: VAPID });
-    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).waitFor();
+    await page.getByRole("button", ENABLE).waitFor();
     assert.equal(state.subscriptions.length, 0);
     assert.ok(state.calls.some((c) => c.fn === "push_subscribe" && c.args.p_refresh_only));
     assert.equal(state.calls.some((c) => c.fn === "push_subscribe" && !c.args.p_refresh_only), false);
@@ -512,7 +531,7 @@ try {
     // Le serveur refuse toute adresse : UNE tentative de remplacement par action, jamais de boucle.
     const state = serverState({ goneAlways: true, subscriptions: [await deadRow(E1)] });
     const { context, page } = await openConsole(state, { seedKey: VAPID });
-    const enable = page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" });
+    const enable = page.getByRole("button", ENABLE);
     await until(page, () => subscribes(state).length > 0);
     await page.waitForTimeout(1500);
     assert.deepEqual(subscribes(state), [E2]);
@@ -533,7 +552,7 @@ try {
     const { context, page } = await openConsole(state, { seedKey: VAPID, grant: false });
     await page.evaluate(() => { Notification.requestPermission = async () => "granted"; });
     await page.getByText("Expiré : cet appareil ne reçoit plus les alertes").waitFor();
-    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).click();
+    await page.getByRole("button", ENABLE).click();
     await page.getByText("Cet appareil reçoit les alertes.").waitFor();
     assert.deepEqual(subscribes(state), [E2]);
     assert.deepEqual(state.subscriptions.map((s) => s.endpoint_hash), [await sha256Hex(E2)]);
@@ -544,7 +563,7 @@ try {
     // Essai refusé (410) : remplacement enchaîné, une seule fois, sans renvoyer d'essai.
     const state = serverState();
     const { context, page } = await openConsole(state);
-    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).click();
+    await page.getByRole("button", ENABLE).click();
     await page.getByText("Cet appareil reçoit les alertes.").waitFor();
     state.testGone = outcome;
     await page.getByRole("button", { name: "Envoyer une notification d’essai" }).click();
@@ -563,7 +582,7 @@ try {
       await page.waitForTimeout(800);
       assert.deepEqual(subscribes(state), [E1, E2]);
       assert.equal(await browserEndpoint(page), null);
-      await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).waitFor();
+      await page.getByRole("button", ENABLE).waitFor();
       ok("essai refusé et nouvelle adresse refusée → message honnête, une seule tentative, bouton d'activation");
     }
     await context.close();
@@ -572,7 +591,7 @@ try {
     // Déconnexion alors que cet appareil reçoit les alertes de ce compte : confirmation.
     const state = serverState();
     const { context, page, errors } = await openConsole(state);
-    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).click();
+    await page.getByRole("button", ENABLE).click();
     await page.getByText("Cet appareil reçoit les alertes.").waitFor();
     let message = null;
     page.once("dialog", (d) => { message = d.message(); void d.dismiss(); });
@@ -601,6 +620,10 @@ try {
     let dialogs = 0;
     page.on("dialog", (d) => { dialogs++; void d.dismiss(); });
     await until(page, () => state.calls.some((c) => c.fn === "push_subscribe"));
+    await page.waitForTimeout(800);
+    // « Recevoir les alertes » le retirerait à l'autre parent sans le prévenir : pas de rappel.
+    assert.equal(await page.locator(".push-hint").count(), 0);
+    ok("navigateur partagé (abonnement d'un autre parent) → pas de rappel « ne reçoit pas les alertes »");
     await page.getByRole("button", { name: "Déconnexion" }).click();
     await page.locator("#login-email").waitFor();
     assert.equal(dialogs, 0);
@@ -609,6 +632,30 @@ try {
     assert.equal(state.subscriptions.length, 1);
     assert.deepEqual(subscribes(state), []);
     ok("navigateur partagé (abonnement d'un autre parent) → déconnexion sans le désabonner");
+    await context.close();
+  }
+  for (const owner of ["autre", "moi"]) {
+    // Déconnexion HORS LIGNE (push_unsubscribe en échec) : le propriétaire noté localement
+    // décide — un autre compte → le navigateur garde l'abonnement ; ce compte → désabonné.
+    const other = owner === "autre";
+    const state = serverState(other ? { subscriptions: [{ ...(await deadRow(E1)), id: "sub-other", disabled_at: null, owner: "other" }] } : {});
+    const storage = other ? { "cp.push.owner": JSON.stringify({ hash: await sha256Hex(E1), user: "0d1f5b8e-0000-4000-8000-0000000000ff" }) } : {};
+    const { context, page } = await openConsole(state, other ? { seedKey: VAPID, view: "overview", storage } : {});
+    if (!other) {
+      await page.getByRole("button", ENABLE).click();
+      await page.getByText("Cet appareil reçoit les alertes.").waitFor();
+    } else {
+      await until(page, () => state.calls.some((c) => c.fn === "push_subscribe"));
+    }
+    state.unsubscribeFails = true;
+    page.on("dialog", (d) => { void d.accept(); });
+    await page.getByRole("button", { name: "Déconnexion" }).click();
+    await page.locator("#login-email").waitFor();
+    assert.ok(state.calls.some((c) => c.fn === "push_unsubscribe"));
+    assert.equal(await browserEndpoint(page), other ? E1 : null);
+    ok(other
+      ? "déconnexion hors ligne, abonnement noté d'un autre parent → le navigateur le garde"
+      : "déconnexion hors ligne, abonnement noté de ce compte → navigateur désabonné quand même");
     await context.close();
   }
   {
@@ -627,6 +674,41 @@ try {
     await page.waitForTimeout(300);
     assert.equal(await hint.count(), 0);
     ok("notifications autorisées sans abonnement de ce compte → rappel discret vers Réglages, sans abonnement automatique");
+    await context.close();
+  }
+  {
+    // « Plus tard » : rappel masqué et mémorisé pour ce compte (30 jours), même après rechargement.
+    const state = serverState();
+    const { context, page } = await openConsole(state, { view: "overview" });
+    const hint = page.locator(".push-hint");
+    await hint.waitFor();
+    await hint.getByRole("button", { name: "Plus tard" }).click();
+    assert.equal(await hint.count(), 0);
+    const at = await page.evaluate((u) => Number(localStorage.getItem(`cp.pushHint.later.${u}`)), USER.id);
+    assert.ok(Date.now() - at < 60_000);
+    const before = state.calls.filter((c) => c.fn === "alerts_capabilities").length;
+    await page.reload();
+    await page.waitForSelector("header.header h1");
+    await until(page, () => state.calls.filter((c) => c.fn === "alerts_capabilities").length > before);
+    await page.waitForTimeout(800);
+    assert.equal(await hint.count(), 0);
+    ok("« Plus tard » → rappel masqué et mémorisé pour ce compte, même après rechargement");
+    await context.close();
+  }
+  {
+    // Console rouverte sur Réglages : la synchronisation de démarrage se termine là ; le
+    // parent s'abonne puis revient à la vue d'ensemble → aucun rappel (il reçoit les alertes).
+    const state = serverState();
+    const { context, page } = await openConsole(state, { view: "settings" });
+    await until(page, () => state.calls.some((c) => c.fn === "alerts_capabilities"));
+    await page.waitForTimeout(500);
+    await page.getByRole("button", ENABLE).click();
+    await page.getByText("Cet appareil reçoit les alertes.").waitFor();
+    await page.locator(".nav-item", { hasText: "Vue d’ensemble" }).first().click();
+    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Vue d’ensemble");
+    await page.waitForTimeout(600);
+    assert.equal(await page.locator(".push-hint").count(), 0);
+    ok("abonnement fait dans Réglages puis retour à la vue d'ensemble → pas de rappel faux");
     await context.close();
   }
   {
@@ -705,17 +787,39 @@ try {
     await context.close();
   }
   {
+    // États « coupée » (raison commune à la famille) et « différée » (aucun délai promis).
+    const state = serverState({ alerts: [
+      alert("m1", "new_app", { detail: { apps: ["Jeu Exemple"] }, push_state: "skipped", push_skip_reason: "muted", push_targets: 0, push_sent: 0, first_notified_at: null }),
+      alert("d1", "sos", { push_state: "none", push_skip_reason: "deferred", push_targets: 0, push_sent: 0, first_notified_at: null }),
+    ] });
+    const { context, page } = await openConsole(state, { view: "alerts" });
+    await page.waitForFunction(() => document.querySelectorAll(".alert-item").length === 2, null, { timeout: 5000 });
+    const text = await page.locator(".alert-list").innerText();
+    assert.match(text, /Pas de notification : les parents abonnés ont coupé ce type d’alerte/);
+    assert.match(text, /SOS très rapprochés : notification différée/);
+    assert.doesNotMatch(text, /dans la minute/);
+    ok("états d'envoi « coupée » (tous les parents abonnés) et « différée » (sans délai promis)");
+    await context.close();
+  }
+  {
     const sos = { id: "sos-live", family_id: FAM, child_id: CHILD, device_id: DEV, status: "active", message: null,
       started_at: iso(40_000), acked_by: null, acked_at: null, ended_at: null, notified_at: iso(35_000), seen_at: null, seen_by: null, ack_shown_at: null,
       children: { display_name: "Léa" } };
-    const state = serverState({ sos: [sos] });
+    // Le SOS arrive console ouverte, alors qu'un appui est DÉJÀ en cours (bouton enfoncé).
+    const state = serverState();
     const { context, page, errors } = await openConsole(state, { view: "screen" });
+    const seenCalls = () => state.calls.filter((c) => c.fn === "sos_mark_seen");
+    const overTitle = async () => {
+      const b = await page.locator("main h1").boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    };
+    await overTitle();
+    await page.mouse.down();
+    state.sos.push(sos);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     const banner = page.locator(".sos-alarm");
     await banner.waitFor();
     const shownAt = Date.now();
-    // Geste déjà en cours quand le bandeau apparaît (moins de 2 s d'affichage) : ne vaut pas « vu ».
-    await page.locator("main h1").click();
-    const earlyMs = Date.now() - shownAt;
     assert.match(await banner.innerText(), /SOS de Léa/);
     assert.equal(await banner.getAttribute("aria-label"), "SOS en cours");
     await page.locator('[role="alert"]', { hasText: "SOS de Léa" }).waitFor({ timeout: 3000 });
@@ -723,24 +827,30 @@ try {
     ok("SOS ouvert → bandeau « SOS de Léa » sur une page sans rapport, annoncé une fois aux lecteurs d'écran");
     await page.waitForFunction(() => document.title.includes("SOS de Léa"), null, { timeout: 4000 });
     ok("titre de l'onglet remplacé par « 🆘 SOS de Léa »");
-    await page.waitForTimeout(Math.max(1500, 2500 - (Date.now() - shownAt)));
-    const seenCalls = () => state.calls.filter((c) => c.fn === "sos_mark_seen");
+    await page.waitForTimeout(Math.max(0, 2600 - (Date.now() - shownAt)));
     assert.equal(seenCalls().length, 0);
     ok("bandeau affiché sans personne devant → le SOS n'est PAS marqué « vu »");
-    assert.ok(earlyMs < 1500, `clic précoce (${earlyMs} ms après l'affichage)`);
-    ok("geste dans les 2 premières secondes d'affichage du bandeau → pas « vu »");
-    // Appui sans relâcher (début d'un défilement au doigt), molette : pas un geste abouti.
+    // Relâché plus de 2 s après l'apparition : le geste avait COMMENCÉ avant.
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    assert.equal(seenCalls().length, 0);
+    ok("appui commencé avant l'apparition du bandeau, relâché plus de 2 s après → pas « vu »");
+    // Clic du code (a.click() d'un téléchargement), événements simulés : isTrusted = false.
     await page.evaluate(() => {
-      const el = document.querySelector("main h1");
-      const o = { bubbles: true, pointerType: "touch", isPrimary: true, pointerId: 7 };
-      el.dispatchEvent(new PointerEvent("pointerdown", o));
-      el.dispatchEvent(new PointerEvent("pointercancel", o));
+      const a = document.createElement("a");
+      a.href = "#";
+      document.body.append(a);
+      a.addEventListener("click", (e) => e.preventDefault(), { once: true });
+      a.click();
+      a.remove();
+      const h = document.querySelector("main h1");
+      h.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      h.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    await page.mouse.move(600, 500);
-    await page.mouse.wheel(0, 300);
     await page.waitForTimeout(400);
     assert.equal(seenCalls().length, 0);
-    ok("appui sans relâcher (défilement) ou molette → pas « vu »");
+    ok("clic programmatique (a.click()) ou événements simulés → pas « vu »");
     // Page passée en arrière-plan puis revenue : le délai d'affichage repart de zéro.
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
@@ -751,13 +861,22 @@ try {
     await page.locator("main h1").click();
     await page.waitForTimeout(400);
     assert.equal(seenCalls().length, 0);
-    ok("page revenue au premier plan → délai d'affichage remis à zéro (geste immédiat : pas « vu »)");
+    ok("geste commencé moins de 2 s après le retour au premier plan → pas « vu »");
     await page.waitForTimeout(2200);
-    await page.locator("main h1").click();
+    // Molette, puis appui réel sans relâcher : pas un geste abouti.
+    await page.mouse.wheel(0, 300);
+    await page.mouse.wheel(0, -300);
+    await page.waitForTimeout(200);
+    await overTitle();
+    await page.mouse.down();
+    await page.waitForTimeout(400);
+    assert.equal(seenCalls().length, 0);
+    ok("molette ou appui sans relâcher → pas « vu »");
+    await page.mouse.up();
     await until(page, () => seenCalls().length > 0, 3000);
     await page.waitForTimeout(300);
     assert.deepEqual(seenCalls().map((c) => c.args.p_sos), ["sos-live"]);
-    ok("geste abouti (clic) après 2 s d'affichage, page au premier plan → SOS marqué « vu » une fois (l'enfant le lit)");
+    ok("geste réel commencé 2 s après l'affichage, puis relâché → SOS marqué « vu » une fois (l'enfant le lit)");
     // Son : bloqué tant que la page n'a reçu aucun geste → l'interface le DIT.
     const blocked = await page.getByText("Le navigateur bloque le son", { exact: false }).count();
     const audioState = await page.evaluate(() => { try { return new AudioContext().state; } catch { return "indisponible"; } });
@@ -784,6 +903,33 @@ try {
     await page.locator('[role="alert"]', { hasText: "Le SOS de Léa est terminé." }).waitFor({ timeout: 3000 });
     ok("SOS clos → bandeau retiré, titre de l'onglet restauré, fin annoncée aux lecteurs d'écran");
     assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    // Touche MAINTENUE depuis avant l'apparition du bandeau (répétition automatique) : pas
+    // « vu » ; une touche nouvellement enfoncée 2 s après l'apparition : « vu ».
+    const state = serverState();
+    const { context, page } = await openConsole(state, { view: "screen" });
+    const seenCalls = () => state.calls.filter((c) => c.fn === "sos_mark_seen");
+    await page.keyboard.down("Shift");
+    state.sos.push({ id: "sos-key", family_id: FAM, child_id: CHILD, device_id: DEV, status: "active", message: null,
+      started_at: iso(20_000), acked_by: null, acked_at: null, ended_at: null, notified_at: iso(15_000), seen_at: null,
+      seen_by: null, ack_shown_at: null, children: { display_name: "Léa" } });
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.locator(".sos-alarm").waitFor();
+    await page.waitForTimeout(2600);
+    await page.evaluate(() => document.addEventListener("keydown", (e) => { globalThis.__repeat = e.repeat; }, { once: true }));
+    await page.keyboard.down("Shift");                 // répétition de la touche maintenue
+    assert.equal(await page.evaluate(() => globalThis.__repeat), true);
+    await page.keyboard.down("Shift");
+    await page.waitForTimeout(500);
+    assert.equal(seenCalls().length, 0);
+    ok("touche maintenue depuis avant l'apparition (répétition automatique) → pas « vu »");
+    await page.keyboard.up("Shift");
+    await page.keyboard.press("Shift");
+    await until(page, () => seenCalls().length > 0, 3000);
+    assert.deepEqual(seenCalls().map((c) => c.args.p_sos), ["sos-key"]);
+    ok("touche nouvellement enfoncée 2 s après l'apparition → SOS marqué « vu »");
     await context.close();
   }
   {

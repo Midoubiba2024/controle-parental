@@ -1395,6 +1395,80 @@ select t.errstate(format($$insert into public.alert_preferences (user_id, alert_
                   '23514', 'F10 … la fin du SOS ne se coupe toujours pas');
 reset role;
 
+-- F11 : une ligne d'une notification PRÉCÉDENTE de l'alerte ne repart jamais.
+select t.act(:'AL', true); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Message de test 8');
+reset role;
+select id as msg_c from public.parent_alerts where family_id = :'fd' and type = 'message' order by created_at desc limit 1 \gset
+select t.act(:'AL', true); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Message de test 9');
+reset role;
+select t.ok((select push_round = 2 from public.parent_alerts where id = :'msg_c')
+            and (select count(*) >= 1 and bool_and(status = 'sending' and attempts = 1) from app.push_outbox where alert_id = :'msg_c' and alert_round = 1),
+            'F11 mise en place : alerte notifiée deux fois, les envois de la 1re encore en vol');
+select count(*) as req_c0 from net.http_request_queue q
+ where (convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'alert_id' = :'msg_c' \gset
+select t.respond(o.id, 200, '{"outcome":"retry","push_status":503}') from app.push_outbox o where o.alert_id = :'msg_c' and o.alert_round = 1 \g /dev/null
+select t.respond(o.id, 200, '{"outcome":"sent","push_status":201}') from app.push_outbox o where o.alert_id = :'msg_c' and o.alert_round = 2 \g /dev/null
+select app.push_collect(:'msg_c', null) \g /dev/null
+select t.ok((select bool_and(status = 'expired' and last_error = 'superseded') from app.push_outbox where alert_id = :'msg_c' and alert_round = 1)
+            and (select push_state = 'sent' and push_sent = push_targets from public.parent_alerts where id = :'msg_c'),
+            'F11 refus temporaire (503) d''un envoi de la notification précédente : pas de reprise (remplacée), état = la dernière');
+-- Une ligne ancienne remise en attente par un autre chemin ne part pas non plus.
+update app.push_outbox set status = 'pending', next_attempt_at = now() - interval '1 second', last_error = null
+ where id = (select id from app.push_outbox where alert_id = :'msg_c' and alert_round = 1 limit 1);
+select app.push_dispatch(:'msg_c', null, 50) \g /dev/null
+select t.ok((select bool_and(status = 'expired' and last_error = 'superseded' and attempts = 1) from app.push_outbox where alert_id = :'msg_c' and alert_round = 1)
+            and (select count(*) = :req_c0 from net.http_request_queue q
+                  where (convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'alert_id' = :'msg_c'),
+            'F11 … et à l''envoi, une ligne de la notification précédente est écartée : aucun doublon qui sonne');
+
+-- F12 : la lecture porte sur ce que le parent a VU, pas sur l'heure de son clic.
+select last_occurred_at as bat_seen from public.parent_alerts where id = :'bat' \gset
+-- Une répétition est enregistrée entre l'affichage de l'alerte et le clic du parent.
+select t.act(:'AL', true); set role authenticated;
+insert into public.safety_alerts (family_id, child_id, device_id, kind, battery_level) values (:'fd', :'lea', :'dl', 'low_battery', 3);
+reset role;
+select t.act(:'PA', false); set role authenticated;
+select t.ok(public.alerts_mark_read(array[:'bat'::uuid], :'bat_seen') = 0,
+            'F12 clic sur l''alerte telle qu''affichée, répétée depuis : rien n''est marqué');
+select t.ok(not exists (select 1 from public.parent_alerts a join public.parent_alert_reads r on r.alert_id = a.id
+                         where a.id = :'bat' and r.user_id = :'PA' and r.read_at >= a.last_occurred_at),
+            'F12 … l''alerte reste NON LUE (la répétition n''est pas avalée)');
+reset role;
+select last_occurred_at as bat_seen2, push_round as bat_r from public.parent_alerts where id = :'bat' \gset
+select t.act(:'PA', false); set role authenticated;
+select t.ok(public.alerts_mark_read(array[:'bat'::uuid], :'bat_seen2') = 1, 'F12 clic sur l''alerte à jour : marquée lue');
+reset role;
+select t.ok((select r.read_at = a.last_occurred_at from public.parent_alerts a join public.parent_alert_reads r on r.alert_id = a.id
+              where a.id = :'bat' and r.user_id = :'PA'),
+            'F12 … lue jusqu''à sa dernière occurrence vue (heure de lecture = cette occurrence)');
+select t.act(:'AL', true); set role authenticated;
+insert into public.safety_alerts (family_id, child_id, device_id, kind, battery_level) values (:'fd', :'lea', :'dl', 'low_battery', 2);
+reset role;
+select t.ok((select push_round = :bat_r + 1 from public.parent_alerts where id = :'bat'),
+            'F12 répétition après cette lecture : notifiée de nouveau (règle « relancer après une lecture » inchangée)');
+select t.act(:'PA2', false); set role authenticated;
+select t.ok(public.alerts_mark_read(array[:'bat'::uuid], '2099-01-01T00:00:00Z') = 1, 'F12 heure « vue » dans le futur : acceptée…');
+reset role;
+select t.ok((select r.read_at <= clock_timestamp() from public.parent_alert_reads r where r.alert_id = :'bat' and r.user_id = :'PA2'),
+            'F12 … mais plafonnée à l''heure du serveur');
+-- « Tout marquer comme lu » : jusqu'à la plus récente occurrence chargée par la console.
+select max(last_occurred_at) as seen_until from public.parent_alerts where family_id = :'fd' \gset
+select t.act(:'AL', true); set role authenticated;
+insert into public.safety_alerts (family_id, child_id, device_id, kind, battery_level) values (:'fd', :'lea', :'dl', 'low_battery', 1);
+reset role;
+select t.act(:'PA', false); set role authenticated;
+select t.ok(public.alerts_mark_all_read(:'fd', :'seen_until') > 0, 'F12 « tout marquer comme lu » jusqu''à la plus récente occurrence affichée');
+select t.ok(public.alerts_unread_count(:'fd') = 1
+            and not exists (select 1 from public.parent_alerts a join public.parent_alert_reads r on r.alert_id = a.id
+                             where a.id = :'bat' and r.user_id = :'PA' and r.read_at >= a.last_occurred_at),
+            'F12 … l''alerte répétée depuis reste seule non lue');
+select t.ok(not exists (select 1 from public.parent_alerts a join public.parent_alert_reads r on r.alert_id = a.id
+                         where a.family_id = :'fd' and r.user_id = :'PA' and r.read_at > :'seen_until'),
+            'F12 … aucune marque de lecture au-delà de ce qui a été vu (heure de lecture = dernière occurrence de chaque alerte)');
+reset role;
+
 -- D10 : lu / non lu en masse, rétention, effacement.
 select t.act(:'PA', false); set role authenticated;
 select t.ok(public.alerts_mark_all_read(:'fd') > 0, 'D10 « tout marquer comme lu »');

@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { getLocale, t } from "../i18n";
 
@@ -14,8 +15,10 @@ import { getLocale, t } from "../i18n";
    push (404 / 410, réponse « gone » du serveur) est MORTE — la réenregistrer ne
    servirait à rien. Le navigateur en fournit alors une NOUVELLE (unsubscribe
    puis subscribe), enregistrée à sa place : une seule tentative par action,
-   jamais de boucle. Les opérations sur l'abonnement passent une par une
-   (le démarrage et les Réglages peuvent se croiser).
+   jamais de boucle. Les opérations sur l'abonnement passent une par une, y
+   compris entre onglets (Web Locks), car le démarrage et les Réglages peuvent
+   se croiser. Seule note locale : le compte propriétaire de l'abonnement
+   (empreinte de l'adresse → compte), pour décider hors ligne à la déconnexion.
    ============================================================================= */
 
 export type PushSupport =
@@ -129,6 +132,27 @@ export function subscriptionKey(sub: PushSubscription): string {
 
 type Saved = { id: string | null; error: string | null };
 
+/* Propriétaire de l'abonnement de ce navigateur, noté à chaque enregistrement
+   réussi (le stockage local est commun à tous les comptes de ce navigateur) :
+   sert seulement quand le serveur est injoignable à la déconnexion. */
+const OWNER_KEY = "cp.push.owner";
+type OwnerNote = { hash: string; user: string };
+function readOwner(): OwnerNote | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(OWNER_KEY) ?? "null") as Partial<OwnerNote> | null;
+    return v && typeof v.hash === "string" && typeof v.user === "string" ? { hash: v.hash, user: v.user } : null;
+  } catch { return null; }
+}
+function writeOwner(note: OwnerNote | null): void {
+  try {
+    if (note) localStorage.setItem(OWNER_KEY, JSON.stringify(note)); else localStorage.removeItem(OWNER_KEY);
+  } catch { /* stockage indisponible : propriétaire inconnu */ }
+}
+async function noteOwner(sub: PushSubscription): Promise<void> {
+  const user = (await supabase.auth.getSession().catch(() => null))?.data.session?.user.id;
+  if (user) writeOwner({ hash: await sha256Hex(sub.endpoint), user });
+}
+
 async function saveSubscription(sub: PushSubscription, refreshOnly = false): Promise<Saved> {
   const { data, error } = await supabase.rpc("push_subscribe", {
     p_endpoint: sub.endpoint,
@@ -142,6 +166,7 @@ async function saveSubscription(sub: PushSubscription, refreshOnly = false): Pro
   // Adresse désactivée par le service de push (404 / 410) : « gone », ou ligne
   // rafraîchie mais marquée désactivée (serveur antérieur) — même traitement.
   if (res.error === "gone" || res.disabled === true) return { id: null, error: "gone" };
+  if (res.id && !res.error) await noteOwner(sub);
   return { id: res.id ?? null, error: res.error ?? (res.id ? null : "unknown") };
 }
 
@@ -149,12 +174,19 @@ export type SubscribeResult =
   | { ok: true; id: string }
   | { ok: false; reason: "denied" | "dismissed" | "failed" | "in_use" };
 
-/** CET appareil vis-à-vis du compte connecté, après synchronisation. */
-export type PushHere = "receiving" | "not_receiving" | "unknown";
+/**
+ * CET appareil vis-à-vis du compte connecté, après synchronisation.
+ * "other_owner" : l'abonnement du navigateur est celui d'un AUTRE parent.
+ */
+export type PushHere = "receiving" | "not_receiving" | "other_owner" | "unknown";
 
-// Une opération à la fois sur l'abonnement de ce navigateur.
+// Une opération à la fois sur l'abonnement de ce navigateur, entre onglets aussi
+// (Web Locks) ; à défaut, file propre à cet onglet.
 let queue: Promise<unknown> = Promise.resolve();
 function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && "locks" in navigator && navigator.locks) {
+    return navigator.locks.request("cp-push-subscription", fn) as Promise<T>;
+  }
   const run = queue.then(fn, fn);
   queue = run.catch(() => undefined);
   return run;
@@ -230,6 +262,7 @@ export async function subscribeThisDevice(vapidPublicKey: string, expiredHash: s
       if (saved.error === "endpoint_in_use") return { ok: false, reason: "in_use" };
       if (!saved.id) return { ok: false, reason: "failed" };
       void sendLocaleToWorker();
+      notifyChange();
       return { ok: true, id: saved.id };
     } catch (e) {
       console.error("Abonnement push impossible", e);
@@ -242,16 +275,23 @@ export async function subscribeThisDevice(vapidPublicKey: string, expiredHash: s
  * Retire l'abonnement de CE navigateur, côté serveur puis côté navigateur.
  * Le serveur ne retire que ceux du compte connecté : « false » = abonnement d'un
  * AUTRE parent sur ce navigateur partagé (ou déjà retiré) → le navigateur le
- * garde. Serveur injoignable (session expirée…) : impossible de vérifier ; le
- * navigateur est désabonné quand même (après une déconnexion, cet appareil ne
- * doit plus recevoir les alertes ; la ligne serveur expirera en 404 / 410).
+ * garde. Serveur injoignable (hors ligne, session expirée…) : le propriétaire
+ * noté localement décide — un autre compte → le navigateur le garde ; le compte
+ * `userId` ou inconnu → désabonné (après une déconnexion, cet appareil ne doit
+ * plus recevoir ses alertes ; la ligne serveur expirera en 404 / 410).
  */
-export async function unsubscribeThisDevice(): Promise<void> {
+export async function unsubscribeThisDevice(userId: string): Promise<void> {
   return exclusive(async () => {
     const sub = await currentSubscription();
     if (!sub) return;
     const res = await Promise.resolve(supabase.rpc("push_unsubscribe", { p_endpoint: sub.endpoint })).catch(() => null);
-    if (res && !res.error && res.data === false) return;
+    if (res && !res.error) {
+      if (res.data === false) return;
+      writeOwner(null);
+    } else {
+      const owner = readOwner();
+      if (owner && owner.user !== userId && owner.hash === (await sha256Hex(sub.endpoint))) return;
+    }
     await sub.unsubscribe().catch(() => false);
   });
 }
@@ -278,7 +318,7 @@ export async function syncSubscription(vapidPublicKey: string | null): Promise<P
     // Retiré depuis un autre appareil : on désabonne CE navigateur. Abonnement d'un
     // autre parent (navigateur partagé, « other_owner ») : on n'y touche pas.
     if (saved.error === "not_found") { await sub.unsubscribe().catch(() => false); notifyChange(); return "not_receiving"; }
-    if (saved.error === "other_owner") return "not_receiving";
+    if (saved.error === "other_owner") return "other_owner";
     if (saved.error !== null && saved.error !== "gone") return "unknown";
     if (!vapidPublicKey) return "unknown";
     if (saved.error === null && subscriptionKey(sub) === vapidPublicKey) return "receiving";
@@ -308,6 +348,44 @@ export async function receivingHere(): Promise<boolean | null> {
   if (error) return null;
   const hash = await sha256Hex(sub.endpoint);
   return ((data ?? []) as SubscribedDevice[]).some((d) => d.endpoint_hash === hash && !d.disabled_at);
+}
+
+/* --------------------------- Rappel après la connexion --------------------------- */
+// « Plus tard » est mémorisé PAR COMPTE sur ce navigateur pendant 30 jours.
+const LATER_MS = 30 * 24 * 60 * 60_000;
+const laterKey = (userId: string) => `cp.pushHint.later.${userId}`;
+function laterActive(userId: string): boolean {
+  try {
+    const at = Number(localStorage.getItem(laterKey(userId)));
+    return at > 0 && Date.now() - at < LATER_MS;
+  } catch { return false; }
+}
+
+/**
+ * Rappel discret : notifications autorisées, mais cet appareil ne reçoit pas les
+ * alertes de ce compte. Jamais d'abonnement automatique. Pas de rappel :
+ * - quand l'abonnement du navigateur est celui d'un AUTRE parent (« Recevoir les
+ *   alertes » le lui retirerait sans le prévenir) ;
+ * - pour un résultat arrivé pendant que Réglages est ouvert, ni après un
+ *   abonnement (ou tout changement d'abonnement) ;
+ * - pendant 30 jours après « Plus tard ».
+ */
+export function usePushReminder(userId: string, view: string): {
+  show: boolean; offer: (here: PushHere, pushReady: boolean) => void; later: () => void;
+} {
+  const [show, setShow] = useState(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => { if (view === "settings") setShow(false); }, [view]);
+  useEffect(() => onSubscriptionChange(() => setShow(false)), []);
+  const offer = useCallback((here: PushHere, pushReady: boolean) => {
+    setShow(pushReady && here === "not_receiving" && viewRef.current !== "settings" && !laterActive(userId));
+  }, [userId]);
+  const later = useCallback(() => {
+    try { localStorage.setItem(laterKey(userId), String(Date.now())); } catch { /* rappel masqué pour cette visite */ }
+    setShow(false);
+  }, [userId]);
+  return { show, offer, later };
 }
 
 export interface SubscribedDevice {

@@ -936,9 +936,11 @@ const fr = {
         pending: "Notification en cours d’envoi",
         failed: "La notification n’a pas pu être envoyée",
         no_subscriber: "Aucun appareil abonné : pas de notification",
-        muted: "Notification coupée pour ce type d’alerte",
+        // Raison commune à toute la famille : chaque parent abonné a coupé ce type.
+        muted: "Pas de notification : les parents abonnés ont coupé ce type d’alerte",
         throttled: "Alertes trop rapprochées : pas de notification",
-        deferred: "SOS très rapprochés : notification envoyée dans la minute",
+        // Aucun délai promis : le SOS différé peut être couvert par un plus récent, vu ou pris en charge entre-temps.
+        deferred: "SOS très rapprochés : notification différée",
         sos_not_notified: "Pas de notification : le SOS n’en avait pas eu",
       },
       severity: { info: "Information", warning: "À regarder", critical: "Urgent" },

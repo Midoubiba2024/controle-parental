@@ -86,8 +86,29 @@ export interface AlertsData {
   error: string | null;
   live: boolean;
   reload: () => void;
-  markRead: (ids: string[]) => Promise<void>;
+  /** Marque lue l'alerte TELLE QU'AFFICHÉE (jusqu'à sa dernière occurrence vue). */
+  markRead: (alert: ParentAlert) => Promise<void>;
+  /** Marque lues les alertes vues : dernière occurrence <= la plus récente chargée. */
   markAllRead: () => Promise<void>;
+}
+
+/**
+ * Plus grand last_occurred_at des alertes chargées, tel que renvoyé par le serveur
+ * (chaîne transmise telle quelle : un passage par Date perdrait les microsecondes).
+ * Comparaison par Date.parse, puis par la chaîne à milliseconde égale (même format).
+ */
+export function latestOccurrence(alerts: readonly ParentAlert[]): string | null {
+  let best: string | null = null;
+  let bestMs = Number.NEGATIVE_INFINITY;
+  for (const a of alerts) {
+    const ms = Date.parse(a.last_occurred_at);
+    if (Number.isNaN(ms)) continue;
+    if (ms > bestMs || (ms === bestMs && best !== null && a.last_occurred_at > best)) {
+      best = a.last_occurred_at;
+      bestMs = ms;
+    }
+  }
+  return best;
 }
 
 /**
@@ -143,19 +164,24 @@ export function useAlerts(familyId: string | null): AlertsData {
     };
   }, [familyId, reload]);
 
-  const markRead = useCallback(async (ids: string[]) => {
-    if (ids.length === 0) return;
-    const { error: e } = await supabase.rpc("alerts_mark_read", { p_ids: ids });
+  // La lecture porte sur ce que le parent a VU (horodatages serveur de l'alerte
+  // affichée) : une répétition arrivée entre l'affichage et le clic reste non lue.
+  const markRead = useCallback(async (alert: ParentAlert) => {
+    const { error: e } = await supabase.rpc("alerts_mark_read", {
+      p_ids: [alert.id], p_seen_last: alert.last_occurred_at,
+    });
     if (e) { setError(errorMessage(e)); return; }
     reload();
   }, [reload]);
 
   const markAllRead = useCallback(async () => {
     if (!familyId) return;
-    const { error: e } = await supabase.rpc("alerts_mark_all_read", { p_family: familyId });
+    const seenUntil = latestOccurrence(alerts);
+    if (!seenUntil) return;                 // rien d'affiché : rien à marquer
+    const { error: e } = await supabase.rpc("alerts_mark_all_read", { p_family: familyId, p_seen_until: seenUntil });
     if (e) { setError(errorMessage(e)); return; }
     reload();
-  }, [familyId, reload]);
+  }, [familyId, alerts, reload]);
 
   return { alerts, unread, loading, error, live, reload, markRead, markAllRead };
 }

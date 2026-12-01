@@ -115,11 +115,11 @@ export function AlertsView({ data, children, onNavigate }: {
                     </div>
                     <div className="alert-actions">
                       <button type="button" className="ghost"
-                        onClick={() => { if (!read) void data.markRead([a.id]); onNavigate(alertView(a.type), a.child_id); }}>
+                        onClick={() => { if (!read) void data.markRead(a); onNavigate(alertView(a.type), a.child_id); }}>
                         {t("views.alerts.open")}
                       </button>
                       {!read && (
-                        <button type="button" className="link" onClick={() => { void data.markRead([a.id]); }}>
+                        <button type="button" className="link" onClick={() => { void data.markRead(a); }}>
                           {t("views.alerts.markRead")}
                         </button>
                       )}

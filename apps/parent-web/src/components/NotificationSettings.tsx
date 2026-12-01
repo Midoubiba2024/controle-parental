@@ -86,7 +86,7 @@ export function NotificationSettings({ userId }: { userId: string }) {
 
   async function disable() {
     setNotice(null);
-    await unsubscribeThisDevice();
+    await unsubscribeThisDevice(userId);
     await refresh();
   }
 
@@ -201,7 +201,7 @@ export function NotificationSettings({ userId }: { userId: string }) {
                     aria-label={t("views.settings.notifications.removeLabel", { label })}
                     onClick={() => {
                       void (async () => {
-                        if (d.endpoint_hash === hereHash) await unsubscribeThisDevice(); else await removeSubscribedDevice(d.id);
+                        if (d.endpoint_hash === hereHash) await unsubscribeThisDevice(userId); else await removeSubscribedDevice(d.id);
                         await refresh();
                       })();
                     }}>

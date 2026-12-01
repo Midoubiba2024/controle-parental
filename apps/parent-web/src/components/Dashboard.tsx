@@ -12,7 +12,7 @@ import { useObservation } from "../lib/observation";
 import { fmtAgo } from "../lib/format";
 import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
-import { receivingHere, registerServiceWorker, syncSubscription, unsubscribeThisDevice } from "../lib/push";
+import { receivingHere, registerServiceWorker, syncSubscription, unsubscribeThisDevice, usePushReminder } from "../lib/push";
 import { SosAlarm } from "./SosAlarm";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
@@ -159,9 +159,9 @@ export function Dashboard({ session }: { session: Session }) {
   // --- LOT 14 : alertes de la famille (cloche + page), service worker ---------
   const alerts = useAlerts(familyId);
   // Rappel discret : notifications autorisées, mais cet appareil ne reçoit pas les
-  // alertes de ce compte (aucun abonnement créé sans geste ; retiré dès Réglages ouvert).
-  const [pushHint, setPushHint] = useState(false);
-  useEffect(() => { if (view === "settings") setPushHint(false); }, [view]);
+  // alertes de ce compte (aucun abonnement créé sans geste ; règles dans lib/push).
+  const pushHint = usePushReminder(session.user.id, view);
+  const offerPushHint = pushHint.offer;
   const familiesRef = useRef<Family[]>([]);
   familiesRef.current = families;
   const loadFamiliesRef = useRef(loadFamilies);
@@ -180,10 +180,7 @@ export function Dashboard({ session }: { session: Session }) {
   useEffect(() => {
     void registerServiceWorker()
       .then(() => loadCapabilities())
-      .then(async (caps) => {
-        const here = await syncSubscription(caps.vapid_public_key);
-        setPushHint(caps.push_ready && here === "not_receiving");
-      });
+      .then(async (caps) => offerPushHint(await syncSubscription(caps.vapid_public_key), caps.push_ready));
     // Clic sur une notification : la console ouverte va à la page concernée.
     const open = (type: unknown, family: unknown, child: unknown) => {
       openTarget(isAlertType(type) ? alertView(type) : "alerts",
@@ -201,7 +198,7 @@ export function Dashboard({ session }: { session: Session }) {
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     }
     return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
-  }, [openTarget]);
+  }, [openTarget, offerPushHint]);
 
   useEffect(() => { void loadFamilies(); }, [loadFamilies]);
   useEffect(() => { void loadChildren(); }, [loadChildren]);
@@ -432,7 +429,7 @@ export function Dashboard({ session }: { session: Session }) {
                     && !window.confirm(t("views.settings.notifications.signOutConfirm"))) return;
                   await flushAppearance();
                   // Déconnexion volontaire : cet appareil ne doit plus recevoir les alertes.
-                  await unsubscribeThisDevice().catch(() => undefined);
+                  await unsubscribeThisDevice(session.user.id).catch(() => undefined);
                   await supabase.auth.signOut();
                 }}
                 aria-label={t("dashboard.signOut")}>
@@ -488,12 +485,12 @@ export function Dashboard({ session }: { session: Session }) {
 
         <SosAlarm userId={session.user.id} obscured={drawerOpen}
           onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
-        {pushHint && view !== "settings" && (
+        {pushHint.show && view !== "settings" && (
           <p className="note push-hint" style={{ display: "block", margin: 0 }}>
             {t("views.settings.notifications.reminder")}{" "}
             <button type="button" className="link" onClick={() => go("settings")}>{t("views.settings.notifications.reminderOpen")}</button>
             {" · "}
-            <button type="button" className="link" onClick={() => setPushHint(false)}>{t("views.settings.notifications.reminderLater")}</button>
+            <button type="button" className="link" onClick={pushHint.later}>{t("views.settings.notifications.reminderLater")}</button>
           </p>
         )}
         {error && <p className="msg error">{error}</p>}

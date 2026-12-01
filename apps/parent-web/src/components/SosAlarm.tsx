@@ -17,11 +17,14 @@ import { ic } from "./icons";
    « Vu » (lu par l'enfant : « Tes parents ont vu ton SOS ») n'est posé qu'après
    un GESTE HUMAIN ABOUTI — toucher ou clic relâché (pointerup, click), touche du
    clavier ; jamais un simple appui (pointerdown), qui peut être le début d'un
-   défilement — quand le bandeau est à l'écran depuis au moins SEEN_AFTER_MS,
-   page au premier plan (visible, active) et bandeau non masqué. Jamais au simple
-   affichage : une console restée ouverte sans personne devant, ou un geste déjà
-   en cours quand le bandeau apparaît, ne doit pas faire croire à l'enfant qu'un
-   parent l'a vu.
+   défilement — COMMENCÉ au moins SEEN_AFTER_MS après l'apparition du bandeau
+   (page au premier plan, visible et active, bandeau non masqué). Seuls comptent
+   les événements RÉELS (isTrusted : pas un a.click() du code) et une touche
+   nouvellement enfoncée (pas la répétition d'une touche maintenue). Un
+   relâchement compte à l'heure de SON appui : un appui commencé avant
+   l'apparition ne vaut rien, même relâché bien après. Jamais au simple
+   affichage : une console restée ouverte sans personne devant ne doit pas faire
+   croire à l'enfant qu'un parent l'a vu.
 
    Accessibilité : le bandeau est une région nommée, sans zone vivante (il se met
    à jour chaque minute) ; une zone `role="alert"` séparée, placée HORS du
@@ -30,10 +33,8 @@ import { ic } from "./icons";
    remplie à chaque annonce, pour qu'un texte identique soit relu.
    ============================================================================= */
 
-/** Temps d'affichage du bandeau (page au premier plan, non masqué) avant qu'un geste vaille « vu ». */
+/** Affichage du bandeau (page au premier plan, non masqué) avant le DÉBUT d'un geste qui vaut « vu ». */
 const SEEN_AFTER_MS = 2_000;
-/** Gestes ABOUTIS seulement (pas pointerdown : début possible d'un défilement). */
-const SEEN_GESTURES = ["pointerup", "click", "keydown"] as const;
 
 export function SosAlarm({ userId, obscured, onOpen }: {
   userId: string;
@@ -91,7 +92,7 @@ export function SosAlarm({ userId, obscured, onOpen }: {
     return () => window.clearTimeout(id);
   }, [open]); // nameOf, t et userId dérivent du même rendu
 
-  // « Vu » : geste abouti, bandeau à l'écran depuis SEEN_AFTER_MS, page au premier plan.
+  // « Vu » : geste réel abouti, commencé SEEN_AFTER_MS après l'apparition, page au premier plan.
   const unseen = open.filter((s) => !s.seen_at).map((s) => s.id).join(",");
   // Depuis quand chaque SOS non vu est RÉELLEMENT à l'écran (horloge monotone) ;
   // remis à zéro quand la page passe en arrière-plan ou que le bandeau est masqué.
@@ -111,23 +112,42 @@ export function SosAlarm({ userId, obscured, onOpen }: {
     document.addEventListener("visibilitychange", sync);
     return () => document.removeEventListener("visibilitychange", sync);
   }, [unseen, obscured]);
-  const markAll = useRef<() => void>(() => undefined);
-  markAll.current = () => {
+  /** Geste abouti dont l'appui a commencé à `start` (horloge de performance.now()). */
+  const markAll = useRef<(start: number) => void>(() => undefined);
+  markAll.current = (start) => {
     if (!unseen || obscured || document.visibilityState !== "visible" || !document.hasFocus()) return;
-    const now = performance.now();
     unseen.split(",").forEach((id) => {
       const since = shownSince.current.get(id);
-      if (since === undefined || now - since < SEEN_AFTER_MS || marking.current.has(id)) return;
+      if (since === undefined || start - since < SEEN_AFTER_MS || marking.current.has(id)) return;
       marking.current.add(id);   // relâchement + clic du même geste : un seul envoi
       void markSosSeen(id).finally(() => { marking.current.delete(id); reload(); });
     });
   };
+  // Écoute PERMANENTE du début des gestes réels : un appui commencé avant
+  // l'apparition du bandeau est connu, et son relâchement ne compte pas.
   useEffect(() => {
-    if (!unseen) return;
-    const onGesture = () => markAll.current();
-    SEEN_GESTURES.forEach((g) => document.addEventListener(g, onGesture, true));
-    return () => SEEN_GESTURES.forEach((g) => document.removeEventListener(g, onGesture, true));
-  }, [unseen]);
+    let start: number | null = null;
+    const onDown = (e: PointerEvent) => { if (e.isTrusted) start = performance.now(); };
+    const onCancel = () => { start = null; };          // défilement : le geste n'aboutit pas
+    const onEnd = (e: Event) => { if (e.isTrusted && start !== null) markAll.current(start); };
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.isTrusted || e.repeat) return;              // répétition d'une touche maintenue : ignorée
+      start = performance.now();                         // une touche compte à sa propre heure
+      markAll.current(start);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("pointercancel", onCancel, true);
+    document.addEventListener("pointerup", onEnd, true);
+    document.addEventListener("click", onEnd, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("pointercancel", onCancel, true);
+      document.removeEventListener("pointerup", onEnd, true);
+      document.removeEventListener("click", onEnd, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
 
   // « Aide en route » chez l'enfant : confirmé (écran allumé), en attente, ou plus suivi.
   const followText = (s: OpenSos): string | null => {
