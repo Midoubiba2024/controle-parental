@@ -6,11 +6,14 @@
 #   2. stubs Supabase (tests/stubs.sql) ;
 #   3. TOUTES les migrations supabase/migrations/*.sql, dans l'ordre ;
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
-#      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
-#      LOT 13b : filter_status (04) et garde des demandes d'accès (05), puis
-#      LOT 13a : demandes de l'enfant et bonus (06), garde des demandes en
-#      attente (07), puis
-#      LOT 15 (15_compte_conformite_test.sql, 15b_…) ;
+#      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql : effacement,
+#      purge, fins d'appareil), LOT 13b : filter_status (04) et garde des
+#      demandes d'accès (05), LOT 13a : demandes de l'enfant et bonus (06), garde
+#      des demandes en attente (07), puis LOT 13d (08_commands_test.sql : commandes,
+#      compte rendu tardif, état de supervision, SOS, device_supervision_state) ;
+#      les trois migrations du LOT 13d (003[456]_l13d_*.sql) sont ensuite
+#      rejouées chacune deux fois de suite (idempotence), puis LOT 15
+#      (15_compte_conformite_test.sql, 15b_…) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -95,13 +98,13 @@ LAST="$(ls "$MIGRATIONS"/*.sql | tail -1)"
 "${PSQL[@]}" -d postgres -f "$LAST" >/dev/null 2>"$PGDIR/migration.err" || {
   echo "!! $(basename "$LAST") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 echo "== $(basename "$LAST") rejouée sans erreur (idempotente)"
-# LOT 15 : les migrations 0045 à 0052 sont rejouées EN ENTIER, dans l'ordre.
-for f in "$MIGRATIONS"/004[5-9]_*.sql "$MIGRATIONS"/005[0-2]_*.sql; do
+# LOT 15 : les migrations 0045 à 0053 sont rejouées EN ENTIER, dans l'ordre.
+for f in "$MIGRATIONS"/004[5-9]_*.sql "$MIGRATIONS"/005[0-3]_*.sql; do
   [ -f "$f" ] || continue
   "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
     echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 done
-echo "== migrations du LOT 15 (0045 à 0052) rejouées sans erreur (idempotentes)"
+echo "== migrations du LOT 15 (0045 à 0053) rejouées sans erreur (idempotentes)"
 
 # --- 4a) Tests principaux -------------------------------------------------------
 OUT="$PGDIR/test.out"
@@ -166,7 +169,32 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 "${PSQL[@]}" -d postgres -f "$HERE/07_requests_guard_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes (LOT 13a, K16)"; exit 1; }
 
-# --- 4c sexies) LOT 15 : compte, second parent, âge, consentements, journal, purge
+# --- 4c sexies) LOT 13d : commandes (date limite, résultat), état supervision, SOS --
+"${PSQL[@]}" -d postgres -f "$HERE/08_commands_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests LOT 13d (commandes)"; exit 1; }
+# Idempotence des trois migrations du LOT 13d : rejouées APRÈS les tests, chacune
+# DEUX FOIS DE SUITE (une 2e passe sur un état déjà « rejoué » doit aussi tenir).
+L13D=("$MIGRATIONS"/003[456]_l13d_*.sql)
+if [ "${#L13D[@]}" -ne 3 ] || [ ! -f "${L13D[0]}" ]; then
+  echo "!! migrations LOT 13d attendues : 3 fichiers 003[456]_l13d_*.sql (trouvé : ${L13D[*]})"; exit 1
+fi
+for f in "${L13D[@]}"; do
+  for pass in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$f") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+  echo "OK  L13D $(basename "$f") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+done
+# Après rejeu : les objets du lot sont toujours en place (rien de supprimé / doublé).
+"${PSQL[@]}" -d postgres -At >>"$OUT" 2>&1 <<'SQL' || { cat "$OUT"; echo "!! ÉCHEC après rejeu LOT 13d"; exit 1; }
+select t.ok((select count(*) from pg_trigger where tgrelid = 'public.devices'::regclass and tgname = 'trg_devices_record_ending') = 1
+            and to_regprocedure('public.device_supervision_state(uuid)') is not null
+            and (select count(*) from pg_constraint where conname in ('commands_result_code_format', 'device_status_supervision_state_known')) = 2
+            and not has_function_privilege('anon', 'public.device_supervision_state(uuid)', 'execute'),
+            'L13D après rejeu : trigger, RPC, contraintes et droits inchangés');
+SQL
+
+# --- 4c septies) LOT 15 : compte, second parent, âge, consentements, journal, purge
 "${PSQL[@]}" -d postgres -f "$HERE/15_compte_conformite_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du LOT 15"; exit 1; }
 # Tests issus de la revue de couverture (mutations) : à la suite, mêmes aides.

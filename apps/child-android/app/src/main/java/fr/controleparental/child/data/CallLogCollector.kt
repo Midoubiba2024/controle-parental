@@ -35,6 +35,25 @@ class CallLogCollector(private val context: Context) {
             context, Manifest.permission.READ_CALL_LOG,
         ) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Date (epoch ms) du DERNIER appel du journal, ou null (fonction désactivée,
+     * permission absente, journal vide ou illisible). Lecture de la seule colonne
+     * DATE, rien n'est envoyé : sert à relever le plancher des appels après un
+     * recul d'horloge (VisibilityGaps.withCallLogFloor, LOT 13d tour 3).
+     */
+    fun maxCallDate(): Long? {
+        if (!isEnabledAndGranted()) return null
+        return runCatching {
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls.DATE),
+                null,
+                null,
+                "${CallLog.Calls.DATE} DESC",
+            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        }.getOrNull()
+    }
+
     /** Lit les appels survenus depuis [sinceEpochMs]. */
     fun collect(sinceEpochMs: Long): List<CallRow> {
         if (!isEnabledAndGranted()) return emptyList()

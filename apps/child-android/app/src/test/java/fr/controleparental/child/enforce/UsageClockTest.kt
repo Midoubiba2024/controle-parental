@@ -1,5 +1,6 @@
 package fr.controleparental.child.enforce
 
+import fr.controleparental.child.data.CollectionWindows
 import fr.controleparental.child.enforce.ForegroundTracker.Event
 import fr.controleparental.child.enforce.ForegroundTracker.Type
 import java.time.Instant
@@ -23,18 +24,18 @@ class UsageClockTest {
 
     @Test fun floorIsTheEnrollmentUnlessTheClockIsBeforeIt() {
         val enrolledAt = D0 + 9 * HOUR
-        assertEquals(enrolledAt, UsageClock.floor(now = enrolledAt, enrolledAt = enrolledAt))
-        assertEquals(enrolledAt, UsageClock.floor(now = D0 + 15 * HOUR, enrolledAt = enrolledAt))
-        assertEquals(0L, UsageClock.floor(now = enrolledAt - 1, enrolledAt = enrolledAt))
-        assertEquals(0L, UsageClock.floor(now = D0, enrolledAt = 0L))   // date d'appairage inconnue
+        assertEquals(enrolledAt, CollectionWindows.quotaFloor(enrolledAt = enrolledAt, now = enrolledAt))
+        assertEquals(enrolledAt, CollectionWindows.quotaFloor(enrolledAt = enrolledAt, now = D0 + 15 * HOUR))
+        assertEquals(0L, CollectionWindows.quotaFloor(enrolledAt = enrolledAt, now = enrolledAt - 1))
+        assertEquals(0L, CollectionWindows.quotaFloor(enrolledAt = 0L, now = D0))   // date d'appairage inconnue
     }
 
     @Test fun countFromIsMidnightOrTheEnrollment() {
         val enrolledAt = D0 + 9 * HOUR
         // Appairé ce matin : on compte depuis l'appairage.
-        assertEquals(enrolledAt, UsageClock.countFrom(dayStart = D0, now = D0 + 15 * HOUR, enrolledAt = enrolledAt))
+        assertEquals(enrolledAt, CollectionWindows.quotaCountFrom(dayStart = D0, enrolledAt = enrolledAt, now = D0 + 15 * HOUR))
         // Appairé hier : depuis minuit.
-        assertEquals(D0 + DAY, UsageClock.countFrom(dayStart = D0 + DAY, now = D0 + DAY + 15 * HOUR, enrolledAt = enrolledAt))
+        assertEquals(D0 + DAY, CollectionWindows.quotaCountFrom(dayStart = D0 + DAY, enrolledAt = enrolledAt, now = D0 + DAY + 15 * HOUR))
     }
 
     @Test fun clockSetBackBeforeEnrollmentStillCountsFromMidnight() {
@@ -42,13 +43,13 @@ class UsageClockTest {
         // L'enfant recule la date de deux jours : il est « 15 h » le jour D0 − 2.
         val fakeDay = D0 - 2 * DAY
         val now = fakeDay + 15 * HOUR
-        assertEquals(fakeDay, UsageClock.countFrom(dayStart = fakeDay, now = now, enrolledAt = enrolledAt))
+        assertEquals(fakeDay, CollectionWindows.quotaCountFrom(dayStart = fakeDay, enrolledAt = enrolledAt, now = now))
 
         val events = listOf(ForegroundTracker.Event(ForegroundTracker.Type.RESUMED, GAME, "Main", fakeDay + 14 * HOUR))
         // Avant : maxOf(minuit, appairage) = un plancher dans le FUTUR → usage toujours nul.
         val before = ForegroundTracker().apply { reset(maxOf(fakeDay, enrolledAt)); apply(events) }
         assertNull(before.usageSnapshot(now)[GAME])
-        val after = ForegroundTracker().apply { reset(UsageClock.countFrom(fakeDay, now, enrolledAt)); apply(events) }
+        val after = ForegroundTracker().apply { reset(CollectionWindows.quotaCountFrom(fakeDay, enrolledAt, now)); apply(events) }
         assertEquals(HOUR, after.usageSnapshot(now)[GAME])
     }
 
@@ -127,7 +128,7 @@ class UsageClockTest {
      */
     private fun rebuilt(history: List<Event>, now: Long, z: ZoneId) = ForegroundTracker().apply {
         val window = now - DAY
-        reset(UsageClock.countFrom(dayStart(now, z), now, enrolledLongAgo))
+        reset(CollectionWindows.quotaCountFrom(dayStart(now, z), enrolledLongAgo, now))
         apply(history.filter { it.ts in window..now }, window)
     }
 

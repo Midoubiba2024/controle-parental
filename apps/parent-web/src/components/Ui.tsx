@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Minus, TrendingDown, TrendingUp } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -104,6 +104,19 @@ export function ViewSkeleton({ compact = false }: { compact?: boolean }) {
  * Liste tronquée : n'affiche que `limit` éléments, avec un fondu et un bouton
  * « Afficher les N autres » (puis « Afficher moins »). Aucun défilement imbriqué.
  */
+/**
+ * Re-rendu périodique tant que `enabled` (textes relatifs à l'heure : « il y a … »,
+ * « aucune position depuis … »). La minuterie est nettoyée au démontage.
+ */
+export function useClockTick(ms: number, enabled: boolean): void {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const id = window.setInterval(() => setTick((n) => n + 1), ms);
+    return () => window.clearInterval(id);
+  }, [ms, enabled]);
+}
+
 /** Taille commune des listes tronquées de la console. */
 export const SHOW_MORE_LIMIT = 8;
 

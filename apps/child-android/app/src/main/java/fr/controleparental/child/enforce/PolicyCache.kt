@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import fr.controleparental.child.location.BootClock
 
 /**
  * Cache CHIFFRÉ des règles d'accès (LOT 2) pour une application fiable même
@@ -41,10 +42,107 @@ class PolicyCache(context: Context) {
 
     val hasBaseline: Boolean get() = prefs.contains(KEY_APPROVED)
 
-    /** Pause instantanée en cours (commande parent) + échéance (epoch ms, 0 = sans fin). */
+    // --- Pause instantanée (commande parent) ---------------------------------
+    //
+    // CONTRAT lu par l'écran de pause (LOT 13a) et par le moteur de blocage :
+    //   * [pauseActive] : vrai tant que la pause dure. Une pause AVEC DURÉE se
+    //     termine d'elle-même, même hors ligne (PauseTimer) ;
+    //   * [pauseInfo] : fin prévue (heure murale, null = jusqu'à reprise) et
+    //     message du parent à afficher sur l'écran de pause (null = aucun).
+
+    /** Ce que l'écran de pause peut afficher. */
+    data class PauseInfo(val active: Boolean, val untilEpochMs: Long?, val message: String?)
+
+    private val appContext: Context = context.applicationContext ?: context
+
+    private fun pauseState() = PauseTimer.State(
+        active = prefs.getBoolean(KEY_PAUSE, false),
+        startedWallMs = prefs.getLong(KEY_PAUSE_STARTED, 0L),
+        untilWallMs = prefs.getLong(KEY_PAUSE_UNTIL_WALL, 0L),
+        untilElapsedMs = prefs.getLong(KEY_PAUSE_UNTIL_ELAPSED, 0L),
+        boot = prefs.getInt(KEY_PAUSE_BOOT, -1),
+        message = prefs.getString(KEY_PAUSE_MESSAGE, null),
+    )
+
+    private fun writePause(s: PauseTimer.State) {
+        prefs.edit()
+            .putBoolean(KEY_PAUSE, s.active)
+            .putLong(KEY_PAUSE_STARTED, s.startedWallMs)
+            .putLong(KEY_PAUSE_UNTIL_WALL, s.untilWallMs)
+            .putLong(KEY_PAUSE_UNTIL_ELAPSED, s.untilElapsedMs)
+            .putInt(KEY_PAUSE_BOOT, s.boot)
+            .apply { if (s.message == null) remove(KEY_PAUSE_MESSAGE) else putString(KEY_PAUSE_MESSAGE, s.message) }
+            .apply()
+    }
+
+    /**
+     * Pause en cours ? Lecture seule pour le moteur : une pause dont la durée est
+     * écoulée vaut « terminée » (et est effacée au passage). L'écriture directe
+     * reste possible : `true` = jusqu'à reprise, `false` = reprise.
+     */
     var pauseActive: Boolean
-        get() = prefs.getBoolean(KEY_PAUSE, false)
-        set(v) { prefs.edit().putBoolean(KEY_PAUSE, v).apply() }
+        get() {
+            val s = pauseState()
+            if (!s.active) return false
+            if (PauseTimer.isActive(s, System.currentTimeMillis(), BootClock.elapsedMs(), BootClock.bootCount(appContext))) return true
+            clearPause()
+            return false
+        }
+        set(v) { if (v) startPause(null, null) else clearPause() }
+
+    /** Démarre (ou remplace) la pause. [durationMs] null = jusqu'à reprise. */
+    fun startPause(durationMs: Long?, message: String?) {
+        writePause(
+            PauseTimer.start(
+                durationMs, message, System.currentTimeMillis(), BootClock.elapsedMs(), BootClock.bootCount(appContext),
+            ),
+        )
+    }
+
+    /** Fin de la pause (reprise par le parent ou durée écoulée) ; le message part avec elle. */
+    fun clearPause() { writePause(PauseTimer.State()) }
+
+    /** Message du parent reçu PENDANT une pause : montré par l'écran de pause. Sans pause : ignoré. */
+    fun setPauseMessage(message: String?) {
+        val s = pauseState()
+        if (!s.active) return
+        writePause(s.copy(message = message?.trim()?.takeIf { it.isNotEmpty() }?.take(PauseTimer.MAX_MESSAGE)))
+    }
+
+    /** État de la pause pour l'écran de pause (LOT 13a). */
+    fun pauseInfo(): PauseInfo {
+        if (!pauseActive) return PauseInfo(false, null, null)
+        val s = pauseState()
+        val now = System.currentTimeMillis()
+        val left = PauseTimer.remainingMs(s, now, BootClock.elapsedMs(), BootClock.bootCount(appContext))
+        return PauseInfo(true, left?.let { now + it }, s.message)
+    }
+
+    /**
+     * Commandes exécutées dont le compte rendu n'a pas encore pu partir (JSON,
+     * CommandPolicy.ledger*) : jamais réexécutées à la relève suivante.
+     */
+    var commandLedger: String?
+        get() = prefs.getString(KEY_LEDGER, null)
+        set(v) { prefs.edit().apply { if (v == null) remove(KEY_LEDGER) else putString(KEY_LEDGER, v) }.commit() }
+
+    /**
+     * « Faire sonner » (LOT 13d) : volume d'alarme d'AVANT la sonnerie. Mémorisé
+     * pour être rétabli même si le processus meurt pendant la sonnerie
+     * (RingController.restoreAfterRestart au démarrage du service). null = rien.
+     */
+    var ringSavedAlarmVolume: Int?
+        get() = prefs.getInt(KEY_RING_VOLUME, -1).takeIf { it >= 0 }
+        set(v) { prefs.edit().apply { if (v == null || v < 0) remove(KEY_RING_VOLUME) else putInt(KEY_RING_VOLUME, v) }.commit() }
+
+    /**
+     * Retrait de l'administrateur de l'appareil PAS ENCORE reçu par le serveur
+     * (LOT 13d, S4) : renvoyé par la surveillance tant que l'administrateur n'est
+     * pas réactivé (AdminRemovalPolicy).
+     */
+    var adminRemovalUnreported: Boolean
+        get() = prefs.getBoolean(KEY_ADMIN_REMOVAL, false)
+        set(v) { prefs.edit().apply { if (v) putBoolean(KEY_ADMIN_REMOVAL, true) else remove(KEY_ADMIN_REMOVAL) }.commit() }
 
     /** Délai de grâce (V6) : prolongations prises aujourd'hui ([GraceState.serialize]). */
     var graceState: String?
@@ -80,6 +178,14 @@ class PolicyCache(context: Context) {
         const val KEY_RULES = "rules_json"
         const val KEY_APPROVED = "approved_packages"
         const val KEY_PAUSE = "pause_active"
+        const val KEY_PAUSE_STARTED = "pause_started_wall"
+        const val KEY_PAUSE_UNTIL_WALL = "pause_until_wall"
+        const val KEY_PAUSE_UNTIL_ELAPSED = "pause_until_elapsed"
+        const val KEY_PAUSE_BOOT = "pause_boot"
+        const val KEY_PAUSE_MESSAGE = "pause_message"
+        const val KEY_LEDGER = "command_ledger"
+        const val KEY_RING_VOLUME = "ring_saved_alarm_volume"
+        const val KEY_ADMIN_REMOVAL = "admin_removal_unreported"
         const val KEY_GRACE = "grace_state"
         const val KEY_REQUESTS = "request_ledger"
         const val KEY_BLOCKED = "blocked_intervals"

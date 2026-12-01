@@ -59,9 +59,13 @@ Faites donc ceci **une fois**, sur un ordinateur où Java est installé. La comm
    (clé USB, gestionnaire de mots de passe). **Ne le mettez jamais dans le dépôt Git.**
    Si vous perdez la clé, plus aucune mise à jour ne pourra s'installer par-dessus :
    il faudra désinstaller puis réinstaller l'app sur chaque téléphone.
-5. Vérifier : onglet **Actions** → workflow **Build APK & console** → **Run workflow**
-   (branche `main`) → à la fin, le job **« App enfant — release signé »** doit être vert
-   et l'artefact **`apk-enfant-release-N`** doit contenir
+5. Vérifier : la signature n'est faite que dans un contexte de confiance, c'est-à-dire
+   à chaque **fusion ou push sur `main`** et à chaque **tag `v*`** (un lancement manuel
+   « Run workflow » ne produit **pas** l'APK signé). Après la prochaine fusion sur
+   `main` : onglet **Actions** → workflow **Build APK & console** → dernier run de
+   `main` → le job **« App enfant — release signé »** doit être vert, son étape
+   **« Vérifier les secrets de signature »** doit afficher « Secrets de signature
+   présents », et l'artefact **`apk-enfant-release-N`** doit contenir
    `controle-parental-enfant-release-vN.apk`.
 
 Dès que les secrets existent, chaque build de `main` (et chaque tag `v*`) produit un APK
@@ -152,12 +156,20 @@ sécurité, ce paramètre n'est pas disponible » apparaît.
    suivi le §6) → **Générer un code d'appairage** → un **code de 10 caractères** s'affiche,
    en deux groupes (par exemple `7KQ2M-X9D4F`), valable **10 minutes**, usage unique.
 2. Sur le téléphone de l'enfant, ouvrez l'app **Supervision familiale** → saisissez le code
-   (majuscules ou minuscules, avec ou sans tiret) → **Valider**. L'app enregistre l'appareil
+   (majuscules ou minuscules, avec ou sans tiret) → **Associer**. L'app enregistre l'appareil
    et affiche l'écran **« mes données »**.
-3. Une **notification permanente** « supervision parentale active » apparaît : elle doit
+3. Une **notification permanente** « Supervision parentale active » apparaît : elle doit
    rester visible (c'est volontaire, pour la transparence). Sur **Android 14 et plus**,
-   Android permet de la balayer : la supervision **reste active** et l'écran « mes
-   données » reste consultable.
+   Android permet de la balayer : l'app la **réaffiche** en quelques secondes.
+   **Tant que cette notification n'est pas visible, rien n'est collecté** (ni temps
+   d'écran, ni position, ni appels) : si les notifications de l'app sont coupées, l'app
+   affiche un bandeau à l'enfant et la console vous le signale (« Une protection est
+   désactivée »).
+4. La notification revient **toute seule après un redémarrage** du téléphone et après
+   une mise à jour de l'app. Si Android arrête la supervision et refuse de la relancer,
+   l'enfant voit la notification « La supervision est arrêtée — ouvre l'application
+   pour la reprendre » et la console affiche « Supervision arrêtée » (voir
+   `docs/15-LOT13-FIABILITE.md`).
 
 ---
 
@@ -165,8 +177,8 @@ sécurité, ce paramètre n'est pas disponible » apparaît.
 
 La plupart se gèrent depuis l'écran **« mes données »** de l'app, qui explique chaque
 usage ; chaque bouton ouvre la bonne fenêtre ou le bon écran des Réglages. Exceptions :
-les **notifications** (demandées au premier lancement), l'**administrateur de l'appareil**
-et le **VPN permanent** (à régler dans les Paramètres Android, voir le tableau).
+les **notifications** (demandées au premier lancement) et le **VPN permanent** (à régler
+dans les Paramètres Android, voir le tableau).
 
 | Autorisation | Pourquoi | Comment |
 |---|---|---|
@@ -179,11 +191,14 @@ et le **VPN permanent** (à régler dans les Paramètres Android, voir le tablea
 | **VPN permanent** (recommandé) | Pour que le filtrage **redémarre tout seul** après un redémarrage du téléphone ou une mise à jour de l'app (sinon il faut rouvrir l'app) | **Paramètres → Réseau et Internet → VPN** → ⚙ à côté de *Supervision familiale* → activer **VPN permanent** (*Always-on VPN*). Ne cochez **pas** « Bloquer les connexions sans VPN » |
 | **Journal d'appels** | Uniquement si la fonction a été **activée à la compilation** (désactivée par défaut) : qui/quand/durée, numéro **haché**, jamais le contenu | Bouton visible seulement si la fonction est active → **Autoriser** |
 | **Accès aux notifications** (profil **ado** uniquement, optionnel) | Analyse de **bien-être / sécurité SUR L'APPAREIL** : repère des situations de danger (harcèlement, mal-être, contact suspect). Le parent ne reçoit qu'une **alerte de catégorie** — **jamais** le texte des notifications. Désactivé par défaut ; l'ado le voit et peut le couper/mettre en pause (K8). Rien pour le jeune enfant | Depuis « mes données » (section ado) → bouton → **Réglages → Accès aux notifications → Supervision familiale → activer** (voir §3 : **paramètre restreint** sur app sideloadée) |
-| **Administrateur de l'appareil** (optionnel) | Verrouiller l'écran à distance (« verrouiller maintenant ») | Paramètres → Sécurité → *Applis d'administration de l'appareil* → Supervision familiale → activer (voir §3) |
+| **Verrouillage de l'écran à distance** (« administrateur de l'appareil », recommandé) | Verrouiller réellement l'écran quand vous appuyez sur « Verrouiller ». Sans elle, « Verrouiller » affiche seulement l'écran de pause (la console vous le dit). Ne donne accès à rien d'autre | Bouton **Activer le verrouillage** → écran Android → **Activer** (voir §3 si grisé) |
+| **Fonctionnement en arrière-plan** (batterie, recommandé) | Permet à la supervision de **redémarrer toute seule** si Android l'arrête (indispensable sur Android 12 et plus, hors mode Renforcé) | Bouton **Autoriser en arrière-plan** → **Autoriser** |
 
 Conseils :
-- **Batterie** : si le téléphone coupe l'app en arrière-plan (Xiaomi, Huawei, Samsung…),
-  réglez **Paramètres → Applications → Supervision familiale → Batterie → Sans restriction**.
+- **Batterie** : le bouton « Fonctionnement en arrière-plan » fait ce réglage. Sur
+  certaines marques (Xiaomi, Huawei, Samsung…), ajoutez **Paramètres → Applications →
+  Supervision familiale → Batterie → Sans restriction** et autorisez le
+  **démarrage automatique**.
 - Vous pouvez à tout moment vérifier l'état de chaque autorisation dans « mes données ».
 
 ---
@@ -195,8 +210,12 @@ d'apps par suspension et réglages protégés (date/heure, comptes, options de
 développement). L'app reste visible.
 
 > ⚠️ **À lire avant de commencer**
-> - Le mode Renforcé **ne peut être retiré que par une réinitialisation d'usine** (l'app
->   ne propose pas de le désactiver).
+> - Le mode Renforcé se retire de deux façons : **retirer l'appareil dans la console**
+>   (onglet Famille) — l'app lève alors toutes les restrictions et rend son statut de
+>   propriétaire, elle redevient désinstallable — ou une **réinitialisation d'usine**.
+>   Le téléphone doit être allumé et connecté à Internet dans les 30 jours qui suivent
+>   le retrait ; au-delà, l'app reste propriétaire de l'appareil et seule une
+>   réinitialisation d'usine permet de la retirer.
 > - **N'activez JAMAIS le mode Renforcé avec un APK DEBUG** : passer ensuite à l'APK
 >   release (autre clé) imposerait une réinitialisation d'usine. Utilisez uniquement
 >   l'APK **release signé**.
@@ -261,13 +280,19 @@ terminal dans le dossier).
   icône clé du VPN, écran « mes données »). Rien n'est caché.
 - **Désinstaller** : Paramètres → Applications → Supervision familiale → **Désinstaller**.
   Si l'administrateur d'appareil est actif, désactivez-le d'abord (Paramètres → Sécurité →
-  Applis d'administration). En mode Renforcé, seule une **réinitialisation d'usine**
-  retire l'app.
+  Applis d'administration) : ce retrait est **signalé au parent** et à l'enfant. En mode
+  Renforcé, retirez d'abord l'appareil dans la console (§6), ou faites une
+  **réinitialisation d'usine**.
+- Une désinstallation elle-même ne peut pas être signalée (Android ne prévient pas
+  l'app). La console affiche alors depuis quand le téléphone est **silencieux**
+  (carte « Pause & verrouillage »).
 - **Couper le VPN** de filtrage est **signalé** : au parent dans la console et à l'enfant
   par une notification — jamais en cachette.
-- Le **retrait des autres autorisations** (usage, superposition, localisation…) est
-  visible dans l'écran « mes données », mais **n'est pas encore signalé automatiquement**
-  au parent (prévu dans un lot ultérieur) : vérifiez-le de temps en temps avec l'enfant.
+- Le **retrait des autres autorisations** (usage, superposition, notifications,
+  localisation, administrateur de l'appareil) est visible dans l'écran « mes données »
+  **et signalé au parent** : la console affiche la bannière « Une protection est
+  désactivée » au relevé suivant (toutes les heures environ ; tout de suite pour les
+  notifications, l'administrateur de l'appareil et l'arrêt de la supervision).
 - Les données côté serveur se suppriment depuis la console parent (droit à l'effacement).
 
 ---

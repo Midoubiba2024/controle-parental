@@ -3,6 +3,7 @@ import { Check, Clock3, Copy, KeyRound, Smartphone, Users } from "lucide-react";
 import { errorMessage, t as tr, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import { pairingDisplay, pairingGroups, type PairingStartResult } from "../../lib/pairing";
+import { deviceModeState } from "../../lib/commands";
 import type { Child, ChildNotice, Device, DeviceMode, FamilyMember } from "../../lib/types";
 import { ageProfileLabel } from "../../lib/labels";
 import { attestedChildIds, listNotices } from "../../lib/family";
@@ -15,9 +16,15 @@ import { Journal } from "../family/Journal";
 import { ConfirmBox } from "../ConfirmBox";
 import { useReturnFocus } from "../../lib/focus";
 
-/** Libellé du mode d'appareil (valeur inconnue → affichée brute). */
-function deviceModeLabel(mode: string): string {
-  return mode === "standard" || mode === "reinforced" ? tr(`views.family.deviceMode.${mode}`) : mode;
+/**
+ * Libellé du mode d'appareil (valeur inconnue → affichée brute). S2h : « Renforcé »
+ * choisi à l'appairage mais l'app n'est pas propriétaire de l'appareil
+ * (device_status.is_device_owner = false) → « Renforcé demandé — non actif sur le
+ * téléphone ». Inconnu (null : ancien client, migration absente) → inchangé.
+ */
+function deviceModeLabel(mode: string, isDeviceOwner: boolean | null): string {
+  const state = deviceModeState(mode, isDeviceOwner);
+  return state === "other" ? mode : tr(`views.family.deviceMode.${state}`);
 }
 
 /** Âge révolu à partir de la date de naissance (null si absente/invalide). */
@@ -50,21 +57,36 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   // null : inconnu (lecture en échec) → on ne demande pas l'attestation à tort.
   const [attested, setAttested] = useState<Set<string> | null>(null);
   const [members, setMembers] = useState<FamilyMember[]>([]);
+  // Dernière valeur CONNUE de device_status.is_device_owner par appareil (LOT 13d).
+  const [owners, setOwners] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [version, setVersion] = useState(0);
   const [err, setErr] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [c, d, n, a] = await Promise.all([
+    const [c, d, n, a, o] = await Promise.all([
       supabase.from("children").select("*").eq("family_id", familyId).order("created_at"),
       supabase.from("devices").select("*").eq("family_id", familyId).order("created_at"),
       listNotices(familyId),
       attestedChildIds(familyId),
+      // Colonne de la migration 0034 (LOT 13d) : absente (ancien serveur) → erreur
+      // ignorée, libellés de mode inchangés.
+      supabase.from("device_status").select("device_id,is_device_owner,captured_at")
+        .eq("family_id", familyId).not("is_device_owner", "is", null)
+        .order("captured_at", { ascending: false }).limit(200),
     ]);
     if (c.error) setErr(errorMessage(c.error)); else { setChildren(c.data as Child[]); setErr(null); onChildrenChanged?.(); }
     if (!d.error) setDevices(d.data as Device[]);
     setNotices(n);
     onNoticesChanged?.();
     setAttested(a);
+    if (!o.error) {
+      const m = new Map<string, boolean>();
+      for (const r of o.data as { device_id: string; is_device_owner: boolean | null }[]) {
+        // Lignes les plus récentes d'abord : la première valeur connue l'emporte.
+        if (!m.has(r.device_id) && typeof r.is_device_owner === "boolean") m.set(r.device_id, r.is_device_owner);
+      }
+      setOwners(m);
+    }
     setVersion((v) => v + 1);
   }, [familyId, onChildrenChanged, onNoticesChanged]);
 
@@ -89,7 +111,7 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
             hint={t("views.family.noChildHint")} />}
           {children.map((ch) => (
             <ChildCard key={ch.id} child={ch} devices={devices.filter((d) => d.child_id === ch.id)}
-              needsAttestation={attested !== null && !attested.has(ch.id)} onChanged={refresh} />
+              needsAttestation={attested !== null && !attested.has(ch.id)} owners={owners} onChanged={refresh} />
           ))}
         </section>
 
@@ -103,8 +125,8 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   );
 }
 
-function ChildCard({ child, devices, needsAttestation, onChanged }: {
-  child: Child; devices: Device[]; needsAttestation: boolean; onChanged: () => void;
+function ChildCard({ child, devices, needsAttestation, owners, onChanged }: {
+  child: Child; devices: Device[]; needsAttestation: boolean; owners: ReadonlyMap<string, boolean>; onChanged: () => void;
 }) {
   // « Standard » par défaut : le mode Renforcé exige que l'app soit propriétaire de
   // l'appareil (device owner, via adb après réinitialisation) — docs/10-INSTALLATION.md §6.
@@ -195,7 +217,8 @@ function ChildCard({ child, devices, needsAttestation, onChanged }: {
         <div className="stack" style={{ gap: 8 }}>
           <h4 className="sub-title">{t("views.family.devicesTitle")}</h4>
           {devices.map((d) => (
-            <DeviceItem key={d.id} device={d} childName={child.display_name} onRevoked={onChanged} />
+            <DeviceItem key={d.id} device={d} childName={child.display_name}
+              isDeviceOwner={owners.get(d.id) ?? null} onRevoked={onChanged} />
           ))}
         </div>
       )}
@@ -210,8 +233,8 @@ function ChildCard({ child, devices, needsAttestation, onChanged }: {
  * elle est définitive. Sans cette action, un téléphone réinitialisé puis
  * ré-appairé laissait un appareil fantôme actif, impossible à purger.
  */
-function DeviceItem({ device: d, childName, onRevoked }: {
-  device: Device; childName: string; onRevoked: () => void;
+function DeviceItem({ device: d, childName, isDeviceOwner, onRevoked }: {
+  device: Device; childName: string; isDeviceOwner: boolean | null; onRevoked: () => void;
 }) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
@@ -219,6 +242,9 @@ function DeviceItem({ device: d, childName, onRevoked }: {
   const [err, setErr] = useState<string | null>(null);
   const name = d.label ?? d.model ?? d.platform;
   const opener = useReturnFocus<HTMLButtonElement>(confirming);
+  // S2g (LOT 13d) : un appareil en mode Renforcé (sauf s'il est connu NON
+  // propriétaire) quitte définitivement ce mode au retrait — la confirmation le dit.
+  const leavesReinforced = d.mode === "reinforced" && isDeviceOwner !== false;
 
   async function revoke() {
     setBusy(true); setErr(null);
@@ -238,7 +264,7 @@ function DeviceItem({ device: d, childName, onRevoked }: {
         {/* isolate : un libellé fourni par l'appareil ne peut pas retourner le texte voisin. */}
         <span style={{ fontWeight: 600, minWidth: 0, overflowWrap: "anywhere", flex: "1 1 auto", unicodeBidi: "isolate" }}>
           {t(d.revoked_at ? "views.family.deviceBadgeRevoked" : "views.family.deviceBadge", {
-            name, mode: deviceModeLabel(d.mode),
+            name, mode: deviceModeLabel(d.mode, isDeviceOwner),
           })}
         </span>
         {!d.revoked_at && (
@@ -250,7 +276,8 @@ function DeviceItem({ device: d, childName, onRevoked }: {
         )}
       </div>
       {confirming && !d.revoked_at && (
-        <ConfirmBox question={t("views.family.deviceRevokeConfirm", { name, child: childName })} actions={<>
+        <ConfirmBox question={t(leavesReinforced ? "views.family.deviceRevokeConfirmReinforced" : "views.family.deviceRevokeConfirm",
+          { name, child: childName })} actions={<>
           <button type="button" className="btn-danger solid" disabled={busy} onClick={revoke}>
             {busy ? t("common.busy") : t("views.family.deviceRevokeConfirmButton")}
           </button>
