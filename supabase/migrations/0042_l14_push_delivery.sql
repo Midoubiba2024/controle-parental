@@ -132,7 +132,8 @@ declare
 begin
   select * into o from app.push_outbox where id = p_id for update;
   if not found then return; end if;
-  if o.expires_at <= now() or (o.urgency <> 'high' and o.attempts >= o.max_attempts) then
+  -- Notification d'essai : urgente mais bornée à ses essais (pas une alerte réelle).
+  if o.expires_at <= now() or ((o.urgency <> 'high' or o.kind = 'test') and o.attempts >= o.max_attempts) then
     update app.push_outbox
        set status = case when o.expires_at <= now() then 'expired' else 'failed' end,
            last_status = p_status, last_error = left(p_error, 200)

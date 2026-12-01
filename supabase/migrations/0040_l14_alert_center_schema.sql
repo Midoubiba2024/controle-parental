@@ -64,6 +64,8 @@ create index if not exists idx_parent_alerts_dedup  on public.parent_alerts (fam
 create index if not exists idx_parent_alerts_child  on public.parent_alerts (child_id, type, created_at desc);
 create index if not exists idx_parent_alerts_source on public.parent_alerts (source_id) where source_id is not null;
 create index if not exists idx_parent_alerts_device on public.parent_alerts (device_id) where device_id is not null;
+-- Reprise des alertes non inscrites en file (push_tick, toutes les 15 s) : index partiel.
+create index if not exists idx_parent_alerts_unrouted on public.parent_alerts (created_at) where push_state = 'none';
 
 alter table public.parent_alerts enable row level security;
 do $$ begin

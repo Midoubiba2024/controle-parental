@@ -58,7 +58,11 @@ Règles communes (`app.alert_raise`) :
 - **fenêtres en heure serveur**, jamais l'heure déclarée par l'appareil ;
 - **limitation** : plus de 5 alertes du même type pour un enfant en 10 min → créées
   **sans notification** ; plus de 30 → plus créées (l'événement d'origine reste en base) ;
-  le **SOS et sa fin ne sont jamais limités** ;
+  le **SOS et sa fin sont toujours créés** ; au-delà de 10 en 10 min pour un enfant, la
+  notification est retenue (les parents ont déjà été prévenus par les précédents) et
+  l'enfant ne lit pas « aucun appareil » à tort ;
+- **pause de confidentialité** : jugée sur l'heure du serveur, seule une pause encore
+  ouverte compte (une pause « close dans le futur » n'étouffe rien) ;
 - **retard** : un événement remonté en retard est créé à sa vraie heure et **notifié**
   comme les autres. Le retard ne se jugerait que sur l'heure du téléphone, qu'un enfant
   pourrait reculer pour étouffer une alerte ; la limitation de rafale évite le flot
@@ -234,7 +238,8 @@ indique « pas disponible » et n'offre aucune case. Activation : secrets `EMAIL
 `EMAIL_API_KEY`, `EMAIL_FROM` (expéditeur vérifié), `CONSOLE_URL`, `EMERGENCY_NUMBER`
 (numéro d'urgence cité, défaut 112) sur la fonction, puis
 `select app.push_configure('<adresse>', '<clé publique>', true);`. L'e-mail ne part que
-pour un SOS, vers un parent qui l'a demandé ; texte minimal, sans position.
+pour un SOS, vers un parent qui l'a demandé ; texte minimal, sans position ; au plus
+3 e-mails par enfant et par parent en 10 minutes.
 
 **Avant activation (RGPD)** : le prénom de l'enfant et l'adresse e-mail du parent
 partent alors chez un **nouveau sous-traitant** (Resend). L'inscrire au registre des

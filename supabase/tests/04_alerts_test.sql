@@ -345,6 +345,13 @@ select public.push_send_test(:'s1') \g /dev/null
 select public.push_send_test(:'s1') \g /dev/null
 select t.ok((public.push_send_test(:'s1') ->> 'error') = 'rate_limited', 'C10 essais limités à 5 par 10 minutes');
 reset role;
+select id as tst2 from app.push_outbox where kind = 'test' and status = 'sending' order by created_at desc limit 1 \gset
+update app.push_outbox set attempts = max_attempts where id = :'tst2';
+select t.respond(:'tst2', 200, '{"outcome":"retry","push_status":503}');
+select app.push_collect(null, :'tst2') \g /dev/null
+select t.ok((select status = 'failed' from app.push_outbox where id = :'tst2'), 'C10 une notification d''essai n''est pas reprise au-delà de ses essais');
+select t.act(:'PA', false); set role authenticated;
+reset role;
 select t.act(:'PB', false); set role authenticated;
 select t.ok((public.push_test_status(:'tst') ->> 'error') = 'not_found', 'C10 un autre parent ne lit pas l''état de cet essai');
 reset role;
@@ -648,12 +655,20 @@ select count(*) as sos_before from public.parent_alerts where family_id = :'fd' 
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) select :'fd', :'lea', :'dl' from generate_series(1, 32);
 reset role;
-select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'sos') = :sos_before + 32
-            and not exists (select 1 from public.parent_alerts where family_id = :'fd' and type = 'sos' and push_state = 'skipped'),
-            'E8 32 SOS en rafale → 32 alertes, toutes notifiées');
+select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'sos') = :sos_before + 32,
+            'E8 32 SOS en rafale → 32 alertes : aucun SOS n''est perdu');
+select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'sos' and push_state <> 'skipped'
+              and created_at > now() - interval '10 minutes') = 10
+            and (select count(*) from public.parent_alerts where family_id = :'fd' and type = 'sos' and push_skip_reason = 'throttled') > 0,
+            'E8 … mais au plus 10 notifications de SOS en 10 min (pas de bombardement)');
+select a.source_id as sos_thr from public.parent_alerts a where a.family_id = :'fd' and a.type = 'sos' and a.push_skip_reason = 'throttled' limit 1 \gset
 select t.act(:'AL', true); set role authenticated;
+select t.ok((public.sos_delivery_state(:'sos_thr') ->> 'can_notify') = 'true',
+            'E8 un SOS retenu ne fait pas lire « aucun appareil de parent » à l''enfant');
 update public.sos_events set status = 'resolved', ended_at = now() where child_id = :'lea' and status <> 'resolved';
 reset role;
+-- Fenêtre de rafale écoulée pour la suite des essais.
+update public.parent_alerts set created_at = created_at - interval '11 minutes' where family_id = :'fd' and type in ('sos', 'sos_ended');
 
 -- E9 : message de l'enfant → alerte sans le texte ; regroupée ; rien pour un message du parent.
 select t.act(:'AL', true); set role authenticated;
@@ -680,6 +695,16 @@ insert into public.safety_signals (family_id, child_id, device_id, category, sev
   select :'fd', :'lea', :'dl', (enum_range(null::app.safety_category))[3], 'high';
 select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'wellbeing') = :wb_before,
             'E10 aucun signal de bien-être poussé pendant une pause de l''ado, ni analyse coupée');
+-- Une pause « close dans le futur » (ended_at posé par l'appareil) ou une horloge reculée n'étouffent rien.
+update public.safety_settings set analysis_enabled = true where child_id = :'lea';
+insert into public.privacy_pauses (family_id, child_id, device_id, started_at, ended_at)
+  values (:'fd', :'lea', :'dl', '2000-01-01', '2099-01-01');
+insert into public.safety_signals (family_id, child_id, device_id, category, severity, occurred_at)
+  select :'fd', :'lea', :'dl', (enum_range(null::app.safety_category))[5], 'high', '2000-06-01';
+select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'wellbeing') = :wb_before + 1,
+            'E10 pause « close dans le futur » et horloge reculée : l''alerte existe quand même');
+delete from public.privacy_pauses where child_id = :'lea' and started_at = '2000-01-01';
+update public.safety_settings set analysis_enabled = false where child_id = :'lea';
 
 -- E11 : un e-mail accepté ne vaut pas « téléphone prévenu ».
 select id as mail6 from app.push_outbox o where o.channel = 'email'

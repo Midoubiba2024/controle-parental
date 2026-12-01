@@ -133,7 +133,12 @@ begin
     join auth.users u on u.id = m.user_id and u.is_anonymous is not true and u.email is not null
     join public.alert_preferences p on p.user_id = m.user_id and p.alert_type = 'sos' and p.email_enabled
     where m.family_id = a.family_id
-      and m.role in ('owner', 'parent', 'guardian');
+      and m.role in ('owner', 'parent', 'guardian')
+      -- Au plus 3 e-mails SOS en 10 min par enfant et par parent.
+      and (select count(*) from app.push_outbox o2
+             join public.parent_alerts a2 on a2.id = o2.alert_id
+            where o2.channel = 'email' and o2.user_id = m.user_id and a2.child_id = a.child_id
+              and o2.created_at > now() - interval '10 minutes') < 3;
     get diagnostics v_mail = row_count;
   end if;
 
@@ -221,7 +226,11 @@ begin
           v_when, now())
   returning id into v_id;
 
-  if p_type not in ('sos', 'sos_ended') and v_recent >= 5 then
+  -- Au-delà, l'alerte EXISTE mais sans notification. SOS : jamais d'alerte perdue,
+  -- mais au plus 10 notifications en 10 min pour un enfant (une session d'appareil
+  -- compromise ne peut pas bombarder les parents ni le fournisseur d'e-mail).
+  if (p_type not in ('sos', 'sos_ended') and v_recent >= 5)
+     or (p_type in ('sos', 'sos_ended') and v_recent >= 10) then
     v_skip := 'throttled';
   end if;
 
@@ -555,10 +564,13 @@ begin
     if not exists (select 1 from public.safety_settings ss where ss.child_id = new.child_id and ss.analysis_enabled) then
       return null;
     end if;
+    -- Pause jugée à l'heure SERVEUR (jamais l'heure du téléphone) et seulement si
+    -- elle est ouverte : ni une horloge reculée ni une pause « close dans le futur »
+    -- ne peuvent étouffer une alerte (même règle que alert_on_safety_status).
     if exists (select 1 from public.privacy_pauses pp
-                where pp.child_id = new.child_id and pp.started_at <= new.occurred_at
-                  and (pp.ended_at is null or pp.ended_at > new.occurred_at)
-                  and (pp.expires_at is null or pp.expires_at > new.occurred_at)) then
+                where pp.child_id = new.child_id and pp.ended_at is null
+                  and pp.started_at <= now()
+                  and (pp.expires_at is null or pp.expires_at > now())) then
       return null;
     end if;
     if exists (select 1 from public.devices d where d.id = new.device_id and d.revoked_at is not null) then

@@ -166,6 +166,14 @@ begin
   -- can_notify : au moins une notification PUSH vers un appareil de parent (un
   -- e-mail ne fait pas sonner un téléphone).
   v_targets := (select count(*) from app.push_outbox o where o.alert_id = v_alert and o.channel = 'push');
+  -- SOS dont la notification a été retenue (rafale : plus de 10 SOS en 10 min) : les
+  -- parents ont été prévenus par les précédents ; « aucun appareil » serait faux.
+  if v_targets = 0 and exists (select 1 from public.parent_alerts a where a.id = v_alert and a.push_skip_reason = 'throttled') then
+    v_targets := (select count(*) from app.push_subscriptions ps
+                    join public.memberships m on m.user_id = ps.user_id
+                   where m.family_id = s.family_id and m.role in ('owner', 'parent', 'guardian')
+                     and ps.disabled_at is null);
+  end if;
 
   if v_alert is not null and s.notified_at is null and s.status::text <> 'resolved' then
     begin
