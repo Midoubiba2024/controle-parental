@@ -88,7 +88,7 @@ Faites les étapes **dans cet ordre** :
    aucune clé, aucun accès à la base), puis les supprimer plus tard.
    Supprimer aussi le secret Edge `PAIRING_PEPPER` s'il existe :
    `supabase secrets unset PAIRING_PEPPER --project-ref xjfuaszukuumqxgzitzq`.
-   `dispatch-push` reste en place.
+   `dispatch-push` est retirée au LOT 14 : la supprimer aussi (docs/17-ALERTES-PARENT.md §9).
 
 **Ensuite** : l'appairage fonctionnera dès que l'appli enfant Android utilisera la
 session anonyme et la fonction `pairing_complete` (mise à jour de l'appli à part).
@@ -100,7 +100,8 @@ session anonyme et la fonction `pairing_complete` (mise à jour de l'appli à pa
 | `create-family` | ✅ | **À supprimer** (étape d) → RPC `public.create_family` |
 | `pairing-start` | ✅ | **À supprimer** (étape d) → RPC `public.pairing_start` |
 | `pairing-complete` | ❌ (public) | **À supprimer** (étape d) → session anonyme + RPC `public.pairing_complete` |
-| `dispatch-push` | ✅ | Réveil push des appareils |
+| `dispatch-push` | ✅ | **À supprimer** (LOT 14) — ne pouvait rien envoyer |
+| `push-send` | ❌ (requête signée HMAC) | Notifications Web Push aux parents — mise en service : `docs/17-ALERTES-PARENT.md` §9 |
 
 Le dépôt ne garde de ces trois fonctions que des bouchons inertes (réponse 410, aucune
 clé ni accès à la base), au cas où on les redéploierait par erreur.

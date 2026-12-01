@@ -268,7 +268,7 @@ try {
     ok("type inconnu ou message illisible → notification générique (jamais de push silencieux)");
 
     // Clic sur la notification SOS : la console ouverte va sur « Sécurité & SOS ».
-    const worker = context.serviceWorkers()[0];
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 5000 });
     await worker.evaluate(async () => {
       const n = (await self.registration.getNotifications()).find((x) => x.tag === "cp-alert-a-sos");
       self.dispatchEvent(new NotificationEvent("notificationclick", { notification: n }));
@@ -313,6 +313,7 @@ try {
     assert.match(call.args.p_label, / · /);
     ok("« Recevoir les alertes sur cet appareil » → abonnement enregistré (adresse, clés, nom de l'appareil)");
     const row = page.locator(".device-list li");
+    await row.first().waitFor();
     assert.equal(await row.count(), 1);
     assert.equal(await row.getByText("Cet appareil", { exact: true }).count(), 1);
     ok("l'appareil apparaît dans la liste, marqué « Cet appareil »");
@@ -410,7 +411,7 @@ try {
     const items = page.locator(".alert-item");
     await items.first().waitFor();          // vue chargée à la demande
     assert.equal(await items.count(), 5);
-    assert.equal(await page.locator(".alert-item.unread").count(), 4);
+    await page.waitForFunction(() => document.querySelectorAll(".alert-item.unread").length === 4, null, { timeout: 5000 });
     const text = await page.locator(".alert-list").innerText();
     assert.match(text, /Léa a appuyé sur le bouton SOS\./);
     assert.match(text, /Léa est dans la zone « École »\./);

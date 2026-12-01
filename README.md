@@ -13,7 +13,7 @@ Suite de **contrôle parental transparent et légal** pour Android, pour deux pr
 docs/                 Cadrage : plan, cahier des charges, conformité, architecture, lots
 supabase/
   migrations/         Schéma SQL + RLS (source de vérité)
-  functions/          Edge Functions (Deno) : dispatch-push ; create-family / pairing-start /
+  functions/          Edge Functions (Deno) : push-send (notifications aux parents, LOT 14) ; create-family / pairing-start /
                       pairing-complete = bouchons 410 à supprimer (LOT 12, remplacées par des RPC)
   config.toml         Config Supabase (hook de claims, verify_jwt par fonction)
 apps/
