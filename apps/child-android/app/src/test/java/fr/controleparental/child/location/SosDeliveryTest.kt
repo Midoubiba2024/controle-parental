@@ -203,4 +203,25 @@ class SosDeliveryTest {
         assertEquals(Read.Error, SosDelivery.parse("[]"))
         assertEquals(Read.Error, SosDelivery.parse("""{"status":"inconnu"}"""))
     }
+
+    // --- RPC absente (serveur pas encore à jour) : préfixe de statut http_404 ----------
+    @Test fun missingRpcIsRecognisedByTheStatusPrefixInBothFormats() {
+        // Format de ce lot, et format http_<statut>:<code> du LOT 13d (PostgrestErrors).
+        assertTrue(SosDelivery.rpcMissing("http_404"))
+        assertTrue(SosDelivery.rpcMissing("http_404:PGRST202"))
+    }
+
+    @Test fun otherErrorsAreNotAMissingRpc() {
+        assertFalse(SosDelivery.rpcMissing("http_0"))
+        assertFalse(SosDelivery.rpcMissing("http_401"))
+        assertFalse(SosDelivery.rpcMissing("http_403:42501"))
+        assertFalse(SosDelivery.rpcMissing("http_400:PGRST204"))
+        assertFalse(SosDelivery.rpcMissing("http_500"))
+        assertFalse(SosDelivery.rpcMissing("http_4040"))
+        // Erreurs de session : jamais confondues avec une RPC absente.
+        assertFalse(SosDelivery.rpcMissing("refresh_http_404"))
+        assertFalse(SosDelivery.rpcMissing("not_enrolled"))
+        assertFalse(SosDelivery.rpcMissing("session_lost"))
+        assertFalse(SosDelivery.rpcMissing(""))
+    }
 }

@@ -104,6 +104,11 @@
     <string name="sos_advice_no_device">Le téléphone de tes parents ne peut pas recevoir l\'alerte pour l\'instant. Appelle tout de suite un proche, ou le %1$s si tu es en danger.</string>
     <string name="sos_call_emergency">Appeler le %1$s</string>
     <string name="sos_call_someone">Appeler quelqu\'un</string>
+    <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
+    <!-- Un bouton d'appel n'a rien pu ouvrir (aucune appli de téléphone). -->
+    <string name="sos_no_phone">Cet appareil ne peut pas téléphoner. Va tout de suite voir un adulte, ou demande-lui son téléphone pour appeler le %1$s.</string>
+    <!-- Appareil sans téléphonie (tablette Wi-Fi) : affiché d'emblée, avant tout appui. -->
+    <string name="sos_no_phone_device">Cet appareil ne peut sûrement pas téléphoner. Si les boutons d\'appel ne marchent pas, va tout de suite voir un adulte, ou demande-lui son téléphone pour appeler le %1$s.</string>
     <string name="sos_channel">SOS</string>
     <string name="sos_channel_description">Te prévient quand tes parents ont vu ton SOS ou t\'ont répondu.</string>
     <string name="sos_notif_seen_title">Tes parents ont vu ton SOS</string>

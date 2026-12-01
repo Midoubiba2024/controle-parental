@@ -1,0 +1,126 @@
+package fr.controleparental.child.location
+
+import fr.controleparental.child.location.SosChoice.RowState
+import fr.controleparental.child.location.SosDelivery.Stage
+import fr.controleparental.child.location.SosFollow.AckStep
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** LOT 14 (revue) : suivi d'un SOS par la boucle du service — décisions pures. */
+class SosFollowTest {
+
+    private val settle = SosFollow.POST_SETTLE_MS
+    private val max = SosDelivery.FOLLOW_MAX_MS
+
+    // --- P3 : « Aide en route affichée » seulement si l'enfant a pu la voir ----------
+    @Test fun helpNotificationPostedScreenOnIsConfirmed() {
+        // Tout juste postée, écran allumé : vue.
+        assertEquals(AckStep.SEND, SosFollow.notificationAck(screenInteractive = true, notificationShowing = true, sincePostedMs = 0))
+    }
+
+    @Test fun helpNotificationPostedScreenOffWaits() {
+        // Écran éteint (téléphone dans une poche) : jamais confirmée tout de suite.
+        assertEquals(AckStep.WAIT, SosFollow.notificationAck(screenInteractive = false, notificationShowing = true, sincePostedMs = 0))
+        assertEquals(AckStep.WAIT, SosFollow.notificationAck(screenInteractive = false, notificationShowing = true, sincePostedMs = 60 * 60_000L))
+    }
+
+    @Test fun screenBackOnWithTheNotificationStillThereConfirms() {
+        assertEquals(AckStep.SEND, SosFollow.notificationAck(screenInteractive = true, notificationShowing = true, sincePostedMs = 10 * 60_000L))
+    }
+
+    @Test fun dismissedNotificationIsNeverConfirmed() {
+        // Balayée : rien, même écran allumé.
+        assertEquals(AckStep.DROP, SosFollow.notificationAck(screenInteractive = true, notificationShowing = false, sincePostedMs = settle))
+        assertEquals(AckStep.DROP, SosFollow.notificationAck(screenInteractive = false, notificationShowing = false, sincePostedMs = 60_000))
+    }
+
+    @Test fun aJustPostedNotificationMissingFromTheListIsNotTakenAsDismissed() {
+        // Le système l'ajoute à la liste de façon asynchrone : on attend, sans confirmer.
+        assertEquals(AckStep.WAIT, SosFollow.notificationAck(screenInteractive = true, notificationShowing = false, sincePostedMs = settle - 1))
+    }
+
+    @Test fun unknownNotificationStateWaits() {
+        assertEquals(AckStep.WAIT, SosFollow.notificationAck(screenInteractive = true, notificationShowing = null, sincePostedMs = 60_000))
+        assertEquals(AckStep.WAIT, SosFollow.notificationAck(screenInteractive = false, notificationShowing = null, sincePostedMs = 0))
+    }
+
+    // --- P10 : le SOS précédent est lu aussi quand le courant existe -----------------
+    @Test fun previousSosIsReadWhileSomethingRemainsToTell() {
+        // Un parent répond « Aide en route » au PREMIER SOS : il doit atteindre l'enfant.
+        assertTrue(SosFollow.readPrevious(RowState.PRESENT, previousSettled = false))
+        // Déjà annoncé (ou clos) : plus de lecture tant que le courant existe.
+        assertFalse(SosFollow.readPrevious(RowState.PRESENT, previousSettled = true))
+    }
+
+    @Test fun previousSosStillRelaysWhenTheCurrentOneIsAbsent() {
+        // Relais de la diffusion (SosChoice, V2), annoncé ou non.
+        assertTrue(SosFollow.readPrevious(RowState.ABSENT, previousSettled = false))
+        assertTrue(SosFollow.readPrevious(RowState.ABSENT, previousSettled = true))
+    }
+
+    @Test fun previousSosIsNotReadAfterAFailedReadOfTheCurrentOne() {
+        // Un seul appel en attente par passage (réseau) : réessayé au passage suivant.
+        assertFalse(SosFollow.readPrevious(RowState.ERROR, previousSettled = false))
+        assertFalse(SosFollow.readPrevious(RowState.ERROR, previousSettled = true))
+    }
+
+    // --- P11 : fin du suivi ------------------------------------------------------------
+    @Test fun followStopsOnceHelpComingWasShownOrConfirmed() {
+        assertTrue(SosFollow.settled(Stage.HELP_COMING, helpDisplayed = true, ackShown = false))
+        assertTrue(SosFollow.settled(Stage.HELP_COMING, helpDisplayed = false, ackShown = true))
+        // Pas encore montrée (notifications coupées, par ex.) : on continue.
+        assertFalse(SosFollow.settled(Stage.HELP_COMING, helpDisplayed = false, ackShown = false))
+    }
+
+    @Test fun followStopsWhenClosedAndContinuesBeforeHelpComing() {
+        assertTrue(SosFollow.settled(Stage.RESOLVED, helpDisplayed = false, ackShown = false))
+        for (s in listOf(Stage.UNCONFIRMED, Stage.RECORDED, Stage.NOTIFIED, Stage.SEEN)) {
+            assertFalse(s.name, SosFollow.settled(s, helpDisplayed = false, ackShown = false))
+            // « Aide en route » montrée pour un AUTRE état : ne clôt rien avant la réponse.
+            assertFalse(s.name, SosFollow.settled(s, helpDisplayed = true, ackShown = false))
+        }
+    }
+
+    @Test fun repeatedReadErrorsStopAfterTheFollowDuration() {
+        // Âge local connu : borne directe.
+        assertFalse(SosFollow.stopAfterReadError(localAgeMs = max, followingForMs = 0))
+        assertTrue(SosFollow.stopAfterReadError(localAgeMs = max + 1, followingForMs = 0))
+        // Âge inconnu (après un redémarrage) : durée du suivi dans ce processus.
+        assertFalse(SosFollow.stopAfterReadError(localAgeMs = null, followingForMs = max))
+        assertTrue(SosFollow.stopAfterReadError(localAgeMs = null, followingForMs = max + 1))
+        // Le plus grand des deux compte.
+        assertTrue(SosFollow.stopAfterReadError(localAgeMs = 60_000, followingForMs = max + 1))
+    }
+
+    // --- P4 : processeur gardé éveillé pendant le suivi ----------------------------------
+    @Test fun cpuKeptAwakeDuringLiveDiffusionOfAnOpenSos() {
+        assertTrue(SosFollow.keepAwake(liveOpen = true, followPending = false, notificationsAllowed = false, ackToSend = false))
+    }
+
+    @Test fun cpuKeptAwakeWhileFollowingOnlyIfTheChildCanBeNotified() {
+        assertTrue(SosFollow.keepAwake(liveOpen = false, followPending = true, notificationsAllowed = true, ackToSend = false))
+        // Notifications coupées : rien ne pourrait s'afficher, pas de wake lock pour ça.
+        assertFalse(SosFollow.keepAwake(liveOpen = false, followPending = true, notificationsAllowed = false, ackToSend = false))
+    }
+
+    @Test fun cpuKeptAwakeWhileAShownSignalRemainsToSend() {
+        assertTrue(SosFollow.keepAwake(liveOpen = false, followPending = false, notificationsAllowed = false, ackToSend = true))
+    }
+
+    @Test fun cpuReleasedWhenNothingIsFollowed() {
+        // SOS clos, suivi terminé (FOLLOW_MAX_MS), « Aide en route » montrée et confirmée.
+        assertFalse(SosFollow.keepAwake(liveOpen = false, followPending = false, notificationsAllowed = true, ackToSend = false))
+    }
+
+    @Test fun wakeLockIsBoundedAndRenewedBeforeItExpires() {
+        assertTrue(SosFollow.WAKE_LOCK_TIMEOUT_MS in 15 * 60_000L..30 * 60_000L)
+        assertTrue(SosFollow.WAKE_LOCK_RENEW_MS < SosFollow.WAKE_LOCK_TIMEOUT_MS)
+        // Pas tenu (jamais pris, ou échu) : on le prend.
+        assertTrue(SosFollow.renewWakeLock(held = false, nowMs = 0, renewAtMs = Long.MAX_VALUE))
+        // Tenu : renouvelé seulement à l'échéance de renouvellement.
+        assertFalse(SosFollow.renewWakeLock(held = true, nowMs = 1_000, renewAtMs = 2_000))
+        assertTrue(SosFollow.renewWakeLock(held = true, nowMs = 2_000, renewAtMs = 2_000))
+    }
+}

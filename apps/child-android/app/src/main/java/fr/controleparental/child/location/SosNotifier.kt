@@ -9,6 +9,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * LOT 14 — Prévient L'ENFANT, par une notification visible, que ses parents ont
@@ -18,6 +19,8 @@ import fr.controleparental.child.R
 object SosNotifier {
 
     private const val CHANNEL_ID = "sos_status"
+    // Une notification PAR SOS : étiquette (tag) = id du SOS, même numéro. « Aide en
+    // route » remplace « vu » pour le même SOS ; deux SOS ne s'écrasent pas.
     private const val NOTIF_ID = 2020
 
     /**
@@ -26,7 +29,7 @@ object SosNotifier {
      * entre l'écran et la boucle du service (même processus) : pas de seconde
      * notification pour ce que l'enfant a déjà vu à l'écran.
      */
-    private val shown = java.util.concurrent.ConcurrentHashMap<String, SosDelivery.Stage>()
+    private val shown = ConcurrentHashMap<String, SosDelivery.Stage>()
 
     fun alreadyShown(sosId: String, stage: SosDelivery.Stage): Boolean =
         shown[sosId]?.let { it >= stage } == true
@@ -36,12 +39,41 @@ object SosNotifier {
     }
 
     /**
-     * Affiche la notification de l'étape [stage] (SEEN ou HELP_COMING).
-     * @return true seulement si elle a RÉELLEMENT pu être affichée (notifications
-     *   autorisées, canal non coupé) — l'appelant ne signale « affiché » au
-     *   serveur que dans ce cas.
+     * « Aide en route » réellement VUE par l'enfant (carte SOS au premier plan, ou
+     * notification affichée écran allumé) et pas encore enregistrée par le serveur :
+     * SOS → instant où elle a été vue (temps écoulé, [BootClock]). La boucle du
+     * service envoie et réessaie ce signal (LocationCoordinator) ; l'écran l'envoie
+     * aussi tout de suite.
      */
-    fun show(context: Context, stage: SosDelivery.Stage): Boolean {
+    private val helpSeen = ConcurrentHashMap<String, Long>()
+
+    fun markHelpSeen(sosId: String, atElapsedMs: Long) {
+        helpSeen.putIfAbsent(sosId, atElapsedMs)
+    }
+
+    fun helpSeenToConfirm(): Map<String, Long> = helpSeen.toMap()
+
+    fun hasHelpSeenToConfirm(): Boolean = helpSeen.isNotEmpty()
+
+    fun forgetHelpSeen(sosId: String) {
+        helpSeen.remove(sosId)
+    }
+
+    /** Notifications de l'app autorisées et canal SOS non coupé (canal pas encore créé : autorisé). */
+    fun canNotify(context: Context): Boolean = runCatching {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return@runCatching false
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return@runCatching false
+        nm.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+    }.getOrDefault(false)
+
+    /**
+     * Affiche la notification de l'étape [stage] (SEEN ou HELP_COMING) du SOS [sosId].
+     * @return true seulement si elle a RÉELLEMENT pu être postée (notifications
+     *   autorisées, canal non coupé). Postée ne veut pas dire vue : voir
+     *   [SosFollow.notificationAck] avant de signaler « affichée » au serveur.
+     */
+    fun show(context: Context, sosId: String, stage: SosDelivery.Stage): Boolean {
         val (title, text) = when (stage) {
             SosDelivery.Stage.SEEN -> R.string.sos_notif_seen_title to R.string.sos_notif_seen_text
             SosDelivery.Stage.HELP_COMING -> R.string.sos_notif_help_title to R.string.sos_notif_help_text
@@ -75,8 +107,17 @@ object SosNotifier {
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()
-            nm.notify(NOTIF_ID, n)
+            nm.notify(sosId, NOTIF_ID, n)
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * La notification du SOS [sosId] est-elle encore affichée (ni balayée, ni
+     * touchée) ? null = inconnu (lecture impossible).
+     */
+    fun isShowing(context: Context, sosId: String): Boolean? {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return null
+        return runCatching { nm.activeNotifications.any { it.id == NOTIF_ID && it.tag == sosId } }.getOrNull()
     }
 }

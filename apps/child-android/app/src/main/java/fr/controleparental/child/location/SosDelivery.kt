@@ -133,6 +133,16 @@ object SosDelivery {
     }
 
     /**
+     * Code d'erreur de SupabaseClient → la RPC du SOS n'existe pas sur ce serveur
+     * (migration pas encore appliquée) ? Comparaison par le PRÉFIXE de statut
+     * `http_404` : `http_404` (format de ce lot) comme `http_404:PGRST202` (format
+     * `http_<statut>:<code>` du LOT 13d). Jamais `refresh_…`, `http_0` (réseau) ni
+     * un autre statut.
+     */
+    fun rpcMissing(errorCode: String): Boolean =
+        errorCode == "http_404" || errorCode.startsWith("http_404:")
+
+    /**
      * Réponse de la RPC `sos_delivery_state` → [Read]. `{"error": …}` = SOS
      * inconnu du serveur ; tout autre contenu inattendu = erreur (on ne sait pas).
      */
