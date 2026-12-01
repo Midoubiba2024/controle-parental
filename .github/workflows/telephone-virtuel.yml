@@ -58,11 +58,7 @@ jobs:
           find app/build/outputs/apk -name '*.apk' | sort
 
       - name: Le workflow du téléphone virtuel n'utilise aucun secret
-        run: |
-          if grep -n -E 'secrets\.|SERVICE_ROLE|service_role|pull_request_target' .github/workflows/telephone-virtuel.yml; then
-            echo "::error title=Téléphone virtuel::le workflow ne doit utiliser aucun secret ni aucune clé de service."; exit 1
-          fi
-          echo "Aucun secret, aucune clé de service, pas de pull_request_target."
+        run: node e2e/telephone-virtuel/garde-fous-workflow.mjs
 
       - name: Un numéro distinct pour chaque notification de l'appli
         run: node e2e/telephone-virtuel/garde-fous-notifications.mjs
