@@ -43,11 +43,13 @@ part ; la console l'affiche en direct. La notification n'est qu'un signal.
 | Type | Événement d'origine | Gravité | Dédoublonnage | Page ouverte |
 |---|---|---|---|---|
 | `sos` | `sos_events` créé par l'enfant | critique | jamais | Sécurité |
+| `sos_ended` | SOS clos (par l'enfant ou un parent) — la notification **remplace** celle du SOS (même Topic, même étiquette) | info | par épisode | Sécurité |
 | `zone_enter` / `zone_exit` | `geofence_events` (selon `geofence_alerts_enabled` et `notify_enter` / `notify_exit` de la zone) | info | même zone et même sens, 5 min | Localisation |
 | `request` | `requests` créée par l'enfant (pas par un parent) | info | jamais | Demandes |
+| `message` | message de l'enfant à ses parents (`messages`, `sender = child`) — **jamais le texte** | info | même enfant, 5 min | Messages |
 | `low_battery` | `safety_alerts` | à regarder | même appareil, 60 min | Sécurité |
-| `protection_off` | autorisation retirée (`device_status.perm_*`, sur la **transition**), filtre coupé (`filter_status.vpn_active` vrai → faux), analyse de bien-être coupée (`safety_status`, hors pause de confidentialité) | à regarder | même appareil et mêmes protections, 6 h | Vue d'ensemble |
-| `wellbeing` | `safety_signals` — **catégorie et gravité seulement**, préado / ado seulement | selon la gravité | même enfant et même catégorie, 30 min | Sécurité ado |
+| `protection_off` | autorisation retirée (`device_status.perm_*`, sur la **transition**, hors 30 premières minutes après l'appairage), filtre coupé (`filter_status.vpn_active` vrai → faux), analyse de bien-être coupée (`safety_status`, hors pause de confidentialité) — **seul l'appareil fait foi** (une écriture d'un parent ne crée rien) | à regarder | même appareil et mêmes protections, 6 h | Vue d'ensemble |
+| `wellbeing` | `safety_signals` — **catégorie et gravité seulement**, préado / ado seulement, analyse activée, hors pause de confidentialité, appareil non retiré | selon la gravité | même enfant, même catégorie **et même gravité**, 30 min (une montée de gravité notifie) | Sécurité ado |
 | `new_app` | `app_inventory`, **après la liste de départ**, hors applications système | info | même appareil, 10 min (noms regroupés) | Applications |
 | `device_silent` | tâche planifiée : aucun relevé depuis 24 h (`app.push_config.silent_after_hours`) | à regarder | une alerte par épisode de silence | Famille |
 | `device_removed` | appareil retiré **sans** action d'un parent | à regarder | par appareil | Famille |
@@ -56,8 +58,11 @@ Règles communes (`app.alert_raise`) :
 - **fenêtres en heure serveur**, jamais l'heure déclarée par l'appareil ;
 - **limitation** : plus de 5 alertes du même type pour un enfant en 10 min → créées
   **sans notification** ; plus de 30 → plus créées (l'événement d'origine reste en base) ;
-- **retard** : un événement remonté plus de 30 min après (téléphone resté hors ligne) crée
-  l'alerte à sa vraie heure, **sans notification** ; le SOS n'est jamais limité ;
+  le **SOS et sa fin ne sont jamais limités** ;
+- **retard** : un événement remonté en retard est créé à sa vraie heure et **notifié**
+  comme les autres. Le retard ne se jugerait que sur l'heure du téléphone, qu'un enfant
+  pourrait reculer pour étouffer une alerte ; la limitation de rafale évite le flot
+  après une longue coupure ;
 - un déclencheur **n'échoue jamais** vers l'appelant : l'erreur est consignée dans
   `app.alert_errors` (un SOS s'enregistre même si la file est en panne — testé).
 
@@ -72,7 +77,7 @@ s'affiche **que dans la console**, après connexion. La notification, elle, dit 
 
 | Objet | Rôle | Parent | Appareil enfant |
 |---|---|---|---|
-| `public.parent_alerts` | centre d'alertes | lecture (sa famille) | aucun accès |
+| `public.parent_alerts` | centre d'alertes | lecture (sa famille) | **lecture de SES alertes** (transparence) |
 | `public.parent_alert_reads` | lu / non lu **par parent** | lecture des siennes ; écriture par RPC | aucun |
 | `public.alert_preferences` | notification par type (le SOS ne se coupe pas) ; e-mail pour le SOS seulement | lecture / écriture des siennes | aucun |
 | `app.push_subscriptions` | abonnements Web Push | **aucune lecture directe** (RPC `push_*`) | aucun |
@@ -88,10 +93,22 @@ RPC de la console : `alerts_unread_count`, `alerts_mark_read`, `alerts_mark_all_
 `push_send_test`, `push_test_status`, `sos_mark_seen`. RPC de l'appareil :
 `sos_delivery_state`, `sos_ack_shown`.
 
-**Point ouvert de transparence** : le centre d'alertes n'est pas lisible par l'enfant
-(il ne contient que des données qu'il voit déjà ailleurs, et son application n'a pas
-d'écran pour l'afficher). À trancher avec le lot « conformité » : l'ajouter à « Mes
-données » et à l'export RGPD (`0022`), ou le documenter comme donnée dérivée.
+**Transparence** : l'appareil de l'enfant peut lire les alertes qui le concernent
+(jamais celles d'un frère ou d'une sœur). Droits **explicites** (`grant` / `revoke`), sans
+dépendre des privilèges par défaut du schéma `public`.
+
+**Points ouverts (lot « conformité »)** :
+- **Export RGPD** : `public.export_child_data` (0022) n'inclut pas les alertes. Ce lot
+  ne réécrit pas cette fonction (risque d'écraser une version plus récente) et fournit
+  `app.alerts_export_child(child_id)` à y brancher : `'parent_alerts', app.alerts_export_child(p_child_id)`.
+- **Information de l'enfant** : « Mes données » ne mentionne pas encore les alertes
+  envoyées aux parents (notamment « téléphone silencieux », déduit d'une absence de
+  relevés). Phrase proposée : « Tes parents reçoivent une alerte quand tu déclenches un
+  SOS, arrives dans une zone ou en pars, leur écris, quand ta batterie est presque vide,
+  quand une protection est coupée, quand une nouvelle application est installée, ou si
+  ton téléphone ne donne plus de nouvelles depuis une journée. » (hors périmètre Android
+  de ce lot).
+- **docs/12** (rétention) : ajouter les durées du §8 ci-dessous.
 
 ## 4. Envoi sans `service_role`
 
@@ -106,9 +123,20 @@ données » et à l'export RGPD (`0022`), ou le documenter comme donnée dériv�
   (contrat de signature base ↔ fonction).
 - **La fonction n'a aucun accès à la base** et n'utilise aucune clé Supabase.
   `verify_jwt = false` : l'authentification **est** la signature (401 sinon).
-- **Liste fermée de services de push** (FCM, Mozilla, Windows, Apple), vérifiée en base
-  à l'abonnement **et** dans la fonction : un client ne peut pas faire appeler une
-  adresse arbitraire.
+- **Liste fermée de services de push** (FCM, `jmt17.google.com` pour Chromium hors
+  canal stable, Mozilla, Windows, Apple), vérifiée en base à l'abonnement **et** dans la
+  fonction : un client ne peut pas faire appeler une adresse arbitraire.
+- **Abonnements** : réservés aux comptes adultes d'une famille. Une adresse déjà connue
+  n'est jamais reprise par un autre compte sur sa seule foi : transfert seulement entre
+  adultes d'une même famille avec les mêmes clés (navigateur partagé), historique remis à
+  zéro. Le destinataire est revérifié à l'envoi (co-parent retiré entre-temps). Au
+  démarrage, la console ne fait que **rafraîchir** l'abonnement de ce navigateur : un
+  appareil retiré depuis un autre appareil ne se réabonne pas.
+- **Fonction d'envoi** : bourrage à 512 octets (la taille ne trahit ni le type ni la
+  gravité), délai de 5 s sur l'appel sortant (pg_net abandonne à 8 s), jeton VAPID
+  réutilisé par origine moins d'une heure, contrôle de cohérence de la paire VAPID (une
+  paire incohérente répond 500 : la base reprend au lieu d'abandonner), 406 (limitation
+  Windows) repris, clé d'idempotence sur l'e-mail.
 - **Web Push** : chiffrement `aes128gcm` (RFC 8291, vérifié sur le vecteur de l'annexe A)
   et jeton VAPID ES256 (RFC 8292), en API Web standard, sans dépendance.
 
@@ -127,14 +155,22 @@ réponses gardées 6 h, délai par défaut court). D'où la **file** `app.push_o
 | `failed` | abandon après `max_attempts`, ou refus définitif (400, 401, 403, 413) |
 | `expired` | trop ancienne pour être utile |
 
-- Sans réponse au bout de 45 s, sur délai dépassé, sur 429 / 5xx, ou si la fonction
-  répond autre chose que 200 (signature refusée, fonction absente) : **reprise** avec
-  délai croissant — SOS : 10 s, 20 s, 40 s, 80 s puis 120 s, 12 essais, 2 h au plus ;
-  autres : 30 s, 2 min, 8 min, 30 min, 5 essais, 12 h au plus.
-- `app.push_tick()` (pg_cron, **chaque minute**) lit les réponses, périme, renvoie.
-  Entre deux passages, `sos_delivery_state` (appelée toutes les ~4 s par l'application
-  de l'enfant pendant un SOS) et `push_test_status` font avancer **leur** envoi.
-- Serveur non configuré ou pg_net absente : les lignes **attendent** dans la file.
+- Sans réponse au bout de 45 s, sur délai dépassé, sur 406 / 408 / 429 / 5xx, ou si la
+  fonction répond autre chose que 200 (signature refusée, fonction absente, paire VAPID
+  incohérente) : **reprise** avec délai croissant — SOS : 10 s, 20 s, 40 s, 80 s puis
+  toutes les 120 s **jusqu'à péremption (2 h)** ; autres : 30 s, 2 min, 8 min, 30 min,
+  5 essais, 12 h au plus.
+- `app.push_tick()` (pg_cron, **toutes les 15 s**, ou chaque minute si le serveur
+  n'accepte pas les secondes) lit les réponses, périme, renvoie, et réinscrit en file
+  une alerte dont l'inscription avait échoué. Entre deux passages, `sos_delivery_state`
+  (appelée toutes les ~4 s par la carte SOS quand elle est à l'écran, toutes les 15 s
+  par le service sinon) et `push_test_status` font avancer **leur** envoi.
+- Une panne de l'envoi immédiat (pg_net) n'annule pas la file ; serveur non configuré
+  ou pg_net absente : les lignes **attendent** dans la file.
+- Un SOS clos avant l'envoi de sa notification ne la fait plus partir : seule « SOS
+  terminé » part (même Topic : le dernier message remplace l'autre).
+- L'état d'une alerte n'est jamais « en cours » pour toujours : désabonnement ou compte
+  supprimé pendant l'envoi → « échec ».
 - L'état agrégé est **visible** sur chaque alerte (« Notification envoyée (1 appareil
   sur 2) », « La notification n'a pas pu être envoyée », « Aucun appareil abonné »).
 
@@ -146,25 +182,34 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
 
 | Étape lue par l'enfant | Condition réelle |
 |---|---|
-| « SOS enregistré. » | la ligne `sos_events` existe |
-| « L'alerte est partie sur le téléphone de tes parents. » | `notified_at` : au moins une notification acceptée par un service de push |
-| « Tes parents ont vu ton SOS. » | `seen_at` : le bandeau SOS s'est affiché dans une console **visible**, ou un parent a répondu |
-| « Aide en route. » | `acked_at` : un parent a appuyé sur « Aide en route » |
+| « On vérifie que ton SOS est bien arrivé… » | aucune lecture réussie encore (envoi en cours, réseau coupé) |
+| « SOS enregistré. » | la ligne `sos_events` existe (lue sur le serveur) |
+| « L'alerte est partie vers tes parents. » | `notified_at` : au moins une notification **push** acceptée par un service de push (un e-mail ne compte pas) |
+| « Tes parents ont vu ton SOS. » | `seen_at` : un parent a fait un **geste** dans la console (toucher, clic, touche) pendant que le bandeau SOS était affiché et la page au premier plan, ou a répondu — jamais au simple affichage |
+| « Aide en route. » | `acked_at` : un parent a appuyé sur « Aide en route » (`seen_at` / `seen_by` posés par le serveur : heure serveur, compte qui agit) |
+| « Impossible d'envoyer le SOS… » | SOS toujours inconnu du serveur 15 s après l'appui |
 
 - **Conseil d'appeler** un proche ou le 112, avec les boutons d'appel : tout de suite si
   aucun appareil de parent n'est abonné ; après 45 s sans envoi confirmé ; après 2 min
-  d'alerte envoyée mais ni vue ni suivie de réponse ; après 45 s d'état illisible.
-  Le bouton « Appeler le 112 » est présent dès qu'un SOS est en cours (ouverture du
-  téléphone, jamais d'appel automatique, jamais masqué ni retardé).
-- **« Aide en route » atteint l'enfant** même écran fermé : la boucle du service lit
-  l'état du SOS local (≤ 15 s) et affiche une notification visible. L'application
-  confirme alors l'affichage (`ack_shown_at`) et la console l'indique au parent ;
-  tant que ce n'est pas confirmé, la console conseille d'appeler l'enfant.
+  d'alerte envoyée mais ni vue ni suivie de réponse ; après 45 s d'état illisible. Une
+  fois affiché, le conseil **reste** jusqu'à ce qu'un parent ait vu ou répondu.
+- Le bouton « Appeler le 112 » est **toujours** présent dans la carte SOS, avant,
+  pendant et après l'envoi (ouverture du téléphone, jamais d'appel automatique, jamais
+  masqué ni retardé).
+- **« Aide en route » atteint l'enfant** même écran fermé, et même au-delà de la
+  fenêtre de diffusion de position (15 min) ou après un redémarrage : l'état de SON SOS
+  est suivi (lecture seule, aucune position) jusqu'à 2 h. La boucle du service (≤ 15 s)
+  affiche une notification visible, sauf si la carte SOS l'a déjà montrée **au premier
+  plan**. L'affichage n'est confirmé au serveur (`ack_shown_at`) qu'après un affichage
+  réel (carte au premier plan ou notification) ; la console l'indique au parent et, tant
+  que ce n'est pas confirmé, conseille d'appeler l'enfant.
 - **Aucune falsification** : un client ne peut ni poser ni modifier `notified_at`,
   `seen_at`, `seen_by`, `ack_shown_at` (garde `app.sos_guard_delivery`).
 - **Console ouverte** : bandeau persistant sur toutes les pages tant que le SOS est
-  ouvert, son tant qu'aucun parent n'a répondu (le navigateur peut bloquer le son avant
-  le premier geste : l'interface le dit et propose un bouton), titre de l'onglet remplacé.
+  ouvert (prénom de l'enfant, même d'une autre famille du parent), son tant qu'aucun
+  parent n'a répondu (le navigateur peut bloquer le son avant le premier geste :
+  l'interface le dit, et le premier geste le débloque), titre de l'onglet remplacé. Les
+  lecteurs d'écran n'annoncent que l'arrivée d'un SOS ou un changement d'état.
 
 ## 6. Console
 
@@ -186,18 +231,24 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
 
 Aucun fournisseur n'est configuré : `app.push_config.email_enabled = false`, la console
 indique « pas disponible » et n'offre aucune case. Activation : secrets `EMAIL_PROVIDER=resend`,
-`EMAIL_API_KEY`, `EMAIL_FROM` (expéditeur vérifié), `CONSOLE_URL` sur la fonction, puis
+`EMAIL_API_KEY`, `EMAIL_FROM` (expéditeur vérifié), `CONSOLE_URL`, `EMERGENCY_NUMBER`
+(numéro d'urgence cité, défaut 112) sur la fonction, puis
 `select app.push_configure('<adresse>', '<clé publique>', true);`. L'e-mail ne part que
 pour un SOS, vers un parent qui l'a demandé ; texte minimal, sans position.
+
+**Avant activation (RGPD)** : le prénom de l'enfant et l'adresse e-mail du parent
+partent alors chez un **nouveau sous-traitant** (Resend). L'inscrire au registre des
+traitements et à l'AIPD, et vérifier le contrat de sous-traitance (docs/02 §3, §4.9).
 
 ## 8. Rétention
 
 | Donnée | Durée |
 |---|---|
-| `parent_alerts` | 90 jours (SOS : 365 jours, comme `sos_events`) |
+| `parent_alerts` | 90 jours (SOS et fin de SOS : 365 jours, comme `sos_events`) |
 | `app.push_outbox` | 7 jours |
 | abonnements expirés | 30 jours après désactivation |
 | `app.alert_errors` | 30 jours |
+| `cron.job_run_details` (historique de pg_cron, **toutes tâches**) | 7 jours |
 
 Purge : `app.run_alert_retention()` (pg_cron, chaque nuit). L'effacement d'un enfant,
 d'une famille ou d'un compte parent supprime alertes, envois et abonnements en cascade.
@@ -211,11 +262,14 @@ d'une famille ou d'un compte parent supprime alertes, envois et abonnements en c
 1. **Extension pg_net** : Dashboard → Database → Extensions → `pg_net` (la migration
    `0042` tente de l'activer et continue si le rôle ne le permet pas).
 2. **Migrations** `0040` → `0044`, dans l'ordre. `0044` planifie les trois tâches pg_cron
-   (`alerts-push-tick`, `alerts-silent-devices`, `alerts-retention`). Vérifier :
-   `select jobname, schedule from cron.job where jobname like 'alerts-%';`
+   (`alerts-push-tick` toutes les 15 s, `alerts-silent-devices`, `alerts-retention`).
+   Vérifier : `select jobname, schedule from cron.job where jobname like 'alerts-%';`
+   (`15 seconds` attendu sur Postgres 17).
 3. **Clés VAPID** (une seule fois) : `node supabase/functions/push-send/gen-vapid.mjs`.
    La clé **privée** ne va que dans le secret de la fonction — jamais dans le dépôt, un
-   ticket ou une conversation.
+   ticket ou une conversation. Ne **pas** relancer le script pour « retrouver » la clé
+   publique : il crée une nouvelle paire (la fonction détecte une paire incohérente et
+   répond 500, les envois sont repris jusqu'à correction).
 4. **Secrets de la fonction** (Dashboard → Edge Functions → Secrets, ou `supabase secrets set`) :
    - `PUSH_HMAC_SECRET` = résultat de `select hmac_secret from app.push_config;` (SQL Editor) ;
    - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` ;
