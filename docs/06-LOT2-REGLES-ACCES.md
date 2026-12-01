@@ -20,6 +20,9 @@ tout est nouveau) :
 - **`0008_l2_commands_requests`** : `commands` (A8/H1/V15/V16, ACK enfant encadré
   par `app.commands_guard_child_update()`), `requests` (A9/A10/H3, co-régulation),
   `time_grants` (A10, bonus appliqués aux quotas).
+- **`0032_l13a_requests_guard`** (LOT 13a) : trigger `app.requests_guard_child_update()`
+  — le compte enfant ne peut plus réécrire une demande (type, contenu, décision) ;
+  il peut seulement annuler une demande encore en attente.
 
 **RLS** (100 % des tables) : parent R/W sa famille ; enfant **lit toutes ses
 règles** (transparence) ; l'enfant crée/annule ses demandes et **accuse seulement
@@ -31,24 +34,296 @@ nettoyage L1 côté utilisateur).
 
 ## 2. Application Android (moteur d'enforcement)
 
-- **`PolicyEngine`** (pur, testable, sans dépendance Android) : à partir de l'app
-  au premier plan, de l'usage agrégé du jour et des règles, décide blocage + motif.
-  Ordre : exemptions urgence → `always_allow` → blocage app → pause → plannings
-  (sauf vacances) → blocage catégorie → validation d'installation → quotas
-  (app, catégorie, global + bonus).
-- **`EnforcementManager`** : détection du 1er plan (UsageStats), agrégation de
-  l'usage du jour, liste d'exemption d'urgence (composeur par défaut, télécom,
-  lanceur, notre app). **Ne bloque jamais pendant un appel** ni le composeur.
-- **`BlockOverlay`** : overlay plein écran **visible** (SYSTEM_ALERT_WINDOW) ;
-  boutons « demander plus de temps », « retour accueil », **« appel d'urgence
-  (112) »**. N'emprisonne pas l'enfant.
+> Section réécrite au **LOT 13a — Blocage fiable** (décembre 2026). Toute la
+> logique vit dans des objets Kotlin **purs**, testés en JVM
+> (`app/src/test/.../enforce/`) ; la couche Android ne fait que lire le système et
+> afficher.
+
+| Objet | Rôle | Pur |
+|---|---|---|
+| `ForegroundTracker` | Quelle appli est devant + temps d'usage du jour, à partir des événements d'usage | oui |
+| `QuotaUsage` | Ce qui compte dans les limites (exemptés et « toujours autorisés » exclus) | oui |
+| `SystemExemptions` | Composants jamais recouverts (deux niveaux) | oui |
+| `CallGuard`, `DismissHold` | Jamais d'écran de pause pendant un appel ; retrait immédiat à l'appui sur « Appel d'urgence » | oui |
+| `PolicyEngine` | Décision + motif + détails (fin du créneau, plafond, temps restant) | oui |
+| `GraceState` | Prolongations « encore X minutes » prises aujourd'hui | oui |
+| `RequestLedger`, `RequestAction` | Demandes de l'enfant et leur statut | oui |
+| `PauseScreenModel`, `UpcomingWarning` | Contenu de l'écran de pause ; avertissement avant l'échéance | oui |
+| `ApprovedApps`, `BlockedIntervals` | Validation des nouvelles applis ; périodes passées devant l'écran de pause | oui |
+| `EnforcementManager`, `SystemPackages` | Lecture du système (événements, écran, appel, lanceur) et orchestration | non |
+| `BlockOverlay`, `PauseScreenController` | Écran de pause, boutons, notification d'avertissement | non |
+
+### 2.1 Savoir quelle appli est devant (`ForegroundTracker`)
+
+Avant le LOT 13a, chaque passage relisait les 10 dernières secondes d'événements :
+sans nouvel événement, plus aucune appli n'était « devant » et l'écran de pause
+disparaissait ~10 s après l'ouverture d'une appli bloquée — ou n'apparaissait
+jamais si l'enfant y était déjà. Désormais :
+
+- **état conservé** entre deux passages ; lecture **incrémentale** des événements
+  depuis la lecture précédente (avec 2 s de recouvrement, les doublons sont
+  ignorés) ; **reconstruction** (rejeu sur 24 h, jamais avant l'appairage) au
+  démarrage du service et à **tout changement d'heure ou de fuseau** (détecté par
+  l'écart heure murale / temps écoulé, sans récepteur) : le temps du jour est
+  recalculé à partir des événements, jamais remis à zéro sans rejeu (un
+  changement de FUSEAU déplace toutefois le début du jour, voir §2.7) ; à un vrai
+  minuit, simple passage de jour (l'écran éteint observé en direct est conservé) ;
+- **évaluation chaque seconde** écran allumé ; **aucune lecture écran éteint** ;
+- rien n'est recouvert écran éteint ou **verrouillé** (l'appel d'urgence de
+  l'écran de verrouillage reste libre) ;
+- le temps de la **session en cours** compte tout de suite : une limite atteinte
+  en cours d'usage fait apparaître l'écran de pause sans changement d'appli ;
+- robustesse : événements triés, événements en retard ignorés s'ils sont plus
+  anciens que l'état connu, « pause » perdue sans effet durable, « écran rallumé »
+  perdu réparé par la reprise suivante. Un événement manquant fait toujours
+  échouer **ouvert** (pas d'écran de pause), jamais l'inverse ;
+- le temps passé **devant l'écran de pause** ne compte pas dans les limites
+  (sinon un bonus accordé plus tard serait déjà entamé) ; ces périodes sont
+  conservées pour survivre à un redémarrage du service, avec un « signe de vie »
+  toutes les 30 s : si le processus meurt pendant l'affichage, la période est
+  close au dernier signe de vie (le temps qui suit compte à nouveau) ;
+- **bouton marche** : un appui long (menu d'extinction) émet `DEVICE_SHUTDOWN`
+  sans éteindre le téléphone — ignoré seul ; seul `DEVICE_STARTUP` (vrai
+  redémarrage) vide l'état, en close la session au dernier signe de vie. Avant
+  Android 10 (pas de ces événements), un redémarrage synthétique est déduit de
+  l'heure de démarrage du téléphone : la nuit d'un téléphone éteint depuis une
+  appli n'est plus comptée ;
+- **heure reculée avant l'appairage** : le temps compte depuis minuit (sinon le
+  compteur restait à zéro).
+
+Limites connues du modèle « une seule appli devant » : **écran partagé** (seule la
+dernière appli reprise est évaluée) et **image dans l'image** (une vidéo réduite
+en vignette n'est pas recouverte ; l'écran de pause demande toutefois le focus
+audio, ce qui met la lecture en pause avant qu'elle ne passe en vignette). Après
+un réglage MANUEL de l'heure, le système peut décaler l'historique d'usage déjà
+enregistré, pas nos périodes d'écran de pause : elles peuvent être rejouées
+décalées de la valeur du saut, ce jour-là.
+
+### 2.2 Ce qui n'est jamais recouvert (`SystemExemptions`)
+
+Deux niveaux, pour ne pas ouvrir de contournement :
+
+1. **Urgence** — rien ne les bloque, pas même une règle explicite :
+   - notre appli ; le composeur par défaut, celui du système, la pile télécom et
+     l'écran d'appel ;
+   - **l'aide d'urgence du système** : écran **SOS** (5 appuis sur le bouton
+     marche, appli « Sécurité personnelle »), composeur d'urgence, fiche
+     d'urgence — liste fixe (`com.google.android.apps.safetyhub`,
+     `com.android.emergency`) en filet de sécurité, plus les gestionnaires
+     **système** résolus sur l'appareil (`LAUNCH_EMERGENCY`,
+     `EMERGENCY_ASSISTANCE`, `EmergencyDialer.DIAL`, avec leurs `<queries>`) ;
+   - **l'écran d'accueil SYSTÈME** (lanceurs livrés avec le téléphone ; l'écran
+     d'accueil de secours des Réglages, *FallbackHome*, n'en fait pas partie) ;
+   - l'interface système, les boîtes de dialogue du système, l'installateur de
+     paquets et le gestionnaire d'autorisations.
+   Un paquet ne devient « urgence » que par son nom fixe ou parce qu'une appli
+   **système** le déclare (`MATCH_SYSTEM_ONLY`) : une appli installée par l'enfant
+   ne peut pas s'y glisser.
+2. **Essentiel** — un **lanceur tiers choisi comme écran d'accueil** : exempté des
+   limites, horaires et pauses (sinon l'enfant n'aurait plus d'accueil), mais
+   soumis à « Bloquer » et à la validation des nouvelles applis (candidat même
+   sans icône de lancement), et son temps reste compté et visible du parent ; il
+   figure dans l'inventaire envoyé, pour que la console puisse le bloquer. Sans
+   cela, installer un navigateur « kiosque » et le choisir comme accueil suffisait
+   à tout contourner. C'est l'**écran de pause** qui couvre le lanceur actif (y
+   compris en mode Renforcé : Android ne suspend pas l'écran d'accueil par
+   défaut). Le bouton « Retour à l'accueil » de l'écran de pause ouvre toujours un
+   lanceur **système**.
+
+Les **Réglages ne sont pas exemptés** par le moteur (décision de la revue LOT 13a).
+**Mais en mode Standard, Android masque l'écran de pause au-dessus des Réglages**
+(protection contre les superpositions, Android 10+). Pendant le coucher, un
+horaire ou une limite, l'enfant peut donc encore ouvrir les Réglages, changer
+l'heure ou retirer une autorisation. Seul le mode Renforcé l'empêche. Ce temps
+n'est pas compté comme « écran de pause affiché » (il compte dans les limites).
+
+Aucun navigateur, magasin d'applis ni messagerie n'est exempté.
+
+**Temps d'écran** : l'accueil système, l'interface système et notre appli ne sont
+pas du temps d'écran — ni dans ce qui est envoyé au parent
+(`UsageStatsCollector`), ni dans les limites. Les composants exemptés ne
+consomment aucun quota. La jauge de la console en est une **approximation** :
+elle reprend les exclusions FIXES (`NOT_COUNTED_SYSTEM_PACKAGES`, comparées à
+`SystemExemptions.kt` par `check:exemptions`), pas le composeur ni le lanceur
+par défaut résolus sur l'appareil ; elle peut compter un peu plus que le
+téléphone, jamais moins. **« Toujours autoriser »** : une
+appli toujours autorisée (par sa règle ou celle de sa catégorie) **ne consomme
+pas** la limite du jour ni celle de sa catégorie — choix cohérent avec « exempt
+de tout » ; la console affiche ce temps à part (« hors limite »). Une appli
+simplement « Autoriser » échappe aux règles de sa catégorie mais compte dans la
+limite du jour.
+
+### 2.3 Appels (`CallGuard`) — règle n° 3
+
+- L'ancienne garde lisait `TelephonyManager.callState`, qui exige
+  `READ_PHONE_STATE` depuis Android 12 : elle répondait toujours « pas d'appel ».
+  On lit maintenant le **mode audio** (`AudioManager.getMode`, aucune
+  autorisation) : sonnerie, appel en cours, filtrage d'appel → **aucun écran de
+  pause**, quelle que soit l'appli devant.
+- Le mode « communication » (appels par Internet, discussion vocale des jeux) ne
+  suspend **pas** l'écran de pause : sinon un jeu bloqué resterait jouable micro
+  ouvert. Le 112 passe toujours par la téléphonie.
+- Bouton **« Appel d'urgence »** : le composeur s'ouvre et l'écran de pause se
+  retire **dans le même geste**. Le bouton ne prend aucun verrou (il n'attend
+  jamais la boucle) ; une décision « bloqué » calculée avant l'appui est jetée
+  (compteur de génération) ; l'écran de pause ne revient pas pendant 10 s sur
+  l'appli qui était recouverte (le temps que le composeur passe devant), mais
+  revient aussitôt si l'enfant retourne dans l'appli bloquée.
+- Le composeur est **toujours tenté**, quel que soit le libellé. S'il ne s'ouvre
+  pas — exception (tablette sans téléphonie, constructeur) ou lancement bloqué
+  **sans** exception (l'appli recouverte est toujours devant 3 s après l'appui) —
+  l'écran de pause **reste ou revient** avec une consigne qui dépend de ce que
+  l'appareil déclare (`DismissHold.failure`, testé) :
+  - l'appareil sait appeler : « L'appel ne s'est pas ouvert. Appuie sur Accueil,
+    ouvre l'appli Téléphone et compose le 112, ou va voir un adulte. » ;
+  - l'appareil ne déclare pas savoir appeler : « Cet appareil ne peut pas
+    appeler. Va voir un adulte, ou utilise un téléphone pour appeler le 112. »
+
+  Le libellé « Urgence (112) : que faire ? » n'apparaît que si l'appareil ne déclare
+  ni `TelephonyManager.isVoiceCapable` ni `FEATURE_TELEPHONY_CALLING` (les
+  téléphones mis à jour d'avant 2024 peuvent manquer de la seconde). Même
+  traitement pour « Retour à l'accueil ».
+- En cas de doute, on ne recouvre pas.
+
+### 2.4 Décision (`PolicyEngine`)
+
+Ordre : exemptions d'urgence → « Toujours autoriser » (appli, ou **catégorie** si
+l'appli n'a pas sa propre règle « Bloquer »/« Limiter ») → blocage de l'appli →
+accueil tiers (essentiel : validation des nouvelles applis, sinon exempté) →
+pause → plannings (sauf vacances) → blocage de catégorie → validation des
+nouvelles applis → limites (appli, catégorie, jour).
+
+- **Bonus** (`time_grants`) : un bonus « pour tout » repousse **toutes** les
+  limites du jour (jour, catégories, applis) ; un bonus sur une appli repousse
+  toutes les limites qui s'appliquent **à cette appli**. Une demande acceptée
+  débloque donc toujours le motif qui bloquait réellement. Les bonus « du jour »
+  sont ceux accordés depuis minuit **à l'heure du téléphone** (la console écrit
+  aussi le jour local dans `grant_date`).
+- **Avertissements** : notification environ 5 minutes puis 1 minute avant
+  qu'une limite soit atteinte, avec le temps **réellement** restant (« il te
+  reste 3 minutes », jamais le seuil) ; avant un horaire, l'**heure de début**
+  (« À 20:30, c'est l'heure de se reposer »).
+- **Délai de grâce** (V6) : à l'échéance d'une **limite**, bouton « Encore X
+  minutes » — X et le nombre de fois par jour sont ceux réglés par le parent. La
+  prolongation vaut pour **cette appli** : elle lève, le temps de la prolongation,
+  toutes ses limites atteintes non nulles (appli, catégorie, jour) — jamais celles
+  d'une autre appli. Le bouton n'est proposé que si TOUTES les limites atteintes
+  sont non nulles ; jamais pour un horaire, un blocage ou une pause. Le téléphone
+  ne garde qu'une prolongation à la fois : en prendre une sur une autre appli met
+  fin à la précédente.
+- **Nouvelles applis** (B2) : seules les applis à icône installées par
+  l'utilisateur peuvent être « nouvelles » (jamais le lanceur ni un composant
+  système). L'attente est levée par une règle « Autoriser », « Toujours
+  autoriser » **ou « Limiter »**, ou par une **validation** du parent (demande
+  acceptée, ou bouton « Valider » de la console) qui laisse l'appli soumise à
+  toutes les limites. Techniquement, la validation est une ligne `requests`
+  (`kind = unblock_app`, `payload.reason = "new_app"`, `status = approved`) ;
+  l'appareil ne peut pas se l'accorder (RLS) ni réécrire une demande en attente
+  (trigger `app.requests_guard_child_update`, migration **0032**) — testé au banc.
+  La console ne propose « Valider » que pour une appli non système, sans règle,
+  apparue au moins 15 min après le premier inventaire de CET appareil.
+- **Classification d'âge (B4)** : aucune source de classification n'existe sur
+  l'appareil ; le réglage a été **retiré de la console** (la colonne
+  `max_content_rating` reste, inutilisée) plutôt que de laisser un réglage sans
+  effet.
+
+### 2.5 Écran de pause (`BlockOverlay`)
+
+- Motif **en clair** (limite du jour, de catégorie ou d'appli ; appli ou catégorie
+  bloquée ; horaire ; coucher ; mode École ; pause demandée par les parents ;
+  nouvelle appli en attente), nom de l'appli, **fin du créneau** (« Ça reprend à
+  07:00 ») seulement si l'appli sera VRAIMENT libre à ce moment-là (pas si sa
+  catégorie est bloquée, si elle attend une validation, ou si une limite est déjà
+  épuisée et que le créneau finit le même jour), ou plafond du jour.
+- Boutons : « Encore X minutes » (si une prolongation est disponible), la
+  **demande adaptée au motif**, « Retour à l'accueil », **« Appel d'urgence
+  (112) »** — toujours présent.
+- Une demande n'est proposée que si elle peut avoir un effet :
+
+  | Motif | Demande | Effet de l'accord du parent |
+  |---|---|---|
+  | Limite d'appli ou de catégorie | 15 minutes de plus sur cette appli | bonus sur l'appli |
+  | Limite du jour | 15 minutes de plus | bonus pour tout |
+  | Nouvelle appli en attente | accord des parents | appli validée, toujours soumise aux limites |
+  | Appli ou catégorie bloquée | déblocage | règle « Autoriser » sur l'appli |
+  | Horaire, coucher, École, pause | — (aucun bouton) | — |
+
+- Un appui désactive aussitôt le bouton : un double appui n'envoie qu'une demande
+  et ne compte qu'une prolongation. Un échec (hors ligne, appel impossible,
+  accueil introuvable) s'affiche DANS l'écran de pause (un Toast passerait
+  dessous).
+- L'enfant voit où en est sa demande : **en attente**, **acceptée**, **refusée**
+  (après un refus, la même demande ne peut être refaite qu'un quart d'heure plus
+  tard). Tant que l'écran de pause est affiché, les règles sont relues environ
+  toutes les 30 s (et aussitôt une demande acceptée) : un bonus ou un déblocage
+  agit sans attendre le cycle de 5 minutes.
+- Accessibilité : titre annoncé, état de la demande en zone « live », boutons
+  ≥ 48 dp, tailles en sp, contenu défilant (paysage, grande police). Fond opaque.
+- N'emprisonne pas : la touche Accueil du système reste opérante.
+
+### 2.6 Autres composants
+
 - **`ReinforcedEnforcer`** : en **device owner**, `setPackagesSuspended()` pour les
   blocages statiques + `lockNow()` + restrictions système (date/heure, comptes,
   options dev). `AdminReceiver` (Device Admin) pour le verrouillage.
 - **`CommandExecutor`** : applique pause/resume/lock/ring/message, puis acquitte.
-- **`SupervisionService`** : boucle unique (une seule notification persistante) —
-  évaluation ~3 s, commandes ~15 s, synchro des règles ~5 min. `PolicyCache`
-  chiffré pour une application fiable hors ligne.
+- **`SupervisionService`** : une seule notification persistante. Boucle
+  **locale** chaque seconde (évaluation + écran de pause, **aucun appel réseau**) ;
+  le réseau tourne dans une coroutine **séparée**, jamais relancée tant qu'elle
+  tourne (ordonnancement pur et testé : `NetworkCadence`) : commandes, messages
+  et réponses aux demandes ~15 s ; synchro **légère** des règles (sans inventaire
+  des applis) aussitôt une demande acceptée, ~30 s écran de pause affiché,
+  ~1 min écran allumé ; synchro **complète** (inventaire) ~5 min. Chaque synchro,
+  légère ou complète, réapplique les suspensions du mode Renforcé (dernier
+  inventaire réussi) et le verrou des réglages. Les appels de cette boucle sont
+  bornés à 15 s (`Http.syncClient`) ; les autres (SOS, appairage,
+  authentification) à 60 s (`Http.client`). Un mauvais réseau ne fige plus
+  l'écran de pause. `PolicyCache` chiffré pour une application fiable hors ligne.
+
+### 2.7 Limites du mode Standard (à connaître avant l'essai)
+
+Le mode Standard n'a ni service d'accessibilité (exclu par le projet) ni droits
+d'administrateur de l'appareil ; ses limites sont assumées et visibles :
+
+- **Les Réglages masquent l'écran de pause** (voir §2.2) : en mode Standard,
+  l'enfant peut les ouvrir pendant une pause, un horaire ou une limite. Ils sont
+  soumis par le moteur à la pause, aux horaires et à la limite DU JOUR, mais
+  Android n'y affiche pas l'écran de pause.
+- **Changer la date ou l'heure** : Android recale l'historique d'usage sur la
+  nouvelle horloge, et le temps du jour est recalculé à partir de cet historique.
+  - Changer **seulement la date** est **sans effet** sur le temps compté : l'usage
+    déjà fait suit l'horloge et reste dans « aujourd'hui ».
+  - **Reculer l'heure** fait **sortir du jour l'usage fait plus tôt** : à 10:00,
+    régler l'heure sur 02:00 fait passer la veille tout l'usage d'avant 08:00 ; il
+    ne compte plus dans les limites du jour tant que l'heure reste fausse.
+  - Changer l'heure contourne aussi les **horaires** (coucher, créneaux) :
+    l'appareil croit qu'il est une autre heure.
+- **Changer de fuseau** déplace le début du jour : la limite du jour peut repartir
+  de zéro tant que le fuseau reste faux, et l'usage revient au retour au bon
+  fuseau (limite connue, figée par un test).
+- Seul le mode **Renforcé** (`DISALLOW_CONFIG_DATE_TIME`) empêche de changer
+  l'heure, la date ou le fuseau.
+- **Applis qui masquent les fenêtres superposées** : depuis Android 12, une appli
+  peut demander `HIDE_OVERLAY_WINDOWS` (prévu contre l'hameçonnage, utilisé par
+  certaines applis bancaires ou de paiement). Tant qu'elle est devant, l'écran de
+  pause est **masqué par le système** ; il réapparaît dès qu'elle passe en
+  arrière-plan. En mode Renforcé, seule une appli bloquée (règle « Bloquer » ou
+  catégorie bloquée) est suspendue ; ses limites, horaires et pauses passent par
+  l'écran de pause et restent masquables (`HIDE_OVERLAY_WINDOWS`, permission
+  accordée sans question) ; pendant le masquage, le temps n'est pas compté.
+- **Touches physiques** : l'écran de pause n'est pas focalisable (choix assumé) :
+  Retour, volume et clavier ou manette physiques atteignent l'appli sous l'écran
+  de pause (sans la voir).
+- **Clavier à l'écran** : le clavier à l'écran, s'il était ouvert dans l'appli
+  bloquée, reste affiché au-dessus de l'écran de pause et écrit dans l'appli
+  cachée. La correction (fenêtre focalisable) viendra dans un lot suivant,
+  testée sur émulateur.
+- **Écran partagé, image dans l'image** : seule la dernière appli reprise est
+  évaluée (voir §2.1).
+- **Pendant un appel téléphonique**, aucune appli n'est recouverte (règle n° 3).
+- **Retirer une autorisation** (affichage par-dessus, accès à l'usage) arrête
+  l'écran de pause : c'est visible du parent (état des autorisations) et de
+  l'enfant.
 
 ### Modes d'application
 
@@ -88,11 +363,20 @@ elle viendra réduire la latence sans changer le contrat des tables `commands`.
 
 - Onglet **Règles** : temps d'écran (limite globale + par jour + préréglages par
   âge V6 + délai de grâce), pause/verrouillage instantané (+ message, sonner),
-  mode vacances / verrous système / validation d'install / classification d'âge,
+  mode vacances / verrous système / validation d'install (la classification d'âge
+  a été retirée au LOT 13a : aucune source sur l'appareil),
   règles par catégorie, règles par application (avec filtre « nouvelles apps »
   pour B2), plannings réutilisables (fenêtres par jour, Downtime/École/plages).
-- Onglet **Demandes** : approuver/refuser (crée un `time_grant` ou une règle
-  `allow`), octroi de bonus manuel, historique.
+- Onglet **Demandes** : approuver/refuser (crée un `time_grant`, une règle
+  `allow`, ou valide simplement une nouvelle appli — LOT 13a), octroi de bonus
+  manuel (repousse toutes les limites du jour), historique. Chaque décision ne
+  porte que sur la demande TELLE QU'AFFICHÉE (toujours en attente, même type, même
+  contenu) ; l'effet (bonus, règle, domaine) n'est créé qu'ensuite.
+- Jauge « limite du jour » : ni les applis toujours autorisées ni les fonctions
+  du téléphone (`NOT_COUNTED_SYSTEM_PACKAGES`) ne sont comptées. C'est une
+  **approximation** : la jauge reprend les exclusions FIXES de `SystemExemptions`
+  (vérifiées par `check:exemptions`) ; elle peut compter un peu plus que le
+  téléphone, jamais moins.
 
 Vérifs : `npm run typecheck` + `npm run build` OK.
 

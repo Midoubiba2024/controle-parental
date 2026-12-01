@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { REQUEST_KIND_LABEL } from "../../lib/rules";
-import { appLabelOf, fmtDateTime } from "../../lib/format";
+import {
+  REQUEST_KIND_LABEL, approvalStuckMessage, decidePendingRequest, isNewAppRequest, reopenApprovedRequest,
+} from "../../lib/rules";
+import { appLabelOf, dayKey, fmtDateTime } from "../../lib/format";
 import { errorMessage, t, Trans, useI18n } from "../../i18n";
 import { Check, Gift, Hand, Info, X } from "lucide-react";
 import { EmptyState, useShowMore } from "../Ui";
@@ -78,58 +80,83 @@ export function RequestsView({ familyId, children, onChanged }: {
   const approvalOf = (req: AccessRequest) =>
     browseApproval(req.payload?.domain, (blockRules ?? []).filter((r) => r.child_id === req.child_id));
 
+  // Effet d'un accord selon le type de demande (créé APRÈS la décision gardée).
+  // [blockers] : règles « Bloquer » à retirer d'abord (demande d'accès à un site).
+  async function applyApproval(req: AccessRequest, blockers: BlockRule[]): Promise<string | null> {
+    if (req.kind === "extra_time" || req.kind === "reward") {
+      const minutes = Math.max(0, Number(req.payload?.minutes ?? 0));
+      if (minutes > 0) {
+        const scope_package = req.payload?.scope === "app" ? (req.payload?.package_name ?? null) : null;
+        const { error: gErr } = await supabase.from("time_grants").insert({
+          family_id: familyId, child_id: req.child_id, bonus_minutes: minutes,
+          // Jour LOCAL (le défaut du serveur est le jour UTC : un bonus accordé
+          // peu après minuit serait daté de la veille).
+          grant_date: dayKey(0),
+          scope_package, source: req.kind === "reward" ? "reward" : "request", request_id: req.id,
+        });
+        if (gErr) return errorMessage(gErr);
+      }
+    } else if (isNewAppRequest(req)) {
+      // Validation d'une nouvelle application (B2, LOT 13a) : l'accord suffit,
+      // le téléphone lit la demande acceptée. AUCUNE règle « Autoriser » n'est
+      // créée : l'application reste soumise à toutes les limites.
+    } else if (req.kind === "unblock_app" && req.payload?.package_name) {
+      const { error: rErr } = await supabase.from("app_rules").upsert(
+        { family_id: familyId, child_id: req.child_id, target_type: "package",
+          target_value: String(req.payload.package_name), action: "allow", daily_limit_minutes: null },
+        { onConflict: "child_id,target_type,target_value" });
+      if (rErr) return errorMessage(rErr);
+    } else if (req.kind === "browse") {
+      // Ask-to-Browse (C6, LOT 4 / 13b) : autorise le site demandé (liste blanche),
+      // nom normalisé ; les règles « Bloquer » qui le couvrent encore sont retirées
+      // d'abord (sinon l'autorisation resterait sans effet).
+      const a = approvalOf(req);
+      if (a.kind === "invalid" || a.kind === "protected") {
+        return t(a.kind === "protected" ? "views.filtering.askToBrowse.protectedRequest" : "views.filtering.lists.invalidDomain");
+      }
+      if (blockers.length) {
+        const { error: dErr } = await supabase.from("filter_rules").delete().in("id", blockers.map((r) => r.id));
+        if (dErr) return errorMessage(dErr);
+      }
+      const { error: rErr } = await supabase.from("filter_rules").upsert(
+        { family_id: familyId, child_id: req.child_id, domain: a.domain, action: "allow", note: "ask_to_browse" },
+        { onConflict: "child_id,domain" });
+      if (rErr) return errorMessage(rErr);
+    }
+    return null;
+  }
+
   /** [blockers] : règles « Bloquer » à retirer d'abord (demande d'accès), après confirmation du parent. */
   async function decide(req: AccessRequest, approve: boolean, note?: string, blockers: BlockRule[] = []) {
     setBusy(true); setErr(null);
-    const { data: auth } = await supabase.auth.getUser();
-    const decided_by = auth.user?.id ?? null;
-    const status = approve ? "approved" : "denied";
-
-    // Effet de l'approbation selon le type de demande.
-    if (approve) {
-      if (req.kind === "extra_time" || req.kind === "reward") {
-        const minutes = Math.max(0, Number(req.payload?.minutes ?? 0));
-        if (minutes > 0) {
-          const scope_package = req.payload?.scope === "app" ? (req.payload?.package_name ?? null) : null;
-          const { error: gErr } = await supabase.from("time_grants").insert({
-            family_id: familyId, child_id: req.child_id, bonus_minutes: minutes,
-            scope_package, source: req.kind === "reward" ? "reward" : "request", request_id: req.id,
-          });
-          if (gErr) { setErr(errorMessage(gErr)); setBusy(false); return; }
-        }
-      } else if (req.kind === "unblock_app" && req.payload?.package_name) {
-        const { error: rErr } = await supabase.from("app_rules").upsert(
-          { family_id: familyId, child_id: req.child_id, target_type: "package",
-            target_value: String(req.payload.package_name), action: "allow", daily_limit_minutes: null },
-          { onConflict: "child_id,target_type,target_value" });
-        if (rErr) { setErr(errorMessage(rErr)); setBusy(false); return; }
-      } else if (req.kind === "browse") {
-        // Ask-to-Browse (C6, LOT 4) : autorise le site demandé (liste blanche), nom
-        // normalisé. Jamais une adresse protégée en un clic ; les règles « Bloquer » qui
-        // le couvrent encore sont retirées d'abord (sinon l'autorisation resterait sans effet).
-        if (blockRules === null) { setBusy(false); return; }   // bouton désactivé ; garde en plus
-        const a = approvalOf(req);
-        if (a.kind === "invalid" || a.kind === "protected") {
-          setErr(t(a.kind === "protected" ? "views.filtering.askToBrowse.protectedRequest" : "views.filtering.lists.invalidDomain"));
-          setBusy(false); return;
-        }
-        if (a.kind === "conflict" && blockers.length === 0) { setConfirming(req.id); setBusy(false); return; }
-        if (blockers.length) {
-          const { error: dErr } = await supabase.from("filter_rules").delete().in("id", blockers.map((r) => r.id));
-          if (dErr) { setErr(errorMessage(dErr)); setBusy(false); return; }
-        }
-        const { error: rErr } = await supabase.from("filter_rules").upsert(
-          { family_id: familyId, child_id: req.child_id, domain: a.domain, action: "allow", note: "ask_to_browse" },
-          { onConflict: "child_id,domain" });
-        if (rErr) { setErr(errorMessage(rErr)); setBusy(false); return; }
+    // 0) Demande d'accès à un site (LOT 13b) : vérifications SANS rien modifier —
+    //    jamais une adresse protégée en un clic, conflit confirmé par le parent.
+    if (approve && req.kind === "browse") {
+      if (blockRules === null) { setBusy(false); return; }   // bouton désactivé ; garde en plus
+      const a = approvalOf(req);
+      if (a.kind === "invalid" || a.kind === "protected") {
+        setErr(t(a.kind === "protected" ? "views.filtering.askToBrowse.protectedRequest" : "views.filtering.lists.invalidDomain"));
+        setBusy(false); return;
       }
+      if (a.kind === "conflict" && blockers.length === 0) { setConfirming(req.id); setBusy(false); return; }
     }
-
-    const { error } = await supabase.from("requests")
-      .update({ status, decided_by, decided_at: new Date().toISOString(), parent_note: note ?? null })
-      .eq("id", req.id);
+    const { data: auth } = await supabase.auth.getUser();
+    // 1) Décision GARDÉE : seulement la demande TELLE QU'AFFICHÉE (toujours en
+    //    attente, même type, même contenu). Sinon rien n'est modifié ni accordé.
+    const res = await decidePendingRequest(req, {
+      status: approve ? "approved" : "denied", decidedBy: auth.user?.id ?? null, parentNote: note ?? null,
+    });
+    if (res.error) { setErr(res.error); setBusy(false); return; }
+    if (!res.decided) { setErr(t("views.requests.changedError")); setBusy(false); void refresh(); return; }
+    // 2) Ensuite seulement : l'effet de l'accord (bonus, règle, site).
+    const effectErr = approve ? await applyApproval(req, blockers) : null;
+    // Effet en échec : la demande repasse en attente. Si même cela échoue, elle
+    // reste « acceptée » sans effet → on le dit (et elle quitte la file d'attente).
+    const reopen = effectErr ? await reopenApprovedRequest(req.id) : null;
     setBusy(false);
-    if (error) setErr(errorMessage(error)); else { void refresh(); onChanged?.(); }
+    if (effectErr && reopen?.error) { setErr(approvalStuckMessage(req, effectErr)); void refresh(); onChanged?.(); }
+    else if (effectErr) { setErr(effectErr); void refresh(); }
+    else { void refresh(); onChanged?.(); }
   }
 
   const pending = requests.filter((r) => r.status === "pending");
@@ -245,7 +272,7 @@ function GrantBonusCard({ familyId, children, onDone }: {
     setBusy(true); setErr(null);
     const m = Math.max(0, parseInt(minutes, 10) || 0);
     const { error } = await supabase.from("time_grants").insert({
-      family_id: familyId, child_id: childId, bonus_minutes: m, source: "manual",
+      family_id: familyId, child_id: childId, bonus_minutes: m, source: "manual", grant_date: dayKey(0),
     });
     setBusy(false);
     if (error) setErr(errorMessage(error)); else onDone();
@@ -281,6 +308,9 @@ function describe(req: AccessRequest, appName: (pkg: string) => string): string 
       : t("views.requests.describe.extraTimeGlobal", { minutes });
   }
   if (req.kind === "reward") return t("views.requests.describe.reward", { minutes });
+  if (isNewAppRequest(req)) {
+    return pkg != null ? t("views.requests.describe.validateNewApp", { app: appName(String(pkg)) }) : t("views.requests.describe.unblockAnyApp");
+  }
   if (req.kind === "unblock_app") {
     return pkg != null ? t("views.requests.describe.unblockApp", { app: appName(String(pkg)) }) : t("views.requests.describe.unblockAnyApp");
   }

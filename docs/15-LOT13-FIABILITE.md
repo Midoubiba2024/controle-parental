@@ -394,7 +394,7 @@ nouvelles colonnes). Ce repli n'est **pas** un fonctionnement normal pour le par
 pas de résultat réel des commandes, pas d'état « supervision arrêtée », et le mode
 Renforcé n'est jamais rendu quand on retire l'appareil. Ce n'est qu'une transition.
 
-Tests : `supabase/tests/06_commands_test.sql` et `03_rgpd_test.sql` (banc local
+Tests : `supabase/tests/08_commands_test.sql` et `03_rgpd_test.sql` (banc local
 `supabase/tests/run.sh`).
 
 ## 6. Scénarios à rejouer sur émulateur (LOT 13c) et sur téléphone

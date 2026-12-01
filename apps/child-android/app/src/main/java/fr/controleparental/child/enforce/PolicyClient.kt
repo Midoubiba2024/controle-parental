@@ -1,9 +1,12 @@
 package fr.controleparental.child.enforce
 
+import fr.controleparental.child.data.Http
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
 import java.net.URLEncoder
 import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,12 +18,16 @@ import org.json.JSONObject
  */
 class PolicyClient(private val store: SupervisionStore) {
 
-    private val client = SupabaseClient(store)
+    // LOT 13a : délai court (15 s) — règles, commandes et demandes passent par la
+    // boucle réseau, qui ne doit pas rester bloquée par un réseau lent.
+    private val client = SupabaseClient(store, Http.syncClient)
 
     data class MessageRow(val id: String, val body: String, val createdAt: String)
 
     /** Règles lues du serveur : JSON normalisé (pour le cache) + jeu de règles. */
-    class FetchedRules(val json: String, val ruleSet: RuleSet)
+    class FetchedRules(val json: String, val ruleSet: RuleSet, val validatedNewApps: Set<String> = emptySet())
+
+    data class RequestStatusRow(val id: String, val status: String)
 
     /**
      * Écrit [fetched] dans le cache (et la base d'apps approuvées). Séparé de
@@ -28,10 +35,10 @@ class PolicyClient(private val store: SupervisionStore) {
      */
     fun commitToCache(cache: PolicyCache, fetched: FetchedRules, installedPackages: Set<String>) {
         cache.rulesJson = fetched.json
-        // Base d'apps approuvées (B2) : figée à la première synchro = apps déjà
-        // présentes. Les apps ajoutées ensuite seront « nouvelles » tant qu'une
-        // règle allow/always_allow n'existe pas.
-        if (!cache.hasBaseline) cache.approvedPackages = installedPackages
+        val merged = ApprovedApps.merge(
+            if (cache.hasBaseline) cache.approvedPackages else null, installedPackages, fetched.validatedNewApps,
+        )
+        if (merged != null) cache.approvedPackages = merged
     }
 
     /**
@@ -41,7 +48,7 @@ class PolicyClient(private val store: SupervisionStore) {
     suspend fun fetchRules(): FetchedRules? {
         val e = store.load() ?: return null
         val cid = e.childId
-        val today = LocalDate.now().toString()
+        val localMidnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toString()
 
         val pol = firstRow(client.get("access_policies", "child_id=eq.$cid&select=*")) ?: run {
             // Distinguer « pas de règle » (ok, objet vide) d'une erreur réseau.
@@ -52,7 +59,22 @@ class PolicyClient(private val store: SupervisionStore) {
         val arArr = rows(client.get("app_rules", "child_id=eq.$cid&select=target_type,target_value,action,daily_limit_minutes")) ?: return null
         val schArr = rows(client.get("child_schedules",
             "child_id=eq.$cid&enabled=is.true&select=schedule:schedules(id,kind,schedule_windows(dow_mask,start_minute,end_minute))")) ?: return null
-        val grArr = rows(client.get("time_grants", "child_id=eq.$cid&grant_date=eq.$today&select=bonus_minutes,scope_package")) ?: return null
+        // Bonus « d'aujourd'hui » = accordés depuis minuit à l'heure DU TÉLÉPHONE
+        // (grant_date est le jour du serveur, en UTC : un bonus donné à 0 h 30
+        // serait daté de la veille et resterait sans effet).
+        val grArr = rows(client.get("time_grants", "child_id=eq.$cid&created_at=gte.$localMidnight&select=bonus_minutes,scope_package,created_at")) ?: return null
+        // Nouvelles applis VALIDÉES par le parent (B2) : demandes de validation
+        // acceptées. L'appli validée reste soumise aux limites (aucune règle créée).
+        // Lecture NON bloquante : en cas d'échec, les autres règles s'appliquent
+        // quand même (les validations déjà connues restent en cache).
+        val okArr = rows(client.get("requests",
+            "child_id=eq.$cid&kind=eq.unblock_app&status=eq.approved&payload->>reason=eq.${RequestAction.REASON_NEW_APP}" +
+                "&select=payload&order=created_at.desc&limit=500")) ?: JSONArray()
+        val validated = HashSet<String>()
+        for (i in 0 until okArr.length()) {
+            okArr.optJSONObject(i)?.optJSONObject("payload")?.optString("package_name")
+                ?.takeIf { it.isNotBlank() }?.let { validated += it }
+        }
 
         // --- Normalisation en objet stable ------------------------------------
         val combined = JSONObject()
@@ -76,7 +98,7 @@ class PolicyClient(private val store: SupervisionStore) {
         combined.put("schedules", schedules)
         combined.put("grants", grArr)
 
-        return FetchedRules(combined.toString(), parseRuleSet(combined))
+        return FetchedRules(combined.toString(), parseRuleSet(combined), validated)
     }
 
     /** Commandes relevées + instant de la relève (temps écoulé depuis le démarrage). */
@@ -181,17 +203,35 @@ class PolicyClient(private val store: SupervisionStore) {
         return client.patch("messages", "id=in.($inList)", patch) is SupabaseClient.Result.Ok
     }
 
-    /** L'enfant crée une demande (temps supplémentaire, déblocage) — co-régulation. */
-    suspend fun createRequest(kind: String, payload: JSONObject, note: String?): Boolean {
-        val e = store.load() ?: return false
+    /**
+     * L'enfant crée une demande (temps supplémentaire, validation, déblocage) —
+     * co-régulation. Renvoie l'identifiant de la demande (généré ici, pour pouvoir
+     * relire son statut), ou null en cas d'échec.
+     */
+    suspend fun createRequest(kind: String, payload: JSONObject, note: String?): String? {
+        val e = store.load() ?: return null
+        val id = UUID.randomUUID().toString()
         val row = JSONObject()
+            .put("id", id)
             .put("family_id", e.familyId)
             .put("child_id", e.childId)
             .put("device_id", e.deviceId)
             .put("kind", kind)
             .put("payload", payload)
         if (note != null) row.put("child_note", note)
-        return client.upsert("requests", JSONArray().put(row)) is SupabaseClient.Result.Ok
+        return id.takeIf { client.upsert("requests", JSONArray().put(row)) is SupabaseClient.Result.Ok }
+    }
+
+    /** Statut actuel des demandes [ids] (null en cas d'échec réseau). */
+    suspend fun requestStatuses(ids: List<String>): List<RequestStatusRow>? {
+        if (ids.isEmpty()) return emptyList()
+        val arr = rows(client.get("requests", "id=in.(${ids.joinToString(",")})&select=id,status")) ?: return null
+        val out = mutableListOf<RequestStatusRow>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out += RequestStatusRow(o.optString("id"), o.optString("status"))
+        }
+        return out
     }
 
     // --- Helpers ------------------------------------------------------------
@@ -265,6 +305,9 @@ class PolicyClient(private val store: SupervisionStore) {
                     grants += TimeGrantData(
                         bonusMinutes = r.optInt("bonus_minutes"),
                         scopePackage = if (r.isNull("scope_package")) null else r.optString("scope_package"),
+                        createdAtMs = runCatching {
+                            java.time.OffsetDateTime.parse(r.optString("created_at")).toInstant().toEpochMilli()
+                        }.getOrNull(),
                     )
                 }
             }

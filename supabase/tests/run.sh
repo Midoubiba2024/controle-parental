@@ -8,7 +8,8 @@
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
 #      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql : effacement,
 #      purge, fins d'appareil), LOT 13b : filter_status (04) et garde des
-#      demandes d'accès (05), puis LOT 13d (06_commands_test.sql : commandes,
+#      demandes d'accès (05), LOT 13a : demandes de l'enfant et bonus (06), garde
+#      des demandes en attente (07), puis LOT 13d (08_commands_test.sql : commandes,
 #      compte rendu tardif, état de supervision, SOS, device_supervision_state) ;
 #      les trois migrations du LOT 13d (003[456]_l13d_*.sql) sont ensuite
 #      rejouées chacune deux fois de suite (idempotence) ;
@@ -152,8 +153,16 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 "${PSQL[@]}" -d postgres -f "$HERE/05_browse_guard_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes d'accès (LOT 13b)"; exit 1; }
 
-# --- 4c quater) LOT 13d : commandes (date limite, résultat), état supervision, SOS --
-"${PSQL[@]}" -d postgres -f "$HERE/06_commands_test.sql" >>"$OUT" 2>&1 || {
+# --- 4c quater) LOT 13a : demandes de validation et bonus (l'appareil ne s'accorde rien) --
+"${PSQL[@]}" -d postgres -f "$HERE/06_requests_validation_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests des demandes (LOT 13a)"; exit 1; }
+
+# --- 4c quinquies) LOT 13a K16 : une demande en attente ne peut pas être réécrite --
+"${PSQL[@]}" -d postgres -f "$HERE/07_requests_guard_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes (LOT 13a, K16)"; exit 1; }
+
+# --- 4c sexies) LOT 13d : commandes (date limite, résultat), état supervision, SOS --
+"${PSQL[@]}" -d postgres -f "$HERE/08_commands_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests LOT 13d (commandes)"; exit 1; }
 # Idempotence des trois migrations du LOT 13d : rejouées APRÈS les tests, chacune
 # DEUX FOIS DE SUITE (une 2e passe sur un état déjà « rejoué » doit aussi tenir).

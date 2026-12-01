@@ -3,10 +3,12 @@ package fr.controleparental.child.data
 import android.content.Context
 import android.content.pm.LauncherApps
 import android.os.Process
+import fr.controleparental.child.enforce.SystemPackages
 
 /**
  * Inventaire des apps installées via LauncherApps (apps LANÇABLES), ce qui évite
- * la permission large QUERY_ALL_PACKAGES. Métadonnées uniquement.
+ * la permission large QUERY_ALL_PACKAGES, plus l'écran d'accueil tiers choisi
+ * comme lanceur par défaut (LOT 13a). Métadonnées uniquement.
  */
 class AppInventoryCollector(private val context: Context) {
 
@@ -40,6 +42,23 @@ class AppInventoryCollector(private val context: Context) {
                 isSystem = AppMeta.isSystem(info),
                 installedAt = installedAt,
             )
+        }
+        // LOT 13a : un écran d'accueil TIERS choisi par l'enfant (navigateur
+        // « kiosque »…) n'a pas forcément d'icône de lancement : on l'ajoute pour
+        // que le parent le voie et puisse le bloquer depuis la console.
+        SystemPackages(context).thirdPartyHome()?.let { home ->
+            if (home != context.packageName && seen.add(home)) {
+                runCatching {
+                    val info = pm.getApplicationInfo(home, 0)
+                    rows += AppRow(
+                        packageName = home,
+                        appLabel = pm.getApplicationLabel(info).toString(),
+                        category = AppMeta.categoryOf(info),
+                        isSystem = AppMeta.isSystem(info),
+                        installedAt = runCatching { pm.getPackageInfo(home, 0).firstInstallTime }.getOrNull(),
+                    )
+                }
+            }
         }
         return rows
     }
