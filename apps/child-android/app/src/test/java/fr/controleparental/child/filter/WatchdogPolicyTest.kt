@@ -1,0 +1,97 @@
+package fr.controleparental.child.filter
+
+import fr.controleparental.child.filter.WatchdogPolicy.Reactivation
+import fr.controleparental.child.filter.WatchdogPolicy.Resume
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WatchdogPolicyTest {
+
+    private val strict = BypassDetector.Bypass("private_dns", "dns.google")
+
+    private fun resume(
+        suspended: Boolean = true, desired: Boolean = true, bypass: BypassDetector.Bypass? = null,
+        otherVpn: Boolean = false, attempts: Int = 0,
+    ) = WatchdogPolicy.resume(suspended, desired, bypass, otherVpn, attempts)
+
+    // ------------------------------------------------------------- U1 : jamais détrôner un autre VPN
+
+    @Test
+    fun neverResumesSilentlyWhileAnotherVpnIsActive() {
+        // AVANT : la veille appelait VpnService.prepare() (via hasConsent/start) alors
+        // qu'un autre VPN tournait : avec un consentement déjà donné, Android remplace
+        // l'autre VPN sans aucun geste de l'enfant.
+        assertFalse(WatchdogPolicy.canResumeSilently(true, true, null, otherVpn = true, attempts = 0))
+        assertEquals(Resume.ASK_CHILD_OTHER_VPN, resume(otherVpn = true))
+        assertEquals("même si le DNS privé est encore réglé", Resume.ASK_CHILD_OTHER_VPN, resume(otherVpn = true, bypass = strict))
+        assertTrue(WatchdogPolicy.canResumeSilently(true, true, null, otherVpn = false, attempts = 0))
+    }
+
+    @Test
+    fun resumeRules() {
+        assertEquals(Resume.NONE, resume(suspended = false))
+        assertEquals("filtrage plus voulu : on oublie la suspension", Resume.CLEAR, resume(desired = false))
+        assertEquals("DNS privé toujours strict : on reste suspendu", Resume.NONE, resume(bypass = strict))
+        assertEquals(Resume.TRY_SILENT, resume(attempts = 0))
+        assertEquals(Resume.TRY_SILENT, resume(attempts = 1))
+        assertEquals("deux essais sans succès : on demande à l'enfant", Resume.ASK_CHILD, resume(attempts = 2))
+    }
+
+    // ------------------------------------------------------------- U2 : compteur remis à zéro
+
+    @Test
+    fun eachPrivateDnsEpisodeGetsItsOwnSilentAttempts() {
+        // AVANT : le compteur n'était jamais remis à zéro ; dès le 3e épisode « DNS
+        // privé », l'enfant recevait « Réactiver » au lieu d'une reprise automatique.
+        val attempts = ResumeAttempts()
+        repeat(5) { episode ->
+            assertEquals("épisode ${episode + 1}", Resume.TRY_SILENT, resume(attempts = attempts.count))
+            attempts.recordAttempt()
+            // Le tunnel est reparti : nouvel épisode, nouveaux essais.
+            attempts.onTunnelRunning()
+        }
+        attempts.recordAttempt(); attempts.recordAttempt()
+        assertEquals(Resume.ASK_CHILD, resume(attempts = attempts.count))
+    }
+
+    // ------------------------------------------------------------- U4(3) : demande de réactivation
+
+    private fun reactivation(
+        requestedAt: String? = "2026-12-01T10:00:00+00:00", lastHandled: String? = null, ackPending: String? = null,
+        running: Boolean = false, paused: Boolean = false, canAlert: Boolean = true,
+    ) = WatchdogPolicy.reactivation(requestedAt, lastHandled, ackPending, running, paused, canAlert)
+
+    @Test
+    fun reactivationIsShownOnlyWhenItCanBeSeen() {
+        assertEquals(Reactivation.SHOW, reactivation())
+        assertEquals(Reactivation.NONE, reactivation(requestedAt = null))
+        assertEquals("déjà montrée", Reactivation.NONE, reactivation(lastHandled = "2026-12-01T10:00:00+00:00"))
+        assertEquals("accusé perdu : on le renvoie seul", Reactivation.RETRY_ACK,
+            reactivation(ackPending = "2026-12-01T10:00:00+00:00", lastHandled = "2026-12-01T10:00:00+00:00"))
+        assertEquals("tunnel reparti", Reactivation.NONE, reactivation(running = true))
+        assertEquals("filtrage en pause", Reactivation.NONE, reactivation(paused = true))
+        assertEquals("notifications coupées : rien ne peut s'afficher, pas d'accusé", Reactivation.CANNOT_ALERT, reactivation(canAlert = false))
+    }
+
+    // ------------------------------------------------------------- U9 : plafond des demandes d'accès
+
+    @Test
+    fun pendingRequestCapMirrorsTheServer() {
+        assertEquals(20, BrowseRequestPolicy.MAX_PENDING)
+        assertFalse(BrowseRequestPolicy.capReached(mapOf("a.fr" to "pending", "b.fr" to "approved")))
+        assertTrue(BrowseRequestPolicy.capReached((1..20).associate { "s$it.fr" to "pending" }))
+        assertFalse(BrowseRequestPolicy.capReached((1..20).associate { "s$it.fr" to "denied" }))
+    }
+
+    @Test
+    fun serverRefusalsAreToldApartFromNetworkFailures() {
+        // AVANT : tout refus du serveur s'affichait comme une panne réseau (« réessaie »).
+        assertEquals(BrowseRequestPolicy.Result.FORBIDDEN, BrowseRequestPolicy.resultOf("http_403"))
+        assertEquals(BrowseRequestPolicy.Result.TOO_MANY, BrowseRequestPolicy.resultOf("http_429"))
+        assertEquals(BrowseRequestPolicy.Result.REJECTED, BrowseRequestPolicy.resultOf("http_400"))
+        assertEquals(BrowseRequestPolicy.Result.NETWORK, BrowseRequestPolicy.resultOf("http_500"))
+        assertEquals(BrowseRequestPolicy.Result.NETWORK, BrowseRequestPolicy.resultOf("network"))
+    }
+}

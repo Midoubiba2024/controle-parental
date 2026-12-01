@@ -23,6 +23,7 @@ import fr.controleparental.child.data.AppInventoryCollector
 import fr.controleparental.child.data.SupervisionSignal
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.BlockOverlay
+import fr.controleparental.child.filter.FilterWatchdog
 import fr.controleparental.child.enforce.CommandExecutor
 import fr.controleparental.child.enforce.PauseScreenController
 import fr.controleparental.child.enforce.EnforcementManager
@@ -255,6 +256,11 @@ class SupervisionService : Service() {
         }
         if (due.commands) {
             lastCommandsAt = now
+            // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
+            // Lancée EN PREMIER, dans sa PROPRE coroutine : ni retardée par les
+            // commandes ci-dessous, ni bloquante pour ce cycle ou l'écran de pause
+            // (FilterWatchdog borne sa cadence, ne se chevauche pas).
+            scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
             runCatching { executor.processPending() }
             runCatching { executor.processMessages() }  // messages parent (LOT 5)
             val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)

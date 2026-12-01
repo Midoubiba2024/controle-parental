@@ -3,6 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- LOT 13b — Lire les RÉGLAGES du réseau actif (jamais le trafic) : détecter
+         que le « DNS privé » d'Android contourne le filtrage, pour le dire à
+         l'enfant et au parent. Permission normale, sans demande à l'utilisateur. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Type de service de premier plan (Android 14+). dataSync : l'app
@@ -94,6 +98,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- LOT 13b — Écran enfant du filtrage (état, « Réactiver », sites bloqués,
+             demandes d'accès). Ouvert depuis « Mes données » et les notifications. -->
+        <activity
+            android:name=".ui.FilterActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:label="@string/filter_screen_title" />
 
         <!-- Service de supervision : notification persistante (transparence) +
              déclenchement de la collecte d'agrégats. -->
