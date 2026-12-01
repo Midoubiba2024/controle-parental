@@ -3,7 +3,7 @@ import { KeyRound, Mail, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 import { Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import {
-  deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, loadMfaState, recoveryStatus,
+  deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, loadMfaState, reauthenticate, recoveryStatus,
   updateEmail, updatePassword, type MfaState, type RecoveryStatus,
 } from "../../lib/account";
 import {
@@ -12,7 +12,7 @@ import {
 } from "../../lib/accountLogic";
 import { roleLabel } from "../../lib/labels";
 import { ic } from "../icons";
-import { Feedback, PasswordField } from "../auth/AuthParts";
+import { Feedback, PasswordField, TotpField } from "../auth/AuthParts";
 import { MfaSetup, RecoveryCodes } from "../auth/MfaSetup";
 
 /* =============================================================================
@@ -122,14 +122,17 @@ function MfaBlock() {
                   <button type="button" className="ghost" disabled={busy} onClick={regenerate} title={t("views.settings.account.mfa.regenerateHint")}>
                     <KeyRound {...ic} size={18} />{busy ? t("common.busy") : t("views.settings.account.mfa.regenerate")}
                   </button>
-                  <button type="button" className="ghost" onClick={() => { setMode("confirmOff"); setInfo(null); setErr(null); }}>
-                    <ShieldOff {...ic} size={18} />{t("views.settings.account.mfa.disable")}
-                  </button>
+                  {!mfa.required && (
+                    <button type="button" className="ghost" onClick={() => { setMode("confirmOff"); setInfo(null); setErr(null); }}>
+                      <ShieldOff {...ic} size={18} />{t("views.settings.account.mfa.disable")}
+                    </button>
+                  )}
                 </>
               )}
             </div>
           )}
           {on && <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.mfa.regenerateHint")}</p>}
+          {on && mfa?.required && <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.mfa.requiredNote")}</p>}
         </>
       )}
       <Feedback error={err} info={info} />
@@ -204,21 +207,31 @@ function DeleteBlock({ email }: { email: string | null }) {
   const [open, setOpen] = useState(false);
   const [choices, setChoices] = useState<Record<string, DeletionChoice | undefined>>({});
   const [confirm, setConfirm] = useState("");
+  // Nouvelle authentification juste avant la suppression (exigée par le serveur).
+  const [mfa, setMfa] = useState<MfaState | null>(null);
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function start() {
-    setOpen(true); setErr(null); setFamilies(null); setChoices({}); setConfirm("");
-    const r = await deletionPreview();
+    setOpen(true); setErr(null); setFamilies(null); setChoices({}); setConfirm(""); setPassword(""); setCode("");
+    const [r, m] = await Promise.all([deletionPreview(), loadMfaState()]);
     if (r.error || !r.families) { setErr(r.error ?? t("errors.generic")); setOpen(false); return; }
+    setMfa(m);
     setFamilies(r.families);
   }
   const decisions = families ? buildDeletionDecisions(families, choices) : null;
   const typed = !!email && confirm.trim().toLowerCase() === email.toLowerCase();
 
+  const withCode = !!mfa?.enabled && !!mfa.factorId;
+  const reauthReady = withCode ? code.length === 6 : password.length > 0;
+
   async function doDelete() {
-    if (!decisions || !typed) return;
+    if (!decisions || !typed || !email || !reauthReady) return;
     setBusy(true); setErr(null);
+    const reauth = await reauthenticate({ email, password, factorId: withCode ? mfa!.factorId : null, code });
+    if (reauth) { setBusy(false); setErr(reauth); setCode(""); return; }
     const error = await deleteAccount(decisions);
     setBusy(false);
     if (error) setErr(error);
@@ -273,8 +286,13 @@ function DeleteBlock({ email }: { email: string | null }) {
                 onChange={(e) => setConfirm(e.target.value)} />
             </>
           )}
+          <p className="small" style={{ margin: 0 }}>{t("views.settings.account.delete.reauthIntro")}</p>
+          {withCode
+            ? <TotpField id="del-reauth-code" value={code} onChange={setCode} autoFocus={false} />
+            : <PasswordField id="del-reauth-pw" label={t("views.settings.account.delete.reauthPassword")} value={password}
+                onChange={setPassword} autoComplete="current-password" />}
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn-danger solid" disabled={busy || !decisions || !typed} onClick={doDelete}>
+            <button type="button" className="btn-danger solid" disabled={busy || !decisions || !typed || !reauthReady} onClick={doDelete}>
               {busy ? t("views.privacy.deleting") : t("views.settings.account.delete.confirmButton")}
             </button>
             <button type="button" className="ghost" disabled={busy} onClick={() => setOpen(false)}>{t("views.settings.account.delete.cancel")}</button>

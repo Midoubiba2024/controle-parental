@@ -85,6 +85,7 @@ function makeState(opts = {}) {
     user,
     factors: clone(opts.factors ?? []),
     aal: opts.aal ?? "aal1",
+    mfaMode: opts.mfaMode ?? "opt_in",
     tables: { ...clone(TABLES), ...clone(opts.tables ?? {}) },
     rpc: opts.rpc ?? {},
     calls: [],          // { kind, name, body, url }
@@ -211,7 +212,7 @@ async function mockNetwork(context, st) {
 
 /** Réponses par défaut des RPC du LOT 15. */
 const DEFAULT_RPC = {
-  mfa_recovery_status: (_b, st) => ({ mfa_enabled: st.factors.some((f) => f.status === "verified"), codes_remaining: 6, generated_at: new Date().toISOString() }),
+  mfa_recovery_status: (_b, st) => ({ mfa_mode: st.mfaMode ?? "opt_in", mfa_enabled: st.factors.some((f) => f.status === "verified"), codes_remaining: 6, generated_at: new Date().toISOString() }),
   mfa_recovery_generate: () => ({ codes: ["7KQ2M-X9D4F", "AB12C-DE34F", "GH56J-KM78N", "PQ90R-ST12V", "WX34Y-Z5678", "9ABCD-EFGH1", "JKMNP-QRST2", "VWXYZ-34567"] }),
   mfa_recovery_consume: (b, st) => {
     if ((b?.p_code ?? "") !== "7KQ2MX9D4F") return { error: "code_not_found" };
@@ -432,6 +433,30 @@ try {
     await r.context.close();
   });
 
+  await run("F2 — mode « obligatoire »", async () => {
+    const st = makeState({ user: { user_metadata: {} }, mfaMode: "required" });
+    const { context, page } = await open(st);
+    await page.getByText("Pour ce service, la double authentification est obligatoire").waitFor();
+    expect(!(await page.getByRole("button", { name: "Plus tard" }).count()), "aucun « Plus tard » en mode obligatoire");
+    expect(!(await page.locator(".shell").count()), "console non affichée sans facteur");
+    await page.getByRole("button", { name: "Activer maintenant" }).click();
+    await page.getByRole("img", { name: "QR code à scanner avec votre application de codes" }).waitFor();
+    expect(calls(st, "enroll").at(-1)?.body?.issuer === "Supervision", "nom affiché dans l'application de codes (issuer)");
+    await page.getByRole("button", { name: "Annuler" }).click();
+    expect(await page.getByText("Pour ce service, la double authentification est obligatoire").isVisible(), "« Annuler » revient à l'obligation, pas à la console");
+    await shot(page, "F2-obligatoire");
+    await page.getByRole("button", { name: "Se déconnecter" }).click();
+    await page.getByRole("heading", { name: "Console parent" }).waitFor();
+    expect(true, "déconnexion possible");
+    await context.close();
+
+    const st2 = makeState({ factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }], aal: "aal2", mfaMode: "required" });
+    const r = await open(st2, { view: "settings" });
+    await r.page.getByTestId("mfa-block").getByText("Activée", { exact: true }).waitFor();
+    expect(!(await r.page.getByRole("button", { name: "Désactiver…" }).count()), "mode obligatoire : pas de bouton « Désactiver »");
+    await r.context.close();
+  });
+
   await run("G — Réglages › Compte et sécurité", async () => {
     const st = makeState({ factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }], aal: "aal2" });
     const { context, page } = await open(st, { view: "settings" });
@@ -462,11 +487,17 @@ try {
     await del.getByLabel("La confier à parent2@exemple.fr, qui en devient propriétaire").check();
     expect(await confirmBtn.isDisabled(), "suppression bloquée sans confirmation par l'e-mail");
     await del.getByLabel("Saisissez votre adresse e-mail pour confirmer").fill("PARENT@exemple.fr");
+    expect(await confirmBtn.isDisabled(), "suppression bloquée sans nouvelle authentification");
+    const verifiesBefore = calls(st, "verify").length;
+    await del.getByLabel("Code à 6 chiffres").fill(GOOD_TOTP);
     await shot(page, "G-suppression-compte");
     await confirmBtn.click();
     await page.getByRole("heading", { name: "Console parent" }).waitFor();
     const d = calls(st, "delete_my_account")[0]?.body?.p_decisions;
     expect(JSON.stringify(d) === JSON.stringify([{ family_id: FAM, action: "transfer", new_owner: P2 }]), `décision envoyée (${JSON.stringify(d)})`);
+    const order = st.calls.map((c) => c.name);
+    expect(calls(st, "verify").length === verifiesBefore + 1
+      && order.lastIndexOf("verify") < order.indexOf("delete_my_account"), "nouveau code vérifié juste AVANT la suppression");
     expect(!(await page.evaluate((k) => localStorage.getItem(k), STORAGE_KEY)), "session locale effacée");
     await context.close();
   });

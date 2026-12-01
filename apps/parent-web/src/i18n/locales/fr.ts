@@ -206,6 +206,7 @@ const fr = {
       start: "Activer maintenant",
       later: "Plus tard",
       laterHint: "Vous pourrez l’activer à tout moment dans Réglages. Un rappel restera affiché.",
+      requiredIntro: "Pour ce service, la double authentification est obligatoire : activez-la pour ouvrir la console. Elle protège l’accès aux informations de votre enfant : un mot de passe volé ne suffit plus.",
     },
     setup: {
       title: "Activer la double authentification",
@@ -312,6 +313,7 @@ const fr = {
     // LOT 15 — compte, famille, consentements.
     mfaRequired: "Vérification en deux étapes requise : reconnectez-vous et saisissez votre code à 6 chiffres.",
     mfaCodeInvalid: "Code incorrect ou expiré. Vérifiez l’heure de votre téléphone et réessayez avec le code affiché.",
+    mfaNetworkChanged: "Votre connexion a changé de réseau pendant la vérification (Wi-Fi ou données mobiles). Réessayez sans changer de réseau.",
     mfaNotEnabled: "La double authentification n’est pas activée sur ce compte.",
     reauthNeeded: "Par sécurité, déconnectez-vous, reconnectez-vous, puis recommencez.",
     adultAccountRequired: "Cette action est réservée au compte d’un adulte.",
@@ -1018,6 +1020,7 @@ const fr = {
           codesNone: "Vous n’avez aucun code de secours : si vous perdez votre téléphone, vous resterez bloqué. Créez-en maintenant.",
           regenerate: "Créer de nouveaux codes de secours",
           regenerateHint: "Les anciens codes ne fonctionneront plus.",
+          requiredNote: "La double authentification est obligatoire pour tous les adultes de ce service : elle ne peut pas être désactivée.",
         },
         password: {
           title: "Changer de mot de passe",
@@ -1042,6 +1045,8 @@ const fr = {
           transferTo: "La confier à {who}, qui en devient propriétaire",
           deleteFamily: "La supprimer avec toutes ses données",
           confirmPrompt: "Pour confirmer, saisissez votre adresse e-mail <b>{email}</b>.",
+          reauthIntro: "Par sécurité, confirmez votre identité juste avant la suppression.",
+          reauthPassword: "Mot de passe actuel",
           confirmLabel: "Saisissez votre adresse e-mail pour confirmer",
           confirmButton: "Supprimer définitivement mon compte",
           cancel: "Annuler",

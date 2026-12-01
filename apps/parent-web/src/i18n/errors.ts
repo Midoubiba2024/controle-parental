@@ -53,6 +53,7 @@ const CODE_KEYS = new Map<string, ErrorKey>(Object.entries({
   insufficient_aal: "errors.mfaRequired",
   mfa_verification_failed: "errors.mfaCodeInvalid",
   mfa_challenge_expired: "errors.mfaCodeInvalid",
+  mfa_ip_address_mismatch: "errors.mfaNetworkChanged",
   mfa_not_enabled: "errors.mfaNotEnabled",
   reauthentication_needed: "errors.reauthNeeded",
   adult_account_required: "errors.adultAccountRequired",

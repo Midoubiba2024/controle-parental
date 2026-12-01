@@ -574,6 +574,25 @@ $$;
 revoke execute on function public.account_deletion_preview() from public, anon;
 grant  execute on function public.account_deletion_preview() to authenticated;
 
+-- Authentification RÉCENTE : vrai si le jeton porte une méthode d'authentification
+-- (claim amr : mot de passe, code à 6 chiffres, lien reçu par e-mail…) datant de
+-- moins de p_seconds. Le rafraîchissement d'un jeton ne la renouvelle pas : une
+-- session volée ou restée ouverte ne suffit pas pour une action irréversible.
+create or replace function app.recent_auth(p_seconds integer default 600)
+returns boolean
+language sql stable set search_path = ''
+as $$
+  select exists (
+    select 1
+    from jsonb_array_elements(case when jsonb_typeof(auth.jwt() -> 'amr') = 'array'
+                                   then auth.jwt() -> 'amr' else '[]'::jsonb end) e
+    where jsonb_typeof(e) = 'object'
+      and (e ->> 'timestamp') ~ '^[0-9]+(\.[0-9]+)?$'
+      and (e ->> 'timestamp')::numeric >= extract(epoch from now()) - p_seconds
+  );
+$$;
+revoke execute on function app.recent_auth(integer) from public, anon, authenticated;
+
 -- Supprime le compte de l'appelant. p_decisions : une décision par famille dont il
 -- est le DERNIER propriétaire :
 --   [ { "family_id": "…", "action": "delete" },
@@ -581,6 +600,9 @@ grant  execute on function public.account_deletion_preview() to authenticated;
 -- Sans décision pour une telle famille : erreur family_decision_required (rien
 -- n'est supprimé). Seul adulte de la famille : seule l'action "delete" est admise.
 -- Dans les familles qui subsistent, le départ est journalisé (member.left).
+-- Exige une authentification de moins de 10 minutes (app.recent_auth) : la console
+-- redemande le mot de passe, ou le code à 6 chiffres si la double authentification
+-- est active, juste avant. Sinon : reauthentication_needed (rien n'est supprimé).
 create or replace function public.delete_my_account(p_decisions jsonb default '[]'::jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -595,6 +617,9 @@ declare
 begin
   if jsonb_typeof(v_dec) <> 'array' or octet_length(v_dec::text) > 16384 then
     raise exception 'invalid_decisions' using errcode = '22023';
+  end if;
+  if not app.recent_auth(600) then
+    raise exception 'reauthentication_needed' using errcode = '42501';
   end if;
 
   for r in

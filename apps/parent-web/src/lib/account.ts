@@ -2,6 +2,7 @@
 // codes de secours (RPC 0045), mot de passe, e-mail, suppression (RPC 0046).
 import { supabase } from "./supabase";
 import { errorMessage, t } from "../i18n";
+import { isTotp } from "./accountLogic";
 import { appBaseUrl, type DeletionDecision, type DeletionFamily } from "./accountLogic";
 
 export interface MfaState {
@@ -13,20 +14,27 @@ export interface MfaState {
   enabled: boolean;
   /** Facteur TOTP vérifié (le premier), s'il y en a un. */
   factorId: string | null;
+  /** Mode du service (app.security_settings) : la double authentification est obligatoire. */
+  required: boolean;
 }
 
 /** État de la double authentification ; null si la lecture a échoué (réseau). */
 export async function loadMfaState(): Promise<MfaState | null> {
   // Toute exception (jeton illisible, réseau) donne null : la console propose alors
   // de réessayer ou de se déconnecter, au lieu de rester bloquée sur « Chargement… ».
-  const [aal, factors] = await Promise.all([
+  const [aal, factors, status] = await Promise.all([
     supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
     supabase.auth.mfa.listFactors(),
-  ]).catch(() => [null, null] as const);
+    // Mode du service : une erreur (migration 0045 absente) vaut « proposée ».
+    recoveryStatus(),
+  ]).catch(() => [null, null, null] as const);
   if (!aal || !factors || aal.error || factors.error) return null;
   const verified = factors.data.totp[0] ?? null;
   const level = aal.data.currentLevel === "aal2" ? "aal2" : "aal1";
-  return { level, enabled: !!verified, factorId: verified?.id ?? null, needsChallenge: !!verified && level !== "aal2" };
+  return {
+    level, enabled: !!verified, factorId: verified?.id ?? null,
+    needsChallenge: !!verified && level !== "aal2", required: status?.mfa_mode === "required",
+  };
 }
 
 /** Vérifie un code à 6 chiffres pour la session courante (passage en aal2). */
@@ -44,7 +52,10 @@ export async function startEnrollment(): Promise<{ data?: Enrollment; error?: st
   for (const f of list.data.all) {
     if (f.factor_type === "totp" && f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
   }
-  const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp" });
+  // issuer : nom affiché par l'application de codes (« Supervision »).
+  const { data, error } = await supabase.auth.mfa.enroll({
+    factorType: "totp", issuer: t("dashboard.brand"), friendlyName: t("dashboard.brandSub"),
+  });
   if (error || !data) return { error: errorMessage(error) };
   return { data: { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret } };
 }
@@ -62,7 +73,7 @@ export async function disableMfa(factorId: string): Promise<string | null> {
   return null;
 }
 
-export interface RecoveryStatus { mfa_enabled: boolean; codes_remaining: number; generated_at: string | null }
+export interface RecoveryStatus { mfa_mode?: "opt_in" | "required"; mfa_enabled: boolean; codes_remaining: number; generated_at: string | null }
 
 export async function recoveryStatus(): Promise<RecoveryStatus | null> {
   const { data, error } = await supabase.rpc("mfa_recovery_status");
@@ -109,6 +120,21 @@ export async function updatePassword(password: string): Promise<string | null> {
 
 export async function updateEmail(email: string): Promise<string | null> {
   const { error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: emailRedirectUrl() });
+  return error ? errorMessage(error) : null;
+}
+
+/**
+ * Confirme l'identité juste avant une action irréversible (suppression du compte :
+ * le serveur exige une authentification de moins de 10 minutes). Avec la double
+ * authentification : un nouveau code à 6 chiffres sur la session courante (elle
+ * reste en aal2, la console ne change pas d'écran). Sinon : le mot de passe.
+ */
+export async function reauthenticate(opts: { email: string; password?: string; factorId?: string | null; code?: string }): Promise<string | null> {
+  if (opts.factorId) {
+    if (!opts.code || !isTotp(opts.code)) return t("errors.mfaCodeInvalid");
+    return verifyTotp(opts.factorId, opts.code);
+  }
+  const { error } = await supabase.auth.signInWithPassword({ email: opts.email, password: opts.password ?? "" });
   return error ? errorMessage(error) : null;
 }
 

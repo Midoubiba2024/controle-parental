@@ -98,6 +98,10 @@ export function App() {
     screen = <ResetPassword mfa={mfa} email={session.user.email ?? null} onMfaDone={reloadMfa} onDone={endRecovery} />;
   } else if (mfa.needsChallenge && mfa.factorId) {
     screen = <MfaChallenge factorId={mfa.factorId} onDone={reloadMfa} />;
+  } else if (mfa.required && !mfa.enabled) {
+    // Mode « obligatoire » (app.security_settings) : le serveur ne renvoie plus rien
+    // tant qu'aucun facteur n'est activé ; inscription imposée, sans « Plus tard ».
+    screen = <MfaOffer required onDone={() => { void markMfaOfferSeen(); void reloadMfa(); }} onLater={() => undefined} />;
   } else if (setupOpen || (offer?.userId === userId && offer.show)) {
     // PAS de condition sur mfa.enabled : dès le code vérifié, le jeton passe en aal2
     // et l'état est relu (enabled = vrai) ; l'écran doit pourtant rester affiché

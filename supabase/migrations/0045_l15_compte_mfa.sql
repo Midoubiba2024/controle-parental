@@ -32,6 +32,12 @@
 -- à la création du compte : un parent non technicien qui perd son téléphone ne doit
 -- pas perdre l'accès à la supervision de son enfant. Dès qu'elle est activée, elle
 -- est en revanche EXIGÉE par le serveur (pas seulement par la console).
+-- INTERRUPTEUR (app.security_settings.mfa_mode) : 'opt_in' (défaut, ci-dessus) ou
+-- 'required' — tout adulte sans facteur vérifié n'a alors plus aucun accès tant
+-- qu'il n'en a pas activé un (la console l'y conduit). À basculer par le
+-- propriétaire de la base une fois les parents équipés (SETUP.md) : c'est la
+-- seule parade au vol d'un mot de passe suivi de l'inscription, par le voleur, de
+-- son propre facteur sur un compte qui n'en avait pas.
 --
 -- ADDITIF, IDEMPOTENT, ré-exécutable. Aucune migration existante modifiée.
 -- =============================================================================
@@ -64,8 +70,31 @@ as $$
 $$;
 revoke execute on function app.has_verified_mfa(uuid) from public, anon, authenticated;
 
+-- Interrupteur global (une ligne). Aucun accès client ; lu par app.mfa_mode().
+create table if not exists app.security_settings (
+  id          smallint primary key default 1 check (id = 1),
+  mfa_mode    text not null default 'opt_in' check (mfa_mode in ('opt_in', 'required')),
+  updated_at  timestamptz not null default now()
+);
+alter table app.security_settings enable row level security;
+revoke all on table app.security_settings from public, anon, authenticated;
+insert into app.security_settings (id) values (1) on conflict (id) do nothing;
+comment on table app.security_settings is
+  'LOT15 : mfa_mode = opt_in (double authentification proposée, exigée une fois activée) ou required (exigée de tout adulte). Bascule : update app.security_settings set mfa_mode = ''required'', updated_at = now();';
+
+create or replace function app.mfa_mode()
+returns text
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce((select s.mfa_mode from app.security_settings s where s.id = 1), 'opt_in');
+$$;
+revoke execute on function app.mfa_mode() from public, anon;
+grant  execute on function app.mfa_mode() to authenticated;
+
 -- Le jeton présenté suffit-il ? Voir l'en-tête. auth.uid() nul (tâche planifiée,
--- action du propriétaire de la base) : sans objet → vrai.
+-- action du propriétaire de la base) : sans objet → vrai. Comptes d'APPAREILS
+-- (session anonyme, compte lié à un appareil, compte enfant historique avec une
+-- appartenance 'child') : jamais concernés, quel que soit le mode.
 create or replace function app.mfa_ok()
 returns boolean
 language sql stable security definer set search_path = ''
@@ -74,7 +103,10 @@ as $$
     when (select auth.uid()) is null then true
     when app.jwt_is_anonymous()      then true
     when app.jwt_aal() = 'aal2'      then true
-    else not app.has_verified_mfa((select auth.uid()))
+    when exists (select 1 from public.devices d where d.auth_user_id = (select auth.uid()))
+      or exists (select 1 from public.memberships m
+                 where m.user_id = (select auth.uid()) and m.role = 'child') then true
+    else not app.has_verified_mfa((select auth.uid())) and app.mfa_mode() = 'opt_in'
   end;
 $$;
 revoke execute on function app.mfa_ok() from public, anon;
@@ -287,7 +319,8 @@ comment on table app.mfa_recovery_codes is
 comment on table app.mfa_recovery_attempts is
   'LOT15 : essais de code de secours (anti force brute). Utilisateur + horodatage + résultat ; purge à 24 h.';
 
--- État, pour la console : double authentification active ? codes restants ?
+-- État, pour la console : mode (opt_in | required), double authentification
+-- active ? codes restants ? Accessible même au niveau aal1 (sans données).
 create or replace function public.mfa_recovery_status()
 returns jsonb
 language plpgsql stable security definer set search_path = ''
@@ -299,6 +332,7 @@ begin
     raise exception 'unauthenticated' using errcode = '28000';
   end if;
   return jsonb_build_object(
+    'mfa_mode',        app.mfa_mode(),
     'mfa_enabled',     app.has_verified_mfa(v_uid),
     'codes_remaining', (select count(*) from app.mfa_recovery_codes c where c.user_id = v_uid),
     'generated_at',    (select min(c.created_at) from app.mfa_recovery_codes c where c.user_id = v_uid));

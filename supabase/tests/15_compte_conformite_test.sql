@@ -13,11 +13,14 @@ set client_min_messages = notice;
 -- on vérifie le vrai parcours.
 drop trigger if exists trg_t_auto_attest on public.children;
 
--- JWT simulé avec niveau d'assurance (aal1 = mot de passe, aal2 = + code TOTP).
-create or replace function t.act3(p_uid uuid, p_anon boolean, p_aal text)
+-- JWT simulé avec niveau d'assurance (aal1 = mot de passe, aal2 = + code TOTP) et
+-- méthode d'authentification (amr) datée de p_auth_age avant maintenant.
+create or replace function t.act3(p_uid uuid, p_anon boolean, p_aal text, p_auth_age interval default interval '0')
 returns void language sql as $$
   select set_config('request.jwt.claims',
-    jsonb_build_object('sub', p_uid, 'role', 'authenticated', 'is_anonymous', p_anon, 'aal', p_aal)::text, false);
+    jsonb_build_object('sub', p_uid, 'role', 'authenticated', 'is_anonymous', p_anon, 'aal', p_aal,
+      'amr', jsonb_build_array(jsonb_build_object('method', 'password',
+               'timestamp', floor(extract(epoch from now() - p_auth_age))::bigint)))::text, false);
 $$;
 -- Erreur attendue, sinon valeur : exécute p_sql et renvoie le message d'erreur (ou 'OK').
 create or replace function t.try(p_sql text)
@@ -243,6 +246,41 @@ select t.ok(not exists (select 1 from auth.mfa_factors where user_id = :'Q1')
 select t.ok(exists (select 1 from public.audit_log where family_id = :'f' and action = 'account.mfa_recovery_used' and actor_id = :'Q1'),
             'B8 utilisation du code de secours journalisée');
 
+-- Interrupteur « obligatoire » : tout adulte sans facteur vérifié perd l'accès.
+select t.ok(app.mfa_mode() = 'opt_in', 'B9 mode par défaut : proposée (opt_in)');
+update app.security_settings set mfa_mode = 'required';
+select t.act3(:'Q1', false, 'aal1'); set role authenticated;
+select t.ok(not app.is_parent_of(:'f') and (select coalesce(sum(n), 0) = 0 from t.visible_rows()),
+            'B9 mode obligatoire : un adulte SANS facteur ne voit plus rien');
+select t.err(format('select public.pairing_start(%L, %L)', :'f', :'lea'), 'mfa_required', 'B9 mode obligatoire : pas de code d''appairage sans facteur');
+select t.ok((public.mfa_recovery_status())->>'mfa_mode' = 'required' and (public.mfa_recovery_status())->>'mfa_enabled' = 'false',
+            'B9 la console peut lire le mode (pour imposer l''inscription)');
+reset role;
+select t.act(:'X1', true); set role authenticated;
+select t.ok(app.current_child_id() = :'hugo'::uuid and (select count(*) from public.location_settings) = 1,
+            'B9 mode obligatoire : l''appareil de l''enfant n''est pas concerné');
+reset role;
+-- Compte enfant HISTORIQUE (non anonyme, appartenance 'child', posée hors client).
+\set LGX 'eeeeeeee-0000-0000-0000-000000000001'
+insert into auth.users (id, email, is_anonymous) values (:'LGX', 'historique@exemple.fr', false);
+alter table public.children disable trigger trg_children_guard_user_id;
+insert into public.children (family_id, display_name, birth_date, user_id)
+values (:'f', 'Historique', (current_date - interval '8 years')::date, :'LGX') returning id as lgx_child \gset
+alter table public.children enable trigger trg_children_guard_user_id;
+insert into public.memberships (family_id, user_id, role) values (:'f', :'LGX', 'child');
+select t.act3(:'LGX', false, 'aal1'); set role authenticated;
+select t.ok(app.mfa_ok() and app.current_child_id() = :'lgx_child'::uuid and (select count(*) > 0 from public.children),
+            'B9 mode obligatoire : un compte enfant historique (appartenance child) n''est pas concerné');
+reset role;
+delete from public.memberships where user_id = :'LGX';
+delete from public.children where id = :'lgx_child';
+insert into auth.mfa_factors (user_id, status) values (:'Q1', 'verified');
+select t.act3(:'Q1', false, 'aal2'); set role authenticated;
+select t.ok(app.is_parent_of(:'f'), 'B9 mode obligatoire : avec un facteur et le code, accès rétabli');
+reset role;
+delete from auth.mfa_factors where user_id = :'Q1';
+update app.security_settings set mfa_mode = 'opt_in';
+
 -- =============================================================================
 -- C — Second parent : invitation, rôles, retrait
 -- =============================================================================
@@ -399,6 +437,17 @@ select t.ok((:'prev'::jsonb -> 'families' -> 0 ->> 'sole_owner')::boolean and no
             and :'prev'::jsonb -> 'families' -> 0 -> 'other_adults' -> 0 ->> 'email' = 'q6@exemple.fr',
             'C8 aperçu : dernier propriétaire, un autre adulte, un enfant');
 select t.err($$select public.delete_my_account()$$, 'family_decision_required', 'C8 dernier propriétaire : décision exigée');
+reset role;
+select t.act3(:'Q5', false, 'aal1', interval '11 minutes'); set role authenticated;
+select t.err(format('select public.delete_my_account(%L)', jsonb_build_array(jsonb_build_object('family_id', :'f5', 'action', 'transfer', 'new_owner', :'Q6'))::text),
+             'reauthentication_needed', 'C8 authentification de plus de 10 minutes : suppression refusée');
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', :'Q5', 'role', 'authenticated', 'aal', 'aal1')::text, false);
+set role authenticated;
+select t.err(format('select public.delete_my_account(%L)', jsonb_build_array(jsonb_build_object('family_id', :'f5', 'action', 'transfer', 'new_owner', :'Q6'))::text),
+             'reauthentication_needed', 'C8 jeton sans méthode d''authentification datée : suppression refusée');
+reset role;
+select t.act3(:'Q5', false, 'aal1'); set role authenticated;
 select t.err(format('select public.delete_my_account(%L)', jsonb_build_array(jsonb_build_object('family_id', :'f5', 'action', 'transfer', 'new_owner', :'Q7'))::text),
              'family_decision_required', 'C8 transfert à un non-membre refusé');
 reset role;
