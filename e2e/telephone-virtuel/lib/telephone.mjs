@@ -279,12 +279,21 @@ export class Telephone {
   async declencherTacheHoraire() {
     await this.avancerHorloge(61);
     const taches = await this.tachesPlanifiees();
-    for (const numero of taches) await this.shell(`cmd jobscheduler run -f ${APPLI} ${numero}`, { tolere: true });
-    return taches;
+    for (const t of taches) {
+      await this.shell(`cmd jobscheduler run -f ${t.espace ? `-n ${t.espace} ` : ""}${APPLI} ${t.numero}`, { tolere: true });
+    }
+    return taches.map((t) => t.numero);
   }
+  /** Tâches WorkManager de l'appli connues du planificateur d'Android (numéro, espace de noms éventuel). */
   async tachesPlanifiees() {
     const brut = await this.shell(`dumpsys jobscheduler ${APPLI}`, { tolere: true });
-    return [...new Set([...brut.matchAll(new RegExp(`JOB #u\\d+a\\d+/(\\d+): \\S+ ${APPLI.replace(/\./g, "\\.")}/androidx\\.work`, "g"))].map((m) => m[1]))];
+    const taches = new Map();
+    for (const ligne of brut.split("\n")) {
+      if (!ligne.includes("JOB ") || !ligne.includes(`${APPLI}/androidx.work`)) continue;
+      const m = /JOB (?:@(\S+?)@)?#u\d+a\d+\/(\d+)/.exec(ligne);
+      if (m) taches.set(`${m[1] ?? ""}/${m[2]}`, { espace: m[1] ?? null, numero: m[2] });
+    }
+    return [...taches.values()];
   }
 
   // --- Réseau, appels, son, redémarrage ---------------------------------------------
