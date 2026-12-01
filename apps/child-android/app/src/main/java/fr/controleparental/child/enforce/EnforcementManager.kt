@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.telephony.TelephonyManager
 import fr.controleparental.child.data.AppMeta
+import fr.controleparental.child.data.CollectionWindows
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.service.Unenrollment
@@ -371,7 +372,7 @@ class EnforcementManager(private val context: Context) {
             UsageClock.Refresh.ROLLOVER -> {
                 // Vrai minuit : compteurs à zéro, état observé en direct conservé,
                 // puis lecture des événements depuis la dernière lecture.
-                val countFrom = UsageClock.countFrom(today, now, store.enrolledAt)
+                val countFrom = CollectionWindows.quotaCountFrom(today, store.enrolledAt, now)
                 tracker.rollover(countFrom)
                 blocked.dropBefore(countFrom)
                 warned.clear()
@@ -396,8 +397,8 @@ class EnforcementManager(private val context: Context) {
      */
     private fun rebuild(now: Long, today: Long, elapsed: Long) {
         val enrolledAt = store.enrolledAt
-        val countFrom = UsageClock.countFrom(today, now, enrolledAt)
-        val from = maxOf(UsageClock.floor(now, enrolledAt), now - BOOTSTRAP_WINDOW_MS)
+        val countFrom = CollectionWindows.quotaCountFrom(today, enrolledAt, now)
+        val from = maxOf(CollectionWindows.quotaFloor(enrolledAt, now), now - BOOTSTRAP_WINDOW_MS)
         if (!bootstrapped && !pauseScreenShown) {
             // Démarrage du processus : une période d'affichage restée ouverte (processus
             // tué) est close à son dernier signe de vie, pas maintenant.

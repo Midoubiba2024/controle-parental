@@ -17,6 +17,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Collecte périodique des AGRÉGATS d'observation (LOT 1) + remontée chiffrée.
  * Exécuté hors du thread UI, avec repli fiable sous Doze (WorkManager).
+ * Vérifie aussi, à chaque passage, que le service de supervision tourne
+ * (SupervisionWatchdog, LOT 13d).
  */
 class MetricsWorker(
     context: Context,
@@ -25,6 +27,10 @@ class MetricsWorker(
 
     override suspend fun doWork(): Result {
         if (!SupervisionStore(applicationContext).isEnrolled) return Result.success()
+        // LOT 13d — service mort ? On tente de le relancer ; à défaut, la surveillance
+        // prévient l'enfant et le parent et relève les commandes en repli (c'est le
+        // « repli WorkManager » annoncé depuis le LOT 2 : docs/06, docs/15).
+        runCatching { SupervisionWatchdog.ensure(applicationContext) }
         // Invariant de transparence (LOT 12b) : aucune collecte sans notification de
         // supervision visible. Rien n'est rattrapé ensuite : la période sans
         // supervision visible est EXCLUE de toute collecte (VisibilityGaps).

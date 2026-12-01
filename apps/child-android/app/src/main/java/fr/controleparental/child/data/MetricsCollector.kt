@@ -31,7 +31,8 @@ class MetricsCollector(private val context: Context) {
         // Jamais rien d'antérieur à l'appairage (LOT 12b, minimisation).
         // … ni des coupures OBSERVÉES de la supervision visible (VisibilityGaps) :
         // elles sont exclues, rien n'est rattrapé ni écrasé à tort.
-        val enrolledAt = store.enrolledAt
+        // … ni d'avant la fin d'une coupure PURGÉE (heure avancée puis remise, LOT 13d).
+        val enrolledAt = store.collectionFloor()
         val gaps = store.excludedGaps()
         val usage = UsageStatsCollector(context).collect(daysBack = 3, notBefore = enrolledAt, gaps = gaps)
         val ids = BatchRows.base(e.familyId, e.childId, e.deviceId)
@@ -116,17 +117,25 @@ class MetricsCollector(private val context: Context) {
                     put("is_charging", status.isCharging ?: JSONObject.NULL)
                     put("storage_total_bytes", status.storageTotalBytes ?: JSONObject.NULL)
                     put("storage_free_bytes", status.storageFreeBytes ?: JSONObject.NULL)
-                    put("perm_usage_access", status.permUsageAccess ?: JSONObject.NULL)
-                    put("perm_overlay", status.permOverlay ?: JSONObject.NULL)
-                    put("perm_notifications", status.permNotifications ?: JSONObject.NULL)
-                    put("perm_location", status.permLocation ?: JSONObject.NULL)
+                    // Protections + état de la supervision (LOT 13d).
+                    StatusRows.putProtections(this, status.protections())
                     put("captured_at", iso(capturedAt))
                 },
             )
-            when (val res = client.upsert(
+            var res = client.upsert(
                 "device_status", statusArr,
                 onConflict = "device_id,captured_at", ignoreDuplicates = true,
-            )) {
+            )
+            // Serveur sans la migration 0034 (colonne inconnue, `http_400:PGRST204`
+            // seulement) : même relevé sans les nouvelles colonnes.
+            if (res is SupabaseClient.Result.Error && StatusRows.shouldRetryWithoutLot13dColumns(res.code)) {
+                res = client.upsert(
+                    "device_status",
+                    JSONArray().put(StatusRows.withoutLot13dColumns(statusArr.getJSONObject(0))),
+                    onConflict = "device_id,captured_at", ignoreDuplicates = true,
+                )
+            }
+            when (res) {
                 is SupabaseClient.Result.Error -> errors += "status:${res.code}"
                 else -> { statusOk = true; store.pendingStatusCapturedAt = 0L }
             }

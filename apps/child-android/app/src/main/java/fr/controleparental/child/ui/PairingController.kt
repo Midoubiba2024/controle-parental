@@ -3,6 +3,7 @@ package fr.controleparental.child.ui
 import android.content.Context
 import fr.controleparental.child.data.PairingClient
 import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,13 @@ object PairingController {
                     // été quitté pendant l'appel (au mieux : un démarrage en arrière-
                     // plan peut être refusé ; MainActivity le relance à l'ouverture,
                     // et rien n'est collecté d'ici là — SupervisionService.foregroundActive).
-                    SupervisionService.start(app)
+                    // Origine RÉELLE (tour 3, T6) : « app » seulement si l'app est à
+                    // l'écran à cet instant, sinon l'accès à la position serait déclaré
+                    // effectif à tort sous Android 11 à 13.
+                    SupervisionService.start(
+                        app,
+                        if (SupervisionService.appOnScreen(app)) FgsPolicy.Origin.APP else FgsPolicy.Origin.SYSTEM_RESTART,
+                    )
                     State(errorSeq = previous.errorSeq)
                 }
                 is PairingClient.Result.Error -> State(errorCode = r.code, errorSeq = previous.errorSeq + 1)

@@ -34,7 +34,9 @@ export function OverviewView({ obs, child, onNavigate }: {
   // comparaison trompeuse).
   const yesterday = shiftDay(anchorDay, -1);
   const hasYesterday = usage.some((u) => u.day === yesterday);
-  const lastReading = status.reduce((max, s) => Math.max(max, new Date(s.captured_at).getTime() || 0), 0);
+  // Une ligne réduite (signal de transparence, LOT 13d) n'est pas un relevé.
+  const lastReading = status.filter((s) => !s.reduced)
+    .reduce((max, s) => Math.max(max, new Date(s.captured_at).getTime() || 0), 0);
   const recent = lastReading > 0 && Date.now() - lastReading < 24 * 3_600_000;
   const diffMs = hasYesterday && recent ? todayMs - totalForDay(usage, yesterday) : null;
 

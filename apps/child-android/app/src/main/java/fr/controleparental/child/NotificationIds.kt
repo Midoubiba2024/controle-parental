@@ -1,0 +1,50 @@
+package fr.controleparental.child
+
+/**
+ * REGISTRE UNIQUE des identifiants de notification de l'app (LOT 13d, revue S17.5).
+ *
+ * Deux notifications de même identifiant se REMPLACENT sans bruit : un « site
+ * bloqué » effaçait ainsi « Tes parents ont verrouillé l'écran ». Or l'invariant
+ * « aucune restriction active sans signal visible pour l'enfant » repose sur ces
+ * notifications. Tout nouvel identifiant se déclare ICI ; les constantes locales
+ * des fichiers (NOTIF_ID, ID_STATUS…) n'en sont que des alias.
+ * NotificationIdsTest vérifie : valeurs distinctes, aucune dans la plage des
+ * messages du parent, et aucun `notify(` / `startForeground(` qui contourne ce
+ * registre.
+ *
+ * Pur (sans Android).
+ */
+object NotificationIds {
+    // --- Notifications permanentes (services au premier plan) : 1000-1999 -------
+    /** Supervision en cours (SupervisionService). */
+    const val SUPERVISION = 1001
+    /** Filtrage du web : état (LocalDnsVpnService / FilterNotifications, LOT 13b). */
+    const val FILTER_STATUS = 1002
+    /** « La supervision est arrêtée » (SupervisionWatchdog, LOT 13d). */
+    const val SUPERVISION_STOPPED = 1003
+
+    // --- Notifications ponctuelles : 2000-2999 ---------------------------------
+    /** Commande `message` du parent (CommandExecutor). */
+    const val PARENT_MESSAGE_COMMAND = 2002
+    /** Filtrage coupé : « Réactiver » (FilterNotifications, LOT 13b). */
+    const val FILTER_ALERT = 2003
+    /** Sites bloqués (FilterNotifications, LOT 13b). */
+    const val FILTER_BLOCKED = 2004
+    /** « Tes parents font sonner ton téléphone » (RingController, LOT 13d). */
+    const val RING = 2005
+    /** « Tes parents ont verrouillé l'écran » (CommandExecutor, LOT 13d). */
+    const val SCREEN_LOCKED = 2006
+    /** Fin de supervision (Unenrollment). */
+    const val UNENROLLED = 2010
+    /** Administrateur de l'appareil retiré (AdminReceiver). */
+    const val DEVICE_ADMIN_REMOVED = 2011
+    /** SOS sans accès à la position (LocationCoordinator). */
+    const val SOS_NOTICE = 2020
+    /** Avertissement avant une pause, « encore 5 / 1 minute(s) » (PauseScreenController, LOT 13a). */
+    const val PAUSE_WARNING = 2101
+
+    // --- Messages du parent sondés (onglet Messages) : plage réservée -----------
+    /** Premier identifiant de la plage ; un message = PARENT_MESSAGES_FIRST + (hash % COUNT). */
+    const val PARENT_MESSAGES_FIRST = 3000
+    const val PARENT_MESSAGES_COUNT = 1000
+}

@@ -95,14 +95,25 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_INVISIBLE_FROM, now)
             .remove(KEY_VIS_TOKEN)
             .remove(KEY_VIS_BOOT)
+            .remove(KEY_VIS_CHECK_AT)
+            .remove(KEY_VIS_CHECK_ELAPSED)
             .remove(KEY_INVISIBLE_GAPS)
             .remove(KEY_PURGED_THROUGH)
+            .remove(KEY_CALLS_FLOOR_AT)
+            .remove(KEY_INVISIBLE_HIGH)
+            .remove(KEY_SUPERVISION_STOP)
+            .remove(KEY_SUPERVISION_REPORTED)
+            .remove(KEY_SUPERVISION_REPORTED_AT)
             .remove(KEY_SOS_PREV_ID)
             .remove(KEY_SOS_PREV_BOOT)
             .remove(KEY_SOS_PREV_ELAPSED)
+            .remove(KEY_SOS_PREV_WALL)
+            .remove(KEY_SOS_PREV_CONSUMED)
             .remove(KEY_SOS_LOCAL_ID)
             .remove(KEY_SOS_LOCAL_BOOT)
             .remove(KEY_SOS_LOCAL_ELAPSED)
+            .remove(KEY_SOS_LOCAL_WALL)
+            .remove(KEY_SOS_LOCAL_CONSUMED)
             .remove(KEY_PENDING_ACCESS)
             .remove(KEY_PENDING_REFRESH)
             .remove(KEY_PENDING_EXPIRES_AT)
@@ -189,10 +200,16 @@ class SupervisionStore(context: Context) {
      * toutes les restrictions, notification visible, arrêt du service — quel que
      * soit l'appelant (worker, VPN, boucle, écran). Plus aucune requête ne part
      * ensuite : tous les clients s'arrêtent sur « non enrôlé ».
+     *
+     * Le motif est écrit DEUX fois : pour l'écran d'appairage (effacé quand l'enfant
+     * a lu le message) et pour le démontage ([teardownReason], effacé seulement à la
+     * fin du démontage) — la reprise d'un démontage interrompu sait ainsi s'il faut
+     * rendre le statut de propriétaire de l'appareil ([UnenrollReason.DEVICE_REMOVED]).
      */
     fun unenroll(reason: UnenrollReason) {
         prefs.edit().clear()
             .putString(KEY_UNENROLL_REASON, reason.name)
+            .putString(KEY_TEARDOWN_REASON, reason.name)
             .putBoolean(KEY_TEARDOWN_PENDING, true)
             .commit()
         _current.value = null
@@ -213,6 +230,19 @@ class SupervisionStore(context: Context) {
     var teardownPending: Boolean
         get() = prefs.getBoolean(KEY_TEARDOWN_PENDING, false)
         set(value) { prefs.edit().putBoolean(KEY_TEARDOWN_PENDING, value).commit() }
+
+    /**
+     * Motif du démontage en attente, persisté avec lui (null = aucun, ou démontage
+     * d'avant le LOT 13d). Non effacé par [acknowledgeUnenrolled].
+     */
+    val teardownReason: UnenrollReason?
+        get() = prefs.getString(KEY_TEARDOWN_REASON, null)
+            ?.let { runCatching { UnenrollReason.valueOf(it) }.getOrNull() }
+
+    /** Démontage terminé : drapeau et motif effacés ensemble. */
+    fun finishTeardown() {
+        prefs.edit().putBoolean(KEY_TEARDOWN_PENDING, false).remove(KEY_TEARDOWN_REASON).commit()
+    }
 
     fun load(): Enrollment? {
         if (!isEnrolled) return null
@@ -243,20 +273,37 @@ class SupervisionStore(context: Context) {
         boot = prefs.getInt(KEY_VIS_BOOT, -1),
         gaps = VisibilityGaps.gapsFromJson(prefs.getString(KEY_INVISIBLE_GAPS, null)),
         purgedThrough = prefs.getLong(KEY_PURGED_THROUGH, 0L),
+        invisibleHigh = prefs.getLong(KEY_INVISIBLE_HIGH, 0L),
+        lastCheckAt = prefs.getLong(KEY_VIS_CHECK_AT, 0L),
+        lastCheckElapsed = prefs.getLong(KEY_VIS_CHECK_ELAPSED, 0L),
+        callsFloorAt = prefs.getLong(KEY_CALLS_FLOOR_AT, 0L),
     )
 
     /**
      * Constat de visibilité de la supervision (boucle du service, MetricsWorker) :
      * enregistre les coupures OBSERVÉES (VisibilityGaps) — jamais déduites d'un
-     * écart d'heure murale (veille du processeur ≠ coupure).
+     * écart d'heure murale (veille du processeur ≠ coupure). [nowElapsed] (temps
+     * écoulé depuis le démarrage, lu avec [now]) mesure un changement d'heure
+     * pendant une coupure non observée (processus tué, LOT 13d S10).
      */
-    fun observeSupervision(visible: Boolean, now: Long = System.currentTimeMillis()) {
+    fun observeSupervision(
+        visible: Boolean,
+        now: Long = System.currentTimeMillis(),
+        nowElapsed: Long = BootClock.elapsedMs(),
+    ) {
         if (!isEnrolled) return
         val step = VisibilityGaps.observe(
-            visibilityState(), visible, now, PROCESS_TOKEN, BootClock.bootCount(appContext),
+            visibilityState(), visible, now, nowElapsed, PROCESS_TOKEN, BootClock.bootCount(appContext),
         )
         if (!step.persist) return
-        val st = step.state
+        var st = step.state
+        // T2 — nouveau processus : un appel daté dans le futur (ou, recul prouvé, tout
+        // appel déjà au journal) n'est plus relu. Lecture seule de la plus grande date,
+        // une fois par processus, si la fonction et la permission sont actives.
+        if (step.callLogCheckNeeded) {
+            val maxDate = runCatching { CallLogCollector(appContext).maxCallDate() }.getOrNull()
+            st = VisibilityGaps.withCallLogFloor(st, maxDate, now, force = step.callLogFloorNeeded)
+        }
         prefs.edit()
             .putLong(KEY_LAST_VISIBLE_AT, st.lastVisibleAt)
             .putLong(KEY_INVISIBLE_FROM, st.invisibleFrom)
@@ -264,32 +311,77 @@ class SupervisionStore(context: Context) {
             .putInt(KEY_VIS_BOOT, st.boot)
             .putString(KEY_INVISIBLE_GAPS, VisibilityGaps.gapsToJson(st.gaps))
             .putLong(KEY_PURGED_THROUGH, st.purgedThrough)
+            .putLong(KEY_INVISIBLE_HIGH, st.invisibleHigh)
+            .putLong(KEY_VIS_CHECK_AT, st.lastCheckAt)
+            .putLong(KEY_VIS_CHECK_ELAPSED, st.lastCheckElapsed)
+            .putLong(KEY_CALLS_FLOOR_AT, st.callsFloorAt)
             .apply()
     }
 
-    /** Borne basse de lecture des appels : appairage ET coupures purgées (V4). */
+    /** Borne basse de lecture des appels : appairage, coupures purgées (V4), plancher propre aux appels (T2). */
     fun callsFloor(): Long = VisibilityGaps.callsFloor(enrolledAt, visibilityState())
+
+    /** Borne basse de TOUTE collecte (usage compris) : appairage ET coupures purgées (LOT 13d). */
+    fun collectionFloor(): Long = VisibilityGaps.collectionFloor(enrolledAt, visibilityState())
+
+    /**
+     * LOT 13d — pourquoi le service de supervision ne tourne pas (FgsPolicy.State.wire),
+     * null = il tourne (ou n'a jamais été arrêté). Écrit par le service et sa
+     * surveillance ; lu pour la notification « supervision arrêtée » et le
+     * signalement au parent.
+     */
+    var supervisionStopState: String?
+        get() = prefs.getString(KEY_SUPERVISION_STOP, null)
+        set(v) {
+            if (v == prefs.getString(KEY_SUPERVISION_STOP, null)) return
+            prefs.edit().apply { if (v == null) remove(KEY_SUPERVISION_STOP) else putString(KEY_SUPERVISION_STOP, v) }.commit()
+        }
+
+    /** Dernier état de supervision signalé au parent, et quand (rappels espacés). */
+    val supervisionReportedState: String? get() = prefs.getString(KEY_SUPERVISION_REPORTED, null)
+    val supervisionReportedAt: Long get() = prefs.getLong(KEY_SUPERVISION_REPORTED_AT, 0L)
+
+    fun markSupervisionReported(state: String, at: Long = System.currentTimeMillis()) {
+        prefs.edit().putString(KEY_SUPERVISION_REPORTED, state).putLong(KEY_SUPERVISION_REPORTED_AT, at).apply()
+    }
 
     /** Intervalles à EXCLURE de la collecte (coupures closes + coupure en cours). */
     fun excludedGaps(now: Long = System.currentTimeMillis()): List<VisibilityGaps.Gap> =
         VisibilityGaps.excluded(visibilityState(), now)
 
-    /** SOS déclenché SUR CET APPAREIL (T1) : seul lui peut être diffusé en direct. */
-    data class LocalSos(val id: String, val boot: Int, val startedElapsedMs: Long)
+    /**
+     * SOS déclenché SUR CET APPAREIL (T1) : seul lui peut être diffusé en direct.
+     * [startedWallMs] et [consumedMs] (LOT 13d) servent à REPRENDRE la diffusion
+     * après un redémarrage, pour le temps restant seulement (SosWindow.resumeAfterReboot).
+     */
+    data class LocalSos(
+        val id: String,
+        val boot: Int,
+        val startedElapsedMs: Long,
+        /** Heure murale du déclenchement (0 = SOS d'avant le LOT 13d : pas de reprise). */
+        val startedWallMs: Long = 0L,
+        /** Temps de la fenêtre déjà consommé, mis à jour pendant la diffusion. */
+        val consumedMs: Long = 0L,
+    )
 
     /** SOS local PRÉCÉDENT : relais si un nouveau SOS n'a jamais été créé côté serveur (V2). */
     var localSosPrevious: LocalSos?
         get() {
             val id = prefs.getString(KEY_SOS_PREV_ID, null) ?: return null
-            return LocalSos(id, prefs.getInt(KEY_SOS_PREV_BOOT, -1), prefs.getLong(KEY_SOS_PREV_ELAPSED, 0L))
+            return LocalSos(
+                id, prefs.getInt(KEY_SOS_PREV_BOOT, -1), prefs.getLong(KEY_SOS_PREV_ELAPSED, 0L),
+                prefs.getLong(KEY_SOS_PREV_WALL, 0L), prefs.getLong(KEY_SOS_PREV_CONSUMED, 0L),
+            )
         }
         set(v) {
             val e = prefs.edit()
             if (v == null) {
                 e.remove(KEY_SOS_PREV_ID).remove(KEY_SOS_PREV_BOOT).remove(KEY_SOS_PREV_ELAPSED)
+                    .remove(KEY_SOS_PREV_WALL).remove(KEY_SOS_PREV_CONSUMED)
             } else {
                 e.putString(KEY_SOS_PREV_ID, v.id).putInt(KEY_SOS_PREV_BOOT, v.boot)
                     .putLong(KEY_SOS_PREV_ELAPSED, v.startedElapsedMs)
+                    .putLong(KEY_SOS_PREV_WALL, v.startedWallMs).putLong(KEY_SOS_PREV_CONSUMED, v.consumedMs)
             }
             e.commit()
         }
@@ -297,15 +389,20 @@ class SupervisionStore(context: Context) {
     var localSos: LocalSos?
         get() {
             val id = prefs.getString(KEY_SOS_LOCAL_ID, null) ?: return null
-            return LocalSos(id, prefs.getInt(KEY_SOS_LOCAL_BOOT, -1), prefs.getLong(KEY_SOS_LOCAL_ELAPSED, 0L))
+            return LocalSos(
+                id, prefs.getInt(KEY_SOS_LOCAL_BOOT, -1), prefs.getLong(KEY_SOS_LOCAL_ELAPSED, 0L),
+                prefs.getLong(KEY_SOS_LOCAL_WALL, 0L), prefs.getLong(KEY_SOS_LOCAL_CONSUMED, 0L),
+            )
         }
         set(v) {
             val e = prefs.edit()
             if (v == null) {
                 e.remove(KEY_SOS_LOCAL_ID).remove(KEY_SOS_LOCAL_BOOT).remove(KEY_SOS_LOCAL_ELAPSED)
+                    .remove(KEY_SOS_LOCAL_WALL).remove(KEY_SOS_LOCAL_CONSUMED)
             } else {
                 e.putString(KEY_SOS_LOCAL_ID, v.id).putInt(KEY_SOS_LOCAL_BOOT, v.boot)
                     .putLong(KEY_SOS_LOCAL_ELAPSED, v.startedElapsedMs)
+                    .putLong(KEY_SOS_LOCAL_WALL, v.startedWallMs).putLong(KEY_SOS_LOCAL_CONSUMED, v.consumedMs)
             }
             e.commit()
         }
@@ -352,8 +449,16 @@ class SupervisionStore(context: Context) {
         get() = prefs.getString(KEY_LOC_SETTINGS, null)
         set(value) { prefs.edit().putString(KEY_LOC_SETTINGS, value).apply() }
 
-    /** Pourquoi l'appareil a été désenrôlé (message affiché à l'écran d'appairage). */
-    enum class UnenrollReason { SESSION_LOST, DEVICE_REVOKED }
+    /**
+     * Pourquoi l'appareil a été désenrôlé (message affiché à l'écran d'appairage).
+     *  - [SESSION_LOST] : session de l'appareil perdue (§4) ;
+     *  - [DEVICE_REVOKED] : appareil invisible ou révoqué (lecture `devices`, repli
+     *    LOT 12) — statut de propriétaire de l'appareil CONSERVÉ ;
+     *  - [DEVICE_REMOVED] : retrait CONFIRMÉ par le serveur (RPC
+     *    `device_supervision_state`, LOT 13d) — statut de propriétaire de
+     *    l'appareil et administrateur RENDUS.
+     */
+    enum class UnenrollReason { SESSION_LOST, DEVICE_REVOKED, DEVICE_REMOVED }
 
     /** Identifiants de l'enrôlement courant (lecture en mémoire, sans déchiffrement). */
     data class Ids(val deviceId: String, val childId: String)
@@ -395,8 +500,19 @@ class SupervisionStore(context: Context) {
         private const val KEY_INVISIBLE_FROM = "supervision_invisible_from"
         private const val KEY_VIS_TOKEN = "supervision_process_token"
         private const val KEY_VIS_BOOT = "supervision_boot"
+        private const val KEY_VIS_CHECK_AT = "supervision_last_check_at"
+        private const val KEY_VIS_CHECK_ELAPSED = "supervision_last_check_elapsed"
         private const val KEY_INVISIBLE_GAPS = "supervision_invisible_gaps"
         private const val KEY_PURGED_THROUGH = "supervision_gaps_purged_through"
+        private const val KEY_CALLS_FLOOR_AT = "supervision_calls_floor_at"
+        private const val KEY_INVISIBLE_HIGH = "supervision_invisible_high"
+        private const val KEY_SUPERVISION_STOP = "supervision_stop_state"
+        private const val KEY_SUPERVISION_REPORTED = "supervision_reported_state"
+        private const val KEY_SUPERVISION_REPORTED_AT = "supervision_reported_at"
+        private const val KEY_SOS_PREV_WALL = "sos_prev_started_wall"
+        private const val KEY_SOS_PREV_CONSUMED = "sos_prev_consumed"
+        private const val KEY_SOS_LOCAL_WALL = "sos_local_started_wall"
+        private const val KEY_SOS_LOCAL_CONSUMED = "sos_local_consumed"
         private const val KEY_SOS_PREV_ID = "sos_prev_id"
         private const val KEY_SOS_PREV_BOOT = "sos_prev_boot"
         private const val KEY_SOS_PREV_ELAPSED = "sos_prev_started_elapsed"
@@ -414,5 +530,6 @@ class SupervisionStore(context: Context) {
         private const val KEY_PAIRING_BLOCKED_UNTIL = "pairing_blocked_until"
         private const val KEY_UNENROLL_REASON = "unenroll_reason"
         private const val KEY_TEARDOWN_PENDING = "unenroll_teardown_pending"
+        private const val KEY_TEARDOWN_REASON = "unenroll_teardown_reason"
     }
 }

@@ -9,18 +9,18 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- Type de service de premier plan (Android 14+). dataSync : l'app
-         synchronise des AGRÉGATS d'usage ; sert aussi d'indicateur permanent. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- LOT 3 — Localisation : service de premier plan de type `location`
          (Android 14+) + permissions de position fine/approchée. La notification
          de supervision persistante (K1) rend ce suivi TOUJOURS visible : aucune
          géolocalisation occulte (docs/02-CONFORMITE.md). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <!-- LOT 4 — Filtrage réseau : VpnService LOCAL (sinkhole DNS). Le service de
-         premier plan est de type `specialUse` (il n'y a pas de type `vpn` dédié) ;
-         justification = filtrage de contenu par contrôle parental, trafic LOCAL,
-         AUCUN MITM. Voir docs/09-LOT4-FILTRAGE.md (déclaration Play). -->
+    <!-- Type `specialUse` (Android 14+), pour DEUX services :
+         * LOT 13d — service de supervision : supervision parentale continue et
+           VISIBLE. `specialUse` peut être démarré au redémarrage sous Android 15 et
+           n'a pas de limite de 6 h par 24 h, contrairement à l'ancien `dataSync`
+           (docs/15-LOT13-FIABILITE.md) ;
+         * LOT 4 — VpnService LOCAL de filtrage (il n'y a pas de type `vpn` dédié) :
+           trafic LOCAL, AUCUN MITM (docs/09-LOT4-FILTRAGE.md). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -31,6 +31,10 @@
          retirer aussi cette ligne (ou la placer dans un product flavor). -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- LOT 13d — demander à l'utilisateur d'exempter l'app de l'optimisation de
+         batterie (écran système, choix explicite) : sans cela Android 12+ refuse
+         de relancer le service de supervision en arrière-plan s'il a été arrêté. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- LOT 2 — Application des règles en mode Standard : overlay de blocage
          VISIBLE au-dessus de l'app au premier plan (SYSTEM_ALERT_WINDOW).
@@ -38,7 +42,8 @@
          les autres apps). L'overlay informe et propose « demander + de temps » et
          l'appel d'urgence (112) ; il n'emprisonne pas l'enfant. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Faire sonner l'appareil même en silencieux (commande « sonner », V15). -->
+    <!-- Faire sonner l'appareil même en silencieux (commande « sonner », V15) :
+         son sur le flux alarme + vibration, 60 s au plus (LOT 13d). -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Temps d'écran : accès aux statistiques d'usage (permission SPÉCIALE,
@@ -112,7 +117,11 @@
         <service
             android:name=".service.SupervisionService"
             android:exported="false"
-            android:foregroundServiceType="dataSync|location" />
+            android:foregroundServiceType="specialUse|location">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Contrôle parental familial transparent : notification de supervision permanente et visible, application des règles d'accès fixées par le parent (temps d'écran, pause), relève des commandes du parent. Aucune capture d'écran, de micro ni de contenu." />
+        </service>
 
         <!-- LOT 4 — VpnService LOCAL de filtrage DNS (sinkhole). Rôle « core » :
              trafic LOCAL, aucun MITM, aucun proxy distant (docs/09-LOT4-FILTRAGE.md).
@@ -170,6 +179,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- LOT 13d — bouton « Arrêter la sonnerie » de la notification (interne). -->
+        <receiver
+            android:name=".enforce.RingStopReceiver"
+            android:exported="false" />
 
         <!-- LOT 2 — Administrateur d'appareil : verrouillage instantané visible
              (lockNow). En device owner, ajoute la suspension d'apps et le verrou

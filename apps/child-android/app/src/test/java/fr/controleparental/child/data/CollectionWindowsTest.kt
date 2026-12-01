@@ -49,4 +49,19 @@ class CollectionWindowsTest {
         assertEquals(enrolledAt, start)
         assertEquals(4 * 3_600_000L, end - start)
     }
+
+    @Test fun quotaCountStartsAtPairingOrDayStartButNeverVanishesWithALateClock() {
+        // LOT 13d (S7) : début du comptage des QUOTAS du jour, sur l'appareil seulement.
+        val h = 3_600_000L
+        // Appairage aujourd'hui à 14 h : l'usage du matin ne compte pas.
+        assertEquals(d0 + 14 * h, CollectionWindows.quotaCountFrom(dayStart = d0, enrolledAt = d0 + 14 * h, now = d0 + 18 * h))
+        // Appairage les jours précédents (ou enrôlement d'avant le LOT 12b) : tout le jour.
+        assertEquals(d0, CollectionWindows.quotaCountFrom(dayStart = d0, enrolledAt = d0 - 3 * day, now = d0 + 18 * h))
+        assertEquals(d0, CollectionWindows.quotaCountFrom(dayStart = d0, enrolledAt = 0L, now = d0 + 18 * h))
+        // Heure du téléphone reculée AVANT l'appairage : on compte depuis le début du jour
+        // (sinon la fenêtre est vide et aucune limite ne s'applique).
+        assertEquals(d0 - day, CollectionWindows.quotaCountFrom(dayStart = d0 - day, enrolledAt = d0 + 14 * h, now = d0 - day + 9 * h))
+        // Jamais avant le début du jour demandé.
+        assertEquals(d0 - day, CollectionWindows.quotaCountFrom(dayStart = d0 - day, enrolledAt = d0 + 14 * h, now = d0 + 13 * h))
+    }
 }

@@ -207,7 +207,7 @@
     <string name="pairing_error_disabled">L\'appairage n\'est pas encore activé. Préviens ton parent.</string>
     <string name="pairing_error_network_rate_limited">Trop de tentatives depuis ce réseau. Réessaie dans une heure.</string>
     <string name="pairing_session_expired">La connexion de cet appareil a expiré : demande un nouveau code à ton parent.</string>
-    <string name="pairing_device_revoked">Cet appareil a été retiré par ton parent. Pour le relier à nouveau, demande un nouveau code.</string>
+    <string name="pairing_device_revoked">Cet appareil a été retiré par ton parent : il n\'est plus supervisé et toutes les restrictions sont levées. Pour le relier à nouveau, demande un nouveau code à ton parent.</string>
     <string name="notifications_off_banner">Active les notifications : elles indiquent que la supervision est en cours.</string>
     <string name="notifications_off_button">Ouvrir les réglages des notifications</string>
     <string name="unenroll_channel">État de l\'appairage</string>
@@ -350,4 +350,52 @@
     <string name="rule_vacation">Un mode vacances est programmé (du %1$s au %2$s).</string>
     <string name="rule_block_new_apps">Les nouvelles applications attendent l\'accord de tes parents.</string>
     <string name="rule_lock_settings">Certains réglages du téléphone sont verrouillés.</string>
+    <!-- LOT 13d — tenue du service, sonnerie, administrateur de l'appareil -->
+    <string name="supervision_stopped_channel">Supervision arrêtée</string>
+    <string name="supervision_stopped_title">La supervision est arrêtée</string>
+    <string name="supervision_stopped_text">Ouvre l\'application pour la reprendre. En attendant, tes limites de temps et d\'applications ne s\'appliquent plus et ton activité n\'est plus partagée. Tes parents sont prévenus : ils peuvent encore t\'envoyer un message.</string>
+    <string name="supervision_stopped_text_can_lock">Ouvre l\'application pour la reprendre. En attendant, tes limites de temps et d\'applications ne s\'appliquent plus et ton activité n\'est plus partagée. Tes parents sont prévenus : ils peuvent encore verrouiller le téléphone ou t\'envoyer un message.</string>
+    <string name="ring_channel">Sonnerie du téléphone</string>
+    <string name="ring_notification_title">Tes parents font sonner ton téléphone</string>
+    <string name="ring_notification_text">Touche pour arrêter la sonnerie. Elle dure jusqu\'à une minute, puis s\'arrête toute seule.</string>
+    <string name="ring_stop_action">Arrêter la sonnerie</string>
+    <string name="protection_channel">Changements de protection</string>
+    <string name="device_admin_disable_warning">Si tu désactives cette autorisation, tes parents ne pourront plus verrouiller l\'écran à distance. Ils seront prévenus.</string>
+    <!-- LOT 13d (T10) — Mode Renforcé : texte des dialogues système « bloqué par
+         l'administrateur » (appli en pause, réglage verrouillé…) à la place de
+         « contact your IT admin ». UN SEUL texte pour tous ces dialogues : il doit
+         rester vrai dans chacun. Court : 200 caractères au plus (au-delà, Android
+         peut le tronquer ; vérifié par SupportMessagePolicyTest). Le long s'affiche
+         dans l'écran système des applis d'administration de l'appareil. -->
+    <string name="admin_support_short">C\'est une règle de tes parents, posée avec Supervision familiale. Ouvre l\'appli Supervision familiale pour voir tes règles.</string>
+    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes et les options pour les développeurs. Les appels d\'urgence (112) restent toujours possibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur console, s\'il est allumé et connecté à Internet.</string>
+    <string name="device_admin_removed_title">Autorisation retirée</string>
+    <string name="device_admin_removed_text">L\'autorisation « administrateur de l\'appareil » a été retirée. Tes parents ne peuvent plus verrouiller l\'écran à distance. Ils sont prévenus.</string>
+    <string name="permission_device_admin_title">Verrouillage de l\'écran à distance</string>
+    <string name="permission_device_admin_explanation">Permet à tes parents de verrouiller l\'écran de ce téléphone (« administrateur de l\'appareil »). Sans cette autorisation, « Verrouiller » affiche seulement l\'écran de pause. Elle ne donne accès à rien d\'autre : ni tes messages, ni tes photos, ni l\'effacement du téléphone.</string>
+    <string name="permission_device_admin_action">Activer le verrouillage</string>
+    <string name="permission_device_admin_system_explanation">Supervision familiale demande seulement le droit de verrouiller l\'écran quand un parent le demande. L\'appel d\'urgence reste toujours possible.</string>
+    <string name="permission_battery_title">Fonctionnement en arrière-plan</string>
+    <string name="permission_battery_explanation">Permet à la supervision de redémarrer toute seule si le téléphone l\'arrête. Sans cette autorisation, il faudra parfois rouvrir l\'application pour la reprendre.</string>
+    <string name="permission_battery_action">Autoriser en arrière-plan</string>
+
+    <!-- LOT 13d, tour 1 de revue — localisation, SOS, autorisations, verrouillage, retrait -->
+    <!-- S5 — SOS repris sans position possible (notification à l'enfant, une fois par épisode). -->
+    <string name="sos_no_position_channel">SOS en cours</string>
+    <string name="sos_no_position_title">Ton SOS est toujours actif</string>
+    <string name="sos_no_position_text">Mais ta position ne peut pas être envoyée : ouvre l\'application pour que tes parents voient où tu es. En cas de danger, appelle le %1$s.</string>
+    <string name="sos_no_position_permission_text">Mais ta position ne peut pas être envoyée : ouvre l\'application et autorise la position pour que tes parents voient où tu es. En cas de danger, appelle le %1$s.</string>
+    <!-- Écran « mes données » — app installée depuis un fichier (Android 13+). -->
+    <string name="restricted_settings_title">Un réglage est grisé ?</string>
+    <string name="restricted_settings_explanation">Cette application a été installée depuis un fichier. Android peut alors bloquer certains réglages (« Paramètre restreint »). Pour les débloquer : essaie d\'abord d\'activer le réglage, puis ouvre les infos de l\'application, touche ⋮ en haut à droite et choisis « Autoriser les paramètres restreints ». Reviens ensuite ici pour l\'activer.</string>
+    <string name="open_app_info">Ouvrir les infos de l\'application</string>
+    <!-- Écran « mes données » — batterie « Restreinte » (Android 9+). -->
+    <string name="permission_battery_restricted_status">Restreinte</string>
+    <string name="permission_battery_restricted_explanation">L\'utilisation de la batterie de cette application est « Restreinte » : la supervision ne peut pas redémarrer toute seule si le téléphone l\'arrête. Ouvre les infos de l\'application, touche « Batterie » et retire la restriction (choisis « Sans restriction » si c\'est proposé).</string>
+    <!-- Verrouillage à distance : notification visible sur l'écran verrouillé, publiée juste avant lockNow(). -->
+    <string name="lock_notification_title">Tes parents ont verrouillé l\'écran</string>
+    <string name="lock_notification_text">Ce n\'est pas une panne : c\'est une demande de tes parents. Tu peux toujours appeler les urgences (112).</string>
+    <!-- Retrait confirmé par le serveur ET statut de propriétaire / administrateur
+         réellement rendu (UnenrollReason.DEVICE_REMOVED). -->
+    <string name="pairing_device_removed_released">Cet appareil a été retiré par ton parent : il n\'est plus supervisé, toutes les restrictions sont levées et tu peux désinstaller l\'application. Pour le relier à nouveau, demande un nouveau code à ton parent. En mode Renforcé, il faudra aussi refaire l\'installation du mode Renforcé.</string>
 </resources>

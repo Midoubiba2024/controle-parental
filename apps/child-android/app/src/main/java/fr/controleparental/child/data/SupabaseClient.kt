@@ -1,6 +1,7 @@
 package fr.controleparental.child.data
 
 import fr.controleparental.child.Config
+import fr.controleparental.child.service.Unenrollment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,6 +23,12 @@ import org.json.JSONObject
  *
  * On ne transmet JAMAIS de contenu : uniquement des métadonnées / agrégats
  * (temps d'écran par app, inventaire, batterie/stockage, métadonnées d'appels).
+ *
+ * Erreurs (contrat LOT 13d, PostgrestErrors) : `http_<statut>`, ou
+ * `http_<statut>:<code>` quand le corps de la réponse porte un champ JSON `code`
+ * (ex. `http_400:PGRST204`) ; `http_0` = réseau ; `refresh_…`, `not_enrolled`,
+ * `session_lost` pour la session. Comparer le préfixe `http_<statut>`, jamais la
+ * chaîne entière sans le suffixe.
  */
 class SupabaseClient(
     private val store: SupervisionStore,
@@ -29,6 +36,31 @@ class SupabaseClient(
     private val http: OkHttpClient = Http.client,
 ) {
     private val jsonType = "application/json".toMediaType()
+
+    /** Réponse HTTP brute : statut (0 = réseau), corps, lignes touchées (PATCH). */
+    private data class Resp(val code: Int, val body: String = "", val affected: Int? = null) {
+        val ok: Boolean get() = code in 200..299
+        /** Code d'erreur du contrat (`http_<statut>[:<code>]`). */
+        fun error(): String = PostgrestErrors.code(code, body)
+    }
+
+    /**
+     * Exécute [req]. Corps d'une réponse 2xx lu seulement si [wantBody] (son échec
+     * de lecture = erreur réseau) ; corps d'une erreur toujours lu, borné et sans
+     * jamais masquer le statut reçu.
+     */
+    private fun execute(req: Request, wantBody: Boolean): Resp = try {
+        http.newCall(req).execute().use { r ->
+            val affected = r.header("Content-Range")?.substringAfterLast('/')?.toIntOrNull()
+            if (r.isSuccessful) {
+                Resp(r.code, if (wantBody) r.body?.string().orEmpty() else "", affected)
+            } else {
+                Resp(r.code, runCatching { r.peekBody(MAX_ERROR_BODY_BYTES).string() }.getOrDefault(""), affected)
+            }
+        }
+    } catch (_: Exception) {
+        Resp(0)
+    }
 
     sealed interface Result {
         data object Ok : Result
@@ -52,22 +84,67 @@ class SupabaseClient(
         }
         // 2 tentatives max : la 2e (après rafraîchissement sur 401) retourne toujours.
         for (attempt in 1..2) {
-            val (code, body) = getRequest(table, query, token)
+            val resp = getRequest(table, query, token)
             when {
-                code == 401 && attempt == 1 -> {
+                resp.code == 401 && attempt == 1 -> {
                     when (val r = refreshAfter(token)) {
                         is Token.Ok -> token = r.value
                         is Token.Error -> return@withContext GetResult.Error("refresh_${r.code}")
                     }
                 }
-                code in 200..299 -> return@withContext GetResult.Ok(body)
-                else -> return@withContext GetResult.Error("http_$code")
+                resp.ok -> return@withContext GetResult.Ok(resp.body)
+                else -> return@withContext GetResult.Error(resp.error())
             }
         }
         GetResult.Error("http_401")
     }
 
-    private fun getRequest(table: String, query: String, accessToken: String): Pair<Int, String> {
+    /**
+     * Appel d'une fonction RPC PostgREST (`POST /rpc/<name>`) sous la session de
+     * l'appareil ; même rafraîchissement de session que [get]. LOT 13d : relève
+     * des commandes (`commands_pull`). Un 403 peut signifier que l'appareil a été
+     * retiré : on le vérifie (§5).
+     */
+    suspend fun rpc(name: String, args: JSONObject): GetResult = rpcCall(name, args, verifyOn403 = true)
+
+    /** [verifyOn403] faux pour la vérification elle-même (pas de récursion). */
+    private suspend fun rpcCall(name: String, args: JSONObject, verifyOn403: Boolean): GetResult = withContext(Dispatchers.IO) {
+        var token = when (val t = accessToken()) {
+            is Token.Ok -> t.value
+            is Token.Error -> return@withContext GetResult.Error(t.code)
+        }
+        for (attempt in 1..2) {
+            val resp = rpcRequest(name, args, token)
+            when {
+                resp.code == 401 && attempt == 1 -> {
+                    when (val r = refreshAfter(token)) {
+                        is Token.Ok -> token = r.value
+                        is Token.Error -> return@withContext GetResult.Error("refresh_${r.code}")
+                    }
+                }
+                resp.ok -> return@withContext GetResult.Ok(resp.body)
+                else -> {
+                    if (resp.code == 403 && verifyOn403) verifyDeviceActive()
+                    return@withContext GetResult.Error(resp.error())
+                }
+            }
+        }
+        GetResult.Error("http_401")
+    }
+
+    private fun rpcRequest(name: String, args: JSONObject, accessToken: String): Resp {
+        val req = Request.Builder()
+            .url(Config.restUrl("rpc/$name"))
+            .addHeader("apikey", Config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer $accessToken")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "application/json")
+            .post(args.toString().toRequestBody(jsonType))
+            .build()
+        return execute(req, wantBody = true)
+    }
+
+    private fun getRequest(table: String, query: String, accessToken: String): Resp {
         val url = Config.restUrl(table) + "?" + query
         val req = Request.Builder()
             .url(url)
@@ -76,11 +153,7 @@ class SupabaseClient(
             .addHeader("Accept", "application/json")
             .get()
             .build()
-        return try {
-            http.newCall(req).execute().use { it.code to (it.body?.string().orEmpty()) }
-        } catch (_: Exception) {
-            0 to ""
-        }
+        return execute(req, wantBody = true)
     }
 
     /**
@@ -104,16 +177,16 @@ class SupabaseClient(
         for (attempt in 1..2) {
             val resp = post(table, rows, onConflict, ignoreDuplicates, token)
             when {
-                resp == 401 && attempt == 1 -> {
+                resp.code == 401 && attempt == 1 -> {
                     when (val r = refreshAfter(token)) {
                         is Token.Ok -> token = r.value
                         is Token.Error -> return@withContext Result.Error("refresh_${r.code}")
                     }
                 }
-                resp in 200..299 -> return@withContext Result.Ok
+                resp.ok -> return@withContext Result.Ok
                 else -> {
-                    if (resp == 403) verifyDeviceActive()
-                    return@withContext Result.Error("http_$resp")
+                    if (resp.code == 403) verifyDeviceActive()
+                    return@withContext Result.Error(resp.error())
                 }
             }
         }
@@ -138,19 +211,19 @@ class SupabaseClient(
         }
         // 2 tentatives max : la 2e (après rafraîchissement sur 401) retourne toujours.
         for (attempt in 1..2) {
-            val (resp, affected) = patchRequest(table, query, patch, token)
+            val resp = patchRequest(table, query, patch, token)
             when {
-                resp == 401 && attempt == 1 -> {
+                resp.code == 401 && attempt == 1 -> {
                     when (val r = refreshAfter(token)) {
                         is Token.Ok -> token = r.value
                         is Token.Error -> return@withContext Result.Error("refresh_${r.code}")
                     }
                 }
-                resp in 200..299 -> {
-                    if (affected == 0) verifyDeviceActive()
+                resp.ok -> {
+                    if (resp.affected == 0) verifyDeviceActive()
                     return@withContext Result.Ok
                 }
-                else -> return@withContext Result.Error("http_$resp")
+                else -> return@withContext Result.Error(resp.error())
             }
         }
         Result.Error("http_401")
@@ -162,7 +235,7 @@ class SupabaseClient(
         query: String,
         patch: JSONObject,
         accessToken: String,
-    ): Pair<Int, Int?> {
+    ): Resp {
         val url = Config.restUrl(table) + "?" + query
         val req = Request.Builder()
             .url(url)
@@ -172,14 +245,7 @@ class SupabaseClient(
             .addHeader("Prefer", "return=minimal,count=exact")
             .patch(patch.toString().toRequestBody(jsonType))
             .build()
-        return try {
-            http.newCall(req).execute().use { resp ->
-                val total = resp.header("Content-Range")?.substringAfterLast('/')?.toIntOrNull()
-                resp.code to total
-            }
-        } catch (_: Exception) {
-            0 to null
-        }
+        return execute(req, wantBody = false)
     }
 
     private fun post(
@@ -188,7 +254,7 @@ class SupabaseClient(
         onConflict: String?,
         ignoreDuplicates: Boolean,
         accessToken: String,
-    ): Int {
+    ): Resp {
         val url = buildString {
             append(Config.restUrl(table))
             if (onConflict != null) append("?on_conflict=").append(onConflict)
@@ -206,11 +272,7 @@ class SupabaseClient(
             .addHeader("Prefer", prefer)
             .post(rows.toString().toRequestBody(jsonType))
             .build()
-        return try {
-            http.newCall(req).execute().use { it.code }
-        } catch (_: Exception) {
-            0
-        }
+        return execute(req, wantBody = false)
     }
 
     // --- Session de l'appareil (§4) ------------------------------------------
@@ -253,14 +315,22 @@ class SupabaseClient(
 
     // --- Retrait de l'appareil par le parent (§5) ------------------------------
 
-    enum class DeviceState { ACTIVE, REVOKED, UNKNOWN }
+    /**
+     * [REMOVED] : retrait confirmé par le serveur (statut de propriétaire rendu) ;
+     * [REVOKED] : retrait déduit de la lecture `devices` (repli LOT 12, statut conservé).
+     */
+    enum class DeviceState { ACTIVE, REMOVED, REVOKED, UNKNOWN }
 
     /**
-     * Vérifie que l'appareil est toujours actif : `devices?id=eq.<id>` lu avec le
-     * jeton de l'appareil. Tableau VIDE (ou `revoked_at` renseigné) = appareil
-     * retiré → enrôlement et session effacés, retour à l'écran d'appairage. Une
-     * erreur réseau n'est JAMAIS prise pour un retrait (UNKNOWN). Hors [force],
-     * au plus une vérification par minute : aucune boucle de requêtes.
+     * Vérifie que l'appareil est toujours supervisé (§5, LOT 13d S2), avec le jeton
+     * de l'appareil. Décision PURE : DeviceCheck.classify.
+     *  1. RPC `device_supervision_state` : SEUL `{"state":"removed"}` (réponse 2xx
+     *     lisible, raison connue) → désenrôlement DEVICE_REMOVED : démontage AVEC
+     *     retrait du statut de propriétaire de l'appareil (étape irréversible).
+     *  2. RPC absente (404) ou `unknown` : lecture `devices?id=eq.<id>` (LOT 12) ;
+     *     tableau vide ou `revoked_at` → DEVICE_REVOKED, statut CONSERVÉ.
+     * Réseau, 401, 403, 5xx, réponse illisible : rien (UNKNOWN). Hors [force], au
+     * plus une vérification par minute : aucune boucle de requêtes.
      */
     suspend fun verifyDeviceActive(force: Boolean = false): DeviceState = withContext(Dispatchers.IO) {
         val e = store.load() ?: return@withContext DeviceState.UNKNOWN
@@ -269,19 +339,34 @@ class SupabaseClient(
             return@withContext DeviceState.UNKNOWN
         }
         lastDeviceCheckMs = now
-        val body = when (val r = get("devices", "id=eq.${e.deviceId}&select=id,revoked_at")) {
-            is GetResult.Ok -> r.body
-            is GetResult.Error -> return@withContext DeviceState.UNKNOWN
+        val rpc = rpcCall(DeviceCheck.RPC, JSONObject().put("p_device", e.deviceId), verifyOn403 = false).toReply()
+        val devices = if (DeviceCheck.needsDevicesRead(rpc)) {
+            get("devices", "id=eq.${e.deviceId}&select=id,revoked_at").toReply()
+        } else {
+            null
         }
-        val rows = runCatching { JSONArray(body) }.getOrNull() ?: return@withContext DeviceState.UNKNOWN
-        val revoked = rows.length() == 0 ||
-            rows.optJSONObject(0)?.let { !it.isNull("revoked_at") } == true
-        if (!revoked) return@withContext DeviceState.ACTIVE
-        // Ne pas effacer un NOUVEL enrôlement survenu pendant la vérification.
-        if (store.load()?.deviceId == e.deviceId) {
-            store.unenroll(SupervisionStore.UnenrollReason.DEVICE_REVOKED)
+        // Décision et désenrôlement sous le verrou du démontage et de l'appairage :
+        // un NOUVEL enrôlement survenu pendant les appels n'est jamais effacé.
+        val verdict = Unenrollment.exclusive {
+            val v = DeviceCheck.classify(rpc, devices, sameEnrollment = store.load()?.deviceId == e.deviceId)
+            when (v) {
+                DeviceCheck.Verdict.REMOVED -> store.unenroll(SupervisionStore.UnenrollReason.DEVICE_REMOVED)
+                DeviceCheck.Verdict.REVOKED -> store.unenroll(SupervisionStore.UnenrollReason.DEVICE_REVOKED)
+                DeviceCheck.Verdict.ACTIVE, DeviceCheck.Verdict.UNKNOWN -> Unit
+            }
+            v
         }
-        DeviceState.REVOKED
+        when (verdict) {
+            DeviceCheck.Verdict.ACTIVE -> DeviceState.ACTIVE
+            DeviceCheck.Verdict.REMOVED -> DeviceState.REMOVED
+            DeviceCheck.Verdict.REVOKED -> DeviceState.REVOKED
+            DeviceCheck.Verdict.UNKNOWN -> DeviceState.UNKNOWN
+        }
+    }
+
+    private fun GetResult.toReply(): DeviceCheck.Reply = when (this) {
+        is GetResult.Ok -> DeviceCheck.Reply.Ok(body)
+        is GetResult.Error -> DeviceCheck.Reply.Error(code)
     }
 
     private companion object {
@@ -290,5 +375,8 @@ class SupabaseClient(
 
         @Volatile var lastDeviceCheckMs = 0L
         const val DEVICE_CHECK_MIN_INTERVAL_MS = 60_000L
+
+        /** Corps d'erreur lu au plus (PostgREST : quelques centaines d'octets). */
+        const val MAX_ERROR_BODY_BYTES = 8_192L
     }
 }
