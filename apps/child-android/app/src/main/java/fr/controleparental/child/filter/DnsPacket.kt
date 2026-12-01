@@ -25,6 +25,7 @@ object DnsPacket {
     const val RCODE_FORMERR = 1
     const val RCODE_SERVFAIL = 2
     const val RCODE_NXDOMAIN = 3
+    const val RCODE_NOTIMP = 4
 
     private const val HEADER = 12
     private const val MAX_NAME = 253
@@ -46,6 +47,25 @@ object DnsPacket {
     fun isTruncated(dns: ByteArray): Boolean = dns.size >= HEADER && (dns[2].toInt() and 0x02) != 0
     fun rcode(dns: ByteArray): Int = if (dns.size >= HEADER) dns[3].toInt() and 0x0F else -1
     fun id(dns: ByteArray): Int = if (dns.size >= 2) u16(dns, 0) else -1
+    /** Type d'opération (0 = requête standard). -1 si l'en-tête est incomplet. */
+    fun opcode(dns: ByteArray): Int = if (dns.size >= HEADER) (dns[2].toInt() ushr 3) and 0x0F else -1
+
+    /**
+     * Vrai si [response] porte LA MÊME question que [query] : même nom (insensible à
+     * la casse, comparé étiquette par étiquette sur le fil), même type, même classe.
+     * Une réponse qui ne répond pas à notre question (usurpée, ou destinée à une
+     * autre requête de même identifiant) ne doit jamais être servie.
+     */
+    fun sameQuestion(query: ByteArray, response: ByteArray): Boolean {
+        val a = parseQuestion(query) ?: return false
+        val b = parseQuestion(response) ?: return false
+        if (a.qtype != b.qtype || a.qclass != b.qclass || a.questionEnd != b.questionEnd) return false
+        // Les octets de longueur (≤ 63) ne sont jamais touchés par la mise en minuscules.
+        for (i in HEADER until a.questionEnd - 4) {
+            if (lower(query[i].toInt() and 0xFF) != lower(response[i].toInt() and 0xFF)) return false
+        }
+        return true
+    }
 
     /**
      * Lit LA question d'une requête. Null si le message est illisible : en-tête
@@ -179,11 +199,20 @@ object DnsPacket {
         reply(query, q, RCODE_OK, 0).also { it[2] = (it[2].toInt() or 0x02).toByte() }
 
     /** FORMERR pour une requête illisible (en-tête seul). Null si même l'en-tête manque. */
-    fun buildFormErr(query: ByteArray): ByteArray? {
+    fun buildFormErr(query: ByteArray): ByteArray? = headerOnly(query, RCODE_FORMERR)
+
+    /**
+     * NOTIMP pour une requête d'un autre type d'opération que la requête standard
+     * (STATUS, NOTIFY, UPDATE…) : en-tête seul, opcode recopié. Null si l'en-tête manque.
+     */
+    fun buildNotImp(query: ByteArray): ByteArray? = headerOnly(query, RCODE_NOTIMP)
+
+    /** Réponse réduite à l'en-tête : QR=1, RA=1, opcode et RD recopiés, compteurs à zéro. */
+    private fun headerOnly(query: ByteArray, rcode: Int): ByteArray? {
         if (query.size < HEADER) return null
         val out = query.copyOf(HEADER)
         out[2] = ((query[2].toInt() and 0x79) or 0x80).toByte()
-        out[3] = (0x80 or RCODE_FORMERR).toByte()
+        out[3] = (0x80 or rcode).toByte()
         setU16(out, 4, 0); setU16(out, 6, 0); setU16(out, 8, 0); setU16(out, 10, 0)
         return out
     }
@@ -356,7 +385,8 @@ object IpUdp {
         return fold(s)
     }
 
-    private fun sum(b: ByteArray, off: Int, len: Int, start: Long): Long {
+    /** Somme Internet (RFC 1071) non repliée de [len] octets à [off], ajoutée à [start]. */
+    internal fun sum(b: ByteArray, off: Int, len: Int, start: Long): Long {
         var s = start
         var i = off
         while (i < off + len - 1) {
@@ -367,9 +397,130 @@ object IpUdp {
         return s
     }
 
-    private fun fold(sum: Long): Int {
+    /** Repli et complément à un de [sum] : la valeur à écrire dans le champ somme. */
+    internal fun fold(sum: Long): Int {
         var s = sum
         while (s shr 16 != 0L) s = (s and 0xFFFF) + (s shr 16)
         return (s.inv() and 0xFFFF).toInt()
+    }
+}
+
+/**
+ * Enveloppe IP (v4 ET v6) + TCP : refus IMMÉDIAT des connexions TCP vers le
+ * résolveur virtuel. Pur, testé en JVM (IpTcpTest).
+ *
+ * Le système tente le DNS sur TCP (port 53) et le DNS sur TLS opportuniste (port
+ * 853) vers notre résolveur ; le filtre ne sert que l'UDP. Sans réponse, le client
+ * attendrait un délai avant de se replier sur l'UDP ; un RST le fait se replier
+ * tout de suite. Aucune donnée n'est lue : seuls les en-têtes du SYN le sont.
+ */
+object IpTcp {
+
+    private const val PROTO_TCP = 6
+    private const val SYN = 0x02
+    private const val RST = 0x04
+    private const val ACK = 0x10
+    private const val TCP_HEADER = 20
+
+    /** Ouverture de connexion TCP (SYN sans ACK) lue dans le tunnel. [seq] : numéro de séquence (32 bits). */
+    data class Syn(val srcIp: ByteArray, val dstIp: ByteArray, val srcPort: Int, val dstPort: Int, val seq: Long) {
+        override fun equals(other: Any?): Boolean = other is Syn &&
+            srcIp.contentEquals(other.srcIp) && dstIp.contentEquals(other.dstIp) &&
+            srcPort == other.srcPort && dstPort == other.dstPort && seq == other.seq
+
+        override fun hashCode(): Int {
+            var h = srcIp.contentHashCode()
+            h = 31 * h + dstIp.contentHashCode()
+            h = 31 * h + srcPort
+            h = 31 * h + dstPort
+            return 31 * h + seq.hashCode()
+        }
+    }
+
+    /**
+     * Décode une ouverture de connexion IPv4/TCP ou IPv6/TCP : drapeau SYN posé, ACK
+     * (et RST) absents. Null pour tout le reste (UDP, segment d'une connexion,
+     * fragments, en-têtes d'extension IPv6, paquet incohérent).
+     */
+    fun parseSyn(packet: ByteArray, length: Int): Syn? {
+        if (length < 1 || length > packet.size) return null
+        val p = packet
+        val ipLen: Int
+        val total: Int
+        val src: ByteArray
+        val dst: ByteArray
+        when ((p[0].toInt() and 0xF0) ushr 4) {
+            4 -> {
+                if (length < 20 + TCP_HEADER) return null
+                ipLen = (p[0].toInt() and 0x0F) * 4
+                if (ipLen < 20) return null
+                if (p[9].toInt() and 0xFF != PROTO_TCP) return null
+                if ((DnsPacket.u16(p, 6) and 0x3FFF) != 0) return null          // fragment (MF ou décalage)
+                total = DnsPacket.u16(p, 2)
+                src = p.copyOfRange(12, 16); dst = p.copyOfRange(16, 20)
+            }
+            6 -> {
+                if (length < 40 + TCP_HEADER) return null
+                ipLen = 40
+                if (p[6].toInt() and 0xFF != PROTO_TCP) return null              // TCP directement après l'en-tête
+                total = 40 + DnsPacket.u16(p, 4)
+                src = p.copyOfRange(8, 24); dst = p.copyOfRange(24, 40)
+            }
+            else -> return null
+        }
+        if (total < ipLen + TCP_HEADER || total > length) return null
+        val dataOffset = ((p[ipLen + 12].toInt() and 0xF0) ushr 4) * 4
+        if (dataOffset < TCP_HEADER || ipLen + dataOffset > total) return null
+        val flags = p[ipLen + 13].toInt() and 0xFF
+        if (flags and SYN == 0 || flags and (ACK or RST) != 0) return null
+        val seq = (DnsPacket.u16(p, ipLen + 4).toLong() shl 16) or DnsPacket.u16(p, ipLen + 6).toLong()
+        return Syn(src, dst, DnsPacket.u16(p, ipLen), DnsPacket.u16(p, ipLen + 2), seq)
+    }
+
+    /**
+     * Refus de [syn] : paquet de la DESTINATION vers la SOURCE (src = syn.dstIp:dstPort,
+     * dst = syn.srcIp:srcPort), drapeaux RST|ACK, seq = 0, ack = syn.seq + 1 (modulo
+     * 2^32), fenêtre 0, en-tête TCP de 20 octets ; sommes de contrôle IPv4 et TCP
+     * (pseudo-en-tête v4 ou v6) calculées.
+     */
+    fun buildRst(syn: Syn): ByteArray {
+        val src = syn.dstIp
+        val dst = syn.srcIp
+        require(src.size == dst.size && (src.size == 4 || src.size == 16)) { "adresses IP incohérentes" }
+        val v6 = src.size == 16
+        val ipLen = if (v6) 40 else 20
+        val b = ByteArray(ipLen + TCP_HEADER)
+        if (v6) {
+            b[0] = 0x60
+            DnsPacket.setU16(b, 4, TCP_HEADER)    // longueur de charge utile
+            b[6] = PROTO_TCP.toByte()             // en-tête suivant : TCP
+            b[7] = 64                             // limite de sauts
+            System.arraycopy(src, 0, b, 8, 16)
+            System.arraycopy(dst, 0, b, 24, 16)
+        } else {
+            b[0] = 0x45                           // version 4, IHL 5
+            DnsPacket.setU16(b, 2, b.size)        // longueur totale
+            DnsPacket.setU16(b, 6, 0x4000)        // DF
+            b[8] = 64                             // TTL
+            b[9] = PROTO_TCP.toByte()
+            System.arraycopy(src, 0, b, 12, 4)
+            System.arraycopy(dst, 0, b, 16, 4)
+            DnsPacket.setU16(b, 10, IpUdp.fold(IpUdp.sum(b, 0, 20, 0L)))
+        }
+        val ack = (syn.seq + 1) and 0xFFFFFFFFL
+        DnsPacket.setU16(b, ipLen, syn.dstPort)
+        DnsPacket.setU16(b, ipLen + 2, syn.srcPort)
+        // seq = 0 (octets 4 à 7 laissés à zéro)
+        DnsPacket.setU16(b, ipLen + 8, (ack ushr 16).toInt())
+        DnsPacket.setU16(b, ipLen + 10, (ack and 0xFFFF).toInt())
+        b[ipLen + 12] = ((TCP_HEADER / 4) shl 4).toByte()
+        b[ipLen + 13] = (RST or ACK).toByte()
+        // fenêtre, somme et pointeur urgent : 0 avant calcul de la somme
+        var s = IpUdp.sum(src, 0, src.size, 0L)
+        s = IpUdp.sum(dst, 0, dst.size, s)
+        s += PROTO_TCP.toLong() + TCP_HEADER
+        s = IpUdp.sum(b, ipLen, TCP_HEADER, s)
+        DnsPacket.setU16(b, ipLen + 16, IpUdp.fold(s))
+        return b
     }
 }

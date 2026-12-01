@@ -132,12 +132,18 @@ object DomainRules {
  * embarquée ; on reconnaît les suffixes à deux niveaux les plus courants
  * (co.uk, com.br, gouv.fr…). Un suffixe inconnu donne un regroupement un cran
  * trop large ou trop étroit, jamais une erreur.
+ *
+ * Les adresses techniques de YouTube ([DomainLists.SITE_ALIASES] : googlevideo.com,
+ * ytimg.com, youtubei.googleapis.com…) donnent « youtube.com » : c'est ce que
+ * l'enfant a voulu ouvrir et ce que le parent peut autoriser.
  */
 object SiteName {
     private val SECOND_LEVEL = setOf("co", "com", "net", "org", "gov", "gouv", "edu", "ac", "or", "ne", "go", "asso")
 
     fun of(host: String): String {
-        val labels = host.trim().lowercase().trimEnd('.').split('.').filter { it.isNotEmpty() }
+        val h = host.trim().lowercase().trimEnd('.')
+        if (DomainLists.SITE_ALIASES.matches(h)) return DomainLists.YOUTUBE_SITE
+        val labels = h.split('.').filter { it.isNotEmpty() }
         if (labels.size <= 2) return labels.joinToString(".")
         val tld = labels[labels.size - 1]
         val sld = labels[labels.size - 2]

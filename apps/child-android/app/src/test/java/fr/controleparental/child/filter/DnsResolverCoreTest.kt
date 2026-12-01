@@ -241,6 +241,146 @@ class DnsResolverCoreTest {
         val out = core(upstream()).handle(query("dns.google", DnsPacket.TYPE_A))
         assertEquals(DnsPacket.RCODE_NXDOMAIN, DnsPacket.rcode(out.response!!))
         assertEquals(DnsFilterEngine.BlockReason.BYPASS, out.event!!.reason)
+        assertEquals(DnsFilterEngine.Decision.Block(null, DnsFilterEngine.BlockReason.BYPASS, silent = true), out.event!!.block)
         assertNotNull(core(upstream()).handle(query("use-application-dns.net", DnsPacket.TYPE_A)).response)
+    }
+
+    // ------------------------------------------------------------- LOT 13b (suite)
+
+    @Test
+    fun eventCarriesTheBlockDecision() {
+        val up = upstream()
+        val c = core(up, rules = listOf(FilterRuleData("youtube.com", "block")))
+        val adult = c.handle(query("www.pornhub.com", DnsPacket.TYPE_A)).event!!
+        assertEquals(DnsFilterEngine.Decision.Block("adult", DnsFilterEngine.BlockReason.CATEGORY), adult.block)
+        val video = c.handle(query("rr1---sn.googlevideo.com", DnsPacket.TYPE_A)).event!!
+        assertEquals(Action.BLOCKED, video.action)
+        assertEquals("la règle du parent qui bloque", "youtube.com", video.block!!.rule)
+        assertEquals(DnsFilterEngine.BlockReason.BLACKLIST, video.reason)
+        assertNull("pas de décision de blocage pour un site autorisé", c.handle(query("exemple.fr", DnsPacket.TYPE_A)).event!!.block)
+        assertNull(c.handle(query("www.google.com", DnsPacket.TYPE_A)).event!!.block)
+    }
+
+    @Test
+    fun rewriteStillWorksWhenTheTargetItselfIsBlacklisted() {
+        // forcesafesearch.google.com, demandé DIRECTEMENT, est bloqué par la règle
+        // google.com ; la résolution interne de la cible n'en est pas affectée.
+        val up = upstream()
+        val c = core(up, rules = listOf(FilterRuleData("google.com", "block"), FilterRuleData("google.fr", "allow")))
+        val out = c.handle(query("www.google.fr", DnsPacket.TYPE_A))
+        assertArrayEquals(safeGoogle, addresses(out.response).single())
+        assertEquals(Action.REWRITTEN, out.event!!.action)
+        val direct = c.handle(query("forcesafesearch.google.com", DnsPacket.TYPE_A))
+        assertEquals(DnsPacket.RCODE_NXDOMAIN, DnsPacket.rcode(direct.response!!))
+        assertEquals("google.com", direct.event!!.block!!.rule)
+        assertEquals(listOf("forcesafesearch.google.com" to DnsPacket.TYPE_A), up.asked)
+    }
+
+    @Test
+    fun rewriteWorksInWhitelistOnlyModeAlthoughTheTargetIsNotListed() {
+        val up = upstream()
+        val c = core(up, FilterPolicyData.SAFE_DEFAULT.copy(whitelistOnly = true), listOf(FilterRuleData("google.fr", "allow")))
+        assertArrayEquals(safeGoogle, addresses(c.handle(query("www.google.fr", DnsPacket.TYPE_A)).response).single())
+        assertEquals(DnsPacket.RCODE_NXDOMAIN, DnsPacket.rcode(c.handle(query("forcesafesearch.google.com", DnsPacket.TYPE_A)).response!!))
+    }
+
+    @Test
+    fun theAskedNameOfARewrittenHostIsNeverSentUpstream() {
+        // Avant : pour un type autre que A/AAAA/HTTPS/SVCB/ANY/CNAME (TXT, MX…), la
+        // requête était relayée telle quelle, avec le nom d'origine.
+        val up = upstream()
+        val c = core(up)
+        val types = listOf(
+            DnsPacket.TYPE_A, DnsPacket.TYPE_AAAA, DnsPacket.TYPE_HTTPS, DnsPacket.TYPE_SVCB, DnsPacket.TYPE_ANY,
+            DnsPacket.TYPE_CNAME, 2 /* NS */, 6 /* SOA */, 15 /* MX */, 16 /* TXT */, 33 /* SRV */, 257 /* CAA */,
+        )
+        for (host in listOf("www.google.com", "google.de", "www.youtube.com", "youtubei.googleapis.com", "bing.com")) {
+            for (t in types) {
+                val resp = c.handle(query(host, t)).response
+                assertNotNull("$host/$t : toujours une réponse", resp)
+                assertEquals("$host/$t", DnsPacket.RCODE_OK, DnsPacket.rcode(resp!!))
+            }
+        }
+        assertTrue(up.asked.toString(), up.asked.all { it.first in DomainLists.REWRITE_TARGETS })
+        assertTrue("seuls A et AAAA sont résolus pour la cible", up.asked.all { it.second == DnsPacket.TYPE_A || it.second == DnsPacket.TYPE_AAAA })
+    }
+
+    @Test
+    fun disabledFilterRelaysGoogleWithoutRewriting() {
+        val up = upstream()
+        val c = core(up, FilterPolicyData.SAFE_DEFAULT.copy(enabled = false))
+        val out = c.handle(query("www.google.com", DnsPacket.TYPE_A))
+        assertArrayEquals(realGoogle, addresses(out.response).single())
+        assertEquals(listOf("www.google.com" to DnsPacket.TYPE_A), up.asked)
+        assertEquals(Action.ALLOWED, out.event!!.action)
+    }
+
+    @Test
+    fun otherOpcodesGetNotImplementedWithoutAskingUpstream() {
+        // Avant : FORMERR (« requête mal formée ») pour une requête bien formée mais
+        // d'un autre type d'opération (STATUS, NOTIFY, UPDATE…).
+        val up = upstream()
+        val c = core(up)
+        for (opcode in listOf(1, 2, 4, 5, 15)) {
+            val q = query("exemple.fr", DnsPacket.TYPE_A, id = 0x4321).also { it[2] = ((opcode shl 3) or 0x01).toByte() }
+            val out = c.handle(q)
+            val resp = out.response!!
+            assertEquals("opcode $opcode", DnsPacket.RCODE_NOTIMP, DnsPacket.rcode(resp))
+            assertEquals(0x4321, DnsPacket.id(resp))
+            assertTrue(DnsPacket.isResponse(resp))
+            assertEquals("opcode recopié", opcode, DnsPacket.opcode(resp))
+            assertNull(out.event)
+        }
+        assertTrue("rien n'a été demandé en amont", up.asked.isEmpty())
+    }
+
+    /** Amont qui répond avec le BON identifiant mais pour un AUTRE nom (réponse usurpée). */
+    private fun spoofing(name: String, addr: ByteArray, onAsk: () -> Unit = {}) = DnsResolverCore.Upstream { q ->
+        onAsk()
+        DnsTestSupport.response(query(name, DnsPacket.parseQuestion(q)!!.qtype, id = DnsPacket.id(q)), listOf(Rr(Owner.Question, DnsPacket.TYPE_A, 60, addr)))
+    }
+
+    @Test
+    fun spoofedAnswerWithTheRightIdButAnotherNameIsNotRelayed() {
+        var asked = 0
+        val c = DnsResolverCore(DnsFilterEngine(FilterConfig.EMPTY), spoofing("autre.example", ip4(6, 6, 6, 6)) { asked++ })
+        val out = c.handle(query("exemple.fr", DnsPacket.TYPE_A, id = 0x0505))
+        assertEquals(1, asked)
+        assertNull("réponse usurpée : on ne relaie rien (le client réessaiera)", out.response)
+        assertNull(out.event)
+    }
+
+    @Test
+    fun spoofedAnswerForTheTargetIsIgnored() {
+        val evil = ip4(6, 6, 6, 6)
+        val c = DnsResolverCore(DnsFilterEngine(FilterConfig.EMPTY), spoofing("www.google.com", evil), clock = { now })
+        val resp = c.handle(query("www.google.com", DnsPacket.TYPE_A)).response!!
+        assertEquals("jamais l'adresse usurpée : SERVFAIL", DnsPacket.RCODE_SERVFAIL, DnsPacket.rcode(resp))
+
+        // Avec une réponse récente en cache, c'est elle qui sert.
+        val up = upstream()
+        var spoof = false
+        val mixed = DnsResolverCore.Upstream { q -> if (spoof) spoofing("www.google.com", evil).exchange(q) else up.exchange(q) }
+        val c2 = DnsResolverCore(DnsFilterEngine(FilterConfig.EMPTY), mixed, clock = { now })
+        assertArrayEquals(safeGoogle, addresses(c2.handle(query("www.google.com", DnsPacket.TYPE_A)).response).single())
+        spoof = true
+        now += (DnsResolverCore.MAX_TTL_S + 1) * 1000
+        assertArrayEquals(safeGoogle, addresses(c2.handle(query("www.google.com", DnsPacket.TYPE_A)).response).single())
+    }
+
+    @Test
+    fun targetAnswerWithAnotherIdIsIgnored() {
+        val up = upstream()
+        val wrongId = DnsResolverCore.Upstream { q -> up.exchange(q)?.also { it[1] = (it[1] + 1).toByte() } }
+        val c = DnsResolverCore(DnsFilterEngine(FilterConfig.EMPTY), wrongId, clock = { now })
+        assertEquals(DnsPacket.RCODE_SERVFAIL, DnsPacket.rcode(c.handle(query("www.google.com", DnsPacket.TYPE_A)).response!!))
+    }
+
+    @Test
+    fun caseRandomisedEchoOfTheQuestionIsAccepted() {
+        // Certains résolveurs (« 0x20 ») recopient la question avec une autre casse.
+        val c = DnsResolverCore(DnsFilterEngine(FilterConfig.EMPTY), spoofing("ExEmPlE.Fr", ip4(93, 184, 216, 34)))
+        val resp = c.handle(query("exemple.fr", DnsPacket.TYPE_A)).response
+        assertArrayEquals(ip4(93, 184, 216, 34), addresses(resp).single())
     }
 }

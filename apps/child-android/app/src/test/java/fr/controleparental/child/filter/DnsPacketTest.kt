@@ -203,6 +203,50 @@ class DnsPacketTest {
     }
 
     @Test
+    fun opcodeIsRead() {
+        val q = query("example.com", DnsPacket.TYPE_A)
+        assertEquals(0, DnsPacket.opcode(q))
+        assertEquals("STATUS", 2, DnsPacket.opcode(q.copyOf().also { it[2] = 0x11 }))
+        assertEquals("UPDATE, avec QR", 5, DnsPacket.opcode(q.copyOf().also { it[2] = (0x80 or (5 shl 3)).toByte() }))
+        assertEquals(15, DnsPacket.opcode(q.copyOf().also { it[2] = 0x78 }))
+        assertEquals("en-tête incomplet", -1, DnsPacket.opcode(ByteArray(11)))
+    }
+
+    @Test
+    fun notImpNeedsOnlyAHeaderAndEchoesTheOpcode() {
+        val q = query("example.com", DnsPacket.TYPE_A, id = 0x2424).also { it[2] = ((4 shl 3) or 0x01).toByte() }
+        val r = DnsPacket.buildNotImp(q)!!
+        assertEquals(12, r.size)
+        assertEquals(0x2424, DnsPacket.id(r))
+        assertTrue(DnsPacket.isResponse(r))
+        assertEquals(DnsPacket.RCODE_NOTIMP, DnsPacket.rcode(r))
+        assertEquals(4, DnsPacket.opcode(r))
+        assertEquals("RD recopié", 0x01, r[2].toInt() and 0x01)
+        for (off in intArrayOf(4, 6, 8, 10)) assertEquals("compteur $off à zéro", 0, DnsPacket.u16(r, off))
+        assertNull(DnsPacket.buildNotImp(ByteArray(11)))
+    }
+
+    @Test
+    fun sameQuestionComparesNameTypeAndClass() {
+        val q = query("www.example.com", DnsPacket.TYPE_A, id = 9)
+        val ok = response(q, listOf(Rr(Owner.Question, DnsPacket.TYPE_A, 60, ip4(1, 2, 3, 4))))
+        assertTrue(DnsPacket.sameQuestion(q, ok))
+        assertTrue("casse différente (0x20)", DnsPacket.sameQuestion(q, response(query("WWW.Example.COM", DnsPacket.TYPE_A, id = 9), emptyList())))
+        assertFalse("autre nom", DnsPacket.sameQuestion(q, response(query("www.example.org", DnsPacket.TYPE_A, id = 9), emptyList())))
+        assertFalse("autre type", DnsPacket.sameQuestion(q, response(query("www.example.com", DnsPacket.TYPE_AAAA, id = 9), emptyList())))
+        val otherClass = ok.copyOf().also { it[q.size - 1] = 3 }      // classe CHAOS
+        assertFalse("autre classe", DnsPacket.sameQuestion(q, otherClass))
+        // Même texte, découpage différent : « www.example » en UNE étiquette.
+        val oneLabel = byteArrayOf(11) + "www.example".toByteArray() + byteArrayOf(3) + "com".toByteArray() + byteArrayOf(0)
+        val forged = q.copyOf(12) + oneLabel + q.copyOfRange(q.size - 4, q.size)
+        assertEquals("www.example.com", DnsPacket.parseQuestion(forged)!!.name)
+        assertFalse("étiquettes différentes", DnsPacket.sameQuestion(q, forged))
+        assertFalse("réponse sans question", DnsPacket.sameQuestion(q, DnsPacket.buildFormErr(q)!!))
+        assertFalse("illisible", DnsPacket.sameQuestion(q, ByteArray(5)))
+        assertFalse(DnsPacket.sameQuestion(ByteArray(3), ok))
+    }
+
+    @Test
     fun builtQueryIsReadBack() {
         val q = DnsPacket.parseQuestion(DnsPacket.buildQuery(0xFFFF + 5, "restrict.youtube.com.", DnsPacket.TYPE_AAAA)!!)!!
         assertEquals("restrict.youtube.com", q.name)

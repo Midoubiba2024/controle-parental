@@ -46,8 +46,21 @@ data class FilterRuleData(val domain: String, val action: String)
 data class FilterConfig(
     val policy: FilterPolicyData,
     val allow: DomainSet,   // liste blanche (domaines normalisés, adresses annexes comprises)
-    val block: DomainSet,   // liste noire
+    val block: DomainSet,   // liste noire (idem)
+    /**
+     * Origine des domaines de la liste noire : domaine développé → règle du parent
+     * qui l'a fait entrer (« googlevideo.com » → « youtube.com », adresse annexe). Un
+     * domaine absent de la table est lui-même la règle.
+     */
+    val blockOrigins: Map<String, String> = emptyMap(),
 ) {
+    /**
+     * Règle du parent qui bloque [host] (normalisé), ou null s'il n'est pas sur la
+     * liste noire. C'est le domaine de liste noire le plus précis qui couvre l'hôte,
+     * ramené à la règle d'origine.
+     */
+    fun blockRule(host: String): String? = block.match(host)?.let { blockOrigins[it] ?: it }
+
     companion object {
         val EMPTY = FilterConfig(FilterPolicyData.SAFE_DEFAULT, DomainSet.EMPTY, DomainSet.EMPTY)
 
@@ -55,13 +68,20 @@ data class FilterConfig(
         fun of(policy: FilterPolicyData, rules: List<FilterRuleData>): FilterConfig {
             val allow = ArrayList<String>()
             val block = ArrayList<String>()
+            val origins = HashMap<String, String>()
             for (r in rules) {
                 val d = DomainRules.normalizeRule(r.domain) ?: continue
                 val target = when (r.action) { "allow" -> allow; "block" -> block; else -> continue }
                 target.add(d)
-                DomainLists.COMPANIONS[d]?.let { target.addAll(it) }
+                val companions = DomainLists.COMPANIONS[d].orEmpty()
+                target.addAll(companions)
+                if (target === block) {
+                    // Une règle explicite prime sur une adresse annexe, quel que soit l'ordre.
+                    origins[d] = d
+                    for (c in companions) DomainRules.normalizeHost(c)?.let { origins.putIfAbsent(it, d) }
+                }
             }
-            return FilterConfig(policy, DomainSet.of(allow), DomainSet.of(block))
+            return FilterConfig(policy, DomainSet.of(allow), DomainSet.of(block), origins)
         }
     }
 }

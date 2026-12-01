@@ -33,17 +33,37 @@ object DomainLists {
      *
      * Note : l'appel d'urgence (112) passe par le réseau TÉLÉPHONIQUE, jamais par
      * le DNS — il n'est de toute façon pas concerné par ce filtrage.
+     *
+     * La console en garde une copie miroir, vérifiée par un test qui lit ce
+     * fichier : toute modification de cette liste doit y être reportée.
      */
     val ESSENTIAL: DomainSet = DomainSet.of(
         // Système Android / services Google du téléphone / boutique d'applications.
         // google.com lui-même est volontairement ABSENT (c'est un moteur de recherche).
         "android.com", "gstatic.com", "googleapis.com", "googleusercontent.com",
-        "play.google.com", "android.clients.google.com", "mtalk.google.com",
+        "play.google.com", "android.clients.google.com",
+        // Notifications, Firebase Cloud Messaging : hôtes publiés par Google sur
+        // firebase.google.com/docs/cloud-messaging/network-configuration
+        "mtalk.google.com", "mtalk4.google.com",
+        "alt1-mtalk.google.com", "alt2-mtalk.google.com", "alt3-mtalk.google.com", "alt4-mtalk.google.com",
+        "alt5-mtalk.google.com", "alt6-mtalk.google.com", "alt7-mtalk.google.com", "alt8-mtalk.google.com",
+        "android.apis.google.com",
         "accounts.google.com", "dl.google.com", "gvt1.com", "gvt2.com",
         "clients1.google.com", "clients2.google.com", "clients5.google.com", "clients6.google.com",
         // Services d'urgence / secours en ligne (France)
         "gouv.fr", "service-public.fr", "sante.fr", "sos-medecins-france.fr",
         "supabase.com",
+    )
+
+    /**
+     * HÉBERGEMENT DE CONTENU PUBLIC sous des domaines « essentiels » : n'importe qui
+     * peut y publier un site, des images ou des vidéos. Exclus de l'exception
+     * [ESSENTIAL] (sinon le mode « seulement les sites autorisés » les laisserait
+     * ouverts) ; le parent peut les autoriser par la liste blanche.
+     */
+    val USER_CONTENT_HOSTING: DomainSet = DomainSet.of(
+        "storage.googleapis.com", "firebasestorage.googleapis.com",
+        "commondatastorage.googleapis.com", "script.googleusercontent.com",
     )
 
     /** Listes de catégories (exemples). Clé = valeur de app.filter_category. */
@@ -132,7 +152,12 @@ object DomainLists {
         else -> null
     }
 
-    /** Cibles de réécriture : toujours résolues telles quelles, JAMAIS réécrites. */
+    /**
+     * Cibles de réécriture : JAMAIS réécrites (aucune n'est une clé de
+     * [SAFE_SEARCH_REWRITE] ni de [YOUTUBE_HOSTS]). Demandées directement, elles
+     * suivent les règles ordinaires (liste noire, liste blanche) ; le résolveur, lui,
+     * les résout en amont sans passer par le moteur de décision.
+     */
     val REWRITE_TARGETS: Set<String> =
         SAFE_SEARCH_REWRITE.values.toSet() + setOf(YOUTUBE_STRICT, YOUTUBE_MODERATE)
 
@@ -148,6 +173,16 @@ object DomainLists {
             "youtubei.googleapis.com", "youtube.googleapis.com",
         ),
     )
+
+    /** Nom de site sous lequel [SITE_ALIASES] sont regroupés. */
+    const val YOUTUBE_SITE = "youtube.com"
+
+    /**
+     * Adresses techniques de YouTube (le site et ses adresses annexes) : un hôte
+     * couvert est présenté à l'enfant, et demandé au parent, sous le nom
+     * [YOUTUBE_SITE] (SiteName) — pas « googleapis.com » ni « googlevideo.com ».
+     */
+    val SITE_ALIASES: DomainSet = DomainSet.of(listOf(YOUTUBE_SITE) + COMPANIONS.getValue(YOUTUBE_SITE))
 
     // ---------------------------------------------------------------- Contournements
 

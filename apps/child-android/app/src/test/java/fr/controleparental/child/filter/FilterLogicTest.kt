@@ -1,6 +1,7 @@
 package fr.controleparental.child.filter
 
 import fr.controleparental.child.filter.DnsFilterEngine.BlockReason
+import fr.controleparental.child.filter.DnsFilterEngine.Decision.Block
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -34,12 +35,53 @@ class FilterLogicTest {
         assertNull(BypassDetector.evaluate(facts(name = "  ")))
     }
 
+    private fun state(
+        running: Boolean = true, paused: Boolean = false, bypass: BypassDetector.Bypass? = null,
+        suspended: Boolean = false, otherVpn: Boolean = false,
+    ) = FilterState.of(running = running, paused = paused, bypass = bypass, suspendedForPrivateDns = suspended, otherVpn = otherVpn)
+
     @Test
     fun filterStateCombinesTunnelAndBypass() {
         val bypass = BypassDetector.Bypass("private_dns", "dns.google")
-        assertEquals(FilterState.ACTIVE, FilterState.of(running = true, bypass = null))
-        assertEquals(FilterState.BYPASSED, FilterState.of(running = true, bypass = bypass))
-        assertEquals("tunnel coupé : « coupé » prime", FilterState.OFF, FilterState.of(running = false, bypass = bypass))
+        assertEquals(FilterState.ACTIVE, state())
+        assertEquals(FilterState.BYPASSED, state(bypass = bypass))
+        assertEquals("tunnel coupé : « coupé » prime", FilterState.OFF, state(running = false, bypass = bypass))
+    }
+
+    @Test
+    fun filterStateCoversPauseSuspensionAndAnotherVpn() {
+        val bypass = BypassDetector.Bypass("private_dns", null)
+        assertEquals(FilterState.PAUSED, state(paused = true))
+        assertEquals("la pause voulue par le parent prime sur le contournement", FilterState.PAUSED, state(paused = true, bypass = bypass))
+        assertEquals(FilterState.SUSPENDED_PRIVATE_DNS, state(running = false, suspended = true, otherVpn = true))
+        assertEquals(FilterState.OTHER_VPN, state(running = false, otherVpn = true))
+        assertEquals(FilterState.OFF, state(running = false, paused = true))
+        assertEquals("tunnel établi : ni suspendu ni « autre VPN »", FilterState.ACTIVE, state(suspended = true, otherVpn = true))
+    }
+
+    @Test
+    fun filterStateSaysWhetherTheTunnelRunsAndWhatToReport() {
+        assertEquals(
+            setOf(FilterState.ACTIVE, FilterState.PAUSED, FilterState.BYPASSED),
+            FilterState.entries.filter { it.tunnelUp }.toSet(),
+        )
+        val expected = mapOf(
+            FilterState.ACTIVE to null, FilterState.PAUSED to null, FilterState.OFF to null,
+            FilterState.BYPASSED to "private_dns", FilterState.SUSPENDED_PRIVATE_DNS to "private_dns",
+            FilterState.OTHER_VPN to "other_vpn",
+        )
+        for (s in FilterState.entries) assertEquals(s.name, expected.getValue(s), s.serverBypassReason)
+        assertEquals(BypassDetector.REASON_PRIVATE_DNS, FilterState.BYPASSED.serverBypassReason)
+    }
+
+    @Test
+    fun strictPrivateDnsSuspendsTheTunnelUnlessVpnLockdownIsOn() {
+        val bypass = BypassDetector.Bypass("private_dns", "dns.google")
+        assertTrue(PrivateDnsPolicy.shouldSuspend(bypass, lockdown = false))
+        assertTrue("fournisseur inconnu, mode strict quand même", PrivateDnsPolicy.shouldSuspend(BypassDetector.Bypass("private_dns", null), lockdown = false))
+        assertFalse("« Bloquer les connexions sans VPN » : on garde le tunnel", PrivateDnsPolicy.shouldSuspend(bypass, lockdown = true))
+        assertFalse(PrivateDnsPolicy.shouldSuspend(null, lockdown = false))
+        assertFalse(PrivateDnsPolicy.shouldSuspend(null, lockdown = true))
     }
 
     // ------------------------------------------------------------- journal minimisé
@@ -64,31 +106,71 @@ class FilterLogicTest {
 
     // ------------------------------------------------------------- notification « site bloqué »
 
+    private fun block(reason: BlockReason, category: String? = null, rule: String? = null, silent: Boolean = false) =
+        Block(category, reason, rule, silent)
+
+    private val blacklist = block(BlockReason.BLACKLIST)
+    private val adult = block(BlockReason.CATEGORY, "adult")
+    private val notListed = block(BlockReason.WHITELIST_ONLY)
+
     @Test
     fun noBlockedSiteNotificationWhenTheParentDisabledRequests() {
         val p = BlockNotifyPolicy()
-        assertFalse(p.shouldNotify("exemple.fr", BlockReason.BLACKLIST, null, askToBrowse = false, nowMs = 0))
-        assertTrue(p.shouldNotify("exemple.fr", BlockReason.BLACKLIST, null, askToBrowse = true, nowMs = 0))
+        assertFalse(p.shouldNotify("exemple.fr", blacklist, askToBrowse = false, nowMs = 0))
+        assertTrue(p.shouldNotify("exemple.fr", blacklist, askToBrowse = true, nowMs = 0))
     }
 
     @Test
     fun blockedSiteNotificationIsRateLimited() {
         val p = BlockNotifyPolicy(globalMs = 600_000, perSiteMs = 3_600_000)
-        assertTrue(p.shouldNotify("a.fr", BlockReason.CATEGORY, "adult", true, 0))
-        assertFalse("même site", p.shouldNotify("a.fr", BlockReason.CATEGORY, "adult", true, 1_000))
-        assertFalse("autre site, mais trop tôt", p.shouldNotify("b.fr", BlockReason.WHITELIST_ONLY, null, true, 300_000))
-        assertTrue("autre site, dix minutes après", p.shouldNotify("b.fr", BlockReason.WHITELIST_ONLY, null, true, 600_000))
-        assertFalse("a.fr : encore dans son heure", p.shouldNotify("a.fr", BlockReason.CATEGORY, "adult", true, 1_300_000))
-        assertTrue(p.shouldNotify("a.fr", BlockReason.CATEGORY, "adult", true, 3_600_000))
+        assertTrue(p.shouldNotify("a.fr", adult, true, 0))
+        assertFalse("même site", p.shouldNotify("a.fr", adult, true, 1_000))
+        assertFalse("autre site, mais trop tôt", p.shouldNotify("b.fr", notListed, true, 300_000))
+        assertTrue("autre site, dix minutes après", p.shouldNotify("b.fr", notListed, true, 600_000))
+        assertFalse("a.fr : encore dans son heure", p.shouldNotify("a.fr", adult, true, 1_300_000))
+        assertTrue(p.shouldNotify("a.fr", adult, true, 3_600_000))
+        p.clear()
+        assertTrue("après clear(), plus aucune limite en cours", p.shouldNotify("a.fr", adult, true, 3_600_001))
     }
 
     @Test
     fun technicalBlocksAreNeverNotified() {
         val p = BlockNotifyPolicy()
-        assertFalse(p.shouldNotify("doubleclick.net", BlockReason.CATEGORY, "ads_trackers", true, 0))
-        assertFalse(p.shouldNotify("mechant.example", BlockReason.CATEGORY, "malware", true, 0))
-        assertFalse(p.shouldNotify("dns.google", BlockReason.BYPASS, null, true, 0))
-        assertTrue("un refus technique ne consomme pas le quota", p.shouldNotify("a.fr", BlockReason.BLACKLIST, null, true, 1))
+        assertFalse(p.shouldNotify("doubleclick.net", block(BlockReason.CATEGORY, "ads_trackers", silent = true), true, 0))
+        assertFalse(p.shouldNotify("mechant.example", block(BlockReason.CATEGORY, "malware", silent = true), true, 0))
+        assertFalse(p.shouldNotify("doubleclick.net", block(BlockReason.WHITELIST_ONLY, silent = true), true, 0))
+        assertFalse(p.shouldNotify("doubleclick.net", block(BlockReason.BLACKLIST, rule = "doubleclick.net", silent = true), true, 0))
+        assertFalse(p.shouldNotify("dns.google", block(BlockReason.BYPASS, silent = true), true, 0))
+        assertFalse("BYPASS n'est jamais demandable, même non marqué", p.shouldNotify("dns.google", block(BlockReason.BYPASS), true, 0))
+        assertTrue("un refus technique ne consomme pas le quota", p.shouldNotify("a.fr", blacklist, true, 1))
+    }
+
+    @Test
+    fun requestableMeansNotSilentAndNotABypass() {
+        assertTrue(BlockNotifyPolicy.isRequestable(blacklist))
+        assertTrue(BlockNotifyPolicy.isRequestable(adult))
+        assertTrue(BlockNotifyPolicy.isRequestable(notListed))
+        assertFalse(BlockNotifyPolicy.isRequestable(block(BlockReason.WHITELIST_ONLY, silent = true)))
+        assertFalse(BlockNotifyPolicy.isRequestable(block(BlockReason.BYPASS)))
+    }
+
+    @Test
+    fun silentWhitelistOnlyBlocksAreNeitherListedNorNotified() {
+        // Avant : en mode « seulement les sites autorisés », un traqueur (doubleclick.net)
+        // apparaissait dans « Sites bloqués — demander l'accès » et déclenchait l'alerte.
+        val engine = DnsFilterEngine(FilterConfig.of(FilterPolicyData.SAFE_DEFAULT.copy(whitelistOnly = true, askToBrowse = true), emptyList()))
+        val r = RecentBlocks()
+        val p = BlockNotifyPolicy()
+        for (h in listOf("doubleclick.net", "pagead2.googlesyndication.com", "testsafebrowsing.appspot.com")) {
+            val b = engine.decide(h) as Block
+            assertEquals(h, BlockReason.WHITELIST_ONLY, b.reason)
+            assertFalse(h, r.record(h, b, 1))
+            assertFalse(h, p.shouldNotify(RecentBlocks.requestTarget(h, b), b, askToBrowse = true, nowMs = 1))
+        }
+        assertTrue(r.list().isEmpty())
+        val site = engine.decide("exemple.fr") as Block
+        assertTrue("un vrai site reste demandable", r.record("exemple.fr", site, 2))
+        assertTrue(p.shouldNotify(RecentBlocks.requestTarget("exemple.fr", site), site, askToBrowse = true, nowMs = 2))
     }
 
     // ------------------------------------------------------------- derniers sites bloqués
@@ -96,16 +178,74 @@ class FilterLogicTest {
     @Test
     fun recentBlocksAreGroupedBySiteMostRecentFirstAndBounded() {
         val r = RecentBlocks(max = 3)
-        assertTrue(r.record("www.a.fr", BlockReason.BLACKLIST, null, 1))
-        r.record("cdn.b.com", BlockReason.CATEGORY, "social", 2)
-        r.record("img.a.fr", BlockReason.BLACKLIST, null, 3)          // même site que le premier
+        assertTrue(r.record("www.a.fr", blacklist, 1))
+        r.record("cdn.b.com", block(BlockReason.CATEGORY, "social"), 2)
+        r.record("img.a.fr", blacklist, 3)          // même site que le premier
         assertEquals(listOf("a.fr", "b.com"), r.list().map { it.site })
-        r.record("c.org", BlockReason.WHITELIST_ONLY, null, 4)
-        r.record("d.org", BlockReason.WHITELIST_ONLY, null, 5)
+        r.record("c.org", notListed, 4)
+        r.record("d.org", notListed, 5)
         assertEquals("borné à 3, le plus ancien sort", listOf("d.org", "c.org", "a.fr"), r.list().map { it.site })
-        assertFalse(r.record("doubleclick.net", BlockReason.CATEGORY, "ads_trackers", 6))
-        assertFalse(r.record("dns.google", BlockReason.BYPASS, null, 7))
+        assertFalse(r.record("doubleclick.net", block(BlockReason.CATEGORY, "ads_trackers", silent = true), 6))
+        assertFalse(r.record("dns.google", block(BlockReason.BYPASS, silent = true), 7))
         assertEquals(3, r.list().size)
+        assertEquals(RecentBlocks.Entry("d.org", "WHITELIST_ONLY", null, 5), r.list().first())
+        r.clear()
+        assertTrue(r.list().isEmpty())
+    }
+
+    @Test
+    fun recentBlocksAreFiledUnderTheRequestTarget() {
+        // La demande d'accès porte sur ce que le parent peut autoriser : sa RÈGLE quand
+        // la liste noire bloque, sinon le site (YouTube pour ses adresses techniques).
+        val r = RecentBlocks()
+        r.record("rr3---sn-x.googlevideo.com", notListed, 1)
+        r.record("i.ytimg.com", notListed, 2)
+        r.record("pub.exemple.fr", block(BlockReason.BLACKLIST, rule = "pub.exemple.fr"), 3)
+        r.record("rr1.googlevideo.com", block(BlockReason.BLACKLIST, rule = "youtube.com"), 4)
+        assertEquals(listOf("youtube.com", "pub.exemple.fr"), r.list().map { it.site })
+        assertEquals("youtube.com", RecentBlocks.requestTarget("youtubei.googleapis.com", notListed))
+        assertEquals("exemple.fr", RecentBlocks.requestTarget("www.exemple.fr", block(BlockReason.BLACKLIST, rule = "exemple.fr")))
+        assertEquals("pub.exemple.fr", RecentBlocks.requestTarget("a.pub.exemple.fr", block(BlockReason.BLACKLIST, rule = "pub.exemple.fr")))
+        assertEquals("exemple.fr", RecentBlocks.requestTarget("a.pub.exemple.fr", notListed))
+    }
+
+    @Test
+    fun unseenCountsSitesNewToTheListSinceTheChildLooked() {
+        val r = RecentBlocks(max = 3)
+        assertEquals(0, r.unseen)
+        r.record("www.a.fr", blacklist, 1)
+        r.record("img.a.fr", blacklist, 2)                      // même site : pas nouveau
+        r.record("b.fr", blacklist, 3)
+        assertEquals(2, r.unseen)
+        r.markSeen()
+        assertEquals(0, r.unseen)
+        r.record("a.fr", blacklist, 4)                          // déjà dans la liste : pas nouveau
+        assertEquals(0, r.unseen)
+        r.record("doubleclick.net", block(BlockReason.WHITELIST_ONLY, silent = true), 5)
+        assertEquals("un blocage non demandable ne compte pas", 0, r.unseen)
+        r.record("c.fr", blacklist, 6)
+        r.record("d.fr", blacklist, 7)                          // fait sortir b.fr (le plus ancien)
+        assertEquals(2, r.unseen)
+        r.record("e.fr", blacklist, 8)                          // fait sortir a.fr
+        r.record("f.fr", blacklist, 9)                          // fait sortir c.fr, encore jamais vu
+        assertEquals("seuls les sites encore présents comptent", 3, r.unseen)
+        r.record("b.fr", blacklist, 10)                         // revenu après être sorti : nouveau
+        assertEquals(3, r.unseen)
+        assertEquals(listOf("b.fr", "f.fr", "e.fr"), r.list().map { it.site })
+        r.clear()
+        assertEquals(0, r.unseen)
+    }
+
+    @Test
+    fun restoringTheListKeepsOnlyUnseenSitesThatAreStillThere() {
+        val r = RecentBlocks(max = 3)
+        assertEquals(0, r.unseen)
+        r.replaceAll(listOf(RecentBlocks.Entry("a.fr", "BLACKLIST", null, 1)))
+        assertEquals("une liste restaurée n'est pas « nouvelle »", 0, r.unseen)
+        r.record("b.fr", blacklist, 2)
+        r.record("c.fr", blacklist, 3)
+        r.replaceAll(listOf(RecentBlocks.Entry("a.fr", "BLACKLIST", null, 1), RecentBlocks.Entry("b.fr", "BLACKLIST", null, 2)))
+        assertEquals(1, r.unseen)
     }
 
     @Test
@@ -176,8 +316,28 @@ class FilterLogicTest {
         assertEquals("bbc.co.uk", SiteName.of("www.bbc.co.uk"))
         assertEquals("uol.com.br", SiteName.of("a.b.uol.com.br"))
         assertEquals("impots.gouv.fr", SiteName.of("www.impots.gouv.fr"))
-        assertEquals("googlevideo.com", SiteName.of("rr1---sn-xyz.googlevideo.com"))
+        assertEquals("adresse technique de YouTube : regroupée sous YouTube", "youtube.com", SiteName.of("rr1---sn-xyz.googlevideo.com"))
         assertEquals("localhost", SiteName.of("localhost"))
+    }
+
+    @Test
+    fun youtubeTechnicalAddressesAreGroupedUnderYoutube() {
+        // Avant : « googleapis.com », « ytimg.com », « googlevideo.com » — l'enfant
+        // demandait l'accès à une adresse technique que le parent ne reconnaît pas.
+        for (h in listOf(
+            "youtubei.googleapis.com", "youtube.googleapis.com", "i.ytimg.com", "s.ytimg.com",
+            "rr3---sn-x.googlevideo.com", "youtu.be", "www.youtube-nocookie.com",
+            "www.youtube.com", "m.youtube.com", "YouTube.com.",
+        )) assertEquals(h, "youtube.com", SiteName.of(h))
+        assertEquals("fonts.googleapis.com reste googleapis.com", "googleapis.com", SiteName.of("fonts.googleapis.com"))
+        assertEquals("pas un sous-domaine", "myoutube.com", SiteName.of("www.myoutube.com"))
+        assertEquals("youtube.com.evil.example", "evil.example", SiteName.of("youtube.com.evil.example"))
+    }
+
+    @Test
+    fun siteAliasesAreYoutubeAndItsCompanions() {
+        for (d in listOf("youtube.com") + DomainLists.COMPANIONS.getValue("youtube.com")) assertTrue(d, DomainLists.SITE_ALIASES.matches(d))
+        assertEquals(1 + DomainLists.COMPANIONS.getValue("youtube.com").size, DomainLists.SITE_ALIASES.size)
     }
 
     @Test

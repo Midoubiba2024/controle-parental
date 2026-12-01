@@ -47,18 +47,67 @@ object BypassDetector {
 enum class FilterState {
     /** Le tunnel tourne et rien ne le contourne. */
     ACTIVE,
+    /** Le tunnel tourne, mais le parent a désactivé le filtrage (policy.enabled = false). */
+    PAUSED,
     /** Le tunnel tourne mais les requêtes lui échappent (DNS privé). */
     BYPASSED,
+    /** Tunnel arrêté exprès : un « DNS privé » strict ferait échouer toute résolution. */
+    SUSPENDED_PRIVATE_DNS,
+    /** Tunnel coupé par un autre VPN (un seul VPN à la fois sur Android). */
+    OTHER_VPN,
     /** Le tunnel ne tourne pas. */
     OFF;
 
+    /** Le tunnel tourne (ACTIVE, PAUSED, BYPASSED). */
+    val tunnelUp: Boolean get() = this == ACTIVE || this == PAUSED || this == BYPASSED
+
+    /**
+     * Valeur de filter_status.bypass_reason : BYPASSED et SUSPENDED_PRIVATE_DNS →
+     * « private_dns » ; OTHER_VPN → « other_vpn » ; sinon null.
+     */
+    val serverBypassReason: String?
+        get() = when (this) {
+            BYPASSED, SUSPENDED_PRIVATE_DNS -> BypassDetector.REASON_PRIVATE_DNS
+            OTHER_VPN -> REASON_OTHER_VPN
+            ACTIVE, PAUSED, OFF -> null
+        }
+
     companion object {
-        fun of(running: Boolean, bypass: BypassDetector.Bypass?): FilterState = when {
-            !running -> OFF
-            bypass != null -> BYPASSED
-            else -> ACTIVE
+        private const val REASON_OTHER_VPN = "other_vpn"
+
+        /**
+         * [running] : tunnel établi. [paused] : le parent a désactivé le filtrage
+         * (policy.enabled = false). Si [running] : [paused] → PAUSED (prime),
+         * [bypass] non nul → BYPASSED, sinon ACTIVE. Sinon : [suspendedForPrivateDns]
+         * → SUSPENDED_PRIVATE_DNS, [otherVpn] → OTHER_VPN, sinon OFF.
+         */
+        fun of(
+            running: Boolean,
+            paused: Boolean,
+            bypass: BypassDetector.Bypass?,
+            suspendedForPrivateDns: Boolean,
+            otherVpn: Boolean,
+        ): FilterState = when {
+            running && paused -> PAUSED
+            running && bypass != null -> BYPASSED
+            running -> ACTIVE
+            suspendedForPrivateDns -> SUSPENDED_PRIVATE_DNS
+            otherVpn -> OTHER_VPN
+            else -> OFF
         }
     }
+}
+
+/**
+ * « DNS privé » strict et tunnel : quand le téléphone chiffre ses requêtes vers un
+ * fournisseur, garder le tunnel ne filtre rien et peut faire échouer toute
+ * résolution. On le suspend alors (état SUSPENDED_PRIVATE_DNS, signalé), SAUF si
+ * le réglage « Bloquer les connexions sans VPN » est actif : arrêter le tunnel
+ * couperait alors tout Internet.
+ */
+object PrivateDnsPolicy {
+    fun shouldSuspend(bypass: BypassDetector.Bypass?, lockdown: Boolean): Boolean =
+        bypass?.reason == BypassDetector.REASON_PRIVATE_DNS && !lockdown
 }
 
 /**
@@ -87,10 +136,12 @@ class EventThrottle(private val windowMs: Long = 10 * 60_000L, private val maxEn
  * Notification « Site bloqué — demander l'accès ? » : regroupée et LIMITÉE en
  * fréquence. Décide seulement SI l'on (re)notifie ; ne conserve aucun contenu.
  *   * rien si le parent n'a pas autorisé les demandes d'accès ;
- *   * rien pour les blocages techniques (publicité, logiciels malveillants,
- *     résolveurs chiffrés) : ce ne sont pas des sites que l'enfant a voulu ouvrir ;
+ *   * rien pour les blocages techniques (blocage « silencieux » : publicité,
+ *     logiciels malveillants, quel que soit le motif ; résolveurs chiffrés) : ce
+ *     ne sont pas des sites que l'enfant a voulu ouvrir ;
  *   * un même site : au plus une fois toutes les [perSiteMs] ;
  *   * tous sites confondus : au plus une alerte toutes les [globalMs].
+ * [site] est la cible de la demande ([RecentBlocks.requestTarget]).
  */
 class BlockNotifyPolicy(
     private val globalMs: Long = 10 * 60_000L,
@@ -100,11 +151,8 @@ class BlockNotifyPolicy(
     private val perSite = HashMap<String, Long>()
 
     @Synchronized
-    fun shouldNotify(
-        site: String, reason: DnsFilterEngine.BlockReason, category: String?,
-        askToBrowse: Boolean, nowMs: Long,
-    ): Boolean {
-        if (!askToBrowse || !isRequestable(reason, category)) return false
+    fun shouldNotify(site: String, block: DnsFilterEngine.Decision.Block, askToBrowse: Boolean, nowMs: Long): Boolean {
+        if (!askToBrowse || !isRequestable(block)) return false
         val prev = perSite[site]
         if (prev != null && nowMs - prev in 0 until perSiteMs) return false
         if (lastAlert != Long.MIN_VALUE && nowMs - lastAlert in 0 until globalMs) return false
@@ -117,46 +165,71 @@ class BlockNotifyPolicy(
     @Synchronized fun clear() { perSite.clear(); lastAlert = Long.MIN_VALUE }
 
     companion object {
-        /** Un blocage pour lequel « Demander l'accès » a un sens. */
-        fun isRequestable(reason: DnsFilterEngine.BlockReason, category: String?): Boolean = when (reason) {
-            DnsFilterEngine.BlockReason.BYPASS -> false
-            DnsFilterEngine.BlockReason.CATEGORY -> category !in DomainLists.SILENT_CATEGORIES
-            DnsFilterEngine.BlockReason.BLACKLIST, DnsFilterEngine.BlockReason.WHITELIST_ONLY -> true
-        }
+        /** Un blocage pour lequel « Demander l'accès » a un sens : ni silencieux, ni un contournement. */
+        fun isRequestable(block: DnsFilterEngine.Decision.Block): Boolean =
+            !block.silent && block.reason != DnsFilterEngine.BlockReason.BYPASS
     }
 }
 
 /**
  * Derniers SITES bloqués, pour l'écran de filtrage de l'enfant (« Demander
- * l'accès »). Regroupés par domaine principal, le plus récent d'abord, bornés.
- * Reste sur l'appareil : ce n'est pas un journal envoyé au parent.
+ * l'accès »). Regroupés sous la cible de la demande ([requestTarget] : règle du
+ * parent, sinon domaine principal), le plus récent d'abord, bornés. Reste sur
+ * l'appareil : ce n'est pas un journal envoyé au parent.
  */
 class RecentBlocks(private val max: Int = 30) {
 
     data class Entry(val site: String, val reason: String, val category: String?, val atMs: Long)
 
     private val entries = LinkedHashMap<String, Entry>()
+    /** Sites entrés dans la liste depuis le dernier [markSeen] (toujours ⊂ entries). */
+    private val fresh = HashSet<String>()
 
+    /**
+     * Enregistre le blocage sous [requestTarget]. Faux (rien n'est noté) si le
+     * blocage n'est pas demandable ; vrai sinon.
+     */
     @Synchronized
-    fun record(host: String, reason: DnsFilterEngine.BlockReason, category: String?, nowMs: Long): Boolean {
-        if (!BlockNotifyPolicy.isRequestable(reason, category)) return false
-        val site = SiteName.of(host)
+    fun record(host: String, block: DnsFilterEngine.Decision.Block, nowMs: Long): Boolean {
+        if (!BlockNotifyPolicy.isRequestable(block)) return false
+        val site = requestTarget(host, block)
         if (site.isEmpty()) return false
-        entries.remove(site)
-        entries[site] = Entry(site, reason.name, category, nowMs)
-        while (entries.size > max) entries.remove(entries.keys.first())
+        if (entries.remove(site) == null) fresh.add(site)
+        entries[site] = Entry(site, block.reason.name, block.category, nowMs)
+        while (entries.size > max) fresh.remove(entries.keys.first().also { entries.remove(it) })
         return true
     }
 
+    /**
+     * Nombre de sites devenus NOUVEAUX dans la liste (absents jusque-là) depuis le
+     * dernier [markSeen], parmi ceux qui y sont encore.
+     */
+    val unseen: Int @Synchronized get() = fresh.size
+
+    /** L'enfant a vu la liste. */
+    @Synchronized fun markSeen() { fresh.clear() }
+
     @Synchronized fun list(): List<Entry> = entries.values.sortedByDescending { it.atMs }
 
+    /** Restauration (après redémarrage) : une liste restaurée n'est pas « nouvelle ». */
     @Synchronized
     fun replaceAll(items: List<Entry>) {
         entries.clear()
         for (e in items.sortedBy { it.atMs }.takeLast(max)) entries[e.site] = e
+        fresh.retainAll(entries.keys)
     }
 
-    @Synchronized fun clear() { entries.clear() }
+    @Synchronized fun clear() { entries.clear(); fresh.clear() }
+
+    companion object {
+        /**
+         * Ce que l'enfant demande au parent d'autoriser : la RÈGLE du parent qui
+         * bloque (liste noire), sinon le site ([SiteName] : « youtube.com » pour
+         * googlevideo.com).
+         */
+        fun requestTarget(host: String, block: DnsFilterEngine.Decision.Block): String =
+            block.rule ?: SiteName.of(host)
+    }
 }
 
 /**
