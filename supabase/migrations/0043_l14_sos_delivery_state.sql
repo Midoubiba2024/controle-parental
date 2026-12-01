@@ -1,0 +1,185 @@
+-- =============================================================================
+-- LOT 14 — Prévenir le parent (4/5) : état VRAI du SOS, affiché à l'enfant.
+--
+-- Avant : l'application affichait « Tes parents sont prévenus » dès l'insertion
+-- du SOS, alors qu'aucune alerte ne partait. Désormais l'enfant lit un état que
+-- seul le SERVEUR ou un PARENT peut faire avancer :
+--     SOS enregistré            → la ligne sos_events existe
+--     alerte envoyée            → notified_at (posé par app.push_collect quand un
+--                                 service de push a accepté une notification)
+--     tes parents ont vu        → seen_at (RPC sos_mark_seen, console du parent)
+--     aide en route             → acked_at (bouton « Aide en route », existant)
+--   et, en retour, le parent voit que l'application de l'enfant a bien affiché
+--   « Aide en route » : ack_shown_at (RPC sos_ack_shown).
+--
+-- L'appareil de l'enfant ne peut falsifier AUCUNE de ces colonnes (garde
+-- ci-dessous) ; il peut seulement signaler qu'il a AFFICHÉ l'accusé du parent.
+--
+-- ADDITIF, IDEMPOTENT. Dépend de 0040–0042.
+-- =============================================================================
+
+-- --- Garde existante (0012) rendue consciente du rôle -----------------------------
+-- Elle refusait toute mise à jour d'un SOS « acquitté » par un non-parent — y
+-- compris celles du SERVEUR (pose de notified_at par la tâche planifiée, ou par
+-- une RPC appelée par l'enfant). Elle devient SECURITY INVOKER et ne s'applique
+-- qu'aux requêtes CLIENT (rôles authenticated / anon), comme app.devices_guard
+-- (0031). Règles inchangées pour les clients.
+create or replace function app.sos_guard_child_update()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;                       -- serveur : fonctions SECURITY DEFINER, tâches planifiées
+  end if;
+  if app.is_parent_of(new.family_id) then
+    return new;
+  end if;
+
+  -- Compte enfant : identité immuable, pas d'accusé de réception auto.
+  if new.family_id <> old.family_id
+     or new.child_id <> old.child_id
+     or new.device_id <> old.device_id
+     or new.started_at <> old.started_at
+     or new.acked_by is distinct from old.acked_by
+     or new.acked_at is distinct from old.acked_at then
+    raise exception 'sos : seule la clôture (resolved) est permise au compte enfant';
+  end if;
+  if new.status not in ('active', 'resolved') then
+    raise exception 'sos : statut % interdit au compte enfant', new.status;
+  end if;
+
+  return new;
+end;
+$$;
+revoke execute on function app.sos_guard_child_update() from public, anon;
+
+-- --- Garde des colonnes de livraison (SECURITY INVOKER : lit current_user) -------
+--   * aucun CLIENT (enfant OU parent) ne pose ni ne modifie notified_at, seen_at,
+--     seen_by, ack_shown_at en direct : seules les RPC et le serveur le font ;
+--   * « Aide en route » vaut « vu » : seen_at est posé en même temps.
+create or replace function app.sos_guard_delivery()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    if tg_op = 'INSERT' then
+      if new.notified_at is not null or new.seen_at is not null
+         or new.seen_by is not null or new.ack_shown_at is not null then
+        raise exception 'sos : état de livraison réservé au serveur' using errcode = '42501';
+      end if;
+    else
+      if new.notified_at is distinct from old.notified_at
+         or new.seen_at is distinct from old.seen_at
+         or new.seen_by is distinct from old.seen_by
+         or new.ack_shown_at is distinct from old.ack_shown_at then
+        raise exception 'sos : état de livraison réservé au serveur' using errcode = '42501';
+      end if;
+    end if;
+  end if;
+  if tg_op = 'UPDATE' and new.acked_at is not null and old.acked_at is null and new.seen_at is null then
+    new.seen_at := new.acked_at;
+    new.seen_by := new.acked_by;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.sos_guard_delivery() from public, anon;
+create or replace trigger trg_sos_guard_delivery
+  before insert or update on public.sos_events
+  for each row execute function app.sos_guard_delivery();
+
+-- --- Un parent a le SOS sous les yeux (console visible) --------------------------
+create or replace function public.sos_mark_seen(p_sos uuid)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  s     public.sos_events%rowtype;
+begin
+  if v_uid is null or app.jwt_is_anonymous() then return jsonb_build_object('error', 'forbidden'); end if;
+  select * into s from public.sos_events where id = p_sos;
+  if not found or not app.is_parent_of(s.family_id) then return jsonb_build_object('error', 'not_found'); end if;
+  update public.sos_events
+     set seen_at = now(), seen_by = v_uid
+   where id = p_sos and seen_at is null;
+  insert into public.parent_alert_reads (alert_id, user_id)
+  select a.id, v_uid from public.parent_alerts a
+   where a.source_table = 'sos_events' and a.source_id = p_sos and a.type = 'sos'
+  on conflict do nothing;
+  return jsonb_build_object('seen_at', (select x.seen_at from public.sos_events x where x.id = p_sos));
+end;
+$$;
+revoke execute on function public.sos_mark_seen(uuid) from public, anon;
+grant execute on function public.sos_mark_seen(uuid) to authenticated;
+
+-- --- L'application de l'enfant a AFFICHÉ « Aide en route » ------------------------
+create or replace function public.sos_ack_shown(p_sos uuid)
+returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare n integer;
+begin
+  if (select auth.uid()) is null then return false; end if;
+  update public.sos_events
+     set ack_shown_at = now()
+   where id = p_sos
+     and child_id = app.current_child_id()
+     and acked_at is not null
+     and ack_shown_at is null;
+  get diagnostics n = row_count;
+  return n > 0;
+end;
+$$;
+revoke execute on function public.sos_ack_shown(uuid) from public, anon;
+grant execute on function public.sos_ack_shown(uuid) to authenticated;
+
+-- --- État de prise en charge d'un SOS (enfant concerné, ou parent) ---------------
+-- Avance au passage la livraison de CE SOS (lecture des réponses, reprise) : la
+-- confirmation n'attend pas le prochain passage de la tâche planifiée.
+--   can_notify : au moins un téléphone / ordinateur de parent est abonné. S'il
+--   n'y en a aucun, l'application conseille tout de suite d'appeler.
+create or replace function public.sos_delivery_state(p_sos uuid)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  s        public.sos_events%rowtype;
+  v_alert  uuid;
+  v_targets integer;
+begin
+  if (select auth.uid()) is null then return jsonb_build_object('error', 'forbidden'); end if;
+  select * into s from public.sos_events where id = p_sos;
+  if not found
+     -- coalesce : current_child_id() est NULL pour un parent (NULL = … ne vaut jamais vrai).
+     or not (coalesce(s.child_id = app.current_child_id(), false) or coalesce(app.is_parent_of(s.family_id), false)) then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+
+  select a.id, a.push_targets into v_alert, v_targets
+    from public.parent_alerts a
+   where a.source_table = 'sos_events' and a.source_id = p_sos and a.type = 'sos'
+   order by a.created_at limit 1;
+
+  if v_alert is not null and s.notified_at is null and s.status::text <> 'resolved' then
+    begin
+      perform app.push_collect(v_alert, null);
+      perform app.push_dispatch(v_alert, null, 20);
+    exception when others then
+      perform app.alert_log_error('sos_delivery_state', sqlstate, sqlerrm);
+    end;
+    select * into s from public.sos_events where id = p_sos;
+  end if;
+
+  return jsonb_build_object(
+    'id', s.id, 'status', s.status::text,
+    'started_at', s.started_at, 'notified_at', s.notified_at, 'seen_at', s.seen_at,
+    'acked_at', s.acked_at, 'ack_shown_at', s.ack_shown_at, 'ended_at', s.ended_at,
+    'can_notify', coalesce(v_targets, 0) > 0,
+    'server_time', now());
+end;
+$$;
+revoke execute on function public.sos_delivery_state(uuid) from public, anon;
+grant execute on function public.sos_delivery_state(uuid) to authenticated;

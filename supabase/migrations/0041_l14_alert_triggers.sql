@@ -1,0 +1,621 @@
+-- =============================================================================
+-- LOT 14 — Prévenir le parent (2/5) : création des alertes par DÉCLENCHEURS sur
+-- les événements existants, dédoublonnage, limitation de fréquence, lu / non lu.
+--
+-- Chaque déclencheur :
+--   * est SECURITY DEFINER, search_path = '' ;
+--   * n'échoue JAMAIS vers l'appelant : toute erreur est interceptée et consignée
+--     dans app.alert_errors (un SOS doit s'enregistrer même si l'alerte casse) ;
+--   * passe par app.alert_raise(), point unique de dédoublonnage et de limitation.
+--
+-- Fenêtres (heure SERVEUR, jamais l'heure déclarée par l'appareil) :
+--   zone            : même zone + même sens, 5 min (rebonds GPS)
+--   batterie faible : même appareil, 60 min
+--   protection      : même appareil + mêmes protections, 6 h
+--   bien-être       : même enfant + même catégorie, 30 min
+--   nouvelle appli  : même appareil, 10 min (les noms sont regroupés)
+--   SOS, demande    : jamais dédoublonnés
+-- Limitation : au-delà de 30 alertes du même type pour un enfant en 10 min, plus
+-- aucune alerte de ce type n'est créée (l'événement d'origine reste en base) ;
+-- au-delà de 5 en 10 min, l'alerte est créée SANS notification (sauf SOS).
+-- Un événement remonté avec plus de 30 min de retard (téléphone resté hors
+-- ligne) crée l'alerte SANS notification (sauf SOS).
+--
+-- ADDITIF, IDEMPOTENT. Dépend de 0040.
+-- =============================================================================
+
+-- --- Consignation d'une erreur de déclencheur (jamais de donnée personnelle) ---
+create or replace function app.alert_log_error(p_source text, p_sqlstate text, p_message text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  insert into app.alert_errors (source, sqlstate, message)
+  values (left(p_source, 80), p_sqlstate, left(p_message, 500));
+exception when others then
+  null;   -- dernier filet : ne jamais propager
+end;
+$$;
+revoke execute on function app.alert_log_error(text, text, text) from public, anon, authenticated;
+
+-- --- Fusion du détail lors d'une répétition : les tableaux sont concaténés
+--     (sans doublon, 10 éléments au plus), les autres clés sont remplacées. -----
+create or replace function app.alert_merge_detail(p_old jsonb, p_new jsonb)
+returns jsonb
+language plpgsql immutable set search_path = ''
+as $$
+declare
+  r jsonb := coalesce(p_old, '{}'::jsonb);
+  k text;
+  v jsonb;
+begin
+  for k, v in select * from jsonb_each(coalesce(p_new, '{}'::jsonb)) loop
+    if jsonb_typeof(v) = 'array' and jsonb_typeof(r -> k) = 'array' then
+      r := jsonb_set(r, array[k], (
+        select coalesce(jsonb_agg(x.e order by x.o), '[]'::jsonb)
+        from (
+          select e, min(o) as o
+          from jsonb_array_elements((r -> k) || v) with ordinality as t(e, o)
+          group by e order by min(o) limit 10
+        ) x));
+    else
+      r := jsonb_set(r, array[k], v);
+    end if;
+  end loop;
+  return r;
+end;
+$$;
+revoke execute on function app.alert_merge_detail(jsonb, jsonb) from public, anon, authenticated;
+
+-- =============================================================================
+-- app.alert_fanout — inscrit dans la file une notification par abonnement de
+-- chaque ADULTE de la famille (owner / parent / guardian, jamais un compte
+-- d'appareil), selon ses préférences. Le message poussé est volontairement
+-- pauvre : type, prénom de l'enfant, identifiants. Ni position, ni détail, ni
+-- catégorie de bien-être (il s'affiche sur un écran verrouillé).
+-- =============================================================================
+create or replace function app.alert_fanout(p_alert uuid)
+returns integer
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  a        public.parent_alerts%rowtype;
+  cfg      app.push_config%rowtype;
+  v_name   text;
+  v_payload jsonb;
+  v_push   integer := 0;
+  v_mail   integer := 0;
+  v_sos    boolean;
+begin
+  select * into a from public.parent_alerts where id = p_alert;
+  if not found then return 0; end if;
+  select * into cfg from app.push_config where id;
+  select c.display_name into v_name from public.children c where c.id = a.child_id;
+  v_sos := a.type = 'sos';
+
+  v_payload := jsonb_build_object(
+    'v', 1, 'kind', 'alert', 'type', a.type, 'severity', a.severity,
+    'alert_id', a.id, 'family_id', a.family_id, 'child_id', a.child_id,
+    'child_name', v_name, 'ts', floor(extract(epoch from a.created_at))::bigint);
+
+  insert into app.push_outbox (kind, channel, alert_id, user_id, subscription_id, payload,
+                               urgency, ttl_seconds, max_attempts, expires_at)
+  select 'alert', 'push', a.id, s.user_id, s.id, v_payload,
+         case when v_sos then 'high' else 'normal' end,
+         case when v_sos then 3600 else 14400 end,
+         case when v_sos then 12 else 5 end,
+         now() + case when v_sos then interval '2 hours' else interval '12 hours' end
+  from public.memberships m
+  join auth.users u on u.id = m.user_id and u.is_anonymous is not true
+  join app.push_subscriptions s on s.user_id = m.user_id and s.disabled_at is null
+  left join public.alert_preferences p on p.user_id = m.user_id and p.alert_type = a.type
+  where m.family_id = a.family_id
+    and m.role in ('owner', 'parent', 'guardian')
+    and (v_sos or coalesce(p.push_enabled, true));
+  get diagnostics v_push = row_count;
+
+  -- E-mail : SOS seulement, et seulement si un fournisseur est configuré côté
+  -- serveur (app.push_config.email_enabled) ET si le parent l'a demandé.
+  if v_sos and coalesce(cfg.email_enabled, false) then
+    insert into app.push_outbox (kind, channel, alert_id, user_id, payload,
+                                 urgency, ttl_seconds, max_attempts, expires_at)
+    select 'alert', 'email', a.id, m.user_id, v_payload || jsonb_build_object('to', u.email),
+           'high', 3600, 8, now() + interval '2 hours'
+    from public.memberships m
+    join auth.users u on u.id = m.user_id and u.is_anonymous is not true and u.email is not null
+    join public.alert_preferences p on p.user_id = m.user_id and p.alert_type = 'sos' and p.email_enabled
+    where m.family_id = a.family_id
+      and m.role in ('owner', 'parent', 'guardian');
+    get diagnostics v_mail = row_count;
+  end if;
+
+  update public.parent_alerts
+     set push_targets = v_push + v_mail,
+         push_state = case when v_push + v_mail > 0 then 'pending' else 'skipped' end,
+         push_skip_reason = case when v_push + v_mail > 0 then null else 'no_subscriber' end
+   where id = a.id;
+
+  -- Première tentative tout de suite (la requête pg_net part à la validation de
+  -- la transaction). En cas d'échec, la tâche planifiée reprend (0042 / 0044).
+  if v_push + v_mail > 0 then
+    perform app.push_dispatch(a.id, null, 50);
+  end if;
+  return v_push + v_mail;
+end;
+$$;
+revoke execute on function app.alert_fanout(uuid) from public, anon, authenticated;
+
+-- =============================================================================
+-- app.alert_raise — point UNIQUE de création d'une alerte.
+-- =============================================================================
+create or replace function app.alert_raise(
+  p_family uuid, p_child uuid, p_device uuid, p_type text, p_severity text,
+  p_source_table text, p_source_id uuid, p_detail jsonb default '{}'::jsonb,
+  p_dedup_key text default null, p_dedup_window interval default null,
+  p_occurred_at timestamptz default null
+)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_id      uuid;
+  v_recent  integer;
+  v_when    timestamptz := least(coalesce(p_occurred_at, now()), now());
+  v_skip    text;
+begin
+  if p_family is null or p_type is null then return null; end if;
+
+  -- Sérialise les créations concurrentes d'une même alerte (double insertion).
+  perform pg_advisory_xact_lock(
+    hashtextextended('cp.alert:' || p_family::text || ':' || coalesce(p_dedup_key, p_type || ':' || coalesce(p_child::text, '')), 0));
+
+  if p_dedup_key is not null and p_dedup_window is not null then
+    select a.id into v_id
+      from public.parent_alerts a
+     where a.family_id = p_family and a.dedup_key = p_dedup_key
+       and a.last_occurred_at > now() - p_dedup_window
+     order by a.last_occurred_at desc
+     limit 1
+     for update;
+    if found then
+      update public.parent_alerts
+         set repeat_count = repeat_count + 1,
+             last_occurred_at = now(),
+             detail = app.alert_merge_detail(detail, p_detail)
+       where id = v_id;
+      return v_id;
+    end if;
+  end if;
+
+  select count(*) into v_recent
+    from public.parent_alerts a
+   where a.family_id = p_family and a.type = p_type
+     and a.child_id is not distinct from p_child
+     and a.created_at > now() - interval '10 minutes';
+  if v_recent >= 30 then
+    return null;                       -- rafale : l'événement d'origine reste en base
+  end if;
+
+  insert into public.parent_alerts (family_id, child_id, device_id, type, severity,
+                                    source_table, source_id, detail, dedup_key,
+                                    occurred_at, last_occurred_at)
+  values (p_family, p_child, p_device, p_type, p_severity,
+          p_source_table, p_source_id, coalesce(p_detail, '{}'::jsonb), p_dedup_key,
+          v_when, now())
+  returning id into v_id;
+
+  if p_type <> 'sos' then
+    if v_when < now() - interval '30 minutes' then v_skip := 'stale';
+    elsif v_recent >= 5 then v_skip := 'throttled';
+    end if;
+  end if;
+
+  if v_skip is not null then
+    update public.parent_alerts set push_state = 'skipped', push_skip_reason = v_skip where id = v_id;
+  else
+    -- L'envoi ne doit pas empêcher l'alerte d'exister.
+    begin
+      perform app.alert_fanout(v_id);
+    exception when others then
+      perform app.alert_log_error('alert_fanout', sqlstate, sqlerrm);
+    end;
+  end if;
+  return v_id;
+end;
+$$;
+revoke execute on function app.alert_raise(uuid, uuid, uuid, text, text, text, uuid, jsonb, text, interval, timestamptz)
+  from public, anon, authenticated;
+
+-- =============================================================================
+-- DÉCLENCHEURS
+-- =============================================================================
+
+-- --- SOS créé par l'enfant : priorité maximale, jamais dédoublonné ------------
+create or replace function app.alert_on_sos()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'sos', 'critical',
+                            'sos_events', new.id, '{}'::jsonb, null, null, now());
+  exception when others then
+    perform app.alert_log_error('alert_on_sos', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_sos() from public, anon, authenticated;
+create or replace trigger trg_alert_on_sos
+  after insert on public.sos_events
+  for each row execute function app.alert_on_sos();
+
+-- --- Entrée / sortie de zone (« bien arrivé ») ---------------------------------
+-- Respecte location_settings.geofence_alerts_enabled (0030) et les réglages de la
+-- zone (notify_enter / notify_exit). 'dwell' ne crée pas d'alerte.
+create or replace function app.alert_on_geofence_event()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_enabled boolean;
+  v_enter   boolean;
+  v_exit    boolean;
+begin
+  begin
+    if new.transition::text not in ('enter', 'exit') then return null; end if;
+    select ls.geofence_alerts_enabled into v_enabled
+      from public.location_settings ls where ls.child_id = new.child_id;
+    if coalesce(v_enabled, true) is not true then return null; end if;
+    if new.geofence_id is not null then
+      select g.notify_enter, g.notify_exit into v_enter, v_exit
+        from public.geofences g where g.id = new.geofence_id;
+      if new.transition::text = 'enter' and coalesce(v_enter, true) is not true then return null; end if;
+      if new.transition::text = 'exit'  and coalesce(v_exit, true)  is not true then return null; end if;
+    end if;
+    perform app.alert_raise(
+      new.family_id, new.child_id, new.device_id,
+      case when new.transition::text = 'enter' then 'zone_enter' else 'zone_exit' end, 'info',
+      'geofence_events', new.id,
+      jsonb_build_object('zone', left(coalesce(new.geofence_name, ''), 80)),
+      'zone:' || new.child_id::text || ':' || coalesce(new.geofence_id::text, md5(coalesce(new.geofence_name, ''))) || ':' || new.transition::text,
+      interval '5 minutes', new.occurred_at);
+  exception when others then
+    perform app.alert_log_error('alert_on_geofence_event', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_geofence_event() from public, anon, authenticated;
+create or replace trigger trg_alert_on_geofence_event
+  after insert on public.geofence_events
+  for each row execute function app.alert_on_geofence_event();
+
+-- --- Demande de l'enfant (temps en plus, déblocage, site…) ---------------------
+-- Une demande saisie par un PARENT (récompense) ne prévient personne.
+create or replace function app.alert_on_request()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    if new.status::text <> 'pending' then return null; end if;
+    if app.is_parent_of(new.family_id) then return null; end if;
+    perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'request', 'info',
+                            'requests', new.id, jsonb_build_object('kind', new.kind::text),
+                            null, null, new.created_at);
+  exception when others then
+    perform app.alert_log_error('alert_on_request', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_request() from public, anon, authenticated;
+create or replace trigger trg_alert_on_request
+  after insert on public.requests
+  for each row execute function app.alert_on_request();
+
+-- --- Batterie faible -------------------------------------------------------------
+create or replace function app.alert_on_safety_alert()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    if new.kind::text <> 'low_battery' then return null; end if;
+    perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'low_battery', 'warning',
+                            'safety_alerts', new.id,
+                            jsonb_build_object('battery_level', new.battery_level),
+                            'battery:' || new.device_id::text, interval '60 minutes', new.created_at);
+  exception when others then
+    perform app.alert_log_error('alert_on_safety_alert', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_safety_alert() from public, anon, authenticated;
+create or replace trigger trg_alert_on_safety_alert
+  after insert on public.safety_alerts
+  for each row execute function app.alert_on_safety_alert();
+
+-- --- Protection coupée : autorisation retirée sur l'appareil ---------------------
+-- device_status.perm_* reflète l'état courant ; on alerte sur la TRANSITION
+-- (le relevé précédent n'était pas déjà « refusée »), et seulement pour une
+-- protection ATTENDUE — mêmes règles que la bannière de la console (LOT 8b) :
+--   accès à l'usage, notifications : toujours attendues ;
+--   position : seulement si le partage est activé ;
+--   superposition : seulement en mode standard.
+create or replace function app.alert_on_device_status()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  prev      public.device_status%rowtype;
+  dev       public.devices%rowtype;
+  v_loc     boolean;
+  v_perms   text[] := '{}';
+begin
+  begin
+    if new.perm_usage_access is not false and new.perm_overlay is not false
+       and new.perm_notifications is not false and new.perm_location is not false then
+      return null;
+    end if;
+    select * into dev from public.devices d where d.id = new.device_id;
+    if not found or dev.revoked_at is not null then return null; end if;
+
+    select * into prev from public.device_status s
+     where s.device_id = new.device_id and s.id <> new.id and s.captured_at <= new.captured_at
+     order by s.captured_at desc limit 1;
+
+    if new.perm_usage_access is false and prev.perm_usage_access is distinct from false then
+      v_perms := array_append(v_perms, 'perm_usage_access');
+    end if;
+    if new.perm_notifications is false and prev.perm_notifications is distinct from false then
+      v_perms := array_append(v_perms, 'perm_notifications');
+    end if;
+    if new.perm_location is false and prev.perm_location is distinct from false then
+      select (ls.enabled and ls.mode::text <> 'off') into v_loc
+        from public.location_settings ls where ls.child_id = new.child_id;
+      if coalesce(v_loc, false) then v_perms := array_append(v_perms, 'perm_location'); end if;
+    end if;
+    if new.perm_overlay is false and prev.perm_overlay is distinct from false
+       and dev.mode::text = 'standard' then
+      v_perms := array_append(v_perms, 'perm_overlay');
+    end if;
+    if cardinality(v_perms) = 0 then return null; end if;
+
+    perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'protection_off', 'warning',
+                            'device_status', new.id, jsonb_build_object('protections', to_jsonb(v_perms)),
+                            'prot:' || new.device_id::text || ':' || array_to_string(v_perms, ','),
+                            interval '6 hours', new.captured_at);
+  exception when others then
+    perform app.alert_log_error('alert_on_device_status', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_device_status() from public, anon, authenticated;
+create or replace trigger trg_alert_on_device_status
+  after insert on public.device_status
+  for each row execute function app.alert_on_device_status();
+
+-- --- Protection coupée : filtre Internet arrêté (ou contourné) -------------------
+-- filter_status.vpn_active passe de vrai à faux alors que le filtrage est demandé.
+create or replace function app.alert_on_filter_status()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    if not (old.vpn_active is true and new.vpn_active is false) then return null; end if;
+    if not exists (select 1 from public.filter_policy fp where fp.child_id = new.child_id and fp.enabled) then
+      return null;
+    end if;
+    if exists (select 1 from public.devices d where d.id = new.device_id and d.revoked_at is not null) then
+      return null;
+    end if;
+    perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'protection_off', 'warning',
+                            'filter_status', new.id, jsonb_build_object('protections', jsonb_build_array('filter_vpn')),
+                            'prot:' || new.device_id::text || ':filter_vpn', interval '6 hours', now());
+  exception when others then
+    perform app.alert_log_error('alert_on_filter_status', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_filter_status() from public, anon, authenticated;
+create or replace trigger trg_alert_on_filter_status
+  after update of vpn_active on public.filter_status
+  for each row execute function app.alert_on_filter_status();
+
+-- --- Protection coupée : analyse de bien-être arrêtée ----------------------------
+-- Seulement préado / ado, seulement si le parent l'a activée, et JAMAIS pendant
+-- une pause de confidentialité ouverte par l'ado (K8 : la pause est légitime et
+-- déjà visible du parent).
+create or replace function app.alert_on_safety_status()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    if not (old.analysis_active is true and new.analysis_active is false) then return null; end if;
+    if not exists (select 1 from public.safety_settings ss where ss.child_id = new.child_id and ss.analysis_enabled) then
+      return null;
+    end if;
+    if exists (select 1 from public.children c where c.id = new.child_id and c.age_profile::text = 'young_child') then
+      return null;
+    end if;
+    if exists (select 1 from public.privacy_pauses pp
+                where pp.child_id = new.child_id and pp.ended_at is null
+                  and (pp.expires_at is null or pp.expires_at > now())) then
+      return null;
+    end if;
+    if exists (select 1 from public.devices d where d.id = new.device_id and d.revoked_at is not null) then
+      return null;
+    end if;
+    perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'protection_off', 'warning',
+                            'safety_status', new.id, jsonb_build_object('protections', jsonb_build_array('wellbeing_analysis')),
+                            'prot:' || new.device_id::text || ':wellbeing_analysis', interval '6 hours', now());
+  exception when others then
+    perform app.alert_log_error('alert_on_safety_status', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_safety_status() from public, anon, authenticated;
+create or replace trigger trg_alert_on_safety_status
+  after update of analysis_active on public.safety_status
+  for each row execute function app.alert_on_safety_status();
+
+-- --- Alerte de bien-être : CATÉGORIE et GRAVITÉ seulement ------------------------
+-- Invariant (d) : profils préado / ado uniquement (défense en profondeur ; la
+-- collecte elle-même est déjà limitée côté appareil et console).
+create or replace function app.alert_on_safety_signal()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    if exists (select 1 from public.children c where c.id = new.child_id and c.age_profile::text = 'young_child') then
+      return null;
+    end if;
+    perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'wellbeing',
+                            case new.severity::text when 'high' then 'critical' when 'medium' then 'warning' else 'info' end,
+                            'safety_signals', new.id,
+                            jsonb_build_object('category', new.category::text, 'severity', new.severity::text),
+                            'wb:' || new.child_id::text || ':' || new.category::text,
+                            interval '30 minutes', new.occurred_at);
+  exception when others then
+    perform app.alert_log_error('alert_on_safety_signal', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_safety_signal() from public, anon, authenticated;
+create or replace trigger trg_alert_on_safety_signal
+  after insert on public.safety_signals
+  for each row execute function app.alert_on_safety_signal();
+
+-- --- Nouvelle application installée (après la liste de départ) -------------------
+-- La liste de départ = ce que l'appareil remonte dans les 30 min qui suivent
+-- l'appairage, ou tant qu'il n'a aucune ligne d'inventaire de plus de 15 min
+-- (inventaire activé plus tard, envoi par lots). Les applications système sont
+-- ignorées. Plusieurs installations rapprochées sont regroupées.
+create or replace function app.alert_on_app_inventory()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  dev public.devices%rowtype;
+begin
+  begin
+    if new.is_system or new.removed_at is not null then return null; end if;
+    select * into dev from public.devices d where d.id = new.device_id;
+    if not found or dev.revoked_at is not null then return null; end if;
+    if dev.enrolled_at is null or dev.enrolled_at > now() - interval '30 minutes' then return null; end if;
+    if not exists (select 1 from public.app_inventory ai
+                    where ai.device_id = new.device_id and ai.id <> new.id
+                      and ai.first_seen_at < now() - interval '15 minutes') then
+      return null;
+    end if;
+    perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'new_app', 'info',
+                            'app_inventory', new.id,
+                            jsonb_build_object('apps', jsonb_build_array(left(coalesce(nullif(new.app_label, ''), new.package_name), 80))),
+                            'app:' || new.device_id::text, interval '10 minutes', now());
+  exception when others then
+    perform app.alert_log_error('alert_on_app_inventory', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_app_inventory() from public, anon, authenticated;
+create or replace trigger trg_alert_on_app_inventory
+  after insert on public.app_inventory
+  for each row execute function app.alert_on_app_inventory();
+
+-- --- Appareil retiré SANS action d'un parent -------------------------------------
+-- (compte de l'appareil supprimé, retrait côté serveur…). Un retrait fait par un
+-- parent depuis la console ne déclenche rien.
+create or replace function app.alert_on_device_revoked()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    if not (old.revoked_at is null and new.revoked_at is not null) then return null; end if;
+    if app.is_parent_of(new.family_id) then return null; end if;
+    perform app.alert_raise(new.family_id, new.child_id, new.id, 'device_removed', 'warning',
+                            'devices', new.id, '{}'::jsonb,
+                            'removed:' || new.id::text, interval '30 days', now());
+  exception when others then
+    perform app.alert_log_error('alert_on_device_revoked', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_device_revoked() from public, anon, authenticated;
+-- Pas de « update OF revoked_at » : la révocation posée par un déclencheur BEFORE
+-- (compte auth supprimé, 0031 §5a) ne figure pas dans la liste SET de la commande.
+create or replace trigger trg_alert_on_device_revoked
+  after update on public.devices
+  for each row when (old.revoked_at is null and new.revoked_at is not null)
+  execute function app.alert_on_device_revoked();
+
+-- =============================================================================
+-- RPC parent : lu / non lu.
+-- =============================================================================
+create or replace function public.alerts_mark_read(p_ids uuid[])
+returns integer
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  n     integer;
+begin
+  if v_uid is null or app.jwt_is_anonymous() or p_ids is null then return 0; end if;
+  insert into public.parent_alert_reads (alert_id, user_id)
+  select a.id, v_uid
+    from public.parent_alerts a
+   where a.id = any (p_ids[1:500]) and app.is_parent_of(a.family_id)
+  on conflict do nothing;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+revoke execute on function public.alerts_mark_read(uuid[]) from public, anon;
+grant execute on function public.alerts_mark_read(uuid[]) to authenticated;
+
+create or replace function public.alerts_mark_all_read(p_family uuid)
+returns integer
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  n     integer;
+begin
+  if v_uid is null or app.jwt_is_anonymous() or not app.is_parent_of(p_family) then return 0; end if;
+  insert into public.parent_alert_reads (alert_id, user_id)
+  select a.id, v_uid from public.parent_alerts a where a.family_id = p_family
+  on conflict do nothing;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+revoke execute on function public.alerts_mark_all_read(uuid) from public, anon;
+grant execute on function public.alerts_mark_all_read(uuid) to authenticated;
+
+-- Compteur de la cloche : alertes non lues par le parent courant.
+create or replace function public.alerts_unread_count(p_family uuid)
+returns integer
+language sql stable security definer set search_path = ''
+as $$
+  select case when app.is_parent_of(p_family) and not app.jwt_is_anonymous() then (
+    select count(*)::integer
+      from public.parent_alerts a
+     where a.family_id = p_family
+       and not exists (select 1 from public.parent_alert_reads r
+                        where r.alert_id = a.id and r.user_id = (select auth.uid()))
+  ) else 0 end;
+$$;
+revoke execute on function public.alerts_unread_count(uuid) from public, anon;
+grant execute on function public.alerts_unread_count(uuid) to authenticated;
