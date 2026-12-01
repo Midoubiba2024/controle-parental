@@ -10,9 +10,11 @@
 \pset format unaligned
 set client_min_messages = notice;
 
-\set PA  'bbbbbbbb-0000-0000-0000-000000000001'
-\set PA2 'bbbbbbbb-0000-0000-0000-000000000002'
-\set PB  'bbbbbbbb-0000-0000-0000-000000000003'
+-- Identifiants propres à ce fichier (dddddddd-…) : le banc fusionné avec le LOT 13d
+-- exécute aussi 04_commands_test.sql, qui utilise bbbbbbbb-…-0001 à 0005.
+\set PA  'dddddddd-0000-0000-0000-000000000001'
+\set PA2 'dddddddd-0000-0000-0000-000000000002'
+\set PB  'dddddddd-0000-0000-0000-000000000003'
 \set AL  'cccccccc-0000-0000-0000-000000000001'
 \set ATM 'cccccccc-0000-0000-0000-000000000002'
 \set AZ  'cccccccc-0000-0000-0000-000000000003'
@@ -284,11 +286,20 @@ select t.ok((select status = 'expired' from app.push_outbox where id = :'o3')
 select t.act(:'AL', true); set role authenticated;
 select t.ok((public.sos_delivery_state(:'sos2') -> 'notified_at') = 'null'::jsonb, 'C5 l''enfant lit toujours « non notifié »');
 reset role;
--- C6 : refus définitif.
+-- C6 : une adresse expirée (410) n'est jamais réactivée : le navigateur se
+-- réabonne et enregistre une NOUVELLE adresse (revue du LOT 14).
+\set EP2B 'https://updates.push.services.mozilla.com/wpush/v2/durand-parent-2-nouvelle'
 select t.act(:'PA2', false); set role authenticated;
-select t.ok((public.push_subscribe(:'EP2', :'K1', :'K2', 'iPhone') ->> 'id') = :'s2', 'C6 le parent réactive son appareil (même ligne)');
+select t.ok((public.push_subscribe(:'EP2', :'K1', :'K2', 'iPhone') ->> 'error') = 'gone',
+            'C6 adresse expirée (410) : le réabonnement renvoie « gone », sans la réactiver');
+select t.ok((public.push_subscribe(:'EP2', :'K1', :'K2', null, true) ->> 'error') = 'gone',
+            'C6 … le rafraîchissement au démarrage aussi');
+select (public.push_subscribe(:'EP2B', :'K1', :'K2', 'iPhone')) ->> 'id' as s2 \gset
+select t.ok(public.push_unsubscribe(null, :'EP2'), 'C6 la nouvelle adresse s''enregistre ; l''ancienne ligne se retire par son adresse');
 reset role;
-select t.ok((select disabled_at is null from app.push_subscriptions where id = :'s2'), 'C6 abonnement réactivé');
+select t.ok((select disabled_at is null and user_id = :'PA2' from app.push_subscriptions where id = :'s2')
+            and not exists (select 1 from app.push_subscriptions where endpoint = :'EP2'),
+            'C6 nouvel abonnement actif, l''adresse morte a disparu');
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos3 \gset
 reset role;
@@ -540,7 +551,7 @@ select t.ok((select count(*) = 1 and bool_and(source = 'alert_fanout') from app.
 -- =============================================================================
 -- E — Corrections de la revue adversariale (sécurité, honnêteté, robustesse)
 -- =============================================================================
-\set PX 'bbbbbbbb-0000-0000-0000-000000000009'
+\set PX 'dddddddd-0000-0000-0000-000000000009'
 \set EP4 'https://fcm.googleapis.com/fcm/send/durand-parent-4'
 
 -- E1 : droits EXPLICITES (indépendants des privilèges par défaut du schéma public).
@@ -705,10 +716,22 @@ update public.sos_events set status = 'resolved', ended_at = now() where child_i
 reset role;
 select t.ok((select count(*) = 32
                     and bool_and((a.push_state in ('pending', 'sent')) = (e.push_skip_reason is distinct from 'sos_not_notified'))
-                    and count(*) filter (where e.push_state in ('pending', 'sent')) between 1 and 10
+                    and count(*) filter (where e.push_state in ('pending', 'sent')) >= 1
                from public.parent_alerts e join public.parent_alerts a on a.source_id = e.source_id and a.type = 'sos'
-              where e.type = 'sos_ended' and e.family_id = :'fd' and a.created_at >= :'e8_t0'),
-            'E8 « SOS terminé » ne part que pour un SOS notifié, au plus 10 en 10 min');
+              where e.type = 'sos_ended' and e.family_id = :'fd' and a.created_at >= :'e8_t0')
+            -- Plafond : 10 fins NOTIFIÉES de l'enfant en 10 min au plus…
+            and (select count(*) <= 10 from public.parent_alerts e
+                  where e.type = 'sos_ended' and e.child_id = :'lea' and e.created_at > now() - interval '10 minutes'
+                    and e.push_state in ('pending', 'sent'))
+            -- … et tant qu'il n'est pas atteint, chaque SOS notifié a sa fin notifiée.
+            and ((select count(*) = 10 from public.parent_alerts e
+                   where e.type = 'sos_ended' and e.child_id = :'lea' and e.created_at > now() - interval '10 minutes'
+                     and e.push_state in ('pending', 'sent'))
+                 or (select bool_and(e.push_state in ('pending', 'sent'))
+                       from public.parent_alerts e join public.parent_alerts a on a.source_id = e.source_id and a.type = 'sos'
+                      where e.type = 'sos_ended' and e.family_id = :'fd' and a.created_at >= :'e8_t0'
+                        and a.push_state in ('pending', 'sent'))),
+            'E8 « SOS terminé » ne part que pour un SOS notifié ; au plus 10 fins notifiées en 10 min, et chaque SOS notifié a la sienne tant que ce plafond n''est pas atteint');
 
 -- E8 bis : des SOS ouverts puis clos par erreur ne font pas taire un vrai SOS (au plus différé).
 update public.parent_alerts set created_at = created_at - interval '11 minutes' where family_id = :'fd' and type in ('sos', 'sos_ended');
@@ -757,8 +780,10 @@ update public.sos_events set status = 'resolved', ended_at = now() where child_i
 reset role;
 select t.ok((select count(*) = 12 and bool_and(e.push_skip_reason = 'sos_not_notified')
                from public.parent_alerts e join public.parent_alerts a on a.source_id = e.source_id and a.type = 'sos'
-              where e.type = 'sos_ended' and a.push_skip_reason = 'no_subscriber' and a.created_at > now() - interval '1 minute'),
+              where e.type = 'sos_ended' and e.family_id = :'fd' and a.push_skip_reason = 'no_subscriber' and a.created_at > now() - interval '1 minute'),
             'E8 ter … et aucun « SOS terminé » pour un SOS qui n''avait pas eu de notification');
+select t.ok((select e.push_state in ('pending', 'sent') from public.parent_alerts e where e.source_id = :'sos_after' and e.type = 'sos_ended'),
+            'E8 ter … mais le SOS notifié a son « SOS terminé » : 12 fins sans notification ne comptent pas dans le plafond');
 -- Fenêtre de rafale écoulée pour la suite des essais.
 update public.parent_alerts set created_at = created_at - interval '11 minutes' where family_id = :'fd' and type in ('sos', 'sos_ended');
 update app.push_outbox o set created_at = o.created_at - interval '11 minutes'
@@ -927,6 +952,448 @@ select t.act(:'AL', true); set role authenticated;
 update public.sos_events set status = 'resolved', ended_at = now() where child_id = :'lea' and status <> 'resolved';
 reset role;
 select app.push_configure('https://projet-exemple.supabase.co/functions/v1/push-send', :'VAPID', false) \g /dev/null
+
+-- =============================================================================
+-- F — Troisième tour de revue : répétitions notifiées et non lues, état vrai du
+--     SOS (réponses 410 / 403), notification coupée, cycle de vie d'un
+--     abonnement, garde unifiée du SOS (LOT 13d), report des SOS, mise à jour
+--     d'une base existante.
+-- =============================================================================
+\set EP5  'https://fcm.googleapis.com/fcm/send/durand-parent-5'
+\set EP5B 'https://fcm.googleapis.com/fcm/send/durand-parent-5-nouvelle'
+\set EP6  'https://fcm.googleapis.com/fcm/send/durand-parent-6'
+\set EP7  'https://fcm.googleapis.com/fcm/send/durand-parent-7'
+\set EP8  'https://fcm.googleapis.com/fcm/send/durand-parent-8'
+\set EP9  'https://fcm.googleapis.com/fcm/send/durand-parent-9'
+\set PY   'dddddddd-0000-0000-0000-000000000004'
+-- Fenêtres de rafale et de dédoublonnage des essais précédents écoulées (la batterie
+-- faible, fenêtre de 60 min, reste dans la sienne : F2).
+update public.parent_alerts set created_at = created_at - interval '11 minutes',
+       last_occurred_at = last_occurred_at - interval '11 minutes' where family_id = :'fd';
+update app.push_outbox set created_at = created_at - interval '11 minutes';
+select t.act(:'PA', false); set role authenticated;
+select (public.push_subscribe(:'EP5', :'K1', :'K2', 'Ordinateur')) ->> 'id' as s5 \gset
+reset role;
+select t.act(:'PA2', false); set role authenticated;
+select (public.push_subscribe(:'EP6', :'K1', :'K2', 'Téléphone')) ->> 'id' as s6 \gset
+reset role;
+
+-- F1 : Léa écrit, le parent lit, Léa réécrit → notifiée de nouveau et NON LUE.
+select t.act(:'AL', true); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Premier message de test');
+reset role;
+select id as msg_a from public.parent_alerts where family_id = :'fd' and type = 'message' order by created_at desc limit 1 \gset
+select t.respond(o.id, 200, '{"outcome":"sent","push_status":201}') from app.push_outbox o where o.alert_id = :'msg_a' \g /dev/null
+select app.push_collect(:'msg_a', null) \g /dev/null
+select t.ok((select push_state = 'sent' and push_sent = 2 and push_targets = 2 and push_round = 1 and repeat_count = 1
+               from public.parent_alerts where id = :'msg_a'),
+            'F1 message de Léa → alerte notifiée sur les 2 appareils des parents');
+select t.act(:'PA', false); set role authenticated;
+select public.alerts_unread_count(:'fd') as unread_f1 \gset
+select t.ok(public.alerts_mark_read(array[:'msg_a'::uuid]) = 1, 'F1 le parent lit l''alerte');
+select t.ok(public.alerts_unread_count(:'fd') = :unread_f1 - 1, 'F1 … elle n''est plus comptée non lue');
+reset role;
+select t.act(:'AL', true); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Second message de test');
+reset role;
+select t.ok((select repeat_count = 2 and push_round = 2 and push_state = 'pending' and push_targets = 2 and push_sent = 0
+               from public.parent_alerts where id = :'msg_a')
+            and (select count(*) = 2 and bool_and(status = 'sending') from app.push_outbox where alert_id = :'msg_a' and alert_round = 2)
+            and (select count(*) = 2 and bool_and(status = 'sent') from app.push_outbox where alert_id = :'msg_a' and alert_round = 1),
+            'F1 second message après lecture → même alerte, NOTIFIÉE de nouveau (même étiquette : remplace la précédente)');
+select t.act(:'PA', false); set role authenticated;
+select t.ok(public.alerts_unread_count(:'fd') = :unread_f1, 'F1 … et de nouveau NON LUE pour le parent qui l''avait lue');
+select t.ok(public.alerts_mark_read(array[:'msg_a'::uuid]) = 1, 'F1 la relire la marque lue de nouveau (heure de lecture avancée)');
+select t.ok(public.alerts_unread_count(:'fd') = :unread_f1 - 1 and public.alerts_mark_read(array[:'msg_a'::uuid]) = 0,
+            'F1 … lue ; la marquer encore ne change rien');
+reset role;
+select t.respond(o.id, 200, '{"outcome":"sent","push_status":201}') from app.push_outbox o where o.alert_id = :'msg_a' and o.status = 'sending' \g /dev/null
+select app.push_collect(:'msg_a', null) \g /dev/null
+select t.ok((select push_state = 'sent' and push_sent = 2 and push_targets = 2 and first_notified_at < last_occurred_at
+               from public.parent_alerts where id = :'msg_a'),
+            'F1 état d''envoi = la DERNIÈRE notification : « 2 appareils sur 2 », jamais « 4 sur 2 »');
+select t.act(:'AL', true); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Message de test 3');
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Message de test 4');
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Message de test 5');
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Message de test 6');
+reset role;
+select t.ok((select repeat_count = 6 and push_round = 5 from public.parent_alerts where id = :'msg_a'),
+            'F1 au-delà de 5 notifications de messages en 10 min, une répétition ne fait plus sonner (limitation de rafale)');
+
+-- F2 : autre type (batterie faible) : notifiée de nouveau seulement après une lecture.
+select id as bat, push_round as bat_round from public.parent_alerts where family_id = :'fd' and type = 'low_battery' \gset
+select t.act(:'AL', true); set role authenticated;
+insert into public.safety_alerts (family_id, child_id, device_id, kind, battery_level) values (:'fd', :'lea', :'dl', 'low_battery', 7);
+reset role;
+select t.ok((select repeat_count = 3 and push_round = :bat_round from public.parent_alerts where id = :'bat'),
+            'F2 batterie faible répétée SANS lecture : regroupée, pas de nouvelle notification');
+select t.act(:'PA2', false); set role authenticated;
+select public.alerts_unread_count(:'fd') as unread_f2 \gset
+select t.ok(public.alerts_mark_read(array[:'bat'::uuid]) = 1, 'F2 le second parent lit l''alerte de batterie');
+reset role;
+select t.act(:'AL', true); set role authenticated;
+insert into public.safety_alerts (family_id, child_id, device_id, kind, battery_level) values (:'fd', :'lea', :'dl', 'low_battery', 5);
+reset role;
+select t.ok((select repeat_count = 4 and push_round = :bat_round + 1 and push_state = 'pending' and push_targets = 2
+               from public.parent_alerts where id = :'bat')
+            and (select count(*) = 2 from app.push_outbox where alert_id = :'bat' and alert_round = :bat_round + 1),
+            'F2 répétition APRÈS lecture par un parent → notifiée de nouveau, une fois par appareil');
+select t.act(:'PA2', false); set role authenticated;
+select t.ok(public.alerts_unread_count(:'fd') = :unread_f2, 'F2 … et de nouveau non lue pour ce parent');
+reset role;
+
+-- F3 : flux continu → nouvelle alerte une fois la fenêtre (comptée depuis la création) écoulée.
+update public.parent_alerts set created_at = now() - interval '6 minutes', last_occurred_at = now() - interval '1 minute'
+ where id = :'msg_a';
+select t.act(:'AL', true); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Message de test 7');
+reset role;
+select t.ok((select repeat_count = 6 from public.parent_alerts where id = :'msg_a')
+            and (select count(*) = 1 and bool_and(push_state in ('pending', 'sent') and repeat_count = 1)
+                   from public.parent_alerts where family_id = :'fd' and type = 'message' and created_at > now() - interval '1 minute'),
+            'F3 flux continu de messages : passé 5 min depuis la création de l''alerte, une NOUVELLE alerte notifiée (jamais fondue pour toujours dans la première)');
+
+-- F4 : une fin de SOS répétée n'est jamais notifiée de nouveau par ce chemin.
+select a.id as end_alert, a.source_id as sos_e, a.push_round as end_round
+  from public.parent_alerts a where a.source_id = :'sos_mail2' and a.type = 'sos_ended' \gset
+select t.act(:'PA', false); set role authenticated;
+select public.alerts_mark_read(array[:'end_alert'::uuid]) \g /dev/null
+reset role;
+-- Écriture SERVEUR (aucun rôle client) : épisode rouvert puis clos de nouveau.
+update public.sos_events set status = 'active', ended_at = null where id = :'sos_e';
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos_e';
+select t.ok((select repeat_count = 2 and push_round = :end_round from public.parent_alerts where id = :'end_alert')
+            and not exists (select 1 from app.push_outbox o where o.alert_id = :'end_alert' and o.created_at > now() - interval '1 minute'),
+            'F4 « SOS terminé » répété après lecture : regroupé, jamais notifié de nouveau (SOS et fin exclus)');
+
+-- F5 : appareils abonnés mais type coupé par chaque parent → « notification coupée ».
+select t.act(:'PA', false); set role authenticated;
+insert into public.alert_preferences (user_id, alert_type, push_enabled) values (:'PA', 'request', false);
+reset role;
+select t.act(:'AL', true); set role authenticated;
+insert into public.requests (family_id, child_id, device_id, kind, payload) values (:'fd', :'lea', :'dl', 'extra_time', '{"minutes":10}');
+reset role;
+select t.ok((select push_state = 'skipped' and push_skip_reason = 'muted' and push_targets = 0
+               from public.parent_alerts where family_id = :'fd' and type = 'request' order by created_at desc, id desc limit 1),
+            'F5 abonnés, mais chaque parent abonné a coupé ce type → « notification coupée », pas « aucun appareil abonné »');
+create temp table l14_subs_f5 as select id from app.push_subscriptions where disabled_at is null and user_id in (:'PA', :'PA2');
+update app.push_subscriptions set disabled_at = now() where id in (select id from l14_subs_f5);
+select t.act(:'AL', true); set role authenticated;
+insert into public.requests (family_id, child_id, device_id, kind, payload) values (:'fd', :'lea', :'dl', 'extra_time', '{"minutes":5}');
+reset role;
+select t.ok((select push_state = 'skipped' and push_skip_reason = 'no_subscriber'
+               from public.parent_alerts where family_id = :'fd' and type = 'request' order by created_at desc, id desc limit 1),
+            'F5 aucun adulte de la famille n''a d''appareil abonné → « aucun appareil abonné »');
+update app.push_subscriptions set disabled_at = null where id in (select id from l14_subs_f5);
+drop table l14_subs_f5;
+select t.act(:'PA', false); set role authenticated;
+delete from public.alert_preferences where user_id = :'PA' and alert_type = 'request';
+reset role;
+
+-- F6 : état VRAI du SOS lu par l'enfant après les réponses du service de push.
+select t.act(:'PA2', false); set role authenticated;
+select t.ok(public.push_unsubscribe(:'s6'::uuid), 'F6 mise en place : un seul appareil abonné dans la famille');
+reset role;
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos_g \gset
+reset role;
+select t.respond(o.id, 200, '{"outcome":"gone","push_status":410}') from app.push_outbox o
+  join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos_g' and a.type = 'sos' \g /dev/null
+select t.act(:'AL', true); set role authenticated;
+select public.sos_delivery_state(:'sos_g') as st_g \gset
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos_g';
+reset role;
+select t.ok((:'st_g'::jsonb ->> 'can_notify') = 'false' and (:'st_g'::jsonb -> 'notified_at') = 'null'::jsonb,
+            'F6 seul abonnement, réponse 410 : l''enfant lit tout de suite « aucun appareil » (can_notify faux)');
+select t.act(:'PA', false); set role authenticated;
+select (public.push_subscribe(:'EP7', :'K1', :'K2', 'Tablette')) ->> 'id' as s7 \gset
+reset role;
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos_r \gset
+reset role;
+select t.respond(o.id, 200, '{"outcome":"rejected","push_status":403}') from app.push_outbox o
+  join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos_r' and a.type = 'sos' \g /dev/null
+select t.act(:'AL', true); set role authenticated;
+select public.sos_delivery_state(:'sos_r') as st_r \gset
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos_r';
+reset role;
+select t.ok((:'st_r'::jsonb ->> 'can_notify') = 'false' and (:'st_r'::jsonb -> 'notified_at') = 'null'::jsonb,
+            'F6 seul abonnement, refus définitif (403) : can_notify faux');
+select t.act(:'PA', false); set role authenticated;
+select public.push_unsubscribe(:'s7'::uuid) \g /dev/null
+select (public.push_subscribe(:'EP8', :'K1', :'K2', 'Portable')) ->> 'id' as s8 \gset
+reset role;
+select t.act(:'PA2', false); set role authenticated;
+select (public.push_subscribe(:'EP9', :'K1', :'K2', 'Téléphone')) ->> 'id' as s9 \gset
+reset role;
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos_two \gset
+reset role;
+select t.respond(o.id, 200, '{"outcome":"gone","push_status":410}') from app.push_outbox o
+  join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos_two' and a.type = 'sos' and o.user_id = :'PA' \g /dev/null
+select t.act(:'AL', true); set role authenticated;
+select public.sos_delivery_state(:'sos_two') as st_two1 \gset
+reset role;
+select t.respond(o.id, 200, '{"outcome":"sent","push_status":201}') from app.push_outbox o
+  join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos_two' and a.type = 'sos' and o.user_id = :'PA2' \g /dev/null
+select t.act(:'AL', true); set role authenticated;
+select public.sos_delivery_state(:'sos_two') as st_two2 \gset
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos_two';
+reset role;
+select t.ok((:'st_two1'::jsonb ->> 'can_notify') = 'true' and (:'st_two2'::jsonb ->> 'can_notify') = 'true'
+            and (:'st_two2'::jsonb ->> 'notified_at') is not null,
+            'F6 deux abonnements, l''un mort (410), l''autre accepté → can_notify vrai, alerte partie');
+
+-- F7 : une adresse morte n'est ni réactivée ni transférée ; une nouvelle s'enregistre.
+select t.act(:'PA', false); set role authenticated;
+select t.ok((public.push_subscribe(:'EP5', :'K1', :'K2', 'Ordinateur') ->> 'error') = 'gone',
+            'F7 adresse expirée (410) : le réabonnement renvoie « gone »');
+select t.ok((public.push_subscribe(:'EP5', :'K1', :'K2', null, true) ->> 'error') = 'gone',
+            'F7 … le rafraîchissement au démarrage aussi');
+reset role;
+select t.act(:'PA2', false); set role authenticated;
+select t.ok((public.push_subscribe(:'EP5', :'K1', :'K2', 'Mac partagé') ->> 'error') = 'gone',
+            'F7 un co-parent avec les mêmes clés ne reprend pas une adresse morte');
+reset role;
+select t.ok((select disabled_at is not null and user_id = :'PA' from app.push_subscriptions where id = :'s5'),
+            'F7 … elle reste désactivée, à son titulaire (ni réactivée, ni transférée)');
+select t.act(:'PA', false); set role authenticated;
+select (public.push_subscribe(:'EP5B', :'K1', :'K2', 'Ordinateur')) ->> 'id' as s5b \gset
+select t.ok(:'s5b' <> :'s5'
+            and exists (select 1 from public.push_subscriptions_list() where id = :'s5b'::uuid and disabled_at is null)
+            and exists (select 1 from public.push_subscriptions_list() where id = :'s5'::uuid and disabled_at is not null),
+            'F7 nouvelle adresse du navigateur : enregistrée et active, à côté de l''ancienne ligne désactivée');
+select t.ok(public.push_unsubscribe(null, :'EP5'), 'F7 l''ancienne ligne se retire par son adresse');
+select t.ok(not exists (select 1 from public.push_subscriptions_list() where id = :'s5'::uuid), 'F7 … et disparaît de la liste');
+reset role;
+select t.act(:'PB', false); set role authenticated;
+select t.ok(public.push_unsubscribe(null, :'EP5B') is false, 'F7 un parent d''une autre famille ne retire pas un abonnement par son adresse');
+reset role;
+
+-- F8 : garde UNIFIÉE du SOS (règles du LOT 13d), écritures serveur toujours acceptées.
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos_g1 \gset
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos_g2 \gset
+reset role;
+select t.act(:'PA', false); set role authenticated;
+select t.errstate(format($q$update public.sos_events set started_at = now() - interval '1 day' where id = %L$q$, :'sos_g1'), '42501',
+                  'F8 un parent ne peut pas modifier le début d''un SOS');
+select t.errstate(format($q$update public.sos_events set created_at = now() - interval '1 day' where id = %L$q$, :'sos_g1'), '42501',
+                  'F8 … ni sa date de création');
+select t.errstate(format($q$update public.sos_events set device_id = null where id = %L$q$, :'sos_g1'), '42501',
+                  'F8 … ni le détacher de son appareil');
+update public.sos_events set status = 'acked', acked_by = :'PA', acked_at = now() where id = :'sos_g1';
+select t.errstate(format($q$update public.sos_events set status = 'active' where id = %L$q$, :'sos_g1'), '42501',
+                  'F8 un SOS acquitté ne redevient pas « actif »');
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos_g1';
+select t.errstate(format($q$update public.sos_events set status = 'active', ended_at = null where id = %L$q$, :'sos_g1'), '42501',
+                  'F8 un parent ne rouvre pas un SOS clos');
+select t.errstate(format($q$update public.sos_events set ended_at = now() + interval '1 hour' where id = %L$q$, :'sos_g1'), '42501',
+                  'F8 … ni ne change sa date de fin');
+update public.sos_events set status = 'acked', acked_by = :'PA', acked_at = now() where id = :'sos_g2';
+reset role;
+select t.act(:'AL', true); set role authenticated;
+select t.err(format($q$update public.sos_events set status = 'active' where id = %L$q$, :'sos_g2'), 'seule la clôture',
+             'F8 l''enfant ne remet pas « actif » un SOS acquitté');
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos_g2';
+select t.errstate(format($q$update public.sos_events set status = 'active' where id = %L$q$, :'sos_g2'), '42501',
+                  'F8 l''enfant ne rouvre pas un SOS clos');
+reset role;
+select t.ok((select count(*) = 2 and bool_and(status::text = 'resolved') from public.sos_events where id in (:'sos_g1', :'sos_g2')),
+            'F8 le parent et l''enfant closent toujours leurs SOS');
+-- Banc fusionné avec le LOT 13d : la garde en place est bien celle de 0043 (et non
+-- celle de 0036, SECURITY DEFINER, qui refuserait les écritures du serveur).
+select t.ok((select not p.prosecdef and p.proconfig @> array['search_path=""']
+               from pg_proc p where p.oid = 'app.sos_guard_child_update()'::regprocedure),
+            'F8 garde unifiée en place : SECURITY INVOKER, search_path vide (0043 appliquée après 0036)');
+-- Action référentielle (écriture serveur) : le compte qui avait acquitté est supprimé.
+insert into auth.users (id, email, is_anonymous) values (:'PY', 'parent3@exemple.fr', false);
+select t.act(:'PA', false); set role authenticated;
+insert into public.memberships (family_id, user_id, role) values (:'fd', :'PY', 'parent');
+reset role;
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos_g3 \gset
+reset role;
+select t.act(:'PY', false); set role authenticated;
+update public.sos_events set status = 'acked', acked_by = :'PY', acked_at = now() where id = :'sos_g3';
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos_g3';
+reset role;
+delete from auth.users where id = :'PY';
+select t.ok((select acked_by is null and seen_by is null and status::text = 'resolved' and acked_at is not null
+               from public.sos_events where id = :'sos_g3'),
+            'F8 compte qui avait acquitté supprimé : acked_by / seen_by vidés (action référentielle), épisode intact');
+-- Une garde de sos_events qui refuserait la pose de notified_at ne casse pas la lecture des réponses.
+create or replace function t.refuse_notified() returns trigger language plpgsql as $f$
+begin
+  if new.notified_at is distinct from old.notified_at then
+    raise exception 'garde de test : notified_at refusé' using errcode = '42501';
+  end if;
+  return new;
+end $f$;
+create trigger trg_t_refuse_notified before update on public.sos_events
+  for each row execute function t.refuse_notified();
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos_w \gset
+reset role;
+select t.respond(o.id, 200, '{"outcome":"sent","push_status":201}') from app.push_outbox o
+  join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos_w' and a.type = 'sos' \g /dev/null
+select app.push_collect(null, null) \g /dev/null
+drop trigger trg_t_refuse_notified on public.sos_events;
+select t.ok((select count(*) >= 1 and bool_and(o.status = 'sent') from app.push_outbox o
+               join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos_w' and a.type = 'sos')
+            and (select push_state = 'sent' from public.parent_alerts where source_id = :'sos_w' and type = 'sos')
+            and exists (select 1 from app.alert_errors where source = 'alert_refresh_push_state' and sqlstate = '42501'),
+            'F8 une garde de sos_events qui refuse notified_at ne bloque pas la lecture des réponses (erreur consignée)');
+select t.act(:'AL', true); set role authenticated;
+update public.sos_events set status = 'resolved', ended_at = now() where child_id = :'lea' and status::text <> 'resolved';
+reset role;
+
+-- F9 : report des SOS — verrou sans attente, panne isolée, libération à 45 s,
+-- SOS couvert qui repart, SOS déjà vu, SOS envoyé tout de suite qui couvre.
+update public.parent_alerts set created_at = created_at - interval '11 minutes',
+       last_occurred_at = last_occurred_at - interval '11 minutes' where family_id = :'fd';
+update app.push_outbox set created_at = created_at - interval '11 minutes';
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) select :'fd', :'lea', :'dl' from generate_series(1, 10);
+update public.sos_events set status = 'resolved', ended_at = now() where child_id = :'lea' and status::text <> 'resolved';
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sd1 \gset
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sd2 \gset
+reset role;
+select t.ok((select count(*) = 2 and bool_and(push_state = 'none' and push_skip_reason = 'deferred')
+               from public.parent_alerts where source_id in (:'sd1', :'sd2') and type = 'sos'),
+            'F9 mise en place : 10 SOS notifiés puis clos, deux SOS ouverts DIFFÉRÉS');
+-- (1) Le verrou de Léa est tenu par une autre session : push_tick ne l'attend pas.
+\setenv PGHOST :HOST
+\setenv PGPORT :PORT
+\setenv PGUSER :USER
+\setenv PGDATABASE :DBNAME
+select 'cp.alert:' || :'fd' || ':sos:' || :'lea' as lock_key \gset
+\setenv CP_LOCK_KEY :lock_key
+\! (psql -X -q -c 'begin' -c "select pg_advisory_xact_lock(hashtextextended('$CP_LOCK_KEY', 0))" -c 'select pg_sleep(4)' -c 'commit' >/dev/null 2>&1 &)
+do $$ begin
+  for i in 1..50 loop
+    exit when exists (select 1 from pg_locks where locktype = 'advisory' and granted and pid <> pg_backend_pid());
+    perform pg_sleep(0.1);
+  end loop;
+end $$;
+select t.ok(exists (select 1 from pg_locks where locktype = 'advisory' and granted and pid <> pg_backend_pid()),
+            'F9 mise en place : le verrou des SOS de Léa est tenu par une autre session');
+-- statement_timeout (comme sur Supabase) : une attente annulée ainsi n'est PAS
+-- rattrapée par « when others » — c'est ce qui faisait perdre le SOS suivant.
+set statement_timeout = '2s';
+select app.push_tick() \g /dev/null
+reset statement_timeout;
+select t.ok((select count(*) = 2 and bool_and(push_state = 'none' and push_skip_reason = 'deferred')
+               from public.parent_alerts where source_id in (:'sd1', :'sd2') and type = 'sos'),
+            'F9 verrou tenu ailleurs : push_tick ne l''attend pas (aucune attente, aucun interblocage), l''enfant est repris au passage suivant');
+do $$ begin
+  for i in 1..100 loop
+    exit when not exists (select 1 from pg_locks where locktype = 'advisory' and pid <> pg_backend_pid());
+    perform pg_sleep(0.1);
+  end loop;
+end $$;
+-- (2) Une panne dans la libération n'arrête pas push_tick. Notification précédente : il y a 50 s.
+update app.push_outbox o set created_at = now() - interval '50 seconds'
+  from public.parent_alerts a where a.id = o.alert_id and a.child_id = :'lea' and a.type = 'sos'
+   and o.created_at > now() - interval '50 seconds';
+select count(*) as rel_err0 from app.alert_errors where source = 'sos_release_deferred' \gset
+alter table public.parent_alerts add constraint tmp_panne_release
+  check (type <> 'sos' or push_skip_reason is distinct from 'throttled') not valid;
+select t.ok((app.push_tick() ->> 'ready') = 'true', 'F9 panne pendant la libération des SOS différés : push_tick va au bout');
+alter table public.parent_alerts drop constraint tmp_panne_release;
+select t.ok((select count(*) = 2 and bool_and(push_state = 'none' and push_skip_reason = 'deferred')
+               from public.parent_alerts where source_id in (:'sd1', :'sd2') and type = 'sos')
+            and (select count(*) > :rel_err0 from app.alert_errors where source = 'sos_release_deferred'),
+            'F9 … l''erreur est consignée, les SOS restent différés (rien de perdu)');
+-- (3) Libération à 45 s : une tâche chaque minute n'attend pas un passage de plus.
+select app.push_tick() \g /dev/null
+select t.ok((select push_state in ('pending', 'sent') from public.parent_alerts where source_id = :'sd2' and type = 'sos')
+            and (select push_state = 'skipped' and push_skip_reason = 'throttled' from public.parent_alerts where source_id = :'sd1' and type = 'sos'),
+            'F9 notification précédente il y a 50 s : le SOS différé le plus récent part, le plus ancien est couvert');
+-- (4) Le SOS qui couvrait est clos : le SOS couvert encore ouvert redevient différé, puis part.
+select t.act(:'AL', true); set role authenticated;
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sd2';
+reset role;
+select t.ok((select push_state = 'none' and push_skip_reason = 'deferred' from public.parent_alerts where source_id = :'sd1' and type = 'sos'),
+            'F9 SOS qui couvrait clos : le SOS couvert, encore ouvert, redevient différé');
+update app.push_outbox o set created_at = now() - interval '50 seconds'
+  from public.parent_alerts a where a.id = o.alert_id and a.child_id = :'lea' and a.type = 'sos'
+   and o.created_at > now() - interval '50 seconds';
+select app.push_tick() \g /dev/null
+select t.ok((select a.push_state in ('pending', 'sent') and exists (select 1 from app.push_outbox o where o.alert_id = a.id and o.channel = 'push')
+               from public.parent_alerts a where a.source_id = :'sd1' and a.type = 'sos'),
+            'F9 … et il est notifié (jamais laissé ouvert sans notification)');
+-- (5) Un SOS différé déjà vu par un parent ne refait pas sonner à sa libération.
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sd3 \gset
+reset role;
+select t.act(:'PA', false); set role authenticated;
+select public.sos_mark_seen(:'sd3') \g /dev/null
+reset role;
+update app.push_outbox o set created_at = now() - interval '50 seconds'
+  from public.parent_alerts a where a.id = o.alert_id and a.child_id = :'lea' and a.type = 'sos'
+   and o.created_at > now() - interval '50 seconds';
+select app.push_tick() \g /dev/null
+select t.ok((select a.push_state = 'skipped' and a.push_skip_reason = 'throttled'
+                    and not exists (select 1 from app.push_outbox o where o.alert_id = a.id)
+               from public.parent_alerts a where a.source_id = :'sd3' and a.type = 'sos'),
+            'F9 SOS différé déjà vu par un parent : marqué couvert à sa libération, il ne refait pas sonner');
+-- (6) Un SOS envoyé tout de suite couvre les SOS différés plus anciens de l'enfant.
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sd4 \gset
+reset role;
+update app.push_outbox o set created_at = o.created_at - interval '2 minutes'
+  from public.parent_alerts a where a.id = o.alert_id and a.child_id = :'lea' and a.type = 'sos'
+   and o.created_at > now() - interval '2 minutes';
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sd5 \gset
+reset role;
+select t.ok((select push_state = 'skipped' and push_skip_reason = 'throttled' from public.parent_alerts where source_id = :'sd4' and type = 'sos')
+            and not exists (select 1 from app.push_outbox o join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sd4')
+            and (select push_state in ('pending', 'sent') from public.parent_alerts where source_id = :'sd5' and type = 'sos'),
+            'F9 SOS envoyé tout de suite : il couvre le SOS différé plus ancien (qui ne repart pas une minute plus tard)');
+select t.act(:'AL', true); set role authenticated;
+update public.sos_events set status = 'resolved', ended_at = now() where child_id = :'lea' and status::text <> 'resolved';
+reset role;
+
+-- F10 : base créée par une version antérieure du lot (listes fermées d'origine) :
+-- 0040 rejouée remet les listes finales (sinon « différé » serait refusé et l'alerte
+-- d'un SOS perdue).
+alter table public.parent_alerts drop constraint parent_alerts_push_skip_reason_check;
+alter table public.parent_alerts add constraint parent_alerts_push_skip_reason_check
+  check (push_skip_reason is null or push_skip_reason in ('no_subscriber', 'stale', 'throttled')) not valid;
+alter table public.parent_alerts drop constraint parent_alerts_type_check;
+alter table public.parent_alerts add constraint parent_alerts_type_check
+  check (type in ('sos', 'zone_enter', 'zone_exit', 'request', 'low_battery',
+                  'protection_off', 'wellbeing', 'new_app', 'device_silent', 'device_removed')) not valid;
+alter table public.alert_preferences drop constraint alert_preferences_alert_type_check;
+alter table public.alert_preferences add constraint alert_preferences_alert_type_check
+  check (alert_type in ('sos', 'zone_enter', 'zone_exit', 'request', 'low_battery',
+                        'protection_off', 'wellbeing', 'new_app', 'device_silent', 'device_removed')) not valid;
+alter table public.alert_preferences drop constraint alert_preferences_sos_always_on;
+alter table public.alert_preferences add constraint alert_preferences_sos_always_on
+  check (alert_type <> 'sos' or push_enabled) not valid;
+\ir ../migrations/0040_l14_alert_center_schema.sql
+select t.ok((select bool_and(c.convalidated and pg_get_constraintdef(c.oid) like '%''' || r || '''%')
+               from pg_constraint c, unnest(array['no_subscriber', 'muted', 'throttled', 'deferred', 'sos_not_notified']) r
+              where c.conname = 'parent_alerts_push_skip_reason_check' and c.conrelid = 'public.parent_alerts'::regclass)
+            and (select bool_and(c.conname = 'parent_alerts_type_check' and pg_get_constraintdef(c.oid) like '%''' || r || '''%')
+                   from pg_constraint c, unnest(array['sos', 'sos_ended', 'message', 'zone_enter', 'zone_exit', 'request', 'low_battery',
+                                                      'protection_off', 'wellbeing', 'new_app', 'device_silent', 'device_removed']) r
+                  where c.conname = 'parent_alerts_type_check')
+            and (select bool_and(pg_get_constraintdef(c.oid) like '%''' || r || '''%')
+                   from pg_constraint c, unnest(array['sos_ended', 'message']) r
+                  where c.conname = 'alert_preferences_alert_type_check')
+            and (select pg_get_constraintdef(c.oid) like '%sos_ended%' from pg_constraint c where c.conname = 'alert_preferences_sos_always_on')
+            and not exists (select 1 from pg_constraint c
+                             where c.conrelid in ('public.parent_alerts'::regclass, 'public.alert_preferences'::regclass)
+                               and pg_get_constraintdef(c.oid) like '%stale%'),
+            'F10 base existante : 0040 rejouée remet les listes fermées finales (raisons, types, préférences)');
+select t.act(:'PA', false); set role authenticated;
+select t.errstate(format($$insert into public.alert_preferences (user_id, alert_type, push_enabled) values (%L, 'sos_ended', false)$$, :'PA'),
+                  '23514', 'F10 … la fin du SOS ne se coupe toujours pas');
+reset role;
 
 -- D10 : lu / non lu en masse, rétention, effacement.
 select t.act(:'PA', false); set role authenticated;

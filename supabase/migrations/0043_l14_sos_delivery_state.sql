@@ -18,41 +18,76 @@
 -- ADDITIF, IDEMPOTENT. Dépend de 0040–0042.
 -- =============================================================================
 
--- --- Garde existante (0012) rendue consciente du rôle -----------------------------
--- Elle refusait toute mise à jour d'un SOS « acquitté » par un non-parent — y
--- compris celles du SERVEUR (pose de notified_at par la tâche planifiée, ou par
--- une RPC appelée par l'enfant). Elle devient SECURITY INVOKER et ne s'applique
--- qu'aux requêtes CLIENT (rôles authenticated / anon), comme app.devices_guard
--- (0031). Règles inchangées pour les clients.
+-- --- Garde UNIFIÉE des mises à jour d'un SOS (0012 → 0031 → LOT 13d 0036 → ici) ---
+-- Version SECURITY DEFINER antérieure : elle refusait toute mise à jour d'un SOS
+-- « acquitté » par un non-parent — y compris celles du SERVEUR (pose de
+-- notified_at par la tâche planifiée, ou par une RPC appelée par l'enfant).
+-- Elle devient SECURITY INVOKER (lit current_user) et ne s'applique qu'aux
+-- requêtes CLIENT (rôles authenticated / anon), comme app.devices_guard (0031).
+-- Les écritures du serveur passent : fonctions SECURITY DEFINER, tâches
+-- planifiées, et actions référentielles (compte qui a acquitté supprimé :
+-- acked_by → NULL), qui s'exécutent sous le propriétaire de la table.
+-- Pour les clients, TOUTES les règles du LOT 13d (0036), mêmes messages et mêmes
+-- codes d'erreur — cette migration passe APRÈS 0036 et la remplace :
+--   * tous : identité de l'épisode immuable (famille, enfant, appareil, début,
+--     création) ; un épisode « resolved » garde son statut et sa date de fin ;
+--   * parent : acquitter et clore restent permis ; « acked » ne redevient pas « active » ;
+--   * enfant : clôture seulement (pas d'auto-acquittement, pas de retour à « active »).
+-- La branche « compte qui a acquitté supprimé » de 0036 lisait auth.users : en
+-- INVOKER, un client ne le peut pas (et n'en a pas besoin : l'action
+-- référentielle est une écriture du serveur, acceptée plus haut).
+-- Identité comparée avec « is distinct from » : un client ne peut pas non plus
+-- vider l'appareil d'un SOS (« <> » laissait passer un NULL).
 create or replace function app.sos_guard_child_update()
 returns trigger
-language plpgsql set search_path = ''
+language plpgsql security invoker set search_path = ''
 as $$
 begin
   if current_user not in ('authenticated', 'anon') then
-    return new;                       -- serveur : fonctions SECURITY DEFINER, tâches planifiées
+    return new;                       -- serveur : SECURITY DEFINER, tâches planifiées, actions référentielles
   end if;
+
+  -- Pour tous les clients : l'identité de l'épisode ne change jamais.
+  if new.family_id is distinct from old.family_id
+     or new.child_id is distinct from old.child_id
+     or new.device_id is distinct from old.device_id
+     or new.started_at is distinct from old.started_at
+     or new.created_at is distinct from old.created_at then
+    raise exception 'sos : l''épisode (enfant, appareil, début) n''est pas modifiable'
+      using errcode = '42501';
+  end if;
+
+  -- Pour tous les clients : un épisode clos reste clos.
+  if old.status::text = 'resolved'
+     and (new.status::text <> 'resolved' or new.ended_at is distinct from old.ended_at) then
+    raise exception 'sos : un épisode clos ne peut pas être rouvert' using errcode = '42501';
+  end if;
+
   if app.is_parent_of(new.family_id) then
+    if old.status::text = 'acked' and new.status::text = 'active' then
+      raise exception 'sos : un épisode acquitté ne redevient pas « actif »' using errcode = '42501';
+    end if;
     return new;
   end if;
 
-  -- Compte enfant : identité immuable, pas d'accusé de réception auto.
-  if new.family_id <> old.family_id
-     or new.child_id <> old.child_id
-     or new.device_id <> old.device_id
-     or new.started_at <> old.started_at
-     or new.acked_by is distinct from old.acked_by
+  -- Compte enfant : pas d'accusé de réception auto.
+  if new.acked_by is distinct from old.acked_by
      or new.acked_at is distinct from old.acked_at then
     raise exception 'sos : seule la clôture (resolved) est permise au compte enfant';
   end if;
-  if new.status not in ('active', 'resolved') then
+  if new.status::text not in ('active', 'resolved') then
     raise exception 'sos : statut % interdit au compte enfant', new.status;
+  end if;
+  -- Un épisode acquitté par le parent ne repasse pas « actif » par l'enfant.
+  if old.status::text = 'acked' and new.status::text = 'active' then
+    raise exception 'sos : seule la clôture (resolved) est permise au compte enfant';
   end if;
 
   return new;
 end;
 $$;
 revoke execute on function app.sos_guard_child_update() from public, anon;
+-- Déclencheur inchangé : trg_sos_guard_child_update (0012), BEFORE UPDATE.
 
 -- --- Garde des colonnes de livraison (SECURITY INVOKER : lit current_user) -------
 --   * aucun CLIENT (enfant OU parent) ne pose ni ne modifie notified_at, seen_at,

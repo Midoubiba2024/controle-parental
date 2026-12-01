@@ -38,7 +38,8 @@ create table if not exists public.parent_alerts (
   source_id         uuid,
   -- Détail NON sensible, affiché seulement dans la console (derrière la connexion).
   detail            jsonb not null default '{}'::jsonb,
-  -- Dédoublonnage : une répétition dans la fenêtre incrémente repeat_count.
+  -- Dédoublonnage : une répétition dans la fenêtre (comptée depuis created_at, voir
+  -- app.alert_raise) incrémente repeat_count et repousse last_occurred_at.
   dedup_key         text,
   repeat_count      integer not null default 1 check (repeat_count >= 1),
   occurred_at       timestamptz not null default now(),   -- moment de l'événement
@@ -52,17 +53,41 @@ create table if not exists public.parent_alerts (
                       check (push_state in ('none', 'pending', 'sent', 'failed', 'skipped')),
   -- deferred : SOS dont la notification est DIFFÉRÉE (push_state reste « none »)
   -- jusqu'à app.sos_release_deferred ; sos_not_notified : fin d'un SOS qui n'avait
-  -- pas eu de notification (rien à remplacer).
+  -- pas eu de notification (rien à remplacer) ; muted : des appareils sont abonnés
+  -- mais tous leurs titulaires ont coupé ce type d'alerte ; no_subscriber : aucun
+  -- adulte de la famille n'a d'appareil abonné.
   push_skip_reason  text check (push_skip_reason is null or push_skip_reason in
-                      ('no_subscriber', 'throttled', 'deferred', 'sos_not_notified')),
+                      ('no_subscriber', 'muted', 'throttled', 'deferred', 'sos_not_notified')),
+  -- push_targets / push_sent / push_state décrivent la DERNIÈRE notification de
+  -- l'alerte (push_round) : une répétition peut la notifier de nouveau (0041).
   push_targets      integer not null default 0,
   push_sent         integer not null default 0,
-  first_notified_at timestamptz
+  first_notified_at timestamptz,
+  push_round        integer not null default 0
 );
+-- Base DÉJÀ créée par une version antérieure de ce lot : « create table if not
+-- exists » ne la modifie pas. Colonne et listes fermées (types, raisons) remises
+-- à leur valeur finale ici, de façon ré-exécutable (sinon un « SOS différé »
+-- serait refusé par l'ancienne contrainte et l'alerte du SOS ne serait pas créée).
+-- Raison obsolète « stale » (ancienne version) : effacée, elle n'est plus affichable.
+alter table public.parent_alerts add column if not exists push_round integer not null default 0;
+alter table public.parent_alerts drop constraint if exists parent_alerts_push_skip_reason_check;
+update public.parent_alerts set push_skip_reason = null
+ where push_skip_reason is not null
+   and push_skip_reason not in ('no_subscriber', 'muted', 'throttled', 'deferred', 'sos_not_notified');
+alter table public.parent_alerts add constraint parent_alerts_push_skip_reason_check
+  check (push_skip_reason is null or push_skip_reason in
+         ('no_subscriber', 'muted', 'throttled', 'deferred', 'sos_not_notified'));
+alter table public.parent_alerts drop constraint if exists parent_alerts_type_check;
+alter table public.parent_alerts add constraint parent_alerts_type_check
+  check (type in ('sos', 'sos_ended', 'zone_enter', 'zone_exit', 'request', 'message', 'low_battery',
+                  'protection_off', 'wellbeing', 'new_app', 'device_silent', 'device_removed'));
 comment on table public.parent_alerts is
   'LOT14 : centre d''alertes des parents. Alimenté par déclencheurs ; jamais de contenu (bien-être : catégorie et gravité seulement).';
 create index if not exists idx_parent_alerts_family on public.parent_alerts (family_id, created_at desc);
-create index if not exists idx_parent_alerts_dedup  on public.parent_alerts (family_id, dedup_key, last_occurred_at desc)
+-- Fenêtre de dédoublonnage comptée depuis la CRÉATION de l'alerte (0041).
+drop index if exists public.idx_parent_alerts_dedup;
+create index if not exists idx_parent_alerts_dedup_created on public.parent_alerts (family_id, dedup_key, created_at desc)
   where dedup_key is not null;
 create index if not exists idx_parent_alerts_child  on public.parent_alerts (child_id, type, created_at desc);
 create index if not exists idx_parent_alerts_source on public.parent_alerts (source_id) where source_id is not null;
@@ -125,6 +150,14 @@ create table if not exists public.alert_preferences (
   constraint alert_preferences_sos_always_on check (alert_type not in ('sos', 'sos_ended') or push_enabled),
   constraint alert_preferences_email_sos_only check (alert_type = 'sos' or not email_enabled)
 );
+-- Base déjà créée (voir parent_alerts ci-dessus) : listes et règles finales.
+alter table public.alert_preferences drop constraint if exists alert_preferences_alert_type_check;
+alter table public.alert_preferences add constraint alert_preferences_alert_type_check
+  check (alert_type in ('sos', 'sos_ended', 'zone_enter', 'zone_exit', 'request', 'message', 'low_battery',
+                        'protection_off', 'wellbeing', 'new_app', 'device_silent', 'device_removed'));
+alter table public.alert_preferences drop constraint if exists alert_preferences_sos_always_on;
+alter table public.alert_preferences add constraint alert_preferences_sos_always_on
+  check (alert_type not in ('sos', 'sos_ended') or push_enabled);
 create or replace trigger trg_alert_preferences_touch before update on public.alert_preferences
   for each row execute function app.touch_updated_at();
 alter table public.alert_preferences enable row level security;
@@ -237,9 +270,13 @@ create table if not exists app.push_outbox (
   last_status      integer,
   last_error       text,
   created_at       timestamptz not null default now(),
-  sent_at          timestamptz
+  sent_at          timestamptz,
+  -- Numéro de la notification de l'alerte (parent_alerts.push_round) à laquelle
+  -- appartient la ligne : l'état affiché ne compte que la dernière.
+  alert_round      integer not null default 0
 );
-create index if not exists idx_push_outbox_due     on app.push_outbox (next_attempt_at) where status = 'pending';
+alter table app.push_outbox add column if not exists alert_round integer not null default 0;
+create index if not exists idx_push_outbox_due    on app.push_outbox (next_attempt_at) where status = 'pending';
 create index if not exists idx_push_outbox_sending on app.push_outbox (requested_at) where status = 'sending';
 create index if not exists idx_push_outbox_alert   on app.push_outbox (alert_id);
 create index if not exists idx_push_outbox_user    on app.push_outbox (user_id, created_at desc);

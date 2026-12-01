@@ -55,22 +55,51 @@ part ; la console l'affiche en direct. La notification n'est qu'un signal.
 | `device_removed` | appareil retiré **sans** action d'un parent | à regarder | par appareil | Famille |
 
 Règles communes (`app.alert_raise`) :
-- **fenêtres en heure serveur**, jamais l'heure déclarée par l'appareil ;
+- **fenêtres en heure serveur**, jamais l'heure déclarée par l'appareil, comptées depuis
+  la **création** de l'alerte (pas depuis la dernière répétition) : un flux continu
+  (messages, signaux de bien-être) crée une nouvelle alerte à chaque fenêtre écoulée,
+  au lieu de se fondre pour toujours dans la première ;
+- **répétition** (même événement dans la fenêtre) : l'alerte est regroupée (« 2 fois »…)
+  et redevient **non lue** pour chaque parent — une alerte n'est lue que si elle l'a été
+  **après sa dernière répétition** (cloche et page « Alertes » suivent la même règle ;
+  la relire la marque lue de nouveau). Elle est aussi **notifiée de nouveau** : un
+  message, à chaque répétition (la notification porte l'étiquette de l'alerte : elle
+  **remplace** la précédente sur l'appareil, sans s'empiler) ; les autres types,
+  seulement si un parent l'a lue depuis la répétition précédente (sinon sa notification
+  est encore là). Jamais le SOS ni sa fin par ce chemin. Au plus 5 notifications d'un
+  même type pour un enfant en 10 min par ce chemin. L'état d'envoi affiché (« n
+  appareils sur m ») est celui de la **dernière** notification de l'alerte ;
+- **notification coupée** : si des appareils de la famille sont abonnés mais que chaque
+  parent abonné a coupé ce type d'alerte, la console l'indique (« Notification coupée
+  pour ce type d'alerte ») ; « Aucun appareil abonné » seulement si aucun adulte de la
+  famille n'a d'appareil abonné ;
 - **limitation** : plus de 5 alertes du même type pour un enfant en 10 min → créées
   **sans notification** ; plus de 30 → plus créées (l'événement d'origine reste en base) ;
   le **SOS et sa fin sont toujours créés**, et la notification d'un SOS n'est **jamais
   abandonnée** : après 10 SOS de l'enfant réellement notifiés en 10 min (un SOS jamais
   parti ne compte pas), elle est **différée** tant qu'une notification de SOS de cet
-  enfant est partie il y a moins d'une minute — au plus une par minute ensuite, si bien
+  enfant est partie il y a moins d'une minute — environ une par minute ensuite, si bien
   qu'une session d'appareil compromise ne fait pas sonner les parents en continu, et
   qu'un vrai SOS part au plus environ une minute plus tard (`app.sos_release_deferred`,
-  appelée par `push_tick` et par la carte SOS de l'enfant). Quand l'espacement le
-  permet, le SOS différé le plus récent encore ouvert part ; les plus anciens sont
-  couverts par lui. Côté enfant : SOS différé → « envoi en cours » (il partira) ; SOS
+  appelée par `push_tick` et par la carte SOS de l'enfant ; elle libère dès 45 s pour
+  qu'une tâche planifiée chaque minute n'attende pas un passage de plus). Quand
+  l'espacement le permet, le SOS différé le plus récent encore ouvert part ; les plus
+  anciens sont **couverts** par lui. Un SOS envoyé tout de suite couvre de même les SOS
+  différés plus anciens de l'enfant. Un SOS différé déjà vu ou acquitté par un parent ne
+  refait pas sonner (couvert). Si le SOS qui couvrait est clos alors qu'un SOS couvert
+  est encore ouvert (et qu'aucun autre SOS ouvert de l'enfant n'est notifié), le plus
+  récent SOS couvert redevient différé et part : aucun SOS ouvert ne reste sans
+  notification. Côté enfant : SOS différé → « envoi en cours » (il partira) ; SOS
   couvert par un plus récent → état inconnu, conseil d'appeler après 45 s ;
+- **robustesse du report** : la libération ne fait **jamais attendre** — si le verrou d'un
+  enfant est déjà tenu (SOS en cours d'enregistrement, carte SOS de l'enfant), cet enfant
+  est repris au passage suivant ; une panne de la libération est consignée et n'arrête
+  pas le reste de `push_tick` (testé : verrou tenu par une autre session, panne provoquée) ;
 - **fin du SOS** : « SOS terminé » ne part que si le SOS lui-même a été notifié (il
-  remplace sa notification, **sans refaire sonner**) ; au-delà de 10 fins en 10 min,
-  plus de notification (session compromise qui ouvre puis ferme en masse) ;
+  remplace sa notification, **sans refaire sonner**) ; au-delà de 10 fins **notifiées**
+  en 10 min, plus de notification (session compromise qui ouvre puis ferme en masse) ;
+  les fins sans notification ne comptent pas, si bien que chaque SOS notifié a son
+  « SOS terminé » tant que ce plafond n'est pas atteint ;
 - **pause de confidentialité** : jugée sur l'heure du serveur, seule une pause encore
   ouverte compte (une pause « close dans le futur » n'étouffe rien) ;
 - **retard** : un événement remonté en retard est créé à sa vraie heure et **notifié**
@@ -92,7 +121,7 @@ s'affiche **que dans la console**, après connexion. La notification, elle, dit 
 | Objet | Rôle | Parent | Appareil enfant |
 |---|---|---|---|
 | `public.parent_alerts` | centre d'alertes | lecture (sa famille) | **lecture de SES alertes** (transparence) |
-| `public.parent_alert_reads` | lu / non lu **par parent** | lecture des siennes ; écriture par RPC | aucun |
+| `public.parent_alert_reads` | lu / non lu **par parent** : lue si `read_at >= last_occurred_at` (lue après sa dernière répétition) ; marquer lu repose `read_at` à l'heure de l'appel | lecture des siennes ; écriture par RPC | aucun |
 | `public.alert_preferences` | notification par type (le SOS ne se coupe pas) ; e-mail pour le SOS seulement | lecture / écriture des siennes | aucun |
 | `app.push_subscriptions` | abonnements Web Push | **aucune lecture directe** (RPC `push_*`) | aucun |
 | `app.push_config` | secret HMAC, adresse de la fonction, clé **publique** VAPID | aucun | aucun |
@@ -106,6 +135,26 @@ RPC de la console : `alerts_unread_count`, `alerts_mark_read`, `alerts_mark_all_
 `alerts_capabilities`, `push_subscribe`, `push_unsubscribe`, `push_subscriptions_list`,
 `push_send_test`, `push_test_status`, `sos_mark_seen`. RPC de l'appareil :
 `sos_delivery_state`, `sos_ack_shown`.
+
+**Cycle de vie d'un abonnement** : une adresse que le service de push a déclarée morte
+(404 / 410) est désactivée et ne revit **jamais** — `push_subscribe` renvoie
+`{"error":"gone"}` (aussi au rafraîchissement du démarrage), sans la réactiver ni la
+transférer à un autre compte. Le navigateur se désabonne, se réabonne pour obtenir une
+**nouvelle** adresse et l'enregistre ; l'ancienne ligne se retire par
+`push_unsubscribe(p_endpoint => …)` (vrai seulement pour un abonnement du compte
+courant), sinon la rétention l'efface après 30 jours.
+
+**Garde des SOS** (`app.sos_guard_child_update`, version unique qui reprend toutes les
+règles du LOT 13d, `0036`, mêmes messages et codes d'erreur) : pour tout client, parent
+compris, l'identité d'un épisode (famille, enfant, appareil, début, création) ne change
+pas, un épisode clos reste clos, un épisode acquitté ne redevient pas « actif » ;
+l'enfant ne peut que clore. Les écritures du **serveur** (fonctions du lot, tâches
+planifiées, suppression d'un compte qui avait acquitté) passent toujours ; une garde qui
+refuserait la pose de `notified_at` est consignée sans bloquer la lecture des réponses.
+
+**Mise à jour d'une base existante** : `0040` remet à leur valeur finale les listes
+fermées (types d'alerte, raisons sans notification, préférences) même si les tables
+existaient déjà (testé en rejouant `0040` sur les listes d'origine).
 
 **Transparence** : l'appareil de l'enfant peut lire les alertes qui le concernent
 (jamais celles d'un frère ou d'une sœur). Droits **explicites** (`grant` / `revoke`), sans
@@ -188,7 +237,9 @@ réponses gardées 6 h, délai par défaut court). D'où la **file** `app.push_o
   supprimé pendant l'envoi → « échec ».
 - L'état agrégé est **visible** sur chaque alerte (« Notification envoyée (1 appareil
   sur 2) », « La notification n'a pas pu être envoyée », « Aucun appareil abonné »,
-  « SOS très rapprochés : notification envoyée dans la minute »).
+  « Notification coupée pour ce type d'alerte », « SOS très rapprochés : notification
+  envoyée dans la minute », « Pas de notification : le SOS n'en avait pas eu »). Pour
+  une alerte notifiée plusieurs fois (répétition), seule la dernière notification compte.
 - `can_notify` (lu par l'enfant) est calculé **après** lecture des réponses, sur les
   seuls envois en cours ou acceptés : si tous les appareils ont expiré ou refusé,
   l'enfant est invité à appeler tout de suite.
@@ -204,25 +255,50 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
 | « On vérifie que ton SOS est bien arrivé… » | aucune lecture réussie encore (envoi en cours, réseau coupé) |
 | « SOS enregistré. » | la ligne `sos_events` existe (lue sur le serveur) |
 | « L'alerte est partie vers tes parents. » | `notified_at` : au moins une notification **push** acceptée par un service de push (un e-mail ne compte pas) |
-| « Tes parents ont vu ton SOS. » | `seen_at` : un parent a fait un **geste** dans la console (toucher, clic, touche) pendant que le bandeau SOS était affiché et la page au premier plan, ou a répondu — jamais au simple affichage |
+| « Tes parents ont vu ton SOS. » | `seen_at` : un parent a fait un **geste abouti** dans la console (toucher ou clic relâché, touche du clavier — pas un simple appui, qui peut commencer un défilement) alors que le bandeau SOS était à l'écran depuis **au moins 2 s**, page au premier plan et bandeau non masqué, ou a répondu — jamais au simple affichage, ni par un geste déjà en cours quand le bandeau apparaît (le délai repart de zéro quand la page revient au premier plan) |
 | « Aide en route. » | `acked_at` : un parent a appuyé sur « Aide en route » (`seen_at` / `seen_by` posés par le serveur : heure serveur, compte qui agit) |
-| « Impossible d'envoyer le SOS… » | SOS toujours inconnu du serveur 15 s après l'appui |
+| « Impossible d'envoyer le SOS… » | refus du serveur à l'envoi, ou SOS toujours inconnu du serveur 15 s après l'appui. Le message reste lié au SOS **tenté** : la lecture d'un SOS précédent (de nouveau suivi après un refus) ne l'efface pas, une rotation de l'écran non plus ; seul un nouvel appui, ou le serveur qui finit par connaître CE SOS, le retire |
 
 - **Conseil d'appeler** un proche ou le 112, avec les boutons d'appel : tout de suite si
   aucun appareil de parent ne peut recevoir l'alerte (aucun abonné, abonnements expirés
   ou refusés) ; après 45 s sans envoi confirmé ; après 2 min
   d'alerte envoyée mais ni vue ni suivie de réponse ; après 45 s d'état illisible. Une
-  fois affiché, le conseil **reste** jusqu'à ce qu'un parent ait vu ou répondu.
+  fois affiché, le conseil **reste** jusqu'à ce qu'un parent ait vu ou répondu, y
+  compris après une rotation de l'écran ou un changement de thème (retenu pour CE SOS).
 - Le bouton « Appeler le 112 » est **toujours** présent dans la carte SOS, avant,
   pendant et après l'envoi (ouverture du téléphone, jamais d'appel automatique, jamais
-  masqué ni retardé).
-- **« Aide en route » atteint l'enfant** même écran fermé, et même au-delà de la
-  fenêtre de diffusion de position (15 min) ou après un redémarrage : l'état de SON SOS
-  est suivi (lecture seule, aucune position) jusqu'à 2 h. La boucle du service (≤ 15 s)
-  affiche une notification visible, sauf si la carte SOS l'a déjà montrée **au premier
-  plan**. L'affichage n'est confirmé au serveur (`ack_shown_at`) qu'après un affichage
-  réel (carte au premier plan ou notification) ; la console l'indique au parent et, tant
-  que ce n'est pas confirmé, conseille d'appeler l'enfant.
+  masqué ni retardé). **Appareil sans téléphone** (tablette Wi-Fi) : le bouton reste, et
+  la carte le dit d'emblée (« Cet appareil ne peut sûrement pas téléphoner… va tout de
+  suite voir un adulte, ou demande-lui son téléphone pour appeler le 112 ») ; si un
+  bouton d'appel n'a rien pu ouvrir, la carte l'écrit aussitôt (« Cet appareil ne peut
+  pas téléphoner… ») — jamais un bouton qui ne fait rien.
+- **« Aide en route » est annoncée à l'enfant par une notification**, même si l'écran
+  « Mes données » est fermé, et même au-delà de la fenêtre de diffusion de position
+  (15 min) ou après un redémarrage : l'état de SES deux derniers SOS (le courant et le
+  précédent, même quand le courant existe) est suivi par la boucle du service (lecture
+  seule, aucune position) jusqu'à 2 h. Une notification par SOS, sauf si la carte SOS
+  l'a déjà montrée **au premier plan**. Le suivi d'un SOS s'arrête quand il est clos,
+  dès que « Aide en route » a été montrée (notification ou carte) ou confirmée, et à
+  2 h — y compris quand les lectures échouent (âge du SOS, ou durée du suivi si cet âge
+  est inconnu après un redémarrage) : jamais de relecture sans fin.
+- **Écran éteint** : pendant la diffusion d'un SOS non clos, pendant ce suivi (si les
+  notifications de l'app sont autorisées) et tant qu'un signal d'affichage reste à
+  envoyer, le service garde le processeur éveillé — wake lock **partiel** nommé
+  `controleparental:sos-follow`, pris pour 20 min et renouvelé tant que le suivi
+  continue, relâché à la clôture, à la fin du suivi ou à l'arrêt de la boucle du
+  service. L'état est alors relu environ toutes les 15 s. **Aucun délai n'est promis** :
+  téléphone hors réseau, service arrêté, économie de batterie « Restreinte » ou
+  réglages d'un fabricant peuvent retarder la notification.
+- **Confirmation au parent (`ack_shown_at`)** seulement si l'enfant a pu voir « Aide en
+  route » **écran allumé** : carte SOS au premier plan ; notification postée pendant que
+  l'écran est allumé ; ou notification postée écran éteint (téléphone dans une poche)
+  **encore affichée** quand l'écran se rallume (vérifié à chaque passage de la boucle,
+  ~3 s). Notification balayée avant que l'écran se rallume : jamais confirmée par ce
+  chemin — la console continue de conseiller d'appeler l'enfant. Le signal est réessayé
+  toutes les 15 s tant que le serveur ne l'a pas enregistré (2 h au plus).
+- Les appels réseau de ce suivi sont **bornés à 8 s** chacun (ils tournent dans la
+  boucle qui retire aussi l'écran de blocage) ; après un échec, les autres attendent le
+  passage suivant.
 - **Aucune falsification** : un client ne peut ni poser ni modifier `notified_at`,
   `seen_at`, `seen_by`, `ack_shown_at` (garde `app.sos_guard_delivery`).
 - **Console ouverte** : bandeau persistant sur toutes les pages tant que le SOS est
@@ -230,6 +306,16 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
   parent n'a répondu (le navigateur peut bloquer le son avant le premier geste :
   l'interface le dit, et le premier geste le débloque), titre de l'onglet remplacé. Les
   lecteurs d'écran n'annoncent que l'arrivée d'un SOS ou un changement d'état.
+- **Ce que la console dit de « Aide en route »** (bandeau et page Sécurité) : « apparu
+  sur l'écran allumé à HH:MM » quand l'app de l'enfant l'a confirmé (`ack_shown_at`,
+  posé seulement si son écran était allumé) ; sinon « pas encore confirmé sur l'écran
+  allumé… si vous le pouvez, appelez aussi {prénom} », **sans délai promis** (téléphone
+  en veille ou hors réseau, SOS plus ancien que les deux derniers de l'appareil, que
+  l'app ne suit plus et que la console ne distingue pas). SOS de plus de 2 h
+  (`SOS_FOLLOW_MAX_MS` de `lib/sosWatch.ts` = `SosDelivery.FOLLOW_MAX_MS`) : « ce SOS
+  date de plus de 2 h : le téléphone ne le suit plus, appelez {prénom} » (âge mesuré
+  avec l'horloge de la console, l'app avec celle du serveur : à quelques minutes près
+  autour du seuil).
 
 ## 6. Console
 
@@ -240,12 +326,30 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
 - **Réglages → Alertes et notifications** : « Recevoir les alertes sur cet appareil »,
   « Envoyer une notification d'essai », appareils abonnés et retrait, notification par
   type, e-mail du SOS seulement si le serveur sait l'envoyer.
+- **Abonnement expiré** (le service de push a répondu 404 / 410 : `push_subscribe`
+  répond `{"error":"gone"}`, rafraîchissement compris, ou — serveur antérieur — renvoie
+  la ligne avec `disabled: true`) : l'adresse est morte, la réenregistrer ne servirait à
+  rien. La console retire la ligne morte de ce compte (`push_unsubscribe`), désabonne le
+  navigateur, lui demande une **nouvelle** adresse et l'enregistre : au démarrage
+  (seulement pour un abonnement de ce compte), sur « Recevoir les alertes » (y compris
+  quand la liste montre cet appareil « expiré ») et quand une notification d'essai est
+  refusée (« il vient d'être renouvelé », puis nouvel essai possible). **Une seule
+  tentative par action** : une nouvelle adresse refusée à son tour n'est pas relancée,
+  la page le dit et propose « Recevoir les alertes ».
 - **iPhone / iPad** : Web Push n'existe que pour une console **installée sur l'écran
   d'accueil** (iOS 16.4 ou plus récent). Dans Safari, la page explique comment
   l'installer, sans proposer de bouton qui échouerait.
 - **Service worker** (`sw.js`) : notifications uniquement, aucun cache hors ligne.
   Textes tirés du catalogue i18n (section `push`), injectés à la construction.
-- **Déconnexion volontaire** : l'abonnement de l'appareil est retiré.
+- **Déconnexion volontaire** : si cet appareil reçoit les alertes de ce compte (ou si on
+  ne peut pas le vérifier), confirmation « Cet appareil ne recevra plus les alertes, SOS
+  compris » ; l'abonnement est alors retiré, côté serveur puis navigateur.
+  `push_unsubscribe` renvoie `false` pour l'abonnement d'un **autre** parent sur un
+  navigateur partagé : le navigateur le garde. Serveur injoignable : impossible de
+  vérifier, le navigateur est désabonné quand même.
+- **Rappel après la connexion** : notifications autorisées, mais aucun abonnement de ce
+  compte sur cet appareil → une ligne discrète avec un lien vers Réglages (« Plus tard »
+  la masque ; elle disparaît dès que Réglages est ouvert). Aucun abonnement automatique.
 
 ## 7. E-mail du SOS (prévu, inactif)
 
@@ -319,8 +423,13 @@ d'une famille ou d'un compte parent supprime alertes, envois et abonnements en c
 9. **Recette** (un téléphone parent, un téléphone enfant) :
    - console installée → Réglages → activer les alertes → notification d'essai reçue ;
    - SOS sur le téléphone de l'enfant → notification « SOS de … » ; l'enfant lit « l'alerte
-     est partie », puis « tes parents ont vu » à l'ouverture de la console, puis « Aide en
-     route » ; la console confirme l'affichage chez l'enfant ;
+     est partie » ; console ouverte : ni l'ouverture seule, ni un défilement, ni un clic
+     dans les 2 premières secondes du bandeau ne font lire « tes parents ont vu » ; un
+     clic (ou une touche) après 2 s, oui ; puis « Aide en route » ;
+   - écran de l'enfant allumé : la console indique « apparu sur l'écran allumé à … » ;
+     écran éteint : « pas encore confirmé… si vous le pouvez, appelez aussi … » ;
+   - déconnexion de la console abonnée → confirmation « Cet appareil ne recevra plus les
+     alertes, SOS compris » ; à la reconnexion, rappel discret vers Réglages ;
    - `select status, count(*) from app.push_outbox group by 1;` et
      `select * from app.alert_errors order by id desc limit 20;` (doit être vide).
 
@@ -331,19 +440,27 @@ réabonne à sa prochaine activation (l'ancienne clé invalide les abonnements e
 
 ## 10. Tests
 
-- `supabase/tests/run.sh` : 177 assertions du lot (déclencheurs par famille,
-  cloisonnement, gardes du SOS, dédoublonnage, limitation, rafales de SOS différées
-  puis envoyées (vrai SOS après des SOS clos ou jamais partis), fin de SOS, plafond
-  d'e-mails, pause de
-  confidentialité, file et reprise, abonnement expiré ou repris par un autre compte,
-  rétention, effacement), idempotence de `0040`–`0044`, contrat de signature, absence
-  de `service_role` dans les fonctions.
+- `supabase/tests/run.sh` : 234 assertions du lot dans `04_alerts_test.sql`
+  (déclencheurs par famille, cloisonnement, gardes du SOS — dont les règles du LOT 13d —,
+  dédoublonnage, répétitions notifiées et de nouveau non lues, flux continu, limitation,
+  rafales de SOS différées puis envoyées (vrai SOS après des SOS clos ou jamais partis,
+  verrou tenu par une autre session, panne de la libération, SOS couvert qui repart),
+  fin de SOS, plafond d'e-mails, notification coupée, pause de confidentialité, file et
+  reprise, état vrai du SOS après réponses 410 / 403, abonnement expiré jamais réactivé
+  ou repris par un autre compte, mise à jour d'une base existante, rétention,
+  effacement), idempotence de `0040`–`0044`, contrat de signature, absence de
+  `service_role` dans les fonctions.
 - `node --test supabase/functions/push-send/core.test.ts` : 26 tests (vecteur RFC 8291,
   VAPID et cohérence de la paire, signature refusée, rejeu, abonnement expiré, liste
   fermée, codes repris ou définitifs, e-mail).
-- `npm run e2e:alerts` (console) : 35 contrôles avec le **service worker réel** — un push
-  réel lui est remis par le protocole DevTools.
+- `npm run e2e:alerts` (console) : 53 contrôles avec le **service worker réel** — un push
+  réel lui est remis par le protocole DevTools ; abonnement expiré remplacé une seule
+  fois, navigateur partagé, confirmation de déconnexion, rappel, « vu » seulement après
+  un geste abouti et 2 s d'affichage, « Aide en route » confirmé sur écran allumé.
   **Limite** : Chromium sans interface refuse `pushManager.subscribe` (aucun service de
   push n'y est branché) ; l'abonnement du navigateur est donc simulé dans cet essai, et
   le trajet navigateur ↔ service de push se vérifie par la recette ci-dessus.
-- Android : `SosDeliveryTest` (tests JVM, CI).
+- Android (tests JVM, CI) : `SosDeliveryTest` (étapes, conseils, lecture, fonction
+  absente), `SosFollowTest` (confirmation écran allumé, SOS précédent, fin du suivi,
+  erreurs bornées, wake lock), `SosCardTest` (échec lié au SOS tenté, conseil conservé,
+  appareil sans téléphone).

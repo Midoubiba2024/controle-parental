@@ -8,13 +8,21 @@
 --     dans app.alert_errors (un SOS doit s'enregistrer même si l'alerte casse) ;
 --   * passe par app.alert_raise(), point unique de dédoublonnage et de limitation.
 --
--- Fenêtres (heure SERVEUR, jamais l'heure déclarée par l'appareil) :
+-- Fenêtres (heure SERVEUR, jamais l'heure déclarée par l'appareil), comptées
+-- depuis la CRÉATION de l'alerte : un flux continu crée une nouvelle alerte à
+-- chaque fenêtre écoulée (il ne se fond jamais indéfiniment dans la même) :
+--   message         : même enfant, 5 min
 --   zone            : même zone + même sens, 5 min (rebonds GPS)
 --   batterie faible : même appareil, 60 min
 --   protection      : même appareil + mêmes protections, 6 h
---   bien-être       : même enfant + même catégorie, 30 min
+--   bien-être       : même enfant + même catégorie + même gravité, 30 min
 --   nouvelle appli  : même appareil, 10 min (les noms sont regroupés)
 --   SOS, demande    : jamais dédoublonnés
+-- Une répétition rend l'alerte de nouveau « non lue » (lue = lue APRÈS la
+-- dernière répétition) et la notifie de nouveau : toujours pour un message,
+-- seulement après une lecture par un parent pour les autres types ; jamais pour
+-- le SOS ni sa fin. Au plus 5 notifications d'un même type pour un enfant en
+-- 10 min par ce chemin (app.alert_notify_rounds).
 -- Limitation : au-delà de 30 alertes du même type pour un enfant en 10 min, plus
 -- aucune alerte de ce type n'est créée (l'événement d'origine reste en base) ;
 -- au-delà de 5 en 10 min, l'alerte est créée SANS notification. Le SOS et sa fin
@@ -91,9 +99,20 @@ declare
   v_mail   integer := 0;
   v_mail_wanted integer := 0;
   v_sos    boolean;
+  v_round  integer;
+  v_subs   boolean;
 begin
-  select * into a from public.parent_alerts where id = p_alert;
+  -- Nouvelle notification de l'alerte (la 1re, ou une répétition notifiée de
+  -- nouveau) : push_targets / push_sent / push_state ne décrivent que celle-ci.
+  update public.parent_alerts set push_round = push_round + 1 where id = p_alert
+  returning * into a;
   if not found then return 0; end if;
+  v_round := a.push_round;
+  -- Ce qui attendait encore d'une notification précédente de la même alerte n'a
+  -- plus d'objet : même étiquette, la nouvelle la remplace sur l'appareil.
+  update app.push_outbox
+     set status = 'expired', last_error = 'superseded'
+   where alert_id = a.id and status = 'pending' and alert_round < v_round;
   select * into cfg from app.push_config where id;
   select c.display_name into v_name from public.children c where c.id = a.child_id;
   -- SOS et fin de SOS : priorité maximale, jamais coupés par une préférence.
@@ -110,12 +129,13 @@ begin
   end if;
 
   insert into app.push_outbox (kind, channel, alert_id, user_id, subscription_id, payload,
-                               urgency, ttl_seconds, max_attempts, expires_at)
+                               urgency, ttl_seconds, max_attempts, expires_at, alert_round)
   select 'alert', 'push', a.id, s.user_id, s.id, v_payload,
          case when v_sos then 'high' else 'normal' end,
          case when v_sos then 3600 else 14400 end,
          case when v_sos then 12 else 5 end,
-         now() + case when v_sos then interval '2 hours' else interval '12 hours' end
+         now() + case when v_sos then interval '2 hours' else interval '12 hours' end,
+         v_round
   from public.memberships m
   join auth.users u on u.id = m.user_id and u.is_anonymous is not true
   join app.push_subscriptions s on s.user_id = m.user_id and s.disabled_at is null
@@ -134,9 +154,9 @@ begin
       join public.alert_preferences p on p.user_id = m.user_id and p.alert_type = 'sos' and p.email_enabled
      where m.family_id = a.family_id and m.role in ('owner', 'parent', 'guardian');
     insert into app.push_outbox (kind, channel, alert_id, user_id, payload,
-                                 urgency, ttl_seconds, max_attempts, expires_at)
+                                 urgency, ttl_seconds, max_attempts, expires_at, alert_round)
     select 'alert', 'email', a.id, m.user_id, v_payload || jsonb_build_object('to', u.email),
-           'high', 3600, 8, now() + interval '2 hours'
+           'high', 3600, 8, now() + interval '2 hours', v_round
     from public.memberships m
     join auth.users u on u.id = m.user_id and u.is_anonymous is not true and u.email is not null
     join public.alert_preferences p on p.user_id = m.user_id and p.alert_type = 'sos' and p.email_enabled
@@ -156,12 +176,26 @@ begin
     get diagnostics v_mail = row_count;
   end if;
 
-  -- push_targets : appareils (le canal e-mail n'est pas un appareil).
+  -- Aucun envoi : « coupée » si au moins un adulte de la famille a un appareil
+  -- abonné (tous ceux qui en ont un ont donc coupé ce type), sinon « aucun
+  -- appareil abonné ». Même définition de l'adulte et de l'abonnement que ci-dessus.
+  if v_push + v_mail = 0 and v_mail_wanted = 0 then
+    v_subs := exists (
+      select 1 from public.memberships m
+        join auth.users u on u.id = m.user_id and u.is_anonymous is not true
+        join app.push_subscriptions s on s.user_id = m.user_id and s.disabled_at is null
+       where m.family_id = a.family_id and m.role in ('owner', 'parent', 'guardian'));
+  end if;
+
+  -- push_targets : appareils (le canal e-mail n'est pas un appareil). push_sent
+  -- repart de zéro : il ne compte que cette notification (app.alert_refresh_push_state).
   update public.parent_alerts
      set push_targets = v_push,
+         push_sent = 0,
          push_state = case when v_push + v_mail > 0 then 'pending' else 'skipped' end,
          push_skip_reason = case when v_push + v_mail > 0 then null
                                  when v_mail_wanted > 0 then 'throttled'   -- e-mail seul canal, plafonné
+                                 when v_subs then 'muted'
                                  else 'no_subscriber' end
    where id = a.id;
 
@@ -184,8 +218,14 @@ revoke execute on function app.alert_fanout(uuid) from public, anon, authenticat
 -- =============================================================================
 -- SOS : report de notification (jamais d'abandon).
 -- =============================================================================
--- Une notification de SOS de cet enfant est-elle partie il y a moins d'une minute ?
-create or replace function app.sos_recently_notified(p_family uuid, p_child uuid)
+-- Une notification de SOS de cet enfant est-elle partie depuis moins de p_within ?
+--   1 min pour DÉCIDER de différer (alert_raise) ; 45 s pour LIBÉRER
+--   (sos_release_deferred) : avec une tâche planifiée chaque minute (repli de
+--   0044), la notification précédente date du début du passage précédent, qu'un
+--   seuil d'une minute verrait encore « récente » une fois sur deux (départ à ~2 min).
+drop function if exists app.sos_recently_notified(uuid, uuid);
+create or replace function app.sos_recently_notified(p_family uuid, p_child uuid,
+                                                     p_within interval default interval '1 minute')
 returns boolean
 language sql stable security definer set search_path = ''
 as $$
@@ -194,23 +234,33 @@ as $$
       join app.push_outbox o on o.alert_id = a.id
      where a.family_id = p_family and a.type = 'sos' and a.child_id is not distinct from p_child
        and a.created_at > now() - interval '2 hours'
-       and o.created_at > now() - interval '1 minute');
+       and o.created_at > now() - p_within);
 $$;
-revoke execute on function app.sos_recently_notified(uuid, uuid) from public, anon, authenticated;
+revoke execute on function app.sos_recently_notified(uuid, uuid, interval) from public, anon, authenticated;
 
--- Envoie les SOS différés dès que l'espacement d'une minute est respecté : pour
--- chaque enfant, le plus récent SOS différé ENCORE OUVERT part ; les autres SOS
--- différés de l'enfant (plus anciens et couverts par lui, ou clos) ne partent pas.
+-- Envoie les SOS différés dès que l'espacement est respecté : pour chaque enfant,
+-- le plus récent SOS différé ENCORE OUVERT part ; les autres SOS différés de
+-- l'enfant (plus anciens et couverts par lui, ou clos) ne partent pas. Un SOS
+-- différé qu'un parent a déjà vu ou acquitté ne refait pas sonner : il est
+-- marqué couvert, comme les plus anciens.
 -- Appelée par push_tick (toutes les 15 s) et par sos_delivery_state (p_alert : le
 -- seul enfant de cette alerte).
+-- Verrou de l'enfant (même clé que alert_raise) pris SANS ATTENDRE : s'il est déjà
+-- tenu (SOS en cours d'enregistrement, carte SOS de l'enfant, autre passage), cet
+-- enfant est laissé au passage suivant. Une attente bloquante retenait push_tick
+-- derrière n'importe quelle famille tout en gardant le verrou d'un autre enfant
+-- (dont le SOS suivant attendait jusqu'au délai d'expiration de la requête), ou
+-- croisait sos_delivery_state (interblocage). Chaque enfant est traité dans son
+-- propre bloc : une erreur chez l'un n'empêche pas les autres.
 create or replace function app.sos_release_deferred(p_alert uuid default null)
 returns integer
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  r      record;
-  v_pick uuid;
-  n      integer := 0;
+  r       record;
+  v_pick  uuid;
+  v_known boolean;
+  n       integer := 0;
 begin
   for r in
     select distinct a.family_id, a.child_id
@@ -220,44 +270,112 @@ begin
             or (a.family_id, a.child_id) = (select x.family_id, x.child_id from public.parent_alerts x where x.id = p_alert))
      order by a.family_id, a.child_id
   loop
-    -- Même verrou que alert_raise pour un SOS de cet enfant.
-    perform pg_advisory_xact_lock(
-      hashtextextended('cp.alert:' || r.family_id::text || ':sos:' || coalesce(r.child_id::text, ''), 0));
-    continue when app.sos_recently_notified(r.family_id, r.child_id);
+    begin
+      continue when not pg_try_advisory_xact_lock(
+        hashtextextended('cp.alert:' || r.family_id::text || ':sos:' || coalesce(r.child_id::text, ''), 0));
+      continue when app.sos_recently_notified(r.family_id, r.child_id, interval '45 seconds');
 
-    v_pick := null;
-    select a.id into v_pick
-      from public.parent_alerts a
-      join public.sos_events s on s.id = a.source_id
-     where a.family_id = r.family_id and a.child_id is not distinct from r.child_id and a.type = 'sos'
-       and a.source_table = 'sos_events'
-       and a.push_state = 'none' and a.push_skip_reason = 'deferred'
-       and s.status::text <> 'resolved'
-     order by a.created_at desc, a.id desc
-     limit 1;
+      v_pick := null;
+      v_known := false;
+      select a.id, (s.seen_at is not null or s.acked_at is not null) into v_pick, v_known
+        from public.parent_alerts a
+        join public.sos_events s on s.id = a.source_id
+       where a.family_id = r.family_id and a.child_id is not distinct from r.child_id and a.type = 'sos'
+         and a.source_table = 'sos_events'
+         and a.push_state = 'none' and a.push_skip_reason = 'deferred'
+         and s.status::text <> 'resolved'
+       order by a.created_at desc, a.id desc
+       limit 1;
+      -- Déjà vu ou acquitté : les parents savent ; rien ne refait sonner.
+      if coalesce(v_known, false) then v_pick := null; end if;
 
-    update public.parent_alerts
-       set push_state = 'skipped', push_skip_reason = 'throttled'
-     where family_id = r.family_id and child_id is not distinct from r.child_id and type = 'sos'
-       and push_state = 'none' and push_skip_reason = 'deferred'
-       and id is distinct from v_pick;
+      update public.parent_alerts
+         set push_state = 'skipped', push_skip_reason = 'throttled'
+       where family_id = r.family_id and child_id is not distinct from r.child_id and type = 'sos'
+         and push_state = 'none' and push_skip_reason = 'deferred'
+         and id is distinct from v_pick;
 
-    if v_pick is not null then
-      -- Raison effacée AVANT l'envoi : si l'envoi échoue, la reprise des alertes
-      -- orphelines (push_tick) le retente.
-      update public.parent_alerts set push_skip_reason = null where id = v_pick;
-      begin
-        perform app.alert_fanout(v_pick);
-        n := n + 1;
-      exception when others then
-        perform app.alert_log_error('sos_release_deferred', sqlstate, sqlerrm);
-      end;
-    end if;
+      if v_pick is not null then
+        -- Raison effacée AVANT l'envoi : si l'envoi échoue, la reprise des alertes
+        -- orphelines (push_tick) le retente.
+        update public.parent_alerts set push_skip_reason = null where id = v_pick;
+        begin
+          perform app.alert_fanout(v_pick);
+          n := n + 1;
+        exception when others then
+          perform app.alert_log_error('sos_release_deferred', sqlstate, sqlerrm);
+        end;
+      end if;
+    exception when others then
+      perform app.alert_log_error('sos_release_deferred', sqlstate, sqlerrm);
+    end;
   end loop;
   return n;
 end;
 $$;
 revoke execute on function app.sos_release_deferred(uuid) from public, anon, authenticated;
+
+-- Un SOS NOTIFIÉ vient d'être clos : il couvrait peut-être des SOS plus anciens de
+-- l'enfant, marqués « couverts » (throttled) à sa libération, ou à son envoi
+-- immédiat. Si plus aucun autre SOS ouvert de l'enfant n'est notifié ni différé,
+-- le plus récent SOS couvert encore ouvert, jamais envoyé et ni vu ni acquitté,
+-- redevient DIFFÉRÉ : sos_release_deferred l'enverra (sinon il resterait ouvert
+-- sans notification).
+create or replace function app.sos_uncover(p_family uuid, p_child uuid, p_closed uuid)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  if not exists (select 1 from public.parent_alerts a
+                  where a.source_table = 'sos_events' and a.source_id = p_closed and a.type = 'sos'
+                    and a.push_state in ('pending', 'sent')) then
+    return null;
+  end if;
+  if exists (select 1 from public.parent_alerts a
+               join public.sos_events s on s.id = a.source_id
+              where a.family_id = p_family and a.child_id is not distinct from p_child and a.type = 'sos'
+                and a.source_table = 'sos_events' and s.id <> p_closed and s.status::text <> 'resolved'
+                and (a.push_state in ('pending', 'sent')
+                     or (a.push_state = 'none' and a.push_skip_reason = 'deferred'))) then
+    return null;
+  end if;
+  select a.id into v_id
+    from public.parent_alerts a
+    join public.sos_events s on s.id = a.source_id
+   where a.family_id = p_family and a.child_id is not distinct from p_child and a.type = 'sos'
+     and a.source_table = 'sos_events' and s.id <> p_closed and s.status::text <> 'resolved'
+     and a.push_state = 'skipped' and a.push_skip_reason = 'throttled'
+     and s.seen_at is null and s.acked_at is null
+     and not exists (select 1 from app.push_outbox o where o.alert_id = a.id)
+   order by a.created_at desc, a.id desc
+   limit 1;
+  if v_id is not null then
+    update public.parent_alerts set push_state = 'none', push_skip_reason = 'deferred' where id = v_id;
+  end if;
+  return v_id;
+end;
+$$;
+revoke execute on function app.sos_uncover(uuid, uuid, uuid) from public, anon, authenticated;
+
+-- Notifications d'un type d'alerte pour un enfant en 10 min (une par appel
+-- d'alert_fanout ayant inscrit au moins un envoi). Une notification part au
+-- moment d'une occurrence (création ou répétition) : last_occurred_at la suit,
+-- d'où le filtre qui borne la recherche aux alertes récentes.
+create or replace function app.alert_notify_rounds(p_family uuid, p_child uuid, p_type text)
+returns integer
+language sql stable security definer set search_path = ''
+as $$
+  select count(*)::integer from (
+    select distinct o.alert_id, o.alert_round
+      from public.parent_alerts a
+      join app.push_outbox o on o.alert_id = a.id
+     where a.family_id = p_family and a.type = p_type and a.child_id is not distinct from p_child
+       and a.last_occurred_at > now() - interval '10 minutes'
+       and o.created_at > now() - interval '10 minutes') x;
+$$;
+revoke execute on function app.alert_notify_rounds(uuid, uuid, text) from public, anon, authenticated;
 
 -- =============================================================================
 -- app.alert_raise — point UNIQUE de création d'une alerte.
@@ -277,6 +395,7 @@ declare
   v_routed  integer;
   v_when    timestamptz := least(coalesce(p_occurred_at, now()), now());
   v_skip    text;
+  v_prev    timestamptz;
 begin
   if p_family is null or p_type is null then return null; end if;
 
@@ -285,19 +404,42 @@ begin
     hashtextextended('cp.alert:' || p_family::text || ':' || coalesce(p_dedup_key, p_type || ':' || coalesce(p_child::text, '')), 0));
 
   if p_dedup_key is not null and p_dedup_window is not null then
-    select a.id into v_id
+    -- Fenêtre comptée depuis la CRÉATION (pas depuis la dernière répétition) : un
+    -- flux continu (messages, bien-être) crée une nouvelle alerte à chaque fenêtre
+    -- écoulée au lieu de se fondre indéfiniment dans la première.
+    select a.id, a.last_occurred_at into v_id, v_prev
       from public.parent_alerts a
      where a.family_id = p_family and a.dedup_key = p_dedup_key
-       and a.last_occurred_at > now() - p_dedup_window
-     order by a.last_occurred_at desc
+       and a.created_at > now() - p_dedup_window
+     order by a.created_at desc
      limit 1
      for update;
     if found then
+      -- last_occurred_at repoussé : l'alerte redevient « non lue » pour chaque
+      -- parent (lue = lue après la dernière répétition).
       update public.parent_alerts
          set repeat_count = repeat_count + 1,
              last_occurred_at = now(),
              detail = app.alert_merge_detail(detail, p_detail)
        where id = v_id;
+      -- Notifiée de nouveau : un message à chaque répétition (la notification
+      -- porte l'étiquette de l'alerte : elle REMPLACE la précédente sur l'appareil,
+      -- sans s'empiler) ; un autre type seulement si un parent l'a lue depuis la
+      -- répétition précédente (sinon sa notification est encore là). Jamais un SOS
+      -- ni sa fin par ce chemin. Une fois par transaction au plus, et au plus 5
+      -- notifications de ce type pour l'enfant en 10 min (limitation de rafale).
+      if p_type not in ('sos', 'sos_ended')
+         and (p_type = 'message'
+              or exists (select 1 from public.parent_alert_reads r
+                          where r.alert_id = v_id and r.read_at >= v_prev))
+         and not exists (select 1 from app.push_outbox o where o.alert_id = v_id and o.created_at = now())
+         and app.alert_notify_rounds(p_family, p_child, p_type) < 5 then
+        begin
+          perform app.alert_fanout(v_id);
+        exception when others then
+          perform app.alert_log_error('alert_fanout_repeat', sqlstate, sqlerrm);
+        end;
+      end if;
       return v_id;
     end if;
   end if;
@@ -335,18 +477,24 @@ begin
        and a.child_id is not distinct from p_child and a.id <> v_id
        and a.created_at > now() - interval '10 minutes'
        and a.push_state in ('pending', 'sent');
-    if v_routed >= 10 and app.sos_recently_notified(p_family, p_child) then
+    if v_routed >= 10 and app.sos_recently_notified(p_family, p_child, interval '1 minute') then
       v_skip := 'deferred';
     end if;
   elsif p_type = 'sos_ended' then
     -- « SOS terminé » remplace la notification du SOS : rien à remplacer si le SOS
-    -- n'a pas été notifié (différé, aucun abonné, échec). Au-delà de 10 fins en
-    -- 10 min (session compromise qui ouvre puis ferme en masse), plus de notification.
+    -- n'a pas été notifié (différé, aucun abonné, échec). Au-delà de 10 fins
+    -- NOTIFIÉES en 10 min (session compromise qui ouvre puis ferme en masse), plus
+    -- de notification. Les fins sans notification ne comptent pas : sinon des SOS
+    -- notifiés resteraient sans « SOS terminé » (notification qui ne part pas seule).
     if exists (select 1 from public.parent_alerts a
                 where a.source_table = 'sos_events' and a.source_id = p_source_id
                   and a.type = 'sos' and a.push_state not in ('pending', 'sent')) then
       v_skip := 'sos_not_notified';
-    elsif v_recent >= 10 then
+    elsif (select count(*) from public.parent_alerts a
+            where a.family_id = p_family and a.type = 'sos_ended'
+              and a.child_id is not distinct from p_child and a.id <> v_id
+              and a.created_at > now() - interval '10 minutes'
+              and a.push_state in ('pending', 'sent')) >= 10 then
       v_skip := 'throttled';
     end if;
   elsif v_recent >= 5 then
@@ -359,6 +507,14 @@ begin
   elsif v_skip is not null then
     update public.parent_alerts set push_state = 'skipped', push_skip_reason = v_skip where id = v_id;
   else
+    -- SOS envoyé tout de suite : il COUVRE les SOS différés plus anciens de l'enfant
+    -- (sa notification est la plus récente ; ils ne repartent pas une minute plus tard).
+    if p_type = 'sos' then
+      update public.parent_alerts
+         set push_state = 'skipped', push_skip_reason = 'throttled'
+       where family_id = p_family and child_id is not distinct from p_child and type = 'sos'
+         and push_state = 'none' and push_skip_reason = 'deferred' and id <> v_id;
+    end if;
     -- L'envoi ne doit pas empêcher l'alerte d'exister.
     begin
       perform app.alert_fanout(v_id);
@@ -415,6 +571,12 @@ begin
                             'sos_ended:' || new.id::text, interval '365 days', now());
   exception when others then
     perform app.alert_log_error('alert_on_sos_ended', sqlstate, sqlerrm);
+  end;
+  -- Un SOS encore ouvert qu'il couvrait ne doit pas rester sans notification.
+  begin
+    perform app.sos_uncover(new.family_id, new.child_id, new.id);
+  exception when others then
+    perform app.alert_log_error('sos_uncover', sqlstate, sqlerrm);
   end;
   return null;
 end;
@@ -783,6 +945,11 @@ create or replace trigger trg_alert_on_device_revoked
 
 -- =============================================================================
 -- RPC parent : lu / non lu.
+--   Une alerte est LUE par un parent si sa marque de lecture est postérieure à la
+--   dernière répétition (read_at >= last_occurred_at) : une répétition la rend de
+--   nouveau non lue. Marquer lu pose read_at à l'heure RÉELLE de l'appel
+--   (clock_timestamp : postérieure à toute répétition déjà enregistrée) ; seules
+--   les alertes non lues sont touchées (le nombre renvoyé = alertes passées à « lue »).
 -- =============================================================================
 create or replace function public.alerts_mark_read(p_ids uuid[])
 returns integer
@@ -793,11 +960,13 @@ declare
   n     integer;
 begin
   if v_uid is null or app.jwt_is_anonymous() or p_ids is null then return 0; end if;
-  insert into public.parent_alert_reads (alert_id, user_id)
-  select a.id, v_uid
+  insert into public.parent_alert_reads (alert_id, user_id, read_at)
+  select a.id, v_uid, clock_timestamp()
     from public.parent_alerts a
    where a.id = any (p_ids[1:500]) and app.is_parent_of(a.family_id)
-  on conflict do nothing;
+     and not exists (select 1 from public.parent_alert_reads r
+                      where r.alert_id = a.id and r.user_id = v_uid and r.read_at >= a.last_occurred_at)
+  on conflict (alert_id, user_id) do update set read_at = excluded.read_at;
   get diagnostics n = row_count;
   return n;
 end;
@@ -814,9 +983,13 @@ declare
   n     integer;
 begin
   if v_uid is null or app.jwt_is_anonymous() or not app.is_parent_of(p_family) then return 0; end if;
-  insert into public.parent_alert_reads (alert_id, user_id)
-  select a.id, v_uid from public.parent_alerts a where a.family_id = p_family
-  on conflict do nothing;
+  insert into public.parent_alert_reads (alert_id, user_id, read_at)
+  select a.id, v_uid, clock_timestamp()
+    from public.parent_alerts a
+   where a.family_id = p_family
+     and not exists (select 1 from public.parent_alert_reads r
+                      where r.alert_id = a.id and r.user_id = v_uid and r.read_at >= a.last_occurred_at)
+  on conflict (alert_id, user_id) do update set read_at = excluded.read_at;
   get diagnostics n = row_count;
   return n;
 end;
@@ -824,7 +997,8 @@ $$;
 revoke execute on function public.alerts_mark_all_read(uuid) from public, anon;
 grant execute on function public.alerts_mark_all_read(uuid) to authenticated;
 
--- Compteur de la cloche : alertes non lues par le parent courant.
+-- Compteur de la cloche : alertes non lues par le parent courant (jamais lues, ou
+-- répétées depuis sa dernière lecture).
 create or replace function public.alerts_unread_count(p_family uuid)
 returns integer
 language sql stable security definer set search_path = ''
@@ -834,7 +1008,8 @@ as $$
       from public.parent_alerts a
      where a.family_id = p_family
        and not exists (select 1 from public.parent_alert_reads r
-                        where r.alert_id = a.id and r.user_id = (select auth.uid()))
+                        where r.alert_id = a.id and r.user_id = (select auth.uid())
+                          and r.read_at >= a.last_occurred_at)
   ) else 0 end;
 $$;
 revoke execute on function public.alerts_unread_count(uuid) from public, anon;

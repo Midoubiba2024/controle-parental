@@ -78,17 +78,25 @@ declare
   v_open    integer;
   v_total   integer;
   v_first   timestamptz;
+  v_round   integer;
 begin
   if p_alert is null then return; end if;
+  -- Une alerte répétée peut être notifiée plusieurs fois (0041) : l'état affiché
+  -- (envoyée, en cours, échec ; « n appareils sur m ») est celui de la DERNIÈRE
+  -- notification. Une réponse tardive d'une notification précédente ne le change pas.
+  select a.push_round into v_round from public.parent_alerts a where a.id = p_alert;
+  if not found then return; end if;
   -- « Notifié » = au moins une notification PUSH acceptée par un service de push
   -- (un e-mail accepté par le fournisseur ne fait pas sonner un téléphone).
   select count(*) filter (where o.status = 'sent' and o.channel = 'push'),
          count(*) filter (where o.status = 'sent'),
          count(*) filter (where o.status in ('pending', 'sending')),
-         count(*),
-         min(o.sent_at) filter (where o.status = 'sent' and o.channel = 'push')
-    into v_sent, v_any, v_open, v_total, v_first
-    from app.push_outbox o where o.alert_id = p_alert;
+         count(*)
+    into v_sent, v_any, v_open, v_total
+    from app.push_outbox o where o.alert_id = p_alert and o.alert_round = v_round;
+  -- Première notification acceptée, toutes notifications confondues.
+  select min(o.sent_at) into v_first
+    from app.push_outbox o where o.alert_id = p_alert and o.status = 'sent' and o.channel = 'push';
   if v_total = 0 then
     -- Plus aucune ligne (désabonnement, compte supprimé) : rien ne partira plus.
     update public.parent_alerts set push_state = 'failed' where id = p_alert and push_state = 'pending';
@@ -106,12 +114,18 @@ begin
 
   -- État VRAI affiché à l'enfant : « tes parents ont été prévenus » seulement si
   -- au moins une notification du SOS a été acceptée par un service de push.
+  -- Une garde de sos_events (0043, ou un lot ultérieur) ne doit jamais casser la
+  -- lecture des réponses : l'erreur est consignée, la file avance quand même.
   if v_first is not null then
-    update public.sos_events s
-       set notified_at = v_first
-      from public.parent_alerts a
-     where a.id = p_alert and a.type = 'sos' and a.source_table = 'sos_events'
-       and s.id = a.source_id and s.notified_at is null;
+    begin
+      update public.sos_events s
+         set notified_at = v_first
+        from public.parent_alerts a
+       where a.id = p_alert and a.type = 'sos' and a.source_table = 'sos_events'
+         and s.id = a.source_id and s.notified_at is null;
+    exception when others then
+      perform app.alert_log_error('alert_refresh_push_state', sqlstate, sqlerrm);
+    end;
   end if;
 end;
 $$;
@@ -438,7 +452,14 @@ declare
 begin
   v_collected := app.push_collect(null, null);
   perform app.alert_refanout_orphans();
-  perform app.sos_release_deferred(null);
+  -- Une panne de la libération des SOS différés n'arrête pas le reste du passage
+  -- (lecture des réponses, péremption, envois dus) : elle est consignée, et le
+  -- passage suivant réessaie.
+  begin
+    perform app.sos_release_deferred(null);
+  exception when others then
+    perform app.alert_log_error('sos_release_deferred', sqlstate, sqlerrm);
+  end;
 
   v_expired := 0;
   for r in
@@ -545,6 +566,12 @@ revoke execute on function app.is_adult_account() from public, anon, authenticat
 -- p_refresh_only : rafraîchissement au démarrage de la console — met à jour une
 -- ligne EXISTANTE de ce compte, n'en crée jamais (un appareil retiré depuis un
 -- autre appareil ne se réabonne pas en silence) ; renvoie {"error":"not_found"}.
+-- Adresse DÉSACTIVÉE (le service de push a répondu 404 / 410 : elle est morte pour
+-- toujours) : jamais réactivée ni transférée ; renvoie {"error":"gone"} (aussi en
+-- rafraîchissement, pour une ligne de ce compte). Le client se désabonne alors
+-- dans le navigateur, se réabonne pour obtenir une NOUVELLE adresse et
+-- l'enregistre ; l'ancienne ligne peut être retirée par push_unsubscribe
+-- (p_endpoint), sinon la rétention l'efface après 30 jours.
 create or replace function public.push_subscribe(
   p_endpoint text, p_p256dh text, p_auth text, p_label text default null, p_refresh_only boolean default false
 )
@@ -573,10 +600,16 @@ begin
     -- Navigateur partagé : l'abonnement appartient à un autre parent — on n'y touche
     -- pas (le client ne doit PAS le détruire) ; « Recevoir les alertes » le transfère.
     if s.user_id <> v_uid then return jsonb_build_object('error', 'other_owner'); end if;
+    if s.disabled_at is not null then return jsonb_build_object('error', 'gone'); end if;
     update app.push_subscriptions
        set p256dh = p_p256dh, auth = p_auth, refreshed_at = now()
      where id = s.id;
-    return jsonb_build_object('id', s.id, 'disabled', s.disabled_at is not null);
+    return jsonb_build_object('id', s.id, 'disabled', false);
+  end if;
+
+  -- Adresse morte : ni réactivée, ni transférée à un autre compte.
+  if found and s.disabled_at is not null then
+    return jsonb_build_object('error', 'gone');
   end if;
 
   if (select count(*) from app.push_subscriptions x
@@ -602,19 +635,21 @@ begin
     end loop;
     update app.push_subscriptions
        set user_id = v_uid, label = v_label, created_at = now(), refreshed_at = now(),
-           last_success_at = null, last_failure_at = null, last_error = null,
-           disabled_at = null, disabled_reason = null
-     where id = s.id;
+           last_success_at = null, last_failure_at = null, last_error = null
+     where id = s.id and disabled_at is null;
     return jsonb_build_object('id', s.id);
   end if;
 
+  -- Une ligne désactivée n'est jamais réactivée (même par une course : condition
+  -- répétée dans le « on conflict »).
   insert into app.push_subscriptions (user_id, endpoint, p256dh, auth, label)
   values (v_uid, p_endpoint, p_p256dh, p_auth, v_label)
   on conflict (endpoint) do update
      set p256dh = excluded.p256dh, auth = excluded.auth,
          label = coalesce(excluded.label, app.push_subscriptions.label),
-         refreshed_at = now(), disabled_at = null, disabled_reason = null, last_error = null
+         refreshed_at = now(), last_error = null
    where app.push_subscriptions.user_id = excluded.user_id
+     and app.push_subscriptions.disabled_at is null
   returning id into v_id;
   if v_id is null then return jsonb_build_object('error', 'endpoint_in_use'); end if;
   return jsonb_build_object('id', v_id);

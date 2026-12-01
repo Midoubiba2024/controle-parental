@@ -37,7 +37,7 @@ export interface ParentAlert {
   last_occurred_at: string;
   created_at: string;
   push_state: AlertPushState;
-  push_skip_reason: "no_subscriber" | "throttled" | "deferred" | "sos_not_notified" | null;
+  push_skip_reason: "no_subscriber" | "muted" | "throttled" | "deferred" | "sos_not_notified" | null;
   push_targets: number;
   push_sent: number;
   first_notified_at: string | null;
@@ -48,7 +48,18 @@ export interface ParentAlert {
 export const isAlertType = (v: unknown): v is AlertType =>
   typeof v === "string" && (ALERT_TYPES as readonly string[]).includes(v);
 
-export const isRead = (a: ParentAlert): boolean => (a.parent_alert_reads?.length ?? 0) > 0;
+/**
+ * Lue par le parent connecté : sa marque de lecture est postérieure à la dernière
+ * répétition (même règle que le compteur serveur alerts_unread_count). Une
+ * alerte répétée après lecture (nouveau message de l'enfant…) redevient non lue.
+ */
+export const isRead = (a: ParentAlert): boolean => {
+  const last = Date.parse(a.last_occurred_at);
+  return (a.parent_alert_reads ?? []).some((r) => {
+    const at = Date.parse(r.read_at);
+    return Number.isNaN(last) || Number.isNaN(at) || at >= last;
+  });
+};
 
 /** Page de la console concernée par une alerte. */
 export function alertView(type: AlertType): View {
