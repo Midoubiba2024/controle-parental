@@ -1,0 +1,56 @@
+package fr.controleparental.child.enforce
+
+/**
+ * LOT 13a — Garde « jamais d'écran de pause pendant un appel » (pur, testable).
+ *
+ * L'ancien code lisait TelephonyManager.callState, qui exige READ_PHONE_STATE
+ * depuis Android 12 : l'exception était avalée et la garde ne servait à rien. On
+ * lit désormais le MODE AUDIO du système (AudioManager.getMode), accessible sans
+ * autorisation : sonnerie, appel téléphonique en cours, filtrage d'appel.
+ *
+ * MODE_IN_COMMUNICATION (appels par Internet, mais aussi discussion vocale des
+ * jeux) ne suspend PAS l'écran de pause : sinon un jeu bloqué resterait jouable
+ * tant que son micro est ouvert. Le 112 passe toujours par la téléphonie.
+ */
+object CallGuard {
+    // Valeurs de android.media.AudioManager (recopiées pour rester pur JVM).
+    const val MODE_RINGTONE = 1
+    const val MODE_IN_CALL = 2
+    const val MODE_CALL_SCREENING = 4
+
+    // android.telephony.TelephonyManager.CALL_STATE_IDLE
+    private const val CALL_STATE_IDLE = 0
+
+    /**
+     * @param audioMode AudioManager.getMode(), ou null si illisible
+     * @param telephonyState TelephonyManager.callState quand il est lisible sans
+     *        autorisation (avant Android 12), sinon null
+     * En cas de doute (les deux illisibles), on répond « pas d'appel » : l'écran
+     * d'appel et le composeur restent de toute façon exemptés par leur paquet.
+     */
+    fun callInProgress(audioMode: Int?, telephonyState: Int?): Boolean =
+        audioMode == MODE_RINGTONE || audioMode == MODE_IN_CALL || audioMode == MODE_CALL_SCREENING ||
+            (telephonyState != null && telephonyState != CALL_STATE_IDLE)
+}
+
+/**
+ * Retrait IMMÉDIAT de l'écran de pause quand l'enfant appuie sur « Appel
+ * d'urgence » (ou « Retour à l'accueil ») : pendant [HOLD_MS] au plus, l'écran de
+ * pause ne revient pas sur l'appli qui était recouverte, le temps que le composeur
+ * passe devant. Il revient aussitôt si l'enfant RETOURNE dans l'appli bloquée
+ * (nouveau passage au premier plan postérieur à l'appui).
+ */
+class DismissHold {
+    private var startedAt = 0L
+    private var until = 0L
+
+    fun start(now: Long) { startedAt = now; until = now + HOLD_MS }
+
+    /** [foregroundSince] : instant où l'appli actuellement devant y est passée. */
+    fun active(now: Long, foregroundSince: Long): Boolean =
+        now in startedAt until until && foregroundSince <= startedAt
+
+    companion object {
+        const val HOLD_MS = 10_000L
+    }
+}

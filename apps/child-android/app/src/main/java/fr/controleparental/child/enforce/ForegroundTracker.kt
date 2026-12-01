@@ -1,0 +1,205 @@
+package fr.controleparental.child.enforce
+
+/**
+ * LOT 13a — Suivi PUR (sans dépendance Android, testable en JVM) de l'application
+ * au premier plan et du temps d'usage du jour.
+ *
+ * Pourquoi : l'ancien code relisait à chaque passage les 10 dernières secondes
+ * d'événements d'usage. Sans nouvel événement il ne savait plus quelle appli était
+ * devant, et l'écran de pause disparaissait ~10 s après l'ouverture d'une appli
+ * bloquée (ou n'apparaissait jamais si l'enfant y était déjà). Ici l'ÉTAT est
+ * conservé entre deux passages : on applique les événements au fil de l'eau
+ * ([apply]) et l'appli au premier plan reste connue tant qu'aucun événement ne dit
+ * le contraire.
+ *
+ * Modèle volontairement simple — UNE appli au premier plan :
+ *   * la dernière appli « reprise » (RESUMED) est devant ;
+ *   * elle cesse de l'être quand toutes ses activités reprises sont « mises en
+ *     pause » (PAUSED) sans qu'une autre appli prenne la suite (retour à rien :
+ *     écran éteint, assistant…) ;
+ *   * un PAUSED perdu est sans effet durable (le RESUMED suivant d'une autre appli
+ *     prend la main) ; un RESUMED perdu fait échouer OUVERT (rien devant → pas
+ *     d'écran de pause), jamais l'inverse.
+ * Limites connues (documentées dans docs/06) : écran partagé et image dans l'image
+ * (seule la dernière appli reprise est évaluée).
+ *
+ * Temps d'usage : une seule session ouverte à la fois (celle de l'appli devant),
+ * donc jamais de double comptage. Le temps n'est PAS compté quand l'écran est
+ * éteint ni pendant que l'écran de pause recouvre l'appli (BLOCK_SHOWN →
+ * BLOCK_HIDDEN) : regarder l'écran de pause ne consomme pas le quota, sinon un
+ * bonus accordé plus tard serait déjà entamé.
+ *
+ * Non thread-safe : l'appelant sérialise les accès.
+ */
+class ForegroundTracker {
+
+    enum class Type { RESUMED, PAUSED, SCREEN_OFF, SCREEN_ON, SHUTDOWN, BLOCK_SHOWN, BLOCK_HIDDEN }
+
+    /** [pkg]/[cls] : paquet et activité (RESUMED/PAUSED seulement). [ts] en epoch ms. */
+    data class Event(val type: Type, val pkg: String?, val cls: String?, val ts: Long)
+
+    private var current: String? = null
+    /** Activités reprises du paquet courant → horodatage de leur reprise. */
+    private val resumed = HashMap<String, Long>()
+    private var currentSince = 0L
+    private var lastPausedPkg: String? = null
+    private var lastPausedAt = 0L
+
+    private var screenOff = false
+    private var blockShown = false
+
+    private var countFrom = 0L
+    private var sessionStart = NONE
+    private val usage = HashMap<String, Long>()
+
+    /** Événements déjà appliqués dans la zone de recouvrement des lectures. */
+    private val seen = HashSet<Event>()
+
+    /** Horodatage du dernier événement appliqué (0 = aucun). */
+    var lastEventTs = 0L
+        private set
+
+    /**
+     * Remise à zéro complète (démarrage du service). Le temps n'est compté qu'à
+     * partir de [countFrom] (début du jour, ou appairage s'il est plus récent).
+     */
+    fun reset(countFrom: Long) {
+        current = null; resumed.clear(); currentSince = 0L
+        lastPausedPkg = null; lastPausedAt = 0L
+        screenOff = false; blockShown = false
+        sessionStart = NONE; usage.clear(); seen.clear(); lastEventTs = 0L
+        this.countFrom = countFrom
+    }
+
+    /**
+     * Changement de jour : les compteurs repartent de zéro à [countFrom], l'état
+     * de premier plan est CONSERVÉ (une appli ouverte à 23 h 50 reste devant à
+     * minuit, et son temps compte à partir de minuit).
+     */
+    fun rollover(countFrom: Long) {
+        usage.clear()
+        this.countFrom = countFrom
+    }
+
+    /**
+     * Applique un lot d'événements (ordre quelconque : trié ici). [windowStart] =
+     * début de la fenêtre lue ; les lectures se recouvrant, un événement déjà
+     * appliqué est ignoré.
+     */
+    fun apply(events: List<Event>, windowStart: Long = Long.MIN_VALUE) {
+        for (ev in events.sortedBy { it.ts }) {
+            if (!seen.add(ev)) continue
+            step(ev)
+            if (ev.ts > lastEventTs) lastEventTs = ev.ts
+        }
+        // Seuls les événements de la fenêtre courante peuvent revenir à la lecture suivante.
+        seen.retainAll { it.ts >= windowStart }
+    }
+
+    private fun step(ev: Event) {
+        when (ev.type) {
+            Type.RESUMED -> {
+                val pkg = ev.pkg ?: return
+                // Une reprise prouve que l'écran est allumé (SCREEN_ON perdu).
+                if (screenOff && ev.ts >= lastEventTs) screenOff = false
+                if (pkg != current) {
+                    // Événement arrivé en retard, plus ancien que l'état connu : ignoré.
+                    if (current != null && ev.ts < currentSince) return
+                    if (current == null && pkg == lastPausedPkg && ev.ts < lastPausedAt) return
+                    closeSession(ev.ts)
+                    current = pkg
+                    resumed.clear()
+                    currentSince = ev.ts
+                }
+                openSession(ev.ts)
+                val key = ev.cls.orEmpty()
+                if ((resumed[key] ?: Long.MIN_VALUE) < ev.ts) resumed[key] = ev.ts
+                lastPausedPkg = null
+            }
+            Type.PAUSED -> {
+                if (ev.pkg == null || ev.pkg != current) return
+                val key = ev.cls.orEmpty()
+                val at = resumed[key] ?: return          // activité jamais vue reprise
+                if (at > ev.ts) return                   // pause antérieure à la reprise (désordre)
+                resumed.remove(key)
+                if (resumed.isEmpty()) {
+                    closeSession(ev.ts)
+                    lastPausedPkg = current
+                    lastPausedAt = ev.ts
+                    current = null
+                }
+            }
+            Type.SCREEN_OFF -> { closeSession(ev.ts); screenOff = true }
+            Type.SCREEN_ON -> { screenOff = false; openSession(ev.ts) }
+            Type.SHUTDOWN -> {
+                closeSession(ev.ts)
+                current = null; resumed.clear(); lastPausedPkg = null
+                screenOff = false; blockShown = false
+            }
+            Type.BLOCK_SHOWN -> { closeSession(ev.ts); blockShown = true }
+            Type.BLOCK_HIDDEN -> { blockShown = false; openSession(ev.ts) }
+        }
+    }
+
+    private fun openSession(ts: Long) {
+        if (current != null && !screenOff && !blockShown && sessionStart == NONE) sessionStart = ts
+    }
+
+    private fun closeSession(ts: Long) {
+        val pkg = current
+        if (pkg != null && sessionStart != NONE) {
+            val ms = ts - maxOf(sessionStart, countFrom)
+            if (ms > 0) usage[pkg] = (usage[pkg] ?: 0L) + ms
+        }
+        sessionStart = NONE
+    }
+
+    /**
+     * Paquet au premier plan à [now], ou null si aucun n'est connu. Entre la pause
+     * d'une activité et la reprise de la suivante (quelques millisecondes), le
+     * paquet tout juste mis en pause reste « devant » pendant [PAUSE_DEBOUNCE_MS] :
+     * l'écran de pause ne clignote pas lors d'un changement d'écran dans l'appli.
+     */
+    fun foregroundPackage(now: Long): String? =
+        current ?: lastPausedPkg?.takeIf { now - lastPausedAt in 0 until PAUSE_DEBOUNCE_MS }
+
+    /** Instant où le paquet courant est passé devant (0 si aucun). */
+    val foregroundSince: Long get() = if (current != null) currentSince else 0L
+
+    /** Écran de pause affiché/retiré à [now] (le temps recouvert n'est pas compté). */
+    fun setBlockShown(shown: Boolean, now: Long) {
+        if (shown == blockShown) return
+        step(Event(if (shown) Type.BLOCK_SHOWN else Type.BLOCK_HIDDEN, null, null, now))
+    }
+
+    val isBlockShown: Boolean get() = blockShown
+
+    /** Temps d'usage du jour par paquet à [now], session en cours comprise. */
+    fun usageSnapshot(now: Long): Map<String, Long> {
+        val pkg = current
+        if (pkg == null || sessionStart == NONE) return HashMap(usage)
+        val out = HashMap(usage)
+        val ms = now - maxOf(sessionStart, countFrom)
+        if (ms > 0) out[pkg] = (out[pkg] ?: 0L) + ms
+        return out
+    }
+
+    companion object {
+        private const val NONE = Long.MIN_VALUE
+        const val PAUSE_DEBOUNCE_MS = 500L
+
+        /**
+         * Codes de android.app.usage.UsageEvents.Event (recopiés : certains
+         * n'existent qu'à partir des API 28/29, absents sous minSdk 26 — ils ne
+         * sont alors simplement jamais émis).
+         */
+        fun typeOf(androidEventType: Int): Type? = when (androidEventType) {
+            1 -> Type.RESUMED        // ACTIVITY_RESUMED / MOVE_TO_FOREGROUND
+            2 -> Type.PAUSED         // ACTIVITY_PAUSED / MOVE_TO_BACKGROUND
+            15 -> Type.SCREEN_ON     // SCREEN_INTERACTIVE (API 28)
+            16 -> Type.SCREEN_OFF    // SCREEN_NON_INTERACTIVE (API 28)
+            26, 27 -> Type.SHUTDOWN  // DEVICE_SHUTDOWN / DEVICE_STARTUP (API 29)
+            else -> null
+        }
+    }
+}

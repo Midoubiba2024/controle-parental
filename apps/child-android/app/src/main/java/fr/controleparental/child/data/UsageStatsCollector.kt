@@ -6,6 +6,7 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import fr.controleparental.child.enforce.SystemPackages
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -16,6 +17,9 @@ import java.util.TimeZone
  * Minimisation (RGPD art. 5-1-c) : on ne conserve que des agrégats journaliers
  * (durée de premier plan, nombre de lancements, dernier usage) — jamais le
  * détail horodaté des sessions, ni aucun contenu.
+ *
+ * Le temps passé sur l'écran d'accueil (lanceur) et l'interface système n'est pas
+ * du temps d'écran : il est exclu (SystemExemptions.notScreenTime).
  *
  * La permission PACKAGE_USAGE_STATS est SPÉCIALE : elle n'est pas accordée au
  * runtime mais dans Réglages → « Accès aux données d'usage ».
@@ -68,6 +72,9 @@ class UsageStatsCollector(private val context: Context) {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val pm = context.packageManager
         val rows = mutableListOf<UsageRow>()
+        // LOT 13a : l'écran d'accueil et l'interface système ne sont pas du temps
+        // d'écran (ni remontés au parent, ni comptés dans les limites).
+        val notScreenTime = SystemPackages(context).notScreenTime()
 
         for (offset in 0 until daysBack) {
             val (dayStart, dayEnd, dayLabel) = dayBounds(offset)
@@ -98,7 +105,7 @@ class UsageStatsCollector(private val context: Context) {
 
             for ((pkg, a) in agg) {
                 if (a.foregroundMs <= 0 && a.launches == 0) continue
-                if (pkg == context.packageName) continue // ne pas remonter notre propre app
+                if (pkg in notScreenTime) continue // notre app, l'accueil, l'interface système
                 val meta = AppMeta.resolve(pm, pkg)
                 rows += UsageRow(
                     day = dayLabel,

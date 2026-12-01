@@ -57,6 +57,12 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- LOT 13a : résolution de l'écran d'accueil (lanceur), jamais recouvert
+             par l'écran de pause et exclu du temps d'écran. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application

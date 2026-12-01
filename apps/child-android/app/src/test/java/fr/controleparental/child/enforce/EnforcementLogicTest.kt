@@ -1,0 +1,319 @@
+package fr.controleparental.child.enforce
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * LOT 13a — Logique pure autour du moteur : ce qui compte dans les limites,
+ * composants exemptés, garde d'appel, délai de grâce, demandes, écran de pause,
+ * validation des nouvelles applis.
+ */
+class EnforcementLogicTest {
+
+    private val MIN = 60_000L
+    private val SELF = "fr.controleparental.child"
+    private val HOME = "com.exemple.accueil"
+
+    private fun rules(vararg appRules: AppRuleData) =
+        RuleSet(null, emptyMap(), appRules.toList(), emptyList(), emptyList())
+
+    // --- QuotaUsage -----------------------------------------------------------
+
+    @Test fun launcherAndExemptPackagesDoNotConsumeQuota() {
+        val usage = mapOf(HOME to 40 * MIN, "com.jeu" to 10 * MIN, SELF to 5 * MIN)
+        val t = QuotaUsage.compute(usage, { "game" }, rules(), { it == HOME || it == SELF })
+        assertEquals(10 * MIN, t.totalMs)
+        assertEquals(10 * MIN, t.byCategory["game"])
+    }
+
+    @Test fun alwaysAllowedAppsDoNotConsumeQuota() {
+        val usage = mapOf("com.lecture" to 60 * MIN, "com.jeu" to 10 * MIN, "com.dico" to 20 * MIN)
+        val categories = mapOf("com.lecture" to "productivity", "com.jeu" to "game", "com.dico" to "news")
+        val r = rules(
+            AppRuleData("package", "com.lecture", "always_allow", null),
+            AppRuleData("category", "news", "always_allow", null),
+        )
+        val t = QuotaUsage.compute(usage, { categories[it] }, r, { false })
+        assertEquals(10 * MIN, t.totalMs)
+        assertNull(t.byCategory["productivity"])
+        assertNull(t.byCategory["news"])
+    }
+
+    @Test fun allowedAppCountsInDayLimitButNotInCategoryQuota() {
+        val usage = mapOf("com.jeu.ok" to 30 * MIN, "com.jeu" to 10 * MIN)
+        val r = rules(AppRuleData("package", "com.jeu.ok", "allow", null))
+        val t = QuotaUsage.compute(usage, { "game" }, r, { false })
+        assertEquals(40 * MIN, t.totalMs)
+        assertEquals(10 * MIN, t.byCategory["game"])
+    }
+
+    // --- SystemExemptions -----------------------------------------------------
+
+    @Test fun defaultAndSystemLaunchersAreExemptButNotAnyInstalledLauncher() {
+        val e = SystemExemptions.build(SELF, "com.exemple.telephone", "com.android.dialer", HOME, setOf("com.sys.accueil"))
+        assertTrue(HOME in e.emergency)
+        assertTrue("com.sys.accueil" in e.emergency)
+        assertTrue("com.exemple.telephone" in e.emergency)
+        assertTrue(SELF in e.emergency)
+        // Un lanceur tiers installé mais non choisi comme accueil n'est pas exempté.
+        assertFalse(e.isExempt("com.exemple.autre.lanceur"))
+        // Aucun navigateur ni magasin d'applis.
+        assertFalse(e.isExempt("com.android.chrome"))
+        assertFalse(e.isExempt("com.android.vending"))
+    }
+
+    @Test fun systemUiInstallerAndPermissionsAreExempt() {
+        val e = SystemExemptions.build(SELF, null, null, null, emptySet())
+        for (p in listOf("com.android.systemui", "android", "com.google.android.packageinstaller",
+            "com.google.android.permissioncontroller", "com.android.incallui", "com.android.server.telecom")) {
+            assertTrue(p, p in e.emergency)
+        }
+    }
+
+    @Test fun settingsAreEssentialNotEmergencyEvenIfDeclaredAsFallbackHome() {
+        // Les Réglages déclarent un écran d'accueil de secours : ils restent
+        // « indispensables » (blocage explicite possible), pas « urgence ».
+        val e = SystemExemptions.build(SELF, null, null, "com.android.settings", setOf("com.android.settings", HOME))
+        assertFalse("com.android.settings" in e.emergency)
+        assertTrue("com.android.settings" in e.essential)
+        assertFalse("com.android.settings" in SystemExemptions.notScreenTime(SELF, null, setOf("com.android.settings", HOME)))
+    }
+
+    @Test fun launcherIsNotScreenTime() {
+        val n = SystemExemptions.notScreenTime(SELF, HOME, setOf("com.sys.accueil"))
+        assertTrue(HOME in n); assertTrue("com.sys.accueil" in n); assertTrue(SELF in n)
+        assertTrue("com.android.systemui" in n)
+        // Le composeur reste visible du parent.
+        assertFalse("com.android.dialer" in n)
+    }
+
+    // --- CallGuard / DismissHold ----------------------------------------------
+
+    @Test fun telephonyCallOrRingingSuspendsThePauseScreen() {
+        assertTrue(CallGuard.callInProgress(CallGuard.MODE_IN_CALL, null))
+        assertTrue(CallGuard.callInProgress(CallGuard.MODE_RINGTONE, null))
+        assertTrue(CallGuard.callInProgress(CallGuard.MODE_CALL_SCREENING, null))
+        // Avant Android 12, l'état de la téléphonie complète le mode audio.
+        assertTrue(CallGuard.callInProgress(0, 2))
+        assertTrue(CallGuard.callInProgress(null, 1))
+    }
+
+    @Test fun noCallMeansNormalEnforcement() {
+        assertFalse(CallGuard.callInProgress(0, null))     // MODE_NORMAL, état illisible (Android 12+)
+        assertFalse(CallGuard.callInProgress(0, 0))
+        assertFalse(CallGuard.callInProgress(null, null))
+        // Discussion vocale d'un jeu / appel par Internet : pas un contournement.
+        assertFalse(CallGuard.callInProgress(3, null))
+    }
+
+    @Test fun emergencyButtonHoldsThePauseScreenBackUntilTheDialerIsInFront() {
+        val h = DismissHold()
+        assertFalse(h.active(1_000, 500))
+        h.start(10_000)
+        // L'appli bloquée est encore devant (depuis avant l'appui) : rien ne revient.
+        assertTrue(h.active(10_000, 2_000))
+        assertTrue(h.active(15_000, 2_000))
+        // Délai écoulé : retour à la règle normale.
+        assertFalse(h.active(10_000 + DismissHold.HOLD_MS, 2_000))
+        // L'enfant retourne dans l'appli bloquée (nouveau passage devant) : fini.
+        assertFalse(h.active(12_000, 11_500))
+    }
+
+    // --- GraceState -----------------------------------------------------------
+
+    @Test fun graceIsCountedPerDayAndBoundedInTime() {
+        val s = GraceState.NONE.use(1_000_000, "2026-12-01", 2)
+        assertEquals(1, s.usesOn("2026-12-01"))
+        assertEquals(0, s.usesOn("2026-12-02"))
+        assertTrue(s.activeAt(1_000_000 + MIN, "2026-12-01"))
+        assertFalse(s.activeAt(1_000_000 + 2 * MIN, "2026-12-01"))
+        assertEquals(GraceInput(true, 1), s.input(1_000_000 + MIN, "2026-12-01"))
+        assertEquals(2, s.use(2_000_000, "2026-12-01", 2).usesOn("2026-12-01"))
+        assertEquals(1, s.use(2_000_000, "2026-12-02", 2).usesOn("2026-12-02"))
+    }
+
+    @Test fun graceSurvivesSerializationAndIgnoresGarbage() {
+        val s = GraceState("2026-12-01", 1, 123_456L)
+        assertEquals(s, GraceState.parse(s.serialize()))
+        assertEquals(GraceState.NONE, GraceState.parse(null))
+        assertEquals(GraceState.NONE, GraceState.parse("n'importe quoi"))
+    }
+
+    @Test fun clockSetBackDoesNotStretchGrace() {
+        val s = GraceState.NONE.use(10 * 3_600_000L, "2026-12-01", 2)
+        // Horloge reculée de deux heures : la prolongation ne dure pas deux heures.
+        assertFalse(s.activeAt(8 * 3_600_000L, "2026-12-01"))
+    }
+
+    // --- Demandes -------------------------------------------------------------
+
+    @Test fun requestIsOfferedOnlyWhenItCanHaveAnEffect() {
+        assertEquals(RequestAction.EXTRA_TIME_APP, RequestAction.forReason(BlockReason.LIMIT_APP))
+        assertEquals(RequestAction.EXTRA_TIME_APP, RequestAction.forReason(BlockReason.LIMIT_CATEGORY))
+        assertEquals(RequestAction.EXTRA_TIME_GLOBAL, RequestAction.forReason(BlockReason.LIMIT_GLOBAL))
+        assertEquals(RequestAction.APPROVE_NEW_APP, RequestAction.forReason(BlockReason.NEW_APP_PENDING))
+        assertEquals(RequestAction.UNBLOCK_APP, RequestAction.forReason(BlockReason.BLOCK_APP))
+        assertEquals(RequestAction.UNBLOCK_APP, RequestAction.forReason(BlockReason.BLOCK_CATEGORY))
+        // Horaire, coucher, école, pause : aucune demande ne changerait rien.
+        for (r in listOf(BlockReason.PAUSED, BlockReason.SCHEDULE_DOWNTIME, BlockReason.SCHEDULE_BLOCKED,
+            BlockReason.OUTSIDE_ALLOWED_WINDOW, BlockReason.SCHOOL_MODE)) {
+            assertNull(r.name, RequestAction.forReason(r))
+        }
+    }
+
+    @Test fun ledgerShowsPendingThenAnswer() {
+        val l = RequestLedger()
+        assertEquals(RequestState.NONE, l.state(RequestAction.EXTRA_TIME_APP, "com.jeu", 0))
+        l.add("r1", RequestAction.EXTRA_TIME_APP, "com.jeu", 1_000)
+        assertEquals(RequestState.PENDING, l.state(RequestAction.EXTRA_TIME_APP, "com.jeu", 2_000))
+        // Une autre appli, ou une demande d'un autre type, n'est pas concernée.
+        assertEquals(RequestState.NONE, l.state(RequestAction.EXTRA_TIME_APP, "com.autre", 2_000))
+        assertEquals(RequestState.NONE, l.state(RequestAction.UNBLOCK_APP, "com.jeu", 2_000))
+        assertEquals(listOf("r1"), l.pendingIds())
+
+        assertFalse(l.update("r1", "pending", 3_000))
+        assertTrue("acceptée → resynchroniser", l.update("r1", "approved", 4_000))
+        assertEquals(RequestState.APPROVED, l.state(RequestAction.EXTRA_TIME_APP, "com.jeu", 5_000))
+        assertTrue(l.pendingIds().isEmpty())
+        // « Acceptée » ne reste affichée que le temps de la resynchronisation.
+        assertEquals(RequestState.NONE, l.state(RequestAction.EXTRA_TIME_APP, "com.jeu", 4_000 + RequestLedger.APPROVED_SHOWN_MS))
+    }
+
+    @Test fun deniedRequestIsShownThenCanBeAskedAgain() {
+        val l = RequestLedger()
+        l.add("r1", RequestAction.EXTRA_TIME_GLOBAL, "com.jeu", 0)
+        // Demande « pour tout » : la même, quelle que soit l'appli recouverte.
+        assertEquals(RequestState.PENDING, l.state(RequestAction.EXTRA_TIME_GLOBAL, "com.autre", 10))
+        assertFalse(l.update("r1", "denied", 1_000))
+        assertEquals(RequestState.DENIED, l.state(RequestAction.EXTRA_TIME_GLOBAL, null, 2_000))
+        val later = 1_000 + RequestLedger.DENIED_COOLDOWN_MS
+        assertEquals(RequestState.NONE, l.state(RequestAction.EXTRA_TIME_GLOBAL, null, later))
+        l.prune(later)
+        assertTrue(l.all().isEmpty())
+    }
+
+    @Test fun cancelledOrUnknownRequestIsForgotten() {
+        val l = RequestLedger()
+        l.add("r1", RequestAction.APPROVE_NEW_APP, "com.nouvelle", 0)
+        assertFalse(l.update("r1", "cancelled", 10))
+        assertEquals(RequestState.NONE, l.state(RequestAction.APPROVE_NEW_APP, "com.nouvelle", 20))
+        assertFalse(l.update("inconnue", "approved", 10))
+    }
+
+    @Test fun ledgerSurvivesSerialization() {
+        val l = RequestLedger()
+        l.add("r1", RequestAction.EXTRA_TIME_APP, "com.jeu", 1_000)
+        l.add("r2", RequestAction.EXTRA_TIME_GLOBAL, "com.jeu", 2_000)
+        l.update("r2", "denied", 3_000)
+        val back = RequestLedger.parse(l.serialize())
+        assertEquals(l.all(), back.all())
+        assertTrue(RequestLedger.parse(null).all().isEmpty())
+        assertTrue(RequestLedger.parse("abîmé|x").all().isEmpty())
+    }
+
+    // --- Écran de pause -------------------------------------------------------
+
+    @Test fun pauseScreenShowsReasonDetailAndOnlyUsefulButtons() {
+        val ledger = RequestLedger()
+        assertNull(PauseScreenModel.of("com.jeu", "Jeu", Decision.ALLOW, ledger, 0))
+
+        val limit = Decision(true, BlockReason.LIMIT_APP, limitMinutes = 30, graceMinutes = 2)
+        val m = PauseScreenModel.of("com.jeu", "Jeu", limit, ledger, 0)!!
+        assertEquals(BlockReason.LIMIT_APP, m.reason)
+        assertEquals(30, m.limitMinutes)
+        assertEquals(2, m.graceMinutes)
+        assertEquals(RequestAction.EXTRA_TIME_APP, m.request)
+        assertTrue(m.canRequest)
+
+        val bedtime = Decision(true, BlockReason.SCHEDULE_DOWNTIME, untilMinuteOfDay = 7 * 60)
+        val b = PauseScreenModel.of("com.jeu", "Jeu", bedtime, ledger, 0)!!
+        assertEquals(7 * 60, b.untilMinuteOfDay)
+        assertNull(b.request)
+        assertFalse(b.canRequest)
+        assertNull(b.graceMinutes)
+    }
+
+    @Test fun pauseScreenTellsWhereTheRequestStands() {
+        val ledger = RequestLedger()
+        val d = Decision(true, BlockReason.NEW_APP_PENDING)
+        ledger.add("r1", RequestAction.APPROVE_NEW_APP, "com.nouvelle", 0)
+        val pending = PauseScreenModel.of("com.nouvelle", null, d, ledger, 1_000)!!
+        assertEquals(RequestState.PENDING, pending.requestState)
+        assertFalse("pas de demande en double", pending.canRequest)
+        ledger.update("r1", "denied", 2_000)
+        assertEquals(RequestState.DENIED, PauseScreenModel.of("com.nouvelle", null, d, ledger, 3_000)!!.requestState)
+    }
+
+    // --- Avertissements -------------------------------------------------------
+
+    @Test fun warnsAtFiveMinutesThenOneMinuteOnce() {
+        val warned = HashSet<String>()
+        fun at(remainingMin: Double): UpcomingWarning? {
+            val d = Decision(false, BlockReason.ALLOWED, remainingMs = (remainingMin * MIN).toLong(), remainingReason = BlockReason.LIMIT_GLOBAL)
+            return UpcomingWarning.due("com.jeu", d, warned)?.also { warned += it.key("com.jeu") }
+        }
+        assertNull(at(12.0))
+        assertEquals(UpcomingWarning(BlockReason.LIMIT_GLOBAL, 5), at(5.0))
+        assertNull("une seule fois par seuil", at(4.0))
+        assertEquals(UpcomingWarning(BlockReason.LIMIT_GLOBAL, 1), at(1.0))
+        assertNull(at(0.5))
+    }
+
+    @Test fun warnsBeforeAScheduleAndNeverWhenBlockedOrInGrace() {
+        val sched = Decision(false, BlockReason.ALLOWED, scheduleInMinutes = 5, scheduleReason = BlockReason.SCHEDULE_DOWNTIME)
+        assertEquals(UpcomingWarning(BlockReason.SCHEDULE_DOWNTIME, 5), UpcomingWarning.due("com.jeu", sched, emptySet()))
+        assertNull(UpcomingWarning.due("com.jeu", Decision(true, BlockReason.LIMIT_APP), emptySet()))
+        val grace = Decision(false, BlockReason.ALLOWED, inGrace = true)
+        assertNull(UpcomingWarning.due("com.jeu", grace, emptySet()))
+    }
+
+    @Test fun warningIsRearmedAfterABonus() {
+        val w = UpcomingWarning(BlockReason.LIMIT_APP, 5)
+        val still = Decision(false, BlockReason.ALLOWED, remainingMs = 3 * MIN, remainingReason = BlockReason.LIMIT_APP)
+        val bonus = Decision(false, BlockReason.ALLOWED, remainingMs = 18 * MIN, remainingReason = BlockReason.LIMIT_APP)
+        assertFalse(w.rearmed("com.jeu", still))
+        assertTrue(w.rearmed("com.jeu", bonus))
+        val s = UpcomingWarning(BlockReason.SCHEDULE_DOWNTIME, 5)
+        assertFalse(s.rearmed("com.jeu", Decision(false, BlockReason.ALLOWED, scheduleInMinutes = 3, scheduleReason = BlockReason.SCHEDULE_DOWNTIME)))
+        assertTrue(s.rearmed("com.jeu", Decision.ALLOW))
+    }
+
+    // --- Nouvelles applis / périodes de pause ---------------------------------
+
+    @Test fun baselineIsNeverFrozenFromAnEmptyInventory() {
+        assertNull(ApprovedApps.merge(null, emptySet(), emptySet()))
+        assertEquals(setOf("a", "b"), ApprovedApps.merge(null, setOf("a"), setOf("b")))
+    }
+
+    @Test fun parentValidationIsAddedToTheBaseline() {
+        assertEquals(setOf("a", "nouvelle"), ApprovedApps.merge(setOf("a"), setOf("a", "nouvelle", "autre"), setOf("nouvelle")))
+        // Rien de neuf : rien à écrire. Une appli installée depuis n'entre pas seule dans la base.
+        assertNull(ApprovedApps.merge(setOf("a"), setOf("a", "autre"), emptySet()))
+    }
+
+    @Test fun onlyUserInstalledLaunchableAppsCanBeNew() {
+        val base = setOf("a")
+        assertEquals(base, ApprovedApps.baselineFor(base, launchable = true, system = false))
+        assertNull("composant sans icône (lanceur, service système)", ApprovedApps.baselineFor(base, launchable = false, system = false))
+        assertNull("appli du système", ApprovedApps.baselineFor(base, launchable = true, system = true))
+        assertNull(ApprovedApps.baselineFor(null, launchable = true, system = false))
+    }
+
+    @Test fun pauseScreenPeriodsAreReplayedAfterARestart() {
+        val b = BlockedIntervals()
+        b.shown(30 * MIN); b.hidden(50 * MIN)
+        b.shown(70 * MIN)                               // service tué pendant l'affichage
+        val back = BlockedIntervals.parse(b.serialize())
+        val t = ForegroundTracker().apply { reset(0) }
+        val events = listOf(ForegroundTracker.Event(ForegroundTracker.Type.RESUMED, "com.jeu", "Main", 0L))
+        t.apply(events + back.toEvents(80 * MIN))
+        // 30 min jouées, 20 min de pause, 20 min jouées, 10 min de pause (close au redémarrage).
+        assertEquals(50 * MIN, t.usageSnapshot(80 * MIN)["com.jeu"])
+        back.dropBefore(60 * MIN)
+        assertEquals(2, back.toEvents(80 * MIN).size)
+        assertTrue(BlockedIntervals.parse("abîmé").toEvents(1).isEmpty())
+    }
+}

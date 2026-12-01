@@ -29,9 +29,11 @@ class PolicyEngineTest {
         usageCatMs: Long = 0,
         usageTotalMs: Long = 0,
         approved: Set<String>? = null,
+        essential: Set<String> = emptySet(),
+        grace: GraceInput = GraceInput.NONE,
     ): Decision = PolicyEngine.evaluate(
         pkg, category, rules, clock, vacation, pause,
-        usagePkgMs, usageCatMs, usageTotalMs, EMERGENCY, approved,
+        usagePkgMs, usageCatMs, usageTotalMs, EMERGENCY, approved, essential, grace,
     )
 
     private fun rules(
@@ -44,9 +46,10 @@ class PolicyEngineTest {
 
     private fun policy(
         daily: Int? = null, blockNew: Boolean = false,
+        grace: Boolean = true, graceMinutes: Int = 1, graceUses: Int = 1,
     ) = AccessPolicyData(
         enforcementMode = "standard", dailyLimitMinutes = daily,
-        graceEnabled = true, graceMinutes = 1, graceUsesPerDay = 1,
+        graceEnabled = grace, graceMinutes = graceMinutes, graceUsesPerDay = graceUses,
         blockNewApps = blockNew, maxContentRating = null, lockSystemSettings = false,
         vacationFrom = null, vacationUntil = null,
     )
@@ -168,5 +171,194 @@ class PolicyEngineTest {
         assertTrue(PolicyEngine.windowActive(w, clock(4, 6 * 60)))
         // Jeudi 08:00 → hors fenêtre.
         assertFalse(PolicyEngine.windowActive(w, clock(4, 8 * 60)))
+    }
+
+    // ------------------------------------------------------------------------
+    // LOT 13a
+    // ------------------------------------------------------------------------
+
+    @Test fun categoryAlwaysAllowExemptsItsApps() {
+        // Avant : « Toujours autoriser » sur une CATÉGORIE n'avait aucun effet.
+        val r = rules(
+            policy(daily = 0),
+            appRules = listOf(AppRuleData("category", "productivity", "always_allow", null)),
+            schedules = listOf(ScheduleData("s", "downtime", listOf(ScheduleWindowData(127, 0, 1440)))),
+        )
+        val d = eval("com.dico", category = "productivity", rules = r, pause = true, usageTotalMs = 999 * MIN)
+        assertFalse(d.blocked)
+        assertEquals(BlockReason.ALWAYS_ALLOWED, d.reason)
+        // Une appli d'une autre catégorie reste soumise aux règles.
+        assertTrue(eval("com.jeu", category = "game", rules = r, usageTotalMs = 999 * MIN).blocked)
+    }
+
+    @Test fun appRuleOverridesCategoryAlwaysAllow() {
+        val cat = AppRuleData("category", "productivity", "always_allow", null)
+        val blocked = rules(appRules = listOf(cat, AppRuleData("package", "com.x", "block", null)))
+        assertEquals(BlockReason.BLOCK_APP, eval("com.x", category = "productivity", rules = blocked).reason)
+        val limited = rules(appRules = listOf(cat, AppRuleData("package", "com.x", "limit", 10)))
+        assertEquals(BlockReason.LIMIT_APP, eval("com.x", category = "productivity", rules = limited, usagePkgMs = 10 * MIN).reason)
+        // « Autoriser » sur l'appli ne retire rien à l'exemption de sa catégorie.
+        val allowed = rules(policy(daily = 0), appRules = listOf(cat, AppRuleData("package", "com.x", "allow", null)))
+        assertEquals(BlockReason.ALWAYS_ALLOWED, eval("com.x", category = "productivity", rules = allowed).reason)
+    }
+
+    @Test fun newAppDoesNotInheritCategoryAlwaysAllow() {
+        // Une appli se déclare elle-même dans une catégorie : cela ne suffit pas
+        // à contourner la validation des nouvelles applis.
+        val r = rules(policy(blockNew = true), appRules = listOf(AppRuleData("category", "productivity", "always_allow", null)))
+        assertEquals(BlockReason.NEW_APP_PENDING, eval("com.new", category = "productivity", rules = r, approved = setOf("com.known")).reason)
+        assertEquals(BlockReason.ALWAYS_ALLOWED, eval("com.known", category = "productivity", rules = r, approved = setOf("com.known")).reason)
+    }
+
+    @Test fun limitRuleValidatesANewAppWithoutLiftingItsLimit() {
+        // Avant : seule « Autoriser » levait l'attente, ce qui dispensait des limites.
+        val r = rules(policy(blockNew = true), appRules = listOf(AppRuleData("package", "com.new", "limit", 30)))
+        assertFalse(eval("com.new", rules = r, approved = setOf("com.known"), usagePkgMs = 10 * MIN).blocked)
+        assertEquals(BlockReason.LIMIT_APP, eval("com.new", rules = r, approved = setOf("com.known"), usagePkgMs = 30 * MIN).reason)
+    }
+
+    @Test fun parentValidationKeepsTheAppUnderAllLimits() {
+        // Validée sans règle (demande acceptée) : plus en attente, mais limite du jour appliquée.
+        val r = rules(policy(daily = 60, blockNew = true))
+        val approved = setOf("com.known", "com.new")
+        assertFalse(eval("com.new", rules = r, approved = approved, usageTotalMs = 59 * MIN).blocked)
+        assertEquals(BlockReason.LIMIT_GLOBAL, eval("com.new", rules = r, approved = approved, usageTotalMs = 60 * MIN).reason)
+    }
+
+    @Test fun essentialSystemIsExemptUnlessExplicitlyBlocked() {
+        val settings = "com.android.settings"
+        val r = rules(
+            policy(daily = 0, blockNew = true),
+            schedules = listOf(ScheduleData("s", "downtime", listOf(ScheduleWindowData(127, 0, 1440)))),
+        )
+        val d = eval(settings, rules = r, pause = true, usageTotalMs = 999 * MIN, approved = emptySet(), essential = setOf(settings))
+        assertFalse(d.blocked)
+        assertEquals(BlockReason.SYSTEM_EXEMPT, d.reason)
+        // Le parent peut tout de même bloquer explicitement les Réglages.
+        val blocked = rules(appRules = listOf(AppRuleData("package", settings, "block", null)))
+        assertEquals(BlockReason.BLOCK_APP, eval(settings, rules = blocked, essential = setOf(settings)).reason)
+    }
+
+    @Test fun grantForEverythingExtendsEveryLimit() {
+        // Avant : le bonus du parent ne repoussait que la limite du jour.
+        val base = listOf(
+            AppRuleData("package", "com.game", "limit", 30),
+            AppRuleData("category", "game", "limit", 45),
+        )
+        val noBonus = rules(policy(daily = 60), appRules = base)
+        val bonus = rules(policy(daily = 60), appRules = base, grants = listOf(TimeGrantData(15, null)))
+        assertEquals(BlockReason.LIMIT_APP, eval("com.game", "game", noBonus, usagePkgMs = 30 * MIN).reason)
+        assertFalse(eval("com.game", "game", bonus, usagePkgMs = 30 * MIN).blocked)
+        assertEquals(BlockReason.LIMIT_CATEGORY, eval("com.game2", "game", noBonus, usageCatMs = 45 * MIN).reason)
+        assertFalse(eval("com.game2", "game", bonus, usageCatMs = 45 * MIN).blocked)
+        assertEquals(BlockReason.LIMIT_CATEGORY, eval("com.game2", "game", bonus, usageCatMs = 60 * MIN).reason)
+    }
+
+    @Test fun grantOnAnAppUnblocksWhateverLimitBlockedIt() {
+        // Avant : « 15 minutes de plus » accepté ne débloquait que la limite propre à l'appli.
+        val r = rules(
+            policy(daily = 60),
+            appRules = listOf(AppRuleData("category", "game", "limit", 45)),
+            grants = listOf(TimeGrantData(15, "com.game")),
+        )
+        // Bloquée par la limite de CATÉGORIE → débloquée pour cette appli.
+        assertFalse(eval("com.game", "game", r, usageCatMs = 45 * MIN).blocked)
+        assertEquals(BlockReason.LIMIT_CATEGORY, eval("com.game", "game", r, usageCatMs = 60 * MIN).reason)
+        // Bloquée par la limite du JOUR → débloquée pour cette appli seulement.
+        assertFalse(eval("com.game", "game", r, usageTotalMs = 60 * MIN).blocked)
+        assertEquals(BlockReason.LIMIT_GLOBAL, eval("com.other", null, r, usageTotalMs = 60 * MIN).reason)
+        // Le plafond affiché inclut le bonus.
+        assertEquals(60, eval("com.game", "game", r, usageCatMs = 60 * MIN).limitMinutes)
+    }
+
+    @Test fun graceIsOfferedOnceWhenALimitIsReached() {
+        // Avant : grace_* était lu mais jamais utilisé.
+        val r = rules(policy(daily = 60, graceMinutes = 2, graceUses = 1))
+        val d = eval("com.x", rules = r, usageTotalMs = 60 * MIN)
+        assertTrue(d.blocked)
+        assertEquals(2, d.graceMinutes)
+        assertEquals(60, d.limitMinutes)
+        // Prolongation en cours : l'appli repasse, sans temps restant annoncé.
+        val during = eval("com.x", rules = r, usageTotalMs = 61 * MIN, grace = GraceInput(true, 1))
+        assertFalse(during.blocked)
+        assertTrue(during.inGrace)
+        // Prolongation terminée et déjà prise : bloqué, plus de bouton.
+        val after = eval("com.x", rules = r, usageTotalMs = 62 * MIN, grace = GraceInput(false, 1))
+        assertTrue(after.blocked)
+        assertEquals(null, after.graceMinutes)
+    }
+
+    @Test fun graceRespectsParentSettings() {
+        val off = rules(policy(daily = 60, grace = false, graceMinutes = 5))
+        assertEquals(null, eval("com.x", rules = off, usageTotalMs = 60 * MIN).graceMinutes)
+        val zero = rules(policy(daily = 60, graceMinutes = 0))
+        assertEquals(null, eval("com.x", rules = zero, usageTotalMs = 60 * MIN).graceMinutes)
+        val twice = rules(policy(daily = 60, graceMinutes = 3, graceUses = 2))
+        assertEquals(3, eval("com.x", rules = twice, usageTotalMs = 60 * MIN, grace = GraceInput(false, 1)).graceMinutes)
+        assertEquals(null, eval("com.x", rules = twice, usageTotalMs = 60 * MIN, grace = GraceInput(false, 2)).graceMinutes)
+        // Limite à zéro (« pas du tout ») : aucune prolongation.
+        val none = rules(policy(daily = 0, graceMinutes = 5))
+        assertEquals(null, eval("com.x", rules = none).graceMinutes)
+        // Sans ligne de réglages : valeurs par défaut du serveur (1 min, 1 fois).
+        val noPolicy = rules(appRules = listOf(AppRuleData("package", "com.x", "limit", 10)))
+        assertEquals(1, eval("com.x", rules = noPolicy, usagePkgMs = 10 * MIN).graceMinutes)
+    }
+
+    @Test fun graceNeverLiftsAScheduleABlockOrAPause() {
+        val g = GraceInput(true, 1)
+        val bedtime = rules(schedules = listOf(ScheduleData("s", "downtime", listOf(ScheduleWindowData(127, 0, 1440)))))
+        assertEquals(BlockReason.SCHEDULE_DOWNTIME, eval("com.x", rules = bedtime, grace = g).reason)
+        assertEquals(BlockReason.PAUSED, eval("com.x", pause = true, grace = g).reason)
+        val blocked = rules(appRules = listOf(AppRuleData("package", "com.x", "block", null)))
+        assertEquals(BlockReason.BLOCK_APP, eval("com.x", rules = blocked, grace = g).reason)
+    }
+
+    @Test fun remainingTimeIsTheNearestLimit() {
+        val r = rules(policy(daily = 60), appRules = listOf(AppRuleData("package", "com.game", "limit", 30)))
+        val d = eval("com.game", rules = r, usagePkgMs = 27 * MIN, usageTotalMs = 40 * MIN)
+        assertFalse(d.blocked)
+        assertEquals(3 * MIN, d.remainingMs)
+        assertEquals(BlockReason.LIMIT_APP, d.remainingReason)
+        val g = eval("com.game", rules = r, usagePkgMs = 5 * MIN, usageTotalMs = 58 * MIN)
+        assertEquals(2 * MIN, g.remainingMs)
+        assertEquals(BlockReason.LIMIT_GLOBAL, g.remainingReason)
+        // Aucune limite : rien à annoncer.
+        assertEquals(null, eval("com.game").remainingMs)
+    }
+
+    @Test fun scheduleBlockTellsWhenItEnds() {
+        // Coucher 21:00 → 07:00.
+        val r = rules(schedules = listOf(ScheduleData("s", "downtime", listOf(ScheduleWindowData(127, 21 * 60, 7 * 60)))))
+        assertEquals(7 * 60, eval("com.x", rules = r, clock = clock(3, 22 * 60)).untilMinuteOfDay)
+        assertEquals(7 * 60, eval("com.x", rules = r, clock = clock(3, 6 * 60)).untilMinuteOfDay)
+        // Hors plage autorisée 16:00 → 18:00 : reprise à 16:00.
+        val allowed = rules(schedules = listOf(ScheduleData("s", "allowed", listOf(ScheduleWindowData(127, 16 * 60, 18 * 60)))))
+        assertEquals(16 * 60, eval("com.x", rules = allowed, clock = clock(3, 10 * 60)).untilMinuteOfDay)
+        // Deux créneaux qui s'enchaînent : fin du second.
+        val chained = rules(schedules = listOf(
+            ScheduleData("a", "blocked", listOf(ScheduleWindowData(127, 17 * 60, 18 * 60))),
+            ScheduleData("b", "downtime", listOf(ScheduleWindowData(127, 18 * 60, 19 * 60))),
+        ))
+        assertEquals(19 * 60, eval("com.x", rules = chained, clock = clock(3, 17 * 60 + 30)).untilMinuteOfDay)
+        // Bloqué en permanence : pas d'heure annoncée.
+        val always = rules(schedules = listOf(ScheduleData("s", "downtime", listOf(ScheduleWindowData(127, 0, 1440)))))
+        assertEquals(null, eval("com.x", rules = always).untilMinuteOfDay)
+    }
+
+    @Test fun upcomingScheduleIsAnnouncedFiveMinutesBefore() {
+        val r = rules(schedules = listOf(ScheduleData("s", "downtime", listOf(ScheduleWindowData(127, 21 * 60, 7 * 60)))))
+        assertEquals(null, eval("com.x", rules = r, clock = clock(3, 20 * 60 + 50)).scheduleInMinutes)
+        val d = eval("com.x", rules = r, clock = clock(3, 20 * 60 + 55))
+        assertFalse(d.blocked)
+        assertEquals(5, d.scheduleInMinutes)
+        assertEquals(BlockReason.SCHEDULE_DOWNTIME, d.scheduleReason)
+        assertEquals(1, eval("com.x", rules = r, clock = clock(3, 20 * 60 + 59)).scheduleInMinutes)
+        // Mode vacances : rien d'imminent.
+        assertEquals(null, eval("com.x", rules = r, clock = clock(3, 20 * 60 + 55), vacation = true).scheduleInMinutes)
+    }
+
+    @Test fun clockPlusMinutesCrossesMidnightAndWeek() {
+        assertEquals(PolicyEngine.Clock(4, 5), clock(3, 23 * 60 + 55).plusMinutes(10))
+        assertEquals(PolicyEngine.Clock(0, 0), clock(6, 23 * 60 + 59).plusMinutes(1))
     }
 }

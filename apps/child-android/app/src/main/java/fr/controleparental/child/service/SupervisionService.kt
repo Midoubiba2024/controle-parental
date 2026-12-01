@@ -11,7 +11,6 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -24,7 +23,7 @@ import fr.controleparental.child.data.SupervisionSignal
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.enforce.CommandExecutor
-import fr.controleparental.child.enforce.Decision
+import fr.controleparental.child.enforce.PauseScreenController
 import fr.controleparental.child.enforce.EnforcementManager
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
@@ -39,7 +38,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 /**
  * Service de premier plan affichant une notification PERSISTANTE de supervision,
@@ -50,7 +48,7 @@ import org.json.JSONObject
  * l'observation (LOT 1) et l'application des règles (LOT 2).
  *
  * Boucle (tant que le service vit) :
- *   * ~3 s  : évalue l'app au premier plan → affiche/masque l'overlay de blocage
+ *   * ~1 s  : évalue l'app au premier plan → affiche/masque l'écran de pause
  *   * ~15 s : récupère et applique les commandes parent (pause/verrouillage/…)
  *   * ~5 min: resynchronise les règles + applique les suspensions (Renforcé)
  * Repli fiable sous Doze pour la collecte via WorkManager (MetricsWorker) ;
@@ -176,6 +174,11 @@ class SupervisionService : Service() {
             if (tick % COMMANDS_EVERY == 0L) {
                 runCatching { executor.processPending() }
                 runCatching { executor.processMessages() }  // messages parent (LOT 5)
+                // LOT 13a : réponse à une demande de l'enfant, ou règles à rafraîchir
+                // plus vite que le cycle de 5 min (écran de pause affiché : 15 s ;
+                // écran allumé : 1 min) → un bonus ou un déblocage agit sans attendre.
+                val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)
+                if (approved || manager.syncDue()) runCatching { syncRules() }
             }
             // Localisation : relevé périodique (si activé) + diffusion SOS live.
             // Le coordinateur borne lui-même ses cadences, l'appel à chaque tick
@@ -205,11 +208,15 @@ class SupervisionService : Service() {
             // hors du chemin critique de l'overlay.
             if (!allowed) SupervisionSignal.reportNotificationsOffAsync(this, store)
 
-            val res = runCatching { manager.evaluateForeground() }.getOrNull()
-            withContext(Dispatchers.Main) { applyDecision(res) }
+            // LOT 13a : l'appli au premier plan est réévaluée chaque seconde (lecture
+            // incrémentale, aucune lecture écran éteint) ; le reste garde son rythme.
+            repeat(EVALS_PER_TICK) {
+                val res = runCatching { manager.evaluateForeground() }.getOrNull()
+                withContext(Dispatchers.Main) { applyDecision(res) }
+                delay(TICK_MS / EVALS_PER_TICK)
+            }
 
             tick++
-            delay(TICK_MS)
         }
     }
 
@@ -233,27 +240,16 @@ class SupervisionService : Service() {
         }
     }
 
-    /** Doit s'exécuter sur le thread principal (WindowManager). */
-    private fun applyDecision(res: Pair<String, Decision>?) {
-        if (res == null) { overlay.hide(); return }
-        val (pkg, decision) = res
-        if (decision.blocked) {
-            overlay.show(decision) { scope.launch { requestExtraTime(pkg) } }
-        } else {
-            overlay.hide()
-        }
-    }
+    // LOT 13a — Écran de pause, avertissements et boutons (créé au premier usage,
+    // sur le thread principal).
+    private val pauseScreen by lazy { PauseScreenController(this, overlay, manager, policyClient, scope) }
 
-    private suspend fun requestExtraTime(pkg: String) {
-        val payload = JSONObject().put("minutes", 15).put("scope", "app").put("package_name", pkg)
-        val ok = policyClient.createRequest("extra_time", payload, null)
-        withContext(Dispatchers.Main) {
-            Toast.makeText(
-                this@SupervisionService,
-                getString(if (ok) R.string.extra_time_request_sent else R.string.extra_time_request_failed),
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
+    /** Doit s'exécuter sur le thread principal (WindowManager). */
+    private fun applyDecision(res: EnforcementManager.Evaluation?) {
+        // Service en cours d'arrêt : ne rien réafficher après onDestroy. Appareil
+        // désenrôlé entre deux passages : l'écran de pause se retire tout de suite.
+        if (!scope.isActive) return
+        pauseScreen.render(res.takeIf { SupervisionStore.current.value != null })
     }
 
     private fun republishIfDismissed() {
@@ -294,6 +290,7 @@ class SupervisionService : Service() {
         private const val CHANNEL_ID = "supervision"
         private const val NOTIF_ID = 1001
         private const val TICK_MS = 3_000L
+        private const val EVALS_PER_TICK = 3      // évaluation du premier plan ~1 s
         private const val COMMANDS_EVERY = 5L     // ~15 s
         private const val SYNC_EVERY = 100L       // ~5 min
         const val EXTRA_FROM_BOOT = "from_boot"

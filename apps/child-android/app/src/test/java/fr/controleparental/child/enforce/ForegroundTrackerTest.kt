@@ -1,0 +1,211 @@
+package fr.controleparental.child.enforce
+
+import fr.controleparental.child.enforce.ForegroundTracker.Event
+import fr.controleparental.child.enforce.ForegroundTracker.Type
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * LOT 13a — Suivi de l'appli au premier plan et du temps du jour. Chaque test
+ * rejoue un défaut constaté : l'écran de pause disparaissait ~10 s après
+ * l'ouverture d'une appli bloquée et n'apparaissait jamais en cours d'usage.
+ */
+class ForegroundTrackerTest {
+
+    private val SEC = 1_000L
+    private val MIN = 60_000L
+    private val T0 = 1_000_000_000L
+    private val GAME = "com.exemple.jeu"
+    private val HOME = "com.exemple.accueil"
+
+    private fun resumed(pkg: String, ts: Long, cls: String = "Main") = Event(Type.RESUMED, pkg, cls, ts)
+    private fun paused(pkg: String, ts: Long, cls: String = "Main") = Event(Type.PAUSED, pkg, cls, ts)
+    private fun tracker(countFrom: Long = 0L) = ForegroundTracker().apply { reset(countFrom) }
+
+    @Test fun appOpenedFiveMinutesAgoIsStillForeground() {
+        // Avant : seules les 10 dernières secondes étaient lues → null → écran de pause retiré.
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0)))
+        // Passages suivants sans aucun nouvel événement.
+        t.apply(emptyList(), T0 + 4 * MIN)
+        assertEquals(GAME, t.foregroundPackage(T0 + 5 * MIN))
+        assertEquals(GAME, t.foregroundPackage(T0 + 45 * SEC))
+    }
+
+    @Test fun usageOfTheRunningSessionCountsImmediately() {
+        // Limite atteinte EN COURS d'usage : le temps de la session ouverte compte.
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0)))
+        assertEquals(29 * MIN, t.usageSnapshot(T0 + 29 * MIN)[GAME])
+        assertEquals(31 * MIN, t.usageSnapshot(T0 + 31 * MIN)[GAME])
+    }
+
+    @Test fun limitReachedDuringSessionBlocksWithoutAnyNewEvent() {
+        val rules = RuleSet(null, emptyMap(), listOf(AppRuleData("package", GAME, "limit", 30)), emptyList(), emptyList())
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0)))
+        fun decisionAt(now: Long): Decision {
+            val pkg = t.foregroundPackage(now)!!
+            return PolicyEngine.evaluate(
+                pkg, null, rules, PolicyEngine.Clock(3, 600), false, false,
+                t.usageSnapshot(now)[pkg] ?: 0L, 0L, 0L, emptySet(), null,
+            )
+        }
+        assertFalse(decisionAt(T0 + 29 * MIN).blocked)
+        val d = decisionAt(T0 + 30 * MIN)
+        assertTrue(d.blocked)
+        assertEquals(BlockReason.LIMIT_APP, d.reason)
+    }
+
+    @Test fun backToHomeScreenChangesForeground() {
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0), paused(GAME, T0 + 2 * MIN), resumed(HOME, T0 + 2 * MIN + 30)))
+        assertEquals(HOME, t.foregroundPackage(T0 + 3 * MIN))
+        // Le temps du jeu s'arrête à sa mise en pause.
+        assertEquals(2 * MIN, t.usageSnapshot(T0 + 10 * MIN)[GAME])
+    }
+
+    @Test fun screenOffThenOnAgain() {
+        val t = tracker()
+        t.apply(listOf(
+            resumed(GAME, T0),
+            paused(GAME, T0 + MIN),
+            Event(Type.SCREEN_OFF, "android", null, T0 + MIN + 5),
+        ))
+        // Écran éteint : plus rien devant (passé le court anti-rebond), temps figé.
+        assertNull(t.foregroundPackage(T0 + 2 * MIN))
+        assertEquals(MIN, t.usageSnapshot(T0 + 30 * MIN)[GAME])
+        // Rallumage : le jeu repasse devant, le temps reprend à la reprise.
+        t.apply(listOf(Event(Type.SCREEN_ON, "android", null, T0 + 30 * MIN), resumed(GAME, T0 + 30 * MIN + 5 * SEC)))
+        assertEquals(GAME, t.foregroundPackage(T0 + 31 * MIN))
+        assertEquals(MIN + 55 * SEC, t.usageSnapshot(T0 + 31 * MIN)[GAME])
+    }
+
+    @Test fun screenOffWithoutPauseEventDoesNotCountTheNight() {
+        // Certains constructeurs n'émettent pas la mise en pause à l'extinction.
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0), Event(Type.SCREEN_OFF, "android", null, T0 + MIN)))
+        assertEquals(MIN, t.usageSnapshot(T0 + 8 * 60 * MIN)[GAME])
+        t.apply(listOf(Event(Type.SCREEN_ON, "android", null, T0 + 8 * 60 * MIN)))
+        // Aucun événement de reprise : l'appli jamais mise en pause est toujours devant.
+        assertEquals(GAME, t.foregroundPackage(T0 + 8 * 60 * MIN + SEC))
+        assertEquals(MIN + SEC, t.usageSnapshot(T0 + 8 * 60 * MIN + SEC)[GAME])
+    }
+
+    @Test fun lostScreenOnEventIsRepairedByNextResume() {
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0), paused(GAME, T0 + MIN), Event(Type.SCREEN_OFF, "android", null, T0 + MIN)))
+        t.apply(listOf(resumed(GAME, T0 + 10 * MIN)))   // SCREEN_ON perdu
+        assertEquals(2 * MIN, t.usageSnapshot(T0 + 11 * MIN)[GAME])
+    }
+
+    @Test fun serviceRestartRebuildsStateFromWideWindow() {
+        val history = listOf(resumed(HOME, T0), paused(HOME, T0 + SEC), resumed(GAME, T0 + SEC))
+        val before = tracker().apply { apply(history) }
+        // Redémarrage : nouvel objet, mêmes événements relus sur une fenêtre large.
+        val after = tracker().apply { apply(history, T0 - 24 * 60 * MIN) }
+        val now = T0 + 5 * MIN
+        assertEquals(GAME, after.foregroundPackage(now))
+        assertEquals(before.usageSnapshot(now), after.usageSnapshot(now))
+        assertEquals(5 * MIN - SEC, after.usageSnapshot(now)[GAME])
+    }
+
+    @Test fun activityChangeInsideTheAppKeepsItForeground() {
+        val t = tracker()
+        // Ordre habituel : pause de A puis reprise de B (quelques ms d'écart).
+        t.apply(listOf(resumed(GAME, T0, "A"), paused(GAME, T0 + MIN, "A")))
+        assertEquals("anti-rebond", GAME, t.foregroundPackage(T0 + MIN + 100))
+        t.apply(listOf(resumed(GAME, T0 + MIN + 200, "B")))
+        assertEquals(GAME, t.foregroundPackage(T0 + 2 * MIN))
+        // Ordre inversé (reprise de C avant la pause de B) : toujours devant.
+        t.apply(listOf(resumed(GAME, T0 + 3 * MIN, "C"), paused(GAME, T0 + 3 * MIN + 10, "B")))
+        assertEquals(GAME, t.foregroundPackage(T0 + 10 * MIN))
+    }
+
+    @Test fun lostPauseEventIsHarmless() {
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0), resumed(HOME, T0 + MIN)))   // pause du jeu perdue
+        assertEquals(HOME, t.foregroundPackage(T0 + 2 * MIN))
+        assertEquals(MIN, t.usageSnapshot(T0 + 5 * MIN)[GAME])
+    }
+
+    @Test fun overlappingReadsDoNotReplayEvents() {
+        val t = tracker()
+        val batch = listOf(resumed(GAME, T0), paused(GAME, T0 + MIN), resumed(HOME, T0 + MIN))
+        t.apply(batch, T0 - 2 * SEC)
+        // Lecture suivante recouvrant la précédente (mêmes événements + un nouveau).
+        t.apply(batch + resumed(GAME, T0 + 2 * MIN), T0 - 2 * SEC)
+        assertEquals(GAME, t.foregroundPackage(T0 + 3 * MIN))
+        assertEquals(2 * MIN, t.usageSnapshot(T0 + 3 * MIN)[GAME])
+        assertEquals(MIN, t.usageSnapshot(T0 + 3 * MIN)[HOME])
+    }
+
+    @Test fun eventsOutOfOrderInsideABatchAreSorted() {
+        val t = tracker()
+        t.apply(listOf(resumed(HOME, T0 + MIN), paused(GAME, T0 + MIN - 5), resumed(GAME, T0)))
+        assertEquals(HOME, t.foregroundPackage(T0 + 2 * MIN))
+        assertEquals(MIN - 5, t.usageSnapshot(T0 + 2 * MIN)[GAME])
+    }
+
+    @Test fun lateStaleEventsDoNotRewindTheState() {
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0), resumed(HOME, T0 + MIN)))
+        // Arrivent en retard : une reprise du jeu plus ancienne, puis sa pause.
+        t.apply(listOf(resumed(GAME, T0 + 30 * SEC, "Autre")))
+        assertEquals(HOME, t.foregroundPackage(T0 + 2 * MIN))
+        t.apply(listOf(paused(HOME, T0 + 3 * MIN)))
+        t.apply(listOf(resumed(HOME, T0 + 2 * MIN)))   // reprise antérieure à la pause connue
+        assertNull(t.foregroundPackage(T0 + 4 * MIN))
+    }
+
+    @Test fun onlyTimeSinceCountFromIsCounted() {
+        // Jeu ouvert 10 min avant minuit (ou avant l'appairage) : seul l'après compte.
+        val midnight = T0 + 10 * MIN
+        val t = tracker(countFrom = midnight)
+        t.apply(listOf(resumed(GAME, T0)))
+        assertNull(t.usageSnapshot(midnight - MIN)[GAME])
+        assertEquals(5 * MIN, t.usageSnapshot(midnight + 5 * MIN)[GAME])
+        assertEquals(GAME, t.foregroundPackage(midnight + 5 * MIN))
+    }
+
+    @Test fun rolloverResetsCountersButKeepsForeground() {
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0)))
+        val midnight = T0 + 50 * MIN
+        t.rollover(midnight)
+        assertEquals(GAME, t.foregroundPackage(midnight + MIN))
+        assertEquals(MIN, t.usageSnapshot(midnight + MIN)[GAME])
+    }
+
+    @Test fun timeBehindThePauseScreenIsNotCounted() {
+        // Limite atteinte à 30 min, l'enfant laisse l'écran de pause 20 min, puis
+        // reçoit un bonus : le bonus ne doit pas être déjà entamé.
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0)))
+        t.setBlockShown(true, T0 + 30 * MIN)
+        assertEquals(30 * MIN, t.usageSnapshot(T0 + 50 * MIN)[GAME])
+        t.setBlockShown(false, T0 + 50 * MIN)
+        assertEquals(35 * MIN, t.usageSnapshot(T0 + 55 * MIN)[GAME])
+    }
+
+    @Test fun shutdownClosesEverything() {
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0), Event(Type.SHUTDOWN, "android", null, T0 + MIN)))
+        assertNull(t.foregroundPackage(T0 + 5 * MIN))
+        assertEquals(MIN, t.usageSnapshot(T0 + 5 * MIN)[GAME])
+    }
+
+    @Test fun androidEventCodesAreMapped() {
+        assertEquals(Type.RESUMED, ForegroundTracker.typeOf(1))
+        assertEquals(Type.PAUSED, ForegroundTracker.typeOf(2))
+        assertEquals(Type.SCREEN_ON, ForegroundTracker.typeOf(15))
+        assertEquals(Type.SCREEN_OFF, ForegroundTracker.typeOf(16))
+        assertEquals(Type.SHUTDOWN, ForegroundTracker.typeOf(26))
+        assertEquals(Type.SHUTDOWN, ForegroundTracker.typeOf(27))
+        assertNull(ForegroundTracker.typeOf(23))   // ACTIVITY_STOPPED : ignoré
+        assertNull(ForegroundTracker.typeOf(7))    // USER_INTERACTION : ignoré
+    }
+}

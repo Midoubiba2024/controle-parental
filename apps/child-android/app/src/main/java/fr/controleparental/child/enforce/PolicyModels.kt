@@ -40,7 +40,10 @@ data class ScheduleData(
 
 data class TimeGrantData(
     val bonusMinutes: Int,
-    val scopePackage: String?,            // null = quota global du jour
+    // null = bonus « pour tout » : repousse TOUTES les limites du jour (jour,
+    // catégories, applis). Sinon : repousse toutes les limites qui s'appliquent à
+    // CE paquet (la sienne, celle de sa catégorie et celle du jour).
+    val scopePackage: String?,
 )
 
 /** Jeu complet de règles applicables à un enfant/appareil, à un instant donné. */
@@ -61,6 +64,8 @@ enum class BlockReason {
     ALLOWED,
     EMERGENCY_EXEMPT,
     ALWAYS_ALLOWED,
+    /** Composant système indispensable (Réglages) : exempté sauf blocage explicite. */
+    SYSTEM_EXEMPT,
     PAUSED,
     SCHEDULE_DOWNTIME,
     SCHEDULE_BLOCKED,
@@ -75,13 +80,44 @@ enum class BlockReason {
 }
 
 /**
+ * Délai de grâce (V6) vu par le moteur : [active] = un « encore X minutes » est en
+ * cours ; [usesToday] = nombre de prolongations déjà prises aujourd'hui.
+ */
+data class GraceInput(val active: Boolean, val usesToday: Int) {
+    companion object {
+        val NONE = GraceInput(false, 0)
+    }
+}
+
+/**
  * Décision du moteur (pur JVM, testable). Le message montré à l'enfant (court,
  * jamais culpabilisant) est dérivé du [reason] côté Android, depuis les
  * ressources traduites : voir BlockOverlay.messageRes (LOT 9 — i18n).
+ *
+ * Détails utiles à l'écran de pause et aux avertissements (LOT 13a) :
+ *  - [untilMinuteOfDay] : pour un motif d'horaire, minute locale (0..1439) où le
+ *    créneau se termine, si elle est connue dans les 24 h ;
+ *  - [limitMinutes] : pour un motif de limite, plafond du jour (bonus compris) ;
+ *  - [graceMinutes] : pour un motif de limite, durée de la prolongation que
+ *    l'enfant peut encore prendre (null = aucune) ;
+ *  - [remainingMs] : appli autorisée — temps restant avant qu'une limite ne la
+ *    mette en pause (null = aucune limite ne s'applique) ; [remainingReason] dit
+ *    laquelle ;
+ *  - [inGrace] : appli autorisée uniquement grâce à une prolongation en cours ;
+ *  - [scheduleInMinutes] / [scheduleReason] : horaire imminent (avertissement).
  */
 data class Decision(
     val blocked: Boolean,
     val reason: BlockReason,
+    val untilMinuteOfDay: Int? = null,
+    val limitMinutes: Int? = null,
+    val graceMinutes: Int? = null,
+    val remainingMs: Long? = null,
+    val remainingReason: BlockReason? = null,
+    val inGrace: Boolean = false,
+    /** Appli autorisée : un horaire la mettra en pause dans N minutes (≤ 5), sinon null. */
+    val scheduleInMinutes: Int? = null,
+    val scheduleReason: BlockReason? = null,
 ) {
     companion object {
         val ALLOW = Decision(false, BlockReason.ALLOWED)

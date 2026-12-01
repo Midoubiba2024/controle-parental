@@ -37,21 +37,68 @@
     <string name="block_title">Pause</string>
     <string name="block_icon" translatable="false">⏸</string>
     <string name="block_default">Cette application est momentanément en pause.</string>
-    <string name="block_request_more_time">Demander plus de temps</string>
     <string name="block_go_home">Retour à l\'accueil</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="block_emergency_call">Appel d\'urgence (%1$s)</string>
-    <string name="block_reason_block_app">Cette application est mise en pause par tes parents.</string>
+    <!-- Motif, en clair -->
+    <string name="block_reason_block_app">Tes parents ont bloqué cette application.</string>
     <string name="block_reason_paused">Petite pause demandée par tes parents.</string>
-    <string name="block_reason_schedule_downtime">C\'est l\'heure de se reposer. À demain !</string>
+    <string name="block_reason_schedule_downtime">C\'est l\'heure de se reposer.</string>
     <string name="block_reason_schedule_blocked">Ce créneau est réservé (devoirs, repas…).</string>
-    <string name="block_reason_outside_allowed_window">En dehors des plages autorisées.</string>
-    <string name="block_reason_school_mode">Mode École : seules les apps pour apprendre sont ouvertes.</string>
-    <string name="block_reason_block_category">Cette catégorie d\'applications est en pause.</string>
-    <string name="block_reason_new_app_pending">Nouvelle application : en attente d\'accord de tes parents.</string>
-    <string name="block_reason_limit_app">Temps atteint pour cette application aujourd\'hui.</string>
-    <string name="block_reason_limit_category">Temps atteint pour cette catégorie aujourd\'hui.</string>
-    <string name="block_reason_limit_global">Temps d\'écran du jour atteint.</string>
+    <string name="block_reason_outside_allowed_window">Ce n\'est pas l\'heure des écrans.</string>
+    <string name="block_reason_school_mode">Mode École : seules les applications pour apprendre sont ouvertes.</string>
+    <string name="block_reason_block_category">Tes parents ont bloqué ce type d\'applications.</string>
+    <string name="block_reason_new_app_pending">Nouvelle application : elle attend l\'accord de tes parents.</string>
+    <string name="block_reason_limit_app">Tu as utilisé tout ton temps sur cette application pour aujourd\'hui.</string>
+    <string name="block_reason_limit_category">Tu as utilisé tout ton temps sur ce type d\'applications pour aujourd\'hui.</string>
+    <string name="block_reason_limit_global">Tu as utilisé tout ton temps d\'écran d\'aujourd\'hui.</string>
+    <!-- Détail : fin du créneau (%1$s = heure) ou limite du jour (%1$s = durée) -->
+    <string name="block_until">Ça reprend à %1$s.</string>
+    <string name="block_limit_today">Limite d\'aujourd\'hui : %1$s. Ça repart demain.</string>
+    <string name="block_duration_minutes">%1$d min</string>
+    <string name="block_duration_hours">%1$d h</string>
+    <string name="block_duration_hours_minutes">%1$d h %2$02d</string>
+    <!-- Demandes (un bouton n\'apparaît que si la demande peut avoir un effet) -->
+    <string name="block_request_more_time">Demander %1$d minutes de plus</string>
+    <string name="block_request_approval">Demander l\'accord de mes parents</string>
+    <string name="block_request_unblock">Demander à débloquer cette application</string>
+    <string name="block_request_pending">Demande envoyée. Tes parents n\'ont pas encore répondu.</string>
+    <string name="block_request_approved">Tes parents ont dit oui ! Ça arrive dans un instant.</string>
+    <string name="block_request_denied">Tes parents ont dit non pour cette fois.</string>
+    <!-- Délai de grâce : une courte prolongation, bornée par le réglage des parents -->
+    <plurals name="block_grace_button">
+        <item quantity="one">Encore %1$d minute</item>
+        <item quantity="other">Encore %1$d minutes</item>
+    </plurals>
+    <plurals name="block_grace_started">
+        <item quantity="one">C\'est parti pour %1$d minute de plus.</item>
+        <item quantity="other">C\'est parti pour %1$d minutes de plus.</item>
+    </plurals>
+
+    <!-- Avertissement avant une pause (notification) -->
+    <string name="warning_channel">Bientôt la pause</string>
+    <string name="warning_channel_description">Te prévient quelques minutes avant qu\'une application se mette en pause.</string>
+    <string name="warning_title">Bientôt la pause</string>
+    <plurals name="warning_limit_app">
+        <item quantity="one">Il te reste %1$d minute sur cette application aujourd\'hui.</item>
+        <item quantity="other">Il te reste %1$d minutes sur cette application aujourd\'hui.</item>
+    </plurals>
+    <plurals name="warning_limit_category">
+        <item quantity="one">Il te reste %1$d minute sur ce type d\'applications aujourd\'hui.</item>
+        <item quantity="other">Il te reste %1$d minutes sur ce type d\'applications aujourd\'hui.</item>
+    </plurals>
+    <plurals name="warning_limit_global">
+        <item quantity="one">Il te reste %1$d minute d\'écran aujourd\'hui.</item>
+        <item quantity="other">Il te reste %1$d minutes d\'écran aujourd\'hui.</item>
+    </plurals>
+    <plurals name="warning_downtime">
+        <item quantity="one">Dans %1$d minute, c\'est l\'heure de se reposer.</item>
+        <item quantity="other">Dans %1$d minutes, c\'est l\'heure de se reposer.</item>
+    </plurals>
+    <plurals name="warning_schedule">
+        <item quantity="one">Dans %1$d minute, une pause prévue commence.</item>
+        <item quantity="other">Dans %1$d minutes, une pause prévue commence.</item>
+    </plurals>
 
     <!-- Appairage -->
     <string name="pairing_title">Associer cet appareil</string>
