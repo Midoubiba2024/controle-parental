@@ -1131,7 +1131,8 @@ const fr = {
           one: "Seules les positions de cette application sont partagées — jamais à l’insu de l’enfant : il voit dans « Mes données » quand et comment sa position est transmise. Partage actuel : <b>{mode}</b>. Les positions sont conservées {count} jour puis supprimées.",
           other: "Seules les positions de cette application sont partagées — jamais à l’insu de l’enfant : il voit dans « Mes données » quand et comment sa position est transmise. Partage actuel : <b>{mode}</b>. Les positions sont conservées {count} jours puis supprimées.",
         },
-        defaultMode: "à la demande",
+        // Sans réglage enregistré : défaut serveur du LOT 15 (position désactivée).
+        defaultMode: "désactivé",
       },
       sos: {
         title: "<strong>SOS en cours</strong> — déclenché {ago}.",

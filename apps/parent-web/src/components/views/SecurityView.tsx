@@ -163,7 +163,8 @@ function SettingsCard({ familyId, child, loc, run }: {
 }) {
   const { t } = useI18n();
   const s = loc.settings;
-  const mode: LocationMode = s?.mode ?? "on_demand";
+  // LOT 15 (W2) : sans réglage, la position est désactivée (défaut serveur, 0052).
+  const mode: LocationMode = s?.mode ?? "off";
   // Repère par âge : jeune enfant → périodique OK ; (pré)ado → privilégier le
   // check-in à la demande (CNIL : autonomie croissante, moins intrusif).
   const suggestPeriodic = child.age_profile === "young_child";
