@@ -293,8 +293,9 @@ class CommandExecutor(
         // Plages d'ID DISJOINTES : la commande `message` (one-shot) a son ID dédié,
         // les messages sondés occupent [3000,3999] via un hash stable de leur id.
         const val CMD_MSG_NOTIF_ID = 2002
-        /** « Tes parents ont verrouillé l'écran » (2003 est pris par le filtrage web). */
-        const val LOCK_NOTIF_ID = 2004
+        /** « Tes parents ont verrouillé l'écran » (2003 et 2004 sont pris par le filtrage
+         *  web ; unicité vérifiée par NotificationIdsTest). */
+        const val LOCK_NOTIF_ID = 2006
         const val MSG_NOTIF_BASE = 3000
     }
 }
