@@ -32,11 +32,11 @@ export default {
     try {
       await verifier("S09.1", async () => {
         const t0 = await base.maintenant();
-        await commander(ctx, cible, "locate");
+        const demande = await commander(ctx, cible, "locate", {}, { issuesAttendues: ["location_permission_denied"] });
         exiger(await resteAbsent(async () => (await positions(t0)).length > 0, { duree: 15_000 }), "Une position a été envoyée sans autorisation de localisation.");
         const [etatAppareil] = await base.lignes(`select perm_location from public.device_status where device_id = '${cible.appareilId}' and perm_location is not null order by created_at desc limit 1`);
         exiger(etatAppareil?.perm_location === false, `Le parent ne voit pas que la localisation n'est pas autorisée (perm_location=${etatAppareil?.perm_location}).`);
-        return "Demande reçue, aucune position envoyée ; la console sait que l'autorisation « Localisation » n'est pas accordée.";
+        return `Demande reçue, aucune position envoyée ; la console sait que l'autorisation « Localisation » n'est pas accordée${demande.resultat ? ` (compte rendu de la demande : ${demande.resultat})` : ""}.`;
       });
 
       etape("le parent accorde la localisation (précise, puis « toujours autoriser »)");
@@ -47,7 +47,8 @@ export default {
       await verifier("S09.2", async () => {
         const t0 = await base.maintenant();
         const demander = async () => {
-          await commander(ctx, cible, "locate", {}, { delai: 80_000 });
+          // Sans position disponible, la demande est bien traitée mais échoue (« location_unavailable »).
+          await commander(ctx, cible, "locate", {}, { delai: 80_000, issuesAttendues: ["location_unavailable"] });
           return jusqua(async () => { const l = await positions(t0, "on_demand"); return l.length ? l : null; }, { delai: 30_000, quoi: "la position demandée" }).catch(() => null);
         };
         let recues = await demander();
@@ -89,7 +90,7 @@ export default {
         await relireLesRegles(tel);
         await dormir(5_000);
         const t0 = await base.maintenant();
-        await commander(ctx, cible, "locate");
+        await commander(ctx, cible, "locate", {}, { issuesAttendues: ["location_sharing_off"] });
         exiger(await resteAbsent(async () => (await positions(t0)).length > 0, { duree: 25_000, pas: 3_000 }), "Une position a été envoyée alors que le parent a désactivé le partage.");
         return "Partage sur « désactivé » : la demande « Où es-tu ? » est reçue, mais aucune position n'est envoyée.";
       });

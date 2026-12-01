@@ -57,12 +57,14 @@ export default {
     await verifier("S15.3", async () => {
       // Démarrage « à froid » de l'appli, comme après une fermeture : c'est là qu'elle vérifie l'appareil.
       await tel.relancerAppli();
-      await tel.attendreTexte(M("pairing_device_revoked"), { paquet: APPLI, delai: 40_000 });
+      // LOT 13d : si l'appli ne contrôle plus du tout l'appareil, le message ajoute « tu peux
+      // désinstaller l'application » (pairing_device_removed_released). L'un ou l'autre.
+      const message = await tel.attendreTexte(motifParmi("pairing_device_revoked", "pairing_device_removed_released"), { paquet: APPLI, delai: 40_000 });
       await tel.capture("appareil-retire-enfant", "L'enfant est informé : l'appareil a été retiré, retour à l'écran d'appairage");
       const n = await jusqua(async () => arret(await tel.notifications(APPLI)), { delai: 40_000, quoi: "la notification « Supervision arrêtée »" })
         .catch(async (e) => { ctx.journal(`      notifications de l'appli : ${JSON.stringify(await tel.notifications(APPLI))}`); throw e; });
       exiger(egal(n.titre, "unenroll_notification_title"), `Titre inattendu : « ${n.titre} »`);
-      return `Notification « ${n.titre} » et message « ${T("pairing_device_revoked")} » sur l'écran d'appairage.`;
+      return `Notification « ${n.titre} » et message « ${message.texte} » sur l'écran d'appairage.`;
     });
 
     await verifier("S15.4", async () => {
@@ -108,9 +110,9 @@ export default {
       await jusqua(() => notificationSupervision(tel), { delai: 20_000, quoi: "la notification de supervision après le nouvel appairage" });
       // Ni la pause, ni la règle, ni le temps d'écran de l'ancien appairage ne suivent.
       await ouvrirSansPause(tel, { duree: 12_000 });
-      // L'enfant rouvre l'appli sans qu'elle soit fermée de force (Telephone.rouvrirAppli) : une
-      // collecte part, et les 12 s de jeu d'après l'appairage doivent y figurer.
-      await tel.rouvrirAppli();
+      // La supervision redémarre (Telephone.collecterApres) : une collecte part, et les 12 s de
+      // jeu d'après l'appairage doivent y figurer.
+      await tel.collecterApres(Date.now());
       await tel.accueil();
       const jeu = await jusqua(async () => {
         const [u] = await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${appareil.id}' and package_name = '${JEU}'`);

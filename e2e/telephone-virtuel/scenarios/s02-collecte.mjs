@@ -55,16 +55,17 @@ export default {
     await tel.lancerJeu();
     await dormir(20_000);
     await tel.accueil();
+    const finJeu = Date.now();
     await dormir(3_000);
     const avant = await base.maintenant();
     let taches = [];
 
     await verifier("S02.3", async () => {
-      // La collecte part toutes les heures, et aussitôt quand la supervision est (re)lancée
-      // (même tâche). Plutôt que de changer l'heure du téléphone (ce qu'Android répercute sur
-      // tout l'historique d'usage), l'enfant rouvre l'appli : la collecte part tout de suite.
-      etape("l'enfant rouvre l'appli (sans la fermer de force) : la supervision relance une collecte");
-      await tel.rouvrirAppli();
+      // La collecte part toutes les heures, et aussitôt quand la supervision démarre (même
+      // tâche). Plutôt que de changer l'heure du téléphone (ce qu'Android répercute sur tout
+      // l'historique d'usage), la supervision est relancée (voir Telephone.collecterApres).
+      etape("la supervision redémarre, une minute après la partie (comme au rallumage du téléphone) : collecte immédiate");
+      await tel.collecterApres(finJeu);
       await tel.accueil();
       const ligne = await jusqua(async () => (await base.lignes(
         `select total_foreground_ms, launch_count, app_label, category from public.usage_daily where device_id = '${appareil}' and package_name = '${JEU}'`))[0],

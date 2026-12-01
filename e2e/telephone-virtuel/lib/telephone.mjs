@@ -200,17 +200,16 @@ export class Telephone {
 
   async lancerAppli() { await this.shell(`am start -n ${APPLI}/.MainActivity`); await dormir(1_500); }
   /**
-   * L'enfant ferme l'appli depuis les applis récentes puis la rouvre, SANS qu'elle soit
-   * arrêtée de force : nouvel écran (la tâche est recréée), même processus. L'appli relance alors sa supervision, qui fait partir une
-   * collecte aussitôt. (Tuer le processus ferait perdre jusqu'à une minute d'usage : l'appli
-   * exclut, par prudence, le temps où elle ne peut pas prouver que sa notification était visible.)
+   * Collecte immédiate, comme au redémarrage de la supervision. Depuis le LOT 13d, la collecte
+   * immédiate ne part qu'au PREMIER démarrage d'une instance du service (pas à chaque ouverture
+   * de l'appli) : l'appli est donc relancée. Mais pas trop tôt : l'appli exclut, par prudence,
+   * le temps écoulé depuis son dernier battement de visibilité (toutes les 60 s) quand son
+   * processus s'arrête. On attend donc 65 s après `depuis` (fin de l'usage à faire remonter).
    */
-  async rouvrirAppli() {
-    const avant = await this.pidAppli();
-    await this.shell(`am start -n ${APPLI}/.MainActivity -f 0x10008000`);   // NEW_TASK | CLEAR_TASK
-    await dormir(2_500);
-    const apres = await this.pidAppli();
-    if (avant && apres !== avant) throw new Error(`L'appli a changé de processus en se rouvrant (${avant} → ${apres}) : essai non conforme.`);
+  async collecterApres(depuis) {
+    const attente = depuis + 65_000 - Date.now();
+    if (attente > 0) await dormir(attente);
+    await this.relancerAppli();
   }
   async lancerJeu() { await this.shell(`am start -n ${JEU}/${ACTIVITE_FICTIVE}`); await dormir(1_500); }
   async lancerVideo() { await this.shell(`am start -n ${VIDEO}/${ACTIVITE_FICTIVE}`); await dormir(1_500); }

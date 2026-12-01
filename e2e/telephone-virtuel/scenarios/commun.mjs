@@ -112,11 +112,18 @@ export async function etatCommande(base, id) {
 }
 
 /** Envoie une commande du parent et attend que le téléphone l'ait EXÉCUTÉE (statut « acked »). */
-export async function commander(ctx, cible, type, charge = {}, { delai = 50_000 } = {}) {
+/**
+ * Envoie une commande et attend son compte rendu. `issuesAttendues` : codes de résultat d'un
+ * refus VOULU (LOT 13d : « Où es-tu ? » sans autorisation → location_permission_denied) — la
+ * commande est alors bien traitée, et le parent sait pourquoi rien ne vient.
+ */
+export async function commander(ctx, cible, type, charge = {}, { delai = 50_000, issuesAttendues = [] } = {}) {
   const [commande] = await ctx.etat.parent.commande(cible, type, charge);
   const fin = await jusqua(async () => { const e = await etatCommande(ctx.base, commande.id); return STATUTS_FINAUX.includes(e.statut) ? e : null; },
     { delai, pas: 2_000, quoi: `le compte rendu de la commande « ${type} »` });
-  exiger(fin.statut === "acked", `Commande « ${type} » : ${fin.statut}${fin.resultat ? ` (${fin.resultat})` : ""}.`);
+  const attendue = fin.statut !== "acked" && issuesAttendues.includes(fin.resultat);
+  exiger(fin.statut === "acked" || attendue, `Commande « ${type} » : ${fin.statut}${fin.resultat ? ` (${fin.resultat})` : ""}.`);
+  commande.statut = fin.statut;
   commande.resultat = fin.resultat;
   return commande;
 }

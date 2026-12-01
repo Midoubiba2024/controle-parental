@@ -119,11 +119,11 @@ export default {
       await tel.shell(`am start -n fr.controleparental.essais.jeufictif/fr.controleparental.essais.jeufictif.JeuFictifActivity --ez annuler true --ei numero 31`, { tolere: true });
       // Témoin : 15 s de jeu APRÈS le rétablissement remontent bien. Sans lui, « temps de jeu
       // inchangé » ne prouverait rien (une collecte en panne donnerait le même chiffre).
-      // L'appli est rouverte sans être fermée de force (voir Telephone.rouvrirAppli).
+      // La supervision est relancée une minute après la partie (voir Telephone.collecterApres).
       await tel.lancerJeu();
       await dormir(15_000);
       await tel.accueil();
-      await tel.rouvrirAppli();
+      await tel.collecterApres(Date.now());
       const temoin = await jusqua(async () => { const v = await tempsJeu(); return v - apres >= 8_000 ? v : null; },
         { delai: 75_000, pas: 3_000, quoi: "le temps de jeu joué APRÈS le rétablissement (témoin)" });
       exiger(temoin - apres <= 25_000, `Le témoin remonte ${Math.round((temoin - apres) / 1000)} s pour 15 s jouées : le temps de jeu de la coupure a été rattrapé.`);

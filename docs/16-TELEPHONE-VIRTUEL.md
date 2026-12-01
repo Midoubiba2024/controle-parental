@@ -122,11 +122,11 @@ avance l'heure pour éprouver ce cas.
 rapport le dit à chaque fois :
 - les règles sont relues toutes les 5 minutes : l'essai ferme puis rouvre l'appli (elle
   relit alors tout de suite) ;
-- la collecte part toutes les heures, et aussitôt quand la supervision est relancée : l'enfant
-  ferme l'appli depuis les applis récentes puis la rouvre (collecte immédiate), et l'essai
-  vérifie qu'ensuite la tâche horaire reste programmée. L'appli n'est
-  pas fermée de force pour cela : elle exclut par prudence la dernière minute avant un arrêt
-  brutal (elle ne peut pas prouver que sa notification était encore visible) ;
+- la collecte part toutes les heures, et aussitôt au démarrage de la supervision : l'essai
+  vérifie que la tâche horaire est programmée, et relance la supervision (comme au
+  rallumage du téléphone) une minute après l'usage à faire remonter. Cette minute n'est
+  pas du temps perdu : l'appli exclut par prudence le temps écoulé depuis son dernier
+  « battement » de visibilité (toutes les 60 s) quand elle est arrêtée brutalement ;
 - la limite Android 15 de 6 heures est ramenée à 40 secondes avec le réglage de test
   prévu par Android.
 
