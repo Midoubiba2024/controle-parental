@@ -18,6 +18,24 @@ android {
         versionName = "essais"
     }
 
+    // Deux applis distinctes à partir du même code : le « Jeu fictif » (règles bloquer,
+    // pause, plages horaires) et la « Vidéo fictive » (limite de temps, données d'avant
+    // l'appairage), pour que les compteurs de temps d'écran ne se mélangent pas.
+    flavorDimensions += "role"
+    productFlavors {
+        create("jeu") {
+            dimension = "role"
+            manifestPlaceholders["nomAppli"] = "Jeu fictif"
+            manifestPlaceholders["categorieAppli"] = "game"
+        }
+        create("video") {
+            dimension = "role"
+            applicationIdSuffix = ".video"
+            manifestPlaceholders["nomAppli"] = "Vidéo fictive"
+            manifestPlaceholders["categorieAppli"] = "video"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

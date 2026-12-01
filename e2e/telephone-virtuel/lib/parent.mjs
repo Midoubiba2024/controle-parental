@@ -111,8 +111,8 @@ export class Parent {
   }
   retirerRegleAppli(cible) { return this.supprimer("app_rules", `child_id=eq.${cible.enfantId}&target_type=eq.package&target_value=eq.${cible.paquet}`); }
 
-  bonus(cible, minutes, paquet = null) {
-    return this.inserer("time_grants", { family_id: cible.familleId, child_id: cible.enfantId, bonus_minutes: minutes, scope_package: paquet, source: "manual" });
+  bonus(cible, minutes, paquet = null, jour = undefined) {
+    return this.inserer("time_grants", { family_id: cible.familleId, child_id: cible.enfantId, bonus_minutes: minutes, scope_package: paquet, source: "manual", ...(jour ? { grant_date: jour } : {}) });
   }
 
   commande(cible, type, charge = {}, supplement = {}) {

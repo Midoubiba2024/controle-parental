@@ -45,7 +45,7 @@ const html = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
 
 function resultatLisible(r) {
   const s = STATUTS[r.statutFinal];
-  if (r.statutFinal === "defaut_connu") return `${s.signe} ${s.libelle} — corrigé par le LOT ${r.lot}`;
+  if (r.statutFinal === "defaut_connu") return `${s.signe} ${s.libelle} — ${/^\d/.test(r.lot) ? `corrigé par le LOT ${r.lot}` : `correction ${r.lot}`}`;
   if (r.statutFinal === "corrige") return `${s.signe} ${s.libelle} — à retirer de la liste des défauts connus (LOT ${r.lot})`;
   return `${s.signe} ${s.libelle}`;
 }

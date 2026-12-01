@@ -7,6 +7,8 @@ import { lancer, dormir, jusqua, contient, normaliser } from "./outils.mjs";
 
 export const APPLI = "fr.controleparental.child";
 export const JEU = "fr.controleparental.essais.jeufictif";
+export const VIDEO = "fr.controleparental.essais.jeufictif.video";
+const ACTIVITE_FICTIVE = "fr.controleparental.essais.jeufictif.JeuFictifActivity";
 const ROBOT = "fr.controleparental.essais.robot";
 
 const ENTITES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
@@ -87,6 +89,12 @@ export class Telephone {
   textesAffiches(paquet) {
     return (this.dernierEcran || []).filter((e) => (e.texte || e.description) && (!paquet || e.paquet === paquet))
       .map((e) => normaliser(e.texte || e.description)).filter(Boolean);
+  }
+
+  /** Résumé de l'écran pour le journal du job (diagnostic sans télécharger l'artefact). */
+  resumeEcran(limite = 45) {
+    return (this.dernierEcran || []).filter((e) => e.texte || e.description || e.identifiant.includes("button"))
+      .slice(0, limite).map((e) => `[${e.paquet.split(".").pop()}${e.actif ? "" : " GRISÉ"}] ${normaliser(e.texte || e.description || e.identifiant).slice(0, 70)}`).join(" ¦ ");
   }
 
   /** Capture d'écran rangée dans le rapport, avec sa légende en français. */
@@ -171,7 +179,13 @@ export class Telephone {
   }
 
   async lancerAppli() { await this.shell(`am start -n ${APPLI}/.MainActivity`); await dormir(1_500); }
-  async lancerJeu() { await this.shell(`am start -n ${JEU}/.JeuFictifActivity`); await dormir(1_500); }
+  async lancerJeu() { await this.shell(`am start -n ${JEU}/${ACTIVITE_FICTIVE}`); await dormir(1_500); }
+  async lancerVideo() { await this.shell(`am start -n ${VIDEO}/${ACTIVITE_FICTIVE}`); await dormir(1_500); }
+  /** Le jeu fictif publie une notification (titre + texte) comme le ferait une messagerie. */
+  async notifierDepuisJeu(titre, texte, numero) {
+    await lancer("adb", ["shell", "am", "start", "-n", `${JEU}/${ACTIVITE_FICTIVE}`, "--es", "titre", `'${titre}'`, "--es", "texte", `'${texte}'`, "--ei", "numero", String(numero)]);
+    await dormir(1_500);
+  }
   async arreterAppli() { await this.shell(`am force-stop ${APPLI}`); await dormir(800); }
   /** L'enfant ferme puis rouvre l'appli : la supervision relit aussitôt les règles et relance la collecte. */
   async relancerAppli() { await this.arreterAppli(); await this.lancerAppli(); }
@@ -180,7 +194,8 @@ export class Telephone {
   async premierPlan() {
     const sortie = await this.shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity' | head -3", { tolere: true });
     const m = /\s([\w.]+)\/[\w.$]+/.exec(sortie);
-    return m ? m[1] : "";
+    this.dernierPremierPlan = m ? m[1] : "";
+    return this.dernierPremierPlan;
   }
 
   // --- Notifications ---------------------------------------------------------------
@@ -221,6 +236,96 @@ export class Telephone {
     if (!titre) return null;
     const textes = ecran.filter((e) => e.paquet === APPLI && e.texte).map((e) => normaliser(e.texte));
     return { textes };
+  }
+
+  // --- Horloge du téléphone ----------------------------------------------------------
+
+  async secondes() { return Number((await this.shell("date +%s")).trim()); }
+
+  /** Règle l'horloge du téléphone (secondes depuis 1970), comme dans Réglages → Date et heure. */
+  async reglerHorloge(secondes) {
+    await this.shell("settings put global auto_time 0; settings put global auto_time_zone 0", { tolere: true });
+    await this.shell(`su 0 date @${Math.round(secondes)}`, { tolere: true });
+    if (Math.abs((await this.secondes()) - secondes) > 20) await this.shell(`cmd alarm set-time ${Math.round(secondes) * 1000}`, { tolere: true });
+    const ecart = Math.abs((await this.secondes()) - secondes);
+    if (ecart > 20) throw new Error(`Impossible de régler l'horloge du téléphone (écart restant : ${ecart} s).`);
+    await dormir(1_500);
+  }
+  async avancerHorloge(minutes) { await this.reglerHorloge((await this.secondes()) + minutes * 60); }
+
+  /** Fuseau horaire choisi pour qu'il soit environ 10 h du matin sur le téléphone (loin de minuit). */
+  async fuseauDuMatin() {
+    const heureUtc = new Date((await this.secondes()) * 1000).getUTCHours();
+    const decalage = Math.max(-12, Math.min(12, 10 - heureUtc));
+    const fuseau = decalage === 0 ? "Etc/UTC" : `Etc/GMT${decalage > 0 ? "-" : "+"}${Math.abs(decalage)}`;
+    await this.shell(`cmd alarm set-timezone ${fuseau}`, { tolere: true });
+    if (!(await this.shell("getprop persist.sys.timezone")).includes(fuseau)) await this.shell(`su 0 setprop persist.sys.timezone ${fuseau}`, { tolere: true });
+    return fuseau;
+  }
+
+  /** Date locale du téléphone (AAAA-MM-JJ), avec un décalage en jours. */
+  async jour(decalageJours = 0) {
+    const [date] = (await this.shell("date +%F")).trim().split("\n");
+    const d = new Date(`${date}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + decalageJours);
+    return d.toISOString().slice(0, 10);
+  }
+
+  /**
+   * Déclenche la TÂCHE HORAIRE de collecte sans attendre une heure : l'horloge du
+   * téléphone est avancée de 61 minutes (l'échéance est alors atteinte), puis le
+   * planificateur d'Android est prié d'exécuter tout de suite les tâches de l'appli.
+   */
+  async declencherTacheHoraire() {
+    await this.avancerHorloge(61);
+    const taches = await this.tachesPlanifiees();
+    for (const numero of taches) await this.shell(`cmd jobscheduler run -f ${APPLI} ${numero}`, { tolere: true });
+    return taches;
+  }
+  async tachesPlanifiees() {
+    const brut = await this.shell(`dumpsys jobscheduler ${APPLI}`, { tolere: true });
+    return [...new Set([...brut.matchAll(new RegExp(`JOB #u\\d+a\\d+/(\\d+): \\S+ ${APPLI.replace(/\./g, "\\.")}/androidx\\.work`, "g"))].map((m) => m[1]))];
+  }
+
+  // --- Réseau, appels, son, redémarrage ---------------------------------------------
+
+  /** Résolution d'un nom de domaine vue du téléphone (donc à travers le filtre s'il est actif). */
+  async resoudre(domaine) {
+    const { sortie, erreur } = await lancer("adb", ["shell", `ping -c 1 -W 2 ${domaine}`], { tolere: true, delai: 30_000 });
+    const m = /PING \S+ \(([0-9a-fA-F.:]+)\)/.exec(sortie);
+    return { resolu: Boolean(m), adresse: m ? m[1] : null, message: (sortie + erreur).trim().split("\n")[0] };
+  }
+
+  /** Place le téléphone à une position GPS simulée, et l'y maintient (un relevé toutes les 3 s). */
+  async positionner(latitude, longitude) {
+    this.arreterPosition();
+    const envoyer = () => lancer("adb", ["emu", "geo", "fix", String(longitude), String(latitude)], { tolere: true, delai: 10_000 }).catch(() => {});
+    await envoyer();
+    this.suiviPosition = setInterval(envoyer, 3_000);
+  }
+  arreterPosition() { if (this.suiviPosition) clearInterval(this.suiviPosition); this.suiviPosition = null; }
+
+  async tunnelVpn() { return /tun\d+/.test(await this.shell("ip -o link show", { tolere: true })); }
+
+  async appelEnCours() { return !/mCallState=0/.test(await this.shell("dumpsys telephony.registry | grep -m1 mCallState", { tolere: true })); }
+  async raccrocher() { await this.shell("input keyevent KEYCODE_ENDCALL", { tolere: true }); await dormir(1_500); }
+
+  /** Lecteurs audio actifs de l'appli de supervision (pour la commande « faire sonner »). */
+  async sonnerie() {
+    const brut = await this.shell("dumpsys audio", { tolere: true });
+    const uid = /userId=(\d+)/.exec(await this.shell(`dumpsys package ${APPLI} | grep -m1 userId=`, { tolere: true }))?.[1];
+    const lecteurs = brut.split("\n").filter((l) => /state:started/.test(l) && uid && new RegExp(`u/pid:${uid}/`).test(l));
+    const mode = /ringer mode[^\n]*?(SILENT|VIBRATE|NORMAL)/i.exec(brut)?.[1] ?? /- mode \(internal\) = (\w+)/.exec(brut)?.[1] ?? "?";
+    return { lecteurs, alarme: lecteurs.some((l) => /USAGE_ALARM/.test(l)), mode };
+  }
+
+  async redemarrer() {
+    await this.adb(["reboot"], { tolere: true });
+    await dormir(10_000);
+    await this.adb(["wait-for-device"], { delai: 300_000 });
+    await jusqua(async () => (await this.shell("getprop sys.boot_completed", { tolere: true })).trim() === "1", { delai: 300_000, pas: 3_000, quoi: "la fin du redémarrage du téléphone" });
+    await dormir(5_000);
+    await this.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", { tolere: true });
   }
 
   async heure() {

@@ -3,7 +3,57 @@
     "LISTE UNIQUE des vérifications du téléphone virtuel qui échouent aujourd'hui sur main pour une raison CONNUE,",
     "chacune étiquetée avec le lot qui la corrige. Tant qu'une vérification figure ici, son échec est publié dans le",
     "rapport sans bloquer la CI. Dès que le correctif est fusionné, SUPPRIMER sa ligne : la vérification rejoint alors",
-    "le socle et tout retour en arrière fera échouer la CI. Rien n'est désactivé : tout tourne, tout est rapporté."
+    "le socle et tout retour en arrière fera échouer la CI. Rien n'est désactivé : tout tourne, tout est rapporté.",
+    "Champ facultatif \"api\" : niveaux d'API Android concernés (ex. [35] = Android 15 seulement)."
   ],
-  "defauts": {}
+  "defauts": {
+    "S03.3": {
+      "lot": "13a",
+      "resume": "L'écran de pause disparaît une dizaine de secondes après l'ouverture de l'appli bloquée."
+    },
+    "S04.1": {
+      "lot": "13a",
+      "resume": "Une limite atteinte PENDANT l'utilisation ne déclenche pas l'écran de pause tant que l'enfant ne change pas d'appli."
+    },
+    "S06.6": {
+      "lot": "13d",
+      "resume": "« Faire sonner » reste muet quand le téléphone est en silencieux."
+    },
+    "S06.8": {
+      "lot": "13d",
+      "resume": "Les commandes n'expirent pas : une commande ancienne s'exécute au rallumage du téléphone."
+    },
+    "S08.5": {
+      "lot": "13b",
+      "resume": "La recherche sécurisée rend Google et YouTube injoignables quand le filtre est actif."
+    },
+    "S13.1": {
+      "lot": "13d",
+      "api": [
+        35
+      ],
+      "resume": "Sous Android 15, la supervision ne repart pas seule après un redémarrage."
+    },
+    "S13.2": {
+      "lot": "13d",
+      "api": [
+        35
+      ],
+      "resume": "Sous Android 15, la collecte ne reprend pas seule après un redémarrage."
+    },
+    "S14.1": {
+      "lot": "13d",
+      "api": [
+        35
+      ],
+      "resume": "Sous Android 15, la limite de 6 heures des services de synchronisation n'est pas gérée."
+    },
+    "S14.2": {
+      "lot": "13d",
+      "api": [
+        35
+      ],
+      "resume": "Sous Android 15, la supervision s'arrête quand la limite de 6 heures est atteinte."
+    }
+  }
 }

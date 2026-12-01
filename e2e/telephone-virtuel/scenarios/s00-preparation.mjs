@@ -14,7 +14,7 @@ export default {
     "S00.2": "L'application enfant s'installe et s'ouvre sur l'écran d'appairage",
   },
 
-  async executer({ tel, base, reglages, verifier, etape }) {
+  async executer({ tel, base, reglages, verifier, etape, journal }) {
     await verifier("S00.1", async () => {
       const fichiers = readdirSync(migrations).filter((f) => f.endsWith(".sql"));
       const [{ present }] = await base.lignes("select to_regclass('supabase_migrations.schema_migrations') is not null as present");
@@ -29,6 +29,7 @@ export default {
     await verifier("S00.2", async () => {
       etape("installation du jeu fictif, du robot et de l'application enfant (variante d'essai)");
       await tel.installer(reglages.apkJeu);
+      await tel.installer(reglages.apkVideo);
       await tel.installer(reglages.apkRobot);
       await tel.installer(reglages.apkRobotTest);
       await tel.shell(`pm grant fr.controleparental.essais.jeufictif android.permission.POST_NOTIFICATIONS`, { tolere: true });
@@ -39,6 +40,8 @@ export default {
       const demande = await repondreDemandeNotifications(tel, true);
       await tel.attendreTexte("Associer cet appareil", { paquet: APPLI, delai: 30_000 });
       await tel.capture("ecran-appairage", "Première ouverture : l'écran d'appairage, qui annonce que rien n'est caché");
+      const bouton = (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.texte === "Associer");
+      journal(`      bouton « Associer » sans code saisi : ${bouton ? (bouton.actif ? "actif" : "grisé") : "absent"}`);
       const transparence = await tel.visible("Rien n'est caché", { paquet: APPLI });
       exiger(transparence, "L'écran d'appairage n'affiche pas la mention de transparence « Rien n'est caché ».");
       return `Écran « Associer cet appareil » affiché${demande ? ", après la question d'Android sur les notifications (acceptée)" : ""}.`;

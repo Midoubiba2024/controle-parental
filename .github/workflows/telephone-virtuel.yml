@@ -119,14 +119,23 @@ jobs:
           command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q postgresql-client; }
           psql "${DB_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}" -c "select count(*) as migrations_appliquees from supabase_migrations.schema_migrations"
 
+      # Le filtre web de l'appli interroge un résolveur public (Quad9, 9.9.9.9). S'il n'est
+      # pas joignable depuis cette machine, la variante d'essai utilise le résolveur de
+      # l'émulateur (10.0.2.3) : l'essai porte sur le filtre, pas sur Quad9.
+      - name: Choisir le résolveur DNS amont de l'essai
+        run: |
+          if [ -n "$(dig +time=3 +tries=2 +short @9.9.9.9 example.com 2>/dev/null)" ]; then AMONT=9.9.9.9; else AMONT=10.0.2.3; fi
+          echo "Résolveur amont : $AMONT"
+          echo "DNS_AMONT=$AMONT" >> "$GITHUB_ENV"
+
       # --- 2. Application enfant : APK livrés (témoins) puis variante d'essai ------------
       - name: Construire l'application enfant, le jeu fictif et le robot
         working-directory: apps/child-android
         run: |
           ./gradlew :app:assembleWithBgLocationDebug :app:assembleWithBgLocationRelease
           # La variante « e2e » pointe vers le Supabase local vu depuis l'émulateur (10.0.2.2).
-          ./gradlew :app:assembleWithBgLocationE2e :jeufictif:assembleDebug :robot:assembleDebug :robot:assembleDebugAndroidTest \
-            -PsupabaseUrl=http://10.0.2.2:54321 -PsupabaseAnonKey="$SUPABASE_ANON_KEY"
+          ./gradlew :app:assembleWithBgLocationE2e :jeufictif:assembleJeuDebug :jeufictif:assembleVideoDebug :robot:assembleDebug :robot:assembleDebugAndroidTest \
+            -PsupabaseUrl=http://10.0.2.2:54321 -PsupabaseAnonKey="$SUPABASE_ANON_KEY" -PdnsUpstream="$DNS_AMONT"
           find . -name '*.apk' -path '*outputs*' | sort
 
       # --- 3. Console parent construite pour le Supabase local ---------------------------
@@ -145,7 +154,8 @@ jobs:
         env:
           APK_APPLI: ${{ github.workspace }}/${{ env.ESSAI }}
           APK_LIVRES: ${{ github.workspace }}/${{ env.LIVRE_DEBUG }}:${{ github.workspace }}/${{ env.LIVRE_RELEASE }}
-          APK_JEU: ${{ github.workspace }}/apps/child-android/essais/jeufictif/build/outputs/apk/debug/jeufictif-debug.apk
+          APK_JEU: ${{ github.workspace }}/apps/child-android/essais/jeufictif/build/outputs/apk/jeu/debug/jeufictif-jeu-debug.apk
+          APK_VIDEO: ${{ github.workspace }}/apps/child-android/essais/jeufictif/build/outputs/apk/video/debug/jeufictif-video-debug.apk
           APK_ROBOT: ${{ github.workspace }}/apps/child-android/essais/robot/build/outputs/apk/debug/robot-debug.apk
           APK_ROBOT_TEST: ${{ github.workspace }}/apps/child-android/essais/robot/build/outputs/apk/androidTest/debug/robot-debug-androidTest.apk
           PW_CHROMIUM: /usr/bin/google-chrome

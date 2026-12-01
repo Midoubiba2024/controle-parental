@@ -40,6 +40,7 @@ const reglages = {
   baseUrl: env("SUPABASE_DB_URL", "postgresql://postgres:postgres@127.0.0.1:54322/postgres"),
   apkAppli: env("APK_APPLI", ""),
   apkJeu: env("APK_JEU", ""),
+  apkVideo: env("APK_VIDEO", ""),
   apkRobot: env("APK_ROBOT", ""),
   apkRobotTest: env("APK_ROBOT_TEST", ""),
   consoleDist: resolve(env("CONSOLE_DIST", join(depot, "apps/parent-web/dist"))),
@@ -52,8 +53,14 @@ const reglages = {
 };
 
 const defauts = JSON.parse(readFileSync(join(ici, "defauts-connus.json"), "utf8")).defauts;
+// Un défaut peut ne concerner que certaines versions d'Android (champ "api").
+const defautsPourCetAndroid = Object.fromEntries(Object.entries(defauts).filter(([, d]) => !d.api || d.api.map(String).includes(String(env("NIVEAU_API", "?")))));
 const seulement = env("SCENARIOS", "").split(",").map((s) => s.trim()).filter(Boolean);
-const scenarios = PARCOURS.filter((s) => !seulement.length || seulement.includes(s.id));
+// Le parcours est une suite d'étapes : un scénario, ou [scénario, "phase"] quand il se joue en plusieurs temps.
+const etapes = PARCOURS.map((e) => (Array.isArray(e) ? { scenario: e[0], phase: e[1] } : { scenario: e, phase: undefined }))
+  .filter((e) => !seulement.length || seulement.includes(e.scenario.id));
+const scenarios = [...new Set(etapes.map((e) => e.scenario))];
+const TOUS = [...new Set(PARCOURS.map((e) => (Array.isArray(e) ? e[0] : e)))].sort((a, b) => a.id.localeCompare(b.id));
 
 const tel = new Telephone({ dossier, journal });
 const base = new Base(reglages.baseUrl);
@@ -64,7 +71,7 @@ const contexte = {
   date: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
 };
 const toutesCaptures = () => [...tel.captures, ...(ctx.console?.captures ?? [])];
-const publier = () => ecrire(dossier, resultats, PARCOURS, contexte, toutesCaptures(), defauts);
+const publier = () => ecrire(dossier, resultats, TOUS, contexte, toutesCaptures(), defautsPourCetAndroid);
 
 /** Contexte partagé par les scénarios. `etat` porte la famille, l'enfant, l'appareil… */
 const ctx = {
@@ -91,6 +98,7 @@ const ctx = {
         statut = "echoue";
         detail = e.message;
         await tel.capture(`echec-${id}`, `Écran au moment de l'échec de ${id}`).catch(() => {});
+        await tel.lireEcran().then(() => journal(`      écran à l'échec de ${id} (premier plan : ${tel.dernierPremierPlan ?? "?"}) : ${tel.resumeEcran()}`)).catch(() => {});
         await tel.diagnostic(`echec-${id}`).catch(() => {});
       }
     }
@@ -115,31 +123,46 @@ async function principal() {
   journal(`Téléphone virtuel — ${contexte.android} — ${scenarios.map((s) => s.id).join(", ")}`);
   // Téléphone toujours allumé, sans écran de verrouillage ; écran réduit pour des captures légères.
   await tel.shell("svc power stayon true; locksettings set-disabled true; wm size 720x1600; wm density 280; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", { tolere: true });
-  const arreterJournal = enregistrerJournalSysteme();
-  try { await derouler(); } finally { arreterJournal(); }
+  // Horloge du téléphone : fuseau choisi pour qu'il soit le matin (loin de minuit), et
+  // 70 minutes de RETARD au départ. Les essais l'avancent ensuite (tâche horaire : +61 min,
+  // heure du coucher : +4 min) sans jamais dépasser l'heure réelle du serveur.
+  try {
+    await tel.reglerHorloge((await tel.secondes()) - 70 * 60);
+    journal(`Horloge du téléphone reculée de 70 minutes ; fuseau ${await tel.fuseauDuMatin()}.`);
+  } catch (e) { journal(`!! Horloge du téléphone non réglable : ${e.message}`); }
+  let arreterJournal = enregistrerJournalSysteme();
+  // Après un redémarrage du téléphone, l'enregistrement du journal système doit reprendre.
+  ctx.reprendreJournalSysteme = () => { arreterJournal(); arreterJournal = enregistrerJournalSysteme(); };
+  try { await derouler(); } finally { arreterJournal(); tel.arreterPosition(); }
 }
 
 async function derouler() {
-  for (const scenario of scenarios) {
+  const pannes = new Map();
+  for (const { scenario, phase } of etapes) {
     ctx.scenario = scenario;
     tel.scenarioCourant = scenario.id;
-    journal(`=== ${scenario.id} — ${scenario.titre}`);
-    let panne = null;
+    journal(`=== ${scenario.id} — ${scenario.titre}${phase ? ` (${phase})` : ""}`);
+    const debut = Date.now();
     try {
-      await scenario.executer(ctx);
+      await scenario.executer(ctx, phase);
     } catch (e) {
-      panne = e;
+      pannes.set(scenario.id, e);
       journal(`!! ${scenario.id} interrompu : ${e.stack || e.message}`);
       await tel.capture(`interruption-${scenario.id}`, `Écran à l'interruption de ${scenario.id}`).catch(() => {});
+      await tel.lireEcran().then(() => journal(`      écran à l'interruption : ${tel.resumeEcran()}`)).catch(() => {});
       await tel.diagnostic(`interruption-${scenario.id}`).catch(() => {});
     }
-    // Rien n'est passé sous silence : une vérification non atteinte est rapportée comme telle.
+    journal(`    (${scenario.id} : ${Math.round((Date.now() - debut) / 1000)} s)`);
+    publier();
+  }
+  // Rien n'est passé sous silence : une vérification non atteinte est rapportée comme telle.
+  for (const scenario of new Set(etapes.map((e) => e.scenario))) {
+    const panne = pannes.get(scenario.id);
     for (const [id, fonction] of Object.entries(scenario.fonctions)) {
       if (resultats.some((r) => r.id === id)) continue;
       resultats.push({ id, scenario: scenario.id, fonction, statut: "non_execute",
         detail: panne ? `Étape précédente en échec : ${panne.message}` : "Vérification non atteinte par le scénario." });
     }
-    publier();
   }
   await ctx.console?.fermer().catch(() => {});
   const v = publier();

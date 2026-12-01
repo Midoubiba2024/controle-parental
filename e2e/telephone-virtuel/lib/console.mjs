@@ -133,11 +133,11 @@ export class ConsoleParent {
   }
 
   /** « Retirer » l'appareil depuis la carte de l'enfant, avec la confirmation. */
-  async retirerAppareil(prenom) {
+  async retirerAppareil(prenom, nomAppareil) {
     await this.page.reload();
     await this.allerFamille();
     const carte = this.page.locator(".child-card").filter({ hasText: prenom }).first();
-    await carte.getByRole("button", { name: /^Retirer l’appareil/ }).first().click();
+    await carte.getByRole("button", { name: `Retirer l’appareil ${nomAppareil}`, exact: true }).first().click();
     await carte.getByRole("button", { name: "Retirer l’appareil", exact: true }).click();
     await this.page.waitForTimeout(1_500);
   }

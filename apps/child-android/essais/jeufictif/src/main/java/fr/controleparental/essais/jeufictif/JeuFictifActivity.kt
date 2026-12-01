@@ -16,7 +16,7 @@ import android.widget.TextView
  *    bloquent ou limitent pendant les essais.
  * 2. Si l'intention de lancement porte `titre` / `texte`, publie une notification
  *    avec ce contenu (essai de l'analyse de bien-être) :
- *      adb shell am start -n fr.controleparental.essais.jeufictif/.JeuFictifActivity \
+ *      adb shell am start -n <paquet>/fr.controleparental.essais.jeufictif.JeuFictifActivity \
  *          --es titre "Camille" --es texte "…" --ei numero 7
  *    `--ez annuler true --ei numero 7` retire la notification.
  */
@@ -26,7 +26,7 @@ class JeuFictifActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(
             TextView(this).apply {
-                text = ECRAN
+                text = "${applicationInfo.loadLabel(packageManager)} — partie en cours"
                 textSize = 28f
                 gravity = Gravity.CENTER
             },
@@ -61,7 +61,6 @@ class JeuFictifActivity : Activity() {
     }
 
     private companion object {
-        const val ECRAN = "Jeu fictif — partie en cours"
         const val CANAL = "messages_jeu_fictif"
     }
 }

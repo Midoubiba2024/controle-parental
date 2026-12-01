@@ -7,13 +7,13 @@
 
     <application
         android:allowBackup="false"
-        android:appCategory="game"
+        android:appCategory="${categorieAppli}"
         android:icon="@android:drawable/star_big_on"
-        android:label="Jeu fictif"
+        android:label="${nomAppli}"
         android:theme="@android:style/Theme.Material.Light"
         tools:ignore="HardcodedText,MissingApplicationIcon">
         <activity
-            android:name=".JeuFictifActivity"
+            android:name="fr.controleparental.essais.jeufictif.JeuFictifActivity"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>

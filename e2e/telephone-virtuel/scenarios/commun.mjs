@@ -1,6 +1,6 @@
 // Gestes communs à plusieurs scénarios.
 import { APPLI } from "../lib/telephone.mjs";
-import { dormir, jusqua } from "../lib/outils.mjs";
+import { dormir, jusqua, resteAbsent } from "../lib/outils.mjs";
 
 export const exiger = (condition, message) => { if (!condition) throw new Error(message); };
 
@@ -57,4 +57,45 @@ export async function supervisionLisibleDansLeVolet(tel, nomCapture, legende) {
   } finally {
     await tel.fermerVolet();
   }
+}
+
+// --- Règles et écran de pause -----------------------------------------------------
+
+/** L'enfant ferme puis rouvre l'appli de supervision : elle relit aussitôt les règles du parent. */
+export async function relireLesRegles(tel) {
+  await tel.relancerAppli();
+  await dormir(7_000);
+  await tel.accueil();
+}
+
+/** Ouvre le jeu (ou la vidéo) depuis l'accueil et attend l'écran de pause ; rend ses textes. */
+export async function ouvrirEtAttendrePause(tel, { video = false, delai = 25_000 } = {}) {
+  await tel.accueil();
+  await (video ? tel.lancerVideo() : tel.lancerJeu());
+  return jusqua(() => tel.ecranPause(), { delai, pas: 1_000, quoi: "l'écran de pause" });
+}
+
+/** Ouvre le jeu (ou la vidéo) et vérifie qu'AUCUN écran de pause n'apparaît pendant `duree`. */
+export async function ouvrirSansPause(tel, { video = false, duree = 12_000 } = {}) {
+  await tel.accueil();
+  await (video ? tel.lancerVideo() : tel.lancerJeu());
+  const tranquille = await resteAbsent(() => tel.ecranPause(), { duree, pas: 2_000 });
+  exiger(tranquille, `Un écran de pause s'est affiché alors que rien ne devait bloquer : ${tel.textesAffiches(APPLI).join(" | ")}`);
+  const titre = video ? "Vidéo fictive" : "Jeu fictif";
+  exiger(await tel.visible(`${titre} — partie en cours`), `L'appli « ${titre} » n'est pas à l'écran.`);
+}
+
+/** Envoie une commande du parent et attend que le téléphone en accuse réception. */
+export async function commander(ctx, cible, type, charge = {}, { delai = 50_000 } = {}) {
+  const [commande] = await ctx.etat.parent.commande(cible, type, charge);
+  await jusqua(async () => (await ctx.base.lignes(`select status from public.commands where id = '${commande.id}'`))[0]?.status === "acked",
+    { delai, pas: 2_000, quoi: `l'accusé de réception de la commande « ${type} »` });
+  return commande;
+}
+
+/** Si Android redemande « Autoriser les notifications ? », l'enfant répond non (essais de coupure). */
+export async function refuserSiDemande(tel) {
+  await dormir(1_500);
+  const [refuser] = await tel.chercher(null, { identifiant: "permission_deny_button" });
+  if (refuser) { await tel.toucherPoint(refuser.x, refuser.y); await dormir(800); }
 }

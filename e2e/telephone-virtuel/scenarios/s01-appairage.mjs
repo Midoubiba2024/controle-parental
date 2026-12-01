@@ -115,13 +115,27 @@ export default {
       }
       exiger(bloqueApres !== null, `Aucun blocage après ${essaisRates} essais ratés.`);
       await tel.capture("trop-d-essais", "Après plusieurs codes faux, l'appairage est bloqué un moment");
-      const bouton = (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.texte === "Associer");
-      exiger(bouton && !bouton.actif, "Le bouton « Associer » reste utilisable malgré le blocage.");
       const message = tel.textesAffiches(APPLI).find((t) => t.includes("Trop d'essais")) ?? "";
-      const [{ n }] = await base.lignes("select count(*)::int as n from app.pairing_attempts where not succeeded");
       exiger(bloqueApres <= 6, `Blocage trop tardif : au ${bloqueApres}ᵉ essai.`);
-      return `Après ${bloqueApres - 1} essais ratés, l'essai suivant est refusé (« ${message} »), bouton « Associer » grisé ; ${n} échec(s) enregistré(s) côté serveur.`;
+      // Le blocage doit être RÉEL : même le bon code est refusé tant qu'il dure.
+      const avantBonCode = await base.maintenant();
+      const bon = await parent.genererCode(etat.lea.familleId, etat.lea.enfantId);
+      const bouton = (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.texte === "Associer");
+      ctx.journal(`      bouton « Associer » pendant le blocage : ${bouton ? (bouton.actif ? "actif" : "grisé") : "absent"}`);
+      await saisirCode(tel, bon.code).catch(() => {});   // un bouton grisé fait échouer la saisie : c'est attendu
+      await dormir(8_000);
+      exiger(!(await tel.visible("Mes données", { paquet: APPLI })), "Pendant le blocage, un code valide a quand même relié l'appareil.");
+      const consomme = await base.compter("public.pairing_codes", `child_id = '${etat.lea.enfantId}' and consumed_at > '${avantBonCode}'`);
+      exiger(consomme === 0, "Pendant le blocage, un code valide a été consommé.");
+      const [{ n }] = await base.lignes("select count(*)::int as n from app.pairing_attempts where not succeeded");
+      return `Après ${bloqueApres - 1} essais ratés, l'essai suivant est refusé (« ${message} ») et même un code valide n'est plus accepté ; ${n} échec(s) enregistré(s) côté serveur.`;
     });
+
+    // ----- Avant l'appairage : l'enfant regarde une vidéo (rien ne devra en remonter) ------
+    etape("avant l'appairage, l'enfant regarde la « Vidéo fictive » pendant 25 secondes");
+    await tel.lancerVideo();
+    await dormir(25_000);
+    await tel.accueil();
 
     // ----- Appairage réussi -------------------------------------------------------
     let debutAppairage = null;
@@ -135,6 +149,8 @@ export default {
       await ctx.console.capture("code-final", "Console parent : le code que l'enfant va saisir", "S01");
       debutAppairage = await base.maintenant();
       etat.appairageLe = debutAppairage;
+      etat.dernierCodeLea = code.code;
+      etat.appairageTel = await tel.secondes();   // heure du TÉLÉPHONE à l'appairage
       await saisirCode(tel, code.code);
       await tel.attendreTexte("Mes données", { paquet: APPLI, delai: 40_000 });
       await tel.capture("mes-donnees", "Appairage réussi : l'écran « Mes données » explique à l'enfant ce qui est partagé");

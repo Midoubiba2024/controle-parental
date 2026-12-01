@@ -7,5 +7,9 @@
   e2e/telephone-virtuel/garde-fous-apk.mjs le vérifie à chaque exécution de la CI.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/reseau_essais" />
+    <!-- testOnly : installation réservée à adb (« install -t »), et l'essai peut retirer
+         l'administrateur de l'appareil après coup (dpm remove-active-admin). -->
+    <application
+        android:networkSecurityConfig="@xml/reseau_essais"
+        android:testOnly="true" />
 </manifest>
