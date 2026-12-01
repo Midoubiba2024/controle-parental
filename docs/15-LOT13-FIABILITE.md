@@ -313,6 +313,30 @@ sans réseau ou supervision arrêtée »).
   appairé ET propriétaire ; texte court ≤ 200 caractères, au tutoiement, nommant
   l'app). Les deux messages sont **effacés au désenrôlement**, avant tout retrait du
   statut (ensuite l'app ne pourrait plus les effacer).
+  - *Vérifié dans la documentation et le code d'Android 14 et 15 (AOSP)* : une appli
+    suspendue par le propriétaire de l'appareil est attribuée au système
+    (`PLATFORM_PACKAGE_NAME`) ; à son lancement, `ActivityStartInterceptor` ouvre le
+    dialogue d'assistance de l'administrateur (`ActionDisabledByAdminDialog`), dont le
+    **corps** est le message court s'il existe, sinon « For more info, contact your IT
+    admin ». Le même dialogue sert aux réglages verrouillés et à la désinstallation
+    bloquée. Message court : API 24, 200 caractères au plus (tronqué au-delà), `null`
+    l'efface ; message long : écran système des applis d'administration seulement
+    (20 000 caractères). Référence : `DevicePolicyManager#setShortSupportMessage`
+    (developer.android.com).
+  - **Limite** : le **titre** du dialogue (« Blocked by work policy », traduit selon la
+    langue du téléphone) ne peut pas être changé par une app propriétaire de
+    l'appareil ordinaire (`DevicePolicyResourcesManager.setStrings` exige une
+    permission réservée au gestionnaire désigné par le constructeur). Le dialogue n'a
+    pas de bouton « En savoir plus » vers l'app. C'est pourquoi le corps commence par
+    « C'est une règle de tes parents » : il corrige le titre.
+  - **Alternative possible, non faite** (à décider) : repérer l'ouverture de ce
+    dialogue par la statistique d'usage déjà lue pour l'appli au premier plan (activité
+    `ActionDisabledByAdminDialog` de Paramètres) et afficher notre propre explication
+    (nom de l'appli en pause, « demander plus de temps »). Plus riche, mais dépend du
+    nom d'une activité interne d'Android, susceptible de changer selon la version ou le
+    constructeur.
+  - Langue : la documentation demande de reposer le message au changement de langue ;
+    l'app n'existe qu'en français, et il est de toute façon reposé à chaque synchro.
 - **Retrait du mode Renforcé (statut de propriétaire de l'appareil)** — étape
   irréversible, déclenchée **seulement sur un signal autoritaire du serveur** :
   - à la révocation de l'appareil par le parent, ou à son effacement (RGPD), le

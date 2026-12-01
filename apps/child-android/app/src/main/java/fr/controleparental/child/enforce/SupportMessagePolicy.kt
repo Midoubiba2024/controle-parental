@@ -13,7 +13,10 @@ package fr.controleparental.child.enforce
  *
  * Ce message est UNIQUE pour tous les dialogues de ce type (applis en pause,
  * réglages verrouillés, désinstallation de l'app bloquée…) : son texte doit rester
- * vrai dans chacun (docs/15 §3).
+ * vrai dans chacun (docs/15 §3). Il remplace le CORPS du dialogue (vérifié dans
+ * AOSP 14 et 15) ; le TITRE (« Blocked by work policy ») ne peut pas être changé par
+ * une app propriétaire ordinaire : le texte commence donc par « C'est une règle de
+ * tes parents ».
  *
  * Logique pure (sans Android), testée en JVM.
  */
