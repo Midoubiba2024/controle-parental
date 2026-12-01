@@ -176,5 +176,7 @@ Package `fr.controleparental.child.filter` :
   sont pas interceptés (ils empruntent un autre chemin que la route /32 du résolveur
   virtuel) → **fail-open** (jamais de coupure). Durcissement tranche 2 : blocage des
   résolveurs DoH connus par domaine, désactivation du DNS privé en device owner.
-- **`dispatch-push`** : accélération push best-effort (infra-flaggée, L5) — non présente ;
-  **polling + cache** restent le socle.
+- **`dispatch-push`** : **retirée au LOT 14** (elle n'a jamais pu rien envoyer). Côté
+  enfant, **polling + cache** restent le seul chemin ; les notifications aux **parents**
+  passent désormais par la fonction `push-send` (Web Push), voir
+  [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md).

@@ -252,7 +252,7 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
 Aucun fournisseur n'est configuré : `app.push_config.email_enabled = false`, la console
 indique « pas disponible » et n'offre aucune case. Activation : secrets `EMAIL_PROVIDER=resend`,
 `EMAIL_API_KEY`, `EMAIL_FROM` (expéditeur vérifié), `CONSOLE_URL`, `EMERGENCY_NUMBER`
-(numéro d'urgence cité, défaut 112) sur la fonction, puis
+(numéro d'urgence cité ; 112 s'il est absent ou invalide) sur la fonction, puis
 `select app.push_configure('<adresse>', '<clé publique>', true);`. L'e-mail ne part que
 pour un SOS, vers un parent qui l'a demandé ; texte minimal, sans position ; au plus
 3 e-mails en 10 minutes par parent pour des SOS **encore ouverts** d'un même enfant
@@ -260,6 +260,14 @@ pour un SOS, vers un parent qui l'a demandé ; texte minimal, sans position ; au
 personne, et un SOS clos par erreur ne retient pas l'e-mail d'un vrai SOS). Si
 l'e-mail est le seul canal et qu'il est plafonné, l'alerte l'indique (« trop
 rapprochées »), jamais « aucun appareil ».
+
+**Avant activation (textes)** : les textes de l'e-mail ne sont **pas encore** dans le
+catalogue i18n du projet ([`13-I18N.md`](13-I18N.md)). Ils sont dans un catalogue minimal
+et provisoire, `EMAIL_CATALOG`, en tête de `supabase/functions/push-send/core.ts`
+(français seulement, vérifiés mot pour mot par `core.test.ts`). Avant d'activer
+l'e-mail, les faire passer au catalogue i18n et prévoir la langue du parent (elle n'est
+pas transmise à la fonction aujourd'hui). D'ici là, ne les modifier que dans
+`EMAIL_CATALOG`.
 
 **Avant activation (RGPD)** : le prénom de l'enfant et l'adresse e-mail du parent
 partent alors chez un **nouveau sous-traitant** (Resend). L'inscrire au registre des
@@ -330,7 +338,7 @@ réabonne à sa prochaine activation (l'ancienne clé invalide les abonnements e
   confidentialité, file et reprise, abonnement expiré ou repris par un autre compte,
   rétention, effacement), idempotence de `0040`–`0044`, contrat de signature, absence
   de `service_role` dans les fonctions.
-- `node --test supabase/functions/push-send/core.test.ts` : 25 tests (vecteur RFC 8291,
+- `node --test supabase/functions/push-send/core.test.ts` : 26 tests (vecteur RFC 8291,
   VAPID et cohérence de la paire, signature refusée, rejeu, abonnement expiré, liste
   fermée, codes repris ou définitifs, e-mail).
 - `npm run e2e:alerts` (console) : 35 contrôles avec le **service worker réel** — un push

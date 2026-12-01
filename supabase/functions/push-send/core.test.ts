@@ -6,8 +6,9 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
-  b64urlDecode, b64urlEncode, cachedVapidAuthorization, canonical, clearVapidCache, encryptPayload, endpointAllowed, handle,
-  outcomeForPushStatus, PAD_BLOCK, sign, vapidAuthorization, vapidPairIsConsistent, verifySignature,
+  b64urlDecode, b64urlEncode, cachedVapidAuthorization, canonical, clearVapidCache, DEFAULT_EMERGENCY_NUMBER, EMAIL_CATALOG,
+  emergencyNumber, encryptPayload, endpointAllowed, handle, outcomeForPushStatus, PAD_BLOCK, sign, sosEmail,
+  vapidAuthorization, vapidPairIsConsistent, verifySignature,
   type Env, type Fetch, type SignedRequest,
 } from "./core.ts";
 
@@ -345,6 +346,40 @@ test("e-mail : clé d'idempotence (une reprise n'envoie pas un 2e e-mail) et num
   assert.equal(h["Idempotency-Key"], "cp-11111111-2222-3333-4444-555555555555");
   assert.ok(calls[0].init?.signal, "délai maximal aussi pour l'e-mail");
   assert.match(JSON.parse(calls[0].init?.body as string).text, /appelez le 112\./);
+});
+
+test("e-mail : textes tirés du catalogue unique ; 112 si EMERGENCY_NUMBER est absent ou invalide", async () => {
+  // Texte exact : toute modification passe par EMAIL_CATALOG (et par ce test).
+  assert.deepEqual(sosEmail("Léa", "https://exemple.fr/console/", "112"), {
+    subject: "SOS de Léa",
+    text: "Léa a appuyé sur le bouton SOS.\n\n" +
+      "Ouvrez la console pour voir ce qui se passe : https://exemple.fr/console/\n\n" +
+      "En cas de danger immédiat, appelez le 112.",
+  });
+  assert.deepEqual(sosEmail("", "", "15"), {
+    subject: "SOS",
+    text: "Votre enfant a appuyé sur le bouton SOS.\n\nOuvrez la console pour voir ce qui se passe.\n\n" +
+      "En cas de danger immédiat, appelez le 15.",
+  });
+  // Un seul passage : un prénom qui ressemble à une variable n'est pas remplacé.
+  assert.equal(sosEmail("{url} $&", "https://exemple.fr/console/", "112").subject, "SOS de {url} $&");
+  for (const text of Object.values(EMAIL_CATALOG.fr)) assert.doesNotMatch(text, /latitude|longitude|position/i);
+
+  assert.equal(DEFAULT_EMERGENCY_NUMBER, "112");
+  for (const bad of [undefined, "", "1", "01 23 45", "112\nautre", "x".repeat(3), "1".repeat(16)]) {
+    assert.equal(emergencyNumber(bad), "112", String(bad));
+  }
+  assert.equal(emergencyNumber("15"), "15");
+  assert.equal(emergencyNumber("+3312345678"), "+3312345678");
+
+  // Branchement dans la fonction : numéro configuré valide, puis invalide.
+  const body = await signedBody({ channel: "email", endpoint: "", p256dh: "", auth: "", payload: JSON.stringify({ type: "sos", child_name: "Léa", to: "parent@exemple.fr" }) });
+  for (const [configured, cited] of [["15", "15"], ["appelez-nous", "112"]]) {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const e: Env = { ...(await env()), emailProvider: "resend", emailApiKey: "cle-de-test", emailFrom: "alertes@exemple.fr", emergencyNumber: configured };
+    await handle(post(body), e, pushService(200, calls), () => NOW);
+    assert.equal(JSON.parse(calls[0].init?.body as string).text, sosEmail("Léa", "", cited).text);
+  }
 });
 
 test("e-mail : 409 (requête idempotente encore en cours) → retry, pas un échec définitif", async () => {

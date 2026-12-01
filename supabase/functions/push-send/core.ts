@@ -15,6 +15,34 @@
 // Rien n'est journalisé du message, de l'abonnement ni des secrets.
 // =============================================================================
 
+// --- Textes (catalogue minimal) -------------------------------------------------
+/**
+ * Catalogue des textes de l'e-mail du SOS : le SEUL endroit du module où ils sont
+ * écrits (le code plus bas n'en contient aucun). Français seulement : la langue du
+ * parent n'est pas transmise à la fonction.
+ *
+ * PROVISOIRE : la fonction est déployée seule et ne lit pas le catalogue i18n du
+ * projet (docs/13-I18N.md). Avant d'activer l'e-mail, ces textes doivent passer au
+ * catalogue i18n (docs/17-ALERTES-PARENT.md §7) ; d'ici là, les modifier ICI.
+ *
+ * Variables : {name} prénom de l'enfant, {url} adresse de la console,
+ * {emergency} numéro d'urgence. Jamais de position ni de détail.
+ */
+export const EMAIL_CATALOG = {
+  fr: {
+    subject: "SOS de {name}",
+    subjectNoName: "SOS",
+    fallbackName: "Votre enfant",
+    pressed: "{name} a appuyé sur le bouton SOS.",
+    openConsole: "Ouvrez la console pour voir ce qui se passe : {url}",
+    openConsoleNoUrl: "Ouvrez la console pour voir ce qui se passe.",
+    callEmergency: "En cas de danger immédiat, appelez le {emergency}.",
+  },
+} as const;
+
+/** Numéro d'urgence cité quand EMERGENCY_NUMBER est absent ou invalide. */
+export const DEFAULT_EMERGENCY_NUMBER = "112";
+
 export interface Env {
   hmacSecret?: string;        // PUSH_HMAC_SECRET (= app.push_config.hmac_secret)
   vapidPublicKey?: string;    // VAPID_PUBLIC_KEY  (65 octets, base64url)
@@ -24,7 +52,7 @@ export interface Env {
   emailApiKey?: string;       // EMAIL_API_KEY
   emailFrom?: string;         // EMAIL_FROM        (expéditeur vérifié chez le fournisseur)
   consoleUrl?: string;        // CONSOLE_URL       (lien placé dans l'e-mail)
-  emergencyNumber?: string;   // EMERGENCY_NUMBER  (numéro d'urgence cité dans l'e-mail ; défaut 112)
+  emergencyNumber?: string;   // EMERGENCY_NUMBER  (numéro cité dans l'e-mail ; 112 s'il est absent ou invalide)
 }
 
 export type Outcome = "sent" | "gone" | "retry" | "rejected";
@@ -258,16 +286,35 @@ export function outcomeForPushStatus(status: number): Outcome {
 }
 
 // --- E-mail du SOS (option ; inactif tant qu'aucun fournisseur n'est configuré) -------
-// Texte volontairement minimal : ni position, ni détail. Seul fournisseur prévu :
-// Resend (API HTTP simple). Ajouter un fournisseur = une branche ici + ses secrets.
-// Le numéro d'urgence vient de la configuration (EMERGENCY_NUMBER), jamais en dur.
-export const EMAIL_TEXT = {
-  subject: (child: string) => (child ? `SOS de ${child}` : "SOS"),
-  body: (child: string, url: string, emergency: string) =>
-    `${child || "Votre enfant"} a appuyé sur le bouton SOS.\n\n` +
-    `Ouvrez la console pour voir ce qui se passe${url ? ` : ${url}` : "."}\n\n` +
-    `En cas de danger immédiat, appelez le ${emergency}.`,
-};
+// Texte volontairement minimal : ni position, ni détail ; textes dans EMAIL_CATALOG
+// (en tête du module). Seul fournisseur prévu : Resend (API HTTP simple). Ajouter
+// un fournisseur = une branche ici + ses secrets.
+
+/** Remplace {clé} par sa valeur, en un seul passage : une valeur n'est jamais relue. */
+function fill(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(vars, k) ? vars[k] : m));
+}
+
+/**
+ * Numéro cité dans l'e-mail : EMERGENCY_NUMBER s'il est valide (2 à 15 caractères,
+ * chiffres ou « + »), sinon 112 (DEFAULT_EMERGENCY_NUMBER) — y compris s'il est absent.
+ */
+export function emergencyNumber(configured: string | undefined): string {
+  return configured !== undefined && /^[0-9+]{2,15}$/.test(configured) ? configured : DEFAULT_EMERGENCY_NUMBER;
+}
+
+/** Objet et texte de l'e-mail du SOS, tirés du catalogue. */
+export function sosEmail(child: string, consoleUrl: string, emergency: string): { subject: string; text: string } {
+  const t = EMAIL_CATALOG.fr;
+  return {
+    subject: child ? fill(t.subject, { name: child }) : t.subjectNoName,
+    text: [
+      fill(t.pressed, { name: child || t.fallbackName }),
+      consoleUrl ? fill(t.openConsole, { url: consoleUrl }) : t.openConsoleNoUrl,
+      fill(t.callEmergency, { emergency }),
+    ].join("\n\n"),
+  };
+}
 
 async function sendEmail(env: Env, payload: Record<string, unknown>, doFetch: Fetch, idempotencyKey: string): Promise<{ outcome: Outcome; status: number | null; error?: string }> {
   if (env.emailProvider !== "resend" || !env.emailApiKey || !env.emailFrom) {
@@ -278,6 +325,7 @@ async function sendEmail(env: Env, payload: Record<string, unknown>, doFetch: Fe
     return { outcome: "rejected", status: null, error: "email_invalid" };
   }
   const child = typeof payload.child_name === "string" ? payload.child_name.replace(/[\r\n]/g, " ").slice(0, 80) : "";
+  const mail = sosEmail(child, env.consoleUrl ?? "", emergencyNumber(env.emergencyNumber));
   let res: Response;
   try {
     res = await doFetch("https://api.resend.com/emails", {
@@ -287,8 +335,8 @@ async function sendEmail(env: Env, payload: Record<string, unknown>, doFetch: Fe
       signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
       body: JSON.stringify({
         from: env.emailFrom, to: [to],
-        subject: EMAIL_TEXT.subject(child),
-        text: EMAIL_TEXT.body(child, env.consoleUrl ?? "", /^[0-9+]{2,15}$/.test(env.emergencyNumber ?? "") ? env.emergencyNumber! : "112"),
+        subject: mail.subject,
+        text: mail.text,
       }),
     });
   } catch {
