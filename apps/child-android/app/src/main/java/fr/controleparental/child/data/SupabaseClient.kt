@@ -25,8 +25,8 @@ import org.json.JSONObject
  */
 class SupabaseClient(
     private val store: SupervisionStore,
-    // Client HTTP : le client partagé par défaut ; LOT 14 : client à délai borné
-    // pour le suivi du SOS (LocationRepository).
+    // Client HTTP injectable : le client partagé par défaut ; LOT 13a : Http.syncClient
+    // pour la boucle réseau ; LOT 14 : client à délai borné pour le suivi du SOS.
     private val http: OkHttpClient = Http.client,
 ) {
 

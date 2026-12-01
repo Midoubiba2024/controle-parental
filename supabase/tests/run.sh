@@ -7,7 +7,9 @@
 #   3. TOUTES les migrations supabase/migrations/*.sql, dans l'ordre ;
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
 #      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
-#      LOT 13b : filter_status (04) et garde des demandes d'accès (05) ;
+#      LOT 13b : filter_status (04) et garde des demandes d'accès (05), puis
+#      LOT 13a : demandes de l'enfant et bonus (06), garde des demandes en
+#      attente (07) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -148,7 +150,15 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 "${PSQL[@]}" -d postgres -f "$HERE/05_browse_guard_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes d'accès (LOT 13b)"; exit 1; }
 
-# --- 4c quater) LOT 14 : idempotence des migrations 0040–0044, puis alertes / envoi / SOS ---
+# --- 4c quater) LOT 13a : demandes de validation et bonus (l'appareil ne s'accorde rien) --
+"${PSQL[@]}" -d postgres -f "$HERE/06_requests_validation_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests des demandes (LOT 13a)"; exit 1; }
+
+# --- 4c quinquies) LOT 13a K16 : une demande en attente ne peut pas être réécrite --
+"${PSQL[@]}" -d postgres -f "$HERE/07_requests_guard_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes (LOT 13a, K16)"; exit 1; }
+
+# --- 4c sexies) LOT 14 : idempotence des migrations 0040–0044, puis alertes / envoi / SOS ---
 for f in "$MIGRATIONS"/004[0-4]_*.sql; do
   "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
     echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }

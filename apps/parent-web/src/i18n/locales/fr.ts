@@ -411,8 +411,11 @@ const fr = {
         minutesPerDay: "minutes / jour",
         save: "Enregistrer",
         weekdayTitle: "Par jour de la semaine (remplace la limite quotidienne)",
-        graceTitle: "Délai de grâce « encore 1 min »",
-        graceToggle: "Autoriser une courte prolongation à l’atteinte d’un quota",
+        // {duration} = durée formatée.
+        exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — hors limite",
+        graceTitle: "Délai de grâce « encore quelques minutes »",
+        graceToggle: "Autoriser une courte prolongation quand une limite de temps est atteinte",
+        graceHint: "L’enfant reçoit une notification environ 5 minutes puis 1 minute avant d’atteindre une limite de temps, avec le temps qu’il lui reste vraiment, et avant un horaire, avec l’heure de début. Quand une limite est atteinte, il peut appuyer sur « Encore X minutes » pour cette application seulement (durée et nombre de fois par jour réglés ici). Jamais pour un horaire, le coucher, une pause ou une limite fixée à 0.",
         graceDuration: "Durée (min)",
         graceUsesPerDay: "Fois / jour",
       },
@@ -454,9 +457,7 @@ const fr = {
         systemLockTitle: "Verrouillage des réglages système",
         systemLockToggle: "Empêcher la modification de l’heure, des comptes et des options développeur",
         systemLockHint: "Effectif seulement en mode <b>Renforcé</b> (appareil dédié).",
-        ratingTitle: "Classification d’âge",
-        ratingNone: "Aucune restriction",
-        ratingHint: "niveau maximal autorisé",
+        blockNewAppsHint: "L’enfant peut demander votre accord depuis l’écran de pause (onglet Demandes). Une application validée reste soumise aux limites ; « Limiter », « Autoriser » ou « Toujours autoriser » la valident aussi.",
       },
 
       categoryRules: {
@@ -477,6 +478,10 @@ const fr = {
         emptyHint: "L’inventaire remonte depuis l’appareil enfant une fois la supervision active.",
         // {category} = catégorie de l'app, {duration} = durée d'utilisation formatée.
         categoryWithUsage: "{category} · {duration} aujourd’hui",
+        validate: "Valider",
+        // {app} = nom de l'application.
+        validateAria: "Valider la nouvelle application {app}",
+        validated: "Validée",
       },
 
       schedules: {
@@ -514,6 +519,16 @@ const fr = {
       // Ligne d'historique : <b>…</b> = prénom ; {kind} = type ; {detail} = résumé.
       historyLine: "<b>{child}</b>\u00A0· {kind}\u00A0· {detail}",
       emptyHistory: "Aucune décision pour l’instant.",
+      changedError: "Cette demande a changé entre-temps. Vérifiez-la avant de répondre.",
+      // L'accord n'a modifié aucune ligne en la remettant en attente.
+      reopenNotApplied: "La demande n’a pas pu être remise en attente.",
+      // Accord enregistré, mais l'effet a échoué ET la demande n'a pas pu être
+      // remise en attente. {error} = erreur traduite de l'effet (phrase complète).
+      approvalStuck: {
+        bonus: "La demande est marquée acceptée, mais le bonus n’a pas pu être créé et la demande n’a pas pu être remise en attente : aucune minute n’a été ajoutée. Pour en donner, utilisez « Octroyer un bonus ». Détail : {error}",
+        app: "La demande est marquée acceptée, mais l’application n’a pas pu être autorisée et la demande n’a pas pu être remise en attente : la règle « Autoriser » n’a pas été enregistrée. Pour l’autoriser, ajoutez cette règle dans « Règles d’accès ». Détail : {error}",
+        site: "La demande est marquée acceptée, mais le site n’a pas pu être autorisé et la demande n’a pas pu être remise en attente : il n’a pas été ajouté à la liste blanche. Pour l’autoriser, ajoutez-le à la liste blanche dans « Filtrage ». Détail : {error}",
+      },
 
       status: {
         pending: "En attente",
@@ -529,6 +544,7 @@ const fr = {
         extraTimeApp: "+{minutes} min sur {app}",
         reward: "+{minutes} min de récompense",
         unblockApp: "Débloquer {app}",
+        validateNewApp: "Valider la nouvelle application {app} (elle restera soumise aux limites)",
         unblockAnyApp: "Débloquer une app",
         browse: "Accès au site {domain}",
         browseUnknown: "Accès au site demandé",
@@ -536,7 +552,7 @@ const fr = {
 
       grantBonus: {
         title: "Octroyer un bonus",
-        hint: "Ajoute des minutes au quota du jour (récompense).",
+        hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
         submit: "Offrir",
       },
