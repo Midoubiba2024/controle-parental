@@ -196,6 +196,8 @@ export async function syncSubscription(vapidPublicKey: string | null): Promise<v
   const sub = await currentSubscription();
   if (!sub) return;
   const saved = await saveSubscription(sub, true);
+  // Retiré depuis un autre appareil : on désabonne CE navigateur. Abonnement d'un
+  // autre parent (navigateur partagé, « other_owner ») : on n'y touche pas.
   if (saved.error === "not_found") { await sub.unsubscribe().catch(() => false); return; }
   if (saved.error || !vapidPublicKey || subscriptionKey(sub) === vapidPublicKey) return;
   try {

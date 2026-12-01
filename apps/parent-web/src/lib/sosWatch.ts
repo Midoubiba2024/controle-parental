@@ -105,18 +105,19 @@ export function useSosSound(playing: boolean): { blocked: boolean; unlock: () =>
     // Le navigateur ne signale pas toujours le refus : on constate l'état peu après.
     const check = window.setTimeout(sync, 300);
     sync();
-    // Tant que l'alarme sonne, le premier geste sur la page débloque le son.
+    // Tant que l'alarme sonne, le premier geste sur la page débloque le son. Au
+    // toucher, l'activation n'a lieu qu'à la FIN du geste (pointerup / touchend /
+    // click, spécification HTML et WebKit) : on les écoute tous.
+    const GESTURES = ["pointerdown", "pointerup", "touchend", "click", "keydown"] as const;
     const onGesture = () => { if (ctx.state !== "running") void ctx.resume().catch(() => undefined); };
-    document.addEventListener("pointerdown", onGesture, true);
-    document.addEventListener("keydown", onGesture, true);
+    GESTURES.forEach((g) => document.addEventListener(g, onGesture, true));
     beep();
     const timer = window.setInterval(beep, 2500);
     return () => {
       ctx.removeEventListener("statechange", sync);
       window.clearTimeout(check);
       window.clearInterval(timer);
-      document.removeEventListener("pointerdown", onGesture, true);
-      document.removeEventListener("keydown", onGesture, true);
+      GESTURES.forEach((g) => document.removeEventListener(g, onGesture, true));
     };
   }, [playing, context, beep]);
 

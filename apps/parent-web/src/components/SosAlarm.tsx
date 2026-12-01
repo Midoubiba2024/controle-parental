@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Siren, Volume2, VolumeX } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
@@ -17,8 +18,10 @@ import { ic } from "./icons";
    faire croire à l'enfant qu'un parent l'a vu.
 
    Accessibilité : le bandeau est une région nommée, sans zone vivante (il se met
-   à jour chaque minute) ; une zone `role="alert"` séparée n'annonce QUE
-   l'arrivée d'un SOS ou un changement d'état.
+   à jour chaque minute) ; une zone `role="alert"` séparée, placée HORS du
+   contenu principal (qui devient inerte quand le tiroir est ouvert), n'annonce
+   QUE l'arrivée d'un SOS, un changement d'état ou la fin d'un SOS — vidée puis
+   remplie à chaque annonce, pour qu'un texte identique soit relu.
    ============================================================================= */
 
 export function SosAlarm({ userId, obscured, onOpen }: {
@@ -48,18 +51,34 @@ export function SosAlarm({ userId, obscured, onOpen }: {
   }, [open.length]);
 
   // Annonce aux lecteurs d'écran : seulement un SOS nouveau ou qui change d'état.
+  const names = useRef(new Map<string, string>());
   useEffect(() => {
     const seen = announced.current;
     const lines: string[] = [];
     for (const s of open) {
-      if (seen.get(s.id) !== s.status) {
-        seen.set(s.id, s.status);
-        lines.push(t("sosAlarm.title", { name: nameOf(s) }));
+      const name = nameOf(s);
+      names.current.set(s.id, name);
+      const before = seen.get(s.id);
+      if (before === s.status) continue;
+      seen.set(s.id, s.status);
+      if (before === undefined && s.status === "active") lines.push(t("sosAlarm.title", { name }));
+      else if (s.status === "acked") {
+        lines.push(t(s.acked_by === userId ? "sosAlarm.ackedAnnounce" : "sosAlarm.ackedByOtherAnnounce", { name }));
+      } else lines.push(t("sosAlarm.title", { name }));
+    }
+    for (const id of [...seen.keys()]) {
+      if (!open.some((s) => s.id === id)) {
+        seen.delete(id);
+        lines.push(t("sosAlarm.endedAnnounce", { name: names.current.get(id) ?? t("sosAlarm.unknownChild") }));
+        names.current.delete(id);
       }
     }
-    for (const id of [...seen.keys()]) if (!open.some((s) => s.id === id)) seen.delete(id);
-    if (lines.length > 0) setAnnounce(lines.join(". "));
-  }, [open]); // nameOf et t dérivent du même rendu
+    if (lines.length === 0) return;
+    // Vider puis remplir : un texte identique au précédent est quand même annoncé.
+    setAnnounce("");
+    const id = window.setTimeout(() => setAnnounce(lines.join(" ")), 60);
+    return () => window.clearTimeout(id);
+  }, [open]); // nameOf, t et userId dérivent du même rendu
 
   // « Vu » : au premier geste humain sur la page, bandeau affiché et non masqué.
   const unseen = open.filter((s) => !s.seen_at).map((s) => s.id).join(",");
@@ -79,10 +98,11 @@ export function SosAlarm({ userId, obscured, onOpen }: {
     };
   }, [unseen]);
 
-  if (open.length === 0) return <div className="visually-hidden" role="alert">{announce}</div>;
+  const live = createPortal(<div className="visually-hidden" role="alert">{announce}</div>, document.body);
+  if (open.length === 0) return live;
   return (
     <>
-      <div className="visually-hidden" role="alert">{announce}</div>
+      {live}
       <section className="sos-alarm" aria-label={t("sosAlarm.regionLabel")}>
         {open.map((s) => {
           const isMuted = muted.has(s.id);

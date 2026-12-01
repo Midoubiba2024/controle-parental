@@ -294,6 +294,9 @@ async function sendEmail(env: Env, payload: Record<string, unknown>, doFetch: Fe
   } catch {
     return { outcome: "retry", status: null, error: "network" };
   }
+  // 409 Resend « concurrent_idempotent_requests » : la requête d'origine est encore
+  // en cours (reprise après délai dépassé) — à reprendre, pas un refus définitif.
+  if (res.status === 409) return { outcome: "retry", status: res.status };
   return { outcome: outcomeForPushStatus(res.status === 404 ? 400 : res.status), status: res.status };
 }
 

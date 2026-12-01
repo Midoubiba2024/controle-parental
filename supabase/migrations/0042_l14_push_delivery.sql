@@ -566,7 +566,10 @@ begin
   select * into s from app.push_subscriptions x where x.endpoint = p_endpoint for update;
 
   if p_refresh_only then
-    if not found or s.user_id <> v_uid then return jsonb_build_object('error', 'not_found'); end if;
+    if not found then return jsonb_build_object('error', 'not_found'); end if;
+    -- Navigateur partagé : l'abonnement appartient à un autre parent — on n'y touche
+    -- pas (le client ne doit PAS le détruire) ; « Recevoir les alertes » le transfère.
+    if s.user_id <> v_uid then return jsonb_build_object('error', 'other_owner'); end if;
     update app.push_subscriptions
        set p256dh = p_p256dh, auth = p_auth, refreshed_at = now()
      where id = s.id;

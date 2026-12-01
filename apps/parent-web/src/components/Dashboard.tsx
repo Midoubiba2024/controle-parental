@@ -160,10 +160,16 @@ export function Dashboard({ session }: { session: Session }) {
   const alerts = useAlerts(familyId);
   const familiesRef = useRef<Family[]>([]);
   familiesRef.current = families;
+  const loadFamiliesRef = useRef(loadFamilies);
+  loadFamiliesRef.current = loadFamilies;
   const openTarget = useCallback((v: View, targetFamily: string | null, targetChild: string | null) => {
-    // Famille vérifiée (liste déjà chargée) ; sinon loadFamilies la vérifiera.
+    // Famille sélectionnée puis VÉRIFIÉE par loadFamilies (famille rejointe après le
+    // chargement : elle est rechargée ; famille inconnue ou quittée : la première).
     const known = familiesRef.current;
-    if (targetFamily && (known.length === 0 || known.some((f) => f.id === targetFamily))) setFamilyId(targetFamily);
+    if (targetFamily) {
+      setFamilyId(targetFamily);
+      if (known.length > 0 && !known.some((f) => f.id === targetFamily)) void loadFamiliesRef.current();
+    }
     if (targetChild) setChildId(targetChild);
     setView(v);
   }, []);

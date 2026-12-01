@@ -502,6 +502,7 @@ try {
     await banner.waitFor();
     assert.match(await banner.innerText(), /SOS de Léa/);
     assert.equal(await banner.getAttribute("aria-label"), "SOS en cours");
+    await page.locator('[role="alert"]', { hasText: "SOS de Léa" }).waitFor({ timeout: 3000 });
     assert.equal(await page.locator('[role="alert"]', { hasText: "SOS de Léa" }).count(), 1);
     ok("SOS ouvert → bandeau « SOS de Léa » sur une page sans rapport, annoncé une fois aux lecteurs d'écran");
     await page.waitForFunction(() => document.title.includes("SOS de Léa"), null, { timeout: 4000 });
@@ -536,7 +537,8 @@ try {
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await banner.waitFor({ state: "detached", timeout: 8000 });
     await page.waitForFunction(() => !document.title.includes("SOS"), null, { timeout: 4000 });
-    ok("SOS clos → bandeau retiré, titre de l'onglet restauré");
+    await page.locator('[role="alert"]', { hasText: "Le SOS de Léa est terminé." }).waitFor({ timeout: 3000 });
+    ok("SOS clos → bandeau retiré, titre de l'onglet restauré, fin annoncée aux lecteurs d'écran");
     assert.deepEqual(errors, []);
     await context.close();
   }

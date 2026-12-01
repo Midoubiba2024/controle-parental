@@ -346,3 +346,10 @@ test("e-mail : clé d'idempotence (une reprise n'envoie pas un 2e e-mail) et num
   assert.ok(calls[0].init?.signal, "délai maximal aussi pour l'e-mail");
   assert.match(JSON.parse(calls[0].init?.body as string).text, /appelez le 112\./);
 });
+
+test("e-mail : 409 (requête idempotente encore en cours) → retry, pas un échec définitif", async () => {
+  const e: Env = { ...(await env()), emailProvider: "resend", emailApiKey: "cle-de-test", emailFrom: "alertes@exemple.fr" };
+  const body = await signedBody({ channel: "email", endpoint: "", p256dh: "", auth: "", payload: JSON.stringify({ type: "sos", child_name: "Léa", to: "parent@exemple.fr" }) });
+  const res = await handle(post(body), e, pushService(409), () => NOW);
+  assert.deepEqual(await res.json(), { outcome: "retry", push_status: 409 });
+});

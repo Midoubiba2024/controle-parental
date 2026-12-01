@@ -1350,6 +1350,10 @@ const fr = {
     triggered: "Déclenché {ago}.",
     acked: "Vous avez répondu « Aide en route ».",
     ackedByOther: "Un autre parent a répondu « Aide en route ».",
+    // Annonces aux lecteurs d'écran (changement d'état d'un SOS).
+    ackedAnnounce: "SOS de {name} : vous avez répondu « Aide en route ».",
+    ackedByOtherAnnounce: "SOS de {name} : un autre parent a répondu « Aide en route ».",
+    endedAnnounce: "Le SOS de {name} est terminé.",
     regionLabel: "SOS en cours",
     open: "Voir le SOS",
     mute: "Couper le son",

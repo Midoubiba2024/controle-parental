@@ -586,6 +586,11 @@ select t.ok((public.push_subscribe(:'EP4', :'K1', :'K2', 'Tablette', true) ->> '
             'E3 son rafraîchissement automatique ne le réabonne pas');
 select t.ok((public.push_subscribe(:'EP1', :'K1', :'K2', null, true) ->> 'id') = :'s1', 'E3 rafraîchissement d''un abonnement existant : accepté');
 reset role;
+select t.act(:'PA2', false); set role authenticated;
+select public.push_subscribe(:'EP1', :'K1', :'K2', null, true) ->> 'error' as refresh_other \gset
+reset role;
+select t.ok(:'refresh_other' = 'other_owner' and (select user_id = :'PA' from app.push_subscriptions where id = :'s1'),
+            'E3 navigateur partagé : le rafraîchissement par l''autre parent ne touche pas l''abonnement (erreur distincte)');
 
 -- E4 : destinataire revérifié à l'envoi (co-parent retiré de la famille entre-temps).
 update app.push_config set push_enabled = false;
