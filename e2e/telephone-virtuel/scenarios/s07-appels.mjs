@@ -24,9 +24,11 @@ export default {
 
     try {
       let composeurOuvert = false;
+      let appui = Date.now();
       await verifier("S07.1", async () => {
         await ouvrirEtAttendrePause(tel);
         await tel.toucher(M("block_emergency_call"), { paquet: APPLI, delai: 5_000 });
+        appui = Date.now();
         const devant = await jusqua(async () => { const p = await tel.premierPlan(); return estComposeur(p) ? p : null; }, { delai: 15_000, quoi: "l'ouverture du composeur téléphonique" });
         composeurOuvert = true;
         const numero = await jusqua(async () => (await tel.lireEcran()).find((e) => estComposeur(e.paquet) && e.texte.replace(/\D/g, "") === "112"),
@@ -39,10 +41,14 @@ export default {
 
       await verifier("S07.2", async () => {
         exiger(composeurOuvert, "Le composeur ne s'est pas ouvert.");
-        const libre = await resteAbsent(() => tel.ecranPause(), { duree: 12_000, pas: 2_000 });
+        // Au moins 25 s depuis l'appui : au-delà de toute retenue temporaire de l'écran de pause.
+        const duree = Math.max(12_000, appui + 25_000 - Date.now());
+        const libre = await resteAbsent(async () => (await tel.ecranPause()) || (await tel.fenetrePausePosee()), { duree, pas: 2_000 });
         exiger(libre, "L'écran de pause est venu recouvrir le composeur d'urgence.");
-        exiger(estComposeur(await tel.premierPlan()), "Le composeur n'est plus au premier plan.");
-        return "Douze secondes d'observation : le composeur reste entièrement utilisable pendant la pause.";
+        const devant = await tel.premierPlan();
+        exiger(estComposeur(devant), "Le composeur n'est plus au premier plan.");
+        await tel.shell(`am force-stop ${devant}`, { tolere: true });   // on ne laisse pas « 112 » saisi
+        return `${Math.round((Date.now() - appui) / 1000)} s après l'appui : le composeur reste entièrement utilisable pendant la pause (puis refermé, sans appel).`;
       });
       await tel.accueil();
 

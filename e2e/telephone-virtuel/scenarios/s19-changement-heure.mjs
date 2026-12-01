@@ -22,6 +22,7 @@ export default {
     await verifier("S19.1", async () => {
       const hugo = etat.hugo;
       if (!hugo?.appareilId || !etat.appairageHugoTel) throw new NonVerifiable("Le téléphone n'a pas été relié au profil de Hugo (S15) : pas d'appairage récent à éprouver.");
+      if (etat.resteProprietaire) throw new NonVerifiable("Le mode Renforcé n'a pas pu être retiré après S18 : l'appli ne peut plus être relancée proprement.");
       const tempsJeu = async () => Number((await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${hugo.appareilId}' and package_name = '${JEU}'`))[0].ms);
 
       etape("comportement normal d'Android rétabli (correction de l'historique au changement d'heure), redémarrage");

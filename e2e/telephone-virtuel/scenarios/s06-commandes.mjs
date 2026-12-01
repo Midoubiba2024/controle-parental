@@ -1,6 +1,6 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir, resteAbsent, NonVerifiable } from "../lib/outils.mjs";
-import { exiger, commander, ouvrirEtAttendrePause, ouvrirSansPause } from "./commun.mjs";
+import { exiger, commander, etatCommande, STATUTS_FINAUX, ouvrirEtAttendrePause, ouvrirSansPause } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 const ADMIN = `${APPLI}/.service.AdminReceiver`;
@@ -55,9 +55,11 @@ export default {
         }, { delai: 20_000, quoi: "l'extinction de l'écran" });
         return `Avec le droit d'administrateur (accordé comme dans Réglages → Sécurité) : écran verrouillé (${etatEcran}).`;
       } finally {
-        await tel.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", { tolere: true });
+        await tel.reveiller();
         await dormir(1_500);
         await tel.shell(`dpm remove-active-admin ${ADMIN}`, { tolere: true });
+        const encore = /fr\.controleparental\.child/.test(await tel.shell("dumpsys device_policy | grep -i -A2 'Active admin'", { tolere: true }));
+        if (encore) ctx.journal("      !! l'administrateur de l'appareil n'a pas pu être retiré après S06.4");
         await commander(ctx, cible, "resume").catch(() => {});
       }
     });
@@ -67,16 +69,18 @@ export default {
       await tel.shell("cmd notification set_dnd off", { tolere: true });
       const modeObtenu = await tel.silencieux();
       const avant = await tel.sonnerie();
+      etat.modeSonnerie = avant.mode;
       if (modeObtenu !== "SILENT") ctx.journal(`      silencieux impossible à obtenir (mode : ${modeObtenu}) ; extrait : ${(await tel.shell("dumpsys audio | grep -i -A2 'ringer mode'", { tolere: true })).replace(/\s+/g, " ").slice(0, 300)}`);
       const [commande] = await etat.parent.commande(cible, "ring");
       // On écoute pendant que la commande arrive : la sonnerie peut être brève.
       await jusqua(async () => {
         const s = await tel.sonnerie();
         if (s.lecteurs.length) sonnerie = s;
-        return (await base.lignes(`select status from public.commands where id = '${commande.id}'`))[0]?.status === "acked";
-      }, { delai: 50_000, pas: 1_000, quoi: "l'accusé de réception de « faire sonner »" });
+        return STATUTS_FINAUX.includes((await etatCommande(base, commande.id)).statut);
+      }, { delai: 50_000, pas: 1_000, quoi: "le compte rendu de « faire sonner »" });
+      const fin = await etatCommande(base, commande.id);
+      exiger(fin.statut === "acked", `Commande « faire sonner » : ${fin.statut}${fin.resultat ? ` (${fin.resultat})` : ""}.`);
       for (let i = 0; i < 6 && !sonnerie; i++) { const s = await tel.sonnerie(); if (s.lecteurs.length) sonnerie = s; else await dormir(700); }
-      etat.modeSonnerie = avant.mode;
       return `Commande reçue et acquittée par le téléphone (mode de sonnerie au moment de l'essai : ${avant.mode}).`;
     });
 
@@ -87,7 +91,15 @@ export default {
         exiger(sonnerie.alarme, `Un son est lancé, mais sur un canal coupé par le mode silencieux : ${sonnerie.lecteurs[0]?.trim().slice(0, 160)}`);
         return "Un son d'alarme est joué malgré le mode silencieux. (Le volume réel reste à vérifier à l'oreille sur le vrai téléphone.)";
       } finally {
-        await tel.shell("cmd audio set-ringer-mode NORMAL", { tolere: true });
+        // L'enfant arrête la sonnerie s'il le peut (LOT 13d), puis le téléphone revient en mode normal.
+        if (existe("ring_stop_action")) {
+          await tel.ouvrirVolet();
+          const arreter = (await tel.chercher(T("ring_stop_action")))[0];
+          if (arreter) await tel.toucherPoint(arreter.x, arreter.y);
+          await tel.fermerVolet();
+        }
+        await tel.shell("cmd notification set_dnd off; cmd audio set-ringer-mode NORMAL", { tolere: true });
+        for (let i = 0; i < 16 && (await tel.sonnerie()).mode !== "NORMAL"; i++) await tel.shell("cmd media_session volume --stream 2 --adj raise", { tolere: true });
       }
     });
 
@@ -102,18 +114,29 @@ export default {
     });
 
     await verifier("S06.8", async () => {
-      // Commande « pause » créée il y a 3 heures et périmée depuis 1 heure (le téléphone était éteint).
-      await base.executer(`insert into public.commands (family_id, child_id, device_id, type, payload, status, created_at, expires_at)
-        values ('${cible.familleId}', '${cible.enfantId}', '${cible.appareilId}', 'pause', '{}', 'pending', now() - interval '3 hours', now() - interval '1 hour')`);
-      const lire = async () => (await base.lignes(`select id, status from public.commands where device_id = '${cible.appareilId}' and type = 'pause' and created_at < now() - interval '2 hours' order by created_at desc limit 1`))[0];
+      // Commande « pause » créée il y a 3 heures et périmée depuis 1 heure (le téléphone était
+      // éteint). Insertion puis mise à jour dans la même transaction : avec le LOT 13d, un
+      // déclencheur fixe l'échéance à l'insertion.
+      await base.executer(`begin;
+        insert into public.commands (family_id, child_id, device_id, type, payload, created_at)
+          values ('${cible.familleId}', '${cible.enfantId}', '${cible.appareilId}', 'pause', '{}', now() - interval '3 hours');
+        update public.commands set expires_at = now() - interval '1 hour', status = 'pending'
+          where device_id = '${cible.appareilId}' and type = 'pause' and created_at < now() - interval '2 hours';
+        commit;`);
+      const lire = async () => (await base.lignes(`select id, status::text as statut, expires_at < now() as echue from public.commands where device_id = '${cible.appareilId}' and type = 'pause' and created_at < now() - interval '2 hours' order by created_at desc limit 1`))[0];
       try {
-        const ignoree = await resteAbsent(async () => (await lire()).status === "acked", { duree: 30_000, pas: 3_000 });
-        if (!ignoree) {
+        exiger((await lire())?.echue, "La commande n'est pas périmée en base : essai non probant.");
+        // Une commande « reprise » toute neuve : quand elle est exécutée, le téléphone a forcément relevé ses commandes.
+        await commander(ctx, cible, "resume");
+        await dormir(4_000);
+        const finale = await lire();
+        if (finale.statut === "acked") {
           const bloque = await tel.accueil().then(() => tel.lancerJeu()).then(() => jusqua(() => tel.ecranPause(), { delai: 12_000 })).then(() => true).catch(() => false);
           throw new Error(`La commande « pause » périmée depuis une heure a été exécutée${bloque ? " : le jeu est mis en pause" : ""}.`);
         }
+        exiger(finale.statut === "expired", `Commande périmée dans l'état « ${finale.statut} » : ni exécutée, ni marquée expirée.`);
         await ouvrirSansPause(tel, { duree: 8_000 });
-        return `Commande périmée ignorée (état final : ${(await lire()).status}).`;
+        return "Commande périmée relevée par le téléphone, non exécutée et marquée « expirée » (le parent le voit).";
       } finally {
         await base.executer(`delete from public.commands where device_id = '${cible.appareilId}' and created_at < now() - interval '2 hours'`);
         await commander(ctx, cible, "resume").catch(() => {});

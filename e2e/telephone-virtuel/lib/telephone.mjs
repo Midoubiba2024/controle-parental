@@ -208,8 +208,29 @@ export class Telephone {
     await dormir(1_500);
   }
   async arreterAppli() { await this.shell(`am force-stop ${APPLI}`); await dormir(800); }
-  /** L'enfant ferme puis rouvre l'appli : la supervision relit aussitôt les règles et relance la collecte. */
-  async relancerAppli() { await this.arreterAppli(); await this.lancerAppli(); }
+  async pidAppli() { return (await this.shell(`pidof ${APPLI}`, { tolere: true })).trim(); }
+
+  /**
+   * L'enfant ferme puis rouvre l'appli : la supervision relit aussitôt les règles et relance
+   * la collecte. Android IGNORE l'arrêt forcé d'une appli « propriétaire de l'appareil »
+   * (mode Renforcé) : on vérifie que le processus a vraiment changé, sinon on le termine
+   * avec les droits d'administration de l'émulateur. Rend vrai si l'appli a redémarré.
+   */
+  async relancerAppli() {
+    const avant = await this.pidAppli();
+    await this.arreterAppli();
+    if (avant && (await this.pidAppli()) === avant) {
+      await this.shell(`su 0 kill -9 ${avant}`, { tolere: true });
+      await dormir(1_500);
+    }
+    await this.lancerAppli();
+    const apres = await this.pidAppli();
+    if (avant && apres === avant) {
+      const trace = (await this.shell("logcat -d | grep -m1 -i 'force stop protected'", { tolere: true })).trim();
+      throw new Error(`L'appli n'a pas redémarré (processus ${avant} inchangé) : règles non relues, essai non probant.${trace ? ` Android : ${trace.slice(-160)}` : ""}`);
+    }
+    return true;
+  }
   async effacerDonneesAppli() { await this.shell(`pm clear ${APPLI}`); await dormir(1_000); }
 
   async premierPlan() {

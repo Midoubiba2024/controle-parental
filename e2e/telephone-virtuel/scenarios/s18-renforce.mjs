@@ -13,7 +13,8 @@ export default {
     "S18.3": "Règle retirée : l'appli redevient utilisable",
   },
 
-  async executer({ tel, verifier, etat }) {
+  async executer(ctx) {
+    const { tel, verifier, etat } = ctx;
     const cible = { ...(etat.hugo ?? etat.lea), paquet: JEU };
     const parent = etat.parent;
     const suspendu = async () => /suspended=true/.test(await tel.shell(`dumpsys package ${JEU} | grep -m1 'suspended='`, { tolere: true }));
@@ -48,7 +49,8 @@ export default {
         const ecran = await tel.lireEcran();
         await tel.capture("renforce-suspendu", "Mode Renforcé : Android refuse d'ouvrir le jeu bloqué et dit pourquoi");
         exiger(!ecran.some((e) => e.paquet === JEU), "Le jeu suspendu s'est quand même ouvert.");
-        const explication = ecran.filter((e) => e.texte && e.paquet !== APPLI).map((e) => e.texte).find((t) => /Jeu fictif|Supervision familiale|available|disponible/i.test(t));
+        // La boîte « appli indisponible » d'Android appartient au paquet « android ».
+        const explication = ecran.filter((e) => e.texte && e.paquet === "android").map((e) => e.texte).find((t) => /disponible|available|admin|suspend|pause/i.test(t));
         exiger(explication, `Aucune explication visible pour l'enfant : ${tel.resumeEcran(20)}`);
         await tel.retour();
         return `Jeu suspendu par Android ; message affiché à l'enfant : « ${explication.replace(/\s+/g, " ").slice(0, 140)} »`;
@@ -64,7 +66,15 @@ export default {
       });
     } finally {
       await parent.retirerRegleAppli(cible).catch(() => {});
-      if (proprietaire) await tel.shell(`dpm remove-active-admin ${ADMIN}`, { tolere: true });
+      if (proprietaire) {
+        // D'abord lever la suspension (l'appli relit les règles), PUIS retirer le mode Renforcé.
+        await relireLesRegles(tel).catch(() => {});
+        await jusqua(async () => !(await suspendu()), { delai: 30_000 }).catch(() => {});
+        await tel.shell(`dpm remove-active-admin ${ADMIN}`, { tolere: true });
+        const reste = (await tel.shell("dpm list-owners", { tolere: true })).trim();
+        etat.resteProprietaire = /fr\.controleparental\.child/.test(reste);
+        if (etat.resteProprietaire || (await suspendu())) ctx.journal(`      !! fin de S18 : propriétaire « ${reste.replace(/\s+/g, " ")} », jeu suspendu : ${await suspendu()}`);
+      }
     }
   },
 };
