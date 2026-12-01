@@ -244,11 +244,13 @@ export function isAlwaysAllowed(pkg: string, category: string | null, appRules: 
     && appRules.some((r) => r.target_type === "category" && r.target_value === category && r.action === "always_allow");
 }
 
-// Miroir de SystemExemptions.kt côté Android — à garder synchronisé.
-// Fonctions du téléphone (notre appli, interface système, installateur,
-// autorisations, appels, aide d'urgence) : le téléphone ne compte jamais leur
-// temps dans la limite du jour, quelle que soit la règle. Les Réglages
-// (com.android.settings) n'en font PAS partie : ils sont comptés.
+// Approximation : la jauge reprend les exclusions FIXES de SystemExemptions.kt
+// (téléphonie, aide d'urgence, interface système) + notre appli ; le téléphone
+// exclut en plus des paquets résolus sur l'appareil (composeur par défaut et du
+// système, lanceur par défaut et lanceurs du système, gestionnaires d'urgence du
+// système). Côté exclusions, la jauge peut donc compter un peu plus que le
+// téléphone, jamais moins. Les Réglages (com.android.settings) ne sont exclus
+// nulle part : ils sont comptés. Écart vérifié en CI : scripts/check-exemptions.mjs.
 export const NOT_COUNTED_SYSTEM_PACKAGES: readonly string[] = [
   "fr.controleparental.child",
   "android",
@@ -330,11 +332,27 @@ export async function decidePendingRequest(
 /**
  * L'effet d'un accord n'a pas pu être créé : la demande repasse en attente (comme
  * avant, quand l'effet était créé d'abord), pour que le parent puisse réessayer.
+ * Erreur aussi si aucune ligne n'a été remise en attente : la demande reste alors
+ * « acceptée » sans effet, l'appelant doit le dire (approvalStuckMessage).
  */
-export async function reopenApprovedRequest(id: string): Promise<void> {
-  await supabase.from("requests")
+export async function reopenApprovedRequest(id: string): Promise<{ error: string | null }> {
+  const { data, error } = await supabase.from("requests")
     .update({ status: "pending", decided_by: null, decided_at: null, parent_note: null })
-    .eq("id", id).eq("status", "approved");
+    .eq("id", id).eq("status", "approved")
+    .select("id");
+  if (error) return { error: errorMessage(error) };
+  if ((data ?? []).length === 0) return { error: t("views.requests.reopenNotApplied") };
+  return { error: null };
+}
+
+/**
+ * Accord enregistré, mais ni l'effet ({effectError}) ni la remise en attente
+ * n'ont abouti : message honnête selon l'effet manquant (bonus, règle, site).
+ */
+export function approvalStuckMessage(req: Pick<AccessRequest, "kind">, effectError: string): string {
+  if (req.kind === "browse") return t("views.requests.approvalStuck.site", { error: effectError });
+  if (req.kind === "unblock_app") return t("views.requests.approvalStuck.app", { error: effectError });
+  return t("views.requests.approvalStuck.bonus", { error: effectError });
 }
 
 export function isVacationActive(policy: AccessPolicy | null): boolean {

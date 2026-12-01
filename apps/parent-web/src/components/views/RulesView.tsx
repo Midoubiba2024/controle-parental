@@ -42,9 +42,13 @@ export function RulesView({ familyId, child, obs }: {
     for (const a of byApp(obs.usage, today, today)) m.set(a.packageName, a.ms);
     return m;
   }, [obs.usage, today]);
-  // Temps qui COMPTE dans la limite du jour : comme sur le téléphone, les
-  // applications « toujours autorisées » et les fonctions du téléphone (appels,
-  // système : NOT_COUNTED_SYSTEM_PACKAGES) n'en consomment pas (LOT 13a).
+  // Temps qui COMPTE dans la limite du jour (LOT 13a) : les applications
+  // « toujours autorisées » et les fonctions du téléphone (appels, système :
+  // NOT_COUNTED_SYSTEM_PACKAGES) n'en consomment pas. Approximation : la jauge
+  // reprend les exclusions FIXES de SystemExemptions.kt (téléphonie, aide
+  // d'urgence, interface système) ; le téléphone exclut en plus le composeur et
+  // le lanceur par défaut (et d'autres paquets système), résolus sur l'appareil.
+  // La jauge peut donc compter un peu plus que le téléphone, jamais moins.
   const { usageTodayTotal, usageTodayExempt } = useMemo(() => {
     let counted = 0, exempt = 0;
     for (const a of byApp(obs.usage, today, today)) {

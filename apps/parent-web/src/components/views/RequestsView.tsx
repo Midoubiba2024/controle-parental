@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { REQUEST_KIND_LABEL, decidePendingRequest, isNewAppRequest, reopenApprovedRequest } from "../../lib/rules";
+import {
+  REQUEST_KIND_LABEL, approvalStuckMessage, decidePendingRequest, isNewAppRequest, reopenApprovedRequest,
+} from "../../lib/rules";
 import { appLabelOf, dayKey, fmtDateTime } from "../../lib/format";
 import { errorMessage, t, Trans, useI18n } from "../../i18n";
 import { Check, Gift, Hand, X } from "lucide-react";
@@ -104,9 +106,12 @@ export function RequestsView({ familyId, children, onChanged }: {
     if (!res.decided) { setErr(t("views.requests.changedError")); setBusy(false); void refresh(); return; }
     // 2) Ensuite seulement : l'effet de l'accord (bonus, règle, domaine).
     const effectErr = approve ? await applyApproval(req) : null;
-    if (effectErr) await reopenApprovedRequest(req.id);
+    // Effet en échec : la demande repasse en attente. Si même cela échoue, elle
+    // reste « acceptée » sans effet → on le dit (et elle quitte la file d'attente).
+    const reopen = effectErr ? await reopenApprovedRequest(req.id) : null;
     setBusy(false);
-    if (effectErr) { setErr(effectErr); void refresh(); }
+    if (effectErr && reopen?.error) { setErr(approvalStuckMessage(req, effectErr)); void refresh(); onChanged?.(); }
+    else if (effectErr) { setErr(effectErr); void refresh(); }
     else { void refresh(); onChanged?.(); }
   }
 

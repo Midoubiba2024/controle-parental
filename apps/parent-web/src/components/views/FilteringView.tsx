@@ -4,7 +4,7 @@ import {
   DOMAIN_ACTION_LABEL, FILTER_CATEGORIES, FILTER_PRESETS, YOUTUBE_MODE_LABEL,
   categoryLabel, filterCategoryColor, normalizeDomain, toPolicyUpsert, useFilter,
 } from "../../lib/filter";
-import { decidePendingRequest, reopenApprovedRequest } from "../../lib/rules";
+import { approvalStuckMessage, decidePendingRequest, reopenApprovedRequest } from "../../lib/rules";
 import { fmtAgo, fmtAt, fmtDateTime } from "../../lib/format";
 import type { CSSProperties } from "react";
 import { Ban, CircleCheck, FolderOpen, Hand, Plus, ShieldCheck, ShieldOff, TriangleAlert, X } from "lucide-react";
@@ -280,7 +280,14 @@ function AskToBrowseCard({ f, familyId, busy, run }: {
       const { error: rErr } = await supabase.from("filter_rules").upsert(
         { family_id: familyId, child_id: req.child_id, domain, action: "allow", note: "ask_to_browse" },
         { onConflict: "child_id,domain" });
-      if (rErr) { await reopenApprovedRequest(req.id); return { error: errorMessage(rErr) }; }
+      if (rErr) {
+        const effectError = errorMessage(rErr);
+        // Le site n'a pas été autorisé : la demande repasse en attente. Si même
+        // cela échoue, elle reste « acceptée » sans effet → on le dit et on recharge.
+        const reopen = await reopenApprovedRequest(req.id);
+        if (reopen.error) { f.reload(); return { error: approvalStuckMessage(req, effectError) }; }
+        return { error: effectError };
+      }
     }
     return { error: null };
   }
