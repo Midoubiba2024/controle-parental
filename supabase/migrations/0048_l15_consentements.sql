@@ -253,6 +253,12 @@ returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
+  -- Sans date de naissance, l'arrêt automatique à 18 ans ne peut pas avoir lieu :
+  -- pas de nouvel appareil tant qu'elle n'est pas renseignée (enfants créés avant
+  -- le LOT 15 ; les appareils déjà appairés continuent de fonctionner).
+  if (select c.birth_date from public.children c where c.id = new.child_id) is null then
+    raise exception 'birth_date_required' using errcode = 'P0001';
+  end if;
   if not app.has_parental_attestation(new.child_id) then
     raise exception 'attestation_required' using errcode = 'P0001';
   end if;

@@ -157,6 +157,25 @@ retrait par un parent : appartenance supprimée, `device.revoked` journalisé).
 Après la fusion de 13d, une migration ajoutera la raison « majorité » (et « famille
 fermée » pour une famille supprimée) en s'appuyant sur ses objets.
 
+### 1.10 Revue de sécurité : intégrité entre familles et redevabilité
+
+Corrections issues de la revue de sécurité SQL du LOT 15 (failles reproduites,
+puis testées dans la section S du banc) :
+
+| Faille | Correction |
+|---|---|
+| F1 — Un adulte retiré pouvait, depuis sa propre famille, rattacher une commande ou un bonus de temps à l'enfant d'autrui (règles UPDATE héritées limitées à `is_parent_of(family_id)`) | Déclencheur générique `zz_family_consistency` (`app.family_consistency_guard`) sur **toutes** les tables publiques ayant `family_id` et `child_id` ou `device_id` : l'enfant et l'appareil doivent appartenir à la famille de la ligne, sinon `family_mismatch`. Posé par `app.apply_family_guards()` (0052), **à relancer** après les migrations d'un autre lot. |
+| F2 — Une commande pouvait changer de type après l'écriture du journal | Type, contenu et destinataires d'une commande sont **immuables** pour tout le monde (`command_immutable`) ; seuls le statut et les dates évoluent. |
+| F3 — Invitations et codes d'appairage d'un adulte survivaient à son retrait | Retrait, rétrogradation ou suppression du compte : ses codes d'appairage expirent, ses invitations sont révoquées (déclencheurs sur `memberships` et sur la mise à NULL de `created_by`) ; l'acceptation vérifie aussi que l'émetteur est toujours propriétaire. |
+| F4 — Nom affiché libre, partagé, et appliqué après coup aux anciennes entrées | Nom **unique** par famille (casse ignorée, `name_taken`), changement de nom journalisé (`member.renamed`, ancien → nouveau, visible de l'enfant), nom **figé** dans chaque entrée (`audit_log.actor_label`). |
+| F5 — Sans date de naissance, pas d'arrêt à 18 ans | La date ne peut plus être effacée (`birth_date_required`) et un **nouvel appareil** exige une date de naissance (enfants créés avant le LOT 15 ; les appareils déjà appairés continuent). |
+| F6 — La nouvelle authentification ne protégeait que la suppression du compte | `rgpd_delete_family` et `rgpd_delete_child` l'exigent aussi (moins de 10 min) ; les règles `DELETE` directes sur `families` et `children` sont retirées (seules les RPC suppriment). Le retrait d'un adulte et le changement de rôle restent sans nouvelle authentification : réversibles (nouvelle invitation) et réservés au propriétaire, protégés par la double authentification. |
+| F7 — Supprimer un enfant ou un appareil ne laissait aucune trace, et l'effacement d'un enfant supprimait ses entrées de journal (un adulte pouvait effacer la trace de ses consultations) | Suppression directe d'un appareil journalisée (`device.deleted`). À l'effacement d'un enfant, ses entrées sont **détachées et vidées** (`detail = {"erased": true}`, plus de lien ni de cible) : restent l'adulte, son rôle, l'action et la date, jusqu'à la fin de la conservation (2 ans). |
+
+Le journal des adultes se pagine désormais par curseur `(created_at, id)`
+(`p_before`, `p_before_id`) : aucune entrée sautée quand plusieurs partagent le même
+instant.
+
 ## 2. Contrat pour l'application enfant (lot Android ultérieur)
 
 Appels PostgREST avec le jeton de la **session anonyme de l'appareil** (comme
@@ -187,15 +206,16 @@ Erreurs levées : corps PostgREST `{ "code": "<SQLSTATE>", "message": "<code>" }
 ### 2.2 Journal de l'enfant — `POST /rest/v1/rpc/child_audit_log`
 
 ```json
-{ "p_limit": 50, "p_before": null }
+{ "p_limit": 50, "p_before": null, "p_before_id": null }
 ```
 - Renvoie un tableau (le plus récent d'abord) de
   `{ id, action, actor_role, actor_name, created_at, detail }` : ses entrées +
-  arrivées, départs et changements de rôle des adultes de sa famille. Jamais les
-  entrées d'un frère ou d'une sœur, jamais d'adresse e-mail ; `actor_name` = nom
-  choisi par l'adulte, ou `null`.
-- Pagination : `p_before` = `created_at` de la dernière entrée reçue ; `p_limit`
-  entre 1 et 200.
+  arrivées, départs, changements de rôle et de nom des adultes de sa famille.
+  Jamais les entrées d'un frère ou d'une sœur, jamais d'adresse e-mail ;
+  `actor_name` = nom que portait l'adulte **au moment de l'action**, ou `null`.
+  Afficher aussi le rôle (`actor_role`) à côté du nom.
+- Pagination : `p_before` et `p_before_id` = `created_at` et `id` de la dernière
+  entrée reçue ; `p_limit` entre 1 et 200.
 - Libellés : reprendre ceux de la console (`audit.actions` dans
   `apps/parent-web/src/i18n/locales/fr.ts`, clé = action avec `.` remplacé par
   `_`), à reformuler pour l'enfant (« Papa a demandé où tu étais »).
@@ -263,18 +283,26 @@ authentification.
 | `family_invite_accept(p_code)` | adulte connecté, e-mail confirmé ; erreurs **renvoyées** |
 | `family_member_set_role(p_family_id, p_user_id, p_role)` | propriétaire ; jamais le dernier propriétaire |
 | `family_member_remove(p_family_id, p_user_id)` | propriétaire, ou départ volontaire |
-| `family_member_set_name(p_family_id, p_name)` | son propre nom affiché |
+| `family_member_set_name(p_family_id, p_name)` | son propre nom affiché ; `{error:"name_taken"}` si un autre adulte le porte ; journalisé (`member.renamed`) |
 | `child_create(p_family_id, p_display_name, p_birth_date, p_attestation, p_setup)` | création + attestation + réglages de départ |
 | `child_attest(p_child_id, p_attestation)` | attestation pour un enfant existant |
 | `child_notice_dismiss(p_notice_id)` | note lue |
-| `family_audit_log(p_family_id, p_limit, p_before, p_child_id)` | journal avec noms |
+| `family_audit_log(p_family_id, p_limit, p_before, p_child_id, p_before_id)` | journal avec noms (nom figé au moment de l'action) ; pagination par curseur `(p_before, p_before_id)` |
+| `rgpd_delete_child(p_child_id)` / `rgpd_delete_family(p_family_id)` (0022, redéfinies) | seule voie de suppression ; authentification de moins de 10 min (`reauthentication_needed` sinon) |
 | `audit_view(p_child_id, p_what)` | `location_map`, `web_history`, `wellbeing_alerts`, `call_log` |
 | `data_request_handle(p_request_id, p_status, p_note)` | `done` ou `declined` (motif obligatoire) |
 
 ### 3.3 Fonctions serveur (aucun accès client)
 
 `app.run_age_maintenance()`, `app.end_supervision()`, `app.apply_mfa_policies()`,
-`app.run_data_retention()` (complétée, registre `app.retention_rules`).
+`app.apply_family_guards()`, `app.run_data_retention()` (complétée, registre
+`app.retention_rules`).
+
+Codes d'erreur ajoutés par la revue de sécurité, utiles aux autres lots :
+`family_mismatch` (écriture rattachant une ligne à l'enfant ou l'appareil d'une
+autre famille), `command_immutable` (modification d'une commande autre que son
+statut), `birth_date_required` (nouveau code d'appairage pour un enfant sans date
+de naissance).
 
 ---
 

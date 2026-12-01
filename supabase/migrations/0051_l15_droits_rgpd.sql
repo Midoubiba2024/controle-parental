@@ -17,6 +17,10 @@
 --   4. public.export_child_data (0022) : même fonction, complétée par les tables
 --      du LOT 15 (notes d'âge, demandes de droits). La console en tire aussi une
 --      version LISIBLE (page imprimable), en plus du fichier brut.
+--   5. Effacement d'un enfant ou de la famille : uniquement par les RPC de 0022,
+--      désormais SECURITY DEFINER avec authentification récente (moins de
+--      10 minutes) ; les règles DELETE directes sont retirées. Le journal de
+--      l'enfant effacé est détaché et vidé de son détail, pas supprimé.
 --
 -- (La suppression du compte parent est dans 0046.)
 -- ADDITIF, IDEMPOTENT. Dépend de 0045, 0047, 0050.
@@ -277,34 +281,87 @@ grant execute on function public.export_child_data(uuid) to authenticated;
 
 
 -- =============================================================================
--- Effacement d'un enfant : son journal part avec lui (revue de conformité LOT 15).
--- Avant : les entrées le concernant restaient 2 ans, avec leur détail (noms de
--- zones, de sites, d'applications), et l'entrée d'effacement gardait son prénom.
--- Désormais, à la suppression d'un enfant (effacement RGPD, effacement 90 jours
--- après la majorité, suppression de la famille), les entrées dont il est le sujet
--- sont supprimées ; l'effacement reste tracé, sans prénom ni lien.
+-- Effacement d'un enfant : son journal est DÉTACHÉ et VIDÉ, pas supprimé.
+-- Deux exigences à concilier :
+--   * effacement (revue de conformité) : avant, les entrées le concernant
+--     restaient 2 ans avec leur détail (noms de zones, de sites, d'applications) ;
+--   * redevabilité (revue de sécurité) : supprimer ces entrées permettait à un
+--     adulte d'effacer, avec l'enfant, la trace de ses propres consultations.
+-- À la suppression d'un enfant (effacement RGPD, effacement 90 jours après la
+-- majorité, suppression de la famille) : chaque entrée dont il est le sujet perd
+-- son lien vers lui, sa cible et son détail ({"erased": true}) ; restent l'adulte,
+-- son rôle, l'action et la date, jusqu'à la fin de la conservation du journal
+-- (2 ans). L'effacement lui-même est tracé, sans prénom ni lien.
+-- La suppression d'un enfant ne passe plus que par rgpd_delete_child (la règle
+-- DELETE directe de 0001 est retirée), qui exige une authentification récente.
 -- =============================================================================
-create or replace function app.children_forget_audit()
+drop trigger if exists trg_children_forget_audit on public.children;
+drop function if exists app.children_forget_audit();
+
+-- Immuabilité du journal (0031) : une seule transition de plus est admise,
+-- celle du détachement ci-dessous, et seulement pendant la suppression de
+-- CET enfant (marqueur de transaction posé par le déclencheur).
+create or replace function app.audit_log_immutable()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_op = 'UPDATE'
+     and (to_jsonb(new) - 'subject_child_id' - 'actor_id') = (to_jsonb(old) - 'subject_child_id' - 'actor_id')
+     and (new.subject_child_id is not distinct from old.subject_child_id
+          or (old.subject_child_id is not null and new.subject_child_id is null))
+     and (new.actor_id is not distinct from old.actor_id
+          or (old.actor_id is not null and new.actor_id is null))
+     and (new.subject_child_id is distinct from old.subject_child_id
+          or new.actor_id is distinct from old.actor_id)
+  then
+    return new;
+  end if;
+  if tg_op = 'UPDATE'
+     and old.subject_child_id is not null and new.subject_child_id is null
+     and current_setting('app.erasing_child', true) = old.subject_child_id::text
+     and new.detail = '{"erased": true}'::jsonb and new.target_id is null
+     and (to_jsonb(new) - 'subject_child_id' - 'detail' - 'target_id')
+         = (to_jsonb(old) - 'subject_child_id' - 'detail' - 'target_id')
+  then
+    return new;
+  end if;
+  raise exception 'audit_log est append-only : % interdit', tg_op;
+end;
+$$;
+
+create or replace function app.children_detach_audit()
 returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  delete from public.audit_log a where a.subject_child_id = old.id;
+  perform set_config('app.erasing_child', old.id::text, true);
+  update public.audit_log a
+     set subject_child_id = null, target_id = null, detail = '{"erased": true}'::jsonb
+   where a.subject_child_id = old.id;
+  perform set_config('app.erasing_child', '', true);
   return old;
 end;
 $$;
-revoke execute on function app.children_forget_audit() from public, anon, authenticated;
+revoke execute on function app.children_detach_audit() from public, anon, authenticated;
 
-drop trigger if exists trg_children_forget_audit on public.children;
-create trigger trg_children_forget_audit
+drop trigger if exists trg_children_detach_audit on public.children;
+create trigger trg_children_detach_audit
   before delete on public.children
-  for each row execute function app.children_forget_audit();
+  for each row execute function app.children_detach_audit();
 
--- Corps de 0022, sauf l'entrée de journal : sans sujet ni prénom.
+drop policy if exists children_write_del on public.children;
+drop policy if exists families_delete on public.families;
+
+-- Corps de 0022, désormais SECURITY DEFINER (plus de règle DELETE directe),
+-- avec authentification récente (moins de 10 minutes, comme delete_my_account)
+-- et une entrée de journal sans sujet ni prénom.
+-- Erreurs : reauthentication_needed, et celles de 0022.
 create or replace function public.rgpd_delete_child(p_child_id uuid)
 returns jsonb
 language plpgsql
-security invoker
+security definer
 set search_path = ''
 as $$
 declare
@@ -316,6 +373,9 @@ begin
   end if;
   if not app.is_parent_of(v_family) then
     raise exception 'accès refusé : autorité parentale requise sur cette famille';
+  end if;
+  if not app.recent_auth(600) then
+    raise exception 'reauthentication_needed' using errcode = '42501';
   end if;
 
   delete from public.children where id = p_child_id;
@@ -330,3 +390,27 @@ $$;
 
 revoke execute on function public.rgpd_delete_child(uuid) from public, anon;
 grant execute on function public.rgpd_delete_child(uuid) to authenticated;
+
+-- Suppression de la famille : propriétaire seulement (0022), authentification
+-- récente. SECURITY DEFINER : la règle DELETE directe de 0001 est retirée.
+create or replace function public.rgpd_delete_family(p_family_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not app.is_owner_of(p_family_id) then
+    raise exception 'accès refusé : seul le propriétaire (owner) de la famille peut tout effacer';
+  end if;
+  if not app.recent_auth(600) then
+    raise exception 'reauthentication_needed' using errcode = '42501';
+  end if;
+
+  delete from public.families where id = p_family_id;
+
+  return jsonb_build_object('deleted', 'family', 'family_id', p_family_id, 'at', now());
+end;
+$$;
+revoke execute on function public.rgpd_delete_family(uuid) from public, anon;
+grant execute on function public.rgpd_delete_family(uuid) to authenticated;

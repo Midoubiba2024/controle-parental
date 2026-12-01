@@ -139,7 +139,8 @@ Faites les étapes **dans cet ordre** :
 
 **e) Migrations d'autres lots appliquées APRÈS celles-ci** (numéros inférieurs fusionnés plus
    tard, ou supérieurs) : exécuter ensuite une fois, dans le SQL Editor,
-   `select app.apply_mfa_policies();` — pose la règle de double authentification sur les
+   `select app.apply_mfa_policies(); select app.apply_family_guards();` — pose la règle de
+   double authentification et la garde de cohérence famille ↔ enfant ↔ appareil sur les
    tables ajoutées depuis. Un lot qui ajoute une durée de conservation insère une ligne dans
    `app.retention_rules` au lieu de redéfinir `app.run_data_retention()` (docs/12).
 

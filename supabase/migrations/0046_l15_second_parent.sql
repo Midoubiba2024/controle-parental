@@ -312,7 +312,12 @@ begin
     insert into app.invitation_attempts (user_id, succeeded) values (v_uid, false);
     return jsonb_build_object('error', 'code_already_used');
   end if;
-  if v_inv.revoked_at is not null or v_inv.expires_at <= now() then
+  -- Émetteur retiré, rétrogradé ou supprimé : l'invitation ne vaut plus rien
+  -- (les déclencheurs de la section 4 ter la révoquent déjà ; double sécurité).
+  if v_inv.revoked_at is not null or v_inv.expires_at <= now()
+     or not exists (select 1 from public.memberships m
+                    where m.family_id = v_inv.family_id and m.user_id = v_inv.created_by
+                      and m.role = 'owner') then
     insert into app.invitation_attempts (user_id, succeeded) values (v_uid, false);
     return jsonb_build_object('error', 'code_expired');
   end if;
@@ -373,14 +378,32 @@ language plpgsql security definer set search_path = ''
 as $$
 declare
   v_uid  uuid := app.assert_adult();
+  v_old  text;
   v_name text := nullif(btrim(left(regexp_replace(left(coalesce(p_name, ''), 200),
                    '[[:cntrl:]­؜᠎​-‏ -‮⁠-⁯﻿]', '', 'g'), 60)), '');
 begin
   if app.my_role_in(p_family_id) is null or app.my_role_in(p_family_id) = 'child' then
     raise exception 'forbidden' using errcode = '42501';
   end if;
+  select m.display_name into v_old from public.memberships m
+  where m.family_id = p_family_id and m.user_id = v_uid;
+  if v_old is not distinct from v_name then
+    return jsonb_build_object('display_name', v_name);
+  end if;
+  -- Deux adultes d'une même famille ne portent jamais le même nom (casse
+  -- ignorée) : l'enfant ne voit que le nom et le rôle dans son journal.
+  if v_name is not null and exists (
+       select 1 from public.memberships m
+       where m.family_id = p_family_id and m.user_id <> v_uid
+         and lower(m.display_name) = lower(v_name)) then
+    return jsonb_build_object('error', 'name_taken');
+  end if;
   update public.memberships set display_name = v_name
    where family_id = p_family_id and user_id = v_uid;
+  -- Le changement de nom est journalisé (ancien → nouveau) : les entrées déjà
+  -- écrites gardent le nom porté à ce moment-là (colonne audit_log.actor_label).
+  perform app.audit(p_family_id, 'member.renamed', null::uuid, 'memberships', v_uid,
+                    jsonb_build_object('from', v_old, 'to', v_name));
   return jsonb_build_object('display_name', v_name);
 end;
 $$;
@@ -530,6 +553,171 @@ drop trigger if exists trg_memberships_keep_owner_del on public.memberships;
 create trigger trg_memberships_keep_owner_del
   after delete on public.memberships
   for each row execute function app.memberships_keep_owner();
+
+-- Nom affiché unique par famille (casse ignorée). Index partiel : plusieurs
+-- adultes peuvent ne pas avoir de nom.
+create unique index if not exists uq_memberships_display_name
+  on public.memberships (family_id, lower(display_name)) where display_name is not null;
+
+
+-- =============================================================================
+-- 4 bis) Cohérence famille ↔ enfant ↔ appareil, quelle que soit la règle d'accès.
+--    Les règles UPDATE héritées (commands, time_grants, requests, devices…) ne
+--    vérifient que is_parent_of(family_id) : un adulte d'une AUTRE famille (par
+--    exemple retiré de celle-ci puis créateur de la sienne) pourrait rattacher
+--    une ligne de sa famille à l'enfant ou à l'appareil d'autrui. Ce déclencheur
+--    générique refuse toute ligne dont l'enfant ou l'appareil n'appartient pas à
+--    la famille indiquée (family_mismatch). Il est posé sur TOUTES les tables
+--    publiques ayant family_id et child_id ou device_id (app.apply_family_guards,
+--    rappelée en fin de LOT 15 et à relancer après les migrations d'autres lots).
+--    UPDATE : vérifié seulement si le rattachement change ; NULL toujours admis
+--    (actions ON DELETE SET NULL). Nommé « zz_… » : il passe APRÈS les autres
+--    déclencheurs BEFORE et contrôle donc la ligne finale.
+-- =============================================================================
+create or replace function app.family_consistency_guard()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j        jsonb := to_jsonb(new);
+  o        jsonb;
+  v_family uuid := (j ->> 'family_id')::uuid;
+  v_child  uuid := (j ->> 'child_id')::uuid;
+  v_device uuid := case when tg_table_name = 'devices' then null else (j ->> 'device_id')::uuid end;
+  v_fam2   uuid;
+  v_child2 uuid;
+begin
+  if v_family is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' then
+    o := to_jsonb(old);
+    if (o ->> 'family_id') is not distinct from (j ->> 'family_id')
+       and (o ->> 'child_id') is not distinct from (j ->> 'child_id')
+       and (o ->> 'device_id') is not distinct from (j ->> 'device_id') then
+      return new;
+    end if;
+  end if;
+  if v_child is not null then
+    select c.family_id into v_fam2 from public.children c where c.id = v_child;
+    if found and v_fam2 <> v_family then
+      raise exception 'family_mismatch' using errcode = '42501';
+    end if;
+  end if;
+  if v_device is not null then
+    select d.family_id, d.child_id into v_fam2, v_child2 from public.devices d where d.id = v_device;
+    if found and (v_fam2 <> v_family
+                  or (v_child is not null and v_child2 is not null and v_child2 <> v_child)) then
+      raise exception 'family_mismatch' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.family_consistency_guard() from public, anon, authenticated;
+
+create or replace function app.apply_family_guards()
+returns integer
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  r     record;
+  v_n   integer := 0;
+begin
+  for r in
+    select c.table_name,
+           string_agg(quote_ident(c.column_name), ', ' order by c.column_name) as cols
+    from information_schema.columns c
+    join information_schema.tables t
+      on t.table_schema = c.table_schema and t.table_name = c.table_name
+    where c.table_schema = 'public' and t.table_type = 'BASE TABLE'
+      and c.column_name in ('family_id', 'child_id', 'device_id')
+    group by c.table_name
+    having bool_or(c.column_name = 'family_id')
+       and (bool_or(c.column_name = 'child_id') or bool_or(c.column_name = 'device_id'))
+  loop
+    execute format('drop trigger if exists zz_family_consistency on public.%I', r.table_name);
+    execute format('create trigger zz_family_consistency before insert or update of %s on public.%I '
+                   'for each row execute function app.family_consistency_guard()', r.cols, r.table_name);
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end;
+$$;
+revoke execute on function app.apply_family_guards() from public, anon, authenticated;
+
+
+-- =============================================================================
+-- 4 ter) Ce qu'un adulte a émis s'éteint avec ses droits.
+--    Retrait d'un adulte (RPC, suppression de compte, intervention SQL) : ses
+--    codes d'appairage en cours expirent et ses invitations sont révoquées.
+--    Perte du rôle propriétaire : ses invitations sont révoquées (seul un
+--    propriétaire invite). Compte supprimé (created_by → NULL par la clé
+--    étrangère) : même effet, quel que soit l'ordre des cascades.
+-- =============================================================================
+create or replace function app.memberships_revoke_issued()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.families f where f.id = coalesce(old.family_id, new.family_id)) then
+    return coalesce(new, old);                 -- famille en cours de suppression
+  end if;
+  if tg_op = 'DELETE' then
+    update public.pairing_codes set expires_at = now()
+     where family_id = old.family_id and created_by = old.user_id
+       and consumed_at is null and expires_at > now();
+    update public.family_invitations set revoked_at = now()
+     where family_id = old.family_id and created_by = old.user_id
+       and consumed_at is null and revoked_at is null;
+    return old;
+  end if;
+  if old.role = 'owner' and new.role <> 'owner' then
+    update public.family_invitations set revoked_at = now()
+     where family_id = old.family_id and created_by = old.user_id
+       and consumed_at is null and revoked_at is null;
+  end if;
+  if old.role in ('owner', 'parent', 'guardian') and new.role not in ('owner', 'parent', 'guardian') then
+    update public.pairing_codes set expires_at = now()
+     where family_id = old.family_id and created_by = old.user_id
+       and consumed_at is null and expires_at > now();
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.memberships_revoke_issued() from public, anon, authenticated;
+
+drop trigger if exists trg_memberships_revoke_issued on public.memberships;
+create trigger trg_memberships_revoke_issued
+  after delete or update of role on public.memberships
+  for each row execute function app.memberships_revoke_issued();
+
+create or replace function app.issued_creator_gone()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if old.created_by is not null and new.created_by is null and new.consumed_at is null then
+    if tg_table_name = 'pairing_codes' then
+      new.expires_at := least(new.expires_at, now());
+    else
+      new.revoked_at := coalesce(new.revoked_at, now());
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.issued_creator_gone() from public, anon, authenticated;
+
+drop trigger if exists zz_pairing_codes_creator_gone on public.pairing_codes;
+create trigger zz_pairing_codes_creator_gone
+  before update of created_by on public.pairing_codes
+  for each row execute function app.issued_creator_gone();
+drop trigger if exists zz_family_invitations_creator_gone on public.family_invitations;
+create trigger zz_family_invitations_creator_gone
+  before update of created_by on public.family_invitations
+  for each row execute function app.issued_creator_gone();
+
 
 
 -- =============================================================================

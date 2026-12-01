@@ -11,6 +11,8 @@
 --      n'écrit plus rien quand une écriture ne change aucune valeur.
 --   2. Nouveaux déclencheurs : réglages de position, zones, commandes.
 --      (Bien-être et filtrage étaient déjà branchés sur app.log_rule_change.)
+--      Une commande ne change plus de type, de contenu ni de destinataire après
+--      son écriture (command_immutable) : le journal dit ce que l'appareil exécute.
 --      Correctif (revue LOT 15) : supprimer le compte d'un parent AUTEUR d'une règle
 --      de filtrage ou d'une zone échouait. L'action ON DELETE SET NULL sur
 --      created_by déclenchait ce journal avec, pour acteur, le compte en cours de
@@ -24,7 +26,8 @@
 --      autre moyen avec le compte du parent n'est pas tracée (la base ne sait pas
 --      déclencher sur une lecture). Les textes de l'interface le disent ainsi.
 --   4. public.family_audit_log : le journal pour les adultes, avec le nom de
---      l'adulte et le prénom de l'enfant.
+--      l'adulte (FIGÉ au moment de l'action : audit_log.actor_label) et le
+--      prénom de l'enfant. Pagination par curseur (created_at, id).
 --   5. public.child_audit_log : le journal de l'ENFANT, réservé à son appareil
 --      (ses entrées + les arrivées et départs d'adultes dans la famille).
 --      La règle d'accès existante (0001, audit_select) limite déjà l'enfant à ses
@@ -156,6 +159,55 @@ create trigger trg_commands_audit
   after insert or update of status on public.commands
   for each row execute function app.log_command();
 
+-- Suppression directe d'un appareil (règle devices_del de 0001, ouverte aux
+-- adultes) : tracée. Rien n'est écrit quand l'appareil part avec son enfant ou
+-- sa famille (cascade : l'enfant n'existe déjà plus).
+create or replace function app.log_device_deleted()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if old.child_id is not null
+     and exists (select 1 from public.children c where c.id = old.child_id) then
+    perform app.audit(old.family_id, 'device.deleted', old.child_id, 'devices', old.id, '{}'::jsonb);
+  end if;
+  return old;
+end;
+$$;
+revoke execute on function app.log_device_deleted() from public, anon, authenticated;
+
+drop trigger if exists trg_devices_deleted_audit on public.devices;
+create trigger trg_devices_deleted_audit
+  after delete on public.devices
+  for each row execute function app.log_device_deleted();
+
+-- Une commande est un fait : une fois écrite, son type, son contenu et ses
+-- destinataires ne changent plus, pour PERSONNE (adulte compris). Sinon le
+-- journal (écrit à l'insertion : « command.resume ») ne dirait plus ce que
+-- l'appareil exécute (« locate »). Seuls changent le statut, les dates et les
+-- mises à NULL référentielles (suppression d'un appareil ou d'un compte).
+create or replace function app.commands_immutable()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.type is distinct from old.type
+     or new.payload is distinct from old.payload
+     or new.family_id is distinct from old.family_id
+     or (new.child_id is distinct from old.child_id and new.child_id is not null)
+     or (new.device_id is distinct from old.device_id and new.device_id is not null) then
+    raise exception 'command_immutable' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.commands_immutable() from public, anon, authenticated;
+
+drop trigger if exists trg_commands_immutable on public.commands;
+create trigger trg_commands_immutable
+  before update of type, payload, family_id, child_id, device_id on public.commands
+  for each row execute function app.commands_immutable();
+
 
 -- =============================================================================
 -- 2 bis) Revue de conformité LOT 15 : la page de connexion promet que les règles
@@ -274,14 +326,45 @@ grant  execute on function public.audit_view(uuid, text) to authenticated;
 
 -- =============================================================================
 -- 4) Lecture du journal par les ADULTES, avec les noms.
+--    Nom de l'auteur FIGÉ à l'écriture (audit_log.actor_label) : un adulte qui
+--    change de nom ne réécrit pas l'historique ('' = pas de nom à ce moment-là).
+--    Les entrées antérieures au LOT 15 (actor_label NULL) gardent le nom actuel.
+-- =============================================================================
+alter table public.audit_log add column if not exists actor_label text;
+
+create or replace function app.audit_snapshot_actor()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.actor_id is not null and new.actor_label is null then
+    new.actor_label := coalesce((select m.display_name from public.memberships m
+                                 where m.family_id = new.family_id and m.user_id = new.actor_id
+                                   and m.role in ('owner', 'parent', 'guardian')), '');
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.audit_snapshot_actor() from public, anon, authenticated;
+
+drop trigger if exists trg_audit_snapshot_actor on public.audit_log;
+create trigger trg_audit_snapshot_actor
+  before insert on public.audit_log
+  for each row execute function app.audit_snapshot_actor();
+
+-- =============================================================================
+-- 4 bis) Lecture du journal par les ADULTES, avec les noms.
 --    actor_name : nom affiché choisi par l'adulte, à défaut son e-mail ; NULL si
 --    le compte n'existe plus ou si l'action vient du système.
 --    target_name : pour les actions sur un adulte (member.*), son nom.
---    p_child_id : filtre facultatif ; p_before : pagination (created_at < …).
+--    p_child_id : filtre facultatif ; pagination par curseur (p_before,
+--    p_before_id) = (created_at, id) de la dernière entrée reçue : aucune entrée
+--    sautée même quand plusieurs partagent le même instant.
 -- =============================================================================
+drop function if exists public.family_audit_log(uuid, integer, timestamptz, uuid);
 create or replace function public.family_audit_log(
   p_family_id uuid, p_limit integer default 50, p_before timestamptz default null,
-  p_child_id uuid default null
+  p_child_id uuid default null, p_before_id uuid default null
 )
 returns jsonb
 language plpgsql stable security definer set search_path = ''
@@ -291,11 +374,12 @@ begin
     raise exception 'forbidden' using errcode = '42501';
   end if;
   return coalesce((
-    select jsonb_agg(to_jsonb(x) order by x.created_at desc, x.id)
+    select jsonb_agg(to_jsonb(x) order by x.created_at desc, x.id desc)
     from (
       select a.id, a.action, a.actor_id, a.actor_role, a.subject_child_id, a.target_table,
              a.target_id, a.detail, a.created_at,
-             coalesce(am.display_name, au.email) as actor_name,
+             coalesce(case when a.actor_label is null then am.display_name
+                           else nullif(a.actor_label, '') end, au.email) as actor_name,
              c.display_name as child_name,
              case when a.target_table = 'memberships'
                   then coalesce(tm.display_name, tu.email) end as target_name
@@ -309,15 +393,17 @@ begin
       left join auth.users tu on tu.id = tm.user_id
       where a.family_id = p_family_id
         and (p_child_id is null or a.subject_child_id = p_child_id)
-        and (p_before is null or a.created_at < p_before)
-      order by a.created_at desc, a.id
+        and (p_before is null
+             or (p_before_id is null and a.created_at < p_before)
+             or (p_before_id is not null and (a.created_at, a.id) < (p_before, p_before_id)))
+      order by a.created_at desc, a.id desc
       limit least(greatest(coalesce(p_limit, 50), 1), 200)
     ) x
   ), '[]'::jsonb);
 end;
 $$;
-revoke execute on function public.family_audit_log(uuid, integer, timestamptz, uuid) from public, anon;
-grant  execute on function public.family_audit_log(uuid, integer, timestamptz, uuid) to authenticated;
+revoke execute on function public.family_audit_log(uuid, integer, timestamptz, uuid, uuid) from public, anon;
+grant  execute on function public.family_audit_log(uuid, integer, timestamptz, uuid, uuid) to authenticated;
 
 
 -- =============================================================================
@@ -327,10 +413,12 @@ grant  execute on function public.family_audit_log(uuid, integer, timestamptz, u
 --    doit savoir qui peut voir ses données). Jamais les entrées d'un frère ou
 --    d'une sœur, jamais une autre famille, jamais d'adresse e-mail.
 --    Chaque entrée : { id, action, actor_role, actor_name, created_at, detail }.
---    actor_name : nom affiché choisi par l'adulte (NULL s'il n'en a pas).
+--    actor_name : nom de l'adulte au moment de l'action (NULL s'il n'en avait pas).
+--    Pagination : (p_before, p_before_id) comme family_audit_log.
 -- =============================================================================
+drop function if exists public.child_audit_log(integer, timestamptz);
 create or replace function public.child_audit_log(
-  p_limit integer default 50, p_before timestamptz default null
+  p_limit integer default 50, p_before timestamptz default null, p_before_id uuid default null
 )
 returns jsonb
 language plpgsql stable security definer set search_path = ''
@@ -347,9 +435,12 @@ begin
     raise exception 'device_required' using errcode = '42501';
   end if;
   return coalesce((
-    select jsonb_agg(to_jsonb(x) order by x.created_at desc, x.id)
+    select jsonb_agg(to_jsonb(x) order by x.created_at desc, x.id desc)
     from (
-      select a.id, a.action, a.actor_role, am.display_name as actor_name, a.created_at, a.detail
+      select a.id, a.action, a.actor_role,
+             case when a.actor_label is null then am.display_name
+                  else nullif(a.actor_label, '') end as actor_name,
+             a.created_at, a.detail
       from public.audit_log a
       left join public.memberships am on am.family_id = a.family_id and am.user_id = a.actor_id
                                      and am.role in ('owner', 'parent', 'guardian')
@@ -357,13 +448,16 @@ begin
         and (a.subject_child_id = v_child
              or (a.subject_child_id is null
                  and a.action in ('member.joined', 'member.removed', 'member.left',
-                                  'member.role_changed', 'member.owner_transferred')))
-        and (p_before is null or a.created_at < p_before)
-      order by a.created_at desc, a.id
+                                  'member.role_changed', 'member.owner_transferred',
+                                  'member.renamed')))
+        and (p_before is null
+             or (p_before_id is null and a.created_at < p_before)
+             or (p_before_id is not null and (a.created_at, a.id) < (p_before, p_before_id)))
+      order by a.created_at desc, a.id desc
       limit least(greatest(coalesce(p_limit, 50), 1), 200)
     ) x
   ), '[]'::jsonb);
 end;
 $$;
-revoke execute on function public.child_audit_log(integer, timestamptz) from public, anon;
-grant  execute on function public.child_audit_log(integer, timestamptz) to authenticated;
+revoke execute on function public.child_audit_log(integer, timestamptz, uuid) from public, anon;
+grant  execute on function public.child_audit_log(integer, timestamptz, uuid) to authenticated;

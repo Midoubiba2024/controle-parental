@@ -112,4 +112,8 @@ create trigger trg_children_default_settings
   for each row execute function app.children_default_settings();
 
 -- 5) Double authentification : règle restrictive sur toutes les tables publiques.
+--    Cohérence famille ↔ enfant ↔ appareil (0046, 4 bis) : même balayage.
+--    Les deux sont À RELANCER après les migrations d'un autre lot qui crée des
+--    tables (SETUP.md, mise en service du LOT 15).
 select app.apply_mfa_policies();
+select app.apply_family_guards();

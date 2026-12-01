@@ -12,6 +12,7 @@ set client_min_messages = notice;
 -- Le déclencheur de test du LOT 12 (attestation automatique) est retiré : ici,
 -- on vérifie le vrai parcours.
 drop trigger if exists trg_t_auto_attest on public.children;
+drop trigger if exists a_t_auto_birth on public.children;
 
 -- JWT simulé avec niveau d'assurance (aal1 = mot de passe, aal2 = + code TOTP) et
 -- méthode d'authentification (amr) datée de p_auth_age avant maintenant.
@@ -120,10 +121,12 @@ select t.err(format('delete from public.consents where child_id = %L', :'lea'), 
 insert into public.children (family_id, display_name) values (:'f', 'Ancien') returning id as old \gset
 select t.ok((select not enabled and mode = 'off' from public.location_settings where child_id = :'old'),
             'A6 INSERT direct : ligne de position explicite et désactivée quand même');
-select t.err(format('select public.pairing_start(%L, %L)', :'f', :'old'), 'attestation_required', 'A6 pas de code d''appairage sans attestation');
+select t.err(format('select public.pairing_start(%L, %L)', :'f', :'old'), 'birth_date_required',
+             'A6 pas de code d''appairage sans date de naissance (F5 : l''arrêt à 18 ans en dépend)');
 select t.err(format('select public.child_attest(%L, %L)', :'old', :'ATT'), 'birth_date_required',
              'A6 pas d''attestation sans date de naissance (l''arrêt à 18 ans en dépend)');
 update public.children set birth_date = (current_date - interval '7 years')::date where id = :'old';
+select t.err(format('select public.pairing_start(%L, %L)', :'f', :'old'), 'attestation_required', 'A6 pas de code d''appairage sans attestation');
 select t.err(format('update public.children set birth_date = null where id = %L', :'old'), 'birth_date_required',
              'A6 une date de naissance renseignée ne peut plus être effacée');
 select t.ok((public.child_attest(:'old', :'ATT'::jsonb))->>'attested' = 'true', 'A6 child_attest enregistre l''attestation');
@@ -834,8 +837,10 @@ select t.err(format('select public.audit_view(%L, %L)', :'zoe', 'location_map'),
 select public.family_audit_log(:'f', 200) as jl \gset
 select t.ok((select bool_or(e ->> 'action' = 'command.lock_now' and e ->> 'actor_name' = 'Maman' and e ->> 'child_name' = 'Léa-Marie')
              from jsonb_array_elements(:'jl'::jsonb) e), 'F4 journal des adultes : nom de l''adulte et prénom de l''enfant');
-select t.ok((select bool_or(e ->> 'action' = 'member.removed' and e ->> 'target_name' is null and e ->> 'actor_name' = 'Maman')
-             from jsonb_array_elements(:'jl'::jsonb) e), 'F4 adulte retiré : son nom n''est plus exposé');
+select t.ok((select bool_or(e ->> 'action' = 'member.removed' and e ->> 'target_name' is null
+                            and e ->> 'actor_name' = 'parent@exemple.fr')
+             from jsonb_array_elements(:'jl'::jsonb) e),
+            'F4 adulte retiré : son nom n''est plus exposé ; le nom de l''auteur est celui porté au moment de l''action (aucun nom alors → e-mail)');
 select t.ok(jsonb_array_length(public.family_audit_log(:'f', 3)) = 3
             and (select bool_and(e ->> 'child_name' = 'Inès') from jsonb_array_elements(public.family_audit_log(:'f', 200, null, :'ines')) e),
             'F4 pagination et filtre par enfant');
@@ -924,6 +929,171 @@ update public.data_requests set status = 'done', handled_at = now() where child_
 select t.act(:'X3', true); set role authenticated;
 select t.err($$select public.child_request_data('access')$$, 'too_many_requests', 'G4 au plus 5 demandes par enfant sur 30 jours');
 reset role;
+
+-- =============================================================================
+-- S — Revue de sécurité : failles F1 à F7 (corrigées). Famille MARTIN dédiée.
+-- =============================================================================
+\set S1 '5e5e5e5e-0000-0000-0000-000000000001'
+\set S2 '5e5e5e5e-0000-0000-0000-000000000002'
+\set S3 '5e5e5e5e-0000-0000-0000-000000000003'
+\set S4 '5e5e5e5e-0000-0000-0000-000000000004'
+\set S5 '5e5e5e5e-0000-0000-0000-000000000005'
+reset role;
+select set_config('request.jwt.claims', '', false);
+insert into auth.users (id, email, is_anonymous) values
+  (:'S1', 's1@exemple.fr', false), (:'S2', 's2@exemple.fr', false),
+  (:'S4', 's4@exemple.fr', false), (:'S5', 's5@exemple.fr', false);
+insert into auth.users (id, is_anonymous) values (:'S3', true);
+
+select t.act3(:'S1', false, 'aal1'); set role authenticated;
+select (public.create_family('MARTIN'))->>'id' as fs \gset
+select (public.child_create(:'fs', 'Tom', (current_date - interval '10 years')::date, :'ATT'::jsonb))->>'id' as tom \gset
+select (public.pairing_start(:'fs', :'tom'))->>'code' as code_t \gset
+select (public.family_invite_create(:'fs', 's2@exemple.fr', 'guardian'))->>'code' as inv_s2 \gset
+reset role;
+select t.act(:'S3', true); set role authenticated;
+select (public.pairing_complete(:'code_t', '{"platform":"android","model":"Téléphone de Tom"}'))->>'device_id' as dev_t \gset
+reset role;
+select t.act3(:'S2', false, 'aal1'); set role authenticated;
+select t.ok((public.family_invite_accept(:'inv_s2'))->>'role' = 'guardian', 'S0 un tuteur rejoint la famille MARTIN');
+reset role;
+
+-- F4 : nom unique dans la famille, renommage journalisé, nom figé à l'écriture.
+select t.act3(:'S1', false, 'aal1'); set role authenticated;
+select public.family_member_set_name(:'fs', 'Maman') \g /dev/null
+reset role;
+select t.act3(:'S2', false, 'aal1'); set role authenticated;
+select t.ok((public.family_member_set_name(:'fs', ' MAMAN '))->>'error' = 'name_taken',
+            'S-F4 deux adultes ne portent pas le même nom (casse ignorée)');
+select t.ok((public.family_member_set_name(:'fs', 'Tata'))->>'display_name' = 'Tata', 'S-F4 un autre nom est accepté');
+reset role;
+select t.ok(exists (select 1 from public.audit_log where family_id = :'fs' and action = 'member.renamed'
+                    and actor_id = :'S2' and detail = '{"from": null, "to": "Tata"}'::jsonb),
+            'S-F4 changement de nom journalisé (ancien → nouveau)');
+select t.act3(:'S1', false, 'aal1'); set role authenticated;
+select public.audit_view(:'tom', 'location_map') \g /dev/null
+select public.family_member_set_name(:'fs', 'Mère') \g /dev/null
+select t.ok((select bool_or(e ->> 'action' = 'view.location_map' and e ->> 'actor_name' = 'Maman')
+             from jsonb_array_elements(public.family_audit_log(:'fs', 200)) e),
+            'S-F4 une entrée garde le nom porté au moment de l''action (pas de réécriture de l''historique)');
+reset role;
+select t.act(:'S3', true); set role authenticated;
+select t.ok((select bool_or(e ->> 'action' = 'view.location_map' and e ->> 'actor_name' = 'Maman')
+                and bool_or(e ->> 'action' = 'member.renamed' and e -> 'detail' ->> 'to' = 'Mère')
+             from jsonb_array_elements(public.child_audit_log(200)) e),
+            'S-F4 l''enfant voit le nom d''alors et les changements de nom');
+reset role;
+
+-- F2 : une commande ne change plus de nature après son écriture.
+select t.act3(:'S1', false, 'aal1'); set role authenticated;
+insert into public.commands (family_id, child_id, device_id, type, payload)
+values (:'fs', :'tom', :'dev_t', 'resume', '{}') returning id as cmd_r \gset
+select t.err(format('update public.commands set type = %L where id = %L', 'locate', :'cmd_r'), 'command_immutable',
+             'S-F2 type d''une commande non modifiable (même par un adulte)');
+select t.err(format('update public.commands set payload = %L where id = %L', '{"message":"x"}', :'cmd_r'), 'command_immutable',
+             'S-F2 contenu d''une commande non modifiable');
+update public.commands set status = 'cancelled' where id = :'cmd_r';
+reset role;
+select t.ok((select status = 'cancelled' and type = 'resume' from public.commands where id = :'cmd_r')
+            and exists (select 1 from public.audit_log where action = 'command.cancelled' and target_id = :'cmd_r'),
+            'S-F2 l''annulation reste possible et journalisée');
+
+-- F3 : ce qu'un adulte a émis s'éteint avec ses droits.
+select t.act3(:'S1', false, 'aal1'); set role authenticated;
+select public.family_member_set_role(:'fs', :'S2', 'owner') \g /dev/null
+reset role;
+select t.act3(:'S2', false, 'aal1'); set role authenticated;
+select (public.family_invite_create(:'fs', 's4@exemple.fr', 'parent'))->>'code' as inv_s4 \gset
+select (public.pairing_start(:'fs', :'tom'))->>'code' as code_s2 \gset
+reset role;
+select t.act3(:'S1', false, 'aal1'); set role authenticated;
+select public.family_member_set_role(:'fs', :'S2', 'guardian') \g /dev/null
+reset role;
+select t.ok((select revoked_at is not null from public.family_invitations where family_id = :'fs' and email = 's4@exemple.fr'),
+            'S-F3 rétrogradé : ses invitations en cours sont révoquées');
+select t.ok((select bool_and(expires_at > now()) from public.pairing_codes where family_id = :'fs' and created_by = :'S2' and consumed_at is null),
+            'S-F3 rétrogradé mais toujours adulte : son code d''appairage reste valable');
+select t.act3(:'S1', false, 'aal1'); set role authenticated;
+select t.ok((public.family_member_remove(:'fs', :'S2'))->>'removed' = 'true', 'S-F3 le propriétaire retire le tuteur');
+reset role;
+select t.ok((select bool_and(expires_at <= now()) from public.pairing_codes where family_id = :'fs' and created_by = :'S2'),
+            'S-F3 retiré : ses codes d''appairage expirent');
+select t.act(:'S5', true); set role authenticated;
+select t.ok((public.pairing_complete(:'code_s2', '{"platform":"android","model":"Appareil du tuteur"}'))->>'error' is not null,
+            'S-F3 le code d''un adulte retiré n''appaire plus rien');
+reset role;
+select t.act3(:'S4', false, 'aal1'); set role authenticated;
+select t.ok((public.family_invite_accept(:'inv_s4'))->>'error' = 'code_expired', 'S-F3 son invitation ne fait plus entrer personne');
+reset role;
+-- Compte de l'émetteur supprimé (created_by → NULL) : le code expire aussi.
+alter table public.pairing_codes disable trigger trg_pairing_codes_guard_mfa;
+insert into public.pairing_codes (family_id, child_id, code_hash, expires_at, created_by)
+values (:'fs', :'tom', 'emis-par-s5', now() + interval '10 minutes', :'S5');
+alter table public.pairing_codes enable trigger trg_pairing_codes_guard_mfa;
+delete from auth.users where id = :'S5';
+select t.ok((select created_by is null and expires_at <= now() from public.pairing_codes where code_hash = 'emis-par-s5'),
+            'S-F3 compte de l''émetteur supprimé : son code expire');
+
+-- F1 : l'adulte retiré ne pilote plus l'appareil de l'enfant depuis sa propre famille.
+select t.act3(:'S2', false, 'aal1'); set role authenticated;
+select t.ok(not app.is_member_of(:'fs'), 'S-F1 l''adulte retiré n''a plus accès à la famille MARTIN');
+select (public.create_family('LEURRE'))->>'id' as fl \gset
+select (public.child_create(:'fl', 'Leurre', (current_date - interval '9 years')::date, :'ATT'::jsonb))->>'id' as leurre \gset
+insert into public.devices (family_id, child_id) values (:'fl', :'leurre') returning id as dev_leurre \gset
+insert into public.commands (family_id, child_id, device_id, type, payload)
+values (:'fl', :'leurre', :'dev_leurre', 'resume', '{}') returning id as cmd_l \gset
+select t.err(format('update public.commands set child_id = %L, device_id = %L where id = %L', :'tom', :'dev_t', :'cmd_l'),
+             'family_mismatch|command_immutable', 'S-F1 commande rattachée à l''enfant d''une autre famille : refusée');
+insert into public.time_grants (family_id, child_id, bonus_minutes) values (:'fl', :'leurre', 600) returning id as tg_l \gset
+select t.err(format('update public.time_grants set child_id = %L where id = %L', :'tom', :'tg_l'), 'family_mismatch',
+             'S-F1 bonus de temps rattaché à l''enfant d''une autre famille : refusé');
+select t.err(format('update public.devices set child_id = %L where id = %L', :'tom', :'dev_leurre'), 'family_mismatch',
+             'S-F1 appareil leurre rattaché à l''enfant d''une autre famille : refusé');
+select t.err(format('insert into public.requests (family_id, child_id, kind) values (%L, %L, %L)', :'fl', :'tom', 'extra_time'),
+             'family_mismatch|row-level security', 'S-F1 demande écrite pour l''enfant d''une autre famille : refusée');
+reset role;
+select t.act(:'S3', true); set role authenticated;
+select t.ok(not exists (select 1 from public.commands where family_id <> :'fs')
+            and not exists (select 1 from public.time_grants where family_id <> :'fs'),
+            'S-F1 l''appareil de Tom ne reçoit rien d''une autre famille');
+reset role;
+select t.ok((select count(*) from pg_trigger where tgname = 'zz_family_consistency') >= 20,
+            'S-F1 la garde de cohérence couvre toutes les tables rattachées à une famille et à un enfant ou un appareil');
+
+-- F6 : effacer une famille ou un enfant exige une authentification récente,
+-- et ne passe plus par une suppression directe.
+select t.act3(:'S1', false, 'aal1', interval '2 hours'); set role authenticated;
+select t.err(format('select public.rgpd_delete_family(%L)', :'fs'), 'reauthentication_needed',
+             'S-F6 suppression de la famille : authentification de plus de 10 minutes refusée');
+select t.err(format('select public.rgpd_delete_child(%L)', :'tom'), 'reauthentication_needed',
+             'S-F6 effacement d''un enfant : idem');
+delete from public.families where id = :'fs';
+delete from public.children where id = :'tom';
+reset role;
+select t.ok(exists (select 1 from public.families where id = :'fs') and exists (select 1 from public.children where id = :'tom'),
+            'S-F6 plus de suppression directe d''une famille ni d''un enfant (seulement par les RPC)');
+
+-- F7 : suppression d'un appareil tracée ; effacement d'un enfant : journal détaché, pas supprimé.
+select t.act3(:'S1', false, 'aal1'); set role authenticated;
+delete from public.devices where id = :'dev_t';
+reset role;
+select t.ok(exists (select 1 from public.audit_log where action = 'device.deleted' and actor_id = :'S1'
+                    and subject_child_id = :'tom' and target_id = :'dev_t'),
+            'S-F7 suppression directe d''un appareil journalisée (qui, quel enfant)');
+select count(*) as tom_audit from public.audit_log where subject_child_id = :'tom' \gset
+select t.act3(:'S1', false, 'aal1'); set role authenticated;
+select t.ok((public.rgpd_delete_child(:'tom'))->>'deleted' = 'child', 'S-F7 effacement de Tom avec une authentification récente');
+reset role;
+select t.ok((select count(*) = :tom_audit from public.audit_log
+             where family_id = :'fs' and subject_child_id is null and target_id is null and detail = '{"erased": true}'::jsonb),
+            'S-F7 ses entrées restent (qui, quoi, quand) mais sans lien, sans cible et sans détail');
+select t.ok(exists (select 1 from public.audit_log where family_id = :'fs' and action = 'view.location_map'
+                    and actor_id = :'S1' and actor_label = 'Maman' and detail = '{"erased": true}'::jsonb),
+            'S-F7 un adulte n''efface pas la trace de ses consultations en effaçant l''enfant');
+select t.ok(not exists (select 1 from public.audit_log where family_id = :'fs' and detail::text like '%Tom%'),
+            'S-F7 plus aucune mention du prénom de l''enfant');
+select t.err($$update public.audit_log set detail = '{"erased": true}'::jsonb where action = 'test.inexistant' or true$$,
+             'append-only', 'S-F7 hors effacement, le journal reste non modifiable');
 
 -- =============================================================================
 -- H — Conservation
@@ -1018,8 +1188,10 @@ select count(*) as lea_audit from public.audit_log where subject_child_id = :'le
 select t.ok(:lea_audit > 10, 'I0 (avant) le journal contient de nombreuses entrées sur Léa');
 select t.ok((public.rgpd_delete_child(:'lea'))->>'deleted' = 'child', 'I1 effacement d''un enfant (avec consentements, notes, demandes, zones)');
 reset role;
-select t.ok(not exists (select 1 from public.audit_log where detail::text like '%Léa%'),
-            'I1 le journal ne garde ni les entrées de l''enfant effacé ni son prénom');
+select t.ok(not exists (select 1 from public.audit_log where detail::text like '%Léa%')
+            and not exists (select 1 from public.audit_log where subject_child_id = :'lea')
+            and (select count(*) >= :lea_audit from public.audit_log where family_id = :'f' and detail = '{"erased": true}'::jsonb),
+            'I1 le journal garde les actions des adultes, détachées de l''enfant effacé et sans son prénom');
 select t.ok(exists (select 1 from public.audit_log where family_id = :'f' and action = 'rgpd.delete_child'
                     and subject_child_id is null and actor_id = :'Q1' and not detail ? 'display_name'),
             'I1 l''effacement reste tracé (qui, quand), sans lien ni prénom');
