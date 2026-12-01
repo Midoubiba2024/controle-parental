@@ -213,7 +213,9 @@ développement). L'app reste visible.
 > - Le mode Renforcé se retire de deux façons : **retirer l'appareil dans la console**
 >   (onglet Famille) — l'app lève alors toutes les restrictions et rend son statut de
 >   propriétaire, elle redevient désinstallable — ou une **réinitialisation d'usine**.
->   Le téléphone doit être allumé et connecté pour recevoir le retrait.
+>   Le téléphone doit être allumé et connecté à Internet dans les 30 jours qui suivent
+>   le retrait ; au-delà, l'app reste propriétaire de l'appareil et seule une
+>   réinitialisation d'usine permet de la retirer.
 > - **N'activez JAMAIS le mode Renforcé avec un APK DEBUG** : passer ensuite à l'APK
 >   release (autre clé) imposerait une réinitialisation d'usine. Utilisez uniquement
 >   l'APK **release signé**.

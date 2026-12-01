@@ -119,8 +119,10 @@ est mémorisé et signalé. Avec `specialUse`, Android ne l'appelle pas en prati
   temps et d'applications et le partage d'activité et de position s'arrêtent ; le
   filtrage web et les blocages du mode Renforcé continuent ; « Verrouiller » (avec
   administrateur) et les messages passent encore, mais avec du retard (relève par la
-  tâche de fond, environ toutes les 15 minutes) ; « Faire sonner » ne marche pas ; une
-  pause ne s'affichera qu'à la reprise. L'état voyage dans `device_status.supervision_state`
+  tâche de fond, environ toutes les 15 minutes, parfois moins souvent quand le
+  téléphone est en veille) ; « Verrouiller » n'étant valable que 15 minutes, il peut
+  expirer avant d'être relevé (« non exécutée », raison `expired_before_delivery`) ;
+  « Faire sonner » ne marche pas ; une pause ne s'affichera qu'à la reprise. L'état voyage dans `device_status.supervision_state`
   (`active`, `start_refused`, `timed_out`, `stopped`) par une **ligne réduite** :
   des booléens et un code d'état, sans batterie ni stockage. Tout changement part
   tout de suite ; un arrêt qui dure est rappelé au plus toutes les 6 heures.
@@ -258,9 +260,15 @@ Chaque cas est rapporté au parent.
 
 ### 2.6 Repli quand le service ne tourne pas
 
-La surveillance (§1.4) relève les commandes quand le service est arrêté :
-- « Verrouiller » fonctionne si l'administrateur de l'appareil est actif ; sans lui,
-  rien n'est posé (`lock_supervision_stopped`, appel en cours ou non, écran intact).
+La surveillance (§1.4) relève les commandes quand le service est arrêté, environ
+toutes les 15 minutes — parfois moins souvent quand le téléphone est en veille (Android
+regroupe alors les tâches de fond). Une commande peut donc expirer avant d'être
+relevée : le parent la voit « non exécutée » (`expired_before_delivery`, texte « éteint,
+sans réseau ou supervision arrêtée »).
+- « Verrouiller » n'est valable que 15 minutes (§2.1) : il peut expirer avant la
+  relève suivante. Relevé à temps, il fonctionne si l'administrateur de l'appareil est
+  actif ; sans lui, rien n'est posé (`lock_supervision_stopped`, appel en cours ou non,
+  écran intact).
   Avec administrateur, pendant un appel téléphonique, il n'est pas différé (le
   passage suivant serait dans 15 min) : échec `lock_in_call` ;
 - une pause est enregistrée et s'affichera à la reprise (le parent le voit) ;
