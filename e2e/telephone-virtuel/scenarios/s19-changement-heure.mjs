@@ -25,10 +25,10 @@ export default {
       const tempsJeu = async () => Number((await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${hugo.appareilId}' and package_name = '${JEU}'`))[0].ms);
 
       await tel.accueil();
-      await tel.shell(`am force-stop ${JEU}`, { tolere: true });   // aucune session de jeu ouverte au redémarrage
+      await tel.shell(`am force-stop ${JEU}`, { tolere: true });   // aucune session de jeu ouverte pendant la mesure
       if ((await tel.shell("getprop persist.debug.time_correction", { tolere: true })).trim() === "false") throw new NonVerifiable("La correction de l'historique au changement d'heure est désactivée sur ce téléphone virtuel : l'essai ne ressemblerait pas à un vrai téléphone.");
       await tel.relancerAppli();
-      await jusqua(() => notificationSupervision(tel), { delai: 30_000, quoi: "la supervision après le redémarrage" });
+      await jusqua(() => notificationSupervision(tel), { delai: 30_000, quoi: "la supervision visible avant la mesure" });
       await tel.accueil();
 
       // Collecte de référence, sans changement d'heure.
@@ -52,6 +52,7 @@ export default {
       const ecoule = (await tel.secondes()) - etat.appairageHugoTel;
       const minutes = Math.ceil(ecoule / 60) + 10;
       etape(`l'heure du téléphone est avancée de ${minutes} minutes`);
+      await tel.shell("logcat -c", { tolere: true });   // seule une trace de CETTE avance d'heure comptera
       await tel.avancerHorloge(minutes);
       await dormir(10_000);   // la supervision note l'heure nouvelle avant la collecte (sinon une « coupure » masquerait l'effet)
       await collecter();

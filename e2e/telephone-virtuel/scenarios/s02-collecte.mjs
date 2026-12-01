@@ -66,14 +66,17 @@ export default {
       etape("l'enfant rouvre l'appli (sans la fermer de force) : la supervision relance une collecte");
       await tel.rouvrirAppli();
       await tel.accueil();
-      taches = await jusqua(async () => { const t = await tel.tachesPlanifiees(); return t.length ? t : null; }, { delai: 20_000, quoi: "la collecte horaire programmée auprès d'Android" }).catch(() => []);
-      exiger(taches.length > 0, "Aucune tâche planifiée trouvée pour l'appli : la collecte horaire n'est pas programmée.");
       const ligne = await jusqua(async () => (await base.lignes(
         `select total_foreground_ms, launch_count, app_label, category from public.usage_daily where device_id = '${appareil}' and package_name = '${JEU}'`))[0],
         { delai: 75_000, pas: 3_000, quoi: "le temps d'écran du jeu dans la base" });
       const secondes = Math.round(ligne.total_foreground_ms / 1000);
       exiger(secondes >= 8 && secondes <= 50, `Temps d'écran incohérent : ${secondes} s remontées pour environ 20 s de jeu.`);
       exiger(ligne.launch_count >= 1, "Aucune ouverture comptée.");
+      // La collecte horaire doit rester programmée APRÈS la collecte ponctuelle (finie, donc
+      // retirée du planificateur d'Android) : sinon la tâche ponctuelle suffirait à passer.
+      await dormir(5_000);
+      taches = await tel.tachesPlanifiees();
+      exiger(taches.length > 0, "Après la collecte immédiate, plus aucune tâche planifiée pour l'appli : la collecte horaire n'est pas programmée.");
       return `Collecte horaire programmée auprès d'Android (${taches.length} tâche(s)) ; collecte immédiate au redémarrage de la supervision : « ${ligne.app_label ?? JEU} » ${secondes} s, ${ligne.launch_count} ouverture(s).`;
     });
 

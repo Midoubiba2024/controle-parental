@@ -200,8 +200,8 @@ export class Telephone {
 
   async lancerAppli() { await this.shell(`am start -n ${APPLI}/.MainActivity`); await dormir(1_500); }
   /**
-   * L'enfant rouvre l'appli SANS qu'elle soit fermée de force : nouvel écran (la tâche est
-   * recréée), même processus. L'appli relance alors sa supervision, qui fait partir une
+   * L'enfant ferme l'appli depuis les applis récentes puis la rouvre, SANS qu'elle soit
+   * arrêtée de force : nouvel écran (la tâche est recréée), même processus. L'appli relance alors sa supervision, qui fait partir une
    * collecte aussitôt. (Tuer le processus ferait perdre jusqu'à une minute d'usage : l'appli
    * exclut, par prudence, le temps où elle ne peut pas prouver que sa notification était visible.)
    */
@@ -339,11 +339,6 @@ export class Telephone {
     return d.toISOString().slice(0, 10);
   }
 
-  /**
-   * Déclenche la TÂCHE HORAIRE de collecte sans attendre une heure : l'horloge du
-   * téléphone est avancée de 61 minutes (l'échéance est alors atteinte), puis le
-   * planificateur d'Android est prié d'exécuter tout de suite les tâches de l'appli.
-   */
   /**
    * Comportement NORMAL d'Android face aux changements d'heure (correction de l'historique
    * d'usage), comme sur un vrai téléphone. Une image ou un passage précédent qui l'aurait

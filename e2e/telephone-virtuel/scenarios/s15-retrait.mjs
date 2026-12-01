@@ -108,8 +108,14 @@ export default {
       await jusqua(() => notificationSupervision(tel), { delai: 20_000, quoi: "la notification de supervision après le nouvel appairage" });
       // Ni la pause, ni la règle, ni le temps d'écran de l'ancien appairage ne suivent.
       await ouvrirSansPause(tel, { duree: 12_000 });
-      await tel.relancerAppli();
-      await jusqua(async () => (await base.compter("public.device_status", `device_id = '${appareil.id}'`)) > 0, { delai: 60_000, pas: 3_000, quoi: "la première collecte du nouvel appairage" });
+      // L'enfant rouvre l'appli sans qu'elle soit fermée de force (Telephone.rouvrirAppli) : une
+      // collecte part, et les 12 s de jeu d'après l'appairage doivent y figurer.
+      await tel.rouvrirAppli();
+      await tel.accueil();
+      const jeu = await jusqua(async () => {
+        const [u] = await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${appareil.id}' and package_name = '${JEU}'`);
+        return Number(u.ms) >= 8_000 ? Number(u.ms) : null;
+      }, { delai: 75_000, pas: 3_000, quoi: "le temps de jeu du nouvel appairage (12 s)" });
       await dormir(4_000);
       const [usage] = await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${appareil.id}'`);
       exiger(usage.ms < 90_000, `Le nouvel appairage remonte ${Math.round(usage.ms / 1000)} s de temps d'écran : des données de l'ancien appairage ont suivi.`);
@@ -117,7 +123,7 @@ export default {
       exiger(video === 0, "La « Vidéo fictive », utilisée seulement pendant l'appairage de Léa, apparaît dans le temps d'écran de Hugo.");
       const anciennes = await base.collecte(lea.appareilId, etat.retraitLe, { etats: true });
       exiger(Object.values(anciennes).every((n) => n === 0), `L'ancien appareil reçoit encore des données : ${JSON.stringify(anciennes)}`);
-      return `Nouvel appareil relié à Hugo (12 ans, profil « préado ») ; le jeu s'ouvre sans pause ; seul le temps d'écran d'après ce nouvel appairage est remonté (${Math.round(usage.ms / 1000)} s).`;
+      return `Nouvel appareil relié à Hugo (12 ans, profil « préado ») ; le jeu s'ouvre sans pause ; seul le temps d'écran d'après ce nouvel appairage est remonté (jeu : ${Math.round(jeu / 1000)} s ; total : ${Math.round(usage.ms / 1000)} s).`;
     });
   },
 };

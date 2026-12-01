@@ -55,8 +55,9 @@ export default {
         // indisponible) ou des Réglages (« bloqué par l'administrateur »).
         dialogue = ecran.filter((e) => e.texte && ["android", "com.android.settings"].includes(e.paquet)).map((e) => e.texte.replace(/\s+/g, " "));
         const explication = dialogue.find((t) => /disponible|available|admin|suspend|pause|bloqu|blocked|policy|règle|parent/i.test(t));
-        exiger(explication, `Aucune explication visible pour l'enfant : ${tel.resumeEcran(20)}`);
-        await tel.retour();
+        const lu = tel.resumeEcran(20);
+        await tel.retour();   // la boîte est refermée dans tous les cas (rien de laissé à S18.3 et S18.4)
+        exiger(explication, `Aucune explication visible pour l'enfant : ${lu}`);
         return `Jeu suspendu par Android ; l'enfant lit : « ${dialogue.slice(0, 3).join(" — ").slice(0, 200)} »`;
       });
 

@@ -24,7 +24,10 @@ export default {
     // « types=0x00000001 » : masque des types de service ; le bit 0x1 est « synchronisation »
     // (ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC). Constaté : l'ancien motif « 0x1 » ne
     // reconnaissait pas « 0x00000001 » et concluait à tort « plus de synchronisation ».
-    const masque = /types=0x([0-9a-f]+)/i.exec(types);
+    // Seule la ligne du service de SUPERVISION compte (notification 1001) : le filtre web a
+    // son propre service au premier plan, d'un autre type.
+    const ligneSupervision = types.split("\n").find((l) => /foregroundId=1001\b/.test(l)) ?? "";
+    const masque = /types=0x([0-9a-f]+)/i.exec(ligneSupervision);
     const synchronisation = masque ? (parseInt(masque[1], 16) & 0x1) !== 0 : /dataSync|DATA_SYNC/i.test(types);
     journal(`      types du service de supervision : ${types.replace(/\s+/g, " ").slice(0, 160) || "(service introuvable)"} → synchronisation : ${synchronisation ? "oui" : "non"}`);
     if (types && !synchronisation) {
@@ -33,9 +36,9 @@ export default {
       await verifier("S14.2", async () => raison);
       return;
     }
-    // La limite ne s'applique qu'à un service de type « synchronisation » seul : c'est le cas
-    // d'un téléphone où la localisation n'est pas accordée. On la retire donc pour l'essai,
-    // et on ramène la limite de 6 heures à 40 secondes avec le réglage de test d'Android.
+    // La limite vaut pour tout service qui porte le type « synchronisation », même combiné à la
+    // localisation. Retirer la localisation arrête l'appli (Android la tue) : le service repart
+    // APRÈS le réglage de test qui ramène la limite de 6 heures à 40 secondes.
     etape("localisation retirée, limite de 6 h ramenée à 40 s (réglage de test d'Android), appli rouverte");
     for (const p of POSITION) await tel.shell(`pm revoke ${APPLI} android.permission.${p}`, { tolere: true });
     await tel.shell("device_config set_sync_disabled_for_tests persistent; device_config put activity_manager data_sync_fgs_timeout_duration 40000; device_config put activity_manager fgs_crash_extra_wait_duration 10000", { tolere: true });
@@ -49,6 +52,9 @@ export default {
       await tel.accueil();
       await dormir(75_000);
       plantage = (await tel.shell(`logcat -d -b crash | grep -E '${APPLI}|ForegroundService' | head -6`, { tolere: true })).trim();
+      // Selon l'image, Android signale le dépassement sans arrêter l'appli de force : c'est le
+      // même manquement (l'appli n'arrête pas son service quand la durée maximale est atteinte).
+      if (!plantage) plantage = (await tel.shell("logcat -d | grep -m3 -i 'did not stop within its timeout'", { tolere: true })).trim();
       declenchee = (await tel.shell("logcat -d | grep -i -E 'fgs timeout|onTimeout|time limit|DidNotStopInTime|Timed out' | grep -v ' logcat' | head -6", { tolere: true })).trim();
       journal(`      limite Android 15 — journal système : ${(declenchee || "(rien)").replace(/\s+/g, " ").slice(0, 500)} ¦ plantages : ${(plantage || "(aucun)").replace(/\s+/g, " ").slice(0, 400)}`);
 

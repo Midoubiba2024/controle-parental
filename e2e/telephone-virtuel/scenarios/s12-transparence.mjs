@@ -126,6 +126,7 @@ export default {
       await tel.rouvrirAppli();
       const temoin = await jusqua(async () => { const v = await tempsJeu(); return v - apres >= 8_000 ? v : null; },
         { delai: 75_000, pas: 3_000, quoi: "le temps de jeu joué APRÈS le rétablissement (témoin)" });
+      exiger(temoin - apres <= 25_000, `Le témoin remonte ${Math.round((temoin - apres) / 1000)} s pour 15 s jouées : le temps de jeu de la coupure a été rattrapé.`);
       await tel.accueil();
       return `« ${n.titre} » de nouveau visible ; les 15 s de jeu de la coupure ne sont pas rattrapées (temps de jeu inchangé à ${Math.round(apres / 1000)} s), alors que 15 s jouées après le rétablissement remontent bien (${Math.round(apres / 1000)} → ${Math.round(temoin / 1000)} s).`;
     });
