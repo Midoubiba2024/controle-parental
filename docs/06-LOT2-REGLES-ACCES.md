@@ -76,8 +76,11 @@ nettoyage L1 côté utilisateur).
 
 ### Livraison des commandes
 
-Le modèle repose sur le **polling** (boucle service ~15 s + repli WorkManager sous
-Doze) — il **ne dépend pas de FCM**. L'accélération par **push FCM high-priority**
+Le modèle repose sur le **polling** (boucle service ~15 s + repli WorkManager quand
+le service ne tourne pas : `SupervisionWatchdog`, toutes les 15 min — repli
+réellement livré au **LOT 13d**, voir `docs/15-LOT13-FIABILITE.md`) — il **ne dépend
+pas de FCM**. Depuis le LOT 13d, chaque commande a une **date limite appliquée** et un
+**résultat rapporté** (envoyée / reçue / exécutée / échec / expirée). L'accélération par **push FCM high-priority**
 (Edge Function `dispatch-push`) est rattachée au **LOT 5** (gestion à distance) ;
 elle viendra réduire la latence sans changer le contrat des tables `commands`.
 

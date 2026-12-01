@@ -47,6 +47,26 @@
   **DESTRUCTIF → à appliquer via SQL Editor / `supabase db push`** (les DROP
   timeout par le MCP). Idempotent (IF EXISTS).
 
+## 1 bis. Fiabilité des commandes (LOT 13d)
+
+Détail dans `docs/15-LOT13-FIABILITE.md`. En résumé :
+
+- **Date limite appliquée** : durée de vie fixée par le serveur selon le type
+  (verrouillage 15 min, sonnerie et position 10 min, pause et message 2 h, reprise
+  7 jours). Le téléphone n'exécute jamais une commande échue ; le serveur marque
+  aussi les commandes échues (`app.expire_stale_commands`, pg_cron).
+- **Statuts** : envoyée → reçue → exécutée / échec (avec la raison) / expirée. La
+  console affiche ce qui s'est réellement passé (écran verrouillé ou simple pause,
+  pourquoi aucune position n'a été envoyée…).
+- **Pause avec durée** (15, 30, 60 minutes ou jusqu'à reprise), appliquée par le
+  téléphone même hors ligne.
+- **Faire sonner** : flux alarme (même en silencieux), 60 s au plus, notification
+  « Arrêter la sonnerie ».
+- **Message** : affiché en **notification** ; il est aussi mis à disposition de
+  l'écran de pause (`PolicyCache.pauseInfo()`, affichage par le LOT 13a).
+- **Repli** : quand le service de supervision ne tourne pas, une tâche de fond
+  relève quand même les commandes (toutes les 15 min).
+
 ## 2. Tranches L5 suivantes (non livrées ici)
 
 - **Code parent hors-ligne (V2)** : déverrouiller/accorder du temps sans réseau.
@@ -60,6 +80,6 @@
   call-screening/`RoleManager` + listes ; déclaration Play. À cadrer séparément.
 - **Compose côté enfant** d'une réponse dans le fil (actuellement : notification
   de réception ; le sens enfant→parent existe en base/RLS).
-- **Verrouillage avec message personnalisé** (V16) : déjà possible via la commande
-  `message` (L2) ; une surcouche écran de verrouillage dédiée viendra avec le code
-  hors-ligne.
+- **Verrouillage avec message personnalisé** (V16) : le message est joint à
+  « Verrouiller » / « Pause » et arrive en notification (LOT 13d) ; son affichage sur
+  l'écran de pause lui-même relève du LOT 13a.

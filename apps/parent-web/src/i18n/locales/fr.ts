@@ -430,7 +430,7 @@ const fr = {
           ring_blocked_dnd: "Le téléphone n’a pas sonné : il est en mode « Ne pas déranger — silence total ».",
           ring_failed: "Le téléphone n’a pas pu sonner.",
           message_shown: "Message affiché dans une notification.",
-          notifications_off: "Message non affiché : les notifications sont coupées sur le téléphone. L’enfant le trouvera dans son écran « Mes données ».",
+          notifications_off: "Message non affiché : les notifications sont coupées sur le téléphone. Utilisez l’onglet Messages : l’enfant y retrouve vos messages dans son écran « Mes données ».",
           position_sent: "Position envoyée.",
           location_sharing_off: "Aucune position : le partage de position est désactivé pour cet enfant (onglet Localisation).",
           location_permission_denied: "Aucune position : l’autorisation de localisation est refusée sur le téléphone.",
