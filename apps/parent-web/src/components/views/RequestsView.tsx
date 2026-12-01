@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { REQUEST_KIND_LABEL } from "../../lib/rules";
 import { appLabelOf, fmtDateTime } from "../../lib/format";
 import { errorMessage, t, Trans, useI18n } from "../../i18n";
-import { Check, Gift, Hand, X } from "lucide-react";
+import { Check, Gift, Hand, Info, X } from "lucide-react";
 import { EmptyState, useShowMore } from "../Ui";
-import { ic } from "../icons";
-import type { AccessRequest, Child } from "../../lib/types";
+import { ic, icSm } from "../icons";
+import { browseApproval } from "../../lib/filterJournal";
+import type { AccessRequest, Child, FilterRule } from "../../lib/types";
+
+/** Règle « Bloquer » d'un enfant : seules les colonnes utiles au conflit d'une demande d'accès. */
+type BlockRule = Pick<FilterRule, "id" | "child_id" | "domain" | "action">;
 
 /* =============================================================================
    LOT 2 — Demandes (co-régulation transparente). L'enfant demande (temps sup.,
@@ -34,13 +38,27 @@ export function RequestsView({ familyId, children, onChanged }: {
   // vue Applications. Clé « enfant:paquet » : deux enfants peuvent avoir la même
   // application sous des libellés différents.
   const [appNames, setAppNames] = useState<Map<string, string>>(new Map());
+  // Règles « Bloquer » des enfants qui ont une demande d'accès à un site en attente :
+  // l'une d'elles peut bloquer encore le site (conflit montré, comme dans Filtrage).
+  // null : lecture impossible — pas d'« Approuver » de site sans les connaître.
+  const [blockRules, setBlockRules] = useState<BlockRule[] | null>([]);
+  const [confirming, setConfirming] = useState<string | null>(null);   // id de la demande en conflit
 
   const refresh = useCallback(async () => {
     const { data, error } = await supabase.from("requests").select("*")
       .eq("family_id", familyId).order("created_at", { ascending: false }).limit(100);
     if (error) { setErr(errorMessage(error)); return; }
     const list = data as AccessRequest[];
-    setRequests(list); setErr(null);
+    // Lues AVANT d'afficher les demandes : jamais d'« Approuver » sur la foi de règles pas encore chargées.
+    const browseKids = [...new Set(list.filter((r) => r.kind === "browse" && r.status === "pending").map((r) => r.child_id))];
+    let rules: BlockRule[] | null = [];
+    let rulesErr: string | null = null;
+    if (browseKids.length > 0) {
+      const fr = await supabase.from("filter_rules").select("id, child_id, domain, action")
+        .in("child_id", browseKids).eq("action", "block");
+      if (fr.error) { rules = null; rulesErr = errorMessage(fr.error); } else rules = fr.data as BlockRule[];
+    }
+    setRequests(list); setBlockRules(rules); setErr(rulesErr);
     const pkgs = [...new Set(list.map((r) => r.payload?.package_name).filter((p): p is string => typeof p === "string"))];
     if (pkgs.length > 0) {
       const inv = await supabase.from("app_inventory").select("child_id,package_name,app_label")
@@ -56,7 +74,12 @@ export function RequestsView({ familyId, children, onChanged }: {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  async function decide(req: AccessRequest, approve: boolean, note?: string) {
+  /** Demande d'accès à un site : nom normalisé, adresse protégée, règles « Bloquer » en conflit. */
+  const approvalOf = (req: AccessRequest) =>
+    browseApproval(req.payload?.domain, (blockRules ?? []).filter((r) => r.child_id === req.child_id));
+
+  /** [blockers] : règles « Bloquer » à retirer d'abord (demande d'accès), après confirmation du parent. */
+  async function decide(req: AccessRequest, approve: boolean, note?: string, blockers: BlockRule[] = []) {
     setBusy(true); setErr(null);
     const { data: auth } = await supabase.auth.getUser();
     const decided_by = auth.user?.id ?? null;
@@ -80,11 +103,23 @@ export function RequestsView({ familyId, children, onChanged }: {
             target_value: String(req.payload.package_name), action: "allow", daily_limit_minutes: null },
           { onConflict: "child_id,target_type,target_value" });
         if (rErr) { setErr(errorMessage(rErr)); setBusy(false); return; }
-      } else if (req.kind === "browse" && req.payload?.domain) {
-        // Ask-to-Browse (C6, LOT 4) : autorise le domaine demandé (liste blanche).
+      } else if (req.kind === "browse") {
+        // Ask-to-Browse (C6, LOT 4) : autorise le site demandé (liste blanche), nom
+        // normalisé. Jamais une adresse protégée en un clic ; les règles « Bloquer » qui
+        // le couvrent encore sont retirées d'abord (sinon l'autorisation resterait sans effet).
+        if (blockRules === null) { setBusy(false); return; }   // bouton désactivé ; garde en plus
+        const a = approvalOf(req);
+        if (a.kind === "invalid" || a.kind === "protected") {
+          setErr(t(a.kind === "protected" ? "views.filtering.askToBrowse.protectedRequest" : "views.filtering.lists.invalidDomain"));
+          setBusy(false); return;
+        }
+        if (a.kind === "conflict" && blockers.length === 0) { setConfirming(req.id); setBusy(false); return; }
+        if (blockers.length) {
+          const { error: dErr } = await supabase.from("filter_rules").delete().in("id", blockers.map((r) => r.id));
+          if (dErr) { setErr(errorMessage(dErr)); setBusy(false); return; }
+        }
         const { error: rErr } = await supabase.from("filter_rules").upsert(
-          { family_id: familyId, child_id: req.child_id,
-            domain: String(req.payload.domain), action: "allow", note: "ask_to_browse" },
+          { family_id: familyId, child_id: req.child_id, domain: a.domain, action: "allow", note: "ask_to_browse" },
           { onConflict: "child_id,domain" });
         if (rErr) { setErr(errorMessage(rErr)); setBusy(false); return; }
       }
@@ -109,7 +144,10 @@ export function RequestsView({ familyId, children, onChanged }: {
         {err && <p className="msg error">{err}</p>}
         {pending.length === 0 && <EmptyState icon={Hand} title={t("views.requests.emptyPendingTitle")}
           hint={t("views.requests.emptyPendingHint")} />}
-        {pending.map((req) => (
+        {pending.map((req) => {
+          // Demande d'accès à un site : adresse protégée → pas d'« Approuver » ; conflit → règles montrées.
+          const a = req.kind === "browse" ? approvalOf(req) : null;
+          return (
           <div key={req.id} className="row-line">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <strong>{childName(req.child_id)}</strong>
@@ -118,12 +156,30 @@ export function RequestsView({ familyId, children, onChanged }: {
             <p className="small" style={{ margin: "6px 0" }}>{describe(req, (pkg) => appName(req.child_id, pkg))}</p>
             {req.child_note && <p className="muted small" style={{ margin: "4px 0" }}>{t("views.requests.childNote", { note: req.child_note })}</p>}
             <div className="muted small">{fmtDateTime(req.created_at)}</div>
-            <div className="row" style={{ gap: 8, marginTop: 8 }}>
-              <button disabled={busy} onClick={() => decide(req, true)}><Check {...ic} size={18} />{t("views.requests.approve")}</button>
-              <button className="ghost" disabled={busy} onClick={() => decide(req, false)}><X {...ic} size={18} />{t("views.requests.deny")}</button>
-            </div>
+            {a?.kind === "protected" && (
+              <div className="note" style={{ marginTop: 8 }}>
+                <Info {...icSm} size={16} />
+                <span>{t("views.filtering.askToBrowse.protectedRequest")}</span>
+              </div>
+            )}
+            {confirming === req.id && a?.kind === "conflict" ? (
+              <ConflictBox site={a.domain} blockers={a.blockers} busy={busy}
+                onConfirm={() => { setConfirming(null); void decide(req, true, undefined, a.blockers); }}
+                onCancel={() => setConfirming(null)} />
+            ) : (
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                {a?.kind !== "protected" && (
+                  <button disabled={busy || (a !== null && blockRules === null)}
+                    onClick={() => (a?.kind === "conflict" ? setConfirming(req.id) : decide(req, true))}>
+                    <Check {...ic} size={18} />{t("views.requests.approve")}
+                  </button>
+                )}
+                <button className="ghost" disabled={busy} onClick={() => decide(req, false)}><X {...ic} size={18} />{t("views.requests.deny")}</button>
+              </div>
+            )}
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="stack">
@@ -143,6 +199,33 @@ export function RequestsView({ familyId, children, onChanged }: {
           </ul>
           {button}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Équivalent minimal du ConflictBox de FilteringView (un module de vue n'exporte
+ * qu'un composant : chargement à la demande, Dashboard), mêmes textes. Approuver un
+ * site qu'une règle « Bloquer » couvre encore resterait sans effet : on MONTRE ces
+ * règles et on propose de les retirer, après confirmation.
+ */
+function ConflictBox({ site, blockers, busy, onConfirm, onCancel }: {
+  site: string; blockers: readonly Pick<FilterRule, "domain">[]; busy: boolean; onConfirm: () => void; onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  const count = blockers.length;
+  const rules = blockers.map((r) => r.domain).join(", ");
+  return (
+    <div className="confirm-box" role="group" aria-labelledby={id}>
+      <p id={id} style={{ margin: 0, overflowWrap: "anywhere" }}>{t("views.filtering.conflict.body", { count, site, rules })}</p>
+      <p style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>{t("views.filtering.conflict.question", { count, site })}</p>
+      <div className="row" style={{ gap: 8, marginTop: 10 }}>
+        <button type="button" className="btn-danger solid" disabled={busy} onClick={onConfirm}>
+          {t("views.filtering.conflict.confirm", { count })}
+        </button>
+        <button type="button" className="ghost" disabled={busy} onClick={onCancel}>{t("views.filtering.conflict.cancel")}</button>
       </div>
     </div>
   );

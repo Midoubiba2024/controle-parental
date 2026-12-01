@@ -3,8 +3,13 @@
 -- tardif, errcodes 55000 / 42501), branche « contexte serveur » du garde-fou,
 -- état de la supervision dans device_status, garde-fou SOS côté parent, état
 -- faisant autorité public.device_supervision_state (revue S2).
--- Exécuté par run.sh APRÈS 01 / 02 / 03 (outils t.* déjà créés). Données
--- fictives : famille DURAND, enfant Léa.
+-- Exécuté par run.sh APRÈS 01 à 05 (outils t.* de 01 déjà créés). Crée ses
+-- propres acteurs : ne dépend d'aucune donnée des tests précédents.
+--
+-- Identifiants (convention du banc, cf. en-tête de run.sh) : UUID
+-- 13d00000-0000-0000-0000-00000000006N (6 = ce fichier), familles
+-- « DURAND 13d-06 » (enfant Léa) et « LEROY 13d-06 », e-mails *-13d06@exemple.fr
+-- (fictifs). Tout ce que ce fichier crée est supprimé à la fin, et vérifié.
 -- =============================================================================
 \set ON_ERROR_STOP 1
 \pset tuples_only on
@@ -18,21 +23,21 @@ returns void language sql as $$
 $$;
 grant execute on function t.noact() to public;
 
-\set PD  '44444444-4444-4444-4444-444444444444'
-\set PX  '55555555-5555-5555-5555-555555555555'
-\set DA  'bbbbbbbb-0000-0000-0000-000000000001'
-\set DB  'bbbbbbbb-0000-0000-0000-000000000002'
-\set DX  'bbbbbbbb-0000-0000-0000-000000000003'
+\set PD  '13d00000-0000-0000-0000-000000000061'
+\set PX  '13d00000-0000-0000-0000-000000000062'
+\set DA  '13d00000-0000-0000-0000-000000000063'
+\set DB  '13d00000-0000-0000-0000-000000000064'
+\set DX  '13d00000-0000-0000-0000-000000000065'
 
 select t.noact();
 insert into auth.users (id, email, is_anonymous) values
-  (:'PD', 'parent@exemple.fr', false),
-  (:'PX', 'autre-parent@exemple.fr', false);
+  (:'PD', 'parent-13d06@exemple.fr', false),
+  (:'PX', 'autre-parent-13d06@exemple.fr', false);
 insert into auth.users (id, is_anonymous) values (:'DA', true), (:'DB', true), (:'DX', true);
 
 -- Famille DURAND : Léa, deux téléphones (A et B). Autre famille : un téléphone X.
 select t.act(:'PD', false); set role authenticated;
-select (public.create_family('Famille DURAND'))->>'id' as fd \gset
+select (public.create_family('DURAND 13d-06'))->>'id' as fd \gset
 insert into public.children (family_id, display_name) values (:'fd', 'Léa') returning id as lea \gset
 select (public.pairing_start(:'fd', :'lea', 'standard'))->>'code' as code_a \gset
 reset role;
@@ -47,7 +52,7 @@ select public.pairing_complete(:'code_b', '{"platform":"android","model":"Télé
 reset role;
 
 select t.act(:'PX', false); set role authenticated;
-select (public.create_family('Famille voisine'))->>'id' as fx \gset
+select (public.create_family('LEROY 13d-06'))->>'id' as fx \gset
 insert into public.children (family_id, display_name) values (:'fx', 'Enfant voisin') returning id as cx \gset
 select (public.pairing_start(:'fx', :'cx', 'standard'))->>'code' as code_x \gset
 reset role;
@@ -385,8 +390,8 @@ select t.noact();
 -- l'appareil. Une lecture vide de devices (RLS durcie, appartenance supprimée,
 -- base restaurée) ne doit JAMAIS produire « removed ».
 -- =============================================================================
-\set DC  'bbbbbbbb-0000-0000-0000-000000000004'
-\set DZ  'bbbbbbbb-0000-0000-0000-000000000005'
+\set DC  '13d00000-0000-0000-0000-000000000066'
+\set DZ  '13d00000-0000-0000-0000-000000000067'
 insert into auth.users (id, is_anonymous) values (:'DC', true), (:'DZ', true);
 select t.act(:'PD', false); set role authenticated;
 select (public.pairing_start(:'fd', :'lea', 'reinforced'))->>'code' as code_c \gset
@@ -515,3 +520,52 @@ select t.act(:'DZ', true); set role authenticated;
 select t.ok(public.device_supervision_state(:'dev_z') = '{"state":"unknown"}'::jsonb, 'R6 ancien jeton de ce compte → unknown, jamais removed');
 reset role;
 select t.noact();
+
+-- =============================================================================
+-- Nettoyage : tout ce que ce fichier a créé (convention de run.sh).
+-- Familles → cascade (enfants, appareils, commandes, SOS, device_status, codes,
+-- appartenances, audit_log) ; la suppression des appareils en cascade écrit leur
+-- trace de fin dans app.device_endings (table de CE lot, écrite par CE fichier :
+-- elle est donc nettoyée et vérifiée ici) ; puis comptes auth
+-- (→ app.pairing_attempts en cascade).
+-- =============================================================================
+-- Outil de nettoyage (identique à celui de 04 / 05 : chaque fichier est autonome).
+create or replace function t.leftovers(p_tables text[], p_ids uuid[])
+returns table (tbl text, col text, n bigint) language plpgsql as $$
+declare r record; v_tbl text;
+begin
+  foreach v_tbl in array p_tables loop
+    if to_regclass(v_tbl) is null then
+      raise exception 'ECHEC t.leftovers : table % introuvable (liste des tables écrites à mettre à jour)', v_tbl;
+    end if;
+  end loop;
+  for r in
+    select format('%I.%I', s.nspname, c.relname) as rel, a.attname
+      from pg_attribute a
+      join pg_class c     on c.oid = a.attrelid
+      join pg_namespace s on s.oid = c.relnamespace
+     where c.oid in (select to_regclass(x) from unnest(p_tables) x)
+       and a.atttypid = 'uuid'::regtype and a.attnum > 0 and not a.attisdropped
+     order by 1, 2
+  loop
+    execute format('select count(*) from %s where %I = any($1)', r.rel, r.attname) into n using p_ids;
+    if n > 0 then
+      tbl := r.rel; col := r.attname;
+      return next;
+    end if;
+  end loop;
+end $$;
+
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.commands,public.device_status,public.sos_events,app.device_endings}'
+select t.noact();
+delete from public.families where id in (:'fd', :'fx');
+delete from app.device_endings
+ where device_id in (:'dev_a', :'dev_b', :'dev_c', :'dev_x', :'dev_z', :'dev_old');
+delete from auth.users where id in (:'PD', :'PX', :'DA', :'DB', :'DX', :'DC', :'DZ');
+select coalesce(string_agg(format('%s.%s=%s', tbl, col, n), ', '), '') as restes
+  from t.leftovers(:'TABLES_ECRITES'::text[],
+                   array[:'PD', :'PX', :'DA', :'DB', :'DX', :'DC', :'DZ', :'fd', :'fx', :'lea', :'cx',
+                         :'dev_a', :'dev_b', :'dev_c', :'dev_x', :'dev_z', :'dev_old']::uuid[]) \gset
+select t.ok(:'restes' = '',
+            'L13D nettoyage : plus aucune ligne des tables écrites par le fichier ne référence ses familles, enfants, appareils et comptes'
+            || coalesce(' — restes : ' || nullif(:'restes', ''), ''));

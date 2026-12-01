@@ -16,6 +16,8 @@ import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.ReinforcedEnforcer
 import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.filter.FilterCache
+import fr.controleparental.child.filter.FilterNotifications
+import fr.controleparental.child.filter.FilterRuntime
 import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.location.GeofenceManager
 import fr.controleparental.child.safety.SafetyCache
@@ -118,6 +120,8 @@ object Unenrollment {
         // 4. Caches de règles, de filtrage et de bien-être (jamais réutilisés pour un autre enfant).
         runCatching { PolicyCache(context).clear() }
         runCatching { FilterCache(context).clear() }
+        // LOT 13b : plus aucune alerte de filtrage (« Réactiver », « site bloqué »).
+        runCatching { FilterRuntime.reset(); FilterNotifications.clearAll(context) }
         runCatching { SafetyCache(context).clear() }
         // 4 bis. Plus aucune collecte planifiée (périodique et ponctuelle).
         runCatching { MetricsWorker.cancel(context) }

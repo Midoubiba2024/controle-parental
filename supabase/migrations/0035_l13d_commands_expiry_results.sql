@@ -102,7 +102,7 @@ create or replace trigger trg_commands_before_insert
 --      libre — c'est lui qui marque les commandes échues. INATTEIGNABLE par un
 --      client PostgREST : PostgREST pose le paramètre « role » (anon ou
 --      authenticated) à chaque requête, et une fonction SECURITY DEFINER change
---      current_user mais PAS ce paramètre (prouvé par 04_commands_test.sql, B1).
+--      current_user mais PAS ce paramètre (prouvé par 06_commands_test.sql, B1).
 --    * Parent de la famille : libre (annulation…), comme avant.
 --    * Appareil : uniquement SES commandes (app.device_belongs_to_current_child),
 --      identité, charge utile et date limite immuables, jamais de retour en

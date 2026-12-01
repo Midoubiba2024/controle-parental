@@ -39,6 +39,7 @@ import fr.controleparental.child.enforce.ReinforcedEnforcer
 import fr.controleparental.child.enforce.RuleSet
 import fr.controleparental.child.filter.FilterCache
 import fr.controleparental.child.filter.FilterClient
+import fr.controleparental.child.filter.FilterDisclosure
 import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.location.GeofenceManager
 import fr.controleparental.child.location.GeofencePolicy
@@ -540,9 +541,10 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
                 when {
                     policy == null -> null
                     policy.whitelistOnly -> stringResource(R.string.permission_filter_whitelist)
-                    policy.blockedCategories.isNotEmpty() -> context.resources.getQuantityString(
+                    // LOT 13b : une catégorie sans liste de sites (armes, haine) ne bloque rien.
+                    FilterDisclosure.effectiveBlockedCategories(policy) > 0 -> context.resources.getQuantityString(
                         R.plurals.permission_filter_blocked_categories,
-                        policy.blockedCategories.size, policy.blockedCategories.size,
+                        FilterDisclosure.effectiveBlockedCategories(policy), FilterDisclosure.effectiveBlockedCategories(policy),
                     )
                     else -> null
                 },
@@ -557,6 +559,10 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
                 ),
                 onAction = { enableFilter() },
             )
+            // LOT 13b : écran dédié (état réel, « Réactiver », sites bloqués, demandes d'accès).
+            TextButton(onClick = { runCatching { context.startActivity(FilterActivity.intent(context, null)) } }) {
+                Text(stringResource(R.string.filter_screen_open))
+            }
         }
 
         if (Config.featureCallLog) {
