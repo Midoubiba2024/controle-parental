@@ -29,12 +29,16 @@ max_enrolled_factors = 10
 enroll_enabled = true
 verify_enabled = true
 
-# LOT 15 — e-mails : adresse confirmée avant toute connexion (une invitation de
-# second parent exige un e-mail confirmé) ; changement d'adresse confirmé sur
-# l'ancienne ET la nouvelle ; changement de mot de passe après connexion récente.
+# LOT 15 — e-mails : changement d'adresse confirmé sur l'ancienne ET la nouvelle ;
+# changement de mot de passe : après une connexion récente, sinon code reçu par
+# e-mail (la console le demande).
+# enable_confirmations = false ICI (Supabase local, sans SMTP : on doit pouvoir se
+# connecter juste après l'inscription). Sur le projet HÉBERGÉ, la confirmation
+# d'adresse est ACTIVÉE (SETUP.md, LOT 15 étape b) : une invitation de second
+# parent exige un e-mail confirmé.
 [auth.email]
 enable_signup = true
-enable_confirmations = true
+enable_confirmations = false
 double_confirm_changes = true
 secure_password_change = true
 

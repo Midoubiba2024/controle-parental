@@ -11,8 +11,10 @@ set client_min_messages = notice;
 
 -- Le déclencheur de test du LOT 12 (attestation automatique) est retiré : ici,
 -- on vérifie le vrai parcours.
-drop trigger if exists trg_t_auto_attest on public.children;
-drop trigger if exists a_t_auto_birth on public.children;
+-- Coupés pour CETTE session seulement (ni supprimés ni désactivés) : les tests des
+-- lots qui passent ensuite créent leurs enfants par INSERT direct et en ont
+-- besoin (voir aussi t.child_ready dans 01_pairing_complete_test.sql).
+select set_config('t.auto_helpers', 'off', false) \g /dev/null
 
 -- JWT simulé avec niveau d'assurance (aal1 = mot de passe, aal2 = + code TOTP) et
 -- méthode d'authentification (amr) datée de p_auth_age avant maintenant.
@@ -216,9 +218,10 @@ reset role;
 
 -- L'appareil n'est pas concerné (pas de double authentification pour un appareil).
 select t.act(:'X1', true); set role authenticated;
-select t.ok(app.current_child_id() = :'hugo'::uuid and (select count(*) from public.children) = 3
+select t.ok(app.current_child_id() = :'hugo'::uuid and (select count(*) from public.children) = 1
+            and (select bool_and(id = :'hugo'::uuid) from public.children)
             and (select count(*) from public.location_settings) = 1,
-            'B5 l''appareil de l''enfant garde son accès (lecture de ses réglages)');
+            'B5 l''appareil de l''enfant garde son accès (son profil et ses réglages, pas ceux de ses frères et sœurs)');
 reset role;
 
 -- Codes de secours.

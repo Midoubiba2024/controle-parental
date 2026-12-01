@@ -263,6 +263,27 @@ create trigger trg_pairing_codes_guard_mfa
   before insert on public.pairing_codes
   for each row execute function app.pairing_codes_guard_mfa();
 
+-- public.create_family (0031) est SECURITY DEFINER et ne lit aucune table
+-- protégée : sans ce déclencheur, un jeton aal1 (mot de passe volé) d'un compte
+-- à double authentification créait des familles. Même règle que l'appairage.
+create or replace function app.families_guard_mfa()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not app.mfa_ok() then
+    raise exception 'mfa_required' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.families_guard_mfa() from public, anon, authenticated;
+
+drop trigger if exists trg_families_guard_mfa on public.families;
+create trigger trg_families_guard_mfa
+  before insert on public.families
+  for each row execute function app.families_guard_mfa();
+
 -- Trace d'un événement de COMPTE dans le journal de chaque famille où l'appelant
 -- est adulte (le journal est tenu par famille).
 create or replace function app.audit_account(p_action text, p_detail jsonb default '{}'::jsonb)
@@ -284,6 +305,40 @@ begin
 end;
 $$;
 revoke execute on function app.audit_account(text, jsonb) from public, anon, authenticated;
+
+-- Activation / désactivation de la double authentification : Supabase Auth ne
+-- permet pas de déclencheur sur auth.mfa_factors (schéma géré). La console
+-- appelle cette RPC après chaque changement ; elle LIT l'état réel (pas de
+-- déclaration du client) et n'écrit que s'il a changé depuis la dernière trace
+-- (account.mfa_enabled / account.mfa_disabled ; un code de secours utilisé
+-- compte comme une désactivation). Renvoie { logged, mfa_enabled }.
+create or replace function public.account_mfa_changed()
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid    uuid := app.assert_adult();
+  v_on     boolean := app.has_verified_mfa(v_uid);
+  v_action text := case when v_on then 'account.mfa_enabled' else 'account.mfa_disabled' end;
+  v_last   text;
+begin
+  select case when a.action = 'account.mfa_recovery_used' then 'account.mfa_disabled' else a.action end
+    into v_last
+  from public.audit_log a
+  where a.actor_id = v_uid
+    and a.action in ('account.mfa_enabled', 'account.mfa_disabled', 'account.mfa_recovery_used')
+  order by a.created_at desc, a.id desc
+  limit 1;
+  -- Jamais activée et toujours inactive : rien à tracer.
+  if (v_last is null and not v_on) or v_last = v_action then
+    return jsonb_build_object('logged', false, 'mfa_enabled', v_on);
+  end if;
+  perform app.audit_account(v_action);
+  return jsonb_build_object('logged', true, 'mfa_enabled', v_on);
+end;
+$$;
+revoke execute on function public.account_mfa_changed() from public, anon;
+grant  execute on function public.account_mfa_changed() to authenticated;
 
 
 -- =============================================================================

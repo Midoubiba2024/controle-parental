@@ -100,7 +100,8 @@ create table if not exists public.child_notices (
   -- majority_reached: supervision arrêtée le jour des 18 ans
   -- location_review : enfant existant au moment du LOT 15, dont la position à la
   --                   demande et les alertes de zones étaient actives d'office (0052)
-  kind          text not null check (kind in ('profile_changed', 'age_15', 'majority_soon', 'majority_reached', 'location_review')),
+  kind          text not null check (kind in ('profile_changed', 'age_15', 'majority_soon', 'majority_reached',
+                                             'location_review', 'settings_reconciled')),
   dedupe_key    text not null default '',
   payload       jsonb not null default '{}'::jsonb,
   created_at    timestamptz not null default now(),

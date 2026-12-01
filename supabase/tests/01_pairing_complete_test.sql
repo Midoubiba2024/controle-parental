@@ -83,9 +83,14 @@ end $$;
 -- ci-dessous (LOT 12) créent leurs enfants par INSERT direct : ce déclencheur DE
 -- TEST enregistre l'attestation à leur place. Il est retiré au début des tests du
 -- LOT 15 (15_compte_conformite_test.sql), qui vérifient le vrai parcours (child_create / child_attest).
+-- Interrupteur PAR SESSION (t.auto_helpers = 'off') : les tests du LOT 15 coupent
+-- ces aides dans LEUR session ; chaque autre fichier de test (nouvelle session)
+-- les retrouve actives. (Un « disable trigger » serait annulé par les
+-- « enable trigger user » des tests.)
 create or replace function t.auto_attest()
 returns trigger language plpgsql security definer as $$
 begin
+  if coalesce(current_setting('t.auto_helpers', true), '') = 'off' then return new; end if;
   insert into public.consents (family_id, child_id, purpose, basis, granted, version, source)
   values (new.family_id, new.id, 'parental_authority', 'parental_authority', true, 'test', 'legacy'),
          (new.family_id, new.id, 'child_informed',     'parental_authority', true, 'test', 'legacy');
@@ -99,6 +104,7 @@ create trigger trg_t_auto_attest after insert on public.children
 create or replace function t.auto_birth()
 returns trigger language plpgsql as $$
 begin
+  if coalesce(current_setting('t.auto_helpers', true), '') = 'off' then return new; end if;
   if new.birth_date is null then
     new.birth_date := current_date - case new.age_profile::text
                         when 'teen' then interval '16 years'
@@ -109,6 +115,29 @@ begin
 end $$;
 create trigger a_t_auto_birth before insert on public.children
   for each row execute function t.auto_birth();
+
+-- Aide RÉUTILISABLE par les tests de tous les lots : rend un enfant existant
+-- « prêt à appairer » au sens du LOT 15 (date de naissance cohérente avec sa
+-- tranche d'âge, attestation parentale inscrite). Sans effet si c'est déjà fait.
+-- À appeler en superutilisateur : select t.child_ready(:'enfant'[, âge en années]).
+-- La tranche d'âge est CALCULÉE par le serveur d'après la date de naissance : pour
+-- un préado ou un ado, passer l'âge voulu (ex. 12 ou 16) ; sans âge, 9 ans.
+create or replace function t.child_ready(p_child uuid, p_years integer default null)
+returns void language plpgsql security definer as $$
+declare c public.children;
+begin
+  select * into c from public.children where id = p_child;
+  if c.id is null then raise exception 't.child_ready : enfant % introuvable', p_child; end if;
+  if c.birth_date is null or p_years is not null then
+    update public.children
+       set birth_date = (current_date - make_interval(years => coalesce(p_years, 9)))::date
+     where id = p_child;
+  end if;
+  insert into public.consents (family_id, child_id, purpose, basis, granted, version, source)
+  select c.family_id, c.id, p.purpose, 'parental_authority', true, 'test', 'legacy'
+  from (values ('parental_authority'), ('child_informed')) p(purpose)
+  where not exists (select 1 from public.consents k where k.child_id = c.id and k.purpose = p.purpose and k.granted);
+end $$;
 
 grant execute on all functions in schema t to public;
 

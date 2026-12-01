@@ -84,6 +84,89 @@ begin
   insert into app.lot15_markers (name) values ('location_backfill');
 end $$;
 
+-- 0 bis) Réglages sensibles activés AVANT le LOT 15 : mis en cohérence UNE fois.
+--    Les gardes du LOT 15 refusent le journal complet des sites et l'analyse de
+--    bien-être pour un jeune enfant, mais ne touchent pas aux réglages déjà
+--    actifs : la promesse « jamais avant 11 ans » serait fausse, et la moindre
+--    sauvegarde de la page Filtrage échouerait avec un message incompréhensible.
+--      * jeune enfant ou supervision terminée : journal complet et analyse
+--        coupés, tracé (audit système + retrait d'accord), note au parent ;
+--      * préado / ado : fonction sensible laissée active SANS accord inscrit →
+--        accord « legacy » (granted, auteur inconnu) pour que le registre dise
+--        vrai, sans rien changer au réglage.
+--    Rejouer la migration ne refait rien (marqueur app.lot15_markers).
+create or replace function app.reconcile_sensitive_settings()
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  r        record;
+  v_off    integer := 0;
+  v_legacy integer := 0;
+  v_fields text[];
+  v_n      integer;
+begin
+  for r in
+    select c.id, c.family_id, c.age_profile::text as profile, c.supervision_ended_at is not null as ended,
+           coalesce(fp.log_allowed, false) as log_on, coalesce(ss.analysis_enabled, false) as wb_on,
+           coalesce(ls.enabled, false) and ls.mode::text = 'periodic' as periodic_on
+    from public.children c
+    left join public.filter_policy fp on fp.child_id = c.id
+    left join public.safety_settings ss on ss.child_id = c.id
+    left join public.location_settings ls on ls.child_id = c.id
+  loop
+    if r.profile = 'young_child' or r.ended then
+      v_fields := array[]::text[];
+      if r.log_on then
+        update public.filter_policy set log_allowed = false where child_id = r.id;
+        v_fields := array_append(v_fields, 'log_allowed');
+      end if;
+      if r.wb_on then
+        update public.safety_settings set analysis_enabled = false where child_id = r.id;
+        v_fields := array_append(v_fields, 'analysis_enabled');
+      end if;
+      if cardinality(v_fields) > 0 then
+        v_off := v_off + 1;
+        perform app.audit_system(r.family_id, 'child.sensitive_reconciled', r.id, 'children', r.id,
+                                 jsonb_build_object('fields', to_jsonb(v_fields), 'reason', case when r.ended then 'ended' else 'young_child' end));
+        insert into public.child_notices (family_id, child_id, kind, dedupe_key, payload)
+        values (r.family_id, r.id, 'settings_reconciled', 'lot15', jsonb_build_object('fields', to_jsonb(v_fields)))
+        on conflict (child_id, kind, dedupe_key) do nothing;
+      end if;
+    else
+      insert into public.consents (family_id, child_id, purpose, basis, granted, granted_by, version, source)
+      select r.family_id, r.id, p.purpose, 'parental_authority', true, null, app.legal_version(), 'legacy'
+      from (values ('full_web_history', r.log_on), ('wellbeing_analysis', r.wb_on), ('location_tracking', r.periodic_on)) p(purpose, active)
+      where p.active
+        and not exists (select 1 from public.consents k where k.child_id = r.id and k.purpose = p.purpose);
+      get diagnostics v_n = row_count;
+      v_legacy := v_legacy + v_n;
+    end if;
+  end loop;
+  return jsonb_build_object('children_reconciled', v_off, 'legacy_consents', v_legacy);
+end;
+$$;
+revoke execute on function app.reconcile_sensitive_settings() from public, anon, authenticated;
+
+create or replace function app.lot15_reconcile_once()
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v jsonb;
+begin
+  if exists (select 1 from app.lot15_markers where name = 'sensitive_reconcile') then
+    return jsonb_build_object('skipped', true);
+  end if;
+  v := app.reconcile_sensitive_settings();
+  insert into app.lot15_markers (name) values ('sensitive_reconcile');
+  return v;
+end;
+$$;
+revoke execute on function app.lot15_reconcile_once() from public, anon, authenticated;
+
+select app.lot15_reconcile_once();
+
 -- 1) Valeurs par défaut protectrices.
 alter table public.location_settings alter column enabled set default false;
 alter table public.location_settings alter column mode set default 'off';
@@ -110,6 +193,21 @@ drop trigger if exists trg_children_default_settings on public.children;
 create trigger trg_children_default_settings
   after insert on public.children
   for each row execute function app.children_default_settings();
+
+-- 4 bis) Cloisonnement entre enfants d'une même famille. Les règles de 0001
+--    (« visibilité mutuelle », is_member_of) laissaient l'appareil d'un enfant lire
+--    le profil de ses frères et sœurs (prénom, DATE DE NAISSANCE) et leurs
+--    appareils, contrairement à la politique de confidentialité (« l'enfant voit
+--    ses propres données »). L'application enfant ne lit que SA ligne (children
+--    par id, devices par id). Adultes : inchangé. Appareil : seulement son enfant
+--    et les appareils de cet enfant, et seulement tant qu'il est membre de la
+--    famille (un appareil dont l'appartenance a été retirée ne voit plus rien).
+alter policy children_select on public.children
+  using (app.is_parent_of(family_id)
+         or (id = app.current_child_id() and app.is_member_of(family_id)));
+alter policy devices_select on public.devices
+  using (app.is_parent_of(family_id)
+         or (child_id = app.current_child_id() and app.is_member_of(family_id)));
 
 -- 5) Double authentification : règle restrictive sur toutes les tables publiques.
 --    Cohérence famille ↔ enfant ↔ appareil (0046, 4 bis) : même balayage.

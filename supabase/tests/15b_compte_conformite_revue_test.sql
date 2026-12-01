@@ -14,6 +14,8 @@
 \pset tuples_only on
 \pset format unaligned
 set client_min_messages = notice;
+-- Aides de test du LOT 12 coupées pour cette session (comme 15_…).
+select set_config('t.auto_helpers', 'off', false) \g /dev/null
 reset role;
 select set_config('request.jwt.claims', '', false) \g /dev/null
 update app.security_settings set mfa_mode = 'opt_in';
@@ -354,3 +356,126 @@ select t.ok((select count(distinct action) = 3 from public.audit_log
              where family_id = :'pf' and target_id = :'sch31'::uuid
                and action in ('schedules.insert', 'schedules.update', 'schedules.delete')),
             'R31 planning créé, modifié puis supprimé : trois entrées au journal');
+
+-- =============================================================================
+-- Revue de l'orchestration, tour 1 (W5, W8, W14). Données fictives.
+-- =============================================================================
+\set W1 'ffffffff-0000-0000-0000-000000000021'
+\set W2 'ffffffff-0000-0000-0000-000000000022'
+\set W3 'ffffffff-0000-0000-0000-000000000023'
+reset role;
+select set_config('request.jwt.claims', '', false) \g /dev/null
+insert into auth.users (id, email, is_anonymous) values
+  (:'W1', 'w1@exemple.fr', false), (:'W2', 'w2@exemple.fr', false), (:'W3', 'w3@exemple.fr', false);
+
+-- W14 — Créer une famille exige le second facteur (comme l'appairage).
+insert into auth.mfa_factors (user_id, status) values (:'W1', 'verified');
+select t.act3(:'W1', false, 'aal1'); set role authenticated;
+select t.err($$select public.create_family('MOT DE PASSE VOLÉ')$$, 'mfa_required',
+             'W14 jeton aal1 d''un compte à double authentification : création de famille refusée');
+reset role;
+select t.ok(not exists (select 1 from public.families f join public.memberships m on m.family_id = f.id where m.user_id = :'W1'),
+            'W14 … aucune famille créée');
+select t.act3(:'W1', false, 'aal2'); set role authenticated;
+select t.ok((public.create_family('FAMILLE W1'))->>'id' is not null, 'W14 au niveau aal2 : création permise');
+reset role;
+
+-- W8 — Activation / désactivation de la double authentification tracées (état réel lu).
+select t.act3(:'W2', false, 'aal1'); set role authenticated;
+select (public.create_family('FAMILLE W2'))->>'id' as fw2 \gset
+select t.ok((public.account_mfa_changed())->>'logged' = 'false', 'W8 jamais activée : rien à tracer');
+reset role;
+insert into auth.mfa_factors (user_id, status) values (:'W2', 'verified');
+select t.act3(:'W2', false, 'aal2'); set role authenticated;
+select t.ok((public.account_mfa_changed())->>'logged' = 'true', 'W8 activation tracée');
+select t.ok((public.account_mfa_changed())->>'logged' = 'false', 'W8 rappel sans changement : pas de doublon');
+reset role;
+delete from auth.mfa_factors where user_id = :'W2';
+select t.act3(:'W2', false, 'aal1'); set role authenticated;
+select t.ok((public.account_mfa_changed())->>'logged' = 'true', 'W8 désactivation tracée');
+reset role;
+select t.ok((select array_agg(action order by created_at, id) = array['account.mfa_enabled', 'account.mfa_disabled']
+             from public.audit_log where family_id = :'fw2' and action like 'account.mfa_%abled'),
+            'W8 journal : activée puis désactivée, par l''adulte lui-même');
+
+-- W5 — Réglages sensibles d'avant le LOT 15 : mis en cohérence UNE fois.
+select t.act3(:'W3', false, 'aal1'); set role authenticated;
+select (public.create_family('FAMILLE W3'))->>'id' as fw3 \gset
+select (public.child_create(:'fw3', 'Yan', (current_date - interval '8 years')::date, :'ATT'::jsonb))->>'id' as jy \gset
+select (public.child_create(:'fw3', 'Tess', (current_date - interval '16 years')::date, :'ATT'::jsonb))->>'id' as jt \gset
+reset role;
+-- État hérité (écrit avant les gardes du LOT 15) : déclencheurs coupés le temps de le poser.
+alter table public.filter_policy disable trigger user;
+alter table public.safety_settings disable trigger user;
+update public.filter_policy set log_allowed = true where child_id in (:'jy', :'jt');
+insert into public.safety_settings (family_id, child_id, analysis_enabled) values (:'fw3', :'jy', true), (:'fw3', :'jt', true)
+  on conflict (child_id) do update set analysis_enabled = true;
+alter table public.filter_policy enable trigger user;
+alter table public.safety_settings enable trigger user;
+select t.ok(not exists (select 1 from public.consents where child_id = :'jt' and purpose in ('full_web_history', 'wellbeing_analysis')),
+            'W5 (avant) ado avec fonctions sensibles actives sans accord inscrit');
+delete from app.lot15_markers where name = 'sensitive_reconcile';
+select app.lot15_reconcile_once() as rc1 \gset
+select t.ok((:'rc1'::jsonb ->> 'children_reconciled')::int >= 1
+            and (select not log_allowed from public.filter_policy where child_id = :'jy')
+            and (select not analysis_enabled from public.safety_settings where child_id = :'jy'),
+            'W5 jeune enfant : journal complet et analyse de bien-être coupés');
+select t.ok(exists (select 1 from public.audit_log where action = 'child.sensitive_reconciled' and subject_child_id = :'jy')
+            and exists (select 1 from public.child_notices where child_id = :'jy' and kind = 'settings_reconciled')
+            and exists (select 1 from public.consents where child_id = :'jy' and purpose = 'full_web_history' and not granted),
+            'W5 … tracé au journal, retrait d''accord inscrit, note au parent');
+select t.ok((select count(*) = 2 from public.consents where child_id = :'jt' and source = 'legacy' and granted
+               and purpose in ('full_web_history', 'wellbeing_analysis'))
+            and (select log_allowed from public.filter_policy where child_id = :'jt'),
+            'W5 ado : réglages inchangés, accords « legacy » inscrits pour que le registre dise vrai');
+select app.reconcile_sensitive_settings() \g /dev/null
+select t.ok((select count(*) = 1 from public.child_notices where child_id = :'jy' and kind = 'settings_reconciled')
+            and (select count(*) = 2 from public.consents where child_id = :'jt' and source = 'legacy'),
+            'W5 la mise en cohérence est sans doublon si on la relance');
+alter table public.filter_policy disable trigger user;
+update public.filter_policy set log_allowed = true where child_id = :'jy';
+alter table public.filter_policy enable trigger user;
+select t.ok((app.lot15_reconcile_once())->>'skipped' = 'true'
+            and (select log_allowed from public.filter_policy where child_id = :'jy'),
+            'W5 rejouer la migration ne refait rien (marqueur)');
+alter table public.filter_policy disable trigger user;
+update public.filter_policy set log_allowed = false where child_id = :'jy';
+alter table public.filter_policy enable trigger user;
+
+-- W11 — Cloisonnement entre enfants : l'appareil de Max ne lit ni le profil
+-- (date de naissance) ni les appareils de Noa ; sans appartenance, plus rien.
+select t.act(:'DV2', true); set role authenticated;
+select t.ok((select count(*) = 1 and bool_and(id = :'mx'::uuid) from public.children),
+            'W11 l''appareil de Max lit SON profil, pas celui de son frère ou sa sœur');
+select t.ok((select count(*) >= 1 and bool_and(child_id = :'mx'::uuid) from public.devices),
+            'W11 … et seulement les appareils de Max');
+reset role;
+select t.act3(:'P1', false, 'aal1'); set role authenticated;
+select t.ok((select count(*) >= 4 from public.children where family_id = :'pf')
+            and (select count(*) >= 3 from public.devices where family_id = :'pf'),
+            'W11 le parent voit toujours tous les enfants et appareils de la famille');
+reset role;
+delete from public.memberships where user_id = :'DV3';
+select t.act(:'DV3', true); set role authenticated;
+select t.ok((select count(*) = 0 from public.children) and (select count(*) = 0 from public.devices),
+            'W11 appareil dont l''appartenance a été retirée (sans révocation) : ne voit plus rien');
+reset role;
+
+-- W3 — Aide t.child_ready (tests des autres lots) : un enfant créé par INSERT
+-- direct, sans date ni attestation, devient appairable.
+reset role;
+select set_config('request.jwt.claims', '', false) \g /dev/null
+insert into public.children (family_id, display_name, age_profile) values (:'fw3', 'Direct', 'preteen') returning id as cdirect \gset
+select t.child_ready(:'cdirect', 12);
+select t.child_ready(:'cdirect');
+select t.ok((select birth_date is not null and age_profile = 'preteen' from public.children where id = :'cdirect')
+            and app.has_parental_attestation(:'cdirect')
+            and (select count(*) = 2 from public.consents where child_id = :'cdirect'),
+            'W3 t.child_ready : date de naissance (tranche calculée par le serveur) et attestation, sans doublon');
+select t.act3(:'W3', false, 'aal1'); set role authenticated;
+select t.ok((public.pairing_start(:'fw3', :'cdirect'))->>'code' is not null, 'W3 … et l''enfant est appairable');
+reset role;
+
+-- Les aides de test restent actives pour les fichiers suivants (autre session).
+select t.ok((select count(*) = 2 from pg_trigger where tgname in ('trg_t_auto_attest', 'a_t_auto_birth') and tgenabled = 'O'),
+            'W3 déclencheurs de test du LOT 12 toujours présents et actifs pour les tests des autres lots');
