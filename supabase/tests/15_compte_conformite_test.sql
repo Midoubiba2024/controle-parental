@@ -110,7 +110,12 @@ select (public.child_create(:'f', 'Hugo', (current_date - interval '12 years')::
 select t.ok((select age_profile = 'preteen' from public.children where id = :'hugo'), 'A4 12 ans → préado');
 select t.ok((select enabled and mode = 'on_demand' and geofence_alerts_enabled from public.location_settings where child_id = :'hugo'),
             'A4 assistant : position à la demande et zones choisies → activées');
-select t.ok((select enabled and age_preset = 'preteen' from public.filter_policy where child_id = :'hugo'), 'A4 assistant : filtrage choisi → activé, préréglage de l''âge');
+-- W1 : l'assistant ACTIVE le filtrage avec les réglages de base ; il n'applique PAS
+-- le préréglage de l'âge (age_preset n'est qu'une indication : la page Filtrage
+-- n'affiche un préréglage enfoncé que si les réglages réels lui correspondent).
+select t.ok((select enabled and age_preset = 'preteen' and not whitelist_only and blocked_categories @> array['adult']::app.filter_category[]
+             from public.filter_policy where child_id = :'hugo'),
+            'A4 assistant : filtrage activé, réglages de base cohérents (pas de liste blanche stricte), age_preset = tranche à titre indicatif');
 select t.ok((select daily_limit_minutes = 90 from public.access_policies where child_id = :'hugo'), 'A4 assistant : limite de temps d''écran enregistrée');
 
 -- Écriture directe du registre : interdite.

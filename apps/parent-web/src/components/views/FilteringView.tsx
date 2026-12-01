@@ -11,6 +11,7 @@ import {
   reasonKey, rulesBlockingAllow, rulesCovering, searchEnginesUsed, touchesProtected, videoServicesUsed, withoutListlessCategories,
   type DeviceFilterState, type EventReason, type JournalFilter, type JournalView, type ProtectedImpact, type ServiceUsage,
   type SiteGroup,
+  matchingPreset,
 } from "../../lib/filterJournal";
 import { fmtAgo, fmtAt, fmtDateTime, fmtDayLabel, localDayKey } from "../../lib/format";
 import type { CSSProperties, ReactNode } from "react";
@@ -110,6 +111,8 @@ interface Base { f: ReturnType<typeof useFilter>; busy: boolean; run: RunFn; sav
 function StatusCard({ f, busy, run, savePolicy, child }: Base & { child: Child }) {
   const { t } = useI18n();
   const policy = f.policy;
+  // Préréglage RÉELLEMENT en vigueur (les cinq réglages), pas seulement age_preset.
+  const inForce = matchingPreset(policy);
   const enabled = effectivePolicy(policy).enabled;
 
   async function applyPreset(profile: AgeProfile) {
@@ -163,10 +166,14 @@ function StatusCard({ f, busy, run, savePolicy, child }: Base & { child: Child }
       <h3 style={{ marginTop: 18 }}>{t("views.filtering.status.presetsTitle")}</h3>
       <div className="row" style={{ gap: 8 }}>
         {(Object.keys(FILTER_PRESETS) as AgeProfile[]).map((k) => (
-          <button key={k} type="button" className={policy?.age_preset === k ? "" : "ghost"} aria-pressed={policy?.age_preset === k} disabled={busy}
+          <button key={k} type="button" className={inForce === k ? "" : "ghost"} aria-pressed={inForce === k} disabled={busy}
             onClick={() => run(() => applyPreset(k))}>{FILTER_PRESETS[k].label}</button>
         ))}
       </div>
+      {/* LOT 15 (W1) : enfoncé seulement si les réglages réels correspondent. */}
+      {policy && !inForce && (
+        <p className="small" style={{ marginTop: 6 }} data-testid="preset-custom">{t("views.filtering.status.presetCustom")}</p>
+      )}
       <p className="muted small" style={{ marginTop: 6 }}>
         {t("views.filtering.status.presetsHint")}
       </p>

@@ -704,6 +704,8 @@ const fr = {
         lastSeen: "dernier signal {when}",
         antiBypass: "<b>En toute transparence</b> : ce qui s’affiche ici est ce que le téléphone a lui-même signalé. Une coupure, une suspension ou un contournement qu’il détecte sont montrés ici et à l’enfant, jamais en cachette. Un téléphone éteint, en veille ou hors connexion ne peut rien signaler : après 45 minutes sans nouvelles, l’état est dit incertain. Certains contournements ne sont pas détectables (une appli qui interroge elle-même un serveur de noms, par exemple).",
         presetsTitle: "Préréglages par âge",
+        // Aucun préréglage ne correspond exactement aux réglages enregistrés (LOT 15, W1).
+        presetCustom: "Réglages personnalisés : aucun préréglage ne correspond exactement aux réglages ci-dessous. Choisissez-en un pour l’appliquer en entier.",
         presetsHint: "Jeune enfant : seulement les sites autorisés. Préado et ado : catégories bloquées et demandes d’accès. Chaque réglage reste ajustable.",
       },
 
