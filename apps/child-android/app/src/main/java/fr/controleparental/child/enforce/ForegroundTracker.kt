@@ -46,6 +46,7 @@ class ForegroundTracker {
     private var lastPausedAt = 0L
 
     private var screenOff = false
+    private var screenStateAt = Long.MIN_VALUE
     private var blockShown = false
 
     private var countFrom = 0L
@@ -66,7 +67,7 @@ class ForegroundTracker {
     fun reset(countFrom: Long) {
         current = null; resumed.clear(); currentSince = 0L
         lastPausedPkg = null; lastPausedAt = 0L
-        screenOff = false; blockShown = false
+        screenOff = false; screenStateAt = Long.MIN_VALUE; blockShown = false
         sessionStart = NONE; usage.clear(); seen.clear(); lastEventTs = 0L
         this.countFrom = countFrom
     }
@@ -101,7 +102,7 @@ class ForegroundTracker {
             Type.RESUMED -> {
                 val pkg = ev.pkg ?: return
                 // Une reprise prouve que l'écran est allumé (SCREEN_ON perdu).
-                if (screenOff && ev.ts >= lastEventTs) screenOff = false
+                if (screenOff && ev.ts >= screenStateAt) { screenOff = false; screenStateAt = ev.ts }
                 if (pkg != current) {
                     // Événement arrivé en retard, plus ancien que l'état connu : ignoré.
                     if (current != null && ev.ts < currentSince) return
@@ -129,8 +130,14 @@ class ForegroundTracker {
                     current = null
                 }
             }
-            Type.SCREEN_OFF -> { closeSession(ev.ts); screenOff = true }
-            Type.SCREEN_ON -> { screenOff = false; openSession(ev.ts) }
+            // Un événement d'écran plus ancien que le dernier état connu (lu en
+            // retard, après l'observation en direct) ne rembobine rien.
+            Type.SCREEN_OFF -> if (ev.ts >= screenStateAt) {
+                closeSession(ev.ts); screenOff = true; screenStateAt = ev.ts
+            }
+            Type.SCREEN_ON -> if (ev.ts >= screenStateAt) {
+                screenOff = false; screenStateAt = ev.ts; openSession(ev.ts)
+            }
             Type.SHUTDOWN -> {
                 closeSession(ev.ts)
                 current = null; resumed.clear(); lastPausedPkg = null
@@ -173,6 +180,17 @@ class ForegroundTracker {
     }
 
     val isBlockShown: Boolean get() = blockShown
+
+    /**
+     * État de l'écran OBSERVÉ en direct par l'appelant (PowerManager.isInteractive).
+     * Complète les événements SCREEN_ON/SCREEN_OFF, qui n'existent pas avant
+     * Android 9 et peuvent manquer : écran éteint, aucun temps n'est compté même
+     * si la mise en pause de l'appli n'a jamais été signalée.
+     */
+    fun setScreenOn(on: Boolean, now: Long) {
+        if (on == !screenOff) return
+        step(Event(if (on) Type.SCREEN_ON else Type.SCREEN_OFF, null, null, now))
+    }
 
     /** Temps d'usage du jour par paquet à [now], session en cours comprise. */
     fun usageSnapshot(now: Long): Map<String, Long> {

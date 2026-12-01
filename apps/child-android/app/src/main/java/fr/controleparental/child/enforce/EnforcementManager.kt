@@ -111,9 +111,13 @@ class EnforcementManager(private val context: Context) {
     /** Décision pour l'app actuellement au premier plan (null = rien à recouvrir). */
     fun evaluateForeground(now: Long = System.currentTimeMillis()): Evaluation? = synchronized(lock) {
         if (!usageAccess.hasUsageAccess()) { bootstrapped = false; return null }
-        // Écran éteint : rien à recouvrir, et aucune lecture (batterie).
-        if (!power.isInteractive) return null
+        // Écran éteint : rien à recouvrir, aucune lecture (batterie), aucun temps compté.
+        if (!power.isInteractive) {
+            if (bootstrapped) tracker.setScreenOn(false, now)
+            return null
+        }
         pump(now)
+        tracker.setScreenOn(true, now)
         if (keyguard.isKeyguardLocked) return null     // écran verrouillé (appel d'urgence du verrou)
         if (callInProgress()) return null              // ne jamais gêner un appel
         val pkg = tracker.foregroundPackage(now) ?: return null
@@ -121,6 +125,8 @@ class EnforcementManager(private val context: Context) {
         // Appui sur « Appel d'urgence » / « Accueil » : on laisse le composeur passer devant.
         if (dismissHold.active(now, tracker.foregroundSince)) return null
 
+        // Bonus de la veille encore en cache (hors ligne à minuit) : ignorés.
+        val rules = this.rules.forDay(dayStart)
         val exemptions = systemPackages.exemptions()
         val zone = ZoneId.systemDefault()
         val local = Instant.ofEpochMilli(now).atZone(zone)
@@ -135,7 +141,7 @@ class EnforcementManager(private val context: Context) {
             category = category,
             rules = rules,
             clock = clock,
-            vacationActive = vacationActive(today),
+            vacationActive = vacationActive(rules, today),
             pauseActive = cache.pauseActive,
             usagePkgMs = usage[pkg] ?: 0L,
             usageCatMs = category?.let { totals.byCategory[it] } ?: 0L,
@@ -302,7 +308,7 @@ class EnforcementManager(private val context: Context) {
         return out
     }
 
-    private fun vacationActive(today: String): Boolean {
+    private fun vacationActive(rules: RuleSet, today: String): Boolean {
         val p = rules.policy ?: return false
         val from = p.vacationFrom ?: return false
         val until = p.vacationUntil ?: return false
@@ -342,7 +348,7 @@ class EnforcementManager(private val context: Context) {
 
     /** Base de validation pour [pkg] (null = la validation ne le concerne pas). */
     private fun approvedBaselineFor(pkg: String): Set<String>? {
-        if (rules.policy?.blockNewApps != true || !cache.hasBaseline) return null
+        if (!cache.hasBaseline) return null   // (le moteur vérifie lui-même block_new_apps)
         val candidate = newAppCandidates.getOrPut(pkg) {
             ApprovedApps.baselineFor(emptySet(), systemPackages.isLaunchable(pkg), systemPackages.isSystemApp(pkg)) != null
         }

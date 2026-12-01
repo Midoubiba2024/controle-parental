@@ -281,6 +281,28 @@ class EnforcementLogicTest {
         assertTrue(s.rearmed("com.jeu", Decision.ALLOW))
     }
 
+    @Test fun yesterdaysBonusLeftInTheCacheIsIgnored() {
+        val midnight = 1_000_000L
+        val r = RuleSet(null, emptyMap(), emptyList(), emptyList(), listOf(
+            TimeGrantData(15, null, createdAtMs = midnight - 1),      // veille
+            TimeGrantData(10, "com.jeu", createdAtMs = midnight + 5), // aujourd'hui
+            TimeGrantData(5, null),                                   // ancien cache sans date : conservé
+        ))
+        assertEquals(listOf(10, 5), r.forDay(midnight).grantsToday.map { it.bonusMinutes })
+        assertEquals(3, r.forDay(midnight - 10).grantsToday.size)
+    }
+
+    @Test fun grantCreationDateIsParsedFromTheServerFormat() {
+        val json = org.json.JSONObject("""{"grants":[
+            {"bonus_minutes":15,"scope_package":null,"created_at":"2026-12-01T10:00:00.123456+00:00"},
+            {"bonus_minutes":5,"scope_package":"com.jeu"}]}""")
+        val grants = PolicyClient.parseRuleSet(json).grantsToday
+        assertEquals(java.time.Instant.parse("2026-12-01T10:00:00.123456Z").toEpochMilli(), grants[0].createdAtMs)
+        assertNull(grants[0].scopePackage)
+        assertNull(grants[1].createdAtMs)
+        assertEquals("com.jeu", grants[1].scopePackage)
+    }
+
     // --- Nouvelles applis / périodes de pause ---------------------------------
 
     @Test fun baselineIsNeverFrozenFromAnEmptyInventory() {

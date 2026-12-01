@@ -95,6 +95,21 @@ class ForegroundTrackerTest {
         assertEquals(MIN + SEC, t.usageSnapshot(T0 + 8 * 60 * MIN + SEC)[GAME])
     }
 
+    @Test fun screenStateObservedLiveStopsTheClockWithoutAnyEvent() {
+        // Avant Android 9 : aucun événement d'écran ; pause de l'appli jamais signalée.
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0)))
+        t.setScreenOn(false, T0 + MIN)
+        t.setScreenOn(false, T0 + 2 * MIN)              // répété à chaque passage : sans effet
+        assertEquals(MIN, t.usageSnapshot(T0 + 8 * 60 * MIN)[GAME])
+        t.setScreenOn(true, T0 + 8 * 60 * MIN)
+        assertEquals(MIN + 30 * SEC, t.usageSnapshot(T0 + 8 * 60 * MIN + 30 * SEC)[GAME])
+        // Les vrais événements, lus après coup avec des horodatages plus anciens,
+        // ne recomptent rien.
+        t.apply(listOf(Event(Type.SCREEN_OFF, "android", null, T0 + MIN - 10), Event(Type.SCREEN_ON, "android", null, T0 + 8 * 60 * MIN - 10)))
+        assertEquals(MIN + 30 * SEC, t.usageSnapshot(T0 + 8 * 60 * MIN + 30 * SEC)[GAME])
+    }
+
     @Test fun lostScreenOnEventIsRepairedByNextResume() {
         val t = tracker()
         t.apply(listOf(resumed(GAME, T0), paused(GAME, T0 + MIN), Event(Type.SCREEN_OFF, "android", null, T0 + MIN)))

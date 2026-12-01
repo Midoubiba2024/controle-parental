@@ -44,6 +44,8 @@ data class TimeGrantData(
     // catégories, applis). Sinon : repousse toutes les limites qui s'appliquent à
     // CE paquet (la sienne, celle de sa catégorie et celle du jour).
     val scopePackage: String?,
+    // Instant d'octroi (epoch ms), null si inconnu (ancien cache).
+    val createdAtMs: Long? = null,
 )
 
 /** Jeu complet de règles applicables à un enfant/appareil, à un instant donné. */
@@ -54,6 +56,16 @@ data class RuleSet(
     val schedules: List<ScheduleData>,    // seulement ceux assignés ET activés
     val grantsToday: List<TimeGrantData>,
 ) {
+    /**
+     * Règles valables pour le jour commençant à [dayStartMs] : un bonus accordé
+     * AVANT ce jour ne compte plus (téléphone resté hors ligne à minuit : le cache
+     * contient encore les bonus de la veille).
+     */
+    fun forDay(dayStartMs: Long): RuleSet {
+        if (grantsToday.none { it.createdAtMs != null && it.createdAtMs < dayStartMs }) return this
+        return copy(grantsToday = grantsToday.filter { it.createdAtMs == null || it.createdAtMs >= dayStartMs })
+    }
+
     companion object {
         val EMPTY = RuleSet(null, emptyMap(), emptyList(), emptyList(), emptyList())
     }
