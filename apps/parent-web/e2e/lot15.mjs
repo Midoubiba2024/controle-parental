@@ -132,8 +132,20 @@ async function mockNetwork(context, st) {
     try { body = req.postData() ? JSON.parse(req.postData()) : null; } catch { body = req.postData(); }
 
     // --- Auth -------------------------------------------------------------
+    if (path === "/auth/v1/reauthenticate") {
+      st.calls.push({ kind: "auth", name: "reauthenticate" });
+      return json({});
+    }
     if (path === "/auth/v1/user") {
       if (req.method() === "PUT") {
+        // secure_password_change : connexion « ancienne » → code reçu par e-mail exigé.
+        if (body?.password && st.requireNonce && !body?.nonce) {
+          st.calls.push({ kind: "auth", name: "update_user_refused", body });
+          return json({ code: 400, error_code: "reauthentication_needed", msg: "Password update requires reauthentication" }, 400);
+        }
+        if (body?.password && st.requireNonce && body?.nonce !== "246810") {
+          return json({ code: 422, error_code: "reauthentication_not_valid", msg: "Nonce has expired or is invalid" }, 422);
+        }
         st.calls.push({ kind: "auth", name: "update_user", body });
         if (body?.data) st.user.user_metadata = { ...st.user.user_metadata, ...body.data };
         if (body?.email) st.calls.push({ kind: "auth", name: "email_change", body });
@@ -249,6 +261,7 @@ const DEFAULT_RPC = {
   },
   child_notice_dismiss: () => ({ dismissed: true }),
   audit_view: () => ({ logged: true }),
+  account_mfa_changed: () => ({ logged: true }),
   maintenance_status: () => ({ last_retention_at: new Date(Date.now() - 5 * 3600e3).toISOString() }),
   data_request_handle: () => ({ status: "done" }),
   account_deletion_preview: () => ({ families: [{
@@ -317,7 +330,13 @@ async function noOverflow(page, label) {
 }
 async function run(label, fn) {
   console.log(`→ ${label}`);
-  try { await fn(); } catch (e) { failures.push(`${label} : ${e.message.split("\n")[0]}`); console.log(`  ✗ ${e.message.split("\n")[0]}`); }
+  try { await fn(); } catch (e) {
+    failures.push(`${label} : ${e.message.split("\n")[0]}`);
+    console.log(`  ✗ ${e.message.split("\n")[0]}`);
+    // Pour comprendre un échec : la ligne qui attendait (sélecteur Playwright).
+    const wait = e.message.split("\n").find((l) => l.includes("waiting for"));
+    if (wait) console.log(`    ${wait.trim()}`);
+  }
 }
 
 try {
@@ -383,6 +402,14 @@ try {
     expect(!(await page.getByRole("heading", { name: "Nouveau mot de passe" }).count()), "pas d'écran « nouveau mot de passe » sans session");
     const flag = await page.evaluate(() => sessionStorage.getItem("cp.recovery"));
     expect(flag === null, "aucune réinitialisation laissée en attente dans l'onglet");
+    // Connexion puis déconnexion : le message « lien expiré » ne revient pas.
+    await page.getByLabel("E-mail").fill("parent@exemple.fr");
+    await page.locator("#login-password").fill("phrase secrète longue");
+    await page.getByRole("button", { name: "Se connecter" }).click();
+    await page.locator(".shell h1").waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "Déconnexion" }).click();
+    await page.getByRole("heading", { name: "Console parent" }).waitFor();
+    expect(!(await page.getByText("expiré", { exact: false }).count()), "après une connexion, le message « lien expiré » ne réapparaît pas");
     await context.close();
   });
 
@@ -518,11 +545,36 @@ try {
     expect(calls(st, "mfa_recovery_generate").length === 1, "nouveaux codes demandés au serveur");
     await page.getByLabel("J’ai noté mes codes de secours en lieu sûr").check();
     await page.getByRole("button", { name: "Terminer" }).click();
+    // Connexion de plus de 24 h : Supabase exige un code reçu par e-mail (nonce).
+    st.requireNonce = true;
     await page.getByLabel("Nouveau mot de passe", { exact: true }).fill("phrase secrète longue");
     await page.getByLabel("Confirmer le mot de passe").fill("phrase secrète longue");
     await page.getByRole("button", { name: "Changer le mot de passe" }).click();
+    await page.getByLabel("Code reçu par e-mail").waitFor();
+    expect(calls(st, "update_user_refused").length === 1 && calls(st, "reauthenticate").length === 1,
+      "mot de passe refusé (reauthentication_needed) : code envoyé par e-mail");
+    await page.getByLabel("Code reçu par e-mail").fill("246810");
+    await page.getByRole("button", { name: "Changer le mot de passe" }).click();
     await page.getByRole("status").filter({ hasText: "Mot de passe modifié." }).waitFor();
-    expect(calls(st, "update_user").some((c) => c.body?.password === "phrase secrète longue"), "changement de mot de passe envoyé");
+    expect(calls(st, "update_user").some((c) => c.body?.password === "phrase secrète longue" && c.body?.nonce === "246810"),
+      "changement de mot de passe envoyé AVEC le code");
+    st.requireNonce = false;
+
+    // Désactiver la double authentification : nouveau code exigé, puis trace au journal.
+    await block.getByRole("button", { name: "Désactiver…" }).click();
+    const off = block.getByRole("button", { name: "Désactiver", exact: true });
+    expect(await off.isDisabled(), "désactivation bloquée sans nouveau code");
+    const verifiesBeforeOff = calls(st, "verify").length;
+    await block.getByLabel("Code à 6 chiffres").fill(GOOD_TOTP);
+    await off.click();
+    await block.getByText("Non activée", { exact: true }).waitFor();
+    const seq = st.calls.map((c) => c.name);
+    expect(calls(st, "verify").length === verifiesBeforeOff + 1 && seq.lastIndexOf("verify") < seq.indexOf("unenroll"),
+      "nouveau code vérifié AVANT de retirer le facteur");
+    expect(calls(st, "account_mfa_changed").length >= 1, "désactivation inscrite au journal (RPC account_mfa_changed)");
+    // Pour la suite (suppression du compte par code) : facteur rétabli.
+    st.factors = [{ id: "factor-1", factor_type: "totp", status: "verified" }]; st.aal = "aal2";
+    await page.reload(); await page.getByTestId("mfa-block").getByText("Activée").waitFor();
     await page.getByLabel("Nouvelle adresse e-mail").fill("nouvelle@exemple.fr");
     await page.getByRole("button", { name: "Changer l’adresse" }).click();
     await page.getByRole("status").filter({ hasText: "nouvelle@exemple.fr" }).waitFor();
@@ -707,7 +759,10 @@ try {
         child_notices: [{ id: "n9", family_id: FAM, child_id: "child-old", kind: "location_review", dedupe_key: "lot15", payload: {}, created_at: new Date().toISOString(), dismissed_at: null }],
       },
     });
-    const { context, page } = await open(st, { view: "family" });
+    const { context, page } = await open(st, { view: "overview" });
+    await page.getByTestId("notices-banner").waitFor();
+    expect((await page.getByTestId("family-notices-count").textContent()).startsWith("1"), "pastille « Famille » : 1 note à lire");
+    await page.getByTestId("notices-banner").getByRole("button", { name: "Voir les notes" }).click();
     const notes = page.getByTestId("age-notices");
     await notes.getByText("Position de Hugo : le réglage d’avant est conservé").waitFor();
     expect(!(await notes.getByText("18 ans").count()), "pas de texte « majorité » pour cette note");
@@ -715,6 +770,7 @@ try {
     await page.locator(".shell h1").waitFor();
     await settle(page);
     expect(await page.locator("#child-picker").inputValue() === "child-old", "la page s'ouvre pour Hugo, l'enfant de la note");
+    expect((await page.locator(".shell h1").textContent()).includes("Sécurité"), "… sur la page Sécurité, où se règle la position");
     await context.close();
   });
 
@@ -741,7 +797,8 @@ try {
     expect(await legal.getByText("L’analyse de bien-être").isVisible(), "notice 11 ans et plus affichée");
     const consents = page.getByTestId("consents-card");
     expect(await consents.getByText("Supervision (réponse de l’enfant)").isVisible(), "accord de l'enfant affiché");
-    expect(await consents.getByText("Enfant (assentiment) · texte du 1 décembre 2026").isVisible(), "auteur et version affichés");
+    expect(await consents.getByText("Enfant (assentiment) · réponse depuis son appareil · texte du 1 décembre 2026").isVisible(), "auteur, origine et version affichés");
+    expect(await consents.getByText("Parent · attestation · texte du 1 décembre 2026").first().isVisible(), "attestation du parent : origine affichée");
     const dr = page.getByTestId("data-requests");
     expect(await dr.getByText("Son message : « Je voudrais voir mes données »").isVisible(), "demande de l'enfant affichée");
     await dr.getByRole("button", { name: "Refuser…" }).click();

@@ -31,7 +31,7 @@ function ageYears(birth: string | null): number | null {
   return y >= 0 ? y : null;
 }
 
-export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJoined, onNavigate }: {
+export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJoined, onNavigate, onNoticesChanged }: {
   familyId: string;
   onChildrenChanged?: () => void;
   /** L'utilisateur a rejoint ou quitté une famille : recharger la liste des familles. */
@@ -39,7 +39,9 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   /** Famille rejointe par code : la console l'affiche avec un message. */
   onJoined?: (familyId: string, familyName: string) => void;
   /** Ouvre une page de la console pour un enfant donné (notes d'âge). */
-  onNavigate?: (view: "rules" | "location", childId?: string) => void;
+  onNavigate?: (view: "rules" | "security", childId?: string) => void;
+  /** Notes d'âge relues (une a pu être marquée comme lue) : la console met à jour sa pastille. */
+  onNoticesChanged?: () => void;
 }) {
   const { t } = useI18n();
   const [children, setChildren] = useState<Child[]>([]);
@@ -61,9 +63,10 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
     if (c.error) setErr(errorMessage(c.error)); else { setChildren(c.data as Child[]); setErr(null); onChildrenChanged?.(); }
     if (!d.error) setDevices(d.data as Device[]);
     setNotices(n);
+    onNoticesChanged?.();
     setAttested(a);
     setVersion((v) => v + 1);
-  }, [familyId, onChildrenChanged]);
+  }, [familyId, onChildrenChanged, onNoticesChanged]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 

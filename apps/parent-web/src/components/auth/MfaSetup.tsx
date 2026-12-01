@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Download, ShieldCheck } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { cancelEnrollment, generateRecoveryCodes, startEnrollment, verifyTotp, type Enrollment } from "../../lib/account";
+import { cancelEnrollment, generateRecoveryCodes, recordMfaChange, startEnrollment, verifyTotp, type Enrollment } from "../../lib/account";
 import { isTotp } from "../../lib/accountLogic";
 import { useFocusOnMount } from "../../lib/focus";
 import { ic } from "../icons";
@@ -43,6 +43,7 @@ export function MfaSetup({ onDone, onCancel }: { onDone: () => void; onCancel: (
     const error = await verifyTotp(enroll.factorId, code);
     if (error) { setBusy(false); setErr(error); setCode(""); return; }
     verified.current = true;
+    void recordMfaChange();
     const rec = await generateRecoveryCodes();
     setBusy(false);
     setCodes(rec.codes ?? []);

@@ -32,6 +32,13 @@ export function ConsentsCard({ child }: { child: Child }) {
   const who = (c: Consent) => c.basis === "parental_authority"
     ? (c.granted_by ? t("views.privacy.consents.who.parent") : t("views.privacy.consents.who.system"))
     : t(`views.privacy.consents.who.${c.basis}`);
+  // Origine de l'inscription (0048) : attestation ou réponse (rpc), activation ou
+  // coupure d'une fonction sensible dans sa page, reprise d'un réglage antérieur.
+  const origin = (c: Consent) => {
+    const k = c.source === "activation" || c.source === "deactivation" || c.source === "legacy" ? c.source
+      : c.basis === "parental_authority" ? "attestation" : "answer";
+    return t(`views.privacy.consents.origin.${k}`);
+  };
   const state = (c: Consent) => c.granted ? t("views.privacy.consents.granted")
     : c.basis === "parental_authority" ? t("views.privacy.consents.withdrawn") : t("views.privacy.consents.refused");
 
@@ -49,7 +56,7 @@ export function ConsentsCard({ child }: { child: Child }) {
               <span className={`badge ${c.granted ? "sage" : "sand"}`}>{state(c)}</span>
               <span style={{ flex: "1 1 200px", minWidth: 0 }}>
                 <span style={{ fontWeight: 600 }}>{purpose(c.purpose)}</span>
-                <span className="small muted" style={{ display: "block" }}>{t("views.privacy.consents.meta", { who: who(c), version: version(c.version) })}</span>
+                <span className="small muted" style={{ display: "block" }}>{t("views.privacy.consents.meta", { who: who(c), origin: origin(c), version: version(c.version) })}</span>
               </span>
               <time className="small muted" dateTime={c.created_at}>{fmtDateTime(c.created_at)}</time>
             </li>

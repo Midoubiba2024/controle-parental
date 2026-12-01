@@ -82,6 +82,10 @@ export function App() {
     return () => { active = false; sub.subscription.unsubscribe(); };
   }, []);
 
+  // Le message « lien expiré » ne concerne que l'arrivée par ce lien : effacé dès
+  // qu'une session existe, il ne réapparaît pas à la déconnexion suivante.
+  useEffect(() => { if (session) setLinkError(false); }, [session]);
+
   // Palette et mode : la valeur du compte prime à la connexion (entre appareils).
   useAccountAppearanceSync(session, ready);
 

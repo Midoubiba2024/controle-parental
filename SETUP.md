@@ -111,7 +111,8 @@ Faites les étapes **dans cet ordre** :
 **b) Règles des comptes e-mail.** `Authentication` → `Sign In / Providers` → `Email` :
    - **Confirm email** : activé (une invitation de second parent exige un e-mail confirmé) ;
    - **Secure email change** : activé (confirmation sur l'ancienne et la nouvelle adresse) ;
-   - **Secure password change** : activé ;
+   - **Secure password change** : activé (connexion de plus de 24 h : la console demande un code
+     reçu par e-mail avant d'appliquer le nouveau mot de passe — il faut donc un SMTP, étape c) ;
    - **Minimum password length** : `10` (même règle que la console).
    `Authentication` → `Multi-Factor` : **TOTP** activé (défaut).
 

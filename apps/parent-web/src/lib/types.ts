@@ -75,7 +75,7 @@ export interface FamilyInvitation {
   created_at: string;
 }
 
-export type ChildNoticeKind = "profile_changed" | "age_15" | "majority_soon" | "majority_reached" | "location_review";
+export type ChildNoticeKind = "profile_changed" | "age_15" | "majority_soon" | "majority_reached" | "location_review" | "settings_reconciled";
 export interface ChildNotice {
   id: string;
   family_id: string;

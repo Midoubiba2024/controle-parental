@@ -103,6 +103,10 @@ const fr = {
     teenOnly: "Préado / ado",
     // Compteur des demandes en attente (badge de navigation, lecture d'écran).
     pendingRequests: { one: "{count} demande en attente", other: "{count} demandes en attente" },
+    // Pastille de « Famille » : notes d'âge non lues (LOT 15).
+    familyNotices: { one: "{count} note à lire", other: "{count} notes à lire" },
+    noticesBanner: { one: "Une note importante vous attend dans la page Famille (âge, position ou fin de supervision).", other: "{count} notes importantes vous attendent dans la page Famille (âge, position ou fin de supervision)." },
+    noticesBannerAction: "Voir les notes",
     theme: {
       light: "Thème clair",
       dark: "Thème sombre",
@@ -330,6 +334,7 @@ const fr = {
     mfaCodeInvalid: "Code incorrect ou expiré. Vérifiez l’heure de votre téléphone et réessayez avec le code affiché.",
     mfaNetworkChanged: "Votre connexion a changé de réseau pendant la vérification (Wi-Fi ou données mobiles). Réessayez sans changer de réseau.",
     mfaNotEnabled: "La double authentification n’est pas activée sur ce compte.",
+    reauthCodeInvalid: "Ce code est incorrect ou a expiré. Recommencez pour en recevoir un nouveau.",
     reauthNeeded: "Par sécurité, déconnectez-vous, reconnectez-vous, puis recommencez.",
     adultAccountRequired: "Cette action est réservée au compte d’un adulte.",
     ownerRequired2: "Seul le propriétaire de la famille peut faire cela.",
@@ -1047,6 +1052,10 @@ const fr = {
         password: {
           title: "Changer de mot de passe",
           submit: "Changer le mot de passe",
+          // Connexion de plus de 24 h : Supabase exige un code reçu par e-mail.
+          codeSent: "Par sécurité, un code vient d’être envoyé à {email}. Saisissez-le ci-dessous, puis validez de nouveau.",
+          codeLabel: "Code reçu par e-mail",
+          codeMissing: "Saisissez le code reçu par e-mail.",
           done: "Mot de passe modifié.",
         },
         email: {
@@ -1226,8 +1235,15 @@ const fr = {
         granted: "Accord",
         withdrawn: "Retrait",
         refused: "Refus",
-        // {who} = auteur ; {version} = version du texte.
-        meta: "{who} · texte du {version}",
+        // {who} = auteur ; {origin} = comment l'accord a été inscrit ; {version} = version du texte.
+        meta: "{who} · {origin} · texte du {version}",
+        origin: {
+          attestation: "attestation",
+          answer: "réponse depuis son appareil",
+          activation: "activation d’une fonction",
+          deactivation: "coupure d’une fonction",
+          legacy: "réglage antérieur au 1er décembre 2026",
+        },
         purposes: {
           parental_authority: "Exercice de l’autorité parentale",
           child_informed: "Enfant informé de la supervision",
@@ -1470,7 +1486,7 @@ const fr = {
         locationHint: "Vous pourrez demander « où es-tu ? ». Votre enfant sait que c’est possible : son écran « Mes données » l’indique (la demande elle-même ne s’affiche pas sur le moment). Désactivé si vous ne cochez pas.",
         zonesLabel: "Être prévenu des arrivées dans une zone",
         zonesHint: "Par exemple « bien arrivé à l’école ». Les zones se créent ensuite dans la page Sécurité / SOS.",
-        notHere: "Le suivi régulier de la position et l’analyse de bien-être ne s’activent pas ici : ils demandent un accord explicite dans leur page.",
+        notHere: "Le suivi régulier de la position, le journal de tous les sites visités et l’analyse de bien-être ne s’activent pas ici, mais dans leur page. Les activer y inscrit votre accord (daté, visible dans Confidentialité) et l’enfant le voit dans « Mes données ».",
         create: "Créer le profil",
         birthIssue: {
           missing: "Indiquez la date de naissance.",
@@ -1496,6 +1512,10 @@ const fr = {
         // Familles existantes au passage du LOT 15 : réglage de position conservé, à vérifier.
         locationReview: "Position de {name} : le réglage d’avant est conservé",
         locationReviewHint: "Pour un nouvel enfant, le partage de position est désormais désactivé au départ. Pour {name}, rien n’a changé : la position reste disponible à la demande, avec les alertes de zones. Vérifiez que ce choix vous convient.",
+        // Réglages sensibles activés avant le LOT 15 et non proposés à cet âge (0052).
+        settingsReconciled: "Réglages de {name} mis en cohérence avec son âge",
+        settingsReconciledHint: "Le journal de tous les sites visités ou l’analyse de bien-être, activés avant le 1er décembre 2026, ne sont pas proposés à cet âge (ou après la fin de la supervision) : ils ont été coupés, et c’est inscrit au journal. Rien d’autre n’a changé.",
+        other: "Une note concerne {name}",
         seeLocation: "Vérifier le réglage de position",
       },
       auditEmpty: "Aucune activité.",
@@ -1612,7 +1632,7 @@ const fr = {
           requests: "Ses demandes de temps supplémentaire",
           messages: "La lecture de vos messages et la bonne réception de vos actions (pause, sonnerie, demande de position…)",
           export: "Un export de toutes ces informations dans un fichier",
-          retention: "Ces informations pendant une durée limitée, puis effacement automatique : en général de 1 mois à 1 an selon le type ; positions et sites visités : la durée que vous choisissez, jusqu’à 1 an. La liste des applis et les demandes restent tant que son profil existe (vous pouvez tout effacer en supprimant son profil)",
+          retention: "Ces informations pendant une durée limitée, puis effacement automatique : en général de 1 mois à 1 an selon le type ; positions et sites visités : la durée que vous choisissez, jusqu’à 1 an. La liste des applis installées reste tant que son profil existe ; une appli désinstallée est effacée 90 jours après, une demande traitée 180 jours après (vous pouvez tout effacer en supprimant son profil)",
         },
         never: {
           content: "Le contenu de ses messages et de ses appels (hors messagerie de l’appli)",
@@ -1805,6 +1825,9 @@ const fr = {
       member_left: "Un adulte a quitté la famille",
       member_owner_transferred: "Propriété de la famille transférée automatiquement",
       member_renamed: "Nom affiché d’un adulte modifié",
+      account_mfa_enabled: "Double authentification activée",
+      account_mfa_disabled: "Double authentification désactivée",
+      child_sensitive_reconciled: "Réglages sensibles coupés (non proposés à cet âge)",
       device_deleted: "Appareil supprimé",
       // Profil et âge.
       child_created: "Profil enfant créé",

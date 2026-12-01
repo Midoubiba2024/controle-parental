@@ -75,12 +75,22 @@ export async function cancelEnrollment(factorId: string): Promise<void> {
   await supabase.auth.mfa.unenroll({ factorId });
 }
 
+/**
+ * Trace au journal de chaque famille l'activation ou la désactivation de la
+ * double authentification (RPC account_mfa_changed : le serveur lit l'état réel
+ * et n'écrit que s'il a changé). Sans effet visible si l'appel échoue.
+ */
+export async function recordMfaChange(): Promise<void> {
+  await supabase.rpc("account_mfa_changed").then(() => undefined, () => undefined);
+}
+
 /** Désactive la double authentification (exige une session aal2, côté Supabase Auth). */
 export async function disableMfa(factorId: string): Promise<string | null> {
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
   if (error) return errorMessage(error);
   // Le jeton courant porte encore aal2 : on le renouvelle pour refléter l'état réel.
   await supabase.auth.refreshSession();
+  await recordMfaChange();
   return null;
 }
 
@@ -127,6 +137,24 @@ export async function requestPasswordReset(email: string): Promise<string | null
 export async function updatePassword(password: string): Promise<string | null> {
   const { error } = await supabase.auth.updateUser({ password });
   return error ? errorMessage(error) : null;
+}
+
+/**
+ * Changement de mot de passe depuis les Réglages. Avec `secure_password_change`
+ * (config.toml, SETUP), Supabase refuse quand la connexion date de plus de
+ * 24 h (`reauthentication_needed`) : on demande alors un code par e-mail
+ * (`auth.reauthenticate()`), puis on renvoie le mot de passe AVEC ce code
+ * (`nonce`). Vérifier un code TOTP ne suffit pas (il ne rajeunit pas la connexion).
+ */
+export async function changePassword(password: string, nonce?: string): Promise<{ error: string | null; needsCode?: boolean }> {
+  const { error } = await supabase.auth.updateUser(nonce ? { password, nonce } : { password });
+  if (!error) return { error: null };
+  if ((error as { code?: string }).code === "reauthentication_needed" && !nonce) {
+    const sent = await supabase.auth.reauthenticate();
+    if (sent.error) return { error: errorMessage(sent.error) };
+    return { error: null, needsCode: true };
+  }
+  return { error: errorMessage(error) };
 }
 
 export async function updateEmail(email: string): Promise<string | null> {

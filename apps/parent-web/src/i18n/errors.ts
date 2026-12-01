@@ -56,6 +56,7 @@ const CODE_KEYS = new Map<string, ErrorKey>(Object.entries({
   mfa_ip_address_mismatch: "errors.mfaNetworkChanged",
   mfa_not_enabled: "errors.mfaNotEnabled",
   reauthentication_needed: "errors.reauthNeeded",
+  reauthentication_not_valid: "errors.reauthCodeInvalid",
   adult_account_required: "errors.adultAccountRequired",
   owner_required: "errors.ownerRequired2",
   invalid_email: "errors.invalidEmail",

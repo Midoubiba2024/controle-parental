@@ -132,6 +132,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const [pendingCount, setPendingCount] = useState(0);
   // Incrémenté par RequestsView après une réponse : le badge se met à jour aussitôt.
   const [requestsVersion, setRequestsVersion] = useState(0);
+  // LOT 15 : notes d'âge non lues (18 ans, fin de supervision, allègement,
+  // position conservée…) — pastille sur « Famille » et bandeau sur la vue
+  // d'ensemble, sinon elles ne se voyaient que dans la page Famille.
+  const [notices, setNotices] = useState<{ kind: string; child_id: string }[]>([]);
+  const [noticesVersion, setNoticesVersion] = useState(0);
+  const onNoticesChanged = useCallback(() => setNoticesVersion((v) => v + 1), []);
   const onRequestsChanged = useCallback(() => setRequestsVersion((v) => v + 1), []);
 
   // LOT 15 : l'écran « Chargement… » ne remplace la console qu'au PREMIER
@@ -204,6 +210,17 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     })();
     return () => { active = false; };
   }, [familyId, view, now, requestsVersion]);
+  useEffect(() => {
+    let active = true;
+    if (!familyId) { setNotices([]); return; }
+    void (async () => {
+      const { data, error } = await supabase.from("child_notices").select("kind,child_id")
+        .eq("family_id", familyId).is("dismissed_at", null);
+      if (active && !error) setNotices((data ?? []) as { kind: string; child_id: string }[]);
+    })();
+    return () => { active = false; };
+  }, [familyId, view, noticesVersion]);
+  const urgentNotices = notices.filter((n) => ["location_review", "majority_soon", "majority_reached", "settings_reconciled"].includes(n.kind));
 
   // --- Tiroir mobile : Échap / voile ferment, focus piégé puis rendu ---------
   const closeDrawer = useCallback(() => {
@@ -366,7 +383,13 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                           <span className="visually-hidden">{t("dashboard.pendingRequests", { count: pendingCount })}</span>
                         </span>
                       )}
-                      {view === key && key !== "requests" && !(key === "wellbeing" && youngChild) && <span className="nav-dot" aria-hidden="true" />}
+                      {key === "family" && notices.length > 0 && (
+                        <span className="nav-count" data-testid="family-notices-count">
+                          <span aria-hidden="true">{fmt.number(notices.length)}</span>
+                          <span className="visually-hidden">{t("dashboard.familyNotices", { count: notices.length })}</span>
+                        </span>
+                      )}
+                      {view === key && key !== "requests" && !(key === "family" && notices.length > 0) && !(key === "wellbeing" && youngChild) && <span className="nav-dot" aria-hidden="true" />}
                     </button>
                   </li>
                 ))}
@@ -467,6 +490,14 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
         {error && <p className="msg error">{error}</p>}
         {obs.error && <p className="msg error">{obs.error}</p>}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices} />
+        {view === "overview" && urgentNotices.length > 0 && (
+          <div className="banner info" role="note" data-testid="notices-banner">
+            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
+              <span>{t("dashboard.noticesBanner", { count: urgentNotices.length })}</span>
+              <button type="button" className="ghost" onClick={() => go("family")}>{t("dashboard.noticesBannerAction")}</button>
+            </div>
+          </div>
+        )}
         {onEnableMfa && (
           <div className="banner info" role="note" data-testid="mfa-reminder">
             <span className="banner-ic"><ShieldCheck {...ic} /></span>
@@ -481,7 +512,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
             <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}
-              onFamiliesChanged={refreshFamilies} onJoined={onJoined} onNavigate={go} />
+              onFamiliesChanged={refreshFamilies} onJoined={onJoined} onNavigate={go} onNoticesChanged={onNoticesChanged} />
           ) : view === "settings" ? (
             <SettingsView />
           ) : view === "requests" ? (

@@ -3,8 +3,8 @@ import { KeyRound, Mail, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 import { Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import {
-  deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, loadMfaState, recoveryStatus,
-  updateEmail, updatePassword, type MfaState, type RecoveryStatus,
+  changePassword, deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, loadMfaState, recoveryStatus,
+  updateEmail, type MfaState, type RecoveryStatus,
 } from "../../lib/account";
 import {
   buildDeletionDecisions, deletionOutcome, passwordIssue, PASSWORD_MIN,
@@ -72,9 +72,14 @@ function MfaBlock() {
   }, []);
   useEffect(() => { void reload(); }, [reload]);
 
+  // Désactiver exige un NOUVEAU code (comme une suppression) : une session laissée
+  // ouverte ne suffit pas à retirer la protection.
+  const offReauth = useReauth();
   async function turnOff() {
-    if (!mfa?.factorId) return;
+    if (!mfa?.factorId || !offReauth.ready) return;
     setBusy(true); setErr(null);
+    const failed = await offReauth.confirm();
+    if (failed) { setBusy(false); setErr(failed); return; }
     const error = await disableMfa(mfa.factorId);
     setBusy(false);
     if (error) { setErr(error); return; }
@@ -124,7 +129,11 @@ function MfaBlock() {
                   </button>
                   {!mfa.required && (
                     <button type="button" className="ghost" ref={offBtn} aria-expanded={mode === "confirmOff"}
-                      onClick={() => { setMode(mode === "confirmOff" ? "idle" : "confirmOff"); setInfo(null); setErr(null); }}>
+                      onClick={() => {
+                        const opening = mode !== "confirmOff";
+                        setMode(opening ? "confirmOff" : "idle"); setInfo(null); setErr(null);
+                        if (opening) void offReauth.prepare();
+                      }}>
                       <ShieldOff {...ic} size={18} />{t("views.settings.account.mfa.disable")}
                     </button>
                   )}
@@ -143,11 +152,13 @@ function MfaBlock() {
           )}
           {mode === "confirmOff" && (
             <ConfirmBox question={t("views.settings.account.mfa.disableConfirm")} actions={<>
-              <button type="button" className="btn-danger solid" disabled={busy} onClick={turnOff}>
+              <button type="button" className="btn-danger solid" disabled={busy || !offReauth.ready} onClick={turnOff}>
                 {busy ? t("common.busy") : t("views.settings.account.mfa.disableButton")}
               </button>
-              <button type="button" className="ghost" disabled={busy} onClick={() => setMode("idle")}>{t("views.settings.account.mfa.cancel")}</button>
-            </>} />
+              <button type="button" className="ghost" disabled={busy} onClick={() => { setMode("idle"); offReauth.reset(); }}>{t("views.settings.account.mfa.cancel")}</button>
+            </>}>
+              <ReauthFields r={offReauth} idPrefix="mfa-off-reauth" />
+            </ConfirmBox>
           )}
           {on && <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.mfa.regenerateHint")}</p>}
           {on && mfa?.required && <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.mfa.requiredNote")}</p>}
@@ -165,17 +176,24 @@ function PasswordBlock({ email }: { email: string | null }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // Code reçu par e-mail, demandé quand la connexion date de plus de 24 h.
+  const [codeSent, setCodeSent] = useState(false);
+  const [nonce, setNonce] = useState("");
+  const codeRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => { if (codeSent) codeRef.current?.focus(); }, [codeSent]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setInfo(null);
     const issue = passwordIssue(pw, confirm, email);
     if (issue) { setErr(t(`login.passwordIssue.${issue}`, { min: PASSWORD_MIN })); return; }
+    if (codeSent && !nonce.trim()) { setErr(t("views.settings.account.password.codeMissing")); return; }
     setBusy(true); setErr(null);
-    const error = await updatePassword(pw);
+    const r = await changePassword(pw, codeSent ? nonce.trim() : undefined);
     setBusy(false);
-    if (error) { setErr(error); return; }
-    setPw(""); setConfirm(""); setInfo(t("views.settings.account.password.done"));
+    if (r.needsCode) { setCodeSent(true); setInfo(t("views.settings.account.password.codeSent", { email: email ?? "" })); return; }
+    if (r.error) { setErr(r.error); return; }
+    setPw(""); setConfirm(""); setNonce(""); setCodeSent(false); setInfo(t("views.settings.account.password.done"));
   }
   return (
     <form onSubmit={submit} className="stack" style={{ gap: 12 }} aria-labelledby="acc-pw-title">
@@ -184,6 +202,12 @@ function PasswordBlock({ email }: { email: string | null }) {
         <PasswordField id="acc-pw" label={t("auth.reset.newLabel")} value={pw} onChange={setPw} hint />
         <PasswordField id="acc-pw2" label={t("login.confirmPassword")} value={confirm} onChange={setConfirm} />
       </div>
+      {codeSent && (
+        <label htmlFor="acc-pw-code" style={{ maxWidth: 260 }}>{t("views.settings.account.password.codeLabel")}
+          <input id="acc-pw-code" ref={codeRef} value={nonce} inputMode="numeric" autoComplete="one-time-code" translate="no"
+            onChange={(e) => setNonce(e.target.value.replace(/\s+/g, ""))} />
+        </label>
+      )}
       <div><button type="submit" className="ghost" disabled={busy || !pw}>{busy ? t("common.busy") : t("views.settings.account.password.submit")}</button></div>
       <Feedback error={err} info={info} />
     </form>

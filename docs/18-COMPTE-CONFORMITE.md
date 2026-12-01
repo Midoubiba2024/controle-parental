@@ -176,6 +176,19 @@ Le journal des adultes se pagine désormais par curseur `(created_at, id)`
 (`p_before`, `p_before_id`) : aucune entrée sautée quand plusieurs partagent le même
 instant.
 
+### 1.11 Revue d'orchestration (tour 1)
+
+| Point | Décision |
+|---|---|
+| W4 — changement de mot de passe refusé après 24 h (`secure_password_change`) | Gardé activé. La console traite `reauthentication_needed` : `auth.reauthenticate()` envoie un code par e-mail, puis `updateUser({ password, nonce })`. Un code TOTP ne suffit pas (il ne rajeunit pas la session côté Supabase Auth). |
+| W5 — réglages sensibles actifs d'avant le lot | Passe UNIQUE (`app.lot15_reconcile_once`, marqueur `sensitive_reconcile`) : jeune enfant ou supervision terminée → journal complet et analyse coupés, tracés (`child.sensitive_reconciled`), note `settings_reconciled` au parent ; préado / ado → accords `legacy` inscrits, réglages inchangés. |
+| W8 — désactivation de la double authentification | Nouveau code exigé avant `unenroll` ; activation et désactivation tracées par `public.account_mfa_changed()` (état réel lu, pas de doublon ; pas de déclencheur possible sur `auth.mfa_factors`). |
+| W11 — l'appareil lisait le profil de ses frères et sœurs | `children_select` / `devices_select` : adultes inchangés ; appareil → son enfant et ses appareils, tant qu'il est membre. L'application enfant ne lisait déjà que sa ligne. |
+| W14 — `create_family` au niveau aal1 | Déclencheur `trg_families_guard_mfa` (`mfa_required`), comme l'appairage. |
+| W3 — tests des autres lots | Aides de test du LOT 12 coupées par session (`t.auto_helpers = 'off'`) au lieu d'être supprimées ; `t.child_ready(enfant[, âge])` rend un enfant appairable ; `enable_confirmations = false` en local. |
+
+Après l'intégration de `main` (ce lot fusionne en dernier) : W1 (préréglage de filtrage affiché seulement s'il correspond aux réglages réels, page Filtrage du LOT 13b), W2 (« Demander la position » : absence de réglage = partage coupé, texte `transparency.defaultMode` aligné), W12 (raison `majority` dans `app.device_endings` du LOT 13d, écrite par `app.end_supervision`) et le banc complet de tous les lots (adaptation des tests qui insèrent dans `memberships` ou créent des enfants sans date ni attestation).
+
 ## 2. Contrat pour l'application enfant (lot Android ultérieur)
 
 Appels PostgREST avec le jeton de la **session anonyme de l'appareil** (comme
@@ -265,11 +278,14 @@ Erreurs levées : corps PostgREST `{ "code": "<SQLSTATE>", "message": "<code>" }
   l'appareil (mode Renforcé) au démontage.
 - **Inventaire** : `firstInstallTime` d'applications installées avant l'appairage est
   envoyé ; le ramener à la date d'appairage (rien d'avant l'appairage).
-- **« Mes données »** (`shared_*`) et la carte « Ce que vous voyez » de la console
-  (`views.overview.transparency.see.retention`) disent encore que « la liste des applis et
-  les demandes restent tant que son profil existe » : depuis 0050, une application
-  désinstallée est effacée après 90 jours et une demande traitée après 180 jours. Les deux
-  listes doivent rester identiques : à corriger ensemble.
+- **« Mes données »** (`shared_retention`) dit encore que « la liste des applis et les
+  demandes restent tant que son profil existe » : depuis 0050, une application
+  désinstallée est effacée après 90 jours et une demande traitée après 180 jours. La
+  carte jumelle de la console (`views.overview.transparency.see.retention`) est corrigée
+  par ce lot ; le texte Android est à aligner par le lot Android (les deux listes doivent
+  rester identiques).
+- **Profils et appareils** : l'appareil ne lit plus que SON profil et SES appareils
+  (`children_select` / `devices_select`, 0052) ; l'application ne lisait déjà que sa ligne.
 
 ---
 

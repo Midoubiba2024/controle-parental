@@ -116,7 +116,7 @@ export function AttestBox({ child, onDone }: { child: Child; onDone: () => void 
 export function NoticesCard({ notices, children, onChanged, onOpen }: {
   notices: ChildNotice[]; children: Child[]; onChanged: () => void;
   /** Ouvre la page indiquée POUR l'enfant de la note. */
-  onOpen?: (view: "rules" | "location", childId: string) => void;
+  onOpen?: (view: "rules" | "security", childId: string) => void;
 }) {
   const { t, fmt } = useI18n();
   const [err, setErr] = useState<string | null>(null);
@@ -124,7 +124,7 @@ export function NoticesCard({ notices, children, onChanged, onOpen }: {
   const nameOf = (id: string) => children.find((c) => c.id === id)?.display_name ?? t("common.none");
   const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-  type Link = { view: "rules" | "location"; label: string } | null;
+  type Link = { view: "rules" | "security"; label: string } | null;
   function text(n: ChildNotice): { title: string; hint: string; link: Link } {
     const name = nameOf(n.child_id);
     const rules: Link = { view: "rules", label: t("views.family.notices.seeRules") };
@@ -132,7 +132,8 @@ export function NoticesCard({ notices, children, onChanged, onOpen }: {
       return {
         title: t("views.family.notices.locationReview", { name }),
         hint: t("views.family.notices.locationReviewHint", { name }),
-        link: { view: "location", label: t("views.family.notices.seeLocation") },
+        // Les réglages de position sont dans la page Sécurité (la carte n'en a pas).
+        link: { view: "security", label: t("views.family.notices.seeLocation") },
       };
     }
     if (n.kind === "profile_changed") {
@@ -152,7 +153,14 @@ export function NoticesCard({ notices, children, onChanged, onOpen }: {
         hint: t("views.family.notices.majoritySoonHint"), link: null,
       };
     }
-    return { title: t("views.family.notices.majorityReached", { name }), hint: t("views.family.notices.majorityReachedHint"), link: null };
+    if (n.kind === "settings_reconciled") {
+      return { title: t("views.family.notices.settingsReconciled", { name }), hint: t("views.family.notices.settingsReconciledHint", { name }), link: null };
+    }
+    if (n.kind === "majority_reached") {
+      return { title: t("views.family.notices.majorityReached", { name }), hint: t("views.family.notices.majorityReachedHint"), link: null };
+    }
+    // Type de note inconnu (serveur plus récent que la console) : jamais un texte faux.
+    return { title: t("views.family.notices.other", { name }), hint: "", link: null };
   }
 
   async function dismiss(id: string) {
@@ -170,7 +178,7 @@ export function NoticesCard({ notices, children, onChanged, onOpen }: {
           return (
             <div key={n.id} className="stack" style={{ gap: 6 }}>
               <p style={{ margin: 0, fontWeight: 600 }}>{x.title}</p>
-              <p style={{ margin: 0 }}>{x.hint}</p>
+              {x.hint && <p style={{ margin: 0 }}>{x.hint}</p>}
               <div className="row" style={{ gap: 8 }}>
                 {x.link && onOpen && <button type="button" className="ghost" onClick={() => onOpen(x.link!.view, n.child_id)}>{x.link.label}</button>}
                 <button type="button" className="ghost" onClick={() => void dismiss(n.id)}>{t("views.family.notices.dismiss")}</button>

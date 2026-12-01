@@ -43,6 +43,7 @@ export const AUDIT_ACTIONS = [
   "view_location_map", "view_web_history", "view_wellbeing_alerts", "view_call_log",
   "member_invited", "member_invitation_revoked", "member_joined", "member_role_changed",
   "member_removed", "member_left", "member_owner_transferred", "member_renamed", "device_deleted",
+  "account_mfa_enabled", "account_mfa_disabled", "child_sensitive_reconciled",
   "child_created", "child_profile_updated", "child_age_profile_changed", "child_purged_after_majority",
   "supervision_ended",
   "consent_parent_attested", "consent_child_recorded",
