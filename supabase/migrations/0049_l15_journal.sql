@@ -158,6 +158,82 @@ create trigger trg_commands_audit
 
 
 -- =============================================================================
+-- 2 bis) Revue de conformité LOT 15 : la page de connexion promet que les règles
+--     sont journalisées. Manquaient : bonus de temps, réponses aux demandes de
+--     l'enfant, plannings horaires (réutilisables, au niveau de la famille).
+-- =============================================================================
+
+-- Bonus de temps (time_grants a id, family_id, child_id : même journal que les règles).
+drop trigger if exists trg_time_grants_audit on public.time_grants;
+create trigger trg_time_grants_audit
+  after insert or update or delete on public.time_grants
+  for each row execute function app.log_rule_change();
+
+-- Réponse d'un parent à une demande de l'enfant (temps, application, site).
+create or replace function app.log_request_decision()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if old.status = 'pending' and new.status in ('approved', 'denied') then
+    perform app.audit_system(new.family_id, 'request.decided', new.child_id, 'requests', new.id,
+                             jsonb_build_object('kind', new.kind, 'status', new.status));
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.log_request_decision() from public, anon, authenticated;
+
+drop trigger if exists trg_requests_decision_audit on public.requests;
+create trigger trg_requests_decision_audit
+  after update of status on public.requests
+  for each row execute function app.log_request_decision();
+
+-- Plannings horaires : au niveau de la FAMILLE (un planning sert à plusieurs
+-- enfants ; son attribution à un enfant est déjà tracée par child_schedules).
+-- Action « schedules.<op> » ou « schedule_windows.<op> », sans enfant concerné.
+-- Rien n'est écrit pendant l'effacement en cascade d'une famille ou d'un planning.
+create or replace function app.log_schedule_change()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_row      jsonb := to_jsonb(case when tg_op = 'DELETE' then old else new end);
+  v_schedule uuid;
+  v_family   uuid;
+  v_name     text;
+begin
+  if tg_op = 'UPDATE' and (to_jsonb(new) - 'updated_at' - 'created_by') = (to_jsonb(old) - 'updated_at' - 'created_by') then
+    return new;   -- aucun changement réel (ou seulement l'auteur effacé)
+  end if;
+  v_schedule := case when tg_table_name = 'schedules' then (v_row ->> 'id')::uuid
+                     else (v_row ->> 'schedule_id')::uuid end;
+  select s.family_id, s.name into v_family, v_name from public.schedules s where s.id = v_schedule;
+  if v_family is null and tg_table_name = 'schedules' then
+    v_family := (v_row ->> 'family_id')::uuid; v_name := v_row ->> 'name';
+  end if;
+  if v_family is null or not exists (select 1 from public.families f where f.id = v_family)
+     or (tg_table_name = 'schedule_windows' and not exists (select 1 from public.schedules s where s.id = v_schedule)) then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  perform app.audit_system(v_family, tg_table_name || '.' || lower(tg_op), null, tg_table_name,
+                           (v_row ->> 'id')::uuid, jsonb_build_object('label', left(v_name, 80)));
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+revoke execute on function app.log_schedule_change() from public, anon, authenticated;
+
+drop trigger if exists trg_schedules_audit on public.schedules;
+create trigger trg_schedules_audit
+  after insert or update or delete on public.schedules
+  for each row execute function app.log_schedule_change();
+drop trigger if exists trg_schedule_windows_audit on public.schedule_windows;
+create trigger trg_schedule_windows_audit
+  after insert or update or delete on public.schedule_windows
+  for each row execute function app.log_schedule_change();
+
+
+-- =============================================================================
 -- 3) Consultations sensibles, signalées par la console.
 --    p_what : location_map | web_history | wellbeing_alerts | call_log.
 --    Renvoie { logged: true } ou { logged: false } (déjà tracée il y a moins de

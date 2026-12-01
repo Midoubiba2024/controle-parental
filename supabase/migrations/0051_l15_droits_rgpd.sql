@@ -253,6 +253,14 @@ begin
     'audit_log',         (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.audit_log t where t.subject_child_id = p_child_id)
   ) || jsonb_build_object(
     'child_notices',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.child_notices t where t.child_id = p_child_id),
+    -- Jetons de notification des appareils de l'enfant (identifiants techniques).
+    'device_push_tokens',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.device_push_tokens t
+                           where t.device_id in (select d.id from public.devices d where d.child_id = p_child_id)),
+    -- Plannings horaires attribués à l'enfant (réutilisables, au niveau famille).
+    'schedules',         (select coalesce(jsonb_agg(to_jsonb(s)), '[]'::jsonb) from public.schedules s
+                           where s.id in (select cs.schedule_id from public.child_schedules cs where cs.child_id = p_child_id)),
+    'schedule_windows',  (select coalesce(jsonb_agg(to_jsonb(w)), '[]'::jsonb) from public.schedule_windows w
+                           where w.schedule_id in (select cs.schedule_id from public.child_schedules cs where cs.child_id = p_child_id)),
     'data_requests',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.data_requests t where t.child_id = p_child_id)
   );
 
@@ -266,3 +274,59 @@ $$;
 
 revoke execute on function public.export_child_data(uuid) from public, anon;
 grant execute on function public.export_child_data(uuid) to authenticated;
+
+
+-- =============================================================================
+-- Effacement d'un enfant : son journal part avec lui (revue de conformité LOT 15).
+-- Avant : les entrées le concernant restaient 2 ans, avec leur détail (noms de
+-- zones, de sites, d'applications), et l'entrée d'effacement gardait son prénom.
+-- Désormais, à la suppression d'un enfant (effacement RGPD, effacement 90 jours
+-- après la majorité, suppression de la famille), les entrées dont il est le sujet
+-- sont supprimées ; l'effacement reste tracé, sans prénom ni lien.
+-- =============================================================================
+create or replace function app.children_forget_audit()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  delete from public.audit_log a where a.subject_child_id = old.id;
+  return old;
+end;
+$$;
+revoke execute on function app.children_forget_audit() from public, anon, authenticated;
+
+drop trigger if exists trg_children_forget_audit on public.children;
+create trigger trg_children_forget_audit
+  before delete on public.children
+  for each row execute function app.children_forget_audit();
+
+-- Corps de 0022, sauf l'entrée de journal : sans sujet ni prénom.
+create or replace function public.rgpd_delete_child(p_child_id uuid)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_family uuid;
+begin
+  select c.family_id into v_family from public.children c where c.id = p_child_id;
+  if v_family is null then
+    raise exception 'enfant introuvable';
+  end if;
+  if not app.is_parent_of(v_family) then
+    raise exception 'accès refusé : autorité parentale requise sur cette famille';
+  end if;
+
+  delete from public.children where id = p_child_id;
+
+  -- Trace de l'effacement, sans lien vers l'enfant ni prénom (minimisation).
+  perform app.audit(v_family, 'rgpd.delete_child', null::uuid, 'children', null::uuid,
+                     jsonb_build_object('via', 'rgpd_delete_child'));
+
+  return jsonb_build_object('deleted', 'child', 'child_id', p_child_id, 'family_id', v_family, 'at', now());
+end;
+$$;
+
+revoke execute on function public.rgpd_delete_child(uuid) from public, anon;
+grant execute on function public.rgpd_delete_child(uuid) to authenticated;

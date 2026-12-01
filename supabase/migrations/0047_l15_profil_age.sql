@@ -58,6 +58,19 @@ as $$
     else 'teen'::app.age_profile
   end;
 $$;
+-- Date des 18 ans : premier jour où app.age_years atteint 18. Pour un enfant né
+-- un 29 février, c'est le 1er mars d'une année non bissextile (cohérent avec
+-- l'âge calculé, qui n'atteint 18 ans que ce jour-là).
+create or replace function app.majority_date(p_birth date)
+returns date
+language sql stable set search_path = ''
+as $$
+  select (p_birth + interval '18 years')::date
+         + case when app.age_years(p_birth, (p_birth + interval '18 years')::date) < 18 then 1 else 0 end;
+$$;
+revoke execute on function app.majority_date(date) from public, anon;
+grant  execute on function app.majority_date(date) to authenticated;
+
 revoke execute on function app.today()                         from public, anon;
 revoke execute on function app.age_years(date, date)           from public, anon;
 revoke execute on function app.age_profile_for(date, date)     from public, anon;
@@ -85,7 +98,9 @@ create table if not exists public.child_notices (
   -- age_15          : majorité numérique (15 ans)
   -- majority_soon   : 18 ans dans moins de 90 / 30 / 7 jours (dedupe_key = seuil)
   -- majority_reached: supervision arrêtée le jour des 18 ans
-  kind          text not null check (kind in ('profile_changed', 'age_15', 'majority_soon', 'majority_reached')),
+  -- location_review : enfant existant au moment du LOT 15, dont la position à la
+  --                   demande et les alertes de zones étaient actives d'office (0052)
+  kind          text not null check (kind in ('profile_changed', 'age_15', 'majority_soon', 'majority_reached', 'location_review')),
   dedupe_key    text not null default '',
   payload       jsonb not null default '{}'::jsonb,
   created_at    timestamptz not null default now(),
@@ -190,7 +205,11 @@ begin
     -- Sans date de naissance, la tranche existante est conservée telle quelle.
     new.age_profile := old.age_profile;
   else
-    -- Date de naissance retirée : retour au profil le plus encadré.
+    -- Date de naissance retirée : interdit côté client (l'arrêt à 18 ans en
+    -- dépend, revue de conformité LOT 15) ; hors client, profil le plus encadré.
+    if current_user in ('authenticated', 'anon') then
+      raise exception 'birth_date_required' using errcode = '22023';
+    end if;
     new.age_profile := 'young_child';
   end if;
   return new;
@@ -235,10 +254,13 @@ begin
     on conflict (child_id, kind, dedupe_key)
       do update set payload = excluded.payload, created_at = now(), dismissed_at = null, dismissed_by = null;
     -- Retour à « jeune enfant » (date de naissance corrigée) : l'analyse de
-    -- bien-être s'éteint. Jamais l'inverse : rien ne s'allume tout seul.
+    -- bien-être et le journal complet des sites s'éteignent. Jamais l'inverse :
+    -- rien ne s'allume tout seul.
     if new.age_profile = 'young_child' then
       update public.safety_settings set analysis_enabled = false
        where child_id = new.id and analysis_enabled;
+      update public.filter_policy set log_allowed = false
+       where child_id = new.id and log_allowed;
     end if;
   end if;
   return new;
@@ -274,6 +296,53 @@ create trigger trg_safety_settings_guard_age
   before insert or update on public.safety_settings
   for each row execute function app.safety_settings_guard_age();
 
+-- Journal COMPLET des sites (tous les sites visités, pas seulement les blocages) :
+-- même règle que le bien-être — jamais pour un « jeune enfant », jamais après la
+-- fin de supervision (docs/02 §5 : fonctions sensibles désactivées pour les 6-10
+-- ans). N'agit qu'à l'ACTIVATION : un réglage déjà actif n'est pas modifié.
+create or replace function app.filter_policy_guard_age()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.log_allowed
+     and (tg_op = 'INSERT' or not old.log_allowed)
+     and exists (select 1 from public.children c
+                 where c.id = new.child_id
+                   and (c.age_profile = 'young_child' or c.supervision_ended_at is not null)) then
+    raise exception 'full_history_not_allowed_for_profile' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.filter_policy_guard_age() from public, anon, authenticated;
+
+-- Après la fin de supervision : la position ne se réactive plus (aucune collecte
+-- n'est possible, mais le registre des accords serait faussé).
+create or replace function app.location_settings_guard_ended()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if (new.enabled or new.mode <> 'off')
+     and exists (select 1 from public.children c where c.id = new.child_id and c.supervision_ended_at is not null) then
+    raise exception 'supervision_ended' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.location_settings_guard_ended() from public, anon, authenticated;
+
+drop trigger if exists trg_location_settings_guard_ended on public.location_settings;
+create trigger trg_location_settings_guard_ended
+  before insert or update on public.location_settings
+  for each row execute function app.location_settings_guard_ended();
+
+drop trigger if exists trg_filter_policy_guard_age on public.filter_policy;
+create trigger trg_filter_policy_guard_age
+  before insert or update on public.filter_policy
+  for each row execute function app.filter_policy_guard_age();
+
 
 -- =============================================================================
 -- 4) Fin de supervision (majorité).
@@ -298,6 +367,14 @@ begin
   -- device.revoked journalisé). L'appli enfant constate le retrait et s'arrête.
   update public.devices set revoked_at = now()
    where child_id = p_child and revoked_at is null;
+
+  -- Compte enfant HISTORIQUE (children.user_id + appartenance 'child', sans
+  -- appareil lié) : sans cela il garderait l'accès (revue LOT 15).
+  if v_child.user_id is not null then
+    delete from public.memberships m
+     where m.family_id = v_child.family_id and m.user_id = v_child.user_id and m.role = 'child';
+    update public.children set user_id = null where id = p_child;
+  end if;
 
   -- Codes d'appairage en cours : expirés.
   update public.pairing_codes set expires_at = now()
@@ -365,6 +442,7 @@ declare
   n_profile  integer := 0;
   n_ended    integer := 0;
   n_notice   integer := 0;
+  n_error    integer := 0;
   n          integer;
 begin
   for r in
@@ -372,6 +450,9 @@ begin
     from public.children c
     where c.birth_date is not null and c.supervision_ended_at is null
   loop
+    -- Un enfant en erreur n'empêche pas de traiter les autres (en particulier
+    -- l'arrêt à 18 ans) ; l'erreur est signalée (journal du serveur et compte rendu).
+    begin
     v_age := app.age_years(r.birth_date);
 
     if v_age >= 18 then
@@ -386,26 +467,32 @@ begin
       n_profile := n_profile + 1;
     end if;
 
-    if v_age >= 15 then
+    -- 15 ans : une seule note, dans le mois de l'anniversaire (sinon, une fois la
+    -- note lue purgée après 90 jours, elle reviendrait chaque trimestre).
+    if v_age = 15 and app.today() - (r.birth_date + interval '15 years')::date between 0 and 30 then
       insert into public.child_notices (family_id, child_id, kind, dedupe_key, payload)
       values (r.family_id, r.id, 'age_15', '', jsonb_build_object('age', v_age))
       on conflict (child_id, kind, dedupe_key) do nothing;
       get diagnostics n = row_count; n_notice := n_notice + n;
     end if;
 
-    v_left := ((r.birth_date + interval '18 years')::date - app.today());
+    v_left := app.majority_date(r.birth_date) - app.today();
     v_key := case when v_left <= 7 then '7' when v_left <= 30 then '30' when v_left <= 90 then '90' end;
     if v_key is not null then
       insert into public.child_notices (family_id, child_id, kind, dedupe_key, payload)
       values (r.family_id, r.id, 'majority_soon', v_key,
               jsonb_build_object('days_left', greatest(v_left, 0),
-                                 'date', (r.birth_date + interval '18 years')::date))
+                                 'date', app.majority_date(r.birth_date)))
       on conflict (child_id, kind, dedupe_key) do nothing;
       get diagnostics n = row_count; n_notice := n_notice + n;
     end if;
+    exception when others then
+      n_error := n_error + 1;
+      raise warning 'run_age_maintenance : enfant % : %', r.id, sqlerrm;
+    end;
   end loop;
 
-  return jsonb_build_object('profiles_updated', n_profile, 'supervisions_ended', n_ended,
+  return jsonb_build_object('profiles_updated', n_profile, 'supervisions_ended', n_ended, 'errors', n_error,
                             'notices_created', n_notice);
 end;
 $$;

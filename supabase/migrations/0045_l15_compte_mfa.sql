@@ -102,7 +102,7 @@ as $$
   select case
     when (select auth.uid()) is null then true
     when app.jwt_is_anonymous()      then true
-    when app.jwt_aal() = 'aal2'      then true
+    when app.jwt_aal() in ('aal2', 'aal3') then true
     when exists (select 1 from public.devices d where d.auth_user_id = (select auth.uid()))
       or exists (select 1 from public.memberships m
                  where m.user_id = (select auth.uid()) and m.role = 'child') then true

@@ -195,7 +195,8 @@ begin
         geofence_alerts_enabled = excluded.geofence_alerts_enabled;
 
   insert into public.filter_policy (family_id, child_id, enabled, age_preset)
-  values (p_family_id, v_child.id, coalesce((v_setup ->> 'filtering')::boolean, false), v_child.age_profile)
+  -- Sans choix explicite : filtrage ACTIVÉ (protecteur, comme l'assistant et l'appli).
+  values (p_family_id, v_child.id, coalesce((v_setup ->> 'filtering')::boolean, true), v_child.age_profile)
   on conflict (child_id) do update set enabled = excluded.enabled, age_preset = excluded.age_preset;
 
   if v_minutes is not null then
@@ -227,6 +228,11 @@ begin
   select c.family_id into v_family from public.children c where c.id = p_child_id;
   if v_family is null or not app.is_parent_of(v_family) then
     raise exception 'forbidden' using errcode = '42501';
+  end if;
+  -- La date de naissance est exigée avant la supervision : l'arrêt automatique à
+  -- 18 ans en dépend (enfants créés avant le LOT 15 sans date).
+  if exists (select 1 from public.children c where c.id = p_child_id and c.birth_date is null) then
+    raise exception 'birth_date_required' using errcode = '22023';
   end if;
   if exists (select 1 from public.consents c
              where c.child_id = p_child_id and c.purpose = 'parental_authority'

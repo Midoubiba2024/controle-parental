@@ -69,6 +69,18 @@ on conflict (name) do update
   set relation = excluded.relation, ts_expr = excluded.ts_expr, keep = excluded.keep,
       condition = excluded.condition, note = excluded.note;
 
+-- Dernier passage de la purge (revue de conformité LOT 15) : sans la tâche
+-- planifiée, ni purge, ni rappels, ni arrêt à 18 ans. La console l'affiche et
+-- prévient le parent si elle ne s'est pas exécutée depuis plus de 2 jours.
+create table if not exists app.maintenance_state (
+  id                 smallint primary key default 1 check (id = 1),
+  last_retention_at  timestamptz,
+  last_result        jsonb
+);
+alter table app.maintenance_state enable row level security;
+revoke all on table app.maintenance_state from public, anon, authenticated;
+insert into app.maintenance_state (id) values (1) on conflict (id) do nothing;
+
 create or replace function app.run_data_retention()
 returns jsonb
 language plpgsql
@@ -142,6 +154,7 @@ begin
     r := jsonb_set(r, '{age_maintenance}', app.run_age_maintenance());
   exception when others then
     r := jsonb_set(r, '{age_maintenance_error}', to_jsonb(sqlerrm));
+    raise warning 'run_data_retention : passe d''âge : %', sqlerrm;
   end;
 
   -- Registre des règles simples.
@@ -159,6 +172,7 @@ begin
       end if;
     exception when others then
       r := jsonb_set(r, array[rule.name || '_error'], to_jsonb(sqlerrm));
+      raise warning 'run_data_retention : règle % : %', rule.name, sqlerrm;
     end;
   end loop;
 
@@ -168,6 +182,7 @@ begin
     get diagnostics n = row_count; r := jsonb_set(r, '{mfa_recovery_codes}', to_jsonb(n));
   exception when others then
     r := jsonb_set(r, '{mfa_recovery_codes_error}', to_jsonb(sqlerrm));
+    raise warning 'run_data_retention : codes de secours : %', sqlerrm;
   end;
 
   -- Enfant devenu majeur : profil et données effacés 90 jours après l'arrêt de la
@@ -185,12 +200,43 @@ begin
       n := n + 1;
     exception when others then
       r := jsonb_set(r, '{children_after_majority_error}', to_jsonb(sqlerrm));
+      raise warning 'run_data_retention : effacement après majorité : %', sqlerrm;
     end;
   end loop;
   r := jsonb_set(r, '{children_after_majority}', to_jsonb(n));
 
+  insert into app.maintenance_state as m (id, last_retention_at, last_result)
+  values (1, now(), r)
+  on conflict (id) do update set last_retention_at = excluded.last_retention_at, last_result = excluded.last_result;
   return r;
 end;
 $$;
 
 revoke execute on function app.run_data_retention() from public, anon, authenticated;
+
+-- Date du dernier passage, pour les adultes (aucune donnée personnelle).
+create or replace function public.maintenance_status()
+returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  perform app.assert_adult();
+  return jsonb_build_object('last_retention_at',
+    (select m.last_retention_at from app.maintenance_state m where m.id = 1));
+end;
+$$;
+revoke execute on function public.maintenance_status() from public, anon;
+grant  execute on function public.maintenance_status() to authenticated;
+
+-- Planification AUTOMATIQUE de la passe quotidienne si pg_cron est activé
+-- (Dashboard → Database → Extensions). Même nom que docs/12 §3-D : remplace la
+-- tâche existante sans la doubler. Sans pg_cron (ou sans droit), rien n'est fait :
+-- SETUP.md indique l'action manuelle, et la console signale l'absence de passage.
+do $$
+begin
+  if exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron') then
+    execute $q$select cron.schedule('data-retention-daily', '15 3 * * *', 'select app.run_data_retention();')$q$;
+  end if;
+exception when others then
+  raise notice 'pg_cron : planification non faite (%), à faire à la main (docs/12 §3-D)', sqlerrm;
+end $$;

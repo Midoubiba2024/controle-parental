@@ -52,12 +52,37 @@ create trigger trg_location_settings_normalize
 
 -- 3) Enfants existants sans ligne : on écrit ce que l'appareil appliquait déjà.
 --    (Avant le changement des valeurs par défaut et avant le déclencheur du 2.)
-insert into public.location_settings (family_id, child_id, enabled, mode, geofence_alerts_enabled)
-select c.family_id, c.id, true, 'on_demand', true
-from public.children c
-where c.supervision_ended_at is null
-  and not exists (select 1 from public.location_settings ls where ls.child_id = c.id)
-on conflict (child_id) do nothing;
+--    Une note au parent (child_notices « location_review ») lui demande de vérifier
+--    ce réglage, qu'il n'avait pas choisi (revue de conformité LOT 15).
+--    UNE SEULE FOIS (marqueur app.lot15_markers) : rejouer la migration ne doit pas
+--    réactiver la position d'un enfant dont la ligne aurait été supprimée depuis.
+create table if not exists app.lot15_markers (
+  name        text primary key,
+  applied_at  timestamptz not null default now()
+);
+alter table app.lot15_markers enable row level security;
+revoke all on table app.lot15_markers from public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from app.lot15_markers where name = 'location_backfill') then
+    return;
+  end if;
+  with created as (
+    insert into public.location_settings (family_id, child_id, enabled, mode, geofence_alerts_enabled)
+    select c.family_id, c.id, true, 'on_demand', true
+    from public.children c
+    where c.supervision_ended_at is null
+      and not exists (select 1 from public.location_settings ls where ls.child_id = c.id)
+    on conflict (child_id) do nothing
+    returning family_id, child_id
+  )
+  insert into public.child_notices (family_id, child_id, kind, dedupe_key, payload)
+  select family_id, child_id, 'location_review', '', jsonb_build_object('mode', 'on_demand', 'geofence_alerts', true)
+  from created
+  on conflict (child_id, kind, dedupe_key) do nothing;
+  insert into app.lot15_markers (name) values ('location_backfill');
+end $$;
 
 -- 1) Valeurs par défaut protectrices.
 alter table public.location_settings alter column enabled set default false;

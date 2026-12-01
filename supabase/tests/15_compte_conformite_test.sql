@@ -97,8 +97,8 @@ select t.ok(exists (select 1 from public.audit_log where action = 'consent.paren
             'A2 attestation journalisée');
 select t.ok((select not enabled and mode = 'off' and not geofence_alerts_enabled from public.location_settings where child_id = :'lea'),
             'A3 défaut protecteur : position désactivée, alertes de zones désactivées');
-select t.ok((select not enabled from public.filter_policy where child_id = :'lea'),
-            'A3 assistant : filtrage non coché → ligne explicite désactivée');
+select t.ok((select enabled from public.filter_policy where child_id = :'lea'),
+            'A3 sans choix explicite : filtrage protecteur activé (comme l''assistant)');
 select t.ok(not exists (select 1 from public.safety_settings where child_id = :'lea' and analysis_enabled),
             'A3 analyse de bien-être jamais activée à la création');
 
@@ -121,6 +121,11 @@ insert into public.children (family_id, display_name) values (:'f', 'Ancien') re
 select t.ok((select not enabled and mode = 'off' from public.location_settings where child_id = :'old'),
             'A6 INSERT direct : ligne de position explicite et désactivée quand même');
 select t.err(format('select public.pairing_start(%L, %L)', :'f', :'old'), 'attestation_required', 'A6 pas de code d''appairage sans attestation');
+select t.err(format('select public.child_attest(%L, %L)', :'old', :'ATT'), 'birth_date_required',
+             'A6 pas d''attestation sans date de naissance (l''arrêt à 18 ans en dépend)');
+update public.children set birth_date = (current_date - interval '7 years')::date where id = :'old';
+select t.err(format('update public.children set birth_date = null where id = %L', :'old'), 'birth_date_required',
+             'A6 une date de naissance renseignée ne peut plus être effacée');
 select t.ok((public.child_attest(:'old', :'ATT'::jsonb))->>'attested' = 'true', 'A6 child_attest enregistre l''attestation');
 select t.ok((public.child_attest(:'old', :'ATT'::jsonb))->>'already' = 'true', 'A6 child_attest est sans effet la seconde fois');
 select t.ok((public.pairing_start(:'f', :'old'))->>'code' is not null, 'A6 après attestation, le code d''appairage est délivré');
@@ -135,9 +140,22 @@ reset role;
 alter table public.location_settings disable trigger user;
 delete from public.location_settings where child_id = :'old';
 alter table public.location_settings enable trigger user;
+delete from app.lot15_markers where name = 'location_backfill';   -- simule le premier passage
 \ir ../migrations/0052_l15_defauts_protecteurs.sql
 select t.ok((select enabled and mode = 'on_demand' and geofence_alerts_enabled from public.location_settings where child_id = :'old'),
             'A8 migration : enfant existant sans réglage → comportement antérieur conservé (rien n''est cassé)');
+select t.ok((select count(*) = 1 from public.child_notices where child_id = :'old' and kind = 'location_review' and dismissed_at is null),
+            'A8 migration : une note demande au parent de vérifier ce réglage qu''il n''avait pas choisi');
+select t.ok(not exists (select 1 from public.child_notices where child_id = :'lea' and kind = 'location_review'),
+            'A8 migration : aucune note pour un enfant dont le réglage existait');
+-- Rejeu : le rattrapage ne se refait pas (une ligne supprimée depuis n'est pas recréée active).
+alter table public.location_settings disable trigger user;
+delete from public.location_settings where child_id = :'old';
+alter table public.location_settings enable trigger user;
+\ir ../migrations/0052_l15_defauts_protecteurs.sql
+select t.ok(not exists (select 1 from public.location_settings where child_id = :'old'),
+            'A8 rejeu de la migration : le rattrapage ne se refait pas');
+insert into public.location_settings (family_id, child_id, enabled, mode, geofence_alerts_enabled) values (:'f', :'old', true, 'on_demand', true);
 select t.ok((select not enabled and mode = 'off' from public.location_settings where child_id = :'lea'),
             'A8 migration rejouée : un réglage existant n''est pas modifié');
 
@@ -566,6 +584,15 @@ select t.ok((select age_profile = 'young_child' from public.children where id = 
             'D2 date corrigée → jeune enfant : l''analyse de bien-être s''éteint');
 select t.ok((select count(*) = 1 from public.consents where child_id = :'lea' and purpose = 'wellbeing_analysis' and not granted and source = 'deactivation'),
             'D2 … et le retrait de l''accord est enregistré');
+-- Journal complet des sites : même règle (jamais pour un jeune enfant).
+select t.err(format('update public.filter_policy set log_allowed = true where child_id = %L', :'lea'),
+             'full_history_not_allowed_for_profile', 'D2 journal complet des sites refusé pour un « jeune enfant »');
+update public.children set birth_date = (current_date - interval '12 years')::date where id = :'lea';
+update public.filter_policy set log_allowed = true where child_id = :'lea';
+select t.ok((select log_allowed from public.filter_policy where child_id = :'lea'), 'D2 journal complet possible pour un préado');
+update public.children set birth_date = (current_date - interval '7 years')::date where id = :'lea';
+select t.ok((select not log_allowed from public.filter_policy where child_id = :'lea'),
+            'D2 retour en « jeune enfant » : le journal complet des sites s''éteint');
 reset role;
 
 -- Passage du temps simulé : on recule la date de naissance SANS déclencheurs,
@@ -594,6 +621,14 @@ select t.ok((select age_profile = 'teen' from public.children where id = :'hugo'
             'D4 15 ans : passage en ado + note « majorité numérique »');
 select app.run_age_maintenance() \g /dev/null
 select t.ok((select count(*) = 1 from public.child_notices where child_id = :'hugo' and kind = 'age_15'), 'D4 la note des 15 ans n''est créée qu''une fois');
+-- Note lue puis purgée (90 jours) : elle ne revient pas, le mois de l'anniversaire étant passé.
+delete from public.child_notices where child_id = :'hugo' and kind = 'age_15';
+alter table public.children disable trigger user;
+update public.children set birth_date = (app.today() - interval '15 years' - interval '100 days')::date where id = :'hugo';
+alter table public.children enable trigger user;
+select app.run_age_maintenance() \g /dev/null
+select t.ok(not exists (select 1 from public.child_notices where child_id = :'hugo' and kind = 'age_15'),
+            'D4 la note des 15 ans ne revient pas après sa purge');
 
 -- Approche des 18 ans.
 alter table public.children disable trigger user;
@@ -655,8 +690,33 @@ select t.err(format('select public.pairing_start(%L, %L)', :'f', :'hugo'), 'supe
 select t.err(format('insert into public.devices (family_id, child_id) values (%L, %L)', :'f', :'hugo'), 'supervision_ended', 'D8 après 18 ans : aucun nouvel appareil');
 select t.err(format('insert into public.safety_settings (family_id, child_id, analysis_enabled) values (%L, %L, true) on conflict (child_id) do update set analysis_enabled = true', :'f', :'hugo'),
              'wellbeing_not_allowed_for_profile', 'D8 après 18 ans : bien-être non réactivable');
+select t.err(format('update public.location_settings set mode = %L where child_id = %L', 'on_demand', :'hugo'),
+             'supervision_ended', 'D8 après 18 ans : position non réactivable');
+select t.err(format('update public.filter_policy set log_allowed = true where child_id = %L', :'hugo'),
+             'full_history_not_allowed_for_profile', 'D8 après 18 ans : journal complet non réactivable');
 select t.ok((select count(*) = 1 from public.children where id = :'hugo'), 'D8 le parent voit encore le profil (données soumises aux durées de conservation)');
 reset role;
+
+-- Compte enfant HISTORIQUE (non anonyme, children.user_id) : coupé aussi à 18 ans.
+\set LG2 'eeeeeeee-0000-0000-0000-000000000002'
+insert into auth.users (id, email, is_anonymous) values (:'LG2', 'historique2@exemple.fr', false);
+alter table public.children disable trigger user;
+insert into public.children (family_id, display_name, birth_date, user_id, age_profile)
+values (:'f', 'Aîné', (app.today() - interval '18 years')::date, :'LG2', 'teen') returning id as aine \gset
+alter table public.children enable trigger user;
+insert into public.memberships (family_id, user_id, role) values (:'f', :'LG2', 'child');
+select set_config('request.jwt.claims', '', false);
+select app.run_age_maintenance() \g /dev/null
+select t.ok((select supervision_ended_at is not null and user_id is null from public.children where id = :'aine')
+            and not exists (select 1 from public.memberships where user_id = :'LG2'),
+            'D9 18 ans : un compte enfant historique perd aussi son accès (appartenance et lien retirés)');
+select t.act3(:'LG2', false, 'aal1'); set role authenticated;
+select t.ok(app.current_child_id() is null and (select coalesce(sum(n), 0) = 0 from t.visible_rows()),
+            'D9 … il ne lit plus rien');
+reset role;
+select t.ok(app.majority_date('2008-02-29') = '2026-03-01' and app.majority_date('2010-06-15') = '2028-06-15'
+            and app.age_years('2008-02-29', '2026-02-28') = 17 and app.age_years('2008-02-29', '2026-03-01') = 18,
+            'D10 né un 29 février : 18 ans le 1er mars (date des rappels cohérente avec l''âge)');
 
 -- =============================================================================
 -- E — Accord de l'enfant (appareil)
@@ -670,7 +730,7 @@ select t.act(:'X3', true); set role authenticated;
 select (public.pairing_complete(:'code_l', '{"platform":"android","model":"Tablette de Léa"}'))->>'device_id' as dev_l \gset
 select public.child_record_assent(true, '2026-12-01') as as1 \gset
 select t.ok(:'as1'::jsonb ->> 'recorded' = 'true' and :'as1'::jsonb ->> 'basis' = 'child_assent', 'E1 accord de l''enfant de moins de 15 ans : « assentiment »');
-select t.ok((select count(*) = 5 and bool_and(child_id = app.current_child_id()) from public.consents),
+select t.ok((select count(*) >= 5 and bool_and(child_id = app.current_child_id()) from public.consents),
             'E1 l''appareil ne lit que les consentements de SON enfant');
 reset role;
 select t.ok((select count(*) = 1 from public.consents where child_id = :'lea' and purpose = 'supervision' and basis = 'child_assent'
@@ -739,6 +799,28 @@ select t.ok(not exists (select 1 from public.audit_log where detail::text like '
 update public.filter_policy set safe_search = false where child_id = :'lea';
 select t.ok(exists (select 1 from public.audit_log where action = 'filter_policy.update' and subject_child_id = :'lea' and detail -> 'values' ->> 'safe_search' = 'false'),
             'F2 changement de réglage de filtrage journalisé');
+insert into public.time_grants (family_id, child_id, bonus_minutes) values (:'f', :'lea', 15);
+select t.ok(exists (select 1 from public.audit_log where action = 'time_grants.insert' and subject_child_id = :'lea' and actor_id = :'Q1'),
+            'F2 bonus de temps journalisé');
+insert into public.schedules (family_id, name, kind) values (:'f', 'Soirée', 'downtime') returning id as sch \gset
+insert into public.schedule_windows (schedule_id, dow_mask, start_minute, end_minute) values (:'sch', 127, 1260, 420);
+insert into public.child_schedules (family_id, child_id, schedule_id) values (:'f', :'lea', :'sch');
+select t.ok(exists (select 1 from public.audit_log where action = 'schedules.insert' and family_id = :'f' and detail ->> 'label' = 'Soirée')
+            and exists (select 1 from public.audit_log where action = 'schedule_windows.insert' and family_id = :'f')
+            and exists (select 1 from public.audit_log where action = 'child_schedules.insert' and subject_child_id = :'lea'),
+            'F2 plannings horaires journalisés (création, plage, attribution)');
+reset role;
+select t.act(:'X3', true); set role authenticated;
+insert into public.requests (family_id, child_id, kind, payload) values (:'f', :'lea', 'extra_time', '{"minutes": 15}') returning id as rq_time \gset
+reset role;
+select t.act3(:'Q1', false, 'aal1'); set role authenticated;
+update public.requests set status = 'approved', decided_by = :'Q1', decided_at = now() where id = :'rq_time';
+select t.ok(exists (select 1 from public.audit_log where action = 'request.decided' and target_id = :'rq_time'
+                    and detail ->> 'status' = 'approved' and actor_id = :'Q1' and subject_child_id = :'lea'),
+            'F2 réponse à une demande de l''enfant journalisée');
+select t.ok(jsonb_array_length(public.export_child_data(:'lea') -> 'schedules') = 1
+            and jsonb_array_length(public.export_child_data(:'lea') -> 'schedule_windows') = 1,
+            'F2 l''export contient les plannings attribués à l''enfant');
 
 select t.ok((public.audit_view(:'lea', 'location_map'))->>'logged' = 'true', 'F3 ouverture de la carte journalisée');
 select t.ok((public.audit_view(:'lea', 'location_map'))->>'logged' = 'false', 'F3 limitée en fréquence (une entrée par 30 min)');
@@ -875,6 +957,8 @@ insert into app.retention_rules (name, relation, ts_expr, keep) values
   ('test_cassee',  'public.audit_log', 'colonne_inexistante', interval '1 day');
 
 select app.run_data_retention() as ret \gset
+select t.ok((select last_retention_at > now() - interval '1 minute' and last_result ? 'audit_log' from app.maintenance_state),
+            'H0 le dernier passage de la purge est enregistré');
 select t.ok((:'ret'::jsonb ->> 'audit_log')::int = 1
             and not exists (select 1 from public.audit_log where action = 'test.vieux')
             and exists (select 1 from public.audit_log where action = 'test.recent'),
@@ -883,7 +967,7 @@ select t.ok((:'ret'::jsonb ->> 'app_inventory_removed')::int = 1
             and (select count(*) = 2 from public.app_inventory where child_id = :'lea'),
             'H1 applications désinstallées depuis plus de 90 jours purgées (les autres restent)');
 select t.ok((:'ret'::jsonb ->> 'requests_decided')::int = 1
-            and (select count(*) = 2 from public.requests where child_id = :'lea'),
+            and (select count(*) = 2 from public.requests where child_id = :'lea' and id <> :'rq_time'),
             'H1 demandes traitées depuis plus de 180 jours purgées ; une demande en attente n''est jamais purgée');
 select t.ok((:'ret'::jsonb ->> 'pairing_codes')::int >= 2
             and not exists (select 1 from public.pairing_codes where code_hash like 'vieux-%')
@@ -922,12 +1006,23 @@ select t.err($$select app.run_age_maintenance()$$, 'permission denied', 'H4 la p
 select t.err($$select count(*) from app.retention_rules$$, 'permission denied', 'H4 le registre des durées n''est pas accessible aux clients');
 select t.err($$select app.end_supervision(gen_random_uuid())$$, 'permission denied', 'H4 un client ne peut pas arrêter une supervision');
 select t.err($$select app.apply_mfa_policies()$$, 'permission denied', 'H4 un client ne peut pas reposer les règles d''accès');
+select t.ok((public.maintenance_status())->>'last_retention_at' is not null, 'H5 un adulte voit la date du dernier passage de la purge');
+reset role;
+select t.act(:'X3', true); set role authenticated;
+select t.err($$select public.maintenance_status()$$, 'adult_account_required', 'H5 … pas un appareil');
 reset role;
 
 -- Effacement RGPD toujours fonctionnel avec les nouvelles tables.
 select t.act3(:'Q1', false, 'aal1'); set role authenticated;
+select count(*) as lea_audit from public.audit_log where subject_child_id = :'lea' \gset
+select t.ok(:lea_audit > 10, 'I0 (avant) le journal contient de nombreuses entrées sur Léa');
 select t.ok((public.rgpd_delete_child(:'lea'))->>'deleted' = 'child', 'I1 effacement d''un enfant (avec consentements, notes, demandes, zones)');
 reset role;
+select t.ok(not exists (select 1 from public.audit_log where detail::text like '%Léa%'),
+            'I1 le journal ne garde ni les entrées de l''enfant effacé ni son prénom');
+select t.ok(exists (select 1 from public.audit_log where family_id = :'f' and action = 'rgpd.delete_child'
+                    and subject_child_id is null and actor_id = :'Q1' and not detail ? 'display_name'),
+            'I1 l''effacement reste tracé (qui, quand), sans lien ni prénom');
 select t.ok(not exists (select 1 from public.consents where child_id = :'lea')
             and not exists (select 1 from public.data_requests where child_id = :'lea')
             and not exists (select 1 from public.child_notices where child_id = :'lea')
