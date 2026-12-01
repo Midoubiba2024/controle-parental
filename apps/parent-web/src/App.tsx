@@ -95,17 +95,9 @@ export function App() {
     screen = <MfaOffer direct={setupOpen} onDone={() => { setSetupOpen(false); void markMfaOfferSeen(); void reloadMfa(); }} onLater={later} />;
   } else {
     screen = (
-      <>
-        {!mfa.enabled && (
-          <div className="banner info" role="note" style={{ margin: 0, borderRadius: 0, alignItems: "center" }}>
-            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
-              <span>{t("auth.banner.text")}</span>
-              <button type="button" className="link" onClick={() => setSetupOpen(true)}>{t("auth.banner.action")}</button>
-            </div>
-          </div>
-        )}
-        <ErrorBoundary><Dashboard session={session} /></ErrorBoundary>
-      </>
+      <ErrorBoundary>
+        <Dashboard session={session} onEnableMfa={mfa.enabled ? undefined : () => setSetupOpen(true)} />
+      </ErrorBoundary>
     );
   }
   return <div className="app">{screen}</div>;

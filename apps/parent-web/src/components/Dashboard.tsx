@@ -3,7 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import type { LucideIcon } from "lucide-react";
 import {
   Blocks, CalendarClock, Clock3, Funnel, House, Inbox, Gauge, Lock, LogOut, MapPin,
-  Menu, MessageCircle, Monitor, Moon, Phone, Settings, ShieldAlert, Sun, TriangleAlert, UserRoundCheck, Users, X,
+  Menu, MessageCircle, Monitor, Moon, Phone, Settings, ShieldAlert, ShieldCheck, Sun, TriangleAlert, UserRoundCheck, Users, X,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
@@ -14,6 +14,8 @@ import { ageProfileLabel } from "../lib/labels";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
 import { clearChunkReloadFlag } from "../lib/chunkReload";
+import { reportSensitiveView } from "../lib/family";
+import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
 import { ic, Logo } from "./icons";
 import type { Child, Device, DeviceStatus, Family } from "../lib/types";
@@ -99,7 +101,8 @@ const FRESH_MS = 30 * 60_000;
 const MOBILE_QUERY = "(max-width: 900px), (max-height: 500px)";
 const MINUTE = 60_000;
 
-export function Dashboard({ session }: { session: Session }) {
+/** `onEnableMfa` : présent tant que la double authentification n'est pas activée (rappel discret). */
+export function Dashboard({ session, onEnableMfa }: { session: Session; onEnableMfa?: () => void }) {
   const { t, fmt, locale } = useI18n();
   const [families, setFamilies] = useState<Family[]>([]);
   const [familyId, setFamilyId] = useState<string | null>(null);
@@ -151,6 +154,14 @@ export function Dashboard({ session }: { session: Session }) {
   }, [familyId]);
 
   useEffect(() => { void loadFamilies(); }, [loadFamilies]);
+  // LOT 15 : la famille courante a disparu (départ, suppression) → retour à la première.
+  useEffect(() => {
+    if (familyId && families.length > 0 && !families.some((f) => f.id === familyId)) setFamilyId(families[0].id);
+    if (families.length === 0 && familyId && !loading) setFamilyId(null);
+  }, [families, familyId, loading]);
+  // LOT 15 (K3) : l'ouverture d'une page sensible est inscrite au journal (serveur
+  // limité à une entrée par 30 min). Carte, historique des sites, alertes ado, appels.
+  useEffect(() => { reportSensitiveView(view, childId); }, [view, childId]);
   useEffect(() => { void loadChildren(); }, [loadChildren]);
   useEffect(() => { try { localStorage.setItem("cp.view", view); } catch { /* ignore */ } }, [view]);
   // Changer de vue relance aussi les vues paresseuses en échec (nouvel import).
@@ -255,7 +266,15 @@ export function Dashboard({ session }: { session: Session }) {
     );
   }
   if (families.length === 0) {
-    return <div className="center"><CreateFamily onCreated={loadFamilies} /></div>;
+    return (
+      <div className="center" style={{ padding: "24px 16px" }}>
+        <div className="stack" style={{ gap: 20, width: "min(420px, 100%)" }}>
+          <CreateFamily onCreated={loadFamilies} />
+          {/* LOT 15 : un second parent invité rejoint une famille existante. */}
+          <div className="card"><JoinByCode onJoined={(id) => { setFamilyId(id); void loadFamilies(); }} /></div>
+        </div>
+      </div>
+    );
   }
 
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
@@ -415,11 +434,21 @@ export function Dashboard({ session }: { session: Session }) {
         {error && <p className="msg error">{error}</p>}
         {obs.error && <p className="msg error">{obs.error}</p>}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices} />
+        {onEnableMfa && (
+          <div className="banner info" role="note" data-testid="mfa-reminder">
+            <span className="banner-ic"><ShieldCheck {...ic} /></span>
+            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
+              <span>{t("auth.banner.text")}</span>
+              <button type="button" className="ghost" onClick={onEnableMfa}>{t("auth.banner.action")}</button>
+            </div>
+          </div>
+        )}
 
         <ViewErrorBoundary key={view} onRetry={resetFailedViews}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
-            <FamilyView familyId={familyId!} onChildrenChanged={loadChildren} />
+            <FamilyView familyId={familyId!} onChildrenChanged={loadChildren}
+              onFamiliesChanged={loadFamilies} onNavigate={go} />
           ) : view === "settings" ? (
             <SettingsView />
           ) : view === "requests" ? (
@@ -537,7 +566,7 @@ function CreateFamily({ onCreated }: { onCreated: () => void }) {
   }
 
   return (
-    <form onSubmit={create} className="card" style={{ width: "min(420px, 100%)" }}>
+    <form onSubmit={create} className="card" style={{ width: "100%" }}>
       <div className="brand" style={{ padding: 0, color: "var(--c-ink)" }}>
         <span className="brand-logo"><Logo /></span>
         <h1 style={{ fontSize: 26 }}>{t("dashboard.createFamily.title")}</h1>

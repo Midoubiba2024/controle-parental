@@ -2,8 +2,11 @@ import { useState, type ReactNode } from "react";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import type { Child, Family } from "../../lib/types";
-import { Download, Trash2 } from "lucide-react";
+import { Download, FileText, Trash2 } from "lucide-react";
 import { ic } from "../icons";
+import { renderExportHtml } from "../../lib/exportHtml";
+import { LegalCard } from "../privacy/Legal";
+import { ConsentsCard, DataRequestsCard } from "../privacy/Records";
 
 /* =============================================================================
    LOT 8b — K10 : Confidentialité & RGPD. Droit d'accès (export JSON) et droit à
@@ -17,7 +20,8 @@ import { ic } from "../icons";
 
 // Durées de conservation par type (miroir de app.run_data_retention / docs/12).
 // Libellés : views.privacy.retention.rows.<key>. `days` null = réglable par enfant.
-const RETENTION: { key: RetentionKey; days: number | null }[] = [
+// `text` : durée exprimée autrement qu'en jours (clé views.privacy.retention.<text>).
+const RETENTION: { key: RetentionKey; days: number | null; text?: "whileProfile" | "afterMajority" }[] = [
   { key: "locations", days: null },
   { key: "domainLog", days: null },
   { key: "deviceState", days: 30 },
@@ -31,11 +35,21 @@ const RETENTION: { key: RetentionKey; days: number | null }[] = [
   { key: "messaging", days: 365 },
   { key: "sosEpisodes", days: 365 },
   { key: "auditLog", days: 730 },
+  // LOT 15 (migration 0050) : ce que la purge quotidienne couvre désormais aussi.
+  { key: "uninstalledApps", days: 90 },
+  { key: "decidedRequests", days: 180 },
+  { key: "pairingCodes", days: 30 },
+  { key: "invitations", days: 30 },
+  { key: "dataRequests", days: 365 },
+  { key: "notices", days: 90 },
+  { key: "consents", days: 0, text: "whileProfile" },
+  { key: "afterMajority", days: 0, text: "afterMajority" },
 ];
 type RetentionKey =
   | "locations" | "domainLog" | "deviceState" | "callSmsMetadata" | "zoneTransitions"
   | "safetySignals" | "alerts" | "screenTime" | "timeBonuses" | "commands"
-  | "messaging" | "sosEpisodes" | "auditLog";
+  | "messaging" | "sosEpisodes" | "auditLog" | "uninstalledApps" | "decidedRequests" | "pairingCodes"
+  | "invitations" | "dataRequests" | "notices" | "consents" | "afterMajority";
 
 /** Balise <muted> des titres de carte : précision entre parenthèses, atténuée. */
 const MUTED_TAG = { muted: (c: ReactNode) => <span className="muted small nowrap">{c}</span> };
@@ -53,7 +67,10 @@ export function PrivacyView({ family, child, onChanged }: {
   // uniques) — footgun irréversible.
   return (
     <div className="stack" style={{ gap: 20 }}>
+      <LegalCard />
+      <ConsentsCard key={`cons-${child.id}`} child={child} />
       <ExportCard key={`exp-${child.id}`} child={child} />
+      <DataRequestsCard key={`dr-${child.id}`} child={child} />
       <RetentionCard />
       <DeleteChildCard key={`del-${child.id}`} child={child} onChanged={onChanged} />
       <DeleteFamilyCard key={`delfam-${family.id}`} family={family} onChanged={onChanged} />
@@ -63,22 +80,42 @@ export function PrivacyView({ family, child, onChanged }: {
 
 /* ------------------------------ Export (droit d'accès) ------------------ */
 function ExportCard({ child }: { child: Child }) {
-  const { t } = useI18n();
+  const { t, fmt, locale } = useI18n();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  async function exportJson() {
+  /** `readable` : page HTML lisible (LOT 15) au lieu du fichier JSON brut. Mêmes données. */
+  async function exportJson(readable = false) {
     setBusy(true); setMsg(null);
     const { data, error } = await supabase.rpc("export_child_data", { p_child_id: child.id });
     setBusy(false);
     if (error) { setMsg(errorMessage(error)); return; }
+    const stamp = new Date().toISOString().slice(0, 10);
+    // Clés dynamiques (sections et colonnes de l'export) : libellé si connu, sinon nom d'origine.
+    const tx = t as unknown as (k: string, p?: Record<string, string | number>) => string;
+    const known = (k: string) => { const v = tx(k); return v === k ? null : v; };
+    const content = readable
+      ? renderExportHtml((data ?? {}) as Record<string, unknown>, {
+          lang: locale,
+          title: t("views.privacy.exportReadable.docTitle", { name: child.display_name }),
+          generated: t("views.privacy.exportReadable.generated", { date: fmt.date(new Date(), { dateStyle: "long", timeStyle: "short" }) }),
+          intro: t("views.privacy.exportReadable.intro"),
+          empty: t("views.privacy.exportReadable.empty"),
+          yes: t("views.privacy.exportReadable.yes"),
+          no: t("views.privacy.exportReadable.no"),
+          rows: (count) => t("views.privacy.exportReadable.rows", { count }),
+          truncated: (shown, total) => t("views.privacy.exportReadable.truncated", { shown, total }),
+          section: (k) => known(`views.privacy.exportReadable.sections.${k}`) ?? k,
+          column: (k) => known(`views.privacy.exportReadable.columns.${k}`) ?? k,
+          date: (iso) => fmt.date(iso, { dateStyle: "short", timeStyle: "short" }),
+        })
+      : JSON.stringify(data, null, 2);
     // Téléchargement côté navigateur (aucune donnée ne transite ailleurs).
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const blob = new Blob([content], { type: readable ? "text/html;charset=utf-8" : "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const stamp = new Date().toISOString().slice(0, 10);
     a.href = url;
-    a.download = `export-${slug(child.display_name)}-${stamp}.json`;
+    a.download = `export-${slug(child.display_name)}-${stamp}.${readable ? "html" : "json"}`;
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
     setMsg(t("views.privacy.export.done"));
@@ -90,7 +127,11 @@ function ExportCard({ child }: { child: Child }) {
       <p className="muted small" style={{ marginTop: 0 }}>
         {t("views.privacy.export.intro")}
       </p>
-      <button disabled={busy} onClick={exportJson}><Download {...ic} size={18} />{busy ? t("views.privacy.export.preparing") : t("views.privacy.export.button")}</button>
+      <div className="row" style={{ gap: 8 }}>
+        <button disabled={busy} onClick={() => void exportJson(true)}><FileText {...ic} size={18} />{busy ? t("views.privacy.export.preparing") : t("views.privacy.export.readableButton")}</button>
+        <button className="ghost" disabled={busy} onClick={() => void exportJson(false)}><Download {...ic} size={18} />{t("views.privacy.export.button")}</button>
+      </div>
+      <p className="muted small" style={{ margin: "10px 0 0" }}>{t("views.privacy.export.readableHint")}</p>
       {msg && <p className="msg" style={{ marginTop: 10 }}>{msg}</p>}
     </div>
   );
@@ -112,7 +153,8 @@ function RetentionCard() {
             <tr key={r.key}>
               <td className="wrap">{t(`views.privacy.retention.rows.${r.key}`)}</td>
               <td className="muted" data-label={t("common.cellLabel", { label: t("views.privacy.retention.colRetention") })}>
-                {r.days == null
+                {r.text ? t(`views.privacy.retention.${r.text}`)
+                  : r.days == null
                   ? t("views.privacy.retention.perChildDefault", { days: 30 })
                   : t("views.privacy.retention.days", { days: r.days })}
               </td>
