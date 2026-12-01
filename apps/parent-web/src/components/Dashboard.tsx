@@ -471,7 +471,9 @@ function initial(name: string | null | undefined): string {
 //   - superposition (overlay) : seulement en mode Standard (en Renforcé le blocage
 //     passe par Device Policy Manager, l'overlay est légitimement absent).
 // On ignore aussi les appareils RÉVOQUÉS (cohérent avec les autres vues).
-type ProtectionKey = "perm_usage_access" | "perm_overlay" | "perm_notifications" | "perm_location";
+// LOT 13d : « supervision_stopped » — le service de supervision ne tourne plus sur
+// l'appareil (arrêté par Android, démarrage refusé) : aucune règle n'est appliquée.
+type ProtectionKey = "perm_usage_access" | "perm_overlay" | "perm_notifications" | "perm_location" | "supervision_stopped";
 
 function ProtectionBanner({ childId, status, devices }: {
   childId: string | null;
@@ -504,6 +506,7 @@ function ProtectionBanner({ childId, status, devices }: {
     if (s.perm_notifications === false) off.add("perm_notifications");
     if (s.perm_location === false && locationExpected) off.add("perm_location");
     if (s.perm_overlay === false && dev.mode === "standard") off.add("perm_overlay");
+    if (s.supervision_state != null && s.supervision_state !== "active") off.add("supervision_stopped");
   }
   if (off.size === 0) return null;
   const labels = [...off].map((k) => t(`enums.protection.${k}`)).join(t("dashboard.protection.separator"));

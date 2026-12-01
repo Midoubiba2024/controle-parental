@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
+import { latestStatusPerDevice } from "./commands";
 import { dayKey } from "./format";
 import { errorMessage } from "../i18n";
 import type {
@@ -97,7 +98,7 @@ export function useObservation(childId: string | null): ObservationData {
         setAnchorDay(rows[0]?.day ?? dayKey(0));
       }
       if (!inv.error) setInventory(inv.data as AppInventory[]);
-      if (!st.error) setStatus(latestPerDevice(st.data as DeviceStatus[]));
+      if (!st.error) setStatus(latestStatusPerDevice(st.data as DeviceStatus[]));
       if (!cm.error) setComms(cm.data as CommEvent[]);
       if (!dv.error) setDevices(dv.data as Device[]);
       setLoading(false);
@@ -108,17 +109,6 @@ export function useObservation(childId: string | null): ObservationData {
   }, [childId, reloadToken]);
 
   return { usage, inventory, status, comms, devices, anchorDay, loading, refreshing, error, reload };
-}
-
-function latestPerDevice(rows: DeviceStatus[]): DeviceStatus[] {
-  const seen = new Set<string>();
-  const out: DeviceStatus[] = [];
-  for (const r of rows) {           // déjà trié captured_at desc
-    if (seen.has(r.device_id)) continue;
-    seen.add(r.device_id);
-    out.push(r);
-  }
-  return out;
 }
 
 /* --------------------------- Agrégations pures --------------------------- */

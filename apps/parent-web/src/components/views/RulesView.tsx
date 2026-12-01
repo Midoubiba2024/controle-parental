@@ -4,7 +4,8 @@ import { useRules, AGE_PRESETS, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
   isVacationActive, minutesToHHMM, sendCommand } from "../../lib/rules";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
-import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtDateTime, fmtDuration, shiftDay } from "../../lib/format";
+import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtAgo, fmtDateTime, fmtDuration, shiftDay } from "../../lib/format";
+import { COMMAND_RESULT_CODES, PAUSE_DURATIONS, commandView, deviceSignal, pausePayload } from "../../lib/commands";
 import type { CSSProperties } from "react";
 import { BellRing, CalendarDays, Lock, Pause, Play, Plus, Send, Smartphone, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
@@ -17,7 +18,7 @@ import { activeDevicesNewestFirst } from "../../lib/devices";
 
 const CATEGORIES = ["social", "game", "video", "audio", "productivity", "maps", "news", "image"];
 
-const COMMAND_STATUSES: readonly CommandStatus[] = ["pending", "delivered", "acked", "expired", "cancelled"];
+const COMMAND_STATUSES: readonly CommandStatus[] = ["pending", "delivered", "acked", "failed", "expired", "cancelled"];
 const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate"];
 
 /** Erreur Supabase → message traduit (jamais le message brut). */
@@ -80,7 +81,7 @@ export function RulesView({ familyId, child, obs }: {
       <div className="stack">
         <div className="rs rs-instant">
           <InstantControlCard familyId={familyId} childId={childId} devices={obs.devices}
-            busy={busy} run={run} commands={r.commands} />
+            status={obs.status} busy={busy} run={run} commands={r.commands} />
         </div>
         <div className="rs rs-guards">
           <GuardsCard r={r} familyId={familyId} childId={childId} busy={busy} run={run} />
@@ -227,8 +228,9 @@ function WeekdayLimit({ label, value, busy, onSave }: {
 }
 
 /* ------------------------- Pause / verrouillage instantané --------------- */
-function InstantControlCard({ familyId, childId, devices, busy, run, commands }: {
-  familyId: string; childId: string; devices: ObservationData["devices"]; busy: boolean;
+function InstantControlCard({ familyId, childId, devices, status, busy, run, commands }: {
+  familyId: string; childId: string; devices: ObservationData["devices"];
+  status: ObservationData["status"]; busy: boolean;
   run: CardBase["run"]; commands: ReturnType<typeof useRules>["commands"];
 }) {
   const { t } = useI18n();
@@ -236,6 +238,16 @@ function InstantControlCard({ familyId, childId, devices, busy, run, commands }:
   const active = activeDevicesNewestFirst(devices);
   const [deviceId, setDeviceId] = useState<string>(active[0]?.id ?? "");
   const [lockMsg, setLockMsg] = useState("");
+  // Durée de la pause en minutes ("" = jusqu'à « Reprendre »).
+  const [pauseMinutes, setPauseMinutes] = useState<string>("");
+  const now = Date.now();
+
+  const target = active.find((d) => d.id === deviceId) ?? null;
+  const targetStatus = status.find((s) => s.device_id === deviceId) ?? null;
+  const signal = deviceSignal(target?.last_seen_at ?? null, now);
+  const supervisionStopped = targetStatus?.supervision_state != null && targetStatus.supervision_state !== "active";
+  // Sans « administrateur de l'appareil », « Verrouiller » n'affiche que l'écran de pause.
+  const lockIsPauseOnly = targetStatus?.perm_device_admin === false;
 
   function cmd(type: "lock_now" | "pause" | "resume" | "ring" | "message", payload?: Record<string, unknown>) {
     if (!deviceId) { return; }
@@ -258,16 +270,45 @@ function InstantControlCard({ familyId, childId, devices, busy, run, commands }:
               {active.map((d) => <option key={d.id} value={d.id}>{d.label ?? d.model ?? d.platform}</option>)}
             </select>
           )}
+          {/* État du téléphone visé : dit AVANT d'agir ce qui va réellement se passer. */}
+          {supervisionStopped && (
+            <p className="msg error" role="status">{t("views.rules.instantControl.supervisionStopped")}</p>
+          )}
+          {signal === "silent" && target?.last_seen_at && (
+            <p className="msg error" role="status">
+              {t("views.rules.instantControl.deviceSilent", { ago: fmtAgo(target.last_seen_at) })}
+            </p>
+          )}
+          {signal === "recent" && target?.last_seen_at && (
+            <p className="muted small">{t("views.rules.instantControl.lastSignal", { ago: fmtAgo(target.last_seen_at) })}</p>
+          )}
           {/* Grille 2×2 régulière : une seule action pleine (Verrouiller). */}
           <div className="grid cols-2 actions-2x2">
-            <button disabled={busy} onClick={() => cmd("lock_now")}><Lock {...ic} size={18} />{t("views.rules.instantControl.lock")}</button>
-            <button className="ghost" disabled={busy} onClick={() => cmd("pause")}><Pause {...ic} size={18} />{t("views.rules.instantControl.pause")}</button>
+            <button disabled={busy} onClick={() => cmd("lock_now", pausePayload(null, lockMsg))}><Lock {...ic} size={18} />{t("views.rules.instantControl.lock")}</button>
+            <button className="ghost" disabled={busy}
+              onClick={() => cmd("pause", pausePayload(pauseMinutes ? Number(pauseMinutes) : null, lockMsg))}><Pause {...ic} size={18} />{t("views.rules.instantControl.pause")}</button>
             <button className="ghost" disabled={busy} onClick={() => cmd("resume")}><Play {...ic} size={18} />{t("views.rules.instantControl.resume")}</button>
             <button className="ghost" disabled={busy} onClick={() => cmd("ring")}><BellRing {...ic} size={18} />{t("views.rules.instantControl.ring")}</button>
           </div>
+          <label className="inline" style={{ marginTop: 12, gap: 8 }}>
+            <span className="small">{t("views.rules.instantControl.pauseDuration")}</span>
+            <select value={pauseMinutes} onChange={(e) => setPauseMinutes(e.target.value)}>
+              {PAUSE_DURATIONS.map((m) => (
+                <option key={m ?? "none"} value={m ?? ""}>
+                  {m == null ? t("views.rules.instantControl.pauseUntilResume")
+                    : t("views.rules.instantControl.pauseMinutes", { count: m })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="card-sub" style={{ marginTop: 6 }}>{t("views.rules.instantControl.pauseDurationHint")}</p>
+          {lockIsPauseOnly && (
+            <p className="card-sub" style={{ marginTop: 6 }}>{t("views.rules.instantControl.lockNeedsAdmin")}</p>
+          )}
+          <p className="card-sub" style={{ marginTop: 6 }}>{t("views.rules.instantControl.ringHint")}</p>
           <div className="inline" style={{ marginTop: 12 }}>
             <input aria-label={t("views.rules.instantControl.messagePlaceholder")} aria-describedby="lock-msg-hint"
-              placeholder={t("views.rules.instantControl.messagePlaceholder")} value={lockMsg}
+              placeholder={t("views.rules.instantControl.messagePlaceholder")} value={lockMsg} maxLength={500}
               onChange={(e) => setLockMsg(e.target.value)} style={{ flex: 1, minWidth: 180 }} />
             <button className="ghost" disabled={busy || !lockMsg.trim()}
               onClick={() => { cmd("message", { message: lockMsg.trim() }); setLockMsg(""); }}><Send {...ic} size={18} className="flip-rtl" />{t("views.rules.instantControl.send")}</button>
@@ -279,17 +320,29 @@ function InstantControlCard({ familyId, childId, devices, busy, run, commands }:
         <>
           <h3 style={{ marginTop: 16 }}>{t("views.rules.instantControl.recentCommands")}</h3>
           <ul className="plain">
-            {commands.slice(0, 5).map((c) => (
-              <li key={c.id} className="row" style={{ gap: 8, fontSize: 14 }}>
-                <span style={{ fontWeight: 600 }}>
-                  {COMMAND_TYPES.includes(c.type) ? t(`views.rules.commandType.${c.type}`) : c.type}
-                </span>
-                <span className="badge">
-                  {COMMAND_STATUSES.includes(c.status) ? t(`views.rules.instantControl.commandStatus.${c.status}`) : c.status}
-                </span>
-                <span className="muted small" style={{ marginInlineStart: "auto" }}>{fmtDateTime(c.created_at)}</span>
-              </li>
-            ))}
+            {commands.slice(0, 6).map((c) => {
+              // Statut AFFICHÉ : une commande en attente dont la date limite est passée
+              // est déjà « expirée » (elle ne s'exécutera plus).
+              const v = commandView(c, now);
+              return (
+                <li key={c.id} style={{ fontSize: 14, paddingBlock: 4 }}>
+                  <div className="row" style={{ gap: 8 }}>
+                    <span style={{ fontWeight: 600 }}>
+                      {COMMAND_TYPES.includes(c.type) ? t(`views.rules.commandType.${c.type}`) : c.type}
+                    </span>
+                    <span className="badge">
+                      {COMMAND_STATUSES.includes(v.status) ? t(`views.rules.instantControl.commandStatus.${v.status}`) : v.status}
+                    </span>
+                    <span className="muted small" style={{ marginInlineStart: "auto" }}>{fmtDateTime(c.created_at)}</span>
+                  </div>
+                  {v.reason && COMMAND_RESULT_CODES.includes(v.reason) && (
+                    <div className={v.tone === "warn" ? "small" : "muted small"} role={v.tone === "warn" ? "status" : undefined}>
+                      {t(`views.rules.instantControl.result.${v.reason}`)}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
