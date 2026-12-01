@@ -1,5 +1,6 @@
 package fr.controleparental.child.enforce
 
+import fr.controleparental.child.data.CollectionWindows
 import fr.controleparental.child.enforce.ForegroundTracker.Event
 import fr.controleparental.child.enforce.ForegroundTracker.Type
 import java.time.Instant
@@ -374,15 +375,15 @@ class ForegroundTrackerTest {
         val now = at8 + 2 * HOUR
         val window = now - 24 * HOUR
         fun rebuilt(z: ZoneId) = ForegroundTracker().apply {
-            reset(UsageClock.countFrom(dayStart(now, z), now, enrolledAt)); apply(events, window)
+            reset(CollectionWindows.quotaCountFrom(dayStart(now, z), enrolledAt, now)); apply(events, window)
         }
         val before = rebuilt(paris)
         assertEquals(40 * MIN, before.usageSnapshot(now)[GAME])
 
         // Ce que faisait le code au changement de jour apparent : rollover → usage effacé.
         val rolled = rebuilt(paris)
-        rolled.rollover(UsageClock.countFrom(dayStart(now, samoa), now, enrolledAt))
-        rolled.rollover(UsageClock.countFrom(dayStart(now, paris), now, enrolledAt))
+        rolled.rollover(CollectionWindows.quotaCountFrom(dayStart(now, samoa), enrolledAt, now))
+        rolled.rollover(CollectionWindows.quotaCountFrom(dayStart(now, paris), enrolledAt, now))
         assertNull("40 min de jeu perdues", rolled.usageSnapshot(now)[GAME])
 
         // Reconstruction à chaque changement : rien n'est perdu, ni aux Samoa ni au retour.

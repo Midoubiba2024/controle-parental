@@ -1,8 +1,14 @@
 package fr.controleparental.child.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.provider.Settings
@@ -24,11 +30,13 @@ import android.content.res.Resources
 import android.os.Build
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.data.DeviceStatusCollector
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
+import fr.controleparental.child.enforce.ReinforcedEnforcer
 import fr.controleparental.child.enforce.RuleSet
 import fr.controleparental.child.filter.FilterCache
 import fr.controleparental.child.filter.FilterClient
@@ -42,6 +50,8 @@ import fr.controleparental.child.location.LocationRepository
 import fr.controleparental.child.safety.SafetyCache
 import fr.controleparental.child.safety.SafetyClient
 import fr.controleparental.child.safety.SafetyNotificationListener
+import fr.controleparental.child.service.AdminReceiver
+import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -54,7 +64,7 @@ import org.json.JSONObject
  * agrégats, jamais le contenu), et peut activer lui-même les accès nécessaires.
  */
 @Composable
-fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
+fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
     val context = LocalContext.current
     val usage = remember { UsageStatsCollector(context) }
     var usageGranted by remember { mutableStateOf(usage.hasUsageAccess()) }
@@ -69,6 +79,35 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
     val overlaySettings = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { overlayGranted = overlay.canDraw() }
+
+    // LOT 13d — administrateur de l'appareil (verrouillage à distance) : étape
+    // expliquée, écran système de confirmation ; état relu au retour.
+    val enforcer = remember { ReinforcedEnforcer(context) }
+    var adminGranted by remember { mutableStateOf(enforcer.canLock()) }
+    val adminRequest = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { adminGranted = enforcer.canLock() }
+
+    // LOT 13d — exemption de l'optimisation de batterie (relance fiable du service).
+    val statusCollector = remember { DeviceStatusCollector(context) }
+    var batteryGranted by remember { mutableStateOf(statusCollector.batteryUnrestricted() == true) }
+    val batteryRequest = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { batteryGranted = statusCollector.batteryUnrestricted() == true }
+    // Batterie « Restreinte » (Android 9+) : la supervision ne peut pas redémarrer
+    // seule, même si elle est exemptée de l'optimisation de batterie.
+    var bgRestricted by remember { mutableStateOf(isBackgroundRestricted(context)) }
+
+    // App installée depuis un fichier (navigateur, gestionnaire de fichiers,
+    // Android 13+) : certains réglages peuvent être grisés (« Paramètre restreint »).
+    val fromFile = remember { installedFromFile(context) }
+    fun openAppInfo() {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+            )
+        }
+    }
 
     // Règles actives (lues depuis le cache chiffré, synchronisé par le service).
     val rules = remember {
@@ -101,7 +140,7 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
         fineGranted = locationClient.hasFine()
         // Relance le service pour activer le type de premier plan `location`
         // (nécessite la permission au démarrage sur Android 14).
-        if (fineGranted) SupervisionService.start(context)
+        if (fineGranted) SupervisionService.start(context, FgsPolicy.Origin.APP)
     }
 
     var bgGranted by remember { mutableStateOf(locationClient.hasBackground()) }
@@ -207,6 +246,22 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
         scope.launch { safetyClient.reportStatus(listenerEnabled && analysisEnabled && !pauseActive) }
     }
     val showSafety = Config.featureSafetySignals && teenProfile
+
+    // États relus à CHAQUE retour à l'écran (MainActivity.onResume) : un réglage
+    // changé ailleurs (réglages ouverts à la main, autorisation retirée, batterie
+    // « Restreinte »…) est affiché tel qu'il est, pas seulement au retour d'un lanceur.
+    LaunchedEffect(resumeTick) {
+        usageGranted = usage.hasUsageAccess()
+        overlayGranted = overlay.canDraw()
+        adminGranted = enforcer.canLock()
+        batteryGranted = statusCollector.batteryUnrestricted() == true
+        bgRestricted = isBackgroundRestricted(context)
+        callLogGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+            PackageManager.PERMISSION_GRANTED
+        fineGranted = locationClient.hasFine()
+        bgGranted = locationClient.hasBackground()
+        listenerEnabled = SafetyNotificationListener.isEnabled(context)
+    }
 
     var sosBusy by remember { mutableStateOf(false) }
     var sosMsg by remember { mutableStateOf<String?>(null) }
@@ -369,6 +424,11 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
         Text(stringResource(R.string.permissions_title), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
 
+        if (fromFile) {
+            RestrictedSettingsCard(onOpenAppInfo = { openAppInfo() })
+            Spacer(Modifier.height(12.dp))
+        }
+
         PermissionCard(
             title = stringResource(R.string.permission_usage_title),
             granted = usageGranted,
@@ -394,6 +454,59 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
                     Intent(Settings.ACTION_SETTINGS)
                 }
                 overlaySettings.launch(intent)
+            },
+        )
+
+        Spacer(Modifier.height(12.dp))
+        PermissionCard(
+            title = stringResource(R.string.permission_device_admin_title),
+            granted = adminGranted,
+            explanation = stringResource(R.string.permission_device_admin_explanation),
+            actionLabel = stringResource(
+                if (adminGranted) R.string.permission_enabled else R.string.permission_device_admin_action,
+            ),
+            onAction = {
+                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(context, AdminReceiver::class.java))
+                    .putExtra(
+                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        context.getString(R.string.permission_device_admin_system_explanation),
+                    )
+                runCatching { adminRequest.launch(intent) }
+            },
+        )
+
+        Spacer(Modifier.height(12.dp))
+        PermissionCard(
+            title = stringResource(R.string.permission_battery_title),
+            granted = batteryGranted && !bgRestricted,
+            // « Restreinte » prime : Android empêche alors toute relance automatique.
+            statusLabel = if (bgRestricted) stringResource(R.string.permission_battery_restricted_status) else null,
+            explanation = stringResource(
+                if (bgRestricted) R.string.permission_battery_restricted_explanation
+                else R.string.permission_battery_explanation,
+            ),
+            actionLabel = stringResource(
+                when {
+                    bgRestricted -> R.string.open_app_info
+                    batteryGranted -> R.string.permission_enabled
+                    else -> R.string.permission_battery_action
+                },
+            ),
+            onAction = {
+                if (bgRestricted) {
+                    // « Restreinte » se retire dans les infos de l'application (Batterie).
+                    openAppInfo()
+                } else {
+                    // Écran système de confirmation ; repli sur la liste des apps si absent.
+                    @SuppressLint("BatteryLife")
+                    val direct = Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName),
+                    )
+                    runCatching { batteryRequest.launch(direct) }.onFailure {
+                        runCatching { batteryRequest.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                    }
+                }
             },
         )
 
@@ -638,6 +751,47 @@ private fun InfoCard(label: String, content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * Utilisation de la batterie « Restreinte » pour cette app (Android 9+) : Android
+ * l'empêche alors de redémarrer en arrière-plan (supervision comprise).
+ */
+private fun isBackgroundRestricted(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+    return am.isBackgroundRestricted
+}
+
+/**
+ * App installée depuis un FICHIER (navigateur, gestionnaire de fichiers) ? Android
+ * 13+ peut alors griser certains réglages (« Paramètre restreint »,
+ * docs/10-INSTALLATION.md §3). Une installation par `adb` ou par un store n'est pas
+ * concernée.
+ */
+private fun installedFromFile(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+    val source = try {
+        context.packageManager.getInstallSourceInfo(context.packageName).packageSource
+    } catch (_: Exception) {
+        return false
+    }
+    return source == PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE ||
+        source == PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE
+}
+
+/** Explique comment débloquer un réglage grisé (« Paramètre restreint »). */
+@Composable
+private fun RestrictedSettingsCard(onOpenAppInfo: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(R.string.restricted_settings_title), style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.restricted_settings_explanation), style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onOpenAppInfo) { Text(stringResource(R.string.open_app_info)) }
+        }
+    }
+}
+
 @Composable
 private fun PermissionCard(
     title: String,
@@ -645,6 +799,8 @@ private fun PermissionCard(
     explanation: String,
     actionLabel: String,
     onAction: () -> Unit,
+    /** État affiché à la place de « accordé / non accordé » (ex. « Restreinte »). */
+    statusLabel: String? = null,
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -654,7 +810,10 @@ private fun PermissionCard(
                     onClick = {},
                     enabled = false,
                     label = {
-                        Text(stringResource(if (granted) R.string.permission_granted else R.string.permission_not_granted))
+                        Text(
+                            statusLabel
+                                ?: stringResource(if (granted) R.string.permission_granted else R.string.permission_not_granted),
+                        )
                     },
                 )
             }

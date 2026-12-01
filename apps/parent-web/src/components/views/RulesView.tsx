@@ -1,24 +1,27 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { useRules, AGE_PRESETS, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
   isNotCountedToday, isVacationActive, minutesToHHMM, sendCommand, validateNewApp } from "../../lib/rules";
 import { inventoryBaselines, installedAfterBaseline } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
-import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtDateTime, fmtDuration, shiftDay } from "../../lib/format";
+import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtAgo, fmtDateTime, fmtDuration, shiftDay } from "../../lib/format";
+import { COMMAND_RESULT_CODES, DEVICES_REFRESH_MS, MESSAGE_MAX, PAUSE_DURATIONS, commandPollDelay, commandView, deviceSignal,
+  messagePayload, pausePayload, signalAgeMs, type CommandDisplayStatus } from "../../lib/commands";
 import type { CSSProperties } from "react";
 import { BellRing, CalendarDays, Check, Lock, Pause, Play, Plus, Send, Smartphone, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { ic } from "../icons";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import type {
-  AccessPolicy, AgeProfile, Child, CommandStatus, CommandType, RuleAction, Schedule, ScheduleKind,
+  AccessPolicy, AgeProfile, Child, CommandType, RuleAction, Schedule, ScheduleKind,
 } from "../../lib/types";
 import { activeDevicesNewestFirst } from "../../lib/devices";
 
 const CATEGORIES = ["social", "game", "video", "audio", "productivity", "maps", "news", "image"];
 
-const COMMAND_STATUSES: readonly CommandStatus[] = ["pending", "delivered", "acked", "expired", "cancelled"];
+const COMMAND_STATUSES: readonly CommandDisplayStatus[] = [
+  "pending", "delivered", "acked", "failed", "expired", "cancelled", "awaiting_report"];
 const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate"];
 
 /** Erreur Supabase → message traduit (jamais le message brut). */
@@ -60,11 +63,14 @@ export function RulesView({ familyId, child, obs }: {
 
   if (r.loading) return <ViewSkeleton compact />;
 
-  async function run(fn: () => Promise<{ error?: string | null } | void>) {
+  // after = "commands" : relecture LÉGÈRE des seules commandes (pas de squelette, la
+  // carte « Pause & verrouillage » garde l'appareil visé et la durée choisis).
+  async function run(fn: () => Promise<{ error?: string | null } | void>, after: "all" | "commands" = "all") {
     setBusy(true); setMsg(null);
     const res = await fn();
     setBusy(false);
     if (res && res.error) setMsg(res.error);
+    else if (after === "commands") void r.refreshCommands();
     else r.reload();
   }
 
@@ -93,7 +99,10 @@ export function RulesView({ familyId, child, obs }: {
       <div className="stack">
         <div className="rs rs-instant">
           <InstantControlCard familyId={familyId} childId={childId} devices={obs.devices}
-            busy={busy} run={run} commands={r.commands} />
+            status={obs.status} devicesReadAt={obs.fetchedAt} onDeviceAnswered={obs.reload}
+            refreshDevices={obs.refreshDevices}
+            busy={busy} run={run} commands={r.commands} commandsFetchedAt={r.commandsFetchedAt}
+            refreshCommands={r.refreshCommands} />
         </div>
         <div className="rs rs-guards">
           <GuardsCard r={r} familyId={familyId} childId={childId} busy={busy} run={run} />
@@ -242,19 +251,122 @@ function WeekdayLimit({ label, value, busy, onSave }: {
 }
 
 /* ------------------------- Pause / verrouillage instantané --------------- */
-function InstantControlCard({ familyId, childId, devices, busy, run, commands }: {
-  familyId: string; childId: string; devices: ObservationData["devices"]; busy: boolean;
-  run: CardBase["run"]; commands: ReturnType<typeof useRules>["commands"];
+function InstantControlCard({
+  familyId, childId, devices, status, devicesReadAt, onDeviceAnswered, refreshDevices, busy, run,
+  commands, commandsFetchedAt, refreshCommands,
+}: {
+  /** Relecture légère des appareils (dernier signal à jour, tour 3 T1). */
+  refreshDevices: () => Promise<void>;
+  familyId: string; childId: string; devices: ObservationData["devices"];
+  status: ObservationData["status"];
+  /** Heure de lecture des appareils : le silence d'un téléphone se mesure à elle. */
+  devicesReadAt: number | null;
+  /** Le téléphone a répondu à une commande : relecture d'arrière-plan des appareils. */
+  onDeviceAnswered: () => void;
+  busy: boolean; run: CardBase["run"];
+  commands: ReturnType<typeof useRules>["commands"];
+  commandsFetchedAt: number | null;
+  refreshCommands: () => Promise<void>;
 }) {
   const { t } = useI18n();
   // Appareils actifs, le plus récent d'abord : c'est lui qui est ciblé par défaut.
   const active = activeDevicesNewestFirst(devices);
   const [deviceId, setDeviceId] = useState<string>(active[0]?.id ?? "");
   const [lockMsg, setLockMsg] = useState("");
+  // Durée de la pause en minutes ("" = jusqu'à « Reprendre »).
+  const [pauseMinutes, setPauseMinutes] = useState<string>("");
+  const now = Date.now();
 
-  function cmd(type: "lock_now" | "pause" | "resume" | "ring" | "message", payload?: Record<string, unknown>) {
-    if (!deviceId) { return; }
-    run(() => sendCommand({ familyId, childId, deviceId, type, payload }));
+  // --- Suivi des commandes ouvertes (S1) ------------------------------------
+  // La liste n'est vraie qu'à l'heure où elle a été LUE : tant qu'une commande est
+  // envoyée / reçue / en attente de confirmation, on la relit (5 s au début, puis
+  // 10 s, et juste après chaque date limite), page visible seulement ; et au retour
+  // au premier plan. Minuteries nettoyées au démontage.
+  const [pollTick, setPollTick] = useState(0);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    const delay = commandPollDelay(commands, Date.now(), commandsFetchedAt);
+    if (delay == null) return;
+    const id = window.setTimeout(() => {
+      // Page cachée : rien ; la relecture reprend au retour (visibilitychange).
+      if (document.visibilityState !== "visible") return;
+      void refreshCommands().finally(() => { if (mounted.current) setPollTick((n) => n + 1); });
+    }, delay);
+    return () => window.clearTimeout(id);
+  }, [commands, commandsFetchedAt, refreshCommands, pollTick]);
+  useEffect(() => {
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      void refreshCommands().finally(() => { if (mounted.current) setPollTick((n) => n + 1); });
+    };
+    // pageshow : page restaurée du cache (bfcache, iPhone).
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) wake(); };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [refreshCommands]);
+  // Une commande a changé de statut depuis la lecture précédente : le téléphone a
+  // relevé ses commandes (devices.last_seen_at a bougé) → « dernier signal » relu.
+  const seenStatus = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    const prev = seenStatus.current;
+    seenStatus.current = new Map(commands.map((c) => [c.id, c.status]));
+    if (prev && commands.some((c) => { const p = prev.get(c.id); return p != null && p !== c.status; })) {
+      onDeviceAnswered();
+    }
+  }, [commands, onDeviceAnswered]);
+
+  const target = active.find((d) => d.id === deviceId) ?? null;
+  const targetStatus = status.find((s) => s.device_id === deviceId) ?? null;
+  const signal = deviceSignal(target?.last_seen_at ?? null, devicesReadAt);
+  // « il y a … » mesuré à l'heure de LECTURE (tour 3, T1), relue chaque minute
+  // tant que la page est visible : l'âge affiché ne dérive pas quand la page reste ouverte.
+  const signalAge = signalAgeMs(target?.last_seen_at ?? null, devicesReadAt);
+  const signalAgo = signalAge == null ? null : fmtAgo(new Date(Date.now() - signalAge));
+  useEffect(() => {
+    const tick = () => { if (document.visibilityState === "visible") void refreshDevices(); };
+    const id = window.setInterval(tick, DEVICES_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [refreshDevices]);
+  const supervisionStopped = targetStatus?.supervision_state != null && targetStatus.supervision_state !== "active";
+  // Sans « administrateur de l'appareil », « Verrouiller » n'affiche que l'écran de
+  // pause — et rien du tout si la supervision est arrêtée (lock_supervision_stopped).
+  const lockIsPauseOnly = targetStatus?.perm_device_admin === false;
+
+  function send(type: "resume" | "ring", payload?: Record<string, unknown>) {
+    if (!deviceId) return;
+    run(() => sendCommand({ familyId, childId, deviceId, type, payload }), "commands");
+  }
+  /** Message seul (bouton « Envoyer ») : champ vidé une fois la commande partie. */
+  function sendMessage() {
+    const msg = messagePayload(lockMsg);
+    if (!deviceId || !msg) return;
+    run(async () => {
+      const res = await sendCommand({ familyId, childId, deviceId, type: "message", payload: msg });
+      if (!res.error) setLockMsg("");
+      return res;
+    }, "commands");
+  }
+  /**
+   * Pause / Verrouiller (S3) : la commande ne porte plus le message (rien ne
+   * l'affichait sur le téléphone) ; s'il y en a un, il part juste après dans une
+   * commande `message` SÉPARÉE, qui a son propre compte rendu (affiché ou
+   * notifications coupées). Le champ est vidé une fois ce message envoyé.
+   */
+  function sendWithMessage(type: "lock_now" | "pause", payload: Record<string, unknown>) {
+    if (!deviceId) return;
+    const msg = messagePayload(lockMsg);
+    run(async () => {
+      const first = await sendCommand({ familyId, childId, deviceId, type, payload });
+      if (first.error || !msg) return first;
+      const second = await sendCommand({ familyId, childId, deviceId, type: "message", payload: msg });
+      if (!second.error) setLockMsg("");
+      return second;
+    }, "commands");
   }
 
   return (
@@ -273,19 +385,50 @@ function InstantControlCard({ familyId, childId, devices, busy, run, commands }:
               {active.map((d) => <option key={d.id} value={d.id}>{d.label ?? d.model ?? d.platform}</option>)}
             </select>
           )}
+          {/* État du téléphone visé : dit AVANT d'agir ce qui va réellement se passer. */}
+          {supervisionStopped && (
+            <p className="msg error" role="status">{t("views.rules.instantControl.supervisionStopped")}</p>
+          )}
+          {signal === "silent" && target?.last_seen_at && (
+            <p className="msg error" role="status">
+              {t("views.rules.instantControl.deviceSilent", { ago: signalAgo ?? fmtAgo(target.last_seen_at) })}
+            </p>
+          )}
+          {signal === "recent" && target?.last_seen_at && (
+            <p className="muted small">{t("views.rules.instantControl.lastSignal", { ago: signalAgo ?? fmtAgo(target.last_seen_at) })}</p>
+          )}
           {/* Grille 2×2 régulière : une seule action pleine (Verrouiller). */}
           <div className="grid cols-2 actions-2x2">
-            <button disabled={busy} onClick={() => cmd("lock_now")}><Lock {...ic} size={18} />{t("views.rules.instantControl.lock")}</button>
-            <button className="ghost" disabled={busy} onClick={() => cmd("pause")}><Pause {...ic} size={18} />{t("views.rules.instantControl.pause")}</button>
-            <button className="ghost" disabled={busy} onClick={() => cmd("resume")}><Play {...ic} size={18} />{t("views.rules.instantControl.resume")}</button>
-            <button className="ghost" disabled={busy} onClick={() => cmd("ring")}><BellRing {...ic} size={18} />{t("views.rules.instantControl.ring")}</button>
+            <button disabled={busy} onClick={() => sendWithMessage("lock_now", {})}><Lock {...ic} size={18} />{t("views.rules.instantControl.lock")}</button>
+            <button className="ghost" disabled={busy}
+              onClick={() => sendWithMessage("pause", pausePayload(pauseMinutes ? Number(pauseMinutes) : null))}><Pause {...ic} size={18} />{t("views.rules.instantControl.pause")}</button>
+            <button className="ghost" disabled={busy} onClick={() => send("resume")}><Play {...ic} size={18} />{t("views.rules.instantControl.resume")}</button>
+            <button className="ghost" disabled={busy} onClick={() => send("ring")}><BellRing {...ic} size={18} />{t("views.rules.instantControl.ring")}</button>
           </div>
+          <label className="inline" style={{ marginTop: 12, gap: 8 }}>
+            <span className="small">{t("views.rules.instantControl.pauseDuration")}</span>
+            <select value={pauseMinutes} onChange={(e) => setPauseMinutes(e.target.value)}>
+              {PAUSE_DURATIONS.map((m) => (
+                <option key={m ?? "none"} value={m ?? ""}>
+                  {m == null ? t("views.rules.instantControl.pauseUntilResume")
+                    : t("views.rules.instantControl.pauseMinutes", { count: m })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="card-sub" style={{ marginTop: 6 }}>{t("views.rules.instantControl.pauseDurationHint")}</p>
+          <p className="card-sub" style={{ marginTop: 6 }}>
+            {t(lockIsPauseOnly
+              ? (supervisionStopped ? "views.rules.instantControl.lockNothingNow" : "views.rules.instantControl.lockNeedsAdmin")
+              : "views.rules.instantControl.lockHint")}
+          </p>
+          <p className="card-sub" style={{ marginTop: 6 }}>{t("views.rules.instantControl.ringHint")}</p>
           <div className="inline" style={{ marginTop: 12 }}>
             <input aria-label={t("views.rules.instantControl.messagePlaceholder")} aria-describedby="lock-msg-hint"
-              placeholder={t("views.rules.instantControl.messagePlaceholder")} value={lockMsg}
+              placeholder={t("views.rules.instantControl.messagePlaceholder")} value={lockMsg} maxLength={MESSAGE_MAX}
               onChange={(e) => setLockMsg(e.target.value)} style={{ flex: 1, minWidth: 180 }} />
             <button className="ghost" disabled={busy || !lockMsg.trim()}
-              onClick={() => { cmd("message", { message: lockMsg.trim() }); setLockMsg(""); }}><Send {...ic} size={18} className="flip-rtl" />{t("views.rules.instantControl.send")}</button>
+              onClick={sendMessage}><Send {...ic} size={18} className="flip-rtl" />{t("views.rules.instantControl.send")}</button>
           </div>
           <p id="lock-msg-hint" className="card-sub" style={{ marginTop: 6 }}>{t("views.rules.instantControl.messageHint")}</p>
         </>
@@ -294,17 +437,33 @@ function InstantControlCard({ familyId, childId, devices, busy, run, commands }:
         <>
           <h3 style={{ marginTop: 16 }}>{t("views.rules.instantControl.recentCommands")}</h3>
           <ul className="plain">
-            {commands.slice(0, 5).map((c) => (
-              <li key={c.id} className="row" style={{ gap: 8, fontSize: 14 }}>
-                <span style={{ fontWeight: 600 }}>
-                  {COMMAND_TYPES.includes(c.type) ? t(`views.rules.commandType.${c.type}`) : c.type}
-                </span>
-                <span className="badge">
-                  {COMMAND_STATUSES.includes(c.status) ? t(`views.rules.instantControl.commandStatus.${c.status}`) : c.status}
-                </span>
-                <span className="muted small" style={{ marginInlineStart: "auto" }}>{fmtDateTime(c.created_at)}</span>
-              </li>
-            ))}
+            {commands.slice(0, 6).map((c) => {
+              // Statut AFFICHÉ, calculé à l'heure de LECTURE de la liste : « expirée »
+              // seulement si la date limite était déjà passée à cette lecture ; passée
+              // depuis → « en attente de confirmation du téléphone » (relecture en cours).
+              const v = commandView(c, now, commandsFetchedAt ?? now);
+              return (
+                <li key={c.id} style={{ fontSize: 14, paddingBlock: 4 }}>
+                  <div className="row" style={{ gap: 8 }}>
+                    <span style={{ fontWeight: 600 }}>
+                      {COMMAND_TYPES.includes(c.type) ? t(`views.rules.commandType.${c.type}`) : c.type}
+                    </span>
+                    <span className="badge">
+                      {COMMAND_STATUSES.includes(v.status) ? t(`views.rules.instantControl.commandStatus.${v.status}`) : v.status}
+                    </span>
+                    <span className="muted small" style={{ marginInlineStart: "auto" }}>{fmtDateTime(c.created_at)}</span>
+                  </div>
+                  {v.reason && COMMAND_RESULT_CODES.includes(v.reason) && (
+                    <div className={v.tone === "warn" ? "small" : "muted small"} role={v.tone === "warn" ? "status" : undefined}>
+                      {t(`views.rules.instantControl.result.${v.reason}`)}
+                    </div>
+                  )}
+                  {v.status === "awaiting_report" && (
+                    <div className="muted small">{t("views.rules.instantControl.awaitingReportHint")}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
@@ -692,7 +851,7 @@ interface CardBase {
   familyId: string;
   childId: string;
   busy: boolean;
-  run: (fn: () => Promise<{ error?: string | null } | void>) => void;
+  run: (fn: () => Promise<{ error?: string | null } | void>, after?: "all" | "commands") => void;
 }
 
 function toPolicyUpsert(policy: AccessPolicy | null, familyId: string, childId: string) {

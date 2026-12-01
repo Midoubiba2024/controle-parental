@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { errorMessage, labelMap, t } from "../i18n";
 import type {
-  Device, Geofence, GeofenceEvent, LocationFix, LocationSettings,
+  Command, Device, Geofence, GeofenceEvent, LocationFix, LocationSettings,
   SafetyAlert, SosEvent,
 } from "./types";
 
@@ -27,12 +27,33 @@ export interface LocationData {
   error: string | null;
   live: boolean;                   // le canal Realtime est-il connecté ?
   reload: () => void;
+  /** Relecture LÉGÈRE des dernières positions et des SOS (sans squelette). */
+  refresh: () => Promise<void>;
 }
 
 // Nombre maximum de relevés chargés (historique + live). Au-delà, la fenêtre de
 // rétention (location_settings.retention_days) borne déjà la base ; on plafonne
 // l'affichage pour ne pas saturer la carte.
 const FIX_LIMIT = 1000;
+// Relecture légère (positions + SOS) quand le canal Realtime n'est pas connecté :
+// sinon « Mise à jour de la page : Régulière » serait une promesse vide, et un SOS
+// paraîtrait « sans position » faute d'avoir relu. Plus serrée pendant un SOS.
+const REFRESH_EVERY_MS = 60_000;
+const REFRESH_DURING_SOS_MS = 15_000;
+const REFRESH_FIXES = 50;
+
+function mergeFixes(cur: LocationFix[], rows: LocationFix[]): LocationFix[] {
+  const known = new Set(cur.map((f) => f.id));
+  const fresh = rows.filter((f) => !known.has(f.id));
+  if (fresh.length === 0) return cur;
+  return [...fresh, ...cur].sort((a, b) => b.captured_at.localeCompare(a.captured_at)).slice(0, FIX_LIMIT);
+}
+
+function mergeSos(cur: SosEvent[], rows: SosEvent[]): SosEvent[] {
+  const byId = new Map(cur.map((s) => [s.id, s]));
+  for (const r of rows) byId.set(r.id, r);
+  return [...byId.values()].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, 50);
+}
 
 export function useLocation(childId: string | null): LocationData {
   const [settings, setSettings] = useState<LocationSettings | null>(null);
@@ -133,7 +154,37 @@ export function useLocation(childId: string | null): LocationData {
     return () => { void supabase.removeChannel(channel); };
   }, [childId]);
 
-  return { settings, fixes, geofences, events, sos, alerts, devices, loading, error, live, reload };
+  const refresh = useCallback(async () => {
+    if (!childId) return;
+    const [fx, so] = await Promise.all([
+      supabase.from("location_fixes").select("*").eq("child_id", childId)
+        .order("captured_at", { ascending: false }).limit(REFRESH_FIXES),
+      supabase.from("sos_events").select("*").eq("child_id", childId)
+        .order("started_at", { ascending: false }).limit(50),
+    ]);
+    if (childRef.current !== childId) return;   // enfant changé entre-temps (vie privée)
+    if (!fx.error) setFixes((cur) => mergeFixes(cur, fx.data as LocationFix[]));
+    if (!so.error) setSos((cur) => mergeSos(cur, so.data as SosEvent[]));
+  }, [childId]);
+
+  // Sans Realtime : relecture régulière, page visible seulement ; et toujours au
+  // retour au premier plan (un événement a pu être manqué). Minuteries nettoyées.
+  const sosOpen = sos.some((s) => s.status !== "resolved");
+  useEffect(() => {
+    if (!childId || live) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, sosOpen ? REFRESH_DURING_SOS_MS : REFRESH_EVERY_MS);
+    return () => window.clearInterval(id);
+  }, [childId, live, sosOpen, refresh]);
+  useEffect(() => {
+    if (!childId) return;
+    const wake = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", wake);
+    return () => document.removeEventListener("visibilitychange", wake);
+  }, [childId, refresh]);
+
+  return { settings, fixes, geofences, events, sos, alerts, devices, loading, error, live, reload, refresh };
 }
 
 /* ----------------------------- Mutations -------------------------------- */
@@ -199,15 +250,33 @@ export async function deleteGeofence(id: string): Promise<{ error: string | null
   return { error: error ? errorMessage(error) : null };
 }
 
-/** Demande un check-in de position ponctuel (D2) via une commande 'locate'. */
+/** Ce que la console suit d'une demande de position (commande « locate »). */
+export type LocateCommand = Pick<Command, "id" | "status" | "expires_at" | "result_code" | "created_at">;
+const LOCATE_COLUMNS = "id,status,expires_at,result_code,created_at";
+
+/**
+ * Demande un check-in de position ponctuel (D2) via une commande 'locate'. Renvoie
+ * la ligne créée (date limite fixée par le serveur) : la vue la suit jusqu'au
+ * compte rendu du téléphone (S6) au lieu de promettre l'arrivée d'une position.
+ */
 export async function requestLocate(
   familyId: string, childId: string, deviceId: string,
-): Promise<{ error: string | null }> {
-  const { error } = await supabase.from("commands").insert({
+): Promise<{ error: string | null; command: LocateCommand | null }> {
+  const { data, error } = await supabase.from("commands").insert({
     family_id: familyId, child_id: childId, device_id: deviceId,
     type: "locate", payload: {},
-  });
-  return { error: error ? errorMessage(error) : null };
+  }).select(LOCATE_COLUMNS).single();
+  if (error) return { error: errorMessage(error), command: null };
+  // Pas d'appel à l'Edge Function dispatch-push (tour 3, T7 : elle utilise
+  // service_role, n'est pas déployée et sera supprimée par le LOT 14). Le téléphone
+  // relève ses commandes toutes les ~15 s : la vue suit la demande jusqu'au compte rendu.
+  return { error: null, command: data as LocateCommand };
+}
+
+/** Relit l'état d'une demande de position (statut, compte rendu). */
+export async function readLocateCommand(id: string): Promise<LocateCommand | null> {
+  const { data, error } = await supabase.from("commands").select(LOCATE_COLUMNS).eq("id", id).maybeSingle();
+  return error ? null : (data as LocateCommand | null);
 }
 
 /** Accuse réception d'un SOS (« aide en route », E6). */

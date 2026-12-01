@@ -22,7 +22,6 @@ class PolicyClient(private val store: SupervisionStore) {
     // boucle réseau, qui ne doit pas rester bloquée par un réseau lent.
     private val client = SupabaseClient(store, Http.syncClient)
 
-    data class CommandRow(val id: String, val type: String, val payload: JSONObject)
     data class MessageRow(val id: String, val body: String, val createdAt: String)
 
     /** Règles lues du serveur : JSON normalisé (pour le cache) + jeu de règles. */
@@ -102,30 +101,78 @@ class PolicyClient(private val store: SupervisionStore) {
         return FetchedRules(combined.toString(), parseRuleSet(combined), validated)
     }
 
-    /** Commandes en attente pour cet appareil (pause/verrouillage/sonner/message). */
-    suspend fun pendingCommands(): List<CommandRow> {
-        val e = store.load() ?: return emptyList()
-        val res = client.get("commands",
-            "device_id=eq.${e.deviceId}&status=eq.pending&select=id,type,payload&order=created_at.asc")
-        val arr = rows(res) ?: return emptyList()
-        val out = mutableListOf<CommandRow>()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            out += CommandRow(
-                id = o.optString("id"),
-                type = o.optString("type"),
-                payload = o.optJSONObject("payload") ?: JSONObject(),
-            )
+    /** Commandes relevées + instant de la relève (temps écoulé depuis le démarrage). */
+    class Pulled(val commands: List<CommandPolicy.Command>, val fetchedElapsedMs: Long, val legacy: Boolean)
+
+    /**
+     * LOT 13d — Relève des commandes de CET appareil par la RPC `commands_pull` :
+     * le serveur marque « expiré » ce qui est échu, « reçu » ce qui est en attente,
+     * et renvoie le temps restant de chaque commande (l'horloge du téléphone ne
+     * compte pas). null = relève impossible (réseau, session) : rien n'est traité.
+     *
+     * Repli si la RPC n'existe pas encore sur le serveur (`http_404`, PGRST202 :
+     * migration 0035 non appliquée) : lecture directe des commandes en attente,
+     * date limite vérifiée avec l'horloge du téléphone. Toute autre erreur : rien.
+     *
+     * [nowElapsedMs] est pris AVANT la requête : le temps restant est donc compté
+     * un peu court (voir CommandPolicy.remainingNow) — jamais d'exécution tardive.
+     */
+    suspend fun pullCommands(nowElapsedMs: Long, nowWallMs: Long = System.currentTimeMillis()): Pulled? {
+        val e = store.load() ?: return null
+        when (val res = client.rpc("commands_pull", JSONObject().put("p_device", e.deviceId))) {
+            is SupabaseClient.GetResult.Ok -> return Pulled(CommandPolicy.parsePull(res.body), nowElapsedMs, legacy = false)
+            is SupabaseClient.GetResult.Error -> if (!CommandPolicy.pullFallsBackToLegacy(res.code)) return null
         }
-        return out
+        val legacy = client.get(
+            "commands",
+            "device_id=eq.${e.deviceId}&status=in.(pending,delivered)&select=id,type,payload,expires_at&order=created_at.asc",
+        )
+        return when (legacy) {
+            is SupabaseClient.GetResult.Ok -> Pulled(CommandPolicy.parseLegacy(legacy.body, nowWallMs), nowElapsedMs, legacy = true)
+            is SupabaseClient.GetResult.Error -> null
+        }
     }
 
-    /** Accuse réception / clôture une commande (status = delivered|acked). */
-    suspend fun ackCommand(id: String, status: String): Boolean {
-        val patch = JSONObject().put("status", status)
-        if (status == "delivered") patch.put("delivered_at", nowIso())
-        if (status == "acked") patch.put("acked_at", nowIso())
-        return client.patch("commands", "id=eq.$id", patch) is SupabaseClient.Result.Ok
+    /**
+     * Compte rendu d'une commande : exécutée / échec / expirée + code de résultat
+     * (ce qui s'est réellement passé). Le garde-fou serveur n'accepte que ces
+     * transitions, et seulement pour les commandes de cet appareil ; il accepte
+     * aussi expired (expired_before_execution) → acked / failed : compte rendu
+     * tardif d'une commande réellement exécutée.
+     *
+     * SENT : reçu. REFUSED : refus définitif (CommandPolicy.reportAction : 55000
+     * « déjà clôturée » / « pas encore expirée », 42501, autre 4xx) — ne jamais le
+     * renvoyer. RETRY_LATER : panne passagère (réseau, 5xx, session), le compte
+     * rendu reste au registre. Ancien accusé « acked » seul : [legacy] (relève par
+     * l'ancienne lecture) ou serveur sans la migration 0034 (`:PGRST204`,
+     * `:22P02` seulement).
+     */
+    suspend fun reportCommand(id: String, outcome: CommandPolicy.Outcome, legacy: Boolean = false): CommandPolicy.Delivery {
+        if (!legacy) {
+            val patch = JSONObject().put("status", outcome.status).put("result_code", outcome.code)
+            if (outcome.status == CommandPolicy.STATUS_ACKED) patch.put("acked_at", nowIso())
+            when (val res = client.patch("commands", "id=eq.$id", patch)) {
+                is SupabaseClient.Result.Ok -> return CommandPolicy.Delivery.SENT
+                is SupabaseClient.Result.Error -> when (CommandPolicy.reportAction(res.code)) {
+                    CommandPolicy.ReportAction.DROP -> return CommandPolicy.Delivery.REFUSED
+                    CommandPolicy.ReportAction.KEEP -> return CommandPolicy.Delivery.RETRY_LATER
+                    CommandPolicy.ReportAction.LEGACY -> Unit   // ancien serveur : accusé seul ci-dessous
+                }
+            }
+        }
+        // Ancien serveur : une commande expirée n'y est pas rapportée (rien à envoyer).
+        val status = CommandPolicy.legacyStatus(outcome) ?: return CommandPolicy.Delivery.SENT
+        val patch = JSONObject().put("status", status).put("acked_at", nowIso())
+        return when (val res = client.patch("commands", "id=eq.$id", patch)) {
+            is SupabaseClient.Result.Ok -> CommandPolicy.Delivery.SENT
+            // Même l'ancien accusé est refusé : définitif, sauf panne passagère.
+            is SupabaseClient.Result.Error ->
+                if (CommandPolicy.reportAction(res.code) == CommandPolicy.ReportAction.KEEP) {
+                    CommandPolicy.Delivery.RETRY_LATER
+                } else {
+                    CommandPolicy.Delivery.REFUSED
+                }
+        }
     }
 
     /** Messages du PARENT postés après [sinceIso] (null = depuis l'origine). */

@@ -21,6 +21,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
@@ -38,6 +39,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
 import fr.controleparental.child.service.Unenrollment
 import fr.controleparental.child.ui.MyDataScreen
@@ -49,9 +51,21 @@ class MainActivity : ComponentActivity() {
     /** Notifications autorisées (app + canal « supervision ») — relu à chaque reprise. */
     private var notificationsAllowed by mutableStateOf(true)
 
+    /** Change à chaque retour au premier plan : l'écran « mes données » relit ses états. */
+    private var resumeTick by mutableIntStateOf(0)
+
     override fun onResume() {
         super.onResume()
         notificationsAllowed = SupervisionService.notificationsAllowed(this)
+        resumeTick++
+        // LOT 13d (S5) — relance du service à CHAQUE retour au premier plan, si
+        // enrôlé : l'app est à l'écran, Android accorde alors le type `location`
+        // (position « pendant l'utilisation »), que le service garde ensuite app
+        // fermée. Indispensable après un redémarrage, une mise à jour ou une relance
+        // automatique, où le service a démarré sans accès à la position. Sans
+        // inconvénient si le service tourne déjà (le type est simplement mis à jour).
+        // Lecture en mémoire (sans déchiffrement), chargée par onCreate.
+        if (SupervisionStore.current.value != null) SupervisionService.start(this, FgsPolicy.Origin.APP)
     }
 
     private val requestNotif = registerForActivityResult(
@@ -92,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     val enrollment = remember(current) { if (current != null) store.load() else null }
                     LaunchedEffect(current) {
                         // (Re)démarre la notification de supervision dès qu'on est enrôlé.
-                        if (current != null) SupervisionService.start(this@MainActivity)
+                        if (current != null) SupervisionService.start(this@MainActivity, FgsPolicy.Origin.APP)
                     }
                     if (enrollment != null) {
                         Column {
@@ -101,7 +115,7 @@ class MainActivity : ComponentActivity() {
                             // l'état des permissions est signalé au parent) ; on explique
                             // pourquoi et comment la rétablir.
                             if (!notificationsAllowed) NotificationsOffBanner { openNotificationSettings() }
-                            MyDataScreen(enrollment = enrollment)
+                            MyDataScreen(enrollment = enrollment, resumeTick = resumeTick)
                         }
                     } else {
                         PairingScreen(store = store, notice = unenrolled)

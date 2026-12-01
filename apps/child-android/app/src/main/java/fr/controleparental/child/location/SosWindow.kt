@@ -23,4 +23,37 @@ object SosWindow {
         val elapsed = nowElapsedMs - startedElapsedMs
         return elapsed in 0..maxMs
     }
+
+    /**
+     * LOT 13d — Reprise après un REDÉMARRAGE du téléphone : le temps écoulé repart
+     * de zéro, on recale donc le début du SOS sur le nouveau démarrage en
+     * retranchant le temps DÉJÀ consommé sur la fenêtre de [maxMs].
+     *
+     * Temps consommé = le plus grand de (durée de diffusion enregistrée avant
+     * l'arrêt, heure murale écoulée depuis le déclenchement) : le temps passé
+     * téléphone éteint compte aussi, et reculer l'heure ne rallonge rien.
+     *
+     * Retourne le nouveau « début » en temps écoulé (peut être négatif), ou null
+     * si rien n'est à reprendre : même démarrage, démarrage inconnu, SOS d'avant
+     * ce lot (pas d'heure de déclenchement) ou fenêtre terminée.
+     */
+    fun resumeAfterReboot(
+        localBoot: Int,
+        currentBoot: Int,
+        consumedMs: Long,
+        startedWallMs: Long,
+        nowWallMs: Long,
+        nowElapsedMs: Long,
+        maxMs: Long,
+    ): Long? {
+        if (localBoot == currentBoot || localBoot == -1 || currentBoot == -1) return null
+        if (startedWallMs <= 0L) return null
+        val spent = consumedSoFar(consumedMs, startedWallMs, nowWallMs)
+        if (spent >= maxMs) return null
+        return nowElapsedMs - spent
+    }
+
+    /** Temps déjà consommé sur la fenêtre (voir [resumeAfterReboot]). */
+    fun consumedSoFar(consumedMs: Long, startedWallMs: Long, nowWallMs: Long): Long =
+        maxOf(consumedMs.coerceAtLeast(0L), (nowWallMs - startedWallMs).coerceAtLeast(0L))
 }

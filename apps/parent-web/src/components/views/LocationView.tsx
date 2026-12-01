@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
-import { useLocation, requestLocate, GEOFENCE_TRANSITION_LABEL, LOCATION_MODE_LABEL,
-  geofenceColor, activeSos } from "../../lib/location";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, requestLocate, readLocateCommand, GEOFENCE_TRANSITION_LABEL, LOCATION_MODE_LABEL,
+  geofenceColor, activeSos, type LocateCommand } from "../../lib/location";
 import { GEOFENCE_TYPE_LABEL } from "../../lib/location";
-import { fmtAgo, fmtDateTime, localDayKey } from "../../lib/format";
+import { commandView, isOpenCommand, isSosFixOf, locateAvailability, sosPositionState } from "../../lib/commands";
+import { fmtAgo, fmtDateTime, fmtDuration, localDayKey } from "../../lib/format";
 import { Crosshair, DoorOpen, House, Map as MapIcon, MapPin, Radio, ShieldCheck, Siren } from "lucide-react";
-import { Tile, EmptyState, ViewSkeleton } from "../Ui";
+import { Tile, EmptyState, ViewSkeleton, useClockTick } from "../Ui";
 import { ic } from "../icons";
 import { useI18n, Trans } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
@@ -19,6 +20,13 @@ import { latestActiveDevice } from "../../lib/devices";
    Sécurité) et affiché à l'enfant dans « mes données ».
    ============================================================================= */
 
+// Suivi d'une demande de position (S6) : relue toutes les 5 s jusqu'à un statut
+// final ou la date limite. Horloge du bandeau SOS : 15 s.
+const LOCATE_POLL_MS = 5_000;
+const SOS_TICK_MS = 15_000;
+
+interface TrackedLocate { childId: string; cmd: LocateCommand; fetchedAt: number }
+
 export function LocationView({ familyId, child }: { familyId: string; child: Child }) {
   const { t, fmt, locale } = useI18n();
   const loc = useLocation(child.id);
@@ -28,6 +36,41 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
 
   const last = loc.fixes[0] ?? null;
   const sos = activeSos(loc.sos);
+  // SOS actif : l'heure avance (« aucune position depuis … ») même sans nouvelle donnée.
+  useClockTick(SOS_TICK_MS, sos != null);
+  const sosPos = sos ? sosPositionState(sos, loc.fixes, Date.now()) : null;
+
+  // --- Demande de position suivie jusqu'au compte rendu du téléphone (S6) ------
+  const [locate, setLocate] = useState<TrackedLocate | null>(null);
+  const [locateTick, setLocateTick] = useState(0);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // Une demande suivie n'est jamais affichée sous le prénom d'un autre enfant.
+  const tracked = locate && locate.childId === child.id ? locate : null;
+  const locateView = tracked ? commandView(tracked.cmd, Date.now(), tracked.fetchedAt) : null;
+  const locateOpen = locateView != null && isOpenCommand(locateView.status);
+  useEffect(() => {
+    if (!tracked || !locateOpen) return;
+    const id = window.setTimeout(() => {
+      // Page cachée : on attend (nouvel essai 5 s plus tard).
+      if (document.visibilityState !== "visible") { setLocateTick((n) => n + 1); return; }
+      const startedAt = Date.now();
+      void readLocateCommand(tracked.cmd.id).then((row) => {
+        if (!mounted.current) return;
+        if (row) setLocate((cur) => (cur && cur.cmd.id === row.id ? { ...cur, cmd: row, fetchedAt: startedAt } : cur));
+        setLocateTick((n) => n + 1);
+      });
+    }, LOCATE_POLL_MS);
+    return () => window.clearTimeout(id);
+  }, [tracked, locateOpen, locateTick]);
+  // Position envoyée : on relit les positions (au cas où le canal Realtime l'a manquée).
+  const locateStatus = locateView?.status ?? null;
+  const refreshLoc = loc.refresh;
+  useEffect(() => {
+    if (locateStatus === "acked") void refreshLoc();
+  }, [locateStatus, refreshLoc]);
+  // Partage coupé (réglage du parent) : le téléphone répondrait « partage désactivé ».
+  const availability = locateAvailability(loc.settings);
 
   // Jours disponibles (trajets), du plus récent au plus ancien.
   const days = useMemo(() => {
@@ -65,14 +108,16 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         kind: "dot", label: t("views.location.map.traceDotLabel", { date: fmtDateTime(f.captured_at), accuracy: Math.round(f.accuracy_m ?? 0) }),
       });
     });
-    // Dernière position connue (du trajet affiché, ou globale).
+    // Dernière position connue (du trajet affiché, ou globale). Marquée « SOS »
+    // seulement si c'est vraiment une position diffusée pendant ce SOS.
     const head = selectedDay ? shown[shown.length - 1] : last;
     if (head) {
+      const headIsSos = sos != null && isSosFixOf(sos, head);
       out.push({
         id: `pos-${head.id}`, lat: head.latitude, lng: head.longitude,
-        color: sos ? "var(--danger)" : "var(--primary)",
-        kind: sos ? "sos" : "position",
-        label: t(sos ? "views.location.map.sosPositionLabel" : "views.location.map.positionLabel",
+        color: headIsSos ? "var(--danger)" : "var(--primary)",
+        kind: headIsSos ? "sos" : "position",
+        label: t(headIsSos ? "views.location.map.sosPositionLabel" : "views.location.map.positionLabel",
           { date: fmtDateTime(head.captured_at), accuracy: Math.round(head.accuracy_m ?? 0) }),
       });
     }
@@ -86,11 +131,14 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const device = latestActiveDevice(loc.devices) ?? loc.devices[0] ?? null;
 
   async function doLocate() {
-    if (!device) return;
+    if (!device || availability !== "ok") return;
     setBusy(true); setMsg(null);
-    const { error } = await requestLocate(familyId, child.id, device.id);
+    // Début de la requête : la ligne renvoyée est au moins aussi récente.
+    const startedAt = Date.now();
+    const { error, command } = await requestLocate(familyId, child.id, device.id);
     setBusy(false);
-    setMsg(error ? error : t("views.location.checkInRequested"));
+    if (error || !command) { setMsg(error); setLocate(null); return; }
+    setLocate({ childId: child.id, cmd: command, fetchedAt: startedAt });
   }
 
   if (loc.loading) return <ViewSkeleton compact />;
@@ -119,6 +167,24 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
           <Trans k="views.location.sos.title" tags={{ strong: (c) => <strong>{c}</strong> }}
             params={{ ago: fmtAgo(sos.started_at) }} />{" "}
           <span className="muted"><Trans k="views.location.sos.hint" tags={{ b: (c) => <b>{c}</b> }} /></span>
+          {sosPos && (
+            <>
+              {/* Heure de la dernière position SOS : mise à jour fréquente, non annoncée. */}
+              <p className="small" aria-live="off" style={{ margin: "8px 0 0" }}>
+                {sosPos.lastAt
+                  ? t("views.location.sos.lastFix", { ago: fmtAgo(sosPos.lastAt), time: fmt.time(sosPos.lastAt) })
+                  : t("views.location.sos.noFixYet")}
+              </p>
+              {sosPos.state === "silent" && (
+                <p className="msg error" style={{ margin: "8px 0 0" }}>
+                  {t("views.location.sos.silent", { duration: fmtDuration(sosPos.silentMs) })}
+                </p>
+              )}
+              {sosPos.state === "window_over" && (
+                <p className="muted small" style={{ margin: "8px 0 0" }}>{t("views.location.sos.windowOver")}</p>
+              )}
+            </>
+          )}
         </div>
       )}
 
@@ -138,12 +204,30 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
           <h2 style={{ margin: 0 }}>{t("views.location.map.title")}</h2>
           <div className="row" style={{ gap: 8 }}>
             {loc.live && <span className="muted small"><span className="dot-live" />{t("views.location.map.realtime")}</span>}
-            <button disabled={busy || !device} onClick={doLocate} title={device ? "" : t("views.location.map.noDevice")}>
+            <button disabled={busy || !device || availability !== "ok" || locateOpen} onClick={doLocate}
+              aria-describedby={availability !== "ok" ? "locate-off-hint" : undefined}
+              title={!device ? t("views.location.map.noDevice") : ""}>
               <MapPin {...ic} size={18} />{busy ? t("common.busy") : t("views.location.map.requestCheckIn")}
             </button>
           </div>
         </div>
-        {msg && <p className="msg" style={{ marginTop: 0 }}>{msg}</p>}
+        {availability !== "ok" && (
+          <p id="locate-off-hint" className="card-sub" style={{ marginTop: 0 }}>
+            {t("views.location.locateSharingOff", { name: child.display_name })}
+          </p>
+        )}
+        {msg && <p className="msg error" style={{ marginTop: 0 }}>{msg}</p>}
+        {/* Suivi honnête de la demande : statut réel et, le cas échéant, la raison. */}
+        {locateView && (
+          <p className={`msg${locateView.tone === "warn" ? " error" : ""}`} role="status" style={{ marginTop: 0 }}>
+            <span className="badge">{t(`views.rules.instantControl.commandStatus.${locateView.status}`)}</span>{" "}
+            {locateView.reason
+              ? t(`views.rules.instantControl.result.${locateView.reason}`)
+              : locateView.status === "pending"
+                ? t("views.location.checkInRequested")
+                : t(`views.location.locateStatus.${locateView.status}`)}
+          </p>
+        )}
 
         {loc.fixes.length === 0 && circles.length === 0 ? (
           <EmptyState icon={MapIcon} title={t("views.location.map.emptyTitle")}

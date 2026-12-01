@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.ui.FilterActivity
 
@@ -23,9 +24,9 @@ object FilterNotifications {
     const val CHANNEL_STATUS = "web_filter"
     private const val CHANNEL_ALERT = "web_filter_alert"
     private const val CHANNEL_BLOCKED = "web_filter_blocked"
-    const val ID_STATUS = 1002
-    private const val ID_ALERT = 2003
-    private const val ID_BLOCKED = 2004
+    const val ID_STATUS = NotificationIds.FILTER_STATUS
+    private const val ID_ALERT = NotificationIds.FILTER_ALERT
+    private const val ID_BLOCKED = NotificationIds.FILTER_BLOCKED
 
     private fun manager(context: Context) =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
