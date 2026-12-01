@@ -9,7 +9,9 @@
 --      type (le client ne peut pas l'allonger) + validation de la charge utile.
 --   2) app.commands_guard_child_update : l'appareil ne modifie que SES commandes,
 --      uniquement vers reçu / exécuté / échec / expiré, et « expiré » seulement
---      si la date limite est réellement passée (horloge du serveur).
+--      si la date limite est réellement passée (horloge du serveur). Compte
+--      rendu tardif (revue S9) : « expirée avant exécution » → exécuté / échec.
+--      Errcodes : 55000 (état : close, pas encore échue), 42501 (interdit).
 --   3) public.commands_pull(p_device) : relève des commandes par l'appareil.
 --      Marque d'abord « expiré » ce qui est échu, puis « reçu » ce qui est en
 --      attente, et renvoie le temps restant calculé par le serveur (l'appareil
@@ -21,6 +23,8 @@
 -- Cycle de vie : pending (envoyée) → delivered (reçue) → acked (exécutée)
 --                                                      → failed (échec + raison)
 --                pending | delivered → expired (date limite passée)
+--                expired (expired_before_execution) → acked | failed
+--                        (compte rendu tardif d'une commande réellement exécutée)
 --                pending → cancelled (parent)
 --
 -- ADDITIF et IDEMPOTENT. Dépend de 0034 (valeur 'failed', colonne result_code).
@@ -94,15 +98,30 @@ create or replace trigger trg_commands_before_insert
 -- 2) Garde-fou des mises à jour (remplace le corps de 0008 / 0031 §12).
 --
 --    * Action référentielle « compte auteur supprimé » : inchangée (0031 §12).
---    * Contexte serveur sans JWT (pg_cron, SQL Editor) : libre — c'est lui qui
---      marque les commandes échues. Un client PostgREST n'y entre jamais (rôle
---      authenticated / anon), et les policies exigent de toute façon un compte.
+--    * Contexte serveur sans JWT (pg_cron, SQL Editor, clé service_role) :
+--      libre — c'est lui qui marque les commandes échues. INATTEIGNABLE par un
+--      client PostgREST : PostgREST pose le paramètre « role » (anon ou
+--      authenticated) à chaque requête, et une fonction SECURITY DEFINER change
+--      current_user mais PAS ce paramètre (prouvé par 04_commands_test.sql, B1).
 --    * Parent de la famille : libre (annulation…), comme avant.
 --    * Appareil : uniquement SES commandes (app.device_belongs_to_current_child),
---      identité et charge utile immuables, jamais de retour en arrière, et :
+--      identité, charge utile et date limite immuables, jamais de retour en
+--      arrière, et :
 --        delivered / acked / failed : accusé, exécution, échec (+ result_code) ;
 --        expired : seulement si expires_at est passé pour le serveur.
---      Une commande close (acked, failed, expired, cancelled) ne bouge plus.
+--      Une commande close (acked, failed, expired, cancelled) ne bouge plus,
+--      SAUF le compte rendu tardif (revue S9) : une commande « expirée avant
+--      exécution » (reçue, puis échue avant que le compte rendu n'arrive :
+--      réseau coupé juste après l'exécution) peut passer à acked / failed avec
+--      un result_code non nul qui ne commence pas par « expired ». Une commande
+--      expirée AVANT réception (expired_before_delivery) n'a jamais été remise
+--      à l'appareil : jamais convertible (ni expired_on_device, ni rien d'autre).
+--
+--    Codes d'erreur (SQLSTATE → HTTP PostgREST) :
+--      55000 (→ HTTP 500, code "55000") : déjà clôturée, pas encore expirée —
+--            état de la commande ; l'appareil abandonne ce compte rendu ;
+--      42501 (→ HTTP 403, code "42501") : interdit — autre appareil, champ
+--            immuable, statut interdit au compte enfant.
 -- =============================================================================
 create or replace function app.commands_guard_child_update()
 returns trigger
@@ -141,17 +160,28 @@ begin
      or new.expires_at <> old.expires_at
      or new.created_at <> old.created_at
      or new.created_by is distinct from old.created_by then
-    raise exception 'commande : seul l''accusé de réception est permis au compte enfant';
+    raise exception 'commande : seuls le statut et le résultat sont modifiables par l''appareil'
+      using errcode = '42501';
+  end if;
+
+  -- Compte rendu tardif d'une commande réellement exécutée (revue S9).
+  if old.status::text = 'expired'
+     and old.result_code = 'expired_before_execution'
+     and new.status::text in ('acked', 'failed')
+     and new.result_code is not null
+     and new.result_code !~ '^expired' then
+    return new;
   end if;
 
   if old.status::text in ('acked', 'failed', 'cancelled', 'expired') then
-    raise exception 'commande : déjà clôturée (%)', old.status;
+    raise exception 'commande : déjà clôturée (%)', old.status using errcode = '55000';
   end if;
   if new.status::text not in ('delivered', 'acked', 'failed', 'expired') then
-    raise exception 'commande : statut % interdit au compte enfant', new.status;
+    raise exception 'commande : statut % interdit au compte enfant', new.status
+      using errcode = '42501';
   end if;
   if new.status::text = 'expired' and old.expires_at > now() then
-    raise exception 'commande : pas encore expirée';
+    raise exception 'commande : pas encore expirée' using errcode = '55000';
   end if;
 
   return new;

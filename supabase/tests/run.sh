@@ -6,8 +6,11 @@
 #   2. stubs Supabase (tests/stubs.sql) ;
 #   3. TOUTES les migrations supabase/migrations/*.sql, dans l'ordre ;
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
-#      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
-#      commandes / état de supervision / SOS du LOT 13d (04_commands_test.sql) ;
+#      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql : effacement,
+#      purge, fins d'appareil), puis LOT 13d (04_commands_test.sql : commandes,
+#      compte rendu tardif, état de supervision, SOS, device_supervision_state) ;
+#      les trois migrations du LOT 13d (003[456]_l13d_*.sql) sont ensuite
+#      rejouées chacune deux fois de suite (idempotence) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -114,12 +117,27 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 # --- 4c bis) LOT 13d : commandes (date limite, résultat), état supervision, SOS --
 "${PSQL[@]}" -d postgres -f "$HERE/04_commands_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests LOT 13d (commandes)"; exit 1; }
-# Idempotence des trois migrations du LOT 13d (rejouées APRÈS les tests).
-for f in "$MIGRATIONS"/003[456]_l13d_*.sql; do
-  "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
-    echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
+# Idempotence des trois migrations du LOT 13d : rejouées APRÈS les tests, chacune
+# DEUX FOIS DE SUITE (une 2e passe sur un état déjà « rejoué » doit aussi tenir).
+L13D=("$MIGRATIONS"/003[456]_l13d_*.sql)
+if [ "${#L13D[@]}" -ne 3 ] || [ ! -f "${L13D[0]}" ]; then
+  echo "!! migrations LOT 13d attendues : 3 fichiers 003[456]_l13d_*.sql (trouvé : ${L13D[*]})"; exit 1
+fi
+for f in "${L13D[@]}"; do
+  for pass in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$f") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+  echo "OK  L13D $(basename "$f") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
 done
-echo "OK  L13D migrations 0034 à 0036 rejouées sans erreur (idempotentes)" >>"$OUT"
+# Après rejeu : les objets du lot sont toujours en place (rien de supprimé / doublé).
+"${PSQL[@]}" -d postgres -At >>"$OUT" 2>&1 <<'SQL' || { cat "$OUT"; echo "!! ÉCHEC après rejeu LOT 13d"; exit 1; }
+select t.ok((select count(*) from pg_trigger where tgrelid = 'public.devices'::regclass and tgname = 'trg_devices_record_ending') = 1
+            and to_regprocedure('public.device_supervision_state(uuid)') is not null
+            and (select count(*) from pg_constraint where conname in ('commands_result_code_format', 'device_status_supervision_state_known')) = 2
+            and not has_function_privilege('anon', 'public.device_supervision_state(uuid)', 'execute'),
+            'L13D après rejeu : trigger, RPC, contraintes et droits inchangés');
+SQL
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"

@@ -12,9 +12,12 @@
 --     Code court, jamais de contenu ni de donnée personnelle.
 --   * device_status : état de la supervision elle-même (active / arrêtée et
 --     pourquoi) + deux protections de plus (administrateur de l'appareil,
---     batterie sans restriction). Mêmes policies que le reste de la table
---     (INSERT par l'appareil propriétaire, SELECT parent + enfant) : aucune
---     nouvelle policy nécessaire.
+--     batterie sans restriction) + is_device_owner (l'app est réellement
+--     propriétaire de l'appareil, mode Renforcé). Mêmes policies que le reste
+--     de la table, qui portent sur la LIGNE et non sur des colonnes (INSERT par
+--     l'appareil propriétaire : enfant, appareil et famille vérifiés ; SELECT
+--     parent + enfant ; pas d'UPDATE) et droits de table (pas de GRANT par
+--     colonne) : aucune nouvelle policy ni aucun nouveau droit nécessaire.
 --
 -- ADDITIF et IDEMPOTENT. Aucune donnée de contenu.
 -- =============================================================================
@@ -36,7 +39,8 @@ comment on column public.commands.result_code is
 alter table public.device_status
   add column if not exists supervision_state    text,
   add column if not exists perm_device_admin    boolean,
-  add column if not exists battery_unrestricted boolean;
+  add column if not exists battery_unrestricted boolean,
+  add column if not exists is_device_owner      boolean;
 
 do $$ begin
   alter table public.device_status
@@ -51,3 +55,5 @@ comment on column public.device_status.perm_device_admin is
   'LOT13d : « administrateur de l''appareil » actif (verrouillage de l''écran à distance). false = retiré ou jamais activé. NULL = ancien client.';
 comment on column public.device_status.battery_unrestricted is
   'LOT13d : l''app est exemptée de l''optimisation de batterie (relance fiable en arrière-plan). NULL = ancien client.';
+comment on column public.device_status.is_device_owner is
+  'LOT13d : l''app est réellement propriétaire de l''appareil (mode Renforcé, DevicePolicyManager.isDeviceOwnerApp). false = mode Standard ou statut rendu. NULL = ancien client.';
