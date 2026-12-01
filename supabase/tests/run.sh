@@ -6,7 +6,8 @@
 #   2. stubs Supabase (tests/stubs.sql) ;
 #   3. TOUTES les migrations supabase/migrations/*.sql, dans l'ordre ;
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
-#      connexions psql en parallèle), puis tests RGPD (03_rgpd_test.sql) ;
+#      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
+#      commandes / état de supervision / SOS du LOT 13d (04_commands_test.sql) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -109,6 +110,16 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 # --- 4c) RGPD : effacement enfant / famille + purge des anonymes orphelins ------
 "${PSQL[@]}" -d postgres -f "$HERE/03_rgpd_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests RGPD"; exit 1; }
+
+# --- 4c bis) LOT 13d : commandes (date limite, résultat), état supervision, SOS --
+"${PSQL[@]}" -d postgres -f "$HERE/04_commands_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests LOT 13d (commandes)"; exit 1; }
+# Idempotence des trois migrations du LOT 13d (rejouées APRÈS les tests).
+for f in "$MIGRATIONS"/003[456]_l13d_*.sql; do
+  "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L13D migrations 0034 à 0036 rejouées sans erreur (idempotentes)" >>"$OUT"
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
