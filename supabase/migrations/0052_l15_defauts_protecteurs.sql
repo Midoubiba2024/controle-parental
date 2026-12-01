@@ -1,0 +1,90 @@
+-- =============================================================================
+-- LOT 15 (8/8) — Réglages protecteurs par défaut (fonction K5).
+--
+-- CONTEXTE : sans ligne `location_settings`, l'appli enfant appliquait ses
+-- propres valeurs — position « à la demande » ACTIVE et alertes de zones
+-- ACTIVES — sans que le parent l'ait choisi. Et les valeurs par défaut de la
+-- table allaient dans le même sens.
+--
+-- CE FICHIER :
+--   1. Valeurs par défaut de la table : partage de position DÉSACTIVÉ, mode
+--      « off », alertes de zones désactivées.
+--   2. Tout NOUVEL enfant reçoit aussitôt une ligne explicite avec ces valeurs :
+--      l'appli n'applique plus jamais ses propres valeurs par défaut. Le parent
+--      choisit ensuite (assistant de création, page Localisation).
+--   3. FAMILLES EXISTANTES — rien ne change pour elles : chaque enfant déjà créé
+--      et SANS ligne reçoit une ligne qui reprend exactement ce que son appareil
+--      appliquait jusqu'ici (à la demande, alertes de zones actives). Le réglage
+--      implicite devient visible et modifiable ; il n'est ni élargi ni coupé.
+--   4. Cohérence des deux colonnes : la console choisit un MODE (dont « off ») ;
+--      `enabled` suit désormais le mode, pour qu'aucun écran ne laisse un mode
+--      actif avec un interrupteur éteint (ou l'inverse).
+--   5. La règle restrictive de double authentification (0045) est reposée sur
+--      toutes les tables publiques, y compris celles créées depuis.
+--
+-- ADDITIF, IDEMPOTENT (rejouée, l'étape 3 ne trouve plus aucun enfant sans ligne).
+-- =============================================================================
+
+-- 4) d'abord : cohérence enabled / mode (utilisée par les insertions ci-dessous).
+create or replace function app.location_settings_normalize()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if new.mode = 'off' then
+    new.enabled := false;
+  elsif tg_op = 'INSERT' or new.mode is distinct from old.mode then
+    -- Un mode actif vient d'être choisi : l'interrupteur suit, sauf demande
+    -- explicite contraire dans la même écriture (enabled passé de vrai à faux).
+    if tg_op = 'INSERT' or not (old.enabled and not new.enabled) then
+      new.enabled := true;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.location_settings_normalize() from public, anon;
+
+drop trigger if exists trg_location_settings_normalize on public.location_settings;
+create trigger trg_location_settings_normalize
+  before insert or update on public.location_settings
+  for each row execute function app.location_settings_normalize();
+
+-- 3) Enfants existants sans ligne : on écrit ce que l'appareil appliquait déjà.
+--    (Avant le changement des valeurs par défaut et avant le déclencheur du 2.)
+insert into public.location_settings (family_id, child_id, enabled, mode, geofence_alerts_enabled)
+select c.family_id, c.id, true, 'on_demand', true
+from public.children c
+where c.supervision_ended_at is null
+  and not exists (select 1 from public.location_settings ls where ls.child_id = c.id)
+on conflict (child_id) do nothing;
+
+-- 1) Valeurs par défaut protectrices.
+alter table public.location_settings alter column enabled set default false;
+alter table public.location_settings alter column mode set default 'off';
+alter table public.location_settings alter column geofence_alerts_enabled set default false;
+
+comment on column public.location_settings.enabled is
+  'LOT15 : suit le mode (false quand mode = off). Défaut : false — la position n''est partagée que si un parent l''a choisi.';
+
+-- 2) Ligne explicite pour tout nouvel enfant.
+create or replace function app.children_default_settings()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  insert into public.location_settings (family_id, child_id, enabled, mode, geofence_alerts_enabled)
+  values (new.family_id, new.id, false, 'off', false)
+  on conflict (child_id) do nothing;
+  return new;
+end;
+$$;
+revoke execute on function app.children_default_settings() from public, anon, authenticated;
+
+drop trigger if exists trg_children_default_settings on public.children;
+create trigger trg_children_default_settings
+  after insert on public.children
+  for each row execute function app.children_default_settings();
+
+-- 5) Double authentification : règle restrictive sur toutes les tables publiques.
+select app.apply_mfa_policies();
