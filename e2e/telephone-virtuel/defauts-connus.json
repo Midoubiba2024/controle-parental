@@ -7,60 +7,13 @@
     "Champ facultatif \"api\" : niveaux d'API Android concernés (ex. [35] = Android 15 seulement)."
   ],
   "defauts": {
-    "S06.6": {
-      "lot": "13d",
-      "resume": "« Faire sonner » reste muet quand le téléphone est en silencieux."
-    },
-    "S06.8": {
-      "lot": "13d",
-      "resume": "Les commandes n'expirent pas : une commande ancienne s'exécute au rallumage du téléphone."
-    },
     "S10.2": {
       "lot": "14",
       "resume": "Après un SOS, l'appli affiche « SOS envoyé. Tes parents sont prévenus… » alors qu'aucun téléphone de parent ne peut recevoir l'alerte (aucun abonnement aux notifications). Observé le 1er décembre sous Android 14 et 15."
     },
-    "S13.1": {
-      "lot": "13d",
-      "api": [
-        35
-      ],
-      "resume": "Sous Android 15, sans l'accès aux notifications (enfant jeune, ou ado qui le refuse), la supervision ne repart pas seule après un redémarrage (dataSync interdit depuis BOOT_COMPLETED)."
-    },
-    "S13.2": {
-      "lot": "13d",
-      "api": [
-        35
-      ],
-      "resume": "Sous Android 15, la collecte ne reprend pas seule après un redémarrage."
-    },
-    "S13.4": {
-      "lot": "13d",
-      "api": [
-        35
-      ],
-      "resume": "Sous Android 15, sans l'autorisation « affichage par-dessus » ni l'accès aux notifications, la supervision ne repartirait pas seule après un redémarrage (audit)."
-    },
-    "S14.1": {
-      "lot": "13d",
-      "api": [
-        35
-      ],
-      "resume": "Sous Android 15, la limite de 6 heures des services de synchronisation n'est pas gérée."
-    },
-    "S14.2": {
-      "lot": "13d",
-      "api": [
-        35
-      ],
-      "resume": "Sous Android 15, la supervision s'arrête quand la limite de 6 heures est atteinte."
-    },
     "S15.2": {
       "lot": "à attribuer (découvert par le LOT 13c)",
       "resume": "Le retrait de l'appareil n'est détecté qu'à l'ouverture de l'appli ou après une écriture refusée par le serveur : jusqu'à une heure de restrictions (pause, blocages) sans supervision. Constaté le 1er décembre sur Android 14 : pause toujours appliquée 95 s après le retrait."
-    },
-    "S18.3": {
-      "lot": "13d",
-      "resume": "En mode Renforcé, le jeu suspendu affiche seulement la boîte générique d'Android (« Blocked by work policy — For more info, contact your IT admin ») : l'appli ne donne pas à Android de message d'assistance (DevicePolicyManager.setShortSupportMessage), rien ne dit à l'enfant que ce sont ses parents. Observé le 1er décembre sous Android 14 et 15."
     },
     "S19.1": {
       "lot": "à attribuer (découvert par le LOT 13c)",
