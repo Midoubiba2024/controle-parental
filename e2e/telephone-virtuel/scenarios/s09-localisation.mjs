@@ -1,10 +1,12 @@
-import { APPLI } from "../lib/telephone.mjs";
+import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent, dormir, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, commander, relireLesRegles } from "./commun.mjs";
 
 // Positions FICTIVES (lieux publics parisiens, sans rapport avec la famille).
 const PLACE = { latitude: 48.8656, longitude: 2.3212 };
 const ECOLE = { latitude: 48.8806, longitude: 2.3212 };   // ~1,7 km plus au nord
+const TROCADERO = { latitude: 48.8616, longitude: 2.2893 };
+const proche = (p, lieu) => Math.abs(p.latitude - lieu.latitude) < 0.002 && Math.abs(p.longitude - lieu.longitude) < 0.002;
 
 export default {
   id: "S09",
@@ -19,12 +21,12 @@ export default {
   },
 
   async executer(ctx) {
-    const { tel, base, verifier, etat, etape } = ctx;
+    const { tel, base, verifier, etat, etape, journal } = ctx;
     const cible = etat.lea;
     const parent = etat.parent;
     const positions = async (depuis, source) => base.lignes(
       `select latitude, longitude, source, accuracy_m from public.location_fixes where device_id = '${cible.appareilId}' and created_at > '${depuis}'${source ? ` and source = '${source}'` : ""} order by created_at`);
-    await tel.shell("cmd location set-location-enabled true; settings put secure location_mode 3", { tolere: true });
+    await tel.shell("cmd location set-location-enabled true", { tolere: true });
     await tel.positionner(PLACE.latitude, PLACE.longitude);
 
     try {
@@ -60,16 +62,26 @@ export default {
         }
         exiger(recues, "Aucune position reçue, même en précision élevée (GPS simulé).");
         const p = recues[recues.length - 1];
-        exiger(Math.abs(p.latitude - PLACE.latitude) < 0.002 && Math.abs(p.longitude - PLACE.longitude) < 0.002, `Position inattendue : ${p.latitude}, ${p.longitude}`);
+        exiger(proche(p, PLACE), `Position inattendue : ${p.latitude}, ${p.longitude}`);
         return `Position reçue : ${p.latitude}, ${p.longitude} (place de la Concorde simulée), précision ${Math.round(p.accuracy_m)} m.${noteEquilibree}`;
       });
 
       await verifier("S09.3", async () => {
+        // Le téléphone se déplace, et l'on laisse vieillir la position de S09.2 au-delà des 30 s
+        // de cache admises par l'appli : sinon le premier relevé régulier reprendrait la même
+        // position, à la même heure, ignorée comme doublon par la base.
+        await tel.positionner(TROCADERO.latitude, TROCADERO.longitude);
+        await dormir(31_000);
         const t0 = await base.maintenant();
         await parent.localisation(cible, { mode: "periodic", periodic_interval_sec: 300, high_accuracy: true });
         await relireLesRegles(tel);
         const recues = await jusqua(async () => { const l = await positions(t0, "periodic"); return l.length ? l : null; }, { delai: 75_000, pas: 3_000, quoi: "un relevé régulier" });
-        return `Mode régulier (toutes les 5 minutes, précision élevée) : ${recues.length} relevé(s) reçu(s) sans demande du parent.`;
+        const p = recues[0];
+        exiger(proche(p, TROCADERO), `Le relevé régulier ne correspond pas à la nouvelle position du téléphone (${p.latitude}, ${p.longitude}).`);
+        // Plancher de 5 minutes : pas de second relevé régulier dans la minute qui suit.
+        exiger(await resteAbsent(async () => (await positions(t0, "periodic")).length > 1, { duree: 45_000, pas: 5_000 }),
+          "Plusieurs relevés réguliers en moins d'une minute, alors que le parent a choisi « toutes les 5 minutes ».");
+        return `Mode régulier (toutes les 5 minutes, précision élevée) : le téléphone déplacé (Trocadéro simulé) est relevé sans demande du parent, et pas plus souvent que prévu.`;
       });
 
       await verifier("S09.4", async () => {
@@ -85,16 +97,35 @@ export default {
       const evenement = async (depuis, sens) => (await base.lignes(
         `select transition, geofence_name from public.geofence_events where device_id = '${cible.appareilId}' and created_at > '${depuis}' and transition = '${sens}'`))[0];
       let entree = false;
+      // Diagnostic des zones, joint au journal : GPS demandé par quelqu'un ? zones connues de Google ?
+      const diagnosticZones = async () => {
+        const loc = await tel.shell("dumpsys location", { tolere: true, delai: 30_000 });
+        const gps = loc.split("\n").filter((l) => /gps/i.test(l) && /request|Request|registered|active/i.test(l)).slice(0, 8);
+        const gms = await tel.shell("dumpsys activity service com.google.android.gms/com.google.android.location.internal.GoogleLocationManagerService", { tolere: true, delai: 30_000 });
+        const zones = gms.split("\n").filter((l) => /geofenc/i.test(l)).slice(0, 12);
+        journal(`      zones — GPS : ${gps.map((l) => l.trim()).join(" | ") || "aucune ligne"}`);
+        journal(`      zones — Google : ${zones.map((l) => l.trim()).join(" | ") || "aucune ligne"}`);
+        const gpsDemande = gps.some((l) => l.includes(JEU) || /gps.*(request|Request)/.test(l));
+        return { gpsDemande, appliConnue: zones.some((l) => l.includes(APPLI)) };
+      };
       await verifier("S09.5", async () => {
         await parent.rest("geofences", { methode: "POST", corps: {
           family_id: cible.familleId, child_id: cible.enfantId, name: "École (essai)", type: "school",
           center_lat: ECOLE.latitude, center_lng: ECOLE.longitude, radius_m: 200, enabled: true, notify_enter: true, notify_exit: true } });
+        // Le partage de position est désactivé (S09.4) : personne n'allume le GPS. Une appli
+        // ouverte qui l'utilise (le Jeu fictif, comme une appli de cartes) le garde allumé, pour
+        // que le service de zones d'Android voie le téléphone HORS de la zone, puis dedans.
+        await tel.positionner(PLACE.latitude, PLACE.longitude);
         await relireLesRegles(tel);
-        await dormir(15_000);
+        await tel.garderGpsActif();
+        await dormir(30_000);
         const t0 = await base.maintenant();
         await tel.positionner(ECOLE.latitude, ECOLE.longitude);
         const e = await jusqua(() => evenement(t0, "enter"), { delai: 200_000, pas: 5_000, quoi: "l'entrée dans la zone" }).catch(() => null);
-        if (!e) throw new NonVerifiable("Le service de zones de Google n'a signalé aucune entrée en 3 minutes sur l'émulateur (il dépend de capteurs réels) : à vérifier sur le vrai téléphone.");
+        if (!e) {
+          const d = await diagnosticZones();
+          throw new NonVerifiable(`Le service de zones de Google n'a signalé aucune entrée en 3 minutes sur l'émulateur (GPS ${d.gpsDemande ? "allumé" : "non vu allumé"}, zones de l'appli ${d.appliConnue ? "connues" : "non vues"} de Google ; détails au journal) : à vérifier sur le vrai téléphone.`);
+        }
         entree = true;
         return `Le téléphone « arrive » dans la zone : événement « entrée — ${e.geofence_name} » reçu par le parent.`;
       });
@@ -104,11 +135,15 @@ export default {
         const t0 = await base.maintenant();
         await tel.positionner(PLACE.latitude, PLACE.longitude);
         const e = await jusqua(() => evenement(t0, "exit"), { delai: 200_000, pas: 5_000, quoi: "la sortie de la zone" }).catch(() => null);
-        if (!e) throw new NonVerifiable("Le service de zones de Google n'a signalé aucune sortie en 3 minutes sur l'émulateur : à vérifier sur le vrai téléphone.");
+        if (!e) {
+          const d = await diagnosticZones();
+          throw new NonVerifiable(`Le service de zones de Google n'a signalé aucune sortie en 3 minutes sur l'émulateur (GPS ${d.gpsDemande ? "allumé" : "non vu allumé"} ; détails au journal) : à vérifier sur le vrai téléphone.`);
+        }
         return `Le téléphone « quitte » la zone : événement « sortie — ${e.geofence_name} » reçu par le parent.`;
       });
     } finally {
       await parent.supprimer("geofences", `child_id=eq.${cible.enfantId}`).catch(() => {});
+      await tel.shell(`am force-stop ${JEU}`, { tolere: true });
       await tel.positionner(PLACE.latitude, PLACE.longitude);
     }
   },

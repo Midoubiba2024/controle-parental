@@ -1,10 +1,13 @@
 package fr.controleparental.essais.jeufictif
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.TextView
@@ -19,6 +22,10 @@ import android.widget.TextView
  *      adb shell am start -n <paquet>/fr.controleparental.essais.jeufictif.JeuFictifActivity \
  *          --es titre "Camille" --es texte "…" --ei numero 7
  *    `--ez annuler true --ei numero 7` retire la notification.
+ * 3. `--ez gps true` : tant que le jeu est ouvert, il demande le GPS (simulé par
+ *    `adb emu geo fix`). Les positions ne sont pas utilisées : cela garde seulement le
+ *    GPS de l'émulateur allumé, comme le ferait une appli de cartes, pour que le service
+ *    de zones d'Android puisse voir le téléphone entrer et sortir d'une zone.
  */
 class JeuFictifActivity : Activity() {
 
@@ -39,8 +46,28 @@ class JeuFictifActivity : Activity() {
         traiter(intent)
     }
 
+    private var ecouteGps: LocationListener? = null
+
+    override fun onDestroy() {
+        ecouteGps?.let { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(it) }
+        ecouteGps = null
+        super.onDestroy()
+    }
+
+    @SuppressLint("MissingPermission") // accordée par le banc (pm grant) avant l'appel
+    private fun garderGpsActif() {
+        if (ecouteGps != null) return
+        val ecoute = LocationListener { }
+        runCatching {
+            (getSystemService(LOCATION_SERVICE) as LocationManager)
+                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, ecoute, mainLooper)
+            ecouteGps = ecoute
+        }
+    }
+
     private fun traiter(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra("gps", false)) garderGpsActif()
         val gestionnaire = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val numero = intent.getIntExtra("numero", 1)
         if (intent.getBooleanExtra("annuler", false)) {

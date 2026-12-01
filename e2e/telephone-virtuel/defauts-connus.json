@@ -27,6 +27,18 @@
       "lot": "13b",
       "resume": "La recherche sécurisée rend Google et YouTube injoignables quand le filtre est actif."
     },
+    "S08.8": {
+      "lot": "13b",
+      "resume": "Filtre coupé par l'enfant : l'état « coupé » peut ne jamais atteindre le parent (écriture lancée puis annulée par l'arrêt du service, LocalDnsVpnService.onRevoke/onDestroy), et aucun battement « coupé » n'est renvoyé ensuite."
+    },
+    "S11.5": {
+      "lot": "à attribuer (découvert par le LOT 13c)",
+      "resume": "La pause de confidentialité de l'ado n'est pas respectée tout de suite : l'écouteur de notifications garde son propre instantané des réglages et ne le relit que toutes les 2 minutes (SafetyNotificationListener.kt:121, SETTINGS_TTL_MS). Observé le 1er décembre sous Android 14 : signal émis pendant la pause."
+    },
+    "S11.6": {
+      "lot": "à attribuer (découvert par le LOT 13c)",
+      "resume": "« Mes données » ne relit l'état de l'analyse de bien-être qu'à la création de l'écran (MyDataScreen.kt, LaunchedEffect(Unit)) : quand l'ado y revient sans fermer l'appli, il lit « non activée par tes parents » alors que ses notifications sont analysées, et le bouton « Mettre en pause » manque. Observé le 1er décembre sous Android 15."
+    },
     "S13.1": {
       "lot": "13d",
       "api": [
@@ -40,6 +52,13 @@
         35
       ],
       "resume": "Sous Android 15, la collecte ne reprend pas seule après un redémarrage."
+    },
+    "S13.4": {
+      "lot": "13d",
+      "api": [
+        35
+      ],
+      "resume": "Sous Android 15, sans l'autorisation « affichage par-dessus » ni l'accès aux notifications, la supervision ne repartirait pas seule après un redémarrage (audit)."
     },
     "S14.1": {
       "lot": "13d",
@@ -55,13 +74,6 @@
       ],
       "resume": "Sous Android 15, la supervision s'arrête quand la limite de 6 heures est atteinte."
     },
-    "S13.4": {
-      "lot": "13d",
-      "api": [
-        35
-      ],
-      "resume": "Sous Android 15, sans l'autorisation « affichage par-dessus » ni l'accès aux notifications, la supervision ne repartirait pas seule après un redémarrage (audit)."
-    },
     "S15.2": {
       "lot": "à attribuer (découvert par le LOT 13c)",
       "resume": "Le retrait de l'appareil n'est détecté qu'à l'ouverture de l'appli ou après une écriture refusée par le serveur : jusqu'à une heure de restrictions (pause, blocages) sans supervision. Constaté le 1er décembre sur Android 14 : pause toujours appliquée 95 s après le retrait."
@@ -69,14 +81,6 @@
     "S19.1": {
       "lot": "à attribuer (découvert par le LOT 13c)",
       "resume": "Après une avance de l'heure du téléphone, Android re-date l'historique d'usage mais l'appli garde l'heure d'appairage brute : du temps d'écran d'avant l'appairage remonte et compte dans les limites (invariant c). Observé le 1er décembre sous Android 15 (S02.5 au deuxième passage)."
-    },
-    "S11.5": {
-      "lot": "à attribuer (découvert par le LOT 13c)",
-      "resume": "La pause de confidentialité de l'ado n'est pas respectée tout de suite : l'écouteur de notifications garde son propre instantané des réglages et ne le relit que toutes les 2 minutes (SafetyNotificationListener.kt:121, SETTINGS_TTL_MS). Observé le 1er décembre sous Android 14 : signal émis pendant la pause."
-    },
-    "S11.6": {
-      "lot": "à attribuer (découvert par le LOT 13c)",
-      "resume": "« Mes données » ne relit l'état de l'analyse de bien-être qu'à la création de l'écran (MyDataScreen.kt, LaunchedEffect(Unit)) : quand l'ado y revient sans fermer l'appli, il lit « non activée par tes parents » alors que ses notifications sont analysées, et le bouton « Mettre en pause » manque. Observé le 1er décembre sous Android 15."
     }
   }
 }

@@ -4,6 +4,11 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Essais du filtre web : résoudre un nom comme une appli ordinaire. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Essais des zones : garder le GPS simulé actif pendant que le jeu est ouvert. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
         android:allowBackup="false"
@@ -21,5 +26,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver
+            android:name="fr.controleparental.essais.jeufictif.ResolutionReceiver"
+            android:exported="true" />
     </application>
 </manifest>

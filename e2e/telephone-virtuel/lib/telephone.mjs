@@ -9,6 +9,8 @@ import { egal } from "./textes.mjs";
 export const APPLI = "fr.controleparental.child";
 export const JEU = "fr.controleparental.essais.jeufictif";
 export const VIDEO = "fr.controleparental.essais.jeufictif.video";
+/** Adresse « trou noir » rendue par certains filtres pour un nom bloqué. */
+const estTrouNoir = (adresse) => /^(0\.0\.0\.0|::|0:0:0:0:0:0:0:0)$/.test(adresse);
 const ACTIVITE_FICTIVE = "fr.controleparental.essais.jeufictif.JeuFictifActivity";
 const ROBOT = "fr.controleparental.essais.robot";
 
@@ -378,7 +380,30 @@ export class Telephone {
   async resoudre(domaine) {
     const { sortie, erreur } = await lancer("adb", ["shell", `ping -c 1 -W 2 ${domaine}`], { tolere: true, delai: 30_000 });
     const m = /PING \S+ \(([0-9a-fA-F.:]+)\)/.exec(sortie);
-    return { resolu: Boolean(m), adresse: m ? m[1] : null, message: (sortie + erreur).trim().split("\n")[0] };
+    // Une réponse « trou noir » (0.0.0.0, ::) est un blocage, pas une résolution.
+    const adresse = m && !estTrouNoir(m[1]) ? m[1] : null;
+    return { resolu: Boolean(adresse), adresse, message: (sortie + erreur).trim().split("\n")[0] };
+  }
+
+  /**
+   * Résolution faite par une VRAIE appli (le Jeu fictif, uid d'appli, résolveur d'Android) :
+   * c'est ce que vit un navigateur. Une réponse illisible n'est jamais prise pour un blocage.
+   */
+  async resoudreCommeAppli(domaine) {
+    const { sortie, erreur } = await lancer("adb", ["shell",
+      `am broadcast -f 0x20 -n ${JEU}/fr.controleparental.essais.jeufictif.ResolutionReceiver --es nom ${domaine}`], { tolere: true, delai: 45_000 });
+    const m = /Broadcast completed: result=(-?\d+)(?:, data="([^"]*)")?/.exec(sortie);
+    if (!m) throw new Error(`Résolution par le Jeu fictif illisible : ${(sortie + erreur).trim().slice(-300)}`);
+    const r = /^RESOLU (\S+)/.exec(m[2] ?? "");
+    const adresse = r && !estTrouNoir(r[1]) ? r[1] : null;
+    return { resolu: Boolean(adresse), adresse, message: m[2] ?? `résultat ${m[1]}` };
+  }
+
+  /** Le Jeu fictif s'ouvre et garde le GPS simulé allumé (comme une appli de cartes ouverte). */
+  async garderGpsActif() {
+    for (const p of ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"]) await this.shell(`pm grant ${JEU} android.permission.${p}`, { tolere: true });
+    await this.shell(`am start -n ${JEU}/${ACTIVITE_FICTIVE} --ez gps true`);
+    await dormir(1_500);
   }
 
   /** Place le téléphone à une position GPS simulée, et l'y maintient (un relevé toutes les 3 s). */
@@ -393,8 +418,12 @@ export class Telephone {
   /** Un VPN est-il connecté ? (L'interface tun n'est pas visible du shell : on interroge le système.) */
   async tunnelVpn() {
     const brut = await this.shell("dumpsys connectivity", { tolere: true, delai: 30_000 });
-    return /VPN CONNECTED|Transports: VPN|transports=VPN|TRANSPORT_VPN[^\n]*CONNECTED/i.test(brut) ||
-      brut.split("\n").some((l) => /NetworkAgentInfo/.test(l) && /VPN/.test(l) && /CONNECTED/.test(l));
+    // Une ligne par réseau (« NetworkAgentInfo{… ni{WIFI CONNECTED …} … nc{[ Transports: WIFI
+    // Capabilities: …&NOT_VPN&…]} »). Attention : « NOT_VPN » et « DISCONNECTED » ne
+    // doivent pas faire croire à un VPN connecté.
+    const reseaux = brut.split("\n").filter((l) => /NetworkAgentInfo\s*[{[]/.test(l));
+    if (!reseaux.length) throw new Error(`dumpsys connectivity sans aucun réseau lisible : ${brut.slice(0, 300)}`);
+    return reseaux.some((l) => /ni\{VPN CONNECTED/.test(l) || (/Transports: VPN\b/.test(l) && /\bCONNECTED\b/.test(l)));
   }
 
   /** Un appel est-il en cours ? Deux sources : la téléphonie d'Android et le modem simulé de l'émulateur. */
