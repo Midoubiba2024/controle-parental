@@ -371,6 +371,18 @@ begin
 
   -- Appareils retirés : accès coupé à l'instant (0031 : appartenance supprimée,
   -- device.revoked journalisé). L'appli enfant constate le retrait et s'arrête.
+  -- LOT 13d : trace de fin d'appareil « majority » écrite AVANT la révocation ; le
+  -- déclencheur du LOT 13d (« parent_removed », on conflict do nothing) la garde.
+  -- L'appareil lit alors {"state":"removed","reason":"majority"}
+  -- (public.device_supervision_state). Sans la table (LOT 13d absent) : rien.
+  if to_regclass('app.device_endings') is not null then
+    execute $q$
+      insert into app.device_endings (device_id, auth_user_id, reason)
+      select d.id, d.auth_user_id, 'majority'
+      from public.devices d
+      where d.child_id = $1 and d.revoked_at is null and d.auth_user_id is not null
+      on conflict (device_id) do nothing$q$ using p_child;
+  end if;
   update public.devices set revoked_at = now()
    where child_id = p_child and revoked_at is null;
 

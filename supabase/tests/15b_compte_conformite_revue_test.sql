@@ -229,6 +229,14 @@ select app.run_age_maintenance() \g /dev/null
 select t.ok((select supervision_ended_at is not null from public.children where id = :'kim')
             and not exists (select 1 from public.pairing_codes where child_id = :'kim' and consumed_at is null and expires_at > now()),
             'R18 fin de supervision : un code d''appairage en attente est expiré');
+-- W12 — Fin d'appareil « majority » (LOT 13d : app.device_endings) écrite avant la
+-- révocation ; l'appareil la lit par device_supervision_state.
+select t.ok((select reason = 'majority' from app.device_endings where device_id = :'dev_kim'),
+            'W12 18 ans : fin d''appareil tracée avec la raison « majority » (pas « parent_removed »)');
+select t.act(:'DV1', true); set role authenticated;
+select t.ok((public.device_supervision_state(:'dev_kim'))::jsonb = '{"state": "removed", "reason": "majority"}'::jsonb,
+            'W12 l''appareil lit {"state":"removed","reason":"majority"}');
+reset role;
 select t.act3(:'P1', false, 'aal1'); set role authenticated;
 select t.err(format('update public.children set supervision_ended_at = null where id = %L', :'kim'), 'serveur',
              'R19 un parent ne LÈVE pas la fin de supervision');

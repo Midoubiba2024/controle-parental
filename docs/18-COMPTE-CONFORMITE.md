@@ -1,6 +1,6 @@
 # LOT 15 — Compte parent et conformité
 
-Source de vérité côté serveur : migrations `supabase/migrations/0045` à `0052`,
+Source de vérité côté serveur : migrations `supabase/migrations/0045` à `0053`,
 banc de test `supabase/tests/run.sh` (fichier `04_lot15_test.sql`). Côté console :
 `apps/parent-web/src/lib/{account,accountLogic,family,legal,exportHtml}.ts`, écrans
 `components/auth/*`, `components/family/*`, `components/privacy/*`,
@@ -154,8 +154,14 @@ La trace des fins d'appareil (`app.device_endings`) et la RPC d'état
 `public.device_supervision_state` appartiennent au **LOT 13d** : ce lot ne les crée
 pas. À 18 ans, `app.end_supervision` **révoque** les appareils (même chemin que le
 retrait par un parent : appartenance supprimée, `device.revoked` journalisé).
-Après la fusion de 13d, une migration ajoutera la raison « majorité » (et « famille
-fermée » pour une famille supprimée) en s'appuyant sur ses objets.
+Depuis la fusion de 13d (W12) : `app.end_supervision` écrit d'abord la fin
+d'appareil avec la raison **`majority`** (0053 l'admet dans le CHECK de
+`app.device_endings`), puis révoque ; le déclencheur de 13d (« parent_removed »,
+`on conflict do nothing`) garde cette raison, et `device_supervision_state` renvoie
+`{"state":"removed","reason":"majority"}`. Côté Android, `DeviceCheck.REMOVAL_REASONS`
+doit apprendre `majority` (lot Android) ; d'ici là, une raison inconnue ne rend jamais
+le statut de propriétaire (comportement sûr). Pas de raison « famille fermée » : la
+suppression d'une famille supprime ses appareils, ce que 13d trace déjà (`erased`).
 
 ### 1.10 Revue de sécurité : intégrité entre familles et redevabilité
 
