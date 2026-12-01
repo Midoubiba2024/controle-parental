@@ -360,14 +360,36 @@ class VisibilityGapsTest {
         assertEquals(enrolledAt, VisibilityGaps.collectionFloor(enrolledAt, s))
     }
 
-    @Test fun sameBootWithoutClockChangeKeepsTheCallsFloor() {
-        // Processus tué puis relancé sur le MÊME démarrage, heure inchangée : les dates
-        // sont fiables, la coupure suffit ; les appels d'avant la coupure restent lisibles.
+    @Test fun sameBootClockSetBackThenRestoredDoesNotLeakCallsDatedBeforeTheCut() {
+        // Arrêt forcé à 10 h ; l'heure est reculée à 9 h 20 (appel daté 9 h 25) puis
+        // remise ; relance à 10 h 30 sur le MÊME démarrage : l'écart net est nul.
         val enrolledAt = d0 + 6 * h
         var s = visible(VisibilityGaps.State(), d0 + 10 * h)
-        s = visible(s, d0 + 11 * h, token = "processus-2")
-        assertEquals(enrolledAt, VisibilityGaps.callsFloor(enrolledAt, s))
-        assertTrue(CollectionWindows.inGap(d0 + 10 * h + 30 * m, s.gaps))
+        s = visible(s, d0 + 10 * h + 30 * m, token = "processus-2")
+        val callDuringCut = d0 + 9 * h + 25 * m
+        assertFalse(CollectionWindows.inGap(callDuringCut, s.gaps))
+        // Tour 3, T2 : le plancher des appels est relevé au début de la coupure pour TOUT
+        // nouveau processus (prix connu : les appels pas encore envoyés avant l'arrêt).
+        assertEquals(d0 + 10 * h, VisibilityGaps.callsFloor(enrolledAt, s))
+        assertTrue(callDuringCut < VisibilityGaps.callsFloor(enrolledAt, s))
+    }
+
+    @Test fun everyNewProcessChecksForCallsDatedInTheFuture() {
+        // Autre démarrage, heure avancée à 14 h pendant la coupure (appel daté 14 h) puis
+        // remise : au constat de 11 h 30, aucun recul n'est prouvé.
+        val s0 = visible(VisibilityGaps.State(), d0 + 10 * h)
+        val step = VisibilityGaps.observe(s0, true, d0 + 11 * h + 30 * m, 40_000, "processus-2", boot + 1)
+        assertFalse(step.callLogFloorNeeded)
+        assertTrue(step.callLogCheckNeeded)
+        val futureCall = d0 + 14 * h
+        val s = VisibilityGaps.withCallLogFloor(step.state, futureCall, now = d0 + 11 * h + 30 * m, force = step.callLogFloorNeeded)
+        // L'appel daté dans le futur n'est jamais relu (DATE > plancher).
+        assertEquals(futureCall, VisibilityGaps.callsFloor(0L, s))
+        // Dernier appel daté dans le passé et pas de recul prouvé : plancher inchangé.
+        val past = VisibilityGaps.withCallLogFloor(step.state, d0 + 9 * h, now = d0 + 11 * h + 30 * m, force = false)
+        assertEquals(d0 + 10 * h, VisibilityGaps.callsFloor(0L, past))
+        // Constat ordinaire du même processus : aucune lecture du journal.
+        assertFalse(VisibilityGaps.observe(s, true, d0 + 11 * h + 31 * m, 100_000, "processus-2", boot + 1).callLogCheckNeeded)
     }
 
     @Test fun provenSetBackAfterARebootAsksForTheCallLogFloor() {
@@ -378,11 +400,11 @@ class VisibilityGapsTest {
         s = step.state
         // Le dernier appel du journal (daté de l'ancienne heure, après le battement) borne les appels.
         val lastCall = d0 + 10 * h + 40 * m
-        s = VisibilityGaps.withCallLogFloor(s, lastCall)
+        s = VisibilityGaps.withCallLogFloor(s, lastCall, now = d0 + 8 * h, force = step.callLogFloorNeeded)
         assertEquals(lastCall, VisibilityGaps.callsFloor(0L, s))
         // Journal illisible : le plancher déjà relevé reste.
-        assertEquals(s, VisibilityGaps.withCallLogFloor(s, null))
-        assertEquals(s, VisibilityGaps.withCallLogFloor(s, d0))
+        assertEquals(s, VisibilityGaps.withCallLogFloor(s, null, now = d0 + 8 * h, force = true))
+        assertEquals(s, VisibilityGaps.withCallLogFloor(s, d0, now = d0 + 8 * h, force = true))
         // Pas de recul : pas de lecture du journal.
         val calm = VisibilityGaps.observe(visible(VisibilityGaps.State(), d0 + 10 * h), true, d0 + 11 * h, 40_000, "processus-3", boot + 1)
         assertFalse(calm.callLogFloorNeeded)

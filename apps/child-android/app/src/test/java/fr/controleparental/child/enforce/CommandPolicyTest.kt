@@ -103,17 +103,21 @@ class CommandPolicyTest {
         // Appel téléphonique (112 compris), appel entrant, filtrage : le verrouillage
         // attend la fin de l'appel tant qu'il reste du temps (jamais l'écran d'appel éteint).
         for (mode in listOf(RingPolicy.MODE_IN_CALL, RingPolicy.MODE_RINGTONE, RingPolicy.MODE_CALL_SCREENING, RingPolicy.MODE_CALL_REDIRECT)) {
-            assertEquals(CommandPolicy.LockCall.DEFER, CommandPolicy.lockCallDecision(mode, remainingMs = 10 * min, serviceRunning = true))
+            assertEquals(CommandPolicy.LockCall.DEFER, CommandPolicy.lockCallDecision(mode, remainingMs = 10 * min, serviceRunning = true, canLock = true))
             // Tour 3, T4 — plus le temps d'attendre : échec rapporté, pas d'attente sans fin.
-            assertEquals(CommandPolicy.LockCall.FAIL, CommandPolicy.lockCallDecision(mode, remainingMs = 29_999, serviceRunning = true))
+            assertEquals(CommandPolicy.LockCall.FAIL, CommandPolicy.lockCallDecision(mode, remainingMs = 29_999, serviceRunning = true, canLock = true))
             // Repli (service arrêté) : la relève suivante serait dans ~15 min → échec tout de suite.
-            assertEquals(CommandPolicy.LockCall.FAIL, CommandPolicy.lockCallDecision(mode, remainingMs = 10 * min, serviceRunning = false))
+            assertEquals(CommandPolicy.LockCall.FAIL, CommandPolicy.lockCallDecision(mode, remainingMs = 10 * min, serviceRunning = false, canLock = true))
+            // Repli SANS administrateur : rien ne pourra être posé, appel ou non → la vraie raison.
+            assertEquals(CommandPolicy.LockCall.NOTHING_POSSIBLE, CommandPolicy.lockCallDecision(mode, 10 * min, serviceRunning = false, canLock = false))
         }
-        assertEquals(CommandPolicy.LockCall.DEFER, CommandPolicy.lockCallDecision(RingPolicy.MODE_IN_CALL, CommandPolicy.LOCK_CALL_MIN_REMAINING_MS, true))
+        assertEquals(CommandPolicy.LockCall.DEFER, CommandPolicy.lockCallDecision(RingPolicy.MODE_IN_CALL, CommandPolicy.LOCK_CALL_MIN_REMAINING_MS, true, true))
         // Appel VoIP (jeu, messagerie) ou aucun appel : on verrouille, même service arrêté.
-        assertEquals(CommandPolicy.LockCall.PROCEED, CommandPolicy.lockCallDecision(RingPolicy.MODE_IN_COMMUNICATION, 10 * min, true))
-        assertEquals(CommandPolicy.LockCall.PROCEED, CommandPolicy.lockCallDecision(RingPolicy.MODE_COMMUNICATION_REDIRECT, 0, false))
-        assertEquals(CommandPolicy.LockCall.PROCEED, CommandPolicy.lockCallDecision(RingPolicy.MODE_NORMAL, 0, false))
+        assertEquals(CommandPolicy.LockCall.PROCEED, CommandPolicy.lockCallDecision(RingPolicy.MODE_IN_COMMUNICATION, 10 * min, true, true))
+        assertEquals(CommandPolicy.LockCall.PROCEED, CommandPolicy.lockCallDecision(RingPolicy.MODE_COMMUNICATION_REDIRECT, 0, false, true))
+        assertEquals(CommandPolicy.LockCall.PROCEED, CommandPolicy.lockCallDecision(RingPolicy.MODE_NORMAL, 0, false, true))
+        // Hors appel, sans administrateur et service arrêté : lockOutcome donne lock_supervision_stopped.
+        assertEquals(CommandPolicy.LockCall.NOTHING_POSSIBLE, CommandPolicy.lockCallDecision(RingPolicy.MODE_NORMAL, 10 * min, false, false))
         assertEquals("lock_in_call", CommandPolicy.LOCK_IN_CALL)
     }
 

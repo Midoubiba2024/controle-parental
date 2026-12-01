@@ -170,6 +170,12 @@ object CommandPolicy {
         DEFER,
         /** Appel en cours et plus le temps d'attendre : échec rapporté (`lock_in_call`). */
         FAIL,
+        /**
+         * Supervision arrêtée sans administrateur : rien ne pourra être posé, appel ou
+         * non — on rapporte la vraie raison (`lock_supervision_stopped`, via lockOutcome)
+         * sans toucher à l'écran.
+         */
+        NOTHING_POSSIBLE,
     }
 
     /** En dessous de ce temps restant, une relève suivante (~15 s) risque d'arriver trop tard. */
@@ -187,7 +193,8 @@ object CommandPolicy {
      * Un appel par internet (MODE_IN_COMMUNICATION : jeu, messagerie) ne retarde
      * rien, sinon un salon vocal rendrait le verrouillage impossible.
      */
-    fun lockCallDecision(audioMode: Int, remainingMs: Long, serviceRunning: Boolean): LockCall = when {
+    fun lockCallDecision(audioMode: Int, remainingMs: Long, serviceRunning: Boolean, canLock: Boolean): LockCall = when {
+        !serviceRunning && !canLock -> LockCall.NOTHING_POSSIBLE
         audioMode !in PHONE_CALL_MODES -> LockCall.PROCEED
         !serviceRunning -> LockCall.FAIL
         remainingMs < LOCK_CALL_MIN_REMAINING_MS -> LockCall.FAIL

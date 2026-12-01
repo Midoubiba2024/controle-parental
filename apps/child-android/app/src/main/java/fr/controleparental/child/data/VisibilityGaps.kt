@@ -34,15 +34,19 @@ import org.json.JSONObject
  * grande heure connue, comme avant ; seule une heure affichée ANTÉRIEURE à une heure
  * déjà observée prouve un recul et relève le plancher ([setBackFloor]).
  *
- * Tour 3 (T2) — APPELS : un appel daté pendant une coupure non observée sur un
- * démarrage différent peut porter une heure fausse (heure changée pendant l'arrêt,
- * sans mesure possible) et tomber hors de la coupure. Le plancher des appels
- * ([State.callsFloorAt]) est donc relevé au DÉBUT de la coupure (dernier battement
- * visible) dès ce premier constat ; et, si un recul est prouvé, à la date du
- * dernier appel du journal lue à ce moment ([Step.callLogFloorNeeded],
- * [withCallLogFloor]). Sur le MÊME démarrage, l'écart se mesure : heure inchangée
- * → les dates sont fiables et la coupure les exclut ; heure changée → plancher de
- * toute collecte relevé à la fin de la coupure ([unobservedClockChange]).
+ * Tour 3 (T2) — APPELS : un appel daté pendant une coupure NON observée peut porter
+ * une heure fausse (heure changée pendant l'arrêt, puis remise : même sur le même
+ * démarrage, deux changements qui s'annulent ne se mesurent pas) et tomber hors de
+ * la coupure. Au premier constat de TOUT nouveau processus :
+ *  - le plancher des appels ([State.callsFloorAt]) est relevé au DÉBUT de la coupure
+ *    (dernier battement visible) : rien d'antérieur n'est plus relu ;
+ *  - le journal d'appels est consulté ([Step.callLogCheckNeeded]) : un appel daté
+ *    APRÈS maintenant ne peut pas être légitime, le plancher monte à sa date ; si un
+ *    recul est prouvé ([Step.callLogFloorNeeded]), il monte à la date du dernier appel
+ *    quelle qu'elle soit ([withCallLogFloor]).
+ * Prix connu : les appels survenus avant l'arrêt et pas encore envoyés (le relevé
+ * est horaire) ne sont plus jamais remontés. La fonction « journal d'appels » est
+ * désactivée par défaut (Config.featureCallLog).
  */
 object VisibilityGaps {
 
@@ -91,11 +95,17 @@ object VisibilityGaps {
     )
 
     /**
-     * [callLogFloorNeeded] : recul d'horloge prouvé sans mesure possible — l'appelant
-     * relève le plancher des appels à la date du dernier appel du journal
-     * ([withCallLogFloor]).
+     * [callLogCheckNeeded] : premier constat d'un nouveau processus — l'appelant lit la
+     * date du dernier appel du journal et appelle [withCallLogFloor].
+     * [callLogFloorNeeded] : recul d'horloge prouvé sans mesure possible — le plancher
+     * des appels monte à cette date quelle qu'elle soit (`force`).
      */
-    data class Step(val state: State, val persist: Boolean, val callLogFloorNeeded: Boolean = false)
+    data class Step(
+        val state: State,
+        val persist: Boolean,
+        val callLogFloorNeeded: Boolean = false,
+        val callLogCheckNeeded: Boolean = false,
+    )
 
     /**
      * [now] : heure murale ; [nowElapsed] : temps écoulé depuis le démarrage
@@ -106,6 +116,7 @@ object VisibilityGaps {
         var st = s
         var persist = false
         var callLogFloorNeeded = false
+        var callLogCheckNeeded = false
         // Nouveau processus / démarrage : la continuité n'est plus garantie depuis
         // le dernier battement persisté (le service et sa notification ont disparu).
         if (st.processToken != processToken || st.boot != boot) {
@@ -116,6 +127,11 @@ object VisibilityGaps {
             // les heures qu'elle a pu porter, et rien d'antérieur à sa fin n'est plus
             // relu (échec fermé, appels compris).
             if (st.invisibleFrom != 0L) {
+                // T2 — dates de la coupure non observée invérifiables (heure changée puis
+                // remise) : aucun appel antérieur à son début n'est plus relu ; ceux
+                // d'après sont exclus par la coupure, ceux datés du futur par le journal.
+                st = st.copy(callsFloorAt = maxOf(st.callsFloorAt, st.invisibleFrom))
+                callLogCheckNeeded = true
                 if (measurable(st, nowElapsed, boot)) {
                     unobservedClockChange(st, now, nowElapsed)?.let { (lo, hi) ->
                         st = st.copy(
@@ -125,9 +141,6 @@ object VisibilityGaps {
                         )
                     }
                 } else {
-                    // T2 — dates de la coupure invérifiables : aucun appel antérieur à son
-                    // début n'est plus relu (ceux d'après sont exclus par la coupure).
-                    st = st.copy(callsFloorAt = maxOf(st.callsFloorAt, st.invisibleFrom))
                     setBackFloor(st, now)?.let {
                         st = st.copy(purgedThrough = maxOf(st.purgedThrough, it))
                         callLogFloorNeeded = true
@@ -177,7 +190,7 @@ object VisibilityGaps {
         }
         // Référence du prochain processus : écrite avec chaque constat enregistré.
         if (persist) st = st.copy(lastCheckAt = now, lastCheckElapsed = nowElapsed)
-        return Step(st, persist, callLogFloorNeeded)
+        return Step(st, persist, callLogFloorNeeded, callLogCheckNeeded)
     }
 
     /**
@@ -266,12 +279,17 @@ object VisibilityGaps {
     fun callsFloor(enrolledAt: Long, s: State): Long = maxOf(collectionFloor(enrolledAt, s), s.callsFloorAt)
 
     /**
-     * Recul prouvé sans mesure (tour 3, T2) : plancher des appels relevé à la date du
-     * dernier appel du journal lue à ce moment ([maxCallDate] ; null = illisible ou
-     * aucun appel → plancher inchangé, celui du début de la coupure reste).
+     * Tour 3 (T2) — plancher des appels d'après le journal, au premier constat d'un
+     * nouveau processus : relevé à la date du dernier appel ([maxCallDate]) si elle est
+     * postérieure à [now] (au-delà de la tolérance : un appel légitime n'est jamais
+     * daté dans le futur), ou quelle qu'elle soit si [force] (recul prouvé). null =
+     * journal illisible ou vide → plancher inchangé (celui du début de la coupure reste).
      */
-    fun withCallLogFloor(s: State, maxCallDate: Long?): State =
-        if (maxCallDate == null || maxCallDate <= s.callsFloorAt) s else s.copy(callsFloorAt = maxCallDate)
+    fun withCallLogFloor(s: State, maxCallDate: Long?, now: Long, force: Boolean): State {
+        if (maxCallDate == null || maxCallDate <= s.callsFloorAt) return s
+        if (!force && maxCallDate <= now + CLOCK_TOLERANCE_MS) return s
+        return s.copy(callsFloorAt = maxCallDate)
+    }
 
     /**
      * Borne basse de TOUTE collecte : appairage ET fin de la dernière coupure

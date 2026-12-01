@@ -260,10 +260,12 @@ Chaque cas est rapporté au parent.
 
 La surveillance (§1.4) relève les commandes quand le service est arrêté :
 - « Verrouiller » fonctionne si l'administrateur de l'appareil est actif ; sans lui,
-  rien n'est posé (`lock_supervision_stopped`). Pendant un appel téléphonique, il
-  n'est pas différé (le passage suivant serait dans 15 min) : échec `lock_in_call` ;
+  rien n'est posé (`lock_supervision_stopped`, appel en cours ou non, écran intact).
+  Avec administrateur, pendant un appel téléphonique, il n'est pas différé (le
+  passage suivant serait dans 15 min) : échec `lock_in_call` ;
 - une pause est enregistrée et s'affichera à la reprise (le parent le voit) ;
-- un message s'affiche en notification ;
+- un message s'affiche en notification (commande `message` et messages de l'onglet
+  Messages, relevés eux aussi par la tâche de fond) ;
 - « Faire sonner » ne sonne pas (`ring_supervision_stopped`) ;
 - **une position n'est jamais envoyée sans notification de supervision visible**
   (échec « supervision arrêtée »).
@@ -317,7 +319,7 @@ La surveillance (§1.4) relève les commandes quand le service est arrêté :
 | Point | État |
 |---|---|
 | Heure modifiée pendant une coupure observée | **corrigé** : la coupure garde la plus petite et la plus grande heure observées (`VisibilityGaps`) |
-| Heure modifiée pendant une coupure NON observée (app arrêtée de force) | **corrigé** sur un même démarrage : chaque constat garde son heure et son temps écoulé ; un écart de plus de 2 min entre les deux élargit la coupure et relève le plancher de toute collecte. Après un redémarrage, l'écart n'est pas mesurable : le plancher des **appels** est relevé au début de la coupure (dernier battement visible), et un recul prouvé (plus de 2 min sous la plus grande heure déjà observée) le relève à la date du dernier appel du journal (`VisibilityGaps.callsFloorAt`, tour 3) |
+| Heure modifiée pendant une coupure NON observée (app arrêtée de force) | **corrigé** sur un même démarrage : chaque constat garde son heure et son temps écoulé ; un écart de plus de 2 min entre les deux élargit la coupure et relève le plancher de toute collecte. Pour les **appels** (tour 3), à chaque nouveau processus : plancher relevé au début de la coupure (dernier battement visible) — deux changements d'heure qui s'annulent ne se mesurent pas —, et le journal est consulté : un appel daté dans le futur, ou tout appel après un recul prouvé, relève le plancher à sa date (`VisibilityGaps.callsFloorAt`). Prix connu : les appels survenus avant l'arrêt et pas encore envoyés (relevé horaire) ne remontent plus ; la fonction « journal d'appels » est désactivée par défaut |
 | Coupure purgée par un saut d'horloge | **corrigé** : la fin d'une coupure purgée devient le plancher de toute collecte (usage compris) |
 | Fusion et plafond de la liste des coupures | **corrigé** : fusion des chevauchements, 48 coupures au plus (les plus proches sont réunies : on exclut plus, jamais moins) |
 | Quotas désactivés si l'horloge est en retard sur l'appairage | **corrigé** : `CollectionWindows.quotaFloor` / `quotaCountFrom` (comptage local seulement) ; le LOT 13a doit brancher `pump()` sur `quotaCountFrom` (§2.4) |

@@ -174,9 +174,12 @@ object SupervisionWatchdog {
             val previous = FgsPolicy.State.fromWire(store.supervisionStopState)
             recordStopped(app, store, FgsPolicy.stateAfterAttempt(accepted, foregroundAfterWait = false, previous = previous))
         }
-        // Repli : les commandes du parent sont relevées même sans le service.
+        // Repli : les commandes ET les messages du parent (onglet Messages) sont relevés
+        // même sans le service — notification visible, aucune collecte.
         runCatching {
-            CommandExecutor(app, PolicyCache(app), ReinforcedEnforcer(app), LocationCoordinator(app)).processPending()
+            val executor = CommandExecutor(app, PolicyCache(app), ReinforcedEnforcer(app), LocationCoordinator(app))
+            runCatching { executor.processPending() }
+            runCatching { executor.processMessages() }
         }
         return false
     }

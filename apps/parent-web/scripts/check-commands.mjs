@@ -47,11 +47,13 @@ assert.equal(commandView(cmd({ expires_at: "pas une date" }), now).status, "pend
 assert.equal(new Set(COMMAND_RESULT_CODES).size, COMMAND_RESULT_CODES.length, "codes de résultat uniques");
 for (const c of COMMAND_RESULT_CODES) assert.match(c, /^[a-z][a-z0-9_]{0,63}$/, `code conforme au serveur : ${c}`);
 // Nouveaux codes de l'appareil (contrat du tour 1) : connus, donc expliqués en clair.
-for (const c of ["location_needs_app_open", "lock_supervision_stopped", "ring_in_call", "ring_supervision_stopped"]) {
+for (const c of ["location_needs_app_open", "lock_supervision_stopped", "ring_in_call", "ring_supervision_stopped", "lock_in_call"]) {
   assert.ok(COMMAND_RESULT_CODES.includes(c), `code connu : ${c}`);
 }
 assert.deepEqual(commandView(cmd({ status: "failed", result_code: "lock_supervision_stopped" }), now),
   { status: "failed", reason: "lock_supervision_stopped", tone: "warn" }, "verrouillage refusé : rien n'a été posé");
+assert.deepEqual(commandView(cmd({ status: "failed", result_code: "lock_in_call" }), now),
+  { status: "failed", reason: "lock_in_call", tone: "warn" }, "verrouillage pendant un appel : échec expliqué (tour 3)");
 // Compte rendu tardif (S9) : une commande expirée devenue exécutée s'affiche exécutée.
 assert.deepEqual(commandView(cmd({ status: "acked", result_code: "ringing", expires_at: "2026-12-01T09:00:00Z" }), now),
   { status: "acked", reason: "ringing", tone: "ok" }, "compte rendu tardif : exécutée");

@@ -297,11 +297,12 @@ class SupervisionStore(context: Context) {
         )
         if (!step.persist) return
         var st = step.state
-        // T2 — recul d'horloge prouvé sans mesure : aucun appel déjà présent dans le
-        // journal n'est plus relu (lecture seule de la plus grande date, si permise).
-        if (step.callLogFloorNeeded) {
+        // T2 — nouveau processus : un appel daté dans le futur (ou, recul prouvé, tout
+        // appel déjà au journal) n'est plus relu. Lecture seule de la plus grande date,
+        // une fois par processus, si la fonction et la permission sont actives.
+        if (step.callLogCheckNeeded) {
             val maxDate = runCatching { CallLogCollector(appContext).maxCallDate() }.getOrNull()
-            st = VisibilityGaps.withCallLogFloor(st, maxDate)
+            st = VisibilityGaps.withCallLogFloor(st, maxDate, now, force = step.callLogFloorNeeded)
         }
         prefs.edit()
             .putLong(KEY_LAST_VISIBLE_AT, st.lastVisibleAt)

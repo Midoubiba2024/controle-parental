@@ -174,9 +174,17 @@ class CommandExecutor(
             // l'écran d'appel ; la commande reste « reçue » et est rejouée à la relève
             // suivante — mais pas sans fin : en repli, ou à moins de 30 s de la date
             // limite, échec rapporté au parent (CommandPolicy.lockCallDecision, tour 3 T4).
-            "lock_now" -> when (CommandPolicy.lockCallDecision(audioMode(), remainingMs, serviceRunning)) {
+            "lock_now" -> when (
+                CommandPolicy.lockCallDecision(
+                    audioMode(), remainingMs, serviceRunning,
+                    canLock = runCatching { reinforced.canLock() }.getOrDefault(false),
+                )
+            ) {
                 CommandPolicy.LockCall.DEFER -> null
                 CommandPolicy.LockCall.FAIL -> CommandPolicy.Outcome.failed(CommandPolicy.LOCK_IN_CALL)
+                // Rien ne peut être posé (repli sans administrateur) : vraie raison, écran intact.
+                CommandPolicy.LockCall.NOTHING_POSSIBLE ->
+                    CommandPolicy.lockOutcome(screenLocked = false, canShowPauseScreen = canShowPause, serviceRunning = false)
                 CommandPolicy.LockCall.PROCEED -> Unenrollment.ifStillEnrolled(deviceId) {
                     // Supervision arrêtée sans administrateur : RIEN n'est posé (S11).
                     val outcome = CommandPolicy.lockOutcome(lockScreen(), canShowPause, serviceRunning)

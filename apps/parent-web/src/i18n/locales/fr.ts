@@ -456,7 +456,7 @@ const fr = {
           lock_supervision_stopped: "Écran non verrouillé : la supervision est arrêtée sur le téléphone et l’administrateur de l’appareil (« Verrouillage de l’écran à distance ») n’est pas activé ; rien n’a été posé.",
           ring_in_call: "Le téléphone n’a pas sonné : un appel est en cours.",
           ring_supervision_stopped: "Le téléphone n’a pas sonné : la supervision est arrêtée sur le téléphone (l’enfant doit rouvrir l’application).",
-          lock_in_call: "Écran non verrouillé : un appel téléphonique était en cours (le 112 peut-être) et a duré jusqu’à la date limite de la commande. Réessayez après l’appel.",
+          lock_in_call: "Écran non verrouillé : un appel téléphonique était en cours (peut-être le 112) et le téléphone n’a pas pu attendre sa fin — date limite de la commande trop proche, ou supervision arrêtée. Réessayez après l’appel.",
         },
       },
 
