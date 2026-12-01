@@ -2,6 +2,9 @@ package fr.controleparental.child.enforce
 
 import fr.controleparental.child.enforce.ForegroundTracker.Event
 import fr.controleparental.child.enforce.ForegroundTracker.Type
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -17,6 +20,7 @@ class ForegroundTrackerTest {
 
     private val SEC = 1_000L
     private val MIN = 60_000L
+    private val HOUR = 60 * MIN
     private val T0 = 1_000_000_000L
     private val GAME = "com.exemple.jeu"
     private val HOME = "com.exemple.accueil"
@@ -206,11 +210,120 @@ class ForegroundTrackerTest {
         assertEquals(35 * MIN, t.usageSnapshot(T0 + 55 * MIN)[GAME])
     }
 
-    @Test fun shutdownClosesEverything() {
+    @Test fun longPressOnThePowerButtonChangesNothing() {
+        // K12 : DEVICE_SHUTDOWN est aussi émis après ~3,5 s d'appui sur le bouton
+        // marche, sans que le téléphone s'éteigne : l'écran de pause ne doit pas tomber.
         val t = tracker()
-        t.apply(listOf(resumed(GAME, T0), Event(Type.SHUTDOWN, "android", null, T0 + MIN)))
-        assertNull(t.foregroundPackage(T0 + 5 * MIN))
-        assertEquals(MIN, t.usageSnapshot(T0 + 5 * MIN)[GAME])
+        t.apply(listOf(resumed(GAME, T0), Event(Type.SHUTDOWN, "android", null, T0 + 5 * MIN)))
+        assertEquals(GAME, t.foregroundPackage(T0 + 30 * MIN))
+        assertEquals(30 * MIN, t.usageSnapshot(T0 + 30 * MIN)[GAME])
+    }
+
+    @Test fun restartClosesEverythingAtTheLastSignOfLife() {
+        // Ancien « shutdownClosesEverything » : c'est le STARTUP qui vide l'état, et le
+        // temps s'arrête au dernier signe de vie (le SHUTDOWN), pas au redémarrage.
+        val t = tracker()
+        t.apply(listOf(
+            resumed(GAME, T0 + 10 * HOUR),
+            Event(Type.SHUTDOWN, "android", null, T0 + 10 * HOUR + 5 * MIN),
+            Event(Type.STARTUP, "android", null, T0 + 18 * HOUR),
+        ))
+        assertNull(t.foregroundPackage(T0 + 18 * HOUR + MIN))
+        assertEquals(5 * MIN, t.usageSnapshot(T0 + 20 * HOUR)[GAME])
+        assertFalse(t.isBlockShown)
+    }
+
+    @Test fun startupResetsScreenAndPauseScreenState() {
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0)))
+        t.setBlockShown(true, T0 + MIN)
+        t.setScreenOn(false, T0 + 2 * MIN)
+        t.apply(listOf(Event(Type.STARTUP, "android", null, T0 + HOUR), resumed(HOME, T0 + HOUR + MIN)))
+        assertFalse(t.isBlockShown)
+        // Écran rallumé et pause retirée : le temps de l'accueil compte aussitôt.
+        assertEquals(HOME, t.foregroundPackage(T0 + HOUR + 2 * MIN))
+        assertEquals(MIN, t.usageSnapshot(T0 + HOUR + 2 * MIN)[HOME])
+        assertEquals(MIN, t.usageSnapshot(T0 + HOUR + 2 * MIN)[GAME])
+    }
+
+    /** Android 9 : téléphone éteint depuis le jeu, ni PAUSED ni DEVICE_SHUTDOWN/STARTUP. */
+    private val nightWithoutSystemEvents = listOf(
+        resumed(GAME, T0 + 22 * HOUR, "A"),
+        resumed(GAME, T0 + 22 * HOUR + 20 * MIN, "B"),   // dernier signe de vie avant l'arrêt
+        resumed(HOME, T0 + 31 * HOUR + MIN),             // accueil après le redémarrage (07:01)
+    )
+    private val bootAt = T0 + 31 * HOUR                  // 07:00 le lendemain
+
+    @Test fun syntheticStartupStopsTheNightBeingCounted() {
+        val without = tracker().apply { apply(nightWithoutSystemEvents) }
+        assertEquals("avant : toute la nuit comptée", 9 * HOUR + MIN, without.usageSnapshot(bootAt + 2 * MIN)[GAME])
+
+        val window = T0
+        val boot = ForegroundTracker.syntheticStartup(bootAt, window)!!
+        val t = tracker().apply { apply(nightWithoutSystemEvents + boot, window) }
+        assertEquals(20 * MIN, t.usageSnapshot(bootAt + 2 * MIN)[GAME])
+        assertEquals(HOME, t.foregroundPackage(bootAt + 2 * MIN))
+
+        // Le lendemain (compté depuis minuit) : rien de la veille au soir.
+        val midnight = T0 + 24 * HOUR
+        val nextDay = tracker(countFrom = midnight).apply { apply(nightWithoutSystemEvents + boot, window) }
+        assertNull(nextDay.usageSnapshot(bootAt + 2 * MIN)[GAME])
+    }
+
+    @Test fun syntheticAndRealStartupDoNotCountTwice() {
+        val window = T0
+        val synthetic = ForegroundTracker.syntheticStartup(bootAt, window)!!
+        // Android 10+ : SHUTDOWN ajouté par le système au dernier événement connu,
+        // STARTUP réel au déverrouillage, après le démarrage du noyau.
+        val real = listOf(
+            Event(Type.SHUTDOWN, "android", null, T0 + 22 * HOUR + 20 * MIN),
+            Event(Type.STARTUP, "android", null, bootAt + 40 * SEC),
+        )
+        val now = bootAt + 2 * MIN
+        val realOnly = tracker().apply { apply(nightWithoutSystemEvents + real, window) }
+        val both = tracker().apply { apply(listOf(synthetic) + nightWithoutSystemEvents + real, window) }
+        val syntheticOnly = tracker().apply { apply(nightWithoutSystemEvents + synthetic, window) }
+        assertEquals(20 * MIN, realOnly.usageSnapshot(now)[GAME])
+        assertEquals(realOnly.usageSnapshot(now), both.usageSnapshot(now))
+        assertEquals(syntheticOnly.usageSnapshot(now), both.usageSnapshot(now))
+        assertEquals(HOME, both.foregroundPackage(now))
+    }
+
+    @Test fun noSyntheticStartupWhenBootPrecedesTheWindow() {
+        assertNull(ForegroundTracker.syntheticStartup(bootAtMs = T0, windowStartMs = T0))
+        assertNull(ForegroundTracker.syntheticStartup(bootAtMs = T0 - HOUR, windowStartMs = T0))
+        val e = ForegroundTracker.syntheticStartup(bootAtMs = T0 + 1, windowStartMs = T0)!!
+        assertEquals(Type.STARTUP, e.type)
+        assertEquals(T0 + 1, e.ts)
+    }
+
+    @Test fun timeZoneRoundTripLosesNoUsageWhenTheTrackerIsRebuilt() {
+        // K5 : le fuseau passe de Paris aux Samoa américaines (UTC−11 : on y est la
+        // veille), puis revient. Le « jour apparent » change deux fois.
+        val paris = ZoneId.of("Europe/Paris")
+        val samoa = ZoneId.of("Pacific/Pago_Pago")
+        fun dayStart(now: Long, z: ZoneId) =
+            Instant.ofEpochMilli(now).atZone(z).toLocalDate().atStartOfDay(z).toInstant().toEpochMilli()
+        val at8 = ZonedDateTime.of(2026, 12, 1, 8, 0, 0, 0, paris).toInstant().toEpochMilli()
+        val enrolledAt = at8 - 30 * 24 * HOUR
+        val events = listOf(resumed(GAME, at8), paused(GAME, at8 + 40 * MIN), resumed(HOME, at8 + 40 * MIN))
+        val now = at8 + 2 * HOUR
+        val window = now - 24 * HOUR
+        fun rebuilt(z: ZoneId) = ForegroundTracker().apply {
+            reset(UsageClock.countFrom(dayStart(now, z), now, enrolledAt)); apply(events, window)
+        }
+        val before = rebuilt(paris)
+        assertEquals(40 * MIN, before.usageSnapshot(now)[GAME])
+
+        // Ce que faisait le code au changement de jour apparent : rollover → usage effacé.
+        val rolled = rebuilt(paris)
+        rolled.rollover(UsageClock.countFrom(dayStart(now, samoa), now, enrolledAt))
+        rolled.rollover(UsageClock.countFrom(dayStart(now, paris), now, enrolledAt))
+        assertNull("40 min de jeu perdues", rolled.usageSnapshot(now)[GAME])
+
+        // Reconstruction à chaque changement : rien n'est perdu, ni aux Samoa ni au retour.
+        assertEquals(40 * MIN, rebuilt(samoa).usageSnapshot(now)[GAME])
+        assertEquals(before.usageSnapshot(now), rebuilt(paris).usageSnapshot(now))
     }
 
     @Test fun androidEventCodesAreMapped() {
@@ -219,7 +332,7 @@ class ForegroundTrackerTest {
         assertEquals(Type.SCREEN_ON, ForegroundTracker.typeOf(15))
         assertEquals(Type.SCREEN_OFF, ForegroundTracker.typeOf(16))
         assertEquals(Type.SHUTDOWN, ForegroundTracker.typeOf(26))
-        assertEquals(Type.SHUTDOWN, ForegroundTracker.typeOf(27))
+        assertEquals(Type.STARTUP, ForegroundTracker.typeOf(27))
         assertNull(ForegroundTracker.typeOf(23))   // ACTIVITY_STOPPED : ignoré
         assertNull(ForegroundTracker.typeOf(7))    // USER_INTERACTION : ignoré
     }

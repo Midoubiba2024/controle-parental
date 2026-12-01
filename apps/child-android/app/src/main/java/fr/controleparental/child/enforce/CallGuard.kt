@@ -1,5 +1,7 @@
 package fr.controleparental.child.enforce
 
+import java.util.concurrent.atomic.AtomicLong
+
 /**
  * LOT 13a — Garde « jamais d'écran de pause pendant un appel » (pur, testable).
  *
@@ -39,16 +41,35 @@ object CallGuard {
  * pause ne revient pas sur l'appli qui était recouverte, le temps que le composeur
  * passe devant. Il revient aussitôt si l'enfant RETOURNE dans l'appli bloquée
  * (nouveau passage au premier plan postérieur à l'appui).
+ *
+ * Sans verrou (le bouton d'urgence ne doit JAMAIS attendre la boucle) : état
+ * atomique, et un compteur de [generation] incrémenté à chaque appui. La boucle
+ * lit la génération AVANT d'évaluer ; si elle a changé entre-temps, la décision
+ * calculée avant l'appui est jetée (sinon l'écran de pause repasserait par-dessus
+ * le composeur).
  */
 class DismissHold {
-    private var startedAt = 0L
-    private var until = 0L
+    private val startedAt = AtomicLong(0L)
+    private val gen = AtomicLong(0L)
 
-    fun start(now: Long) { startedAt = now; until = now + HOLD_MS }
+    val generation: Long get() = gen.get()
+
+    fun start(now: Long) {
+        startedAt.set(now)
+        gen.incrementAndGet()
+    }
+
+    /** L'appui n'a pas eu d'effet (composeur introuvable) : la règle normale reprend. */
+    fun cancel() {
+        startedAt.set(0L)
+        gen.incrementAndGet()
+    }
 
     /** [foregroundSince] : instant où l'appli actuellement devant y est passée. */
-    fun active(now: Long, foregroundSince: Long): Boolean =
-        now in startedAt until until && foregroundSince <= startedAt
+    fun active(now: Long, foregroundSince: Long): Boolean {
+        val s = startedAt.get()
+        return s != 0L && now in s until s + HOLD_MS && foregroundSince <= s
+    }
 
     companion object {
         const val HOLD_MS = 10_000L

@@ -18,8 +18,9 @@ import java.util.TimeZone
  * (durée de premier plan, nombre de lancements, dernier usage) — jamais le
  * détail horodaté des sessions, ni aucun contenu.
  *
- * Le temps passé sur l'écran d'accueil (lanceur) et l'interface système n'est pas
- * du temps d'écran : il est exclu (SystemExemptions.notScreenTime).
+ * Le temps passé sur l'écran d'accueil SYSTÈME et l'interface système n'est pas
+ * du temps d'écran : il est exclu (SystemExemptions.notScreenTime). Un accueil
+ * tiers (choisi par l'enfant) reste compté et visible du parent.
  *
  * La permission PACKAGE_USAGE_STATS est SPÉCIALE : elle n'est pas accordée au
  * runtime mais dans Réglages → « Accès aux données d'usage ».
@@ -72,8 +73,8 @@ class UsageStatsCollector(private val context: Context) {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val pm = context.packageManager
         val rows = mutableListOf<UsageRow>()
-        // LOT 13a : l'écran d'accueil et l'interface système ne sont pas du temps
-        // d'écran (ni remontés au parent, ni comptés dans les limites).
+        // LOT 13a : l'écran d'accueil système et l'interface système ne sont pas du
+        // temps d'écran (ni remontés au parent, ni comptés dans les limites).
         val notScreenTime = SystemPackages(context).notScreenTime()
 
         for (offset in 0 until daysBack) {
@@ -105,7 +106,7 @@ class UsageStatsCollector(private val context: Context) {
 
             for ((pkg, a) in agg) {
                 if (a.foregroundMs <= 0 && a.launches == 0) continue
-                if (pkg in notScreenTime) continue // notre app, l'accueil, l'interface système
+                if (pkg in notScreenTime) continue // notre app, l'accueil SYSTÈME, l'interface système
                 val meta = AppMeta.resolve(pm, pkg)
                 rows += UsageRow(
                     day = dayLabel,

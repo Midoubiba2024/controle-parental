@@ -14,24 +14,31 @@ import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.service.Unenrollment
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
 /**
  * LOT 2 / 13a — Orchestration de l'application des règles côté appareil (couche
  * Android). Toute la logique est déléguée à des objets PURS testés en JVM :
  * [ForegroundTracker] (appli au premier plan + temps du jour), [QuotaUsage] (ce qui
- * compte dans les limites), [SystemExemptions], [CallGuard], [PolicyEngine],
- * [PauseScreenModel], [RequestLedger], [GraceState].
+ * compte dans les limites), [SystemExemptions], [CallGuard], [DismissHold],
+ * [PolicyEngine], [PauseScreenModel], [RequestLedger], [GraceState], [UsageClock].
  *
- * À chaque passage (~1 s, écran allumé) :
- *   1. lecture INCRÉMENTALE des événements d'usage depuis la lecture précédente
- *      (fenêtre large de 24 h au démarrage du service) → l'état « quelle appli est
- *      devant » est conservé entre deux passages, et le temps de la session en
- *      cours compte tout de suite dans les limites ;
+ * À chaque passage (~1 s, écran allumé, SANS réseau : le réseau tourne à part) :
+ *   1. lecture INCRÉMENTALE des événements d'usage depuis la lecture précédente ;
+ *      RECONSTRUCTION complète (rejeu des événements depuis minuit) au démarrage
+ *      et à tout changement d'heure ou de fuseau : le temps du jour n'est jamais
+ *      remis à zéro sans être recalculé ; à un vrai minuit, simple passage de
+ *      jour (l'écran éteint observé en direct est conservé) ;
  *   2. rien n'est recouvert si l'écran est éteint ou verrouillé, pendant un appel
- *      téléphonique, sur un composant exempté, ni juste après un appui sur
+ *      téléphonique, sur un composant d'urgence, ni juste après un appui sur
  *      « Appel d'urgence » ;
  *   3. décision du moteur, puis contenu de l'écran de pause et avertissement.
+ *
+ * Fils : la boucle évalue sur un fil de calcul sous [lock] ; les boutons de
+ * l'écran de pause (fil principal) ne prennent JAMAIS ce verrou (règle n° 3 : le
+ * bouton d'urgence n'attend rien). Ils incrémentent [generation] : une décision
+ * calculée avant l'appui est jetée par la boucle.
  *
  * Règle n° 3 (112 jamais gêné) : en cas de doute, on ne recouvre pas.
  */
@@ -55,27 +62,38 @@ class EnforcementManager(private val context: Context) {
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val pm = context.packageManager
 
-    /** Verrou unique : la boucle (fil de calcul) et les boutons (fil principal) se croisent. */
+    /** Verrou de l'état de suivi : pris par la boucle, JAMAIS par le fil principal. */
     private val lock = Any()
 
     @Volatile private var rules: RuleSet = RuleSet.EMPTY
     @Volatile private var lastSyncAt = 0L          // SystemClock.elapsedRealtime()
     @Volatile private var pauseScreenShown = false
 
+    // --- Sans verrou (boutons de l'écran de pause) ----------------------------
+    private val dismissHold = DismissHold()
+    private val uiGen = AtomicLong(0L)
+    private val inFlight = InFlightRequests()
+    private val graceLock = Any()
+
+    // --- Sous [lock] ------------------------------------------------------------
     private val tracker = ForegroundTracker()
+    private val clockWatch = ClockWatch()
     private var bootstrapped = false
     private var lastQueryEnd = 0L
     private var dayStart = 0L
+    private var lastHeartbeatPersist = 0L
     private val blocked = BlockedIntervals.parse(cache.blockedIntervals)
-    private val dismissHold = DismissHold()
     private var ledger = RequestLedger.parse(cache.requestLedger)
     private val warned = HashMap<String, UpcomingWarning>()
 
-    // Métadonnées d'applis (catégorie, nom, « peut être une nouvelle appli ») :
-    // gardées jusqu'à la prochaine synchro des règles.
+    // Métadonnées d'applis (catégorie, nom, « peut être une nouvelle appli ») et
+    // base des applis connues : gardées en mémoire jusqu'à la prochaine synchro
+    // des règles (pas de lecture chiffrée à chaque seconde).
     private val categories = HashMap<String, String?>()
     private val labels = HashMap<String, String?>()
     private val newAppCandidates = HashMap<String, Boolean>()
+    private var approvedSnapshot: Set<String>? = null
+    private var approvedLoaded = false
 
     fun setRules(r: RuleSet) {
         rules = r
@@ -91,13 +109,17 @@ class EnforcementManager(private val context: Context) {
 
     private fun onRulesRefreshed() {
         lastSyncAt = SystemClock.elapsedRealtime()
-        synchronized(lock) { categories.clear(); labels.clear(); newAppCandidates.clear() }
+        synchronized(lock) {
+            categories.clear(); labels.clear(); newAppCandidates.clear()
+            approvedLoaded = false
+        }
     }
 
     /**
-     * Faut-il resynchroniser les règles sans attendre le cycle normal (~5 min) ?
-     * Toutes les 15 s tant que l'écran de pause est affiché (l'enfant attend une
-     * réponse : bonus, déblocage, fin de pause), toutes les minutes écran allumé.
+     * Faut-il une synchro LÉGÈRE des règles (sans inventaire) avant le cycle
+     * normal (~5 min) ? Toutes les 15 s tant que l'écran de pause est affiché
+     * (l'enfant attend une réponse : bonus, déblocage), toutes les minutes écran
+     * allumé.
      */
     fun syncDue(): Boolean {
         val age = SystemClock.elapsedRealtime() - lastSyncAt
@@ -107,6 +129,13 @@ class EnforcementManager(private val context: Context) {
             else -> false
         }
     }
+
+    /**
+     * Génération des actions de l'enfant : la boucle la lit AVANT d'évaluer et
+     * n'affiche rien si elle a changé pendant l'évaluation (appui sur « Appel
+     * d'urgence », « Accueil » ou « Encore X minutes »).
+     */
+    fun generation(): Long = uiGen.get()
 
     /** Décision pour l'app actuellement au premier plan (null = rien à recouvrir). */
     fun evaluateForeground(now: Long = System.currentTimeMillis()): Evaluation? = synchronized(lock) {
@@ -128,8 +157,7 @@ class EnforcementManager(private val context: Context) {
         // Bonus de la veille encore en cache (hors ligne à minuit) : ignorés.
         val rules = this.rules.forDay(dayStart)
         val exemptions = systemPackages.exemptions()
-        val zone = ZoneId.systemDefault()
-        val local = Instant.ofEpochMilli(now).atZone(zone)
+        val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
         val today = local.toLocalDate().toString()
         val clock = PolicyEngine.Clock(local.dayOfWeek.value % 7, local.hour * 60 + local.minute)
         val category = categoryOf(pkg)
@@ -149,7 +177,7 @@ class EnforcementManager(private val context: Context) {
             emergencyAllow = exemptions.emergency,
             approvedPackages = approvedBaselineFor(pkg),
             essentialSystem = exemptions.essential,
-            grace = GraceState.parse(cache.graceState).input(now, today),
+            grace = GraceState.parse(cache.graceState).input(now, today, pkg),
         )
 
         warned.entries.removeAll { (key, w) -> key == w.key(pkg) && w.rearmed(pkg, decision) }
@@ -158,65 +186,103 @@ class EnforcementManager(private val context: Context) {
     }
 
     /**
-     * L'écran de pause vient d'être affiché / retiré (appelé par le contrôleur) :
-     * le temps passé DEVANT l'écran de pause ne compte pas dans les limites.
+     * L'écran de pause vient d'être affiché / retiré. Appelé par la BOUCLE (fil de
+     * calcul), jamais par le fil principal. Le temps passé devant l'écran de pause
+     * ne compte pas dans les limites ; un « signe de vie » est enregistré toutes
+     * les 30 s pour qu'une mort du processus ne retire pas des heures d'usage.
      */
     fun onPauseScreenShown(shown: Boolean, now: Long = System.currentTimeMillis()) {
         synchronized(lock) {
-            if (shown == pauseScreenShown) return
+            if (shown == pauseScreenShown) {
+                if (shown && now - lastHeartbeatPersist >= HEARTBEAT_MS) {
+                    blocked.heartbeat(now)
+                    persistBlocked(now)
+                }
+                return
+            }
             pauseScreenShown = shown
             tracker.setBlockShown(shown, now)
-            if (shown) blocked.shown(now) else blocked.hidden(now)
-            if (store.isEnrolled) cache.blockedIntervals = blocked.serialize()
+            if (shown) { blocked.shown(now); blocked.heartbeat(now) } else blocked.hidden(now)
+            persistBlocked(now)
         }
     }
 
-    /** Appui sur « Appel d'urgence » ou « Retour à l'accueil » : retrait immédiat. */
-    fun onDismissRequested(now: Long = System.currentTimeMillis()) {
-        synchronized(lock) { dismissHold.start(now) }
+    private fun persistBlocked(now: Long) {
+        lastHeartbeatPersist = now
+        if (store.isEnrolled) cache.blockedIntervals = blocked.serialize()
     }
 
+    /** Appui sur « Appel d'urgence » ou « Retour à l'accueil » : retrait immédiat, sans verrou. */
+    fun onDismissRequested(now: Long = System.currentTimeMillis()) {
+        dismissHold.start(now)
+        uiGen.incrementAndGet()
+    }
+
+    /** Le composeur ou l'accueil n'a pas pu s'ouvrir : la règle normale reprend aussitôt. */
+    fun cancelDismiss() {
+        dismissHold.cancel()
+        uiGen.incrementAndGet()
+    }
+
+    /** Lanceur SYSTÈME pour le bouton « Retour à l'accueil » (null = laisser Android choisir). */
+    fun homeForButton(): String? = systemPackages.homeForButton()
+
+    /** L'appareil peut-il appeler ? (libellé honnête du bouton d'urgence) */
+    fun canPlaceCalls(): Boolean = systemPackages.canPlaceCalls()
+
     /**
-     * L'enfant prend sa prolongation « encore X minutes ». Renvoie la durée
-     * accordée, ou null si aucune n'est disponible (déjà prise, désactivée).
+     * L'enfant prend sa prolongation « encore X minutes » pour l'appli et le
+     * motif de [model]. Renvoie la durée accordée, ou null si aucune n'est
+     * disponible (déjà prise, désactivée). Sans le verrou de la boucle ; un
+     * double appui ne compte qu'une fois.
      */
-    fun useGrace(now: Long = System.currentTimeMillis()): Int? = synchronized(lock) {
+    fun useGrace(model: PauseScreenModel, now: Long = System.currentTimeMillis()): Int? = synchronized(graceLock) {
         if (!store.isEnrolled) return null
+        val minutes = model.graceMinutes ?: return null
         val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString()
         val state = GraceState.parse(cache.graceState)
-        val minutes = PolicyEngine.graceOffered(rules.policy, state.input(now, today)) ?: return null
-        cache.graceState = state.use(now, today, minutes).serialize()
+        val input = state.input(now, today, model.pkg)
+        if (input.active) return null                     // déjà en cours (double appui)
+        if (PolicyEngine.graceOffered(rules.policy, input) == null) return null
+        cache.graceState = state.use(now, today, minutes, model.pkg, model.reason).serialize()
+        uiGen.incrementAndGet()
         minutes
     }
 
     /**
      * Envoie la demande proposée par l'écran de pause [model]. true = envoyée (ou
-     * déjà en cours). Le statut est ensuite relu par [pollRequests].
+     * déjà en cours). Le statut est ensuite relu par [pollRequests]. Un double
+     * appui n'envoie qu'une demande ([InFlightRequests]).
      */
     suspend fun sendRequest(client: PolicyClient, model: PauseScreenModel): Boolean {
         val action = model.request ?: return false
         val deviceId = SupervisionStore.current.value?.deviceId ?: return false
-        val already = synchronized(lock) { ledger.state(action, model.pkg, System.currentTimeMillis()) }
-        if (already != RequestState.NONE) return true
-        val payload = JSONObject()
-        when (action) {
-            RequestAction.EXTRA_TIME_APP ->
-                payload.put("minutes", RequestAction.EXTRA_MINUTES).put("scope", "app").put("package_name", model.pkg)
-            RequestAction.EXTRA_TIME_GLOBAL ->
-                payload.put("minutes", RequestAction.EXTRA_MINUTES).put("scope", "global")
-            RequestAction.APPROVE_NEW_APP ->
-                payload.put("package_name", model.pkg).put("reason", RequestAction.REASON_NEW_APP)
-            RequestAction.UNBLOCK_APP ->
-                payload.put("package_name", model.pkg).put("reason", RequestAction.REASON_BLOCKED)
-        }
-        val id = client.createRequest(action.kind, payload, null) ?: return false
-        Unenrollment.ifStillEnrolled(deviceId) {
-            synchronized(lock) {
-                ledger.add(id, action, model.pkg, System.currentTimeMillis())
-                cache.requestLedger = ledger.serialize()
+        if (!inFlight.tryAcquire(action, model.pkg)) return true
+        try {
+            val already = synchronized(lock) { ledger.state(action, model.pkg, System.currentTimeMillis()) }
+            if (already != RequestState.NONE) return true
+            val payload = JSONObject()
+            when (action) {
+                RequestAction.EXTRA_TIME_APP ->
+                    payload.put("minutes", RequestAction.EXTRA_MINUTES).put("scope", "app").put("package_name", model.pkg)
+                RequestAction.EXTRA_TIME_GLOBAL ->
+                    payload.put("minutes", RequestAction.EXTRA_MINUTES).put("scope", "global")
+                RequestAction.APPROVE_NEW_APP ->
+                    payload.put("package_name", model.pkg).put("reason", RequestAction.REASON_NEW_APP)
+                RequestAction.UNBLOCK_APP ->
+                    payload.put("package_name", model.pkg).put("reason", RequestAction.REASON_BLOCKED)
             }
+            val id = client.createRequest(action.kind, payload, null) ?: return false
+            Unenrollment.ifStillEnrolled(deviceId) {
+                synchronized(lock) {
+                    ledger.add(id, action, model.pkg, System.currentTimeMillis())
+                    cache.requestLedger = ledger.serialize()
+                }
+            }
+            return true
+        } finally {
+            inFlight.release(action, model.pkg)
         }
-        return true
     }
 
     /**
@@ -244,8 +310,9 @@ class EnforcementManager(private val context: Context) {
 
     /**
      * Mode Renforcé : suspend les apps en blocage STATIQUE (règle d'app `block`
-     * ou catégorie `block`), hors exemptions. Les blocages dynamiques (horaires,
-     * quotas) restent gérés par l'overlay. Appeler après chaque synchro de règles.
+     * ou catégorie `block`), hors composants d'urgence. Un accueil tiers (niveau
+     * « essentiel ») y reste soumis. Les blocages dynamiques (horaires, quotas)
+     * restent gérés par l'écran de pause. Appeler après chaque synchro complète.
      */
     fun applyStaticSuspensions(reinforced: ReinforcedEnforcer, installed: Set<String>) {
         if (!reinforced.isDeviceOwner()) return
@@ -257,7 +324,7 @@ class EnforcementManager(private val context: Context) {
             val appRule = PolicyEngine.appRuleFor(rules, p)
             if (appRule?.action == "always_allow" || appRule?.action == "allow") { toUnblock += p; continue }
             val catRule = PolicyEngine.categoryRuleFor(rules, AppMeta.resolve(pm, p)?.second)
-            val blocked = appRule?.action == "block" || (catRule?.action == "block" && p !in exemptions.essential)
+            val blocked = appRule?.action == "block" || catRule?.action == "block"
             if (blocked) toBlock += p else toUnblock += p
         }
         reinforced.applySuspensions(toBlock, toUnblock)
@@ -265,36 +332,68 @@ class EnforcementManager(private val context: Context) {
 
     // --- Internes -----------------------------------------------------------
 
-    /** Lecture des événements depuis le dernier passage (ou amorçage large). */
+    /**
+     * Lecture des événements depuis le dernier passage ; RECONSTRUCTION complète au
+     * démarrage, à tout changement d'heure ou de fuseau, ou si l'horloge recule ;
+     * simple passage de jour à un vrai minuit ([UsageClock.refresh]).
+     */
     private fun pump(now: Long) {
-        val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
-            .toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        // Quotas : seul l'usage depuis l'appairage compte (LOT 12b).
-        val enrolledAt = store.enrolledAt
-        val countFrom = maxOf(today, enrolledAt)
-        if (!bootstrapped || now < lastQueryEnd) {
-            // Démarrage du service (ou horloge reculée) : fenêtre large, jamais
-            // antérieure à l'appairage. Le temps n'est compté que depuis [countFrom].
-            val from = maxOf(enrolledAt, now - BOOTSTRAP_WINDOW_MS)
-            blocked.dropBefore(countFrom)
-            tracker.reset(countFrom)
-            tracker.apply(read(from, now) + blocked.toEvents(now), from)
-            blocked.hidden(now)
-            pauseScreenShown = false
-            dayStart = today
-            bootstrapped = true
-        } else {
-            if (today != dayStart) {
-                // Minuit : compteurs à zéro, l'appli devant reste devant.
+        val zone = ZoneId.systemDefault()
+        val elapsed = SystemClock.elapsedRealtime()
+        val clockChanged = clockWatch.changed(now, elapsed, zone.id)
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        when (UsageClock.refresh(bootstrapped, clockChanged, now, lastQueryEnd, today, dayStart)) {
+            UsageClock.Refresh.REBUILD -> rebuild(now, today, elapsed)
+            UsageClock.Refresh.ROLLOVER -> {
+                // Vrai minuit : compteurs à zéro, état observé en direct conservé,
+                // puis lecture des événements depuis la dernière lecture.
+                val countFrom = UsageClock.countFrom(today, now, store.enrolledAt)
                 tracker.rollover(countFrom)
                 blocked.dropBefore(countFrom)
                 warned.clear()
                 dayStart = today
+                val from = lastQueryEnd - READ_OVERLAP_MS
+                tracker.apply(read(from, now), from)
             }
-            val from = lastQueryEnd - READ_OVERLAP_MS
-            tracker.apply(read(from, now), from)
+            UsageClock.Refresh.INCREMENTAL -> {
+                val from = lastQueryEnd - READ_OVERLAP_MS
+                tracker.apply(read(from, now), from)
+            }
         }
         lastQueryEnd = now
+    }
+
+    /**
+     * Reconstruit l'état et le temps du jour en REJOUANT les événements (jamais de
+     * remise à zéro sans rejeu) : appairage borné par [UsageClock] (heure reculée
+     * avant l'appairage : on compte depuis minuit), périodes passées devant l'écran
+     * de pause, redémarrage du téléphone (STARTUP synthétique : avant Android 10
+     * le système ne le signale pas).
+     */
+    private fun rebuild(now: Long, today: Long, elapsed: Long) {
+        val enrolledAt = store.enrolledAt
+        val countFrom = UsageClock.countFrom(today, now, enrolledAt)
+        val from = maxOf(UsageClock.floor(now, enrolledAt), now - BOOTSTRAP_WINDOW_MS)
+        if (!bootstrapped && !pauseScreenShown) {
+            // Démarrage du processus : une période d'affichage restée ouverte (processus
+            // tué) est close à son dernier signe de vie, pas maintenant.
+            blocked.closeAtLastSignOfLife()
+        } else if (pauseScreenShown) {
+            blocked.heartbeat(now)
+        }
+        blocked.dropBefore(countFrom)
+        val events = ArrayList<ForegroundTracker.Event>()
+        events += read(from, now)
+        events += blocked.toEvents(now)
+        ForegroundTracker.syntheticStartup(now - elapsed, from)?.let { events += it }
+        tracker.reset(countFrom)
+        tracker.apply(events, from)
+        // Écran de pause affiché en ce moment : la période reste ouverte.
+        if (pauseScreenShown) tracker.setBlockShown(true, now)
+        if (today != dayStart) warned.clear()
+        dayStart = today
+        bootstrapped = true
+        persistBlocked(now)
     }
 
     private fun read(from: Long, to: Long): List<ForegroundTracker.Event> {
@@ -348,16 +447,21 @@ class EnforcementManager(private val context: Context) {
 
     /** Base de validation pour [pkg] (null = la validation ne le concerne pas). */
     private fun approvedBaselineFor(pkg: String): Set<String>? {
-        if (!cache.hasBaseline) return null   // (le moteur vérifie lui-même block_new_apps)
+        if (!approvedLoaded) {
+            approvedSnapshot = if (cache.hasBaseline) cache.approvedPackages else null
+            approvedLoaded = true
+        }
+        val approved = approvedSnapshot ?: return null   // (le moteur vérifie lui-même block_new_apps)
         val candidate = newAppCandidates.getOrPut(pkg) {
             ApprovedApps.baselineFor(emptySet(), systemPackages.isLaunchable(pkg), systemPackages.isSystemApp(pkg)) != null
         }
-        return if (candidate) cache.approvedPackages else null
+        return if (candidate) approved else null
     }
 
     private companion object {
         const val BOOTSTRAP_WINDOW_MS = 24 * 3_600_000L
         const val READ_OVERLAP_MS = 2_000L
+        const val HEARTBEAT_MS = 30_000L
         const val SYNC_WHILE_PAUSED_MS = 15_000L
         const val SYNC_WHILE_ACTIVE_MS = 60_000L
     }

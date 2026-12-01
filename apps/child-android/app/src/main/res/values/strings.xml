@@ -40,6 +40,10 @@
     <string name="block_go_home">Retour à l\'accueil</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="block_emergency_call">Appel d\'urgence (%1$s)</string>
+    <!-- Appareil sans téléphonie (tablette) : le bouton d'urgence donne une consigne au lieu d'une fausse promesse. -->
+    <string name="block_emergency_help">Urgence (%1$s) : que faire ?</string>
+    <string name="block_emergency_unavailable">Cet appareil ne peut pas appeler. Va voir un adulte, ou utilise un téléphone pour appeler le %1$s.</string>
+    <string name="block_home_failed">L\'écran d\'accueil ne s\'ouvre pas. Utilise le bouton Accueil du téléphone.</string>
     <!-- Motif, en clair -->
     <string name="block_reason_block_app">Tes parents ont bloqué cette application.</string>
     <string name="block_reason_paused">Petite pause demandée par tes parents.</string>
@@ -91,6 +95,9 @@
         <item quantity="one">Il te reste %1$d minute d\'écran aujourd\'hui.</item>
         <item quantity="other">Il te reste %1$d minutes d\'écran aujourd\'hui.</item>
     </plurals>
+    <!-- Avant un horaire : %1$s = heure de début (format de l'appareil). -->
+    <string name="warning_downtime_at">À %1$s, c\'est l\'heure de se reposer.</string>
+    <string name="warning_schedule_at">À %1$s, une pause prévue commence.</string>
     <plurals name="warning_downtime">
         <item quantity="one">Dans %1$d minute, c\'est l\'heure de se reposer.</item>
         <item quantity="other">Dans %1$d minutes, c\'est l\'heure de se reposer.</item>

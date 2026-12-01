@@ -136,3 +136,23 @@ class RequestLedger(entries: List<Entry> = emptyList()) {
         }
     }
 }
+
+/**
+ * LOT 13a — Une seule demande à la fois par (type, appli) : un double appui sur le
+ * bouton de l'écran de pause n'envoie pas deux demandes (pur, sûr entre fils).
+ * [tryAcquire] renvoie false si la même demande est déjà en cours d'envoi ;
+ * [release] la libère une fois l'envoi terminé (réussi ou non).
+ */
+class InFlightRequests {
+    private val inFlight = HashSet<String>()
+
+    fun tryAcquire(action: RequestAction, pkg: String?): Boolean =
+        synchronized(inFlight) { inFlight.add(key(action, pkg)) }
+
+    fun release(action: RequestAction, pkg: String?) {
+        synchronized(inFlight) { inFlight.remove(key(action, pkg)) }
+    }
+
+    private fun key(action: RequestAction, pkg: String?): String =
+        action.name + "|" + (if (action.perApp) pkg.orEmpty() else "")
+}

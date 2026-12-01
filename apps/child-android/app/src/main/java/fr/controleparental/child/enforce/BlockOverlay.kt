@@ -35,7 +35,9 @@ import java.util.Calendar
  *   * N'emprisonne pas : la touche Accueil reste opérante (on ne capture rien) ;
  *     l'overlay ne fait que recouvrir l'app bloquée.
  *   * URGENCE : le bouton « Appel d'urgence (112) » est TOUJOURS présent ; à
- *     l'appui, l'écran de pause se retire immédiatement (voir PauseScreenController).
+ *     l'appui, le composeur s'ouvre et l'écran de pause se retire dans le même
+ *     geste (voir PauseScreenController). Sur un appareil qui ne peut pas
+ *     appeler, le bouton donne une consigne honnête au lieu d'une fausse promesse.
  *
  * Accessibilité : titre de fenêtre et de volet annoncés par le lecteur d'écran,
  * titre marqué comme en-tête, état de la demande en zone « live », boutons d'au
@@ -63,7 +65,14 @@ class BlockOverlay(private val context: Context) {
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var view: ScrollView? = null
     private var currentModel: PauseScreenModel? = null
+    private var currentActions: Actions? = null
     private var focusRequest: AudioFocusRequest? = null
+
+    /** Consigne affichée dans l'écran de pause (échec d'appel, de demande…), effacée au changement de motif. */
+    private var notice: String? = null
+
+    /** L'appareil peut-il appeler ? Sinon le bouton d'urgence donne une consigne honnête. */
+    var canCall: Boolean = true
 
     fun canDraw(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
@@ -74,6 +83,9 @@ class BlockOverlay(private val context: Context) {
      */
     fun show(model: PauseScreenModel, actions: Actions): Boolean {
         if (!canDraw()) { hide(); return false }
+        val previous = currentModel
+        if (previous == null || previous.pkg != model.pkg || previous.reason != model.reason) notice = null
+        currentActions = actions
         val existing = view
         if (existing != null) {
             if (currentModel != model) {
@@ -120,11 +132,25 @@ class BlockOverlay(private val context: Context) {
     }
 
     fun hide() {
+        notice = null
         val v = view ?: return
         try { wm.removeView(v) } catch (_: Exception) { }
         view = null
         currentModel = null
         releaseMedia()
+    }
+
+    /**
+     * Affiche une consigne DANS l'écran de pause (un Toast passerait dessous) :
+     * appel impossible, accueil introuvable, demande non envoyée. Sans effet si
+     * l'écran de pause n'est pas affiché.
+     */
+    fun showNotice(text: String) {
+        notice = text
+        val v = view ?: return
+        val model = currentModel ?: return
+        val actions = currentActions ?: return
+        populate(v, model, actions)
     }
 
     val isShowing: Boolean get() = view != null
@@ -155,6 +181,13 @@ class BlockOverlay(private val context: Context) {
             setPaddingRelative(0, dp(8), 0, 0)
         })
         detail(model)?.let { column.addView(text(it, 16f, COLOR_TEXT).apply { setPaddingRelative(0, dp(4), 0, 0) }) }
+        notice?.let {
+            column.addView(text(it, 16f, COLOR_TITLE).apply {
+                setPaddingRelative(0, dp(12), 0, 0)
+                setTypeface(typeface, Typeface.BOLD)
+                ViewCompat.setAccessibilityLiveRegion(this, ViewCompat.ACCESSIBILITY_LIVE_REGION_ASSERTIVE)
+            })
+        }
         requestStateRes(model.requestState)?.let {
             column.addView(text(context.getString(it), 16f, COLOR_TITLE).apply {
                 setPaddingRelative(0, dp(12), 0, 0)
@@ -166,19 +199,24 @@ class BlockOverlay(private val context: Context) {
         // Prolongation « encore X minutes » (délai de grâce réglé par les parents).
         model.graceMinutes?.let { minutes ->
             column.addView(button(context.resources.getQuantityString(R.plurals.block_grace_button, minutes, minutes)) {
+                isEnabled = false          // un double appui ne compte qu'une fois
                 actions.onGrace(model)
             })
         }
         // Demande aux parents : seulement si elle peut avoir un effet, et une seule à la fois.
         if (model.canRequest) {
             model.request?.let { action ->
-                column.addView(button(requestLabel(action)) { actions.onRequest(model) })
+                column.addView(button(requestLabel(action)) {
+                    isEnabled = false      // une seule demande par appui
+                    actions.onRequest(model)
+                })
             }
         }
         // Accès à l'accueil (ne piège pas l'enfant).
         column.addView(button(context.getString(R.string.block_go_home)) { actions.onHome() })
         // URGENCE — toujours disponible.
-        column.addView(button(context.getString(R.string.block_emergency_call, Config.EMERGENCY_NUMBER)) {
+        val emergencyLabel = if (canCall) R.string.block_emergency_call else R.string.block_emergency_help
+        column.addView(button(context.getString(emergencyLabel, Config.EMERGENCY_NUMBER)) {
             actions.onEmergency()
         })
 
@@ -219,7 +257,7 @@ class BlockOverlay(private val context: Context) {
         gravity = Gravity.CENTER
     }
 
-    private fun button(label: String, onClick: () -> Unit) = Button(context).apply {
+    private fun button(label: String, onClick: Button.() -> Unit) = Button(context).apply {
         text = label
         isAllCaps = false
         textSize = 16f

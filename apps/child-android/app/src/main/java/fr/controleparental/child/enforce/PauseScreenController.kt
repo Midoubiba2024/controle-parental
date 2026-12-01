@@ -2,15 +2,18 @@ package fr.controleparental.child.enforce
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,11 +22,16 @@ import kotlinx.coroutines.withContext
 /**
  * LOT 13a — Relie la décision du moteur à ce que l'enfant VOIT : écran de pause,
  * avertissement avant une échéance, effets des boutons. Toutes les méthodes
- * s'appellent sur le fil principal (WindowManager).
+ * s'appellent sur le fil principal (WindowManager) et ne prennent JAMAIS le verrou
+ * de la boucle : la comptabilité du temps (EnforcementManager.onPauseScreenShown)
+ * est faite sur le fil de calcul.
  *
- * Règle n° 3 : à l'appui sur « Appel d'urgence », l'écran de pause se retire
- * IMMÉDIATEMENT (pas au passage suivant de la boucle) et ne revient pas pendant
- * que le composeur passe devant ([EnforcementManager.onDismissRequested]).
+ * Règle n° 3 : à l'appui sur « Appel d'urgence », le composeur s'ouvre et l'écran
+ * de pause se retire DANS LE MÊME GESTE (pas au passage suivant de la boucle) ; il
+ * ne revient pas tant que le composeur passe devant, et une décision calculée
+ * avant l'appui est jetée (génération). Si le composeur ne peut pas s'ouvrir
+ * (tablette sans téléphonie, constructeur), l'écran de pause RESTE et donne une
+ * consigne honnête — il ne disparaît pas pour rien.
  */
 class PauseScreenController(
     private val context: Context,
@@ -33,55 +41,84 @@ class PauseScreenController(
     private val scope: CoroutineScope,
 ) : BlockOverlay.Actions {
 
-    /** Applique le résultat d'un passage de la boucle (null = rien à recouvrir). */
-    fun render(evaluation: EnforcementManager.Evaluation?) {
+    init {
+        overlay.canCall = manager.canPlaceCalls()
+    }
+
+    /**
+     * Applique le résultat d'un passage de la boucle (null = rien à recouvrir).
+     * Renvoie true si l'écran de pause est affiché : la boucle en informe
+     * EnforcementManager sur son propre fil.
+     */
+    fun render(evaluation: EnforcementManager.Evaluation?): Boolean {
         val model = evaluation?.screen
         val shown = if (model != null) overlay.show(model, this) else { overlay.hide(); false }
-        // Le temps passé devant l'écran de pause ne compte pas dans les limites.
-        manager.onPauseScreenShown(shown)
         evaluation?.warning?.let { warn(it) }
+        return shown
     }
 
     override fun onRequest(model: PauseScreenModel) {
         scope.launch {
             val ok = runCatching { manager.sendRequest(policyClient, model) }.getOrDefault(false)
-            withContext(Dispatchers.Main) {
-                toast(context.getString(if (ok) R.string.extra_time_request_sent else R.string.extra_time_request_failed))
+            // Succès : l'écran de pause affiche « Demande envoyée… » au passage suivant.
+            if (!ok) withContext(Dispatchers.Main) {
+                overlay.showNotice(context.getString(R.string.extra_time_request_failed))
             }
         }
     }
 
     override fun onGrace(model: PauseScreenModel) {
-        val minutes = manager.useGrace() ?: return
-        dismiss()
+        val minutes = manager.useGrace(model) ?: return
+        hideNow()
         toast(context.resources.getQuantityString(R.plurals.block_grace_started, minutes, minutes))
     }
 
     override fun onHome() {
         manager.onDismissRequested()
-        dismiss()
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Toujours un lanceur SYSTÈME (un accueil tiers peut être lui-même bloqué).
+        val systemHome = manager.homeForButton()?.let { Intent(home).setPackage(it) }
+        if (start(systemHome) || start(home)) {
+            hideNow()
+        } else {
+            manager.cancelDismiss()
+            overlay.showNotice(context.getString(R.string.block_home_failed))
         }
     }
 
     override fun onEmergency() {
-        // D'abord retirer l'écran de pause, ensuite ouvrir le composeur : rien ne
-        // doit recouvrir ni retarder l'appel d'urgence.
+        // D'abord l'attente (la boucle ne recouvrira pas le composeur), puis le
+        // composeur, puis le retrait de l'écran de pause dans le même geste.
         manager.onDismissRequested()
-        dismiss()
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Config.EMERGENCY_NUMBER}")).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+        val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Config.EMERGENCY_NUMBER}"))
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (overlay.canCall && start(dial)) {
+            hideNow()
+        } else {
+            // Appareil sans téléphonie ou composeur introuvable : l'écran de pause
+            // reste, avec une consigne honnête (rien ne disparaît sans effet).
+            manager.cancelDismiss()
+            overlay.showNotice(context.getString(R.string.block_emergency_unavailable, Config.EMERGENCY_NUMBER))
         }
     }
 
-    private fun dismiss() {
+    /** true si l'activité a été lancée. */
+    private fun start(intent: Intent?): Boolean {
+        if (intent == null) return false
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /** Retrait immédiat ; la comptabilité suit sur le fil de calcul (jamais le verrou ici). */
+    private fun hideNow() {
         overlay.hide()
-        manager.onPauseScreenShown(false)
+        scope.launch { manager.onPauseScreenShown(false) }
     }
 
     private fun toast(message: String) {
@@ -89,12 +126,13 @@ class PauseScreenController(
     }
 
     /**
-     * Avertissement visible « il te reste N minutes » : notification (au-dessus de
-     * l'appli en cours) ; si les notifications sont coupées, un message bref à
-     * l'écran. Une seule notification, remplacée d'un seuil à l'autre.
+     * Avertissement visible avant l'échéance : notification (au-dessus de l'appli
+     * en cours) ; si les notifications sont coupées, un message bref à l'écran.
+     * Le texte donne le temps RÉELLEMENT restant pour une limite, l'heure de début
+     * pour un horaire. Une seule notification, remplacée d'un seuil à l'autre.
      */
     private fun warn(w: UpcomingWarning) {
-        val text = context.resources.getQuantityString(warningRes(w.reason), w.minutes, w.minutes)
+        val text = warningText(w)
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) { toast(text); return }
         runCatching {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -121,18 +159,35 @@ class PauseScreenController(
         }.onFailure { toast(text) }
     }
 
+    private fun warningText(w: UpcomingWarning): String {
+        val start = w.startMinuteOfDay
+        return when (w.reason) {
+            BlockReason.LIMIT_APP -> plural(R.plurals.warning_limit_app, w.shownMinutes)
+            BlockReason.LIMIT_CATEGORY -> plural(R.plurals.warning_limit_category, w.shownMinutes)
+            BlockReason.LIMIT_GLOBAL -> plural(R.plurals.warning_limit_global, w.shownMinutes)
+            BlockReason.SCHEDULE_DOWNTIME ->
+                if (start != null) context.getString(R.string.warning_downtime_at, timeOf(start))
+                else plural(R.plurals.warning_downtime, w.shownMinutes)
+            else ->
+                if (start != null) context.getString(R.string.warning_schedule_at, timeOf(start))
+                else plural(R.plurals.warning_schedule, w.shownMinutes)
+        }
+    }
+
+    private fun plural(res: Int, n: Int) = context.resources.getQuantityString(res, n, n)
+
+    /** Heure locale au format choisi par l'utilisateur (12 h / 24 h). */
+    private fun timeOf(minuteOfDay: Int): String {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, minuteOfDay / 60); set(Calendar.MINUTE, minuteOfDay % 60)
+        }
+        return DateFormat.getTimeFormat(context).format(cal.time)
+    }
+
     private companion object {
         const val CHANNEL = "pause_warnings"
         // Plage disjointe de la supervision (1001) et des messages (2002, 3000-3999).
         const val WARNING_NOTIF_ID = 2101
         const val WARNING_TIMEOUT_MS = 90_000L
-
-        fun warningRes(reason: BlockReason): Int = when (reason) {
-            BlockReason.LIMIT_APP -> R.plurals.warning_limit_app
-            BlockReason.LIMIT_CATEGORY -> R.plurals.warning_limit_category
-            BlockReason.LIMIT_GLOBAL -> R.plurals.warning_limit_global
-            BlockReason.SCHEDULE_DOWNTIME -> R.plurals.warning_downtime
-            else -> R.plurals.warning_schedule
-        }
     }
 }

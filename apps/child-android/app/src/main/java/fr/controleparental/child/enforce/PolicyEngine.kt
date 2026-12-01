@@ -16,18 +16,23 @@ import java.util.Calendar
  *   * Tout blocage est VISIBLE (overlay explicite) et réversible ; jamais furtif.
  *
  * Ordre d'évaluation (le premier qui tranche gagne) :
- *   1. Exemptions d'urgence (composeur, télécom, app de supervision, lanceur,
- *      interface système) — rien ne les bloque, pas même une règle explicite
+ *   1. Exemptions d'urgence (composeur, télécom, app de supervision, lanceur par
+ *      défaut ou du système, interface système) — rien ne les bloque, pas même
+ *      une règle explicite
  *   2. « Toujours autoriser » (A7) : règle de l'appli, ou règle de sa CATÉGORIE
  *      si l'appli n'a pas elle-même une règle « Bloquer » ou « Limiter » (la
  *      règle la plus précise l'emporte). Une nouvelle appli en attente de
  *      validation n'hérite PAS de l'exemption de sa catégorie.
  *   3. Règle d'app `block` → bloqué
- *   3 bis. Composants système indispensables (Réglages) → autorisés, sauf si le
- *      parent les a explicitement bloqués à l'étape 3
+ *   3 bis. Essentiels (lanceur TIERS choisi comme écran d'accueil) → autorisés,
+ *      exemptés des pauses, horaires, blocages de catégorie et limites ; mais
+ *      soumis à « Bloquer » (étape 3) et à la validation des nouvelles applis
+ *      (étape 7, évaluée ici). Les Réglages ne sont PAS essentiels : ils suivent
+ *      toutes les règles, comme n'importe quelle appli.
  *   4. Pause instantanée active (commande parent « à table ») → bloqué
  *   5. Plannings (sauf en mode vacances) : Downtime / plage interdite / hors plage
- *      autorisée / mode École
+ *      autorisée / mode École. « Ça reprend à HH:MM » n'est annoncé que si,
+ *      à la fin du créneau, les étapes 6 à 8 ne bloqueront pas l'appli.
  *   6. Règle de catégorie `block` (sauf si l'app a `allow`)
  *   7. Validation d'installation (B2) : nouvelle app non validée → en attente. Une
  *      règle d'appli « Autoriser », « Toujours autoriser » OU « Limiter » vaut
@@ -38,7 +43,9 @@ import java.util.Calendar
  *      repousse toutes les limites qui s'appliquent à cette appli. Ainsi une
  *      demande acceptée débloque toujours le motif qui bloquait réellement.
  *      Délai de grâce (V6) : à l'atteinte d'une limite, l'enfant peut prendre une
- *      courte prolongation, bornée par le réglage du parent.
+ *      courte prolongation, bornée par le réglage du parent. Elle ne lève que la
+ *      limite pour laquelle elle a été prise, sur l'appli où elle a été prise,
+ *      et jamais une limite à zéro (voir [GraceState]).
  */
 object PolicyEngine {
 
@@ -79,9 +86,9 @@ object PolicyEngine {
      * @param emergencyAllow packages jamais bloqués (composeur, télécom, nous, lanceur)
      * @param approvedPackages base d'apps connues/validées (validation d'install) ;
      *        null = fonction désactivée (ou paquet non concerné)
-     * @param essentialSystem composants système indispensables (Réglages) :
-     *        exemptés sauf règle « Bloquer » explicite
-     * @param grace délai de grâce en cours / déjà pris aujourd'hui
+     * @param essentialSystem essentiels (lanceur tiers choisi comme accueil) :
+     *        exemptés sauf règle « Bloquer » explicite et validation des nouvelles applis
+     * @param grace délai de grâce en cours / déjà pris aujourd'hui, pour CE paquet
      */
     fun evaluate(
         pkg: String,
@@ -116,8 +123,11 @@ object PolicyEngine {
             return Decision(true, BlockReason.BLOCK_APP)
         }
 
-        // 3 bis) Composants système indispensables (Réglages).
-        if (pkg in essentialSystem) return Decision(false, BlockReason.SYSTEM_EXEMPT)
+        // 3 bis) Essentiels (lanceur tiers choisi comme accueil) : exemptés de tout
+        // le reste, sauf de la validation des nouvelles applis.
+        if (pkg in essentialSystem) {
+            return if (newAppPending) Decision(true, BlockReason.NEW_APP_PENDING) else Decision(false, BlockReason.SYSTEM_EXEMPT)
+        }
 
         // 4) Pause instantanée (A8).
         if (pauseActive) {
@@ -125,6 +135,11 @@ object PolicyEngine {
         }
 
         val appExplicitlyAllowed = appRule?.action == "allow"
+        val categoryBlocked = !appExplicitlyAllowed && catRule?.action == "block"
+        // Limites d'aujourd'hui (bonus du jour compris).
+        val quotas = quotasFor(
+            rules, pkg, appRule, catRule, clock.dayOfWeek, rules.grantsToday, usagePkgMs, usageCatMs, usageTotalMs,
+        )
 
         // 5) Plannings (suspendus en mode vacances).
         if (!vacationActive) {
@@ -133,63 +148,114 @@ object PolicyEngine {
                 val free = (1..MINUTES_PER_DAY).firstOrNull {
                     scheduleBlock(rules, clock.plusMinutes(it), appExplicitlyAllowed) == null
                 }
-                return Decision(true, reason, untilMinuteOfDay = free?.let { clock.plusMinutes(it).minuteOfDay })
+                // « Ça reprend à HH:MM » seulement si, à la fin du créneau, les
+                // étapes 6 à 8 ne mettront pas l'appli en pause pour un autre motif.
+                val until = free?.takeIf { m ->
+                    val atEnd = if (clock.minuteOfDay + m < MINUTES_PER_DAY) {
+                        // Même jour : l'usage ne fait que croître, une limite atteinte le reste.
+                        quotas
+                    } else {
+                        // Lendemain : usage et bonus repartent de zéro ; seule une limite à 0 bloquera.
+                        quotasFor(rules, pkg, appRule, catRule, clock.plusMinutes(m).dayOfWeek, emptyList(), 0L, 0L, 0L)
+                    }
+                    // Une prolongation en cours ne dure que quelques minutes : ignorée.
+                    !rulesVerdict(rules.policy, categoryBlocked, newAppPending, atEnd, GraceInput.NONE).blocked
+                }?.let { clock.plusMinutes(it).minuteOfDay }
+                return Decision(true, reason, untilMinuteOfDay = until)
             }
         }
 
-        // 6) Blocage de catégorie (sauf si l'app est explicitement autorisée).
-        if (!appExplicitlyAllowed && catRule?.action == "block") {
-            return Decision(true, BlockReason.BLOCK_CATEGORY)
-        }
+        // 6 à 8) Catégorie bloquée, nouvelle appli en attente, limites de temps.
+        val verdict = rulesVerdict(rules.policy, categoryBlocked, newAppPending, quotas, grace)
+        if (verdict.blocked) return verdict
 
-        // 7) Validation d'installation (B2) : nouvelle app non validée.
-        if (newAppPending) {
-            return Decision(true, BlockReason.NEW_APP_PENDING)
-        }
-
-        // 8) Limites de temps (bonus du jour inclus).
-        val bonus = rules.grantsToday
-            .filter { it.scopePackage == null || it.scopePackage == pkg }
-            .sumOf { it.bonusMinutes }
-        // (motif, plafond en minutes hors bonus, usage en ms), dans l'ordre d'évaluation.
-        val quotas = ArrayList<Triple<BlockReason, Int, Long>>(3)
-        if (!appExplicitlyAllowed) {
-            if (appRule?.action == "limit" && appRule.dailyLimitMinutes != null) {
-                quotas += Triple(BlockReason.LIMIT_APP, appRule.dailyLimitMinutes, usagePkgMs)
-            }
-            if (catRule?.action == "limit" && catRule.dailyLimitMinutes != null) {
-                quotas += Triple(BlockReason.LIMIT_CATEGORY, catRule.dailyLimitMinutes, usageCatMs)
-            }
-        }
-        // La limite du jour s'applique aussi aux apps simplement « Autoriser ».
-        val dayBase = rules.weekdayLimits[clock.dayOfWeek] ?: rules.policy?.dailyLimitMinutes
-        if (dayBase != null) quotas += Triple(BlockReason.LIMIT_GLOBAL, dayBase, usageTotalMs)
-
-        var inGrace = false
-        for ((reason, base, usedMs) in quotas) {
-            val limit = base + bonus
-            if (usedMs >= limit.toLong() * 60_000L) {
-                if (grace.active) { inGrace = true; continue }
-                return Decision(
-                    true, reason,
-                    limitMinutes = limit,
-                    graceMinutes = if (limit > 0) graceOffered(rules.policy, grace) else null,
-                )
-            }
-        }
-
-        // Autorisé : temps restant avant la limite la plus proche + horaire imminent.
-        val nearest = if (inGrace) null else quotas.minByOrNull { (_, base, usedMs) -> (base + bonus) * 60_000L - usedMs }
+        // Autorisé : horaire imminent (avertissement).
         val upcoming = if (vacationActive) null else (1..SCHEDULE_WARN_MINUTES).firstNotNullOfOrNull { m ->
             scheduleBlock(rules, clock.plusMinutes(m), appExplicitlyAllowed)?.let { m to it }
         }
-        return Decision(
-            false, BlockReason.ALLOWED,
-            remainingMs = nearest?.let { (_, base, usedMs) -> (base + bonus) * 60_000L - usedMs },
-            remainingReason = nearest?.first,
-            inGrace = inGrace,
+        return verdict.copy(
             scheduleInMinutes = upcoming?.first,
             scheduleReason = upcoming?.second,
+            scheduleStartMinuteOfDay = upcoming?.let { clock.plusMinutes(it.first).minuteOfDay },
+        )
+    }
+
+    /** Une limite de temps applicable : plafond (bonus compris) et usage du jour. */
+    private class Quota(val reason: BlockReason, val limitMinutes: Int, val usedMs: Long) {
+        val remainingMs: Long get() = limitMinutes * 60_000L - usedMs
+        val reached: Boolean get() = remainingMs <= 0L
+    }
+
+    /**
+     * Limites qui s'appliquent à [pkg] le jour [dayOfWeek], dans l'ordre
+     * d'évaluation (appli, catégorie, jour), avec les bonus de [grants] qui le
+     * concernent.
+     */
+    private fun quotasFor(
+        rules: RuleSet,
+        pkg: String,
+        appRule: AppRuleData?,
+        catRule: AppRuleData?,
+        dayOfWeek: Int,
+        grants: List<TimeGrantData>,
+        usagePkgMs: Long,
+        usageCatMs: Long,
+        usageTotalMs: Long,
+    ): List<Quota> {
+        val bonus = grants.filter { it.scopePackage == null || it.scopePackage == pkg }.sumOf { it.bonusMinutes }
+        val quotas = ArrayList<Quota>(3)
+        if (appRule?.action != "allow") {
+            if (appRule?.action == "limit" && appRule.dailyLimitMinutes != null) {
+                quotas += Quota(BlockReason.LIMIT_APP, appRule.dailyLimitMinutes + bonus, usagePkgMs)
+            }
+            if (catRule?.action == "limit" && catRule.dailyLimitMinutes != null) {
+                quotas += Quota(BlockReason.LIMIT_CATEGORY, catRule.dailyLimitMinutes + bonus, usageCatMs)
+            }
+        }
+        // La limite du jour s'applique aussi aux apps simplement « Autoriser ».
+        val dayBase = rules.weekdayLimits[dayOfWeek] ?: rules.policy?.dailyLimitMinutes
+        if (dayBase != null) quotas += Quota(BlockReason.LIMIT_GLOBAL, dayBase + bonus, usageTotalMs)
+        return quotas
+    }
+
+    /**
+     * Étapes 6 à 8 : blocage de catégorie, nouvelle appli en attente, limites de
+     * temps ([quotas]). Renvoie la décision bloquante, ou « autorisé » avec le
+     * temps restant avant la limite la plus proche.
+     */
+    private fun rulesVerdict(
+        policy: AccessPolicyData?,
+        categoryBlocked: Boolean,
+        newAppPending: Boolean,
+        quotas: List<Quota>,
+        grace: GraceInput,
+    ): Decision {
+        // 6) Blocage de catégorie (sauf si l'app est explicitement autorisée).
+        if (categoryBlocked) return Decision(true, BlockReason.BLOCK_CATEGORY)
+        // 7) Validation d'installation (B2) : nouvelle app non validée.
+        if (newAppPending) return Decision(true, BlockReason.NEW_APP_PENDING)
+        // 8) Limites de temps.
+        var inGrace = false
+        for (q in quotas) {
+            if (!q.reached) continue
+            // La prolongation ne lève que la limite pour laquelle elle a été prise
+            // (l'appli est filtrée par GraceState.input), jamais une limite à 0.
+            if (grace.active && q.limitMinutes > 0 && (grace.reason == null || grace.reason == q.reason)) {
+                inGrace = true
+                continue
+            }
+            return Decision(
+                true, q.reason,
+                limitMinutes = q.limitMinutes,
+                graceMinutes = if (q.limitMinutes > 0) graceOffered(policy, grace) else null,
+            )
+        }
+        val nearest = if (inGrace) null else quotas.minByOrNull { it.remainingMs }
+        return Decision(
+            false, BlockReason.ALLOWED,
+            remainingMs = nearest?.remainingMs,
+            remainingReason = nearest?.reason,
+            inGrace = inGrace,
         )
     }
 

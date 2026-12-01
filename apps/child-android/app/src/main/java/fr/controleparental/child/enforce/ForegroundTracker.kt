@@ -23,6 +23,13 @@ package fr.controleparental.child.enforce
  * Limites connues (documentées dans docs/06) : écran partagé et image dans l'image
  * (seule la dernière appli reprise est évaluée).
  *
+ * Redémarrage du téléphone (K12) : DEVICE_SHUTDOWN est AUSSI émis après ~3,5 s
+ * d'appui sur le bouton marche, sans que le téléphone s'éteigne forcément : seul,
+ * il ne change rien (simple signe de vie). C'est DEVICE_STARTUP ([Type.STARTUP])
+ * qui marque le vrai redémarrage : la session ouverte est close au DERNIER SIGNE
+ * DE VIE qui le précède, puis l'état est vidé. Avant Android 10 (aucun des deux
+ * événements), l'appelant injecte un STARTUP synthétique ([syntheticStartup]).
+ *
  * Temps d'usage : une seule session ouverte à la fois (celle de l'appli devant),
  * donc jamais de double comptage. Le temps n'est PAS compté quand l'écran est
  * éteint ni pendant que l'écran de pause recouvre l'appli (BLOCK_SHOWN →
@@ -33,7 +40,7 @@ package fr.controleparental.child.enforce
  */
 class ForegroundTracker {
 
-    enum class Type { RESUMED, PAUSED, SCREEN_OFF, SCREEN_ON, SHUTDOWN, BLOCK_SHOWN, BLOCK_HIDDEN }
+    enum class Type { RESUMED, PAUSED, SCREEN_OFF, SCREEN_ON, SHUTDOWN, STARTUP, BLOCK_SHOWN, BLOCK_HIDDEN }
 
     /** [pkg]/[cls] : paquet et activité (RESUMED/PAUSED seulement). [ts] en epoch ms. */
     data class Event(val type: Type, val pkg: String?, val cls: String?, val ts: Long)
@@ -56,7 +63,10 @@ class ForegroundTracker {
     /** Événements déjà appliqués dans la zone de recouvrement des lectures. */
     private val seen = HashSet<Event>()
 
-    /** Horodatage du dernier événement appliqué (0 = aucun). */
+    /**
+     * Dernier signe de vie : horodatage le plus récent d'un événement appliqué ou
+     * observé en direct, même ignoré comme périmé (0 = aucun).
+     */
     var lastEventTs = 0L
         private set
 
@@ -76,6 +86,10 @@ class ForegroundTracker {
      * Changement de jour : les compteurs repartent de zéro à [countFrom], l'état
      * de premier plan est CONSERVÉ (une appli ouverte à 23 h 50 reste devant à
      * minuit, et son temps compte à partir de minuit).
+     *
+     * Jamais pour un changement d'heure ou de fuseau : le temps déjà compté serait
+     * perdu (aller-retour de fuseau = usage du jour effacé). Dans ce cas on
+     * RECONSTRUIT : [reset] puis [apply] des événements relus.
      */
     fun rollover(countFrom: Long) {
         usage.clear()
@@ -91,13 +105,17 @@ class ForegroundTracker {
         for (ev in events.sortedBy { it.ts }) {
             if (!seen.add(ev)) continue
             step(ev)
-            if (ev.ts > lastEventTs) lastEventTs = ev.ts
         }
         // Seuls les événements de la fenêtre courante peuvent revenir à la lecture suivante.
         seen.retainAll { it.ts >= windowStart }
     }
 
     private fun step(ev: Event) {
+        stepState(ev)
+        if (ev.ts > lastEventTs) lastEventTs = ev.ts
+    }
+
+    private fun stepState(ev: Event) {
         when (ev.type) {
             Type.RESUMED -> {
                 val pkg = ev.pkg ?: return
@@ -138,10 +156,17 @@ class ForegroundTracker {
             Type.SCREEN_ON -> if (ev.ts >= screenStateAt) {
                 screenOff = false; screenStateAt = ev.ts; openSession(ev.ts)
             }
-            Type.SHUTDOWN -> {
-                closeSession(ev.ts)
-                current = null; resumed.clear(); lastPausedPkg = null
-                screenOff = false; blockShown = false
+            // Appui long sur le bouton marche OU vrai arrêt : on ne sait pas encore.
+            // Seul effet : signe de vie (dans [step]).
+            Type.SHUTDOWN -> Unit
+            Type.STARTUP -> {
+                // Le téléphone a redémarré : la session ouverte s'arrête au dernier
+                // signe de vie connu avant ce redémarrage (jamais au redémarrage :
+                // la nuit téléphone éteint ne compte pas). Un second STARTUP
+                // (synthétique + réel) ne trouve plus rien à clore.
+                closeSession(if (lastEventTs == 0L) ev.ts else minOf(lastEventTs, ev.ts))
+                current = null; resumed.clear(); currentSince = 0L; lastPausedPkg = null
+                screenOff = false; screenStateAt = maxOf(screenStateAt, ev.ts); blockShown = false
             }
             Type.BLOCK_SHOWN -> { closeSession(ev.ts); blockShown = true }
             Type.BLOCK_HIDDEN -> { blockShown = false; openSession(ev.ts) }
@@ -216,8 +241,21 @@ class ForegroundTracker {
             2 -> Type.PAUSED         // ACTIVITY_PAUSED / MOVE_TO_BACKGROUND
             15 -> Type.SCREEN_ON     // SCREEN_INTERACTIVE (API 28)
             16 -> Type.SCREEN_OFF    // SCREEN_NON_INTERACTIVE (API 28)
-            26, 27 -> Type.SHUTDOWN  // DEVICE_SHUTDOWN / DEVICE_STARTUP (API 29)
+            26 -> Type.SHUTDOWN      // DEVICE_SHUTDOWN (API 29) — aussi sur appui long
+            27 -> Type.STARTUP       // DEVICE_STARTUP (API 29)
             else -> null
         }
+
+        /**
+         * STARTUP à injecter dans la relecture d'amorçage : avant Android 10, le
+         * système ne signale pas le redémarrage, et une appli devant à l'extinction
+         * (aucune mise en pause émise) compterait toute la nuit le lendemain.
+         * [bootAtMs] = maintenant − SystemClock.elapsedRealtime() ; null si le
+         * démarrage précède la fenêtre relue ([windowStartMs]) : rien à clore.
+         * Sans effet en plus d'un vrai DEVICE_STARTUP (Android 10+), toujours
+         * postérieur au démarrage : il ne retrouve plus rien d'ouvert d'avant.
+         */
+        fun syntheticStartup(bootAtMs: Long, windowStartMs: Long): Event? =
+            if (bootAtMs <= windowStartMs) null else Event(Type.STARTUP, null, null, bootAtMs)
     }
 }

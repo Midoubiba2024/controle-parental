@@ -10,12 +10,15 @@ import fr.controleparental.child.data.AppMeta
 
 /**
  * LOT 13a — Résolution Android des composants exemptés (voir [SystemExemptions]
- * pour la règle, pure et testée) : composeur par défaut, lanceur par défaut,
- * lanceurs du système. Résultat gardé une minute (le lanceur ou le composeur par
- * défaut changent rarement).
+ * pour la règle, pure et testée) : composeur par défaut et du système, lanceur par
+ * défaut, lanceurs du système, gestionnaires SYSTÈME de l'aide d'urgence (écran
+ * SOS, composeur d'urgence, assistance d'urgence). Résultat gardé une minute.
  *
- * Visibilité des paquets (Android 11+) : la résolution de l'écran d'accueil exige
- * l'entrée <queries> « MAIN + HOME » du manifeste.
+ * Visibilité des paquets (Android 11+) : chaque résolution exige l'entrée
+ * <queries> correspondante du manifeste (MAIN + HOME, LAUNCH_EMERGENCY,
+ * EMERGENCY_ASSISTANCE, EmergencyDialer.DIAL) — sans elle la liste serait vide.
+ * Seules les applis SYSTÈME sont retenues (MATCH_SYSTEM_ONLY) : une appli
+ * installée par l'enfant ne peut pas se déclarer « urgence ».
  */
 class SystemPackages(private val context: Context) {
 
@@ -23,6 +26,7 @@ class SystemPackages(private val context: Context) {
 
     @Volatile private var cached: SystemExemptions? = null
     @Volatile private var cachedNotScreenTime: Set<String> = setOf(context.packageName)
+    @Volatile private var cachedHomeForButton: String? = null
     @Volatile private var cachedAt = 0L
 
     fun exemptions(): SystemExemptions {
@@ -30,11 +34,26 @@ class SystemPackages(private val context: Context) {
         return cached ?: SystemExemptions.build(context.packageName, null, null, null, emptySet())
     }
 
-    /** Paquets dont le temps n'est pas du temps d'écran (accueil, interface système, nous). */
+    /** Paquets dont le temps n'est pas du temps d'écran (accueil système, interface système, nous). */
     fun notScreenTime(): Set<String> {
         refreshIfStale()
         return cachedNotScreenTime
     }
+
+    /** Lanceur SYSTÈME visé par le bouton « Retour à l'accueil » (null = laisser Android choisir). */
+    fun homeForButton(): String? {
+        refreshIfStale()
+        return cachedHomeForButton
+    }
+
+    /** L'appareil peut-il passer un appel téléphonique (tablettes sans téléphonie) ? */
+    fun canPlaceCalls(): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING)
+        } else {
+            pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        }
+    }.getOrDefault(true)   // en cas de doute : on propose l'appel
 
     /** L'appli a-t-elle une icône de lancement ? */
     fun isLaunchable(pkg: String): Boolean =
@@ -44,6 +63,12 @@ class SystemPackages(private val context: Context) {
     fun isSystemApp(pkg: String): Boolean =
         runCatching { AppMeta.isSystem(pm.getApplicationInfo(pkg, 0)) }.getOrDefault(false)
 
+    @Suppress("DEPRECATION")
+    private fun systemHandlers(intent: Intent): Set<String> = runCatching {
+        pm.queryIntentActivities(intent, PackageManager.MATCH_SYSTEM_ONLY)
+            .mapNotNull { it.activityInfo?.packageName }.toSet()
+    }.getOrDefault(emptySet())
+
     private fun refreshIfStale() {
         val now = SystemClock.elapsedRealtime()
         if (cached != null && now - cachedAt < TTL_MS) return
@@ -52,21 +77,33 @@ class SystemPackages(private val context: Context) {
         val defaultHome = runCatching {
             pm.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
         }.getOrNull()
-        @Suppress("DEPRECATION")
-        val systemHomes = runCatching {
-            pm.queryIntentActivities(home, PackageManager.MATCH_SYSTEM_ONLY).mapNotNull { it.activityInfo?.packageName }.toSet()
-        }.getOrDefault(emptySet())
+        val systemHomes = systemHandlers(home)
+        val emergencyHandlers = EMERGENCY_ACTIONS.flatMapTo(HashSet()) { systemHandlers(Intent(it)) }
         val telecom = runCatching { context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager }.getOrNull()
         val defaultDialer = runCatching { telecom?.defaultDialerPackage }.getOrNull()
         val systemDialer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { telecom?.systemDialerPackage }.getOrNull()
         } else null
-        cached = SystemExemptions.build(context.packageName, defaultDialer, systemDialer, defaultHome, systemHomes)
-        cachedNotScreenTime = SystemExemptions.notScreenTime(context.packageName, defaultHome, systemHomes)
+        cached = SystemExemptions.build(
+            context.packageName, defaultDialer, systemDialer, defaultHome, systemHomes, emergencyHandlers,
+        )
+        cachedNotScreenTime = SystemExemptions.notScreenTime(context.packageName, systemHomes)
+        cachedHomeForButton = SystemExemptions.homeForButton(defaultHome, systemHomes)
         cachedAt = now
     }
 
     private companion object {
         const val TTL_MS = 60_000L
+
+        /**
+         * Actions des écrans d'urgence du système : écran SOS (geste des 5 appuis,
+         * déclenché par l'interface système), assistance d'urgence
+         * (TelephonyManager.ACTION_EMERGENCY_ASSISTANCE) et composeur d'urgence.
+         */
+        val EMERGENCY_ACTIONS = listOf(
+            "com.android.systemui.action.LAUNCH_EMERGENCY",
+            "android.telephony.action.EMERGENCY_ASSISTANCE",
+            "com.android.phone.EmergencyDialer.DIAL",
+        )
     }
 }
