@@ -18,9 +18,9 @@
 -- Limitation : au-delà de 30 alertes du même type pour un enfant en 10 min, plus
 -- aucune alerte de ce type n'est créée (l'événement d'origine reste en base) ;
 -- au-delà de 5 en 10 min, l'alerte est créée SANS notification. Le SOS et sa fin
--- sont TOUJOURS créés ; la notification d'un SOS n'est retenue que si les parents
--- sont déjà en train d'être prévenus (voir alert_raise), celle de sa fin seulement
--- si le SOS lui-même a été retenu. Un événement remonté en retard est notifié comme les
+-- sont TOUJOURS créés et la notification d'un SOS n'est JAMAIS abandonnée : au plus
+-- DIFFÉRÉE d'environ une minute après une rafale (voir alert_raise et
+-- sos_release_deferred). Un événement remonté en retard est notifié comme les
 -- autres : son « retard » ne se juge que sur l'heure du téléphone, qu'un enfant
 -- pourrait reculer pour étouffer une alerte (revue du LOT 14) ; la limitation de
 -- rafale évite le flot après une longue coupure.
@@ -89,6 +89,7 @@ declare
   v_payload jsonb;
   v_push   integer := 0;
   v_mail   integer := 0;
+  v_mail_wanted integer := 0;
   v_sos    boolean;
 begin
   select * into a from public.parent_alerts where id = p_alert;
@@ -127,6 +128,11 @@ begin
   -- E-mail : SOS seulement (pas sa fin), et seulement si un fournisseur est
   -- configuré côté serveur (app.push_config.email_enabled) ET si le parent l'a demandé.
   if a.type = 'sos' and coalesce(cfg.email_enabled, false) then
+    select count(*) into v_mail_wanted
+      from public.memberships m
+      join auth.users u on u.id = m.user_id and u.is_anonymous is not true and u.email is not null
+      join public.alert_preferences p on p.user_id = m.user_id and p.alert_type = 'sos' and p.email_enabled
+     where m.family_id = a.family_id and m.role in ('owner', 'parent', 'guardian');
     insert into app.push_outbox (kind, channel, alert_id, user_id, payload,
                                  urgency, ttl_seconds, max_attempts, expires_at)
     select 'alert', 'email', a.id, m.user_id, v_payload || jsonb_build_object('to', u.email),
@@ -136,11 +142,15 @@ begin
     join public.alert_preferences p on p.user_id = m.user_id and p.alert_type = 'sos' and p.email_enabled
     where m.family_id = a.family_id
       and m.role in ('owner', 'parent', 'guardian')
-      -- Au plus 3 e-mails SOS en 10 min par enfant et par parent (seuls comptent
-      -- ceux qui partent ou sont partis : un e-mail périmé ou abandonné n'a prévenu personne).
+      -- Au plus 3 e-mails en 10 min par parent pour des SOS ENCORE OUVERTS d'un même
+      -- enfant (seuls comptent ceux qui partent ou sont partis). Un SOS clos par erreur
+      -- ne retient pas l'e-mail d'un vrai SOS ; le débit des SOS notifiés est lui-même
+      -- borné par alert_raise.
       and (select count(*) from app.push_outbox o2
-             join public.parent_alerts a2 on a2.id = o2.alert_id
+             join public.parent_alerts a2 on a2.id = o2.alert_id and a2.source_table = 'sos_events'
+             join public.sos_events s2 on s2.id = a2.source_id
             where o2.channel = 'email' and o2.user_id = m.user_id and a2.child_id = a.child_id
+              and s2.status::text <> 'resolved'
               and o2.status in ('pending', 'sending', 'sent')
               and o2.created_at > now() - interval '10 minutes') < 3;
     get diagnostics v_mail = row_count;
@@ -150,7 +160,9 @@ begin
   update public.parent_alerts
      set push_targets = v_push,
          push_state = case when v_push + v_mail > 0 then 'pending' else 'skipped' end,
-         push_skip_reason = case when v_push + v_mail > 0 then null else 'no_subscriber' end
+         push_skip_reason = case when v_push + v_mail > 0 then null
+                                 when v_mail_wanted > 0 then 'throttled'   -- e-mail seul canal, plafonné
+                                 else 'no_subscriber' end
    where id = a.id;
 
   -- Première tentative tout de suite (la requête pg_net part à la validation de
@@ -168,6 +180,84 @@ begin
 end;
 $$;
 revoke execute on function app.alert_fanout(uuid) from public, anon, authenticated;
+
+-- =============================================================================
+-- SOS : report de notification (jamais d'abandon).
+-- =============================================================================
+-- Une notification de SOS de cet enfant est-elle partie il y a moins d'une minute ?
+create or replace function app.sos_recently_notified(p_family uuid, p_child uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.parent_alerts a
+      join app.push_outbox o on o.alert_id = a.id
+     where a.family_id = p_family and a.type = 'sos' and a.child_id is not distinct from p_child
+       and a.created_at > now() - interval '2 hours'
+       and o.created_at > now() - interval '1 minute');
+$$;
+revoke execute on function app.sos_recently_notified(uuid, uuid) from public, anon, authenticated;
+
+-- Envoie les SOS différés dès que l'espacement d'une minute est respecté : pour
+-- chaque enfant, le plus récent SOS différé ENCORE OUVERT part ; les autres SOS
+-- différés de l'enfant (plus anciens et couverts par lui, ou clos) ne partent pas.
+-- Appelée par push_tick (toutes les 15 s) et par sos_delivery_state (p_alert : le
+-- seul enfant de cette alerte).
+create or replace function app.sos_release_deferred(p_alert uuid default null)
+returns integer
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  r      record;
+  v_pick uuid;
+  n      integer := 0;
+begin
+  for r in
+    select distinct a.family_id, a.child_id
+      from public.parent_alerts a
+     where a.type = 'sos' and a.push_state = 'none' and a.push_skip_reason = 'deferred'
+       and (p_alert is null
+            or (a.family_id, a.child_id) = (select x.family_id, x.child_id from public.parent_alerts x where x.id = p_alert))
+     order by a.family_id, a.child_id
+  loop
+    -- Même verrou que alert_raise pour un SOS de cet enfant.
+    perform pg_advisory_xact_lock(
+      hashtextextended('cp.alert:' || r.family_id::text || ':sos:' || coalesce(r.child_id::text, ''), 0));
+    continue when app.sos_recently_notified(r.family_id, r.child_id);
+
+    v_pick := null;
+    select a.id into v_pick
+      from public.parent_alerts a
+      join public.sos_events s on s.id = a.source_id
+     where a.family_id = r.family_id and a.child_id is not distinct from r.child_id and a.type = 'sos'
+       and a.source_table = 'sos_events'
+       and a.push_state = 'none' and a.push_skip_reason = 'deferred'
+       and s.status::text <> 'resolved'
+     order by a.created_at desc, a.id desc
+     limit 1;
+
+    update public.parent_alerts
+       set push_state = 'skipped', push_skip_reason = 'throttled'
+     where family_id = r.family_id and child_id is not distinct from r.child_id and type = 'sos'
+       and push_state = 'none' and push_skip_reason = 'deferred'
+       and id is distinct from v_pick;
+
+    if v_pick is not null then
+      -- Raison effacée AVANT l'envoi : si l'envoi échoue, la reprise des alertes
+      -- orphelines (push_tick) le retente.
+      update public.parent_alerts set push_skip_reason = null where id = v_pick;
+      begin
+        perform app.alert_fanout(v_pick);
+        n := n + 1;
+      exception when others then
+        perform app.alert_log_error('sos_release_deferred', sqlstate, sqlerrm);
+      end;
+    end if;
+  end loop;
+  return n;
+end;
+$$;
+revoke execute on function app.sos_release_deferred(uuid) from public, anon, authenticated;
 
 -- =============================================================================
 -- app.alert_raise — point UNIQUE de création d'une alerte.
@@ -233,41 +323,40 @@ begin
 
   -- Au-delà, l'alerte EXISTE mais sans notification.
   if p_type = 'sos' then
-    -- SOS : jamais d'alerte perdue. Sa notification n'est retenue que si les parents
-    -- sont DÉJÀ en train d'être prévenus : au moins 10 SOS de l'enfant réellement
-    -- notifiés en 10 min (envoi en cours ou fait) dont un encore ouvert ; ou 30 SOS
-    -- notifiés en 10 min (session d'appareil compromise qui ouvre et ferme en boucle).
-    -- Un SOS clos, jamais parti (aucun abonné) ou lui-même retenu ne compte pas.
+    -- SOS : jamais d'alerte perdue, jamais de notification abandonnée. Après 10 SOS
+    -- de l'enfant réellement notifiés en 10 min (envoi en cours ou fait ; un SOS
+    -- jamais parti ne compte pas), la notification est DIFFÉRÉE tant qu'une
+    -- notification de SOS de cet enfant est partie il y a moins d'une minute : au
+    -- plus une par minute ensuite (une session d'appareil compromise ne fait pas
+    -- sonner les parents en continu), et un vrai SOS part au plus ~1 min plus tard.
     select count(*) into v_routed
       from public.parent_alerts a
      where a.family_id = p_family and a.type = 'sos'
        and a.child_id is not distinct from p_child and a.id <> v_id
        and a.created_at > now() - interval '10 minutes'
        and a.push_state in ('pending', 'sent');
-    if v_routed >= 30
-       or (v_routed >= 10 and exists (
-             select 1 from public.parent_alerts a
-               join public.sos_events s on s.id = a.source_id
-              where a.family_id = p_family and a.type = 'sos' and a.source_table = 'sos_events'
-                and a.child_id is not distinct from p_child and a.id <> v_id
-                and a.created_at > now() - interval '10 minutes'
-                and a.push_state in ('pending', 'sent')
-                and s.status::text <> 'resolved')) then
-      v_skip := 'throttled';
+    if v_routed >= 10 and app.sos_recently_notified(p_family, p_child) then
+      v_skip := 'deferred';
     end if;
   elsif p_type = 'sos_ended' then
-    -- Une fin de SOS ne part que si le SOS lui-même est parti (bornée par la règle
-    -- ci-dessus ; jamais de « SOS terminé » sans le « SOS » qu'il remplace).
+    -- « SOS terminé » remplace la notification du SOS : rien à remplacer si le SOS
+    -- n'a pas été notifié (différé, aucun abonné, échec). Au-delà de 10 fins en
+    -- 10 min (session compromise qui ouvre puis ferme en masse), plus de notification.
     if exists (select 1 from public.parent_alerts a
                 where a.source_table = 'sos_events' and a.source_id = p_source_id
-                  and a.type = 'sos' and a.push_skip_reason = 'throttled') then
+                  and a.type = 'sos' and a.push_state not in ('pending', 'sent')) then
+      v_skip := 'sos_not_notified';
+    elsif v_recent >= 10 then
       v_skip := 'throttled';
     end if;
   elsif v_recent >= 5 then
     v_skip := 'throttled';
   end if;
 
-  if v_skip is not null then
+  if v_skip = 'deferred' then
+    -- push_state reste « none » : app.sos_release_deferred l'enverra.
+    update public.parent_alerts set push_skip_reason = 'deferred' where id = v_id;
+  elsif v_skip is not null then
     update public.parent_alerts set push_state = 'skipped', push_skip_reason = v_skip where id = v_id;
   else
     -- L'envoi ne doit pas empêcher l'alerte d'exister.

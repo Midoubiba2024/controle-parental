@@ -58,13 +58,19 @@ Règles communes (`app.alert_raise`) :
 - **fenêtres en heure serveur**, jamais l'heure déclarée par l'appareil ;
 - **limitation** : plus de 5 alertes du même type pour un enfant en 10 min → créées
   **sans notification** ; plus de 30 → plus créées (l'événement d'origine reste en base) ;
-  le **SOS et sa fin sont toujours créés**. La notification d'un SOS n'est retenue que
-  si les parents sont **déjà** en train d'être prévenus : au moins 10 SOS de l'enfant
-  réellement notifiés en 10 min dont un encore ouvert, ou 30 notifiés en 10 min (session
-  d'appareil compromise qui ouvre et ferme en boucle) ; un SOS clos, jamais parti ou
-  lui-même retenu ne compte pas. « SOS terminé » ne part que si le SOS est parti. Pour
-  un SOS retenu, l'enfant ne lit ni « envoi en cours » ni « aucun appareil » : l'état
-  est inconnu et l'application conseille d'appeler après 45 s ;
+  le **SOS et sa fin sont toujours créés**, et la notification d'un SOS n'est **jamais
+  abandonnée** : après 10 SOS de l'enfant réellement notifiés en 10 min (un SOS jamais
+  parti ne compte pas), elle est **différée** tant qu'une notification de SOS de cet
+  enfant est partie il y a moins d'une minute — au plus une par minute ensuite, si bien
+  qu'une session d'appareil compromise ne fait pas sonner les parents en continu, et
+  qu'un vrai SOS part au plus environ une minute plus tard (`app.sos_release_deferred`,
+  appelée par `push_tick` et par la carte SOS de l'enfant). Quand l'espacement le
+  permet, le SOS différé le plus récent encore ouvert part ; les plus anciens sont
+  couverts par lui. Côté enfant : SOS différé → « envoi en cours » (il partira) ; SOS
+  couvert par un plus récent → état inconnu, conseil d'appeler après 45 s ;
+- **fin du SOS** : « SOS terminé » ne part que si le SOS lui-même a été notifié (il
+  remplace sa notification, **sans refaire sonner**) ; au-delà de 10 fins en 10 min,
+  plus de notification (session compromise qui ouvre puis ferme en masse) ;
 - **pause de confidentialité** : jugée sur l'heure du serveur, seule une pause encore
   ouverte compte (une pause « close dans le futur » n'étouffe rien) ;
 - **retard** : un événement remonté en retard est créé à sa vraie heure et **notifié**
@@ -169,8 +175,9 @@ réponses gardées 6 h, délai par défaut court). D'où la **file** `app.push_o
   toutes les 120 s **jusqu'à péremption (2 h)** ; autres : 30 s, 2 min, 8 min, 30 min,
   5 essais, 12 h au plus.
 - `app.push_tick()` (pg_cron, **toutes les 15 s**, ou chaque minute si le serveur
-  n'accepte pas les secondes) lit les réponses, périme, renvoie, et réinscrit en file
-  une alerte dont l'inscription avait échoué. Entre deux passages, `sos_delivery_state`
+  n'accepte pas les secondes) lit les réponses, périme, renvoie, réinscrit en file
+  une alerte dont l'inscription avait échoué et envoie les SOS différés dont
+  l'espacement est respecté. Entre deux passages, `sos_delivery_state`
   (appelée toutes les ~4 s par la carte SOS quand elle est à l'écran, toutes les 15 s
   par le service sinon) et `push_test_status` font avancer **leur** envoi.
 - Une panne de l'envoi immédiat (pg_net) n'annule pas la file ; serveur non configuré
@@ -180,7 +187,11 @@ réponses gardées 6 h, délai par défaut court). D'où la **file** `app.push_o
 - L'état d'une alerte n'est jamais « en cours » pour toujours : désabonnement ou compte
   supprimé pendant l'envoi → « échec ».
 - L'état agrégé est **visible** sur chaque alerte (« Notification envoyée (1 appareil
-  sur 2) », « La notification n'a pas pu être envoyée », « Aucun appareil abonné »).
+  sur 2) », « La notification n'a pas pu être envoyée », « Aucun appareil abonné »,
+  « SOS très rapprochés : notification envoyée dans la minute »).
+- `can_notify` (lu par l'enfant) est calculé **après** lecture des réponses, sur les
+  seuls envois en cours ou acceptés : si tous les appareils ont expiré ou refusé,
+  l'enfant est invité à appeler tout de suite.
 
 Ce que « envoyée » veut dire : le **service de push a accepté** la notification. Aucun
 standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant lit
@@ -198,7 +209,8 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
 | « Impossible d'envoyer le SOS… » | SOS toujours inconnu du serveur 15 s après l'appui |
 
 - **Conseil d'appeler** un proche ou le 112, avec les boutons d'appel : tout de suite si
-  aucun appareil de parent n'est abonné ; après 45 s sans envoi confirmé ; après 2 min
+  aucun appareil de parent ne peut recevoir l'alerte (aucun abonné, abonnements expirés
+  ou refusés) ; après 45 s sans envoi confirmé ; après 2 min
   d'alerte envoyée mais ni vue ni suivie de réponse ; après 45 s d'état illisible. Une
   fois affiché, le conseil **reste** jusqu'à ce qu'un parent ait vu ou répondu.
 - Le bouton « Appeler le 112 » est **toujours** présent dans la carte SOS, avant,
@@ -243,8 +255,11 @@ indique « pas disponible » et n'offre aucune case. Activation : secrets `EMAIL
 (numéro d'urgence cité, défaut 112) sur la fonction, puis
 `select app.push_configure('<adresse>', '<clé publique>', true);`. L'e-mail ne part que
 pour un SOS, vers un parent qui l'a demandé ; texte minimal, sans position ; au plus
-3 e-mails par enfant et par parent en 10 minutes (seuls comptent ceux qui partent ou
-sont partis : un e-mail périmé n'a prévenu personne).
+3 e-mails en 10 minutes par parent pour des SOS **encore ouverts** d'un même enfant
+(seuls comptent ceux qui partent ou sont partis : un e-mail périmé n'a prévenu
+personne, et un SOS clos par erreur ne retient pas l'e-mail d'un vrai SOS). Si
+l'e-mail est le seul canal et qu'il est plafonné, l'alerte l'indique (« trop
+rapprochées »), jamais « aucun appareil ».
 
 **Avant activation (RGPD)** : le prénom de l'enfant et l'adresse e-mail du parent
 partent alors chez un **nouveau sous-traitant** (Resend). L'inscrire au registre des
@@ -308,9 +323,10 @@ réabonne à sa prochaine activation (l'ancienne clé invalide les abonnements e
 
 ## 10. Tests
 
-- `supabase/tests/run.sh` : 170 assertions du lot (déclencheurs par famille,
-  cloisonnement, gardes du SOS, dédoublonnage, limitation et rafales de SOS (vrai SOS
-  après des SOS clos ou jamais partis), plafond d'e-mails, pause de
+- `supabase/tests/run.sh` : 177 assertions du lot (déclencheurs par famille,
+  cloisonnement, gardes du SOS, dédoublonnage, limitation, rafales de SOS différées
+  puis envoyées (vrai SOS après des SOS clos ou jamais partis), fin de SOS, plafond
+  d'e-mails, pause de
   confidentialité, file et reprise, abonnement expiré ou repris par un autre compte,
   rétention, effacement), idempotence de `0040`–`0044`, contrat de signature, absence
   de `service_role` dans les fonctions.

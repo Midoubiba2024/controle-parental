@@ -933,6 +933,8 @@ const fr = {
         failed: "La notification n’a pas pu être envoyée",
         no_subscriber: "Aucun appareil abonné : pas de notification",
         throttled: "Alertes trop rapprochées : pas de notification",
+        deferred: "SOS très rapprochés : notification envoyée dans la minute",
+        sos_not_notified: "Pas de notification : le SOS n’en avait pas eu",
       },
       severity: { info: "Information", warning: "À regarder", critical: "Urgent" },
     },

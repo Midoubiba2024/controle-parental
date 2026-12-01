@@ -378,6 +378,7 @@ begin
   for r in
     select a.id from public.parent_alerts a
      where a.push_state = 'none'
+       and a.push_skip_reason is distinct from 'deferred'   -- SOS différé : sos_release_deferred
        and a.created_at < now() - interval '20 seconds'
        and a.created_at > now() - case when a.type in ('sos', 'sos_ended') then interval '2 hours' else interval '12 hours' end
        and not exists (select 1 from app.push_outbox o where o.alert_id = a.id)
@@ -437,6 +438,7 @@ declare
 begin
   v_collected := app.push_collect(null, null);
   perform app.alert_refanout_orphans();
+  perform app.sos_release_deferred(null);
 
   v_expired := 0;
   for r in

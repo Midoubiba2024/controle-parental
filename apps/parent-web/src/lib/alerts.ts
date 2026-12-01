@@ -37,7 +37,7 @@ export interface ParentAlert {
   last_occurred_at: string;
   created_at: string;
   push_state: AlertPushState;
-  push_skip_reason: "no_subscriber" | "throttled" | null;
+  push_skip_reason: "no_subscriber" | "throttled" | "deferred" | "sos_not_notified" | null;
   push_targets: number;
   push_sent: number;
   first_notified_at: string | null;
@@ -204,6 +204,7 @@ export function alertPushLabel(a: ParentAlert): string | null {
   if (a.push_state === "sent") return t("views.alerts.push.sent", { count: a.push_sent, sent: a.push_sent, targets: a.push_targets });
   if (a.push_state === "pending") return t("views.alerts.push.pending");
   if (a.push_state === "failed") return t("views.alerts.push.failed");
+  if (a.push_state === "none" && a.push_skip_reason === "deferred") return t("views.alerts.push.deferred");
   if (a.push_state === "skipped" && a.push_skip_reason) return t(`views.alerts.push.${a.push_skip_reason}`);
   return null;
 }

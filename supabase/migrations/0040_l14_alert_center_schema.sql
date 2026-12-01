@@ -50,8 +50,11 @@ create table if not exists public.parent_alerts (
   --   failed  : aucun envoi n'a abouti ; skipped : aucun envoi tenté (voir raison).
   push_state        text not null default 'none'
                       check (push_state in ('none', 'pending', 'sent', 'failed', 'skipped')),
+  -- deferred : SOS dont la notification est DIFFÉRÉE (push_state reste « none »)
+  -- jusqu'à app.sos_release_deferred ; sos_not_notified : fin d'un SOS qui n'avait
+  -- pas eu de notification (rien à remplacer).
   push_skip_reason  text check (push_skip_reason is null or push_skip_reason in
-                      ('no_subscriber', 'throttled')),
+                      ('no_subscriber', 'throttled', 'deferred', 'sos_not_notified')),
   push_targets      integer not null default 0,
   push_sent         integer not null default 0,
   first_notified_at timestamptz

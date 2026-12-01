@@ -140,11 +140,13 @@ grant execute on function public.sos_ack_shown(uuid) to authenticated;
 -- --- État de prise en charge d'un SOS (enfant concerné, ou parent) ---------------
 -- Avance au passage la livraison de CE SOS (lecture des réponses, reprise) : la
 -- confirmation n'attend pas le prochain passage de la tâche planifiée.
---   can_notify : vrai si une notification push part vers au moins un appareil de
---   parent ; faux s'il n'y en a aucun (l'application conseille tout de suite
---   d'appeler) ; null (inconnu) pour un SOS dont la notification a été retenue :
---   rien ne part pour CE SOS, l'enfant ne doit lire ni « envoi en cours » ni
---   « aucun appareil » ; l'application conseille d'appeler après le délai habituel.
+--   can_notify : vrai si une notification push part (ou partira : SOS différé
+--   d'au plus ~1 min après une rafale) vers au moins un appareil de parent ; faux
+--   si aucun appareil ne peut la recevoir (aucun abonné, tous expirés ou refusés :
+--   l'application conseille tout de suite d'appeler) ; null (inconnu) pour un SOS
+--   couvert par un SOS plus récent de l'enfant : rien ne part pour CE SOS, l'enfant
+--   ne lit ni « envoi en cours » ni « aucun appareil » ; l'application conseille
+--   d'appeler après le délai habituel.
 create or replace function public.sos_delivery_state(p_sos uuid)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -153,6 +155,8 @@ declare
   s        public.sos_events%rowtype;
   v_alert  uuid;
   v_targets integer;
+  v_reason text;
+  v_subs   boolean;
   v_can    boolean;
 begin
   if (select auth.uid()) is null then return jsonb_build_object('error', 'forbidden'); end if;
@@ -167,28 +171,32 @@ begin
     from public.parent_alerts a
    where a.source_table = 'sos_events' and a.source_id = p_sos and a.type = 'sos'
    order by a.created_at limit 1;
-  -- can_notify : au moins une notification PUSH vers un appareil de parent (un
-  -- e-mail ne fait pas sonner un téléphone).
-  v_targets := (select count(*) from app.push_outbox o where o.alert_id = v_alert and o.channel = 'push');
-  v_can := coalesce(v_targets, 0) > 0;
-  -- SOS dont la notification a été retenue (les parents sont déjà prévenus d'un SOS
-  -- encore ouvert) : état inconnu, sauf si vraiment aucun appareil n'est abonné.
-  if v_targets = 0 and exists (select 1 from public.parent_alerts a where a.id = v_alert and a.push_skip_reason = 'throttled') then
-    v_can := case when exists (select 1 from app.push_subscriptions ps
-                                 join public.memberships m on m.user_id = ps.user_id
-                                where m.family_id = s.family_id and m.role in ('owner', 'parent', 'guardian')
-                                  and ps.disabled_at is null)
-                  then null else false end;
-  end if;
-
   if v_alert is not null and s.notified_at is null and s.status::text <> 'resolved' then
     begin
+      perform app.sos_release_deferred(v_alert);
       perform app.push_collect(v_alert, null);
       perform app.push_dispatch(v_alert, null, 20);
     exception when others then
       perform app.alert_log_error('sos_delivery_state', sqlstate, sqlerrm);
     end;
     select * into s from public.sos_events where id = p_sos;
+  end if;
+
+  -- can_notify, APRÈS lecture des réponses : au moins une notification PUSH vers un
+  -- appareil de parent encore en cours ou acceptée (un e-mail ne fait pas sonner un
+  -- téléphone ; un abonnement expiré ou un refus définitif ne compte pas).
+  v_targets := (select count(*) from app.push_outbox o
+                 where o.alert_id = v_alert and o.channel = 'push'
+                   and o.status in ('pending', 'sending', 'sent'));
+  v_can := coalesce(v_targets, 0) > 0;
+  select a.push_skip_reason into v_reason from public.parent_alerts a where a.id = v_alert;
+  if not v_can and v_reason in ('deferred', 'throttled') then
+    v_subs := exists (select 1 from app.push_subscriptions ps
+                        join public.memberships m on m.user_id = ps.user_id
+                       where m.family_id = s.family_id and m.role in ('owner', 'parent', 'guardian')
+                         and ps.disabled_at is null);
+    -- Différé : il partira (au plus ~1 min) ; couvert par un SOS plus récent : inconnu.
+    v_can := case when not v_subs then false when v_reason = 'deferred' then true else null end;
   end if;
 
   return jsonb_build_object(

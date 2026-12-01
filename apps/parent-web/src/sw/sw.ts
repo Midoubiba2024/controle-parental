@@ -96,7 +96,8 @@ async function show(payload: AlertPayload): Promise<void> {
     body: sos ? m.sosBody : m.body,
     // Une reprise d'envoi remplace la notification de la même alerte.
     tag: episode ? `cp-sos-${episode}` : payload.alert_id ? `cp-alert-${payload.alert_id}` : `cp-${type || "alert"}`,
-    renotify: true,
+    // « SOS terminé » remplace la notification du SOS sans refaire sonner.
+    renotify: type !== "sos_ended",
     requireInteraction: sos,
     data: {
       kind: "alert", type, alert_id: payload.alert_id ?? null,
