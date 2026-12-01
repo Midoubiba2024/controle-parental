@@ -29,8 +29,9 @@ select t.ok((select status = 'pending' from public.requests where id = :'R1'),
 select t.err(format('insert into public.requests (family_id, child_id, device_id, kind, payload, status) values (%L, %L, %L, %L, %L, %L)',
                     :'f1', :'c2', :'d8', 'unblock_app', '{"package_name":"com.exemple.triche","reason":"new_app"}', 'approved'),
              'row-level security', 'DEMANDE l''appareil ne peut pas créer une demande déjà acceptée');
+-- Refus par la RLS (0008) ou, depuis 0032, par le garde-fou des demandes (K16).
 select t.err(format('update public.requests set status = %L where id = %L', 'approved', :'R1'),
-             'row-level security', 'DEMANDE l''appareil ne peut pas accepter sa propre demande');
+             'row-level security|interdit au compte enfant', 'DEMANDE l''appareil ne peut pas accepter sa propre demande');
 select t.err(format('insert into public.time_grants (family_id, child_id, bonus_minutes) values (%L, %L, 15)', :'f1', :'c2'),
              'row-level security', 'BONUS l''appareil ne peut pas s''offrir un bonus');
 reset role;
@@ -54,5 +55,5 @@ select t.ok((select count(*) from public.time_grants
             'BONUS l''appareil lit le bonus du jour par sa date de création');
 -- Une demande déjà tranchée ne peut plus être rouverte par l'appareil.
 select t.err(format('update public.requests set payload = %L where id = %L', '{"package_name":"com.exemple.triche","reason":"new_app"}', :'R2'),
-             'row-level security', 'DEMANDE l''appareil ne peut pas réécrire une validation accordée');
+             'row-level security|seule l''annulation', 'DEMANDE l''appareil ne peut pas réécrire une validation accordée');
 reset role;

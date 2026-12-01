@@ -7,7 +7,8 @@
 #   3. TOUTES les migrations supabase/migrations/*.sql, dans l'ordre ;
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
 #      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
-#      demandes de l'enfant et bonus (04_requests_validation_test.sql) ;
+#      demandes de l'enfant et bonus (04_requests_validation_test.sql) et garde
+#      des demandes en attente (05_requests_guard_test.sql) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -114,6 +115,10 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 # --- 4c bis) LOT 13a : demandes de validation et bonus (l'appareil ne s'accorde rien) --
 "${PSQL[@]}" -d postgres -f "$HERE/04_requests_validation_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests des demandes (LOT 13a)"; exit 1; }
+
+# --- 4c ter) LOT 13a K16 : une demande en attente ne peut pas être réécrite par l'appareil --
+"${PSQL[@]}" -d postgres -f "$HERE/05_requests_guard_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes (LOT 13a, K16)"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
