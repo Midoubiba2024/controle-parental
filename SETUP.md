@@ -24,8 +24,9 @@ Certaines opérations ne passent pas par les migrations SQL :
    > La RLS ne dépend PAS de ce hook (les helpers lisent `memberships` en direct), mais
    > le client et la Realtime Authorization en ont besoin.
 
-2. **MFA parent** : `Authentication` → `Multi-Factor` → activer TOTP (obligatoire pour les
-   comptes parents, cf. conformité).
+2. **MFA parent** : `Authentication` → `Multi-Factor` → TOTP activé (c'est le réglage par
+   défaut). Depuis le LOT 15, la double authentification est **proposée** à chaque parent et
+   **exigée par la base** dès qu'il l'a activée — voir [« Déploiement du LOT 15 »](#déploiement-du-lot-15--compte-parent-et-conformité).
 
 3. **Appairage des appareils enfant (LOT 12)** : voir la section
    [« Déploiement du LOT 12 »](#déploiement-du-lot-12--appairage-par-session-anonyme)
@@ -92,6 +93,71 @@ Faites les étapes **dans cet ordre** :
 
 **Ensuite** : l'appairage fonctionnera dès que l'appli enfant Android utilisera la
 session anonyme et la fonction `pairing_complete` (mise à jour de l'appli à part).
+
+## Déploiement du LOT 15 — compte parent et conformité
+
+Détails et justification : [`docs/18-COMPTE-CONFORMITE.md`](docs/18-COMPTE-CONFORMITE.md).
+Prérequis : LOT 12 déployé, tâche `data-retention-daily` planifiée (docs/12 §3-D).
+Faites les étapes **dans cet ordre** :
+
+**a) Adresses de retour des e-mails.** `Authentication` → `URL Configuration` :
+   - **Site URL** : `https://midoubiba2024.github.io/controle-parental/` (adresse de la
+     console publiée ; à vérifier dans GitHub → Settings → Pages) ;
+   - **Redirect URLs** : ajouter la même adresse, et `http://localhost:5173/` pour le
+     développement. La console renvoie toujours vers **sa propre page** (chemins relatifs,
+     aucune route serveur) : sans cette autorisation, le lien « mot de passe oublié » ramène
+     sur la Site URL par défaut.
+
+**b) Règles des comptes e-mail.** `Authentication` → `Sign In / Providers` → `Email` :
+   - **Confirm email** : activé (une invitation de second parent exige un e-mail confirmé) ;
+   - **Secure email change** : activé (confirmation sur l'ancienne et la nouvelle adresse) ;
+   - **Secure password change** : activé ;
+   - **Minimum password length** : `10` (même règle que la console).
+   `Authentication` → `Multi-Factor` : **TOTP** activé (défaut).
+
+**c) Envoi des e-mails.** Le service d'e-mails intégré de Supabase n'écrit qu'aux membres de
+   l'équipe du projet et à faible débit : pour que les parents reçoivent les liens (confirmation,
+   mot de passe oublié, changement d'adresse), configurer un **SMTP** dans
+   `Authentication` → `Emails` → `SMTP Settings` (identifiants dans le tableau de bord, jamais
+   dans le dépôt). Modèles d'e-mails : garder `{{ .ConfirmationURL }}` (valeur par défaut).
+
+**d) Appliquer les migrations `0045` à `0052`, dans l'ordre** (`supabase db push`, ou chaque
+   fichier dans le SQL Editor). Toutes sont rejouables sans risque. Effets immédiats :
+   - un compte qui a activé la double authentification doit saisir son code pour lire quoi que
+     ce soit (aucun compte n'en a encore : sans effet le jour J) ; les **appareils** ne sont pas
+     concernés ;
+   - `memberships` et `consents` ne sont plus modifiables directement (RPC uniquement) ;
+   - un **nouveau code d'appairage** exige l'attestation du parent pour l'enfant : chaque
+     parent la donne une fois dans la page **Famille** (encadré « Avant d'appairer un
+     appareil… »). Les appareils déjà appairés continuent de fonctionner ;
+   - chaque enfant existant reçoit un réglage de position **explicite et identique** à ce que
+     son appareil appliquait (à la demande, zones actives) ; les nouveaux enfants partent de
+     « désactivé » ;
+   - la tranche d'âge est recalculée par le serveur pour les enfants qui ont une date de
+     naissance (journalisé) ; un enfant déjà majeur voit sa supervision arrêtée lors de la
+     première passe quotidienne.
+
+**e) Migrations d'autres lots appliquées APRÈS celles-ci** (numéros inférieurs fusionnés plus
+   tard, ou supérieurs) : exécuter ensuite une fois, dans le SQL Editor,
+   `select app.apply_mfa_policies();` — pose la règle de double authentification sur les
+   tables ajoutées depuis. Un lot qui ajoute une durée de conservation insère une ligne dans
+   `app.retention_rules` au lieu de redéfinir `app.run_data_retention()` (docs/12).
+
+**f) Tâches planifiées** : **rien à ajouter**. La passe d'âge (anniversaires, rappels, arrêt à
+   18 ans) et les nouvelles purges (dont le journal à 2 ans) passent par la tâche existante
+   `data-retention-daily`. Si une tâche `audit-retention-daily` avait été créée (ancien §3-E de
+   docs/12), la retirer : `select cron.unschedule('audit-retention-daily');`.
+
+**g) Vérifier** (SQL Editor) :
+   ```sql
+   select app.run_data_retention();          -- contient "age_maintenance" et "audit_log"
+   select count(*) from pg_policies where policyname = 'mfa_required';   -- = nombre de tables publiques
+   select app.legal_version();               -- 2026-12-01
+   ```
+   puis `get_advisors(security)` : aucun nouvel avertissement attendu.
+
+**h) Console** : la fusion sur `main` la publie (GitHub Pages). À la connexion suivante,
+   chaque parent se voit proposer la double authentification (reportable).
 
 ## Edge Functions déployées
 

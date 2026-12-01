@@ -31,7 +31,23 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `messages` | **365 j** | Messagerie interne parent↔enfant. |
 | `sos_events` | **365 j** | Épisodes de sécurité — conservés un an. |
 | `privacy_pauses` | **90 j après clôture** | Métadonnées de durée (K8). |
-| `audit_log` | **730 j** | **Conservé le plus longtemps** : traçabilité (K3), responsabilité RGPD. Purgé hors de la fonction (table sensible — voir §3‑E). |
+| `audit_log` | **730 j** | **Conservé le plus longtemps** : traçabilité (K3), responsabilité RGPD. Purgé par la passe quotidienne depuis le LOT 15 (0050). |
+| `app_inventory` (désinstallées) | **90 j après `removed_at`** | LOT 15. Les applications encore installées restent tant que le profil existe. |
+| `requests` (traitées / annulées) | **180 j** | LOT 15. Une demande **en attente** n'est jamais purgée. |
+| `pairing_codes` | **30 j après usage ou expiration** | LOT 15. Empreintes seulement, jamais le code. |
+| `family_invitations` | **30 j après usage, annulation ou expiration** | LOT 15. Contient l'adresse e-mail de l'invité (tiers). |
+| `data_requests` (closes) | **365 j** | LOT 15. Preuve de la réponse donnée à l'enfant. |
+| `child_notices` | **90 j après lecture**, 365 j sinon | LOT 15. Notes d'âge au parent. |
+| `consents` | **tant que le profil existe** | LOT 15. Registre en ajout seul (preuve des accords). |
+| essais de codes (`app.invitation_attempts`, `app.mfa_recovery_attempts`) | **24 h** | LOT 15. Anti force brute. |
+| profil d'un enfant **devenu majeur** | **90 j après l'arrêt** | LOT 15 (K11) : arrêt automatique de la supervision le jour des 18 ans, puis effacement du profil et de toutes ses données. |
+
+**Registre (LOT 15)** : les règles simples « table + date + durée » vivent dans
+`app.retention_rules` (une ligne par règle, écrite par une migration). Un lot qui
+crée une table n'a plus à redéfinir `app.run_data_retention()` : il insère sa
+règle (exemple en tête de `0050_l15_conservation.sql`). Une règle invalide
+n'interrompt pas la purge (`<nom>_error` dans le compte rendu). La même passe
+appelle `app.run_age_maintenance()` (tranches d'âge, rappels, fin à 18 ans).
 
 **Observabilité** : `app.run_data_retention()` renvoie un JSON
 `{table: lignes_supprimées}` ; l'historique des exécutions planifiées est visible
@@ -60,6 +76,14 @@ d'un contrôle explicite d'autorité parentale). Source :
   famille demeure. **Double confirmation** dans la console (saisie du prénom).
 - **Effacement famille** — `rgpd_delete_family(family)` : supprime toute la famille
   (réservé à l'`owner`). **Double confirmation** (saisie du nom du foyer).
+- **LOT 15** — **export lisible** (page HTML imprimable générée dans le navigateur,
+  mêmes données que le JSON) ; **rectification** du prénom et de la date de
+  naissance (page Famille) ; **demandes de l'enfant** (copie ou effacement) via
+  `child_request_data`, traitées par le parent (`data_request_handle`, motif
+  obligatoire en cas de refus, délai affiché d'un mois) — l'écran Android arrive
+  dans un lot ultérieur (contrat : [`18-COMPTE-CONFORMITE.md`](18-COMPTE-CONFORMITE.md) §2) ;
+  **suppression du compte parent** (`delete_my_account`, décision exigée pour
+  chaque famille dont il est le dernier propriétaire).
 
 > L'effacement repose sur les cascades FK. **DEUX prérequis** (bloc **§3‑A**
 > ci‑dessous) conditionnent son fonctionnement, à appliquer avant toute suppression :
@@ -185,10 +209,13 @@ déclenchement, `select * from cron.job_run_details order by start_time desc lim
 Test immédiat possible : `select app.run_data_retention();` (renvoie le JSON des
 compteurs ; `0` partout sur une base sans données anciennes).
 
-### E. (Optionnel) Purge de `audit_log` au‑delà de 730 j
+### E. ~~(Optionnel) Purge de `audit_log` au‑delà de 730 j~~ — remplacé par le LOT 15
 
-Volontairement **hors** de `app.run_data_retention()` (table d'audit sensible).
-À planifier séparément si souhaité, **après** le §3‑A :
+Depuis la migration 0050, la purge du journal au-delà de 730 jours fait partie de
+`app.run_data_retention()` (tâche `data-retention-daily` déjà planifiée). Si la
+tâche ci-dessous avait été créée, la retirer : `select cron.unschedule('audit-retention-daily');`
+(sans conséquence si elle n'existe pas : vérifier d'abord `select jobname from cron.job;`).
+Ancien bloc, pour mémoire :
 
 ```sql
 select cron.schedule(

@@ -1144,7 +1144,7 @@ const fr = {
         title: "Accords enregistrés pour {name}",
         intro: "Chaque accord est daté et lié à la version des textes acceptée. Un retrait s’ajoute à la liste : rien n’est réécrit.",
         none: "Aucun accord enregistré.",
-        childPending: "{name} n’a pas encore donné sa réponse depuis son appareil.",
+        childPending: "{name} n’a pas encore donné sa réponse depuis son appareil. Cet écran arrivera avec une prochaine mise à jour de l’application enfant : en attendant, recueillez son avis vous-même.",
         attestMissing: "L’attestation du parent n’est pas enregistrée pour {name} : confirmez-la dans la page Famille avant d’appairer un appareil.",
         granted: "Accord",
         withdrawn: "Retrait",
@@ -1169,7 +1169,8 @@ const fr = {
       },
       dataRequests: {
         title: "Demandes de {name} sur ses données",
-        intro: "Votre enfant peut demander, depuis son appareil, une copie de ses données ou leur effacement. La réponse est à donner dans un délai d’un mois ; elle est inscrite au journal.",
+        // Honnêteté : l'écran Android n'existe pas encore (RPC prêtes, cf. docs/18).
+        intro: "Quand l’application enfant le proposera (prochaine mise à jour), votre enfant pourra demander depuis son appareil une copie de ses données ou leur effacement. Ses demandes apparaîtront ici. Il faut y répondre dans un délai d’un mois ; la réponse est inscrite au journal.",
         none: "Aucune demande.",
         kindAccess: "Demande une copie de ses données",
         kindErasure: "Demande l’effacement de ses données",
@@ -1733,11 +1734,11 @@ const fr = {
       },
       s4: {
         title: "4. Ce que le service enregistre sur les parents",
-        body: "• L’adresse e-mail et le mot de passe du compte (le mot de passe est conservé sous forme chiffrée par Supabase), et, si vous l’activez, la double authentification.\n• Le nom affiché que vous choisissez et votre rôle dans la famille.\n• Vos préférences d’affichage.\n• Le journal de vos actions : réglages modifiés, commandes envoyées à l’appareil, exports, et ouverture des pages sensibles de la console (carte, historique des sites, alertes de sécurité ado, journal des appels).\n• L’adresse e-mail d’une personne que vous invitez, le temps de l’invitation.",
+        body: "• L’adresse e-mail et le mot de passe du compte (le mot de passe est conservé sous forme chiffrée par Supabase), et, si vous l’activez, la double authentification.\n• Le nom affiché que vous choisissez et votre rôle dans la famille.\n• Vos préférences d’affichage.\n• Le journal de vos actions : réglages modifiés, commandes envoyées à l’appareil, exports, et ouverture des pages sensibles depuis la console (carte, historique des sites, alertes de sécurité ado, journal des appels).\n• L’adresse e-mail d’une personne que vous invitez, le temps de l’invitation.\n\nSupabase garde aussi des journaux techniques des connexions (dont l’adresse internet), selon ses propres durées.",
       },
       s5: {
         title: "5. Pourquoi, et sur quelle base",
-        body: "Le service aide les parents à protéger et accompagner leur enfant mineur. Il repose sur l’autorité parentale et sur l’information de l’enfant : le parent atteste exercer l’autorité parentale et avoir informé l’enfant ; l’enfant donne sa réponse depuis son appareil. À partir de 15 ans, son propre accord est demandé.\n\nLes fonctions les plus sensibles (analyse de bien-être, journal complet des sites, suivi régulier de la position) sont éteintes par défaut. Les activer enregistre l’accord du parent qui le fait ; l’enfant en est informé dans « Mes données ».",
+        body: "Le service aide les parents à protéger et accompagner leur enfant mineur. Il repose sur l’autorité parentale et sur l’information de l’enfant : avant tout appairage, le parent atteste exercer l’autorité parentale et avoir expliqué à l’enfant ce que fait l’application, avec la notice adaptée à son âge. À partir de 15 ans, l’accord du jeune lui-même compte.\n\nLe serveur sait déjà enregistrer la réponse de l’enfant depuis son appareil ; l’écran correspondant arrivera avec une prochaine mise à jour de l’application enfant. En attendant, c’est au parent de recueillir son avis.\n\nLes fonctions les plus sensibles (analyse de bien-être, journal complet des sites, suivi régulier de la position) sont éteintes par défaut. Les activer enregistre l’accord du parent qui le fait ; l’enfant en est informé dans « Mes données ».",
       },
       s6: {
         title: "6. Qui peut voir ces données",
@@ -1745,7 +1746,7 @@ const fr = {
       },
       s7: {
         title: "7. Combien de temps",
-        body: "Les données anciennes sont effacées automatiquement chaque jour :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes : 90 jours.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS, demandes sur les données : un an.\n• Journal des actions : deux ans.\n• Applications désinstallées : 90 jours après la désinstallation.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration.\n• Profil, règles et accords : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
+        body: "Les données anciennes sont effacées automatiquement chaque jour :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes : 90 jours.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS, demandes sur les données une fois traitées : un an.\n• Journal des actions : deux ans.\n• Applications désinstallées : 90 jours après la désinstallation.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.\n• Profil, liste des applications installées, règles, accords et demandes en attente : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
       },
       s8: {
         title: "8. La fin de la supervision à 18 ans",
@@ -1753,7 +1754,7 @@ const fr = {
       },
       s9: {
         title: "9. Vos droits et ceux de l’enfant",
-        body: "Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte.\n\nL’enfant peut demander depuis son appareil une copie de ses données ou leur effacement ; un parent doit lui répondre dans un délai d’un mois, et un refus doit être expliqué.\n\nVous pouvez aussi vous adresser à la CNIL (www.cnil.fr) si vous estimez que vos droits ne sont pas respectés.",
+        body: "Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte.\n\nL’enfant a les mêmes droits sur ses données : il peut demander à ses parents une copie ou un effacement. Le serveur est prêt pour qu’il le fasse aussi depuis son appareil ; cet écran arrivera avec une prochaine mise à jour de l’application enfant. Il faut lui répondre dans un délai d’un mois, et expliquer un refus.\n\nVous pouvez aussi vous adresser à la CNIL (www.cnil.fr) si vous estimez que vos droits ne sont pas respectés.",
       },
       s10: {
         title: "10. Évolution de ce texte",
@@ -1768,7 +1769,7 @@ const fr = {
       },
       s2: {
         title: "Ce que tes parents voient",
-        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Les sites qui ont été bloqués.\n• Où tu es, seulement s’ils l’ont choisi. L’application te le dit.",
+        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Les sites qui ont été bloqués.\n• Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.\n• Où tu es, seulement s’ils l’ont choisi. L’application te le dit.\n• Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.\n• Les messages que vous échangez dans l’application, et tes demandes de temps.",
       },
       s3: {
         title: "Ce que tes parents ne voient jamais",
@@ -1780,7 +1781,7 @@ const fr = {
       },
       s5: {
         title: "Si quelque chose t’inquiète",
-        body: "Tu as un bouton SOS pour prévenir tes parents. Et tu peux toujours leur poser des questions : dans l’application, la page « Mes données » te montre tout ce qui est partagé.",
+        body: "Tu as un bouton SOS pour prévenir tes parents. Et tu peux toujours leur poser des questions : dans l’application, la page « Mes données » te montre tout ce qui est partagé. Tu peux aussi leur demander de voir tes données, ou de les effacer.",
       },
     },
     child11: {
@@ -1807,7 +1808,7 @@ const fr = {
       },
       s6: {
         title: "Tes droits",
-        body: "• Tu peux demander plus de temps ou l’accès à un site.\n• Tu peux demander une copie de tes données, ou leur effacement : tes parents doivent te répondre dans un délai d’un mois, et t’expliquer un refus.\n• On te demande ton accord au moment où ton appareil est relié. À partir de 15 ans, c’est ton accord qui compte.\n• À 18 ans, tout s’arrête automatiquement : ton appareil est retiré et plus rien n’est recueilli.",
+        body: "• Tu peux demander plus de temps ou l’accès à un site.\n• Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Bientôt, tu pourras aussi le demander directement depuis ton appareil.\n• Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Bientôt, ton appareil te demandera aussi ton accord. À partir de 15 ans, c’est ton accord qui compte.\n• À 18 ans, tout s’arrête automatiquement : ton appareil est retiré et plus rien n’est recueilli.",
       },
     },
   },

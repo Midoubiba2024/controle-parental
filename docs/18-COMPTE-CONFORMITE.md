@@ -1,0 +1,272 @@
+# LOT 15 — Compte parent et conformité
+
+Source de vérité côté serveur : migrations `supabase/migrations/0045` à `0052`,
+banc de test `supabase/tests/run.sh` (fichier `04_lot15_test.sql`). Côté console :
+`apps/parent-web/src/lib/{account,accountLogic,family,legal,exportHtml}.ts`, écrans
+`components/auth/*`, `components/family/*`, `components/privacy/*`,
+`components/settings/AccountSection.tsx`. Tests : `npm run test:logic`,
+`npm run e2e:lot15`.
+
+> Analyse d'ingénierie, **pas un avis juridique** (voir [`02-CONFORMITE.md`](02-CONFORMITE.md)).
+
+---
+
+## 1. Décisions
+
+### 1.1 Double authentification : fortement proposée, puis exigée par le serveur
+
+- **Proposée** à la première connexion de chaque compte (écran dédié, deux minutes,
+  bouton « Plus tard »), puis rappelée en permanence dans la console tant qu'elle
+  n'est pas active. Elle n'est **pas imposée** à la création du compte : un parent
+  non technicien qui perd son téléphone ne doit pas perdre l'accès à la
+  supervision de son enfant (ni à son bouton SOS).
+- **Exigée par la base** dès qu'elle est activée : `app.mfa_ok()` (0045) refuse
+  un jeton de niveau `aal1` pour un compte qui a un facteur TOTP vérifié. La règle
+  est appliquée deux fois :
+  1. dans les helpers `app.is_parent_of / is_owner_of / is_member_of`, donc dans
+     **toutes** les règles d'accès existantes et futures ;
+  2. par une règle **restrictive** `mfa_required` posée sur chaque table publique
+     protégée par RLS (`app.apply_mfa_policies()`, rejouée par 0052 ; à rappeler
+     si un lot ajoute des tables : `select app.apply_mfa_policies();`).
+  Les RPC `SECURITY DEFINER`, qui contournent la RLS, appellent `app.assert_adult()`
+  (anonyme, appareil, enfant refusés ; niveau insuffisant → `mfa_required`) ; la
+  création d'un code d'appairage est en plus gardée par un déclencheur.
+- **Comptes d'appareils (sessions anonymes) : non concernés** — `app.mfa_ok()`
+  est vrai pour une session anonyme ; l'appairage et la collecte sont inchangés
+  (vérifié par le banc : B0, B5).
+- **Codes de secours** (Supabase n'en fournit pas) : 8 codes de 10 caractères
+  Crockford, affichés **une seule fois**, stockés hachés (bcrypt), dans le schéma
+  `app` sans aucun accès client. Un code valide **retire** la double
+  authentification du compte (le parent repasse au mot de passe seul, la console
+  lui propose de la réactiver) ; 5 essais par 15 minutes ; utilisation inscrite au
+  journal de chaque famille. Sans code : seule la personne qui administre le
+  projet Supabase peut retirer le facteur (texte affiché dans la console).
+
+### 1.2 Mot de passe oublié sur GitHub Pages
+
+Flux « implicite » de Supabase Auth : `resetPasswordForEmail(email, { redirectTo })`
+avec `redirectTo` = **l'adresse de la page elle-même** (`origin + pathname`, donc
+`https://midoubiba2024.github.io/controle-parental/`) : aucune route serveur,
+compatible avec les chemins relatifs. Au retour, `lib/authCallback.ts` lit le
+fragment **avant** que le client ne l'efface (`type=recovery` → écran « Nouveau
+mot de passe » ; `error_code=otp_expired` → message « lien expiré » sur l'écran de
+connexion). Si le compte a une double authentification, le code à 6 chiffres est
+demandé d'abord (Supabase Auth l'exige pour changer le mot de passe). Le message
+après la demande est le même que le compte existe ou non.
+
+### 1.3 Second parent : invitation par code lié à l'adresse e-mail
+
+Même mécanique que l'appairage (0031) : 10 caractères base32 Crockford, saisie
+tolérante, empreinte SHA-256 avec le sel de la base, usage unique, 5 essais par
+15 minutes et par compte, aucun oracle. En plus : le code est **lié à l'adresse
+e-mail** invitée (un code intercepté ne sert à rien sans ce compte, e-mail
+confirmé) et vaut **24 h** (le temps de créer un compte). Une invitation active
+par adresse, 5 au plus par famille. Le journal enregistre le rôle proposé, jamais
+l'adresse. **Un compte d'appareil ne peut jamais accepter** (claim du jeton,
+`auth.users.is_anonymous`, lien à un appareil, appartenance `child`, plus le
+déclencheur 4a de 0031).
+
+`memberships` n'est **plus inscriptible côté client** : avant ce lot, tout adulte
+pouvait s'y nommer propriétaire ou y ajouter n'importe quel compte. Tout passe par
+les RPC (§3.2) ; un déclencheur garantit qu'une famille garde toujours un
+propriétaire (et, si le dernier adulte disparaît hors RPC, supprime la famille
+plutôt que de garder des données d'enfants dont plus personne ne répond).
+
+### 1.4 Suppression du compte parent sans `service_role`
+
+RPC `public.delete_my_account` (`SECURITY DEFINER`, propriétaire `postgres`) :
+supprime la ligne `auth.users` de l'appelant (sessions, facteurs, codes de secours
+partent en cascade, comme pour la purge des comptes anonymes de 0031). Pour chaque
+famille dont il est le **dernier propriétaire**, une décision explicite est
+exigée : **transférer** à un autre adulte, ou **supprimer** la famille (seule issue
+s'il est le seul adulte). Sans décision : rien n'est supprimé.
+
+### 1.5 Âge, 15 ans, 18 ans
+
+Tranche calculée **par le serveur** (< 11 ans jeune enfant, 11-14 préado, 15+ ado)
+à chaque écriture et par la passe quotidienne (déjà planifiée :
+`app.run_data_retention` appelle `app.run_age_maintenance`). Changement de tranche
+et 15 ans : **note au parent** proposant d'alléger, **jamais** d'activation
+automatique (l'analyse de bien-être est même éteinte si l'enfant redevient
+« jeune enfant » après correction de la date). Rappels à 90, 30 et 7 jours des
+18 ans ; **le jour des 18 ans** : appareils retirés (accès coupé à l'instant),
+codes d'appairage expirés, position / zones / bien-être / journal complet coupés,
+nouvel appairage refusé, parent informé ; profil et données effacés **90 jours**
+plus tard (temps d'exporter). Le bien-être est refusé par le serveur pour un
+« jeune enfant » (plus seulement par l'écran).
+
+### 1.6 Consentements
+
+Registre `consents` en **ajout seul**, écrit uniquement par le serveur. Chaque
+ligne : finalité, base (`parental_authority`, `child_assent`, `child_consent`),
+accord ou retrait, auteur, **version des textes** (`app.legal_version()` =
+`LEGAL_VERSION` de la console, vérifié par `test:logic`) et, si fournie, empreinte
+SHA-256 du texte affiché. Pas de code d'appairage sans attestation du parent ; les
+appareils déjà appairés continuent de fonctionner. Activer l'analyse de
+bien-être, le journal complet des sites ou le suivi régulier de la position
+enregistre l'accord du parent ; les désactiver, le retrait.
+
+### 1.7 Journal
+
+Tracés par déclencheurs : commandes (`command.<type>`, sans le texte d'un
+message), réglages de règles, filtrage, bien-être, position, zones (avec ce qui a
+changé, jamais les coordonnées), profil, âge, adultes, accords, droits.
+Consultations sensibles : signalées par la console (`public.audit_view`, une entrée
+par adulte, enfant et page toutes les 30 min). **Limite assumée** : une lecture
+faite autrement qu'avec la console n'est pas tracée (la base ne sait pas
+déclencher sur une lecture) ; les textes le disent (« depuis la console »).
+
+### 1.8 Réglages protecteurs par défaut
+
+Nouvel enfant : ligne `location_settings` explicite **désactivée** (mode `off`,
+pas d'alertes de zones). Familles existantes : chaque enfant sans ligne reçoit
+une ligne qui reprend **exactement** ce que son appareil appliquait (à la demande,
+zones actives) — rien n'est coupé ni élargi, le réglage devient visible.
+
+---
+
+## 2. Contrat pour l'application enfant (lot Android ultérieur)
+
+Appels PostgREST avec le jeton de la **session anonyme de l'appareil** (comme
+`pairing_complete`, [`14-APPAIRAGE.md`](14-APPAIRAGE.md)). Toutes ces RPC
+exigent un appareil appairé **non révoqué** : sinon `device_required` (HTTP 403,
+`42501`) — traiter comme un appareil retiré (§5 de 14-APPAIRAGE).
+
+Erreurs levées : corps PostgREST `{ "code": "<SQLSTATE>", "message": "<code>" }`
+→ lire `message`.
+
+### 2.1 Accord de l'enfant — `POST /rest/v1/rpc/child_record_assent`
+
+```json
+{ "p_granted": true, "p_version": "2026-12-01", "p_text_hash": "<sha256 hex, facultatif>" }
+```
+- À appeler juste après l'appairage réussi, depuis un écran qui montre la notice
+  adaptée à l'âge (textes : `docs/legal/notice-enfant-*.md`, même version). Un
+  refus (`p_granted: false`) est enregistré tel quel et montré au parent ; il ne
+  coupe rien.
+- Base calculée par le serveur : `child_consent` à partir de 15 ans, sinon
+  `child_assent`. Version absente ou invalide → version du serveur.
+- Réponse : `{ "recorded": true, "granted": true, "basis": "child_assent", "version": "2026-12-01" }`.
+- Erreurs : `unauthenticated`, `device_required`, `missing_params`,
+  `too_many_requests` (10 par appareil et par 24 h).
+- Lecture de ses accords : `GET /rest/v1/consents?select=purpose,basis,granted,version,created_at&order=created_at.desc`
+  (la règle d'accès limite à **son** enfant).
+
+### 2.2 Journal de l'enfant — `POST /rest/v1/rpc/child_audit_log`
+
+```json
+{ "p_limit": 50, "p_before": null }
+```
+- Renvoie un tableau (le plus récent d'abord) de
+  `{ id, action, actor_role, actor_name, created_at, detail }` : ses entrées +
+  arrivées, départs et changements de rôle des adultes de sa famille. Jamais les
+  entrées d'un frère ou d'une sœur, jamais d'adresse e-mail ; `actor_name` = nom
+  choisi par l'adulte, ou `null`.
+- Pagination : `p_before` = `created_at` de la dernière entrée reçue ; `p_limit`
+  entre 1 et 200.
+- Libellés : reprendre ceux de la console (`audit.actions` dans
+  `apps/parent-web/src/i18n/locales/fr.ts`, clé = action avec `.` remplacé par
+  `_`), à reformuler pour l'enfant (« Papa a demandé où tu étais »).
+- Erreurs : `unauthenticated`, `device_required`.
+
+### 2.3 Demandes sur ses données
+
+- Déposer : `POST /rest/v1/rpc/child_request_data`
+  `{ "p_kind": "access" | "erasure", "p_note": "texte facultatif (500 car.)" }`
+  → la ligne créée (`id`, `status: "pending"`, …). Erreurs : `invalid_kind`,
+  `already_pending` (une demande en attente par type), `too_many_requests`
+  (5 par 30 jours), `device_required`.
+- Retirer : `POST /rest/v1/rpc/child_cancel_data_request` `{ "p_request_id": "<uuid>" }`
+  → `{ "cancelled": true }`. Erreurs : `already_handled`, `device_required`.
+- Suivre : `GET /rest/v1/data_requests?select=id,kind,status,child_note,response_note,handled_at,created_at&order=created_at.desc`
+  — `response_note` = explication du parent (obligatoire en cas de refus).
+
+### 2.4 Notes sur l'âge et fin de supervision
+
+- `GET /rest/v1/child_notices?select=kind,payload,created_at` : l'enfant peut lire
+  les notes le concernant (ex. `majority_soon` : « La supervision s'arrêtera le … »).
+- Le jour des 18 ans, l'appareil est **révoqué** par le serveur : même traitement
+  que le retrait par un parent (14-APPAIRAGE §5). Message conseillé : « Tu as
+  18 ans : la supervision est terminée. Tu peux désinstaller l'application. »
+
+### 2.5 À mettre à jour dans l'application enfant
+
+- Écran d'accord après l'appairage (§2.1) et page « Mon journal » (§2.2), « Mes
+  demandes » (§2.3).
+- « Mes données » (`res/values/strings.xml`) : `shared_history_retention` dit que
+  « tes demandes restent tant que ton profil existe » — désormais les demandes
+  **traitées** sont effacées après 180 jours (0050) ; le journal est conservé
+  2 ans ; à 18 ans tout s'arrête. Ne rien promettre de plus que ce que fait le
+  serveur.
+- Position : sans réglage, le serveur fournit maintenant toujours une ligne
+  `location_settings` explicite ; les valeurs par défaut de l'appli
+  (`Settings.DEFAULT`, position à la demande active) ne servent plus que hors ligne
+  avant toute lecture réussie. Les aligner sur « désactivé » est recommandé.
+
+---
+
+## 3. Référence des RPC console (adulte)
+
+Toutes `SECURITY DEFINER`, `search_path = ''`, `EXECUTE` réservé à `authenticated`,
+refusées aux sessions anonymes et au niveau `aal1` d'un compte à double
+authentification.
+
+### 3.1 Compte
+
+| RPC | Rôle |
+|---|---|
+| `mfa_recovery_status()` | `{ mfa_enabled, codes_remaining, generated_at }` |
+| `mfa_recovery_generate()` | 8 nouveaux codes (exige `aal2`) ; anciens codes invalidés |
+| `mfa_recovery_consume(p_code)` | erreurs **renvoyées** `{error}` (essai compté) ; succès `{recovered:true}` |
+| `account_deletion_preview()` | sort de chaque famille (`sole_owner`, `sole_adult`, `other_adults`) |
+| `delete_my_account(p_decisions)` | `[{family_id, action:"delete"}]` ou `[{family_id, action:"transfer", new_owner}]` |
+
+### 3.2 Famille
+
+| RPC | Rôle |
+|---|---|
+| `family_members(p_family_id)` | adultes : rôle, nom affiché, e-mail, double authentification |
+| `family_invite_create(p_family_id, p_email, p_role)` | propriétaire ; code renvoyé **une fois** |
+| `family_invite_revoke(p_invitation_id)` | propriétaire |
+| `family_invite_accept(p_code)` | adulte connecté, e-mail confirmé ; erreurs **renvoyées** |
+| `family_member_set_role(p_family_id, p_user_id, p_role)` | propriétaire ; jamais le dernier propriétaire |
+| `family_member_remove(p_family_id, p_user_id)` | propriétaire, ou départ volontaire |
+| `family_member_set_name(p_family_id, p_name)` | son propre nom affiché |
+| `child_create(p_family_id, p_display_name, p_birth_date, p_attestation, p_setup)` | création + attestation + réglages de départ |
+| `child_attest(p_child_id, p_attestation)` | attestation pour un enfant existant |
+| `child_notice_dismiss(p_notice_id)` | note lue |
+| `family_audit_log(p_family_id, p_limit, p_before, p_child_id)` | journal avec noms |
+| `audit_view(p_child_id, p_what)` | `location_map`, `web_history`, `wellbeing_alerts`, `call_log` |
+| `data_request_handle(p_request_id, p_status, p_note)` | `done` ou `declined` (motif obligatoire) |
+
+### 3.3 Fonctions serveur (aucun accès client)
+
+`app.run_age_maintenance()`, `app.end_supervision()`, `app.apply_mfa_policies()`,
+`app.run_data_retention()` (complétée, registre `app.retention_rules`).
+
+---
+
+## 4. Scénarios à rejouer sur un Supabase local (LOT 13c)
+
+Le banc SQL simule le service d'authentification ; ces scénarios dépendent du vrai
+GoTrue et sont à rejouer de bout en bout :
+
+1. **Double authentification** : créer un compte, activer le TOTP depuis la console
+   (Réglages), vérifier qu'une requête REST avec un jeton `aal1` du même compte
+   renvoie 0 ligne sur `children` et 403 sur `rpc/pairing_start` ; avec `aal2`,
+   tout fonctionne. Vérifier qu'un **appareil** (session anonyme) appairé continue
+   de lire ses réglages et d'écrire ses relevés.
+2. **Code de secours** : se connecter (aal1), utiliser un code → le facteur
+   disparaît de `auth.mfa_factors`, la console s'ouvre avec le rappel.
+3. **Mot de passe oublié** : `site_url`/redirections du `config.toml` ; ouvrir le
+   lien de l'e-mail (Inbucket/Mailpit local) → écran « Nouveau mot de passe » ;
+   lien rejoué → « lien expiré ». Avec un compte à double authentification : code
+   demandé avant le nouveau mot de passe.
+4. **Invitation** : propriétaire invite `parent2@exemple.fr` ; le second compte
+   (e-mail confirmé) accepte ; un **appareil** essaie le même code → refus
+   `adult_account_required` ; code rejoué → `code_already_used`.
+5. **Suppression du compte** : dernier propriétaire avec un second parent →
+   transfert ; seul adulte → famille supprimée, appareil révoqué (lectures vides).
+6. **18 ans** : enfant dont la date de naissance donne 18 ans aujourd'hui → après
+   `select app.run_data_retention();`, l'appareil reçoit une liste vide / un 403
+   (révoqué), `pairing_start` refuse `supervision_ended`.

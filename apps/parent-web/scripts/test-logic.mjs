@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
+import { LEGAL_DIR, LEGAL_FILES, legalVersion, renderMarkdown } from "./export-legal.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migrationsDir = join(root, "../../supabase/migrations");
@@ -253,4 +254,13 @@ test("erreurs des RPC du LOT 15 : toutes traduites", () => {
     !new RegExp(`\\b${c}:`).test(errors) && !family.includes(`"${c}"`) && !account.includes(`"${c}"`));
   assert.deepEqual(missingReturned, [], `codes renvoyés non traduits : ${missingReturned.join(", ")}`);
   for (const k of errors.matchAll(/"errors\.([A-Za-z0-9]+)"/g)) assert.ok(fr.errors[k[1]], `errors.${k[1]} absent du catalogue`);
+});
+
+test("docs/legal/ = textes affichés par la console (une seule source)", () => {
+  for (const [doc, file] of Object.entries(LEGAL_FILES)) {
+    const expected = renderMarkdown(doc, fr, legalVersion());
+    let actual = "";
+    try { actual = readFileSync(join(LEGAL_DIR, file), "utf8"); } catch { /* absent */ }
+    assert.equal(actual, expected, `docs/legal/${file} n'est plus à jour : npm run legal:export`);
+  }
 });
