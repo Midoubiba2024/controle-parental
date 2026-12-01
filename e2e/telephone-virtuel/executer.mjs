@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// =============================================================================
+// LOT 13c — Chef d'orchestre du « téléphone virtuel ».
+//
+// Joue une famille fictive de bout en bout : le PARENT (console web réelle pilotée par
+// Playwright + API du Supabase local), l'ENFANT (émulateur Android piloté par adb), et
+// le JUGE (lecture directe de la base). Écrit rapport.md, rapport.html, resultats.json
+// et les captures dans $DOSSIER_SORTIE. Mode d'emploi : docs/16-TELEPHONE-VIRTUEL.md.
+//
+// Ce programme ne décide pas du vert ou du rouge de la CI : il rapporte TOUT ; le
+// verdict est calculé par verdict.mjs à partir de resultats.json et de la liste unique
+// defauts-connus.json.
+// =============================================================================
+import { spawn } from "node:child_process";
+import { appendFileSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Base } from "./lib/base.mjs";
+import { Telephone } from "./lib/telephone.mjs";
+import { NonVerifiable, horodatage } from "./lib/outils.mjs";
+import { ecrire } from "./lib/rapport.mjs";
+import { PARCOURS } from "./parcours.mjs";
+
+const ici = dirname(fileURLToPath(import.meta.url));
+const depot = resolve(ici, "../..");
+const env = (nom, defaut) => process.env[nom] || defaut;
+
+const dossier = resolve(env("DOSSIER_SORTIE", join(ici, "sortie")));
+mkdirSync(join(dossier, "journaux"), { recursive: true });
+const fichierJournal = join(dossier, "journaux", "deroulement.txt");
+const journal = (texte) => {
+  const ligne = `[${horodatage()}] ${texte}`;
+  console.log(ligne);
+  appendFileSync(fichierJournal, ligne + "\n");
+};
+
+const reglages = {
+  url: env("SUPABASE_URL", "http://127.0.0.1:54321"),
+  cle: env("SUPABASE_ANON_KEY", ""),
+  baseUrl: env("SUPABASE_DB_URL", "postgresql://postgres:postgres@127.0.0.1:54322/postgres"),
+  apkAppli: env("APK_APPLI", ""),
+  apkJeu: env("APK_JEU", ""),
+  apkRobot: env("APK_ROBOT", ""),
+  apkRobotTest: env("APK_ROBOT_TEST", ""),
+  consoleDist: resolve(env("CONSOLE_DIST", join(depot, "apps/parent-web/dist"))),
+  consoleModules: join(depot, "apps/parent-web"),
+  navigateur: env("PW_CHROMIUM", ""),
+  niveauApi: env("NIVEAU_API", "?"),
+  // Identités FICTIVES (dépôt public) : famille DURAND, enfant Léa, parent@exemple.fr.
+  parentEmail: "parent@exemple.fr",
+  parentMotDePasse: "Mot-de-passe-fictif-2026",
+};
+
+const defauts = JSON.parse(readFileSync(join(ici, "defauts-connus.json"), "utf8")).defauts;
+const seulement = env("SCENARIOS", "").split(",").map((s) => s.trim()).filter(Boolean);
+const scenarios = PARCOURS.filter((s) => !seulement.length || seulement.includes(s.id));
+
+const tel = new Telephone({ dossier, journal });
+const base = new Base(reglages.baseUrl);
+const resultats = [];
+const contexte = {
+  android: `Android ${{ 34: "14", 35: "15" }[reglages.niveauApi] ?? "?"} (API ${reglages.niveauApi})`,
+  commit: env("GITHUB_SHA", "local").slice(0, 7),
+  date: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
+};
+const toutesCaptures = () => [...tel.captures, ...(ctx.console?.captures ?? [])];
+const publier = () => ecrire(dossier, resultats, PARCOURS, contexte, toutesCaptures(), defauts);
+
+/** Contexte partagé par les scénarios. `etat` porte la famille, l'enfant, l'appareil… */
+const ctx = {
+  reglages, tel, base, journal, etat: {}, console: null,
+  etape: (texte) => journal(`   · ${texte}`),
+
+  /**
+   * Une vérification du rapport. `action` rend le texte de « ce qui a été observé » ;
+   * elle lève une erreur si la fonction ne marche pas, ou NonVerifiable si l'émulateur
+   * ne permet pas de la prouver. Rend vrai si la vérification a réussi.
+   */
+  async verifier(id, action) {
+    const scenario = ctx.scenario;
+    const fonction = scenario.fonctions[id];
+    if (!fonction) throw new Error(`Vérification ${id} non déclarée dans ${scenario.id}`);
+    const debut = Date.now();
+    let statut = "reussi";
+    let detail = "";
+    try {
+      detail = (await action()) || "";
+    } catch (e) {
+      if (e instanceof NonVerifiable) { statut = "non_verifiable"; detail = e.message; }
+      else {
+        statut = "echoue";
+        detail = e.message;
+        await tel.capture(`echec-${id}`, `Écran au moment de l'échec de ${id}`).catch(() => {});
+        await tel.diagnostic(`echec-${id}`).catch(() => {});
+      }
+    }
+    resultats.push({ id, scenario: scenario.id, fonction, statut, detail, dureeS: Math.round((Date.now() - debut) / 1000) });
+    journal(`${statut === "reussi" ? "OK    " : statut === "echoue" ? "ÉCHEC " : "N/V   "} ${id} ${fonction}${detail ? ` — ${detail}` : ""}`);
+    publier();
+    return statut === "reussi";
+  },
+};
+
+/** Journal système du téléphone (logcat) enregistré pendant tout l'essai, pour le diagnostic. */
+function enregistrerJournalSysteme() {
+  try {
+    const sortie = openSync(join(dossier, "journaux", "logcat.txt"), "a");
+    const processus = spawn("adb", ["logcat", "-v", "time", "*:I"], { stdio: ["ignore", sortie, sortie] });
+    processus.on("error", () => {});
+    return () => processus.kill();
+  } catch { return () => {}; }
+}
+
+async function principal() {
+  journal(`Téléphone virtuel — ${contexte.android} — ${scenarios.map((s) => s.id).join(", ")}`);
+  // Téléphone toujours allumé, sans écran de verrouillage ; écran réduit pour des captures légères.
+  await tel.shell("svc power stayon true; locksettings set-disabled true; wm size 720x1600; wm density 280; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", { tolere: true });
+  const arreterJournal = enregistrerJournalSysteme();
+  try { await derouler(); } finally { arreterJournal(); }
+}
+
+async function derouler() {
+  for (const scenario of scenarios) {
+    ctx.scenario = scenario;
+    tel.scenarioCourant = scenario.id;
+    journal(`=== ${scenario.id} — ${scenario.titre}`);
+    let panne = null;
+    try {
+      await scenario.executer(ctx);
+    } catch (e) {
+      panne = e;
+      journal(`!! ${scenario.id} interrompu : ${e.stack || e.message}`);
+      await tel.capture(`interruption-${scenario.id}`, `Écran à l'interruption de ${scenario.id}`).catch(() => {});
+      await tel.diagnostic(`interruption-${scenario.id}`).catch(() => {});
+    }
+    // Rien n'est passé sous silence : une vérification non atteinte est rapportée comme telle.
+    for (const [id, fonction] of Object.entries(scenario.fonctions)) {
+      if (resultats.some((r) => r.id === id)) continue;
+      resultats.push({ id, scenario: scenario.id, fonction, statut: "non_execute",
+        detail: panne ? `Étape précédente en échec : ${panne.message}` : "Vérification non atteinte par le scénario." });
+    }
+    publier();
+  }
+  await ctx.console?.fermer().catch(() => {});
+  const v = publier();
+  journal(`Terminé : ${v.reussis}/${v.total} réussies, ${v.echoues} échec(s) du socle, ${v.defautsConnus.length} défaut(s) connu(s), ${v.nonVerifiables} non vérifiable(s).`);
+}
+
+principal().catch((e) => { journal(`ERREUR FATALE : ${e.stack || e}`); publier(); process.exitCode = 2; });

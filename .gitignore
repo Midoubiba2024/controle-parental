@@ -49,3 +49,6 @@ Thumbs.db
 
 # TypeScript incremental build info
 *.tsbuildinfo
+
+# LOT 13c — sorties locales du téléphone virtuel
+e2e/telephone-virtuel/sortie/

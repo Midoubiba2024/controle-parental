@@ -1,0 +1,9 @@
+{
+  "_lisez_moi": [
+    "LISTE UNIQUE des vérifications du téléphone virtuel qui échouent aujourd'hui sur main pour une raison CONNUE,",
+    "chacune étiquetée avec le lot qui la corrige. Tant qu'une vérification figure ici, son échec est publié dans le",
+    "rapport sans bloquer la CI. Dès que le correctif est fusionné, SUPPRIMER sa ligne : la vérification rejoint alors",
+    "le socle et tout retour en arrière fera échouer la CI. Rien n'est désactivé : tout tourne, tout est rapporté."
+  ],
+  "defauts": {}
+}

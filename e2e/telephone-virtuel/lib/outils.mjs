@@ -1,0 +1,77 @@
+// Petits outils communs du banc d'essai « téléphone virtuel » (LOT 13c).
+import { execFile } from "node:child_process";
+
+/** Lance un programme et rend sa sortie. `tolere` : ne lève pas d'erreur s'il échoue. */
+export function lancer(programme, args = [], { delai = 120_000, tolere = false, entree, env } = {}) {
+  return new Promise((resoudre, rejeter) => {
+    const enfant = execFile(
+      programme, args,
+      { timeout: delai, maxBuffer: 64 * 1024 * 1024, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env },
+      (erreur, sortie, sortieErreur) => {
+        if (erreur && !tolere) {
+          const message = `${programme} ${args.join(" ")}\n${(sortieErreur || "").trim()}\n${(sortie || "").trim()}`.slice(0, 4000);
+          rejeter(new Error(`Commande en échec : ${message}`));
+        } else {
+          resoudre({ sortie: sortie || "", erreur: sortieErreur || "", code: erreur ? (erreur.code ?? 1) : 0 });
+        }
+      },
+    );
+    if (entree !== undefined) { enfant.stdin.write(entree); enfant.stdin.end(); }
+  });
+}
+
+export const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Rappelle `essai` jusqu'à ce qu'il rende une valeur « vraie », ou échoue après `delai`.
+ * `quoi` décrit en français ce qu'on attend (affiché si le délai est dépassé).
+ */
+export async function jusqua(essai, { delai = 20_000, pas = 1_500, quoi = "la condition attendue" } = {}) {
+  const fin = Date.now() + delai;
+  let derniere;
+  for (;;) {
+    try {
+      const valeur = await essai();
+      if (valeur) return valeur;
+      derniere = undefined;
+    } catch (e) { derniere = e; }
+    if (Date.now() >= fin) break;
+    await dormir(pas);
+  }
+  throw new Error(`Délai dépassé (${Math.round(delai / 1000)} s) en attendant ${quoi}${derniere ? ` — ${derniere.message}` : ""}`);
+}
+
+/** Vrai si `essai` reste « faux » pendant toute la durée (rien ne doit se produire). */
+export async function resteAbsent(essai, { duree = 20_000, pas = 2_000 } = {}) {
+  const fin = Date.now() + duree;
+  for (;;) {
+    if (await essai()) return false;
+    if (Date.now() >= fin) return true;
+    await dormir(pas);
+  }
+}
+
+/** Compare des textes d'écran sans se soucier des apostrophes typographiques ni des espaces insécables. */
+export function normaliser(texte) {
+  return String(texte ?? "").normalize("NFC").replace(/[‘’]/g, "'").replace(/[  ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function contient(texte, motif) {
+  if (motif instanceof RegExp) return motif.test(normaliser(texte));
+  return normaliser(texte).includes(normaliser(motif));
+}
+
+/** Erreur spéciale : la vérification ne peut pas être faite sur un émulateur (avec la raison). */
+export class NonVerifiable extends Error {}
+
+/** Code d'appairage au bon format (alphabet de Crockford) mais inventé, différent des codes à éviter. */
+export function codeInvente(aEviter = []) {
+  const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  for (;;) {
+    let code = "";
+    for (let i = 0; i < 10; i++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+    if (!aEviter.includes(code)) return code;
+  }
+}
+
+export const horodatage = () => new Date().toISOString().slice(11, 19);
