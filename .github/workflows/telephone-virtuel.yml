@@ -57,6 +57,9 @@ jobs:
           ./gradlew :app:assembleWithBgLocationE2e -PsupabaseUrl=http://10.0.2.2:54321
           find app/build/outputs/apk -name '*.apk' | sort
 
+      - name: Un numéro distinct pour chaque notification de l'appli
+        run: node e2e/telephone-virtuel/garde-fous-notifications.mjs
+
       - name: Autorisations, caméra / micro / accessibilité, trafic en clair
         run: |
           node e2e/telephone-virtuel/garde-fous-apk.mjs \
@@ -150,6 +153,7 @@ jobs:
 
       # --- 4. Émulateur + parcours complet ------------------------------------------------
       - name: Parcours de la famille DURAND sur le téléphone virtuel
+        timeout-minutes: 100
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
         env:
           APK_APPLI: ${{ github.workspace }}/${{ env.ESSAI }}
@@ -190,7 +194,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: telephone-virtuel-android-${{ matrix.android }}-${{ github.run_number }}
+          name: telephone-virtuel-android-${{ matrix.android }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: ${{ env.DOSSIER_SORTIE }}
           if-no-files-found: warn
 

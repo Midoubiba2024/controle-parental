@@ -1,9 +1,11 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspecter, ecartsLivraison, lireListeApprouvee } from "../lib/apk.mjs";
+import { inventaireNotifications } from "../lib/notifications.mjs";
 import { exiger } from "./commun.mjs";
 
 const liste = resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/child-android/autorisations-attendues.txt");
+const sources = resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/child-android/app/src/main/java");
 
 export default {
   id: "S17",
@@ -13,6 +15,7 @@ export default {
     "S17.2": "L'application livrée ne contient aucun service d'accessibilité",
     "S17.3": "L'application livrée interdit le trafic non chiffré ; seule la variante d'essai l'autorise vers l'émulateur",
     "S17.4": "Les autorisations demandées sont exactement celles de la liste approuvée",
+    "S17.5": "Chaque notification de l'appli a son propre numéro (aucune ne peut en remplacer ou en effacer une autre)",
   },
 
   async executer({ reglages, verifier }) {
@@ -38,5 +41,11 @@ export default {
       return "APK livrés : aucun trafic en clair possible. Variante d'essai (jamais livrée) : seule à autoriser le HTTP vers 10.0.2.2.";
     });
     await verifier("S17.4", async () => { await sans("liste"); return `${approuvees.length} autorisations, identiques à apps/child-android/autorisations-attendues.txt.`; });
+    await verifier("S17.5", async () => {
+      const { numeros, doublons } = inventaireNotifications(sources);
+      exiger(numeros.length > 0, "Aucun numéro de notification trouvé : contrôle inopérant.");
+      exiger(doublons.length === 0, `Numéros partagés : ${doublons.join(" ; ")}`);
+      return `${numeros.length} numéros de notification, tous distincts (${numeros.map((n) => n.valeur).sort((a, b) => a - b).join(", ")}).`;
+    });
   },
 };
