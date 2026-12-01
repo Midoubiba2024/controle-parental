@@ -60,11 +60,11 @@ export default {
     let taches = [];
 
     await verifier("S02.3", async () => {
-      // La collecte part toutes les heures, et aussitôt au démarrage de la supervision (même
-      // tâche). Plutôt que de changer l'heure du téléphone (ce qu'Android répercute sur tout
-      // l'historique d'usage), l'essai relance la supervision : la collecte part tout de suite.
-      etape("la supervision redémarre (comme au rallumage du téléphone) : collecte immédiate");
-      await tel.relancerAppli();
+      // La collecte part toutes les heures, et aussitôt quand la supervision est (re)lancée
+      // (même tâche). Plutôt que de changer l'heure du téléphone (ce qu'Android répercute sur
+      // tout l'historique d'usage), l'enfant rouvre l'appli : la collecte part tout de suite.
+      etape("l'enfant rouvre l'appli (sans la fermer de force) : la supervision relance une collecte");
+      await tel.rouvrirAppli();
       await tel.accueil();
       taches = await jusqua(async () => { const t = await tel.tachesPlanifiees(); return t.length ? t : null; }, { delai: 20_000, quoi: "la collecte horaire programmée auprès d'Android" }).catch(() => []);
       exiger(taches.length > 0, "Aucune tâche planifiée trouvée pour l'appli : la collecte horaire n'est pas programmée.");

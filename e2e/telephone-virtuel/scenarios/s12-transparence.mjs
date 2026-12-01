@@ -117,8 +117,17 @@ export default {
       const tardifs = await base.compter("public.safety_signals", `device_id = '${cible.appareilId}' and created_at > '${t0}'`);
       exiger(tardifs === 0, `${tardifs} signal(s) de bien-être émis après la coupure pour une notification reçue pendant celle-ci.`);
       await tel.shell(`am start -n fr.controleparental.essais.jeufictif/fr.controleparental.essais.jeufictif.JeuFictifActivity --ez annuler true --ei numero 31`, { tolere: true });
+      // Témoin : 15 s de jeu APRÈS le rétablissement remontent bien. Sans lui, « temps de jeu
+      // inchangé » ne prouverait rien (une collecte en panne donnerait le même chiffre).
+      // L'appli est rouverte sans être fermée de force (voir Telephone.rouvrirAppli).
+      await tel.lancerJeu();
+      await dormir(15_000);
       await tel.accueil();
-      return `« ${n.titre} » de nouveau visible, collecte reprise ; les 15 s de jeu de la coupure ne sont pas rattrapées (temps de jeu inchangé à ${Math.round(apres / 1000)} s).`;
+      await tel.rouvrirAppli();
+      const temoin = await jusqua(async () => { const v = await tempsJeu(); return v - apres >= 8_000 ? v : null; },
+        { delai: 75_000, pas: 3_000, quoi: "le temps de jeu joué APRÈS le rétablissement (témoin)" });
+      await tel.accueil();
+      return `« ${n.titre} » de nouveau visible ; les 15 s de jeu de la coupure ne sont pas rattrapées (temps de jeu inchangé à ${Math.round(apres / 1000)} s), alors que 15 s jouées après le rétablissement remontent bien (${Math.round(apres / 1000)} → ${Math.round(temoin / 1000)} s).`;
     });
   },
 };

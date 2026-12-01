@@ -21,7 +21,13 @@ export default {
     }
 
     const types = (await tel.shell(`dumpsys activity services ${APPLI} | grep -i -E 'types=|foregroundServiceType' | head -3`, { tolere: true })).trim();
-    if (types && !/dataSync|DATA_SYNC|0x1\b/i.test(types)) {
+    // « types=0x00000001 » : masque des types de service ; le bit 0x1 est « synchronisation »
+    // (ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC). Constaté : l'ancien motif « 0x1 » ne
+    // reconnaissait pas « 0x00000001 » et concluait à tort « plus de synchronisation ».
+    const masque = /types=0x([0-9a-f]+)/i.exec(types);
+    const synchronisation = masque ? (parseInt(masque[1], 16) & 0x1) !== 0 : /dataSync|DATA_SYNC/i.test(types);
+    journal(`      types du service de supervision : ${types.replace(/\s+/g, " ").slice(0, 160) || "(service introuvable)"} → synchronisation : ${synchronisation ? "oui" : "non"}`);
+    if (types && !synchronisation) {
       const raison = `Le service de supervision n'est plus de type « synchronisation » (${types.replace(/\s+/g, " ").slice(0, 120)}) : la limite de 6 heures d'Android 15 ne le concerne pas.`;
       await verifier("S14.1", async () => raison);
       await verifier("S14.2", async () => raison);

@@ -1,5 +1,5 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
-import { jusqua, resteAbsent, normaliser } from "../lib/outils.mjs";
+import { jusqua, resteAbsent, normaliser, mots } from "../lib/outils.mjs";
 import { exiger, commander, ouvrirEtAttendrePause } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
@@ -76,7 +76,7 @@ export default {
           // Comme l'enfant : il touche « Répondre » là où il le voit. Si l'écran de pause le
           // recouvrait, le doigt toucherait l'écran de pause et l'appel ne serait pas pris.
           const chercherRepondre = async () => (await tel.lireEcran()).find((e) => e.paquet !== APPLI &&
-            /^(answer|répondre|décrocher|accept|accepter)$/i.test(normaliser(e.texte || e.description)));
+            /^(answer|répondre|décrocher|accept|accepter)$/i.test(mots(e.texte || e.description)));
           let repondre = await jusqua(chercherRepondre, { delai: 12_000, quoi: "le bouton « Répondre » de l'appel entrant" }).catch(() => null);
           if (!repondre) {
             // Bandeau d'appel déjà replié : l'enfant ouvre le volet des notifications, comme sur un vrai téléphone.

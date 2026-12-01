@@ -55,7 +55,8 @@ export default {
       await tel.avancerHorloge(minutes);
       await dormir(10_000);   // la supervision note l'heure nouvelle avant la collecte (sinon une « coupure » masquerait l'effet)
       await collecter();
-      const trace = (await tel.shell("logcat -d | grep -i 'Time changed in UsageStats' | tail -1", { tolere: true })).trim();
+      // UsageStatsService (Android 14 et 15) : « Time changed in by <n> seconds » (préfixé de l'utilisateur).
+      const trace = (await tel.shell("logcat -d -b main,system | grep -i -E 'Time changed (in )?(by|UsageStats)' | tail -1", { tolere: true })).trim();
       if (!trace) throw new NonVerifiable("Android n'a pas signalé de correction de l'historique d'usage : l'essai ne prouve rien.");
       if ((await tel.jour()) !== jourAvant) throw new NonVerifiable("L'avance d'heure a changé de jour : mesure non comparable.");
       const apres = await tempsJeu();

@@ -53,7 +53,14 @@ export async function resteAbsent(essai, { duree = 20_000, pas = 2_000 } = {}) {
 
 /** Compare des textes d'écran sans se soucier des apostrophes typographiques ni des espaces insécables. */
 export function normaliser(texte) {
-  return String(texte ?? "").normalize("NFC").replace(/[‘’]/g, "'").replace(/[  ]/g, " ").replace(/\s+/g, " ").trim();
+  // Les marques invisibles de sens d'écriture (isolements « ⁦…⁩ » qu'Android 15 place autour
+  // des libellés de boutons d'appel, etc.) ne font pas partie du texte lu par l'enfant.
+  return String(texte ?? "").normalize("NFC").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[‘’]/g, "'").replace(/[  ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Mots seuls d'un libellé (sans icône ni ponctuation) : « ☎ Answer » → « answer ». */
+export function mots(texte) {
+  return normaliser(texte).replace(/[^\p{L}\p{N}' ]/gu, " ").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 export function contient(texte, motif) {

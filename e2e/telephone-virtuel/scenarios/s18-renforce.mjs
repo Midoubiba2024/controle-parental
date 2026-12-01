@@ -9,8 +9,9 @@ export default {
   titre: "Mode Renforcé (téléphone dédié à l'enfant)",
   fonctions: {
     "S18.1": "L'application peut être désignée « propriétaire de l'appareil » sur un téléphone neuf",
-    "S18.2": "En mode Renforcé, une appli bloquée est suspendue par Android, qui affiche pourquoi",
-    "S18.3": "Règle retirée : l'appli redevient utilisable",
+    "S18.2": "En mode Renforcé, une appli bloquée est suspendue par Android, qui le signale à l'enfant",
+    "S18.3": "Le message d'Android dit à l'enfant que ce sont ses parents qui ont mis l'appli en pause (pas « l'administrateur informatique »)",
+    "S18.4": "Règle retirée : l'appli redevient utilisable",
   },
 
   async executer(ctx) {
@@ -19,6 +20,7 @@ export default {
     const parent = etat.parent;
     const suspendu = async () => /suspended=true/.test(await tel.shell(`dumpsys package ${JEU} | grep -m1 'suspended='`, { tolere: true }));
     let proprietaire = false;
+    let dialogue = null;   // textes de la boîte d'Android à l'ouverture du jeu suspendu
 
     await verifier("S18.1", async () => {
       const sortie = await tel.shell(`dpm set-device-owner ${ADMIN} 2>&1`, { tolere: true });
@@ -49,14 +51,24 @@ export default {
         const ecran = await tel.lireEcran();
         await tel.capture("renforce-suspendu", "Mode Renforcé : Android refuse d'ouvrir le jeu bloqué et dit pourquoi");
         exiger(!ecran.some((e) => e.paquet === JEU), "Le jeu suspendu s'est quand même ouvert.");
-        // La boîte « appli indisponible » d'Android appartient au paquet « android ».
-        const explication = ecran.filter((e) => e.texte && e.paquet === "android").map((e) => e.texte).find((t) => /disponible|available|admin|suspend|pause/i.test(t));
+        // Selon la version d'Android, la boîte vient du système (« android » : appli
+        // indisponible) ou des Réglages (« bloqué par l'administrateur »).
+        dialogue = ecran.filter((e) => e.texte && ["android", "com.android.settings"].includes(e.paquet)).map((e) => e.texte.replace(/\s+/g, " "));
+        const explication = dialogue.find((t) => /disponible|available|admin|suspend|pause|bloqu|blocked|policy|règle|parent/i.test(t));
         exiger(explication, `Aucune explication visible pour l'enfant : ${tel.resumeEcran(20)}`);
         await tel.retour();
-        return `Jeu suspendu par Android ; message affiché à l'enfant : « ${explication.replace(/\s+/g, " ").slice(0, 140)} »`;
+        return `Jeu suspendu par Android ; l'enfant lit : « ${dialogue.slice(0, 3).join(" — ").slice(0, 200)} »`;
       });
 
       await verifier("S18.3", async () => {
+        if (!dialogue) throw new NonVerifiable("Aucune boîte d'Android lue à l'ouverture du jeu suspendu (S18.2) : rien à vérifier.");
+        // L'appli peut donner à Android le message à afficher (message d'assistance du
+        // propriétaire de l'appareil) ; sans lui, Android parle « d'administrateur informatique ».
+        exiger(dialogue.some((t) => /parent/i.test(t)), `L'enfant lit seulement le message générique d'Android (« ${dialogue.slice(0, 3).join(" — ").slice(0, 200)} ») : rien ne lui dit que ce sont ses parents qui ont mis le jeu en pause, ni comment leur demander.`);
+        return `Le message d'Android nomme les parents : « ${dialogue.find((t) => /parent/i.test(t)).slice(0, 160)} »`;
+      });
+
+      await verifier("S18.4", async () => {
         if (!proprietaire) throw new NonVerifiable("Le mode Renforcé n'a pas pu être installé sur ce téléphone virtuel.");
         await parent.retirerRegleAppli(cible);
         await relireLesRegles(tel);

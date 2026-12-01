@@ -52,7 +52,7 @@ rappelés en avertissement, sans rendre le job rouge.
 |---|---|
 | S00 | Serveur de test démarré à neuf avec toutes les migrations ; tâches d'entretien RGPD (pg_cron) ; installation de l'appli |
 | S01 | Appairage : code affiché par la **vraie console**, saisi sur le téléphone ; codes faux, expirés, déjà utilisés ; blocage après cinq essais |
-| S02 | Collecte : applications, temps d'écran (tâche horaire), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
+| S02 | Collecte : applications, temps d'écran (tâche horaire programmée, collecte à la réouverture de l'appli), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
 | S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
@@ -62,13 +62,13 @@ rappelés en avertissement, sans rendre le job rouge.
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier (téléphone déplacé), partage désactivé, zones (GPS gardé allumé par le « Jeu fictif ») |
 | S10 | SOS : alerte (le 112 reste proposé avant et après ; l'appli ne prétend jamais les parents prévenus quand aucun de leurs téléphones ne peut recevoir l'alerte), position en direct même partage désactivé, clôture par le parent |
 | S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité |
-| S12 | Transparence : notifications coupées → plus rien n'est collecté, le parent est prévenu, le SOS passe quand même |
+| S12 | Transparence : notifications coupées → plus rien n'est collecté, le parent est prévenu, le SOS passe quand même ; au retour, rien n'est rattrapé (avec un témoin : le jeu d'après le retour remonte) |
 | S13 | Redémarrage du téléphone |
 | S14 | Android 15 : durée maximale des services (6 heures, raccourcie pour l'essai) |
 | S15 | Retrait de l'appareil par le parent (depuis la console), puis nouvel appairage |
 | S16 | Cloisonnement : autre famille, autre enfant, visiteur sans compte |
 | S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
-| S18 | Mode Renforcé (téléphone dédié) |
+| S18 | Mode Renforcé (téléphone dédié) : appli bloquée suspendue par Android, message qui nomme les parents, levée de la règle |
 | S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter |
 
 ## 4. Comment c'est fait (pour les développeurs)
@@ -122,8 +122,10 @@ avance l'heure pour éprouver ce cas.
 rapport le dit à chaque fois :
 - les règles sont relues toutes les 5 minutes : l'essai ferme puis rouvre l'appli (elle
   relit alors tout de suite) ;
-- la collecte part toutes les heures, et aussitôt au démarrage de la supervision : l'essai
-  vérifie que la tâche horaire est programmée, puis relance la supervision ;
+- la collecte part toutes les heures, et aussitôt quand la supervision est relancée : l'essai
+  vérifie que la tâche horaire est programmée, puis l'enfant rouvre l'appli. L'appli n'est
+  pas fermée de force pour cela : elle exclut par prudence la dernière minute avant un arrêt
+  brutal (elle ne peut pas prouver que sa notification était encore visible) ;
 - la limite Android 15 de 6 heures est ramenée à 40 secondes avec le réglage de test
   prévu par Android.
 

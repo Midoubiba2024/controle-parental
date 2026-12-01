@@ -199,6 +199,19 @@ export class Telephone {
   }
 
   async lancerAppli() { await this.shell(`am start -n ${APPLI}/.MainActivity`); await dormir(1_500); }
+  /**
+   * L'enfant rouvre l'appli SANS qu'elle soit fermée de force : nouvel écran (la tâche est
+   * recréée), même processus. L'appli relance alors sa supervision, qui fait partir une
+   * collecte aussitôt. (Tuer le processus ferait perdre jusqu'à une minute d'usage : l'appli
+   * exclut, par prudence, le temps où elle ne peut pas prouver que sa notification était visible.)
+   */
+  async rouvrirAppli() {
+    const avant = await this.pidAppli();
+    await this.shell(`am start -n ${APPLI}/.MainActivity -f 0x10008000`);   // NEW_TASK | CLEAR_TASK
+    await dormir(2_500);
+    const apres = await this.pidAppli();
+    if (avant && apres !== avant) throw new Error(`L'appli a changé de processus en se rouvrant (${avant} → ${apres}) : essai non conforme.`);
+  }
   async lancerJeu() { await this.shell(`am start -n ${JEU}/${ACTIVITE_FICTIVE}`); await dormir(1_500); }
   async lancerVideo() { await this.shell(`am start -n ${VIDEO}/${ACTIVITE_FICTIVE}`); await dormir(1_500); }
   /** Le jeu fictif publie une notification (titre + texte) comme le ferait une messagerie. */
