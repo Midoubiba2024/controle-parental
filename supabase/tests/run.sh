@@ -121,6 +121,9 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 # --- 4c bis) LOT 15 : compte, second parent, âge, consentements, journal, purge --
 "${PSQL[@]}" -d postgres -f "$HERE/15_compte_conformite_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du LOT 15"; exit 1; }
+# Tests issus de la revue de couverture (mutations) : à la suite, mêmes aides.
+"${PSQL[@]}" -d postgres -f "$HERE/15b_compte_conformite_revue_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du LOT 15 (revue de couverture)"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"

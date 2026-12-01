@@ -200,7 +200,7 @@ select t.err(format('select public.pairing_start(%L, %L)', :'f', :'hugo'), 'mfa_
 select t.err(format('select public.child_create(%L, %L, %L, %L)', :'f', 'Intrus', (current_date - interval '7 years')::date, :'ATT'),
              'mfa_required', 'B3 child_create refusé au niveau aal1');
 select t.err(format('select public.export_child_data(%L)', :'hugo'), 'introuvable|refusé', 'B3 export refusé au niveau aal1');
-select t.err(format('select public.family_members(%L)', :'f'), 'forbidden', 'B3 liste des adultes refusée au niveau aal1');
+select t.err(format('select public.family_members(%L)', :'f'), '^forbidden$', 'B3 liste des adultes refusée au niveau aal1');
 select t.err(format('select public.family_invite_create(%L, %L)', :'f', 'parent2@exemple.fr'), 'mfa_required', 'B3 invitation refusée au niveau aal1');
 select t.err(format('select public.audit_view(%L, %L)', :'hugo', 'location_map'), 'mfa_required', 'B3 audit_view refusé au niveau aal1');
 select t.err($$select public.delete_my_account()$$, 'mfa_required', 'B3 suppression du compte refusée au niveau aal1');
@@ -375,7 +375,7 @@ reset role;
 select t.ok(exists (select 1 from public.audit_log where family_id = :'f' and action = 'member.joined' and actor_id = :'Q2'),
             'C4 arrivée du second parent journalisée');
 select t.act(:'X1', true); set role authenticated;
-select t.err(format('select public.family_members(%L)', :'f'), 'forbidden', 'C4 un appareil ne lit pas la liste des adultes (e-mails)');
+select t.err(format('select public.family_members(%L)', :'f'), '^forbidden$', 'C4 un appareil ne lit pas la liste des adultes (e-mails)');
 reset role;
 
 -- Invitation expirée, annulée, remplacée.
@@ -832,7 +832,7 @@ select t.ok((public.audit_view(:'lea', 'web_history'))->>'logged' = 'true' and (
             'F3 une entrée par page et par enfant');
 select t.ok((select count(*) = 1 from public.audit_log where action = 'view.location_map' and subject_child_id = :'lea'), 'F3 une seule entrée « carte » pour Léa');
 select t.err(format('select public.audit_view(%L, %L)', :'lea', 'n_importe_quoi'), 'invalid_view', 'F3 page inconnue refusée');
-select t.err(format('select public.audit_view(%L, %L)', :'zoe', 'location_map'), 'forbidden', 'F3 enfant d''une autre famille refusé');
+select t.err(format('select public.audit_view(%L, %L)', :'zoe', 'location_map'), '^forbidden$', 'F3 enfant d''une autre famille refusé');
 
 select public.family_audit_log(:'f', 200) as jl \gset
 select t.ok((select bool_or(e ->> 'action' = 'command.lock_now' and e ->> 'actor_name' = 'Maman' and e ->> 'child_name' = 'Léa-Marie')
@@ -844,7 +844,7 @@ select t.ok((select bool_or(e ->> 'action' = 'member.removed' and e ->> 'target_
 select t.ok(jsonb_array_length(public.family_audit_log(:'f', 3)) = 3
             and (select bool_and(e ->> 'child_name' = 'Inès') from jsonb_array_elements(public.family_audit_log(:'f', 200, null, :'ines')) e),
             'F4 pagination et filtre par enfant');
-select t.err(format('select public.family_audit_log(%L)', :'f5'), 'forbidden', 'F4 journal d''une autre famille refusé');
+select t.err(format('select public.family_audit_log(%L)', :'f5'), '^forbidden$', 'F4 journal d''une autre famille refusé');
 select t.ok((select count(*) = 0 from public.audit_log where family_id = :'f5'), 'F4 cloisonnement entre familles (lecture directe)');
 select t.err(format('insert into public.audit_log (family_id, action) values (%L, %L)', :'f', 'forge'), 'row-level security', 'F4 pas d''écriture directe dans le journal');
 select t.err($$select public.child_audit_log()$$, 'device_required', 'F5 child_audit_log est réservé à l''appareil de l''enfant');
@@ -900,7 +900,7 @@ select t.ok((select count(*) = 0 from public.data_requests), 'G2 cloisonnement :
 select t.err(format('select public.child_cancel_data_request(%L)', :'rq_id'), 'device_required', 'G2 … et ne peut pas les annuler');
 reset role;
 select t.act3(:'Q6', false, 'aal1'); set role authenticated;
-select t.err(format('select public.data_request_handle(%L, %L)', :'rq_id', 'done'), 'forbidden', 'G2 un parent d''une autre famille ne traite pas la demande');
+select t.err(format('select public.data_request_handle(%L, %L)', :'rq_id', 'done'), '^forbidden$', 'G2 un parent d''une autre famille ne traite pas la demande');
 reset role;
 select t.act3(:'Q1', false, 'aal1'); set role authenticated;
 select t.err($$select public.child_request_data('access')$$, 'device_required', 'G3 un parent ne dépose pas de demande à la place de l''enfant');
