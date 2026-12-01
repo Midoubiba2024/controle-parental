@@ -19,7 +19,12 @@ data class FilterPolicyData(
     val retentionDays: Int,
 ) {
     companion object {
-        /** Politique par défaut prudente (privacy by default) si rien n'est encore synchronisé. */
+        /**
+         * Politique appliquée tant que le parent n'a rien enregistré. DOIT rester
+         * identique aux valeurs par défaut de la table filter_policy (migration
+         * 0015) et à ce que la console affiche avant le premier enregistrement
+         * (lib/filter.ts, DEFAULT_POLICY).
+         */
         val SAFE_DEFAULT = FilterPolicyData(
             enabled = true,
             agePreset = "young_child",
@@ -37,13 +42,26 @@ data class FilterPolicyData(
 /** Règle de liste explicite (C2). action = allow | block. */
 data class FilterRuleData(val domain: String, val action: String)
 
-/** Configuration complète appliquée par le resolver : politique + listes. */
+/** Configuration complète appliquée par le résolveur : politique + listes du parent. */
 data class FilterConfig(
     val policy: FilterPolicyData,
-    val allow: Set<String>,   // domaines normalisés (liste blanche)
-    val block: Set<String>,   // domaines normalisés (liste noire)
+    val allow: DomainSet,   // liste blanche (domaines normalisés, adresses annexes comprises)
+    val block: DomainSet,   // liste noire
 ) {
     companion object {
-        val EMPTY = FilterConfig(FilterPolicyData.SAFE_DEFAULT, emptySet(), emptySet())
+        val EMPTY = FilterConfig(FilterPolicyData.SAFE_DEFAULT, DomainSet.EMPTY, DomainSet.EMPTY)
+
+        /** Construit la configuration à partir des règles brutes du parent. */
+        fun of(policy: FilterPolicyData, rules: List<FilterRuleData>): FilterConfig {
+            val allow = ArrayList<String>()
+            val block = ArrayList<String>()
+            for (r in rules) {
+                val d = DomainRules.normalizeRule(r.domain) ?: continue
+                val target = when (r.action) { "allow" -> allow; "block" -> block; else -> continue }
+                target.add(d)
+                DomainLists.COMPANIONS[d]?.let { target.addAll(it) }
+            }
+            return FilterConfig(policy, DomainSet.of(allow), DomainSet.of(block))
+        }
     }
 }
