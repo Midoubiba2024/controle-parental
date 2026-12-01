@@ -23,21 +23,9 @@
       "lot": "13d",
       "resume": "Les commandes n'expirent pas : une commande ancienne s'exécute au rallumage du téléphone."
     },
-    "S08.5": {
-      "lot": "13b",
-      "resume": "La recherche sécurisée rend Google et YouTube injoignables quand le filtre est actif."
-    },
     "S10.2": {
       "lot": "14",
       "resume": "Après un SOS, l'appli affiche « SOS envoyé. Tes parents sont prévenus… » alors qu'aucun téléphone de parent ne peut recevoir l'alerte (aucun abonnement aux notifications). Observé le 1er décembre sous Android 14 et 15."
-    },
-    "S11.5": {
-      "lot": "à attribuer (découvert par le LOT 13c)",
-      "resume": "La pause de confidentialité de l'ado n'est pas respectée tout de suite : l'écouteur de notifications garde son propre instantané des réglages et ne le relit que toutes les 2 minutes (SafetyNotificationListener.kt:121, SETTINGS_TTL_MS). Observé le 1er décembre sous Android 14 : signal émis pendant la pause."
-    },
-    "S11.6": {
-      "lot": "à attribuer (découvert par le LOT 13c)",
-      "resume": "« Mes données » ne relit l'état de l'analyse de bien-être qu'à la création de l'écran (MyDataScreen.kt, LaunchedEffect(Unit)) : quand l'ado y revient sans fermer l'appli, il lit « non activée par tes parents » alors que ses notifications sont analysées, et le bouton « Mettre en pause » manque. Observé le 1er décembre sous Android 15."
     },
     "S13.1": {
       "lot": "13d",
@@ -79,7 +67,7 @@
       "resume": "Le retrait de l'appareil n'est détecté qu'à l'ouverture de l'appli ou après une écriture refusée par le serveur : jusqu'à une heure de restrictions (pause, blocages) sans supervision. Constaté le 1er décembre sur Android 14 : pause toujours appliquée 95 s après le retrait."
     },
     "S18.3": {
-      "lot": "à attribuer (découvert par le LOT 13c)",
+      "lot": "13d",
       "resume": "En mode Renforcé, le jeu suspendu affiche seulement la boîte générique d'Android (« Blocked by work policy — For more info, contact your IT admin ») : l'appli ne donne pas à Android de message d'assistance (DevicePolicyManager.setShortSupportMessage), rien ne dit à l'enfant que ce sont ses parents. Observé le 1er décembre sous Android 14 et 15."
     },
     "S19.1": {
