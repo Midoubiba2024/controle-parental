@@ -158,16 +158,36 @@ export const PUBLIC_SERVICE_DOMAINS: readonly string[] = ["gouv.fr", "service-pu
 
 export const PROTECTED_DOMAINS: readonly string[] = [...INVIOLABLE_DOMAINS, ...ESSENTIAL_DOMAINS];
 
+// MIROIR de DomainLists.USER_CONTENT_HOSTING (vérifié par check-filter.mjs) :
+// HÉBERGEMENT DE CONTENU PUBLIC sous un domaine essentiel (n'importe qui peut y
+// publier). Le téléphone ne le traite PAS comme essentiel : c'est un site comme
+// un autre, que l'enfant peut demander (firebasestorage.googleapis.com) et que
+// le parent peut autoriser sans rien ouvrir d'autre.
+export const USER_CONTENT_HOSTING: readonly string[] = [
+  "storage.googleapis.com", "firebasestorage.googleapis.com",
+  "commondatastorage.googleapis.com", "script.googleusercontent.com",
+];
+
 const touches = (domain: string, p: string) => coversHost(domain, p) || coversHost(p, domain);
+
+/** Adresses essentielles touchées par une règle sur [d] (déjà normalisé). */
+function essentialTouched(d: string): string[] {
+  // Dans un hébergement de contenu public, le téléphone n'applique pas l'exception
+  // « essentiels » : la règle ne touche une adresse essentielle que si elle en COUVRE une.
+  const hosted = USER_CONTENT_HOSTING.some((u) => coversHost(u, d));
+  return ESSENTIAL_DOMAINS.filter((p) => (hosted ? coversHost(d, p) : touches(d, p)));
+}
 
 /**
  * Vrai si une règle sur [domain] toucherait une adresse protégée : elle en
  * couvrirait une (google.com couvre play.google.com) ou elle est elle-même
- * dans un domaine protégé (fonts.googleapis.com, impots.gouv.fr).
+ * dans un domaine protégé (fonts.googleapis.com, impots.gouv.fr). Faux pour un
+ * hébergement de contenu public (firebasestorage.googleapis.com) : le téléphone
+ * ne le protège pas, une règle sur lui ne touche que lui.
  */
 export function touchesProtected(domain: string): boolean {
   const d = ruleDomain(domain);
-  return PROTECTED_DOMAINS.some((p) => touches(d, p));
+  return INVIOLABLE_DOMAINS.some((p) => touches(d, p)) || essentialTouched(d).length > 0;
 }
 
 export interface ProtectedImpact {
@@ -185,7 +205,7 @@ export interface ProtectedImpact {
 export function protectedImpact(domain: string): ProtectedImpact {
   const d = ruleDomain(domain);
   const vital = INVIOLABLE_DOMAINS.filter((p) => touches(d, p));
-  const essential = ESSENTIAL_DOMAINS.filter((p) => touches(d, p));
+  const essential = essentialTouched(d);
   const pub = essential.filter((p) => PUBLIC_SERVICE_DOMAINS.includes(p));
   return { vital, essential, phone: essential.length > pub.length, publicServices: pub.length > 0 };
 }
@@ -263,6 +283,39 @@ export function blockingRulesFor<R extends RuleLike>(site: string, hosts: readon
   const targets = [s, ...hosts.map(cleanHost), ...(youtube ? ["youtube.com", ...companionsOf("youtube.com")] : [])];
   return rules.filter((r) => r.action === "block"
     && (targets.some((h) => ruleCoversHost(r.domain, h)) || (youtube && ruleDomain(r.domain) === "youtube.com")));
+}
+
+/**
+ * « Autoriser » [site] saisi à la main dans les listes : règles « Bloquer » qui
+ * le bloqueraient ENCORE, en tout ou partie — celles de blockingRulesFor, plus
+ * les règles PLUS PRÉCISES (m.exemple.fr pour exemple.fr), même jamais vues dans
+ * le journal. La règle portant exactement sur [site] n'en est pas : l'enregistrement
+ * la remplace (même ligne).
+ */
+export function rulesBlockingAllow<R extends RuleLike>(site: string, rules: readonly R[]): R[] {
+  const s = ruleDomain(site);
+  const inner = rules.filter((r) => r.action === "block").map((r) => ruleDomain(r.domain)).filter((d) => coversHost(s, d));
+  return blockingRulesFor(s, [s, ...inner], rules).filter((r) => r.domain !== s);
+}
+
+/** Ce que « Autoriser » ferait pour une demande d'accès (C6). */
+export type BrowseApproval<R> =
+  | { kind: "invalid" }                                   // pas un nom de site : rien à autoriser
+  | { kind: "protected"; domain: string }                 // adresse protégée : jamais en un clic
+  | { kind: "conflict"; domain: string; blockers: R[] }   // règles « Bloquer » à retirer, après confirmation
+  | { kind: "ok"; domain: string };
+
+/**
+ * Demande d'accès sur [raw] (payload.domain) : nom de site normalisé ; JAMAIS
+ * d'autorisation en un clic d'une adresse protégée (elle pourrait ouvrir bien plus
+ * que le site demandé) ; conflit si une règle « Bloquer » le couvre encore.
+ */
+export function browseApproval<R extends RuleLike>(raw: unknown, rules: readonly R[]): BrowseApproval<R> {
+  const domain = typeof raw === "string" ? normalizeDomain(raw) : null;
+  if (!domain) return { kind: "invalid" };
+  if (touchesProtected(domain)) return { kind: "protected", domain };
+  const blockers = blockingRulesFor(domain, [domain], rules);
+  return blockers.length ? { kind: "conflict", domain, blockers } : { kind: "ok", domain };
 }
 
 /* --------------------------- Services reconnus --------------------------- */
@@ -416,6 +469,18 @@ export function groupJournal(
         .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
       return { day, sites: list, count: list.reduce((n, s) => n + s.count, 0) };
     });
+}
+
+/* --------------------------- Vues du journal ------------------------------ */
+export type JournalView = "sites" | "search" | "video";
+
+/**
+ * Recherche et filtre à appliquer CÔTÉ SERVEUR pour la vue [view]. Seule la vue
+ * « Sites » les utilise : « Moteurs de recherche » et « Vidéo » se calculent sur
+ * le journal NON filtré (sinon elles cacheraient ou sous-compteraient des services).
+ */
+export function journalQueryFor(view: JournalView, query: string, filter: JournalFilter): { query: string; filter: JournalFilter } {
+  return view === "sites" ? { query: query.trim(), filter } : { query: "", filter: "all" };
 }
 
 /* --------------------------- Pagination du journal ------------------------ */
@@ -584,7 +649,8 @@ export type ReactivationState = "none" | "sent" | "shown" | "blocked";
  * Où en est la « demande de réactivation » envoyée au téléphone. « Affichée »
  * seulement si le serveur a horodaté l'affichage APRÈS la demande (aucune
  * tolérance : un accusé antérieur est celui d'une ancienne demande).
- * « blocked » : les notifications de l'appli sont coupées, elle ne peut pas s'afficher.
+ * « blocked » : les alertes du filtrage ne peuvent pas s'afficher sur le téléphone
+ * (notifications de l'appli, ou seulement le canal « Filtrage désactivé », coupées).
  */
 export function reactivationState(
   s: Pick<FilterStatus, "vpn_active" | "reactivation_requested_at" | "reactivation_notified_at" | "notifications_blocked">,

@@ -6,10 +6,11 @@ import {
   type FilterDeviceStatus,
 } from "../../lib/filter";
 import {
-  CATEGORIES_WITHOUT_LIST, blockingRulesFor, canAskReactivation, clampRetention, deviceFilterState,
-  effectivePolicy, groupJournal, loadedPeriod, normalizeDomain, offDetail, protectedImpact, reactivationState,
-  reasonKey, rulesCovering, searchEnginesUsed, touchesProtected, videoServicesUsed, withoutListlessCategories,
-  type DeviceFilterState, type EventReason, type JournalFilter, type ProtectedImpact, type ServiceUsage, type SiteGroup,
+  CATEGORIES_WITHOUT_LIST, blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
+  effectivePolicy, groupJournal, journalQueryFor, loadedPeriod, offDetail, protectedImpact, reactivationState,
+  reasonKey, rulesBlockingAllow, rulesCovering, searchEnginesUsed, touchesProtected, videoServicesUsed, withoutListlessCategories,
+  type DeviceFilterState, type EventReason, type JournalFilter, type JournalView, type ProtectedImpact, type ServiceUsage,
+  type SiteGroup,
 } from "../../lib/filterJournal";
 import { fmtAgo, fmtAt, fmtDateTime, fmtDayLabel, localDayKey } from "../../lib/format";
 import type { CSSProperties, ReactNode } from "react";
@@ -93,7 +94,7 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
         <SafeSearchCard f={f} busy={busy} run={run} savePolicy={savePolicy} />
         <AskToBrowseCard f={f} busy={busy} run={run} allowSite={allowSite} />
       </div>
-      <ListsCard f={f} familyId={familyId} childId={childId} busy={busy} run={run} />
+      <ListsCard f={f} familyId={familyId} childId={childId} busy={busy} run={run} allowSite={allowSite} />
       {/* key : recherche et vue repartent de zéro quand on change d'enfant. */}
       <JournalCard key={childId} f={f} familyId={familyId} childId={childId} busy={busy} run={run} allowSite={allowSite} />
     </div>
@@ -201,10 +202,11 @@ function DeviceStatusRow({ device, enabled, busy, run }: {
   const react = reactivationState(s);
 
   // « Demander la réactivation » : affiche la notification « Réactiver » sur le
-  // téléphone. L'heure est posée par le serveur (migration 0037).
+  // téléphone. L'heure est posée par le serveur (migration 0037). Seulement sur une
+  // ligne encore COUPÉE : le serveur consomme la demande dès que l'appareil est actif.
   async function askReactivation(st: FilterStatus) {
     const { error } = await supabase.from("filter_status")
-      .update({ reactivation_requested_at: new Date().toISOString() }).eq("id", st.id);
+      .update({ reactivation_requested_at: new Date().toISOString() }).eq("id", st.id).eq("vpn_active", false);
     return { error: error ? errorMessage(error) : null };
   }
 
@@ -414,6 +416,7 @@ function CategoriesCard({ f, busy, run, savePolicy }: Base) {
  * « Autoriser » un site qu'une règle « Bloquer » couvre encore (sous-domaine,
  * ancien « www. », adresse annexe de youtube.com) n'aurait aucun effet : on
  * MONTRE ces règles et on propose de les retirer, après confirmation.
+ * (Équivalent minimal dans RequestsView : un module de vue n'exporte qu'un composant.)
  */
 function ConflictBox({ site, blockers, busy, onConfirm, onCancel }: {
   site: string; blockers: FilterRule[]; busy: boolean; onConfirm: () => void; onCancel: () => void;
@@ -443,16 +446,18 @@ function AskToBrowseCard({ f, busy, run, allowSite }: {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState<string | null>(null);   // id de la demande
 
-  const domainOf = (req: AccessRequest) => typeof req.payload?.domain === "string" ? normalizeDomain(req.payload.domain) : null;
-
   async function decide(req: AccessRequest, approve: boolean, blockers: FilterRule[] = []) {
     const { data: auth } = await supabase.auth.getUser();
     const decided_by = auth.user?.id ?? null;
-    const domain = domainOf(req);
 
-    if (approve && domain) {
-      const res = await allowSite(domain, blockers, "ask_to_browse");
-      if (res.error) return res;
+    if (approve) {
+      const a = browseApproval(req.payload?.domain, f.rules);
+      // Jamais d'autorisation en un clic d'une adresse protégée (aucun bouton ; garde en plus).
+      if (a.kind === "protected") return { error: t("views.filtering.askToBrowse.protectedRequest") };
+      if (a.kind !== "invalid") {
+        const res = await allowSite(a.domain, blockers, "ask_to_browse");
+        if (res.error) return res;
+      }
     }
     const { error } = await supabase.from("requests")
       .update({ status: approve ? "approved" : "denied", decided_by, decided_at: new Date().toISOString() })
@@ -468,8 +473,8 @@ function AskToBrowseCard({ f, busy, run, allowSite }: {
           hint={t("views.filtering.askToBrowse.emptyHint")} />
       ) : (
         f.browseRequests.map((req) => {
-          const domain = domainOf(req);
-          const blockers = domain ? blockingRulesFor(domain, [domain], f.rules) : [];
+          // Nom normalisé ; adresse protégée : pas d'« Autoriser » ; conflit : règles montrées.
+          const a = browseApproval(req.payload?.domain, f.rules);
           return (
             <div key={req.id} style={{ borderTop: "1px solid var(--border)", padding: "12px 0" }}>
               <div className="row" style={{ justifyContent: "space-between" }}>
@@ -478,15 +483,23 @@ function AskToBrowseCard({ f, busy, run, allowSite }: {
               </div>
               {req.child_note && <p className="muted small" style={{ margin: "4px 0" }}>{t("views.filtering.askToBrowse.childNote", { note: req.child_note })}</p>}
               <div className="muted small">{fmtDateTime(req.created_at)}</div>
-              {confirming === req.id && domain && blockers.length > 0 ? (
-                <ConflictBox site={domain} blockers={blockers} busy={busy}
-                  onConfirm={() => { setConfirming(null); run(() => decide(req, true, blockers)); }}
+              {a.kind === "protected" && (
+                <div className="note" style={{ marginTop: 8 }}>
+                  <Info {...icSm} size={16} />
+                  <span>{t("views.filtering.askToBrowse.protectedRequest")}</span>
+                </div>
+              )}
+              {confirming === req.id && a.kind === "conflict" ? (
+                <ConflictBox site={a.domain} blockers={a.blockers} busy={busy}
+                  onConfirm={() => { setConfirming(null); run(() => decide(req, true, a.blockers)); }}
                   onCancel={() => setConfirming(null)} />
               ) : (
                 <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                  <button disabled={busy} onClick={() => (blockers.length ? setConfirming(req.id) : run(() => decide(req, true)))}>
-                    {t("views.filtering.askToBrowse.allowButton")}
-                  </button>
+                  {a.kind !== "protected" && (
+                    <button disabled={busy} onClick={() => (a.kind === "conflict" ? setConfirming(req.id) : run(() => decide(req, true)))}>
+                      {t("views.filtering.askToBrowse.allowButton")}
+                    </button>
+                  )}
                   <button className="ghost" disabled={busy} onClick={() => run(() => decide(req, false))}>{t("views.filtering.askToBrowse.denyButton")}</button>
                 </div>
               )}
@@ -499,8 +512,8 @@ function AskToBrowseCard({ f, busy, run, allowSite }: {
 }
 
 /* ------------------------- Listes blanche / noire (C2) ------------------- */
-function ListsCard({ f, familyId, childId, busy, run }: {
-  f: ReturnType<typeof useFilter>; familyId: string; childId: string; busy: boolean; run: RunFn;
+function ListsCard({ f, familyId, childId, busy, run, allowSite }: {
+  f: ReturnType<typeof useFilter>; familyId: string; childId: string; busy: boolean; run: RunFn; allowSite: AllowSiteFn;
 }) {
   const { t } = useI18n();
   const promptId = useId();
@@ -510,6 +523,8 @@ function ListsCard({ f, familyId, childId, busy, run }: {
   const [notice, setNotice] = useState<string | null>(null);
   // Blocage d'un domaine qui touche des adresses protégées : en attente de confirmation.
   const [pending, setPending] = useState<{ domain: string; impact: ProtectedImpact } | null>(null);
+  // « Autoriser » un site qu'une règle « Bloquer » bloquerait encore : en attente de confirmation.
+  const [conflict, setConflict] = useState<{ domain: string; blockers: FilterRule[] } | null>(null);
 
   const allow = f.rules.filter((r) => r.action === "allow");
   const block = f.rules.filter((r) => r.action === "block");
@@ -517,7 +532,8 @@ function ListsCard({ f, familyId, childId, busy, run }: {
   function submit() {
     // Valide AVANT d'appeler run (un domaine invalide ne doit pas déclencher de reload).
     const n = normalizeDomainInput(domain);
-    if (!n) { setInputErr(t("views.filtering.lists.invalidDomain")); setNotice(null); setPending(null); return; }
+    setPending(null); setConflict(null);
+    if (!n) { setInputErr(t("views.filtering.lists.invalidDomain")); setNotice(null); return; }
     const d = n.domain;
     setInputErr(null);
     // « www. » retiré : on le DIT (la règle couvre tout le site, pas une seule adresse).
@@ -525,7 +541,21 @@ function ListsCard({ f, familyId, childId, busy, run }: {
     // Bloquer googleapis.com, google.com… couperait notifications, Play Store, connexion :
     // jamais sans une confirmation qui dit ce qui casserait.
     if (action === "block" && touchesProtected(d)) { setPending({ domain: d, impact: protectedImpact(d) }); return; }
+    // Autoriser alors qu'une règle « Bloquer » plus précise (m.exemple.fr) ou une adresse
+    // annexe (googlevideo.com) le bloque encore : on MONTRE ces règles, retrait après confirmation.
+    if (action === "allow") {
+      const blockers = rulesBlockingAllow(d, f.rules);
+      if (blockers.length) { setConflict({ domain: d, blockers }); return; }
+    }
     save(d, action);
+  }
+  function removeAndAllow(d: string, blockers: FilterRule[]) {
+    setConflict(null);
+    run(async () => {
+      const res = await allowSite(d, blockers);
+      if (!res.error) setDomain("");
+      return res;
+    });
   }
   function save(d: string, a: FilterRuleAction) {
     setPending(null);
@@ -552,10 +582,10 @@ function ListsCard({ f, familyId, childId, busy, run }: {
       </p>
       <form className="inline" onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ marginBottom: 6 }}>
         <input aria-label={t("views.filtering.lists.domainLabel")} placeholder={t("views.filtering.lists.domainPlaceholder")} value={domain}
-          onChange={(e) => { setDomain(e.target.value); setPending(null); }}
+          onChange={(e) => { setDomain(e.target.value); setPending(null); setConflict(null); }}
           style={{ flex: 1, minWidth: 200 }} />
         <select aria-label={t("views.filtering.lists.actionLabel")} value={action}
-          onChange={(e) => { setAction(e.target.value as FilterRuleAction); setPending(null); }}>
+          onChange={(e) => { setAction(e.target.value as FilterRuleAction); setPending(null); setConflict(null); }}>
           <option value="block">{t("views.filtering.lists.actionBlock")}</option>
           <option value="allow">{t("views.filtering.lists.actionAllow")}</option>
         </select>
@@ -584,6 +614,11 @@ function ListsCard({ f, familyId, childId, busy, run }: {
             <button type="button" className="ghost" disabled={busy} onClick={() => setPending(null)}>{t("views.filtering.lists.cancel")}</button>
           </div>
         </div>
+      )}
+      {conflict && (
+        <ConflictBox site={conflict.domain} blockers={conflict.blockers} busy={busy}
+          onConfirm={() => removeAndAllow(conflict.domain, conflict.blockers)}
+          onCancel={() => setConflict(null)} />
       )}
 
       <div className="grid cols-2" style={{ gap: 16, marginTop: 10 }}>
@@ -630,8 +665,6 @@ function DomainList({ title, icon, rules, busy, onRemove, empty }: {
 }
 
 /* ------------------------- Journal des sites (F4-F6) ---------------------- */
-type JournalView = "sites" | "search" | "video";
-
 function JournalCard({ f, familyId, childId, busy, run, allowSite }: {
   f: ReturnType<typeof useFilter>; familyId: string; childId: string; busy: boolean; run: RunFn; allowSite: AllowSiteFn;
 }) {
@@ -642,12 +675,13 @@ function JournalCard({ f, familyId, childId, busy, run, allowSite }: {
   const p = effectivePolicy(f.policy);
 
   // Recherche CÔTÉ SERVEUR, après une courte pause de frappe (anti-rebond ~300 ms).
+  // Vue « Sites » seulement (voir changeView).
   useEffect(() => {
     const q = queryInput.trim();
-    if (q === journalSearch.query) return;
-    const id = window.setTimeout(() => setJournalSearch({ query: q, filter: journalSearch.filter }), 300);
+    if (view !== "sites" || q === journalSearch.query) return;
+    const id = window.setTimeout(() => setJournalSearch(journalQueryFor(view, q, journalSearch.filter)), 300);
     return () => window.clearTimeout(id);
-  }, [queryInput, journalSearch.query, journalSearch.filter, setJournalSearch]);
+  }, [view, queryInput, journalSearch.query, journalSearch.filter, setJournalSearch]);
 
   const ctx = useMemo(() => ({ rules: f.rules, whitelistOnly: p.whitelist_only }), [f.rules, p.whitelist_only]);
   const days = useMemo(() => groupJournal(f.events, { ...ctx, query: journalSearch.query, filter: journalSearch.filter }),
@@ -661,6 +695,15 @@ function JournalCard({ f, familyId, childId, busy, run, allowSite }: {
       { family_id: familyId, child_id: childId, domain: site, action: "block" },
       { onConflict: "child_id,domain" });
     return { error: error ? errorMessage(error) : null };
+  }
+
+  // Recherche et filtre ne servent qu'à la vue « Sites » : « Moteurs » et « Vidéo »
+  // se calculent sur le journal NON filtré (rechargé : recherche vide, filtre « Tout »).
+  function changeView(v: JournalView) {
+    setView(v);
+    if (v !== "sites") setQueryInput("");
+    const next = journalQueryFor(v, journalSearch.query, journalSearch.filter);
+    if (next.query !== journalSearch.query || next.filter !== journalSearch.filter) setJournalSearch(next);
   }
 
   const searching = journalSearch.query !== "" || journalSearch.filter !== "all" || queryInput.trim() !== "";
@@ -678,7 +721,7 @@ function JournalCard({ f, familyId, childId, busy, run, allowSite }: {
 
       <div className="seg" role="group" aria-label={t("views.filtering.journal.viewsLabel")} style={{ marginBottom: 12 }}>
         {views.map((v) => (
-          <button key={v} type="button" className={view === v ? "on" : ""} aria-pressed={view === v} onClick={() => setView(v)}>
+          <button key={v} type="button" className={view === v ? "on" : ""} aria-pressed={view === v} onClick={() => changeView(v)}>
             {t(`views.filtering.journal.view.${v}`)}
           </button>
         ))}
@@ -691,17 +734,19 @@ function JournalCard({ f, familyId, childId, busy, run, allowSite }: {
         )
       ) : (
         <>
-          <div className="inline" style={{ marginBottom: 8 }}>
-            <input type="search" value={queryInput} onChange={(e) => setQueryInput(e.target.value)}
-              aria-label={t("views.filtering.journal.searchLabel")} placeholder={t("views.filtering.journal.searchPlaceholder")}
-              style={{ flex: 1, minWidth: 180 }} />
-            <select aria-label={t("views.filtering.journal.filterLabel")} value={journalSearch.filter}
-              onChange={(e) => setJournalSearch({ query: queryInput.trim(), filter: e.target.value as JournalFilter })}>
-              <option value="all">{t("views.filtering.journal.filter.all")}</option>
-              <option value="blocked">{t("views.filtering.journal.filter.blocked")}</option>
-              <option value="allowed">{t("views.filtering.journal.filter.allowed")}</option>
-            </select>
-          </div>
+          {view === "sites" && (
+            <div className="inline" style={{ marginBottom: 8 }}>
+              <input type="search" value={queryInput} onChange={(e) => setQueryInput(e.target.value)}
+                aria-label={t("views.filtering.journal.searchLabel")} placeholder={t("views.filtering.journal.searchPlaceholder")}
+                style={{ flex: 1, minWidth: 180 }} />
+              <select aria-label={t("views.filtering.journal.filterLabel")} value={journalSearch.filter}
+                onChange={(e) => setJournalSearch(journalQueryFor(view, queryInput, e.target.value as JournalFilter))}>
+                <option value="all">{t("views.filtering.journal.filter.all")}</option>
+                <option value="blocked">{t("views.filtering.journal.filter.blocked")}</option>
+                <option value="allowed">{t("views.filtering.journal.filter.allowed")}</option>
+              </select>
+            </div>
+          )}
           {f.eventsError && <p className="msg error">{f.eventsError}</p>}
           {(f.eventsLoading || pendingSearch) && empty ? (
             <p className="muted small" role="status">{t("views.filtering.journal.loadingEvents")}</p>

@@ -314,9 +314,10 @@ function sameList(kotlinName, kotlin, tsName, tsList) {
     + `      absents du téléphone  : ${extra.join(", ") || "—"}`);
   assert.equal(tsList.length, t.size, `${tsName} : doublons`);
 }
-test("M2 : PROTECTED_DOMAINS est le miroir exact de DomainLists.INVIOLABLE + ESSENTIAL (fichier Kotlin relu)", () => {
+test("M2 : PROTECTED_DOMAINS est le miroir exact de DomainLists.INVIOLABLE + ESSENTIAL, USER_CONTENT_HOSTING aussi (fichier Kotlin relu)", () => {
   const src = readFileSync(KOTLIN_LISTS, "utf8");
-  for (const [kt, tsName] of [["INVIOLABLE", "INVIOLABLE_DOMAINS"], ["ESSENTIAL", "ESSENTIAL_DOMAINS"]]) {
+  for (const [kt, tsName] of [["INVIOLABLE", "INVIOLABLE_DOMAINS"], ["ESSENTIAL", "ESSENTIAL_DOMAINS"],
+    ["USER_CONTENT_HOSTING", "USER_CONTENT_HOSTING"]]) {
     const values = kotlinValues(src, kt);
     assert.ok(values !== null, `bloc « val ${kt} » introuvable dans DomainLists.kt`);
     sameList(kt, values, tsName, m[tsName]);
@@ -496,6 +497,80 @@ test("C20 : durée de conservation bornée (1–365), saisie illisible → valeu
   assert.equal(m.clampRetention(" 90 ", 30), 90);
   assert.equal(m.clampRetention("abc", 45), 45);
   assert.equal(m.clampRetention("", 45), 45);
+});
+
+// =============================================================================
+// Revue LOT 13b, tour 2 — chaque correctif a son test (échoue sur la version précédente).
+// =============================================================================
+
+// --- U4 : la demande de réactivation ne vise qu'une ligne encore coupée ----------------------
+test("U4 : « Demander la réactivation » ne met à jour qu'une ligne encore coupée (vpn_active = false)", () => {
+  const src = readFileSync(join(root, "src/components/views/FilteringView.tsx"), "utf8");
+  const start = src.indexOf("async function askReactivation");
+  assert.ok(start >= 0, "askReactivation introuvable dans FilteringView.tsx");
+  const body = src.slice(start, src.indexOf("\n  }\n", start));
+  assert.ok(/reactivation_requested_at/.test(body), "askReactivation ne pose plus reactivation_requested_at");
+  assert.ok(/\.eq\(\s*"vpn_active"\s*,\s*false\s*\)/.test(body), "la mise à jour doit porter .eq(\"vpn_active\", false)");
+});
+
+// --- U5 : hébergement de contenu public (DomainLists.USER_CONTENT_HOSTING) --------------------
+test("U5 : un hébergement de contenu public n'est pas une adresse protégée ; googleapis.com le reste", () => {
+  for (const d of ["firebasestorage.googleapis.com", "x.storage.googleapis.com", "storage.googleapis.com",
+    "commondatastorage.googleapis.com", "script.googleusercontent.com"]) {
+    assert.ok(!m.touchesProtected(d), d);
+  }
+  for (const d of ["googleapis.com", "fonts.googleapis.com", "googleusercontent.com", "lh3.googleusercontent.com", "google.com"]) {
+    assert.ok(m.touchesProtected(d), d);
+  }
+  assert.deepEqual(m.protectedImpact("firebasestorage.googleapis.com"), { vital: [], essential: [], phone: false, publicServices: false });
+  assert.deepEqual(m.protectedImpact("googleapis.com").essential, ["googleapis.com"]);
+});
+
+// --- U5 / U7 : « Autoriser » une demande d'accès ------------------------------------------------
+test("U5/U7 : demande d'accès — nom normalisé, jamais d'adresse protégée en un clic, conflit montré", () => {
+  assert.deepEqual(m.browseApproval("WWW.Exemple.fr", []), { kind: "ok", domain: "exemple.fr" });
+  assert.deepEqual(m.browseApproval("firebasestorage.googleapis.com", []), { kind: "ok", domain: "firebasestorage.googleapis.com" });
+  assert.deepEqual(m.browseApproval("googleapis.com", []), { kind: "protected", domain: "googleapis.com" });
+  assert.deepEqual(m.browseApproval("fonts.googleapis.com", [rule("fonts.googleapis.com", "block")]),
+    { kind: "protected", domain: "fonts.googleapis.com" });
+  assert.deepEqual(m.browseApproval("google.com", []), { kind: "protected", domain: "google.com" }, "couvre play.google.com");
+  assert.deepEqual(m.browseApproval("exemple.fr", [rule("www.exemple.fr", "block"), rule("autre.fr", "block")]),
+    { kind: "conflict", domain: "exemple.fr", blockers: [rule("www.exemple.fr", "block")] });
+  assert.deepEqual(m.browseApproval("youtube.com", [rule("googlevideo.com", "block")]),
+    { kind: "conflict", domain: "youtube.com", blockers: [rule("googlevideo.com", "block")] });
+  assert.deepEqual(m.browseApproval("firebasestorage.googleapis.com", [rule("firebasestorage.googleapis.com", "block")]).kind, "conflict");
+  for (const bad of [undefined, null, 42, "", "pas un site"]) assert.deepEqual(m.browseApproval(bad, []), { kind: "invalid" }, String(bad));
+});
+test("U7 : la page « Demandes » passe par browseApproval et ConflictBox (plus d'autorisation brute)", () => {
+  const src = readFileSync(join(root, "src/components/views/RequestsView.tsx"), "utf8");
+  assert.ok(/\bbrowseApproval\(/.test(src), "RequestsView doit décider avec browseApproval");
+  assert.ok(/<ConflictBox\b/.test(src), "RequestsView doit montrer les règles « Bloquer » en conflit (ConflictBox)");
+  assert.ok(/from\("filter_rules"\)\s*\.select\(/.test(src), "RequestsView doit charger les règles filter_rules");
+  assert.ok(!/domain:\s*String\(req\.payload\.domain\)/.test(src), "le nom de site brut de la demande ne doit plus être enregistré tel quel");
+});
+
+// --- U7 : liste blanche saisie à la main --------------------------------------------------------
+test("U7 : « Autoriser » saisi dans les listes — règles « Bloquer » plus précises ou annexes qui bloquent encore", () => {
+  const ids = (rs) => rs.map((r) => r.id).sort();
+  const rules = [rule("m.exemple.fr", "block"), rule("autre.fr", "block"), rule("monexemple.fr", "block"), rule("exemple.fr", "allow")];
+  assert.deepEqual(ids(m.rulesBlockingAllow("exemple.fr", rules)), ["m.exemple.fr"], "règle plus précise");
+  assert.deepEqual(ids(m.rulesBlockingAllow("exemple.fr", [rule("www.exemple.fr", "block")])), ["www.exemple.fr"], "ancien www.");
+  assert.deepEqual(ids(m.rulesBlockingAllow("m.exemple.fr", [rule("exemple.fr", "block")])), ["exemple.fr"], "règle plus large");
+  assert.deepEqual(ids(m.rulesBlockingAllow("youtube.com", [rule("googlevideo.com", "block")])), ["googlevideo.com"], "adresse annexe");
+  assert.deepEqual(ids(m.rulesBlockingAllow("googlevideo.com", [rule("youtube.com", "block")])), ["youtube.com"]);
+  // La règle sur EXACTEMENT ce nom est remplacée par l'enregistrement (même ligne) : pas un conflit.
+  assert.deepEqual(m.rulesBlockingAllow("exemple.fr", [rule("exemple.fr", "block")]), []);
+  assert.deepEqual(m.rulesBlockingAllow("exemple.fr", [rule("autre.fr", "block"), rule("exemple.fr", "allow")]), []);
+});
+
+// --- U6 : vues « moteurs » et « vidéo » sur le journal non filtré ----------------------------
+test("U6 : recherche et filtre seulement en vue « Sites » ; remis à zéro pour « Moteurs » et « Vidéo »", () => {
+  assert.deepEqual(m.journalQueryFor("sites", "  exemple ", "blocked"), { query: "exemple", filter: "blocked" });
+  assert.deepEqual(m.journalQueryFor("sites", "", "all"), { query: "", filter: "all" });
+  for (const v of ["search", "video"]) {
+    assert.deepEqual(m.journalQueryFor(v, "exemple", "blocked"), { query: "", filter: "all" }, v);
+    assert.deepEqual(m.journalQueryFor(v, "", "allowed"), { query: "", filter: "all" }, v);
+  }
 });
 
 if (failures.length) {
