@@ -418,7 +418,9 @@ export function Dashboard({ session }: { session: Session }) {
         {obs.error && <p className="msg error">{obs.error}</p>}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices} />
 
-        <ViewErrorBoundary key={view} onRetry={resetFailedViews}>
+        {/* Clé = vue ET enfant : changer d'enfant remonte la vue (état neuf). Jamais
+            les données (commandes, règles, validations) de l'enfant précédent. */}
+        <ViewErrorBoundary key={`${view}:${childId ?? ""}`} onRetry={resetFailedViews}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
             <FamilyView familyId={familyId!} onChildrenChanged={loadChildren} />
