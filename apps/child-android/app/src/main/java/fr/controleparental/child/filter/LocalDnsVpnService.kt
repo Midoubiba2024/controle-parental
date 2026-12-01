@@ -1,5 +1,6 @@
 package fr.controleparental.child.filter
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -12,6 +13,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.ReinforcedEnforcer
 import fr.controleparental.child.service.SupervisionService
+import fr.controleparental.child.ui.FilterActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +28,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.time.Instant
+import java.util.concurrent.Semaphore
 
 /**
  * LOT 4 / 13b — VpnService LOCAL : résolveur DNS filtrant (C1/C2/C3/C4/C7).
@@ -41,28 +44,42 @@ import java.time.Instant
  * ============================================================================
  *
  * TRANSPARENCE : le VPN est visible (icône clé d'Android + notification dédiée
- * qui dit l'état réel : actif, ou contourné par le « DNS privé »). Une coupure
- * (onRevoke) est signalée au parent ET à l'enfant, avec un bouton « Réactiver ».
+ * qui dit l'état réel : actif, en pause, contourné). Une coupure (onRevoke) est
+ * signalée au parent ET à l'enfant, avec un bouton « Réactiver ».
+ *
+ * DNS privé « strict » (Android 9+) : le système exige alors du DNS sur TLS vers
+ * le fournisseur choisi, que notre résolveur ne sert pas ; garder le tunnel
+ * rendrait toute résolution impossible (plus d'Internet). Le filtrage est donc
+ * SUSPENDU, visiblement, et repart quand le réglage revient sur « Automatique »
+ * ou « Désactivé » (FilterWatchdog). Exception : avec « Bloquer les connexions
+ * sans VPN », arrêter le tunnel couperait tout ; on le garde et on alerte.
  *
  * Seules les adresses du résolveur virtuel (IPv4 et IPv6) sont routées dans le
  * tunnel : tout le reste du trafic est inchangé (le 112 n'est jamais concerné).
- * Limites documentées dans docs/09 §Contournements.
+ * Limites documentées dans docs/09 §7.3.
  */
 class LocalDnsVpnService : VpnService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var vpn: ParcelFileDescriptor? = null
     private val engine = DnsFilterEngine(FilterConfig.EMPTY)
-    private val core = DnsResolverCore(engine, { query -> exchangeUpstream(query) })
+    // Réponses jusqu'à MAX_DNS octets renvoyées entières (MTU du tunnel relevé en
+    // conséquence) : pas de « réponse tronquée » qui forcerait un repli TCP non servi.
+    private val core = DnsResolverCore(engine, { query -> exchangeUpstream(query) }, maxPayload = MAX_DNS)
     private lateinit var store: SupervisionStore
     private lateinit var filterClient: FilterClient
     private lateinit var cache: FilterCache
 
     private val writeLock = Any()
     private val pending = ArrayDeque<FilterClient.DomainEvent>()
+    /** Requêtes DNS traitées en même temps (chacune peut attendre l'amont) : au-delà, SERVFAIL. */
+    private val inflight = Semaphore(MAX_INFLIGHT)
     @Volatile private var logAllowed = false
     @Volatile private var askToBrowse = false
+    @Volatile private var paused = false
     @Volatile private var state = FilterState.ACTIVE
+    /** Serveurs DNS du réseau d'origine : dernier recours si Quad9 est injoignable. */
+    @Volatile private var underlyingDns: List<InetAddress> = emptyList()
 
     override fun onCreate() {
         super.onCreate()
@@ -77,6 +94,12 @@ class LocalDnsVpnService : VpnService() {
         engine.update(config)
         logAllowed = config.policy.logAllowed
         askToBrowse = config.policy.askToBrowse
+        val nowPaused = !config.policy.enabled
+        if (nowPaused != paused) {
+            paused = nowPaused
+            // Pause / reprise décidée par le parent : la notification et le parent le savent.
+            if (vpn != null) refreshState(report = true)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -87,7 +110,7 @@ class LocalDnsVpnService : VpnService() {
             synchronized(pending) { pending.clear() }
             FilterRuntime.reset()
             FilterNotifications.clearAll(this)
-            runCatching { cache.revoked = false }
+            runCatching { cache.revoked = false; cache.suspendedPrivateDns = false }
             // Démarré via startForegroundService (relance au boot) : honorer le
             // contrat de premier plan avant de s'arrêter, sinon le système plante l'app.
             if (intent?.action != ACTION_STOP) startForegroundSafely()
@@ -97,38 +120,60 @@ class LocalDnsVpnService : VpnService() {
             return START_NOT_STICKY
         }
         startForegroundSafely()
-        if (vpn == null) establish()
+        if (vpn == null) {
+            // DNS privé strict déjà réglé : établir le tunnel couperait Internet.
+            val bypass = runCatching { PrivateDnsProbe.detect(this) }.getOrNull()
+            if (PrivateDnsPolicy.shouldSuspend(bypass, lockdown())) {
+                suspendForPrivateDns()
+                return START_NOT_STICKY
+            }
+            establish()
+        }
         return START_STICKY
     }
 
+    /** « Bloquer les connexions sans VPN » est actif pour notre VPN (Android 10+). */
+    private fun lockdown(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && runCatching { isLockdownEnabled }.getOrDefault(false)
+
+    /**
+     * Construit le tunnel. [withIpv6] : le résolveur virtuel existe aussi en IPv6,
+     * pour qu'AUCUN serveur DNS (v4 ou v6) n'échappe au filtre.
+     */
+    private fun buildTunnel(withIpv6: Boolean): ParcelFileDescriptor? {
+        val b = Builder()
+            .setSession(getString(R.string.filter_vpn_session))
+            .addAddress(VPN_ADDRESS, 32)
+            .addDnsServer(VPN_DNS)
+            .addRoute(VPN_DNS, 32)          // seul le résolveur virtuel entre dans le tunnel
+            .setMtu(MTU)
+            .setBlocking(true)
+        if (withIpv6) {
+            b.addAddress(VPN_ADDRESS6, 128)
+            b.addDnsServer(VPN_DNS6)
+            b.addRoute(VPN_DNS6, 128)
+        }
+        // Sans cela, une famille d'adresses absente du tunnel est BLOQUÉE pour toutes
+        // les applis (indispensable en repli IPv4 seul : IPv6 doit continuer de passer).
+        b.allowFamily(OsConstants.AF_INET)
+        b.allowFamily(OsConstants.AF_INET6)
+        b.allowBypass()
+        // Sinon Android considère la connexion comme « limitée » dès que le VPN tourne
+        // (mises à jour et sauvegardes suspendues).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false)
+        // Bouton « réglages » de la fiche VPN d'Android → notre écran de filtrage.
+        b.setConfigureIntent(
+            PendingIntent.getActivity(this, 0, FilterActivity.intent(this, null), PendingIntent.FLAG_IMMUTABLE),
+        )
+        return b.establish()
+    }
+
     private fun establish() {
-        val pfd = runCatching {
-            Builder()
-                .setSession(getString(R.string.filter_vpn_session))
-                .addAddress(VPN_ADDRESS, 32)
-                .addDnsServer(VPN_DNS)
-                .addRoute(VPN_DNS, 32)      // seul le résolveur virtuel entre dans le tunnel
-                .setMtu(MTU)
-                .setBlocking(true)
-                .also { b ->
-                    // IPv6 : le résolveur virtuel existe aussi en IPv6, pour qu'AUCUN
-                    // serveur DNS (v4 ou v6) n'échappe au filtre. Si un appareil
-                    // refuse cette configuration, on reste en IPv4 seul.
-                    runCatching {
-                        b.addAddress(VPN_ADDRESS6, 128)
-                        b.addDnsServer(VPN_DNS6)
-                        b.addRoute(VPN_DNS6, 128)
-                    }
-                    // Sans cela, une famille d'adresses absente du tunnel est BLOQUÉE
-                    // pour toutes les applis (le reste du trafic doit passer intact).
-                    runCatching { b.allowFamily(OsConstants.AF_INET); b.allowFamily(OsConstants.AF_INET6) }
-                    b.allowBypass()
-                    // Sinon Android considère la connexion comme « limitée » dès que le
-                    // VPN tourne (mises à jour et sauvegardes suspendues).
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false)
-                }
-                .establish()
-        }.getOrNull()
+        // Repli IPv4 seul si l'appareil refuse la configuration IPv6. establish()
+        // renvoie null (sans exception) quand le consentement manque : les deux essais
+        // échouent alors de la même façon.
+        val pfd = runCatching { buildTunnel(withIpv6 = true) }.getOrNull()
+            ?: runCatching { buildTunnel(withIpv6 = false) }.getOrNull()
 
         if (pfd == null) {
             // Consentement non accordé (prepare non appelé) ou échec : on s'arrête
@@ -151,10 +196,11 @@ class LocalDnsVpnService : VpnService() {
         // jour) et, en device owner, délègue la persistance au VPN permanent du système.
         store.filterDesired = true
         cache.revoked = false
+        cache.suspendedPrivateDns = false
         runCatching { ReinforcedEnforcer(this).setAlwaysOnVpn(true) }
         FilterRuntime.attach(deviceId, cache)
         FilterNotifications.clearAlert(this)
-        refreshState(report = false)
+        refreshState(report = true, force = true)
         scope.launch { readLoop(pfd) }
         scope.launch { syncLoop() }
     }
@@ -168,8 +214,29 @@ class LocalDnsVpnService : VpnService() {
             val n = runCatching { input.read(buffer) }.getOrNull() ?: break
             if (n <= 0) continue
             val packet = buffer.copyOf(n)          // copie avant réécriture du buffer
-            scope.launch { handlePacket(packet, output) }
+            // DNS sur TCP (53) ou DoT opportuniste (853) vers notre résolveur : non
+            // servis. Un RST immédiat fait revenir le système à l'UDP sans attendre.
+            val syn = IpTcp.parseSyn(packet, n)
+            if (syn != null) {
+                if (syn.dstPort == 53 || syn.dstPort == 853) writePacket(output, IpTcp.buildRst(syn))
+                continue
+            }
+            if (!inflight.tryAcquire()) {
+                rejectBusy(packet, output)
+                continue
+            }
+            scope.launch {
+                try { handlePacket(packet, output) } finally { inflight.release() }
+            }
         }
+    }
+
+    /** Trop de requêtes en attente de l'amont : SERVFAIL immédiat (le client réessaiera). */
+    private fun rejectBusy(packet: ByteArray, output: FileOutputStream) {
+        val dg = IpUdp.parse(packet, packet.size) ?: return
+        if (dg.dstPort != 53) return
+        val q = DnsPacket.parseQuestion(dg.payload) ?: return
+        writeResponse(output, dg, DnsPacket.buildServFail(dg.payload, q))
     }
 
     private fun handlePacket(packet: ByteArray, output: FileOutputStream) {
@@ -191,41 +258,50 @@ class LocalDnsVpnService : VpnService() {
             DnsResolverCore.Action.ALLOWED -> if (logAllowed) enqueue(deviceId, event, now)
             DnsResolverCore.Action.REWRITTEN -> enqueue(deviceId, event, now)
             DnsResolverCore.Action.BLOCKED -> {
-                val reason = event.reason ?: return
+                val block = event.block ?: return
                 // Résolveurs chiffrés / domaine canari : technique, ni journal ni alerte.
-                if (reason == DnsFilterEngine.BlockReason.BYPASS) return
+                if (block.reason == DnsFilterEngine.BlockReason.BYPASS) return
                 enqueue(deviceId, event, now)
                 // Liste des sites bloqués et alerte : seulement si le parent a permis
-                // à l'enfant de demander l'accès (sinon rien de tout cela).
-                if (askToBrowse && FilterRuntime.recordBlock(event.host, reason, event.category, now) &&
-                    FilterRuntime.notifyPolicy.shouldNotify(SiteName.of(event.host), reason, event.category, askToBrowse, now)
+                // à l'enfant de demander l'accès (sinon rien de tout cela), et jamais
+                // pour une adresse technique (publicité, traceur, logiciel malveillant).
+                if (askToBrowse && FilterRuntime.recordBlock(event.host, block, now) &&
+                    FilterRuntime.notifyPolicy.shouldNotify(RecentBlocks.requestTarget(event.host, block), block, askToBrowse, now)
                 ) {
-                    FilterNotifications.showBlocked(this, FilterRuntime.recentBlocks.list().map { it.site })
+                    FilterNotifications.showBlocked(this, FilterRuntime.unseenBlocks)
                 }
             }
         }
     }
 
     /**
-     * Échange avec le résolveur public (sockets PROTÉGÉS : ils sortent du tunnel,
-     * pas de boucle). Si la réponse UDP est TRONQUÉE (TC=1), la requête est
-     * rejouée en TCP vers l'amont : le client reçoit la réponse complète sans
-     * avoir à ouvrir lui-même une connexion TCP vers le résolveur virtuel (non
-     * servie — voir docs/09).
+     * Échange avec un résolveur (sockets PROTÉGÉS : ils sortent du tunnel, pas de
+     * boucle) : Quad9, son second serveur, puis en dernier recours les serveurs DNS
+     * du réseau d'origine (portail captif, réseau qui bloque les DNS publics). La
+     * décision de filtrage est prise AVANT : le repli ne laisse rien passer de plus.
+     * Une réponse UDP TRONQUÉE (TC=1) est rejouée en TCP vers le même serveur.
      */
     private fun exchangeUpstream(query: ByteArray): ByteArray? {
-        val udp = exchangeUdp(query, Config.dnsUpstream)
-            ?: exchangeUdp(query, UPSTREAM_FALLBACK)
-            ?: return null
-        if (DnsPacket.isTruncated(udp)) forwardTcp(query)?.let { return it }
-        return udp
+        val servers = ArrayList<InetAddress>(4)
+        runCatching { servers.add(InetAddress.getByName(Config.dnsUpstream)) }
+        runCatching { servers.add(InetAddress.getByName(UPSTREAM_FALLBACK)) }
+        for (dns in underlyingDns) if (dns !in servers && !isOwnResolver(dns)) servers.add(dns)
+        for (server in servers) {
+            val udp = exchangeUdp(query, server) ?: continue
+            if (DnsPacket.isTruncated(udp)) forwardTcp(query, server)?.let { return it }
+            return udp
+        }
+        return null
     }
 
-    private fun exchangeUdp(query: ByteArray, server: String): ByteArray? = runCatching {
+    private fun isOwnResolver(a: InetAddress): Boolean =
+        a.hostAddress == VPN_DNS || a == runCatching { InetAddress.getByName(VPN_DNS6) }.getOrNull()
+
+    private fun exchangeUdp(query: ByteArray, server: InetAddress): ByteArray? = runCatching {
         DatagramSocket().use { sock ->
             protect(sock)
             sock.soTimeout = UPSTREAM_TIMEOUT_MS
-            val addr = InetSocketAddress(InetAddress.getByName(server), 53)
+            val addr = InetSocketAddress(server, 53)
             sock.connect(addr)                         // n'accepte que les réponses de ce serveur
             sock.send(DatagramPacket(query, query.size, addr))
             val resp = ByteArray(MAX_DNS)
@@ -236,13 +312,11 @@ class LocalDnsVpnService : VpnService() {
     }.getOrNull()
 
     /** Rejoue une requête en DNS-over-TCP (préfixe de longueur 2 octets) via un socket protégé. */
-    private fun forwardTcp(query: ByteArray): ByteArray? = runCatching {
+    private fun forwardTcp(query: ByteArray, server: InetAddress): ByteArray? = runCatching {
         java.net.Socket().use { sock ->
-            // Défense en profondeur : l'upstream (hors route /32 du résolveur virtuel)
-            // sort déjà du tunnel ; un échec de protect ne doit pas annuler le relais.
             runCatching { protect(sock) }
             sock.soTimeout = UPSTREAM_TIMEOUT_MS
-            sock.connect(InetSocketAddress(InetAddress.getByName(Config.dnsUpstream), 53), UPSTREAM_TIMEOUT_MS)
+            sock.connect(InetSocketAddress(server, 53), UPSTREAM_TIMEOUT_MS)
             val out = sock.getOutputStream()
             out.write((query.size ushr 8) and 0xFF); out.write(query.size and 0xFF)
             out.write(query); out.flush()
@@ -264,7 +338,10 @@ class LocalDnsVpnService : VpnService() {
 
     private fun writeResponse(output: FileOutputStream, dg: IpUdp.Datagram, dnsPayload: ByteArray) {
         // Réponse : du résolveur virtuel (dst d'origine) vers le client (src d'origine).
-        val pkt = IpUdp.build(dg.dstIp, 53, dg.srcIp, dg.srcPort, dnsPayload)
+        writePacket(output, IpUdp.build(dg.dstIp, 53, dg.srcIp, dg.srcPort, dnsPayload))
+    }
+
+    private fun writePacket(output: FileOutputStream, pkt: ByteArray) {
         runCatching { synchronized(writeLock) { output.write(pkt); output.flush() } }
     }
 
@@ -279,16 +356,17 @@ class LocalDnsVpnService : VpnService() {
         }
     }
 
-    // --- Synchro politique + heartbeat + flush du journal -------------------
+    // --- Synchro politique + battement + flush du journal --------------------
     private suspend fun syncLoop() {
         var tick = 0L
         while (scope.isActive) {
             val deviceId = SupervisionStore.current.value?.deviceId
             if (deviceId != null && store.isEnrolled) {
                 val changed = refreshState(report = true)
+                if (vpn == null) return               // suspendu (DNS privé) pendant ce tour
                 if (tick % SYNC_EVERY == 0L) {
                     runCatching { filterClient.syncAndCache(cache) }.getOrNull()?.let { apply(it) }
-                    if (!changed) runCatching { filterClient.reportStatus(state, FilterRuntime.bypass.value?.reason) }
+                    if (!changed) runCatching { report(state) }
                 }
                 runCatching { flushEvents() }
                 runCatching { FilterRuntime.persist(deviceId, cache) }
@@ -301,22 +379,50 @@ class LocalDnsVpnService : VpnService() {
         }
     }
 
+    private suspend fun report(s: FilterState, revokedNow: Boolean = false) {
+        filterClient.reportStatus(s, notificationsBlocked = !FilterNotifications.canAlert(this), revokedNow = revokedNow)
+    }
+
     /**
-     * Relève le réglage « DNS privé » du téléphone et met l'état à jour (actif /
-     * contourné). Un changement est dit TOUT DE SUITE à l'enfant (notification) et,
-     * si [report], au parent. Renvoie vrai si l'état a changé.
+     * Relève le réglage « DNS privé » et l'état du réseau, puis met l'état à jour
+     * (actif / en pause / contourné), ou SUSPEND le tunnel si le DNS privé strict le
+     * rendrait inutilisable. Un changement est dit TOUT DE SUITE à l'enfant
+     * (notification) et, si [report], au parent. Renvoie vrai si l'état a changé.
      */
-    private fun refreshState(report: Boolean): Boolean {
+    private fun refreshState(report: Boolean, force: Boolean = false): Boolean {
         val bypass = runCatching { PrivateDnsProbe.detect(this) }.getOrNull()
+        underlyingDns = runCatching { PrivateDnsProbe.underlyingDnsServers(this) }.getOrDefault(underlyingDns)
+        if (PrivateDnsPolicy.shouldSuspend(bypass, lockdown())) {
+            suspendForPrivateDns()
+            return true
+        }
         engine.setPrivateDnsHost(bypass?.host)
         FilterRuntime.setBypass(bypass)
-        val next = FilterState.of(running = true, bypass = bypass)
-        if (next == state) return false
+        val next = FilterState.of(running = true, paused = paused, bypass = bypass, suspendedForPrivateDns = false, otherVpn = false)
+        if (next == state && !force) return false
         state = next
         FilterNotifications.updateStatus(this, next)
         if (next == FilterState.BYPASSED) FilterNotifications.showBypassed(this) else FilterNotifications.clearAlert(this)
-        if (report) scope.launch { runCatching { filterClient.reportStatus(next, bypass?.reason) } }
+        if (report) scope.launch { runCatching { report(next) } }
         return true
+    }
+
+    /**
+     * DNS privé strict : le tunnel est arrêté (sinon plus aucune résolution), le
+     * filtrage reste VOULU et repartira quand le réglage sera retiré. L'enfant est
+     * prévenu, le parent voit « suspendu ».
+     */
+    private fun suspendForPrivateDns() {
+        runCatching { cache.suspendedPrivateDns = true }
+        state = FilterState.SUSPENDED_PRIVATE_DNS
+        val client = filterClient
+        val blocked = !FilterNotifications.canAlert(this)
+        // Hors du scope du service (annulé à l'arrêt) : l'état doit remonter.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { client.reportStatus(FilterState.SUSPENDED_PRIVATE_DNS, notificationsBlocked = blocked) }
+        }
+        if (store.isEnrolled) FilterNotifications.showSuspendedPrivateDns(this)
+        stopVpn(reportInactive = false)
     }
 
     private suspend fun flushEvents() {
@@ -339,12 +445,14 @@ class LocalDnsVpnService : VpnService() {
         // prochain redémarrage si le consentement VPN d'Android existe encore, ou dès
         // que l'enfant touche « Réactiver ».
         runCatching { cache.revoked = true }
-        // Hors du scope du service (annulé juste après) : la coupure doit remonter.
         val client = filterClient
+        val blocked = !FilterNotifications.canAlert(this)
+        // Hors du scope du service (annulé juste après) : la coupure doit remonter.
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { client.reportStatus(FilterState.OFF, revokedNow = true) }
+            runCatching { client.reportStatus(FilterState.OFF, notificationsBlocked = blocked, revokedNow = true) }
         }
-        if (store.isEnrolled) FilterNotifications.showOff(this, askedByParent = false)
+        // Filtrage mis en pause par le parent : « Réactiver » n'aurait pas de sens.
+        if (store.isEnrolled && !paused) FilterNotifications.showOff(this, askedByParent = false)
         stopVpn(reportInactive = false)
         super.onRevoke()
     }
@@ -386,12 +494,19 @@ class LocalDnsVpnService : VpnService() {
         // Adresses locales uniques (fd00::/8), jamais routées sur Internet.
         private const val VPN_ADDRESS6 = "fd66:696c:7472::2"
         private const val VPN_DNS6 = "fd66:696c:7472::1"
-        private const val MTU = 1500
-        /** Taille maximale d'une réponse amont lue (au-delà : tronquée par le résolveur). */
+        /** Taille maximale d'une réponse DNS relayée (au-delà : réponse tronquée). */
         private const val MAX_DNS = 4096
-        private const val UPSTREAM_TIMEOUT_MS = 4_000
+        /**
+         * MTU du tunnel : seul le trafic DNS vers le résolveur virtuel y passe et ne
+         * quitte jamais le téléphone ; on la relève pour qu'une réponse de MAX_DNS
+         * octets (+ en-têtes IPv6/UDP) tienne dans un seul paquet.
+         */
+        private const val MTU = MAX_DNS + 104
+        /** Par serveur : le résolveur d'Android abandonne une requête au bout d'environ 5 s. */
+        private const val UPSTREAM_TIMEOUT_MS = 2_000
         /** Second résolveur du même service (Quad9), essayé si le premier ne répond pas. */
         private const val UPSTREAM_FALLBACK = "149.112.112.112"
+        private const val MAX_INFLIGHT = 48
         private const val FLUSH_EVERY_MS = 30_000L
         private const val SYNC_EVERY = 4L          // ~2 min (4 × 30 s)
         private const val MAX_BUFFER = 500
@@ -405,19 +520,21 @@ class LocalDnsVpnService : VpnService() {
             private set
 
         /** Démarre le service (le consentement VpnService.prepare doit être accordé). */
-        fun start(context: Context) {
+        fun start(context: Context): Boolean = runCatching {
             val intent = Intent(context, LocalDnsVpnService::class.java)
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
-                else context.startService(intent)
-            }
-        }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
+        }.isSuccess
 
         fun stop(context: Context) {
             runCatching {
                 context.startService(Intent(context, LocalDnsVpnService::class.java).setAction(ACTION_STOP))
             }
         }
+
+        /** Le consentement VPN d'Android existe encore : le tunnel peut repartir sans geste. */
+        fun hasConsent(context: Context): Boolean =
+            runCatching { VpnService.prepare(context) }.getOrNull() == null
 
         /**
          * Relance le filtrage après un redémarrage ou une mise à jour de l'app, s'il
@@ -428,15 +545,18 @@ class LocalDnsVpnService : VpnService() {
          *
          * Android ne permet de démarrer un VPN sans geste de l'utilisateur QUE si son
          * consentement existe encore (prepare == null). Sinon on ne peut rien forcer :
-         * l'enfant reçoit la notification « Réactiver », et le parent voit « coupé ».
+         * l'enfant reçoit la notification « Réactiver » (sauf si le parent a mis le
+         * filtrage en pause), et le parent voit « coupé ».
          * Tout est best-effort : ne doit jamais faire planter l'appelant.
          */
         fun restartIfDesired(context: Context) {
             val store = SupervisionStore(context)
             if (!store.isEnrolled || !store.filterDesired) return
-            val needsConsent = runCatching { VpnService.prepare(context) }.getOrNull() != null
-            if (needsConsent) {
-                runCatching { FilterNotifications.showOff(context, askedByParent = false) }
+            if (!hasConsent(context)) {
+                val paused = runCatching {
+                    FilterClient(store).fromCache(FilterCache(context))?.policy?.enabled == false
+                }.getOrDefault(false)
+                if (!paused) runCatching { FilterNotifications.showOff(context, askedByParent = false) }
                 return
             }
             start(context)

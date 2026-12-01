@@ -52,24 +52,27 @@ class FilterClient(private val store: SupervisionStore) {
 
     /**
      * Reporte l'ÉTAT du filtrage (battement / anti-contournement transparent C9) :
-     * actif, CONTOURNÉ ([bypassReason] non nul, ex. « private_dns ») ou coupé.
-     * [revokedNow] horodate une coupure (onRevoke) ; un simple battement « coupé »
-     * ne la réécrit pas.
+     * actif, en pause, contourné, suspendu (DNS privé), autre VPN ou coupé
+     * ([FilterState]). [notificationsBlocked] : les alertes du filtrage ne peuvent
+     * pas s'afficher (notifications coupées par l'enfant) — dit au parent pour qu'il
+     * ne croie pas qu'une demande de réactivation a été vue. [revokedNow] horodate
+     * une coupure (onRevoke) ; un simple battement « coupé » ne la réécrit pas.
      */
-    suspend fun reportStatus(state: FilterState, bypassReason: String? = null, revokedNow: Boolean = false): Boolean {
+    suspend fun reportStatus(state: FilterState, notificationsBlocked: Boolean? = null, revokedNow: Boolean = false): Boolean {
         val e = store.load() ?: return false
         val row = JSONObject()
             .put("family_id", e.familyId)
             .put("child_id", e.childId)
             .put("device_id", e.deviceId)
-            .put("vpn_active", state != FilterState.OFF)
-        if (state != FilterState.OFF) row.put("last_active_at", nowIso())
+            .put("vpn_active", state.tunnelUp)
+        if (state.tunnelUp) row.put("last_active_at", nowIso())
         if (revokedNow) row.put("last_revoked_at", nowIso())
         val full = JSONObject(row.toString())
-            .put("bypass_reason", if (state == FilterState.BYPASSED) (bypassReason ?: "unknown") else JSONObject.NULL)
+            .put("bypass_reason", state.serverBypassReason ?: JSONObject.NULL)
+            .put("notifications_blocked", notificationsBlocked ?: JSONObject.NULL)
         val res = client.upsert("filter_status", JSONArray().put(full), onConflict = "device_id")
         if (res is SupabaseClient.Result.Ok) return true
-        // Serveur pas encore migré (colonne bypass_reason inconnue → 400) : l'état
+        // Serveur pas encore migré (colonnes 0037 inconnues → 400) : l'état
         // actif/coupé doit quand même remonter.
         if ((res as? SupabaseClient.Result.Error)?.code == "http_400") {
             return client.upsert("filter_status", JSONArray().put(row), onConflict = "device_id") is SupabaseClient.Result.Ok
@@ -87,7 +90,11 @@ class FilterClient(private val store: SupervisionStore) {
         return row?.optString("reactivation_requested_at")?.takeIf { it.isNotEmpty() && it != "null" }
     }
 
-    /** Signale au parent que la notification « Réactiver » a bien été affichée. */
+    /**
+     * Signale au parent que la notification « Réactiver » a VRAIMENT été affichée
+     * (appelé seulement si Android a pu l'afficher). Le serveur remplace la date par
+     * la sienne (0037) : le parent compare deux horloges serveur.
+     */
     suspend fun ackReactivation(): Boolean {
         val e = store.load() ?: return false
         val patch = JSONObject().put("reactivation_notified_at", nowIso())

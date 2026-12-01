@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -43,9 +44,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.controleparental.child.R
 import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.filter.DnsFilterEngine
 import fr.controleparental.child.filter.FilterCache
 import fr.controleparental.child.filter.FilterClient
 import fr.controleparental.child.filter.FilterConfig
+import fr.controleparental.child.filter.FilterDisclosure
+import fr.controleparental.child.filter.FilterNotifications
+import fr.controleparental.child.filter.FilterPolicyData
 import fr.controleparental.child.filter.FilterRuntime
 import fr.controleparental.child.filter.FilterState
 import fr.controleparental.child.filter.LocalDnsVpnService
@@ -57,7 +62,8 @@ import kotlinx.coroutines.launch
 /**
  * LOT 13b — Écran de filtrage de l'enfant. Dit la vérité sur ce que fait le
  * filtre en ce moment, et rien de plus : état, réglages choisis par les parents,
- * derniers sites bloqués, demandes d'accès. Rien n'est caché.
+ * ce que les parents voient (calculé d'après la politique effective,
+ * FilterDisclosure), derniers sites bloqués, demandes d'accès. Rien n'est caché.
  */
 @Composable
 fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: Int, onBack: () -> Unit) {
@@ -70,17 +76,24 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     var running by remember { mutableStateOf(LocalDnsVpnService.isRunning) }
     val liveBypass by FilterRuntime.bypass.collectAsState()
     var probedBypass by remember { mutableStateOf(runCatching { PrivateDnsProbe.detect(context) }.getOrNull()) }
+    var suspended by remember { mutableStateOf(runCatching { cache.suspendedPrivateDns }.getOrDefault(false)) }
+    var otherVpn by remember { mutableStateOf(false) }
     val blocksVersion by FilterRuntime.blocksVersion.collectAsState()
     var statuses by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var requestError by remember { mutableStateOf(false) }
 
-    // L'état affiché suit l'état RÉEL du tunnel (relu chaque seconde tant que l'écran est ouvert).
+    // L'état affiché suit l'état RÉEL du tunnel (relu toutes les 2 s tant que l'écran est ouvert).
     LaunchedEffect(Unit) {
         FilterRuntime.attach(deviceId, cache)
+        // L'enfant voit maintenant la liste : la notification « sites bloqués » est lue.
+        FilterRuntime.markBlocksSeen()
+        FilterNotifications.clearBlocked(context)
         while (true) {
             running = LocalDnsVpnService.isRunning
             probedBypass = runCatching { PrivateDnsProbe.detect(context) }.getOrNull()
-            delay(1_000)
+            suspended = runCatching { cache.suspendedPrivateDns }.getOrDefault(false)
+            otherVpn = !running && PrivateDnsProbe.otherVpnActive(context)
+            delay(2_000)
         }
     }
     // Réglages et état des demandes : relus auprès du serveur à l'ouverture.
@@ -93,7 +106,8 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
         if (res.resultCode == Activity.RESULT_OK) LocalDnsVpnService.start(context)
     }
     fun enableFilter() {
-        // Android demande lui-même l'accord (fenêtre système) s'il ne l'a plus.
+        // Android demande lui-même l'accord (fenêtre système) s'il ne l'a plus, ou si
+        // un autre VPN est actif (l'accepter arrête l'autre VPN : c'est le choix de l'enfant).
         val intent = runCatching { VpnService.prepare(context) }.getOrNull()
         if (intent != null) consent.launch(intent) else LocalDnsVpnService.start(context)
     }
@@ -103,14 +117,17 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     }
 
     val policy = config?.policy
+    val p = policy ?: FilterPolicyData.SAFE_DEFAULT
     val bypass = liveBypass ?: probedBypass
-    val state = FilterState.of(running, bypass)
-    val parentDisabled = policy?.enabled == false
-    val wasRevoked = remember(running) { runCatching { cache.revoked }.getOrDefault(false) }
+    val state = FilterState.of(running, paused = !p.enabled, bypass = bypass, suspendedForPrivateDns = suspended, otherVpn = otherVpn)
+    // Moteur local (réglages fraîchement synchronisés) : une demande acceptée dont le
+    // site reste bloqué par une autre règle ne doit pas être annoncée « ouverte ».
+    val localEngine = remember(config) { config?.let { DnsFilterEngine(it) } }
 
     Column(
         Modifier
             .fillMaxWidth()
+            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
@@ -125,13 +142,16 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
         Spacer(Modifier.height(12.dp))
 
         // --- État ------------------------------------------------------------
-        val (title, text) = when {
-            parentDisabled -> R.string.filter_state_parent_off_title to R.string.filter_state_parent_off_text
-            state == FilterState.ACTIVE -> R.string.filter_state_active_title to R.string.filter_state_active_text
-            state == FilterState.BYPASSED -> R.string.filter_state_bypassed_title to R.string.filter_bypassed_text
-            else -> R.string.filter_state_off_title to R.string.filter_state_off_text
+        val (title, text) = when (state) {
+            FilterState.PAUSED -> R.string.filter_state_parent_off_title to R.string.filter_state_parent_off_text
+            FilterState.ACTIVE -> R.string.filter_state_active_title to
+                (if (p.whitelistOnly) R.string.filter_state_active_whitelist_text else R.string.filter_state_active_text)
+            FilterState.BYPASSED -> R.string.filter_state_bypassed_title to R.string.filter_bypassed_text
+            FilterState.SUSPENDED_PRIVATE_DNS -> R.string.filter_state_suspended_title to R.string.filter_suspended_text
+            FilterState.OTHER_VPN -> R.string.filter_state_other_vpn_title to R.string.filter_state_other_vpn_text
+            FilterState.OFF -> R.string.filter_state_off_title to R.string.filter_state_off_text
         }
-        val alert = !parentDisabled && state != FilterState.ACTIVE
+        val alert = state != FilterState.ACTIVE && state != FilterState.PAUSED
         Card(
             Modifier.fillMaxWidth(),
             colors = if (alert) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
@@ -145,7 +165,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
-                if (!parentDisabled && state == FilterState.BYPASSED) {
+                if (state == FilterState.BYPASSED || state == FilterState.SUSPENDED_PRIVATE_DNS) {
                     bypass?.host?.let {
                         Spacer(Modifier.height(6.dp))
                         Text(stringResource(R.string.filter_bypassed_host, it), style = MaterialTheme.typography.bodySmall)
@@ -156,10 +176,11 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                             .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
                     }) { Text(stringResource(R.string.filter_bypassed_open_settings)) }
                 }
-                if (state == FilterState.OFF) {
+                if (state == FilterState.OFF || state == FilterState.OTHER_VPN) {
+                    val wasRevoked = runCatching { cache.revoked }.getOrDefault(false)
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = { enableFilter() }) {
-                        Text(stringResource(if (wasRevoked) R.string.filter_reactivate_action else R.string.permission_filter_action))
+                        Text(stringResource(if (wasRevoked || state == FilterState.OTHER_VPN) R.string.filter_reactivate_action else R.string.permission_filter_action))
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(stringResource(R.string.filter_state_off_consent), style = MaterialTheme.typography.bodySmall)
@@ -175,26 +196,45 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                 Spacer(Modifier.height(6.dp))
                 val lines = ArrayList<String>()
                 lines.add(stringResource(R.string.permission_filter_explanation))
-                if (policy != null && policy.enabled) {
-                    if (policy.whitelistOnly) {
+                if (p.enabled) {
+                    val categories = FilterDisclosure.effectiveBlockedCategories(p)
+                    if (p.whitelistOnly) {
                         lines.add(stringResource(R.string.permission_filter_whitelist))
-                    } else if (policy.blockedCategories.isNotEmpty()) {
+                    } else if (categories > 0) {
                         lines.add(
-                            context.resources.getQuantityString(
-                                R.plurals.permission_filter_blocked_categories,
-                                policy.blockedCategories.size, policy.blockedCategories.size,
-                            ),
+                            context.resources.getQuantityString(R.plurals.permission_filter_blocked_categories, categories, categories),
                         )
                     }
-                    if (policy.safeSearch) lines.add(stringResource(R.string.filter_rules_safe_search))
-                    if (policy.youtubeRestriction == "strict") lines.add(stringResource(R.string.filter_rules_youtube_strict))
-                    if (policy.youtubeRestriction == "moderate") lines.add(stringResource(R.string.filter_rules_youtube_moderate))
+                    if (p.safeSearch) lines.add(stringResource(R.string.filter_rules_safe_search))
+                    if (p.youtubeRestriction == "strict") lines.add(stringResource(R.string.filter_rules_youtube_strict))
+                    if (p.youtubeRestriction == "moderate") lines.add(stringResource(R.string.filter_rules_youtube_moderate))
                 }
-                lines.add(stringResource(R.string.filter_rules_parents_see))
-                for (line in lines) {
-                    Text("• $line", style = MaterialTheme.typography.bodySmall)
+                Bullets(lines)
+            }
+        }
+
+        // --- Ce que voient tes parents (d'après ce que le téléphone envoie vraiment) --
+        Spacer(Modifier.height(12.dp))
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(stringResource(R.string.filter_see_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(6.dp))
+                if (policy == null) {
+                    Text(stringResource(R.string.filter_see_prudent), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(4.dp))
                 }
+                val seen = FilterDisclosure.parentsSee(policy).map { s ->
+                    stringResource(
+                        when (s) {
+                            FilterDisclosure.Seen.BLOCKED_SITES -> R.string.filter_see_blocked
+                            FilterDisclosure.Seen.SEARCH_ENGINES -> R.string.filter_see_search
+                            FilterDisclosure.Seen.YOUTUBE -> R.string.filter_see_youtube
+                            FilterDisclosure.Seen.ALL_SITES -> R.string.shared_filter_log_allowed
+                            FilterDisclosure.Seen.FILTER_STATE -> R.string.filter_see_state
+                        },
+                    )
+                }
+                Bullets(seen + stringResource(R.string.filter_see_never))
             }
         }
 
@@ -204,7 +244,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.filter_blocked_list_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(6.dp))
-                if (policy?.askToBrowse != true) {
+                if (!p.askToBrowse) {
                     Text(stringResource(R.string.filter_requests_disabled), style = MaterialTheme.typography.bodySmall)
                 } else {
                     val blocks = remember(blocksVersion) { FilterRuntime.recentBlocks.list() }
@@ -225,9 +265,11 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                             Spacer(Modifier.height(8.dp))
                             HorizontalDivider()
                             Spacer(Modifier.height(8.dp))
+                            val stillBlocked = localEngine?.decide(b.site) is DnsFilterEngine.Decision.Block
                             BlockedSiteRow(
                                 block = b,
                                 status = statuses[b.site],
+                                stillBlocked = stillBlocked,
                                 onRequest = {
                                     requestError = false
                                     scope.launch {
@@ -245,7 +287,15 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
 }
 
 @Composable
-private fun BlockedSiteRow(block: RecentBlocks.Entry, status: String?, onRequest: () -> Unit) {
+private fun Bullets(lines: List<String>) {
+    for (line in lines) {
+        Text("• $line", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun BlockedSiteRow(block: RecentBlocks.Entry, status: String?, stillBlocked: Boolean, onRequest: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Text(block.site, style = MaterialTheme.typography.titleSmall)
         val reason = when (block.reason) {
@@ -258,7 +308,10 @@ private fun BlockedSiteRow(block: RecentBlocks.Entry, status: String?, onRequest
         Spacer(Modifier.height(6.dp))
         when (status) {
             "pending" -> Text(stringResource(R.string.filter_request_pending), style = MaterialTheme.typography.bodySmall)
-            "approved" -> Text(stringResource(R.string.filter_request_approved), style = MaterialTheme.typography.bodySmall)
+            "approved" -> Text(
+                stringResource(if (stillBlocked) R.string.filter_request_approved_still_blocked else R.string.filter_request_approved),
+                style = MaterialTheme.typography.bodySmall,
+            )
             "denied" -> Text(stringResource(R.string.filter_request_denied), style = MaterialTheme.typography.bodySmall)
             else -> OutlinedButton(onClick = onRequest) { Text(stringResource(R.string.filter_request_action)) }
         }

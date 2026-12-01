@@ -333,8 +333,11 @@ class SupervisionStore(context: Context) {
     /**
      * L'enfant/parent a-t-il ACTIVÉ le filtrage web (VpnService) ? Persisté pour
      * pouvoir RELANCER le filtrage après un redémarrage ou une mise à jour de l'app
-     * (report L8a). Mis à true quand le tunnel s'établit, false sur arrêt explicite
-     * ou révocation (on ne relance jamais un filtrage que l'utilisateur a coupé).
+     * (report L8a). Mis à true quand le tunnel s'établit, false seulement sur arrêt
+     * explicite (désenrôlement). Une coupure par l'enfant ou par un autre VPN
+     * (onRevoke) ne le remet PAS à false (LOT 13b) : la coupure est signalée au
+     * parent et à l'enfant (« Réactiver »), et le filtrage repart au redémarrage si
+     * le consentement VPN d'Android existe encore.
      */
     var filterDesired: Boolean
         get() = prefs.getBoolean(KEY_FILTER_DESIRED, false)

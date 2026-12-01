@@ -178,7 +178,9 @@ class SupervisionService : Service() {
                 runCatching { executor.processPending() }
                 runCatching { executor.processMessages() }  // messages parent (LOT 5)
                 // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
-                runCatching { FilterWatchdog.tick(this) }
+                // Dans sa PROPRE coroutine : ses appels réseau ne doivent jamais retarder
+                // l'écran de pause ni l'accès au 112 (FilterWatchdog ne se chevauche pas).
+                scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
             }
             // Localisation : relevé périodique (si activé) + diffusion SOS live.
             // Le coordinateur borne lui-même ses cadences, l'appel à chaque tick

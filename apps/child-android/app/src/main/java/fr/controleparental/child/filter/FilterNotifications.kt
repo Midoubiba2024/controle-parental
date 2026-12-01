@@ -5,14 +5,17 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
+import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.R
 import fr.controleparental.child.ui.FilterActivity
 
 /**
  * LOT 13b — Notifications du filtrage. Tout ce que le filtre fait ou ne fait plus
- * est DIT à l'enfant : actif, coupé (avec « Réactiver »), contourné par le DNS
- * privé, site bloqué (avec la possibilité de demander l'accès).
+ * est DIT à l'enfant : actif, en pause, coupé (avec « Réactiver »), suspendu ou
+ * contourné par le DNS privé, sites bloqués (avec la possibilité de demander l'accès).
+ *
+ * Aucune notification ne contient de NOM de site : elles peuvent s'afficher sur
+ * l'écran verrouillé. Les noms ne sont visibles que dans l'écran « Filtrage du web ».
  */
 object FilterNotifications {
 
@@ -42,20 +45,37 @@ object FilterNotifications {
         )
     }
 
+    /**
+     * Les ALERTES du filtrage peuvent-elles réellement s'afficher ? Faux si l'enfant a
+     * coupé les notifications de l'appli ou le canal « Filtrage désactivé ». Dans ce
+     * cas Android ignore notify() sans rien dire : on ne doit jamais prétendre (au
+     * parent) qu'une alerte a été montrée.
+     */
+    fun canAlert(context: Context): Boolean = runCatching {
+        ensureChannels(context)
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return@runCatching false
+        val ch = manager(context).getNotificationChannel(CHANNEL_ALERT)
+        ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
+    }.getOrDefault(false)
+
     private fun open(context: Context, action: String?, requestCode: Int): PendingIntent =
         PendingIntent.getActivity(
             context, requestCode, FilterActivity.intent(context, action),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    /** Notification PERMANENTE du service (premier plan) : dit l'état réel. */
+    /** Notification PERMANENTE du service (premier plan) : dit l'état réel du tunnel. */
     fun status(context: Context, state: FilterState): Notification {
         ensureChannels(context)
-        val bypassed = state == FilterState.BYPASSED
+        val (title, text, alert) = when (state) {
+            FilterState.PAUSED -> Triple(R.string.filter_paused_title, R.string.filter_paused_text, false)
+            FilterState.BYPASSED -> Triple(R.string.filter_bypassed_title, R.string.filter_bypassed_short, true)
+            else -> Triple(R.string.filter_notification_title, R.string.filter_notification_text, false)
+        }
         return Notification.Builder(context, CHANNEL_STATUS)
-            .setContentTitle(context.getString(if (bypassed) R.string.filter_bypassed_title else R.string.filter_notification_title))
-            .setContentText(context.getString(if (bypassed) R.string.filter_bypassed_short else R.string.filter_notification_text))
-            .setSmallIcon(if (bypassed) android.R.drawable.ic_dialog_alert else android.R.drawable.ic_menu_view)
+            .setContentTitle(context.getString(title))
+            .setContentText(context.getString(text))
+            .setSmallIcon(if (alert) android.R.drawable.ic_dialog_alert else android.R.drawable.ic_menu_view)
             .setOngoing(true)
             .setContentIntent(open(context, null, 0))
             .setCategory(Notification.CATEGORY_STATUS)
@@ -66,56 +86,59 @@ object FilterNotifications {
         runCatching { manager(context).notify(ID_STATUS, status(context, state)) }
     }
 
+    /** Publie une alerte et dit si elle a VRAIMENT pu s'afficher. */
+    private fun alert(context: Context, title: Int, text: String, intent: PendingIntent, action: Notification.Action?): Boolean {
+        if (!canAlert(context)) return false
+        val b = Notification.Builder(context, CHANNEL_ALERT)
+            .setContentTitle(context.getString(title))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setAutoCancel(true)
+            .setContentIntent(intent)
+        if (action != null) b.addAction(action)
+        return runCatching { manager(context).notify(ID_ALERT, b.build()) }.isSuccess
+    }
+
     /**
      * Filtrage COUPÉ : l'enfant est prévenu, avec un bouton « Réactiver ».
      * [askedByParent] : le parent vient de demander la réactivation depuis sa console.
+     * Renvoie vrai seulement si la notification a réellement pu s'afficher.
      */
-    fun showOff(context: Context, askedByParent: Boolean) {
-        ensureChannels(context)
+    fun showOff(context: Context, askedByParent: Boolean): Boolean {
         val reactivate = open(context, FilterActivity.ACTION_REACTIVATE, 1)
-        val text = context.getString(if (askedByParent) R.string.filter_reactivate_asked_text else R.string.filter_disabled_text)
-        val n = Notification.Builder(context, CHANNEL_ALERT)
-            .setContentTitle(context.getString(if (askedByParent) R.string.filter_reactivate_asked_title else R.string.filter_disabled_title))
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setAutoCancel(true)
-            .setContentIntent(reactivate)
-            .addAction(Notification.Action.Builder(null, context.getString(R.string.filter_reactivate_action), reactivate).build())
-            .build()
-        runCatching { manager(context).notify(ID_ALERT, n) }
+        val action = Notification.Action.Builder(null, context.getString(R.string.filter_reactivate_action), reactivate).build()
+        return alert(
+            context,
+            if (askedByParent) R.string.filter_reactivate_asked_title else R.string.filter_disabled_title,
+            context.getString(if (askedByParent) R.string.filter_reactivate_asked_text else R.string.filter_disabled_text),
+            reactivate, action,
+        )
     }
 
-    /** Filtrage CONTOURNÉ par le « DNS privé » : dit clairement, avec la marche à suivre. */
-    fun showBypassed(context: Context) {
-        ensureChannels(context)
-        val text = context.getString(R.string.filter_bypassed_text)
-        val n = Notification.Builder(context, CHANNEL_ALERT)
-            .setContentTitle(context.getString(R.string.filter_bypassed_title))
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setAutoCancel(true)
-            .setContentIntent(open(context, null, 2))
-            .build()
-        runCatching { manager(context).notify(ID_ALERT, n) }
-    }
+    /** Filtrage SUSPENDU parce que le « DNS privé » strict est réglé (sinon plus d'Internet). */
+    fun showSuspendedPrivateDns(context: Context): Boolean =
+        alert(context, R.string.filter_suspended_title, context.getString(R.string.filter_suspended_text), open(context, null, 2), null)
 
-    /** Le filtrage est de nouveau actif : l'alerte « coupé / contourné » n'a plus lieu d'être. */
+    /** Cas rare : DNS privé strict ET « Bloquer les connexions sans VPN » : impossible de suspendre. */
+    fun showBypassed(context: Context): Boolean =
+        alert(context, R.string.filter_bypassed_title, context.getString(R.string.filter_bypassed_text), open(context, null, 2), null)
+
+    /** Le filtrage est de nouveau actif : l'alerte « coupé / suspendu / contourné » n'a plus lieu d'être. */
     fun clearAlert(context: Context) {
         runCatching { manager(context).cancel(ID_ALERT) }
     }
 
     /**
-     * « Site bloqué — demander l'accès ? » : UNE notification regroupée, mise à
-     * jour avec les derniers sites ; la fréquence est bornée par [BlockNotifyPolicy].
+     * « Sites bloqués — demander l'accès ? » : UNE notification regroupée, SANS nom de
+     * site, qui compte les NOUVEAUX sites bloqués depuis la dernière ouverture de
+     * l'écran ; la fréquence est bornée par [BlockNotifyPolicy].
      */
-    fun showBlocked(context: Context, sites: List<String>) {
-        if (sites.isEmpty()) return
+    fun showBlocked(context: Context, newSites: Int) {
+        if (newSites <= 0) return
         ensureChannels(context)
-        val shown = sites.take(4).joinToString(", ")
-        val title = context.resources.getQuantityString(R.plurals.filter_blocked_title, sites.size, sites.size)
-        val text = context.getString(R.string.filter_blocked_text, shown)
+        val title = context.resources.getQuantityString(R.plurals.filter_blocked_title, newSites, newSites)
+        val text = context.getString(R.string.filter_blocked_text)
         val n = Notification.Builder(context, CHANNEL_BLOCKED)
             .setContentTitle(title)
             .setContentText(text)
@@ -125,6 +148,11 @@ object FilterNotifications {
             .setContentIntent(open(context, null, 3))
             .build()
         runCatching { manager(context).notify(ID_BLOCKED, n) }
+    }
+
+    /** L'enfant a ouvert l'écran de filtrage : la notification « sites bloqués » est lue. */
+    fun clearBlocked(context: Context) {
+        runCatching { manager(context).cancel(ID_BLOCKED) }
     }
 
     fun clearAll(context: Context) {

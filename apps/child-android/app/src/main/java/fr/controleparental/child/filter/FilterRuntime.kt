@@ -53,13 +53,23 @@ object FilterRuntime {
         _blocksVersion.value++
     }
 
-    /** Note un site bloqué. Vrai s'il est « demandable » (affiché à l'enfant). */
-    fun recordBlock(host: String, reason: DnsFilterEngine.BlockReason, category: String?, nowMs: Long): Boolean {
-        if (!recentBlocks.record(host, reason, category, nowMs)) return false
+    /**
+     * Note un site bloqué. Vrai s'il est « demandable » (montré à l'enfant). Le site
+     * retenu est celui sur lequel portera la demande d'accès (règle du parent qui
+     * bloque, sinon domaine principal) : RecentBlocks.requestTarget.
+     */
+    fun recordBlock(host: String, block: DnsFilterEngine.Decision.Block, nowMs: Long): Boolean {
+        if (!recentBlocks.record(host, block, nowMs)) return false
         dirty = true
         _blocksVersion.value++
         return true
     }
+
+    /** Nouveaux sites bloqués depuis la dernière ouverture de l'écran par l'enfant. */
+    val unseenBlocks: Int get() = recentBlocks.unseen
+
+    /** L'enfant a ouvert l'écran « Filtrage du web ». */
+    fun markBlocksSeen() { recentBlocks.markSeen() }
 
     /** Écrit les derniers sites bloqués dans le cache chiffré, s'ils ont changé. */
     @Synchronized

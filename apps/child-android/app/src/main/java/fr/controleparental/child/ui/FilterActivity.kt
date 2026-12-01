@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +34,9 @@ class FilterActivity : ComponentActivity() {
             return
         }
         if (savedInstanceState == null) handle(intent)
+        // Android 15 impose l'affichage bord à bord : l'écran gère lui-même les marges
+        // des barres système (safeDrawingPadding dans FilterScreen).
+        enableEdgeToEdge()
         setContent {
             MaterialTheme {
                 Surface {
