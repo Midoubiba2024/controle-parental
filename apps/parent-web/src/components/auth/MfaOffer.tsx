@@ -37,7 +37,7 @@ export function MfaOffer({ onDone, onLater, direct = false, required = false }: 
         <button type="button" className="block" onClick={() => setSetup(true)}>
           <ShieldCheck {...ic} size={18} />{t("auth.offer.start")}
         </button>
-        <button type="button" className="ghost" onClick={() => { void supabase.auth.signOut(); }}>
+        <button type="button" className="ghost" onClick={() => { void supabase.auth.signOut({ scope: "local" }); }}>
           <LogOut {...ic} size={18} className="flip-rtl" />{t("auth.signOut")}
         </button>
       </AuthCard>

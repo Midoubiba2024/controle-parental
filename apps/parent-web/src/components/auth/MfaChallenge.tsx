@@ -13,7 +13,9 @@ import { AuthCard, Feedback, TotpField } from "./AuthParts";
  * retirée du compte — RPC mfa_recovery_consume). `onDone` : l'état du compte est
  * à relire.
  */
-export function MfaChallenge({ factorId, onDone, intro }: { factorId: string; onDone: () => void; intro?: string }) {
+export function MfaChallenge({ factorId, onDone, intro }: {
+  factorId: string; onDone: (via: "totp" | "recovery") => void; intro?: string;
+}) {
   const { t } = useI18n();
   const [mode, setMode] = useState<"totp" | "recovery">("totp");
   const [code, setCode] = useState("");
@@ -28,7 +30,7 @@ export function MfaChallenge({ factorId, onDone, intro }: { factorId: string; on
     const error = await verifyTotp(factorId, code);
     setBusy(false);
     if (error) { setErr(error); setCode(""); return; }
-    onDone();
+    onDone("totp");
   }
 
   async function submitRecovery(e: React.FormEvent) {
@@ -37,7 +39,7 @@ export function MfaChallenge({ factorId, onDone, intro }: { factorId: string; on
     const r = await consumeRecoveryCode(normalizeCode(recovery));
     setBusy(false);
     if (!r.ok) { setErr(r.error ?? t("errors.generic")); return; }
-    onDone();
+    onDone("recovery");
   }
 
   return (
@@ -76,7 +78,7 @@ export function MfaChallenge({ factorId, onDone, intro }: { factorId: string; on
           </button>
         </form>
       )}
-      <button type="button" className="ghost" onClick={() => { void supabase.auth.signOut(); }}>
+      <button type="button" className="ghost" onClick={() => { void supabase.auth.signOut({ scope: "local" }); }}>
         <LogOut {...ic} size={18} className="flip-rtl" />{t("auth.signOut")}
       </button>
     </AuthCard>

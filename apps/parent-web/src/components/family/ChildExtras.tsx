@@ -111,8 +111,10 @@ export function AttestBox({ child, onDone }: { child: Child; onDone: () => void 
 }
 
 /** Notes du serveur sur l'âge : changement de tranche, 15 ans, approche et jour des 18 ans. */
-export function NoticesCard({ notices, children, onChanged, onSeeRules }: {
-  notices: ChildNotice[]; children: Child[]; onChanged: () => void; onSeeRules?: () => void;
+export function NoticesCard({ notices, children, onChanged, onOpen }: {
+  notices: ChildNotice[]; children: Child[]; onChanged: () => void;
+  /** Ouvre la page indiquée POUR l'enfant de la note. */
+  onOpen?: (view: "rules" | "location", childId: string) => void;
 }) {
   const { t, fmt } = useI18n();
   const [err, setErr] = useState<string | null>(null);
@@ -120,26 +122,35 @@ export function NoticesCard({ notices, children, onChanged, onSeeRules }: {
   const nameOf = (id: string) => children.find((c) => c.id === id)?.display_name ?? t("common.none");
   const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-  function text(n: ChildNotice): { title: string; hint: string; rules: boolean } {
+  type Link = { view: "rules" | "location"; label: string } | null;
+  function text(n: ChildNotice): { title: string; hint: string; link: Link } {
     const name = nameOf(n.child_id);
+    const rules: Link = { view: "rules", label: t("views.family.notices.seeRules") };
+    if (n.kind === "location_review") {
+      return {
+        title: t("views.family.notices.locationReview", { name }),
+        hint: t("views.family.notices.locationReviewHint", { name }),
+        link: { view: "location", label: t("views.family.notices.seeLocation") },
+      };
+    }
     if (n.kind === "profile_changed") {
       const to = str(n.payload.to);
       return {
         title: t("views.family.notices.profileChanged", { name, profile: ageProfileLabel(to) }),
         hint: to === "teen" ? t("views.family.notices.hintTeen") : to === "preteen" ? t("views.family.notices.hintPreteen") : t("views.family.notices.hintYoung"),
-        rules: to !== "young_child",
+        link: to !== "young_child" ? rules : null,
       };
     }
-    if (n.kind === "age_15") return { title: t("views.family.notices.age15", { name }), hint: t("views.family.notices.age15Hint"), rules: true };
+    if (n.kind === "age_15") return { title: t("views.family.notices.age15", { name }), hint: t("views.family.notices.age15Hint"), link: rules };
     if (n.kind === "majority_soon") {
       const date = str(n.payload.date);
       const left = date ? Math.max(1, Math.round((new Date(`${date}T12:00:00`).getTime() - Date.now()) / 864e5)) : Number(n.payload.days_left) || 1;
       return {
         title: t("views.family.notices.majoritySoon", { name, count: left, date: date ? fmt.date(`${date}T12:00:00`, DAY) : "" }),
-        hint: t("views.family.notices.majoritySoonHint"), rules: false,
+        hint: t("views.family.notices.majoritySoonHint"), link: null,
       };
     }
-    return { title: t("views.family.notices.majorityReached", { name }), hint: t("views.family.notices.majorityReachedHint"), rules: false };
+    return { title: t("views.family.notices.majorityReached", { name }), hint: t("views.family.notices.majorityReachedHint"), link: null };
   }
 
   async function dismiss(id: string) {
@@ -159,7 +170,7 @@ export function NoticesCard({ notices, children, onChanged, onSeeRules }: {
               <p style={{ margin: 0, fontWeight: 600 }}>{x.title}</p>
               <p style={{ margin: 0 }}>{x.hint}</p>
               <div className="row" style={{ gap: 8 }}>
-                {x.rules && onSeeRules && <button type="button" className="ghost" onClick={onSeeRules}>{t("views.family.notices.seeRules")}</button>}
+                {x.link && onOpen && <button type="button" className="ghost" onClick={() => onOpen(x.link!.view, n.child_id)}>{x.link.label}</button>}
                 <button type="button" className="ghost" onClick={() => void dismiss(n.id)}>{t("views.family.notices.dismiss")}</button>
               </div>
             </div>

@@ -338,6 +338,10 @@ try {
     const token = session(st).access_token;
     const { context, page } = await open(st, { withSession: false, hash: `#access_token=${token}&expires_at=${Math.floor(Date.now() / 1000) + 3600}&expires_in=3600&refresh_token=r&token_type=bearer&type=recovery` });
     await page.getByRole("heading", { name: "Nouveau mot de passe" }).waitFor({ timeout: 15000 });
+    const [href, histLen] = await page.evaluate(() => [location.href, history.length]);
+    // about:blank + la page = 2 entrées ; `location.hash = ''` (client Supabase) en
+    // ajouterait une 3e, et « Précédent » ramènerait l'adresse avec les jetons.
+    expect(!href.includes("access_token") && histLen === 2, `jetons retirés de l'adresse sans entrée d'historique (${histLen})`);
     await page.getByLabel("Nouveau mot de passe", { exact: true }).fill("court");
     await page.getByLabel("Confirmer le mot de passe").fill("court");
     await page.getByRole("button", { name: "Enregistrer le mot de passe" }).click();
@@ -353,6 +357,17 @@ try {
     await page.locator(".shell h1").waitFor({ timeout: 15000 });
     expect(calls(st, "update_user").some((c) => c.body?.password === "phrase secrète longue"), "nouveau mot de passe envoyé");
     expect(await page.getByTestId("mfa-reminder").isVisible(), "console ouverte, rappel de double authentification affiché");
+    await context.close();
+  });
+
+  await run("C2 — lien de réinitialisation refusé", async () => {
+    const st = makeState();
+    const { context, page } = await open(st, { withSession: false, hash: `#access_token=jeton-refuse&expires_in=3600&refresh_token=r&token_type=bearer&type=recovery` });
+    await page.getByRole("heading", { name: "Console parent" }).waitFor({ timeout: 15000 });
+    expect(await page.getByText("expiré", { exact: false }).first().isVisible(), "retour à la connexion avec l'explication du lien");
+    expect(!(await page.getByRole("heading", { name: "Nouveau mot de passe" }).count()), "pas d'écran « nouveau mot de passe » sans session");
+    const flag = await page.evaluate(() => sessionStorage.getItem("cp.recovery"));
+    expect(flag === null, "aucune réinitialisation laissée en attente dans l'onglet");
     await context.close();
   });
 
@@ -447,8 +462,23 @@ try {
     await shot(page, "F2-obligatoire");
     await page.getByRole("button", { name: "Se déconnecter" }).click();
     await page.getByRole("heading", { name: "Console parent" }).waitFor();
-    expect(true, "déconnexion possible");
+    expect(calls(st, "logout").length >= 1, "déconnexion possible");
     await context.close();
+
+    // Inscription complète en mode obligatoire : les codes de secours sont montrés
+    // (même si la proposition a déjà été vue sur ce compte), puis la console.
+    const st3 = makeState({ mfaMode: "required" });
+    const r3 = await open(st3);
+    await r3.page.getByRole("button", { name: "Activer maintenant" }).click();
+    await r3.page.getByLabel("Code à 6 chiffres").fill(GOOD_TOTP);
+    await r3.page.getByRole("button", { name: "Activer", exact: true }).click();
+    await r3.page.getByTestId("recovery-codes").waitFor();
+    expect(await r3.page.getByTestId("recovery-codes").locator("li").count() === 8, "mode obligatoire : codes de secours affichés après l'activation");
+    await r3.page.getByLabel("J’ai noté mes codes de secours en lieu sûr").check();
+    await r3.page.getByRole("button", { name: "Terminer" }).click();
+    await r3.page.locator(".shell h1").waitFor();
+    expect(!(await r3.page.getByRole("heading", { name: "Protégez l’accès à votre console" }).count()), "après « Terminer » : la console, pas une nouvelle proposition");
+    await r3.context.close();
 
     const st2 = makeState({ factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }], aal: "aal2", mfaMode: "required" });
     const r = await open(st2, { view: "settings" });
@@ -625,6 +655,27 @@ try {
     await form.getByRole("button", { name: "Rejoindre la famille" }).click();
     await page.locator(".shell h1").waitFor();
     expect(joined && calls(st, "family_invite_accept").at(-1)?.body?.p_code === "AB12CDE34F", "code normalisé, famille rejointe et console ouverte");
+    expect(await page.getByTestId("dashboard-flash").getByText("Vous avez rejoint la famille « DURAND ».").isVisible(), "message « famille rejointe » affiché dans la console");
+    await context.close();
+  });
+
+  await run("H3 — note « position conservée » : ouvre la page du bon enfant", async () => {
+    const st = makeState({
+      aal: "aal2", factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }],
+      tables: {
+        ...LOT15_TABLES,
+        children: [...TABLES.children, { id: "child-old", family_id: FAM, display_name: "Hugo", birth_date: "2016-05-02", age_profile: "young_child", user_id: null, created_at: new Date().toISOString() }],
+        child_notices: [{ id: "n9", family_id: FAM, child_id: "child-old", kind: "location_review", dedupe_key: "lot15", payload: {}, created_at: new Date().toISOString(), dismissed_at: null }],
+      },
+    });
+    const { context, page } = await open(st, { view: "family" });
+    const notes = page.getByTestId("age-notices");
+    await notes.getByText("Position de Hugo : le réglage d’avant est conservé").waitFor();
+    expect(!(await notes.getByText("18 ans").count()), "pas de texte « majorité » pour cette note");
+    await notes.getByRole("button", { name: "Vérifier le réglage de position" }).click();
+    await page.locator(".shell h1").waitFor();
+    await settle(page);
+    expect(await page.locator("#child-picker").inputValue() === "child-old", "la page s'ouvre pour Hugo, l'enfant de la note");
     await context.close();
   });
 

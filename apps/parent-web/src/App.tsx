@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 // IMPORTANT : avant lib/supabase (lit l'adresse avant que le client ne l'efface).
 import {
-  clearAuthCallbackFromUrl, INITIAL_AUTH_CALLBACK, recoveryPending, setRecoveryPending,
+  CALLBACK_TOKENS, clearAuthCallbackFromUrl, INITIAL_AUTH_CALLBACK, recoveryPending, setRecoveryPending,
 } from "./lib/authCallback";
 import { supabase } from "./lib/supabase";
 import { Login } from "./components/Login";
@@ -25,6 +25,15 @@ import { loadMfaState, markMfaOfferSeen, mfaOfferSeen, type MfaState } from "./l
    Le serveur applique la même règle (migration 0045) : cet écran n'est pas la
    protection, seulement son interface.
    ============================================================================= */
+
+// Jetons d'un lien e-mail remis UNE fois au client (StrictMode rejoue les effets).
+let callbackSession: Promise<boolean> | null = null;
+function consumeCallbackTokens(): Promise<boolean> {
+  if (!CALLBACK_TOKENS) return Promise.resolve(true);
+  callbackSession ??= supabase.auth.setSession(CALLBACK_TOKENS).then(({ error }) => !error, () => false);
+  return callbackSession;
+}
+
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
@@ -33,25 +42,44 @@ export function App() {
   // undefined : lecture en cours ; null : lecture impossible (réseau).
   const [mfa, setMfa] = useState<MfaState | null | undefined>(undefined);
   const [setupOpen, setSetupOpen] = useState(false);
+  // Mode obligatoire : l'écran d'inscription reste affiché jusqu'à « Terminer »
+  // (codes de secours), même une fois le facteur activé.
+  const [enrolling, setEnrolling] = useState(false);
   // Proposition de première connexion : décidée UNE fois par compte connecté (à
   // la première lecture de l'état), jamais réévaluée en cours de session — une
   // mise à jour des préférences du compte ne doit pas la faire réapparaître.
   const [offer, setOffer] = useState<{ userId: string; show: boolean } | null>(null);
-  const [linkError] = useState(() => INITIAL_AUTH_CALLBACK.kind === "error");
+  const [linkError, setLinkError] = useState(() => INITIAL_AUTH_CALLBACK.kind === "error");
+  // Message affiché en haut de la console à l'arrivée (mot de passe changé, code
+  // de secours utilisé).
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (INITIAL_AUTH_CALLBACK.kind === "error") clearAuthCallbackFromUrl();
     if (INITIAL_AUTH_CALLBACK.kind === "recovery") setRecoveryPending(true);
-    supabase.auth.getSession().then(({ data }) => {
+    let active = true;
+    void (async () => {
+      const ok = await consumeCallbackTokens();
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+      // Lien de réinitialisation dont la session n'a pas pu être ouverte (jeton
+      // refusé, déjà utilisé) : retour à la connexion, avec l'explication.
+      if (INITIAL_AUTH_CALLBACK.kind === "recovery" && (!ok || !data.session)) {
+        setRecoveryPending(false); setRecovery(false); setLinkError(true);
+      }
       setSession(data.session);
       setReady(true);
-    });
+    })();
+    // PASSWORD_RECOVERY n'est plus écouté : les jetons sont remis au client par
+    // setSession (ci-dessus), et un autre onglet qui diffuserait cet événement ne
+    // doit pas faire basculer celui-ci sur « nouveau mot de passe ».
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
-      if (event === "PASSWORD_RECOVERY") { setRecoveryPending(true); setRecovery(true); }
-      if (event === "SIGNED_OUT") { setRecoveryPending(false); setRecovery(false); setSetupOpen(false); setOffer(null); }
+      if (event === "SIGNED_OUT") {
+        setRecoveryPending(false); setRecovery(false); setSetupOpen(false); setEnrolling(false); setOffer(null); setNotice(null);
+      }
       setSession(s);
     });
-    return () => sub.subscription.unsubscribe();
+    return () => { active = false; sub.subscription.unsubscribe(); };
   }, []);
 
   // Palette et mode : la valeur du compte prime à la connexion (entre appareils).
@@ -61,13 +89,22 @@ export function App() {
   // code vérifié, facteur ajouté ou retiré).
   const userId = session?.user.id ?? null;
   const token = session?.access_token ?? null;
-  const reloadMfa = useCallback(async () => { setMfa(await loadMfaState()); }, []);
+  // Une relecture qui échoue (réseau, jeton renouvelé pendant une coupure) ne
+  // remplace pas un état déjà connu : la console reste affichée. Seule la
+  // première lecture d'un compte peut aboutir à l'écran « réessayer ».
+  const keep = (s: MfaState | null) => (prev: MfaState | null | undefined) => s ?? prev ?? null;
+  const reloadMfa = useCallback(async () => { const s = await loadMfaState(); setMfa(keep(s)); }, []);
+  const mfaUser = useRef<string | null>(null);
   useEffect(() => {
-    if (!userId) { setMfa(undefined); return; }
+    if (!userId) { mfaUser.current = null; setMfa(undefined); return; }
+    // Autre compte (déconnexion puis connexion, autre onglet) : rien de l'ancien.
+    if (mfaUser.current !== userId) { mfaUser.current = userId; setMfa(undefined); setEnrolling(false); }
     let active = true;
-    void loadMfaState().then((s) => { if (active) setMfa(s); });
+    void loadMfaState().then((s) => { if (active) setMfa(keep(s)); });
     return () => { active = false; };
   }, [userId, token]);
+  const mustEnroll = !!mfa && mfa.required && !mfa.enabled;
+  useEffect(() => { if (mustEnroll) setEnrolling(true); }, [mustEnroll]);
   const metadata = session?.user.user_metadata;
   useEffect(() => {
     if (!userId || !mfa || offer?.userId === userId) return;
@@ -85,23 +122,30 @@ export function App() {
           <p className="msg error" style={{ marginBottom: 16 }}>{t("errors.network")}</p>
           <div className="row" style={{ gap: 8 }}>
             <button onClick={() => { setMfa(undefined); void reloadMfa(); }}>{t("dashboard.retry")}</button>
-            <button className="ghost" onClick={() => { void supabase.auth.signOut(); }}>{t("auth.signOut")}</button>
+            <button className="ghost" onClick={() => { void supabase.auth.signOut({ scope: "local" }); }}>{t("auth.signOut")}</button>
           </div>
         </div>
       </div>
     );
   }
 
-  const endRecovery = () => { setRecoveryPending(false); setRecovery(false); };
+  const endRecovery = () => { setRecoveryPending(false); setRecovery(false); setNotice(t("auth.reset.done")); };
+  const challengeDone = (via: "totp" | "recovery") => {
+    if (via === "recovery") setNotice(t("auth.recovery.done"));
+    void reloadMfa();
+  };
   let screen: JSX.Element;
   if (recovery) {
-    screen = <ResetPassword mfa={mfa} email={session.user.email ?? null} onMfaDone={reloadMfa} onDone={endRecovery} />;
+    screen = <ResetPassword mfa={mfa} email={session.user.email ?? null} onMfaDone={challengeDone} onDone={endRecovery} />;
   } else if (mfa.needsChallenge && mfa.factorId) {
-    screen = <MfaChallenge factorId={mfa.factorId} onDone={reloadMfa} />;
-  } else if (mfa.required && !mfa.enabled) {
+    screen = <MfaChallenge factorId={mfa.factorId} onDone={challengeDone} />;
+  } else if (mustEnroll || enrolling) {
     // Mode « obligatoire » (app.security_settings) : le serveur ne renvoie plus rien
     // tant qu'aucun facteur n'est activé ; inscription imposée, sans « Plus tard ».
-    screen = <MfaOffer required onDone={() => { void markMfaOfferSeen(); void reloadMfa(); }} onLater={() => undefined} />;
+    // Reste affiché après l'activation, jusqu'à « Terminer » (codes de secours).
+    screen = <MfaOffer required onLater={() => undefined} onDone={() => {
+      setEnrolling(false); setOffer({ userId: userId!, show: false }); void markMfaOfferSeen(); void reloadMfa();
+    }} />;
   } else if (setupOpen || (offer?.userId === userId && offer.show)) {
     // PAS de condition sur mfa.enabled : dès le code vérifié, le jeton passe en aal2
     // et l'état est relu (enabled = vrai) ; l'écran doit pourtant rester affiché
@@ -111,7 +155,8 @@ export function App() {
   } else {
     screen = (
       <ErrorBoundary>
-        <Dashboard session={session} onEnableMfa={mfa.enabled ? undefined : () => setSetupOpen(true)} />
+        <Dashboard session={session} onEnableMfa={mfa.enabled ? undefined : () => setSetupOpen(true)}
+          notice={notice} onNoticeShown={() => setNotice(null)} />
       </ErrorBoundary>
     );
   }

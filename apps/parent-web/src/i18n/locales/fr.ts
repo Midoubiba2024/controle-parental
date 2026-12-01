@@ -48,6 +48,8 @@ const fr = {
   dashboard: {
     brand: "Supervision",
     brandSub: "Console parent",
+    // Bouton qui ferme le message affiché en haut de la console.
+    flashClose: "Fermer le message",
     footerTagline: "Contrôle parental transparent.",
     footerPrivacy: "Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
     // Pied de barre latérale et de l'écran de connexion (phrase de transparence).
@@ -1465,6 +1467,10 @@ const fr = {
         majorityReachedHint: "Ses appareils ont été retirés et plus rien n’est recueilli. Les données restantes s’effacent selon les durées de conservation ; le profil sera supprimé 90 jours après l’arrêt.",
         dismiss: "J’ai compris",
         seeRules: "Revoir les règles",
+        // Familles existantes au passage du LOT 15 : réglage de position conservé, à vérifier.
+        locationReview: "Position de {name} : le réglage d’avant est conservé",
+        locationReviewHint: "Pour un nouvel enfant, le partage de position est désormais désactivé au départ. Pour {name}, rien n’a changé : la position reste disponible à la demande, avec les alertes de zones. Vérifiez que ce choix vous convient.",
+        seeLocation: "Vérifier le réglage de position",
       },
       auditEmpty: "Aucune activité.",
 

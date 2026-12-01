@@ -29,12 +29,15 @@ function ageYears(birth: string | null): number | null {
   return y >= 0 ? y : null;
 }
 
-export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onNavigate }: {
+export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJoined, onNavigate }: {
   familyId: string;
   onChildrenChanged?: () => void;
   /** L'utilisateur a rejoint ou quitté une famille : recharger la liste des familles. */
   onFamiliesChanged?: () => void;
-  onNavigate?: (view: "rules") => void;
+  /** Famille rejointe par code : la console l'affiche avec un message. */
+  onJoined?: (familyId: string, familyName: string) => void;
+  /** Ouvre une page de la console pour un enfant donné (notes d'âge). */
+  onNavigate?: (view: "rules" | "location", childId?: string) => void;
 }) {
   const { t } = useI18n();
   const [children, setChildren] = useState<Child[]>([]);
@@ -67,8 +70,7 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onN
 
   return (
     <div className="stack" style={{ gap: 20 }}>
-      <NoticesCard notices={notices} children={children} onChanged={refresh}
-        onSeeRules={onNavigate ? () => onNavigate("rules") : undefined} />
+      <NoticesCard notices={notices} children={children} onChanged={refresh} onOpen={onNavigate} />
       <div className="grid dash-wide top">
         <section className="card stack" style={{ gap: 20 }} aria-labelledby="fam-children">
           <CardHead id="fam-children" title={t("views.family.childrenTitle")}
@@ -88,7 +90,7 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onN
 
         <div className="stack" style={{ gap: 20 }}>
           <MembersCard familyId={familyId} onMembers={setMembers} onLeft={onFamiliesChanged} />
-          <section className="card"><JoinByCode onJoined={() => onFamiliesChanged?.()} /></section>
+          <section className="card"><JoinByCode onJoined={(id, name) => (onJoined ? onJoined(id, name) : onFamiliesChanged?.())} /></section>
         </div>
       </div>
       <Journal familyId={familyId} children={children} selfId={selfId} version={version} />

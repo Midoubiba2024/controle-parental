@@ -14,7 +14,7 @@ import { ageProfileLabel } from "../lib/labels";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
 import { clearChunkReloadFlag } from "../lib/chunkReload";
-import { reportSensitiveView } from "../lib/family";
+import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
 import { ic, Logo } from "./icons";
@@ -102,7 +102,11 @@ const MOBILE_QUERY = "(max-width: 900px), (max-height: 500px)";
 const MINUTE = 60_000;
 
 /** `onEnableMfa` : présent tant que la double authentification n'est pas activée (rappel discret). */
-export function Dashboard({ session, onEnableMfa }: { session: Session; onEnableMfa?: () => void }) {
+export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
+  session: Session; onEnableMfa?: () => void;
+  /** Message à afficher en haut de la console à l'arrivée (LOT 15). */
+  notice?: string | null; onNoticeShown?: () => void;
+}) {
   const { t, fmt, locale } = useI18n();
   const [families, setFamilies] = useState<Family[]>([]);
   const [familyId, setFamilyId] = useState<string | null>(null);
@@ -130,18 +134,31 @@ export function Dashboard({ session, onEnableMfa }: { session: Session; onEnable
   const [requestsVersion, setRequestsVersion] = useState(0);
   const onRequestsChanged = useCallback(() => setRequestsVersion((v) => v + 1), []);
 
-  const loadFamilies = useCallback(async () => {
-    setLoading(true);
+  // LOT 15 : l'écran « Chargement… » ne remplace la console qu'au PREMIER
+  // chargement ; une relecture (famille rejointe, quittée) garde la page affichée
+  // et ses messages. `select` : famille à afficher ensuite (celle qu'on rejoint).
+  const familiesLoaded = useRef(false);
+  const loadFamilies = useCallback(async (select?: string) => {
+    if (!familiesLoaded.current) setLoading(true);
     // On ne retombe sur une liste vide (→ écran « Créer une famille ») QUE sur un
     // succès. Une erreur (réseau/RLS) ne doit pas masquer les familles existantes.
     const { data, error } = await supabase.from("families").select("id,name,created_at").order("created_at");
     if (error) { setError(errorMessage(error)); setLoading(false); return; }
     const list = (data ?? []) as Family[];
+    familiesLoaded.current = true;
     setFamilies(list);
-    setFamilyId((cur) => cur ?? list[0]?.id ?? null);
+    setFamilyId((cur) => (select && list.some((f) => f.id === select)) ? select : cur ?? list[0]?.id ?? null);
     setError(null);
     setLoading(false);
   }, []);
+  // Message éphémère en haut de la console (famille rejointe, mot de passe changé…).
+  const [flash, setFlash] = useState<string | null>(notice ?? null);
+  useEffect(() => { if (notice) { setFlash(notice); onNoticeShown?.(); } }, [notice, onNoticeShown]);
+  const onJoined = useCallback((id: string, name: string) => {
+    setFlash(t("views.family.join.done", { name }));
+    void loadFamilies(id);
+  }, [loadFamilies, t]);
+  const refreshFamilies = useCallback(() => { void loadFamilies(); }, [loadFamilies]);
 
   const loadChildren = useCallback(async () => {
     if (!familyId) { setChildren([]); return; }
@@ -161,7 +178,14 @@ export function Dashboard({ session, onEnableMfa }: { session: Session; onEnable
   }, [families, familyId, loading]);
   // LOT 15 (K3) : l'ouverture d'une page sensible est inscrite au journal (serveur
   // limité à une entrée par 30 min). Carte, historique des sites, alertes ado, appels.
-  useEffect(() => { reportSensitiveView(view, childId); }, [view, childId]);
+  // Pas d'entrée « alertes de bien-être » pour un jeune enfant : la page n'en montre pas.
+  const viewerId = session.user.id;
+  useEffect(() => {
+    const young = children.find((c) => c.id === childId)?.age_profile === "young_child";
+    if (view === "wellbeing" && young) return;
+    reportSensitiveView(view, childId, viewerId);
+  }, [view, childId, viewerId, children]);
+  useEffect(() => () => resetSensitiveViews(), [viewerId]);
   useEffect(() => { void loadChildren(); }, [loadChildren]);
   useEffect(() => { try { localStorage.setItem("cp.view", view); } catch { /* ignore */ } }, [view]);
   // Changer de vue relance aussi les vues paresseuses en échec (nouvel import).
@@ -260,7 +284,7 @@ export function Dashboard({ session, onEnableMfa }: { session: Session; onEnable
         <div className="card" style={{ width: "min(400px, 100%)" }}>
           <h2>{t("dashboard.loadFailed")}</h2>
           <p className="msg error" style={{ marginBottom: 16 }}>{error}</p>
-          <button onClick={() => { setError(null); void loadFamilies(); }}>{t("dashboard.retry")}</button>
+          <button onClick={() => { setError(null); familiesLoaded.current = false; void loadFamilies(); }}>{t("dashboard.retry")}</button>
         </div>
       </div>
     );
@@ -269,9 +293,9 @@ export function Dashboard({ session, onEnableMfa }: { session: Session; onEnable
     return (
       <div className="center" style={{ padding: "24px 16px" }}>
         <div className="stack" style={{ gap: 20, width: "min(420px, 100%)" }}>
-          <CreateFamily onCreated={loadFamilies} />
+          <CreateFamily onCreated={refreshFamilies} />
           {/* LOT 15 : un second parent invité rejoint une famille existante. */}
-          <div className="card"><JoinByCode onJoined={(id) => { setFamilyId(id); void loadFamilies(); }} /></div>
+          <div className="card"><JoinByCode onJoined={onJoined} /></div>
         </div>
       </div>
     );
@@ -297,7 +321,8 @@ export function Dashboard({ session, onEnableMfa }: { session: Session; onEnable
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
   const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
 
-  function go(v: View) {
+  function go(v: View, forChild?: string) {
+    if (forChild) setChildId(forChild);
     setView(v);
     if (drawerOpen) closeDrawer();
   }
@@ -431,6 +456,14 @@ export function Dashboard({ session, onEnableMfa }: { session: Session; onEnable
           </div>
         </header>
 
+        {flash && (
+          <div className="banner info" role="status" data-testid="dashboard-flash">
+            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
+              <span>{flash}</span>
+              <button type="button" className="ghost" onClick={() => setFlash(null)}>{t("dashboard.flashClose")}</button>
+            </div>
+          </div>
+        )}
         {error && <p className="msg error">{error}</p>}
         {obs.error && <p className="msg error">{obs.error}</p>}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices} />
@@ -447,8 +480,8 @@ export function Dashboard({ session, onEnableMfa }: { session: Session; onEnable
         <ViewErrorBoundary key={view} onRetry={resetFailedViews}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
-            <FamilyView familyId={familyId!} onChildrenChanged={loadChildren}
-              onFamiliesChanged={loadFamilies} onNavigate={go} />
+            <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}
+              onFamiliesChanged={refreshFamilies} onJoined={onJoined} onNavigate={go} />
           ) : view === "settings" ? (
             <SettingsView />
           ) : view === "requests" ? (

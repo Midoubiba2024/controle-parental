@@ -238,7 +238,7 @@ function InviteForm({ familyId, invitations, onChanged }: {
 }
 
 /** Saisie d'un code d'invitation reçu (écran sans famille, et page Famille). */
-export function JoinByCode({ onJoined }: { onJoined: (familyId: string) => void }) {
+export function JoinByCode({ onJoined }: { onJoined: (familyId: string, familyName: string) => void }) {
   const { t } = useI18n();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -251,8 +251,9 @@ export function JoinByCode({ onJoined }: { onJoined: (familyId: string) => void 
     setBusy(false);
     if (r.error || !r.data) { setMsg({ text: r.error ?? t("errors.generic"), error: true }); return; }
     setCode("");
-    setMsg({ text: t("views.family.join.done", { name: r.data.family_name }), error: false });
-    onJoined(r.data.family_id);
+    // Le message est affiché par la console (en haut de page) : la page change de
+    // famille et ce formulaire disparaît.
+    onJoined(r.data.family_id, r.data.family_name);
   }
   return (
     <form onSubmit={submit} className="stack" style={{ gap: 10 }} aria-labelledby="join-title" data-testid="join-form">

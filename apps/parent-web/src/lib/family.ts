@@ -92,10 +92,13 @@ export async function loadAudit(familyId: string, opts: { childId?: string | nul
  * Sans effet et sans erreur visible si l'appel échoue (la page s'affiche quand même).
  */
 const reported = new Map<string, number>();
-export function reportSensitiveView(view: string, childId: string | null | undefined): void {
+/** À la déconnexion : un autre compte ouvert ensuite dans l'onglet repart de zéro. */
+export function resetSensitiveViews(): void { reported.clear(); }
+export function reportSensitiveView(view: string, childId: string | null | undefined, userId: string | null | undefined): void {
   const what = sensitiveViewFor(view);
-  if (!what || !childId) return;
-  const k = `${childId}:${what}`;
+  if (!what || !childId || !userId) return;
+  // Clé PAR ADULTE : le serveur compte une entrée par adulte, enfant et page.
+  const k = `${userId}:${childId}:${what}`;
   const last = reported.get(k) ?? 0;
   if (Date.now() - last < 25 * 60_000) return;
   reported.set(k, Date.now());

@@ -46,15 +46,25 @@ export async function verifyTotp(factorId: string, code: string): Promise<string
 export interface Enrollment { factorId: string; qr: string; secret: string }
 
 /** Démarre l'inscription d'un facteur TOTP (les essais inachevés sont retirés d'abord). */
-export async function startEnrollment(): Promise<{ data?: Enrollment; error?: string }> {
+// Inscriptions sérialisées : en développement, StrictMode lance l'effet deux fois
+// d'affilée ; deux inscriptions simultanées se marcheraient dessus.
+let enrollQueue: Promise<unknown> = Promise.resolve();
+export function startEnrollment(): Promise<{ data?: Enrollment; error?: string }> {
+  const run = enrollQueue.then(doStartEnrollment, doStartEnrollment);
+  enrollQueue = run;
+  return run;
+}
+async function doStartEnrollment(): Promise<{ data?: Enrollment; error?: string }> {
   const list = await supabase.auth.mfa.listFactors();
   if (list.error) return { error: errorMessage(list.error) };
   for (const f of list.data.all) {
     if (f.factor_type === "totp" && f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
   }
   // issuer : nom affiché par l'application de codes (« Supervision »).
+  // friendlyName : unique par compte côté Supabase Auth (suffixe aléatoire court).
+  const suffix = Math.random().toString(36).slice(2, 6);
   const { data, error } = await supabase.auth.mfa.enroll({
-    factorType: "totp", issuer: t("dashboard.brand"), friendlyName: t("dashboard.brandSub"),
+    factorType: "totp", issuer: t("dashboard.brand"), friendlyName: `${t("dashboard.brandSub")} ${suffix}`,
   });
   if (error || !data) return { error: errorMessage(error) };
   return { data: { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret } };

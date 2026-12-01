@@ -12,7 +12,7 @@ import { MfaChallenge } from "./MfaChallenge";
  * d'abord (Supabase Auth refuse sinon le changement de mot de passe).
  */
 export function ResetPassword({ mfa, email, onMfaDone, onDone }: {
-  mfa: MfaState; email: string | null; onMfaDone: () => void; onDone: () => void;
+  mfa: MfaState; email: string | null; onMfaDone: (via: "totp" | "recovery") => void; onDone: () => void;
 }) {
   const { t } = useI18n();
   const [pw, setPw] = useState("");
@@ -44,7 +44,7 @@ export function ResetPassword({ mfa, email, onMfaDone, onDone }: {
         <button type="submit" className="block" disabled={busy}>{busy ? t("common.busy") : t("auth.reset.submit")}</button>
         <Feedback error={err} />
       </form>
-      <button type="button" className="ghost" onClick={() => { onDone(); void supabase.auth.signOut(); }}>{t("auth.reset.cancel")}</button>
+      <button type="button" className="ghost" onClick={() => { onDone(); void supabase.auth.signOut({ scope: "local" }); }}>{t("auth.reset.cancel")}</button>
     </AuthCard>
   );
 }
