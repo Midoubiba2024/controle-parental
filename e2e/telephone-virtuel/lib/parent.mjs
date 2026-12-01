@@ -1,6 +1,7 @@
 // Le rôle du PARENT joué par l'API du Supabase local, avec les MÊMES appels que la
 // console web (apps/parent-web) : inscription par e-mail, puis PostgREST sous son jeton.
 // Aucune clé de service : le parent n'a que les droits que la base lui accorde (RLS).
+import { retenir } from "./secrets.mjs";
 
 export class Parent {
   constructor(url, cle) { this.url = url; this.cle = cle; this.session = null; this.jetonLe = 0; }
@@ -92,8 +93,10 @@ export class Parent {
   }
 
   /** Code d'appairage à 10 caractères (RPC pairing_start, comme le bouton de la console). */
-  genererCode(familleId, enfantId, mode = "standard") {
-    return this.rpc("pairing_start", { p_family_id: familleId, p_child_id: enfantId, p_mode: mode });
+  async genererCode(familleId, enfantId, mode = "standard") {
+    const code = await this.rpc("pairing_start", { p_family_id: familleId, p_child_id: enfantId, p_mode: mode });
+    retenir(code?.code, code?.code_display);
+    return code;
   }
 
   /** « Retirer l'appareil » (même écriture que la console). */

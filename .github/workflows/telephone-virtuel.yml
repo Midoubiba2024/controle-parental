@@ -57,6 +57,13 @@ jobs:
           ./gradlew :app:assembleWithBgLocationE2e -PsupabaseUrl=http://10.0.2.2:54321
           find app/build/outputs/apk -name '*.apk' | sort
 
+      - name: Le workflow du téléphone virtuel n'utilise aucun secret
+        run: |
+          if grep -n -E 'secrets\.|SERVICE_ROLE|service_role|pull_request_target' .github/workflows/telephone-virtuel.yml; then
+            echo "::error title=Téléphone virtuel::le workflow ne doit utiliser aucun secret ni aucune clé de service."; exit 1
+          fi
+          echo "Aucun secret, aucune clé de service, pas de pull_request_target."
+
       - name: Un numéro distinct pour chaque notification de l'appli
         run: node e2e/telephone-virtuel/garde-fous-notifications.mjs
 
@@ -77,6 +84,8 @@ jobs:
           - { api: 35, android: "15" }
     env:
       DOSSIER_SORTIE: ${{ github.workspace }}/sortie-telephone
+      # Hors du dossier publié : codes d'appairage générés, à caviarder.
+      SECRETS_ESSAI: ${{ github.workspace }}/../secrets-essai.txt
       NIVEAU_API: ${{ matrix.api }}
       SUPABASE_URL: http://127.0.0.1:54321
     steps:
@@ -176,12 +185,6 @@ jobs:
           script: node e2e/telephone-virtuel/executer.mjs
 
       # --- 5. Rapport ----------------------------------------------------------------------
-      - name: Rapport (résumé du job)
-        if: always()
-        run: |
-          if [ -f "$DOSSIER_SORTIE/rapport.md" ]; then cat "$DOSSIER_SORTIE/rapport.md" >> "$GITHUB_STEP_SUMMARY";
-          else echo "# Téléphone virtuel — Android ${{ matrix.android }}" >> "$GITHUB_STEP_SUMMARY"; echo "❌ L'essai n'a pas pu démarrer : voir les journaux du job." >> "$GITHUB_STEP_SUMMARY"; fi
-
       - name: Journaux du Supabase local (diagnostic)
         if: always()
         run: |
@@ -189,6 +192,18 @@ jobs:
           for c in $(docker ps --format '{{.Names}}' | grep '^supabase_' || true); do
             docker logs --tail 3000 "$c" > "$DOSSIER_SORTIE/journaux/$c.txt" 2>&1 || true
           done
+
+      # Dépôt public : codes d'appairage, jetons de session et clé locale sont caviardés
+      # dans TOUT ce qui est publié (résumé et artefact), puis on vérifie qu'il n'en reste aucun.
+      - name: Caviarder les données sensibles avant publication
+        if: always()
+        run: node e2e/telephone-virtuel/caviarder.mjs "$DOSSIER_SORTIE"
+
+      - name: Rapport (résumé du job)
+        if: always()
+        run: |
+          if [ -f "$DOSSIER_SORTIE/rapport.md" ]; then cat "$DOSSIER_SORTIE/rapport.md" >> "$GITHUB_STEP_SUMMARY";
+          else echo "# Téléphone virtuel — Android ${{ matrix.android }}" >> "$GITHUB_STEP_SUMMARY"; echo "❌ L'essai n'a pas pu démarrer : voir les journaux du job." >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Publier le rapport, les captures et les journaux (artefact)
         if: always()

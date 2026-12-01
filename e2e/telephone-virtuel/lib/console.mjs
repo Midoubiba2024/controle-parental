@@ -5,6 +5,7 @@ import { createReadStream, existsSync, statSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join, normalize } from "node:path";
 import { jusqua } from "./outils.mjs";
+import { retenir } from "./secrets.mjs";
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
@@ -52,7 +53,8 @@ export class ConsoleParent {
 
   async capture(nom, legende, scenario) {
     const fichier = `console-${nom}.png`;
-    await this.page.screenshot({ path: join(this.dossier, fichier), fullPage: false });
+    // Le code d'appairage n'apparaît jamais sur une capture publiée (dépôt public).
+    await this.page.screenshot({ path: join(this.dossier, fichier), fullPage: false, mask: [this.page.locator(".ticket .digits")] });
     this.captures.push({ fichier, legende, scenario });
     return fichier;
   }
@@ -114,6 +116,7 @@ export class ConsoleParent {
     const chiffres = carte.locator(".ticket .digits");
     await chiffres.waitFor({ timeout: 20_000 });
     const groupes = await carte.locator(".ticket .digits .grp").allTextContents();
+    retenir(groupes.join(""), groupes.join("-"));
     return { affiche: groupes.join("-"), code: groupes.join("") };
   }
 

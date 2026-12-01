@@ -27,6 +27,7 @@ export async function inspecter(apk) {
   const { sortie: permissions } = await lancer(aapt2, ["dump", "permissions", apk]);
   const { sortie: manifeste } = await lancer(aapt2, ["dump", "xmltree", "--file", "AndroidManifest.xml", apk]);
   const { sortie: adresseHote } = await lancer("sh", ["-c", `unzip -p "${apk}" 'classes*.dex' | grep -a -c '10\\.0\\.2\\.2' || true`]);
+  const { sortie: serveurHeberge } = await lancer("sh", ["-c", `unzip -p "${apk}" 'classes*.dex' | grep -a -c 'xjfuaszukuumqxgzitzq' || true`]);
   const autorisations = [...new Set([...permissions.matchAll(/^uses-permission(?:-sdk-\d+)?: name='([^']+)'/gm)].map((m) => m[1]))].sort();
   return {
     autorisations,
@@ -35,6 +36,7 @@ export async function inspecter(apk) {
     clairAutorise: /usesCleartextTraffic\([^)]*\)=(?:\(type 0x12\))?(?:0xffffffff|true)/i.test(manifeste),
     accessibilite: /accessibilityservice|BIND_ACCESSIBILITY_SERVICE/i.test(manifeste),
     mentionneHoteEmulateur: Number(adresseHote.trim() || 0) > 0,
+    mentionneServeurHeberge: Number(serveurHeberge.trim() || 0) > 0,
   };
 }
 

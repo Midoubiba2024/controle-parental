@@ -25,6 +25,7 @@ for (let i = 0; i < args.length; i += 2) {
   } else {
     if (!inspection.reseauPersonnalise) { console.log(`::error title=Variante d'essai::${basename(apk)} ne porte pas la configuration réseau des essais : le contrôle ne prouverait rien.`); rouge = true; }
     else console.log("   témoin positif : la variante d'essai porte bien la configuration réseau réservée aux essais.");
+
   }
 }
 process.exit(rouge ? 1 : 0);

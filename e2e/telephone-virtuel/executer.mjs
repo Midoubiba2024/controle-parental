@@ -98,6 +98,7 @@ const ctx = {
         statut = "echoue";
         detail = e.message;
         await tel.capture(`echec-${id}`, `Écran au moment de l'échec de ${id}`).catch(() => {});
+        await tel.premierPlan().catch(() => { tel.dernierPremierPlan = "illisible"; });
         await tel.lireEcran().then(() => journal(`      écran à l'échec de ${id} (premier plan : ${tel.dernierPremierPlan ?? "?"}) : ${tel.resumeEcran()}`)).catch(() => {});
         await tel.diagnostic(`echec-${id}`).catch(() => {});
       }
@@ -132,13 +133,12 @@ async function principal() {
   journal(`Historique d'usage du téléphone : ${await tel.figerHistoriqueUsage().catch((e) => `non figé (${e.message})`)}.`);
   // Téléphone toujours allumé, sans écran de verrouillage ; écran réduit pour des captures légères.
   await preparerEcran();
-  // Horloge du téléphone : fuseau choisi pour qu'il soit le matin (loin de minuit), et
-  // 70 minutes de RETARD au départ. Les essais l'avancent ensuite (tâche horaire : +61 min,
-  // heure du coucher : +4 min) sans jamais dépasser l'heure réelle du serveur.
+  // Fuseau choisi pour qu'il soit le matin sur le téléphone (loin de minuit). L'horloge ne
+  // fait ensuite QU'AVANCER (tâche horaire : +61 min, coucher : +4 min) : avec l'historique
+  // d'usage figé, un recul rendrait l'usage récent introuvable pour Android (constaté).
   try {
-    await tel.reglerHorloge((await tel.secondes()) - 70 * 60);
-    journal(`Horloge du téléphone reculée de 70 minutes ; fuseau ${await tel.fuseauDuMatin()}.`);
-  } catch (e) { journal(`!! Horloge du téléphone non réglable : ${e.message}`); }
+    journal(`Fuseau du téléphone : ${await tel.fuseauDuMatin()} ; écart horloge téléphone − serveur : ${(await tel.secondes()) - Math.round(Date.now() / 1000)} s.`);
+  } catch (e) { journal(`!! Fuseau du téléphone non réglable : ${e.message}`); }
   let arreterJournal = enregistrerJournalSysteme();
   // Après un redémarrage du téléphone, l'enregistrement du journal système doit reprendre.
   ctx.reprendreJournalSysteme = async () => { arreterJournal(); arreterJournal = enregistrerJournalSysteme(); await preparerEcran(); };

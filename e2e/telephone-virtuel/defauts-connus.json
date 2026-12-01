@@ -65,6 +65,14 @@
     "S15.2": {
       "lot": "à attribuer (découvert par le LOT 13c)",
       "resume": "Le retrait de l'appareil n'est détecté qu'à l'ouverture de l'appli ou après une écriture refusée par le serveur : jusqu'à une heure de restrictions (pause, blocages) sans supervision. Constaté le 1er décembre sur Android 14 : pause toujours appliquée 95 s après le retrait."
+    },
+    "S19.1": {
+      "lot": "à attribuer (découvert par le LOT 13c)",
+      "resume": "Après une avance de l'heure du téléphone, Android re-date l'historique d'usage mais l'appli garde l'heure d'appairage brute : du temps d'écran d'avant l'appairage remonte et compte dans les limites (invariant c). Observé le 1er décembre sous Android 15 (S02.5 au deuxième passage)."
+    },
+    "S11.5": {
+      "lot": "à attribuer (découvert par le LOT 13c)",
+      "resume": "La pause de confidentialité de l'ado n'est pas respectée tout de suite : l'écouteur de notifications garde son propre instantané des réglages et ne le relit que toutes les 2 minutes (SafetyNotificationListener.kt:121, SETTINGS_TTL_MS). Observé le 1er décembre sous Android 14 : signal émis pendant la pause."
     }
   }
 }

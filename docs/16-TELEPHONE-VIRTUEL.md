@@ -50,14 +50,14 @@ rappelés en avertissement, sans rendre le job rouge.
 
 | N° | Scénario |
 |---|---|
-| S00 | Serveur de test démarré à neuf avec toutes les migrations ; installation de l'appli |
+| S00 | Serveur de test démarré à neuf avec toutes les migrations ; tâches d'entretien RGPD (pg_cron) ; installation de l'appli |
 | S01 | Appairage : code affiché par la **vraie console**, saisi sur le téléphone ; codes faux, expirés, déjà utilisés ; blocage après cinq essais |
 | S02 | Collecte : applications, temps d'écran (tâche horaire), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
 | S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
 | S05 | Heure du coucher (horloge du téléphone avancée), mode vacances, plage réservée |
 | S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
-| S07 | Appel pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
+| S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
 | S08 | Filtrage web : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée |
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier, partage désactivé, zones |
 | S10 | SOS : alerte, position en direct même partage désactivé, clôture par le parent |
@@ -67,8 +67,9 @@ rappelés en avertissement, sans rendre le job rouge.
 | S14 | Android 15 : durée maximale des services (6 heures, raccourcie pour l'essai) |
 | S15 | Retrait de l'appareil par le parent (depuis la console), puis nouvel appairage |
 | S16 | Cloisonnement : autre famille, autre enfant, visiteur sans compte |
-| S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée |
+| S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
 | S18 | Mode Renforcé (téléphone dédié) |
+| S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter |
 
 ## 4. Comment c'est fait (pour les développeurs)
 
@@ -96,6 +97,24 @@ la limite d'inscriptions anonymes par heure (10 en production) est relevée, par
 l'essai appaire plusieurs appareils depuis une seule machine ; et si le résolveur DNS
 public de l'appli (Quad9) n'est pas joignable depuis la machine d'essai, la variante
 d'essai utilise celui de l'émulateur.
+
+**Textes de l'appli.** Les scénarios ne recopient jamais un texte de l'appli : ils le
+lisent par son nom dans `apps/child-android/app/src/main/res/values/strings.xml`
+(`lib/textes.mjs`). Un lot qui reformule un message ne casse pas l'essai ; un lot qui en
+supprime un le fait échouer franchement.
+
+**Données sensibles.** Avant toute publication (résumé du job et artefact), les codes
+d'appairage générés, les jetons de session et la clé du serveur local sont caviardés,
+puis un contrôle vérifie qu'il n'en reste aucun (`caviarder.mjs`) ; les captures de la
+console masquent le code d'appairage. Le workflow n'utilise aucun secret.
+
+**L'horloge du téléphone.** Android « corrige » l'historique d'usage quand l'heure
+change : tout l'historique est décalé du même saut. Le parcours avance l'heure (tâche
+horaire, coucher) ; cette correction est donc désactivée au démarrage (propriété de
+débogage d'Android), sinon un usage d'avant l'appairage passerait pour un usage
+d'après. L'heure ne fait qu'AVANCER : avec l'historique figé, un recul la rendrait
+illisible pour Android. Le scénario S19, en fin de parcours, rétablit le comportement
+normal d'Android pour éprouver justement ce cas.
 
 **Accélérer sans tricher.** Trois attentes de la vraie vie sont raccourcies, et le
 rapport le dit à chaque fois :
