@@ -10,8 +10,7 @@ import type { Child, Message } from "../../lib/types";
 /* =============================================================================
    LOT 5 — Messagerie INTERNE parent ↔ enfant (H2/H4). Messagerie propriétaire
    uniquement : jamais d'interception d'apps tierces. Visible des deux côtés.
-   Après envoi, on déclenche (best-effort) dispatch-push pour accélérer la
-   livraison ; le polling de l'appareil reste le socle fiable.
+   Le téléphone relève ses messages toutes les ~15 s (aucun réveil par push).
    ============================================================================= */
 
 export function MessagesView({ familyId, child }: { familyId: string; child: Child }) {
@@ -86,8 +85,6 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
     if (error) { setErr(errorMessage(error)); return; }
     setBody("");
     void load();
-    // Accélération best-effort (ignore l'échec : le polling prendra le relais).
-    void supabase.functions.invoke("dispatch-push", { body: { child_id: childId } }).catch(() => {});
   }
 
   return (

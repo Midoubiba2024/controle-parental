@@ -174,8 +174,10 @@ Package `fr.controleparental.child.filter` :
   listes catégorisées synchronisé périodiquement (toujours filtrage DNS, aucun MITM).
 - **IPv6 / DNS chiffré / TCP:53** : traités au LOT 13b, voir §7.3 (ce qui est
   couvert et ce qui reste impossible).
-- **`dispatch-push`** : accélération push best-effort (infra-flaggée, L5) — non présente ;
-  **polling + cache** restent le socle.
+- **`dispatch-push`** : **retirée au LOT 14** (elle n'a jamais pu rien envoyer). Côté
+  enfant, **polling + cache** restent le seul chemin ; les notifications aux **parents**
+  passent désormais par la fonction `push-send` (Web Push), voir
+  [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md).
 
 ## 7. LOT 13b — Filtre web fiable
 

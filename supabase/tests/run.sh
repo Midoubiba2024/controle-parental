@@ -12,7 +12,9 @@
 #      des demandes en attente (07), puis LOT 13d (08_commands_test.sql : commandes,
 #      compte rendu tardif, état de supervision, SOS, device_supervision_state) ;
 #      les trois migrations du LOT 13d (003[456]_l13d_*.sql) sont ensuite
-#      rejouées chacune deux fois de suite (idempotence) ;
+#      rejouées chacune deux fois de suite (idempotence) ; puis LOT 14
+#      (rejeu de 0040–0044 APRÈS celui de 0036 : la garde des SOS unifiée de 0043
+#      doit être la dernière installée ; 04_alerts_test.sql) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -186,6 +188,15 @@ select t.ok((select count(*) from pg_trigger where tgrelid = 'public.devices'::r
             'L13D après rejeu : trigger, RPC, contraintes et droits inchangés');
 SQL
 
+# --- 4c septies) LOT 14 : idempotence des migrations 0040–0044, puis alertes / envoi / SOS ---
+for f in "$MIGRATIONS"/004[0-4]_*.sql; do
+  "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L14 migrations 0040–0044 rejouées sans erreur (idempotentes)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/04_alerts_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests d'alertes (LOT 14)"; exit 1; }
+
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
 for fn in pairing-complete pairing-start create-family; do
@@ -198,6 +209,39 @@ for fn in pairing-complete pairing-start create-family; do
     echo "ECHEC EDGE $fn ne répond pas 410" >>"$OUT"
   fi
 done
+
+# --- 4d bis) LOT 14 : contrat base ↔ Edge Function `push-send` ---------------------
+# Une VRAIE requête signée par app.push_dispatch (dernière notification « push »
+# de la file du banc) est rejouée dans la fonction (Node, sans réseau) : la
+# signature calculée par PostgreSQL doit être acceptée telle quelle.
+"${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
+  where convert_from(q.body, 'UTF8')::jsonb ->> 'channel' = 'push'
+    and (convert_from(q.body, 'UTF8')::jsonb ->> 'payload') like '%Léa%' order by q.id desc limit 1" >"$PGDIR/contract.body"
+"${PSQL[@]}" -d postgres -At -c "select hmac_secret from app.push_config" >"$PGDIR/contract.secret"
+chmod 600 "$PGDIR/contract.secret"
+if command -v node >/dev/null 2>&1; then
+  if CP_CONTRACT_BODY="$PGDIR/contract.body" CP_CONTRACT_SECRET="$PGDIR/contract.secret" \
+     node --test "$FUNCS/push-send/core.test.ts" >"$PGDIR/node.out" 2>&1; then
+    echo "OK  EDGE push-send : $(grep -c '^ok ' "$PGDIR/node.out") tests, dont le contrat de signature base ↔ fonction" >>"$OUT"
+  else
+    cat "$PGDIR/node.out"; echo "ECHEC EDGE tests de push-send" >>"$OUT"
+  fi
+else
+  echo "   (node absent : tests de push-send non lancés — node --test supabase/functions/push-send/core.test.ts)"
+fi
+rm -f "$PGDIR/contract.secret"
+
+# --- 4e) LOT 14 : plus AUCUNE Edge Function n'utilise service_role ni la base -----
+if [ -e "$FUNCS/dispatch-push" ]; then
+  echo "ECHEC EDGE dispatch-push existe encore (dernier usage de service_role)" >>"$OUT"
+else
+  echo "OK  EDGE dispatch-push est retirée" >>"$OUT"
+fi
+if grep -rqE 'SERVICE_ROLE|createClient|supabase-js' "$FUNCS"; then
+  echo "ECHEC EDGE une fonction utilise encore service_role ou un client Supabase" >>"$OUT"
+else
+  echo "OK  EDGE aucune fonction n'utilise service_role ni de client Supabase" >>"$OUT"
+fi
 
 grep -E 'OK  |ECHEC' "$OUT" | sed 's/^.*NOTICE:  //'
 N_OK=$(grep -c 'OK  ' "$OUT" || true)

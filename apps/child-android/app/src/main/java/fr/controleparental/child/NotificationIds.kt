@@ -40,6 +40,11 @@ object NotificationIds {
     const val DEVICE_ADMIN_REMOVED = 2011
     /** SOS sans accès à la position (LocationCoordinator). */
     const val SOS_NOTICE = 2020
+    /**
+     * Suivi du SOS : « Tes parents ont vu ton SOS », « Aide en route » (SosNotifier,
+     * LOT 14). Une notification par SOS : étiquette = id du SOS, même numéro.
+     */
+    const val SOS_FOLLOW = 2021
     /** Avertissement avant une pause, « encore 5 / 1 minute(s) » (PauseScreenController, LOT 13a). */
     const val PAUSE_WARNING = 2101
 

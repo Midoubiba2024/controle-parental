@@ -13,7 +13,7 @@
 │  • Geofencing       │        │  Edge Functions (Deno)         │        │  • Carte live       │
 │  • VpnService local │        │  Storage (privé + URLs signées)│        │  • SOS / alertes    │
 │  • Overlay / Device │        │  pg_cron (rétention)           │        │  • Messagerie       │
-│    Admin / Owner    │        │  Vault (clés FCM/APNs)         │        │  • Audit            │
+│    Admin / Owner    │        │  Web Push (push-send, VAPID)   │        │  • Audit            │
 └─────────────────────┘        └──────────────────────────────┘        └─────────────────────┘
 ```
 
@@ -63,7 +63,10 @@ Toutes les tables métier portent `family_id` pour l'isolation RLS.
   ce que le parent voit (transparence), écriture limitée (SOS, requests) ; **jamais** d'accès à une
   autre famille. `service_role` **confinée** aux Edge Functions. **Realtime Authorization** (RLS sur
   `realtime.messages`) pour fermer les canaux privés. **Tests RLS automatisés en CI**.
-- **Chiffrement** : au repos par défaut ; secrets (FCM/APNs) dans **Vault** (jamais en clair) ;
+- **Chiffrement** : au repos par défaut ; secrets des notifications aux parents (LOT 14,
+  Web Push) : clé privée VAPID **uniquement** dans les secrets de la fonction `push-send`,
+  secret HMAC partagé généré en base (`app.push_config`, aucun accès client) et recopié dans
+  ces secrets — jamais dans le dépôt, ni Firebase ni Vault ([`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md)) ;
   Storage privé + URLs signées à TTL court ; pour les données ultra-sensibles, **chiffrement applicatif
   côté client** (clé non détenue par le serveur). **Ne jamais déchiffrer le HTTPS de l'enfant.**
 - **Appairage** (LOT 12) : code de **10 caractères base32 Crockford** (`7KQ2M-X9D4F`, ≈ 10^15

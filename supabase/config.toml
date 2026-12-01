@@ -32,3 +32,11 @@ verify_jwt = true
 
 [functions.pairing-complete]
 verify_jwt = false
+
+# LOT 14 : envoi des notifications Web Push aux parents. Appelée UNIQUEMENT par la
+# base (pg_net), chaque requête est signée HMAC avec un secret partagé : pas de
+# JWT (verify_jwt = false), une requête non signée reçoit 401. La fonction n'a
+# aucun accès à la base et n'utilise aucune clé Supabase. dispatch-push (dernier
+# usage de service_role) est RETIRÉE : la dépublier sur le projet hébergé.
+[functions.push-send]
+verify_jwt = false

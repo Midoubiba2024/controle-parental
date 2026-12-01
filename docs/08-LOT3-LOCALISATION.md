@@ -93,7 +93,8 @@ Package `fr.controleparental.child.location` :
 - **`CommandExecutor`** — commande `locate` → check-in ponctuel.
 - **Bouton SOS** (écran « mes données ») — **déclenché par l'enfant** : insère
   `sos_events(active)` + une première position `source=sos` ; le service diffuse
-  ensuite en direct (borné). V15 **« faire sonner »** : déjà implémenté en L2
+  ensuite en direct (borné). Depuis le LOT 14, la carte affiche l'état **vrai** du SOS
+  (enregistré, alerte partie, vu, aide en route) et conseille d'appeler à défaut. V15 **« faire sonner »** : déjà implémenté en L2
   (commande `ring` : alarme + vibration même en silencieux) — vérifié, inchangé.
 
 ### Permissions & cadence
@@ -131,7 +132,8 @@ la permission du manifeste fusionné :
   check-in »** (commande `locate`). Marqueurs **CVD-safe** (palette validée,
   identité portée aussi par l'icône/le libellé, jamais la couleur seule).
 - **Sécurité / SOS** : bandeau **SOS actif** avec position **live** (Realtime) +
-  **« Aide en route »** (ACK E6) + clôture ; réglage du **partage par âge** ; édition
+  **« Aide en route »** (ACK E6 — affichée chez l'enfant en quelques secondes, avec
+  confirmation d'affichage dans la console, LOT 14) + clôture ; réglage du **partage par âge** ; édition
   des **zones de sécurité** (placement sur la carte, rayon, alertes) ; alertes
   **batterie faible**. Live via Supabase Realtime (**polling = socle de repli**).
 - Navigation branchée dans `Dashboard.tsx` (`NAV`, `VIEW_TITLE`, type `View`).
@@ -167,5 +169,6 @@ la permission du manifeste fusionné :
 - **E5 — « Surveille mon trajet »** (minuteur de sécurité, escalade si non confirmé).
 - **V14 — Automatisation de mode par géofence** (École/Downtime déclenchés par lieu)
   et **V18 — rapport de conduite** (profil ado conducteur).
-- **`dispatch-push`** : accélération push best-effort (infra-flaggée, L5) — non
-  présente dans ce lot ; le **polling + Realtime** restent le socle.
+- **Prévenir le parent** (SOS, zones, batterie faible) : livré au **LOT 14** —
+  centre d'alertes, notifications Web Push et état vrai du SOS côté enfant, voir
+  [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md). `dispatch-push` est retirée.

@@ -5,8 +5,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
@@ -19,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -42,19 +45,35 @@ import fr.controleparental.child.filter.FilterCache
 import fr.controleparental.child.filter.FilterClient
 import fr.controleparental.child.filter.FilterDisclosure
 import fr.controleparental.child.filter.LocalDnsVpnService
+import fr.controleparental.child.location.BootClock
 import fr.controleparental.child.location.GeofenceManager
 import fr.controleparental.child.location.GeofencePolicy
 import fr.controleparental.child.location.LocationClient
 import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.location.LocationRepository
+import fr.controleparental.child.location.SosCard
+import fr.controleparental.child.location.SosDelivery
+import fr.controleparental.child.location.SosFollowStore
+import fr.controleparental.child.location.SosNotifier
+import fr.controleparental.child.location.SosScreen
 import fr.controleparental.child.safety.SafetyCache
 import fr.controleparental.child.safety.SafetyClient
 import fr.controleparental.child.safety.SafetyNotificationListener
 import fr.controleparental.child.service.AdminReceiver
 import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.withStarted
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.util.UUID
+
+/** LOT 14 — cadence de relecture de l'état du SOS affiché sur la carte. */
+private const val SOS_STATE_POLL_MS = 4_000L
 
 /**
  * Écran de TRANSPARENCE côté enfant (« mes données »).
@@ -264,7 +283,166 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
     }
 
     var sosBusy by remember { mutableStateOf(false) }
-    var sosMsg by remember { mutableStateOf<String?>(null) }
+    // Échec d'envoi, lié au SOS TENTÉ (son id) : la lecture d'un AUTRE SOS (l'ancien,
+    // suivi de nouveau après un refus) ne l'efface pas. Gardé à la rotation de l'écran ;
+    // un refus CERTAIN (4xx) est aussi mémorisé sur le téléphone par startSos et relu
+    // au (re)démarrage de l'écran (mort du processus, réouverture), plus bas.
+    var sosFailedId by rememberSaveable { mutableStateOf<String?>(null) }
+    // SOS dont le conseil d'appel est affiché : il reste affiché après une rotation ou
+    // un changement de thème (même SOS), jusqu'à ce qu'un parent ait vu ou répondu.
+    var sosAdvisedId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Appareil sans téléphonie (tablette Wi-Fi) : prévenu d'emblée ; appui sur un bouton
+    // d'appel qui n'a rien pu ouvrir : prévenu aussi (jamais un bouton qui ne fait rien).
+    val hasTelephony = remember {
+        runCatching { context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) }.getOrDefault(true)
+    }
+    var dialFailed by rememberSaveable { mutableStateOf(false) }
+    // Mémoire locale du suivi (« Aide en route » vue, à confirmer) et état réel de l'écran.
+    val sosFollow = remember { SosFollowStore(context) }
+    val sosScreen = remember { SosScreen(context) }
+    // Refus CERTAIN mémorisé (id tenté) : relu à chaque (re)démarrage de l'écran, avant
+    // le suivi du SOS ci-dessous ; l'échec gardé à la rotation, s'il existe, prime.
+    LaunchedEffect(Unit) {
+        val nowWall = System.currentTimeMillis()
+        sosFailedId = SosCard.failureAtStart(sosFailedId, sosFollow.failures(nowWall), nowWall)
+    }
+    // LOT 14 — l'app a été ouverte en TOUCHANT la notification « Aide en route » (SOS
+    // courant ou précédent) : écran allumé et déverrouillé, l'enfant l'a vue. Mémorisée
+    // puis confirmée au serveur (réessayée par la boucle du service si l'envoi échoue).
+    // Une fois par ouverture (pas à la rotation, ni depuis les applis récentes).
+    var helpTapHandled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (helpTapHandled) return@LaunchedEffect
+        helpTapHandled = true
+        val tapped = SosNotifier.tappedHelpSosId(context.findActivity()?.intent) ?: return@LaunchedEffect
+        sosFollow.markSeen(tapped, System.currentTimeMillis())
+        sosFollow.removeWaiting(tapped)
+        SosNotifier.markShown(tapped, SosDelivery.Stage.HELP_COMING)
+        if (runCatching { locationRepo.sosAckShown(tapped) }.getOrDefault(false)) sosFollow.removeSeen(tapped)
+    }
+    // LOT 14 — état VRAI du SOS : lu sur le serveur, jamais supposé. Le SOS suivi
+    // est le dernier SOS local, même rouvert après la fenêtre de diffusion (15 min)
+    // ou un redémarrage : son état est suivi jusqu'à SosDelivery.FOLLOW_MAX_MS.
+    // Temps écoulé local connu seulement dans le même démarrage.
+    fun elapsedSince(sos: SupervisionStore.LocalSos): Long? =
+        if (sos.boot == BootClock.bootCount(context)) (BootClock.elapsedMs() - sos.startedElapsedMs).coerceAtLeast(0L) else null
+    var sosActive by remember { mutableStateOf(store.localSos) }
+    // Un SOS « frais » (déclenché dans ce démarrage, dans la durée de suivi) est
+    // affiché tout de suite ; un SOS plus ancien seulement si le serveur confirme
+    // qu'il est encore ouvert (pas d'état périmé affiché à la réouverture).
+    var sosConfirmed by remember { mutableStateOf(false) }
+    var sosSnapshot by remember { mutableStateOf<SosDelivery.Snapshot?>(null) }
+    var sosView by remember { mutableStateOf<SosDelivery.View?>(null) }
+    val lifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    // La carte SOS est-elle réellement visible (pas sortie de l'écran par le défilement) ?
+    var sosCardOnScreen by remember { mutableStateOf(false) }
+    LaunchedEffect(sosActive?.id, lifecycle) {
+        val active = sosActive ?: run { sosSnapshot = null; sosView = null; return@LaunchedEffect }
+        val startElapsed = elapsedSince(active)
+        val fresh = startElapsed?.let { it <= SosDelivery.FOLLOW_MAX_MS } == true
+        // Écran ROUVERT sur un SOS déjà ancien : aucun état ni conseil déduit du seul
+        // temps écoulé avant la première lecture (il est peut-être déjà pris en charge).
+        val reopened = (startElapsed ?: Long.MAX_VALUE) >= SosDelivery.ADVISE_UNSENT_AFTER_MS
+        // Conseil d'appel déjà affiché pour CE SOS avant la recréation de l'écran
+        // (rotation, thème) : il reste affiché, avec ses boutons, sans attendre.
+        val restored = SosCard.restoredView(active.id, sosAdvisedId)
+        var last: SosDelivery.Snapshot? = null
+        var unreadableSince: Long? = null
+        var ackReported = false
+        sosConfirmed = (fresh && !reopened) || restored != null
+        sosSnapshot = null
+        sosView = SosDelivery.view(null, if (reopened) null else startElapsed, null, previous = restored)
+        while (true) {
+            // Aucune lecture tant que l'écran n'est pas au premier plan : l'état n'est
+            // relu (et « Aide en route » n'est signalée) que si l'enfant peut le voir.
+            lifecycle.withStarted { }
+            val read = runCatching { locationRepo.sosDeliveryState(active.id) }.getOrDefault(SosDelivery.Read.Error)
+            val now = BootClock.elapsedMs()
+            val elapsed = elapsedSince(active)
+            // L'échec affiché ne concerne que le SOS TENTÉ : retiré seulement si le serveur
+            // connaît CE SOS (jamais par la lecture de l'ancien SOS). Même règle pour le
+            // refus mémorisé sur le téléphone (SosCard.failuresAfterRead) : seul celui de
+            // CE SOS est effacé, et seulement par une lecture réussie.
+            sosFailedId = SosCard.failedAfterRead(sosFailedId, active.id, read)
+            if (read is SosDelivery.Read.Ok) sosFollow.removeFailure(active.id)
+            when (read) {
+                is SosDelivery.Read.Ok -> {
+                    last = read.snapshot; unreadableSince = null
+                    if (!fresh && !SosDelivery.followable(read.snapshot, elapsed)) { sosActive = null; return@LaunchedEffect }
+                    sosConfirmed = true
+                }
+                SosDelivery.Read.Absent -> when {
+                    // SOS ancien inconnu du serveur : rien à suivre.
+                    !fresh -> { sosActive = null; return@LaunchedEffect }
+                    // Toujours inconnu du serveur après le délai : l'envoi a échoué — on le
+                    // DIT (avec les boutons d'appel) et on continue de vérifier.
+                    last == null && !sosBusy && (elapsed ?: 0L) >= SosDelivery.ABSENT_MEANS_FAILED_AFTER_MS ->
+                        sosFailedId = active.id
+                    else -> if (unreadableSince == null) unreadableSince = now
+                }
+                SosDelivery.Read.Error -> if (unreadableSince == null) unreadableSince = now
+            }
+            val view = SosDelivery.view(
+                last, if (reopened && last == null) null else elapsed,
+                unreadableSince?.let { now - it }, previous = sosView,
+            )
+            sosSnapshot = last
+            sosView = view
+            sosAdvisedId = SosCard.advisedAfter(active.id, view, sosAdvisedId)
+            if (fresh) sosConfirmed = true     // après la première tentative de lecture
+            // L'enfant VOIT l'étape (écran au premier plan, carte dessinée, étape écrite) :
+            // on le note pour ne pas le notifier une seconde fois, et « Aide en route »
+            // est signalée au serveur (le parent sait que sa réponse est arrivée).
+            if ((view.stage == SosDelivery.Stage.SEEN || view.stage == SosDelivery.Stage.HELP_COMING) &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
+                withFrameNanos { }
+                // Carte réellement à l'écran (pas sortie par le défilement), étape
+                // réellement écrite (pas remplacée par un échec d'envoi ni par « Envoi… »),
+                // et écran réellement allumé sans appel en cours (le capteur de proximité
+                // peut éteindre l'écran pendant que l'app reste au premier plan) : sinon
+                // la notification du service prend le relais.
+                if (sosCardOnScreen && sosFailedId == null && !sosBusy && sosScreen.cardCanBeSeen()) {
+                    SosNotifier.markShown(active.id, view.stage)
+                    if (view.stage == SosDelivery.Stage.HELP_COMING) {
+                        if (last?.ackShown == true) {
+                            sosFollow.removeSeen(active.id)
+                            sosFollow.removeWaiting(active.id)
+                        } else if (!ackReported) {
+                            // Lue sur la carte : confirmation valable. Mémorisée d'abord : si
+                            // cet envoi échoue, la boucle du service le réessaie (même après
+                            // la mort du processus).
+                            sosFollow.markSeen(active.id, System.currentTimeMillis())
+                            sosFollow.removeWaiting(active.id)
+                            ackReported = runCatching { locationRepo.sosAckShown(active.id) }.getOrDefault(false)
+                            if (ackReported) sosFollow.removeSeen(active.id)
+                        }
+                    }
+                }
+            }
+            if (view.stage == SosDelivery.Stage.RESOLVED) return@LaunchedEffect
+            if (last != null && !SosDelivery.followable(last, elapsed)) return@LaunchedEffect
+            // SOS récent jamais connu du serveur : pas de relecture au-delà de la durée de suivi.
+            if (last == null && (elapsed ?: Long.MAX_VALUE) > SosDelivery.FOLLOW_MAX_MS) return@LaunchedEffect
+            if (store.localSos?.id != active.id) return@LaunchedEffect    // un autre SOS a pris le relais
+            delay(SOS_STATE_POLL_MS)
+        }
+    }
+    fun dial(number: String?) {
+        // ACTION_DIAL : ouvre le téléphone (aucune permission, jamais d'appel automatique).
+        val intent = if (number != null) Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")) else Intent(Intent.ACTION_DIAL)
+        // Aucune appli de téléphone (tablette Wi-Fi) ou ouverture refusée : on le DIT à
+        // l'enfant (aller voir un adulte) au lieu d'un bouton qui ne fait rien.
+        try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            dialFailed = true
+        } catch (_: RuntimeException) {
+            // Toute autre erreur d'ouverture (SecurityException, refus du fabricant…) :
+            // jamais d'appui sans effet ni de plantage.
+            dialFailed = true
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -278,7 +456,12 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
         Spacer(Modifier.height(20.dp))
 
         // --- Bouton SOS (déclenché par l'enfant → transparent, E1/E2) --------
-        Card(Modifier.fillMaxWidth()) {
+        Card(
+            Modifier.fillMaxWidth().onGloballyPositioned { c ->
+                // boundsInWindow est rognée par la zone de défilement.
+                sosCardOnScreen = c.size.height > 0 && c.boundsInWindow().height >= c.size.height * 0.6f
+            },
+        ) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.sos_title), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
@@ -291,21 +474,91 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
                     enabled = !sosBusy,
                     onClick = {
                         scope.launch {
-                            sosBusy = true; sosMsg = null
-                            val ok = locationRepo.startSos(context, null)
+                            sosBusy = true; sosFailedId = null
+                            val attempted = UUID.randomUUID().toString()
+                            val ok = locationRepo.startSos(context, null, id = attempted)
+                            // Suivi de l'état vrai du SOS local (le précédent si celui-ci a été refusé).
+                            sosActive = store.localSos
+                            // L'échec reste lié au SOS TENTÉ, même si l'ancien est suivi de nouveau.
+                            sosFailedId = SosCard.failedAfterAttempt(ok, attempted)
+                            sosBusy = false
                             if (ok) {
                                 val loc = locationClient.currentFix(highAccuracy = true)
                                 if (loc != null) locationRepo.insertFix(loc, source = "sos", batteryLevel = null)
                             }
-                            sosBusy = false
-                            sosMsg = if (ok) context.getString(R.string.sos_sent)
-                                     else context.getString(R.string.sos_failed, Config.EMERGENCY_NUMBER)
                         }
                     },
                 ) { Text(stringResource(if (sosBusy) R.string.sos_sending else R.string.sos_button)) }
-                sosMsg?.let {
+
+                val view = sosView
+                val advice = view?.advice ?: SosDelivery.Advice.NONE
+                if (sosFailedId != null) {
                     Spacer(Modifier.height(8.dp))
-                    Text(it, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(R.string.sos_failed, Config.EMERGENCY_NUMBER),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else if (sosActive != null && view != null && !sosBusy && sosConfirmed) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(
+                            when (view.stage) {
+                                SosDelivery.Stage.UNCONFIRMED -> R.string.sos_stage_checking
+                                SosDelivery.Stage.RECORDED ->
+                                    if (sosSnapshot?.canNotify == true && advice == SosDelivery.Advice.NONE) R.string.sos_stage_recorded_sending
+                                    else R.string.sos_stage_recorded
+                                SosDelivery.Stage.NOTIFIED -> R.string.sos_stage_notified
+                                SosDelivery.Stage.SEEN -> R.string.sos_stage_seen
+                                SosDelivery.Stage.HELP_COMING -> R.string.sos_stage_help
+                                SosDelivery.Stage.RESOLVED -> R.string.sos_stage_resolved
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (advice != SosDelivery.Advice.NONE) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(
+                                if (advice == SosDelivery.Advice.NO_PARENT_DEVICE) R.string.sos_advice_no_device
+                                else R.string.sos_advice_call,
+                                Config.EMERGENCY_NUMBER,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                // Appel d'urgence : TOUJOURS affiché dans la carte SOS — avant, pendant et
+                // après l'envoi, quel que soit l'état du réseau (jamais masqué, jamais
+                // retardé ; ACTION_DIAL ouvre le téléphone, aucun appel automatique).
+                // « Appeler quelqu'un » s'ajoute quand rien n'est confirmé.
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { dial(Config.EMERGENCY_NUMBER) }) {
+                    Text(stringResource(R.string.sos_call_emergency, Config.EMERGENCY_NUMBER))
+                }
+                if (sosFailedId != null || (sosConfirmed && advice != SosDelivery.Advice.NONE)) {
+                    OutlinedButton(onClick = { dial(null) }) {
+                        Text(stringResource(R.string.sos_call_someone))
+                    }
+                }
+                // Appareil sans téléphone : le bouton reste, et l'enfant sait quoi faire.
+                when (SosCard.noPhone(hasTelephony, dialFailed)) {
+                    SosCard.NoPhone.CANNOT -> {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.sos_no_phone, Config.EMERGENCY_NUMBER),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    SosCard.NoPhone.MAYBE -> {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.sos_no_phone_device, Config.EMERGENCY_NUMBER),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    SosCard.NoPhone.NONE -> Unit
                 }
             }
         }
@@ -692,6 +945,13 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
             style = MaterialTheme.typography.bodySmall,
         )
     }
+}
+
+/** Activité qui affiche cet écran (le contexte Compose peut l'envelopper). */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /** Libellé traduit d'une catégorie de signal (wire enum app.safety_category). */
