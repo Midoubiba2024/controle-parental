@@ -122,14 +122,16 @@ export function birthIssue(birth: string, today: Date = new Date()): BirthIssue 
   return null;
 }
 
-/** Date des 18 ans (AAAA-MM-JJ), ou null. */
+/**
+ * Date des 18 ans (AAAA-MM-JJ), ou null. Même règle que le serveur
+ * (app.majority_date) : né un 29 février → le 1er mars d'une année non bissextile.
+ */
 export function majorityDate(birth: string | null | undefined): string | null {
   const b = parseDay(birth);
   if (!b) return null;
-  // 29 février : le 28 les années non bissextiles (comme date + interval '18 years').
   const leap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
-  const d = b.m === 2 && b.d === 29 && !leap(b.y + 18) ? 28 : b.d;
-  return `${b.y + 18}-${String(b.m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const [m, d] = b.m === 2 && b.d === 29 && !leap(b.y + 18) ? [3, 1] : [b.m, b.d];
+  return `${b.y + 18}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
 /* ----------------------- Assistant de création -------------------------- */

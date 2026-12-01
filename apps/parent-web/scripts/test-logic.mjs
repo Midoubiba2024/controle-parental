@@ -119,8 +119,10 @@ test("date de naissance : contrôles de saisie", () => {
 
 test("date des 18 ans (29 février compris)", () => {
   assert.equal(L.majorityDate("2010-06-15"), "2028-06-15");
-  assert.equal(L.majorityDate("2008-02-29"), "2026-02-28");
-  assert.equal(L.majorityDate("2012-02-29"), "2030-02-28");
+  assert.equal(L.majorityDate("2008-02-29"), "2026-03-01", "même règle que app.majority_date");
+  assert.equal(L.majorityDate("2012-02-29"), "2030-03-01");
+  assert.equal(L.majorityDate("2004-02-29"), "2022-03-01");
+  assert.equal(L.majorityDate("2002-02-28"), "2020-02-28");
   assert.equal(L.majorityDate("2014-02-29"), null, "date impossible");
 });
 
@@ -230,7 +232,7 @@ test("journal : chaque action écrite par le serveur a un libellé français", (
   // view.<page>
   for (const w of ["location_map", "web_history", "wellbeing_alerts", "call_log"]) actions.add(`view.${w}`);
   // <table>.insert|update|delete pour chaque table branchée sur app.log_rule_change
-  for (const m of all.matchAll(/on public\.([a-z_]+)\s+for each row execute function app\.log_rule_change/g)) {
+  for (const m of all.matchAll(/on public\.([a-z_]+)\s+for each row execute function app\.(?:log_rule_change|log_schedule_change)/g)) {
     for (const op of ["insert", "update", "delete"]) actions.add(`${m[1]}.${op}`);
   }
   assert.ok(actions.size > 40, `actions détectées : ${actions.size}`);

@@ -5,6 +5,7 @@ import type { Child, Family } from "../../lib/types";
 import { Download, FileText, Trash2 } from "lucide-react";
 import { ic } from "../icons";
 import { renderExportHtml } from "../../lib/exportHtml";
+import { exportLabels } from "../../lib/exportLabels";
 import { LegalCard } from "../privacy/Legal";
 import { ConsentsCard, DataRequestsCard } from "../privacy/Records";
 
@@ -80,7 +81,7 @@ export function PrivacyView({ family, child, onChanged }: {
 
 /* ------------------------------ Export (droit d'accès) ------------------ */
 function ExportCard({ child }: { child: Child }) {
-  const { t, fmt, locale } = useI18n();
+  const { t, locale } = useI18n();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -91,24 +92,8 @@ function ExportCard({ child }: { child: Child }) {
     setBusy(false);
     if (error) { setMsg(errorMessage(error)); return; }
     const stamp = new Date().toISOString().slice(0, 10);
-    // Clés dynamiques (sections et colonnes de l'export) : libellé si connu, sinon nom d'origine.
-    const tx = t as unknown as (k: string, p?: Record<string, string | number>) => string;
-    const known = (k: string) => { const v = tx(k); return v === k ? null : v; };
     const content = readable
-      ? renderExportHtml((data ?? {}) as Record<string, unknown>, {
-          lang: locale,
-          title: t("views.privacy.exportReadable.docTitle", { name: child.display_name }),
-          generated: t("views.privacy.exportReadable.generated", { date: fmt.date(new Date(), { dateStyle: "long", timeStyle: "short" }) }),
-          intro: t("views.privacy.exportReadable.intro"),
-          empty: t("views.privacy.exportReadable.empty"),
-          yes: t("views.privacy.exportReadable.yes"),
-          no: t("views.privacy.exportReadable.no"),
-          rows: (count) => t("views.privacy.exportReadable.rows", { count }),
-          truncated: (shown, total) => t("views.privacy.exportReadable.truncated", { shown, total }),
-          section: (k) => known(`views.privacy.exportReadable.sections.${k}`) ?? k,
-          column: (k) => known(`views.privacy.exportReadable.columns.${k}`) ?? k,
-          date: (iso) => fmt.date(iso, { dateStyle: "short", timeStyle: "short" }),
-        })
+      ? renderExportHtml((data ?? {}) as Record<string, unknown>, exportLabels(child.display_name, locale))
       : JSON.stringify(data, null, 2);
     // Téléchargement côté navigateur (aucune donnée ne transite ailleurs).
     const blob = new Blob([content], { type: readable ? "text/html;charset=utf-8" : "application/json" });

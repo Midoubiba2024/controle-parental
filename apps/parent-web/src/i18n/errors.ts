@@ -75,6 +75,8 @@ const CODE_KEYS = new Map<string, ErrorKey>(Object.entries({
   already_handled: "errors.alreadyHandled",
   not_found: "errors.notFound",
   invalid_setup: "errors.invalidInput",
+  birth_date_required: "errors.birthDateRequired",
+  full_history_not_allowed_for_profile: "errors.fullHistoryNotAllowed",
   invalid_decisions: "errors.invalidInput",
   invalid_view: "errors.invalidInput",
   invalid_kind: "errors.invalidInput",
