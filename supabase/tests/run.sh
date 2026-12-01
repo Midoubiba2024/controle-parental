@@ -6,7 +6,8 @@
 #   2. stubs Supabase (tests/stubs.sql) ;
 #   3. TOUTES les migrations supabase/migrations/*.sql, dans l'ordre ;
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
-#      connexions psql en parallèle), puis tests RGPD (03_rgpd_test.sql) ;
+#      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
+#      LOT 15 (04_lot15_test.sql) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -62,6 +63,13 @@ LAST="$(ls "$MIGRATIONS"/*.sql | tail -1)"
 "${PSQL[@]}" -d postgres -f "$LAST" >/dev/null 2>"$PGDIR/migration.err" || {
   echo "!! $(basename "$LAST") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 echo "== $(basename "$LAST") rejouée sans erreur (idempotente)"
+# LOT 15 : les migrations 0045 à 0052 sont rejouées EN ENTIER, dans l'ordre.
+for f in "$MIGRATIONS"/004[5-9]_*.sql "$MIGRATIONS"/005[0-2]_*.sql; do
+  [ -f "$f" ] || continue
+  "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "== migrations du LOT 15 (0045 à 0052) rejouées sans erreur (idempotentes)"
 
 # --- 4a) Tests principaux -------------------------------------------------------
 OUT="$PGDIR/test.out"
@@ -109,6 +117,10 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 # --- 4c) RGPD : effacement enfant / famille + purge des anonymes orphelins ------
 "${PSQL[@]}" -d postgres -f "$HERE/03_rgpd_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests RGPD"; exit 1; }
+
+# --- 4c bis) LOT 15 : compte, second parent, âge, consentements, journal, purge --
+"${PSQL[@]}" -d postgres -f "$HERE/04_lot15_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du LOT 15"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
