@@ -230,14 +230,31 @@ pause n'est posée.
 - `pauseActive: Boolean` — vrai tant que la pause dure (une pause avec durée
   écoulée vaut « terminée ») ;
 - `pauseInfo(): PauseInfo(active, untilEpochMs, message)` — fin prévue (null =
-  jusqu'à reprise) et dernier message reçu pendant la pause (que l'écran de pause
-  pourra afficher).
+  jusqu'à reprise) et dernier message reçu pendant la pause. **État après
+  intégration du LOT 13a** : le moteur lit `pauseActive` (fin d'une pause avec durée
+  comprise) ; l'écran de pause du 13a n'affiche pas encore `pauseInfo()` (ni l'heure
+  de fin, ni le message). Rien de faux n'est promis : la console dit que le message
+  part en notification, « pas sur l'écran de pause ». Afficher « Ça reprend à 15:30 »
+  pour une pause avec durée reste une amélioration possible.
 
-**Quotas et horloge (contrat LOT 13a).** `CollectionWindows.quotaCountFrom(dayStart,
-enrolledAt, now)` donne le début du comptage d'usage pour les limites : l'appairage,
-sauf si l'horloge est en retard sur lui (heure reculée) — alors tout le jour compte,
-sinon reculer l'heure désactiverait les limites. Le moteur de blocage (`pump()` du
-LOT 13a) doit s'en servir.
+**Quotas et horloge : un seul plancher (T8, fait à l'intégration du LOT 13a).**
+`CollectionWindows.quotaCountFrom(dayStart, enrolledAt, now)` donne le début du
+comptage d'usage pour les limites : l'appairage, sauf si l'horloge est en retard sur
+lui (heure reculée) — alors tout le jour compte, sinon reculer l'heure désactiverait
+les limites. `EnforcementManager.pump()` (passage de minuit) et `rebuild()`
+(reconstruction) l'appellent directement, et `rebuild()` borne sa relecture par
+`CollectionWindows.quotaFloor`. Le double calcul du 13a (`UsageClock.floor` /
+`countFrom`) et l'ancien `SupervisionStore.quotaFloor` sont supprimés.
+`QuotaFloorSingleSourceTest` le prouve (aucun second calcul, `pump()` et `rebuild()`
+branchés dessus, règle écrite une seule fois, fenêtre de comptage jamais dans le
+futur quelle que soit l'heure) ; il échouait sur le code du 13a avant l'intégration.
+
+**Identifiants de notification : un seul registre (`NotificationIds`).** Toutes les
+valeurs (supervision, filtrage, sonnerie, verrouillage, SOS, fin de supervision,
+avertissement avant une pause…) y sont déclarées ; les constantes locales n'en sont
+que des alias. `NotificationIdsTest` vérifie l'unicité, la plage réservée aux
+messages du parent (3000-3999) et qu'aucun `notify(` / `startForeground(` ne
+contourne le registre (revue S17.5 du LOT 13c).
 
 ### 2.5 Faire sonner
 
@@ -297,7 +314,7 @@ sans réseau ou supervision arrêtée »).
   relève des commandes) : au-delà de 30 minutes de silence, la console l'affiche
   (« éteint, sans réseau, ou application désinstallée »), mesuré à l'heure de lecture.
 - **Appli en pause, réglage verrouillé : un texte que l'enfant comprend** (T10,
-  scénario S18.2 du LOT 13c). En mode Renforcé, ouvrir une appli suspendue ou un
+  scénario S18.3 du LOT 13c). En mode Renforcé, ouvrir une appli suspendue ou un
   réglage verrouillé affiche un dialogue **système** dont le texte par défaut parle
   d'entreprise (« Blocked by work policy — For more info, contact your IT admin »).
   À chaque synchro des règles, **avant** de poser les suspensions, l'app remplace ce
@@ -371,7 +388,7 @@ sans réseau ou supervision arrêtée »).
 | Heure modifiée pendant une coupure NON observée (app arrêtée de force) | **corrigé** sur un même démarrage : chaque constat garde son heure et son temps écoulé ; un écart de plus de 2 min entre les deux élargit la coupure et relève le plancher de toute collecte. Pour les **appels** (tour 3), à chaque nouveau processus : plancher relevé au début de la coupure (dernier battement visible) — deux changements d'heure qui s'annulent ne se mesurent pas —, et le journal est consulté : un appel daté dans le futur, ou tout appel après un recul prouvé, relève le plancher à sa date (`VisibilityGaps.callsFloorAt`). Prix connu : les appels survenus avant l'arrêt et pas encore envoyés (relevé horaire) ne remontent plus ; la fonction « journal d'appels » est désactivée par défaut |
 | Coupure purgée par un saut d'horloge | **corrigé** : la fin d'une coupure purgée devient le plancher de toute collecte (usage compris) |
 | Fusion et plafond de la liste des coupures | **corrigé** : fusion des chevauchements, 48 coupures au plus (les plus proches sont réunies : on exclut plus, jamais moins) |
-| Quotas désactivés si l'horloge est en retard sur l'appairage | **corrigé** : `CollectionWindows.quotaFloor` / `quotaCountFrom` (comptage local seulement) ; le LOT 13a doit brancher `pump()` sur `quotaCountFrom` (§2.4) |
+| Quotas désactivés si l'horloge est en retard sur l'appairage | **corrigé** : `CollectionWindows.quotaFloor` / `quotaCountFrom` (comptage local seulement), seul calcul, utilisé par `pump()` et `rebuild()` du LOT 13a (§2.4, T8) |
 | Reprise de la diffusion d'un SOS après redémarrage | **corrigé** : temps restant sur les 15 minutes (`SosWindow.resumeAfterReboot`) ; sans accès à la position, l'enfant est prévenu (§1.3 ⁴) |
 | Ligne d'état réduite qui rafraîchit le « dernier relevé » | **corrigé** côté console (`latestStatusPerDevice`, `deviceReportBadge` : jamais vert sans relevé complet) |
 | Policy `sos_events_update_parent` | **corrigé** : migration 0036 (un SOS clos ne se rouvre pas, son début ne change pas) |
@@ -453,7 +470,7 @@ Tests : `supabase/tests/08_commands_test.sql` et `03_rgpd_test.sql` (banc local
     même résultat à la reconnexion ; une simple erreur réseau ne rend rien.
 15. **Installation depuis le navigateur** (Android 15) : carte « Un réglage est
     grisé ? » ; débloquer via « Autoriser les paramètres restreints ».
-16. **Appli en pause en mode Renforcé** (S18.2), Android 14 et 15 : toucher une appli
+16. **Appli en pause en mode Renforcé** (S18.2 suspension, S18.3 message), Android 14 et 15 : toucher une appli
     bloquée → le dialogue système affiche « C'est une règle de tes parents… » au lieu
     de « contact your IT admin » ; idem en touchant « Date et heure » quand les
     réglages sont verrouillés. Écran système des applis d'administration : le message
