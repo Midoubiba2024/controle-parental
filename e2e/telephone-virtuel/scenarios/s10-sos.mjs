@@ -1,5 +1,5 @@
 import { APPLI } from "../lib/telephone.mjs";
-import { jusqua, dormir } from "../lib/outils.mjs";
+import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, refuserSiDemande, relireLesRegles } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, estTexte, existe } from "../lib/textes.mjs";
 
@@ -40,7 +40,10 @@ export async function aucunParentPretendu(tel) {
   const conseil = existe("sos_advice_no_device")
     ? await tel.attendreTexte(M("sos_advice_no_device"), { paquet: APPLI, delai: 45_000 }).catch(() => null)
     : null;
-  const mensonges = ["sos_stage_notified", "sos_stage_seen", "sos_stage_help"].filter(existe);
+  // Sans les états du LOT 14, « SOS envoyé. Tes parents sont prévenus… » est la seule phrase
+  // affichée : elle affirme ce que rien ne garantit.
+  const mensonges = ["sos_stage_notified", "sos_stage_seen", "sos_stage_help",
+    ...(existe("sos_stage_checking") ? [] : ["sos_sent"])].filter(existe);
   if (mensonges.length) {
     const lu = await tel.chercher(motifParmi(...mensonges), { paquet: APPLI });
     exiger(!lu.length, `L'appli affirme « ${lu[0]?.texte} » alors qu'aucun téléphone de parent ne peut recevoir l'alerte.`);
@@ -64,9 +67,10 @@ export default {
   id: "S10",
   titre: "SOS déclenché par l'enfant",
   fonctions: {
-    "S10.1": "Un appui sur « Envoyer un SOS » prévient le parent, et l'appli dit à l'enfant où en est l'alerte",
-    "S10.2": "Le SOS envoie la position en direct, même si le partage de position est désactivé",
-    "S10.3": "Quand le parent clôt l'alerte, l'envoi de la position s'arrête",
+    "S10.1": "Un appui sur « Envoyer un SOS » crée l'alerte chez le parent, et l'appel d'urgence reste proposé",
+    "S10.2": "L'appli dit la vérité à l'enfant : jamais « tes parents sont prévenus » quand aucun de leurs téléphones ne peut recevoir l'alerte, et elle lui conseille d'appeler",
+    "S10.3": "Le SOS envoie la position en direct, même si le partage de position est désactivé",
+    "S10.4": "Quand le parent clôt l'alerte, l'envoi de la position s'arrête",
   },
 
   async executer({ tel, base, verifier, etat, journal }) {
@@ -85,11 +89,16 @@ export default {
         await tel.capture("sos-envoye", "SOS déclenché : l'appli dit à l'enfant où en est son alerte");
         alerte = await jusqua(async () => (await base.lignes(`select id, status from public.sos_events where device_id = '${cible.appareilId}' and created_at > '${t0}'`))[0], { delai: 15_000, quoi: "l'alerte SOS dans la base" });
         exiger(alerte.status === "active", `Alerte dans un état inattendu : ${alerte.status}`);
-        const conseil = await aucunParentPretendu(tel);
-        return `Alerte SOS « active » reçue par le parent ; l'enfant lit « ${affiche} »${conseil ? `, puis « ${conseil} » (aucun téléphone de parent abonné sur le banc)` : ""}.`;
+        return `Alerte SOS « active » reçue par le parent ; l'enfant lit « ${affiche} » ; le bouton d'appel d'urgence reste proposé.`;
       });
 
       await verifier("S10.2", async () => {
+        if (!alerte) throw new NonVerifiable("Le SOS n'est pas parti (S10.1) : rien à vérifier.");
+        const conseil = await aucunParentPretendu(tel);
+        return `Aucun téléphone de parent abonné aux alertes sur le banc : l'appli ne prétend pas les parents prévenus${conseil ? ` et conseille « ${conseil} »` : ""}.`;
+      });
+
+      await verifier("S10.3", async () => {
         const [reglage] = await base.lignes(`select mode from public.location_settings where child_id = '${cible.enfantId}'`);
         exiger(reglage?.mode === "off", `Le partage de position devait être désactivé pour cet essai (mode ${reglage?.mode}).`);
         // Une nouvelle position environ toutes les 12 s est visée ; l'appli accepte une position
@@ -98,7 +107,7 @@ export default {
         return `Partage désactivé par le parent, et pourtant ${n} positions « SOS » reçues en direct : le SOS passe toujours.`;
       });
 
-      await verifier("S10.3", async () => {
+      await verifier("S10.4", async () => {
         exiger(alerte, "Pas d'alerte à clore.");
         await etat.parent.modifier("sos_events", `id=eq.${alerte.id}`, { status: "resolved", ended_at: new Date().toISOString() });
         // LOT 14 : l'enfant voit que son SOS est terminé (l'appli relit l'état toutes les 15 s).

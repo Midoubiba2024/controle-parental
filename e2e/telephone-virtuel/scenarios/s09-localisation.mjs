@@ -80,8 +80,8 @@ export default {
         exiger(proche(p, TROCADERO), `Le relevé régulier ne correspond pas à la nouvelle position du téléphone (${p.latitude}, ${p.longitude}).`);
         // Plancher de 5 minutes : pas de second relevé régulier dans la minute qui suit.
         exiger(await resteAbsent(async () => (await positions(t0, "periodic")).length > 1, { duree: 45_000, pas: 5_000 }),
-          "Plusieurs relevés réguliers en moins d'une minute, alors que le parent a choisi « toutes les 5 minutes ».");
-        return `Mode régulier (toutes les 5 minutes, précision élevée) : le téléphone déplacé (Trocadéro simulé) est relevé sans demande du parent, et pas plus souvent que prévu.`;
+          "Un second relevé régulier dans les 45 s qui suivent le premier, alors que le parent a choisi « toutes les 5 minutes ».");
+        return `Mode régulier (toutes les 5 minutes, précision élevée) : le téléphone déplacé (Trocadéro simulé) est relevé sans demande du parent, et aucun second relevé dans les 45 s suivantes.`;
       });
 
       await verifier("S09.4", async () => {

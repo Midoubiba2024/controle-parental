@@ -392,11 +392,14 @@ export class Telephone {
   async resoudreCommeAppli(domaine) {
     const { sortie, erreur } = await lancer("adb", ["shell",
       `am broadcast -f 0x20 -n ${JEU}/fr.controleparental.essais.jeufictif.ResolutionReceiver --es nom ${domaine}`], { tolere: true, delai: 45_000 });
-    const m = /Broadcast completed: result=(-?\d+)(?:, data="([^"]*)")?/.exec(sortie);
+    const m = /Broadcast completed: result=(-?\d+), data="([^"]*)"/.exec(sortie);
     if (!m) throw new Error(`Résolution par le Jeu fictif illisible : ${(sortie + erreur).trim().slice(-300)}`);
-    const r = /^RESOLU (\S+)/.exec(m[2] ?? "");
+    const r = /^RESOLU (\S+)/.exec(m[2]);
+    // Seul « nom inconnu » (NXDOMAIN, refus du résolveur) vaut « non résolu » ; toute autre erreur
+    // du récepteur (autorisation, plantage) rendrait un blocage illusoire.
+    if (!r && !/^ECHEC (UnknownHostException|aucune adresse IPv4)/.test(m[2])) throw new Error(`Résolution par le Jeu fictif non concluante : ${m[2]}`);
     const adresse = r && !estTrouNoir(r[1]) ? r[1] : null;
-    return { resolu: Boolean(adresse), adresse, message: m[2] ?? `résultat ${m[1]}` };
+    return { resolu: Boolean(adresse), adresse, message: m[2] };
   }
 
   /** Le Jeu fictif s'ouvre et garde le GPS simulé allumé (comme une appli de cartes ouverte). */

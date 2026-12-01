@@ -1,5 +1,5 @@
 import { APPLI } from "../lib/telephone.mjs";
-import { jusqua, dormir, normaliser, NonVerifiable } from "../lib/outils.mjs";
+import { jusqua, dormir, normaliser, contient, NonVerifiable } from "../lib/outils.mjs";
 import { exiger } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
@@ -55,39 +55,45 @@ export default {
     }
     journal(`      résolution sans filtre (par le Jeu fictif) : ${Object.entries(avant).map(([d, r]) => `${d}=${r.resolu ? r.adresse : `ÉCHEC (${r.message})`}`).join(", ")} (résolveur amont de l'appli : ${process.env.DNS_AMONT || "9.9.9.9"})`);
     const internet = avant[SITE_TEMOIN].resolu && avant[SITE_INTERDIT].resolu;
-    const temoinPropre = (d) => exiger(avant[d]?.resolu, `${d} ne se résolvait déjà pas AVANT le filtre (${avant[d]?.message}) : son blocage ne prouverait rien.`);
+    const temoinPropre = (d) => {
+      if (!avant[d]?.resolu) throw new NonVerifiable(`${d} ne se résolvait déjà pas AVANT le filtre (${avant[d]?.message}) : son blocage ne prouverait rien (réseau de l'émulateur).`);
+    };
 
-    await parent.filtrage(cible, { enabled: true, blocked_categories: ["adult", "gambling"], safe_search: true, youtube_restriction: "moderate", whitelist_only: false, log_allowed: false });
-    await parent.regleSite(cible, SITE_INTERDIT, "block");
-
-    const actif = await verifier("S08.1", async () => {
-      exiger(internet, `L'émulateur ne résout pas les noms de domaine avant même d'activer le filtre (${avant[SITE_TEMOIN].message}) : essai impossible.`);
-      etape("consentement VPN accordé (comme en acceptant la demande de connexion d'Android), puis « Activer le filtrage »");
-      await tel.shell(`appops set ${APPLI} ACTIVATE_VPN allow`);
-      await tel.lancerAppli();
-      const bouton = await tel.defilerJusqua(T("permission_filter_action"), { paquet: APPLI });
-      await tel.toucherPoint(bouton.x, bouton.y);
-      await dormir(1_500);
-      // Demande de connexion d'Android (si le consentement n'était pas déjà acquis).
-      const [accepter] = await tel.chercher(null, { identifiant: "android:id/button1", paquet: "com.android.vpndialogs" });
-      if (accepter) await tel.toucherPoint(accepter.x, accepter.y);
-      await jusqua(() => tel.tunnelVpn(), { delai: 20_000, quoi: "l'ouverture du tunnel local du filtre" });
-      const s = await jusqua(async () => { const l = await statut(); return l?.vpn_active ? l : null; }, { delai: 45_000, pas: 3_000, quoi: "l'état « filtre actif » dans la base" });
-      exiger(!s.contournement, `Le parent voit le filtre actif mais contourné (${s.contournement}).`);
-      return `Filtre local démarré sur le téléphone ; le parent voit « actif » (depuis ${String(s.last_active_at).slice(11, 19)} UTC).`;
-    });
-    if (!actif) throw new Error("Le filtre web n'a pas démarré : les vérifications suivantes n'ont pas de sens.");
-
+    // La remise en état (finally) couvre aussi S08.1 : un filtre démarré mais mal vu du parent
+    // ne doit pas rester actif, ni le consentement VPN donné par le banc.
     try {
+      await parent.filtrage(cible, { enabled: true, blocked_categories: ["adult", "gambling"], safe_search: true, youtube_restriction: "moderate", whitelist_only: false, log_allowed: false });
+      await parent.regleSite(cible, SITE_INTERDIT, "block");
+
+      const actif = await verifier("S08.1", async () => {
+        exiger(internet, `L'émulateur ne résout pas les noms de domaine avant même d'activer le filtre (${avant[SITE_TEMOIN].message}) : essai impossible.`);
+        etape("consentement VPN accordé (comme en acceptant la demande de connexion d'Android), puis « Activer le filtrage »");
+        await tel.shell(`appops set ${APPLI} ACTIVATE_VPN allow`);
+        await tel.lancerAppli();
+        const bouton = await tel.defilerJusqua(T("permission_filter_action"), { paquet: APPLI });
+        await tel.toucherPoint(bouton.x, bouton.y);
+        await dormir(1_500);
+        // Demande de connexion d'Android (si le consentement n'était pas déjà acquis).
+        const [accepter] = await tel.chercher(null, { identifiant: "android:id/button1", paquet: "com.android.vpndialogs" });
+        if (accepter) await tel.toucherPoint(accepter.x, accepter.y);
+        await jusqua(() => tel.tunnelVpn(), { delai: 20_000, quoi: "l'ouverture du tunnel local du filtre" });
+        const s = await jusqua(async () => { const l = await statut(); return l?.vpn_active ? l : null; }, { delai: 45_000, pas: 3_000, quoi: "l'état « filtre actif » dans la base" });
+        exiger(!s.contournement, `Le parent voit le filtre actif mais contourné (${s.contournement}).`);
+        return `Filtre local démarré sur le téléphone ; le parent voit « actif » (depuis ${String(s.last_active_at).slice(11, 19)} UTC).`;
+      });
+      if (!actif) throw new Error("Le filtre web n'a pas démarré : les vérifications suivantes n'ont pas de sens.");
+
       await verifier("S08.2", async () => {
         const n = await jusqua(async () => (await tel.notifications(APPLI)).find((x) => x.numero === 1002), { delai: 10_000, quoi: "la notification du filtre" });
         exiger(egal(n.titre, "filter_notification_title"), `Titre inattendu : « ${n.titre} »`);
         await tel.lancerAppli();
-        const titre = await tel.defilerJusqua(T("permission_filter_title"), { paquet: APPLI });
+        await tel.defilerJusqua(T("permission_filter_title"), { paquet: APPLI });
         await tel.capture("filtre-actif", "« Mes données » : le filtrage du web est indiqué comme activé, avec son explication");
         // L'état se lit sur la carte « Filtrage du web » elle-même (pastille sur la même ligne que
-        // son titre) : les autres cartes affichent aussi « Activé ».
+        // son titre, relus ensemble) : les autres cartes affichent aussi « Activé ».
         const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
+        const titre = ecran.find((e) => egal(e.texte, "permission_filter_title"));
+        exiger(titre, `La carte « ${T("permission_filter_title")} » n'est plus à l'écran.`);
         const pastille = ecran.find((e) => egal(e.texte, "permission_granted") && Math.abs(e.y - titre.y) < 60);
         exiger(pastille, `La carte « ${T("permission_filter_title")} » n'indique pas que le filtrage est actif (pastille « ${T("permission_granted")} » absente).`);
         exiger(!ecran.some((e) => egal(e.texte, "permission_filter_action")), `Le bouton « ${T("permission_filter_action")} » est encore proposé alors que le filtre tourne.`);
@@ -118,7 +124,10 @@ export default {
         const resultats = [];
         for (const d of TOUJOURS_JOIGNABLES) resultats.push([d, await tel.resoudreCommeAppli(d)]);
         const injoignables = resultats.filter(([, r]) => !r.resolu).map(([d]) => d);
-        exiger(injoignables.length === 0, `Avec le filtre actif (recherche sécurisée par défaut), ne se résolvent plus : ${injoignables.join(", ")}. Le témoin ${SITE_TEMOIN} ${(await resolu(SITE_TEMOIN)) ? "reste joignable" : "ne répond plus non plus"}.`);
+        if (injoignables.length) {
+          const temoin = await resolu(SITE_TEMOIN).catch(() => null);
+          throw new Error(`Avec le filtre actif (recherche sécurisée par défaut), ne se résolvent plus : ${injoignables.join(", ")}. Le témoin ${SITE_TEMOIN} ${temoin === null ? "est illisible" : temoin ? "reste joignable" : "ne répond plus non plus"}.`);
+        }
         return `Tous joignables avec le filtre actif : ${resultats.map(([d, r]) => `${d} → ${r.adresse}`).join(", ")}.`;
       });
 
@@ -149,22 +158,24 @@ export default {
         etape("l'enfant coupe le filtre dans Réglages → VPN");
         coupure = await base.maintenant();
         await tel.shell("am start -a android.settings.VPN_SETTINGS");
-        const ligne = await tel.attendreTexte(T("app_name"), { paquet: REGLAGES, delai: 15_000 });
-        await tel.toucherPoint(ligne.x, ligne.y);
-        // Toucher l'appli connectée ouvre « Déconnecter ce VPN ? » (bouton principal : « Déconnecter »).
-        // À défaut, roue dentée de la ligne → « Supprimer le VPN » → confirmer.
+        await tel.attendreTexte(T("app_name"), { paquet: REGLAGES, delai: 15_000 });
+        // La liste des VPN se rafraîchit chaque seconde : l'écran est relu à chaque tour (jamais de
+        // coordonnées périmées). Toucher l'appli connectée ouvre « Déconnecter ce VPN ? » (bouton
+        // principal : « Déconnecter ») ; à défaut, roue dentée → « Supprimer le VPN » → confirmer.
         const COUPER = ["disconnect", "déconnecter", "forget vpn", "supprimer le vpn", "forget", "supprimer"];
-        let roue = false;
-        for (let tour = 0; tour < 5 && (await tel.tunnelVpn()); tour++) {
-          await dormir(1_500);
+        await dormir(1_500);
+        for (let tour = 0; tour < 6 && (await tel.tunnelVpn()); tour++) {
           const ecran = await tel.lireEcran();
+          journal(`      réglages VPN (tour ${tour}) : ${tel.resumeEcran()}`);
           const bouton = ecran.find((e) => e.paquet === REGLAGES && e.identifiant.endsWith("android:id/button1")) ??
             ecran.find((e) => e.paquet === REGLAGES && e.cliquable && COUPER.includes(normaliser(e.texte).toLowerCase()));
-          if (bouton) { journal(`      réglages VPN : « ${bouton.texte} »`); await tel.toucherPoint(bouton.x, bouton.y); continue; }
-          const engrenage = !roue && ecran.find((e) => e.paquet === REGLAGES && /^(settings|paramètres|réglages)$/i.test(e.description) && Math.abs(e.y - ligne.y) < 120);
-          if (engrenage) { roue = true; await tel.toucherPoint(engrenage.x, engrenage.y); continue; }
-          journal(`      réglages VPN : ${tel.resumeEcran()}`);
-          break;
+          const ligne = ecran.find((e) => e.paquet === REGLAGES && contient(e.texte, T("app_name")));
+          const roue = ecran.find((e) => e.paquet === REGLAGES &&
+            (e.identifiant.endsWith("settings_button") || /^(settings|paramètres|réglages)$/i.test(e.description)));
+          const cible = bouton ?? (tour < 3 ? ligne : roue) ?? ligne;
+          if (!cible) break;
+          await tel.toucherPoint(cible.x, cible.y);
+          await dormir(1_500);
         }
         await jusqua(async () => !(await tel.tunnelVpn()), { delai: 20_000, quoi: "la coupure du filtre depuis les réglages VPN d'Android" });
         await tel.accueil();

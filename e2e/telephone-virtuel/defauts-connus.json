@@ -27,9 +27,9 @@
       "lot": "13b",
       "resume": "La recherche sécurisée rend Google et YouTube injoignables quand le filtre est actif."
     },
-    "S08.8": {
-      "lot": "13b",
-      "resume": "Filtre coupé par l'enfant : l'état « coupé » peut ne jamais atteindre le parent (écriture lancée puis annulée par l'arrêt du service, LocalDnsVpnService.onRevoke/onDestroy), et aucun battement « coupé » n'est renvoyé ensuite."
+    "S10.2": {
+      "lot": "14",
+      "resume": "Après un SOS, l'appli affiche « SOS envoyé. Tes parents sont prévenus… » alors qu'aucun téléphone de parent ne peut recevoir l'alerte (aucun abonnement aux notifications). Observé le 1er décembre sous Android 14 et 15."
     },
     "S11.5": {
       "lot": "à attribuer (découvert par le LOT 13c)",
