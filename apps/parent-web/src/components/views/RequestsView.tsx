@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { REQUEST_KIND_LABEL } from "../../lib/rules";
-import { appLabelOf, fmtDateTime } from "../../lib/format";
+import { REQUEST_KIND_LABEL, isNewAppRequest } from "../../lib/rules";
+import { appLabelOf, dayKey, fmtDateTime } from "../../lib/format";
 import { errorMessage, t, Trans, useI18n } from "../../i18n";
 import { Check, Gift, Hand, X } from "lucide-react";
 import { EmptyState, useShowMore } from "../Ui";
@@ -70,10 +70,17 @@ export function RequestsView({ familyId, children, onChanged }: {
           const scope_package = req.payload?.scope === "app" ? (req.payload?.package_name ?? null) : null;
           const { error: gErr } = await supabase.from("time_grants").insert({
             family_id: familyId, child_id: req.child_id, bonus_minutes: minutes,
+            // Jour LOCAL (le défaut du serveur est le jour UTC : un bonus accordé
+            // peu après minuit serait daté de la veille).
+            grant_date: dayKey(0),
             scope_package, source: req.kind === "reward" ? "reward" : "request", request_id: req.id,
           });
           if (gErr) { setErr(errorMessage(gErr)); setBusy(false); return; }
         }
+      } else if (isNewAppRequest(req)) {
+        // Validation d'une nouvelle application (B2, LOT 13a) : l'accord suffit,
+        // le téléphone lit la demande acceptée. AUCUNE règle « Autoriser » n'est
+        // créée : l'application reste soumise à toutes les limites.
       } else if (req.kind === "unblock_app" && req.payload?.package_name) {
         const { error: rErr } = await supabase.from("app_rules").upsert(
           { family_id: familyId, child_id: req.child_id, target_type: "package",
@@ -90,11 +97,20 @@ export function RequestsView({ familyId, children, onChanged }: {
       }
     }
 
-    const { error } = await supabase.from("requests")
+    let update = supabase.from("requests")
       .update({ status, decided_by, decided_at: new Date().toISOString(), parent_note: note ?? null })
       .eq("id", req.id);
+    // Validation d'une nouvelle application : le téléphone se fie au paquet inscrit
+    // dans la demande. On n'accepte que la demande TELLE QU'AFFICHÉE (toujours en
+    // attente, même application) — sinon rien n'est modifié.
+    if (approve && isNewAppRequest(req)) {
+      update = update.eq("status", "pending").eq("payload->>package_name", String(req.payload?.package_name ?? ""));
+    }
+    const { data: updated, error } = await update.select("id");
     setBusy(false);
-    if (error) setErr(errorMessage(error)); else { void refresh(); onChanged?.(); }
+    if (error) setErr(errorMessage(error));
+    else if ((updated ?? []).length === 0) { setErr(t("views.requests.changedError")); void refresh(); }
+    else { void refresh(); onChanged?.(); }
   }
 
   const pending = requests.filter((r) => r.status === "pending");
@@ -162,7 +178,7 @@ function GrantBonusCard({ familyId, children, onDone }: {
     setBusy(true); setErr(null);
     const m = Math.max(0, parseInt(minutes, 10) || 0);
     const { error } = await supabase.from("time_grants").insert({
-      family_id: familyId, child_id: childId, bonus_minutes: m, source: "manual",
+      family_id: familyId, child_id: childId, bonus_minutes: m, source: "manual", grant_date: dayKey(0),
     });
     setBusy(false);
     if (error) setErr(errorMessage(error)); else onDone();
@@ -198,6 +214,9 @@ function describe(req: AccessRequest, appName: (pkg: string) => string): string 
       : t("views.requests.describe.extraTimeGlobal", { minutes });
   }
   if (req.kind === "reward") return t("views.requests.describe.reward", { minutes });
+  if (isNewAppRequest(req)) {
+    return pkg != null ? t("views.requests.describe.validateNewApp", { app: appName(String(pkg)) }) : t("views.requests.describe.unblockAnyApp");
+  }
   if (req.kind === "unblock_app") {
     return pkg != null ? t("views.requests.describe.unblockApp", { app: appName(String(pkg)) }) : t("views.requests.describe.unblockAnyApp");
   }

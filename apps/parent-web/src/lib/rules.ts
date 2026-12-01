@@ -22,6 +22,7 @@ export interface RulesData {
   windows: ScheduleWindow[];       // fenêtres de ces plannings
   childSchedules: ChildSchedule[]; // assignations pour cet enfant
   grantsToday: TimeGrant[];        // bonus du jour
+  validatedApps: Set<string>;      // nouvelles applications déjà validées (B2)
   commands: Command[];             // dernières commandes (statut)
   loading: boolean;
   error: string | null;
@@ -36,6 +37,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
   const [windows, setWindows] = useState<ScheduleWindow[]>([]);
   const [childSchedules, setChildSchedules] = useState<ChildSchedule[]>([]);
   const [grantsToday, setGrantsToday] = useState<TimeGrant[]>([]);
+  const [validatedApps, setValidatedApps] = useState<Set<string>>(new Set());
   const [commands, setCommands] = useState<Command[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +48,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     setError(null);
     const today = dayKey(0);
 
-    const [pol, lim, ar, sch, cs, gr, cmd] = await Promise.all([
+    const [pol, lim, ar, sch, cs, gr, cmd, val] = await Promise.all([
       supabase.from("access_policies").select("*").eq("child_id", childId).maybeSingle(),
       supabase.from("screen_time_limits").select("*").eq("child_id", childId),
       supabase.from("app_rules").select("*").eq("child_id", childId).order("created_at"),
@@ -55,6 +57,9 @@ export function useRules(familyId: string | null, childId: string | null): Rules
       supabase.from("time_grants").select("*").eq("child_id", childId).eq("grant_date", today),
       supabase.from("commands").select("*").eq("child_id", childId)
         .order("created_at", { ascending: false }).limit(20),
+      supabase.from("requests").select("payload").eq("child_id", childId)
+        .eq("kind", "unblock_app").eq("status", "approved").eq("payload->>reason", NEW_APP_REASON)
+        .order("created_at", { ascending: false }).limit(500),
     ]);
 
     if (pol.error) setError(errorMessage(pol.error)); else setPolicy((pol.data as AccessPolicy) ?? null);
@@ -63,6 +68,10 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     if (!cs.error) setChildSchedules(cs.data as ChildSchedule[]);
     if (!gr.error) setGrantsToday(gr.data as TimeGrant[]);
     if (!cmd.error) setCommands(cmd.data as Command[]);
+    if (!val.error) {
+      setValidatedApps(new Set((val.data as { payload: AccessRequest["payload"] }[])
+        .map((v) => v.payload?.package_name).filter((x): x is string => typeof x === "string")));
+    }
 
     const scheduleList = (sch.error ? [] : (sch.data as Schedule[]));
     setSchedules(scheduleList);
@@ -82,7 +91,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
 
   return {
     policy, limits, appRules, schedules, windows, childSchedules, grantsToday,
-    commands, loading, error, reload: load,
+    validatedApps, commands, loading, error, reload: load,
   };
 }
 
@@ -202,7 +211,8 @@ export const AGE_PRESETS: Record<AgeProfile, AgePreset> = {
 
 /* --------------------------- Limite effective du jour -------------------- */
 // Limite du jour = (limite du jour de semaine, sinon défaut global) + bonus
-// globaux du jour. null = aucune limite globale.
+// « pour tout » du jour. null = aucune limite globale. (Un bonus accordé sur
+// UNE application repousse les limites pour cette application seulement.)
 export function effectiveDailyLimit(
   policy: AccessPolicy | null,
   limits: ScreenTimeLimit[],
@@ -219,6 +229,43 @@ export function effectiveDailyLimit(
     .filter((g) => g.scope_package == null)
     .reduce((s, g) => s + g.bonus_minutes, 0);
   return base + bonus;
+}
+
+/* --------------------------- Ce qui compte dans la limite du jour -------- */
+// Miroir de la règle appliquée sur le téléphone (QuotaUsage / PolicyEngine,
+// LOT 13a) : une application « toujours autorisée » — par sa propre règle, ou par
+// celle de sa catégorie si elle n'a pas elle-même une règle « Bloquer » ou
+// « Limiter » — ne consomme pas la limite du jour.
+export function isAlwaysAllowed(pkg: string, category: string | null, appRules: AppRule[]): boolean {
+  const app = appRules.find((r) => r.target_type === "package" && r.target_value === pkg);
+  if (app?.action === "always_allow") return true;
+  if (app?.action === "block" || app?.action === "limit") return false;
+  return category != null
+    && appRules.some((r) => r.target_type === "category" && r.target_value === category && r.action === "always_allow");
+}
+
+/* --------------------------- Validation d'une nouvelle application ------- */
+// Valeur de payload.reason d'une demande de validation (kind = unblock_app). Une
+// demande ACCEPTÉE de ce type vaut validation : le téléphone la lit et sort
+// l'application de l'attente, SANS règle « Autoriser » — elle reste donc soumise
+// à toutes les limites (LOT 13a).
+export const NEW_APP_REASON = "new_app";
+
+export function isNewAppRequest(req: Pick<AccessRequest, "kind" | "payload">): boolean {
+  return req.kind === "unblock_app" && req.payload?.reason === NEW_APP_REASON;
+}
+
+/** Le parent valide lui-même une nouvelle application (trace visible de l'enfant). */
+export async function validateNewApp(
+  args: { familyId: string; childId: string; packageName: string },
+): Promise<{ error: string | null }> {
+  const { data: auth } = await supabase.auth.getUser();
+  const { error } = await supabase.from("requests").insert({
+    family_id: args.familyId, child_id: args.childId, kind: "unblock_app",
+    payload: { package_name: args.packageName, reason: NEW_APP_REASON },
+    status: "approved", decided_by: auth.user?.id ?? null, decided_at: new Date().toISOString(),
+  });
+  return { error: error ? errorMessage(error) : null };
 }
 
 export function isVacationActive(policy: AccessPolicy | null): boolean {

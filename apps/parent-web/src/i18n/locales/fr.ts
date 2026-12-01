@@ -380,8 +380,11 @@ const fr = {
         minutesPerDay: "minutes / jour",
         save: "Enregistrer",
         weekdayTitle: "Par jour de la semaine (remplace la limite quotidienne)",
-        graceTitle: "Délai de grâce « encore 1 min »",
-        graceToggle: "Autoriser une courte prolongation à l’atteinte d’un quota",
+        // {duration} = durée formatée.
+        exemptToday: "+ {duration} sur des applications toujours autorisées (hors limite)",
+        graceTitle: "Délai de grâce « encore quelques minutes »",
+        graceToggle: "Autoriser une courte prolongation quand une limite de temps est atteinte",
+        graceHint: "L’enfant est prévenu 5 minutes puis 1 minute avant la fin. À l’échéance, il peut appuyer sur « Encore X minutes », dans la limite réglée ici. Ne s’applique ni aux horaires ni au coucher.",
         graceDuration: "Durée (min)",
         graceUsesPerDay: "Fois / jour",
       },
@@ -423,9 +426,7 @@ const fr = {
         systemLockTitle: "Verrouillage des réglages système",
         systemLockToggle: "Empêcher la modification de l’heure, des comptes et des options développeur",
         systemLockHint: "Effectif seulement en mode <b>Renforcé</b> (appareil dédié).",
-        ratingTitle: "Classification d’âge",
-        ratingNone: "Aucune restriction",
-        ratingHint: "niveau maximal autorisé",
+        blockNewAppsHint: "L’enfant peut demander votre accord depuis l’écran de pause (onglet Demandes). Une application validée reste soumise aux limites ; « Limiter », « Autoriser » ou « Toujours autoriser » la valident aussi.",
       },
 
       categoryRules: {
@@ -446,6 +447,10 @@ const fr = {
         emptyHint: "L’inventaire remonte depuis l’appareil enfant une fois la supervision active.",
         // {category} = catégorie de l'app, {duration} = durée d'utilisation formatée.
         categoryWithUsage: "{category} · {duration} aujourd’hui",
+        validate: "Valider",
+        // {app} = nom de l'application.
+        validateAria: "Valider la nouvelle application {app}",
+        validated: "Validée",
       },
 
       schedules: {
@@ -483,6 +488,7 @@ const fr = {
       // Ligne d'historique : <b>…</b> = prénom ; {kind} = type ; {detail} = résumé.
       historyLine: "<b>{child}</b>\u00A0· {kind}\u00A0· {detail}",
       emptyHistory: "Aucune décision pour l’instant.",
+      changedError: "Cette demande a changé entre-temps. Vérifiez-la avant de répondre.",
 
       status: {
         pending: "En attente",
@@ -498,6 +504,7 @@ const fr = {
         extraTimeApp: "+{minutes} min sur {app}",
         reward: "+{minutes} min de récompense",
         unblockApp: "Débloquer {app}",
+        validateNewApp: "Valider la nouvelle application {app} (elle restera soumise aux limites)",
         unblockAnyApp: "Débloquer une app",
         browse: "Accès au site {domain}",
         browseUnknown: "Accès au site demandé",
@@ -505,7 +512,7 @@ const fr = {
 
       grantBonus: {
         title: "Octroyer un bonus",
-        hint: "Ajoute des minutes au quota du jour (récompense).",
+        hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
         submit: "Offrir",
       },
