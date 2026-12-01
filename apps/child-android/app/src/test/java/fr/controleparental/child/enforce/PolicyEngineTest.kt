@@ -357,27 +357,96 @@ class PolicyEngineTest {
     }
 
     @Test fun graceNeverLiftsAZeroLimit() {
-        // Limite à 0 (« pas du tout ») : aucune prolongation ne la lève, même ancienne.
+        // Limite à 0 (« pas du tout ») : aucune prolongation ne la lève, quel que soit son motif.
         val r = rules(appRules = listOf(AppRuleData("package", "com.x", "limit", 0)))
         assertEquals(BlockReason.LIMIT_APP, eval("com.x", rules = r, grace = GraceInput(true, 1)).reason)
         assertEquals(BlockReason.LIMIT_APP, eval("com.x", rules = r, grace = GraceInput(true, 1, BlockReason.LIMIT_APP)).reason)
+        assertEquals(BlockReason.LIMIT_APP, eval("com.x", rules = r, grace = GraceInput(true, 1, BlockReason.LIMIT_GLOBAL)).reason)
         val day = rules(policy(daily = 0))
         assertEquals(BlockReason.LIMIT_GLOBAL, eval("com.x", rules = day, grace = GraceInput(true, 1)).reason)
     }
 
-    @Test fun graceForAnAppLimitDoesNotLiftTheDayLimit() {
+    // --- V7 : la prolongation se rattache au PAQUET, plus au motif -------------
+
+    @Test fun graceTakenForAnAppLimitAlsoLiftsTheDayLimitForThatApp() {
+        // Avant (revue V7) : prise pour la limite d'appli, elle laissait l'appli en
+        // pause dès que la limite du jour était atteinte à son tour (et inversement) :
+        // « Encore 1 minute » accepté, aussitôt repris.
         val r = rules(policy(daily = 60), appRules = listOf(AppRuleData("package", "com.x", "limit", 30)))
         val forApp = GraceInput(true, 1, BlockReason.LIMIT_APP)
         // Seule la limite d'appli est atteinte : levée.
         assertFalse(eval("com.x", rules = r, usagePkgMs = 30 * MIN, usageTotalMs = 40 * MIN, grace = forApp).blocked)
-        // La limite du jour l'est aussi : elle n'est pas levée.
+        // La limite du jour l'est aussi : levée également, pour cette appli.
         val d = eval("com.x", rules = r, usagePkgMs = 30 * MIN, usageTotalMs = 60 * MIN, grace = forApp)
-        assertTrue(d.blocked)
-        assertEquals(BlockReason.LIMIT_GLOBAL, d.reason)
-        // Prise pour la limite du jour : ne lève pas celle de l'appli.
+        assertFalse(d.blocked)
+        assertTrue(d.inGrace)
+        // Prise pour la limite du jour : lève aussi celle de l'appli.
         val forDay = GraceInput(true, 1, BlockReason.LIMIT_GLOBAL)
-        assertEquals(BlockReason.LIMIT_APP, eval("com.x", rules = r, usagePkgMs = 30 * MIN, usageTotalMs = 60 * MIN, grace = forDay).reason)
+        assertFalse(eval("com.x", rules = r, usagePkgMs = 30 * MIN, usageTotalMs = 60 * MIN, grace = forDay).blocked)
         assertFalse(eval("com.x", rules = r, usagePkgMs = 10 * MIN, usageTotalMs = 60 * MIN, grace = forDay).blocked)
+        // Prise pour la catégorie : lève appli, catégorie et jour.
+        val all = rules(policy(daily = 60), appRules = listOf(
+            AppRuleData("package", "com.x", "limit", 30), AppRuleData("category", "game", "limit", 45),
+        ))
+        val forCat = GraceInput(true, 1, BlockReason.LIMIT_CATEGORY)
+        assertFalse(eval("com.x", "game", all, usagePkgMs = 30 * MIN, usageCatMs = 45 * MIN, usageTotalMs = 60 * MIN, grace = forCat).blocked)
+    }
+
+    @Test fun graceTakenWhenAppAndDayLimitsAreReachedTogetherFreesTheAppUntilItEnds() {
+        val r = rules(policy(daily = 60, graceMinutes = 2), appRules = listOf(AppRuleData("package", "com.x", "limit", 30)))
+        // Les deux limites tombent ensemble : l'écran de pause propose 2 minutes.
+        val blocked = eval("com.x", rules = r, usagePkgMs = 30 * MIN, usageTotalMs = 60 * MIN)
+        assertTrue(blocked.blocked)
+        assertEquals(2, blocked.graceMinutes)
+        val state = GraceState.NONE.use(T0, DAY, blocked.graceMinutes!!, "com.x", blocked.reason)
+        // Pendant toute la prolongation (l'usage continue de croître) : libre.
+        for (s in listOf(0L, MIN, 2 * MIN - 1)) {
+            val d = eval("com.x", rules = r, usagePkgMs = 30 * MIN + s, usageTotalMs = 60 * MIN + s,
+                grace = state.input(T0 + s, DAY, "com.x"))
+            assertFalse("libre à +$s ms", d.blocked)
+            assertTrue(d.inGrace)
+        }
+        // Fin de la prolongation : de nouveau en pause, plus de bouton (1 par jour).
+        val after = eval("com.x", rules = r, usagePkgMs = 32 * MIN, usageTotalMs = 62 * MIN,
+            grace = state.input(T0 + 2 * MIN, DAY, "com.x"))
+        assertTrue(after.blocked)
+        assertEquals(null, after.graceMinutes)
+    }
+
+    @Test fun graceTakenOnOneAppDoesNotLiftTheDayLimitForAnotherApp() {
+        // La limite du jour est commune : la prolongation prise sur A ne la lève que pour A.
+        val r = rules(policy(daily = 60, graceMinutes = 2))
+        val state = GraceState.NONE.use(T0, DAY, 2, "com.a", BlockReason.LIMIT_GLOBAL)
+        assertFalse(eval("com.a", rules = r, usageTotalMs = 60 * MIN, grace = state.input(T0 + MIN, DAY, "com.a")).blocked)
+        val b = eval("com.b", rules = r, usageTotalMs = 60 * MIN, grace = state.input(T0 + MIN, DAY, "com.b"))
+        assertTrue(b.blocked)
+        assertEquals(BlockReason.LIMIT_GLOBAL, b.reason)
+        assertEquals("déjà prise aujourd'hui", null, b.graceMinutes)
+    }
+
+    @Test fun noGraceOfferedWhenAZeroLimitIsReachedAtTheSameTime() {
+        // Avant : la limite d'appli (> 0), évaluée en premier, proposait « Encore
+        // 1 minute » alors qu'une limite à 0 (« pas du tout ») était atteinte en même
+        // temps : la prolongation, consommée, ne pouvait rien lever.
+        val app30 = AppRuleData("package", "com.x", "limit", 30)
+        val cat0 = rules(appRules = listOf(app30, AppRuleData("category", "game", "limit", 0)))
+        val d = eval("com.x", "game", cat0, usagePkgMs = 30 * MIN)
+        assertTrue(d.blocked)
+        assertEquals("motif : premier atteint (appli, catégorie, jour)", BlockReason.LIMIT_APP, d.reason)
+        assertEquals(null, d.graceMinutes)
+        // Limite du jour à 0 atteinte avec la limite d'appli : pas de bouton non plus.
+        val day0 = rules(policy(daily = 0), appRules = listOf(app30))
+        assertEquals(null, eval("com.x", rules = day0, usagePkgMs = 30 * MIN).graceMinutes)
+        // Catégorie à 0 + limite du jour > 0 atteintes : pas de bouton.
+        val cat0day = rules(policy(daily = 60), appRules = listOf(AppRuleData("category", "game", "limit", 0)))
+        assertEquals(null, eval("com.x", "game", cat0day, usageTotalMs = 60 * MIN).graceMinutes)
+        // Témoin : sans la limite à 0, le bouton est proposé.
+        assertEquals(1, eval("com.x", "game", rules(appRules = listOf(app30)), usagePkgMs = 30 * MIN).graceMinutes)
+        // Et une prolongation déjà en cours ne lève pas la limite à 0.
+        val during = eval("com.x", "game", cat0, usagePkgMs = 30 * MIN, grace = GraceInput(true, 1))
+        assertTrue(during.blocked)
+        assertEquals(BlockReason.LIMIT_CATEGORY, during.reason)
+        assertEquals(null, during.graceMinutes)
     }
 
     @Test fun remainingTimeIsTheNearestLimit() {

@@ -297,6 +297,70 @@ class ForegroundTrackerTest {
         assertEquals(T0 + 1, e.ts)
     }
 
+    // --- V8 : Android 8 à 9, dernier signe de vie persisté par le service -------
+
+    private val noon = T0 + 12 * HOUR
+    /** Jeu ouvert à 12:00, plus aucun événement, extinction vers 12:50, démarrage à 12:51, accueil à 12:52. */
+    private val silentLunch = listOf(resumed(GAME, noon), resumed(HOME, noon + 52 * MIN))
+    private val lunchBoot = noon + 51 * MIN
+    private val signOfLife = noon + 49 * MIN + 30 * SEC
+
+    @Test fun signOfLifeClosesTheSessionNearTheShutdown() {
+        val window = T0
+        // Avant : le STARTUP synthétique closait au dernier ÉVÉNEMENT (12:00) → rien compté.
+        val before = tracker().apply { apply(silentLunch + ForegroundTracker.syntheticStartup(lunchBoot, window)!!, window) }
+        assertNull(before.usageSnapshot(lunchBoot + 2 * MIN)[GAME])
+
+        val synthetic = ForegroundTracker.syntheticStartupEvents(lunchBoot, window, signOfLife)
+        assertEquals(listOf(Event(Type.SHUTDOWN, null, null, signOfLife), Event(Type.STARTUP, null, null, lunchBoot)), synthetic)
+        val t = tracker().apply { apply(silentLunch + synthetic, window) }
+        assertEquals(49 * MIN + 30 * SEC, t.usageSnapshot(lunchBoot + 2 * MIN)[GAME])
+        assertEquals(HOME, t.foregroundPackage(lunchBoot + 2 * MIN))
+        // Signe de vie plus ancien que le dernier événement : clos au dernier événement (le max des deux).
+        val older = ForegroundTracker.syntheticStartupEvents(lunchBoot, window, noon - HOUR)
+        val withOlder = tracker().apply { apply(silentLunch + resumed(GAME, noon + 10 * MIN, "B") + older, window) }
+        assertEquals(10 * MIN, withOlder.usageSnapshot(lunchBoot + 2 * MIN)[GAME])
+    }
+
+    @Test fun signOfLifeOutsideTheWindowOrAfterBootIsIgnored() {
+        val window = T0
+        val startupOnly = listOf(ForegroundTracker.syntheticStartup(lunchBoot, window)!!)
+        // Postérieur (ou égal) au démarrage : écrit par le téléphone déjà redémarré → ignoré.
+        assertEquals(startupOnly, ForegroundTracker.syntheticStartupEvents(lunchBoot, window, lunchBoot + 10 * SEC))
+        assertEquals(startupOnly, ForegroundTracker.syntheticStartupEvents(lunchBoot, window, lunchBoot))
+        val late = tracker().apply { apply(silentLunch + ForegroundTracker.syntheticStartupEvents(lunchBoot, window, lunchBoot + 10 * SEC), window) }
+        assertNull("jamais au-delà du démarrage", late.usageSnapshot(lunchBoot + 2 * MIN)[GAME])
+        // Antérieur à la fenêtre relue : ignoré.
+        assertEquals(startupOnly, ForegroundTracker.syntheticStartupEvents(lunchBoot, window, window - 1))
+        assertEquals(2, ForegroundTracker.syntheticStartupEvents(lunchBoot, window, window).size)
+        // Absent : comportement actuel (STARTUP seul).
+        assertEquals(startupOnly, ForegroundTracker.syntheticStartupEvents(lunchBoot, window, null))
+        // Démarrage antérieur à la fenêtre : rien à injecter, même avec un signe de vie.
+        assertEquals(emptyList<Event>(), ForegroundTracker.syntheticStartupEvents(T0, T0, T0 - MIN))
+        assertEquals(emptyList<Event>(), ForegroundTracker.syntheticStartupEvents(T0 - HOUR, T0, T0 - 2 * HOUR))
+    }
+
+    @Test fun signOfLifeAndRealStartupDoNotCountTwice() {
+        val window = T0
+        val synthetic = ForegroundTracker.syntheticStartupEvents(lunchBoot, window, signOfLife)
+        // Android 10+ : vrais DEVICE_SHUTDOWN (à l'extinction) et DEVICE_STARTUP (au déverrouillage).
+        val real = listOf(
+            Event(Type.SHUTDOWN, "android", null, noon + 50 * MIN),
+            Event(Type.STARTUP, "android", null, lunchBoot + 40 * SEC),
+        )
+        val now = lunchBoot + 2 * MIN
+        val realOnly = tracker().apply { apply(silentLunch + real, window) }
+        val both = tracker().apply { apply(synthetic + silentLunch + real, window) }
+        val syntheticOnly = tracker().apply { apply(silentLunch + synthetic, window) }
+        assertEquals(50 * MIN, realOnly.usageSnapshot(now)[GAME])
+        assertEquals(realOnly.usageSnapshot(now), both.usageSnapshot(now))
+        assertEquals(49 * MIN + 30 * SEC, syntheticOnly.usageSnapshot(now)[GAME])
+        assertEquals(HOME, both.foregroundPackage(now))
+        // Relecture recouvrante (mêmes événements) : rien n'est recompté.
+        both.apply(synthetic + silentLunch + real, window)
+        assertEquals(realOnly.usageSnapshot(now), both.usageSnapshot(now))
+    }
+
     @Test fun timeZoneRoundTripLosesNoUsageWhenTheTrackerIsRebuilt() {
         // K5 : le fuseau passe de Paris aux Samoa américaines (UTC−11 : on y est la
         // veille), puis revient. Le « jour apparent » change deux fois.

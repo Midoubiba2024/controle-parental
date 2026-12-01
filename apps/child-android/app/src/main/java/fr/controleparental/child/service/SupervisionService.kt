@@ -26,6 +26,7 @@ import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.enforce.CommandExecutor
 import fr.controleparental.child.enforce.PauseScreenController
 import fr.controleparental.child.enforce.EnforcementManager
+import fr.controleparental.child.enforce.NetworkCadence
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
@@ -176,17 +177,17 @@ class SupervisionService : Service() {
                 continue
             }
 
-            if (tick % SLOW_EVERY == 0L) {
-                // LOT 13a — tout ce qui touche au RÉSEAU tourne HORS de cette boucle,
-                // dans une coroutine à part jamais relancée tant qu'elle tourne : un
-                // mauvais réseau ne fige plus l'écran de pause (appel décroché,
-                // retour à l'accueil). Idem pour la localisation.
-                if (netJob?.isActive != true) netJob = scope.launch { networkCycle() }
-                // Localisation : relevé périodique (si activé) + diffusion SOS live.
-                // Le coordinateur borne lui-même ses cadences.
-                if (locationJob?.isActive != true) locationJob = scope.launch { runCatching { location.onTick() } }
-                localSlowWork(store)
-            }
+            // LOT 13a — tout ce qui touche au RÉSEAU tourne HORS de cette boucle, dans
+            // une coroutine à part jamais relancée tant qu'elle tourne : un mauvais
+            // réseau ne fige plus l'écran de pause (appel décroché, retour à
+            // l'accueil). Idem pour la localisation. Ordonnancement pur et testé
+            // (NetworkCadence).
+            val plan = NetworkCadence.plan(tick, SLOW_EVERY, netJob?.isActive == true, locationJob?.isActive == true)
+            if (plan.launchNetwork) netJob = scope.launch { networkCycle() }
+            // Localisation : relevé périodique (si activé) + diffusion SOS live.
+            // Le coordinateur borne lui-même ses cadences.
+            if (plan.launchLocation) locationJob = scope.launch { runCatching { location.onTick() } }
+            if (plan.localSlowWork) localSlowWork(store)
 
             // LOT 13a — boucle LOCALE (aucun réseau), chaque seconde : l'appli au
             // premier plan est réévaluée (lecture incrémentale, rien écran éteint).
@@ -196,7 +197,7 @@ class SupervisionService : Service() {
             val gen = manager.generation()
             val res = runCatching { manager.evaluateForeground() }.getOrNull()
             val shown = withContext(Dispatchers.Main) { applyDecision(res, gen) }
-            if (shown != null) runCatching { manager.onPauseScreenShown(shown) }
+            if (shown != null) runCatching { manager.onPauseScreenShown(shown, res?.pkg) }
 
             tick++
             delay(EVAL_MS)
@@ -246,12 +247,13 @@ class SupervisionService : Service() {
      */
     private suspend fun networkCycle() {
         val now = SystemClock.elapsedRealtime()
-        if (lastFullSyncAt.let { it == null || now - it >= SYNC_MS }) {
+        val due = NetworkCadence.due(now, lastFullSyncAt, lastCommandsAt, SYNC_MS, COMMANDS_MS)
+        if (due.fullSync) {
             lastFullSyncAt = now
             runCatching { syncRules(full = true) }
             runCatching { location.onSync() }   // réglages + ré-enregistrement geofences
         }
-        if (lastCommandsAt.let { it == null || now - it >= COMMANDS_MS }) {
+        if (due.commands) {
             lastCommandsAt = now
             runCatching { executor.processPending() }
             runCatching { executor.processMessages() }  // messages parent (LOT 5)
@@ -260,10 +262,16 @@ class SupervisionService : Service() {
         }
     }
 
+    /** Dernier inventaire RÉUSSI (synchro complète), réutilisé par la synchro légère. */
+    @Volatile private var lastInstalled: Set<String>? = null
+
     /**
-     * [full] : inventaire des applis + suspensions du mode Renforcé (coûteux, toutes
-     * les ~5 min). Sinon synchro LÉGÈRE : règles, bonus, validations, sans
-     * inventaire (la base des applis connues n'est jamais figée sur une liste vide).
+     * [full] : inventaire des applis (coûteux, toutes les ~5 min). Sinon synchro
+     * LÉGÈRE : règles, bonus, validations, sans inventaire (la base des applis
+     * connues n'est jamais figée sur une liste vide). Dans les DEUX cas, les
+     * suspensions du mode Renforcé et le verrou des réglages sont réappliqués
+     * (dernier inventaire réussi) : une appli débloquée ne reste pas suspendue
+     * jusqu'à la synchro complète suivante.
      */
     private suspend fun syncRules(full: Boolean) {
         syncMutex.withLock { syncRulesLocked(full) }
@@ -273,18 +281,19 @@ class SupervisionService : Service() {
         // Enrôlement capturé AVANT le réseau : si un démontage survient pendant la
         // synchro, rien n'est réappliqué ensuite (Unenrollment.ifStillEnrolled).
         val deviceId = SupervisionStore.current.value?.deviceId ?: return
-        val installed = if (full) {
-            runCatching { AppInventoryCollector(this).collect().map { it.packageName }.toSet() }.getOrDefault(emptySet())
-        } else emptySet()
+        val inventory = if (full) {
+            runCatching { AppInventoryCollector(this).collect().map { it.packageName }.toSet() }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+        } else null
+        if (inventory != null) lastInstalled = inventory
         val fetched = policyClient.fetchRules()
         Unenrollment.ifStillEnrolled(deviceId) {
             if (fetched != null) {
-                policyClient.commitToCache(policyCache, fetched, installed)
+                // Base des applis connues : seulement d'après un inventaire de CE cycle.
+                policyClient.commitToCache(policyCache, fetched, inventory ?: emptySet())
                 manager.setRules(fetched.ruleSet)
-                if (full) {
-                    manager.applyStaticSuspensions(reinforced, installed)
-                    reinforced.setSystemSettingsLock(fetched.ruleSet.policy?.lockSystemSettings == true)
-                }
+                manager.applyStaticSuspensions(reinforced, inventory ?: lastInstalled ?: emptySet())
+                reinforced.setSystemSettingsLock(fetched.ruleSet.policy?.lockSystemSettings == true)
             } else {
                 manager.loadFromCache()
             }
@@ -302,7 +311,7 @@ class SupervisionService : Service() {
      */
     private fun applyDecision(res: EnforcementManager.Evaluation?, gen: Long): Boolean? {
         if (!scope.isActive) return null
-        if (manager.generation() != gen) return null
+        if (manager.isStale(gen)) return null
         // Appareil désenrôlé entre deux passages : l'écran de pause se retire tout de suite.
         return pauseScreen.render(res.takeIf { SupervisionStore.current.value != null })
     }

@@ -4,8 +4,10 @@ package fr.controleparental.child.enforce
  * LOT 13a — Ce qui COMPTE dans les limites de temps (pur, testable en JVM).
  *
  * Choix (cohérent avec « Toujours autoriser » = « exempt de tout » côté console) :
- *   * les composants exemptés (lanceur, interface système, composeur, Réglages,
- *     notre appli) ne comptent jamais : l'écran d'accueil n'est pas du temps d'écran ;
+ *   * les composants exemptés (accueil système et accueil tiers par défaut,
+ *     interface système, composeur, aide d'urgence, notre appli) ne comptent
+ *     jamais : l'écran d'accueil n'est pas du temps d'écran. Les Réglages, eux,
+ *     comptent (ils ne sont pas exemptés) ;
  *   * une appli « toujours autorisée » (règle de l'appli ou de sa catégorie) ne
  *     consomme ni la limite du jour ni celle de sa catégorie : lire sur une appli
  *     de lecture toujours autorisée ne doit pas retirer du temps de jeu ;

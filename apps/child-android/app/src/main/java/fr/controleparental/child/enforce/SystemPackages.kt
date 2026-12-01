@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import fr.controleparental.child.data.AppMeta
 
 /**
@@ -27,6 +28,7 @@ class SystemPackages(private val context: Context) {
     @Volatile private var cached: SystemExemptions? = null
     @Volatile private var cachedNotScreenTime: Set<String> = setOf(context.packageName)
     @Volatile private var cachedHomeForButton: String? = null
+    @Volatile private var cachedThirdPartyHome: String? = null
     @Volatile private var cachedAt = 0L
 
     fun exemptions(): SystemExemptions {
@@ -46,14 +48,32 @@ class SystemPackages(private val context: Context) {
         return cachedHomeForButton
     }
 
-    /** L'appareil peut-il passer un appel téléphonique (tablettes sans téléphonie) ? */
-    fun canPlaceCalls(): Boolean = runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING)
-        } else {
-            pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
-        }
-    }.getOrDefault(true)   // en cas de doute : on propose l'appel
+    /**
+     * L'appareil peut-il passer un appel téléphonique (tablettes sans téléphonie) ?
+     * Sert UNIQUEMENT au libellé du bouton d'urgence (le composeur est toujours
+     * tenté). `isVoiceCapable` d'abord : sur les téléphones d'avant 2024 mis à
+     * jour, FEATURE_TELEPHONY_CALLING peut manquer alors que l'appareil appelle.
+     */
+    fun canPlaceCalls(): Boolean {
+        val voice = runCatching {
+            (context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).isVoiceCapable
+        }.getOrNull()
+        val feature = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING)
+            } else {
+                pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+            }
+        }.getOrNull()
+        if (voice == null && feature == null) return true   // en cas de doute : on propose l'appel
+        return voice == true || feature == true
+    }
+
+    /** Lanceur par défaut quand il n'est PAS livré avec le système (null sinon). */
+    fun thirdPartyHome(): String? {
+        refreshIfStale()
+        return cachedThirdPartyHome
+    }
 
     /** L'appli a-t-elle une icône de lancement ? */
     fun isLaunchable(pkg: String): Boolean =
@@ -89,6 +109,7 @@ class SystemPackages(private val context: Context) {
         )
         cachedNotScreenTime = SystemExemptions.notScreenTime(context.packageName, systemHomes)
         cachedHomeForButton = SystemExemptions.homeForButton(defaultHome, systemHomes)
+        cachedThirdPartyHome = SystemExemptions.thirdPartyHome(defaultHome, systemHomes)
         cachedAt = now
     }
 

@@ -57,8 +57,8 @@ class BlockOverlay(private val context: Context) {
     interface Actions {
         fun onRequest(model: PauseScreenModel)
         fun onGrace(model: PauseScreenModel)
-        fun onHome()
-        fun onEmergency()
+        fun onHome(model: PauseScreenModel)
+        fun onEmergency(model: PauseScreenModel)
     }
 
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -68,8 +68,8 @@ class BlockOverlay(private val context: Context) {
     private var currentActions: Actions? = null
     private var focusRequest: AudioFocusRequest? = null
 
-    /** Consigne affichée dans l'écran de pause (échec d'appel, de demande…), effacée au changement de motif. */
-    private var notice: String? = null
+    /** Consigne affichée dans l'écran de pause, rattachée à un écran (voir [PauseNotice]). */
+    private val notice = PauseNotice()
 
     /** L'appareil peut-il appeler ? Sinon le bouton d'urgence donne une consigne honnête. */
     var canCall: Boolean = true
@@ -83,8 +83,7 @@ class BlockOverlay(private val context: Context) {
      */
     fun show(model: PauseScreenModel, actions: Actions): Boolean {
         if (!canDraw()) { hide(); return false }
-        val previous = currentModel
-        if (previous == null || previous.pkg != model.pkg || previous.reason != model.reason) notice = null
+        notice.onModel(model)          // contenu changé → consigne effacée
         currentActions = actions
         val existing = view
         if (existing != null) {
@@ -132,7 +131,7 @@ class BlockOverlay(private val context: Context) {
     }
 
     fun hide() {
-        notice = null
+        notice.onModel(null)
         val v = view ?: return
         try { wm.removeView(v) } catch (_: Exception) { }
         view = null
@@ -145,8 +144,19 @@ class BlockOverlay(private val context: Context) {
      * appel impossible, accueil introuvable, demande non envoyée. Sans effet si
      * l'écran de pause n'est pas affiché.
      */
-    fun showNotice(text: String) {
-        notice = text
+    fun showNoticeFor(pkg: String, reason: BlockReason, text: String) {
+        if (!notice.showFor(pkg, reason, text)) return   // l'écran a changé entre-temps
+        repopulate()
+    }
+
+    /** Efface la consigne (nouvel essai de l'enfant). */
+    fun clearNotice() {
+        if (notice.text == null) return
+        notice.clear()
+        repopulate()
+    }
+
+    private fun repopulate() {
         val v = view ?: return
         val model = currentModel ?: return
         val actions = currentActions ?: return
@@ -181,7 +191,7 @@ class BlockOverlay(private val context: Context) {
             setPaddingRelative(0, dp(8), 0, 0)
         })
         detail(model)?.let { column.addView(text(it, 16f, COLOR_TEXT).apply { setPaddingRelative(0, dp(4), 0, 0) }) }
-        notice?.let {
+        notice.text?.let {
             column.addView(text(it, 16f, COLOR_TITLE).apply {
                 setPaddingRelative(0, dp(12), 0, 0)
                 setTypeface(typeface, Typeface.BOLD)
@@ -213,11 +223,11 @@ class BlockOverlay(private val context: Context) {
             }
         }
         // Accès à l'accueil (ne piège pas l'enfant).
-        column.addView(button(context.getString(R.string.block_go_home)) { actions.onHome() })
+        column.addView(button(context.getString(R.string.block_go_home)) { actions.onHome(model) })
         // URGENCE — toujours disponible.
         val emergencyLabel = if (canCall) R.string.block_emergency_call else R.string.block_emergency_help
         column.addView(button(context.getString(emergencyLabel, Config.EMERGENCY_NUMBER)) {
-            actions.onEmergency()
+            actions.onEmergency(model)
         })
 
         root.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

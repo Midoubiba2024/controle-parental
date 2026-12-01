@@ -1,5 +1,6 @@
 package fr.controleparental.child.enforce
 
+import fr.controleparental.child.data.Http
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
 import java.net.URLEncoder
@@ -17,7 +18,9 @@ import org.json.JSONObject
  */
 class PolicyClient(private val store: SupervisionStore) {
 
-    private val client = SupabaseClient(store)
+    // LOT 13a : délai court (15 s) — règles, commandes et demandes passent par la
+    // boucle réseau, qui ne doit pas rester bloquée par un réseau lent.
+    private val client = SupabaseClient(store, Http.syncClient)
 
     data class CommandRow(val id: String, val type: String, val payload: JSONObject)
     data class MessageRow(val id: String, val body: String, val createdAt: String)

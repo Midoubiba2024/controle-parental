@@ -28,7 +28,8 @@ package fr.controleparental.child.enforce
  * il ne change rien (simple signe de vie). C'est DEVICE_STARTUP ([Type.STARTUP])
  * qui marque le vrai redémarrage : la session ouverte est close au DERNIER SIGNE
  * DE VIE qui le précède, puis l'état est vidé. Avant Android 10 (aucun des deux
- * événements), l'appelant injecte un STARTUP synthétique ([syntheticStartup]).
+ * événements), l'appelant injecte un STARTUP synthétique précédé du dernier signe
+ * de vie qu'il a persisté ([syntheticStartupEvents]).
  *
  * Temps d'usage : une seule session ouverte à la fois (celle de l'appli devant),
  * donc jamais de double comptage. Le temps n'est PAS compté quand l'écran est
@@ -157,7 +158,8 @@ class ForegroundTracker {
                 screenOff = false; screenStateAt = ev.ts; openSession(ev.ts)
             }
             // Appui long sur le bouton marche OU vrai arrêt : on ne sait pas encore.
-            // Seul effet : signe de vie (dans [step]).
+            // Seul effet : signe de vie (dans [step]). Sert aussi à porter le signe
+            // de vie persisté par le service ([syntheticStartupEvents]).
             Type.SHUTDOWN -> Unit
             Type.STARTUP -> {
                 // Le téléphone a redémarré : la session ouverte s'arrête au dernier
@@ -254,8 +256,33 @@ class ForegroundTracker {
          * démarrage précède la fenêtre relue ([windowStartMs]) : rien à clore.
          * Sans effet en plus d'un vrai DEVICE_STARTUP (Android 10+), toujours
          * postérieur au démarrage : il ne retrouve plus rien d'ouvert d'avant.
+         * Préférer [syntheticStartupEvents], qui tient compte du dernier signe de vie.
          */
         fun syntheticStartup(bootAtMs: Long, windowStartMs: Long): Event? =
             if (bootAtMs <= windowStartMs) null else Event(Type.STARTUP, null, null, bootAtMs)
+
+        /**
+         * Événements à injecter dans la relecture d'amorçage (V8) : liste vide si le
+         * démarrage précède la fenêtre relue ; sinon, dans l'ordre, un « signe de
+         * vie » à [lastSignOfLifeMs] puis le STARTUP à [bootAtMs].
+         *
+         * Sans lui, avant Android 10, le STARTUP synthétique clôt la session au
+         * dernier ÉVÉNEMENT connu, qui peut dater de bien avant l'extinction (jeu
+         * ouvert à 12:00, aucun événement, extinction vers 12:50 : rien compté).
+         * [lastSignOfLifeMs] = dernier signe de vie persisté par le service (heure
+         * murale, au plus toutes les 30 s, écran allumé) ; il n'est retenu que s'il
+         * est dans [[windowStartMs], [bootAtMs]) — postérieur au démarrage, il a été
+         * écrit par le téléphone déjà redémarré. Il est porté par un SHUTDOWN, qui ne
+         * change aucun état mais compte comme signe de vie ([lastEventTs]) : la
+         * session ouverte est donc close à max(dernier événement, signe de vie),
+         * jamais au-delà du démarrage. Sans effet en plus des vrais
+         * DEVICE_SHUTDOWN/STARTUP (Android 10+) : aucun double comptage.
+         */
+        fun syntheticStartupEvents(bootAtMs: Long, windowStartMs: Long, lastSignOfLifeMs: Long?): List<Event> {
+            val startup = syntheticStartup(bootAtMs, windowStartMs) ?: return emptyList()
+            val signOfLife = lastSignOfLifeMs?.takeIf { it >= windowStartMs && it < bootAtMs }
+                ?: return listOf(startup)
+            return listOf(Event(Type.SHUTDOWN, null, null, signOfLife), startup)
+        }
     }
 }

@@ -98,7 +98,8 @@ enum class BlockReason {
  * Délai de grâce (V6) vu par le moteur, pour l'appli évaluée : [active] = un
  * « encore X minutes » pris sur CETTE appli est en cours ; [usesToday] = nombre de
  * prolongations déjà prises aujourd'hui (toutes applis) ; [reason] = limite pour
- * laquelle elle a été prise (null = toutes, ancien format). Voir [GraceState.input].
+ * laquelle elle a été prise (information seulement : le moteur lève toutes les
+ * limites atteintes non nulles de l'appli). Voir [GraceState.input].
  */
 data class GraceInput(val active: Boolean, val usesToday: Int, val reason: BlockReason? = null) {
     companion object {

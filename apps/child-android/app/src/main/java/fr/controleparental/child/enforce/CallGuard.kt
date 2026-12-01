@@ -42,36 +42,71 @@ object CallGuard {
  * passe devant. Il revient aussitôt si l'enfant RETOURNE dans l'appli bloquée
  * (nouveau passage au premier plan postérieur à l'appui).
  *
- * Sans verrou (le bouton d'urgence ne doit JAMAIS attendre la boucle) : état
- * atomique, et un compteur de [generation] incrémenté à chaque appui. La boucle
- * lit la génération AVANT d'évaluer ; si elle a changé entre-temps, la décision
- * calculée avant l'appui est jetée (sinon l'écran de pause repasserait par-dessus
- * le composeur).
+ * Échec SILENCIEUX (lancement d'arrière-plan bloqué par Android sans exception) :
+ * si, [SILENT_FAILURE_MS] après l'appui, l'appli recouverte est toujours devant
+ * sans y être revenue, [silentFailure] le signale ; l'appelant annule l'attente et
+ * réaffiche l'écran de pause avec une consigne (rien ne disparaît sans effet).
+ *
+ * Sans verrou (le bouton d'urgence ne doit JAMAIS attendre la boucle) : un seul
+ * état immuable, publié de façon atomique.
  */
 class DismissHold {
-    private val startedAt = AtomicLong(0L)
-    private val gen = AtomicLong(0L)
+    enum class Kind { EMERGENCY, HOME }
 
-    val generation: Long get() = gen.get()
+    private class State(val startedAt: Long, val coveredPkg: String?, val kind: Kind)
 
-    fun start(now: Long) {
-        startedAt.set(now)
-        gen.incrementAndGet()
+    @Volatile private var state: State? = null
+
+    fun start(now: Long, coveredPkg: String? = null, kind: Kind = Kind.EMERGENCY) {
+        state = State(now, coveredPkg, kind)
     }
 
-    /** L'appui n'a pas eu d'effet (composeur introuvable) : la règle normale reprend. */
+    /** L'appui n'a pas eu d'effet : la règle normale reprend. */
     fun cancel() {
-        startedAt.set(0L)
-        gen.incrementAndGet()
+        state = null
     }
 
     /** [foregroundSince] : instant où l'appli actuellement devant y est passée. */
     fun active(now: Long, foregroundSince: Long): Boolean {
-        val s = startedAt.get()
-        return s != 0L && now in s until s + HOLD_MS && foregroundSince <= s
+        val s = state ?: return false
+        return now in s.startedAt until s.startedAt + HOLD_MS && foregroundSince <= s.startedAt
+    }
+
+    /**
+     * Le composeur (ou l'accueil) ne s'est visiblement pas ouvert : l'appli
+     * recouverte au moment de l'appui est toujours devant, sans y être revenue,
+     * [SILENT_FAILURE_MS] après l'appui (et avant la fin de l'attente). Renvoie le
+     * bouton concerné, sinon null.
+     */
+    fun silentFailure(now: Long, foregroundPkg: String?, foregroundSince: Long): Kind? {
+        val s = state ?: return null
+        val covered = s.coveredPkg ?: return null
+        if (foregroundPkg != covered || foregroundSince > s.startedAt) return null
+        val waited = now - s.startedAt
+        return s.kind.takeIf { waited >= SILENT_FAILURE_MS && waited < HOLD_MS }
     }
 
     companion object {
         const val HOLD_MS = 10_000L
+        const val SILENT_FAILURE_MS = 3_000L
     }
+}
+
+/**
+ * Génération des actions de l'enfant sur l'écran de pause (LOT 13a, source
+ * UNIQUE). La boucle prend un [snapshot] AVANT d'évaluer ; chaque appui sur
+ * « Appel d'urgence », « Accueil » ou « Encore X minutes » fait un [bump] ; une
+ * décision dont le snapshot est périmé ([isStale]) n'est pas affichée — sinon
+ * l'écran de pause repasserait par-dessus le composeur. Sûr entre fils, sans verrou.
+ */
+class UiGeneration {
+    private val n = AtomicLong(0L)
+
+    fun snapshot(): Long = n.get()
+
+    fun bump() {
+        n.incrementAndGet()
+    }
+
+    fun isStale(snapshot: Long): Boolean = n.get() != snapshot
 }

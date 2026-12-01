@@ -1,5 +1,10 @@
 package fr.controleparental.child.enforce
 
+import fr.controleparental.child.enforce.ForegroundTracker.Event
+import fr.controleparental.child.enforce.ForegroundTracker.Type
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -97,5 +102,77 @@ class UsageClockTest {
         // en direct (Android 8-9) → la nuit était comptée au réveil.
         assertEquals(UsageClock.Refresh.ROLLOVER, UsageClock.refresh(true, false, D0 + DAY + MIN, D0 + DAY - MIN, D0 + DAY, D0))
         assertEquals(UsageClock.Refresh.INCREMENTAL, UsageClock.refresh(true, false, D0 + HOUR + SEC, D0 + HOUR, D0, D0))
+    }
+
+    // --- V5 : changement de fuseau ou d'heure, et temps compté ---------------------
+
+    private val HOME = "com.exemple.accueil"
+    private val paris = ZoneId.of("Europe/Paris")
+    private val at8 = ZonedDateTime.of(2026, 12, 1, 8, 0, 0, 0, paris).toInstant().toEpochMilli()
+    private val enrolledLongAgo = at8 - 30 * DAY
+
+    private fun resumed(pkg: String, ts: Long) = Event(Type.RESUMED, pkg, "Main", ts)
+    private fun paused(pkg: String, ts: Long) = Event(Type.PAUSED, pkg, "Main", ts)
+
+    /** Partie de 08:00 à 08:40 (heure de Paris), puis l'écran d'accueil. */
+    private val morning = listOf(resumed(GAME, at8), paused(GAME, at8 + 40 * MIN), resumed(HOME, at8 + 40 * MIN))
+
+    private fun dayStart(now: Long, z: ZoneId) =
+        Instant.ofEpochMilli(now).atZone(z).toLocalDate().atStartOfDay(z).toInstant().toEpochMilli()
+
+    /**
+     * Ce que fait la reconstruction (EnforcementManager.rebuild) quand l'horloge
+     * indique [now] dans le fuseau [z] : remise à zéro au minuit local, puis rejeu de
+     * ce que le système renvoie sur [now − 24 h, now].
+     */
+    private fun rebuilt(history: List<Event>, now: Long, z: ZoneId) = ForegroundTracker().apply {
+        val window = now - DAY
+        reset(UsageClock.countFrom(dayStart(now, z), now, enrolledLongAgo))
+        apply(history.filter { it.ts in window..now }, window)
+    }
+
+    /**
+     * LIMITE CONNUE, figée ici volontairement — PAS un comportement souhaité.
+     * Le « jour » suit le fuseau du téléphone. Un fuseau dont le minuit local tombe
+     * APRÈS l'usage déjà fait (Los Angeles : il y est 01:00 quand il est 10:00 à
+     * Paris, même date) fait repartir de zéro la reconstruction tant que le fuseau
+     * reste faux. Rien n'est effacé pour autant : au retour au bon fuseau, la
+     * reconstruction retrouve tout l'usage, y compris celui fait entre-temps.
+     * Assumé en mode Standard : seul le mode Renforcé (DISALLOW_CONFIG_DATE_TIME)
+     * empêche de changer de fuseau. Si ce test casse, la limite a changé : mettre à
+     * jour docs/06 (§2.7) en conséquence.
+     */
+    @Test fun timeZoneWhoseMidnightFollowsTheUsageRestartsTheDayIsAKnownLimit() {
+        val losAngeles = ZoneId.of("America/Los_Angeles")
+        val now = at8 + 2 * HOUR                       // 10:00 à Paris = 01:00 à Los Angeles
+        assertEquals(40 * MIN, rebuilt(morning, now, paris).usageSnapshot(now)[GAME])
+
+        // Fuseau changé : le jour « commence » à 09:00 (heure de Paris), après la partie.
+        assertTrue(dayStart(now, losAngeles) > at8 + 40 * MIN)
+        assertNull("partie du matin ignorée tant que le fuseau reste faux",
+            rebuilt(morning, now, losAngeles).usageSnapshot(now)[GAME])
+        // Nouvelle partie de 30 min sous le faux fuseau : seule elle compte.
+        val later = morning + listOf(resumed(GAME, now), paused(GAME, now + 30 * MIN), resumed(HOME, now + 30 * MIN))
+        val stillWrong = now + HOUR
+        assertEquals(30 * MIN, rebuilt(later, stillWrong, losAngeles).usageSnapshot(stillWrong)[GAME])
+
+        // Retour au bon fuseau : tout l'usage du jour est retrouvé.
+        assertEquals(70 * MIN, rebuilt(later, stillWrong, paris).usageSnapshot(stillWrong)[GAME])
+    }
+
+    @Test fun changingTheTimeInTheSameZoneChangesNothingToTheTimeCounted() {
+        // Même fuseau, même date : le début du jour ne bouge pas, la reconstruction
+        // retrouve le même usage, que le système laisse son historique tel quel ou le
+        // décale de la valeur du saut (voir ClockWatch).
+        val now = at8 + 2 * HOUR                       // 10:00
+        val reference = rebuilt(morning, now, paris).usageSnapshot(now)[GAME]
+        assertEquals(40 * MIN, reference)
+        for (jump in listOf(3 * HOUR, 13 * HOUR, -HOUR, -75 * MIN)) {   // 13:00, 23:00, 09:00, 08:45
+            val moved = now + jump
+            assertEquals("même jour", dayStart(now, paris), dayStart(moved, paris))
+            val shifted = morning.map { it.copy(ts = it.ts + jump) }
+            assertEquals("historique tel quel, saut de $jump ms", reference, rebuilt(morning, moved, paris).usageSnapshot(moved)[GAME])
+            assertEquals("historique décalé, saut de $jump ms", reference, rebuilt(shifted, moved, paris).usageSnapshot(moved)[GAME])
+        }
     }
 }

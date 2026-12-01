@@ -21,11 +21,14 @@ package fr.controleparental.child.enforce
  *      sinon installer un navigateur « kiosque » et le choisir comme accueil
  *      suffirait à tout contourner.
  *
- * Les Réglages ne sont PAS exemptés (décision de revue LOT 13a) : pendant une
- * pause, un horaire ou une limite, ils sont recouverts comme toute appli ; sinon
- * ils serviraient à changer l'heure ou à couper la supervision. Leur écran
- * d'accueil de secours (FallbackHome, avant le déverrouillage) n'est jamais
- * compté comme lanceur.
+ * Les Réglages ne sont PAS exemptés (décision de revue LOT 13a) : le moteur les
+ * traite comme toute appli. MAIS en mode Standard, Android MASQUE lui-même
+ * l'écran de pause au-dessus des Réglages (protection contre les superpositions,
+ * Android 10+) : pendant le coucher, un horaire ou une limite, l'enfant peut donc
+ * encore ouvrir les Réglages, changer l'heure ou retirer une autorisation. Seul le
+ * mode Renforcé l'empêche. Le temps passé ainsi n'est pas compté comme « écran de
+ * pause affiché » ([overlayMaskedBySystem]). Leur écran d'accueil de secours
+ * (FallbackHome) n'est jamais compté comme lanceur.
  *
  * Aucun navigateur, magasin d'applis ni messagerie n'y figure. Un paquet ne
  * devient « urgence » que par son NOM fixe ci-dessous ou parce qu'une appli
@@ -87,6 +90,13 @@ data class SystemExemptions(val emergency: Set<String>, val essential: Set<Strin
             val essential = setOfNotNull(thirdPartyHome(defaultHome, systemHomes)) - emergency
             return SystemExemptions(emergency, essential)
         }
+
+        /**
+         * Android masque l'écran de pause au-dessus de ce paquet (Réglages :
+         * protection contre les superpositions) : l'écran de pause n'y est pas
+         * réellement visible, son temps ne compte pas comme « affiché ».
+         */
+        fun overlayMaskedBySystem(pkg: String?): Boolean = pkg != null && pkg in SETTINGS
 
         /** Lanceurs système exemptés (FallbackHome des Réglages exclu). */
         fun systemHomes(systemHomes: Set<String>): Set<String> = systemHomes - SETTINGS - "android"

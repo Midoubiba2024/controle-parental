@@ -94,17 +94,21 @@ class SystemExemptionsTest {
         assertNull(SystemExemptions.homeForButton(KIOSK, emptySet()))
     }
 
+    // --- V2 : Android masque l'écran de pause au-dessus des Réglages ------------------
+
+    @Test fun pauseScreenOverSettingsIsMaskedByTheSystem() {
+        assertTrue(SystemExemptions.overlayMaskedBySystem("com.android.settings"))
+        assertFalse(SystemExemptions.overlayMaskedBySystem("com.exemple.jeu"))
+        assertFalse(SystemExemptions.overlayMaskedBySystem(null))
+    }
+
     // --- K2 : bouton d'urgence sans verrou ------------------------------------------
 
-    @Test fun eachTapBumpsTheGenerationAndCancelRestoresTheRule() {
+    @Test fun cancelRestoresTheRule() {
         val h = DismissHold()
-        val g0 = h.generation
         h.start(10_000)
-        assertTrue(h.generation > g0)
         assertTrue(h.active(12_000, 5_000))
-        val g1 = h.generation
         h.cancel()
-        assertTrue(h.generation > g1)
         assertFalse("composeur introuvable : la règle normale reprend", h.active(12_000, 5_000))
     }
 

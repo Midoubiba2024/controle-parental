@@ -29,9 +29,10 @@ import kotlinx.coroutines.withContext
  * Règle n° 3 : à l'appui sur « Appel d'urgence », le composeur s'ouvre et l'écran
  * de pause se retire DANS LE MÊME GESTE (pas au passage suivant de la boucle) ; il
  * ne revient pas tant que le composeur passe devant, et une décision calculée
- * avant l'appui est jetée (génération). Si le composeur ne peut pas s'ouvrir
- * (tablette sans téléphonie, constructeur), l'écran de pause RESTE et donne une
- * consigne honnête — il ne disparaît pas pour rien.
+ * avant l'appui est jetée (génération). Le composeur est TOUJOURS tenté (le
+ * libellé du bouton seul dépend de la téléphonie). S'il ne s'ouvre pas — exception,
+ * ou lancement bloqué sans exception (appli recouverte toujours devant 3 s après)
+ * —, l'écran de pause RESTE ou REVIENT avec une consigne honnête.
  */
 class PauseScreenController(
     private val context: Context,
@@ -53,16 +54,22 @@ class PauseScreenController(
     fun render(evaluation: EnforcementManager.Evaluation?): Boolean {
         val model = evaluation?.screen
         val shown = if (model != null) overlay.show(model, this) else { overlay.hide(); false }
+        // Appui sur « Appel d'urgence » / « Accueil » resté sans effet (lancement
+        // bloqué sans exception) : l'écran de pause est revenu, avec une consigne.
+        if (model != null && shown) evaluation?.failedDismiss?.let { kind ->
+            overlay.showNoticeFor(model.pkg, model.reason, dismissFailedText(kind))
+        }
         evaluation?.warning?.let { warn(it) }
         return shown
     }
 
     override fun onRequest(model: PauseScreenModel) {
+        overlay.clearNotice()          // nouvel essai : l'ancienne consigne disparaît
         scope.launch {
             val ok = runCatching { manager.sendRequest(policyClient, model) }.getOrDefault(false)
             // Succès : l'écran de pause affiche « Demande envoyée… » au passage suivant.
             if (!ok) withContext(Dispatchers.Main) {
-                overlay.showNotice(context.getString(R.string.extra_time_request_failed))
+                overlay.showNoticeFor(model.pkg, model.reason, context.getString(R.string.extra_time_request_failed))
             }
         }
     }
@@ -73,8 +80,8 @@ class PauseScreenController(
         toast(context.resources.getQuantityString(R.plurals.block_grace_started, minutes, minutes))
     }
 
-    override fun onHome() {
-        manager.onDismissRequested()
+    override fun onHome(model: PauseScreenModel) {
+        manager.onDismissRequested(model.pkg, DismissHold.Kind.HOME)
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // Toujours un lanceur SYSTÈME (un accueil tiers peut être lui-même bloqué).
         val systemHome = manager.homeForButton()?.let { Intent(home).setPackage(it) }
@@ -82,24 +89,30 @@ class PauseScreenController(
             hideNow()
         } else {
             manager.cancelDismiss()
-            overlay.showNotice(context.getString(R.string.block_home_failed))
+            overlay.showNoticeFor(model.pkg, model.reason, dismissFailedText(DismissHold.Kind.HOME))
         }
     }
 
-    override fun onEmergency() {
+    override fun onEmergency(model: PauseScreenModel) {
         // D'abord l'attente (la boucle ne recouvrira pas le composeur), puis le
-        // composeur, puis le retrait de l'écran de pause dans le même geste.
-        manager.onDismissRequested()
+        // composeur — TOUJOURS tenté, quel que soit le libellé du bouton —, puis le
+        // retrait de l'écran de pause dans le même geste.
+        manager.onDismissRequested(model.pkg, DismissHold.Kind.EMERGENCY)
         val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Config.EMERGENCY_NUMBER}"))
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (overlay.canCall && start(dial)) {
+        if (start(dial)) {
             hideNow()
         } else {
-            // Appareil sans téléphonie ou composeur introuvable : l'écran de pause
-            // reste, avec une consigne honnête (rien ne disparaît sans effet).
+            // Composeur introuvable : l'écran de pause reste, avec une consigne
+            // honnête (rien ne disparaît sans effet).
             manager.cancelDismiss()
-            overlay.showNotice(context.getString(R.string.block_emergency_unavailable, Config.EMERGENCY_NUMBER))
+            overlay.showNoticeFor(model.pkg, model.reason, dismissFailedText(DismissHold.Kind.EMERGENCY))
         }
+    }
+
+    private fun dismissFailedText(kind: DismissHold.Kind): String = when (kind) {
+        DismissHold.Kind.EMERGENCY -> context.getString(R.string.block_emergency_unavailable, Config.EMERGENCY_NUMBER)
+        DismissHold.Kind.HOME -> context.getString(R.string.block_home_failed)
     }
 
     /** true si l'activité a été lancée. */
@@ -118,7 +131,7 @@ class PauseScreenController(
     /** Retrait immédiat ; la comptabilité suit sur le fil de calcul (jamais le verrou ici). */
     private fun hideNow() {
         overlay.hide()
-        scope.launch { manager.onPauseScreenShown(false) }
+        scope.launch { manager.onPauseScreenShown(false, null) }
     }
 
     private fun toast(message: String) {

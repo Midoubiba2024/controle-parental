@@ -5,10 +5,11 @@ package fr.controleparental.child.enforce
  * prises par l'enfant (pur, testable, sérialisé en texte dans PolicyCache).
  *
  * [day] = jour local (AAAA-MM-JJ) des [uses] ; [until] = fin de la prolongation
- * en cours (epoch ms). La prolongation est rattachée à l'appli [pkg] et au motif
- * [reason] pour lesquels elle a été prise : elle ne lève que CETTE limite, sur
- * CETTE appli (null = ancien format, avant la mise à jour : vaut pour toutes,
- * le temps qu'elle se termine — 15 minutes au plus).
+ * en cours (epoch ms). La prolongation est rattachée à l'appli [pkg] pour
+ * laquelle elle a été prise : elle lève, le temps qu'elle dure, toutes les limites
+ * atteintes NON NULLES de CETTE appli, jamais celles d'une autre (null = ancien
+ * format : vaut pour toutes, le temps qu'elle se termine — 15 minutes au plus).
+ * [reason] est conservé (trace) mais n'est plus lu par le moteur (revue tour 3).
  */
 data class GraceState(
     val day: String,

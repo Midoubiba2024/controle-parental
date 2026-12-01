@@ -43,9 +43,13 @@ import java.util.Calendar
  *      repousse toutes les limites qui s'appliquent à cette appli. Ainsi une
  *      demande acceptée débloque toujours le motif qui bloquait réellement.
  *      Délai de grâce (V6) : à l'atteinte d'une limite, l'enfant peut prendre une
- *      courte prolongation, bornée par le réglage du parent. Elle ne lève que la
- *      limite pour laquelle elle a été prise, sur l'appli où elle a été prise,
- *      et jamais une limite à zéro (voir [GraceState]).
+ *      courte prolongation, bornée par le réglage du parent. Elle est rattachée à
+ *      l'APPLI où elle a été prise (voir [GraceState.input]), pas au motif : sur
+ *      cette appli, jusqu'à sa fin, elle lève toutes les limites atteintes (appli,
+ *      catégorie, jour) — jamais une limite à zéro (« pas du tout ») ; sur une
+ *      autre appli, elle ne lève rien. Elle n'est proposée que si TOUTES les
+ *      limites atteintes à cet instant sont non nulles (sinon, consommée, elle ne
+ *      lèverait rien).
  */
 object PolicyEngine {
 
@@ -235,21 +239,22 @@ object PolicyEngine {
         // 7) Validation d'installation (B2) : nouvelle app non validée.
         if (newAppPending) return Decision(true, BlockReason.NEW_APP_PENDING)
         // 8) Limites de temps.
-        var inGrace = false
-        for (q in quotas) {
-            if (!q.reached) continue
-            // La prolongation ne lève que la limite pour laquelle elle a été prise
-            // (l'appli est filtrée par GraceState.input), jamais une limite à 0.
-            if (grace.active && q.limitMinutes > 0 && (grace.reason == null || grace.reason == q.reason)) {
-                inGrace = true
-                continue
-            }
+        val reached = quotas.filter { it.reached }
+        // Prolongation en cours sur CETTE appli (filtrée par GraceState.input) : elle
+        // lève toutes les limites atteintes, quel que soit le motif pour lequel elle
+        // a été prise (grace.reason n'est pas lu) — jamais une limite à 0.
+        val blocking = if (grace.active) reached.filter { it.limitMinutes <= 0 } else reached
+        val first = blocking.firstOrNull()
+        if (first != null) {
             return Decision(
-                true, q.reason,
-                limitMinutes = q.limitMinutes,
-                graceMinutes = if (q.limitMinutes > 0) graceOffered(policy, grace) else null,
+                true, first.reason,
+                limitMinutes = first.limitMinutes,
+                // Proposée seulement si TOUTES les limites atteintes sont non nulles :
+                // sinon la prolongation, consommée, ne lèverait rien.
+                graceMinutes = if (reached.all { it.limitMinutes > 0 }) graceOffered(policy, grace) else null,
             )
         }
+        val inGrace = reached.isNotEmpty()
         val nearest = if (inGrace) null else quotas.minByOrNull { it.remainingMs }
         return Decision(
             false, BlockReason.ALLOWED,

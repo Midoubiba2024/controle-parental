@@ -27,13 +27,15 @@ object ApprovedApps {
     }
 
     /**
-     * Base à passer au moteur pour [pkg], ou null si la validation ne le concerne
-     * pas : seules les applis À ICÔNE installées par l'utilisateur peuvent être
-     * « nouvelles ». Les composants sans icône (non listés dans la base de départ)
-     * et les applis du système ne sont jamais mis en attente.
+     * Base à passer au moteur pour un paquet, ou null si la validation ne le
+     * concerne pas : seules les applis installées par l'utilisateur, À ICÔNE
+     * ([launchable]) ou ESSENTIELLES ([essential] : écran d'accueil tiers choisi
+     * comme accueil, qui peut n'avoir aucune icône de lancement), peuvent être
+     * « nouvelles ». Les autres composants sans icône (non listés dans la base de
+     * départ) et les applis du système ([system]) ne sont jamais mis en attente.
      */
-    fun baselineFor(approved: Set<String>?, launchable: Boolean, system: Boolean): Set<String>? =
-        approved.takeIf { launchable && !system }
+    fun baselineFor(approved: Set<String>?, launchable: Boolean, system: Boolean, essential: Boolean = false): Set<String>? =
+        approved.takeIf { (launchable || essential) && !system }
 }
 
 /**

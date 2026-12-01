@@ -5,6 +5,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.media.AudioManager
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.telephony.TelephonyManager
@@ -14,7 +15,6 @@ import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.service.Unenrollment
 import java.time.Instant
 import java.time.ZoneId
-import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
 /**
@@ -44,12 +44,18 @@ import org.json.JSONObject
  */
 class EnforcementManager(private val context: Context) {
 
-    /** Résultat d'un passage : la décision, l'écran de pause à afficher, l'avertissement dû. */
+    /**
+     * Résultat d'un passage : la décision, l'écran de pause à afficher,
+     * l'avertissement dû, et [failedDismiss] quand un appui sur « Appel d'urgence »
+     * ou « Accueil » n'a visiblement rien ouvert (l'écran de pause revient avec une
+     * consigne).
+     */
     data class Evaluation(
         val pkg: String,
         val decision: Decision,
         val screen: PauseScreenModel?,
         val warning: UpcomingWarning?,
+        val failedDismiss: DismissHold.Kind? = null,
     )
 
     private val cache = PolicyCache(context)
@@ -71,7 +77,7 @@ class EnforcementManager(private val context: Context) {
 
     // --- Sans verrou (boutons de l'écran de pause) ----------------------------
     private val dismissHold = DismissHold()
-    private val uiGen = AtomicLong(0L)
+    private val uiGen = UiGeneration()
     private val inFlight = InFlightRequests()
     private val graceLock = Any()
 
@@ -82,6 +88,7 @@ class EnforcementManager(private val context: Context) {
     private var lastQueryEnd = 0L
     private var dayStart = 0L
     private var lastHeartbeatPersist = 0L
+    private var lastSignOfLifePersist = 0L
     private val blocked = BlockedIntervals.parse(cache.blockedIntervals)
     private var ledger = RequestLedger.parse(cache.requestLedger)
     private val warned = HashMap<String, UpcomingWarning>()
@@ -135,7 +142,10 @@ class EnforcementManager(private val context: Context) {
      * n'affiche rien si elle a changé pendant l'évaluation (appui sur « Appel
      * d'urgence », « Accueil » ou « Encore X minutes »).
      */
-    fun generation(): Long = uiGen.get()
+    fun generation(): Long = uiGen.snapshot()
+
+    /** La décision évaluée sous la génération [snapshot] est-elle périmée ? */
+    fun isStale(snapshot: Long): Boolean = uiGen.isStale(snapshot)
 
     /** Décision pour l'app actuellement au premier plan (null = rien à recouvrir). */
     fun evaluateForeground(now: Long = System.currentTimeMillis()): Evaluation? = synchronized(lock) {
@@ -147,12 +157,20 @@ class EnforcementManager(private val context: Context) {
         }
         pump(now)
         tracker.setScreenOn(true, now)
+        persistSignOfLife(now)
         if (keyguard.isKeyguardLocked) return null     // écran verrouillé (appel d'urgence du verrou)
         if (callInProgress()) return null              // ne jamais gêner un appel
         val pkg = tracker.foregroundPackage(now) ?: return null
         if (pkg == context.packageName) return null    // notre propre app
-        // Appui sur « Appel d'urgence » / « Accueil » : on laisse le composeur passer devant.
-        if (dismissHold.active(now, tracker.foregroundSince)) return null
+        // Appui sur « Appel d'urgence » / « Accueil » : on laisse le composeur passer
+        // devant. Si, 3 s après, l'appli recouverte est toujours là (lancement bloqué
+        // sans exception), l'attente s'arrête et l'écran de pause revient avec une
+        // consigne : rien ne disparaît sans effet.
+        var failedDismiss: DismissHold.Kind? = null
+        if (dismissHold.active(now, tracker.foregroundSince)) {
+            failedDismiss = dismissHold.silentFailure(now, pkg, tracker.foregroundSince) ?: return null
+            dismissHold.cancel()
+        }
 
         // Bonus de la veille encore en cache (hors ligne à minuit) : ignorés.
         val rules = this.rules.forDay(dayStart)
@@ -175,23 +193,26 @@ class EnforcementManager(private val context: Context) {
             usageCatMs = category?.let { totals.byCategory[it] } ?: 0L,
             usageTotalMs = totals.totalMs,
             emergencyAllow = exemptions.emergency,
-            approvedPackages = approvedBaselineFor(pkg),
+            approvedPackages = approvedBaselineFor(pkg, pkg in exemptions.essential),
             essentialSystem = exemptions.essential,
             grace = GraceState.parse(cache.graceState).input(now, today, pkg),
         )
 
         warned.entries.removeAll { (key, w) -> key == w.key(pkg) && w.rearmed(pkg, decision) }
         val warning = UpcomingWarning.due(pkg, decision, warned.keys)?.also { warned[it.key(pkg)] = it }
-        Evaluation(pkg, decision, PauseScreenModel.of(pkg, labelOf(pkg), decision, ledger, now), warning)
+        Evaluation(pkg, decision, PauseScreenModel.of(pkg, labelOf(pkg), decision, ledger, now), warning, failedDismiss)
     }
 
     /**
-     * L'écran de pause vient d'être affiché / retiré. Appelé par la BOUCLE (fil de
-     * calcul), jamais par le fil principal. Le temps passé devant l'écran de pause
-     * ne compte pas dans les limites ; un « signe de vie » est enregistré toutes
-     * les 30 s pour qu'une mort du processus ne retire pas des heures d'usage.
+     * L'écran de pause vient d'être affiché / retiré au-dessus de [foregroundPkg].
+     * Appelé par la BOUCLE (fil de calcul), jamais par le fil principal. Le temps
+     * passé devant l'écran de pause ne compte pas dans les limites ; un « signe de
+     * vie » est enregistré toutes les 30 s pour qu'une mort du processus ne retire
+     * pas des heures d'usage. Au-dessus des Réglages, Android MASQUE l'écran de
+     * pause : il n'est alors pas compté comme affiché (le temps compte).
      */
-    fun onPauseScreenShown(shown: Boolean, now: Long = System.currentTimeMillis()) {
+    fun onPauseScreenShown(displayed: Boolean, foregroundPkg: String?, now: Long = System.currentTimeMillis()) {
+        val shown = displayed && !SystemExemptions.overlayMaskedBySystem(foregroundPkg)
         synchronized(lock) {
             if (shown == pauseScreenShown) {
                 if (shown && now - lastHeartbeatPersist >= HEARTBEAT_MS) {
@@ -212,16 +233,19 @@ class EnforcementManager(private val context: Context) {
         if (store.isEnrolled) cache.blockedIntervals = blocked.serialize()
     }
 
-    /** Appui sur « Appel d'urgence » ou « Retour à l'accueil » : retrait immédiat, sans verrou. */
-    fun onDismissRequested(now: Long = System.currentTimeMillis()) {
-        dismissHold.start(now)
-        uiGen.incrementAndGet()
+    /**
+     * Appui sur « Appel d'urgence » ou « Retour à l'accueil » au-dessus de
+     * [coveredPkg] : retrait immédiat, sans verrou.
+     */
+    fun onDismissRequested(coveredPkg: String?, kind: DismissHold.Kind, now: Long = System.currentTimeMillis()) {
+        dismissHold.start(now, coveredPkg, kind)
+        uiGen.bump()
     }
 
     /** Le composeur ou l'accueil n'a pas pu s'ouvrir : la règle normale reprend aussitôt. */
     fun cancelDismiss() {
         dismissHold.cancel()
-        uiGen.incrementAndGet()
+        uiGen.bump()
     }
 
     /** Lanceur SYSTÈME pour le bouton « Retour à l'accueil » (null = laisser Android choisir). */
@@ -245,7 +269,7 @@ class EnforcementManager(private val context: Context) {
         if (input.active) return null                     // déjà en cours (double appui)
         if (PolicyEngine.graceOffered(rules.policy, input) == null) return null
         cache.graceState = state.use(now, today, minutes, model.pkg, model.reason).serialize()
-        uiGen.incrementAndGet()
+        uiGen.bump()
         minutes
     }
 
@@ -385,7 +409,9 @@ class EnforcementManager(private val context: Context) {
         val events = ArrayList<ForegroundTracker.Event>()
         events += read(from, now)
         events += blocked.toEvents(now)
-        ForegroundTracker.syntheticStartup(now - elapsed, from)?.let { events += it }
+        // Redémarrage du téléphone (synthétique : avant Android 10 le système ne le
+        // signale pas), clos au dernier signe de vie connu de l'ANCIEN démarrage.
+        events += ForegroundTracker.syntheticStartupEvents(now - elapsed, from, cache.lastSignOfLife.takeIf { it > 0L })
         tracker.reset(countFrom)
         tracker.apply(events, from)
         // Écran de pause affiché en ce moment : la période reste ouverte.
@@ -445,15 +471,31 @@ class EnforcementManager(private val context: Context) {
         categories[pkg] = meta?.second
     }
 
-    /** Base de validation pour [pkg] (null = la validation ne le concerne pas). */
-    private fun approvedBaselineFor(pkg: String): Set<String>? {
+    /**
+     * Android 8 à 9 : aucun événement d'arrêt ou de redémarrage. Un « signe de
+     * vie » (heure murale) est enregistré au plus toutes les 30 s, écran allumé :
+     * après un redémarrage, la session ouverte est close à ce signe de vie (pas au
+     * dernier événement, qui peut dater de bien avant l'extinction).
+     */
+    private fun persistSignOfLife(now: Long) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return
+        if (now - lastSignOfLifePersist < HEARTBEAT_MS) return
+        lastSignOfLifePersist = now
+        if (store.isEnrolled) cache.lastSignOfLife = now
+    }
+
+    /**
+     * Base de validation pour [pkg] (null = la validation ne le concerne pas). Un
+     * accueil tiers ([essential]) est candidat même sans icône de lancement.
+     */
+    private fun approvedBaselineFor(pkg: String, essential: Boolean): Set<String>? {
         if (!approvedLoaded) {
             approvedSnapshot = if (cache.hasBaseline) cache.approvedPackages else null
             approvedLoaded = true
         }
         val approved = approvedSnapshot ?: return null   // (le moteur vérifie lui-même block_new_apps)
         val candidate = newAppCandidates.getOrPut(pkg) {
-            ApprovedApps.baselineFor(emptySet(), systemPackages.isLaunchable(pkg), systemPackages.isSystemApp(pkg)) != null
+            ApprovedApps.baselineFor(emptySet(), systemPackages.isLaunchable(pkg), systemPackages.isSystemApp(pkg), essential) != null
         }
         return if (candidate) approved else null
     }

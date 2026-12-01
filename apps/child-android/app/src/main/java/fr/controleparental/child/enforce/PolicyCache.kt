@@ -65,6 +65,14 @@ class PolicyCache(context: Context) {
         get() = prefs.getString(KEY_BLOCKED, null)
         set(v) { prefs.edit().putString(KEY_BLOCKED, v).apply() }
 
+    /**
+     * Android 8 à 9 : dernier « signe de vie » (heure murale, toutes les 30 s écran
+     * allumé), pour clore au bon moment la session ouverte avant un redémarrage.
+     */
+    var lastSignOfLife: Long
+        get() = prefs.getLong(KEY_SIGN_OF_LIFE, 0L)
+        set(v) { prefs.edit().putLong(KEY_SIGN_OF_LIFE, v).apply() }
+
     /** Désenrôlement (LOT 12b) : rien de l'ancien enfant ne doit subsister. */
     fun clear() { prefs.edit().clear().commit() }
 
@@ -75,5 +83,6 @@ class PolicyCache(context: Context) {
         const val KEY_GRACE = "grace_state"
         const val KEY_REQUESTS = "request_ledger"
         const val KEY_BLOCKED = "blocked_intervals"
+        const val KEY_SIGN_OF_LIFE = "last_sign_of_life"
     }
 }
