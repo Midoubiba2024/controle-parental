@@ -156,10 +156,16 @@ function ChildCard({ child, devices, needsAttestation, onChanged }: {
 
       {!ended && <hr className="divider" />}
 
-      {/* Attestation du parent exigée avant tout appairage (0048). */}
-      {!ended && needsAttestation && <AttestBox child={child} onDone={onChanged} />}
+      {/* Sans date de naissance (enfant créé avant le LOT 15) : ni attestation ni
+          appairage possibles côté serveur (birth_date_required) — on la demande d'abord. */}
+      {!ended && !child.birth_date && (
+        <p className="note" style={{ margin: 0 }} data-testid="birth-needed">{t("views.family.birthNeeded", { name: child.display_name })}</p>
+      )}
 
-      {!ended && !needsAttestation && (
+      {/* Attestation du parent exigée avant tout appairage (0048). */}
+      {!ended && !!child.birth_date && needsAttestation && <AttestBox child={child} onDone={onChanged} />}
+
+      {!ended && !!child.birth_date && !needsAttestation && (
         <div className="row between">
           <div style={{ minWidth: 0, flex: "1 1 220px" }}>
             <p style={{ margin: 0, fontWeight: 700, fontSize: 14.5 }}>{t("views.family.pairing.title")}</p>

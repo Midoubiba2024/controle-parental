@@ -1435,6 +1435,8 @@ const fr = {
         ended: "Supervision terminée le {date} (18 ans). Plus rien n’est recueilli. Ce profil et ses données seront effacés le {purge}.",
         endedBadge: "Supervision terminée",
       },
+      // Enfant sans date de naissance (créé avant le LOT 15). {name} = prénom.
+      birthNeeded: "Renseignez d’abord la date de naissance de {name} avec « Modifier le profil » : elle est nécessaire pour relier un appareil et pour arrêter la supervision à 18 ans.",
       attest: {
         needed: "Avant d’appairer un appareil pour {name}, merci de confirmer :",
         authority: "J’exerce l’autorité parentale sur cet enfant.",

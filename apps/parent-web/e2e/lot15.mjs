@@ -196,6 +196,12 @@ async function mockNetwork(context, st) {
       const table = path.slice("/rest/v1/".length);
       if (req.method() !== "GET" && req.method() !== "HEAD") {
         st.calls.push({ kind: "table", name: `${req.method()} ${table}`, body, url: url.search });
+        // Modification d'une ligne désignée par son identifiant : appliquée, pour que
+        // la page relue montre l'état réel (ex. date de naissance renseignée).
+        const id = url.searchParams.get("id")?.replace(/^eq\./, "");
+        if (req.method() === "PATCH" && id && body && typeof body === "object") {
+          st.tables[table] = (st.tables[table] ?? []).map((r) => (r.id === id ? { ...r, ...body } : r));
+        }
         return json([], req.method() === "POST" ? 201 : 200);
       }
       const rows = filterRows(st.tables[table] ?? [], url.searchParams);
@@ -232,7 +238,15 @@ const DEFAULT_RPC = {
     { id: "a5", action: "action.inconnue_du_futur", actor_id: USER.id, actor_role: "owner", actor_name: "Maman", subject_child_id: null, child_name: null, target_table: null, target_id: null, target_name: null, detail: {}, created_at: new Date(Date.now() - 1.8e6).toISOString() },
   ]),
   child_create: (b) => ({ id: "child-new", family_id: b.p_family_id, display_name: b.p_display_name, birth_date: b.p_birth_date }),
-  child_attest: () => ({ attested: true }),
+  // Comme le serveur : l'attestation inscrit deux lignes au registre des consentements.
+  child_attest: (b, s) => {
+    const now = new Date().toISOString();
+    s.tables.consents = [...(s.tables.consents ?? []),
+      ...["parental_authority", "child_informed"].map((purpose, i) => ({
+        id: `att-${b.p_child_id}-${i}`, family_id: FAM, child_id: b.p_child_id, purpose, basis: "parental_authority",
+        granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: now }))];
+    return { attested: true };
+  },
   child_notice_dismiss: () => ({ dismissed: true }),
   audit_view: () => ({ logged: true }),
   maintenance_status: () => ({ last_retention_at: new Date(Date.now() - 5 * 3600e3).toISOString() }),
@@ -582,8 +596,20 @@ try {
     expect(!(await journal.getByText("inconnue_du_futur").count()), "aucun code brut affiché");
 
     // Attestation d'un enfant ancien.
+    // Enfant créé avant le lot, sans date de naissance : elle est demandée d'abord
+    // (le serveur refuse attestation et appairage sans elle).
+    const hugoCard = page.locator("article.child-card").filter({ hasText: "Hugo" });
+    expect(await hugoCard.getByTestId("birth-needed").isVisible() && !(await page.getByTestId("attest-box").count()),
+      "sans date de naissance : elle est demandée avant l'attestation");
+    await page.getByRole("button", { name: "Modifier le profil de Hugo" }).click();
+    await page.getByTestId("child-edit").getByLabel("Date de naissance").fill("2017-05-02");
+    await page.getByTestId("child-edit").getByRole("button", { name: "Enregistrer" }).click();
+    await settle(page);
     const attest = page.getByTestId("attest-box");
+    await attest.waitFor();
     expect(await attest.isVisible(), "attestation demandée pour l'enfant créé avant le lot");
+    expect(await hugoCard.getByText("Générer un code d’appairage").count() === 0,
+      "sans attestation : aucun bouton d'appairage pour cet enfant (le serveur refuserait de toute façon)");
     const confirm = attest.getByRole("button", { name: "Confirmer" });
     expect(await confirm.isDisabled(), "attestation : les deux cases sont exigées");
     await attest.getByLabel("J’exerce l’autorité parentale sur cet enfant.").check();
@@ -592,7 +618,7 @@ try {
     await settle(page);
     const at = calls(st, "child_attest")[0]?.body;
     expect(at?.p_child_id === "child-old" && at?.p_attestation?.version === "2026-12-01" && /^[0-9a-f]{64}$/.test(at?.p_attestation?.text_hash ?? ""), "attestation versionnée et empreinte des textes envoyées");
-    expect(!(await page.getByText("Générer un code d’appairage").count() === 0), "appairage proposé pour les enfants attestés");
+    expect(await hugoCard.getByText("Générer un code d’appairage").count() === 1, "après l'attestation : appairage proposé pour cet enfant");
 
     // Modification du profil.
     await page.getByRole("button", { name: "Modifier le profil de Léa" }).click();
@@ -604,7 +630,7 @@ try {
     await edit.getByLabel("Date de naissance").fill("2015-03-14");
     await edit.getByRole("button", { name: "Enregistrer" }).click();
     await settle(page);
-    const patch = st.calls.find((c) => c.name === "PATCH children");
+    const patch = st.calls.find((c) => c.name === "PATCH children" && c.body?.display_name === "Léa-Marie");
     expect(patch?.body?.display_name === "Léa-Marie" && patch?.body?.birth_date === "2015-03-14" && !("age_profile" in (patch?.body ?? {})),
       "rectification envoyée sans tranche d'âge (calculée par le serveur)");
 
