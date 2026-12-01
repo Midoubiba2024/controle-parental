@@ -8,6 +8,8 @@
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
 #      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql), puis
 #      LOT 13b : filter_status (04) et garde des demandes d'accès (05), puis
+#      LOT 13a : demandes de l'enfant et bonus (06), garde des demandes en
+#      attente (07), puis
 #      LOT 15 (15_compte_conformite_test.sql, 15b_…) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
@@ -156,7 +158,15 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
 "${PSQL[@]}" -d postgres -f "$HERE/05_browse_guard_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes d'accès (LOT 13b)"; exit 1; }
 
-# --- 4c quater) LOT 15 : compte, second parent, âge, consentements, journal, purge
+# --- 4c quater) LOT 13a : demandes de validation et bonus (l'appareil ne s'accorde rien) --
+"${PSQL[@]}" -d postgres -f "$HERE/06_requests_validation_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests des demandes (LOT 13a)"; exit 1; }
+
+# --- 4c quinquies) LOT 13a K16 : une demande en attente ne peut pas être réécrite --
+"${PSQL[@]}" -d postgres -f "$HERE/07_requests_guard_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes (LOT 13a, K16)"; exit 1; }
+
+# --- 4c sexies) LOT 15 : compte, second parent, âge, consentements, journal, purge
 "${PSQL[@]}" -d postgres -f "$HERE/15_compte_conformite_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du LOT 15"; exit 1; }
 # Tests issus de la revue de couverture (mutations) : à la suite, mêmes aides.
