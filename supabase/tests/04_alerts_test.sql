@@ -129,8 +129,15 @@ reset role;
 -- =============================================================================
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos1 \gset
-select t.ok((select count(*) = 0 from public.parent_alerts), 'B1 l''appareil enfant ne lit pas le centre d''alertes');
+select t.ok((select count(*) = 1 and bool_and(child_id = :'lea' and type = 'sos') from public.parent_alerts),
+            'B1 transparence : l''appareil de Léa lit SON alerte SOS, et rien d''autre');
 select public.sos_delivery_state(:'sos1') as st1 \gset
+reset role;
+select t.act(:'ATM', true); set role authenticated;
+select t.ok((select count(*) = 0 from public.parent_alerts), 'B1 l''appareil de Tom ne lit pas les alertes de sa sœur');
+reset role;
+select t.act(:'AZ', true); set role authenticated;
+select t.ok((select count(*) = 0 from public.parent_alerts), 'B1 l''appareil d''une autre famille ne lit rien');
 reset role;
 select t.ok((select count(*) = 1 from public.parent_alerts where family_id = :'fd' and type = 'sos' and severity = 'critical'
               and source_id = :'sos1' and child_id = :'lea'), 'B1 SOS → une alerte critique pour la famille DURAND');
@@ -261,15 +268,19 @@ update app.push_outbox set requested_at = now() - interval '2 minutes' where id 
 select app.push_collect(:'al2', null) \g /dev/null
 select t.ok((select status = 'pending' and last_error = 'no_response' and attempts = 3 from app.push_outbox where id = :'o3'),
             'C4 aucune réponse pg_net après 45 s → reprise (jamais perdu en silence)');
--- C5 : abandon après max_attempts → état « échec » visible.
+-- C5 : un SOS n'est jamais abandonné avant sa péremption (panne prolongée de la fonction).
 update app.push_outbox set attempts = max_attempts - 1, next_attempt_at = now() - interval '1 second' where id = :'o3';
 select app.push_dispatch(:'al2', null, 10) \g /dev/null
 select t.respond(:'o3', 200, '{"outcome":"retry","push_status":503}');
 select app.push_collect(:'al2', null) \g /dev/null
-select t.ok((select status = 'failed' from app.push_outbox where id = :'o3')
+select t.ok((select status = 'pending' and attempts >= max_attempts from app.push_outbox where id = :'o3'),
+            'C5 SOS : toujours repris au-delà du nombre d''essais d''une alerte ordinaire');
+update app.push_outbox set expires_at = now() - interval '1 second' where id = :'o3';
+select app.push_tick() \g /dev/null
+select t.ok((select status = 'expired' from app.push_outbox where id = :'o3')
             and (select push_state = 'failed' and push_sent = 0 from public.parent_alerts where id = :'al2')
             and (select notified_at is null from public.sos_events where id = :'sos2'),
-            'C5 abandon après le nombre maximal d''essais : alerte « échec », SOS jamais marqué notifié');
+            'C5 … abandonné seulement à péremption : alerte « échec », SOS jamais marqué notifié');
 select t.act(:'AL', true); set role authenticated;
 select t.ok((public.sos_delivery_state(:'sos2') -> 'notified_at') = 'null'::jsonb, 'C5 l''enfant lit toujours « non notifié »');
 reset role;
@@ -312,6 +323,11 @@ select t.ok(exists (select 1 from public.sos_events where id = :'sos5')
             and exists (select 1 from public.parent_alerts where source_id = :'sos5')
             and exists (select 1 from app.alert_errors where source = 'alert_fanout'),
             'C9 panne de la file : le SOS et son alerte existent quand même, l''erreur est consignée');
+update public.parent_alerts set created_at = now() - interval '30 seconds' where source_id = :'sos5' and type = 'sos';
+select app.push_tick() \g /dev/null
+select t.ok((select count(*) = 2 from app.push_outbox o join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos5')
+            and (select push_state in ('pending', 'sent') from public.parent_alerts where source_id = :'sos5' and type = 'sos'),
+            'C9 … et la tâche planifiée réinscrit l''alerte en file une fois la panne passée');
 -- C10 : notification d'essai.
 select t.act(:'PA', false); set role authenticated;
 select (public.push_send_test(:'s1')) ->> 'id' as tst \gset
@@ -374,9 +390,9 @@ select t.act(:'AL', true); set role authenticated;
 insert into public.geofence_events (family_id, child_id, device_id, geofence_id, geofence_name, transition, occurred_at)
   values (:'fd', :'lea', :'dl', :'g1', 'École', 'exit', now() - interval '3 hours');
 reset role;
-select t.ok((select push_state = 'skipped' and push_skip_reason = 'stale' and occurred_at < now() - interval '2 hours'
+select t.ok((select push_state <> 'skipped' and occurred_at < now() - interval '2 hours'
                from public.parent_alerts where family_id = :'fd' and type = 'zone_exit'),
-            'D1 sortie remontée 3 h après (téléphone hors ligne) → alerte à la vraie heure, SANS notification');
+            'D1 sortie remontée 3 h après → alerte à la vraie heure, notifiée (l''heure du téléphone ne décide pas)');
 
 -- D2 : demandes ; préférences ; limitation.
 select t.act(:'PA2', false); set role authenticated;
@@ -443,6 +459,8 @@ select t.ok((select count(*) = 1 from public.parent_alerts where family_id = :'f
             'D4 filtre Internet coupé (VPN actif → inactif) → alerte');
 
 -- D5 : bien-être — catégorie et gravité seulement, préado / ado seulement.
+insert into public.safety_settings (family_id, child_id, analysis_enabled) values (:'fd', :'lea', true), (:'fd', :'tom', true)
+  on conflict (child_id) do update set analysis_enabled = true;
 insert into public.safety_signals (family_id, child_id, device_id, category, severity, source_app)
   select :'fd', :'lea', :'dl', (enum_range(null::app.safety_category))[1], 'high', 'com.exemple.chat';
 insert into public.safety_signals (family_id, child_id, device_id, category, severity)
@@ -511,6 +529,235 @@ select app.push_configure('https://projet-exemple.supabase.co/functions/v1/push-
 
 select t.ok((select count(*) = 1 and bool_and(source = 'alert_fanout') from app.alert_errors),
             'D9 bis aucun déclencheur n''a consigné d''erreur (hors panne provoquée en C9)');
+
+-- =============================================================================
+-- E — Corrections de la revue adversariale (sécurité, honnêteté, robustesse)
+-- =============================================================================
+\set PX 'bbbbbbbb-0000-0000-0000-000000000009'
+\set EP4 'https://fcm.googleapis.com/fcm/send/durand-parent-4'
+
+-- E1 : droits EXPLICITES (indépendants des privilèges par défaut du schéma public).
+select t.ok(has_table_privilege('authenticated', 'public.parent_alerts', 'SELECT')
+            and not has_table_privilege('authenticated', 'public.parent_alerts', 'INSERT')
+            and not has_table_privilege('authenticated', 'public.parent_alerts', 'UPDATE')
+            and not has_table_privilege('authenticated', 'public.parent_alerts', 'DELETE')
+            and not has_table_privilege('anon', 'public.parent_alerts', 'SELECT')
+            and not has_table_privilege('authenticated', 'public.parent_alert_reads', 'INSERT')
+            and not has_table_privilege('anon', 'public.alert_preferences', 'SELECT')
+            and not has_table_privilege('authenticated', 'app.push_outbox', 'SELECT')
+            and not has_table_privilege('authenticated', 'app.push_subscriptions', 'SELECT')
+            and not has_table_privilege('authenticated', 'app.push_config', 'SELECT'),
+            'E1 droits explicites : lecture seule des alertes, rien sur les tables privées');
+select t.ok(not exists (
+  select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'app'
+     and (p.proname like 'alert%' or p.proname like 'push%'
+          or p.proname in ('is_adult_account', 'run_alert_retention', 'sos_guard_delivery', 'alerts_scan_silent_devices', 'alerts_export_child'))
+     and (has_function_privilege('authenticated', p.oid, 'EXECUTE') or has_function_privilege('anon', p.oid, 'EXECUTE'))),
+  'E1 aucune fonction app.* du lot n''est exécutable par un client');
+
+-- E2 : un abonnement ne se « vole » pas par son adresse.
+insert into auth.users (id, email, is_anonymous) values (:'PX', 'sansfamille@exemple.fr', false);
+select t.act(:'PX', false); set role authenticated;
+select t.ok((public.push_subscribe(:'EP1', :'K1', :'K2', 'x') ->> 'error') = 'forbidden', 'E2 un compte sans famille ne peut pas s''abonner');
+reset role;
+select t.act(:'PB', false); set role authenticated;
+select t.ok((public.push_subscribe(:'EP1', :'K1', :'K2', 'Pirate') ->> 'error') = 'endpoint_in_use',
+            'E2 un parent d''une autre famille ne prend pas l''abonnement d''un navigateur, même avec les mêmes clés');
+reset role;
+select t.ok((select user_id = :'PA' and label = 'Ordinateur · Chrome' from app.push_subscriptions where id = :'s1'),
+            'E2 l''abonnement reste au parent DURAND, libellé intact');
+select t.act(:'PA2', false); set role authenticated;
+select t.ok((public.push_subscribe(:'EP1', 'B' || repeat('x', 86), :'K2', 'Mac') ->> 'error') = 'endpoint_in_use',
+            'E2 un co-parent sans les mêmes clés ne prend pas l''abonnement');
+select t.ok((public.push_subscribe(:'EP1', :'K1', :'K2', 'Mac partagé') ->> 'id') = :'s1',
+            'E2 navigateur partagé : un co-parent avec les mêmes clés le reprend');
+reset role;
+select t.ok((select user_id = :'PA2' and label = 'Mac partagé' and last_success_at is null from app.push_subscriptions where id = :'s1'),
+            'E2 reprise : historique remis à zéro');
+select t.act(:'PA', false); set role authenticated;
+select t.ok((public.push_subscribe(:'EP1', :'K1', :'K2', 'Ordinateur · Chrome') ->> 'id') = :'s1', 'E2 … et le parent le reprend à son tour');
+
+-- E3 : le rafraîchissement au démarrage ne recrée jamais un abonnement retiré.
+select (public.push_subscribe(:'EP4', :'K1', :'K2', 'Tablette')) ->> 'id' as s4 \gset
+select t.ok(public.push_unsubscribe(:'s4'::uuid), 'E3 appareil retiré depuis un autre appareil');
+select t.ok((public.push_subscribe(:'EP4', :'K1', :'K2', 'Tablette', true) ->> 'error') = 'not_found'
+            and not exists (select 1 from public.push_subscriptions_list() where id = :'s4'::uuid),
+            'E3 son rafraîchissement automatique ne le réabonne pas');
+select t.ok((public.push_subscribe(:'EP1', :'K1', :'K2', null, true) ->> 'id') = :'s1', 'E3 rafraîchissement d''un abonnement existant : accepté');
+reset role;
+
+-- E4 : destinataire revérifié à l'envoi (co-parent retiré de la famille entre-temps).
+update app.push_config set push_enabled = false;
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos7 \gset
+reset role;
+select t.act(:'PA', false); set role authenticated;
+delete from public.memberships where family_id = :'fd' and user_id = :'PA2';
+reset role;
+update app.push_config set push_enabled = true;
+select app.push_tick() \g /dev/null
+select t.ok((select status = 'failed' and last_error = 'recipient_changed' from app.push_outbox o
+               join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos7' and o.user_id = :'PA2'),
+            'E4 co-parent retiré avant l''envoi → rien ne lui est envoyé');
+select t.ok((select status = 'sending' from app.push_outbox o
+               join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos7' and o.user_id = :'PA'),
+            'E4 … le parent restant reçoit l''envoi');
+insert into public.memberships (family_id, user_id, role) values (:'fd', :'PA2', 'parent');
+
+-- E5 : une écriture d'un PARENT sur l'état du filtre ne fabrique pas d'alerte.
+select count(*) as prot_before from public.parent_alerts where family_id = :'fd' and type = 'protection_off' \gset
+select t.act(:'PA', false); set role authenticated;
+update public.filter_status set vpn_active = true where device_id = :'dl';
+update public.filter_status set vpn_active = false where device_id = :'dl';
+reset role;
+select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'protection_off') = :prot_before,
+            'E5 un parent qui coupe l''état du filtre ne crée pas d''alerte « protection coupée »');
+
+-- E6 : « vu » = heure serveur et compte qui agit, jamais des valeurs du client.
+select t.act(:'PA', false); set role authenticated;
+update public.sos_events set status = 'acked', acked_by = :'PB', acked_at = '2000-01-01' where id = :'sos7';
+reset role;
+select t.ok((select seen_by = :'PA' and seen_at > now() - interval '1 minute' from public.sos_events where id = :'sos7'),
+            'E6 « Aide en route » : seen_by = le parent qui agit, seen_at = heure serveur');
+
+-- E7 : la fin d'un SOS prévient les parents et remplace la notification du SOS.
+select t.act(:'AL', true); set role authenticated;
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos7';
+reset role;
+select t.ok((select count(*) = 1 and bool_and(severity = 'info') from public.parent_alerts where source_id = :'sos7' and type = 'sos_ended'),
+            'E7 SOS clos → alerte « SOS terminé »');
+select t.ok((select count(distinct convert_from(q.body, 'UTF8')::jsonb ->> 'topic') = 1
+                and count(*) filter (where (convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'type' = 'sos_ended') >= 1
+                and count(*) filter (where (convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'type' = 'sos') >= 1
+               from net.http_request_queue q
+              where (convert_from(q.body, 'UTF8')::jsonb ->> 'payload')::jsonb ->> 'episode' = :'sos7'),
+            'E7 « SOS terminé » et « SOS » partagent le même Topic (épisode) : l''un remplace l''autre');
+select t.act(:'PA', false); set role authenticated;
+select t.errstate(format($$insert into public.alert_preferences (user_id, alert_type, push_enabled) values (%L, 'sos_ended', false)$$, :'PA'),
+                  '23514', 'E7 la fin du SOS ne peut pas être coupée');
+reset role;
+
+-- E8 : le SOS n'est jamais plafonné (enfant qui appuie plusieurs fois).
+select count(*) as sos_before from public.parent_alerts where family_id = :'fd' and type = 'sos' \gset
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) select :'fd', :'lea', :'dl' from generate_series(1, 32);
+reset role;
+select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'sos') = :sos_before + 32
+            and not exists (select 1 from public.parent_alerts where family_id = :'fd' and type = 'sos' and push_state = 'skipped'),
+            'E8 32 SOS en rafale → 32 alertes, toutes notifiées');
+select t.act(:'AL', true); set role authenticated;
+update public.sos_events set status = 'resolved', ended_at = now() where child_id = :'lea' and status <> 'resolved';
+reset role;
+
+-- E9 : message de l'enfant → alerte sans le texte ; regroupée ; rien pour un message du parent.
+select t.act(:'AL', true); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Texte privé de test');
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'child', 'Second texte privé');
+reset role;
+select t.act(:'PA', false); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'parent', 'Réponse du parent');
+reset role;
+select t.ok((select count(*) = 1 and bool_and(repeat_count = 2 and detail = '{}'::jsonb) from public.parent_alerts where family_id = :'fd' and type = 'message'),
+            'E9 deux messages de l''enfant → 1 alerte regroupée, sans contenu ; aucun pour le message du parent');
+select t.ok(not exists (select 1 from app.push_outbox where payload::text like '%privé%')
+            and not exists (select 1 from public.parent_alerts where detail::text like '%privé%'),
+            'E9 le texte d''un message n''est jamais dans une alerte ni une notification');
+
+-- E10 : bien-être — rien pendant une pause de confidentialité, rien si l'analyse est coupée.
+select count(*) as wb_before from public.parent_alerts where family_id = :'fd' and type = 'wellbeing' \gset
+insert into public.privacy_pauses (family_id, child_id, device_id, started_at) values (:'fd', :'lea', :'dl', now() - interval '1 minute');
+insert into public.safety_signals (family_id, child_id, device_id, category, severity)
+  select :'fd', :'lea', :'dl', (enum_range(null::app.safety_category))[2], 'high';
+update public.privacy_pauses set ended_at = now() where child_id = :'lea' and ended_at is null;
+update public.safety_settings set analysis_enabled = false where child_id = :'lea';
+insert into public.safety_signals (family_id, child_id, device_id, category, severity)
+  select :'fd', :'lea', :'dl', (enum_range(null::app.safety_category))[3], 'high';
+select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'wellbeing') = :wb_before,
+            'E10 aucun signal de bien-être poussé pendant une pause de l''ado, ni analyse coupée');
+
+-- E11 : un e-mail accepté ne vaut pas « téléphone prévenu ».
+select id as mail6 from app.push_outbox o where o.channel = 'email'
+   and o.alert_id = (select a.id from public.parent_alerts a where a.source_id = :'sos6' and a.type = 'sos') \gset
+update app.push_outbox set status = 'sending', request_id = coalesce(request_id, 999999), requested_at = now() where id = :'mail6';
+update app.push_outbox set status = 'sending', requested_at = now()
+ where alert_id = (select a.id from public.parent_alerts a where a.source_id = :'sos6' and a.type = 'sos') and channel = 'push';
+select t.respond(:'mail6', 200, '{"outcome":"sent","push_status":200}');
+select app.push_collect((select a.id from public.parent_alerts a where a.source_id = :'sos6' and a.type = 'sos'), null) \g /dev/null
+select t.ok((select notified_at is null from public.sos_events where id = :'sos6')
+            and (select push_state = 'sent' and push_sent = 0 from public.parent_alerts where source_id = :'sos6' and type = 'sos'),
+            'E11 e-mail accepté seul : alerte « envoyée », mais l''enfant ne lit PAS « l''alerte est partie »');
+
+-- E12 : export RGPD — les alertes d'un enfant sont exportables (fonction à brancher sur 0022).
+select t.ok(jsonb_array_length(app.alerts_export_child(:'lea')) > 0
+            and not (app.alerts_export_child(:'lea')::text like '%' || :'fm' || '%'),
+            'E12 export : les alertes de Léa, sans rien d''une autre famille');
+
+-- E13 : une panne de l'envoi immédiat (pg_net) n'annule pas la file du SOS.
+alter function net.http_post(text, jsonb, jsonb, jsonb, integer) rename to http_post_ok;
+create function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds integer default 2000)
+returns bigint language plpgsql as $f$ begin raise exception 'Couldn''t set URL'; end $f$;
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos8 \gset
+reset role;
+select t.ok((select count(*) = 2 and bool_and(o.status = 'pending') from app.push_outbox o
+               join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos8')
+            and exists (select 1 from app.alert_errors where source = 'push_dispatch_immediate'),
+            'E13 pg_net en panne à l''envoi immédiat : le SOS reste en file (erreur consignée)');
+drop function net.http_post(text, jsonb, jsonb, jsonb, integer);
+alter function net.http_post_ok(text, jsonb, jsonb, jsonb, integer) rename to http_post;
+select app.push_tick() \g /dev/null
+select t.ok((select count(*) = 2 and bool_and(o.status = 'sending') from app.push_outbox o
+               join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos8'),
+            'E13 … et la tâche planifiée l''envoie dès que pg_net répond');
+select t.act(:'AL', true); set role authenticated;
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos8';
+reset role;
+
+-- E14 : SOS clos pendant que son envoi attend : le « SOS » ne repasse pas après « SOS terminé ».
+update app.push_config set push_enabled = false;
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos9 \gset
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos9';
+reset role;
+update app.push_config set push_enabled = true;
+select app.push_tick() \g /dev/null
+select t.ok((select bool_and(o.status = 'expired' and o.last_error = 'sos_ended') from app.push_outbox o
+               join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos9' and a.type = 'sos')
+            and (select bool_and(o.status = 'sending') from app.push_outbox o
+               join public.parent_alerts a on a.id = o.alert_id where a.source_id = :'sos9' and a.type = 'sos_ended'),
+            'E14 SOS clos avant l''envoi : seul « SOS terminé » part');
+
+-- E15 : désabonnement pendant un envoi : l'état de livraison ne reste pas « en cours ».
+update app.push_config set push_enabled = false;
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos10 \gset
+reset role;
+select t.act(:'PA', false); set role authenticated;
+select public.push_unsubscribe(:'s1'::uuid) \g /dev/null
+reset role;
+select t.act(:'PA2', false); set role authenticated;
+select public.push_unsubscribe(:'s2'::uuid) \g /dev/null
+reset role;
+update app.push_config set push_enabled = true;
+select t.ok((select push_state = 'failed' from public.parent_alerts where source_id = :'sos10' and type = 'sos'),
+            'E15 plus aucun appareil abonné pendant l''envoi → alerte « échec », pas « en cours » pour toujours');
+select t.act(:'AL', true); set role authenticated;
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos10';
+reset role;
+
+-- E16 : une montée de gravité du bien-être n'est pas absorbée par le dédoublonnage.
+update public.safety_settings set analysis_enabled = true where child_id = :'lea';
+select count(*) as wb0 from public.parent_alerts where family_id = :'fd' and type = 'wellbeing' \gset
+insert into public.safety_signals (family_id, child_id, device_id, category, severity)
+  select :'fd', :'lea', :'dl', (enum_range(null::app.safety_category))[4], 'low';
+insert into public.safety_signals (family_id, child_id, device_id, category, severity)
+  select :'fd', :'lea', :'dl', (enum_range(null::app.safety_category))[4], 'high';
+select t.ok((select count(*) from public.parent_alerts where family_id = :'fd' and type = 'wellbeing') = :wb0 + 2
+            and exists (select 1 from public.parent_alerts where family_id = :'fd' and type = 'wellbeing' and severity = 'critical'
+                         and created_at > now() - interval '1 minute'),
+            'E16 bien-être « faible » puis « élevé » : deux alertes, la seconde urgente');
 
 -- D10 : lu / non lu en masse, rétention, effacement.
 select t.act(:'PA', false); set role authenticated;

@@ -17,9 +17,11 @@
 --   SOS, demande    : jamais dédoublonnés
 -- Limitation : au-delà de 30 alertes du même type pour un enfant en 10 min, plus
 -- aucune alerte de ce type n'est créée (l'événement d'origine reste en base) ;
--- au-delà de 5 en 10 min, l'alerte est créée SANS notification (sauf SOS).
--- Un événement remonté avec plus de 30 min de retard (téléphone resté hors
--- ligne) crée l'alerte SANS notification (sauf SOS).
+-- au-delà de 5 en 10 min, l'alerte est créée SANS notification. Le SOS et sa fin
+-- ne sont JAMAIS limités. Un événement remonté en retard est notifié comme les
+-- autres : son « retard » ne se juge que sur l'heure du téléphone, qu'un enfant
+-- pourrait reculer pour étouffer une alerte (revue du LOT 14) ; la limitation de
+-- rafale évite le flot après une longue coupure.
 --
 -- ADDITIF, IDEMPOTENT. Dépend de 0040.
 -- =============================================================================
@@ -91,12 +93,18 @@ begin
   if not found then return 0; end if;
   select * into cfg from app.push_config where id;
   select c.display_name into v_name from public.children c where c.id = a.child_id;
-  v_sos := a.type = 'sos';
+  -- SOS et fin de SOS : priorité maximale, jamais coupés par une préférence.
+  v_sos := a.type in ('sos', 'sos_ended');
 
   v_payload := jsonb_build_object(
     'v', 1, 'kind', 'alert', 'type', a.type, 'severity', a.severity,
     'alert_id', a.id, 'family_id', a.family_id, 'child_id', a.child_id,
     'child_name', v_name, 'ts', floor(extract(epoch from a.created_at))::bigint);
+  -- Épisode SOS : la notification « SOS terminé » REMPLACE celle du SOS (même
+  -- étiquette dans le service worker, même Topic chez le service de push).
+  if v_sos and a.source_table = 'sos_events' and a.source_id is not null then
+    v_payload := v_payload || jsonb_build_object('episode', a.source_id);
+  end if;
 
   insert into app.push_outbox (kind, channel, alert_id, user_id, subscription_id, payload,
                                urgency, ttl_seconds, max_attempts, expires_at)
@@ -114,9 +122,9 @@ begin
     and (v_sos or coalesce(p.push_enabled, true));
   get diagnostics v_push = row_count;
 
-  -- E-mail : SOS seulement, et seulement si un fournisseur est configuré côté
-  -- serveur (app.push_config.email_enabled) ET si le parent l'a demandé.
-  if v_sos and coalesce(cfg.email_enabled, false) then
+  -- E-mail : SOS seulement (pas sa fin), et seulement si un fournisseur est
+  -- configuré côté serveur (app.push_config.email_enabled) ET si le parent l'a demandé.
+  if a.type = 'sos' and coalesce(cfg.email_enabled, false) then
     insert into app.push_outbox (kind, channel, alert_id, user_id, payload,
                                  urgency, ttl_seconds, max_attempts, expires_at)
     select 'alert', 'email', a.id, m.user_id, v_payload || jsonb_build_object('to', u.email),
@@ -129,16 +137,23 @@ begin
     get diagnostics v_mail = row_count;
   end if;
 
+  -- push_targets : appareils (le canal e-mail n'est pas un appareil).
   update public.parent_alerts
-     set push_targets = v_push + v_mail,
+     set push_targets = v_push,
          push_state = case when v_push + v_mail > 0 then 'pending' else 'skipped' end,
          push_skip_reason = case when v_push + v_mail > 0 then null else 'no_subscriber' end
    where id = a.id;
 
   -- Première tentative tout de suite (la requête pg_net part à la validation de
   -- la transaction). En cas d'échec, la tâche planifiée reprend (0042 / 0044).
+  -- Une panne de l'envoi immédiat (pg_net) ne doit PAS annuler la file : les
+  -- lignes restent en attente et la tâche planifiée les reprend.
   if v_push + v_mail > 0 then
-    perform app.push_dispatch(a.id, null, 50);
+    begin
+      perform app.push_dispatch(a.id, null, 50);
+    exception when others then
+      perform app.alert_log_error('push_dispatch_immediate', sqlstate, sqlerrm);
+    end;
   end if;
   return v_push + v_mail;
 end;
@@ -192,8 +207,10 @@ begin
    where a.family_id = p_family and a.type = p_type
      and a.child_id is not distinct from p_child
      and a.created_at > now() - interval '10 minutes';
-  if v_recent >= 30 then
-    return null;                       -- rafale : l'événement d'origine reste en base
+  -- Rafale : l'événement d'origine reste en base. Le SOS n'est JAMAIS plafonné
+  -- (un enfant paniqué qui appuie plusieurs fois doit toujours être entendu).
+  if v_recent >= 30 and p_type not in ('sos', 'sos_ended') then
+    return null;
   end if;
 
   insert into public.parent_alerts (family_id, child_id, device_id, type, severity,
@@ -204,10 +221,8 @@ begin
           v_when, now())
   returning id into v_id;
 
-  if p_type <> 'sos' then
-    if v_when < now() - interval '30 minutes' then v_skip := 'stale';
-    elsif v_recent >= 5 then v_skip := 'throttled';
-    end if;
+  if p_type not in ('sos', 'sos_ended') and v_recent >= 5 then
+    v_skip := 'throttled';
   end if;
 
   if v_skip is not null then
@@ -249,6 +264,57 @@ revoke execute on function app.alert_on_sos() from public, anon, authenticated;
 create or replace trigger trg_alert_on_sos
   after insert on public.sos_events
   for each row execute function app.alert_on_sos();
+
+-- --- Fin d'un SOS (clos par l'enfant ou par un parent) --------------------------
+-- Les parents savent que l'épisode est terminé ; la notification remplace celle
+-- du SOS (même épisode). Rien n'est envoyé pour un SOS qui n'a pas eu d'alerte.
+create or replace function app.alert_on_sos_ended()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    if not exists (select 1 from public.parent_alerts a
+                    where a.source_table = 'sos_events' and a.source_id = new.id and a.type = 'sos') then
+      return null;
+    end if;
+    perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'sos_ended', 'info',
+                            'sos_events', new.id,
+                            jsonb_build_object('by', case when app.is_parent_of(new.family_id) then 'parent' else 'child' end),
+                            'sos_ended:' || new.id::text, interval '365 days', now());
+  exception when others then
+    perform app.alert_log_error('alert_on_sos_ended', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_sos_ended() from public, anon, authenticated;
+create or replace trigger trg_alert_on_sos_ended
+  after update of status on public.sos_events
+  for each row when (old.status is distinct from new.status and new.status::text = 'resolved')
+  execute function app.alert_on_sos_ended();
+
+-- --- Message de l'enfant à ses parents (jamais le texte) ------------------------
+create or replace function app.alert_on_child_message()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    if new.sender::text <> 'child' then return null; end if;
+    perform app.alert_raise(new.family_id, new.child_id, null, 'message', 'info',
+                            'messages', new.id, '{}'::jsonb,
+                            'msg:' || new.child_id::text, interval '5 minutes', new.created_at);
+  exception when others then
+    perform app.alert_log_error('alert_on_child_message', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_child_message() from public, anon, authenticated;
+create or replace trigger trg_alert_on_child_message
+  after insert on public.messages
+  for each row execute function app.alert_on_child_message();
 
 -- --- Entrée / sortie de zone (« bien arrivé ») ---------------------------------
 -- Respecte location_settings.geofence_alerts_enabled (0030) et les réglages de la
@@ -366,6 +432,8 @@ begin
     select * into prev from public.device_status s
      where s.device_id = new.device_id and s.id <> new.id and s.captured_at <= new.captured_at
      order by s.captured_at desc limit 1;
+    -- Premiers relevés après l'appairage : les autorisations sont en cours d'octroi.
+    if not found and dev.enrolled_at > now() - interval '30 minutes' then return null; end if;
 
     if new.perm_usage_access is false and prev.perm_usage_access is distinct from false then
       v_perms := array_append(v_perms, 'perm_usage_access');
@@ -387,7 +455,7 @@ begin
     perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'protection_off', 'warning',
                             'device_status', new.id, jsonb_build_object('protections', to_jsonb(v_perms)),
                             'prot:' || new.device_id::text || ':' || array_to_string(v_perms, ','),
-                            interval '6 hours', new.captured_at);
+                            interval '6 hours', now());   -- un état reçu est un état ACTUEL
   exception when others then
     perform app.alert_log_error('alert_on_device_status', sqlstate, sqlerrm);
   end;
@@ -407,6 +475,8 @@ language plpgsql security definer set search_path = ''
 as $$
 begin
   begin
+    -- Une écriture d'un PARENT ne fabrique pas d'alerte (seul l'appareil fait foi).
+    if app.is_parent_of(new.family_id) then return null; end if;
     if not (old.vpn_active is true and new.vpn_active is false) then return null; end if;
     if not exists (select 1 from public.filter_policy fp where fp.child_id = new.child_id and fp.enabled) then
       return null;
@@ -438,6 +508,7 @@ language plpgsql security definer set search_path = ''
 as $$
 begin
   begin
+    if app.is_parent_of(new.family_id) then return null; end if;
     if not (old.analysis_active is true and new.analysis_active is false) then return null; end if;
     if not exists (select 1 from public.safety_settings ss where ss.child_id = new.child_id and ss.analysis_enabled) then
       return null;
@@ -479,11 +550,25 @@ begin
     if exists (select 1 from public.children c where c.id = new.child_id and c.age_profile::text = 'young_child') then
       return null;
     end if;
+    -- Mêmes gardes que l'analyse elle-même : activée par le parent, hors pause de
+    -- confidentialité ouverte par l'ado (K8), appareil non retiré.
+    if not exists (select 1 from public.safety_settings ss where ss.child_id = new.child_id and ss.analysis_enabled) then
+      return null;
+    end if;
+    if exists (select 1 from public.privacy_pauses pp
+                where pp.child_id = new.child_id and pp.started_at <= new.occurred_at
+                  and (pp.ended_at is null or pp.ended_at > new.occurred_at)
+                  and (pp.expires_at is null or pp.expires_at > new.occurred_at)) then
+      return null;
+    end if;
+    if exists (select 1 from public.devices d where d.id = new.device_id and d.revoked_at is not null) then
+      return null;
+    end if;
     perform app.alert_raise(new.family_id, new.child_id, new.device_id, 'wellbeing',
                             case new.severity::text when 'high' then 'critical' when 'medium' then 'warning' else 'info' end,
                             'safety_signals', new.id,
                             jsonb_build_object('category', new.category::text, 'severity', new.severity::text),
-                            'wb:' || new.child_id::text || ':' || new.category::text,
+                            'wb:' || new.child_id::text || ':' || new.category::text || ':' || new.severity::text,
                             interval '30 minutes', new.occurred_at);
   exception when others then
     perform app.alert_log_error('alert_on_safety_signal', sqlstate, sqlerrm);

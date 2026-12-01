@@ -79,8 +79,9 @@ begin
     end if;
   end if;
   if tg_op = 'UPDATE' and new.acked_at is not null and old.acked_at is null and new.seen_at is null then
-    new.seen_at := new.acked_at;
-    new.seen_by := new.acked_by;
+    -- « Vu » = heure SERVEUR et compte qui agit, jamais des valeurs fournies par le client.
+    new.seen_at := now();
+    new.seen_by := coalesce((select auth.uid()), new.acked_by);
   end if;
   return new;
 end;
@@ -162,6 +163,9 @@ begin
     from public.parent_alerts a
    where a.source_table = 'sos_events' and a.source_id = p_sos and a.type = 'sos'
    order by a.created_at limit 1;
+  -- can_notify : au moins une notification PUSH vers un appareil de parent (un
+  -- e-mail ne fait pas sonner un téléphone).
+  v_targets := (select count(*) from app.push_outbox o where o.alert_id = v_alert and o.channel = 'push');
 
   if v_alert is not null and s.notified_at is null and s.status::text <> 'resolved' then
     begin

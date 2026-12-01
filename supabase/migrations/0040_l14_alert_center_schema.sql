@@ -30,7 +30,7 @@ create table if not exists public.parent_alerts (
   child_id          uuid references public.children (id) on delete cascade,
   device_id         uuid references public.devices (id) on delete set null,
   type              text not null check (type in (
-                      'sos', 'zone_enter', 'zone_exit', 'request', 'low_battery',
+                      'sos', 'sos_ended', 'zone_enter', 'zone_exit', 'request', 'message', 'low_battery',
                       'protection_off', 'wellbeing', 'new_app', 'device_silent', 'device_removed')),
   severity          text not null check (severity in ('info', 'warning', 'critical')),
   -- Lien vers l'événement d'origine (la console en déduit la page concernée).
@@ -51,7 +51,7 @@ create table if not exists public.parent_alerts (
   push_state        text not null default 'none'
                       check (push_state in ('none', 'pending', 'sent', 'failed', 'skipped')),
   push_skip_reason  text check (push_skip_reason is null or push_skip_reason in
-                      ('no_subscriber', 'stale', 'throttled')),
+                      ('no_subscriber', 'throttled')),
   push_targets      integer not null default 0,
   push_sent         integer not null default 0,
   first_notified_at timestamptz
@@ -70,9 +70,18 @@ do $$ begin
   create policy parent_alerts_select on public.parent_alerts
     for select to authenticated using (app.is_parent_of(family_id));
 exception when duplicate_object then null; end $$;
+-- Transparence (K2/K3) : l'enfant peut lire les alertes LE concernant — elles ne
+-- portent que sur ses propres données, qu'il lit déjà ailleurs (positions, zones,
+-- demandes, signaux de bien-être…). coalesce : current_child_id() est NULL pour
+-- un parent. Jamais les alertes d'un frère ou d'une sœur.
+do $$ begin
+  create policy parent_alerts_select_child on public.parent_alerts
+    for select to authenticated using (coalesce(child_id = app.current_child_id(), false));
+exception when duplicate_object then null; end $$;
 -- Aucune policy INSERT/UPDATE/DELETE : écriture par déclencheurs (propriétaire).
-revoke insert, update, delete, truncate, references, trigger on public.parent_alerts from anon, authenticated;
-revoke all on public.parent_alerts from anon;
+-- Droits EXPLICITES (ne pas dépendre des privilèges par défaut du schéma public).
+revoke all on public.parent_alerts from anon, authenticated;
+grant select on public.parent_alerts to authenticated;
 
 -- =============================================================================
 -- 2) public.parent_alert_reads — lu / non lu, PAR PARENT (un parent qui lit une
@@ -90,8 +99,8 @@ do $$ begin
   create policy parent_alert_reads_select on public.parent_alert_reads
     for select to authenticated using (user_id = (select auth.uid()));
 exception when duplicate_object then null; end $$;
-revoke insert, update, delete, truncate, references, trigger on public.parent_alert_reads from anon, authenticated;
-revoke all on public.parent_alert_reads from anon;
+revoke all on public.parent_alert_reads from anon, authenticated;
+grant select on public.parent_alert_reads to authenticated;
 
 -- =============================================================================
 -- 3) public.alert_preferences — préférences PAR PARENT et par type d'alerte.
@@ -102,13 +111,13 @@ revoke all on public.parent_alert_reads from anon;
 create table if not exists public.alert_preferences (
   user_id        uuid not null references auth.users (id) on delete cascade,
   alert_type     text not null check (alert_type in (
-                   'sos', 'zone_enter', 'zone_exit', 'request', 'low_battery',
+                   'sos', 'sos_ended', 'zone_enter', 'zone_exit', 'request', 'message', 'low_battery',
                    'protection_off', 'wellbeing', 'new_app', 'device_silent', 'device_removed')),
   push_enabled   boolean not null default true,
   email_enabled  boolean not null default false,
   updated_at     timestamptz not null default now(),
   primary key (user_id, alert_type),
-  constraint alert_preferences_sos_always_on check (alert_type <> 'sos' or push_enabled),
+  constraint alert_preferences_sos_always_on check (alert_type not in ('sos', 'sos_ended') or push_enabled),
   constraint alert_preferences_email_sos_only check (alert_type = 'sos' or not email_enabled)
 );
 create or replace trigger trg_alert_preferences_touch before update on public.alert_preferences
@@ -136,7 +145,8 @@ do $$ begin
     for delete to authenticated
     using (user_id = (select auth.uid()) and not app.jwt_is_anonymous());
 exception when duplicate_object then null; end $$;
-revoke all on public.alert_preferences from anon;
+revoke all on public.alert_preferences from anon, authenticated;
+grant select, insert, update, delete on public.alert_preferences to authenticated;
 
 -- =============================================================================
 -- 4) app.push_subscriptions — abonnements Web Push des parents (un par

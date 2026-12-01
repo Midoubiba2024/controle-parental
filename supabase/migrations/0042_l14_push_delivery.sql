@@ -47,6 +47,8 @@ as $$
      and p_endpoint !~ '[\s@\\]'
      and (
           p_endpoint ~ '^https://fcm\.googleapis\.com/'
+       -- Chromium hors canal stable (distributions Linux, Beta, Dev, Canary).
+       or p_endpoint ~ '^https://jmt17\.google\.com/'
        or p_endpoint ~ '^https://([a-z0-9-]+\.)+push\.services\.mozilla\.com/'
        or p_endpoint ~ '^https://([a-z0-9-]+\.)+notify\.windows\.com/'
        or p_endpoint ~ '^https://([a-z0-9-]+\.)+push\.apple\.com/'
@@ -71,27 +73,35 @@ returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_sent    integer;
+  v_sent    integer;          -- notifications PUSH acceptées
+  v_any     integer;          -- envois acceptés, tous canaux (e-mail compris)
   v_open    integer;
   v_total   integer;
   v_first   timestamptz;
 begin
   if p_alert is null then return; end if;
-  select count(*) filter (where o.status = 'sent'),
+  -- « Notifié » = au moins une notification PUSH acceptée par un service de push
+  -- (un e-mail accepté par le fournisseur ne fait pas sonner un téléphone).
+  select count(*) filter (where o.status = 'sent' and o.channel = 'push'),
+         count(*) filter (where o.status = 'sent'),
          count(*) filter (where o.status in ('pending', 'sending')),
          count(*),
-         min(o.sent_at) filter (where o.status = 'sent')
-    into v_sent, v_open, v_total, v_first
+         min(o.sent_at) filter (where o.status = 'sent' and o.channel = 'push')
+    into v_sent, v_any, v_open, v_total, v_first
     from app.push_outbox o where o.alert_id = p_alert;
-  if v_total = 0 then return; end if;
+  if v_total = 0 then
+    -- Plus aucune ligne (désabonnement, compte supprimé) : rien ne partira plus.
+    update public.parent_alerts set push_state = 'failed' where id = p_alert and push_state = 'pending';
+    return;
+  end if;
 
   update public.parent_alerts a
      set push_sent = v_sent,
          first_notified_at = coalesce(a.first_notified_at, v_first),
-         push_state = case when v_sent > 0 then 'sent' when v_open > 0 then 'pending' else 'failed' end
+         push_state = case when v_any > 0 then 'sent' when v_open > 0 then 'pending' else 'failed' end
    where a.id = p_alert
      and (a.push_sent is distinct from v_sent
-          or a.push_state is distinct from (case when v_sent > 0 then 'sent' when v_open > 0 then 'pending' else 'failed' end)
+          or a.push_state is distinct from (case when v_any > 0 then 'sent' when v_open > 0 then 'pending' else 'failed' end)
           or (a.first_notified_at is null and v_first is not null));
 
   -- État VRAI affiché à l'enfant : « tes parents ont été prévenus » seulement si
@@ -107,9 +117,11 @@ end;
 $$;
 revoke execute on function app.alert_refresh_push_state(uuid) from public, anon, authenticated;
 
--- --- Reprise d'un envoi : délai croissant, abandon après max_attempts ----------
---     Urgent (SOS) : 10 s, 20 s, 40 s, 80 s puis 120 s.  Normal : 30 s, 2 min,
---     8 min, 30 min.
+-- --- Reprise d'un envoi : délai croissant ----------------------------------------
+--     Urgent (SOS) : 10 s, 20 s, 40 s, 80 s puis toutes les 120 s JUSQU'À
+--     PÉREMPTION (2 h) — une panne de la fonction ne doit pas faire abandonner un
+--     SOS au bout de quelques minutes. Normal : 30 s, 2 min, 8 min, 30 min, puis
+--     abandon après max_attempts.
 create or replace function app.push_mark_retry(p_id uuid, p_status integer, p_error text)
 returns void
 language plpgsql security definer set search_path = ''
@@ -120,7 +132,7 @@ declare
 begin
   select * into o from app.push_outbox where id = p_id for update;
   if not found then return; end if;
-  if o.attempts >= o.max_attempts or o.expires_at <= now() then
+  if o.expires_at <= now() or (o.urgency <> 'high' and o.attempts >= o.max_attempts) then
     update app.push_outbox
        set status = case when o.expires_at <= now() then 'expired' else 'failed' end,
            last_status = p_status, last_error = left(p_error, 200)
@@ -167,8 +179,8 @@ begin
   end if;
 
   for r in
-    select o.id, o.channel, o.alert_id, o.payload, o.urgency, o.ttl_seconds, o.expires_at,
-           o.subscription_id, s.endpoint, s.p256dh, s.auth, s.disabled_at
+    select o.id, o.kind, o.user_id, o.channel, o.alert_id, o.payload, o.urgency, o.ttl_seconds, o.expires_at,
+           o.subscription_id, s.endpoint, s.p256dh, s.auth, s.disabled_at, s.user_id as sub_user
       from app.push_outbox o
       left join app.push_subscriptions s on s.id = o.subscription_id
      where o.status = 'pending' and o.next_attempt_at <= now()
@@ -180,6 +192,27 @@ begin
   loop
     if r.expires_at <= now() then
       update app.push_outbox set status = 'expired', last_error = 'expired' where id = r.id;
+      perform app.alert_refresh_push_state(r.alert_id);
+      continue;
+    end if;
+    -- SOS clos entre-temps : une reprise du « SOS » ne doit pas repasser après
+    -- « SOS terminé » (même Topic chez le service de push : le dernier gagne).
+    if r.payload ->> 'type' = 'sos' and r.payload ? 'episode'
+       and exists (select 1 from public.sos_events se
+                    where se.id = (r.payload ->> 'episode')::uuid and se.status::text = 'resolved') then
+      update app.push_outbox set status = 'expired', last_error = 'sos_ended' where id = r.id;
+      perform app.alert_refresh_push_state(r.alert_id);
+      continue;
+    end if;
+    -- Destinataire revalidé à l'ENVOI : abonnement toujours à lui, toujours adulte
+    -- de la famille (co-parent retiré, abonnement transféré entre-temps).
+    if (r.channel = 'push' and r.endpoint is not null and r.sub_user is distinct from r.user_id)
+       or (r.kind = 'alert' and not exists (
+             select 1 from public.parent_alerts a
+               join public.memberships m on m.family_id = a.family_id
+              where a.id = r.alert_id and m.user_id = r.user_id
+                and m.role in ('owner', 'parent', 'guardian'))) then
+      update app.push_outbox set status = 'failed', last_error = 'recipient_changed' where id = r.id;
       perform app.alert_refresh_push_state(r.alert_id);
       continue;
     end if;
@@ -196,8 +229,9 @@ begin
 
     v_ts    := floor(extract(epoch from clock_timestamp()))::bigint;
     -- Topic : remplace, côté service de push, une notification encore en attente
-    -- pour la même alerte (reprise) — 32 caractères base64url au plus.
-    v_topic := replace(coalesce(r.alert_id, r.id)::text, '-', '');
+    -- pour la même alerte (reprise) ou le même épisode SOS (« SOS terminé »
+    -- remplace « SOS ») — 32 caractères base64url au plus.
+    v_topic := replace(coalesce(r.payload ->> 'episode', r.alert_id::text, r.id::text), '-', '');
     v_text  := r.payload::text;
     v_sig   := encode(extensions.hmac(
                  concat_ws(E'\n', 'v1', v_ts::text, r.id::text, r.channel,
@@ -243,6 +277,7 @@ declare
   v_error   text;
   v_outcome text;
   v_push    integer;
+  x         record;
   n         integer := 0;
 begin
   for r in
@@ -257,9 +292,13 @@ begin
   loop
     v_found := false;
     if v_has_net and r.request_id is not null then
-      execute 'select true, status_code, content, timed_out, error_msg from net._http_response where id = $1 limit 1'
+      -- Borne sur « created » (seul index de net._http_response) : pas de parcours de
+      -- 6 h de réponses à chaque lecture ; et protège d'un identifiant réutilisé
+      -- (séquence non journalisée de pg_net, remise à 1 après un arrêt brutal).
+      execute 'select true, status_code, content, timed_out, error_msg from net._http_response
+                where id = $1 and created >= $2 - interval ''1 minute'' limit 1'
          into v_found, v_status, v_content, v_timeout, v_error
-        using r.request_id;
+        using r.request_id, r.requested_at;
       v_found := coalesce(v_found, false);
     end if;
 
@@ -299,8 +338,12 @@ begin
                last_failure_at = now(), last_error = 'subscription_gone'
          where id = r.subscription_id;
         -- Les autres envois en attente vers cet abonnement n'ont plus d'objet.
-        update app.push_outbox set status = 'gone', last_error = 'subscription_gone'
-         where subscription_id = r.subscription_id and status = 'pending';
+        for x in update app.push_outbox set status = 'gone', last_error = 'subscription_gone'
+                  where subscription_id = r.subscription_id and status = 'pending' and id <> r.id
+                  returning alert_id
+        loop
+          perform app.alert_refresh_push_state(x.alert_id);
+        end loop;
       elsif v_outcome = 'rejected' then
         update app.push_outbox set status = 'failed', last_status = v_push, last_error = 'rejected' where id = r.id;
         update app.push_subscriptions
@@ -320,6 +363,63 @@ $$;
 revoke execute on function app.push_collect(uuid, uuid) from public, anon, authenticated;
 
 -- =============================================================================
+-- Reprise des alertes dont l'inscription en file a échoué (panne de la file,
+-- erreur inattendue) : sans elles, une alerte resterait « none » pour toujours.
+-- =============================================================================
+create or replace function app.alert_refanout_orphans()
+returns integer
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  r record;
+  n integer := 0;
+begin
+  for r in
+    select a.id from public.parent_alerts a
+     where a.push_state = 'none'
+       and a.created_at < now() - interval '20 seconds'
+       and a.created_at > now() - case when a.type in ('sos', 'sos_ended') then interval '2 hours' else interval '12 hours' end
+       and not exists (select 1 from app.push_outbox o where o.alert_id = a.id)
+     order by (a.type = 'sos') desc, a.created_at
+     limit 50
+     for update of a skip locked
+  loop
+    begin
+      perform app.alert_fanout(r.id);
+      n := n + 1;
+    exception when others then
+      perform app.alert_log_error('alert_refanout', sqlstate, sqlerrm);
+    end;
+  end loop;
+  return n;
+end;
+$$;
+revoke execute on function app.alert_refanout_orphans() from public, anon, authenticated;
+
+-- Lignes de la file supprimées en cascade (désabonnement, compte supprimé) pendant
+-- un envoi : l'état de livraison de l'alerte est recalculé (jamais « en cours »
+-- pour toujours).
+create or replace function app.push_outbox_after_delete()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare r record;
+begin
+  for r in select distinct o.alert_id from old_rows o
+            where o.alert_id is not null and o.status in ('pending', 'sending')
+  loop
+    perform app.alert_refresh_push_state(r.alert_id);
+  end loop;
+  return null;
+end;
+$$;
+revoke execute on function app.push_outbox_after_delete() from public, anon, authenticated;
+create or replace trigger trg_push_outbox_after_delete
+  after delete on app.push_outbox
+  referencing old table as old_rows
+  for each statement execute function app.push_outbox_after_delete();
+
+-- =============================================================================
 -- app.push_tick — un tour complet : réponses, péremption, envois dus. Appelé
 -- chaque minute par pg_cron (0044) et, de façon ciblée, par les RPC qui
 -- affichent un état de livraison (SOS, notification d'essai).
@@ -335,6 +435,7 @@ declare
   r            record;
 begin
   v_collected := app.push_collect(null, null);
+  perform app.alert_refanout_orphans();
 
   v_expired := 0;
   for r in
@@ -364,7 +465,7 @@ returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  if p_function_url is null or p_function_url !~ '^https://[^\s]+$' then
+  if p_function_url is null or p_function_url !~ '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]*$' then
     raise exception 'push_configure : adresse de la fonction invalide (https://… attendu)';
   end if;
   if p_vapid_public_key is null or p_vapid_public_key !~ '^[A-Za-z0-9_-]{86,88}$' then
@@ -427,19 +528,32 @@ as $$
   select (select auth.uid()) is not null
      and not app.jwt_is_anonymous()
      and exists (select 1 from auth.users u where u.id = (select auth.uid()) and u.is_anonymous is not true)
-     and not exists (select 1 from public.devices d where d.auth_user_id = (select auth.uid()));
+     and not exists (select 1 from public.devices d where d.auth_user_id = (select auth.uid()))
+     -- Adulte d'au moins une famille (pas un compte sans famille, pas un ancien compte enfant).
+     and exists (select 1 from public.memberships m
+                  where m.user_id = (select auth.uid()) and m.role in ('owner', 'parent', 'guardian'));
 $$;
 revoke execute on function app.is_adult_account() from public, anon, authenticated;
 
--- Abonner CE navigateur. Même adresse déjà connue (autre parent sur le même
--- navigateur, ou réabonnement) : l'abonnement est repris par le compte courant.
-create or replace function public.push_subscribe(p_endpoint text, p_p256dh text, p_auth text, p_label text default null)
+-- Abonner CE navigateur. Une adresse déjà connue n'est JAMAIS reprise par un
+-- autre compte sur la seule foi de l'adresse (revue de sécurité du LOT 14) :
+-- transfert seulement entre ADULTES d'une MÊME famille, avec les MÊMES clés
+-- (preuve de détention du navigateur partagé). Historique remis à zéro.
+-- p_refresh_only : rafraîchissement au démarrage de la console — met à jour une
+-- ligne EXISTANTE de ce compte, n'en crée jamais (un appareil retiré depuis un
+-- autre appareil ne se réabonne pas en silence) ; renvoie {"error":"not_found"}.
+create or replace function public.push_subscribe(
+  p_endpoint text, p_p256dh text, p_auth text, p_label text default null, p_refresh_only boolean default false
+)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_uid uuid := (select auth.uid());
-  v_id  uuid;
+  v_uid   uuid := (select auth.uid());
+  v_label text := nullif(left(regexp_replace(coalesce(p_label, ''), '[[:cntrl:]]', '', 'g'), 80), '');
+  s       app.push_subscriptions%rowtype;
+  r       record;
+  v_id    uuid;
 begin
   if not app.is_adult_account() then return jsonb_build_object('error', 'forbidden'); end if;
   if not app.push_endpoint_allowed(p_endpoint) then return jsonb_build_object('error', 'endpoint_not_allowed'); end if;
@@ -447,24 +561,63 @@ begin
      or p_auth is null or p_auth !~ '^[A-Za-z0-9_-]{16,32}$' then
     return jsonb_build_object('error', 'invalid_keys');
   end if;
-  if (select count(*) from app.push_subscriptions s
-       where s.user_id = v_uid and s.disabled_at is null and s.endpoint <> p_endpoint) >= 10 then
+
+  perform pg_advisory_xact_lock(hashtextextended('cp.push_sub:' || p_endpoint, 0));
+  select * into s from app.push_subscriptions x where x.endpoint = p_endpoint for update;
+
+  if p_refresh_only then
+    if not found or s.user_id <> v_uid then return jsonb_build_object('error', 'not_found'); end if;
+    update app.push_subscriptions
+       set p256dh = p_p256dh, auth = p_auth, refreshed_at = now()
+     where id = s.id;
+    return jsonb_build_object('id', s.id, 'disabled', s.disabled_at is not null);
+  end if;
+
+  if (select count(*) from app.push_subscriptions x
+       where x.user_id = v_uid and x.disabled_at is null and x.endpoint <> p_endpoint) >= 10 then
     return jsonb_build_object('error', 'too_many_devices');
   end if;
 
+  if found and s.user_id <> v_uid then
+    if s.p256dh <> p_p256dh or s.auth <> p_auth
+       or not exists (select 1 from public.memberships a
+                        join public.memberships b on b.family_id = a.family_id
+                       where a.user_id = s.user_id and b.user_id = v_uid
+                         and a.role in ('owner', 'parent', 'guardian')
+                         and b.role in ('owner', 'parent', 'guardian')) then
+      return jsonb_build_object('error', 'endpoint_in_use');
+    end if;
+    -- Ce qui restait dû à l'ancien titulaire ne part plus vers ce navigateur.
+    for r in update app.push_outbox set status = 'gone', last_error = 'subscription_transferred'
+              where subscription_id = s.id and status in ('pending', 'sending')
+              returning alert_id
+    loop
+      perform app.alert_refresh_push_state(r.alert_id);
+    end loop;
+    update app.push_subscriptions
+       set user_id = v_uid, label = v_label, created_at = now(), refreshed_at = now(),
+           last_success_at = null, last_failure_at = null, last_error = null,
+           disabled_at = null, disabled_reason = null
+     where id = s.id;
+    return jsonb_build_object('id', s.id);
+  end if;
+
   insert into app.push_subscriptions (user_id, endpoint, p256dh, auth, label)
-  values (v_uid, p_endpoint, p_p256dh, p_auth,
-          nullif(left(regexp_replace(coalesce(p_label, ''), '[[:cntrl:]]', '', 'g'), 80), ''))
+  values (v_uid, p_endpoint, p_p256dh, p_auth, v_label)
   on conflict (endpoint) do update
-     set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
+     set p256dh = excluded.p256dh, auth = excluded.auth,
          label = coalesce(excluded.label, app.push_subscriptions.label),
          refreshed_at = now(), disabled_at = null, disabled_reason = null, last_error = null
+   where app.push_subscriptions.user_id = excluded.user_id
   returning id into v_id;
+  if v_id is null then return jsonb_build_object('error', 'endpoint_in_use'); end if;
   return jsonb_build_object('id', v_id);
 end;
 $$;
-revoke execute on function public.push_subscribe(text, text, text, text) from public, anon;
-grant execute on function public.push_subscribe(text, text, text, text) to authenticated;
+-- Ancienne signature (4 paramètres) retirée : une seule fonction exposée.
+drop function if exists public.push_subscribe(text, text, text, text);
+revoke execute on function public.push_subscribe(text, text, text, text, boolean) from public, anon;
+grant execute on function public.push_subscribe(text, text, text, text, boolean) to authenticated;
 
 -- Retirer un abonnement (par identifiant, ou par adresse pour « cet appareil »).
 create or replace function public.push_unsubscribe(p_id uuid default null, p_endpoint text default null)
