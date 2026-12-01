@@ -93,7 +93,9 @@ class SupabaseClient(
     suspend fun rpc(name: String, args: JSONObject): GetResult = withContext(Dispatchers.IO) {
         var token = when (val t = accessToken()) {
             is Token.Ok -> t.value
-            is Token.Error -> return@withContext GetResult.Error(t.code)
+            // Préfixe `auth_` : une erreur de JETON (ex. `http_404` d'un portail captif
+            // pendant le rafraîchissement) n'est jamais prise pour une réponse de la RPC.
+            is Token.Error -> return@withContext GetResult.Error("auth_${t.code}")
         }
         // 2 tentatives max : la 2e (après rafraîchissement sur 401) retourne toujours.
         for (attempt in 1..2) {

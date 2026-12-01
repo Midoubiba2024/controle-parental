@@ -218,10 +218,20 @@ class SosDeliveryTest {
         assertFalse(SosDelivery.rpcMissing("http_400:PGRST204"))
         assertFalse(SosDelivery.rpcMissing("http_500"))
         assertFalse(SosDelivery.rpcMissing("http_4040"))
-        // Erreurs de session : jamais confondues avec une RPC absente.
-        assertFalse(SosDelivery.rpcMissing("refresh_http_404"))
         assertFalse(SosDelivery.rpcMissing("not_enrolled"))
         assertFalse(SosDelivery.rpcMissing("session_lost"))
         assertFalse(SosDelivery.rpcMissing(""))
+    }
+
+    @Test fun tokenErrorsAreNeverAMissingRpc() {
+        // SupabaseClient.rpc préfixe les erreurs de JETON : `auth_<code>` quand le jeton
+        // n'a pu être obtenu avant l'appel (un 404 non JSON d'un portail captif pendant le
+        // rafraîchissement donne `auth_http_404`), `refresh_<code>` après un 401 de la RPC.
+        // Seule la réponse HTTP de la RPC elle-même peut dire « RPC absente ».
+        assertFalse(SosDelivery.rpcMissing("auth_http_404"))
+        assertFalse(SosDelivery.rpcMissing("auth_not_enrolled"))
+        assertFalse(SosDelivery.rpcMissing("auth_session_lost"))
+        assertFalse(SosDelivery.rpcMissing("auth_network_error"))
+        assertFalse(SosDelivery.rpcMissing("refresh_http_404"))
     }
 }

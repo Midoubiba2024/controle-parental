@@ -3,6 +3,8 @@ package fr.controleparental.child.ui
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
@@ -42,7 +44,9 @@ import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.location.LocationRepository
 import fr.controleparental.child.location.SosCard
 import fr.controleparental.child.location.SosDelivery
+import fr.controleparental.child.location.SosFollowStore
 import fr.controleparental.child.location.SosNotifier
+import fr.controleparental.child.location.SosScreen
 import fr.controleparental.child.safety.SafetyCache
 import fr.controleparental.child.safety.SafetyClient
 import fr.controleparental.child.safety.SafetyNotificationListener
@@ -226,6 +230,23 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
         runCatching { context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) }.getOrDefault(true)
     }
     var dialFailed by rememberSaveable { mutableStateOf(false) }
+    // Mémoire locale du suivi (« Aide en route » vue, à confirmer) et état réel de l'écran.
+    val sosFollow = remember { SosFollowStore(context) }
+    val sosScreen = remember { SosScreen(context) }
+    // LOT 14 — l'app a été ouverte en TOUCHANT la notification « Aide en route » (SOS
+    // courant ou précédent) : écran allumé et déverrouillé, l'enfant l'a vue. Mémorisée
+    // puis confirmée au serveur (réessayée par la boucle du service si l'envoi échoue).
+    // Une fois par ouverture (pas à la rotation, ni depuis les applis récentes).
+    var helpTapHandled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (helpTapHandled) return@LaunchedEffect
+        helpTapHandled = true
+        val tapped = SosNotifier.tappedHelpSosId(context.findActivity()?.intent) ?: return@LaunchedEffect
+        sosFollow.markSeen(tapped, System.currentTimeMillis())
+        sosFollow.removeWaiting(tapped)
+        SosNotifier.markShown(tapped, SosDelivery.Stage.HELP_COMING)
+        if (runCatching { locationRepo.sosAckShown(tapped) }.getOrDefault(false)) sosFollow.removeSeen(tapped)
+    }
     // LOT 14 — état VRAI du SOS : lu sur le serveur, jamais supposé. Le SOS suivi
     // est le dernier SOS local, même rouvert après la fenêtre de diffusion (15 min)
     // ou un redémarrage : son état est suivi jusqu'à SosDelivery.FOLLOW_MAX_MS.
@@ -300,20 +321,25 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             ) {
                 withFrameNanos { }
-                // Carte réellement à l'écran (pas sortie par le défilement) et étape
-                // réellement écrite (pas remplacée par un échec d'envoi ni par « Envoi… ») :
-                // sinon la notification du service prend le relais.
-                if (sosCardOnScreen && sosFailedId == null && !sosBusy) {
+                // Carte réellement à l'écran (pas sortie par le défilement), étape
+                // réellement écrite (pas remplacée par un échec d'envoi ni par « Envoi… »),
+                // et écran réellement allumé sans appel en cours (le capteur de proximité
+                // peut éteindre l'écran pendant que l'app reste au premier plan) : sinon
+                // la notification du service prend le relais.
+                if (sosCardOnScreen && sosFailedId == null && !sosBusy && sosScreen.cardCanBeSeen()) {
                     SosNotifier.markShown(active.id, view.stage)
                     if (view.stage == SosDelivery.Stage.HELP_COMING) {
                         if (last?.ackShown == true) {
-                            SosNotifier.forgetHelpSeen(active.id)
+                            sosFollow.removeSeen(active.id)
+                            sosFollow.removeWaiting(active.id)
                         } else if (!ackReported) {
-                            // Vue à l'écran : confirmation valable (écran forcément allumé).
-                            // Si cet envoi échoue, la boucle du service le réessaie.
-                            SosNotifier.markHelpSeen(active.id, now)
+                            // Lue sur la carte : confirmation valable. Mémorisée d'abord : si
+                            // cet envoi échoue, la boucle du service le réessaie (même après
+                            // la mort du processus).
+                            sosFollow.markSeen(active.id, System.currentTimeMillis())
+                            sosFollow.removeWaiting(active.id)
                             ackReported = runCatching { locationRepo.sosAckShown(active.id) }.getOrDefault(false)
-                            if (ackReported) SosNotifier.forgetHelpSeen(active.id)
+                            if (ackReported) sosFollow.removeSeen(active.id)
                         }
                     }
                 }
@@ -335,7 +361,9 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: ActivityNotFoundException) {
             dialFailed = true
-        } catch (_: SecurityException) {
+        } catch (_: RuntimeException) {
+            // Toute autre erreur d'ouverture (SecurityException, refus du fabricant…) :
+            // jamais d'appui sans effet ni de plantage.
             dialFailed = true
         }
     }
@@ -778,6 +806,13 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
             style = MaterialTheme.typography.bodySmall,
         )
     }
+}
+
+/** Activité qui affiche cet écran (le contexte Compose peut l'envelopper). */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /** Libellé traduit d'une catégorie de signal (wire enum app.safety_category). */

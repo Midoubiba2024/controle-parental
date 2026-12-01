@@ -281,26 +281,40 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
   seule, aucune position) jusqu'à 2 h. Une notification par SOS, sauf si la carte SOS
   l'a déjà montrée **au premier plan**. Le suivi d'un SOS s'arrête quand il est clos,
   dès que « Aide en route » a été montrée (notification ou carte) ou confirmée, et à
-  2 h — y compris quand les lectures échouent (âge du SOS, ou durée du suivi si cet âge
-  est inconnu après un redémarrage) : jamais de relecture sans fin.
-- **Écran éteint** : pendant la diffusion d'un SOS non clos, pendant ce suivi (si les
-  notifications de l'app sont autorisées) et tant qu'un signal d'affichage reste à
-  envoyer, le service garde le processeur éveillé — wake lock **partiel** nommé
-  `controleparental:sos-follow`, pris pour 20 min et renouvelé tant que le suivi
-  continue, relâché à la clôture, à la fin du suivi ou à l'arrêt de la boucle du
-  service. L'état est alors relu environ toutes les 15 s. **Aucun délai n'est promis** :
-  téléphone hors réseau, service arrêté, économie de batterie « Restreinte » ou
-  réglages d'un fabricant peuvent retarder la notification.
-- **Confirmation au parent (`ack_shown_at`)** seulement si l'enfant a pu voir « Aide en
-  route » **écran allumé** : carte SOS au premier plan ; notification postée pendant que
-  l'écran est allumé ; ou notification postée écran éteint (téléphone dans une poche)
-  **encore affichée** quand l'écran se rallume (vérifié à chaque passage de la boucle,
-  ~3 s). Notification balayée avant que l'écran se rallume : jamais confirmée par ce
-  chemin — la console continue de conseiller d'appeler l'enfant. Le signal est réessayé
-  toutes les 15 s tant que le serveur ne l'a pas enregistré (2 h au plus).
-- Les appels réseau de ce suivi sont **bornés à 8 s** chacun (ils tournent dans la
+  2 h — y compris quand les lectures échouent : âge du SOS mesuré depuis le démarrage
+  en cours, sinon (après un redémarrage) d'après l'heure de déclenchement mémorisée sur
+  le téléphone, sinon durée du suivi : jamais de relecture sans fin.
+- **Écran éteint** : le service garde le processeur éveillé — wake lock **partiel**
+  nommé `controleparental:sos-follow`, pris pour 20 min et renouvelé tant que c'est
+  utile, relâché sinon et à l'arrêt de la boucle du service — seulement : pendant la
+  diffusion d'un SOS ni clos ni inconnu du serveur (jamais créé) ; pendant le suivi
+  d'un SOS déclenché depuis le démarrage en cours, ou dont une lecture réussie a
+  confirmé le suivi (jamais pour un ancien SOS d'avant un redémarrage que le téléphone
+  n'a pas pu relire), si les notifications de l'app sont autorisées ; et 5 min au plus
+  pour une confirmation d'affichage restée à envoyer. L'état est alors relu environ
+  toutes les 15 s. **Aucun délai n'est promis** : téléphone hors réseau, service
+  arrêté, économie de batterie « Restreinte » ou réglages d'un fabricant peuvent
+  retarder la notification.
+- **Confirmation au parent (`ack_shown_at`)** seulement si l'enfant a pu **voir** « Aide
+  en route » : notification affichée pendant que l'écran principal est **réellement
+  allumé** (pas seulement « actif » : pendant un appel, le capteur de proximité éteint
+  l'écran), **sans appel ni sonnerie** en cours, **écran déverrouillé**, sans
+  économiseur d'écran ni « Ne pas déranger » — au moment où elle est postée, ou plus
+  tard si elle est **encore affichée** (vérifié dès que l'écran s'allume ou se
+  déverrouille, et à chaque passage de la boucle, ~3 s) ; notification **touchée** (elle
+  ouvre l'app : écran allumé et déverrouillé) ; carte SOS lisible au premier plan (écran
+  réellement allumé, aucun appel). Notification balayée avant : jamais confirmée par ce
+  chemin — la console continue de conseiller d'appeler l'enfant. « Aide en route » est
+  lisible aussi sur l'écran verrouillé (texte fixe, sans position ni donnée
+  personnelle). L'attente et le signal à envoyer sont **mémorisés sur le téléphone**
+  (identifiant du SOS et heure, 2 h au plus, effacés au désappairage) : ni la mort du
+  processus ni des notifications coupées ne les perdent. Le signal est réessayé toutes
+  les 15 s tant que le serveur ne l'a pas enregistré (2 h au plus) ; une erreur de
+  session n'est jamais prise pour « serveur pas à jour ».
+- Chaque requête de ce suivi vers la base est **bornée à 8 s** (elles tournent dans la
   boucle qui retire aussi l'écran de blocage) ; après un échec, les autres attendent le
-  passage suivant.
+  passage suivant. Un rafraîchissement du jeton de session, quand il est nécessaire
+  avant la requête, n'est **pas** couvert par cette borne.
 - **Aucune falsification** : un client ne peut ni poser ni modifier `notified_at`,
   `seen_at`, `seen_by`, `ack_shown_at` (garde `app.sos_guard_delivery`).
 - **Console ouverte** : bandeau persistant sur toutes les pages tant que le SOS est

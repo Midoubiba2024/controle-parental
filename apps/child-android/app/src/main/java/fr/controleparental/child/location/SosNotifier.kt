@@ -39,24 +39,16 @@ object SosNotifier {
     }
 
     /**
-     * « Aide en route » réellement VUE par l'enfant (carte SOS au premier plan, ou
-     * notification affichée écran allumé) et pas encore enregistrée par le serveur :
-     * SOS → instant où elle a été vue (temps écoulé, [BootClock]). La boucle du
-     * service envoie et réessaie ce signal (LocationCoordinator) ; l'écran l'envoie
-     * aussi tout de suite.
+     * L'app a été ouverte en TOUCHANT la notification « Aide en route » : id de ce SOS
+     * (SosFollow.tappedHelp), sinon null. L'enfant l'a vue, écran allumé et
+     * déverrouillé ; « vue » est alors mémorisée par l'écran (SosFollowStore).
      */
-    private val helpSeen = ConcurrentHashMap<String, Long>()
-
-    fun markHelpSeen(sosId: String, atElapsedMs: Long) {
-        helpSeen.putIfAbsent(sosId, atElapsedMs)
-    }
-
-    fun helpSeenToConfirm(): Map<String, Long> = helpSeen.toMap()
-
-    fun hasHelpSeenToConfirm(): Boolean = helpSeen.isNotEmpty()
-
-    fun forgetHelpSeen(sosId: String) {
-        helpSeen.remove(sosId)
+    fun tappedHelpSosId(intent: Intent?): String? = intent?.let {
+        SosFollow.tappedHelp(
+            action = it.action,
+            launchedFromHistory = (it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0,
+            sosId = it.getStringExtra(SosFollow.EXTRA_SOS_ID),
+        )
     }
 
     /** Notifications de l'app autorisées et canal SOS non coupé (canal pas encore créé : autorisé). */
@@ -72,6 +64,8 @@ object SosNotifier {
      * @return true seulement si elle a RÉELLEMENT pu être postée (notifications
      *   autorisées, canal non coupé). Postée ne veut pas dire vue : voir
      *   [SosFollow.notificationAck] avant de signaler « affichée » au serveur.
+     *   « Aide en route » est publique sur l'écran verrouillé, et la toucher ouvre
+     *   l'app en signalant ce SOS ([tappedHelpSosId]).
      */
     fun show(context: Context, sosId: String, stage: SosDelivery.Stage): Boolean {
         val (title, text) = when (stage) {
@@ -93,11 +87,25 @@ object SosNotifier {
             if (nm.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) {
                 return@runCatching false
             }
-            val open = PendingIntent.getActivity(
-                context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-            )
+            val help = stage == SosDelivery.Stage.HELP_COMING
+            val open = if (help) {
+                // Toucher « Aide en route » ouvre l'app ET vaut « vue » (id du SOS en extra,
+                // MyDataScreen). Une PendingIntent par SOS (code de requête), extra à jour.
+                PendingIntent.getActivity(
+                    context,
+                    sosId.hashCode(),
+                    Intent(context, MainActivity::class.java)
+                        .setAction(SosFollow.HELP_TAPPED_ACTION)
+                        .putExtra(SosFollow.EXTRA_SOS_ID, sosId),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            } else {
+                PendingIntent.getActivity(
+                    context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+                )
+            }
             val body = context.getString(text)
-            val n = NotificationCompat.Builder(context, CHANNEL_ID)
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setContentTitle(context.getString(title))
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -106,8 +114,10 @@ object SosNotifier {
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .build()
-            nm.notify(sosId, NOTIF_ID, n)
+            // « Aide en route » lisible aussi sur l'écran verrouillé : le texte ne contient
+            // ni position ni donnée personnelle (titre et phrase fixes, strings.xml).
+            if (help) builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            nm.notify(sosId, NOTIF_ID, builder.build())
             true
         }.getOrDefault(false)
     }

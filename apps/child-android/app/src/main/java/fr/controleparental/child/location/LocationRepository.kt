@@ -28,8 +28,10 @@ class LocationRepository(private val store: SupervisionStore) {
 
     private val client = SupabaseClient(store)
 
-    // LOT 14 — suivi de l'état d'un SOS : appels BORNÉS (8 s chacun, tout compris).
-    // Ils tournent aussi dans la boucle du service, qui retire l'écran de blocage.
+    // LOT 14 — suivi de l'état d'un SOS : chaque requête HTTP vers la base est bornée
+    // à 8 s (elles tournent aussi dans la boucle du service, qui retire l'écran de
+    // blocage). Un rafraîchissement du jeton de session, s'il est nécessaire avant la
+    // requête, passe par AuthClient, SANS cette borne.
     private val sosClient = SupabaseClient(store, SOS_HTTP)
 
     data class Settings(
@@ -154,6 +156,9 @@ class LocationRepository(private val store: SupervisionStore) {
         val e = store.load() ?: return false
         val boot = BootClock.bootCount(context)
         val startedElapsed = BootClock.elapsedMs()
+        // Heure murale du déclenchement : borne de repli de l'âge de ce SOS après un
+        // redémarrage (suivi de son état, SosFollow.localAge). Mémoire locale bornée.
+        runCatching { SosFollowStore(context).recordStart(id, System.currentTimeMillis()) }
         val row = JSONObject()
             .put("id", id)
             .put("family_id", e.familyId)
@@ -274,7 +279,10 @@ class LocationRepository(private val store: SupervisionStore) {
     private fun iso(epochMs: Long): String = Instant.ofEpochMilli(epochMs).toString()
 
     private companion object {
-        /** Durée maximale d'un appel du suivi SOS (DNS, connexion, envoi, réponse). */
+        /**
+         * Durée maximale d'UNE requête HTTP du suivi SOS vers la base (DNS, connexion,
+         * envoi, réponse). Ne couvre pas le rafraîchissement du jeton (AuthClient).
+         */
         const val SOS_CALL_TIMEOUT_S = 8L
 
         /** Dérivé du client partagé (même pool de connexions et mêmes threads). */
