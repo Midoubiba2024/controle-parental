@@ -207,6 +207,7 @@ export class Telephone {
    * processus s'arrête. On attend donc 65 s après `depuis` (fin de l'usage à faire remonter).
    */
   async collecterApres(depuis) {
+    await this.accueil();   // l'usage à faire remonter est terminé : plus d'appli au premier plan
     const attente = depuis + 65_000 - Date.now();
     if (attente > 0) await dormir(attente);
     await this.relancerAppli();

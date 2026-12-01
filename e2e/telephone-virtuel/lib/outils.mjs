@@ -2,7 +2,30 @@
 import { execFile } from "node:child_process";
 
 /** Lance un programme et rend sa sortie. `tolere` : ne lève pas d'erreur s'il échoue. */
-export function lancer(programme, args = [], { delai = 120_000, tolere = false, entree, env } = {}) {
+/** adb a momentanément perdu l'émulateur (constaté en CI : quelques secondes « device offline »). */
+const ADB_HORS_LIGNE = /device offline|no devices\/emulators found|device still connecting/i;
+
+/**
+ * Lance une commande. Pour adb, si l'émulateur est momentanément hors ligne, on attend
+ * qu'il revienne (adb wait-for-device, 90 s au plus) puis on refait la commande UNE fois :
+ * une coupure de la liaison adb n'est ni un défaut de l'appli ni un résultat d'essai.
+ */
+export async function lancer(programme, args = [], options = {}) {
+  const r = await lancerUneFois(programme, args, { ...options, tolere: true });
+  if (programme === "adb" && r.code !== 0 && ADB_HORS_LIGNE.test(`${r.erreur}\n${r.sortie}`) && !args.includes("wait-for-device")) {
+    console.log(`(liaison adb perdue pendant « adb ${args.join(" ").slice(0, 80)} » : attente de l'émulateur, puis nouvel essai)`);
+    await lancerUneFois("adb", ["wait-for-device"], { delai: 90_000, tolere: true });
+    await dormir(2_000);
+    return lancerUneFois(programme, args, options);
+  }
+  if (r.code !== 0 && !options.tolere) {
+    const message = `${programme} ${args.join(" ")}\n${r.erreur.trim()}\n${r.sortie.trim()}`.slice(0, 4000);
+    throw new Error(`Commande en échec : ${message}`);
+  }
+  return r;
+}
+
+function lancerUneFois(programme, args = [], { delai = 120_000, tolere = false, entree, env } = {}) {
   return new Promise((resoudre, rejeter) => {
     const enfant = execFile(
       programme, args,
