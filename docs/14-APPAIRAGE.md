@@ -210,6 +210,11 @@ Réponse 200 : même forme que §2 (nouvel `access_token`, **nouveau `refresh_to
   l'enrôlement **et** la session locale, afficher « Cet appareil a été retiré par ton
   parent. Pour le relier à nouveau, demande un nouveau code. », revenir à l'écran
   d'appairage.
+  **LOT 13d** : avant cette lecture, l'appareil appelle
+  `POST {URL}/rest/v1/rpc/device_supervision_state` (`{"p_device": "<device_id>"}`).
+  `{"state":"removed"}` est le SEUL signal qui autorise l'appareil à rendre aussi son
+  statut de **propriétaire de l'appareil** (mode Renforcé) ; un tableau vide sur
+  `devices` désenrôle sans rendre ce statut. Détail : `docs/15-LOT13-FIABILITE.md` §3.
 - **Re-appairage** (téléphone réinitialisé, appareil retiré, session perdue) : toujours
   avec une **NOUVELLE session anonyme** (§2) et un **nouveau code**. Une session déjà
   liée à un appareil retiré reçoit `device_already_paired` : ne jamais la réutiliser.

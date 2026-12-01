@@ -12,6 +12,8 @@ import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
 import fr.controleparental.child.data.SupervisionSignal
 import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.enforce.PolicyCache
+import fr.controleparental.child.enforce.ReinforcedEnforcer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,7 +31,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   * avant le retrait, Android affiche notre avertissement ([onDisableRequested]) :
  *     l'enfant sait que ses parents seront prévenus ;
  *   * après le retrait ([onDisabled]) : notification pour l'enfant et signal au
- *     parent (device_status.perm_device_admin = false, ligne réduite).
+ *     parent (device_status.perm_device_admin = false, ligne réduite). Android
+ *     appelle onDisabled AVANT la désactivation effective : « false » est donc
+ *     envoyé explicitement (AdminRemovalPolicy), sauf si l'app est propriétaire
+ *     de l'appareil. Envoi impossible (réseau) : le retrait est mémorisé et
+ *     renvoyé par la surveillance (SupervisionWatchdog) jusqu'à réception, ou
+ *     jusqu'à la réactivation de l'administrateur.
  * Android exige de retirer l'administrateur AVANT de désinstaller l'app : ce
  * signal est donc aussi le dernier avertissement possible avant une
  * désinstallation (ensuite l'app ne peut plus rien envoyer : la console affiche
@@ -38,7 +45,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 class AdminReceiver : DeviceAdminReceiver() {
 
     override fun onEnabled(context: Context, intent: Intent) {
-        SupervisionSignal.reportProtectionsAsync(context)
+        val app = context.applicationContext ?: context
+        // Réactivé : un retrait resté en attente n'est plus à signaler.
+        SupervisionSignal.reportProtectionsAsync(app) {
+            runCatching { PolicyCache(app).adminRemovalUnreported = false }
+        }
     }
 
     override fun onDisableRequested(context: Context, intent: Intent): CharSequence =
@@ -50,10 +61,22 @@ class AdminReceiver : DeviceAdminReceiver() {
         val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return
         if (!store.isEnrolled) return
         runCatching { notifyRemoved(app) }
+        // Appelé AVANT la désactivation : lire l'état dirait encore « actif ».
+        // isRemovingAdmin est une API cachée : on ne s'en sert pas.
+        val deviceOwner = runCatching { ReinforcedEnforcer(app).isDeviceOwner() }.getOrDefault(false)
+        val override = AdminRemovalPolicy.overrideOnDisabled(deviceOwner)
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                withTimeoutOrNull(SIGNAL_TIMEOUT_MS) { SupervisionSignal.reportProtections(app, store) }
+                val cache = runCatching { PolicyCache(app) }.getOrNull()
+                // Mémorisé AVANT l'envoi : un processus tué en route ne perd pas le signal.
+                if (!deviceOwner) runCatching { cache?.adminRemovalUnreported = true }
+                val sent = withTimeoutOrNull(SIGNAL_TIMEOUT_MS) {
+                    SupervisionSignal.reportProtections(app, store, deviceAdminOverride = override)
+                } == true
+                if (!AdminRemovalPolicy.pendingAfterDisabled(deviceOwner, sent)) {
+                    runCatching { cache?.adminRemovalUnreported = false }
+                }
             } finally {
                 pending.finish()
             }

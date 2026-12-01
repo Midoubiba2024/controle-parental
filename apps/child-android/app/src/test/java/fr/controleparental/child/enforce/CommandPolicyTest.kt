@@ -87,6 +87,31 @@ class CommandPolicyTest {
         assertFalse(CommandPolicy.appliesPause(failed))
     }
 
+    @Test fun lockWithSupervisionStoppedPosesNothing() {
+        // S11 — sans administrateur et service arrêté : « Verrouiller » ne devient PAS
+        // une pause sans fin découverte des heures plus tard ; rien n'est posé.
+        val stopped = CommandPolicy.lockOutcome(screenLocked = false, canShowPauseScreen = true, serviceRunning = false)
+        assertEquals(Outcome.failed("lock_supervision_stopped"), stopped)
+        assertFalse(CommandPolicy.appliesPause(stopped))
+        // Service arrêté ET superposition absente : le service arrêté est la raison donnée.
+        assertEquals(Outcome.failed("lock_supervision_stopped"), CommandPolicy.lockOutcome(false, canShowPauseScreen = false, serviceRunning = false))
+        // Écran réellement verrouillé : réussite même service arrêté.
+        assertEquals(Outcome.done("screen_locked"), CommandPolicy.lockOutcome(true, canShowPauseScreen = true, serviceRunning = false))
+    }
+
+    @Test fun lockWaitsForTheEndOfAPhoneCall() {
+        // Appel téléphonique (112 compris), appel entrant, filtrage : le verrouillage
+        // attend la fin de l'appel (jamais l'écran d'appel éteint ou recouvert).
+        assertTrue(CommandPolicy.lockDeferredByCall(RingPolicy.MODE_IN_CALL))
+        assertTrue(CommandPolicy.lockDeferredByCall(RingPolicy.MODE_RINGTONE))
+        assertTrue(CommandPolicy.lockDeferredByCall(RingPolicy.MODE_CALL_SCREENING))
+        assertTrue(CommandPolicy.lockDeferredByCall(RingPolicy.MODE_CALL_REDIRECT))
+        // Appel VoIP (jeu, messagerie) : pas un canal d'urgence, le verrouillage s'applique.
+        assertFalse(CommandPolicy.lockDeferredByCall(RingPolicy.MODE_IN_COMMUNICATION))
+        assertFalse(CommandPolicy.lockDeferredByCall(RingPolicy.MODE_COMMUNICATION_REDIRECT))
+        assertFalse(CommandPolicy.lockDeferredByCall(RingPolicy.MODE_NORMAL))
+    }
+
     @Test fun pauseOutcome() {
         assertEquals(Outcome.done("paused"), CommandPolicy.pauseOutcome(canShowPauseScreen = true, serviceRunning = true))
         assertEquals(Outcome.done("paused_supervision_stopped"), CommandPolicy.pauseOutcome(true, serviceRunning = false))
@@ -106,6 +131,95 @@ class CommandPolicyTest {
         assertEquals(Outcome.failed("supervision_not_visible"), CommandPolicy.locateOutcome(CheckInResult.SUPERVISION_NOT_VISIBLE, true, notificationsAllowed = false))
         // Notification en cours de (ré)affichage : on réessaie jusqu'à la date limite.
         assertNull(CommandPolicy.locateOutcome(CheckInResult.SUPERVISION_NOT_VISIBLE, serviceRunning = true, notificationsAllowed = true))
+        // S5 — position « pendant l'utilisation » seulement, service relancé sans accès
+        // à la position : l'enfant doit ouvrir l'application.
+        assertEquals(Outcome.failed("location_needs_app_open"), CommandPolicy.locateOutcome(CheckInResult.NEEDS_APP_OPEN, true, true))
+        assertEquals(Outcome.failed("location_needs_app_open"), CommandPolicy.locateOutcome(CheckInResult.NEEDS_APP_OPEN, serviceRunning = false, notificationsAllowed = false))
+    }
+
+    @Test fun reportErrorsAreClassified() {
+        val keep = CommandPolicy.ReportAction.KEEP
+        val drop = CommandPolicy.ReportAction.DROP
+        val legacy = CommandPolicy.ReportAction.LEGACY
+        // Garde-fou serveur « déjà clôturée » / « pas encore expirée » : SQLSTATE 55000,
+        // renvoyé en HTTP 500 par PostgREST → retiré AVANT la règle « 5xx = transitoire ».
+        assertEquals(drop, CommandPolicy.reportAction("http_500:55000"))
+        assertEquals(drop, CommandPolicy.reportAction("http_400:55000"))
+        // Interdit (autre appareil, statut interdit) : définitif.
+        assertEquals(drop, CommandPolicy.reportAction("http_403:42501"))
+        assertEquals(drop, CommandPolicy.reportAction("http_400:P0001"))
+        assertEquals(drop, CommandPolicy.reportAction("http_409:23505"))
+        assertEquals(drop, CommandPolicy.reportAction("http_400"))
+        // Ancien serveur (avant 0034) : colonne result_code inconnue, valeur « failed » inconnue.
+        assertEquals(legacy, CommandPolicy.reportAction("http_400:PGRST204"))
+        assertEquals(legacy, CommandPolicy.reportAction("http_400:22P02"))
+        // Transitoire : on garde le compte rendu pour plus tard.
+        assertEquals(keep, CommandPolicy.reportAction("http_0"))
+        assertEquals(keep, CommandPolicy.reportAction("http_500"))
+        assertEquals(keep, CommandPolicy.reportAction("http_503"))
+        assertEquals(keep, CommandPolicy.reportAction("http_500:XX000"))
+        assertEquals(keep, CommandPolicy.reportAction("http_401"))
+        assertEquals(keep, CommandPolicy.reportAction("http_408"))
+        assertEquals(keep, CommandPolicy.reportAction("http_429"))
+        assertEquals(keep, CommandPolicy.reportAction("refresh_network_error"))
+        assertEquals(keep, CommandPolicy.reportAction("session_lost"))
+        assertEquals(keep, CommandPolicy.reportAction("not_enrolled"))
+        assertEquals(keep, CommandPolicy.reportAction(""))
+    }
+
+    @Test fun pullFallsBackToTheOldReadOnlyWhenTheRpcIsMissing() {
+        assertTrue(CommandPolicy.pullFallsBackToLegacy("http_404"))
+        assertTrue(CommandPolicy.pullFallsBackToLegacy("http_404:PGRST202"))
+        assertFalse(CommandPolicy.pullFallsBackToLegacy("http_403:42501"))
+        assertFalse(CommandPolicy.pullFallsBackToLegacy("http_400:PGRST202"))
+        assertFalse(CommandPolicy.pullFallsBackToLegacy("http_0"))
+        assertFalse(CommandPolicy.pullFallsBackToLegacy("http_4040"))
+        assertFalse(CommandPolicy.pullFallsBackToLegacy("refresh_http_404"))
+    }
+
+    @Test fun ledgerReportsAreResentEvenWhenTheCommandIsNoLongerPulled() {
+        // S9 — exécutée, compte rendu perdu, puis marquée « expirée » par le serveur :
+        // la relève ne la renvoie plus, son compte rendu part quand même.
+        var json: String? = null
+        json = CommandPolicy.ledgerPut(json, "c1", Outcome.done("ringing"))
+        json = CommandPolicy.ledgerPut(json, "c2", Outcome.failed("location_sharing_off"))
+        json = CommandPolicy.ledgerPut(json, "c3", Outcome.done("paused"))
+        assertEquals(
+            listOf("c1" to Outcome.done("ringing"), "c3" to Outcome.done("paused")),
+            CommandPolicy.ledgerLeftovers(json, pulledIds = setOf("c2"), max = 8),
+        )
+        // Borné, les plus anciennes d'abord.
+        assertEquals(listOf("c1", "c2"), CommandPolicy.ledgerLeftovers(json, emptySet(), max = 2).map { it.first })
+        assertEquals(emptyList<Pair<String, Outcome>>(), CommandPolicy.ledgerLeftovers(null, emptySet()))
+        assertEquals(emptyList<Pair<String, Outcome>>(), CommandPolicy.ledgerLeftovers("pas du json", emptySet()))
+        assertTrue(CommandPolicy.LEDGER_RESEND_MAX in 1..CommandPolicy.LEDGER_MAX)
+    }
+
+    @Test fun ledgerAfterReportOfAStillPulledCommand() {
+        var json: String? = CommandPolicy.ledgerPut(null, "c1", Outcome.done("ringing"))
+        json = CommandPolicy.ledgerPut(json, "c2", Outcome.done("paused"))
+        // Reçu : retiré.
+        assertNull(CommandPolicy.ledgerGet(CommandPolicy.ledgerAfterReport(json, "c1", CommandPolicy.Delivery.SENT), "c1"))
+        // Panne passagère : gardé tel quel, renvoyé plus tard.
+        assertEquals(json, CommandPolicy.ledgerAfterReport(json, "c1", CommandPolicy.Delivery.RETRY_LATER))
+        assertFalse(CommandPolicy.ledgerRefused(json, "c1"))
+        // Refus définitif alors que la commande est ENCORE relevée : l'entrée reste
+        // (la commande n'est jamais réexécutée : pas de deuxième sonnerie) mais n'est
+        // plus renvoyée.
+        json = CommandPolicy.ledgerAfterReport(json, "c1", CommandPolicy.Delivery.REFUSED)
+        assertTrue(CommandPolicy.ledgerRefused(json, "c1"))
+        assertEquals(Outcome.done("ringing"), CommandPolicy.ledgerGet(json, "c1"))
+        assertFalse(CommandPolicy.ledgerRefused(json, "c2"))
+        assertFalse(CommandPolicy.ledgerRefused(json, "inconnue"))
+        // Jamais renvoyée comme « restée en route ».
+        assertEquals(listOf("c2"), CommandPolicy.ledgerLeftovers(json, emptySet()).map { it.first })
+        // Oubliée dès qu'elle quitte la relève (close côté serveur) ; gardée sinon.
+        assertTrue(CommandPolicy.ledgerRefused(CommandPolicy.ledgerForgetRefused(json, setOf("c1")), "c1"))
+        val forgotten = CommandPolicy.ledgerForgetRefused(json, emptySet())
+        assertNull(CommandPolicy.ledgerGet(forgotten, "c1"))
+        assertEquals(Outcome.done("paused"), CommandPolicy.ledgerGet(forgotten, "c2"))
+        // Remplacer l'entrée efface la marque.
+        assertFalse(CommandPolicy.ledgerRefused(CommandPolicy.ledgerPut(json, "c1", Outcome.done("ringing")), "c1"))
     }
 
     @Test fun resultCodesFitTheServerFormat() {
@@ -120,7 +234,17 @@ class CommandPolicyTest {
             CommandPolicy.LOCATION_UNAVAILABLE, CommandPolicy.POSITION_UPLOAD_FAILED,
             CommandPolicy.SUPERVISION_NOT_VISIBLE, CommandPolicy.SUPERVISION_STOPPED,
             CommandPolicy.EXPIRED_ON_DEVICE, CommandPolicy.UNSUPPORTED_COMMAND,
+            // LOT 13d, tour 1 de revue.
+            CommandPolicy.LOCATION_NEEDS_APP_OPEN, CommandPolicy.LOCK_SUPERVISION_STOPPED,
+            CommandPolicy.RING_IN_CALL, CommandPolicy.RING_SUPERVISION_STOPPED,
         )
+        assertEquals(
+            listOf("location_needs_app_open", "lock_supervision_stopped", "ring_in_call", "ring_supervision_stopped"),
+            codes.takeLast(4),
+        )
+        // Le serveur accepte expired → acked/failed seulement avec un code qui ne
+        // commence pas par « expired » (compte rendu tardif) : aucun code d'exécution ne le fait.
+        codes.filter { it != CommandPolicy.EXPIRED_ON_DEVICE }.forEach { assertFalse(it, it.startsWith("expired")) }
         codes.forEach { assertTrue(it, re.matches(it)) }
         assertEquals(codes.size, codes.toSet().size)
         assertEquals(Outcome("expired", "expired_on_device"), Outcome.expired())

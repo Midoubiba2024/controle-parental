@@ -1,5 +1,6 @@
 package fr.controleparental.child.data
 
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -22,6 +23,16 @@ import org.json.JSONObject
  * liste est plafonnée à [MAX_GAPS] (on fusionne alors les deux plus proches :
  * on exclut plus, jamais moins). Une coupure purgée relève [State.purgedThrough],
  * plancher de TOUTE collecte ([collectionFloor]).
+ *
+ * LOT 13d (S10) — heure modifiée pendant une coupure NON observée (application
+ * arrêtée de force, processus tué) : chaque constat enregistré garde aussi le temps
+ * écoulé depuis le démarrage ([State.lastCheckElapsed], insensible à l'heure). Au
+ * premier constat d'un NOUVEAU processus sur le MÊME démarrage, l'écart entre temps
+ * écoulé et heure murale mesure le changement d'heure (voir [unobservedClockChange]).
+ * Sur un démarrage DIFFÉRENT (ou compteur de démarrages illisible), le temps écoulé
+ * repart de zéro : ce n'est pas mesurable, la coupure va de la plus petite à la plus
+ * grande heure connue, comme avant ; seule une heure affichée ANTÉRIEURE à une heure
+ * déjà observée prouve un recul et relève le plancher ([setBackFloor]).
  */
 object VisibilityGaps {
 
@@ -30,6 +41,11 @@ object VisibilityGaps {
     const val RETENTION_MS = 4 * 24 * 3_600_000L
     /** Plafond de la liste des coupures conservées. */
     const val MAX_GAPS = 48
+    /**
+     * Écart toléré entre heure murale et temps écoulé avant de conclure à un
+     * changement d'heure (resynchronisation réseau, arrondis) : 2 minutes.
+     */
+    const val CLOCK_TOLERANCE_MS = 120_000L
 
     data class Gap(val from: Long, val to: Long)
 
@@ -50,11 +66,23 @@ object VisibilityGaps {
          * borne haute de la coupure si l'horloge recule avant le retour (LOT 13d).
          */
         val invisibleHigh: Long = 0L,
+        /**
+         * Dernier constat ENREGISTRÉ (visible ou non) : heure murale et temps écoulé
+         * depuis le démarrage, pris au MÊME instant (0 = inconnu). Sans coupure en
+         * cours, c'est un constat visible (le dernier battement, à une minute près).
+         */
+        val lastCheckAt: Long = 0L,
+        val lastCheckElapsed: Long = 0L,
     )
 
     data class Step(val state: State, val persist: Boolean)
 
-    fun observe(s: State, visible: Boolean, now: Long, processToken: String, boot: Int): Step {
+    /**
+     * [now] : heure murale ; [nowElapsed] : temps écoulé depuis le démarrage
+     * (SystemClock.elapsedRealtime), lu au même instant ; [boot] : compteur de
+     * démarrages (-1 = illisible).
+     */
+    fun observe(s: State, visible: Boolean, now: Long, nowElapsed: Long, processToken: String, boot: Int): Step {
         var st = s
         var persist = false
         // Nouveau processus / démarrage : la continuité n'est plus garantie depuis
@@ -62,6 +90,22 @@ object VisibilityGaps {
         if (st.processToken != processToken || st.boot != boot) {
             if (st.invisibleFrom == 0L && st.lastVisibleAt > 0L) {
                 st = st.copy(invisibleFrom = st.lastVisibleAt, invisibleHigh = st.lastVisibleAt)
+            }
+            // Heure modifiée pendant que rien ne tournait : la coupure couvre toutes
+            // les heures qu'elle a pu porter, et rien d'antérieur à sa fin n'est plus
+            // relu (échec fermé, appels compris).
+            if (st.invisibleFrom != 0L) {
+                if (measurable(st, nowElapsed, boot)) {
+                    unobservedClockChange(st, now, nowElapsed)?.let { (lo, hi) ->
+                        st = st.copy(
+                            invisibleFrom = minOf(st.invisibleFrom, lo),
+                            invisibleHigh = maxOf(st.invisibleHigh, hi),
+                            purgedThrough = maxOf(st.purgedThrough, hi),
+                        )
+                    }
+                } else {
+                    setBackFloor(st, now)?.let { st = st.copy(purgedThrough = maxOf(st.purgedThrough, it)) }
+                }
             }
             st = st.copy(processToken = processToken, boot = boot)
             persist = true
@@ -104,7 +148,60 @@ object VisibilityGaps {
             st = st.copy(gaps = kept, purgedThrough = maxOf(st.purgedThrough, purged))
             persist = true
         }
+        // Référence du prochain processus : écrite avec chaque constat enregistré.
+        if (persist) st = st.copy(lastCheckAt = now, lastCheckElapsed = nowElapsed)
         return Step(st, persist)
+    }
+
+    /**
+     * Heure du téléphone modifiée pendant une coupure NON observée (S10) : bornes
+     * [début, fin] des heures que les événements de la coupure ont pu porter, ou
+     * null si l'heure n'a pas bougé (écart ≤ [CLOCK_TOLERANCE_MS]). Appelée
+     * seulement si l'écart se mesure ([measurable]).
+     *
+     * Depuis le dernier constat enregistré (heure W, temps écoulé E), il s'est
+     * écoulé dE = nowElapsed − E ; l'heure murale a bougé de dW = now − W. Si
+     * |dW − dE| dépasse la tolérance, l'heure a été changée. Avant le changement,
+     * les événements portent au plus l'heure W + dE ; après, au moins now − dE :
+     *  - début = min(W, now − dE) − tolérance ;
+     *  - fin = max(now, W + dE + tolérance). Heure RECULÉE : la fin dépasse now — ce
+     *    qui a été daté de l'ancienne heure est POSTÉRIEUR à l'heure affichée ; un
+     *    plancher à now (ou au dernier battement visible) ne l'exclurait pas.
+     * Plusieurs changements pendant la même coupure peuvent dater des événements
+     * hors de ces bornes : le plancher relevé à la fin exclut tout ce qui précède,
+     * pas ce qui serait daté plus tard (limite connue).
+     * Le plancher vaut la fin : au moins le dernier battement visible quand l'heure
+     * affichée lui est antérieure (W ≥ dernier battement visible).
+     */
+    private fun unobservedClockChange(s: State, now: Long, nowElapsed: Long): Pair<Long, Long>? {
+        val dElapsed = nowElapsed - s.lastCheckElapsed
+        val dWall = now - s.lastCheckAt
+        if (abs(dWall - dElapsed) <= CLOCK_TOLERANCE_MS) return null
+        val lo = minOf(s.lastCheckAt, now - dElapsed) - CLOCK_TOLERANCE_MS
+        val hi = maxOf(now, s.lastCheckAt + dElapsed + CLOCK_TOLERANCE_MS)
+        return lo to hi
+    }
+
+    /**
+     * Le temps écoulé depuis le dernier constat se mesure-t-il ? Même démarrage
+     * (compteur lisible et identique) et temps écoulé qui n'a pas reculé.
+     */
+    private fun measurable(s: State, nowElapsed: Long, boot: Int): Boolean =
+        boot >= 0 && s.boot == boot && s.lastCheckAt > 0L && s.lastCheckElapsed > 0L &&
+            nowElapsed >= s.lastCheckElapsed
+
+    /**
+     * Coupure non mesurable (autre démarrage) : si l'heure affichée est ANTÉRIEURE
+     * (au-delà de la tolérance) à la plus grande heure déjà observée, l'horloge a
+     * reculé pendant la coupure. L'usage d'après le recul est daté AVANT l'heure
+     * affichée, donc hors de la coupure [heure affichée, heure observée] : le
+     * plancher de toute collecte est relevé à cette heure observée (au moins le
+     * dernier battement visible). Ce qui a été daté de l'ancienne heure au-delà
+     * reste impossible à borner sans mesure (limite connue). null = rien à relever.
+     */
+    private fun setBackFloor(s: State, now: Long): Long? {
+        val seen = maxOf(s.lastVisibleAt, s.lastCheckAt, s.invisibleHigh)
+        return seen.takeIf { now < it - CLOCK_TOLERANCE_MS }
     }
 
     /**

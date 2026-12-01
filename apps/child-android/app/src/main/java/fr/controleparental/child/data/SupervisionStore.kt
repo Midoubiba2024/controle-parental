@@ -95,6 +95,8 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_INVISIBLE_FROM, now)
             .remove(KEY_VIS_TOKEN)
             .remove(KEY_VIS_BOOT)
+            .remove(KEY_VIS_CHECK_AT)
+            .remove(KEY_VIS_CHECK_ELAPSED)
             .remove(KEY_INVISIBLE_GAPS)
             .remove(KEY_PURGED_THROUGH)
             .remove(KEY_INVISIBLE_HIGH)
@@ -197,10 +199,16 @@ class SupervisionStore(context: Context) {
      * toutes les restrictions, notification visible, arrêt du service — quel que
      * soit l'appelant (worker, VPN, boucle, écran). Plus aucune requête ne part
      * ensuite : tous les clients s'arrêtent sur « non enrôlé ».
+     *
+     * Le motif est écrit DEUX fois : pour l'écran d'appairage (effacé quand l'enfant
+     * a lu le message) et pour le démontage ([teardownReason], effacé seulement à la
+     * fin du démontage) — la reprise d'un démontage interrompu sait ainsi s'il faut
+     * rendre le statut de propriétaire de l'appareil ([UnenrollReason.DEVICE_REMOVED]).
      */
     fun unenroll(reason: UnenrollReason) {
         prefs.edit().clear()
             .putString(KEY_UNENROLL_REASON, reason.name)
+            .putString(KEY_TEARDOWN_REASON, reason.name)
             .putBoolean(KEY_TEARDOWN_PENDING, true)
             .commit()
         _current.value = null
@@ -221,6 +229,19 @@ class SupervisionStore(context: Context) {
     var teardownPending: Boolean
         get() = prefs.getBoolean(KEY_TEARDOWN_PENDING, false)
         set(value) { prefs.edit().putBoolean(KEY_TEARDOWN_PENDING, value).commit() }
+
+    /**
+     * Motif du démontage en attente, persisté avec lui (null = aucun, ou démontage
+     * d'avant le LOT 13d). Non effacé par [acknowledgeUnenrolled].
+     */
+    val teardownReason: UnenrollReason?
+        get() = prefs.getString(KEY_TEARDOWN_REASON, null)
+            ?.let { runCatching { UnenrollReason.valueOf(it) }.getOrNull() }
+
+    /** Démontage terminé : drapeau et motif effacés ensemble. */
+    fun finishTeardown() {
+        prefs.edit().putBoolean(KEY_TEARDOWN_PENDING, false).remove(KEY_TEARDOWN_REASON).commit()
+    }
 
     fun load(): Enrollment? {
         if (!isEnrolled) return null
@@ -252,17 +273,25 @@ class SupervisionStore(context: Context) {
         gaps = VisibilityGaps.gapsFromJson(prefs.getString(KEY_INVISIBLE_GAPS, null)),
         purgedThrough = prefs.getLong(KEY_PURGED_THROUGH, 0L),
         invisibleHigh = prefs.getLong(KEY_INVISIBLE_HIGH, 0L),
+        lastCheckAt = prefs.getLong(KEY_VIS_CHECK_AT, 0L),
+        lastCheckElapsed = prefs.getLong(KEY_VIS_CHECK_ELAPSED, 0L),
     )
 
     /**
      * Constat de visibilité de la supervision (boucle du service, MetricsWorker) :
      * enregistre les coupures OBSERVÉES (VisibilityGaps) — jamais déduites d'un
-     * écart d'heure murale (veille du processeur ≠ coupure).
+     * écart d'heure murale (veille du processeur ≠ coupure). [nowElapsed] (temps
+     * écoulé depuis le démarrage, lu avec [now]) mesure un changement d'heure
+     * pendant une coupure non observée (processus tué, LOT 13d S10).
      */
-    fun observeSupervision(visible: Boolean, now: Long = System.currentTimeMillis()) {
+    fun observeSupervision(
+        visible: Boolean,
+        now: Long = System.currentTimeMillis(),
+        nowElapsed: Long = BootClock.elapsedMs(),
+    ) {
         if (!isEnrolled) return
         val step = VisibilityGaps.observe(
-            visibilityState(), visible, now, PROCESS_TOKEN, BootClock.bootCount(appContext),
+            visibilityState(), visible, now, nowElapsed, PROCESS_TOKEN, BootClock.bootCount(appContext),
         )
         if (!step.persist) return
         val st = step.state
@@ -274,6 +303,8 @@ class SupervisionStore(context: Context) {
             .putString(KEY_INVISIBLE_GAPS, VisibilityGaps.gapsToJson(st.gaps))
             .putLong(KEY_PURGED_THROUGH, st.purgedThrough)
             .putLong(KEY_INVISIBLE_HIGH, st.invisibleHigh)
+            .putLong(KEY_VIS_CHECK_AT, st.lastCheckAt)
+            .putLong(KEY_VIS_CHECK_ELAPSED, st.lastCheckElapsed)
             .apply()
     }
 
@@ -411,8 +442,16 @@ class SupervisionStore(context: Context) {
         get() = prefs.getString(KEY_LOC_SETTINGS, null)
         set(value) { prefs.edit().putString(KEY_LOC_SETTINGS, value).apply() }
 
-    /** Pourquoi l'appareil a été désenrôlé (message affiché à l'écran d'appairage). */
-    enum class UnenrollReason { SESSION_LOST, DEVICE_REVOKED }
+    /**
+     * Pourquoi l'appareil a été désenrôlé (message affiché à l'écran d'appairage).
+     *  - [SESSION_LOST] : session de l'appareil perdue (§4) ;
+     *  - [DEVICE_REVOKED] : appareil invisible ou révoqué (lecture `devices`, repli
+     *    LOT 12) — statut de propriétaire de l'appareil CONSERVÉ ;
+     *  - [DEVICE_REMOVED] : retrait CONFIRMÉ par le serveur (RPC
+     *    `device_supervision_state`, LOT 13d) — statut de propriétaire de
+     *    l'appareil et administrateur RENDUS.
+     */
+    enum class UnenrollReason { SESSION_LOST, DEVICE_REVOKED, DEVICE_REMOVED }
 
     /** Identifiants de l'enrôlement courant (lecture en mémoire, sans déchiffrement). */
     data class Ids(val deviceId: String, val childId: String)
@@ -454,6 +493,8 @@ class SupervisionStore(context: Context) {
         private const val KEY_INVISIBLE_FROM = "supervision_invisible_from"
         private const val KEY_VIS_TOKEN = "supervision_process_token"
         private const val KEY_VIS_BOOT = "supervision_boot"
+        private const val KEY_VIS_CHECK_AT = "supervision_last_check_at"
+        private const val KEY_VIS_CHECK_ELAPSED = "supervision_last_check_elapsed"
         private const val KEY_INVISIBLE_GAPS = "supervision_invisible_gaps"
         private const val KEY_PURGED_THROUGH = "supervision_gaps_purged_through"
         private const val KEY_INVISIBLE_HIGH = "supervision_invisible_high"
@@ -481,5 +522,6 @@ class SupervisionStore(context: Context) {
         private const val KEY_PAIRING_BLOCKED_UNTIL = "pairing_blocked_until"
         private const val KEY_UNENROLL_REASON = "unenroll_reason"
         private const val KEY_TEARDOWN_PENDING = "unenroll_teardown_pending"
+        private const val KEY_TEARDOWN_REASON = "unenroll_teardown_reason"
     }
 }

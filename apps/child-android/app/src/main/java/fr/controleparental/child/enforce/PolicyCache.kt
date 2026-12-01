@@ -126,6 +126,24 @@ class PolicyCache(context: Context) {
         get() = prefs.getString(KEY_LEDGER, null)
         set(v) { prefs.edit().apply { if (v == null) remove(KEY_LEDGER) else putString(KEY_LEDGER, v) }.commit() }
 
+    /**
+     * « Faire sonner » (LOT 13d) : volume d'alarme d'AVANT la sonnerie. Mémorisé
+     * pour être rétabli même si le processus meurt pendant la sonnerie
+     * (RingController.restoreAfterRestart au démarrage du service). null = rien.
+     */
+    var ringSavedAlarmVolume: Int?
+        get() = prefs.getInt(KEY_RING_VOLUME, -1).takeIf { it >= 0 }
+        set(v) { prefs.edit().apply { if (v == null || v < 0) remove(KEY_RING_VOLUME) else putInt(KEY_RING_VOLUME, v) }.commit() }
+
+    /**
+     * Retrait de l'administrateur de l'appareil PAS ENCORE reçu par le serveur
+     * (LOT 13d, S4) : renvoyé par la surveillance tant que l'administrateur n'est
+     * pas réactivé (AdminRemovalPolicy).
+     */
+    var adminRemovalUnreported: Boolean
+        get() = prefs.getBoolean(KEY_ADMIN_REMOVAL, false)
+        set(v) { prefs.edit().apply { if (v) putBoolean(KEY_ADMIN_REMOVAL, true) else remove(KEY_ADMIN_REMOVAL) }.commit() }
+
     /** Désenrôlement (LOT 12b) : rien de l'ancien enfant ne doit subsister. */
     fun clear() { prefs.edit().clear().commit() }
 
@@ -139,5 +157,7 @@ class PolicyCache(context: Context) {
         const val KEY_PAUSE_BOOT = "pause_boot"
         const val KEY_PAUSE_MESSAGE = "pause_message"
         const val KEY_LEDGER = "command_ledger"
+        const val KEY_RING_VOLUME = "ring_saved_alarm_volume"
+        const val KEY_ADMIN_REMOVAL = "admin_removal_unreported"
     }
 }

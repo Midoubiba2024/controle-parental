@@ -126,7 +126,8 @@ class MetricsCollector(private val context: Context) {
                 "device_status", statusArr,
                 onConflict = "device_id,captured_at", ignoreDuplicates = true,
             )
-            // Serveur sans la migration 0034 : même relevé sans les nouvelles colonnes.
+            // Serveur sans la migration 0034 (colonne inconnue, `http_400:PGRST204`
+            // seulement) : même relevé sans les nouvelles colonnes.
             if (res is SupabaseClient.Result.Error && StatusRows.shouldRetryWithoutLot13dColumns(res.code)) {
                 res = client.upsert(
                     "device_status",

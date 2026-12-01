@@ -21,6 +21,7 @@ import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.CommandExecutor
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.ReinforcedEnforcer
+import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.location.LocationCoordinator
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -43,8 +44,14 @@ import kotlinx.coroutines.sync.withLock
  *      (« ouvre l'application pour reprendre ») et état de l'appareil pour le
  *      parent (device_status.supervision_state, ligne réduite sans collecte) ;
  *   3. relève quand même les commandes du parent (repli annoncé depuis le LOT 2) :
- *      verrouillage, sonnerie et message restent possibles ; une position n'est
- *      jamais envoyée sans notification de supervision visible.
+ *      verrouillage (avec administrateur de l'appareil), message et reprise
+ *      restent possibles ; une pause est enregistrée ; « Verrouiller » sans
+ *      administrateur ne pose rien (`lock_supervision_stopped`) ; le téléphone ne
+ *      sonne pas (`ring_supervision_stopped` : pas de son depuis une tâche de
+ *      fond) ; une position n'est jamais envoyée sans notification de
+ *      supervision visible. Le parent voit chaque résultat ;
+ *   4. renvoie le retrait de l'administrateur de l'appareil s'il n'a pas pu
+ *      partir au moment du retrait (AdminRemovalPolicy).
  *
  * Transparence : rien ici n'est caché à l'enfant, et rien n'est collecté.
  */
@@ -89,6 +96,8 @@ object SupervisionWatchdog {
         cancelStoppedNotification(app)
         schedule(app)
         scope.launch {
+            // Sonnerie interrompue par la mort du processus : volume d'alarme rétabli.
+            runCatching { RingController.restoreAfterRestart(app) }
             lock.withLock {
                 val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return@withLock
                 store.supervisionStopState = null
@@ -142,6 +151,9 @@ object SupervisionWatchdog {
             cancelStoppedNotification(app)
             return false
         }
+        // Retrait de l'administrateur pas encore reçu par le serveur (S4) : à
+        // chaque passage, que le service tourne ou non.
+        runCatching { reportPendingAdminRemoval(app, store) }
         if (SupervisionService.foregroundActive) return true
 
         val accepted = SupervisionService.start(app, origin)
@@ -167,6 +179,26 @@ object SupervisionWatchdog {
             CommandExecutor(app, PolicyCache(app), ReinforcedEnforcer(app), LocationCoordinator(app)).processPending()
         }
         return false
+    }
+
+    /**
+     * S4 — renvoie « administrateur retiré » (perm_device_admin = false) tant que
+     * le serveur ne l'a pas reçu et que l'administrateur n'est pas réactivé, puis
+     * l'oublie (AdminRemovalPolicy).
+     */
+    private suspend fun reportPendingAdminRemoval(app: Context, store: SupervisionStore) {
+        val cache = runCatching { PolicyCache(app) }.getOrNull() ?: return
+        val adminActive = runCatching { ReinforcedEnforcer(app).canLock() }.getOrNull()
+        when (AdminRemovalPolicy.watchdogAction(cache.adminRemovalUnreported, adminActive)) {
+            AdminRemovalPolicy.Action.NONE -> Unit
+            AdminRemovalPolicy.Action.CLEAR -> cache.adminRemovalUnreported = false
+            AdminRemovalPolicy.Action.RESEND -> {
+                val sent = runCatching {
+                    SupervisionSignal.reportProtections(app, store, deviceAdminOverride = false)
+                }.getOrDefault(false)
+                if (sent) cache.adminRemovalUnreported = false
+            }
+        }
     }
 
     /** Mémorise l'arrêt, prévient l'enfant, signale au parent (rappels espacés). */
@@ -221,7 +253,8 @@ object SupervisionWatchdog {
     private const val PERIODIC = "supervision_watchdog"
     private const val SOON = "supervision_watchdog_soon"
     private const val CHANNEL_ID = "supervision_stopped"
-    private const val NOTIF_ID = 1002
+    /** 1002 est la notification du filtrage web (LocalDnsVpnService, LOT 4) : ID distinct. */
+    private const val NOTIF_ID = 1003
     private const val START_WAIT_STEPS = 12
     private const val START_WAIT_STEP_MS = 250L
 }

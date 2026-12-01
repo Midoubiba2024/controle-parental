@@ -88,15 +88,18 @@ class PolicyClient(private val store: SupervisionStore) {
      * et renvoie le temps restant de chaque commande (l'horloge du téléphone ne
      * compte pas). null = relève impossible (réseau, session) : rien n'est traité.
      *
-     * Repli si la RPC n'existe pas encore sur le serveur (404, migration 0035 non
-     * appliquée) : lecture directe des commandes en attente, date limite vérifiée
-     * avec l'horloge du téléphone.
+     * Repli si la RPC n'existe pas encore sur le serveur (`http_404`, PGRST202 :
+     * migration 0035 non appliquée) : lecture directe des commandes en attente,
+     * date limite vérifiée avec l'horloge du téléphone. Toute autre erreur : rien.
+     *
+     * [nowElapsedMs] est pris AVANT la requête : le temps restant est donc compté
+     * un peu court (voir CommandPolicy.remainingNow) — jamais d'exécution tardive.
      */
     suspend fun pullCommands(nowElapsedMs: Long, nowWallMs: Long = System.currentTimeMillis()): Pulled? {
         val e = store.load() ?: return null
         when (val res = client.rpc("commands_pull", JSONObject().put("p_device", e.deviceId))) {
             is SupabaseClient.GetResult.Ok -> return Pulled(CommandPolicy.parsePull(res.body), nowElapsedMs, legacy = false)
-            is SupabaseClient.GetResult.Error -> if (res.code != "http_404") return null
+            is SupabaseClient.GetResult.Error -> if (!CommandPolicy.pullFallsBackToLegacy(res.code)) return null
         }
         val legacy = client.get(
             "commands",
@@ -111,22 +114,43 @@ class PolicyClient(private val store: SupervisionStore) {
     /**
      * Compte rendu d'une commande : exécutée / échec / expirée + code de résultat
      * (ce qui s'est réellement passé). Le garde-fou serveur n'accepte que ces
-     * transitions, et seulement pour les commandes de cet appareil.
-     * [legacy] (ou un 400 d'un serveur sans la migration 0034) : ancien accusé
-     * « acked » seul.
+     * transitions, et seulement pour les commandes de cet appareil ; il accepte
+     * aussi expired (expired_before_execution) → acked / failed : compte rendu
+     * tardif d'une commande réellement exécutée.
+     *
+     * SENT : reçu. REFUSED : refus définitif (CommandPolicy.reportAction : 55000
+     * « déjà clôturée » / « pas encore expirée », 42501, autre 4xx) — ne jamais le
+     * renvoyer. RETRY_LATER : panne passagère (réseau, 5xx, session), le compte
+     * rendu reste au registre. Ancien accusé « acked » seul : [legacy] (relève par
+     * l'ancienne lecture) ou serveur sans la migration 0034 (`:PGRST204`,
+     * `:22P02` seulement).
      */
-    suspend fun reportCommand(id: String, outcome: CommandPolicy.Outcome, legacy: Boolean = false): Boolean {
+    suspend fun reportCommand(id: String, outcome: CommandPolicy.Outcome, legacy: Boolean = false): CommandPolicy.Delivery {
         if (!legacy) {
             val patch = JSONObject().put("status", outcome.status).put("result_code", outcome.code)
             if (outcome.status == CommandPolicy.STATUS_ACKED) patch.put("acked_at", nowIso())
             when (val res = client.patch("commands", "id=eq.$id", patch)) {
-                is SupabaseClient.Result.Ok -> return true
-                is SupabaseClient.Result.Error -> if (res.code != "http_400") return false
+                is SupabaseClient.Result.Ok -> return CommandPolicy.Delivery.SENT
+                is SupabaseClient.Result.Error -> when (CommandPolicy.reportAction(res.code)) {
+                    CommandPolicy.ReportAction.DROP -> return CommandPolicy.Delivery.REFUSED
+                    CommandPolicy.ReportAction.KEEP -> return CommandPolicy.Delivery.RETRY_LATER
+                    CommandPolicy.ReportAction.LEGACY -> Unit   // ancien serveur : accusé seul ci-dessous
+                }
             }
         }
-        val status = CommandPolicy.legacyStatus(outcome) ?: return true
+        // Ancien serveur : une commande expirée n'y est pas rapportée (rien à envoyer).
+        val status = CommandPolicy.legacyStatus(outcome) ?: return CommandPolicy.Delivery.SENT
         val patch = JSONObject().put("status", status).put("acked_at", nowIso())
-        return client.patch("commands", "id=eq.$id", patch) is SupabaseClient.Result.Ok
+        return when (val res = client.patch("commands", "id=eq.$id", patch)) {
+            is SupabaseClient.Result.Ok -> CommandPolicy.Delivery.SENT
+            // Même l'ancien accusé est refusé : définitif, sauf panne passagère.
+            is SupabaseClient.Result.Error ->
+                if (CommandPolicy.reportAction(res.code) == CommandPolicy.ReportAction.KEEP) {
+                    CommandPolicy.Delivery.RETRY_LATER
+                } else {
+                    CommandPolicy.Delivery.REFUSED
+                }
+        }
     }
 
     /** Messages du PARENT postés après [sinceIso] (null = depuis l'origine). */

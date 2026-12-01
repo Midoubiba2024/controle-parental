@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
@@ -21,6 +22,10 @@ import fr.controleparental.child.safety.SafetyCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,13 +44,24 @@ import kotlinx.coroutines.sync.withLock
  * dans le même commit que l'effacement) au démarrage de l'appli et au boot si le
  * processus a été tué en cours de route.
  *
- * Statut « propriétaire de l'appareil » (LOT 13d) : rendu quand le PARENT retire
- * l'appareil (étape 6) ; conservé après une simple perte de session.
+ * Statut « propriétaire de l'appareil » (LOT 13d, S2) : rendu SEULEMENT quand le
+ * serveur CONFIRME le retrait ([SupervisionStore.UnenrollReason.DEVICE_REMOVED],
+ * RPC `device_supervision_state`, étape 6) — étape irréversible. Conservé après
+ * une perte de session et après un retrait seulement DÉDUIT d'une lecture vide de
+ * `devices` (DEVICE_REVOKED, repli LOT 12) ; toutes les restrictions sont levées
+ * dans tous les cas.
  */
 object Unenrollment {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
+
+    /**
+     * Nombre de démontages terminés dans ce processus : l'écran d'appairage relit
+     * alors l'état réel (statut de propriétaire rendu ou non) pour son message.
+     */
+    private val _finished = MutableStateFlow(0)
+    val finished: StateFlow<Int> = _finished.asStateFlow()
 
     /** Lance le démontage en tâche de fond (n'attend pas). */
     fun releaseAsync(context: Context, reason: SupervisionStore.UnenrollReason?) {
@@ -110,21 +126,51 @@ object Unenrollment {
         runCatching { SupervisionWatchdog.cancel(context) }
         runCatching { RingController.stop(context) }
         // 5. Information visible, puis arrêt de la supervision (overlay masqué à l'arrêt).
-        val shown = reason ?: SupervisionStore.unenrolled.value
+        //    Reprise d'un démontage interrompu : le motif PERSISTÉ avec le drapeau fait
+        //    foi (le message de l'écran a pu être lu et effacé entre-temps).
+        val shown = reason ?: store.teardownReason ?: SupervisionStore.unenrolled.value
         if (shown != null) runCatching { notifyUnenrolled(context, shown) }
         runCatching { SupervisionService.stop(context) }
 
-        // 6. LOT 13d — appareil RETIRÉ PAR LE PARENT : l'app rend aussi le statut
-        //    « propriétaire de l'appareil » et l'administrateur. Sinon elle resterait
-        //    impossible à désinstaller sans réinitialisation d'usine alors qu'elle ne
-        //    supervise plus rien. Session perdue : statuts conservés (un nouvel
+        // 6. LOT 13d — retrait CONFIRMÉ par le serveur (DEVICE_REMOVED) : l'app rend
+        //    aussi le statut « propriétaire de l'appareil » et l'administrateur. Sinon
+        //    elle resterait impossible à désinstaller sans réinitialisation d'usine
+        //    alors qu'elle ne supervise plus rien. Étape irréversible : jamais sur une
+        //    simple lecture vide (DEVICE_REVOKED) ni une perte de session (un nouvel
         //    appairage est attendu ; toutes les restrictions sont déjà levées).
-        if (shown == SupervisionStore.UnenrollReason.DEVICE_REVOKED) {
+        if (shown == SupervisionStore.UnenrollReason.DEVICE_REMOVED) {
             runCatching { ReinforcedEnforcer(context).relinquishDeviceControl() }
+            // Android achève le retrait de l'administrateur peu après l'appel : on
+            // l'attend un court instant, puis le message suit l'état RÉEL.
+            var waitedMs = 0L
+            while (!deviceControlReleased(context) && waitedMs < RELEASE_WAIT_MS) {
+                delay(RELEASE_POLL_MS)
+                waitedMs += RELEASE_POLL_MS
+            }
+            runCatching { notifyUnenrolled(context, shown) }
         }
 
-        store.teardownPending = false
+        store.finishTeardown()
+        _finished.value = _finished.value + 1
     }
+
+    /**
+     * Texte pour l'enfant après un désenrôlement (écran d'appairage et notification).
+     * DEVICE_REMOVED : le texte « tu peux désinstaller » seulement si l'app n'est
+     * RÉELLEMENT plus ni propriétaire de l'appareil ni administrateur.
+     */
+    @StringRes
+    fun messageRes(context: Context, reason: SupervisionStore.UnenrollReason): Int = when (reason) {
+        SupervisionStore.UnenrollReason.SESSION_LOST -> R.string.pairing_session_expired
+        SupervisionStore.UnenrollReason.DEVICE_REVOKED -> R.string.pairing_device_revoked
+        SupervisionStore.UnenrollReason.DEVICE_REMOVED ->
+            if (deviceControlReleased(context)) R.string.pairing_device_removed_released else R.string.pairing_device_revoked
+    }
+
+    private fun deviceControlReleased(context: Context): Boolean = runCatching {
+        val enforcer = ReinforcedEnforcer(context)
+        !enforcer.isDeviceOwner() && !enforcer.isAdminActive()
+    }.getOrDefault(false)
 
     private fun releaseDeviceOwnerRestrictions(context: Context) {
         val enforcer = ReinforcedEnforcer(context)
@@ -155,12 +201,7 @@ object Unenrollment {
                 ),
             )
         }
-        val text = context.getString(
-            when (reason) {
-                SupervisionStore.UnenrollReason.SESSION_LOST -> R.string.pairing_session_expired
-                SupervisionStore.UnenrollReason.DEVICE_REVOKED -> R.string.pairing_device_revoked
-            },
-        )
+        val text = context.getString(messageRes(context, reason))
         val open = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -171,10 +212,14 @@ object Unenrollment {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(open)
             .setAutoCancel(true)
+            // Mise à jour après le retrait du statut (étape 6) : pas de seconde alerte.
+            .setOnlyAlertOnce(true)
             .build()
         nm.notify(NOTIF_ID, n)
     }
 
     private const val CHANNEL_ID = "pairing_status"
     private const val NOTIF_ID = 2010
+    private const val RELEASE_WAIT_MS = 3_000L
+    private const val RELEASE_POLL_MS = 200L
 }

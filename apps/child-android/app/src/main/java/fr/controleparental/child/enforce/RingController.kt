@@ -19,13 +19,25 @@ import androidx.core.app.NotificationCompat
 import fr.controleparental.child.R
 
 /**
- * LOT 13d — « Faire sonner » (retrouver le téléphone).
+ * LOT 13d — « Faire sonner » (retrouver le téléphone). Décisions : [RingPolicy].
  *
  * Le son passe par le flux ALARME : il s'entend même en mode silencieux ou
  * vibreur. La sonnerie est BORNÉE ([RingPolicy.MAX_MS]) et l'enfant peut
  * l'arrêter depuis la notification « Arrêter la sonnerie ». Le volume d'alarme
- * est rétabli à l'arrêt. Seule limite : « Ne pas déranger — silence total »
- * coupe aussi les alarmes ; on le rapporte alors au parent ([RingPolicy]).
+ * est rétabli à l'arrêt ; il est aussi MÉMORISÉ (PolicyCache) pour être rétabli
+ * au prochain démarrage du service si le processus meurt pendant la sonnerie.
+ *
+ * Le téléphone ne sonne PAS (et le parent sait pourquoi) :
+ *   * pendant un appel, 112 compris — et une sonnerie s'arrête si un appel
+ *     commence ;
+ *   * quand le service de supervision n'est pas au premier plan : pas de son
+ *     depuis une tâche de fond (Android 15 refuse le focus audio en arrière-plan,
+ *     et seul le service garantit l'arrêt au bout d'une minute) ;
+ *   * quand « Ne pas déranger » coupe les alarmes. On ne modifie JAMAIS ce réglage.
+ *
+ * Gardes même si le processus meurt en pleine sonnerie : vibration FINIE (motif
+ * d'une minute, sans répétition), notification retirée par Android au bout de
+ * [RingPolicy.MAX_MS], volume rétabli au démarrage suivant.
  *
  * Action VISIBLE et audible par nature : rien d'occulte.
  */
@@ -35,70 +47,87 @@ object RingController {
     private val handler = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
     private var previousVolume: Int? = null
-    private val stopRunnable = Runnable { appContext?.let { stop(it) } }
     @Volatile private var appContext: Context? = null
+    @Volatile private var cacheRef: PolicyCache? = null
+    private val stopRunnable = Runnable { appContext?.let { stop(it) } }
+
+    /** Un appel commence pendant la sonnerie (112 compris) : on se tait aussitôt. */
+    private val callWatch: Runnable = object : Runnable {
+        override fun run() {
+            val app = appContext ?: return
+            if (!synchronized(lock) { player != null }) return
+            if (RingPolicy.callInProgress(audioMode(app))) stop(app) else handler.postDelayed(this, CALL_CHECK_MS)
+        }
+    }
 
     /** Démarre la sonnerie ; retourne le code de résultat à rapporter au parent. */
     fun start(context: Context, serviceForeground: Boolean): String {
         val app = context.applicationContext ?: context
         appContext = app
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val filter = runCatching { nm.currentInterruptionFilter }.getOrDefault(RingPolicy.FILTER_ALL)
-        if (RingPolicy.blockedByDoNotDisturb(filter)) return RingPolicy.resultCode(blockedByDnd = true, started = false)
+        RingPolicy.refusal(audioMode(app), serviceForeground, filter, priorityCategories(nm))?.let { return it }
 
         val started = synchronized(lock) {
             stopLocked(app)
-            val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             // Volume d'alarme au maximum le temps de la sonnerie, rétabli ensuite.
+            // Mémorisé AVANT d'être changé : rétabli même si le processus meurt.
             runCatching {
-                previousVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                val previous = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                previousVolume = previous
+                cache(app)?.ringSavedAlarmVolume = previous
                 am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+            }
+            // Flux alarme encore muet : « Ne pas déranger » le coupe (réglage non modifié).
+            val muted = runCatching { am.isStreamMute(AudioManager.STREAM_ALARM) }.getOrDefault(false)
+            RingPolicy.afterVolumeSet(muted)?.let { code ->
+                restoreVolumeLocked(app)
+                return code
             }
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
-            val ok = runCatching {
-                val uri = RingtoneManager.getActualDefaultRingtoneUri(app, RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                val mp = MediaPlayer()
-                try {
-                    mp.setAudioAttributes(attrs)
-                    mp.setDataSource(app, uri)
-                    mp.isLooping = RingPolicy.loop(serviceForeground)
-                    mp.setOnCompletionListener { stop(app) }
-                    mp.setOnErrorListener { _, _, _ -> stop(app); true }
-                    mp.prepare()
-                    mp.start()
-                    player = mp
-                } catch (e: Exception) {
-                    runCatching { mp.release() }
-                    throw e
-                }
-            }.isSuccess
+            // Alarme, puis sonnerie, puis notification : échec seulement si aucune ne joue.
+            val ok = RingPolicy.firstPlayable(RingPolicy.SOURCE_ORDER) { type -> playLocked(app, type, attrs) } != null
             if (ok) {
                 vibrate(app, attrs)
                 handler.removeCallbacks(stopRunnable)
                 handler.postDelayed(stopRunnable, RingPolicy.MAX_MS)
+                handler.removeCallbacks(callWatch)
+                handler.postDelayed(callWatch, CALL_CHECK_MS)
                 runCatching { showNotification(app, nm) }
             } else {
                 restoreVolumeLocked(app)
             }
             ok
         }
-        return RingPolicy.resultCode(blockedByDnd = false, started = started)
+        return RingPolicy.resultCode(started)
     }
 
-    /** Arrête la sonnerie (bouton de la notification, durée écoulée, désenrôlement). Idempotent. */
+    /** Arrête la sonnerie (bouton de la notification, durée écoulée, appel, désenrôlement). Idempotent. */
     fun stop(context: Context) {
         val app = context.applicationContext ?: context
         synchronized(lock) { stopLocked(app) }
     }
 
+    /**
+     * Démarrage du service de supervision : rétablit le volume d'alarme laissé au
+     * maximum par une sonnerie interrompue (processus tué). Sans effet pendant une
+     * sonnerie de CE processus (son arrêt rétablira le volume).
+     */
+    fun restoreAfterRestart(context: Context) {
+        val app = context.applicationContext ?: context
+        synchronized(lock) {
+            if (player != null) return
+            restoreVolumeLocked(app)
+        }
+    }
+
     private fun stopLocked(app: Context) {
         handler.removeCallbacks(stopRunnable)
+        handler.removeCallbacks(callWatch)
         player?.let { mp ->
             runCatching { mp.stop() }
             runCatching { mp.release() }
@@ -109,14 +138,76 @@ object RingController {
         runCatching { (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID) }
     }
 
+    /**
+     * Rétablit le volume d'avant la sonnerie : celui gardé en mémoire, sinon celui
+     * mémorisé par un processus précédent (seulement s'il est encore au maximum :
+     * un réglage changé depuis par l'enfant est respecté). Puis l'oublie.
+     */
     private fun restoreVolumeLocked(app: Context) {
-        val previous = previousVolume ?: return
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val inMemory = previousVolume
         previousVolume = null
+        val cache = cache(app)
+        val saved = runCatching { cache?.ringSavedAlarmVolume }.getOrNull()
         runCatching {
-            (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
-                .setStreamVolume(AudioManager.STREAM_ALARM, previous, 0)
+            if (inMemory != null) {
+                am.setStreamVolume(AudioManager.STREAM_ALARM, inMemory, 0)
+            } else if (saved != null) {
+                val current = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                if (RingPolicy.shouldRestoreSavedVolume(saved, current, max)) {
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, saved, 0)
+                }
+            }
+        }
+        if (saved != null) runCatching { cache?.ringSavedAlarmVolume = null }
+    }
+
+    /**
+     * Joue le son par défaut [type] (URI content://settings/… : Android lit sa copie
+     * en cache, lisible sans permission) avec un lecteur NEUF. Faux, lecteur libéré,
+     * si la source est illisible.
+     */
+    private fun playLocked(app: Context, type: Int, attrs: AudioAttributes): Boolean {
+        val uri = RingtoneManager.getDefaultUri(type) ?: return false
+        val mp = MediaPlayer()
+        return try {
+            mp.setAudioAttributes(attrs)
+            mp.setDataSource(app, uri)
+            mp.isLooping = true   // borné par stopRunnable (service au premier plan)
+            mp.setOnCompletionListener { stop(app) }
+            mp.setOnErrorListener { _, _, _ -> stop(app); true }
+            mp.prepare()
+            mp.start()
+            player = mp
+            true
+        } catch (_: Exception) {
+            runCatching { mp.release() }
+            false
         }
     }
+
+    /** Mode audio ; illisible : « en appel » (on ne sonne jamais par-dessus un appel). */
+    private fun audioMode(app: Context): Int = runCatching {
+        (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode
+    }.getOrDefault(RingPolicy.MODE_IN_CALL)
+
+    /**
+     * Catégories de « Ne pas déranger — prioritaires » (Android 9+ : les alarmes y
+     * sont optionnelles). null avant Android 9 (alarmes toujours permises) ou si
+     * illisible. Lecture seule : le réglage n'est jamais modifié. Si un mode
+     * « Ne pas déranger » a ses propres règles (Android 15), le contrôle
+     * isStreamMute après le réglage du volume prend le relais.
+     */
+    private fun priorityCategories(nm: NotificationManager): Int? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { nm.notificationPolicy.priorityCategories }.getOrNull()
+        } else {
+            null
+        }
+
+    private fun cache(app: Context): PolicyCache? =
+        cacheRef ?: runCatching { PolicyCache(app) }.getOrNull()?.also { cacheRef = it }
 
     @Suppress("DEPRECATION")
     private fun vibrator(app: Context): Vibrator? = app.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
@@ -124,10 +215,12 @@ object RingController {
     private fun vibrate(app: Context, attrs: AudioAttributes) {
         runCatching {
             val vib = vibrator(app) ?: return
-            val pattern = longArrayOf(0, 600, 400)
-            // Usage ALARME : la vibration reste permise app en arrière-plan.
+            // Motif FINI (une minute au plus, sans répétition) : s'arrête même si
+            // le processus meurt avant stopRunnable. Usage ALARME : la vibration
+            // reste permise app en arrière-plan.
+            val effect = VibrationEffect.createWaveform(RingPolicy.vibrationPattern(), RingPolicy.VIBRATION_REPEAT)
             @Suppress("DEPRECATION")
-            vib.vibrate(VibrationEffect.createWaveform(pattern, 0), attrs)
+            vib.vibrate(effect, attrs)
         }
     }
 
@@ -149,6 +242,8 @@ object RingController {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)
+            // Retirée par Android même si le processus meurt pendant la sonnerie.
+            .setTimeoutAfter(RingPolicy.MAX_MS)
             .setContentIntent(stopIntent)
             .addAction(0, app.getString(R.string.ring_stop_action), stopIntent)
             .build()
@@ -157,7 +252,9 @@ object RingController {
 
     const val ACTION_STOP = "fr.controleparental.child.action.STOP_RING"
     private const val CHANNEL = "ring"
-    private const val NOTIF_ID = 2003
+    /** 2003 est l'alerte « filtrage désactivé » (LocalDnsVpnService) : ID distinct. */
+    private const val NOTIF_ID = 2005
+    private const val CALL_CHECK_MS = 1_000L
 }
 
 /** Bouton « Arrêter la sonnerie » de la notification (récepteur interne, non exporté). */

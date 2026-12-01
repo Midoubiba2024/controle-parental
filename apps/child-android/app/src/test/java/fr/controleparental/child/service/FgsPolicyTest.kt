@@ -25,8 +25,8 @@ class FgsPolicyTest {
 
     @Test fun android14And15AlwaysUseSpecialUseNeverDataSync() {
         for (sdk in listOf(34, 35)) {
-            for (visible in listOf(true, false)) for (perm in listOf(true, false)) for (bg in listOf(true, false)) {
-                val attempts = FgsPolicy.typeAttempts(sdk, visible, perm, bg)
+            for (perm in listOf(true, false)) {
+                val attempts = FgsPolicy.typeAttempts(sdk, perm)
                 assertTrue(attempts.isNotEmpty())
                 // Chaque essai contient specialUse ; aucun ne contient dataSync (1).
                 attempts.forEach {
@@ -39,33 +39,97 @@ class FgsPolicyTest {
         }
     }
 
-    @Test fun bootOnAndroid15WithoutBackgroundLocationNeverAsksForLocationType() {
-        // Démarrage depuis BOOT_COMPLETED : l'app n'est pas à l'écran.
-        assertEquals(listOf(special), FgsPolicy.typeAttempts(35, appVisible = false, hasLocationPermission = true, hasBackgroundLocation = false))
-        assertEquals(listOf(special), FgsPolicy.typeAttempts(34, appVisible = false, hasLocationPermission = true, hasBackgroundLocation = false))
+    @Test fun locationTypeIsTriedFirstWheneverPermissionIsGranted() {
+        // S5 — redémarrage, mise à jour, relance auto : l'app n'est pas à l'écran.
+        // On ne présume plus du refus : Android décide (exemptions : position
+        // « toujours », Renforcé, délai de grâce…). Sous Android 14+, un refus est
+        // une SecurityException, rattrapée ; l'essai suivant (specialUse) passe.
+        for (sdk in 34..35) assertEquals(listOf(special or location, special), FgsPolicy.typeAttempts(sdk, hasLocationPermission = true))
+        // Android 10 à 13 : specialUse n'existe pas encore.
+        for (sdk in 29..33) assertEquals(listOf(location, 0), FgsPolicy.typeAttempts(sdk, hasLocationPermission = true))
+        // Android 8 et 9 : pas de type de service.
+        for (sdk in 26..28) assertEquals(listOf(0), FgsPolicy.typeAttempts(sdk, hasLocationPermission = true))
     }
 
-    @Test fun bootWithBackgroundLocationAddsLocationThenFallsBack() {
-        assertEquals(listOf(special or location, special), FgsPolicy.typeAttempts(35, false, true, true))
+    @Test fun withoutLocationPermissionNoLocationType() {
+        for (sdk in 34..35) assertEquals(listOf(special), FgsPolicy.typeAttempts(sdk, hasLocationPermission = false))
+        for (sdk in 26..33) assertEquals(listOf(0), FgsPolicy.typeAttempts(sdk, hasLocationPermission = false))
     }
 
-    @Test fun appOnScreenAddsLocationWhenPermissionGranted() {
-        assertEquals(listOf(special or location, special), FgsPolicy.typeAttempts(35, true, true, false))
-        assertEquals(listOf(special), FgsPolicy.typeAttempts(35, true, false, false))
-        // Position « toujours » sans la permission de base : incohérent → pas de type location.
-        assertEquals(listOf(special), FgsPolicy.typeAttempts(35, true, false, true))
+    @Test fun originIsAppWhenTheAppIsOnScreen() {
+        // La surveillance (ou le système) relance pendant que l'enfant utilise l'app :
+        // le démarrage compte comme « app ouverte ».
+        assertEquals(Origin.APP, FgsPolicy.originFor(appOnScreen = true, wire = "watchdog"))
+        assertEquals(Origin.APP, FgsPolicy.originFor(appOnScreen = true, wire = null))
+        assertEquals(Origin.BOOT, FgsPolicy.originFor(appOnScreen = false, wire = "boot"))
+        assertEquals(Origin.SYSTEM_RESTART, FgsPolicy.originFor(appOnScreen = false, wire = null))
+        // Demandé par l'app à l'écran, qui vient de passer en arrière-plan.
+        assertEquals(Origin.APP, FgsPolicy.originFor(appOnScreen = false, wire = "app"))
     }
 
-    @Test fun olderAndroidVersions() {
-        // Android 8 et 9 : pas de type.
-        assertEquals(listOf(0), FgsPolicy.typeAttempts(26, true, true, true))
-        assertEquals(listOf(0), FgsPolicy.typeAttempts(28, false, true, false))
-        // Android 10 : type location dès que la permission est accordée.
-        assertEquals(listOf(location, 0), FgsPolicy.typeAttempts(29, false, true, false))
-        // Android 11 à 13 : specialUse n'existe pas ; location si à l'écran ou « toujours ».
-        assertEquals(listOf(0), FgsPolicy.typeAttempts(30, false, true, false))
-        assertEquals(listOf(location, 0), FgsPolicy.typeAttempts(33, true, true, false))
-        assertEquals(listOf(location, 0), FgsPolicy.typeAttempts(31, false, true, true))
+    // --- S5 : accès EFFECTIF à la position, app fermée -------------------------
+
+    private fun effective(
+        sdk: Int,
+        obtained: Int,
+        origin: Origin,
+        deviceOwner: Boolean = false,
+        perm: Boolean = true,
+        bg: Boolean = false,
+        was: Boolean = false,
+    ) = FgsPolicy.locationEffective(sdk, obtained, origin, deviceOwner, perm, bg, was)
+
+    @Test fun android14And15AccessFollowsTheTypeActuallyObtained() {
+        for (sdk in 34..35) {
+            // Redémarrage, « pendant l'utilisation » : location refusé (SecurityException) → specialUse seul.
+            for (o in listOf(Origin.BOOT, Origin.UPDATE, Origin.WATCHDOG, Origin.SYSTEM_RESTART)) {
+                assertFalse(effective(sdk, special, o))
+            }
+            // Type location accepté (app à l'écran, Renforcé, exemption) : accès accordé.
+            assertTrue(effective(sdk, special or location, Origin.APP))
+            assertTrue(effective(sdk, special or location, Origin.BOOT, deviceOwner = true))
+            assertTrue(effective(sdk, special or location, Origin.SYSTEM_RESTART))
+            // Position « toujours » : accès même sans le type.
+            assertTrue(effective(sdk, special, Origin.BOOT, bg = true))
+        }
+    }
+
+    @Test fun android11To13LocationTypeFromBackgroundGivesNoAccess() {
+        for (sdk in 30..33) {
+            // Le type location est ACCEPTÉ en arrière-plan, mais sans accès à la position.
+            for (o in listOf(Origin.BOOT, Origin.UPDATE, Origin.WATCHDOG, Origin.SYSTEM_RESTART)) {
+                assertFalse(effective(sdk, location, o))
+            }
+            // Exemptions : app à l'écran au démarrage, Renforcé, position « toujours ».
+            assertTrue(effective(sdk, location, Origin.APP))
+            assertTrue(effective(sdk, location, Origin.BOOT, deviceOwner = true))
+            assertTrue(effective(sdk, 0, Origin.BOOT, bg = true))
+            // Sans le type, pas d'accès (sauf « toujours »).
+            assertFalse(effective(sdk, 0, Origin.APP))
+            // Accès acquis pendant cette vie du service : une relance en arrière-plan ne le retire pas…
+            assertTrue(effective(sdk, location, Origin.WATCHDOG, was = true))
+            // … sauf si le type a disparu.
+            assertFalse(effective(sdk, 0, Origin.WATCHDOG, was = true))
+        }
+    }
+
+    @Test fun android10LocationTypeGivesAccessFromAnywhere() {
+        assertTrue(effective(29, location, Origin.BOOT))
+        assertTrue(effective(29, location, Origin.SYSTEM_RESTART))
+        assertFalse(effective(29, 0, Origin.BOOT))
+    }
+
+    @Test fun android8And9NeedOnlyThePermission() {
+        for (sdk in 26..28) {
+            assertTrue(effective(sdk, 0, Origin.BOOT))
+            assertFalse(effective(sdk, 0, Origin.APP, perm = false))
+        }
+    }
+
+    @Test fun noPermissionNoAccessOnAnyVersion() {
+        for (sdk in 26..35) for (o in Origin.entries) {
+            assertFalse(effective(sdk, special or location, o, deviceOwner = true, perm = false, bg = true, was = true))
+        }
     }
 
     @Test fun startFromBootAndUpdateIsAllowedOnEveryVersion() {

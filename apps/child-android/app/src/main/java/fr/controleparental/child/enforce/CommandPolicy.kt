@@ -41,6 +41,14 @@ object CommandPolicy {
     const val SUPERVISION_STOPPED = "supervision_stopped"
     const val EXPIRED_ON_DEVICE = "expired_on_device"
     const val UNSUPPORTED_COMMAND = "unsupported_command"
+    /** Position « pendant l'utilisation » seulement, service sans accès à la position : ouvrir l'app (S5). */
+    const val LOCATION_NEEDS_APP_OPEN = "location_needs_app_open"
+    /** « Verrouiller » sans administrateur, supervision arrêtée : RIEN n'est posé (S11). */
+    const val LOCK_SUPERVISION_STOPPED = "lock_supervision_stopped"
+    /** Appel en cours (112 compris) : le téléphone ne sonne pas. */
+    const val RING_IN_CALL = "ring_in_call"
+    /** Commande relevée par la tâche de fond : pas de son depuis un Worker (Android 15+). */
+    const val RING_SUPERVISION_STOPPED = "ring_supervision_stopped"
 
     data class Outcome(val status: String, val code: String) {
         companion object {
@@ -96,6 +104,13 @@ object CommandPolicy {
      * Temps restant MAINTENANT : celui donné par le serveur à la relève, moins le
      * temps écoulé depuis (horloge monotone du téléphone, insensible à un
      * changement d'heure). ≤ 0 : la commande est échue, on ne l'exécute pas.
+     *
+     * L'instant de relève est pris AVANT la requête (PolicyClient.pullCommands) :
+     * le téléphone juge donc une commande échue un peu AVANT le serveur (de la
+     * durée de la requête). Jamais d'exécution tardive ; en contrepartie, son
+     * compte rendu « expirée » peut être refusé par le garde-fou (55000, « pas
+     * encore expirée ») : il est alors retiré du registre ([reportAction]) et
+     * c'est commands_pull ou la passe serveur qui marqueront la commande expirée.
      */
     fun remainingNow(remainingAtFetchMs: Long, fetchedElapsedMs: Long, nowElapsedMs: Long): Long {
         val spent = (nowElapsedMs - fetchedElapsedMs).coerceAtLeast(0L)
@@ -135,13 +150,32 @@ object CommandPolicy {
     /**
      * Verrouillage : écran réellement verrouillé, sinon simple pause (administrateur
      * de l'appareil non activé) — le parent sait ce qui s'est passé.
+     * Supervision arrêtée : AUCUNE pause posée. « Verrouiller » veut dire
+     * « maintenant » ; une pause sans durée posée en silence s'afficherait des
+     * heures plus tard, à la reprise du service, et ne finirait qu'avec « Reprendre ».
      */
     fun lockOutcome(screenLocked: Boolean, canShowPauseScreen: Boolean, serviceRunning: Boolean): Outcome = when {
         screenLocked -> Outcome.done(SCREEN_LOCKED)
+        !serviceRunning -> Outcome.failed(LOCK_SUPERVISION_STOPPED)
         !canShowPauseScreen -> Outcome.failed(OVERLAY_PERMISSION_MISSING)
-        !serviceRunning -> Outcome.done(PAUSED_SUPERVISION_STOPPED)
         else -> Outcome.done(PAUSED_NO_DEVICE_ADMIN)
     }
+
+    /**
+     * « Verrouiller » attend la fin d'un appel TÉLÉPHONIQUE (112 compris, appel
+     * entrant, filtrage) : lockNow() ne coupe pas l'appel, mais éteint l'écran
+     * d'appel (haut-parleur, clavier pour un serveur vocal, raccrocher). Le
+     * téléphone ne sait pas si l'appel est le 112 : tous les appels téléphoniques
+     * sont traités pareil. La commande reste « reçue » et est rejouée à la relève
+     * suivante (~15 s), jusqu'à sa date limite. Un appel VoIP (MODE_IN_COMMUNICATION :
+     * jeu, messagerie) n'est pas un canal d'urgence : il ne retarde rien, sinon un
+     * salon vocal rendrait le verrouillage impossible.
+     */
+    fun lockDeferredByCall(audioMode: Int): Boolean = audioMode in PHONE_CALL_MODES
+
+    private val PHONE_CALL_MODES = setOf(
+        RingPolicy.MODE_RINGTONE, RingPolicy.MODE_IN_CALL, RingPolicy.MODE_CALL_SCREENING, RingPolicy.MODE_CALL_REDIRECT,
+    )
 
     /** Faut-il poser la pause locale pour ce résultat de verrouillage / pause ? */
     fun appliesPause(outcome: Outcome): Boolean =
@@ -158,6 +192,7 @@ object CommandPolicy {
         CheckInResult.NO_PERMISSION -> Outcome.failed(LOCATION_PERMISSION_DENIED)
         CheckInResult.NO_FIX, null -> Outcome.failed(LOCATION_UNAVAILABLE)
         CheckInResult.UPLOAD_FAILED -> Outcome.failed(POSITION_UPLOAD_FAILED)
+        CheckInResult.NEEDS_APP_OPEN -> Outcome.failed(LOCATION_NEEDS_APP_OPEN)
         CheckInResult.SUPERVISION_NOT_VISIBLE -> when {
             !serviceRunning -> Outcome.failed(SUPERVISION_STOPPED)
             !notificationsAllowed -> Outcome.failed(SUPERVISION_NOT_VISIBLE)
@@ -173,6 +208,57 @@ object CommandPolicy {
     fun legacyStatus(outcome: Outcome): String? =
         if (outcome.status == STATUS_EXPIRED) null else STATUS_ACKED
 
+    /** Que faire d'un compte rendu refusé ? */
+    enum class ReportAction {
+        /** Serveur d'avant la migration 0034 : renvoyer l'ancien accusé « acked » seul. */
+        LEGACY,
+        /** Refus définitif : retirer l'entrée du registre (rien à renvoyer). */
+        DROP,
+        /** Panne passagère : garder l'entrée, renvoyée à une prochaine relève. */
+        KEEP,
+    }
+
+    /**
+     * Classe une erreur de SupabaseClient (`http_<statut>[:<code>]`, `http_0` =
+     * réseau, `refresh_…`, `session_lost`…) pour un compte rendu de commande :
+     *   * `:55000` (garde-fou : « déjà clôturée » ou « pas encore expirée ») → DROP.
+     *     Testé AVANT la règle des 5xx : PostgREST renvoie la classe 55 en HTTP 500,
+     *     elle serait sinon renvoyée indéfiniment ;
+     *   * `:PGRST204` (colonne result_code inconnue) ou `:22P02` (statut « failed »
+     *     inconnu de l'enum) → LEGACY ; SEULS ces deux codes signent l'ancien serveur ;
+     *   * autre 4xx (dont `http_403:42501`, interdit) → DROP, sauf 401 (session),
+     *     408 et 429 (passagers) → KEEP ;
+     *   * 5xx, réseau, session à rafraîchir, code inconnu → KEEP.
+     */
+    fun reportAction(errorCode: String): ReportAction {
+        val sqlState = errorCode.substringAfter(':', "")
+        if (sqlState == SQLSTATE_NOT_IN_STATE) return ReportAction.DROP
+        if (sqlState == PGRST_UNKNOWN_COLUMN || sqlState == SQLSTATE_INVALID_ENUM) return ReportAction.LEGACY
+        val status = if (errorCode.startsWith("http_")) {
+            errorCode.removePrefix("http_").substringBefore(':').toIntOrNull()
+        } else {
+            null
+        }
+        return when {
+            status == null -> ReportAction.KEEP
+            status in 400..499 && status !in TRANSIENT_4XX -> ReportAction.DROP
+            else -> ReportAction.KEEP
+        }
+    }
+
+    private const val SQLSTATE_NOT_IN_STATE = "55000"
+    private const val PGRST_UNKNOWN_COLUMN = "PGRST204"
+    private const val SQLSTATE_INVALID_ENUM = "22P02"
+    private val TRANSIENT_4XX = setOf(401, 408, 429)
+
+    /**
+     * Relève : repli sur l'ancienne lecture directe SEULEMENT si la RPC
+     * commands_pull est absente (`http_404`, PostgREST PGRST202 — migration 0035
+     * pas appliquée). Toute autre erreur : rien n'est traité à cette relève.
+     */
+    fun pullFallsBackToLegacy(errorCode: String): Boolean =
+        errorCode == "http_404" || errorCode.startsWith("http_404:")
+
     // --- Mémoire des commandes exécutées dont le compte rendu n'est pas parti --
     // (réseau coupé juste après l'exécution) : à la relève suivante, le compte
     // rendu est renvoyé SANS réexécuter la commande (pas de deuxième sonnerie,
@@ -180,35 +266,84 @@ object CommandPolicy {
 
     const val LEDGER_MAX = 32
 
-    fun ledgerGet(json: String?, id: String): Outcome? {
-        val arr = runCatching { JSONArray(json ?: return null) }.getOrNull() ?: return null
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            if (o.optString("id") == id) return Outcome(o.optString("status"), o.optString("code"))
-        }
-        return null
+    /** Comptes rendus du registre renvoyés au plus par relève, hors commandes relevées. */
+    const val LEDGER_RESEND_MAX = 8
+
+    /** Issue de l'envoi d'un compte rendu (PolicyClient.reportCommand). */
+    enum class Delivery {
+        /** Reçu par le serveur. */
+        SENT,
+        /** Refus définitif ([reportAction] = DROP) : ne jamais le renvoyer. */
+        REFUSED,
+        /** Panne passagère : à renvoyer à une prochaine relève. */
+        RETRY_LATER,
     }
+
+    fun ledgerGet(json: String?, id: String): Outcome? =
+        ledgerEntries(json).firstOrNull { it.id == id }?.outcome
+
+    /**
+     * Compte rendu refusé définitivement alors que la commande était encore
+     * relevée : elle n'est ni réexécutée ni renvoyée tant que le serveur la relève.
+     */
+    fun ledgerRefused(json: String?, id: String): Boolean =
+        ledgerEntries(json).any { it.id == id && it.refused }
 
     /** Ajoute (ou remplace) [id] ; ne garde que les [LEDGER_MAX] plus récentes. */
     fun ledgerPut(json: String?, id: String, outcome: Outcome): String {
-        val kept = ledgerEntries(json).filter { it.first != id } + (id to outcome)
+        val kept = ledgerEntries(json).filter { it.id != id } + LedgerEntry(id, outcome, refused = false)
         return ledgerToJson(kept.takeLast(LEDGER_MAX))
     }
 
     fun ledgerRemove(json: String?, id: String): String =
-        ledgerToJson(ledgerEntries(json).filter { it.first != id })
+        ledgerToJson(ledgerEntries(json).filter { it.id != id })
 
-    private fun ledgerEntries(json: String?): List<Pair<String, Outcome>> {
+    /**
+     * Registre après le compte rendu d'une commande ENCORE RELEVÉE : reçu → retiré ;
+     * panne passagère → inchangé ; refus définitif → GARDÉ mais marqué refusé. Le
+     * retirer ferait réexécuter la commande à la relève suivante (elle est encore
+     * « reçue » pour le serveur) ; il est oublié dès qu'elle quitte la relève
+     * ([ledgerForgetRefused]).
+     */
+    fun ledgerAfterReport(json: String?, id: String, delivery: Delivery): String? = when (delivery) {
+        Delivery.SENT -> ledgerRemove(json, id)
+        Delivery.RETRY_LATER -> json
+        Delivery.REFUSED -> ledgerToJson(ledgerEntries(json).map { if (it.id == id) it.copy(refused = true) else it })
+    }
+
+    /** Oublie les comptes rendus refusés dont la commande n'est plus relevée (close côté serveur). */
+    fun ledgerForgetRefused(json: String?, pulledIds: Set<String>): String =
+        ledgerToJson(ledgerEntries(json).filter { !it.refused || it.id in pulledIds })
+
+    /**
+     * Comptes rendus du registre dont la commande n'est PAS dans la relève
+     * ([pulledIds]) : elle a pu être marquée « expirée » par le serveur entre
+     * l'exécution et le compte rendu (le serveur accepte alors expired → acked /
+     * failed pour un compte rendu tardif), annulée, ou déjà close. On les renvoie
+     * quand même, les plus anciens d'abord, au plus [max] par relève ; reçus ou
+     * refusés définitivement (55000 : déjà close), ils sont retirés. Les entrées
+     * déjà refusées ne sont jamais renvoyées.
+     */
+    fun ledgerLeftovers(json: String?, pulledIds: Set<String>, max: Int = LEDGER_RESEND_MAX): List<Pair<String, Outcome>> =
+        ledgerEntries(json).filter { !it.refused && it.id !in pulledIds }.take(max).map { it.id to it.outcome }
+
+    private data class LedgerEntry(val id: String, val outcome: Outcome, val refused: Boolean)
+
+    private fun ledgerEntries(json: String?): List<LedgerEntry> {
         val arr = runCatching { JSONArray(json ?: return emptyList()) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val id = o.optString("id").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            id to Outcome(o.optString("status"), o.optString("code"))
+            LedgerEntry(id, Outcome(o.optString("status"), o.optString("code")), o.optBoolean("refused", false))
         }
     }
 
-    private fun ledgerToJson(entries: List<Pair<String, Outcome>>): String =
+    private fun ledgerToJson(entries: List<LedgerEntry>): String =
         JSONArray().apply {
-            entries.forEach { (id, o) -> put(JSONObject().put("id", id).put("status", o.status).put("code", o.code)) }
+            entries.forEach { e ->
+                val o = JSONObject().put("id", e.id).put("status", e.outcome.status).put("code", e.outcome.code)
+                if (e.refused) o.put("refused", true)
+                put(o)
+            }
         }.toString()
 }

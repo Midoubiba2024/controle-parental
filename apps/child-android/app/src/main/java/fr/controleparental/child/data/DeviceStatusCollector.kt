@@ -40,6 +40,9 @@ class DeviceStatusCollector(private val context: Context) {
         val batteryUnrestricted: Boolean? = null,
         // LOT 13d — état du service de supervision (FgsPolicy.State.wire).
         val supervisionState: String? = null,
+        // LOT 13d — l'app est RÉELLEMENT propriétaire de l'appareil (mode Renforcé) :
+        // le parent voit si le statut a été rendu ou n'a jamais été obtenu.
+        val isDeviceOwner: Boolean? = null,
     ) {
         fun protections() = StatusRows.Protections(
             usageAccess = permUsageAccess,
@@ -49,6 +52,7 @@ class DeviceStatusCollector(private val context: Context) {
             deviceAdmin = permDeviceAdmin,
             batteryUnrestricted = batteryUnrestricted,
             supervisionState = supervisionState,
+            isDeviceOwner = isDeviceOwner,
         )
     }
 
@@ -69,20 +73,24 @@ class DeviceStatusCollector(private val context: Context) {
     }
 
     /** État des protections SEUL (ligne réduite) : ni batterie ni stockage ne sont lus. */
-    fun collectProtections(): StatusRows.Protections = StatusRows.Protections(
-        usageAccess = runCatching { UsageStatsCollector(context).hasUsageAccess() }.getOrNull(),
-        overlay = runCatching { Settings.canDrawOverlays(context) }.getOrNull(),
-        notifications = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrNull(),
-        location = runCatching {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-                PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
-                PackageManager.PERMISSION_GRANTED
-        }.getOrNull(),
-        deviceAdmin = runCatching { ReinforcedEnforcer(context).canLock() }.getOrNull(),
-        batteryUnrestricted = batteryUnrestricted(),
-        supervisionState = runCatching { supervisionState() }.getOrNull(),
-    )
+    fun collectProtections(): StatusRows.Protections {
+        val enforcer = runCatching { ReinforcedEnforcer(context) }.getOrNull()
+        return StatusRows.Protections(
+            usageAccess = runCatching { UsageStatsCollector(context).hasUsageAccess() }.getOrNull(),
+            overlay = runCatching { Settings.canDrawOverlays(context) }.getOrNull(),
+            notifications = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrNull(),
+            location = runCatching {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED
+            }.getOrNull(),
+            deviceAdmin = runCatching { enforcer?.canLock() }.getOrNull(),
+            batteryUnrestricted = batteryUnrestricted(),
+            supervisionState = runCatching { supervisionState() }.getOrNull(),
+            isDeviceOwner = runCatching { enforcer?.isDeviceOwner() }.getOrNull(),
+        )
+    }
 
     fun collect(): StatusRow {
         // Batterie : lecture de l'intent sticky ACTION_BATTERY_CHANGED.
@@ -120,6 +128,7 @@ class DeviceStatusCollector(private val context: Context) {
             permDeviceAdmin = p.deviceAdmin,
             batteryUnrestricted = p.batteryUnrestricted,
             supervisionState = p.supervisionState,
+            isDeviceOwner = p.isDeviceOwner,
         )
     }
 }

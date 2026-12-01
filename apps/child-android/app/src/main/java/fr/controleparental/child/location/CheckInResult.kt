@@ -10,6 +10,12 @@ enum class CheckInResult {
     SHARING_OFF,
     /** Autorisation de position refusée sur le téléphone. */
     NO_PERMISSION,
+    /**
+     * Position « pendant l'utilisation » seulement, service démarré sans accès à la
+     * position (redémarrage, relance automatique) et app fermée : l'enfant doit
+     * ouvrir l'application (LOT 13d, S5).
+     */
+    NEEDS_APP_OPEN,
     /** Aucune position obtenue (localisation éteinte, pas de signal). */
     NO_FIX,
     /** Position obtenue mais envoi impossible (réseau, refus du serveur). */

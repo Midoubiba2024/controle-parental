@@ -24,7 +24,8 @@ import org.json.JSONArray
  * Notifications coupées : au plus une fois par heure après un succès, 5 min après
  * un échec ; jamais deux envois simultanés ; hors du chemin critique de la boucle.
  * Changement d'état (arrêt, reprise, protection retirée) : envoyé tout de suite,
- * l'appelant gérant ses propres rappels (FgsPolicy.shouldReport).
+ * l'appelant gérant ses propres rappels (FgsPolicy.shouldReport ; retrait de
+ * l'administrateur non reçu : AdminRemovalPolicy, renvoyé par la surveillance).
  */
 object SupervisionSignal {
 
@@ -58,9 +59,20 @@ object SupervisionSignal {
      * LOT 13d — envoie MAINTENANT l'état des protections et de la supervision
      * (ligne réduite). Retourne vrai si le serveur l'a reçue. Sans effet si
      * l'appareil n'est pas enrôlé.
+     *
+     * [deviceAdminOverride] : valeur de perm_device_admin à envoyer À LA PLACE de
+     * celle lue (null = lue). Sert au retrait de l'administrateur : onDisabled est
+     * appelé AVANT la désactivation, la lecture dirait encore « actif » (S4,
+     * AdminRemovalPolicy).
      */
-    suspend fun reportProtections(context: Context, store: SupervisionStore): Boolean =
-        send(context.applicationContext ?: context, store, notificationsOff = false, now = System.currentTimeMillis())
+    suspend fun reportProtections(
+        context: Context,
+        store: SupervisionStore,
+        deviceAdminOverride: Boolean? = null,
+    ): Boolean = send(
+        context.applicationContext ?: context, store, notificationsOff = false,
+        now = System.currentTimeMillis(), deviceAdminOverride = deviceAdminOverride,
+    )
 
     /** Variante sans attente (récepteurs, service). */
     fun reportProtectionsAsync(context: Context, onSent: ((SupervisionStore) -> Unit)? = null) {
@@ -71,11 +83,18 @@ object SupervisionSignal {
         }
     }
 
-    private suspend fun send(context: Context, store: SupervisionStore, notificationsOff: Boolean, now: Long): Boolean =
+    private suspend fun send(
+        context: Context,
+        store: SupervisionStore,
+        notificationsOff: Boolean,
+        now: Long,
+        deviceAdminOverride: Boolean? = null,
+    ): Boolean =
         sendLock.withLock {
             val e = store.load() ?: return@withLock false
-            val protections = runCatching { DeviceStatusCollector(context).collectProtections() }
+            val collected = runCatching { DeviceStatusCollector(context).collectProtections() }
                 .getOrDefault(StatusRows.Protections())
+            val protections = if (deviceAdminOverride == null) collected else collected.copy(deviceAdmin = deviceAdminOverride)
             val row = StatusRows.reduced(
                 StatusRows.Ids(e.familyId, e.childId, e.deviceId),
                 protections,

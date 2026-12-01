@@ -16,11 +16,14 @@ class StatusRowsTest {
         val row = StatusRows.reduced(
             ids,
             StatusRows.Protections(usageAccess = true, overlay = true, notifications = true, location = false,
-                deviceAdmin = false, batteryUnrestricted = false, supervisionState = "start_refused"),
+                deviceAdmin = false, batteryUnrestricted = false, supervisionState = "start_refused",
+                isDeviceOwner = true),
             iso,
         )
         assertEquals("start_refused", row.getString("supervision_state"))
         assertFalse(row.getBoolean("perm_device_admin"))
+        // Statut RÉEL de propriétaire de l'appareil (mode Renforcé), distinct de l'administrateur.
+        assertTrue(row.getBoolean("is_device_owner"))
         assertFalse(row.getBoolean("battery_unrestricted"))
         assertTrue(row.getBoolean("perm_notifications"))
         assertEquals("appareil-test", row.getString("device_id"))
@@ -39,7 +42,7 @@ class StatusRowsTest {
         // PostgREST exige le même jeu de clés : une valeur inconnue est NULL, pas absente.
         val row = StatusRows.reduced(ids, StatusRows.Protections(), iso)
         listOf("perm_usage_access", "perm_overlay", "perm_notifications", "perm_location",
-            "perm_device_admin", "battery_unrestricted", "supervision_state").forEach {
+            "perm_device_admin", "battery_unrestricted", "supervision_state", "is_device_owner").forEach {
             assertTrue(it, row.has(it) && row.isNull(it))
         }
     }
@@ -47,16 +50,26 @@ class StatusRowsTest {
     @Test fun legacyServerFallbackDropsOnlyTheNewColumns() {
         val row = StatusRows.putProtections(
             JSONObject().put("device_id", "appareil-test").put("battery_level", 80),
-            StatusRows.Protections(usageAccess = true, deviceAdmin = true, batteryUnrestricted = true, supervisionState = "active"),
+            StatusRows.Protections(usageAccess = true, deviceAdmin = true, batteryUnrestricted = true, supervisionState = "active",
+                isDeviceOwner = false),
         )
+        assertTrue("is_device_owner" in StatusRows.LOT13D_COLUMNS)
         val legacy = StatusRows.withoutLot13dColumns(row)
         StatusRows.LOT13D_COLUMNS.forEach { assertFalse(legacy.has(it)) }
         assertEquals(80, legacy.getInt("battery_level"))
         assertTrue(legacy.getBoolean("perm_usage_access"))
         // L'original n'est pas modifié.
         assertTrue(row.has("supervision_state"))
-        assertTrue(StatusRows.shouldRetryWithoutLot13dColumns("http_400"))
-        assertFalse(StatusRows.shouldRetryWithoutLot13dColumns("http_403"))
-        assertFalse(StatusRows.shouldRetryWithoutLot13dColumns("http_0"))
+    }
+
+    @Test fun retryWithoutNewColumnsOnlyForAnUnknownColumn() {
+        // PGRST204 = colonne inconnue (serveur sans la migration 0034) : seul cas de repli.
+        assertTrue(StatusRows.shouldRetryWithoutLot13dColumns("http_400:PGRST204"))
+        // Tout autre 400 (valeur refusée par une contrainte, JSON invalide…) ou erreur :
+        // retirer les colonnes n'y changerait rien et masquerait la vraie cause.
+        listOf("http_400", "http_400:22P02", "http_400:23514", "http_400:PGRST102", "http_403:42501",
+            "http_404:PGRST205", "http_0", "http_500", "refresh_http_400", "not_enrolled").forEach {
+            assertFalse(it, StatusRows.shouldRetryWithoutLot13dColumns(it))
+        }
     }
 }

@@ -93,6 +93,39 @@ Faites les étapes **dans cet ordre** :
 **Ensuite** : l'appairage fonctionnera dès que l'appli enfant Android utilisera la
 session anonyme et la fonction `pairing_complete` (mise à jour de l'appli à part).
 
+## Déploiement du LOT 13d — service de supervision et commandes à distance
+
+À faire **avant d'installer l'APK** de ce lot sur un téléphone (détails :
+`docs/15-LOT13-FIABILITE.md`).
+
+**a) Appliquer les migrations `0034`, `0035` et `0036`** (dans cet ordre ;
+`supabase db push`, ou coller chaque fichier dans le SQL Editor). Elles peuvent être
+rejouées sans risque. Elles ajoutent : le résultat des commandes (`commands.result_code`,
+statut `failed`), la date limite appliquée par le serveur, la relève des commandes
+`public.commands_pull`, l'état de la supervision dans `device_status`, la trace de fin
+d'appareil (`app.device_endings`) et la fonction `public.device_supervision_state`
+qu'utilise le téléphone avant de rendre le mode Renforcé.
+
+**b) Vérifier** dans le SQL Editor :
+```sql
+select proname from pg_proc
+ where proname in ('commands_pull', 'device_supervision_state', 'expire_stale_commands');
+-- 3 lignes attendues
+select jobname, schedule from cron.job where jobname = 'expire-stale-commands';
+-- 1 ligne attendue si pg_cron est activé
+```
+Si `pg_cron` est activé mais que la tâche manque :
+```sql
+select cron.schedule('expire-stale-commands', '*/5 * * * *',
+  $cron$ select app.expire_stale_commands(); $cron$);
+```
+
+**Sans ces migrations**, l'appli se replie sur l'ancien fonctionnement, mais le parent
+perd l'essentiel : pas de résultat réel des commandes (« écran verrouillé » ou « simple
+pause », raison d'un échec de position), pas d'état « supervision arrêtée », et le mode
+Renforcé n'est jamais rendu quand on retire l'appareil. Ce mode replié n'est qu'une
+transition : appliquez les migrations d'abord.
+
 ## Edge Functions déployées
 
 | Fonction | `verify_jwt` | Rôle |

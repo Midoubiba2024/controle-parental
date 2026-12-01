@@ -17,11 +17,17 @@ class VisibilityGapsTest {
     private val d0 = 20_000 * 24 * h                 // minuit d'un jour quelconque
     private val gap = VisibilityGaps::Gap
 
-    private fun visible(s: VisibilityGaps.State, now: Long, token: String = p, b: Int = boot) =
-        VisibilityGaps.observe(s, true, now, token, b).state
+    private val m = 60_000L
+    private val tol = VisibilityGaps.CLOCK_TOLERANCE_MS
+    /** Heure murale du démarrage du téléphone : sans changement d'heure, elapsed = now − bootWall. */
+    private val bootWall = d0 - 2 * 24 * h
+    private fun el(now: Long) = now - bootWall
 
-    private fun hidden(s: VisibilityGaps.State, now: Long, token: String = p, b: Int = boot) =
-        VisibilityGaps.observe(s, false, now, token, b).state
+    private fun visible(s: VisibilityGaps.State, now: Long, token: String = p, b: Int = boot, elapsed: Long = el(now)) =
+        VisibilityGaps.observe(s, true, now, elapsed, token, b).state
+
+    private fun hidden(s: VisibilityGaps.State, now: Long, token: String = p, b: Int = boot, elapsed: Long = el(now)) =
+        VisibilityGaps.observe(s, false, now, elapsed, token, b).state
 
     @Test fun shortObservedCutIsExcluded() {
         var s = visible(VisibilityGaps.State(), d0 + 10 * h)
@@ -129,11 +135,130 @@ class VisibilityGapsTest {
     }
 
     @Test fun clockSetBackWhileProcessWasDeadDoesNotCancelTheCut() {
-        // Dernier battement visible à 10 h, processus tué, heure reculée, relance à 8 h.
+        // Dernier battement visible à 10 h ; processus tué ; relance 1 h plus tard (temps
+        // écoulé depuis le démarrage) alors que le téléphone affiche 8 h : l'heure a été
+        // reculée pendant la coupure. Usage possible à l'ancienne heure (10 h → 11 h, avant
+        // le recul) et à la nouvelle (7 h → 8 h, après).
         var s = visible(VisibilityGaps.State(), d0 + 10 * h)
-        s = visible(s, d0 + 8 * h, token = "processus-2")
-        assertEquals(listOf(gap(d0 + 8 * h, d0 + 10 * h)), s.gaps)
+        s = visible(s, d0 + 8 * h, token = "processus-2", elapsed = el(d0 + 10 * h) + h)
+        // Avant ce correctif : [8 h, 10 h] seulement, l'usage de 10 h 30 et de 7 h 30 partait.
+        assertEquals(listOf(gap(d0 + 7 * h - tol, d0 + 11 * h + tol)), s.gaps)
         assertEquals(0L, s.invisibleFrom)
+        listOf(d0 + 10 * h + 30 * m, d0 + 7 * h + 30 * m).forEach { assertTrue(CollectionWindows.inGap(it, s.gaps)) }
+        // Échec fermé : plus rien d'antérieur n'est relu, appels compris — y compris ce qui
+        // est daté de l'ancienne heure, POSTÉRIEURE à l'heure affichée.
+        assertEquals(d0 + 11 * h + tol, s.purgedThrough)
+        assertEquals(d0 + 11 * h + tol, VisibilityGaps.callsFloor(enrolledAt = d0, s = s))
+        assertTrue(VisibilityGaps.collectionFloor(enrolledAt = d0, s = s) >= d0 + 10 * h)
+    }
+
+    @Test fun clockSetBackLessThanTheCutStillCoversTheOldTime() {
+        // Visible à 10 h ; 3 h de coupure non observée ; le téléphone affiche 12 h (reculé
+        // de 1 h). Ancienne heure possible jusqu'à 13 h, nouvelle dès 9 h.
+        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        s = visible(s, d0 + 12 * h, token = "processus-2", elapsed = el(d0 + 10 * h) + 3 * h)
+        assertEquals(listOf(gap(d0 + 9 * h - tol, d0 + 13 * h + tol)), s.gaps)
+        assertTrue(CollectionWindows.inGap(d0 + 12 * h + 30 * m, s.gaps))
+        assertEquals(d0 + 13 * h + tol, s.purgedThrough)
+    }
+
+    @Test fun clockSetForwardWhileProcessWasDeadExcludesFromLastVisible() {
+        // Visible à 10 h ; 1 h de coupure non observée ; le téléphone affiche 20 h (avancé de 9 h).
+        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        s = visible(s, d0 + 20 * h, token = "processus-2", elapsed = el(d0 + 10 * h) + h)
+        assertEquals(listOf(gap(d0 + 10 * h - tol, d0 + 20 * h)), s.gaps)
+        // Avant ce correctif, purgedThrough restait à 0 : un appel daté d'avant 10 h par un
+        // recul intermédiaire (avancé puis reculé) aurait été relu.
+        assertEquals(d0 + 20 * h, s.purgedThrough)
+    }
+
+    @Test fun unchangedClockWhileProcessWasDeadRaisesNoAlarm() {
+        // Horloge non modifiée : coupure [dernier battement, relance], rien d'autre.
+        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        s = visible(s, d0 + 11 * h, token = "processus-2")
+        assertEquals(listOf(gap(d0 + 10 * h, d0 + 11 * h)), s.gaps)
+        assertEquals(0L, s.purgedThrough)
+        // Dérive sous la tolérance (resynchronisation réseau de l'heure) : pas d'alerte.
+        var t = visible(VisibilityGaps.State(), d0 + 10 * h)
+        t = visible(t, d0 + 11 * h + 90_000, token = "processus-2", elapsed = el(d0 + 11 * h))
+        assertEquals(listOf(gap(d0 + 10 * h, d0 + 11 * h + 90_000)), t.gaps)
+        assertEquals(0L, t.purgedThrough)
+        var t2 = visible(VisibilityGaps.State(), d0 + 10 * h)
+        t2 = visible(t2, d0 + 11 * h - 90_000, token = "processus-2", elapsed = el(d0 + 11 * h))
+        assertEquals(listOf(gap(d0 + 10 * h, d0 + 11 * h - 90_000)), t2.gaps)
+        assertEquals(0L, t2.purgedThrough)
+        // Au-delà de la tolérance : changement d'heure, échec fermé.
+        var u = visible(VisibilityGaps.State(), d0 + 10 * h)
+        u = visible(u, d0 + 11 * h + 3 * m, token = "processus-2", elapsed = el(d0 + 11 * h))
+        assertEquals(d0 + 11 * h + 3 * m, u.purgedThrough)
+        assertEquals(listOf(gap(d0 + 10 * h - tol, d0 + 11 * h + 3 * m)), u.gaps)
+    }
+
+    @Test fun clockSetBackWhileProcessWasDeadDuringAnObservedCut() {
+        // Coupure constatée à 10 h 01 (enregistrée), puis processus tué ; relance 2 h plus
+        // tard alors que le téléphone affiche 9 h.
+        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        s = hidden(s, d0 + 10 * h + m)
+        s = visible(s, d0 + 9 * h, token = "processus-2", elapsed = el(d0 + 10 * h + m) + 2 * h)
+        // Avant ce correctif : [9 h, 10 h 01] seulement.
+        assertEquals(listOf(gap(d0 + 7 * h - tol, d0 + 12 * h + m + tol)), s.gaps)
+        assertEquals(d0 + 12 * h + m + tol, s.purgedThrough)
+    }
+
+    @Test fun clockChangeIsNotMeasurableAcrossAReboot() {
+        // Le temps depuis le démarrage repart de zéro à chaque démarrage : un changement
+        // d'heure pendant un redémarrage ne se mesure pas. Coupure comme avant :
+        // [plus petite, plus grande heure connue].
+        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        s = visible(s, d0 + 11 * h, token = "processus-2", b = boot + 1, elapsed = 5 * m)
+        assertEquals(listOf(gap(d0 + 10 * h, d0 + 11 * h)), s.gaps)
+        assertEquals(0L, s.purgedThrough)
+        // Heure affichée ANTÉRIEURE au dernier battement visible : le recul est certain.
+        // L'usage d'après le recul (7 h 30, avant l'heure affichée) n'est plus relu :
+        // plancher relevé au dernier battement visible. LIMITE CONNUE : ce qui a été daté
+        // de l'ancienne heure après 10 h ne peut pas être borné sans mesure.
+        var r = visible(VisibilityGaps.State(), d0 + 10 * h)
+        r = visible(r, d0 + 8 * h, token = "processus-2", b = boot + 1, elapsed = 5 * m)
+        assertEquals(listOf(gap(d0 + 8 * h, d0 + 10 * h)), r.gaps)
+        assertEquals(d0 + 10 * h, r.purgedThrough)
+        assertTrue(VisibilityGaps.collectionFloor(enrolledAt = d0, s = r) > d0 + 7 * h + 30 * m)
+        // Petit écart sous la tolérance (horloge resynchronisée au démarrage) : rien.
+        var q = visible(VisibilityGaps.State(), d0 + 10 * h)
+        q = visible(q, d0 + 10 * h - 90_000, token = "processus-2", b = boot + 1, elapsed = 5 * m)
+        assertEquals(0L, q.purgedThrough)
+        // Compteur de démarrages illisible (-1) : pas de mesure non plus.
+        var t = visible(VisibilityGaps.State(), d0 + 10 * h, b = -1)
+        t = visible(t, d0 + 8 * h, token = "processus-2", b = -1, elapsed = el(d0 + 10 * h) + h)
+        assertEquals(listOf(gap(d0 + 8 * h, d0 + 10 * h)), t.gaps)
+        assertEquals(d0 + 10 * h, t.purgedThrough)
+        // Temps écoulé qui recule sur le « même » démarrage : incohérent, pas de mesure.
+        var u = visible(VisibilityGaps.State(), d0 + 10 * h)
+        u = visible(u, d0 + 8 * h, token = "processus-2", elapsed = el(d0 + 10 * h) - h)
+        assertEquals(listOf(gap(d0 + 8 * h, d0 + 10 * h)), u.gaps)
+        assertEquals(d0 + 10 * h, u.purgedThrough)
+    }
+
+    @Test fun rebootAfterAClockSetBackDuringAnObservedCut() {
+        // Coupure constatée (heures observées jusqu'à 10 h 05), redémarrage, heure affichée 9 h.
+        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        s = hidden(s, d0 + 10 * h + m)
+        s = hidden(s, d0 + 10 * h + 5 * m)
+        s = visible(s, d0 + 9 * h, token = "processus-2", b = boot + 1, elapsed = 3 * m)
+        assertEquals(listOf(gap(d0 + 9 * h, d0 + 10 * h + 5 * m)), s.gaps)
+        assertEquals(d0 + 10 * h + 5 * m, s.purgedThrough)
+    }
+
+    @Test fun referenceIsRecordedWithEveryPersistedObservation() {
+        val s = visible(VisibilityGaps.State(), d0 + 10 * h)
+        assertEquals(d0 + 10 * h, s.lastCheckAt)
+        assertEquals(el(d0 + 10 * h), s.lastCheckElapsed)
+        // Tick suivant sans écriture : la référence ne bouge pas (elle reste cohérente).
+        val step = VisibilityGaps.observe(s, true, d0 + 10 * h + 5_000, el(d0 + 10 * h + 5_000), p, boot)
+        assertFalse(step.persist)
+        assertEquals(d0 + 10 * h, step.state.lastCheckAt)
+        val hiddenStep = hidden(s, d0 + 10 * h + 7_000)
+        assertEquals(d0 + 10 * h + 7_000, hiddenStep.lastCheckAt)
+        assertEquals(el(d0 + 10 * h + 7_000), hiddenStep.lastCheckElapsed)
     }
 
     @Test fun clockSetForwardThenBackDuringACutKeepsTheWholeObservedRange() {
@@ -150,9 +275,9 @@ class VisibilityGapsTest {
         var s = visible(VisibilityGaps.State(), d0 + 10 * h)
         s = hidden(s, d0 + 10 * h + 1_000)
         // Tick suivant, 3 s plus tard : rien à écrire.
-        assertFalse(VisibilityGaps.observe(s, false, d0 + 10 * h + 4_000, p, boot).persist)
+        assertFalse(VisibilityGaps.observe(s, false, d0 + 10 * h + 4_000, el(d0 + 10 * h + 4_000), p, boot).persist)
         // Une minute plus tard : la borne haute est mise à jour.
-        val step = VisibilityGaps.observe(s, false, d0 + 10 * h + 61_000, p, boot)
+        val step = VisibilityGaps.observe(s, false, d0 + 10 * h + 61_000, el(d0 + 10 * h + 61_000), p, boot)
         assertTrue(step.persist)
         assertEquals(d0 + 10 * h + 61_000, step.state.invisibleHigh)
     }
@@ -166,7 +291,6 @@ class VisibilityGapsTest {
 
     @Test fun gapListIsCappedByMergingTheClosestOnes() {
         // 60 coupures d'une minute espacées de 10 minutes, sauf deux très proches.
-        val m = 60_000L
         val many = (0 until 60).map { gap(d0 + it * 10 * m, d0 + it * 10 * m + m) } + gap(d0 + 5 * m, d0 + 6 * m)
         val capped = VisibilityGaps.normalize(many)
         assertEquals(VisibilityGaps.MAX_GAPS, capped.size)

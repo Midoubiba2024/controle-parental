@@ -7,8 +7,9 @@ package fr.controleparental.child.service
  * Type retenu : `specialUse` (supervision parentale continue, app distribuée hors
  * Play Store). Contrairement à `dataSync`, il peut être démarré depuis
  * BOOT_COMPLETED sous Android 15 et n'a pas de limite de 6 h par 24 h. Le type
- * `location` s'y AJOUTE seulement quand Android l'accepte : autorisation de
- * position accordée ET (app à l'écran OU position « toujours autorisée »).
+ * `location` est ESSAYÉ EN PREMIER dès que la permission de position est accordée
+ * (S5) : c'est Android qui décide, exemptions comprises. Le type obtenu ne suffit
+ * pas toujours à donner la position app fermée : voir [locationEffective].
  *
  * Les constantes reprennent android.content.pm.ServiceInfo (vérifié par test).
  */
@@ -37,24 +38,64 @@ object FgsPolicy {
     }
 
     /**
+     * Origine retenue pour un démarrage : « app ouverte » dès que l'app est à
+     * l'écran au moment du démarrage, quel que soit le demandeur (surveillance,
+     * relance système…) ; sinon celle que porte la demande.
+     */
+    fun originFor(appOnScreen: Boolean, wire: String?): Origin =
+        if (appOnScreen) Origin.APP else Origin.fromWire(wire)
+
+    /**
      * Types à essayer, DANS L'ORDRE, pour `startForeground`. Le premier accepté
      * gagne ; le dernier (sans `location`) n'a aucune condition préalable : le
      * service ne tombe jamais à cause de la localisation.
+     *
+     * S5 — `location` est essayé EN PREMIER dès que la permission est accordée,
+     * même app fermée (redémarrage, mise à jour, relance) : on ne présume pas du
+     * refus, Android connaît des exemptions que l'app ne voit pas (position
+     * « toujours », propriétaire de l'appareil, délai de grâce après la fermeture
+     * de l'app…). Sous Android 14+, un refus est une SecurityException, rattrapée
+     * par le service, qui passe à l'essai suivant.
      */
-    fun typeAttempts(
-        sdk: Int,
-        appVisible: Boolean,
-        hasLocationPermission: Boolean,
-        hasBackgroundLocation: Boolean,
-    ): List<Int> {
+    fun typeAttempts(sdk: Int, hasLocationPermission: Boolean): List<Int> {
         // Avant Android 10 : pas de type de service.
         if (sdk < 29) return listOf(TYPE_NONE)
         // Android 10 à 13 : `specialUse` n'existe pas encore (type facultatif).
         val base = if (sdk >= 34) TYPE_SPECIAL_USE else TYPE_NONE
-        val locationAccepted = hasLocationPermission &&
-            // Android 10 : un service de type location garde l'accès même démarré en arrière-plan.
-            (appVisible || hasBackgroundLocation || sdk == 29)
-        return if (locationAccepted) listOf(base or TYPE_LOCATION, base) else listOf(base)
+        return if (hasLocationPermission) listOf(base or TYPE_LOCATION, base) else listOf(base)
+    }
+
+    /**
+     * S5 — Le service a-t-il un accès EFFECTIF à la position, même app fermée ?
+     *
+     * [obtainedType] : type réellement obtenu (`Service.getForegroundServiceType()`).
+     * [origin] : `APP` si l'app était à l'écran au démarrage ([originFor]).
+     * [wasEffective] : accès déjà acquis pendant cette vie du service (Android le
+     * garde tant que le service tourne ; une relance en arrière-plan ne le retire pas).
+     *
+     *  * Android 8–9 : pas de position « en arrière-plan » distincte : la permission suffit.
+     *  * Position « toujours autorisée » : accès dans tous les cas.
+     *  * Android 10 : le type `location` donne l'accès, d'où que vienne le démarrage.
+     *  * Android 11–13 : le type `location` est ACCEPTÉ même démarré en arrière-plan,
+     *    mais SANS accès « pendant l'utilisation », sauf exemption : app à l'écran
+     *    au démarrage, ou app propriétaire de l'appareil (mode Renforcé).
+     *  * Android 14+ : sans accès possible, `startForeground(location)` lève une
+     *    SecurityException ; le type obtenu suffit donc.
+     */
+    fun locationEffective(
+        sdk: Int,
+        obtainedType: Int,
+        origin: Origin,
+        deviceOwner: Boolean,
+        hasLocationPermission: Boolean,
+        hasBackgroundLocation: Boolean,
+        wasEffective: Boolean,
+    ): Boolean {
+        if (!hasLocationPermission) return false
+        if (sdk < 29 || hasBackgroundLocation) return true
+        if ((obtainedType and TYPE_LOCATION) == 0) return false
+        if (sdk == 29 || sdk >= 34) return true
+        return wasEffective || origin == Origin.APP || deviceOwner
     }
 
     /**

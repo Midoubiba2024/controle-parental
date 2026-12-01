@@ -3,6 +3,7 @@ package fr.controleparental.child.enforce
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
@@ -22,11 +23,17 @@ import kotlinx.coroutines.sync.withLock
  * LOT 2/3/13d — Applique les COMMANDES parent → enfant relevées par PolicyClient,
  * puis RAPPORTE au parent ce qui s'est réellement passé (CommandPolicy). Toutes
  * les actions sont VISIBLES par l'enfant :
- *   * pause / lock_now  → l'écran de pause s'affiche (via la boucle du service) ;
+ *   * pause             → l'écran de pause s'affiche (via la boucle du service) ;
  *                         pause avec durée : fin appliquée par le téléphone ;
+ *   * lock_now          → écran verrouillé (administrateur de l'appareil), annoncé
+ *                         par une notification visible sur l'écran verrouillé ;
+ *                         sinon écran de pause ; supervision arrêtée sans
+ *                         administrateur : rien n'est posé (échec rapporté) ;
+ *                         attend la fin d'un appel téléphonique (112 compris) ;
  *   * resume            → la pause est levée ;
  *   * ring              → l'appareil sonne sur le flux alarme, 60 s au plus,
- *                         avec une notification « Arrêter la sonnerie » ;
+ *                         avec une notification « Arrêter la sonnerie » ; jamais
+ *                         pendant un appel ni depuis la tâche de fond (RingPolicy) ;
  *   * message           → notification visible avec le message du parent ;
  *   * locate            → check-in de position ponctuel (LOT 3, D2), jamais sans
  *                         notification de supervision visible.
@@ -55,6 +62,9 @@ class CommandExecutor(
         val deviceId = SupervisionStore.current.value?.deviceId ?: return@withLock
         val pulled = policyClient.pullCommands(BootClock.elapsedMs()) ?: return@withLock
         for (c in pulled.commands) {
+            // Compte rendu déjà refusé définitivement par le serveur alors que la
+            // commande est encore relevée : ni réexécutée, ni renvoyée.
+            if (CommandPolicy.ledgerRefused(cache.commandLedger, c.id)) continue
             // Déjà exécutée, compte rendu resté en route : on le renvoie, sans réexécuter.
             val known = CommandPolicy.ledgerGet(cache.commandLedger, c.id)
             val nowElapsed = BootClock.elapsedMs()
@@ -73,11 +83,34 @@ class CommandExecutor(
                     cache.commandLedger = CommandPolicy.ledgerPut(cache.commandLedger, c.id, outcome)
                 } ?: return@withLock
             }
-            if (policyClient.reportCommand(c.id, outcome, pulled.legacy)) {
+            // Reçu : retiré. Refus définitif : gardé et marqué (la commande, encore
+            // « reçue » pour le serveur, ne doit pas être réexécutée). Panne : gardé.
+            val delivery = policyClient.reportCommand(c.id, outcome, pulled.legacy)
+            if (delivery != CommandPolicy.Delivery.RETRY_LATER) {
                 Unenrollment.ifStillEnrolled(deviceId) {
-                    cache.commandLedger = CommandPolicy.ledgerRemove(cache.commandLedger, c.id)
-                }
+                    cache.commandLedger = CommandPolicy.ledgerAfterReport(cache.commandLedger, c.id, delivery)
+                } ?: return@withLock
             }
+        }
+        // S9 — le registre se vide par identifiant, INDÉPENDAMMENT de la relève : une
+        // commande exécutée dont le compte rendu s'est perdu a pu être marquée
+        // « expirée » par le serveur entre-temps (elle ne revient plus dans la
+        // relève). Son compte rendu part quand même (le serveur accepte expired →
+        // acked / failed) ; reçu ou refusé définitivement (55000 : déjà close), il
+        // est retiré. Borné par relève ; à la première panne passagère, on s'arrête.
+        val pulledIds = pulled.commands.mapTo(HashSet()) { it.id }
+        val ledger = cache.commandLedger
+        if (ledger != null) {
+            val kept = CommandPolicy.ledgerForgetRefused(ledger, pulledIds)
+            if (kept != ledger) {
+                Unenrollment.ifStillEnrolled(deviceId) { cache.commandLedger = kept } ?: return@withLock
+            }
+        }
+        for ((id, outcome) in CommandPolicy.ledgerLeftovers(cache.commandLedger, pulledIds)) {
+            if (policyClient.reportCommand(id, outcome, pulled.legacy) == CommandPolicy.Delivery.RETRY_LATER) break
+            Unenrollment.ifStillEnrolled(deviceId) {
+                cache.commandLedger = CommandPolicy.ledgerRemove(cache.commandLedger, id)
+            } ?: return@withLock
         }
     }
 
@@ -137,10 +170,18 @@ class CommandExecutor(
                 cache.clearPause()
                 CommandPolicy.Outcome.done(CommandPolicy.RESUMED)
             }
-            "lock_now" -> Unenrollment.ifStillEnrolled(deviceId) {
-                val outcome = CommandPolicy.lockOutcome(reinforced.lockNow(), canShowPause, serviceRunning)
-                if (CommandPolicy.appliesPause(outcome)) cache.startPause(null, message)
-                outcome
+            // Appel téléphonique en cours (112 compris) : rien n'éteint ni ne recouvre
+            // l'écran d'appel ; la commande reste « reçue » et est rejouée à la relève
+            // suivante, jusqu'à sa date limite (CommandPolicy.lockDeferredByCall).
+            "lock_now" -> if (CommandPolicy.lockDeferredByCall(audioMode())) {
+                null
+            } else {
+                Unenrollment.ifStillEnrolled(deviceId) {
+                    // Supervision arrêtée sans administrateur : RIEN n'est posé (S11).
+                    val outcome = CommandPolicy.lockOutcome(lockScreen(), canShowPause, serviceRunning)
+                    if (CommandPolicy.appliesPause(outcome)) cache.startPause(null, message)
+                    outcome
+                }
             }
             "ring" -> Unenrollment.ifStillEnrolled(deviceId) {
                 val code = RingController.start(context, serviceRunning)
@@ -172,13 +213,57 @@ class CommandExecutor(
         }
     }
 
-    private fun notifyMessage(message: String, notifId: Int) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    /** Mode audio (appel en cours ?) ; illisible : normal. */
+    private fun audioMode(): Int = runCatching {
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode
+    }.getOrDefault(RingPolicy.MODE_NORMAL)
+
+    /**
+     * Verrouillage réel (administrateur de l'appareil). TRANSPARENCE : juste avant
+     * lockNow(), une notification visible sur l'écran verrouillé dit à l'enfant que
+     * ce sont ses parents qui ont verrouillé (pas une panne), et que le 112 reste
+     * joignable. Retirée si le verrouillage échoue. Vrai = écran verrouillé.
+     */
+    private fun lockScreen(): Boolean {
+        if (!runCatching { reinforced.canLock() }.getOrDefault(false)) return false
+        runCatching { notifyLocked() }
+        val locked = runCatching { reinforced.lockNow() }.getOrDefault(false)
+        if (!locked) runCatching { notificationManager().cancel(LOCK_NOTIF_ID) }
+        return locked
+    }
+
+    private fun notifyLocked() {
+        val nm = notificationManager()
+        ensureChannel(nm)
+        val text = context.getString(R.string.lock_notification_text)
+        val n = NotificationCompat.Builder(context, CHANNEL)
+            .setContentTitle(context.getString(R.string.lock_notification_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            // Contenu sans rien de personnel : affiché en entier sur l'écran verrouillé.
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(LOCK_NOTIF_ID, n)
+    }
+
+    private fun notificationManager(): NotificationManager =
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun ensureChannel(nm: NotificationManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL, context.getString(R.string.parent_messages_channel), NotificationManager.IMPORTANCE_HIGH),
             )
         }
+    }
+
+    private fun notifyMessage(message: String, notifId: Int) {
+        val nm = notificationManager()
+        ensureChannel(nm)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setContentTitle(context.getString(R.string.parent_message_title))
             .setContentText(message)
@@ -199,6 +284,8 @@ class CommandExecutor(
         // Plages d'ID DISJOINTES : la commande `message` (one-shot) a son ID dédié,
         // les messages sondés occupent [3000,3999] via un hash stable de leur id.
         const val CMD_MSG_NOTIF_ID = 2002
+        /** « Tes parents ont verrouillé l'écran » (2003 est pris par le filtrage web). */
+        const val LOCK_NOTIF_ID = 2004
         const val MSG_NOTIF_BASE = 3000
     }
 }

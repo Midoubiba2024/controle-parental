@@ -25,10 +25,18 @@ object StatusRows {
         val batteryUnrestricted: Boolean? = null,
         /** Valeur de FgsPolicy.State.wire, ou null si inconnue. */
         val supervisionState: String? = null,
+        /**
+         * L'app est-elle RÉELLEMENT propriétaire de l'appareil (mode Renforcé) ?
+         * Distinct de [deviceAdmin] : le parent voit si le statut a été rendu.
+         */
+        val isDeviceOwner: Boolean? = null,
     )
 
     /** Colonnes ajoutées par la migration 0034. */
-    val LOT13D_COLUMNS = listOf("supervision_state", "perm_device_admin", "battery_unrestricted")
+    val LOT13D_COLUMNS = listOf("supervision_state", "perm_device_admin", "battery_unrestricted", "is_device_owner")
+
+    /** Erreur PostgREST « colonne inconnue » (contrat : `http_<statut>:<code>`). */
+    const val UNKNOWN_COLUMN_ERROR = "http_400:PGRST204"
 
     fun putProtections(row: JSONObject, p: Protections): JSONObject = row
         .put("perm_usage_access", p.usageAccess ?: JSONObject.NULL)
@@ -38,6 +46,7 @@ object StatusRows {
         .put("perm_device_admin", p.deviceAdmin ?: JSONObject.NULL)
         .put("battery_unrestricted", p.batteryUnrestricted ?: JSONObject.NULL)
         .put("supervision_state", p.supervisionState ?: JSONObject.NULL)
+        .put("is_device_owner", p.isDeviceOwner ?: JSONObject.NULL)
 
     /**
      * Ligne réduite. [notificationsOff] : coupées au sens de la supervision
@@ -64,6 +73,10 @@ object StatusRows {
         return copy
     }
 
-    /** Un 400 peut venir d'une colonne inconnue : on retente une fois sans elles. */
-    fun shouldRetryWithoutLot13dColumns(errorCode: String): Boolean = errorCode == "http_400"
+    /**
+     * Seule une COLONNE INCONNUE (`PGRST204`, serveur sans la migration 0034) justifie
+     * de retenter une fois sans les nouvelles colonnes. Tout autre refus (valeur
+     * refusée, droits…) se reproduirait sans elles et masquerait la vraie cause.
+     */
+    fun shouldRetryWithoutLot13dColumns(errorCode: String): Boolean = errorCode == UNKNOWN_COLUMN_ERROR
 }

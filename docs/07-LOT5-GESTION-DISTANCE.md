@@ -62,8 +62,12 @@ Détail dans `docs/15-LOT13-FIABILITE.md`. En résumé :
   téléphone même hors ligne.
 - **Faire sonner** : flux alarme (même en silencieux), 60 s au plus, notification
   « Arrêter la sonnerie ».
-- **Message** : affiché en **notification** ; il est aussi mis à disposition de
-  l'écran de pause (`PolicyCache.pauseInfo()`, affichage par le LOT 13a).
+- **Message** : toujours envoyé comme une commande `message` à part, affichée en
+  **notification** sur le téléphone, avec son propre compte rendu (« affiché » ou
+  « notifications coupées »). Écrit avant « Pause » ou « Verrouiller », il part juste
+  après la commande. Avec un vrai verrouillage de l'écran, aucune pause n'est posée :
+  l'enfant voit le message dans la notification en déverrouillant. L'écran de pause
+  pourra aussi le montrer (`PolicyCache.pauseInfo()`, affichage par le LOT 13a).
 - **Repli** : quand le service de supervision ne tourne pas, une tâche de fond
   relève quand même les commandes (toutes les 15 min).
 
@@ -80,6 +84,6 @@ Détail dans `docs/15-LOT13-FIABILITE.md`. En résumé :
   call-screening/`RoleManager` + listes ; déclaration Play. À cadrer séparément.
 - **Compose côté enfant** d'une réponse dans le fil (actuellement : notification
   de réception ; le sens enfant→parent existe en base/RLS).
-- **Verrouillage avec message personnalisé** (V16) : le message est joint à
-  « Verrouiller » / « Pause » et arrive en notification (LOT 13d) ; son affichage sur
-  l'écran de pause lui-même relève du LOT 13a.
+- **Verrouillage avec message personnalisé** (V16) : le message part comme une
+  commande `message` séparée juste après « Verrouiller » / « Pause » et arrive en
+  notification (LOT 13d) ; son affichage sur l'écran de pause lui-même relève du LOT 13a.
