@@ -181,34 +181,49 @@ Package `fr.controleparental.child.filter` :
 
 Code : `apps/child-android/.../filter/**`, écran enfant `ui/FilterActivity.kt` +
 `ui/FilterScreen.kt`, console `FilteringView.tsx` + `lib/filter.ts` +
-`lib/filterJournal.ts`, migration `0037`. Toute la logique de décision est PURE et
-testée en JVM (`DnsPacketTest`, `IpUdpTest`, `DnsFilterEngineTest`,
-`DnsResolverCoreTest`, `FilterLogicTest` — 79 tests) ; la logique de la console
-par `npm run check:filter` (16 tests) ; le serveur par
-`supabase/tests/04_filter_status_test.sql`.
+`lib/filterJournal.ts`, migrations `0037` et `0038`. Toute la logique de décision
+est PURE et testée en JVM (`DnsPacketTest`, `IpUdpTest`, `IpTcpTest`,
+`DnsFilterEngineTest`, `DnsResolverCoreTest`, `FilterLogicTest`,
+`FilterDisclosureTest`, `DnsGoldenTest`, `DnsFuzzTest` — 133 tests) ; la logique
+de la console par `npm run check:filter` ; le serveur par
+`supabase/tests/04_filter_status_test.sql` et `05_browse_guard_test.sql`.
 
 ### 7.1 Ordre de décision (`DnsFilterEngine`)
 
-1. filtrage désactivé par le parent → tout passe ;
+1. filtrage mis en pause par le parent → tout passe, **sans** réécriture ;
 2. **inviolables** (sondes de connectivité, heure, notre serveur) → toujours
    résolus, même contre la liste noire : sans eux le téléphone perd Internet ou ne
    reçoit plus jamais la règle qui corrige une erreur ;
 3. hôte du « DNS privé » réglé sur le téléphone → résolu (voir §7.3 a) ;
-4. domaine canari, `resolver.arpa`, résolveurs chiffrés connus → **bloqués** ;
-5. cible de réécriture → résolue telle quelle, **jamais réécrite** ;
-6. liste noire du parent → bloqué ;
-7. essentiels (système Android, boutique, secours) ou liste blanche → autorisé ;
+4. domaine canari, `resolver.arpa`, résolveurs chiffrés connus → **bloqués**
+   (adresses techniques : jamais montrées à l'enfant) ;
+5. liste noire du parent → bloqué (la décision retient la **règle** qui bloque :
+   une demande d'accès porte sur elle, voir §7.5) ;
+6. essentiels (système Android, notifications push, boutique, secours) ou liste
+   blanche → autorisé — sauf l'hébergement de contenu public
+   (`storage.googleapis.com`, `firebasestorage.googleapis.com`,
+   `script.googleusercontent.com`…), qui n'est jamais « essentiel » ;
    sinon, en mode « seulement les sites autorisés » → bloqué ; sinon catégorie
    cochée → bloqué ;
-8. hôte **autorisé** qui est un moteur de recherche ou YouTube → réécrit.
+7. hôte **autorisé** qui est un moteur de recherche ou YouTube → réécrit.
+
+Une requête DIRECTE vers une cible de réécriture (`safe.duckduckgo.com`,
+`forcesafesearch.google.com`…) suit les règles normales : bloquer
+`duckduckgo.com` bloque aussi `safe.duckduckgo.com`, et le mode « seulement les
+sites autorisés » les bloque tant que le moteur n'est pas dans la liste blanche.
+La réécriture n'en souffre pas : le filtre résout lui-même la cible en amont,
+sans passer par cette décision.
 
 Conséquences voulues, dites dans la console : en mode « seulement les sites
 autorisés », Google et YouTube sont bloqués tant qu'ils ne sont pas dans la liste
-blanche (avant le LOT 13b ils restaient ouverts) ; les mettre dans la liste
-blanche ne retire pas la recherche sécurisée ; une règle saisie avec « www. »
-vaut pour tout le site ; une règle sur `youtube.com` vaut aussi pour ses adresses
-annexes (`googlevideo.com`, `ytimg.com`, l'adresse de l'appli…,
-`DomainLists.COMPANIONS`).
+blanche ; les mettre dans la liste blanche ne retire pas la recherche sécurisée ;
+une règle saisie avec « www. » vaut pour tout le site ; une règle sur
+`youtube.com` vaut aussi pour ses adresses annexes (`googlevideo.com`,
+`ytimg.com`, l'adresse de l'appli…, `DomainLists.COMPANIONS`). « Bloquer » passe
+avant tout, sauf les quelques adresses inviolables du point 2. La console refuse
+de bloquer ou d'autoriser en un clic un domaine qui couvre des adresses
+indispensables au téléphone (`googleapis.com`, `google.com`, `gstatic.com`…) et
+demande une confirmation explicite si le parent le saisit à la main.
 
 ### 7.2 Recherche sécurisée et YouTube restreint
 
@@ -225,8 +240,14 @@ complète, rien à suivre).
 |-----|---------|
 | A / AAAA d'un hôte réécrit | adresses de la cible, durée de vie bornée à 30–300 s |
 | la cible n'a pas d'adresse de ce type | « pas de donnée » (jamais l'adresse non filtrée) |
-| HTTPS / SVCB (types 65 / 64), ANY, CNAME | « pas de donnée » : ces enregistrements donneraient au navigateur les adresses du service non filtré |
+| tout autre type (HTTPS/SVCB 65/64, ANY, CNAME, TXT, MX, SRV…) | « pas de donnée », **sans appel amont** : le nom d'origine n'est jamais transmis au résolveur public (un enregistrement HTTPS donnerait au navigateur les adresses du service non filtré) |
 | résolveur amont injoignable | réponse de moins d'une heure si on en a une, sinon SERVFAIL |
+| réponse amont dont l'identifiant ou la question diffère | ignorée (réponse usurpée) |
+
+Les réponses fabriquées (NXDOMAIN, « pas de donnée », SERVFAIL, NOTIMP pour un
+opcode autre que « requête », FORMERR, tronquée, adresses) sont relues par une
+implémentation DNS indépendante (dnsjava, `DnsGoldenTest`) ; les lecteurs de
+paquets sont soumis à 300 000 messages aléatoires (`DnsFuzzTest`).
 
 Hôtes réécrits — correspondance **exacte**, d'après la documentation de chaque
 service (`DomainLists.SAFE_SEARCH_REWRITE`, `YOUTUBE_HOSTS`) :
@@ -248,18 +269,31 @@ propose de les bloquer.
 
 ### 7.3 Contournements
 
-**a) « DNS privé » d'Android (DNS sur TLS).** Réglé sur un fournisseur, il envoie
-les requêtes chiffrées directement à ce fournisseur : le filtre ne voit plus
-rien alors que le tunnel tourne. `PrivateDnsProbe` relève toutes les 30 s les
-réglages réseau (`LinkProperties.privateDnsServerName`, `isPrivateDnsActive` du
-réseau du tunnel, réglages globaux) ; `BypassDetector` décide. Résultat : état
-**« contourné »** remonté dans `filter_status.bypass_reason = 'private_dns'`,
-notification permanente et alerte chez l'enfant (avec la marche à suivre),
-explication dans la console. Le mode « Automatique » n'est pas un contournement
-(notre résolveur ne parle pas TLS, Android revient au DNS classique).
-Choix assumé : le nom du fournisseur réglé reste résoluble — on **signale** le
-contournement, on ne le transforme pas en panne d'Internet. Empêcher ce réglage
-demande le mode Renforcé (device owner) : hors de ce lot.
+**a) « DNS privé » d'Android (DNS sur TLS).** En mode « nom d'hôte du
+fournisseur » (strict), Android exige du DNS chiffré vers ce fournisseur, que
+notre résolveur ne sert pas : garder le tunnel rendrait **toute** résolution
+impossible (plus d'Internet). `PrivateDnsProbe` relève toutes les 30 s les
+réglages réseau (`LinkProperties.privateDnsServerName`, `isPrivateDnsActive`,
+réglages globaux) ; `BypassDetector` et `PrivateDnsPolicy` décident :
+
+- DNS privé strict → le filtrage est **SUSPENDU** : le tunnel s'arrête (le
+  filtrage reste voulu), l'enfant reçoit une alerte qui dit pourquoi et comment
+  le rétablir, le parent voit « suspendu (DNS privé) »
+  (`filter_status.vpn_active = false`, `bypass_reason = 'private_dns'`). Dès que
+  le réglage revient sur « Automatique » ou « Désactivé », `FilterWatchdog`
+  relance le tunnel (sans geste si le consentement VPN existe encore ; sinon
+  notification « Réactiver ») ;
+- cas rare : DNS privé strict **et** « Bloquer les connexions sans VPN » →
+  arrêter le tunnel couperait tout ; il est gardé, l'état est « contourné »
+  (`vpn_active = true`, `bypass_reason = 'private_dns'`) et l'alerte dit
+  qu'Internet risque de ne plus marcher ;
+- le mode « Automatique » n'est pas un contournement : Android tente le DNS
+  chiffré vers notre résolveur (port 853), reçoit un refus immédiat (RST, voir c)
+  et revient au DNS classique, donc au filtre.
+
+Le nom du fournisseur réglé reste résoluble et n'est jamais remonté au serveur
+(seul le code `private_dns` l'est). Empêcher ce réglage demande le mode
+Renforcé (device owner) : reporté.
 
 **b) Navigateurs à DNS chiffré.** Le domaine canari `use-application-dns.net`
 et `resolver.arpa` (découverte d'un résolveur chiffré) répondent « n'existe
@@ -275,9 +309,24 @@ sont ni journalisés ni notifiés (adresses techniques).
 **c) IPv6 et TCP.** Le résolveur virtuel existe en IPv4 (`10.111.0.1`) **et** en
 IPv6 (`fd66:696c:7472::1`) ; ce sont les SEULS serveurs DNS annoncés au système,
 qui les utilise pour toutes les applis tant que le tunnel tourne : aucune adresse
-de serveur DNS, v4 ou v6, du réseau d'origine n'est utilisée. Les deux familles
-d'adresses sont explicitement autorisées (sinon Android bloque la famille
-absente du tunnel) et le reste du trafic n'entre pas dans le tunnel.
+de serveur DNS, v4 ou v6, du réseau d'origine n'est utilisée. Si l'appareil
+refuse la configuration IPv6, le tunnel est rétabli en IPv4 seul. Les deux
+familles d'adresses sont explicitement autorisées (`allowFamily` : sinon Android
+bloque la famille absente du tunnel) et le reste du trafic n'entre pas dans le
+tunnel. Une connexion TCP vers le résolveur virtuel (DNS sur TCP, port 53, ou
+DNS chiffré opportuniste, port 853) reçoit un **RST** immédiat : le système
+revient à l'UDP sans attendre de délai. Le tunnel accepte des réponses DNS
+jusqu'à 4 096 octets (MTU relevée : seul le DNS local y passe) ; au-delà, la
+réponse est tronquée.
+
+**Résolveurs amont.** Quad9 (`9.9.9.9`), puis son second serveur
+(`149.112.112.112`), puis, en dernier recours, les serveurs DNS du réseau
+d'origine (portail captif, réseau qui bloque les DNS publics), chacun avec un
+délai de 2 s. La décision de filtrage est prise AVANT : le repli ne laisse rien
+passer de plus, mais il perd le blocage des sites malveillants propre à Quad9
+(non signalé à la console : limite connue). Une réponse dont l'identifiant ou la
+question ne correspond pas à la requête est ignorée. Au plus 48 requêtes sont
+traitées en même temps ; au-delà, SERVFAIL immédiat (le client réessaie).
 
 **Ce qui reste impossible ou non couvert** (à dire, pas à cacher) :
 
@@ -285,68 +334,117 @@ absente du tunnel) et le reste du trafic n'entre pas dans le tunnel.
 - une appli qui interroge elle-même un serveur DNS par son adresse IP
   (`8.8.8.8:53`) ou qui se lie explicitement au réseau d'origine ;
 - le **DNS sur TCP** vers le résolveur virtuel n'est pas servi (il faudrait une
-  pile TCP dans l'appli). Pour qu'un client n'en ait pas besoin, une réponse
-  amont tronquée est rejouée en TCP par le filtre ; seule une réponse de plus de
-  1 452 octets revient tronquée ;
+  pile TCP dans l'appli) : refusé tout de suite (RST). Pour qu'un client n'en ait
+  pas besoin, une réponse amont tronquée est rejouée en TCP par le filtre ; seule
+  une réponse de plus de 4 096 octets revient tronquée ;
 - un autre VPN, un proxy, Tor, le navigateur d'une autre appli-VPN : un seul VPN
-  à la fois sur Android, l'autre **coupe** le nôtre — ce qui est signalé (§7.4) ;
+  à la fois sur Android, l'autre **coupe** le nôtre — ce qui est signalé (§7.4,
+  état « autre VPN ») ;
+- le DNS privé strict ne peut pas être empêché en mode Standard : il suspend le
+  filtrage, visiblement (a) ;
 - les listes de catégories sont encore des exemples (lot suivant).
 
-### 7.4 Coupure, réactivation, « VPN permanent »
+### 7.4 États, coupure, réactivation, « VPN permanent »
+
+États (`FilterState`, remontés dans `filter_status`, dits à l'enfant dans la
+notification permanente et l'écran « Filtrage du web », et au parent) :
+
+| État | Tunnel | `vpn_active` / `bypass_reason` | Ce que voit l'enfant |
+|------|--------|-------------------------------|----------------------|
+| actif | oui | `true` / `null` | « Filtrage du web actif » |
+| en pause (choix du parent, `enabled = false`) | oui | `true` / `null` (la console le déduit de la politique) | « Filtrage du web en pause » |
+| contourné | oui | `true` / `private_dns` | alerte DNS privé + Internet en danger |
+| suspendu (DNS privé) | non | `false` / `private_dns` | alerte : pourquoi, comment rétablir |
+| autre VPN | non | `false` / `other_vpn` | écran : un seul VPN à la fois, « Réactiver » |
+| coupé | non | `false` / `null` | notification « Réactiver » |
 
 - `onRevoke()` (VPN coupé par l'enfant ou remplacé par un autre VPN) : l'état
-  « coupé » remonte au parent, l'enfant reçoit une notification **« Réactiver »**.
-  Le filtrage reste *voulu* : au **redémarrage** du téléphone (ou à la mise à jour
-  de l'appli) il repart seul si le consentement VPN d'Android existe toujours ;
-  sinon la notification « Réactiver » est affichée.
+  « coupé » remonte au parent, l'enfant reçoit une notification **« Réactiver »**
+  (sauf si le parent a mis le filtrage en pause). Le filtrage reste *voulu* : au
+  **redémarrage** du téléphone (ou à la mise à jour de l'appli) il repart seul si
+  le consentement VPN d'Android existe toujours ; sinon la notification
+  « Réactiver » est affichée.
 - **Console → « Demander la réactivation »** : écrit
-  `filter_status.reactivation_requested_at` ; `FilterWatchdog` (appelé par la
-  boucle de supervision, toutes les 30 s quand le tunnel ne tourne pas) affiche la
-  notification sur le téléphone et accuse réception
-  (`reactivation_notified_at`). **Android ne permet pas de démarrer un VPN sans
-  le geste de l'utilisateur** : la console le dit telle quelle, elle ne promet
-  pas une réactivation à distance.
+  `filter_status.reactivation_requested_at` (horloge du serveur ; refusé pour un
+  appareil retiré). `FilterWatchdog` (lancé par la boucle de supervision dans sa
+  propre coroutine, jamais sur le chemin de l'écran de pause, au plus une fois
+  toutes les 30 s quand le tunnel ne tourne pas) affiche la notification sur le
+  téléphone et n'accuse réception (`reactivation_notified_at`, horodaté par le
+  SERVEUR) **que si Android a réellement pu l'afficher**. Si l'enfant a coupé les
+  notifications de l'appli ou le canal, rien n'est accusé et le parent le voit
+  (`notifications_blocked = true`). La demande est consommée par le serveur dès
+  que le filtre redevient actif ; une nouvelle demande efface l'ancien accusé.
+  **Android ne permet pas de démarrer un VPN sans le geste de l'utilisateur** :
+  la console le dit telle quelle, elle ne promet pas une réactivation à distance.
 - **« VPN permanent » (réglage Android).** Réglages > Réseau et Internet > VPN >
-  roue dentée de « Filtrage parental » > **VPN permanent**. Android relance alors
-  lui-même le tunnel au démarrage et après une coupure, sans redemander l'accord.
-  À activer une fois par le parent sur le téléphone ; c'est le moyen le plus sûr
-  d'éviter les coupures en mode Standard. **Ne pas** cocher « Bloquer les
-  connexions sans VPN » : notre tunnel ne transporte que le DNS, tout le reste
-  d'Internet serait coupé. En mode Renforcé (device owner), l'appli active ce
-  réglage elle-même (`ReinforcedEnforcer.setAlwaysOnVpn`).
+  roue dentée à côté de **« Supervision familiale »** (Android liste les VPN
+  d'appli sous le nom de l'appli ; une fois connecté, le VPN s'affiche aussi sous
+  le nom de session « Filtrage parental ») > **VPN permanent**. Android relance
+  alors lui-même le tunnel au démarrage et après une coupure, sans redemander
+  l'accord. À activer une fois par le parent sur le téléphone ; c'est le moyen le
+  plus sûr d'éviter les coupures en mode Standard. **Ne pas** cocher « Bloquer
+  les connexions sans VPN » : notre tunnel ne transporte que le DNS, tout le
+  reste d'Internet serait coupé, et le filtrage ne pourrait plus se suspendre
+  sans couper Internet. Après un désenrôlement, retirer ce réglage au même
+  endroit. En mode Renforcé (device owner), l'appli active ce réglage elle-même
+  (`ReinforcedEnforcer.setAlwaysOnVpn`).
 
 Migration `0037` : colonnes `bypass_reason`, `reactivation_requested_at`,
-`reactivation_notified_at` ; une garde par trigger fait que le parent ne peut
-écrire **que** la demande (horodatée par le serveur, sans toucher `updated_at`)
-et que l'appareil ne peut ni la forger ni l'effacer. L'appli tolère un serveur
-pas encore migré (l'état actif/coupé remonte quand même).
+`reactivation_notified_at`, `notifications_blocked` ; une garde par trigger fait
+que le parent ne peut écrire **que** la demande (horodatée par le serveur, sans
+toucher `updated_at`, refusée pour un appareil retiré) et que l'appareil ne peut
+ni la forger ni l'effacer (seul le retour à l'état actif la consomme). L'appli
+tolère un serveur pas encore migré (l'état actif/coupé remonte quand même).
 
 ### 7.5 Demande d'accès à un site (C6)
 
 Si le parent a coché « permettre à l'enfant de demander l'accès » — et seulement
-dans ce cas :
+dans ce cas (garanti aussi par le serveur, migration `0038`) :
 
-- quand un site est bloqué : **une** notification regroupée « Site bloqué —
-  demander l'accès ? », au plus une alerte toutes les 10 minutes et une fois par
-  site toutes les 6 heures (`BlockNotifyPolicy`) ; jamais pour les blocages
-  techniques (publicité, sites malveillants, résolveurs chiffrés) ;
-- écran « Filtrage du web » : derniers sites bloqués (regroupés par domaine
-  principal, 30 au plus, gardés sur l'appareil), bouton « Demander l'accès » et
-  état de chaque demande (en attente, acceptée, refusée).
+- quand un site est bloqué : **une** notification regroupée « N nouveaux sites
+  bloqués », **sans nom de site** (elle peut s'afficher sur l'écran verrouillé),
+  qui dit qu'une appli ou une page a essayé d'ouvrir un site bloqué ; au plus une
+  alerte toutes les 10 minutes et une fois par site toutes les 6 heures
+  (`BlockNotifyPolicy`) ; jamais pour les adresses techniques (publicité,
+  traceurs, sites malveillants, résolveurs chiffrés), quel que soit le motif du
+  blocage, y compris en mode « seulement les sites autorisés » ;
+- écran « Filtrage du web » : derniers sites bloqués (30 au plus, gardés sur
+  l'appareil), bouton « Demander l'accès » et état de chaque demande (en
+  attente, acceptée, refusée ; « acceptée » n'est annoncé comme ouvert que si le
+  site n'est plus bloqué par une autre règle).
 
-La demande porte le **domaine principal** : l'accord du parent autorise tout le
-site. Rien n'est noté sans notification de supervision visible.
+La demande porte sur ce qui bloque vraiment : la **règle** du parent (ex.
+`youtube.com` quand une adresse annexe de YouTube est bloquée), sinon le
+**domaine principal** du site (les adresses techniques de YouTube sont rangées
+sous `youtube.com`). L'accord du parent remplace alors la règle « Bloquer » par
+une règle « Autoriser » sur le même domaine. Rien n'est noté sans notification
+de supervision visible.
+
+Garde serveur (`0038`, trigger sur `public.requests`, type `browse`, compte non
+parent) : refus si `filter_policy.ask_to_browse` n'est pas activé pour cet
+enfant ; `payload` réduit à `{ "domain": <nom de site normalisé> }` (jamais une
+adresse complète ni un texte libre) ; au plus 20 demandes en attente par enfant ;
+une demande envoyée ne peut plus être réécrite (elle reste annulable).
 
 ### 7.6 Journal
 
 - Côté appareil, un même site pour une même action n'est noté qu'**une fois par
   10 minutes** (`EventThrottle`) : le parent a besoin de « ce site, ce jour-là »,
-  pas de chaque requête.
-- Côté console : regroupement par site et par jour, recherche, filtre
-  bloqués/autorisés, vues « moteurs de recherche » et « vidéo » (quel service,
-  quand — jamais les mots recherchés ni les vidéos), pagination par 200 lignes.
-  Le motif d'un blocage sans catégorie (liste noire ou hors liste blanche) est
-  déduit des règles actuelles.
+  pas de chaque requête. Les nombres affichés sont donc des « contacté N fois »,
+  pas des visites (un navigateur contacte aussi Google tout seul).
+- Côté console : regroupement par site et par jour (les adresses techniques de
+  YouTube sont rangées sous `youtube.com`), recherche et filtre bloqués/autorisés
+  **côté serveur**, pagination par curseur (date, identifiant) par pages de 500
+  sans plafond, période réellement couverte affichée ; vues « moteurs de
+  recherche » et « vidéo » (adresses contactées par le téléphone, y compris en
+  arrière-plan — jamais les mots recherchés ni les vidéos). Le motif d'un
+  blocage sans catégorie (liste noire ou hors liste blanche) est déduit des
+  règles actuelles, appliquées comme sur le téléphone.
+- « Autoriser » / « Bloquer » depuis le journal : jamais en un clic sur un domaine
+  qui couvre des adresses protégées (miroir `PROTECTED_DOMAINS` de
+  `DomainLists`, gardé en phase par `check:filter`, qui relit le fichier Kotlin) ;
+  un conflit avec une règle « Bloquer » plus précise (sous-domaine, ancien
+  « www. », adresse annexe) est montré et peut être levé après confirmation.
 
 ### 7.7 Format des listes de catégories (prêt pour le lot suivant)
 
@@ -366,21 +464,35 @@ test `categoriesWithoutAListBlockNothing`).
    `bing.com`, `duckduckgo.com`, `www.youtube.com` s'ouvrent ; leur adresse est
    celle de la cible sécurisée (comparer à `forcesafesearch.google.com`,
    `strict.bing.com`, `restrictmoderate.youtube.com`) ; une recherche explicite
-   affiche le bandeau « SafeSearch activé ».
+   affiche le bandeau « SafeSearch activé ». `nslookup -type=TXT www.google.com`
+   répond « pas de donnée ».
 2. Appli YouTube : la page d'accueil et une vidéo se lisent ; le mode restreint
    est verrouillé dans les réglages de l'appli.
 3. Un site d'une catégorie bloquée ne se résout pas ; avec « demandes d'accès »
-   cochée : notification, bouton « Demander l'accès », demande visible dans la
-   console, accord → le site s'ouvre après la synchronisation (≤ 2 min).
-4. Liste noire et liste blanche (dont une règle saisie avec « www. ») ; mode
-   « seulement les sites autorisés » : Google bloqué, puis autorisé → s'ouvre en
-   recherche sécurisée ; le Play Store et les notifications continuent de marcher.
+   cochée : notification « N nouveaux sites bloqués » sans nom de site, bouton
+   « Demander l'accès », demande visible dans la console, accord → le site
+   s'ouvre après la synchronisation (≤ 2 min). Case décochée : ni notification ni
+   bouton, et une demande forgée est refusée par le serveur.
+4. Liste noire et liste blanche (dont une règle saisie avec « www. ») ; bloquer
+   `duckduckgo.com` bloque aussi `safe.duckduckgo.com` ; mode « seulement les
+   sites autorisés » : Google et `safe.duckduckgo.com` bloqués, Google autorisé →
+   s'ouvre en recherche sécurisée ; le Play Store et les notifications push
+   continuent de marcher ; `doubleclick.net` bloqué n'est ni notifié ni listé.
 5. Coupure du VPN dans les réglages → notification « Réactiver », console
-   « coupé » ; « Demander la réactivation » → notification en moins d'une minute ;
-   « Réactiver » → « actif ». Redémarrage du téléphone → le filtre repart seul.
-6. DNS privé réglé sur `dns.google` → état « contourné » sur le téléphone (≤ 30 s)
-   et dans la console (≤ 2 min) ; retour à « Automatique » → « actif ».
+   « coupé » ; « Demander la réactivation » → notification en moins d'une minute,
+   console « affichée » ; même chose notifications de l'appli coupées → rien ne
+   s'affiche et la console le dit ; « Réactiver » → « actif ». Redémarrage du
+   téléphone → le filtre repart seul.
+6. DNS privé réglé sur `dns.google` → Internet fonctionne, filtrage « suspendu »
+   sur le téléphone (≤ 30 s) et dans la console (≤ 2 min) ; retour à
+   « Automatique » → le filtre repart (ou « Réactiver ») puis « actif ». DNS privé
+   « Automatique » : aucun délai de résolution perceptible (RST sur le port 853).
 7. Firefox (DNS via HTTPS par défaut) et Chrome (« DNS sécurisé » réglé sur
    Cloudflare) : un site bloqué reste bloqué.
 8. Réseau IPv6 seul (données mobiles) et Wi-Fi IPv4 : Internet fonctionne dans
-   les deux cas, filtrage compris.
+   les deux cas, filtrage compris. Wi-Fi avec portail captif : la page de
+   connexion s'ouvre (repli sur le DNS du réseau).
+9. Pause parentale (`enabled = false`) : notification « en pause », console « en
+   pause », aucun site bloqué ; coupure du VPN pendant la pause → pas de
+   « Réactiver ».
+10. Autre appli VPN activée → console « autre VPN », écran enfant explicite.
