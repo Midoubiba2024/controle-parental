@@ -187,22 +187,48 @@ const safety_alerts = [{
 }];
 
 /* --- Filtrage ------------------------------------------------------------- */
+// Catégories sans liste (armes, haine) jamais enregistrées (LOT 13b) ; sites
+// autorisés consignés aussi, pour montrer « contacté N fois » et les adresses protégées.
 const filter_policy = [{
   id: "fp-1", family_id: FAM, child_id: CHILD, enabled: true, age_preset: "young_child",
-  blocked_categories: ["adult", "violence", "gambling", "drugs", "weapons", "hate", "dating", "malware"],
+  blocked_categories: ["adult", "violence", "gambling", "drugs", "dating", "malware"],
   safe_search: true, youtube_restriction: "strict", whitelist_only: false, ask_to_browse: true,
-  log_allowed: false, retention_days: 30,
+  log_allowed: true, retention_days: 30,
 }];
 const filter_rules = [
   { id: "fr-1", family_id: FAM, child_id: CHILD, domain: "lumni.fr", action: "allow", note: null, created_at: ago(20 * 24 * H) },
   { id: "fr-2", family_id: FAM, child_id: CHILD, domain: "vikidia.org", action: "allow", note: "ask_to_browse", created_at: ago(6 * 24 * H) },
   { id: "fr-3", family_id: FAM, child_id: CHILD, domain: "exemple-jeux-en-ligne.com", action: "block", note: null, created_at: ago(15 * 24 * H) },
+  // Ancienne règle sur un sous-domaine : bloque ENCORE une partie de vikidia.org (conflit montré).
+  { id: "fr-4", family_id: FAM, child_id: CHILD, domain: "fr.vikidia.org", action: "block", note: null, created_at: ago(30 * 24 * H) },
 ];
-const filter_status = [{ id: "fs-1", child_id: CHILD, device_id: DEV, vpn_active: true, last_revoked_at: null, updated_at: ago(2 * MIN) }];
+// État du filtrage, avec l'appareil joint (select devices!inner(…)). La 2ᵉ ligne
+// est celle d'un ancien appareil RETIRÉ : elle ne doit pas apparaître.
+const filter_status = [
+  { id: "fs-1", child_id: CHILD, device_id: DEV, vpn_active: true, last_active_at: ago(2 * MIN), last_revoked_at: null,
+    bypass_reason: null, reactivation_requested_at: null, reactivation_notified_at: null, notifications_blocked: false,
+    updated_at: ago(2 * MIN), devices: { id: DEV, label: "Tablette Android", model: "Tablette Android", revoked_at: null } },
+  { id: "fs-0", child_id: CHILD, device_id: "d0a1b2c3-0000-4000-8000-0000000000aa", vpn_active: false,
+    last_active_at: ago(45 * 24 * H), last_revoked_at: ago(41 * 24 * H), updated_at: ago(41 * 24 * H),
+    devices: { id: "d0a1b2c3-0000-4000-8000-0000000000aa", label: "Ancien téléphone", model: null, revoked_at: ago(39 * 24 * H) } },
+];
 const domain_events = [
-  { id: "de-1", child_id: CHILD, device_id: DEV, domain: "casino-exemple.com", category: "gambling", action: "blocked", occurred_at: ago(4 * H) },
-  { id: "de-2", child_id: CHILD, device_id: DEV, domain: "pubs-exemple.net", category: "ads_trackers", action: "blocked", occurred_at: ago(6 * H) },
-];
+  ["casino-exemple.com", "gambling", "blocked", 4 * H],
+  ["pubs-exemple.net", "ads_trackers", "blocked", 6 * H],
+  ["fr.vikidia.org", null, "blocked", 70 * MIN],
+  ["www.google.fr", null, "rewritten", 52 * MIN],
+  ["youtubei.googleapis.com", null, "rewritten", 41 * MIN],
+  ["i.ytimg.com", null, "allowed", 40 * MIN],
+  ["rr4---sn-exemple.googlevideo.com", null, "allowed", 39 * MIN],
+  ["fonts.googleapis.com", null, "allowed", 31 * MIN],
+  ["mtalk.google.com", null, "allowed", 25 * MIN],
+  ["www.lumni.fr", null, "allowed", 2 * H],
+  ["www.google.fr", null, "rewritten", 26 * H],
+  ["exemple-jeux-en-ligne.com", null, "blocked", 27 * H],
+  ["www.youtube.com", null, "rewritten", 28 * H],
+].map(([domain, category, action, back], i) => ({
+  id: `de-${i + 1}`, child_id: CHILD, device_id: DEV, domain, category, action, occurred_at: ago(back),
+}));
 
 // LOT 14 — centre d'alertes (parent_alert_reads : marque de lecture du parent connecté).
 const palert = (i, type, back, over = {}) => ({
