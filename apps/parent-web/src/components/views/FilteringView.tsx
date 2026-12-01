@@ -4,6 +4,7 @@ import {
   DOMAIN_ACTION_LABEL, FILTER_CATEGORIES, FILTER_PRESETS, YOUTUBE_MODE_LABEL,
   categoryLabel, filterCategoryColor, normalizeDomain, toPolicyUpsert, useFilter,
 } from "../../lib/filter";
+import { decidePendingRequest, reopenApprovedRequest } from "../../lib/rules";
 import { fmtAgo, fmtAt, fmtDateTime } from "../../lib/format";
 import type { CSSProperties } from "react";
 import { Ban, CircleCheck, FolderOpen, Hand, Plus, ShieldCheck, ShieldOff, TriangleAlert, X } from "lucide-react";
@@ -265,19 +266,23 @@ function AskToBrowseCard({ f, familyId, busy, run }: {
   const { t } = useI18n();
   async function decide(req: AccessRequest, approve: boolean) {
     const { data: auth } = await supabase.auth.getUser();
-    const decided_by = auth.user?.id ?? null;
-    const domain = typeof req.payload?.domain === "string" ? req.payload.domain : null;
+    // 1) Décision GARDÉE : seulement la demande TELLE QU'AFFICHÉE (toujours en
+    //    attente, même domaine). Sinon rien n'est modifié ni autorisé.
+    const res = await decidePendingRequest(req, {
+      status: approve ? "approved" : "denied", decidedBy: auth.user?.id ?? null,
+    });
+    if (res.error) return { error: res.error };
+    if (!res.decided) { f.reload(); return { error: t("views.requests.changedError") }; }
 
+    // 2) Ensuite seulement : le domaine accordé rejoint la liste blanche.
+    const domain = typeof req.payload?.domain === "string" ? req.payload.domain : null;
     if (approve && domain) {
       const { error: rErr } = await supabase.from("filter_rules").upsert(
         { family_id: familyId, child_id: req.child_id, domain, action: "allow", note: "ask_to_browse" },
         { onConflict: "child_id,domain" });
-      if (rErr) return { error: errorMessage(rErr) };
+      if (rErr) { await reopenApprovedRequest(req.id); return { error: errorMessage(rErr) }; }
     }
-    const { error } = await supabase.from("requests")
-      .update({ status: approve ? "approved" : "denied", decided_by, decided_at: new Date().toISOString() })
-      .eq("id", req.id);
-    return { error: error ? errorMessage(error) : null };
+    return { error: null };
   }
 
   return (

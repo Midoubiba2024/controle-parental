@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { REQUEST_KIND_LABEL, isNewAppRequest } from "../../lib/rules";
+import { REQUEST_KIND_LABEL, decidePendingRequest, isNewAppRequest, reopenApprovedRequest } from "../../lib/rules";
 import { appLabelOf, dayKey, fmtDateTime } from "../../lib/format";
 import { errorMessage, t, Trans, useI18n } from "../../i18n";
 import { Check, Gift, Hand, X } from "lucide-react";
@@ -56,60 +56,57 @@ export function RequestsView({ familyId, children, onChanged }: {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  // Effet d'un accord selon le type de demande (créé APRÈS la décision gardée).
+  async function applyApproval(req: AccessRequest): Promise<string | null> {
+    if (req.kind === "extra_time" || req.kind === "reward") {
+      const minutes = Math.max(0, Number(req.payload?.minutes ?? 0));
+      if (minutes > 0) {
+        const scope_package = req.payload?.scope === "app" ? (req.payload?.package_name ?? null) : null;
+        const { error: gErr } = await supabase.from("time_grants").insert({
+          family_id: familyId, child_id: req.child_id, bonus_minutes: minutes,
+          // Jour LOCAL (le défaut du serveur est le jour UTC : un bonus accordé
+          // peu après minuit serait daté de la veille).
+          grant_date: dayKey(0),
+          scope_package, source: req.kind === "reward" ? "reward" : "request", request_id: req.id,
+        });
+        if (gErr) return errorMessage(gErr);
+      }
+    } else if (isNewAppRequest(req)) {
+      // Validation d'une nouvelle application (B2, LOT 13a) : l'accord suffit,
+      // le téléphone lit la demande acceptée. AUCUNE règle « Autoriser » n'est
+      // créée : l'application reste soumise à toutes les limites.
+    } else if (req.kind === "unblock_app" && req.payload?.package_name) {
+      const { error: rErr } = await supabase.from("app_rules").upsert(
+        { family_id: familyId, child_id: req.child_id, target_type: "package",
+          target_value: String(req.payload.package_name), action: "allow", daily_limit_minutes: null },
+        { onConflict: "child_id,target_type,target_value" });
+      if (rErr) return errorMessage(rErr);
+    } else if (req.kind === "browse" && req.payload?.domain) {
+      // Ask-to-Browse (C6, LOT 4) : autorise le domaine demandé (liste blanche).
+      const { error: rErr } = await supabase.from("filter_rules").upsert(
+        { family_id: familyId, child_id: req.child_id,
+          domain: String(req.payload.domain), action: "allow", note: "ask_to_browse" },
+        { onConflict: "child_id,domain" });
+      if (rErr) return errorMessage(rErr);
+    }
+    return null;
+  }
+
   async function decide(req: AccessRequest, approve: boolean, note?: string) {
     setBusy(true); setErr(null);
     const { data: auth } = await supabase.auth.getUser();
-    const decided_by = auth.user?.id ?? null;
-    const status = approve ? "approved" : "denied";
-
-    // Effet de l'approbation selon le type de demande.
-    if (approve) {
-      if (req.kind === "extra_time" || req.kind === "reward") {
-        const minutes = Math.max(0, Number(req.payload?.minutes ?? 0));
-        if (minutes > 0) {
-          const scope_package = req.payload?.scope === "app" ? (req.payload?.package_name ?? null) : null;
-          const { error: gErr } = await supabase.from("time_grants").insert({
-            family_id: familyId, child_id: req.child_id, bonus_minutes: minutes,
-            // Jour LOCAL (le défaut du serveur est le jour UTC : un bonus accordé
-            // peu après minuit serait daté de la veille).
-            grant_date: dayKey(0),
-            scope_package, source: req.kind === "reward" ? "reward" : "request", request_id: req.id,
-          });
-          if (gErr) { setErr(errorMessage(gErr)); setBusy(false); return; }
-        }
-      } else if (isNewAppRequest(req)) {
-        // Validation d'une nouvelle application (B2, LOT 13a) : l'accord suffit,
-        // le téléphone lit la demande acceptée. AUCUNE règle « Autoriser » n'est
-        // créée : l'application reste soumise à toutes les limites.
-      } else if (req.kind === "unblock_app" && req.payload?.package_name) {
-        const { error: rErr } = await supabase.from("app_rules").upsert(
-          { family_id: familyId, child_id: req.child_id, target_type: "package",
-            target_value: String(req.payload.package_name), action: "allow", daily_limit_minutes: null },
-          { onConflict: "child_id,target_type,target_value" });
-        if (rErr) { setErr(errorMessage(rErr)); setBusy(false); return; }
-      } else if (req.kind === "browse" && req.payload?.domain) {
-        // Ask-to-Browse (C6, LOT 4) : autorise le domaine demandé (liste blanche).
-        const { error: rErr } = await supabase.from("filter_rules").upsert(
-          { family_id: familyId, child_id: req.child_id,
-            domain: String(req.payload.domain), action: "allow", note: "ask_to_browse" },
-          { onConflict: "child_id,domain" });
-        if (rErr) { setErr(errorMessage(rErr)); setBusy(false); return; }
-      }
-    }
-
-    let update = supabase.from("requests")
-      .update({ status, decided_by, decided_at: new Date().toISOString(), parent_note: note ?? null })
-      .eq("id", req.id);
-    // Validation d'une nouvelle application : le téléphone se fie au paquet inscrit
-    // dans la demande. On n'accepte que la demande TELLE QU'AFFICHÉE (toujours en
-    // attente, même application) — sinon rien n'est modifié.
-    if (approve && isNewAppRequest(req)) {
-      update = update.eq("status", "pending").eq("payload->>package_name", String(req.payload?.package_name ?? ""));
-    }
-    const { data: updated, error } = await update.select("id");
+    // 1) Décision GARDÉE : seulement la demande TELLE QU'AFFICHÉE (toujours en
+    //    attente, même type, même contenu). Sinon rien n'est modifié ni accordé.
+    const res = await decidePendingRequest(req, {
+      status: approve ? "approved" : "denied", decidedBy: auth.user?.id ?? null, parentNote: note ?? null,
+    });
+    if (res.error) { setErr(res.error); setBusy(false); return; }
+    if (!res.decided) { setErr(t("views.requests.changedError")); setBusy(false); void refresh(); return; }
+    // 2) Ensuite seulement : l'effet de l'accord (bonus, règle, domaine).
+    const effectErr = approve ? await applyApproval(req) : null;
+    if (effectErr) await reopenApprovedRequest(req.id);
     setBusy(false);
-    if (error) setErr(errorMessage(error));
-    else if ((updated ?? []).length === 0) { setErr(t("views.requests.changedError")); void refresh(); }
+    if (effectErr) { setErr(effectErr); void refresh(); }
     else { void refresh(); onChanged?.(); }
   }
 

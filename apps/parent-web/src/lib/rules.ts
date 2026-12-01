@@ -244,6 +244,36 @@ export function isAlwaysAllowed(pkg: string, category: string | null, appRules: 
     && appRules.some((r) => r.target_type === "category" && r.target_value === category && r.action === "always_allow");
 }
 
+// Miroir de SystemExemptions.kt côté Android — à garder synchronisé.
+// Fonctions du téléphone (notre appli, interface système, installateur,
+// autorisations, appels, aide d'urgence) : le téléphone ne compte jamais leur
+// temps dans la limite du jour, quelle que soit la règle. Les Réglages
+// (com.android.settings) n'en font PAS partie : ils sont comptés.
+export const NOT_COUNTED_SYSTEM_PACKAGES: readonly string[] = [
+  "fr.controleparental.child",
+  "android",
+  "com.android.systemui",
+  "com.android.packageinstaller",
+  "com.google.android.packageinstaller",
+  "com.android.permissioncontroller",
+  "com.google.android.permissioncontroller",
+  "com.android.dialer",
+  "com.google.android.dialer",
+  "com.samsung.android.dialer",
+  "com.android.phone",
+  "com.android.server.telecom",
+  "com.android.emergency",
+  "com.android.incallui",
+  "com.samsung.android.incallui",
+  "com.google.android.apps.safetyhub",
+];
+const NOT_COUNTED = new Set(NOT_COUNTED_SYSTEM_PACKAGES);
+
+/** Temps hors limite du jour : fonction du téléphone ou application toujours autorisée. */
+export function isNotCountedToday(pkg: string, category: string | null, appRules: AppRule[]): boolean {
+  return NOT_COUNTED.has(pkg) || isAlwaysAllowed(pkg, category, appRules);
+}
+
 /* --------------------------- Validation d'une nouvelle application ------- */
 // Valeur de payload.reason d'une demande de validation (kind = unblock_app). Une
 // demande ACCEPTÉE de ce type vaut validation : le téléphone la lit et sort
@@ -266,6 +296,45 @@ export async function validateNewApp(
     status: "approved", decided_by: auth.user?.id ?? null, decided_at: new Date().toISOString(),
   });
   return { error: error ? errorMessage(error) : null };
+}
+
+/* --------------------------- Décision GARDÉE d'une demande (K16) --------- */
+// Le parent ne tranche que la demande TELLE QU'AFFICHÉE : toujours en attente,
+// même type, mêmes champs du payload. L'effet (bonus, règle, domaine) n'est créé
+// qu'ENSUITE, et seulement si la décision a porté sur une ligne. Côté serveur,
+// la migration 0032 interdit déjà à l'appareil de réécrire une demande en attente.
+const GUARDED_PAYLOAD_KEYS = ["package_name", "minutes", "scope", "reason", "domain"] as const;
+
+export async function decidePendingRequest(
+  req: Pick<AccessRequest, "id" | "kind" | "payload">,
+  decision: { status: "approved" | "denied"; decidedBy: string | null; parentNote?: string | null },
+): Promise<{ decided: boolean; error: string | null }> {
+  let update = supabase.from("requests")
+    .update({
+      status: decision.status, decided_by: decision.decidedBy, decided_at: new Date().toISOString(),
+      ...(decision.parentNote !== undefined ? { parent_note: decision.parentNote } : {}),
+    })
+    .eq("id", req.id).eq("status", "pending").eq("kind", req.kind);
+  // Champ absent de la demande affichée → il doit l'être encore (aucun ajout).
+  for (const key of GUARDED_PAYLOAD_KEYS) {
+    const value = req.payload?.[key];
+    update = value == null
+      ? update.is(`payload->>${key}`, null)
+      : update.eq(`payload->>${key}`, String(value));
+  }
+  const { data, error } = await update.select("id");
+  if (error) return { decided: false, error: errorMessage(error) };
+  return { decided: (data ?? []).length > 0, error: null };
+}
+
+/**
+ * L'effet d'un accord n'a pas pu être créé : la demande repasse en attente (comme
+ * avant, quand l'effet était créé d'abord), pour que le parent puisse réessayer.
+ */
+export async function reopenApprovedRequest(id: string): Promise<void> {
+  await supabase.from("requests")
+    .update({ status: "pending", decided_by: null, decided_at: null, parent_note: null })
+    .eq("id", id).eq("status", "approved");
 }
 
 export function isVacationActive(policy: AccessPolicy | null): boolean {

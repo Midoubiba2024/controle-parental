@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { useRules, AGE_PRESETS, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
-  isAlwaysAllowed, isVacationActive, minutesToHHMM, sendCommand, validateNewApp } from "../../lib/rules";
+  isNotCountedToday, isVacationActive, minutesToHHMM, sendCommand, validateNewApp } from "../../lib/rules";
+import { inventoryBaselines, installedAfterBaseline } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtDateTime, fmtDuration, shiftDay } from "../../lib/format";
 import type { CSSProperties } from "react";
@@ -42,11 +43,12 @@ export function RulesView({ familyId, child, obs }: {
     return m;
   }, [obs.usage, today]);
   // Temps qui COMPTE dans la limite du jour : comme sur le téléphone, les
-  // applications « toujours autorisées » n'en consomment pas (LOT 13a).
+  // applications « toujours autorisées » et les fonctions du téléphone (appels,
+  // système : NOT_COUNTED_SYSTEM_PACKAGES) n'en consomment pas (LOT 13a).
   const { usageTodayTotal, usageTodayExempt } = useMemo(() => {
     let counted = 0, exempt = 0;
     for (const a of byApp(obs.usage, today, today)) {
-      if (isAlwaysAllowed(a.packageName, a.category ?? null, r.appRules)) exempt += a.ms; else counted += a.ms;
+      if (isNotCountedToday(a.packageName, a.category ?? null, r.appRules)) exempt += a.ms; else counted += a.ms;
     }
     return { usageTodayTotal: counted, usageTodayExempt: exempt };
   }, [obs.usage, today, r.appRules]);
@@ -464,6 +466,10 @@ function AppRulesCard({ r, familyId, childId, busy, run, inventory, usageByPkg, 
 
   const newCount = inventory.filter((a) => !a.removed_at && a.first_seen_at && a.first_seen_at.slice(0, 10) >= recentCut).length;
   const { visible, button, truncated } = useShowMore(apps);
+  // Base de chaque appareil (≈ sa première synchro), comme celle que le téléphone
+  // fige pour repérer les nouvelles applications (K10).
+  const baselines = useMemo(() => inventoryBaselines(inventory), [inventory]);
+  const blockNewApps = r.policy?.block_new_apps ?? false;
 
   return (
     <div className="card" style={{ gridColumn: "1 / -1" }}>
@@ -485,12 +491,13 @@ function AppRulesCard({ r, familyId, childId, busy, run, inventory, usageByPkg, 
           {visible.map((a) => {
             const rule = ruleFor(a.package_name);
             const ms = usageByPkg.get(a.package_name) ?? 0;
-            // Nouvelle application en attente possible (B2) : installée récemment,
-            // sans règle qui la valide, pas encore validée. « Valider » la sort de
+            // Nouvelle application que le TÉLÉPHONE met en attente (B2, K10) :
+            // blocage des nouvelles applis actif, application non système, sans
+            // règle, vue après la base de son appareil. « Valider » la sort de
             // l'attente SANS la dispenser des limites.
-            const isRecent = !!a.first_seen_at && a.first_seen_at.slice(0, 10) >= recentCut;
-            const canValidate = (r.policy?.block_new_apps ?? false) && isRecent
-              && (rule == null || rule.action === "block") && !r.validatedApps.has(a.package_name);
+            const awaitsValidation = blockNewApps && rule == null && installedAfterBaseline(a, baselines);
+            const isValidated = r.validatedApps.has(a.package_name);
+            const canValidate = awaitsValidation && !isValidated;
             return (
               <div key={a.id} className="row" style={{ gap: 10, padding: "10px 4px", borderBottom: "1px solid var(--c-divider)" }}>
                 <span className="app-ic sm" aria-hidden="true" style={{ "--ic-color": categoryColor(a.category) } as CSSProperties}>
@@ -512,7 +519,7 @@ function AppRulesCard({ r, familyId, childId, busy, run, inventory, usageByPkg, 
                     <Check {...ic} size={16} />{t("views.rules.appRules.validate")}
                   </button>
                 )}
-                {r.validatedApps.has(a.package_name) && isRecent && rule == null && (
+                {awaitsValidation && isValidated && (
                   <span className="badge">{t("views.rules.appRules.validated")}</span>
                 )}
                 <select aria-label={appLabelOf(a.app_label, a.package_name)} value={rule?.action ?? ""} disabled={busy}

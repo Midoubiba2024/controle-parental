@@ -381,10 +381,10 @@ const fr = {
         save: "Enregistrer",
         weekdayTitle: "Par jour de la semaine (remplace la limite quotidienne)",
         // {duration} = durée formatée.
-        exemptToday: "+ {duration} sur des applications toujours autorisées (hors limite)",
+        exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — hors limite",
         graceTitle: "Délai de grâce « encore quelques minutes »",
         graceToggle: "Autoriser une courte prolongation quand une limite de temps est atteinte",
-        graceHint: "L’enfant est prévenu 5 minutes puis 1 minute avant la fin. À l’échéance, il peut appuyer sur « Encore X minutes », dans la limite réglée ici. Ne s’applique ni aux horaires ni au coucher.",
+        graceHint: "L’enfant reçoit une notification environ 5 minutes puis 1 minute avant d’atteindre une limite de temps, avec le temps qu’il lui reste vraiment, et avant un horaire, avec l’heure de début. Quand une limite est atteinte, il peut appuyer sur « Encore X minutes » pour cette application seulement (durée et nombre de fois par jour réglés ici). Jamais pour un horaire, le coucher, une pause ou une limite fixée à 0.",
         graceDuration: "Durée (min)",
         graceUsesPerDay: "Fois / jour",
       },
