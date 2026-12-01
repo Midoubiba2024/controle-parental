@@ -129,13 +129,12 @@ function enregistrerJournalSysteme() {
 
 async function principal() {
   journal(`Téléphone virtuel — ${contexte.android} — ${scenarios.map((s) => s.id).join(", ")}`);
-  // Historique d'usage figé face aux changements d'heure des essais (voir Telephone.figerHistoriqueUsage).
-  journal(`Historique d'usage du téléphone : ${await tel.figerHistoriqueUsage().catch((e) => `non figé (${e.message})`)}.`);
+  // Android tel qu'il est sur un vrai téléphone face aux changements d'heure (voir Telephone.correctionHeureNormale).
+  journal(`Correction de l'historique d'usage au changement d'heure : ${await tel.correctionHeureNormale().catch((e) => `!! ${e.message}`)}.`);
   // Téléphone toujours allumé, sans écran de verrouillage ; écran réduit pour des captures légères.
   await preparerEcran();
-  // Fuseau choisi pour qu'il soit le matin sur le téléphone (loin de minuit). L'horloge ne
-  // fait ensuite QU'AVANCER (tâche horaire : +61 min, coucher : +4 min) : avec l'historique
-  // d'usage figé, un recul rendrait l'usage récent introuvable pour Android (constaté).
+  // Fuseau choisi pour qu'il soit le matin sur le téléphone (loin de minuit). L'heure elle-même
+  // n'est jamais changée, sauf par S19 (dernier scénario).
   try {
     journal(`Fuseau du téléphone : ${await tel.fuseauDuMatin()} ; écart horloge téléphone − serveur : ${(await tel.secondes()) - Math.round(Date.now() / 1000)} s.`);
   } catch (e) { journal(`!! Fuseau du téléphone non réglable : ${e.message}`); }

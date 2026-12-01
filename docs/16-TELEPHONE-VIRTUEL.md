@@ -55,7 +55,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S02 | Collecte : applications, temps d'écran (tâche horaire), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
 | S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
-| S05 | Heure du coucher (horloge du téléphone avancée), mode vacances, plage réservée |
+| S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
 | S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
 | S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8) |
@@ -108,20 +108,22 @@ d'appairage générés, les jetons de session et la clé du serveur local sont c
 puis un contrôle vérifie qu'il n'en reste aucun (`caviarder.mjs`) ; les captures de la
 console masquent le code d'appairage. Le workflow n'utilise aucun secret.
 
-**L'horloge du téléphone.** Android « corrige » l'historique d'usage quand l'heure
-change : tout l'historique est décalé du même saut. Le parcours avance l'heure (tâche
-horaire, coucher) ; cette correction est donc désactivée au démarrage (propriété de
-débogage d'Android), sinon un usage d'avant l'appairage passerait pour un usage
-d'après. L'heure ne fait qu'AVANCER : avec l'historique figé, un recul la rendrait
-illisible pour Android. Le scénario S19, en fin de parcours, rétablit le comportement
-normal d'Android pour éprouver justement ce cas.
+**L'horloge du téléphone.** Le parcours ne change JAMAIS l'heure du téléphone (seul
+son fuseau est choisi pour qu'il soit le matin). Android « corrige » l'historique
+d'usage quand l'heure change : tout l'historique est décalé du même saut, ce qui peut
+faire passer un usage d'avant l'appairage pour un usage d'après (défaut S19.1). Et
+désactiver cette correction n'est pas une issue : après un saut d'heure, Android date
+alors les nouveaux événements sur l'heure du démarrage, et l'appli ne voit plus quelle
+appli est au premier plan (constaté : plus aucun écran de pause). Le téléphone virtuel
+garde donc le comportement normal d'Android, et seul le scénario S19, en dernier,
+avance l'heure pour éprouver ce cas.
 
 **Accélérer sans tricher.** Trois attentes de la vraie vie sont raccourcies, et le
 rapport le dit à chaque fois :
 - les règles sont relues toutes les 5 minutes : l'essai ferme puis rouvre l'appli (elle
   relit alors tout de suite) ;
-- la collecte part toutes les heures : l'horloge du téléphone est avancée de 61 minutes,
-  puis Android est prié d'exécuter la tâche planifiée ;
+- la collecte part toutes les heures, et aussitôt au démarrage de la supervision : l'essai
+  vérifie que la tâche horaire est programmée, puis relance la supervision ;
 - la limite Android 15 de 6 heures est ramenée à 40 secondes avec le réglage de test
   prévu par Android.
 

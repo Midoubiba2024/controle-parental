@@ -1,4 +1,5 @@
 import { JEU } from "../lib/telephone.mjs";
+import { jusqua } from "../lib/outils.mjs";
 import { exiger, relireLesRegles, ouvrirEtAttendrePause, ouvrirSansPause } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
@@ -7,33 +8,36 @@ export default {
   titre: "Plages horaires, heure du coucher et mode vacances",
   fonctions: {
     "S05.1": "Avant l'heure du coucher, le jeu reste utilisable",
-    "S05.2": "À l'heure du coucher (horloge du téléphone avancée), l'écran de pause s'affiche",
+    "S05.2": "À l'heure du coucher, l'écran de pause s'affiche",
     "S05.3": "Le mode vacances suspend l'heure du coucher",
     "S05.4": "Une plage réservée (devoirs, repas) met le jeu en pause pendant le créneau",
   },
 
-  async executer({ tel, verifier, etat }) {
+  async executer({ tel, verifier, etat, etape }) {
     const cible = { ...etat.lea, paquet: JEU };
     const parent = etat.parent;
     const { minuteDuJour } = await tel.heure();
-    // Coucher fictif dans 3 minutes (heure du TÉLÉPHONE), tous les jours.
-    const coucher = await parent.planning(cible, "Coucher (essai)", "downtime", { debut: minuteDuJour + 3, fin: Math.min(minuteDuJour + 120, 1439) });
+    // Coucher fictif dans 2 à 3 minutes (heure du TÉLÉPHONE), tous les jours. L'heure du
+    // téléphone n'est PAS avancée : Android répercuterait le saut sur l'historique d'usage.
+    const debutCoucher = minuteDuJour + 3;
+    const coucher = await parent.planning(cible, "Coucher (essai)", "downtime", { debut: debutCoucher, fin: Math.min(minuteDuJour + 120, 1439) });
     try {
     await relireLesRegles(tel);
 
     await verifier("S05.1", async () => {
       await ouvrirSansPause(tel, { duree: 10_000 });
-      return "Trois minutes avant l'heure fixée par le parent : le jeu s'ouvre normalement.";
+      return "Quelques minutes avant l'heure fixée par le parent : le jeu s'ouvre normalement.";
     });
 
     await verifier("S05.2", async () => {
-      await tel.avancerHorloge(4);
+      etape("on attend l'heure du coucher (en temps réel)");
+      await jusqua(async () => (await tel.heure()).minuteDuJour >= debutCoucher, { delai: 200_000, pas: 5_000, quoi: "l'heure du coucher sur le téléphone" });
       const pause = await ouvrirEtAttendrePause(tel);
       await tel.capture("pause-coucher", "Heure du coucher : « C'est l'heure de se reposer. À demain ! »");
       exiger(pause.textes.some((t) => estTexte(t, "block_reason_schedule_downtime")), `Explication inattendue : ${pause.textes.join(" | ")}`);
       exiger(!pause.textes.some((t) => /^(demander|encore)\b/i.test(t)), `Aucune demande ni prolongation ne devrait être proposée à l'heure du coucher : ${pause.textes.join(" | ")}`);
       exiger(pause.textes.some((t) => egal(t, "block_emergency_call", "112")), "L'appel d'urgence n'est pas proposé pendant le coucher.");
-      return `Horloge avancée de 4 minutes : écran de pause « ${pause.textes.find((t) => estTexte(t, "block_reason_schedule_downtime"))} », sans demande possible, appel d'urgence toujours proposé.`;
+      return `À l'heure fixée : écran de pause « ${pause.textes.find((t) => estTexte(t, "block_reason_schedule_downtime"))} », sans demande possible, appel d'urgence toujours proposé.`;
     });
 
     await verifier("S05.3", async () => {

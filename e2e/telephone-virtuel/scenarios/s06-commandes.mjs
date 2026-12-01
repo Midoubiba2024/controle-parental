@@ -115,9 +115,14 @@ export default {
 
     await verifier("S06.8", async () => {
       // Commande « pause » créée il y a 3 heures et périmée depuis 1 heure (le téléphone était
-      // éteint). Insertion puis mise à jour dans la même transaction : avec le LOT 13d, un
-      // déclencheur fixe l'échéance à l'insertion.
+      // éteint). Insertion puis mise à jour dans la même transaction (avec le LOT 13d, un
+      // déclencheur fixe l'échéance à l'insertion), AU NOM DU PARENT de la famille : les
+      // garde-fous du serveur ne laissent modifier une commande qu'à un parent (main) ou au
+      // serveur (LOT 13d) ; le parent passe dans les deux cas. Vérifié sur les deux schémas.
       await base.executer(`begin;
+        select set_config('request.jwt.claims', json_build_object('sub',
+          (select m.user_id::text from public.memberships m where m.family_id = '${cible.familleId}' and m.role in ('owner', 'parent', 'guardian') limit 1),
+          'role', 'authenticated')::text, true);
         insert into public.commands (family_id, child_id, device_id, type, payload, created_at)
           values ('${cible.familleId}', '${cible.enfantId}', '${cible.appareilId}', 'pause', '{}', now() - interval '3 hours');
         update public.commands set expires_at = now() - interval '1 hour', status = 'pending'

@@ -331,31 +331,22 @@ export class Telephone {
    * téléphone est avancée de 61 minutes (l'échéance est alors atteinte), puis le
    * planificateur d'Android est prié d'exécuter tout de suite les tâches de l'appli.
    */
-  async declencherTacheHoraire() {
-    await this.avancerHorloge(61);
-    let taches = await this.tachesPlanifiees();
-    // Repli : WorkManager numérote ses tâches à partir de 0 ; on force les premiers numéros.
-    const forcees = taches.length ? taches : Array.from({ length: 25 }, (_, i) => ({ espace: null, numero: String(i) }));
-    for (const t of forcees) {
-      await this.shell(`cmd jobscheduler run -f ${t.espace ? `-n ${t.espace} ` : ""}${APPLI} ${t.numero}`, { tolere: true });
-    }
-    if (!taches.length) taches = forcees.map((t) => ({ ...t, devine: true }));
-    return taches.map((t) => t.numero);
-  }
-
   /**
-   * Android « corrige » l'historique d'usage quand l'heure change : tout l'historique est
-   * décalé du même saut. Les essais qui avancent l'horloge (tâche horaire, coucher)
-   * feraient alors passer un usage d'AVANT l'appairage pour un usage d'après. Cette
-   * correction est désactivée sur le téléphone virtuel (propriété de débogage d'Android,
-   * prise en compte au démarrage) : l'historique garde ses vraies dates.
+   * Comportement NORMAL d'Android face aux changements d'heure (correction de l'historique
+   * d'usage), comme sur un vrai téléphone. Une image ou un passage précédent qui l'aurait
+   * désactivée est remis d'aplomb (propriété lue au démarrage : redémarrage).
+   *
+   * Constaté : avec cette correction désactivée, après un saut d'heure, Android date les
+   * nouveaux événements d'usage sur l'heure du démarrage ; l'appli ne voit plus quelle appli
+   * est au premier plan (aucun écran de pause). Le parcours ne change donc JAMAIS l'heure,
+   * sauf S19, en dernier, qui éprouve justement ce cas.
    */
-  async figerHistoriqueUsage() {
-    if ((await this.shell("getprop persist.debug.time_correction", { tolere: true })).trim() === "false") return "déjà figé";
-    await this.shell("su 0 setprop persist.debug.time_correction false", { tolere: true });
-    if ((await this.shell("getprop persist.debug.time_correction", { tolere: true })).trim() !== "false") return "impossible (pas d'accès administrateur sur cette image)";
+  async correctionHeureNormale() {
+    if ((await this.shell("getprop persist.debug.time_correction", { tolere: true })).trim() !== "false") return "normale (celle d'Android)";
+    await this.shell("su 0 setprop persist.debug.time_correction true", { tolere: true });
+    if ((await this.shell("getprop persist.debug.time_correction", { tolere: true })).trim() === "false") throw new Error("correction de l'heure désactivée sur cette image, et impossible à rétablir");
     await this.redemarrer();
-    return "figé (téléphone redémarré)";
+    return "rétablie (téléphone redémarré)";
   }
   /** Tâches WorkManager de l'appli connues du planificateur d'Android (numéro, espace de noms éventuel). */
   async tachesPlanifiees() {

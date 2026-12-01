@@ -6,9 +6,8 @@ import { exiger, notificationSupervision } from "./commun.mjs";
  * Invariant (c) : rien d'avant l'appairage. Quand l'heure du téléphone change, Android
  * re-date tout l'historique d'usage du même écart ; l'heure d'appairage mémorisée par
  * l'appli, elle, ne bouge pas. Une avance d'horloge peut donc faire passer de l'usage
- * d'AVANT l'appairage pour de l'usage d'après. Le reste du parcours fige l'historique
- * (Telephone.figerHistoriqueUsage) ; ce scénario rétablit le comportement normal
- * d'Android pour éprouver ce cas, puis avance l'heure comme le ferait l'enfant.
+ * d'AVANT l'appairage pour de l'usage d'après. Le reste du parcours ne change jamais
+ * l'heure ; ce scénario, en dernier, l'avance comme le ferait l'enfant.
  */
 export default {
   id: "S19",
@@ -27,11 +26,7 @@ export default {
 
       await tel.accueil();
       await tel.shell(`am force-stop ${JEU}`, { tolere: true });   // aucune session de jeu ouverte au redémarrage
-      etape("comportement normal d'Android rétabli (correction de l'historique au changement d'heure), redémarrage");
-      await tel.shell("su 0 setprop persist.debug.time_correction true", { tolere: true });
-      if ((await tel.shell("getprop persist.debug.time_correction", { tolere: true })).trim() === "false") throw new NonVerifiable("Impossible de rétablir le comportement normal d'Android sur cette image.");
-      await tel.redemarrer();
-      await ctx.reprendreJournalSysteme?.();
+      if ((await tel.shell("getprop persist.debug.time_correction", { tolere: true })).trim() === "false") throw new NonVerifiable("La correction de l'historique au changement d'heure est désactivée sur ce téléphone virtuel : l'essai ne ressemblerait pas à un vrai téléphone.");
       await tel.relancerAppli();
       await jusqua(() => notificationSupervision(tel), { delai: 30_000, quoi: "la supervision après le redémarrage" });
       await tel.accueil();

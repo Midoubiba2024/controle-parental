@@ -8,7 +8,7 @@ export default {
   fonctions: {
     "S02.1": "Sans l'autorisation « temps d'écran », aucun temps d'écran n'est collecté et le parent voit ce qui manque",
     "S02.2": "La liste des applications installées remonte",
-    "S02.3": "La tâche horaire remonte le temps d'écran (ici : une vingtaine de secondes de jeu)",
+    "S02.3": "La collecte remonte le temps d'écran (ici : une vingtaine de secondes de jeu), et elle est programmée toutes les heures",
     "S02.4": "L'état de l'appareil remonte (batterie, stockage, autorisations accordées)",
     "S02.5": "Rien de ce qui s'est passé avant l'appairage n'est remonté",
   },
@@ -60,7 +60,13 @@ export default {
     let taches = [];
 
     await verifier("S02.3", async () => {
-      taches = await tel.declencherTacheHoraire();
+      // La collecte part toutes les heures, et aussitôt au démarrage de la supervision (même
+      // tâche). Plutôt que de changer l'heure du téléphone (ce qu'Android répercute sur tout
+      // l'historique d'usage), l'essai relance la supervision : la collecte part tout de suite.
+      etape("la supervision redémarre (comme au rallumage du téléphone) : collecte immédiate");
+      await tel.relancerAppli();
+      await tel.accueil();
+      taches = await jusqua(async () => { const t = await tel.tachesPlanifiees(); return t.length ? t : null; }, { delai: 20_000, quoi: "la collecte horaire programmée auprès d'Android" }).catch(() => []);
       exiger(taches.length > 0, "Aucune tâche planifiée trouvée pour l'appli : la collecte horaire n'est pas programmée.");
       const ligne = await jusqua(async () => (await base.lignes(
         `select total_foreground_ms, launch_count, app_label, category from public.usage_daily where device_id = '${appareil}' and package_name = '${JEU}'`))[0],
@@ -68,7 +74,7 @@ export default {
       const secondes = Math.round(ligne.total_foreground_ms / 1000);
       exiger(secondes >= 8 && secondes <= 50, `Temps d'écran incohérent : ${secondes} s remontées pour environ 20 s de jeu.`);
       exiger(ligne.launch_count >= 1, "Aucune ouverture comptée.");
-      return `Horloge du téléphone avancée de 61 min puis tâche horaire exécutée : « ${ligne.app_label ?? JEU} » ${secondes} s, ${ligne.launch_count} ouverture(s).`;
+      return `Collecte horaire programmée auprès d'Android (${taches.length} tâche(s)) ; collecte immédiate au redémarrage de la supervision : « ${ligne.app_label ?? JEU} » ${secondes} s, ${ligne.launch_count} ouverture(s).`;
     });
 
     await verifier("S02.4", async () => {
