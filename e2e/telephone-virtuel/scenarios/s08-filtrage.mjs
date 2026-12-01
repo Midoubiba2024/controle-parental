@@ -183,7 +183,9 @@ export default {
         await tel.ouvrirVolet();
         await tel.capture("filtre-coupe", "Filtre coupé : l'enfant est informé que ses parents sont prévenus");
         await tel.fermerVolet();
-        exiger(await resolu(SITE_TEMOIN), "Après la coupure du filtre, Internet ne fonctionne plus sur le téléphone.");
+        // Le temps qu'Android rende à chaque appli son réseau d'origine (quelques secondes).
+        const internet = await jusqua(() => resolu(SITE_TEMOIN), { delai: 30_000, pas: 3_000, quoi: "Internet après la coupure du filtre" }).catch(() => false);
+        exiger(internet, "Après la coupure du filtre, Internet ne fonctionne plus sur le téléphone (30 s plus tard, une appli ne résout toujours aucun nom).");
         return `Tunnel du filtre fermé depuis les réglages d'Android ; l'enfant lit « ${n.titre} — ${n.texte} », et Internet fonctionne toujours.`;
       });
 

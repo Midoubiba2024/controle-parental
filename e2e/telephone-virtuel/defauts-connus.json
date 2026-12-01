@@ -10,10 +10,6 @@
     "S10.2": {
       "lot": "14",
       "resume": "Après un SOS, l'appli affiche « SOS envoyé. Tes parents sont prévenus… » alors qu'aucun téléphone de parent ne peut recevoir l'alerte (aucun abonnement aux notifications). Observé le 1er décembre sous Android 14 et 15."
-    },
-    "S19.1": {
-      "lot": "à attribuer (découvert par le LOT 13c)",
-      "resume": "Après une avance de l'heure du téléphone, Android re-date l'historique d'usage mais l'appli garde l'heure d'appairage brute : du temps d'écran d'avant l'appairage remonte et compte dans les limites (invariant c). Observé le 1er décembre sous Android 15 (S02.5 au deuxième passage)."
     }
   }
 }

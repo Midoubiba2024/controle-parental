@@ -55,8 +55,12 @@ export default {
     });
 
     await verifier("S15.3", async () => {
-      // Démarrage « à froid » de l'appli, comme après une fermeture : c'est là qu'elle vérifie l'appareil.
-      await tel.relancerAppli();
+      // Retrait déjà vu par l'appli (S15.2, LOT 13d) : l'enfant ouvre simplement l'appli. Un arrêt
+      // forcé effacerait la notification déjà affichée (Android retire alors toutes celles de
+      // l'appli). Sinon, démarrage « à froid », comme après une fermeture : c'est là qu'elle
+      // vérifie l'appareil.
+      if (arret(await tel.notifications(APPLI))) await tel.lancerAppli();
+      else await tel.relancerAppli();
       // LOT 13d : si l'appli ne contrôle plus du tout l'appareil, le message ajoute « tu peux
       // désinstaller l'application » (pairing_device_removed_released). L'un ou l'autre.
       const message = await tel.attendreTexte(motifParmi("pairing_device_revoked", "pairing_device_removed_released"), { paquet: APPLI, delai: 40_000 });
