@@ -22,6 +22,7 @@ export interface RulesData {
   windows: ScheduleWindow[];       // fenêtres de ces plannings
   childSchedules: ChildSchedule[]; // assignations pour cet enfant
   grantsToday: TimeGrant[];        // bonus du jour
+  validatedApps: Set<string>;      // nouvelles applications déjà validées (B2)
   commands: Command[];             // dernières commandes (statut)
   loading: boolean;
   error: string | null;
@@ -36,6 +37,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
   const [windows, setWindows] = useState<ScheduleWindow[]>([]);
   const [childSchedules, setChildSchedules] = useState<ChildSchedule[]>([]);
   const [grantsToday, setGrantsToday] = useState<TimeGrant[]>([]);
+  const [validatedApps, setValidatedApps] = useState<Set<string>>(new Set());
   const [commands, setCommands] = useState<Command[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +48,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     setError(null);
     const today = dayKey(0);
 
-    const [pol, lim, ar, sch, cs, gr, cmd] = await Promise.all([
+    const [pol, lim, ar, sch, cs, gr, cmd, val] = await Promise.all([
       supabase.from("access_policies").select("*").eq("child_id", childId).maybeSingle(),
       supabase.from("screen_time_limits").select("*").eq("child_id", childId),
       supabase.from("app_rules").select("*").eq("child_id", childId).order("created_at"),
@@ -55,6 +57,9 @@ export function useRules(familyId: string | null, childId: string | null): Rules
       supabase.from("time_grants").select("*").eq("child_id", childId).eq("grant_date", today),
       supabase.from("commands").select("*").eq("child_id", childId)
         .order("created_at", { ascending: false }).limit(20),
+      supabase.from("requests").select("payload").eq("child_id", childId)
+        .eq("kind", "unblock_app").eq("status", "approved").eq("payload->>reason", NEW_APP_REASON)
+        .order("created_at", { ascending: false }).limit(500),
     ]);
 
     if (pol.error) setError(errorMessage(pol.error)); else setPolicy((pol.data as AccessPolicy) ?? null);
@@ -63,6 +68,10 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     if (!cs.error) setChildSchedules(cs.data as ChildSchedule[]);
     if (!gr.error) setGrantsToday(gr.data as TimeGrant[]);
     if (!cmd.error) setCommands(cmd.data as Command[]);
+    if (!val.error) {
+      setValidatedApps(new Set((val.data as { payload: AccessRequest["payload"] }[])
+        .map((v) => v.payload?.package_name).filter((x): x is string => typeof x === "string")));
+    }
 
     const scheduleList = (sch.error ? [] : (sch.data as Schedule[]));
     setSchedules(scheduleList);
@@ -82,7 +91,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
 
   return {
     policy, limits, appRules, schedules, windows, childSchedules, grantsToday,
-    commands, loading, error, reload: load,
+    validatedApps, commands, loading, error, reload: load,
   };
 }
 
@@ -202,7 +211,8 @@ export const AGE_PRESETS: Record<AgeProfile, AgePreset> = {
 
 /* --------------------------- Limite effective du jour -------------------- */
 // Limite du jour = (limite du jour de semaine, sinon défaut global) + bonus
-// globaux du jour. null = aucune limite globale.
+// « pour tout » du jour. null = aucune limite globale. (Un bonus accordé sur
+// UNE application repousse les limites pour cette application seulement.)
 export function effectiveDailyLimit(
   policy: AccessPolicy | null,
   limits: ScreenTimeLimit[],
@@ -219,6 +229,130 @@ export function effectiveDailyLimit(
     .filter((g) => g.scope_package == null)
     .reduce((s, g) => s + g.bonus_minutes, 0);
   return base + bonus;
+}
+
+/* --------------------------- Ce qui compte dans la limite du jour -------- */
+// Miroir de la règle appliquée sur le téléphone (QuotaUsage / PolicyEngine,
+// LOT 13a) : une application « toujours autorisée » — par sa propre règle, ou par
+// celle de sa catégorie si elle n'a pas elle-même une règle « Bloquer » ou
+// « Limiter » — ne consomme pas la limite du jour.
+export function isAlwaysAllowed(pkg: string, category: string | null, appRules: AppRule[]): boolean {
+  const app = appRules.find((r) => r.target_type === "package" && r.target_value === pkg);
+  if (app?.action === "always_allow") return true;
+  if (app?.action === "block" || app?.action === "limit") return false;
+  return category != null
+    && appRules.some((r) => r.target_type === "category" && r.target_value === category && r.action === "always_allow");
+}
+
+// Approximation : la jauge reprend les exclusions FIXES de SystemExemptions.kt
+// (téléphonie, aide d'urgence, interface système) + notre appli ; le téléphone
+// exclut en plus des paquets résolus sur l'appareil (composeur par défaut et du
+// système, lanceur par défaut et lanceurs du système, gestionnaires d'urgence du
+// système). Côté exclusions, la jauge peut donc compter un peu plus que le
+// téléphone, jamais moins. Les Réglages (com.android.settings) ne sont exclus
+// nulle part : ils sont comptés. Écart vérifié en CI : scripts/check-exemptions.mjs.
+export const NOT_COUNTED_SYSTEM_PACKAGES: readonly string[] = [
+  "fr.controleparental.child",
+  "android",
+  "com.android.systemui",
+  "com.android.packageinstaller",
+  "com.google.android.packageinstaller",
+  "com.android.permissioncontroller",
+  "com.google.android.permissioncontroller",
+  "com.android.dialer",
+  "com.google.android.dialer",
+  "com.samsung.android.dialer",
+  "com.android.phone",
+  "com.android.server.telecom",
+  "com.android.emergency",
+  "com.android.incallui",
+  "com.samsung.android.incallui",
+  "com.google.android.apps.safetyhub",
+];
+const NOT_COUNTED = new Set(NOT_COUNTED_SYSTEM_PACKAGES);
+
+/** Temps hors limite du jour : fonction du téléphone ou application toujours autorisée. */
+export function isNotCountedToday(pkg: string, category: string | null, appRules: AppRule[]): boolean {
+  return NOT_COUNTED.has(pkg) || isAlwaysAllowed(pkg, category, appRules);
+}
+
+/* --------------------------- Validation d'une nouvelle application ------- */
+// Valeur de payload.reason d'une demande de validation (kind = unblock_app). Une
+// demande ACCEPTÉE de ce type vaut validation : le téléphone la lit et sort
+// l'application de l'attente, SANS règle « Autoriser » — elle reste donc soumise
+// à toutes les limites (LOT 13a).
+export const NEW_APP_REASON = "new_app";
+
+export function isNewAppRequest(req: Pick<AccessRequest, "kind" | "payload">): boolean {
+  return req.kind === "unblock_app" && req.payload?.reason === NEW_APP_REASON;
+}
+
+/** Le parent valide lui-même une nouvelle application (trace visible de l'enfant). */
+export async function validateNewApp(
+  args: { familyId: string; childId: string; packageName: string },
+): Promise<{ error: string | null }> {
+  const { data: auth } = await supabase.auth.getUser();
+  const { error } = await supabase.from("requests").insert({
+    family_id: args.familyId, child_id: args.childId, kind: "unblock_app",
+    payload: { package_name: args.packageName, reason: NEW_APP_REASON },
+    status: "approved", decided_by: auth.user?.id ?? null, decided_at: new Date().toISOString(),
+  });
+  return { error: error ? errorMessage(error) : null };
+}
+
+/* --------------------------- Décision GARDÉE d'une demande (K16) --------- */
+// Le parent ne tranche que la demande TELLE QU'AFFICHÉE : toujours en attente,
+// même type, mêmes champs du payload. L'effet (bonus, règle, domaine) n'est créé
+// qu'ENSUITE, et seulement si la décision a porté sur une ligne. Côté serveur,
+// la migration 0032 interdit déjà à l'appareil de réécrire une demande en attente.
+const GUARDED_PAYLOAD_KEYS = ["package_name", "minutes", "scope", "reason", "domain"] as const;
+
+export async function decidePendingRequest(
+  req: Pick<AccessRequest, "id" | "kind" | "payload">,
+  decision: { status: "approved" | "denied"; decidedBy: string | null; parentNote?: string | null },
+): Promise<{ decided: boolean; error: string | null }> {
+  let update = supabase.from("requests")
+    .update({
+      status: decision.status, decided_by: decision.decidedBy, decided_at: new Date().toISOString(),
+      ...(decision.parentNote !== undefined ? { parent_note: decision.parentNote } : {}),
+    })
+    .eq("id", req.id).eq("status", "pending").eq("kind", req.kind);
+  // Champ absent de la demande affichée → il doit l'être encore (aucun ajout).
+  for (const key of GUARDED_PAYLOAD_KEYS) {
+    const value = req.payload?.[key];
+    update = value == null
+      ? update.is(`payload->>${key}`, null)
+      : update.eq(`payload->>${key}`, String(value));
+  }
+  const { data, error } = await update.select("id");
+  if (error) return { decided: false, error: errorMessage(error) };
+  return { decided: (data ?? []).length > 0, error: null };
+}
+
+/**
+ * L'effet d'un accord n'a pas pu être créé : la demande repasse en attente (comme
+ * avant, quand l'effet était créé d'abord), pour que le parent puisse réessayer.
+ * Erreur aussi si aucune ligne n'a été remise en attente : la demande reste alors
+ * « acceptée » sans effet, l'appelant doit le dire (approvalStuckMessage).
+ */
+export async function reopenApprovedRequest(id: string): Promise<{ error: string | null }> {
+  const { data, error } = await supabase.from("requests")
+    .update({ status: "pending", decided_by: null, decided_at: null, parent_note: null })
+    .eq("id", id).eq("status", "approved")
+    .select("id");
+  if (error) return { error: errorMessage(error) };
+  if ((data ?? []).length === 0) return { error: t("views.requests.reopenNotApplied") };
+  return { error: null };
+}
+
+/**
+ * Accord enregistré, mais ni l'effet ({effectError}) ni la remise en attente
+ * n'ont abouti : message honnête selon l'effet manquant (bonus, règle, site).
+ */
+export function approvalStuckMessage(req: Pick<AccessRequest, "kind">, effectError: string): string {
+  if (req.kind === "browse") return t("views.requests.approvalStuck.site", { error: effectError });
+  if (req.kind === "unblock_app") return t("views.requests.approvalStuck.app", { error: effectError });
+  return t("views.requests.approvalStuck.bonus", { error: effectError });
 }
 
 export function isVacationActive(policy: AccessPolicy | null): boolean {

@@ -61,6 +61,24 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- LOT 13a : résolution de l'écran d'accueil (lanceur), jamais recouvert
+             par l'écran de pause et exclu du temps d'écran. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <!-- LOT 13a (règle n° 3) : écrans d'urgence du système (SOS, assistance
+             d'urgence, composeur d'urgence), jamais recouverts par l'écran de pause.
+             Sans ces entrées, Android 11+ cache leurs gestionnaires. -->
+        <intent>
+            <action android:name="com.android.systemui.action.LAUNCH_EMERGENCY" />
+        </intent>
+        <intent>
+            <action android:name="android.telephony.action.EMERGENCY_ASSISTANCE" />
+        </intent>
+        <intent>
+            <action android:name="com.android.phone.EmergencyDialer.DIAL" />
+        </intent>
     </queries>
 
     <application

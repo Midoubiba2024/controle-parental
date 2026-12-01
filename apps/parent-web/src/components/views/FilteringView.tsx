@@ -5,6 +5,7 @@ import {
   filterCategoryColor, normalizeDomainInput, reasonLabel, toPolicyUpsert, useFilter,
   type FilterDeviceStatus,
 } from "../../lib/filter";
+import { approvalStuckMessage, decidePendingRequest, reopenApprovedRequest } from "../../lib/rules";
 import {
   CATEGORIES_WITHOUT_LIST, blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
   effectivePolicy, groupJournal, journalQueryFor, loadedPeriod, offDetail, protectedImpact, reactivationState,
@@ -447,22 +448,32 @@ function AskToBrowseCard({ f, busy, run, allowSite }: {
   const [confirming, setConfirming] = useState<string | null>(null);   // id de la demande
 
   async function decide(req: AccessRequest, approve: boolean, blockers: FilterRule[] = []) {
+    // 0) Vérification SANS rien modifier (LOT 13b) : jamais d'autorisation en un
+    //    clic d'une adresse protégée (aucun bouton ; garde en plus).
+    const a = approve ? browseApproval(req.payload?.domain, f.rules) : null;
+    if (a?.kind === "protected") return { error: t("views.filtering.askToBrowse.protectedRequest") };
     const { data: auth } = await supabase.auth.getUser();
-    const decided_by = auth.user?.id ?? null;
+    // 1) Décision GARDÉE (LOT 13a) : seulement la demande TELLE QU'AFFICHÉE
+    //    (toujours en attente, même domaine). Sinon rien n'est modifié ni autorisé.
+    const res = await decidePendingRequest(req, {
+      status: approve ? "approved" : "denied", decidedBy: auth.user?.id ?? null,
+    });
+    if (res.error) return { error: res.error };
+    if (!res.decided) { f.reload(); return { error: t("views.requests.changedError") }; }
 
-    if (approve) {
-      const a = browseApproval(req.payload?.domain, f.rules);
-      // Jamais d'autorisation en un clic d'une adresse protégée (aucun bouton ; garde en plus).
-      if (a.kind === "protected") return { error: t("views.filtering.askToBrowse.protectedRequest") };
-      if (a.kind !== "invalid") {
-        const res = await allowSite(a.domain, blockers, "ask_to_browse");
-        if (res.error) return res;
+    // 2) Ensuite seulement : le site rejoint la liste blanche (nom normalisé, règles
+    //    « Bloquer » en conflit retirées après confirmation — allowSite du LOT 13b).
+    if (a && a.kind !== "invalid") {
+      const allowed = await allowSite(a.domain, blockers, "ask_to_browse");
+      if (allowed.error) {
+        // Le site n'a pas été autorisé : la demande repasse en attente. Si même
+        // cela échoue, elle reste « acceptée » sans effet → on le dit et on recharge.
+        const reopen = await reopenApprovedRequest(req.id);
+        if (reopen.error) { f.reload(); return { error: approvalStuckMessage(req, allowed.error) }; }
+        return { error: allowed.error };
       }
     }
-    const { error } = await supabase.from("requests")
-      .update({ status: approve ? "approved" : "denied", decided_by, decided_at: new Date().toISOString() })
-      .eq("id", req.id);
-    return { error: error ? errorMessage(error) : null };
+    return { error: null };
   }
 
   return (
