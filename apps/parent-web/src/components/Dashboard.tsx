@@ -510,7 +510,9 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           </div>
         )}
 
-        <ViewErrorBoundary key={view} onRetry={resetFailedViews}>
+        {/* Clé = vue ET enfant : changer d'enfant remonte la vue (état neuf). Jamais
+            les données (commandes, règles, validations) de l'enfant précédent. */}
+        <ViewErrorBoundary key={`${view}:${childId ?? ""}`} onRetry={resetFailedViews}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
             <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}

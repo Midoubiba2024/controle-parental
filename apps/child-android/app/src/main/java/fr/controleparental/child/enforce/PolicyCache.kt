@@ -76,17 +76,19 @@ class PolicyCache(context: Context) {
     }
 
     /**
-     * Pause en cours ? Lecture seule pour le moteur : une pause dont la durée est
-     * écoulée vaut « terminée » (et est effacée au passage). L'écriture directe
-     * reste possible : `true` = jusqu'à reprise, `false` = reprise.
+     * Pause en cours ? Une pause dont la durée est écoulée vaut « terminée ».
+     * LECTURE SANS EFFET DE BORD : le moteur la lit chaque seconde pendant que les
+     * commandes s'exécutent dans une autre coroutine (LOT 13a) ; effacer ici une
+     * pause expirée pourrait effacer une pause que « Pause » vient d'écrire. Seul
+     * le traitement des commandes écrit (sous CommandExecutor.processLock) ; une
+     * pause expirée restée en mémoire est simplement remplacée par la suivante.
+     * L'écriture directe reste possible : `true` = jusqu'à reprise, `false` = reprise.
      */
     var pauseActive: Boolean
         get() {
-            val s = pauseState()
-            if (!s.active) return false
-            if (PauseTimer.isActive(s, System.currentTimeMillis(), BootClock.elapsedMs(), BootClock.bootCount(appContext))) return true
-            clearPause()
-            return false
+            // Cas courant (aucune pause) : une seule lecture.
+            if (!prefs.getBoolean(KEY_PAUSE, false)) return false
+            return PauseTimer.isActive(pauseState(), System.currentTimeMillis(), BootClock.elapsedMs(), BootClock.bootCount(appContext))
         }
         set(v) { if (v) startPause(null, null) else clearPause() }
 
@@ -104,9 +106,8 @@ class PolicyCache(context: Context) {
 
     /** Message du parent reçu PENDANT une pause : montré par l'écran de pause. Sans pause : ignoré. */
     fun setPauseMessage(message: String?) {
-        val s = pauseState()
-        if (!s.active) return
-        writePause(s.copy(message = message?.trim()?.takeIf { it.isNotEmpty() }?.take(PauseTimer.MAX_MESSAGE)))
+        if (!pauseActive) return   // pas de pause, ou pause expirée
+        writePause(pauseState().copy(message = message?.trim()?.takeIf { it.isNotEmpty() }?.take(PauseTimer.MAX_MESSAGE)))
     }
 
     /** État de la pause pour l'écran de pause (LOT 13a). */

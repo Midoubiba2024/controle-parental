@@ -54,10 +54,29 @@ class NotificationIdsTest {
 
     private val constRe = Regex("""const val (\w+)\s*=\s*([\w.]+)""")
     private val objectRe = Regex("""\bobject\s+(\w+)""")
-    private val callRe = Regex(
-        """(?:\.notify|startForeground)\(\s*(?:this(?:@\w+)?\s*,\s*)?([A-Za-z_][\w.]*)\s*,""",
-    )
+    private val callRe = Regex("""(\.notify|\bstartForeground)\(""")
     private val registryRef = Regex("""^NotificationIds\.(\w+)$""")
+    private val nameRe = Regex("""^[A-Za-z_][\w.]*$""")
+
+    /** Arguments d'un appel (virgules de premier niveau), à partir de la parenthèse ouvrante [open]. */
+    private fun args(src: String, open: Int): List<String> {
+        val out = mutableListOf<String>()
+        var depth = 0
+        var inString = false
+        val cur = StringBuilder()
+        for (i in open until src.length) {
+            val c = src[i]
+            if (inString) { cur.append(c); if (c == '"' && src[i - 1] != '\\') inString = false; continue }
+            when (c) {
+                '"' -> { inString = true; cur.append(c) }
+                '(', '{', '[' -> { if (depth++ > 0) cur.append(c) }
+                ')', '}', ']' -> { if (--depth == 0) { out += cur.toString().trim(); return out }; cur.append(c) }
+                ',' -> if (depth == 1) { out += cur.toString().trim(); cur.clear() } else cur.append(c)
+                else -> cur.append(c)
+            }
+        }
+        return out
+    }
 
     private fun sites(): List<Site> {
         val root = sourceRoot()
@@ -69,12 +88,28 @@ class NotificationIdsTest {
         for (f in files) {
             val here = rel(f)
             if (here == "NotificationIds.kt") continue
-            for (m in callRe.findAll(f.readText())) {
-                val arg = m.groupValues[1]
+            val src = f.readText()
+            for (m in callRe.findAll(src)) {
+                // Mentions dans un commentaire (KDoc « `startForeground(location)` ») : ignorées.
+                val lineStart = src.lastIndexOf('\n', m.range.first) + 1
+                val line = src.substring(lineStart, m.range.first).trim()
+                if (line.startsWith("*") || line.startsWith("//") || line.startsWith("/*") || "//" in line) continue
+                if (src.substring(maxOf(0, m.range.first - 4), m.range.first).endsWith("fun ")) continue
+                var a = args(src, m.range.last)
+                if (m.groupValues[1] == "startForeground" && a.firstOrNull()?.matches(Regex("""this(@\w+)?""")) == true) a = a.drop(1)
+                // notify(tag, id, notification) : l'identifiant est le 2e argument.
+                if (m.groupValues[1] == ".notify" && a.size >= 3) a = a.drop(1)
+                if (a.size < 2) fail("$here : appel ${m.value} illisible (${a.size} argument(s)) — revoir le test")
+                val arg = a[0]
+                if (arg.matches(Regex("""-?\d+"""))) fail("$here : identifiant numérique « $arg » — le déclarer dans NotificationIds")
                 val direct = registryRef.find(arg)
                 if (direct != null) {
                     out += Site(here, arg, direct.groupValues[1])
                     continue
+                }
+                if (!nameRe.matches(arg)) {
+                    if (arg in dynamicArgs[here].orEmpty()) continue
+                    fail("$here : identifiant calculé « $arg » — passer par NotificationIds (ou compléter dynamicArgs en justifiant)")
                 }
                 val (owner, name) = if ('.' in arg) {
                     (fileOfObject[arg.substringBeforeLast('.').substringAfterLast('.')] ?: here) to arg.substringAfterLast('.')

@@ -228,7 +228,10 @@ pause n'est posée.
 
 **Contrat avec l'écran de pause (LOT 13a)** — `enforce/PolicyCache.kt` :
 - `pauseActive: Boolean` — vrai tant que la pause dure (une pause avec durée
-  écoulée vaut « terminée ») ;
+  écoulée vaut « terminée »). **Lecture sans effet de bord** : le moteur du 13a la lit
+  chaque seconde pendant que les commandes s'exécutent dans une autre coroutine ;
+  seules les commandes écrivent (sous `processLock`), une pause expirée n'est jamais
+  effacée par une lecture (elle aurait pu effacer une pause tout juste reçue) ;
 - `pauseInfo(): PauseInfo(active, untilEpochMs, message)` — fin prévue (null =
   jusqu'à reprise) et dernier message reçu pendant la pause. **État après
   intégration du LOT 13a** : le moteur lit `pauseActive` (fin d'une pause avec durée
