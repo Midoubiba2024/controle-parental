@@ -2,11 +2,12 @@ import { useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { useRules, AGE_PRESETS, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
-  isVacationActive, minutesToHHMM, sendCommand } from "../../lib/rules";
+  isNotCountedToday, isVacationActive, minutesToHHMM, sendCommand, validateNewApp } from "../../lib/rules";
+import { inventoryBaselines, installedAfterBaseline } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtDateTime, fmtDuration, shiftDay } from "../../lib/format";
 import type { CSSProperties } from "react";
-import { BellRing, CalendarDays, Lock, Pause, Play, Plus, Send, Smartphone, X } from "lucide-react";
+import { BellRing, CalendarDays, Check, Lock, Pause, Play, Plus, Send, Smartphone, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { ic } from "../icons";
 import { errorMessage, Trans, useI18n } from "../../i18n";
@@ -41,8 +42,20 @@ export function RulesView({ familyId, child, obs }: {
     for (const a of byApp(obs.usage, today, today)) m.set(a.packageName, a.ms);
     return m;
   }, [obs.usage, today]);
-  const usageTodayTotal = useMemo(
-    () => [...usageTodayByPkg.values()].reduce((s, v) => s + v, 0), [usageTodayByPkg]);
+  // Temps qui COMPTE dans la limite du jour (LOT 13a) : les applications
+  // « toujours autorisées » et les fonctions du téléphone (appels, système :
+  // NOT_COUNTED_SYSTEM_PACKAGES) n'en consomment pas. Approximation : la jauge
+  // reprend les exclusions FIXES de SystemExemptions.kt (téléphonie, aide
+  // d'urgence, interface système) ; le téléphone exclut en plus le composeur et
+  // le lanceur par défaut (et d'autres paquets système), résolus sur l'appareil.
+  // La jauge peut donc compter un peu plus que le téléphone, jamais moins.
+  const { usageTodayTotal, usageTodayExempt } = useMemo(() => {
+    let counted = 0, exempt = 0;
+    for (const a of byApp(obs.usage, today, today)) {
+      if (isNotCountedToday(a.packageName, a.category ?? null, r.appRules)) exempt += a.ms; else counted += a.ms;
+    }
+    return { usageTodayTotal: counted, usageTodayExempt: exempt };
+  }, [obs.usage, today, r.appRules]);
   const usageTodayByCat = useMemo(() => byCategory(obs.usage, today, today), [obs.usage, today]);
 
   if (r.loading) return <ViewSkeleton compact />;
@@ -66,7 +79,7 @@ export function RulesView({ familyId, child, obs }: {
       <div className="stack">
         <div className="rs rs-time">
           <TimeLimitsCard r={r} familyId={familyId} child={child} busy={busy} run={run}
-            usageTodayTotal={usageTodayTotal} />
+            usageTodayTotal={usageTodayTotal} usageTodayExempt={usageTodayExempt} />
         </div>
         <div className="rs rs-categories">
           <CategoryRulesCard r={r} familyId={familyId} childId={childId} busy={busy} run={run}
@@ -94,8 +107,8 @@ export function RulesView({ familyId, child, obs }: {
 }
 
 /* ------------------------- Limites de temps + préréglages ---------------- */
-function TimeLimitsCard({ r, familyId, child, busy, run, usageTodayTotal }: Omit<CardBase, "childId"> & {
-  child: Child; usageTodayTotal: number;
+function TimeLimitsCard({ r, familyId, child, busy, run, usageTodayTotal, usageTodayExempt }: Omit<CardBase, "childId"> & {
+  child: Child; usageTodayTotal: number; usageTodayExempt: number;
 }) {
   const { t } = useI18n();
   const childId = child.id;
@@ -155,6 +168,7 @@ function TimeLimitsCard({ r, familyId, child, busy, run, usageTodayTotal }: Omit
       <Meter value={usageTodayTotal / 60000} max={effLimit ?? Math.max(1, usageTodayTotal / 60000)}
         color={effLimit != null && usageTodayTotal / 60000 > effLimit ? "var(--c-danger)" : "var(--c-accent)"} />
       {bonusToday > 0 && <p className="muted small" style={{ marginTop: 6 }}>{t("views.rules.timeLimits.bonusToday", { minutes: bonusToday })}</p>}
+      {usageTodayExempt > 0 && <p className="muted small" style={{ marginTop: 6 }}>{t("views.rules.timeLimits.exemptToday", { duration: fmtDuration(usageTodayExempt) })}</p>}
 
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.presetsTitle")}</h3>
       <div className="row" style={{ gap: 8 }}>
@@ -194,6 +208,7 @@ function TimeLimitsCard({ r, familyId, child, busy, run, usageTodayTotal }: Omit
           onChange={(e) => run(() => savePolicy({ grace_enabled: e.target.checked }))} />
         <span>{t("views.rules.timeLimits.graceToggle")}</span>
       </label>
+      <p className="muted small">{t("views.rules.timeLimits.graceHint")}</p>
       {(policy?.grace_enabled ?? true) && (
         <div className="inline" style={{ marginTop: 8 }}>
           <label className="fld">{t("views.rules.timeLimits.graceDuration")}
@@ -338,6 +353,7 @@ function GuardsCard({ r, familyId, childId, busy, run }: CardBase) {
           onChange={(e) => run(() => savePolicy({ block_new_apps: e.target.checked }))} />
         <span><Trans k="views.rules.guards.blockNewApps" tags={{ b: (c) => <b>{c}</b> }} /></span>
       </label>
+      <p className="muted small">{t("views.rules.guards.blockNewAppsHint")}</p>
 
       <h3 style={{ marginTop: 16 }}>{t("views.rules.guards.systemLockTitle")}</h3>
       <label className="check">
@@ -346,19 +362,6 @@ function GuardsCard({ r, familyId, childId, busy, run }: CardBase) {
         <span>{t("views.rules.guards.systemLockToggle")}</span>
       </label>
       <p className="muted small"><Trans k="views.rules.guards.systemLockHint" tags={{ b: (c) => <b>{c}</b> }} /></p>
-
-      <h3 style={{ marginTop: 16 }}>{t("views.rules.guards.ratingTitle")}</h3>
-      <div className="inline">
-        <select aria-label={t("views.rules.guards.ratingTitle")} defaultValue={policy?.max_content_rating ?? ""}
-          onChange={(e) => run(() => savePolicy({ max_content_rating: e.target.value || null }))}>
-          <option value="">{t("views.rules.guards.ratingNone")}</option>
-          <option value="PEGI 3">PEGI 3</option>
-          <option value="PEGI 7">PEGI 7</option>
-          <option value="PEGI 12">PEGI 12</option>
-          <option value="PEGI 16">PEGI 16</option>
-        </select>
-        <span className="muted small">{t("views.rules.guards.ratingHint")}</span>
-      </div>
     </div>
   );
 }
@@ -467,6 +470,10 @@ function AppRulesCard({ r, familyId, childId, busy, run, inventory, usageByPkg, 
 
   const newCount = inventory.filter((a) => !a.removed_at && a.first_seen_at && a.first_seen_at.slice(0, 10) >= recentCut).length;
   const { visible, button, truncated } = useShowMore(apps);
+  // Base de chaque appareil (≈ sa première synchro), comme celle que le téléphone
+  // fige pour repérer les nouvelles applications (K10).
+  const baselines = useMemo(() => inventoryBaselines(inventory), [inventory]);
+  const blockNewApps = r.policy?.block_new_apps ?? false;
 
   return (
     <div className="card" style={{ gridColumn: "1 / -1" }}>
@@ -488,6 +495,13 @@ function AppRulesCard({ r, familyId, childId, busy, run, inventory, usageByPkg, 
           {visible.map((a) => {
             const rule = ruleFor(a.package_name);
             const ms = usageByPkg.get(a.package_name) ?? 0;
+            // Nouvelle application que le TÉLÉPHONE met en attente (B2, K10) :
+            // blocage des nouvelles applis actif, application non système, sans
+            // règle, vue après la base de son appareil. « Valider » la sort de
+            // l'attente SANS la dispenser des limites.
+            const awaitsValidation = blockNewApps && rule == null && installedAfterBaseline(a, baselines);
+            const isValidated = r.validatedApps.has(a.package_name);
+            const canValidate = awaitsValidation && !isValidated;
             return (
               <div key={a.id} className="row" style={{ gap: 10, padding: "10px 4px", borderBottom: "1px solid var(--c-divider)" }}>
                 <span className="app-ic sm" aria-hidden="true" style={{ "--ic-color": categoryColor(a.category) } as CSSProperties}>
@@ -502,6 +516,16 @@ function AppRulesCard({ r, familyId, childId, busy, run, inventory, usageByPkg, 
                     : categoryLabel(a.category)}</div>
                 </span>
                 <span className="rule-cell">
+                {canValidate && (
+                  <button type="button" className="soft" disabled={busy}
+                    aria-label={t("views.rules.appRules.validateAria", { app: appLabelOf(a.app_label, a.package_name) })}
+                    onClick={() => run(() => validateNewApp({ familyId, childId, packageName: a.package_name }))}>
+                    <Check {...ic} size={16} />{t("views.rules.appRules.validate")}
+                  </button>
+                )}
+                {awaitsValidation && isValidated && (
+                  <span className="badge">{t("views.rules.appRules.validated")}</span>
+                )}
                 <select aria-label={appLabelOf(a.app_label, a.package_name)} value={rule?.action ?? ""} disabled={busy}
                   onChange={(e) => run(() => setApp(a.package_name, (e.target.value || null) as RuleAction | null, rule?.daily_limit_minutes))}>
                   <option value="">{t("views.rules.ruleAction.free")}</option>

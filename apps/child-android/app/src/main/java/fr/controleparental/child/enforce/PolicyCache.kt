@@ -46,6 +46,33 @@ class PolicyCache(context: Context) {
         get() = prefs.getBoolean(KEY_PAUSE, false)
         set(v) { prefs.edit().putBoolean(KEY_PAUSE, v).apply() }
 
+    /** Délai de grâce (V6) : prolongations prises aujourd'hui ([GraceState.serialize]). */
+    var graceState: String?
+        get() = prefs.getString(KEY_GRACE, null)
+        set(v) { prefs.edit().putString(KEY_GRACE, v).apply() }
+
+    /** Demandes récentes de l'enfant et leur statut ([RequestLedger.serialize]). */
+    var requestLedger: String?
+        get() = prefs.getString(KEY_REQUESTS, null)
+        set(v) { prefs.edit().putString(KEY_REQUESTS, v).apply() }
+
+    /**
+     * Périodes du jour où l'écran de pause recouvrait une appli
+     * ([BlockedIntervals.serialize]) : ce temps ne compte pas dans les limites,
+     * même après un redémarrage du service.
+     */
+    var blockedIntervals: String?
+        get() = prefs.getString(KEY_BLOCKED, null)
+        set(v) { prefs.edit().putString(KEY_BLOCKED, v).apply() }
+
+    /**
+     * Android 8 à 9 : dernier « signe de vie » (heure murale, toutes les 30 s écran
+     * allumé), pour clore au bon moment la session ouverte avant un redémarrage.
+     */
+    var lastSignOfLife: Long
+        get() = prefs.getLong(KEY_SIGN_OF_LIFE, 0L)
+        set(v) { prefs.edit().putLong(KEY_SIGN_OF_LIFE, v).apply() }
+
     /** Désenrôlement (LOT 12b) : rien de l'ancien enfant ne doit subsister. */
     fun clear() { prefs.edit().clear().commit() }
 
@@ -53,5 +80,9 @@ class PolicyCache(context: Context) {
         const val KEY_RULES = "rules_json"
         const val KEY_APPROVED = "approved_packages"
         const val KEY_PAUSE = "pause_active"
+        const val KEY_GRACE = "grace_state"
+        const val KEY_REQUESTS = "request_ledger"
+        const val KEY_BLOCKED = "blocked_intervals"
+        const val KEY_SIGN_OF_LIFE = "last_sign_of_life"
     }
 }

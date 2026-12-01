@@ -11,7 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.widget.Toast
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -25,22 +25,25 @@ import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.filter.FilterWatchdog
 import fr.controleparental.child.enforce.CommandExecutor
-import fr.controleparental.child.enforce.Decision
+import fr.controleparental.child.enforce.PauseScreenController
 import fr.controleparental.child.enforce.EnforcementManager
+import fr.controleparental.child.enforce.NetworkCadence
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
 import fr.controleparental.child.location.LocationCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 /**
  * Service de premier plan affichant une notification PERSISTANTE de supervision,
@@ -51,8 +54,10 @@ import org.json.JSONObject
  * l'observation (LOT 1) et l'application des règles (LOT 2).
  *
  * Boucle (tant que le service vit) :
- *   * ~3 s  : évalue l'app au premier plan → affiche/masque l'overlay de blocage
+ *   * ~1 s  : évalue l'app au premier plan → affiche/masque l'écran de pause
+ *             (boucle LOCALE : aucun appel réseau, LOT 13a)
  *   * ~15 s : récupère et applique les commandes parent (pause/verrouillage/…)
+ *             et les réponses aux demandes — coroutine réseau séparée
  *   * ~5 min: resynchronise les règles + applique les suspensions (Renforcé)
  * Repli fiable sous Doze pour la collecte via WorkManager (MetricsWorker) ;
  * accélération par push FCM prévue au LOT 5 (le modèle ne dépend pas de FCM).
@@ -148,14 +153,17 @@ class SupervisionService : Service() {
     }
 
     private suspend fun loop() {
+        // Une seule instance (ses préférences chiffrées sont coûteuses à ouvrir).
+        val store = SupervisionStore(this)
         var tick = 0L
+        var netJob: Job? = null
+        var locationJob: Job? = null
         while (scope.isActive) {
             // Plus enrôlé (session perdue ou appareil retiré par le parent, LOT 12) :
             // overlay levé, aucune requête. Tant que le démontage (Unenrollment)
             // n'a pas levé les restrictions, la notification RESTE visible : c'est
             // Unenrollment qui arrête le service, en dernier. S'il n'y a rien à
             // démonter, on s'arrête tout de suite.
-            val store = SupervisionStore(this)
             if (!store.isEnrolled) {
                 val pending = store.teardownPending
                 withContext(Dispatchers.Main) {
@@ -166,71 +174,131 @@ class SupervisionService : Service() {
                     }
                 }
                 if (!pending) return
-                delay(TICK_MS)
+                delay(SLOW_EVERY * EVAL_MS)
                 continue
             }
 
-            if (tick % SYNC_EVERY == 0L) {
-                runCatching { syncRules() }
-                runCatching { location.onSync() }   // réglages + ré-enregistrement geofences
-            }
-            if (tick % COMMANDS_EVERY == 0L) {
-                runCatching { executor.processPending() }
-                runCatching { executor.processMessages() }  // messages parent (LOT 5)
-                // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
-                // Dans sa PROPRE coroutine : ses appels réseau ne doivent jamais retarder
-                // l'écran de pause ni l'accès au 112 (FilterWatchdog ne se chevauche pas).
-                scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
-            }
+            // LOT 13a — tout ce qui touche au RÉSEAU tourne HORS de cette boucle, dans
+            // une coroutine à part jamais relancée tant qu'elle tourne : un mauvais
+            // réseau ne fige plus l'écran de pause (appel décroché, retour à
+            // l'accueil). Idem pour la localisation. Ordonnancement pur et testé
+            // (NetworkCadence).
+            val plan = NetworkCadence.plan(tick, SLOW_EVERY, netJob?.isActive == true, locationJob?.isActive == true)
+            if (plan.launchNetwork) netJob = scope.launch { networkCycle() }
             // Localisation : relevé périodique (si activé) + diffusion SOS live.
-            // Le coordinateur borne lui-même ses cadences, l'appel à chaque tick
-            // est donc bon marché.
-            runCatching { location.onTick() }
+            // Le coordinateur borne lui-même ses cadences.
+            if (plan.launchLocation) locationJob = scope.launch { runCatching { location.onTick() } }
+            if (plan.localSlowWork) localSlowWork(store)
 
-            val allowed = notificationsAllowed(this)
-            // Notification balayée (possible en mode Standard sous Android 14+) :
-            // on la republie — la supervision doit rester visible. Inutile si les
-            // notifications sont coupées (rien ne s'afficherait).
-            if (allowed) {
-                try {
-                    withContext(Dispatchers.Main) {
-                        // Jamais une notification orpheline après l'arrêt / le désenrôlement.
-                        if (foregroundActive && scope.isActive && store.isEnrolled) republishIfDismissed()
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                }
-            }
-            // Constat de visibilité : coupures OBSERVÉES enregistrées puis exclues de
-            // la collecte (VisibilityGaps) — la veille du processeur n'en est pas une.
-            runCatching { store.observeSupervision(supervisionVisible(this)) }
-            // Notifications coupées : la collecte est suspendue (supervisionVisible) ;
-            // le parent en est informé (perm_notifications=false, au plus 1×/h),
-            // hors du chemin critique de l'overlay.
-            if (!allowed) SupervisionSignal.reportNotificationsOffAsync(this, store)
-
+            // LOT 13a — boucle LOCALE (aucun réseau), chaque seconde : l'appli au
+            // premier plan est réévaluée (lecture incrémentale, rien écran éteint).
+            // Génération lue AVANT l'évaluation : si l'enfant appuie sur « Appel
+            // d'urgence » pendant ce temps, la décision calculée avant l'appui est
+            // jetée (l'écran de pause ne repasse pas par-dessus le composeur).
+            val gen = manager.generation()
             val res = runCatching { manager.evaluateForeground() }.getOrNull()
-            withContext(Dispatchers.Main) { applyDecision(res) }
+            val shown = withContext(Dispatchers.Main) { applyDecision(res, gen) }
+            if (shown != null) runCatching { manager.onPauseScreenShown(shown, res?.pkg) }
 
             tick++
-            delay(TICK_MS)
+            delay(EVAL_MS)
         }
     }
 
-    private suspend fun syncRules() {
+    /** Toutes les ~3 s, sans réseau : notification de supervision et constat de visibilité. */
+    private suspend fun localSlowWork(store: SupervisionStore) {
+        val allowed = notificationsAllowed(this)
+        // Notification balayée (possible en mode Standard sous Android 14+) :
+        // on la republie — la supervision doit rester visible. Inutile si les
+        // notifications sont coupées (rien ne s'afficherait).
+        if (allowed) {
+            try {
+                withContext(Dispatchers.Main) {
+                    // Jamais une notification orpheline après l'arrêt / le désenrôlement.
+                    if (foregroundActive && scope.isActive && store.isEnrolled) republishIfDismissed()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+        // Constat de visibilité : coupures OBSERVÉES enregistrées puis exclues de
+        // la collecte (VisibilityGaps) — la veille du processeur n'en est pas une.
+        runCatching { store.observeSupervision(supervisionVisible(this)) }
+        // Notifications coupées : la collecte est suspendue (supervisionVisible) ;
+        // le parent en est informé (perm_notifications=false, au plus 1×/h),
+        // hors du chemin critique de l'overlay.
+        if (!allowed) SupervisionSignal.reportNotificationsOffAsync(this, store)
+    }
+
+    // Cadences du réseau (horloge monotone ; null = jamais fait → tout de suite).
+    private var lastFullSyncAt: Long? = null
+    private var lastCommandsAt: Long? = null
+    private val syncMutex = Mutex()
+    private val policyCache by lazy { PolicyCache(this) }
+
+    /**
+     * Un cycle réseau (lancé toutes les ~3 s s'il n'en tourne pas déjà un) :
+     *   * ~15 s : commandes et messages du parent, réponses aux demandes de
+     *     l'enfant ; synchro LÉGÈRE des règles (sans inventaire) quand une demande
+     *     vient d'être acceptée, toutes les 15 s écran de pause affiché, toutes les
+     *     minutes écran allumé ;
+     *   * ~5 min : synchro COMPLÈTE (inventaire, suspensions du mode Renforcé) et
+     *     réglages de localisation.
+     */
+    private suspend fun networkCycle() {
+        val now = SystemClock.elapsedRealtime()
+        val due = NetworkCadence.due(now, lastFullSyncAt, lastCommandsAt, SYNC_MS, COMMANDS_MS)
+        if (due.fullSync) {
+            lastFullSyncAt = now
+            runCatching { syncRules(full = true) }
+            runCatching { location.onSync() }   // réglages + ré-enregistrement geofences
+        }
+        if (due.commands) {
+            lastCommandsAt = now
+            // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
+            // Lancée EN PREMIER, dans sa PROPRE coroutine : ni retardée par les
+            // commandes ci-dessous, ni bloquante pour ce cycle ou l'écran de pause
+            // (FilterWatchdog borne sa cadence, ne se chevauche pas).
+            scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
+            runCatching { executor.processPending() }
+            runCatching { executor.processMessages() }  // messages parent (LOT 5)
+            val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)
+            if (approved || manager.syncDue()) runCatching { syncRules(full = false) }
+        }
+    }
+
+    /** Dernier inventaire RÉUSSI (synchro complète), réutilisé par la synchro légère. */
+    @Volatile private var lastInstalled: Set<String>? = null
+
+    /**
+     * [full] : inventaire des applis (coûteux, toutes les ~5 min). Sinon synchro
+     * LÉGÈRE : règles, bonus, validations, sans inventaire (la base des applis
+     * connues n'est jamais figée sur une liste vide). Dans les DEUX cas, les
+     * suspensions du mode Renforcé et le verrou des réglages sont réappliqués
+     * (dernier inventaire réussi) : une appli débloquée ne reste pas suspendue
+     * jusqu'à la synchro complète suivante.
+     */
+    private suspend fun syncRules(full: Boolean) {
+        syncMutex.withLock { syncRulesLocked(full) }
+    }
+
+    private suspend fun syncRulesLocked(full: Boolean) {
         // Enrôlement capturé AVANT le réseau : si un démontage survient pendant la
         // synchro, rien n'est réappliqué ensuite (Unenrollment.ifStillEnrolled).
         val deviceId = SupervisionStore.current.value?.deviceId ?: return
-        val installed = runCatching { AppInventoryCollector(this).collect().map { it.packageName }.toSet() }
-            .getOrDefault(emptySet())
+        val inventory = if (full) {
+            runCatching { AppInventoryCollector(this).collect().map { it.packageName }.toSet() }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+        } else null
+        if (inventory != null) lastInstalled = inventory
         val fetched = policyClient.fetchRules()
         Unenrollment.ifStillEnrolled(deviceId) {
             if (fetched != null) {
-                val cache = PolicyCache(this)
-                policyClient.commitToCache(cache, fetched, installed)
+                // Base des applis connues : seulement d'après un inventaire de CE cycle.
+                policyClient.commitToCache(policyCache, fetched, inventory ?: emptySet())
                 manager.setRules(fetched.ruleSet)
-                manager.applyStaticSuspensions(reinforced, installed)
+                manager.applyStaticSuspensions(reinforced, inventory ?: lastInstalled ?: emptySet())
                 reinforced.setSystemSettingsLock(fetched.ruleSet.policy?.lockSystemSettings == true)
             } else {
                 manager.loadFromCache()
@@ -238,27 +306,20 @@ class SupervisionService : Service() {
         }
     }
 
-    /** Doit s'exécuter sur le thread principal (WindowManager). */
-    private fun applyDecision(res: Pair<String, Decision>?) {
-        if (res == null) { overlay.hide(); return }
-        val (pkg, decision) = res
-        if (decision.blocked) {
-            overlay.show(decision) { scope.launch { requestExtraTime(pkg) } }
-        } else {
-            overlay.hide()
-        }
-    }
+    // LOT 13a — Écran de pause, avertissements et boutons (créé au premier usage,
+    // sur le thread principal).
+    private val pauseScreen by lazy { PauseScreenController(this, overlay, manager, policyClient, scope) }
 
-    private suspend fun requestExtraTime(pkg: String) {
-        val payload = JSONObject().put("minutes", 15).put("scope", "app").put("package_name", pkg)
-        val ok = policyClient.createRequest("extra_time", payload, null)
-        withContext(Dispatchers.Main) {
-            Toast.makeText(
-                this@SupervisionService,
-                getString(if (ok) R.string.extra_time_request_sent else R.string.extra_time_request_failed),
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
+    /**
+     * Doit s'exécuter sur le thread principal (WindowManager). Renvoie l'état de
+     * l'écran de pause, ou null si rien n'a été fait (service à l'arrêt, ou action
+     * de l'enfant pendant l'évaluation : décision périmée).
+     */
+    private fun applyDecision(res: EnforcementManager.Evaluation?, gen: Long): Boolean? {
+        if (!scope.isActive) return null
+        if (manager.isStale(gen)) return null
+        // Appareil désenrôlé entre deux passages : l'écran de pause se retire tout de suite.
+        return pauseScreen.render(res.takeIf { SupervisionStore.current.value != null })
     }
 
     private fun republishIfDismissed() {
@@ -298,9 +359,10 @@ class SupervisionService : Service() {
     companion object {
         private const val CHANNEL_ID = "supervision"
         private const val NOTIF_ID = 1001
-        private const val TICK_MS = 3_000L
-        private const val COMMANDS_EVERY = 5L     // ~15 s
-        private const val SYNC_EVERY = 100L       // ~5 min
+        private const val EVAL_MS = 1_000L        // écran de pause : évaluation locale ~1 s
+        private const val SLOW_EVERY = 3L         // travaux lents (notification, réseau) ~3 s
+        private const val COMMANDS_MS = 15_000L   // commandes, messages, demandes
+        private const val SYNC_MS = 300_000L      // synchro complète des règles ~5 min
         const val EXTRA_FROM_BOOT = "from_boot"
 
         /**

@@ -51,3 +51,30 @@ assert.equal(pairingDisplay({ code: "7KQ2MX9D4F" }), "7KQ2M-X9D4F", "sans code_d
 assert.deepEqual(pairingGroups("7KQ2M-X9D4F"), ["7KQ2M", "X9D4F"], "deux groupes de 5");
 
 console.log("✓ appairage : code groupé 5+5 affiché et copié (7 assertions)");
+
+// Nouvelles applications (LOT 13a, K10) : « Valider » ne vise que ce que le
+// TÉLÉPHONE met en attente — application non système, vue après la base de SON
+// appareil (première synchro) + 15 min. Instants comparés, pas des jours.
+const { inventoryBaselines, installedAfterBaseline } = await load("../src/lib/newApps.ts");
+const inv = (device_id, first_seen_at, is_system = false) => ({ device_id, first_seen_at, is_system });
+const inventory = [
+  inv("D1", "2026-11-20T08:00:00Z"),                // première synchro de D1 (base)
+  inv("D1", "2026-11-20T08:10:00Z"),                // inventaire initial, 2e lot
+  inv("D1", "2026-11-21T09:00:00Z"),                // installée le lendemain
+  inv("D1", "2026-11-21T09:00:00Z", true),          // application système
+  inv("D1", "2026-11-20T09:30:00+01:00"),           // 08:30 UTC : 30 min après la base
+  inv("D2", "2026-11-25T10:00:00Z"),                // D2 appairé plus tard
+  inv("D2", "2026-11-25T10:05:00Z"),                // inventaire initial de D2
+];
+const bases = inventoryBaselines(inventory);
+assert.equal(bases.get("D1"), Date.parse("2026-11-20T08:00:00Z"), "base de D1 = première application vue");
+assert.equal(bases.get("D2"), Date.parse("2026-11-25T10:00:00Z"), "base propre à D2");
+assert.equal(installedAfterBaseline(inventory[0], bases), false, "application de la base : jamais « nouvelle »");
+assert.equal(installedAfterBaseline(inventory[1], bases), false, "dans la marge de 15 min : inventaire initial");
+assert.equal(installedAfterBaseline(inventory[2], bases), true, "installée après la base : peut être validée");
+assert.equal(installedAfterBaseline(inventory[3], bases), false, "application système : jamais en attente");
+assert.equal(installedAfterBaseline(inventory[4], bases), true, "fuseau explicite : comparé en instants");
+assert.equal(installedAfterBaseline(inventory[6], bases), false, "base PAR APPAREIL : l'inventaire initial de D2 n'est pas « nouveau »");
+assert.equal(installedAfterBaseline(inv("D9", "2026-11-25T10:05:00Z"), bases), false, "appareil sans base : rien à valider");
+
+console.log("✓ nouvelles applications : base par appareil, système exclu (9 assertions)");

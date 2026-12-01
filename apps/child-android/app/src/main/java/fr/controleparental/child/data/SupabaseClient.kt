@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -22,9 +23,11 @@ import org.json.JSONObject
  * On ne transmet JAMAIS de contenu : uniquement des métadonnées / agrégats
  * (temps d'écran par app, inventaire, batterie/stockage, métadonnées d'appels).
  */
-class SupabaseClient(private val store: SupervisionStore) {
-
-    private val http = Http.client
+class SupabaseClient(
+    private val store: SupervisionStore,
+    // LOT 13a : client HTTP injectable (Http.syncClient pour la boucle réseau).
+    private val http: OkHttpClient = Http.client,
+) {
     private val jsonType = "application/json".toMediaType()
 
     sealed interface Result {

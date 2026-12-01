@@ -40,7 +40,12 @@ data class ScheduleData(
 
 data class TimeGrantData(
     val bonusMinutes: Int,
-    val scopePackage: String?,            // null = quota global du jour
+    // null = bonus « pour tout » : repousse TOUTES les limites du jour (jour,
+    // catégories, applis). Sinon : repousse toutes les limites qui s'appliquent à
+    // CE paquet (la sienne, celle de sa catégorie et celle du jour).
+    val scopePackage: String?,
+    // Instant d'octroi (epoch ms), null si inconnu (ancien cache).
+    val createdAtMs: Long? = null,
 )
 
 /** Jeu complet de règles applicables à un enfant/appareil, à un instant donné. */
@@ -51,6 +56,16 @@ data class RuleSet(
     val schedules: List<ScheduleData>,    // seulement ceux assignés ET activés
     val grantsToday: List<TimeGrantData>,
 ) {
+    /**
+     * Règles valables pour le jour commençant à [dayStartMs] : un bonus accordé
+     * AVANT ce jour ne compte plus (téléphone resté hors ligne à minuit : le cache
+     * contient encore les bonus de la veille).
+     */
+    fun forDay(dayStartMs: Long): RuleSet {
+        if (grantsToday.none { it.createdAtMs != null && it.createdAtMs < dayStartMs }) return this
+        return copy(grantsToday = grantsToday.filter { it.createdAtMs == null || it.createdAtMs >= dayStartMs })
+    }
+
     companion object {
         val EMPTY = RuleSet(null, emptyMap(), emptyList(), emptyList(), emptyList())
     }
@@ -61,6 +76,11 @@ enum class BlockReason {
     ALLOWED,
     EMERGENCY_EXEMPT,
     ALWAYS_ALLOWED,
+    /**
+     * Essentiel (lanceur tiers choisi comme accueil) : exempté, sauf blocage
+     * explicite et validation des nouvelles applis.
+     */
+    SYSTEM_EXEMPT,
     PAUSED,
     SCHEDULE_DOWNTIME,
     SCHEDULE_BLOCKED,
@@ -75,13 +95,52 @@ enum class BlockReason {
 }
 
 /**
+ * Délai de grâce (V6) vu par le moteur, pour l'appli évaluée : [active] = un
+ * « encore X minutes » pris sur CETTE appli est en cours ; [usesToday] = nombre de
+ * prolongations déjà prises aujourd'hui (toutes applis) ; [reason] = limite pour
+ * laquelle elle a été prise (information seulement : le moteur lève toutes les
+ * limites atteintes non nulles de l'appli). Voir [GraceState.input].
+ */
+data class GraceInput(val active: Boolean, val usesToday: Int, val reason: BlockReason? = null) {
+    companion object {
+        val NONE = GraceInput(false, 0)
+    }
+}
+
+/**
  * Décision du moteur (pur JVM, testable). Le message montré à l'enfant (court,
  * jamais culpabilisant) est dérivé du [reason] côté Android, depuis les
  * ressources traduites : voir BlockOverlay.messageRes (LOT 9 — i18n).
+ *
+ * Détails utiles à l'écran de pause et aux avertissements (LOT 13a) :
+ *  - [untilMinuteOfDay] : pour un motif d'horaire, minute locale (0..1439) où le
+ *    créneau se termine, si elle est connue dans les 24 h ET qu'aucun autre motif
+ *    (catégorie bloquée, appli en attente, limite) ne bloquera encore l'appli à
+ *    ce moment-là — sinon null : on ne promet pas une reprise qui n'aura pas lieu ;
+ *  - [limitMinutes] : pour un motif de limite, plafond du jour (bonus compris) ;
+ *  - [graceMinutes] : pour un motif de limite, durée de la prolongation que
+ *    l'enfant peut encore prendre (null = aucune) ;
+ *  - [remainingMs] : appli autorisée — temps restant avant qu'une limite ne la
+ *    mette en pause (null = aucune limite ne s'applique) ; [remainingReason] dit
+ *    laquelle ;
+ *  - [inGrace] : appli autorisée uniquement grâce à une prolongation en cours ;
+ *  - [scheduleInMinutes] / [scheduleReason] / [scheduleStartMinuteOfDay] :
+ *    horaire imminent (avertissement) et minute locale où il commence.
  */
 data class Decision(
     val blocked: Boolean,
     val reason: BlockReason,
+    val untilMinuteOfDay: Int? = null,
+    val limitMinutes: Int? = null,
+    val graceMinutes: Int? = null,
+    val remainingMs: Long? = null,
+    val remainingReason: BlockReason? = null,
+    val inGrace: Boolean = false,
+    /** Appli autorisée : un horaire la mettra en pause dans N minutes (≤ 5), sinon null. */
+    val scheduleInMinutes: Int? = null,
+    val scheduleReason: BlockReason? = null,
+    /** Minute locale (0..1439) où commence cet horaire imminent, sinon null. */
+    val scheduleStartMinuteOfDay: Int? = null,
 ) {
     companion object {
         val ALLOW = Decision(false, BlockReason.ALLOWED)
