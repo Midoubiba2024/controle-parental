@@ -511,8 +511,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
         )}
 
         {/* Clé = vue ET enfant : changer d'enfant remonte la vue (état neuf). Jamais
-            les données (commandes, règles, validations) de l'enfant précédent. */}
-        <ViewErrorBoundary key={`${view}:${childId ?? ""}`} onRetry={resetFailedViews}>
+            les données (commandes, règles, validations) de l'enfant précédent.
+            Vues familiales (Famille, Demandes, Réglages) : pas d'enfant dans la clé —
+            créer le premier enfant ou retirer l'enfant sélectionné change childId et
+            ne doit pas remonter la page (message, ticket d'invitation, assistant). */}
+        <ViewErrorBoundary key={`${view}:${familyWide ? "" : childId ?? ""}`} onRetry={resetFailedViews}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
             <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}

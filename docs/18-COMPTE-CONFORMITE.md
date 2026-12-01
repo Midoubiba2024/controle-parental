@@ -195,6 +195,8 @@ instant.
 
 Après l'intégration de `main` (ce lot fusionne en dernier) : W1 (préréglage de filtrage affiché seulement s'il correspond aux réglages réels, page Filtrage du LOT 13b), W2 (« Demander la position » : absence de réglage = partage coupé, texte `transparency.defaultMode` aligné), W12 (raison `majority` dans `app.device_endings` du LOT 13d, écrite par `app.end_supervision`) et le banc complet de tous les lots (adaptation des tests qui insèrent dans `memberships` ou créent des enfants sans date ni attestation).
 
+Intégration 13d × LOT 15 (console) : le 13d remonte la vue affichée quand l'enfant sélectionné change (clé « vue + enfant », jamais de données de l'enfant précédent). Pour les vues familiales (Famille, Demandes, Réglages), l'enfant est retiré de la clé : sinon créer le premier enfant ou retirer l'enfant sélectionné depuis la page Famille la remonterait (ticket d'invitation affiché perdu, focus renvoyé en haut de page). Parcours `H4` de `e2e/lot15.mjs`, vérifié en échec sans le correctif.
+
 ## 2. Contrat pour l'application enfant (lot Android ultérieur)
 
 Appels PostgREST avec le jeton de la **session anonyme de l'appareil** (comme

@@ -783,6 +783,47 @@ try {
     await context.close();
   });
 
+  // Intégration 13d × LOT 15 : la clé de la vue contient l'enfant sélectionné (13d,
+  // aucune donnée de l'enfant précédent) — mais pas pour les vues familiales, sinon
+  // créer le PREMIER enfant (enfant sélectionné : aucun → le nouveau) remonterait la
+  // page Famille : ticket d'invitation perdu, focus renvoyé sur la page.
+  await run("H4 — premier enfant : la page Famille n'est pas remontée", async () => {
+    const st = makeState({
+      aal: "aal2", factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }],
+      tables: { ...LOT15_TABLES, children: [], devices: [], device_status: [], child_notices: [] },
+      rpc: {
+        child_create: (b, s) => {
+          const row = { id: "child-first", family_id: b.p_family_id, display_name: b.p_display_name, birth_date: b.p_birth_date,
+            age_profile: "preteen", user_id: null, created_at: new Date().toISOString() };
+          s.tables.children = [...s.tables.children, row];
+          return row;
+        },
+      },
+    });
+    const { context, page, errors } = await open(st, { view: "family" });
+    await page.getByTestId("members-card").getByText("parent2@exemple.fr").first().waitFor();
+    await page.getByLabel("Adresse e-mail de la personne").fill("parent2@exemple.fr");
+    await page.getByRole("button", { name: "Créer l’invitation" }).click();
+    await page.getByTestId("invite-ticket").waitFor();
+    await page.getByTestId("add-child").click();
+    const wiz = page.getByTestId("child-wizard");
+    await wiz.getByLabel("Prénom de l’enfant").fill("Inès");
+    await wiz.getByLabel("Date de naissance").fill(`${new Date().getFullYear() - 12}-01-15`);
+    await wiz.getByRole("button", { name: "Continuer" }).click();
+    await wiz.getByLabel("J’exerce l’autorité parentale sur cet enfant.").check();
+    await wiz.getByLabel(/J’ai expliqué à l’enfant/).check();
+    await wiz.getByRole("button", { name: "Continuer" }).click();
+    await wiz.getByRole("button", { name: "Créer le profil" }).click();
+    await page.getByRole("button", { name: "Modifier le profil de Inès" }).waitFor();
+    await settle(page);
+    expect(await page.getByTestId("invite-ticket").getByText("AB12C-DE34F").isVisible(),
+      "après le premier enfant : le code d'invitation affiché est toujours là (page non remontée)");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("data-testid")) === "add-child",
+      "après le premier enfant : le focus revient sur « Ajouter un enfant »");
+    expect(errors.length === 0, `aucune erreur JavaScript (${errors.join(" | ")})`);
+    await context.close();
+  });
+
   await run("J — pages sensibles signalées", async () => {
     const st = makeState({ aal: "aal2", factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }] });
     const { context, page } = await open(st, { view: "location" });
