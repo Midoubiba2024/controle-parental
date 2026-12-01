@@ -3,19 +3,25 @@ import { createPortal } from "react-dom";
 import { Siren, Volume2, VolumeX } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
-import { markSosSeen, useOpenSos, useSosSound, useSosTabTitle, type OpenSos } from "../lib/sosWatch";
+import {
+  markSosSeen, SOS_FOLLOW_MAX_MS, sosNoLongerFollowed, useOpenSos, useSosSound, useSosTabTitle, type OpenSos,
+} from "../lib/sosWatch";
 import { ic } from "./icons";
 
 /* =============================================================================
    LOT 14 — Bandeau SOS PERSISTANT, sur toutes les pages, tant qu'un SOS est
    ouvert (actif ou « aide en route »). Il sonne tant qu'aucun parent n'a
-   répondu, et remplace le titre de l'onglet.
+   répondu, et remplace le titre de l'onglet. Il dit aussi si « Aide en route »
+   est apparu chez l'enfant (écran allumé), sinon conseille d'appeler.
 
    « Vu » (lu par l'enfant : « Tes parents ont vu ton SOS ») n'est posé qu'après
-   un GESTE HUMAIN pendant que le bandeau est affiché et que la page a le focus
-   (toucher, clic, touche du clavier, « Voir le SOS », bouton du son) — jamais au
-   simple affichage : une console restée ouverte sans personne devant ne doit pas
-   faire croire à l'enfant qu'un parent l'a vu.
+   un GESTE HUMAIN ABOUTI — toucher ou clic relâché (pointerup, click), touche du
+   clavier ; jamais un simple appui (pointerdown), qui peut être le début d'un
+   défilement — quand le bandeau est à l'écran depuis au moins SEEN_AFTER_MS,
+   page au premier plan (visible, active) et bandeau non masqué. Jamais au simple
+   affichage : une console restée ouverte sans personne devant, ou un geste déjà
+   en cours quand le bandeau apparaît, ne doit pas faire croire à l'enfant qu'un
+   parent l'a vu.
 
    Accessibilité : le bandeau est une région nommée, sans zone vivante (il se met
    à jour chaque minute) ; une zone `role="alert"` séparée, placée HORS du
@@ -24,13 +30,18 @@ import { ic } from "./icons";
    remplie à chaque annonce, pour qu'un texte identique soit relu.
    ============================================================================= */
 
+/** Temps d'affichage du bandeau (page au premier plan, non masqué) avant qu'un geste vaille « vu ». */
+const SEEN_AFTER_MS = 2_000;
+/** Gestes ABOUTIS seulement (pas pointerdown : début possible d'un défilement). */
+const SEEN_GESTURES = ["pointerup", "click", "keydown"] as const;
+
 export function SosAlarm({ userId, obscured, onOpen }: {
   userId: string;
   /** Bandeau masqué (tiroir mobile ouvert) : un geste ne vaut pas « vu ». */
   obscured: boolean;
   onOpen: (sos: OpenSos) => void;
 }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
   const { open, reload } = useOpenSos();
   const [muted, setMuted] = useState<ReadonlySet<string>>(new Set());
   const [, setTick] = useState(0);
@@ -80,23 +91,51 @@ export function SosAlarm({ userId, obscured, onOpen }: {
     return () => window.clearTimeout(id);
   }, [open]); // nameOf, t et userId dérivent du même rendu
 
-  // « Vu » : au premier geste humain sur la page, bandeau affiché et non masqué.
+  // « Vu » : geste abouti, bandeau à l'écran depuis SEEN_AFTER_MS, page au premier plan.
   const unseen = open.filter((s) => !s.seen_at).map((s) => s.id).join(",");
+  // Depuis quand chaque SOS non vu est RÉELLEMENT à l'écran (horloge monotone) ;
+  // remis à zéro quand la page passe en arrière-plan ou que le bandeau est masqué.
+  const shownSince = useRef(new Map<string, number>());
+  const marking = useRef(new Set<string>());
+  useEffect(() => {
+    const ids = unseen ? unseen.split(",") : [];
+    const sync = () => {
+      const shown = !obscured && document.visibilityState === "visible";
+      const now = performance.now();
+      for (const id of [...shownSince.current.keys()]) {
+        if (!shown || !ids.includes(id)) shownSince.current.delete(id);
+      }
+      if (shown) ids.forEach((id) => { if (!shownSince.current.has(id)) shownSince.current.set(id, now); });
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [unseen, obscured]);
   const markAll = useRef<() => void>(() => undefined);
   markAll.current = () => {
     if (!unseen || obscured || document.visibilityState !== "visible" || !document.hasFocus()) return;
-    unseen.split(",").forEach((id) => { void markSosSeen(id).then(reload); });
+    const now = performance.now();
+    unseen.split(",").forEach((id) => {
+      const since = shownSince.current.get(id);
+      if (since === undefined || now - since < SEEN_AFTER_MS || marking.current.has(id)) return;
+      marking.current.add(id);   // relâchement + clic du même geste : un seul envoi
+      void markSosSeen(id).finally(() => { marking.current.delete(id); reload(); });
+    });
   };
   useEffect(() => {
     if (!unseen) return;
     const onGesture = () => markAll.current();
-    document.addEventListener("pointerdown", onGesture, true);
-    document.addEventListener("keydown", onGesture, true);
-    return () => {
-      document.removeEventListener("pointerdown", onGesture, true);
-      document.removeEventListener("keydown", onGesture, true);
-    };
+    SEEN_GESTURES.forEach((g) => document.addEventListener(g, onGesture, true));
+    return () => SEEN_GESTURES.forEach((g) => document.removeEventListener(g, onGesture, true));
   }, [unseen]);
+
+  // « Aide en route » chez l'enfant : confirmé (écran allumé), en attente, ou plus suivi.
+  const followText = (s: OpenSos): string | null => {
+    const name = nameOf(s);
+    if (s.status === "acked" && s.ack_shown_at) return t("sosAlarm.ackShown", { name, time: fmt.time(s.ack_shown_at) });
+    if (sosNoLongerFollowed(s.started_at)) return t("sosAlarm.notFollowed", { name, duration: fmt.duration(SOS_FOLLOW_MAX_MS) });
+    return s.status === "acked" ? t("sosAlarm.ackPending", { name }) : null;
+  };
 
   const live = createPortal(<div className="visually-hidden" role="alert">{announce}</div>, document.body);
   if (open.length === 0) return live;
@@ -106,6 +145,7 @@ export function SosAlarm({ userId, obscured, onOpen }: {
       <section className="sos-alarm" aria-label={t("sosAlarm.regionLabel")}>
         {open.map((s) => {
           const isMuted = muted.has(s.id);
+          const follow = followText(s);
           return (
             <div key={s.id} className="sos-alarm-row">
               <span className="sos-alarm-ic" aria-hidden="true"><Siren {...ic} /></span>
@@ -114,10 +154,12 @@ export function SosAlarm({ userId, obscured, onOpen }: {
                 <span>
                   {t("sosAlarm.triggered", { ago: fmtAgo(s.started_at) })}
                   {s.status === "acked" && <> {t(s.acked_by === userId ? "sosAlarm.acked" : "sosAlarm.ackedByOther")}</>}
+                  {follow && <> {follow}</>}
                 </span>
               </div>
               <div className="sos-alarm-actions">
-                <button type="button" onClick={() => { markAll.current(); onOpen(s); }}>{t("sosAlarm.open")}</button>
+                {/* Le clic passe par les écouteurs de geste ci-dessus (« vu » après SEEN_AFTER_MS). */}
+                <button type="button" onClick={() => onOpen(s)}>{t("sosAlarm.open")}</button>
                 {s.status === "active" && (
                   <button type="button" className="icon-btn" aria-pressed={isMuted}
                     aria-label={isMuted ? t("sosAlarm.unmute") : t("sosAlarm.mute")}

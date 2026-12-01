@@ -724,13 +724,17 @@ const fr = {
         title: "SOS — {status}",
         triggered: "Déclenché {ago} · {date}",
         triggeredWithMessage: "Déclenché {ago} · {date} · « {message} »",
-        ackTitle: "Affiche « Aide en route » sur le téléphone de l’enfant",
+        // Aucun délai promis : le téléphone peut être en veille, hors réseau, ou ne plus suivre ce SOS.
+        ackTitle: "Répond « Aide en route » à l’enfant. Cette page indique ensuite s’il est apparu sur l’écran allumé de son téléphone.",
         ackButton: "Aide en route",
         // État RÉEL de la prise en charge (LOT 14). {time} = heure ; {name} = prénom.
         notifiedAt: "Notification envoyée aux parents à {time}.",
         notNotified: "Aucune notification n’est encore partie pour ce SOS.",
-        ackPending: "« Aide en route » s’affichera sur le téléphone de {name} dès qu’il se connecte (en général en moins de 20 secondes). Tant que ce n’est pas confirmé ici, appelez {name} directement.",
-        ackShown: "« Aide en route » s’est affiché sur le téléphone de {name} à {time}.",
+        // L'app de l'enfant ne confirme « Aide en route » que s'il est apparu sur l'écran ALLUMÉ.
+        ackPending: "« Aide en route » n’est pas encore confirmé sur l’écran allumé de {name}. Si vous le pouvez, appelez aussi {name}.",
+        ackShown: "« Aide en route » est apparu sur l’écran allumé du téléphone de {name} à {time}.",
+        // {duration} = durée de suivi du SOS par l'app de l'enfant (« 2 h »).
+        notFollowed: "Ce SOS date de plus de {duration} : le téléphone de {name} ne le suit plus. Appelez {name}.",
         resolveButton: "Clôturer",
         // Popups de carte
         sosPositionLabel: "Position SOS · {date}",
@@ -932,6 +936,7 @@ const fr = {
         pending: "Notification en cours d’envoi",
         failed: "La notification n’a pas pu être envoyée",
         no_subscriber: "Aucun appareil abonné : pas de notification",
+        muted: "Notification coupée pour ce type d’alerte",
         throttled: "Alertes trop rapprochées : pas de notification",
         deferred: "SOS très rapprochés : notification envoyée dans la minute",
         sos_not_notified: "Pas de notification : le SOS n’en avait pas eu",
@@ -964,7 +969,15 @@ const fr = {
         testSent: "Notification d’essai envoyée. Elle doit s’afficher dans quelques secondes. Si rien n’apparaît, vérifiez que les notifications du navigateur sont autorisées et que le mode « Ne pas déranger » est coupé.",
         testPending: "L’envoi prend plus de temps que prévu. La notification peut encore arriver.",
         testFailed: "La notification d’essai n’a pas pu être envoyée.",
-        testGone: "L’abonnement de cet appareil a expiré. Réactivez les alertes sur cet appareil.",
+        // Essai refusé (abonnement expiré) : la console demande aussitôt une nouvelle adresse.
+        testRenewed: "L’abonnement de cet appareil avait expiré : il vient d’être renouvelé. Envoyez une nouvelle notification d’essai pour vérifier.",
+        testGone: "Cet appareil ne reçoit plus les alertes et son abonnement n’a pas pu être renouvelé. Appuyez sur « Recevoir les alertes sur cet appareil ».",
+        // Déconnexion alors que cet appareil reçoit les alertes du compte (confirmation).
+        signOutConfirm: "Cet appareil ne recevra plus les alertes, SOS compris. Se déconnecter quand même ?",
+        // Rappel discret après la connexion : notifications autorisées, mais aucun abonnement de ce compte ici.
+        reminder: "Les notifications sont autorisées sur cet appareil, mais il ne reçoit pas les alertes de ce compte.",
+        reminderOpen: "Activer dans Réglages",
+        reminderLater: "Plus tard",
         devicesTitle: "Appareils abonnés",
         devicesEmpty: "Aucun appareil abonné pour l’instant.",
         thisDevice: "Cet appareil",
@@ -1352,6 +1365,11 @@ const fr = {
     triggered: "Déclenché {ago}.",
     acked: "Vous avez répondu « Aide en route ».",
     ackedByOther: "Un autre parent a répondu « Aide en route ».",
+    // Affichage chez l'enfant : confirmé seulement sur un écran ALLUMÉ. {time} = heure.
+    ackShown: "Il est apparu sur l’écran allumé de {name} à {time}.",
+    ackPending: "Pas encore confirmé sur l’écran allumé de {name} : si vous le pouvez, appelez aussi {name}.",
+    // {duration} = durée de suivi du SOS par l'app de l'enfant (« 2 h »).
+    notFollowed: "Ce SOS date de plus de {duration} : le téléphone ne le suit plus, appelez {name}.",
     // Annonces aux lecteurs d'écran (changement d'état d'un SOS).
     ackedAnnounce: "SOS de {name} : vous avez répondu « Aide en route ».",
     ackedByOtherAnnounce: "SOS de {name} : un autre parent a répondu « Aide en route ».",

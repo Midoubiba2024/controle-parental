@@ -9,6 +9,13 @@ import { getLocale, t } from "../i18n";
 
    L'état « abonné » est celui du NAVIGATEUR (pushManager.getSubscription) :
    aucune copie locale qui pourrait mentir.
+
+   Cycle de vie (revue du LOT 14) : une adresse désactivée par le service de
+   push (404 / 410, réponse « gone » du serveur) est MORTE — la réenregistrer ne
+   servirait à rien. Le navigateur en fournit alors une NOUVELLE (unsubscribe
+   puis subscribe), enregistrée à sa place : une seule tentative par action,
+   jamais de boucle. Les opérations sur l'abonnement passent une par une
+   (le démarrage et les Réglages peuvent se croiser).
    ============================================================================= */
 
 export type PushSupport =
@@ -120,7 +127,9 @@ export function subscriptionKey(sub: PushSubscription): string {
   return toB64Url(sub.options.applicationServerKey);
 }
 
-async function saveSubscription(sub: PushSubscription, refreshOnly = false): Promise<{ id: string | null; error: string | null }> {
+type Saved = { id: string | null; error: string | null };
+
+async function saveSubscription(sub: PushSubscription, refreshOnly = false): Promise<Saved> {
   const { data, error } = await supabase.rpc("push_subscribe", {
     p_endpoint: sub.endpoint,
     p_p256dh: toB64Url(sub.getKey("p256dh")),
@@ -128,14 +137,41 @@ async function saveSubscription(sub: PushSubscription, refreshOnly = false): Pro
     p_label: deviceLabel(),
     p_refresh_only: refreshOnly,
   });
-  const res = (data ?? {}) as { id?: string; error?: string };
+  const res = (data ?? {}) as { id?: string; error?: string; disabled?: boolean };
   if (error) return { id: null, error: "network" };
+  // Adresse désactivée par le service de push (404 / 410) : « gone », ou ligne
+  // rafraîchie mais marquée désactivée (serveur antérieur) — même traitement.
+  if (res.error === "gone" || res.disabled === true) return { id: null, error: "gone" };
   return { id: res.id ?? null, error: res.error ?? (res.id ? null : "unknown") };
 }
 
 export type SubscribeResult =
   | { ok: true; id: string }
   | { ok: false; reason: "denied" | "dismissed" | "failed" | "in_use" };
+
+/** CET appareil vis-à-vis du compte connecté, après synchronisation. */
+export type PushHere = "receiving" | "not_receiving" | "unknown";
+
+// Une opération à la fois sur l'abonnement de ce navigateur.
+let queue: Promise<unknown> = Promise.resolve();
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+// Abonnement remplacé ou retiré en arrière-plan (démarrage) : les Réglages ouverts se relisent.
+const changes = new EventTarget();
+const notifyChange = () => { changes.dispatchEvent(new Event("change")); };
+export function onSubscriptionChange(fn: () => void): () => void {
+  changes.addEventListener("change", fn);
+  return () => changes.removeEventListener("change", fn);
+}
+
+const subscribeOptions = (vapidPublicKey: string): PushSubscriptionOptionsInit => ({
+  userVisibleOnly: true,
+  applicationServerKey: urlBase64ToBytes(vapidPublicKey) as BufferSource,
+});
 
 async function freshSubscription(reg: ServiceWorkerRegistration, vapidPublicKey: string): Promise<PushSubscription> {
   let sub = await reg.pushManager.getSubscription();
@@ -145,69 +181,133 @@ async function freshSubscription(reg: ServiceWorkerRegistration, vapidPublicKey:
     await sub.unsubscribe().catch(() => false);
     sub = null;
   }
-  return sub ?? reg.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: urlBase64ToBytes(vapidPublicKey) as BufferSource,
-  });
+  return sub ?? reg.pushManager.subscribe(subscribeOptions(vapidPublicKey));
+}
+
+/**
+ * Adresse morte (404 / 410) : nouvelle adresse demandée au navigateur, puis
+ * enregistrée. UNE tentative : si elle est refusée à son tour, on s'arrête.
+ * La ligne morte est retirée de la liste — le serveur ne retire que celles du
+ * compte connecté ; `ownOnly` : sans geste du parent (démarrage), on ne
+ * remplace QUE son propre abonnement (jamais celui d'un autre parent sur un
+ * navigateur partagé, jamais d'abonnement créé sans son accord).
+ */
+async function replaceSubscription(reg: ServiceWorkerRegistration, dead: PushSubscription, vapidPublicKey: string, ownOnly: boolean): Promise<Saved> {
+  const removed = await Promise.resolve(supabase.rpc("push_unsubscribe", { p_endpoint: dead.endpoint }))
+    .then((r) => (r.error ? null : r.data === true), () => null);
+  if (ownOnly && removed !== true) return { id: null, error: "not_own" };
+  await dead.unsubscribe().catch(() => false);
+  try {
+    const fresh = await reg.pushManager.subscribe(subscribeOptions(vapidPublicKey));
+    const saved: Saved = fresh.endpoint === dead.endpoint ? { id: null, error: "gone" } : await saveSubscription(fresh);
+    // Refusée à son tour : pas d'abonnement du navigateur que personne n'utilise.
+    if (!saved.id) await fresh.unsubscribe().catch(() => false);
+    return saved;
+  } catch (e) {
+    console.error("Nouvelle adresse de notification impossible", e);
+    return { id: null, error: "failed" };
+  }
 }
 
 /**
  * À appeler depuis un GESTE de l'utilisateur : la permission est demandée EN
  * PREMIER, sans attente préalable (Safari exige une activation utilisateur).
+ * `expiredHash` : empreinte de l'adresse que la liste montre « expirée » pour
+ * CET appareil — elle est remplacée sans être réenregistrée.
  */
-export async function subscribeThisDevice(vapidPublicKey: string): Promise<SubscribeResult> {
+export async function subscribeThisDevice(vapidPublicKey: string, expiredHash: string | null = null): Promise<SubscribeResult> {
   const permission = await Notification.requestPermission();
   if (permission === "denied") return { ok: false, reason: "denied" };
   if (permission !== "granted") return { ok: false, reason: "dismissed" };
   const reg = await registerServiceWorker();
   if (!reg || !(await workerReady())) return { ok: false, reason: "failed" };
-  try {
-    const sub = await freshSubscription(reg, vapidPublicKey);
-    const saved = await saveSubscription(sub);
-    if (saved.error === "endpoint_in_use") return { ok: false, reason: "in_use" };
-    if (!saved.id) return { ok: false, reason: "failed" };
-    void sendLocaleToWorker();
-    return { ok: true, id: saved.id };
-  } catch (e) {
-    console.error("Abonnement push impossible", e);
-    return { ok: false, reason: "failed" };
-  }
+  return exclusive(async (): Promise<SubscribeResult> => {
+    try {
+      const sub = await freshSubscription(reg, vapidPublicKey);
+      const dead = expiredHash !== null && (await sha256Hex(sub.endpoint)) === expiredHash;
+      let saved: Saved = dead ? { id: null, error: "gone" } : await saveSubscription(sub);
+      if (saved.error === "gone") saved = await replaceSubscription(reg, sub, vapidPublicKey, false);
+      if (saved.error === "endpoint_in_use") return { ok: false, reason: "in_use" };
+      if (!saved.id) return { ok: false, reason: "failed" };
+      void sendLocaleToWorker();
+      return { ok: true, id: saved.id };
+    } catch (e) {
+      console.error("Abonnement push impossible", e);
+      return { ok: false, reason: "failed" };
+    }
+  });
 }
 
-/** Retire l'abonnement de CE navigateur, côté serveur puis côté navigateur. */
+/**
+ * Retire l'abonnement de CE navigateur, côté serveur puis côté navigateur.
+ * Le serveur ne retire que ceux du compte connecté : « false » = abonnement d'un
+ * AUTRE parent sur ce navigateur partagé (ou déjà retiré) → le navigateur le
+ * garde. Serveur injoignable (session expirée…) : impossible de vérifier ; le
+ * navigateur est désabonné quand même (après une déconnexion, cet appareil ne
+ * doit plus recevoir les alertes ; la ligne serveur expirera en 404 / 410).
+ */
 export async function unsubscribeThisDevice(): Promise<void> {
-  const sub = await currentSubscription();
-  if (!sub) return;
-  // Côté serveur d'abord (la session peut avoir expiré : on désabonne quand même
-  // le navigateur, l'abonnement serveur expirera alors en 410 au premier envoi).
-  await Promise.resolve(supabase.rpc("push_unsubscribe", { p_endpoint: sub.endpoint })).catch(() => undefined);
-  await sub.unsubscribe().catch(() => false);
+  return exclusive(async () => {
+    const sub = await currentSubscription();
+    if (!sub) return;
+    const res = await Promise.resolve(supabase.rpc("push_unsubscribe", { p_endpoint: sub.endpoint })).catch(() => null);
+    if (res && !res.error && res.data === false) return;
+    await sub.unsubscribe().catch(() => false);
+  });
 }
 
 /**
  * Au démarrage : RAFRAÎCHIT l'abonnement de ce navigateur côté serveur (clés
- * renouvelées par le navigateur) sans jamais en créer un :
+ * renouvelées par le navigateur) sans jamais en créer un pour un appareil qui
+ * n'en a pas :
  * - retiré depuis un autre appareil (ligne absente) → désabonné localement ;
+ * - adresse désactivée par le service de push (« gone », ou ligne marquée
+ *   désactivée — celle que la liste des Réglages montre « expirée ») → remplacée
+ *   par une nouvelle adresse, une fois, si l'abonnement est bien celui du compte ;
  * - clé du serveur changée (rotation VAPID) → réabonné avec la nouvelle clé
  *   (la permission est déjà accordée : aucun geste n'est nécessaire).
+ * Aussi appelée par « Envoyer une notification d'essai » quand l'essai révèle
+ * un abonnement expiré.
  */
-export async function syncSubscription(vapidPublicKey: string | null): Promise<void> {
-  if (!hasPushApis() || Notification.permission !== "granted") return;
+export async function syncSubscription(vapidPublicKey: string | null): Promise<PushHere> {
+  if (!hasPushApis() || Notification.permission !== "granted") return "unknown";
+  return exclusive(async (): Promise<PushHere> => {
+    const sub = await currentSubscription();
+    if (!sub) return "not_receiving";
+    const saved = await saveSubscription(sub, true);
+    // Retiré depuis un autre appareil : on désabonne CE navigateur. Abonnement d'un
+    // autre parent (navigateur partagé, « other_owner ») : on n'y touche pas.
+    if (saved.error === "not_found") { await sub.unsubscribe().catch(() => false); notifyChange(); return "not_receiving"; }
+    if (saved.error === "other_owner") return "not_receiving";
+    if (saved.error !== null && saved.error !== "gone") return "unknown";
+    if (!vapidPublicKey) return "unknown";
+    if (saved.error === null && subscriptionKey(sub) === vapidPublicKey) return "receiving";
+    try {
+      const reg = await registerServiceWorker();
+      if (!reg) return "unknown";
+      const res = saved.error === "gone"
+        ? await replaceSubscription(reg, sub, vapidPublicKey, true)
+        : await saveSubscription(await freshSubscription(reg, vapidPublicKey));
+      notifyChange();
+      return res.id ? "receiving" : "not_receiving";
+    } catch (e) {
+      console.error("Réabonnement impossible", e);
+      return "unknown";
+    }
+  });
+}
+
+/**
+ * CET appareil reçoit-il les alertes du compte connecté ? (abonnement du
+ * navigateur présent et actif dans la liste de ce compte) — null : inconnu.
+ */
+export async function receivingHere(): Promise<boolean | null> {
   const sub = await currentSubscription();
-  if (!sub) return;
-  const saved = await saveSubscription(sub, true);
-  // Retiré depuis un autre appareil : on désabonne CE navigateur. Abonnement d'un
-  // autre parent (navigateur partagé, « other_owner ») : on n'y touche pas.
-  if (saved.error === "not_found") { await sub.unsubscribe().catch(() => false); return; }
-  if (saved.error || !vapidPublicKey || subscriptionKey(sub) === vapidPublicKey) return;
-  try {
-    const reg = await registerServiceWorker();
-    if (!reg) return;
-    const fresh = await freshSubscription(reg, vapidPublicKey);
-    await saveSubscription(fresh);
-  } catch (e) {
-    console.error("Réabonnement après changement de clé impossible", e);
-  }
+  if (!sub) return false;
+  const { data, error } = await supabase.rpc("push_subscriptions_list");
+  if (error) return null;
+  const hash = await sha256Hex(sub.endpoint);
+  return ((data ?? []) as SubscribedDevice[]).some((d) => d.endpoint_hash === hash && !d.disabled_at);
 }
 
 export interface SubscribedDevice {

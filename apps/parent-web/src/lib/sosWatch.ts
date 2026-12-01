@@ -49,12 +49,26 @@ export async function markSosSeen(sosId: string): Promise<void> {
   await supabase.rpc("sos_mark_seen", { p_sos: sosId });
 }
 
+/**
+ * Durée pendant laquelle l'application de l'enfant suit l'état de SON SOS
+ * (« Aide en route » l'atteint) = SosDelivery.FOLLOW_MAX_MS (2 h, app Android).
+ * Au-delà, le téléphone ne le suit plus : la console conseille d'appeler.
+ * L'app mesure l'âge avec l'heure du serveur, la console avec la sienne : à
+ * quelques minutes près autour du seuil.
+ */
+export const SOS_FOLLOW_MAX_MS = 2 * 60 * 60_000;
+
+/** Le téléphone de l'enfant ne suit plus ce SOS (plus de SOS_FOLLOW_MAX_MS). */
+export function sosNoLongerFollowed(startedAt: string, now = Date.now()): boolean {
+  return now - new Date(startedAt).getTime() > SOS_FOLLOW_MAX_MS;
+}
+
 /* ------------------------------ Signal sonore ------------------------------ */
 // Deux notes brèves répétées, synthétisées (aucun fichier son). Les navigateurs
 // bloquent le son tant que la page n'a reçu aucun geste — et `resume()` reste
 // alors EN ATTENTE sans jamais échouer : on ne l'attend donc jamais. L'état réel
 // (`ctx.state`) dit si le son joue ; sinon l'interface l'affiche et le premier
-// geste sur la page débloque le son.
+// geste sur la page débloque le son (ce déblocage ne vaut pas « vu » : SosAlarm).
 
 type AudioCtor = typeof AudioContext;
 

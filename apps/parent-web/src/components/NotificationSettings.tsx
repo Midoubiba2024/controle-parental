@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BellOff, BellRing, Send, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
@@ -7,8 +7,9 @@ import {
   type AlertCapabilities, type AlertPreference, type AlertType,
 } from "../lib/alerts";
 import {
-  currentSubscription, listSubscribedDevices, pushSupport, removeSubscribedDevice, sendTestNotification,
-  sha256Hex, subscribeThisDevice, subscriptionKey, unsubscribeThisDevice, type SubscribedDevice, type TestResult,
+  currentSubscription, listSubscribedDevices, onSubscriptionChange, pushSupport, removeSubscribedDevice,
+  sendTestNotification, sha256Hex, subscribeThisDevice, subscriptionKey, syncSubscription, unsubscribeThisDevice,
+  type SubscribedDevice, type TestResult,
 } from "../lib/push";
 import { ic } from "./icons";
 
@@ -37,10 +38,15 @@ export function NotificationSettings({ userId }: { userId: string }) {
   const [notice, setNotice] = useState<Notice>(null);
   const [prefError, setPrefError] = useState<string | null>(null);
 
+  // Relectures concurrentes (démarrage, action) : seule la plus récente s'affiche.
+  const refreshSeq = useRef(0);
   const refresh = useCallback(async () => {
+    const n = ++refreshSeq.current;
     const [list, sub] = await Promise.all([listSubscribedDevices(), currentSubscription()]);
+    const hash = sub ? await sha256Hex(sub.endpoint) : null;
+    if (n !== refreshSeq.current) return;
     setDevices(list);
-    setHereHash(sub ? await sha256Hex(sub.endpoint) : null);
+    setHereHash(hash);
     setHereKey(sub ? subscriptionKey(sub) : null);
   }, []);
 
@@ -56,10 +62,14 @@ export function NotificationSettings({ userId }: { userId: string }) {
     void refresh();
     return () => { active = false; };
   }, [userId, refresh]);
+  // Abonnement remplacé ou retiré au démarrage (lib/push) : liste relue.
+  useEffect(() => onSubscriptionChange(() => { void refresh(); }), [refresh]);
 
   const here = (caps?.vapid_public_key && hereKey === caps.vapid_public_key)
     ? devices.find((d) => d.endpoint_hash === hereHash && !d.disabled_at) ?? null
     : null;
+  // L'adresse de CET appareil est « expirée » dans la liste : à remplacer, pas à réenregistrer.
+  const hereExpired = hereHash !== null && devices.some((d) => d.endpoint_hash === hereHash && !!d.disabled_at);
   const locked = (type: AlertType) => LOCKED_TYPES.includes(type);
   const pushOn = (type: AlertType) => locked(type) || (prefs.find((p) => p.alert_type === type)?.push_enabled ?? true);
   const failing = (d: SubscribedDevice) => !!d.last_failure_at && (!d.last_success_at || d.last_failure_at > d.last_success_at);
@@ -68,7 +78,7 @@ export function NotificationSettings({ userId }: { userId: string }) {
   async function enable() {
     if (!caps?.vapid_public_key) return;
     setBusy("subscribe"); setNotice(null);
-    const res = await subscribeThisDevice(caps.vapid_public_key);
+    const res = await subscribeThisDevice(caps.vapid_public_key, hereExpired ? hereHash : null);
     setBusy(null);
     if (!res.ok) setNotice({ tone: "error", text: t(`views.settings.notifications.${res.reason === "failed" ? "subscribeFailed" : res.reason}`) });
     await refresh();
@@ -84,16 +94,19 @@ export function NotificationSettings({ userId }: { userId: string }) {
     if (!here) return;
     setBusy("test"); setNotice(null);
     const res: TestResult = await sendTestNotification(here.id);
+    // Abonnement expiré : une nouvelle adresse est demandée tout de suite (une seule
+    // fois), au lieu de renvoyer le parent vers un bouton qui réactiverait l'adresse morte.
+    const renewed = res === "gone" && (await syncSubscription(caps?.vapid_public_key ?? null)) === "receiving";
     setBusy(null);
     const text: Record<TestResult, string> = {
       sent: t("views.settings.notifications.testSent"),
       pending: t("views.settings.notifications.testPending"),
       failed: t("views.settings.notifications.testFailed"),
-      gone: t("views.settings.notifications.testGone"),
+      gone: t(renewed ? "views.settings.notifications.testRenewed" : "views.settings.notifications.testGone"),
       not_configured: t("views.settings.notifications.serverNotReady"),
       rate_limited: t("errors.rateLimited"),
     };
-    setNotice({ tone: res === "sent" ? "ok" : "error", text: text[res] });
+    setNotice({ tone: res === "sent" || renewed ? "ok" : "error", text: text[res] });
     await refresh();
   }
 

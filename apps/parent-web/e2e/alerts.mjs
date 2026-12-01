@@ -9,9 +9,12 @@
       contient ni position ni détail ; le clic ramène la console sur la bonne page.
    2. Réglages : abonnement de cet appareil, notification d'essai, liste et
       retrait ; serveur non configuré → bouton absent, message honnête ; iPhone
-      hors écran d'accueil → explication d'installation ; préférences par type.
+      hors écran d'accueil → explication d'installation ; préférences par type ;
+      cycle de vie : adresse expirée (« gone ») remplacée une fois, sans boucle,
+      confirmation de déconnexion, navigateur partagé, rappel après connexion.
    3. Cloche, page « Alertes » (lu / non lu, filtres), bandeau SOS persistant sur
-      toutes les pages, titre de l'onglet, marquage « vu ».
+      toutes les pages, titre de l'onglet, marquage « vu » (geste abouti, après
+      2 s d'affichage), état de « Aide en route » chez l'enfant.
 
    LIMITE (expliquée dans docs/17) : Chromium sans interface refuse
    pushManager.subscribe (« Registration failed - permission denied » : aucun
@@ -63,7 +66,11 @@ function session() {
 function serverState(over = {}) {
   return {
     capabilities: { push_ready: true, vapid_public_key: VAPID, email_available: false },
-    subscriptions: [],          // lignes renvoyées par push_subscriptions_list
+    subscriptions: [],          // lignes renvoyées par push_subscriptions_list (owner: "other" = autre parent)
+    seq: 0,                     // identifiants des abonnements créés
+    goneAlways: false,          // le service de push refuse toute adresse (404 / 410)
+    legacyServer: false,        // serveur antérieur : « disabled » au lieu de « gone »
+    testGone: null,             // essai → 410 : "renew" (une fois), "dead" (puis toute adresse refusée)
     alerts: [],
     reads: new Set(),
     sos: [],
@@ -103,24 +110,57 @@ async function mockNetwork(context, state) {
         case "alerts_unread_count": return json(state.alerts.filter((a) => !state.reads.has(a.id)).length);
         case "alerts_mark_read": args.p_ids.forEach((id) => state.reads.add(id)); return json(args.p_ids.length);
         case "alerts_mark_all_read": state.alerts.forEach((a) => state.reads.add(a.id)); return json(state.alerts.length);
-        case "push_subscriptions_list": return json(state.subscriptions);
+        case "push_subscriptions_list": return json(state.subscriptions.filter((s) => s.owner !== "other").map(({ owner: _o, ...s }) => s));
         case "push_subscribe": {
           const hash = await sha256Hex(args.p_endpoint);
           let row = state.subscriptions.find((s) => s.endpoint_hash === hash);
+          // Navigateur partagé : l'adresse appartient à un AUTRE parent (en rafraîchissement,
+          // avant tout autre contrôle ; sinon après celui de l'adresse morte, comme 0042).
+          if (row?.owner === "other" && (args.p_refresh_only || !row.disabled_at)) {
+            return json({ error: args.p_refresh_only ? "other_owner" : "endpoint_in_use" });
+          }
+          // Adresse désactivée par le service de push (404 / 410). Serveur à jour : {"error":"gone"},
+          // rafraîchissement compris. Serveur antérieur : rafraîchissement « disabled », et un
+          // abonnement explicite réactivait l'adresse morte.
+          // goneAlways : toute adresse est déclarée morte (essai « jamais de boucle »).
+          if (row?.disabled_at || (state.goneAlways && (row || !args.p_refresh_only))) {
+            if (!state.legacyServer || !row) return json({ error: "gone" });
+            if (args.p_refresh_only) return json({ id: row.id, disabled: true });
+            row.disabled_at = null;
+            return json({ id: row.id });
+          }
           if (args.p_refresh_only) return json(row ? { id: row.id } : { error: "not_found" });
           if (!row) {
-            row = { id: `sub-${state.subscriptions.length + 1}`, label: args.p_label, created_at: iso(0), last_success_at: null, last_failure_at: null, last_error: null, disabled_at: null, endpoint_hash: hash };
+            row = { id: `sub-${++state.seq}`, label: args.p_label, created_at: iso(0), last_success_at: null, last_failure_at: null, last_error: null, disabled_at: null, endpoint_hash: hash };
             state.subscriptions.push(row);
           }
           return json({ id: row.id });
         }
         case "push_unsubscribe": {
+          // Comme le serveur : seulement les abonnements du compte connecté ; vrai si retiré.
           const hash = args.p_endpoint ? await sha256Hex(args.p_endpoint) : null;
-          state.subscriptions = state.subscriptions.filter((s) => s.id !== args.p_id && s.endpoint_hash !== hash);
-          return json(true);
+          const mine = (s) => s.owner !== "other" && (s.id === args.p_id || s.endpoint_hash === hash);
+          const removed = state.subscriptions.some(mine);
+          state.subscriptions = state.subscriptions.filter((s) => !mine(s));
+          return json(removed);
         }
-        case "push_send_test": return json({ id: "test-1" });
-        case "push_test_status": return json({ status: "sent", error: null, attempts: 1 });
+        case "push_send_test": {
+          const row = state.subscriptions.find((s) => s.id === args.p_subscription && !s.disabled_at && s.owner !== "other");
+          if (!row) return json({ error: "subscription_not_found" });
+          state.testSub = row.id;
+          return json({ id: "test-1" });
+        }
+        case "push_test_status": {
+          // Le service de push répond 410 à l'essai : abonnement désactivé (comme app.push_collect).
+          if (state.testGone) {
+            const row = state.subscriptions.find((s) => s.id === state.testSub);
+            if (row) Object.assign(row, { disabled_at: iso(0), last_failure_at: iso(0), last_error: "subscription_gone" });
+            if (state.testGone === "dead") state.goneAlways = true;
+            state.testGone = null;
+            return json({ status: "gone", error: "subscription_gone", attempts: 1 });
+          }
+          return json({ status: "sent", error: null, attempts: 1 });
+        }
         case "sos_mark_seen": {
           const s = state.sos.find((x) => x.id === args.p_sos);
           if (s) s.seen_at = iso(0);
@@ -200,6 +240,26 @@ async function openConsole(state, { view = "settings", contextOptions = {}, fake
   await page.waitForLoadState("networkidle").catch(() => {});
   return { context, page, errors };
 }
+
+// Adresses successives données par l'abonnement simulé du navigateur.
+const E1 = "https://fcm.googleapis.com/fcm/send/abonnement-factice-e2e";
+const E2 = `${E1}-2`;
+/** Adresse de l'abonnement du NAVIGATEUR (simulé), null s'il n'y en a pas. */
+const browserEndpoint = (page) => page.evaluate(async () =>
+  (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint ?? null);
+/** Attend (≤ ms) qu'une condition sur l'état simulé devienne vraie ; renvoie son état final. */
+async function until(page, cond, ms = 5000) {
+  for (let i = 0; i < ms / 100 && !cond(); i++) await page.waitForTimeout(100);
+  return cond();
+}
+/** Adresses enregistrées par un abonnement EXPLICITE (hors rafraîchissement), dans l'ordre. */
+const subscribes = (state) => state.calls.filter((c) => c.fn === "push_subscribe" && !c.args.p_refresh_only).map((c) => c.args.p_endpoint);
+/** Abonnement de cette adresse désactivé par le service de push (404 / 410). */
+const deadRow = async (endpoint, over = {}) => ({
+  id: "sub-dead", label: "Mac · Chrome", created_at: iso(20 * 86_400_000), last_success_at: null,
+  last_failure_at: iso(3_600_000), last_error: "subscription_gone", disabled_at: iso(3_600_000),
+  endpoint_hash: await sha256Hex(endpoint), ...over,
+});
 
 const alert = (id, type, over = {}) => ({
   id, family_id: FAM, child_id: CHILD, device_id: DEV, type, severity: type === "sos" ? "critical" : "info",
@@ -431,6 +491,158 @@ try {
     await context.close();
   }
 
+  // --- Cycle de vie de l'abonnement (revue P7) --------------------------------
+  for (const legacyServer of [false, true]) {
+    // Adresse de CET appareil désactivée par le service de push (404 / 410) : au
+    // démarrage, « gone » (ou ligne « disabled », serveur antérieur) → nouvelle adresse.
+    const state = serverState({ legacyServer, subscriptions: [await deadRow(E1)] });
+    const { context, page, errors } = await openConsole(state, { seedKey: VAPID });
+    await page.getByText("Cet appareil reçoit les alertes.").waitFor();
+    assert.deepEqual(subscribes(state), [E2]);
+    assert.equal(await browserEndpoint(page), E2);
+    assert.deepEqual(state.subscriptions.map((s) => s.endpoint_hash), [await sha256Hex(E2)]);
+    await page.locator(".device-list li").first().waitFor();
+    assert.equal(await page.locator(".device-list li").count(), 1);
+    assert.equal(await page.getByText("Expiré", { exact: false }).count(), 0);
+    ok(`adresse expirée (${legacyServer ? "ligne « disabled »" : "réponse « gone »"}) → nouvelle adresse au démarrage, ancienne ligne retirée`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    // Le serveur refuse toute adresse : UNE tentative de remplacement par action, jamais de boucle.
+    const state = serverState({ goneAlways: true, subscriptions: [await deadRow(E1)] });
+    const { context, page } = await openConsole(state, { seedKey: VAPID });
+    const enable = page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" });
+    await until(page, () => subscribes(state).length > 0);
+    await page.waitForTimeout(1500);
+    assert.deepEqual(subscribes(state), [E2]);
+    assert.equal(await browserEndpoint(page), null);
+    await enable.waitFor();
+    await enable.click();
+    await page.getByText("L’abonnement n’a pas pu être créé.", { exact: false }).waitFor();
+    await page.waitForTimeout(1000);
+    assert.equal(subscribes(state).length, 3, "au clic : un enregistrement puis UN remplacement");
+    assert.equal(await browserEndpoint(page), null);
+    ok("adresse refusée à chaque fois → une seule tentative de remplacement par action, pas de boucle");
+    await context.close();
+  }
+  {
+    // Réglages : la liste montre CET appareil « expiré » (serveur antérieur, permission pas
+    // encore accordée) → « Recevoir les alertes » demande une NOUVELLE adresse.
+    const state = serverState({ legacyServer: true, subscriptions: [await deadRow(E1)] });
+    const { context, page } = await openConsole(state, { seedKey: VAPID, grant: false });
+    await page.evaluate(() => { Notification.requestPermission = async () => "granted"; });
+    await page.getByText("Expiré : cet appareil ne reçoit plus les alertes").waitFor();
+    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).click();
+    await page.getByText("Cet appareil reçoit les alertes.").waitFor();
+    assert.deepEqual(subscribes(state), [E2]);
+    assert.deepEqual(state.subscriptions.map((s) => s.endpoint_hash), [await sha256Hex(E2)]);
+    ok("cet appareil « expiré » dans la liste → nouvelle adresse, l'adresse morte n'est jamais réactivée");
+    await context.close();
+  }
+  for (const outcome of ["renew", "dead"]) {
+    // Essai refusé (410) : remplacement enchaîné, une seule fois, sans renvoyer d'essai.
+    const state = serverState();
+    const { context, page } = await openConsole(state);
+    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).click();
+    await page.getByText("Cet appareil reçoit les alertes.").waitFor();
+    state.testGone = outcome;
+    await page.getByRole("button", { name: "Envoyer une notification d’essai" }).click();
+    if (outcome === "renew") {
+      await page.getByText("L’abonnement de cet appareil avait expiré : il vient d’être renouvelé.", { exact: false }).waitFor({ timeout: 8000 });
+      assert.deepEqual(subscribes(state), [E1, E2]);
+      assert.equal(await browserEndpoint(page), E2);
+      await page.getByText("Cet appareil reçoit les alertes.").waitFor();
+      assert.equal(state.calls.filter((c) => c.fn === "push_send_test").length, 1);
+      await page.getByRole("button", { name: "Envoyer une notification d’essai" }).click();
+      await page.getByText("Notification d’essai envoyée.", { exact: false }).waitFor({ timeout: 8000 });
+      assert.equal(state.calls.filter((c) => c.fn === "push_send_test").at(-1).args.p_subscription, "sub-2");
+      ok("essai refusé (abonnement expiré) → nouvelle adresse aussitôt, l'essai suivant part vers elle");
+    } else {
+      await page.getByText("son abonnement n’a pas pu être renouvelé", { exact: false }).waitFor({ timeout: 8000 });
+      await page.waitForTimeout(800);
+      assert.deepEqual(subscribes(state), [E1, E2]);
+      assert.equal(await browserEndpoint(page), null);
+      await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).waitFor();
+      ok("essai refusé et nouvelle adresse refusée → message honnête, une seule tentative, bouton d'activation");
+    }
+    await context.close();
+  }
+  {
+    // Déconnexion alors que cet appareil reçoit les alertes de ce compte : confirmation.
+    const state = serverState();
+    const { context, page, errors } = await openConsole(state);
+    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).click();
+    await page.getByText("Cet appareil reçoit les alertes.").waitFor();
+    let message = null;
+    page.once("dialog", (d) => { message = d.message(); void d.dismiss(); });
+    await page.getByRole("button", { name: "Déconnexion" }).click();
+    await until(page, () => message !== null);
+    assert.equal(message, "Cet appareil ne recevra plus les alertes, SOS compris. Se déconnecter quand même ?");
+    await page.waitForTimeout(400);
+    assert.equal(state.calls.some((c) => c.fn === "push_unsubscribe"), false);
+    assert.equal(await browserEndpoint(page), E1);
+    assert.equal(await page.locator("header.header h1").count(), 1);
+    ok("déconnexion d'un appareil qui reçoit les alertes → confirmation ; « Annuler » ne coupe rien");
+    page.once("dialog", (d) => { void d.accept(); });
+    await page.getByRole("button", { name: "Déconnexion" }).click();
+    await page.locator("#login-email").waitFor();
+    assert.equal(state.subscriptions.length, 0);
+    assert.equal(await browserEndpoint(page), null);
+    ok("confirmation acceptée → abonnement retiré (serveur puis navigateur), session fermée");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    // Navigateur partagé : l'abonnement est celui d'un AUTRE parent. Ni confirmation, ni
+    // désabonnement du navigateur (push_unsubscribe renvoie false), ni réabonnement.
+    const state = serverState({ subscriptions: [{ ...(await deadRow(E1)), id: "sub-other", disabled_at: null, owner: "other" }] });
+    const { context, page } = await openConsole(state, { seedKey: VAPID, view: "overview" });
+    let dialogs = 0;
+    page.on("dialog", (d) => { dialogs++; void d.dismiss(); });
+    await until(page, () => state.calls.some((c) => c.fn === "push_subscribe"));
+    await page.getByRole("button", { name: "Déconnexion" }).click();
+    await page.locator("#login-email").waitFor();
+    assert.equal(dialogs, 0);
+    assert.ok(state.calls.some((c) => c.fn === "push_unsubscribe"));
+    assert.equal(await browserEndpoint(page), E1);
+    assert.equal(state.subscriptions.length, 1);
+    assert.deepEqual(subscribes(state), []);
+    ok("navigateur partagé (abonnement d'un autre parent) → déconnexion sans le désabonner");
+    await context.close();
+  }
+  {
+    // Après la connexion : notifications autorisées, aucun abonnement de ce compte ici →
+    // rappel discret (aucun abonnement automatique), lien vers Réglages.
+    const state = serverState();
+    const { context, page } = await openConsole(state, { view: "overview" });
+    const hint = page.locator(".push-hint");
+    await hint.waitFor();
+    assert.equal(await hint.innerText(), "Les notifications sont autorisées sur cet appareil, mais il ne reçoit pas les alertes de ce compte. Activer dans Réglages · Plus tard");
+    assert.equal(state.calls.some((c) => c.fn === "push_subscribe"), false);
+    await hint.getByRole("button", { name: "Activer dans Réglages" }).click();
+    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Réglages");
+    assert.equal(await hint.count(), 0);
+    await page.locator(".nav-item", { hasText: "Vue d’ensemble" }).first().click();
+    await page.waitForTimeout(300);
+    assert.equal(await hint.count(), 0);
+    ok("notifications autorisées sans abonnement de ce compte → rappel discret vers Réglages, sans abonnement automatique");
+    await context.close();
+  }
+  {
+    // Pas de rappel quand cet appareil reçoit les alertes, ni sans autorisation de notifier.
+    const okRow = { ...(await deadRow(E1)), id: "sub-ok", disabled_at: null, last_error: null };
+    for (const [over, opts] of [[{ subscriptions: [okRow] }, { seedKey: VAPID }], [{}, { grant: false }]]) {
+      const state = serverState(over);
+      const { context, page } = await openConsole(state, { view: "overview", ...opts });
+      await until(page, () => state.calls.some((c) => c.fn === "alerts_capabilities"));
+      await page.waitForTimeout(800);
+      assert.equal(await page.locator(".push-hint").count(), 0);
+      await context.close();
+    }
+    ok("pas de rappel si cet appareil reçoit déjà les alertes, ni si les notifications ne sont pas autorisées");
+  }
+
   // ===========================================================================
   // 3 — Cloche, page « Alertes », bandeau SOS
   // ===========================================================================
@@ -500,6 +712,10 @@ try {
     const { context, page, errors } = await openConsole(state, { view: "screen" });
     const banner = page.locator(".sos-alarm");
     await banner.waitFor();
+    const shownAt = Date.now();
+    // Geste déjà en cours quand le bandeau apparaît (moins de 2 s d'affichage) : ne vaut pas « vu ».
+    await page.locator("main h1").click();
+    const earlyMs = Date.now() - shownAt;
     assert.match(await banner.innerText(), /SOS de Léa/);
     assert.equal(await banner.getAttribute("aria-label"), "SOS en cours");
     await page.locator('[role="alert"]', { hasText: "SOS de Léa" }).waitFor({ timeout: 3000 });
@@ -507,13 +723,41 @@ try {
     ok("SOS ouvert → bandeau « SOS de Léa » sur une page sans rapport, annoncé une fois aux lecteurs d'écran");
     await page.waitForFunction(() => document.title.includes("SOS de Léa"), null, { timeout: 4000 });
     ok("titre de l'onglet remplacé par « 🆘 SOS de Léa »");
-    await page.waitForTimeout(1500);
-    assert.equal(state.calls.some((c) => c.fn === "sos_mark_seen"), false);
+    await page.waitForTimeout(Math.max(1500, 2500 - (Date.now() - shownAt)));
+    const seenCalls = () => state.calls.filter((c) => c.fn === "sos_mark_seen");
+    assert.equal(seenCalls().length, 0);
     ok("bandeau affiché sans personne devant → le SOS n'est PAS marqué « vu »");
+    assert.ok(earlyMs < 1500, `clic précoce (${earlyMs} ms après l'affichage)`);
+    ok("geste dans les 2 premières secondes d'affichage du bandeau → pas « vu »");
+    // Appui sans relâcher (début d'un défilement au doigt), molette : pas un geste abouti.
+    await page.evaluate(() => {
+      const el = document.querySelector("main h1");
+      const o = { bubbles: true, pointerType: "touch", isPrimary: true, pointerId: 7 };
+      el.dispatchEvent(new PointerEvent("pointerdown", o));
+      el.dispatchEvent(new PointerEvent("pointercancel", o));
+    });
+    await page.mouse.move(600, 500);
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(400);
+    assert.equal(seenCalls().length, 0);
+    ok("appui sans relâcher (défilement) ou molette → pas « vu »");
+    // Page passée en arrière-plan puis revenue : le délai d'affichage repart de zéro.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete document.visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
     await page.locator("main h1").click();
-    for (let i = 0; i < 30 && !state.calls.some((c) => c.fn === "sos_mark_seen"); i++) await page.waitForTimeout(100);
-    assert.ok(state.calls.some((c) => c.fn === "sos_mark_seen" && c.args.p_sos === "sos-live"));
-    ok("premier geste d'un parent pendant que le bandeau est affiché → SOS marqué « vu » (l'enfant le lit)");
+    await page.waitForTimeout(400);
+    assert.equal(seenCalls().length, 0);
+    ok("page revenue au premier plan → délai d'affichage remis à zéro (geste immédiat : pas « vu »)");
+    await page.waitForTimeout(2200);
+    await page.locator("main h1").click();
+    await until(page, () => seenCalls().length > 0, 3000);
+    await page.waitForTimeout(300);
+    assert.deepEqual(seenCalls().map((c) => c.args.p_sos), ["sos-live"]);
+    ok("geste abouti (clic) après 2 s d'affichage, page au premier plan → SOS marqué « vu » une fois (l'enfant le lit)");
     // Son : bloqué tant que la page n'a reçu aucun geste → l'interface le DIT.
     const blocked = await page.getByText("Le navigateur bloque le son", { exact: false }).count();
     const audioState = await page.evaluate(() => { try { return new AudioContext().state; } catch { return "indisponible"; } });
@@ -539,6 +783,41 @@ try {
     await page.waitForFunction(() => !document.title.includes("SOS"), null, { timeout: 4000 });
     await page.locator('[role="alert"]', { hasText: "Le SOS de Léa est terminé." }).waitFor({ timeout: 3000 });
     ok("SOS clos → bandeau retiré, titre de l'onglet restauré, fin annoncée aux lecteurs d'écran");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    // « Aide en route » chez l'enfant : confirmé seulement sur un écran ALLUMÉ, aucun délai
+    // promis ; SOS de plus de 2 h : le téléphone ne le suit plus → appeler.
+    const base = { family_id: FAM, child_id: CHILD, device_id: DEV, message: null, ended_at: null,
+      seen_at: iso(50_000), seen_by: USER.id, children: { display_name: "Léa" } };
+    const state = serverState({ sos: [
+      { ...base, id: "sos-wait", status: "acked", started_at: iso(60_000), acked_by: USER.id, acked_at: iso(30_000), notified_at: iso(55_000), ack_shown_at: null },
+      { ...base, id: "sos-shown", status: "acked", started_at: iso(5 * 60_000), acked_by: "autre-parent", acked_at: iso(4 * 60_000), notified_at: iso(5 * 60_000), ack_shown_at: iso(3 * 60_000) },
+      { ...base, id: "sos-old-acked", status: "acked", started_at: iso(130 * 60_000), acked_by: USER.id, acked_at: iso(100 * 60_000), notified_at: iso(129 * 60_000), ack_shown_at: null },
+      { ...base, id: "sos-old", status: "active", started_at: iso(180 * 60_000), acked_by: null, acked_at: null, notified_at: iso(179 * 60_000), ack_shown_at: null },
+    ] });
+    const { context, page, errors } = await openConsole(state, { view: "security" });
+    await page.locator(".sos-alarm-row").nth(3).waitFor();
+    await page.locator(".sos-banner").nth(3).waitFor();
+    const alarm = await page.locator(".sos-alarm").innerText();
+    const cards = (await page.locator(".sos-banner").allInnerTexts()).join("\n");
+    const count = (text, needle) => (typeof needle === "string" ? text.split(needle) : text.split(new RegExp(needle.source, "g"))).length - 1;
+    assert.match(alarm, /Vous avez répondu « Aide en route »\. Pas encore confirmé sur l’écran allumé de Léa : si vous le pouvez, appelez aussi Léa\./);
+    assert.match(cards, /« Aide en route » n’est pas encore confirmé sur l’écran allumé de Léa\. Si vous le pouvez, appelez aussi Léa\./);
+    assert.equal(count(alarm, "Pas encore confirmé") + count(cards, "pas encore confirmé"), 2);
+    ok("« Aide en route » pas encore confirmé → « si vous le pouvez, appelez aussi Léa »");
+    assert.match(alarm, /Un autre parent a répondu « Aide en route »\. Il est apparu sur l’écran allumé de Léa à \d{2}:\d{2}\./);
+    assert.match(cards, /« Aide en route » est apparu sur l’écran allumé du téléphone de Léa à \d{2}:\d{2}\./);
+    ok("« Aide en route » confirmé par l'app → « apparu sur l'écran allumé à HH:MM »");
+    // « 2 h » : espace insécable entre le nombre et l'unité (\s la reconnaît).
+    assert.equal(count(alarm, /Ce SOS date de plus de 2\sh : le téléphone ne le suit plus, appelez Léa\./), 2);
+    assert.equal(count(cards, /Ce SOS date de plus de 2\sh : le téléphone de Léa ne le suit plus\. Appelez Léa\./), 2);
+    ok("SOS de plus de 2 h (répondu ou non) → « le téléphone ne le suit plus, appelez Léa »");
+    const ackTitle = await page.locator(".sos-banner").getByRole("button", { name: "Aide en route" }).getAttribute("title");
+    const all = `${alarm}\n${cards}\n${ackTitle}\n${await page.locator("body").innerText()}`;
+    assert.doesNotMatch(all, /seconde|en général|dès qu’il se connecte/);
+    ok("aucun délai promis à l'affichage de « Aide en route » (ni dans la page, ni dans l'infobulle du bouton)");
     assert.deepEqual(errors, []);
     await context.close();
   }

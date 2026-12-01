@@ -4,6 +4,7 @@ import {
   ackSos, resolveSos, acknowledgeAlert, GEOFENCE_TYPE_LABEL, geofenceColor,
 } from "../../lib/location";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
+import { SOS_FOLLOW_MAX_MS, sosNoLongerFollowed } from "../../lib/sosWatch";
 import type { CSSProperties } from "react";
 import { BatteryLow, Check, House, LifeBuoy, MapPin, Plus, School, Siren, Trash2 } from "lucide-react";
 import { EmptyState, ViewSkeleton } from "../Ui";
@@ -124,14 +125,15 @@ function SosBanner({ sos, loc, run, childName }: {
           <button className="ghost" onClick={() => run(() => resolveSos(sos.id))}>{t("views.security.banner.resolveButton")}</button>
         </div>
       </div>
-      {/* LOT 14 — état RÉEL : notification partie ? « Aide en route » affichée chez l'enfant ? */}
+      {/* LOT 14 — état RÉEL : notification partie ? « Aide en route » apparu sur l'écran
+          allumé de l'enfant ? Sinon, conseil d'appeler (SOS de plus de 2 h : plus suivi). */}
       <p className="muted small" style={{ margin: "10px 0 0" }}>
         {sos.notified_at ? t("views.security.banner.notifiedAt", { time: fmt.time(sos.notified_at) }) : t("views.security.banner.notNotified")}
-        {sos.status === "acked" && (
-          <> {sos.ack_shown_at
-            ? t("views.security.banner.ackShown", { name: childName, time: fmt.time(sos.ack_shown_at) })
-            : t("views.security.banner.ackPending", { name: childName })}</>
-        )}
+        {sos.status === "acked" && sos.ack_shown_at
+          ? <> {t("views.security.banner.ackShown", { name: childName, time: fmt.time(sos.ack_shown_at) })}</>
+          : sosNoLongerFollowed(sos.started_at)
+            ? <> {t("views.security.banner.notFollowed", { name: childName, duration: fmt.duration(SOS_FOLLOW_MAX_MS) })}</>
+            : sos.status === "acked" && <> {t("views.security.banner.ackPending", { name: childName })}</>}
       </p>
       {head ? (
         <div style={{ marginTop: 12 }}>
