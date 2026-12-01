@@ -129,6 +129,15 @@ android {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // LOT 13c — Variante RÉSERVÉE AU TÉLÉPHONE VIRTUEL (émulateur de la CI), jamais
+        // livrée : identique à « debug », plus le manifeste src/e2e/ qui autorise le
+        // HTTP en clair vers 10.0.2.2 (Supabase LOCAL de test sur la machine hôte).
+        // Les APK debug et release n'ont pas cette permission : contrôle automatique
+        // e2e/telephone-virtuel/garde-fous-apk.mjs. Voir docs/16-TELEPHONE-VIRTUEL.md.
+        create("e2e") {
+            initWith(getByName("debug"))
+            matchingFallbacks += "debug"
+        }
     }
 
     // --- LOT 3 — Variantes de localisation en arrière-plan --------------------

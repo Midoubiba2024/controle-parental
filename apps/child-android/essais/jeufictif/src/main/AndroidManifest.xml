@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Appli auxiliaire des essais (LOT 13c) — jamais livrée. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:appCategory="game"
+        android:icon="@android:drawable/star_big_on"
+        android:label="Jeu fictif"
+        android:theme="@android:style/Theme.Material.Light"
+        tools:ignore="HardcodedText,MissingApplicationIcon">
+        <activity
+            android:name=".JeuFictifActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
