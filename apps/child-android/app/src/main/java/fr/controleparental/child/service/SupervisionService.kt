@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.location.LocationClient
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
@@ -440,7 +441,7 @@ class SupervisionService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "supervision"
-        private const val NOTIF_ID = 1001
+        private const val NOTIF_ID = NotificationIds.SUPERVISION
         private const val EVAL_MS = 1_000L        // écran de pause : évaluation locale ~1 s
         private const val SLOW_EVERY = 3L         // travaux lents (notification, réseau) ~3 s
         private const val COMMANDS_MS = 15_000L   // commandes, messages, demandes

@@ -3,12 +3,12 @@
 -- tardif, errcodes 55000 / 42501), branche « contexte serveur » du garde-fou,
 -- état de la supervision dans device_status, garde-fou SOS côté parent, état
 -- faisant autorité public.device_supervision_state (revue S2).
--- Exécuté par run.sh APRÈS 01 à 05 (outils t.* de 01 déjà créés). Crée ses
+-- Exécuté par run.sh APRÈS 01 à 07 (outils t.* de 01 déjà créés). Crée ses
 -- propres acteurs : ne dépend d'aucune donnée des tests précédents.
 --
 -- Identifiants (convention du banc, cf. en-tête de run.sh) : UUID
--- 13d00000-0000-0000-0000-00000000006N (6 = ce fichier), familles
--- « DURAND 13d-06 » (enfant Léa) et « LEROY 13d-06 », e-mails *-13d06@exemple.fr
+-- 13d00000-0000-0000-0000-00000000008N (8 = ce fichier), familles
+-- « DURAND 13d-08 » (enfant Léa) et « LEROY 13d-08 », e-mails *-13d08@exemple.fr
 -- (fictifs). Tout ce que ce fichier crée est supprimé à la fin, et vérifié.
 -- =============================================================================
 \set ON_ERROR_STOP 1
@@ -23,21 +23,21 @@ returns void language sql as $$
 $$;
 grant execute on function t.noact() to public;
 
-\set PD  '13d00000-0000-0000-0000-000000000061'
-\set PX  '13d00000-0000-0000-0000-000000000062'
-\set DA  '13d00000-0000-0000-0000-000000000063'
-\set DB  '13d00000-0000-0000-0000-000000000064'
-\set DX  '13d00000-0000-0000-0000-000000000065'
+\set PD  '13d00000-0000-0000-0000-000000000081'
+\set PX  '13d00000-0000-0000-0000-000000000082'
+\set DA  '13d00000-0000-0000-0000-000000000083'
+\set DB  '13d00000-0000-0000-0000-000000000084'
+\set DX  '13d00000-0000-0000-0000-000000000085'
 
 select t.noact();
 insert into auth.users (id, email, is_anonymous) values
-  (:'PD', 'parent-13d06@exemple.fr', false),
-  (:'PX', 'autre-parent-13d06@exemple.fr', false);
+  (:'PD', 'parent-13d08@exemple.fr', false),
+  (:'PX', 'autre-parent-13d08@exemple.fr', false);
 insert into auth.users (id, is_anonymous) values (:'DA', true), (:'DB', true), (:'DX', true);
 
 -- Famille DURAND : Léa, deux téléphones (A et B). Autre famille : un téléphone X.
 select t.act(:'PD', false); set role authenticated;
-select (public.create_family('DURAND 13d-06'))->>'id' as fd \gset
+select (public.create_family('DURAND 13d-08'))->>'id' as fd \gset
 insert into public.children (family_id, display_name) values (:'fd', 'Léa') returning id as lea \gset
 select (public.pairing_start(:'fd', :'lea', 'standard'))->>'code' as code_a \gset
 reset role;
@@ -52,7 +52,7 @@ select public.pairing_complete(:'code_b', '{"platform":"android","model":"Télé
 reset role;
 
 select t.act(:'PX', false); set role authenticated;
-select (public.create_family('LEROY 13d-06'))->>'id' as fx \gset
+select (public.create_family('LEROY 13d-08'))->>'id' as fx \gset
 insert into public.children (family_id, display_name) values (:'fx', 'Enfant voisin') returning id as cx \gset
 select (public.pairing_start(:'fx', :'cx', 'standard'))->>'code' as code_x \gset
 reset role;
@@ -390,8 +390,8 @@ select t.noact();
 -- l'appareil. Une lecture vide de devices (RLS durcie, appartenance supprimée,
 -- base restaurée) ne doit JAMAIS produire « removed ».
 -- =============================================================================
-\set DC  '13d00000-0000-0000-0000-000000000066'
-\set DZ  '13d00000-0000-0000-0000-000000000067'
+\set DC  '13d00000-0000-0000-0000-000000000086'
+\set DZ  '13d00000-0000-0000-0000-000000000087'
 insert into auth.users (id, is_anonymous) values (:'DC', true), (:'DZ', true);
 select t.act(:'PD', false); set role authenticated;
 select (public.pairing_start(:'fd', :'lea', 'reinforced'))->>'code' as code_c \gset
@@ -529,7 +529,7 @@ select t.noact();
 -- elle est donc nettoyée et vérifiée ici) ; puis comptes auth
 -- (→ app.pairing_attempts en cascade).
 -- =============================================================================
--- Outil de nettoyage (identique à celui de 04 / 05 : chaque fichier est autonome).
+-- Outil de nettoyage (identique à celui de 04 à 07 : chaque fichier est autonome).
 create or replace function t.leftovers(p_tables text[], p_ids uuid[])
 returns table (tbl text, col text, n bigint) language plpgsql as $$
 declare r record; v_tbl text;

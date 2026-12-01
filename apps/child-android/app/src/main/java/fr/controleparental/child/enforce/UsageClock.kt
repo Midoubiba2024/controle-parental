@@ -6,16 +6,9 @@ package fr.controleparental.child.enforce
  */
 object UsageClock {
 
-    /**
-     * Plancher du temps compté : l'appairage, sauf si l'horloge indique une date
-     * ANTÉRIEURE à l'appairage (heure reculée). Sans cette exception le plancher
-     * serait dans le futur et l'usage du jour resterait toujours nul.
-     * Même sens que CollectionWindows.quotaFloor (LOT 13d).
-     */
-    fun floor(now: Long, enrolledAt: Long): Long = if (now < enrolledAt) 0L else enrolledAt
-
-    /** Début du temps compté aujourd'hui : minuit, ou l'appairage s'il est plus récent. */
-    fun countFrom(dayStart: Long, now: Long, enrolledAt: Long): Long = maxOf(dayStart, floor(now, enrolledAt))
+    // Plancher du temps compté (appairage, ou minuit si l'horloge est en retard sur
+    // l'appairage) : UN SEUL calcul, CollectionWindows.quotaFloor / quotaCountFrom
+    // (LOT 13d, T8), appelé directement par EnforcementManager.pump() et rebuild().
 
     /** Ce que le suivi doit faire à ce passage. */
     enum class Refresh { INCREMENTAL, ROLLOVER, REBUILD }

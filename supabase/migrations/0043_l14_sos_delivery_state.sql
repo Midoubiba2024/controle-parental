@@ -27,37 +27,60 @@
 -- Les écritures du serveur passent : fonctions SECURITY DEFINER, tâches
 -- planifiées, et actions référentielles (compte qui a acquitté supprimé :
 -- acked_by → NULL), qui s'exécutent sous le propriétaire de la table.
--- Pour les clients, TOUTES les règles du LOT 13d (0036), mêmes messages et mêmes
--- codes d'erreur — cette migration passe APRÈS 0036 et la remplace :
+-- Pour les clients, les règles du LOT 13d (0036) À L'IDENTIQUE, mêmes messages et
+-- mêmes codes d'erreur — cette migration passe APRÈS 0036 et la remplace :
 --   * tous : identité de l'épisode immuable (famille, enfant, appareil, début,
 --     création) ; un épisode « resolved » garde son statut et sa date de fin ;
 --   * parent : acquitter et clore restent permis ; « acked » ne redevient pas « active » ;
 --   * enfant : clôture seulement (pas d'auto-acquittement, pas de retour à « active »).
--- La branche « compte qui a acquitté supprimé » de 0036 lisait auth.users : en
--- INVOKER, un client ne le peut pas (et n'en a pas besoin : l'action
--- référentielle est une écriture du serveur, acceptée plus haut).
--- Identité comparée avec « is distinct from » : un client ne peut pas non plus
--- vider l'appareil d'un SOS (« <> » laissait passer un NULL).
+-- Le corps est celui de 0036, ligne à ligne ; seuls changent SECURITY INVOKER
+-- (indispensable : en DEFINER, current_user serait toujours le propriétaire) et
+-- le contournement « écriture du serveur » en tête ; la lecture de auth.users de la
+-- branche « compte qui a acquitté supprimé » passe par app.auth_user_exists (un
+-- client ne peut pas lire auth.users en INVOKER) — même règle, même résultat.
+-- Existence d'un compte (lecture de auth.users en SECURITY DEFINER) : la garde
+-- ci-dessous est SECURITY INVOKER et un client ne peut pas lire auth.users ; ce seul
+-- assistant lui garde la règle « compte qui a acquitté supprimé » de 0036 à l'identique.
+-- Ne révèle qu'un booléen pour un identifiant déjà connu de l'appelant.
+create or replace function app.auth_user_exists(p_user uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from auth.users u where u.id = p_user);
+$$;
+revoke execute on function app.auth_user_exists(uuid) from public, anon;
+grant execute on function app.auth_user_exists(uuid) to authenticated;
+
 create or replace function app.sos_guard_child_update()
 returns trigger
 language plpgsql security invoker set search_path = ''
 as $$
 begin
+  -- LOT 14 — seul ajout à la version 0036 : les écritures du SERVEUR (fonctions
+  -- SECURITY DEFINER comme push_collect ou sos_delivery_state, tâches planifiées,
+  -- actions référentielles) ne sont pas des écritures de client.
   if current_user not in ('authenticated', 'anon') then
-    return new;                       -- serveur : SECURITY DEFINER, tâches planifiées, actions référentielles
+    return new;
   end if;
 
-  -- Pour tous les clients : l'identité de l'épisode ne change jamais.
-  if new.family_id is distinct from old.family_id
-     or new.child_id is distinct from old.child_id
-     or new.device_id is distinct from old.device_id
-     or new.started_at is distinct from old.started_at
-     or new.created_at is distinct from old.created_at then
+  -- Suppression du compte qui a acquitté (ON DELETE SET NULL) : seule acked_by → NULL.
+  if old.acked_by is not null and new.acked_by is null
+     and not app.auth_user_exists(old.acked_by)
+     and (to_jsonb(new) - 'acked_by') = (to_jsonb(old) - 'acked_by') then
+    return new;
+  end if;
+
+  -- Pour tous : l'identité de l'épisode ne change jamais.
+  if new.family_id <> old.family_id
+     or new.child_id <> old.child_id
+     or new.device_id <> old.device_id
+     or new.started_at <> old.started_at
+     or new.created_at <> old.created_at then
     raise exception 'sos : l''épisode (enfant, appareil, début) n''est pas modifiable'
       using errcode = '42501';
   end if;
 
-  -- Pour tous les clients : un épisode clos reste clos.
+  -- Pour tous : un épisode clos reste clos.
   if old.status::text = 'resolved'
      and (new.status::text <> 'resolved' or new.ended_at is distinct from old.ended_at) then
     raise exception 'sos : un épisode clos ne peut pas être rouvert' using errcode = '42501';

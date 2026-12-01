@@ -325,12 +325,6 @@ class SupervisionStore(context: Context) {
     fun collectionFloor(): Long = VisibilityGaps.collectionFloor(enrolledAt, visibilityState())
 
     /**
-     * Borne basse de l'usage compté pour les QUOTAS (sur l'appareil seulement) :
-     * l'appairage, sauf si l'horloge est en retard sur lui (CollectionWindows.quotaFloor).
-     */
-    fun quotaFloor(now: Long = System.currentTimeMillis()): Long = CollectionWindows.quotaFloor(enrolledAt, now)
-
-    /**
      * LOT 13d — pourquoi le service de supervision ne tourne pas (FgsPolicy.State.wire),
      * null = il tourne (ou n'a jamais été arrêté). Écrit par le service et sa
      * surveillance ; lu pour la notification « supervision arrêtée » et le

@@ -85,13 +85,13 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     if (!ar.error) setAppRules(ar.data as AppRule[]);
     if (!cs.error) setChildSchedules(cs.data as ChildSchedule[]);
     if (!gr.error) setGrantsToday(gr.data as TimeGrant[]);
-    if (!val.error) {
-      setValidatedApps(new Set((val.data as { payload: AccessRequest["payload"] }[])
-        .map((v) => v.payload?.package_name).filter((x): x is string => typeof x === "string")));
-    }
     if (!cmd.error && seq === commandsSeq.current && childRef.current === childId) {
       setCommands(cmd.data as Command[]);
       setCommandsFetchedAt(startedAt);
+    }
+    if (!val.error && childRef.current === childId) {
+      setValidatedApps(new Set((val.data as { payload: AccessRequest["payload"] }[])
+        .map((v) => v.payload?.package_name).filter((x): x is string => typeof x === "string")));
     }
 
     const scheduleList = (sch.error ? [] : (sch.data as Schedule[]));

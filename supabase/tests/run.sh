@@ -8,11 +8,11 @@
 #   4. tests SQL (01_pairing_complete_test.sql), course concurrente (deux
 #      connexions psql en parallèle), tests RGPD (03_rgpd_test.sql : effacement,
 #      purge, fins d'appareil), LOT 13b : filter_status (04) et garde des
-#      demandes d'accès (05), LOT 13a : demandes de l'enfant et bonus (06),
-#      garde des demandes en attente (07), LOT 13d (06_commands_test.sql :
-#      commandes, compte rendu tardif, état de supervision, SOS,
-#      device_supervision_state) — ses trois migrations (003[456]_l13d_*.sql) sont
-#      ensuite rejouées chacune deux fois de suite (idempotence) —, puis LOT 14
+#      demandes d'accès (05), LOT 13a : demandes de l'enfant et bonus (06), garde
+#      des demandes en attente (07), puis LOT 13d (08_commands_test.sql : commandes,
+#      compte rendu tardif, état de supervision, SOS, device_supervision_state) ;
+#      les trois migrations du LOT 13d (003[456]_l13d_*.sql) sont ensuite
+#      rejouées chacune deux fois de suite (idempotence) ; puis LOT 14
 #      (rejeu de 0040–0044 APRÈS celui de 0036 : la garde des SOS unifiée de 0043
 #      doit être la dernière installée ; 04_alerts_test.sql) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
@@ -164,7 +164,7 @@ echo "   course, connexion 2 : $(grep -v '^$' "$PGDIR/race2.out" | tr '\n' ' ')"
   cat "$OUT"; echo "!! ÉCHEC des tests de la garde des demandes (LOT 13a, K16)"; exit 1; }
 
 # --- 4c sexies) LOT 13d : commandes (date limite, résultat), état supervision, SOS --
-"${PSQL[@]}" -d postgres -f "$HERE/06_commands_test.sql" >>"$OUT" 2>&1 || {
+"${PSQL[@]}" -d postgres -f "$HERE/08_commands_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests LOT 13d (commandes)"; exit 1; }
 # Idempotence des trois migrations du LOT 13d : rejouées APRÈS les tests, chacune
 # DEUX FOIS DE SUITE (une 2e passe sur un état déjà « rejoué » doit aussi tenir).

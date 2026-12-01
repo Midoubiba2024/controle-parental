@@ -14,6 +14,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
 import fr.controleparental.child.data.SupervisionSignal
@@ -265,7 +266,7 @@ object SupervisionWatchdog {
     private const val SOON = "supervision_watchdog_soon"
     private const val CHANNEL_ID = "supervision_stopped"
     /** 1002 est la notification du filtrage web (LocalDnsVpnService, LOT 4) : ID distinct. */
-    private const val NOTIF_ID = 1003
+    private const val NOTIF_ID = NotificationIds.SUPERVISION_STOPPED
     private const val START_WAIT_STEPS = 12
     private const val START_WAIT_STEP_MS = 250L
 }

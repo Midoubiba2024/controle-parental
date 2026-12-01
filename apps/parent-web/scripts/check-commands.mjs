@@ -208,3 +208,16 @@ assert.equal(sosPositionState(sos, [fix("10:03:00")], endAt + 60_000).state, "si
 assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).state, "unknown");
 
 console.log("check-commands : OK");
+
+// --- Changement d'enfant : aucune donnée de l'enfant précédent (revue 13a × 13d) ---
+// Les vues par enfant gardent leur état tant qu'elles restent montées : la limite
+// d'erreur qui les entoure doit avoir une clé qui contient l'enfant affiché.
+{
+  const dash = readFileSync(new URL("../src/components/Dashboard.tsx", import.meta.url), "utf8");
+  const key = dash.match(/<ViewErrorBoundary\s+key=\{(.+?)\}\s+onRetry=/)?.[1];
+  assert.ok(key, "ViewErrorBoundary avec une clé introuvable dans Dashboard.tsx");
+  assert.ok(key.includes("view") && key.includes("childId"),
+    `la clé de la vue doit contenir la vue ET l'enfant (trouvé : ${key})`);
+}
+console.log("check-commands : changement d'enfant → vue remontée (clé vue + enfant)");
+

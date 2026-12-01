@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
 import fr.controleparental.child.data.SupervisionSignal
@@ -109,7 +110,7 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     private companion object {
         const val CHANNEL_ID = "protection_changes"
-        const val NOTIF_ID = 2011
+        const val NOTIF_ID = NotificationIds.DEVICE_ADMIN_REMOVED
         const val SIGNAL_TIMEOUT_MS = 8_000L
     }
 }

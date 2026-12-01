@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.MainActivity
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import java.util.concurrent.ConcurrentHashMap
 
@@ -23,8 +24,8 @@ object SosNotifier {
     private const val CHANNEL_ID = "sos_follow"
     // Une notification PAR SOS : étiquette (tag) = id du SOS, même numéro. « Aide en
     // route » remplace « vu » pour le même SOS ; deux SOS ne s'écrasent pas.
-    // Unicité vérifiée par NotificationIdsTest.
-    const val NOTIF_ID = 2021
+    // Numéro déclaré dans le registre NotificationIds (unicité : NotificationIdsTest).
+    private const val NOTIF_ID = NotificationIds.SOS_FOLLOW
 
     /**
      * Étape la plus avancée déjà MONTRÉE à l'enfant, par SOS, pour ce processus :

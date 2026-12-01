@@ -1228,8 +1228,8 @@ select t.errstate(format($q$update public.sos_events set started_at = now() - in
                   'F8 un parent ne peut pas modifier le début d''un SOS');
 select t.errstate(format($q$update public.sos_events set created_at = now() - interval '1 day' where id = %L$q$, :'sos_g1'), '42501',
                   'F8 … ni sa date de création');
-select t.errstate(format($q$update public.sos_events set device_id = null where id = %L$q$, :'sos_g1'), '42501',
-                  'F8 … ni le détacher de son appareil');
+select t.errstate(format($q$update public.sos_events set device_id = gen_random_uuid() where id = %L$q$, :'sos_g1'), '42501',
+                  'F8 … ni le rattacher à un autre appareil');
 update public.sos_events set status = 'acked', acked_by = :'PA', acked_at = now() where id = :'sos_g1';
 select t.errstate(format($q$update public.sos_events set status = 'active' where id = %L$q$, :'sos_g1'), '42501',
                   'F8 un SOS acquitté ne redevient pas « actif »');

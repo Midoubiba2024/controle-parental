@@ -144,8 +144,11 @@ transférer à un autre compte. Le navigateur se désabonne, se réabonne pour o
 `push_unsubscribe(p_endpoint => …)` (vrai seulement pour un abonnement du compte
 courant), sinon la rétention l'efface après 30 jours.
 
-**Garde des SOS** (`app.sos_guard_child_update`, version unique qui reprend toutes les
-règles du LOT 13d, `0036`, mêmes messages et codes d'erreur) : pour tout client, parent
+**Garde des SOS** (`app.sos_guard_child_update`) : le corps de `0036` (LOT 13d) **ligne à
+ligne**, avec deux seuls changements — SECURITY INVOKER et, en tête, le contournement des
+écritures du serveur (`current_user` autre que `authenticated` / `anon`) ; la lecture de
+`auth.users` de la règle « compte qui a acquitté supprimé » passe par
+`app.auth_user_exists` (un client ne peut pas lire `auth.users`). Pour tout client, parent
 compris, l'identité d'un épisode (famille, enfant, appareil, début, création) ne change
 pas, un épisode clos reste clos, un épisode acquitté ne redevient pas « actif » ;
 l'enfant ne peut que clore. Les écritures du **serveur** (fonctions du lot, tâches
