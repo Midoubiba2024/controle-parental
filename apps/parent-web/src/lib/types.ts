@@ -298,6 +298,11 @@ export interface SosEvent {
   acked_by: string | null;
   acked_at: string | null;
   ended_at: string | null;
+  // LOT 14 — état réel de la prise en charge (posé par le serveur / les RPC).
+  notified_at?: string | null;
+  seen_at?: string | null;
+  seen_by?: string | null;
+  ack_shown_at?: string | null;
 }
 
 export interface SafetyAlert {

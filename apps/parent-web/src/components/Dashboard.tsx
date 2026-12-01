@@ -2,7 +2,7 @@ import { createElement, lazy, Suspense, useCallback, useEffect, useRef, useState
 import type { Session } from "@supabase/supabase-js";
 import type { LucideIcon } from "lucide-react";
 import {
-  Blocks, CalendarClock, Clock3, Funnel, House, Inbox, Gauge, Lock, LogOut, MapPin,
+  Bell, Blocks, CalendarClock, Clock3, Funnel, House, Inbox, Gauge, Lock, LogOut, MapPin,
   Menu, MessageCircle, Monitor, Moon, Phone, Settings, ShieldAlert, Sun, TriangleAlert, UserRoundCheck, Users, X,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -11,6 +11,9 @@ import { flushAppearance } from "../lib/appearanceSync";
 import { useObservation } from "../lib/observation";
 import { fmtAgo } from "../lib/format";
 import { ageProfileLabel } from "../lib/labels";
+import { alertView, isAlertType, useAlerts } from "../lib/alerts";
+import { registerServiceWorker, syncSubscription, unsubscribeThisDevice } from "../lib/push";
+import { SosAlarm } from "./SosAlarm";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
 import { clearChunkReloadFlag } from "../lib/chunkReload";
@@ -60,16 +63,18 @@ const FilteringView = named(() => import("./views/FilteringView"), "FilteringVie
 const SafetyView = named(() => import("./views/SafetyView"), "SafetyView");
 const PrivacyView = named(() => import("./views/PrivacyView"), "PrivacyView");
 const SettingsView = named(() => import("./views/SettingsView"), "SettingsView");
+const AlertsView = named(() => import("./views/AlertsView"), "AlertsView");
 
 export type View =
   | "overview" | "screen" | "apps" | "calls" | "rules" | "filter"
-  | "location" | "security" | "wellbeing" | "requests" | "messages" | "family" | "privacy" | "settings";
+  | "location" | "security" | "wellbeing" | "alerts" | "requests" | "messages" | "family" | "privacy" | "settings";
 
 // Navigation en 4 sections titrées. Libellés : nav.<vue> ; sections :
 // dashboard.navSections.<section> ; titres de page : dashboard.viewTitle.<vue>.
 const NAV: { section: "follow" | "protect" | "exchange" | "account"; items: { key: View; icon: LucideIcon }[] }[] = [
   { section: "follow", items: [
     { key: "overview", icon: Gauge },
+    { key: "alerts", icon: Bell },
     { key: "screen", icon: Clock3 },
     { key: "apps", icon: Blocks },
     { key: "calls", icon: Phone },
@@ -149,6 +154,34 @@ export function Dashboard({ session }: { session: Session }) {
     setChildId((cur) => (cur && list.some((c) => c.id === cur)) ? cur : list[0]?.id ?? null);
     setError(null);
   }, [familyId]);
+
+  // --- LOT 14 : alertes de la famille (cloche + page), service worker ---------
+  const alerts = useAlerts(familyId);
+  const openTarget = useCallback((v: View, targetFamily: string | null, targetChild: string | null) => {
+    if (targetFamily) setFamilyId(targetFamily);
+    if (targetChild) setChildId(targetChild);
+    setView(v);
+  }, []);
+  useEffect(() => {
+    void registerServiceWorker().then(() => syncSubscription());
+    // Clic sur une notification : la console ouverte va à la page concernée.
+    const open = (type: unknown, family: unknown, child: unknown) => {
+      openTarget(isAlertType(type) ? alertView(type) : "alerts",
+        typeof family === "string" ? family : null, typeof child === "string" ? child : null);
+    };
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: string; alertType?: unknown; familyId?: unknown; childId?: unknown } | null;
+      if (d?.type === "cp-open-alert") open(d.alertType, d.familyId, d.childId);
+    };
+    navigator.serviceWorker?.addEventListener("message", onMessage);
+    // Console ouverte PAR la notification : cible passée dans l'adresse, puis retirée.
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("alert")) {
+      open(params.get("alert"), params.get("family"), params.get("child"));
+      window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    }
+    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+  }, [openTarget]);
 
   useEffect(() => { void loadFamilies(); }, [loadFamilies]);
   useEffect(() => { void loadChildren(); }, [loadChildren]);
@@ -263,7 +296,7 @@ export function Dashboard({ session }: { session: Session }) {
   const currentChild = children.find((c) => c.id === childId) ?? null;
   const currentFamily = families.find((f) => f.id === familyId) ?? null;
   // Vues sans enfant sélectionné : Famille, Demandes (toute la famille), Réglages.
-  const familyWide = view === "family" || view === "requests" || view === "settings";
+  const familyWide = view === "family" || view === "requests" || view === "settings" || view === "alerts";
   const showChildPicker = children.length > 0 && !familyWide;
 
   // Pastille d'appareil : uniquement si un relevé RÉEL existe pour un appareil
@@ -316,13 +349,19 @@ export function Dashboard({ session }: { session: Session }) {
                       <Icon {...ic} className="nav-ic" />
                       <span className="nav-label">{t(`nav.${key}`)}</span>
                       {key === "wellbeing" && youngChild && <span className="nav-tag">{t("dashboard.teenOnly")}</span>}
+                      {key === "alerts" && alerts.unread > 0 && (
+                        <span className="nav-count">
+                          <span aria-hidden="true">{fmt.number(alerts.unread)}</span>
+                          <span className="visually-hidden">{t("dashboard.bell.unread", { count: alerts.unread })}</span>
+                        </span>
+                      )}
                       {key === "requests" && pendingCount > 0 && (
                         <span className="nav-count">
                           <span aria-hidden="true">{fmt.number(pendingCount)}</span>
                           <span className="visually-hidden">{t("dashboard.pendingRequests", { count: pendingCount })}</span>
                         </span>
                       )}
-                      {view === key && key !== "requests" && !(key === "wellbeing" && youngChild) && <span className="nav-dot" aria-hidden="true" />}
+                      {view === key && key !== "requests" && key !== "alerts" && !(key === "wellbeing" && youngChild) && <span className="nav-dot" aria-hidden="true" />}
                     </button>
                   </li>
                 ))}
@@ -359,8 +398,20 @@ export function Dashboard({ session }: { session: Session }) {
               <button type="button" className="icon-btn" title={themeTitle} aria-label={themeTitle} onClick={cycleTheme}>
                 <ThemeIcon {...ic} />
               </button>
+              <button type="button" className="icon-btn bell-btn" onClick={() => go("alerts")}
+                aria-current={view === "alerts" ? "page" : undefined}
+                title={t("dashboard.bell.label")}
+                aria-label={alerts.unread > 0 ? t("dashboard.bell.unread", { count: alerts.unread }) : t("dashboard.bell.label")}>
+                <Bell {...ic} />
+                {alerts.unread > 0 && <span className="menu-count" aria-hidden="true">{fmt.number(alerts.unread)}</span>}
+              </button>
               <button type="button" className="ghost"
-                onClick={async () => { await flushAppearance(); await supabase.auth.signOut(); }}
+                onClick={async () => {
+                  await flushAppearance();
+                  // Déconnexion volontaire : cet appareil ne doit plus recevoir les alertes.
+                  await unsubscribeThisDevice().catch(() => undefined);
+                  await supabase.auth.signOut();
+                }}
                 aria-label={t("dashboard.signOut")}>
                 <LogOut {...ic} size={18} className="flip-rtl" />
                 <span className="signout-label">{t("dashboard.signOut")}</span>
@@ -412,6 +463,8 @@ export function Dashboard({ session }: { session: Session }) {
           </div>
         </header>
 
+        <SosAlarm names={new Map(children.map((c) => [c.id, c.display_name]))}
+          onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
         {error && <p className="msg error">{error}</p>}
         {obs.error && <p className="msg error">{obs.error}</p>}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices} />
@@ -421,7 +474,10 @@ export function Dashboard({ session }: { session: Session }) {
           {view === "family" ? (
             <FamilyView familyId={familyId!} onChildrenChanged={loadChildren} />
           ) : view === "settings" ? (
-            <SettingsView />
+            <SettingsView userId={session.user.id} />
+          ) : view === "alerts" ? (
+            <AlertsView data={alerts} children={children}
+              onNavigate={(v, c) => openTarget(v, null, c)} />
           ) : view === "requests" ? (
             <RequestsView familyId={familyId!} children={children} onChanged={onRequestsChanged} />
           ) : !childId || !currentChild ? (

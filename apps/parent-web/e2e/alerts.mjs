@@ -1,0 +1,497 @@
+#!/usr/bin/env node
+/* =============================================================================
+   LOT 14 — Essai FONCTIONNEL des alertes de la console, avec un service worker
+   RÉEL (le sw.js du build) dans Chromium :       npm run e2e:alerts
+
+   1. Service worker réel : enregistrement, puis un push RÉEL lui est remis par
+      le protocole DevTools (ServiceWorker.deliverPushMessage) → il affiche une
+      vraie notification (« SOS de Léa », notification d'essai) ; son texte ne
+      contient ni position ni détail ; le clic ramène la console sur la bonne page.
+   2. Réglages : abonnement de cet appareil, notification d'essai, liste et
+      retrait ; serveur non configuré → bouton absent, message honnête ; iPhone
+      hors écran d'accueil → explication d'installation ; préférences par type.
+   3. Cloche, page « Alertes » (lu / non lu, filtres), bandeau SOS persistant sur
+      toutes les pages, titre de l'onglet, marquage « vu ».
+
+   LIMITE (expliquée dans docs/17) : Chromium sans interface refuse
+   pushManager.subscribe (« Registration failed - permission denied » : aucun
+   service de push n'y est branché). L'abonnement du NAVIGATEUR est donc simulé
+   (objet PushSubscription factice) ; tout le reste est réel. Le trajet complet
+   navigateur ↔ service de push se vérifie à la main (docs/17, recette).
+
+   Réseau : Supabase est servi par des fixtures (e2e/fixtures.mjs) ; rien ne sort.
+   ============================================================================= */
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+import { build, preview } from "vite";
+import { chromium } from "playwright-core";
+import { TABLES, RPC, USER } from "./fixtures.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const SUPABASE_URL = "https://demo-cocon.supabase.co";
+const STORAGE_KEY = "sb-demo-cocon-auth-token";
+const VAPID = "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U";
+const FAM = TABLES.families[0].id;
+const CHILD = TABLES.children[0].id;
+const DEV = TABLES.devices[0].id;
+const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
+
+const outDir = mkdtempSync(join(tmpdir(), "cocon-alerts-"));
+process.env.VITE_SUPABASE_URL = SUPABASE_URL;
+process.env.VITE_SUPABASE_ANON_KEY = "cle-publique-factice";
+console.log("→ build (dossier temporaire)…");
+await build({ root, logLevel: "warn", build: { outDir, emptyOutDir: true } });
+const server = await preview({ root, logLevel: "warn", build: { outDir }, preview: { port: 4183, strictPort: false, open: false } });
+const base = server.resolvedUrls.local[0];
+const executablePath = process.env.PW_CHROMIUM || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const browser = await chromium.launch({ executablePath, args: ["--lang=fr-FR"] });
+
+let passed = 0;
+const ok = (msg) => { passed++; console.log(`  ✓ ${msg}`); };
+
+function session() {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const jwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", exp, email: USER.email })}.signature`;
+  return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user: USER };
+}
+
+/** État simulé du serveur pour un scénario (RPC et tables du LOT 14). */
+function serverState(over = {}) {
+  return {
+    capabilities: { push_ready: true, vapid_public_key: VAPID, email_available: false },
+    subscriptions: [],          // lignes renvoyées par push_subscriptions_list
+    alerts: [],
+    reads: new Set(),
+    sos: [],
+    prefs: [],
+    calls: [],                  // journal des RPC / écritures reçues
+    ...over,
+  };
+}
+
+async function sha256Hex(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Buffer.from(d).toString("hex");
+}
+
+async function mockNetwork(context, state) {
+  await context.route("**/*", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin === new URL(base).origin) return route.continue();
+    if (url.origin !== SUPABASE_URL) return route.abort();
+    const json = (body, status = 200) => route.fulfill({
+      status, contentType: "application/json", body: JSON.stringify(body),
+      headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" },
+    });
+    if (req.method() === "OPTIONS") return json({}, 200);
+    const path = url.pathname;
+    const body = () => { try { return JSON.parse(req.postData() || "{}"); } catch { return {}; } };
+    if (path.startsWith("/auth/v1/user")) return json({ ...USER, user_metadata: {} });
+    if (path.startsWith("/auth/v1/token")) return json(session());
+    if (path.startsWith("/auth/v1/logout")) return json({}, 204);
+    if (path.startsWith("/rest/v1/rpc/")) {
+      const fn = path.split("/").pop();
+      const args = body();
+      state.calls.push({ fn, args });
+      switch (fn) {
+        case "alerts_capabilities": return json(state.capabilities);
+        case "alerts_unread_count": return json(state.alerts.filter((a) => !state.reads.has(a.id)).length);
+        case "alerts_mark_read": args.p_ids.forEach((id) => state.reads.add(id)); return json(args.p_ids.length);
+        case "alerts_mark_all_read": state.alerts.forEach((a) => state.reads.add(a.id)); return json(state.alerts.length);
+        case "push_subscriptions_list": return json(state.subscriptions);
+        case "push_subscribe": {
+          const hash = await sha256Hex(args.p_endpoint);
+          let row = state.subscriptions.find((s) => s.endpoint_hash === hash);
+          if (!row) {
+            row = { id: `sub-${state.subscriptions.length + 1}`, label: args.p_label, created_at: iso(0), last_success_at: null, last_failure_at: null, last_error: null, disabled_at: null, endpoint_hash: hash };
+            state.subscriptions.push(row);
+          }
+          return json({ id: row.id });
+        }
+        case "push_unsubscribe": {
+          const hash = args.p_endpoint ? await sha256Hex(args.p_endpoint) : null;
+          state.subscriptions = state.subscriptions.filter((s) => s.id !== args.p_id && s.endpoint_hash !== hash);
+          return json(true);
+        }
+        case "push_send_test": return json({ id: "test-1" });
+        case "push_test_status": return json({ status: "sent", error: null, attempts: 1 });
+        case "sos_mark_seen": {
+          const s = state.sos.find((x) => x.id === args.p_sos);
+          if (s) s.seen_at = iso(0);
+          return json({ seen_at: s?.seen_at ?? null });
+        }
+        default: return json(RPC[fn] ? RPC[fn]() : null);
+      }
+    }
+    if (path.startsWith("/rest/v1/")) {
+      const table = path.slice("/rest/v1/".length);
+      if (req.method() !== "GET" && req.method() !== "HEAD") {
+        state.calls.push({ table, method: req.method(), body: body() });
+        if (table === "alert_preferences") {
+          const b = body();
+          state.prefs = [...state.prefs.filter((p) => p.alert_type !== b.alert_type), b];
+        }
+        return json([], 201);
+      }
+      let rows = TABLES[table] ?? [];
+      if (table === "parent_alerts") rows = state.alerts.map((a) => ({ ...a, parent_alert_reads: state.reads.has(a.id) ? [{ read_at: iso(0) }] : [] }));
+      if (table === "sos_events") {
+        const statuses = url.searchParams.get("status");
+        rows = [...state.sos, ...rows];
+        if (statuses?.startsWith("in.")) rows = rows.filter((r) => statuses.includes(r.status));
+      }
+      if (table === "alert_preferences") rows = state.prefs;
+      for (const [k, v] of url.searchParams) {
+        if (v.startsWith("eq.") && !["select", "order", "limit"].includes(k)) rows = rows.filter((r) => r[k] === undefined || String(r[k]) === v.slice(3));
+      }
+      const range = `${rows.length ? `0-${rows.length - 1}` : "*"}/${rows.length}`;
+      if (req.method() === "HEAD") {
+        return route.fulfill({ status: 200, headers: { "content-range": range, "access-control-allow-origin": "*", "access-control-expose-headers": "Content-Range" }, body: "" });
+      }
+      const single = (req.headers()["accept"] || "").includes("vnd.pgrst.object");
+      if (single) return rows[0] ? json(rows[0]) : json({ code: "PGRST116", message: "0 rows" }, 406);
+      return json(rows);
+    }
+    return json({});
+  });
+  await context.routeWebSocket(/\/realtime\/v1\//, () => {});
+}
+
+/** Abonnement push SIMULÉ du navigateur (Chromium sans interface n'a pas de service de push). */
+const FAKE_PUSH = `(() => {
+  let sub = null;
+  const key = (n) => new Uint8Array(n).fill(7).buffer;
+  const make = (options) => ({
+    endpoint: "https://fcm.googleapis.com/fcm/send/abonnement-factice-e2e",
+    options: { applicationServerKey: options.applicationServerKey.buffer ?? options.applicationServerKey, userVisibleOnly: true },
+    getKey: (name) => key(name === "p256dh" ? 65 : 16),
+    unsubscribe: async () => { sub = null; return true; },
+    toJSON: () => ({}),
+  });
+  PushManager.prototype.subscribe = async function (options) { sub = make(options); return sub; };
+  PushManager.prototype.getSubscription = async function () { return sub; };
+})();`;
+
+async function openConsole(state, { view = "settings", contextOptions = {}, fakePush = true, grant = true } = {}) {
+  const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, ...contextOptions });
+  if (grant) await context.grantPermissions(["notifications"], { origin: new URL(base).origin });
+  await mockNetwork(context, state);
+  await context.addInitScript(([k, s, v]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", v); }, [STORAGE_KEY, JSON.stringify(session()), view]);
+  if (fakePush) await context.addInitScript(FAKE_PUSH);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(base);
+  await page.waitForSelector("header.header h1");
+  await page.waitForLoadState("networkidle").catch(() => {});
+  return { context, page, errors };
+}
+
+const alert = (id, type, over = {}) => ({
+  id, family_id: FAM, child_id: CHILD, device_id: DEV, type, severity: type === "sos" ? "critical" : "info",
+  source_table: null, source_id: null, detail: {}, repeat_count: 1,
+  occurred_at: iso(5 * 60_000), last_occurred_at: iso(5 * 60_000), created_at: iso(5 * 60_000),
+  push_state: "sent", push_skip_reason: null, push_targets: 2, push_sent: 2, first_notified_at: iso(5 * 60_000), ...over,
+});
+
+try {
+  // ===========================================================================
+  // 1 — Service worker RÉEL : push réel → notification réelle → clic
+  // ===========================================================================
+  console.log("1. Service worker réel");
+  {
+    const state = serverState({ alerts: [alert("a-sos", "sos")] });
+    const { context, page, errors } = await openConsole(state, { view: "overview", fakePush: false });
+    const reg = await page.evaluate(async () => {
+      const r = await navigator.serviceWorker.ready;
+      return { scope: r.scope, script: r.active?.scriptURL ?? null, state: r.active?.state ?? null };
+    });
+    assert.equal(reg.script, new URL("sw.js", base).href);
+    assert.equal(reg.scope, base);
+    ok("le service worker du build (sw.js) est enregistré sur la portée de la console");
+
+    const cdp = await context.newCDPSession(page);
+    const registrations = [];
+    cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => registrations.push(...e.registrations));
+    await cdp.send("ServiceWorker.enable");
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null || true);
+    for (let i = 0; i < 50 && registrations.length === 0; i++) await page.waitForTimeout(100);
+    const registrationId = registrations.find((r) => r.scopeURL === base)?.registrationId;
+    assert.ok(registrationId, "identifiant d'enregistrement du service worker");
+    const origin = new URL(base).origin;
+    const push = (data) => cdp.send("ServiceWorker.deliverPushMessage", { origin, registrationId, data: JSON.stringify(data) });
+    const notifications = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications())
+      .map((n) => ({ title: n.title, body: n.body, tag: n.tag, data: n.data, requireInteraction: n.requireInteraction })));
+    const waitNotifications = async (n) => {
+      for (let i = 0; i < 50; i++) { const list = await notifications(); if (list.length >= n) return list; await page.waitForTimeout(100); }
+      return notifications();
+    };
+
+    await push({ v: 1, kind: "alert", type: "sos", severity: "critical", alert_id: "a-sos", family_id: FAM, child_id: CHILD, child_name: "Léa", ts: 1 });
+    let list = await waitNotifications(1);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].title, "SOS de Léa");
+    assert.equal(list[0].body, "Ouvrez la console tout de suite.");
+    assert.equal(list[0].requireInteraction, true);
+    assert.doesNotMatch(JSON.stringify(list[0]), /latitude|longitude|48\.|École/);
+    ok("push réel « sos » → notification « SOS de Léa », sobre, qui reste à l'écran");
+
+    // Une reprise d'envoi de la même alerte remplace la notification (même étiquette).
+    await push({ v: 1, kind: "alert", type: "sos", alert_id: "a-sos", family_id: FAM, child_id: CHILD, child_name: "Léa", ts: 2 });
+    await page.waitForTimeout(400);
+    assert.equal((await notifications()).length, 1);
+    ok("reprise d'envoi de la même alerte → une seule notification");
+
+    await push({ v: 1, kind: "alert", type: "wellbeing", alert_id: "a-wb", family_id: FAM, child_id: CHILD, child_name: "Léa", category: "self_harm", ts: 3 });
+    list = await waitNotifications(2);
+    const wb = list.find((n) => n.tag === "cp-alert-a-wb");
+    assert.equal(wb.title, "Léa : alerte de bien-être");
+    assert.doesNotMatch(JSON.stringify(wb), /self_harm|Mal-être/);
+    ok("push « bien-être » → ni catégorie ni détail dans la notification");
+
+    await push({ v: 1, kind: "test", ts: 4 });
+    list = await waitNotifications(3);
+    assert.ok(list.some((n) => n.title === "Notification d’essai" && n.body === "Les alertes arrivent bien sur cet appareil."));
+    ok("push « test » → notification d'essai");
+
+    await push({ v: 1, kind: "alert", type: "type_inconnu_du_futur", ts: 5 });
+    list = await waitNotifications(4);
+    assert.ok(list.some((n) => n.title === "Nouvelle alerte"));
+    await cdp.send("ServiceWorker.deliverPushMessage", { origin, registrationId, data: "pas du json" });
+    list = await waitNotifications(5);
+    assert.equal(list.length, 5);
+    ok("type inconnu ou message illisible → notification générique (jamais de push silencieux)");
+
+    // Clic sur la notification SOS : la console ouverte va sur « Sécurité & SOS ».
+    const worker = context.serviceWorkers()[0];
+    await worker.evaluate(async () => {
+      const n = (await self.registration.getNotifications()).find((x) => x.tag === "cp-alert-a-sos");
+      self.dispatchEvent(new NotificationEvent("notificationclick", { notification: n }));
+    });
+    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Sécurité & SOS", null, { timeout: 5000 });
+    assert.equal((await notifications()).some((n) => n.tag === "cp-alert-a-sos"), false);
+    ok("clic sur la notification → la console affiche « Sécurité & SOS » et la notification se ferme");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // Console fermée puis ouverte PAR la notification : cible lue dans l'adresse.
+  {
+    const state = serverState();
+    const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 1280, height: 900 } });
+    await mockNetwork(context, state);
+    await context.addInitScript(([k, s]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", "overview"); }, [STORAGE_KEY, JSON.stringify(session())]);
+    const page = await context.newPage();
+    await page.goto(`${base}?alert=request&alert_id=a1&family=${FAM}&child=${CHILD}`);
+    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Demandes", null, { timeout: 5000 });
+    assert.equal(new URL(page.url()).search, "");
+    ok("console ouverte par une notification → bonne page, adresse nettoyée");
+    await context.close();
+  }
+
+  // ===========================================================================
+  // 2 — Réglages : abonnement, essai, liste, retrait, états honnêtes
+  // ===========================================================================
+  console.log("2. Réglages « Alertes et notifications »");
+  {
+    const state = serverState();
+    const { context, page, errors } = await openConsole(state);
+    const enable = page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" });
+    await enable.waitFor();
+    assert.equal(await page.getByText("Aucun appareil abonné pour l’instant.").count(), 1);
+    await enable.click();
+    await page.getByText("Cet appareil reçoit les alertes.").waitFor();
+    const call = state.calls.find((c) => c.fn === "push_subscribe");
+    assert.equal(call.args.p_endpoint, "https://fcm.googleapis.com/fcm/send/abonnement-factice-e2e");
+    assert.match(call.args.p_p256dh, /^[A-Za-z0-9_-]{87}$/);
+    assert.match(call.args.p_auth, /^[A-Za-z0-9_-]{22}$/);
+    assert.match(call.args.p_label, / · /);
+    ok("« Recevoir les alertes sur cet appareil » → abonnement enregistré (adresse, clés, nom de l'appareil)");
+    const row = page.locator(".device-list li");
+    assert.equal(await row.count(), 1);
+    assert.equal(await row.getByText("Cet appareil", { exact: true }).count(), 1);
+    ok("l'appareil apparaît dans la liste, marqué « Cet appareil »");
+
+    await page.getByRole("button", { name: "Envoyer une notification d’essai" }).click();
+    await page.getByText("Notification d’essai envoyée.", { exact: false }).waitFor({ timeout: 8000 });
+    assert.ok(state.calls.some((c) => c.fn === "push_send_test" && c.args.p_subscription === "sub-1"));
+    ok("« Envoyer une notification d'essai » → demande partie, état réel affiché");
+
+    // Préférences par type : SOS verrouillé, un type coupé est enregistré.
+    const sos = page.getByRole("checkbox", { name: /^SOS/ });
+    assert.equal(await sos.isChecked(), true);
+    assert.equal(await sos.isDisabled(), true);
+    const app = page.getByRole("checkbox", { name: /^Nouvelle application/ });
+    await app.uncheck();
+    await page.waitForTimeout(300);
+    const pref = state.calls.find((c) => c.table === "alert_preferences");
+    assert.deepEqual({ t: pref.body.alert_type, p: pref.body.push_enabled, u: pref.body.user_id }, { t: "new_app", p: false, u: USER.id });
+    ok("préférences : le SOS ne se coupe pas ; « Nouvelle application » coupée est enregistrée");
+    assert.equal(await page.getByText("L’envoi d’un e-mail en cas de SOS n’est pas disponible pour l’instant.").count(), 1);
+    assert.equal(await page.getByRole("checkbox", { name: /e-mail/i }).count(), 0);
+    ok("e-mail du SOS : indiqué « pas disponible », aucune case à cocher");
+
+    await page.getByRole("button", { name: /^Retirer l’appareil/ }).click();
+    await enable.waitFor();
+    assert.equal(state.subscriptions.length, 0);
+    assert.ok(state.calls.some((c) => c.fn === "push_unsubscribe"));
+    ok("« Retirer » → abonnement supprimé, le bouton d'activation revient");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    const state = serverState({ capabilities: { push_ready: false, vapid_public_key: null, email_available: false } });
+    const { context, page } = await openConsole(state);
+    await page.getByText("Les notifications ne sont pas encore activées sur le serveur.", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).count(), 0);
+    ok("serveur non configuré → message honnête, pas de bouton d'activation");
+    await context.close();
+  }
+  {
+    const state = serverState({ capabilities: { push_ready: true, vapid_public_key: VAPID, email_available: true } });
+    const { context, page } = await openConsole(state);
+    const mail = page.getByRole("checkbox", { name: "Recevoir aussi un e-mail quand un enfant déclenche un SOS" });
+    await mail.check();
+    await page.waitForTimeout(300);
+    const pref = state.calls.find((c) => c.table === "alert_preferences");
+    assert.deepEqual({ t: pref.body.alert_type, p: pref.body.push_enabled, e: pref.body.email_enabled }, { t: "sos", p: true, e: true });
+    ok("fournisseur d'e-mail configuré → la case apparaît et s'enregistre (SOS seulement)");
+    await context.close();
+  }
+  {
+    const IOS_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+    const { context, page } = await openConsole(serverState(), { contextOptions: { userAgent: IOS_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } });
+    await page.getByText("Sur iPhone ou iPad, installez d’abord la console").waitFor();
+    assert.equal(await page.getByText("Choisissez « Sur l’écran d’accueil »", { exact: false }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).count(), 0);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 0, `débordement horizontal de ${overflow}px sur iPhone`);
+    ok("iPhone dans Safari (pas sur l'écran d'accueil) → explication d'installation, pas de bouton");
+    await context.close();
+  }
+  {
+    // Autorisation refusée par le parent dans le navigateur.
+    const { context, page } = await openConsole(serverState(), { grant: false });
+    await page.addInitScript(() => {});
+    await page.evaluate(() => { Notification.requestPermission = async () => "denied"; });
+    await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil" }).click();
+    await page.getByText("Les notifications sont bloquées pour la console dans ce navigateur.", { exact: false }).waitFor();
+    ok("notifications refusées dans le navigateur → explication, aucun abonnement");
+    await context.close();
+  }
+
+  // ===========================================================================
+  // 3 — Cloche, page « Alertes », bandeau SOS
+  // ===========================================================================
+  console.log("3. Cloche, page « Alertes », bandeau SOS");
+  {
+    const state = serverState({
+      alerts: [
+        alert("a1", "sos", { push_state: "sent", push_sent: 1 }),
+        alert("a2", "zone_enter", { detail: { zone: "École" }, repeat_count: 2 }),
+        alert("a3", "wellbeing", { severity: "critical", detail: { category: "harassment", severity: "high" }, push_state: "skipped", push_skip_reason: "no_subscriber", push_targets: 0, push_sent: 0 }),
+        alert("a4", "new_app", { detail: { apps: ["Jeu Exemple", "Vidéo Exemple"] }, push_state: "failed", push_sent: 0 }),
+        alert("a5", "protection_off", { severity: "warning", detail: { protections: ["perm_location", "filter_vpn"] } }),
+      ],
+    });
+    state.reads.add("a5");
+    const { context, page, errors } = await openConsole(state, { view: "overview" });
+    const bell = page.locator(".bell-btn");
+    await page.waitForFunction(() => document.querySelector(".bell-btn .menu-count")?.textContent === "4");
+    assert.equal(await bell.getAttribute("aria-label"), "Alertes : 4 non lues");
+    ok("cloche d'en-tête : 4 alertes non lues");
+    await bell.click();
+    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Alertes");
+    const items = page.locator(".alert-item");
+    await items.first().waitFor();          // vue chargée à la demande
+    assert.equal(await items.count(), 5);
+    assert.equal(await page.locator(".alert-item.unread").count(), 4);
+    const text = await page.locator(".alert-list").innerText();
+    assert.match(text, /Léa a appuyé sur le bouton SOS\./);
+    assert.match(text, /Léa est dans la zone « École »\./);
+    assert.match(text, /Signal « Harcèlement » pour Léa \(gravité : Élevée\)/);
+    assert.match(text, /Nouvelle application sur le téléphone de Léa : Jeu Exemple, Vidéo Exemple\./);
+    assert.match(text, /une protection est désactivée : Localisation, Filtre Internet\./);
+    assert.match(text, /Notification envoyée \(1 appareil sur 2\)/);
+    assert.match(text, /Aucun appareil abonné : pas de notification/);
+    assert.match(text, /La notification n’a pas pu être envoyée/);
+    ok("page « Alertes » : texte clair par type, état d'envoi de la notification visible");
+
+    const count = (n) => page.waitForFunction((k) => document.querySelectorAll(".alert-item").length === k, n, { timeout: 5000 });
+    await page.getByLabel("Afficher").selectOption("unread");
+    await count(4);
+    await page.getByLabel("Type").selectOption("zone_enter");
+    await count(1);
+    await page.getByLabel("Type").selectOption("device_silent");
+    await page.getByText("Aucune alerte pour ces filtres").waitFor();
+    await page.getByLabel("Type").selectOption("");
+    ok("filtres : non lues, par type, état vide explicite");
+
+    await items.first().getByRole("button", { name: "Marquer comme lue" }).click();
+    await page.waitForFunction(() => document.querySelector(".bell-btn .menu-count")?.textContent === "3");
+    await page.getByRole("button", { name: "Tout marquer comme lu" }).click();
+    await page.waitForFunction(() => !document.querySelector(".bell-btn .menu-count"));
+    assert.equal(await bell.getAttribute("aria-label"), "Alertes");
+    ok("« Marquer comme lue » puis « Tout marquer comme lu » → compteur à zéro");
+
+    await page.getByLabel("Afficher").selectOption("all");
+    await page.locator(".alert-item", { hasText: "École" }).getByRole("button", { name: "Ouvrir la page" }).click();
+    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Localisation");
+    ok("« Ouvrir la page » → page concernée (zone → Localisation)");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    const sos = { id: "sos-live", family_id: FAM, child_id: CHILD, device_id: DEV, status: "active", message: null,
+      started_at: iso(40_000), acked_by: null, acked_at: null, ended_at: null, notified_at: iso(35_000), seen_at: null, seen_by: null, ack_shown_at: null };
+    const state = serverState({ sos: [sos] });
+    const { context, page, errors } = await openConsole(state, { view: "screen" });
+    const banner = page.locator(".sos-alarm");
+    await banner.waitFor();
+    assert.match(await banner.innerText(), /SOS de Léa/);
+    assert.equal(await banner.getAttribute("role"), "alert");
+    ok("SOS ouvert → bandeau « SOS de Léa » sur une page sans rapport (Temps d'écran)");
+    await page.waitForFunction(() => document.title.includes("SOS de Léa"), null, { timeout: 4000 });
+    ok("titre de l'onglet remplacé par « 🆘 SOS de Léa »");
+    for (let i = 0; i < 30 && !state.calls.some((c) => c.fn === "sos_mark_seen"); i++) await page.waitForTimeout(100);
+    assert.ok(state.calls.some((c) => c.fn === "sos_mark_seen" && c.args.p_sos === "sos-live"));
+    ok("bandeau affiché dans un onglet visible → SOS marqué « vu » (l'enfant le lit)");
+    // Son : bloqué tant que la page n'a reçu aucun geste → l'interface le DIT.
+    const blocked = await page.getByText("Le navigateur bloque le son", { exact: false }).count();
+    const audioState = await page.evaluate(() => { try { return new AudioContext().state; } catch { return "indisponible"; } });
+    assert.ok(blocked === 1 || audioState === "running", "son joué, ou blocage signalé");
+    ok(blocked === 1 ? "son bloqué par le navigateur → signalé, avec un bouton « Activer le son »" : "signal sonore actif");
+    await page.getByRole("button", { name: "Couper le son" }).click();
+    await page.getByRole("button", { name: "Remettre le son" }).waitFor();
+    ok("bouton « Couper le son » / « Remettre le son »");
+    for (const label of ["Applications", "Famille", "Réglages"]) {
+      await page.locator(".nav-item", { hasText: label }).first().click();
+      await page.waitForTimeout(250);
+      assert.equal(await banner.count(), 1, `bandeau présent sur ${label}`);
+    }
+    ok("le bandeau reste sur toutes les pages");
+    await banner.getByRole("button", { name: "Voir le SOS" }).click();
+    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Sécurité & SOS");
+    await page.getByText("Notification envoyée aux parents à", { exact: false }).waitFor();
+    ok("« Voir le SOS » → page Sécurité, avec l'heure réelle d'envoi de la notification");
+    // SOS clos → le bandeau disparaît et le titre revient.
+    state.sos[0].status = "resolved";
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await banner.waitFor({ state: "detached", timeout: 8000 });
+    await page.waitForFunction(() => !document.title.includes("SOS"), null, { timeout: 4000 });
+    ok("SOS clos → bandeau retiré, titre de l'onglet restauré");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  console.log(`\n✓ alertes : ${passed} contrôles réussis`);
+} finally {
+  await browser.close();
+  await new Promise((r) => server.httpServer.close(r));
+  rmSync(outDir, { recursive: true, force: true });
+}

@@ -42,7 +42,7 @@ const STORAGE_KEY = "sb-demo-cocon-auth-token";
 const OUT = process.env.SHOTS_DIR || join(tmpdir(), "cocon-shots");
 const ALL_VIEWS = [
   "overview", "screen", "apps", "calls", "rules", "filter", "location",
-  "security", "wellbeing", "requests", "messages", "family", "privacy", "settings",
+  "security", "wellbeing", "alerts", "requests", "messages", "family", "privacy", "settings",
 ];
 const list = (name, all) => (process.env[name] ? process.env[name].split(",").map((x) => x.trim()).filter(Boolean) : all);
 const VIEWS = list("E2E_VIEWS", ALL_VIEWS);

@@ -204,15 +204,39 @@ const domain_events = [
   { id: "de-2", child_id: CHILD, device_id: DEV, domain: "pubs-exemple.net", category: "ads_trackers", action: "blocked", occurred_at: ago(6 * H) },
 ];
 
+// LOT 14 — centre d'alertes (parent_alert_reads : marque de lecture du parent connecté).
+const palert = (i, type, back, over = {}) => ({
+  id: `pa-${i}`, family_id: FAM, child_id: CHILD, device_id: DEV, type, severity: "info",
+  source_table: null, source_id: null, detail: {}, repeat_count: 1,
+  occurred_at: ago(back), last_occurred_at: ago(back), created_at: ago(back),
+  push_state: "sent", push_skip_reason: null, push_targets: 2, push_sent: 2, first_notified_at: ago(back),
+  parent_alert_reads: [], ...over,
+});
+const parent_alerts = [
+  palert(1, "request", 12 * MIN),
+  palert(2, "zone_enter", 3 * H, { detail: { zone: "École" }, repeat_count: 2 }),
+  palert(3, "low_battery", 2 * 24 * H + H, { severity: "warning", detail: { battery_level: 14 }, parent_alert_reads: [{ read_at: ago(2 * 24 * H) }] }),
+  palert(4, "new_app", 3 * 24 * H, { detail: { apps: ["Jeu Exemple"] }, push_state: "skipped", push_skip_reason: "no_subscriber", push_targets: 0, push_sent: 0, parent_alert_reads: [{ read_at: ago(3 * 24 * H) }] }),
+  palert(5, "sos", 9 * 24 * H, { severity: "critical", push_sent: 1, parent_alert_reads: [{ read_at: ago(9 * 24 * H) }] }),
+];
+
 export const TABLES = {
   families, children, devices, device_status, usage_daily, app_inventory, comm_events, audit_log,
   access_policies, screen_time_limits: [], app_rules, schedules, schedule_windows, child_schedules,
   time_grants: [], commands, requests, messages, location_settings, location_fixes, geofences,
   geofence_events, sos_events, safety_alerts, filter_policy, filter_rules, filter_status, domain_events,
   safety_settings: [], safety_signals: [], safety_status: [], privacy_pauses: [],
+  parent_alerts, alert_preferences: [],
 };
 
 export const RPC = {
+  // LOT 14 : serveur d'envoi configuré (clé PUBLIQUE VAPID d'exemple), 2 alertes non lues.
+  alerts_capabilities: () => ({ push_ready: true, vapid_public_key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", email_available: false }),
+  alerts_unread_count: () => parent_alerts.filter((a) => a.parent_alert_reads.length === 0).length,
+  push_subscriptions_list: () => [
+    { id: "sub-1", label: "iPhone · Console installée", created_at: ago(20 * 24 * H), last_success_at: ago(3 * H), last_failure_at: null, last_error: null, disabled_at: null, endpoint_hash: "a".repeat(64) },
+    { id: "sub-2", label: "Mac · Chrome", created_at: ago(40 * 24 * H), last_success_at: null, last_failure_at: ago(5 * 24 * H), last_error: "subscription_gone", disabled_at: ago(5 * 24 * H), endpoint_hash: "b".repeat(64) },
+  ],
   // Code FICTIF au format LOT 12 : 10 caractères base32 Crockford, groupé 5+5.
   pairing_start: () => ({ code: "7KQ2MX9D4F", code_display: "7KQ2M-X9D4F", expires_at: iso(now + 10 * MIN), mode: "standard" }),
 };
