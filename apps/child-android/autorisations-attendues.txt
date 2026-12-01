@@ -15,7 +15,6 @@ android.permission.WAKE_LOCK                            # bibliothèque WorkMana
 android.permission.RECEIVE_BOOT_COMPLETED               # relancer la supervision visible au redémarrage
 android.permission.POST_NOTIFICATIONS                   # notification permanente de supervision
 android.permission.FOREGROUND_SERVICE
-android.permission.FOREGROUND_SERVICE_DATA_SYNC
 android.permission.FOREGROUND_SERVICE_LOCATION
 android.permission.FOREGROUND_SERVICE_SPECIAL_USE       # filtre DNS local (VPN sans interception)
 android.permission.ACCESS_FINE_LOCATION
@@ -23,6 +22,7 @@ android.permission.ACCESS_COARSE_LOCATION
 android.permission.ACCESS_BACKGROUND_LOCATION           # zones « bien arrivé » appli fermée
 android.permission.SYSTEM_ALERT_WINDOW                  # écran de pause visible
 android.permission.VIBRATE                              # commande « faire sonner »
+android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS   # LOT 13d : demander à Android de ne pas endormir la supervision (l'enfant voit la demande)
 android.permission.PACKAGE_USAGE_STATS                  # temps d'écran (agrégats)
 android.permission.READ_CALL_LOG                        # métadonnées d'appels — fonction désactivée par défaut
 fr.controleparental.child.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   # bibliothèque androidx.core (interne à l'appli)
