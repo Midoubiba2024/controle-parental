@@ -58,9 +58,13 @@ Règles communes (`app.alert_raise`) :
 - **fenêtres en heure serveur**, jamais l'heure déclarée par l'appareil ;
 - **limitation** : plus de 5 alertes du même type pour un enfant en 10 min → créées
   **sans notification** ; plus de 30 → plus créées (l'événement d'origine reste en base) ;
-  le **SOS et sa fin sont toujours créés** ; au-delà de 10 en 10 min pour un enfant, la
-  notification est retenue (les parents ont déjà été prévenus par les précédents) et
-  l'enfant ne lit pas « aucun appareil » à tort ;
+  le **SOS et sa fin sont toujours créés**. La notification d'un SOS n'est retenue que
+  si les parents sont **déjà** en train d'être prévenus : au moins 10 SOS de l'enfant
+  réellement notifiés en 10 min dont un encore ouvert, ou 30 notifiés en 10 min (session
+  d'appareil compromise qui ouvre et ferme en boucle) ; un SOS clos, jamais parti ou
+  lui-même retenu ne compte pas. « SOS terminé » ne part que si le SOS est parti. Pour
+  un SOS retenu, l'enfant ne lit ni « envoi en cours » ni « aucun appareil » : l'état
+  est inconnu et l'application conseille d'appeler après 45 s ;
 - **pause de confidentialité** : jugée sur l'heure du serveur, seule une pause encore
   ouverte compte (une pause « close dans le futur » n'étouffe rien) ;
 - **retard** : un événement remonté en retard est créé à sa vraie heure et **notifié**
@@ -239,7 +243,8 @@ indique « pas disponible » et n'offre aucune case. Activation : secrets `EMAIL
 (numéro d'urgence cité, défaut 112) sur la fonction, puis
 `select app.push_configure('<adresse>', '<clé publique>', true);`. L'e-mail ne part que
 pour un SOS, vers un parent qui l'a demandé ; texte minimal, sans position ; au plus
-3 e-mails par enfant et par parent en 10 minutes.
+3 e-mails par enfant et par parent en 10 minutes (seuls comptent ceux qui partent ou
+sont partis : un e-mail périmé n'a prévenu personne).
 
 **Avant activation (RGPD)** : le prénom de l'enfant et l'adresse e-mail du parent
 partent alors chez un **nouveau sous-traitant** (Resend). L'inscrire au registre des
@@ -303,8 +308,9 @@ réabonne à sa prochaine activation (l'ancienne clé invalide les abonnements e
 
 ## 10. Tests
 
-- `supabase/tests/run.sh` : 162 assertions du lot (déclencheurs par famille,
-  cloisonnement, gardes du SOS, dédoublonnage, limitation et rafales, pause de
+- `supabase/tests/run.sh` : 170 assertions du lot (déclencheurs par famille,
+  cloisonnement, gardes du SOS, dédoublonnage, limitation et rafales de SOS (vrai SOS
+  après des SOS clos ou jamais partis), plafond d'e-mails, pause de
   confidentialité, file et reprise, abonnement expiré ou repris par un autre compte,
   rétention, effacement), idempotence de `0040`–`0044`, contrat de signature, absence
   de `service_role` dans les fonctions.

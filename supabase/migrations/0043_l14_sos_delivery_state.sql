@@ -140,8 +140,11 @@ grant execute on function public.sos_ack_shown(uuid) to authenticated;
 -- --- État de prise en charge d'un SOS (enfant concerné, ou parent) ---------------
 -- Avance au passage la livraison de CE SOS (lecture des réponses, reprise) : la
 -- confirmation n'attend pas le prochain passage de la tâche planifiée.
---   can_notify : au moins un téléphone / ordinateur de parent est abonné. S'il
---   n'y en a aucun, l'application conseille tout de suite d'appeler.
+--   can_notify : vrai si une notification push part vers au moins un appareil de
+--   parent ; faux s'il n'y en a aucun (l'application conseille tout de suite
+--   d'appeler) ; null (inconnu) pour un SOS dont la notification a été retenue :
+--   rien ne part pour CE SOS, l'enfant ne doit lire ni « envoi en cours » ni
+--   « aucun appareil » ; l'application conseille d'appeler après le délai habituel.
 create or replace function public.sos_delivery_state(p_sos uuid)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -150,6 +153,7 @@ declare
   s        public.sos_events%rowtype;
   v_alert  uuid;
   v_targets integer;
+  v_can    boolean;
 begin
   if (select auth.uid()) is null then return jsonb_build_object('error', 'forbidden'); end if;
   select * into s from public.sos_events where id = p_sos;
@@ -166,13 +170,15 @@ begin
   -- can_notify : au moins une notification PUSH vers un appareil de parent (un
   -- e-mail ne fait pas sonner un téléphone).
   v_targets := (select count(*) from app.push_outbox o where o.alert_id = v_alert and o.channel = 'push');
-  -- SOS dont la notification a été retenue (rafale : plus de 10 SOS en 10 min) : les
-  -- parents ont été prévenus par les précédents ; « aucun appareil » serait faux.
+  v_can := coalesce(v_targets, 0) > 0;
+  -- SOS dont la notification a été retenue (les parents sont déjà prévenus d'un SOS
+  -- encore ouvert) : état inconnu, sauf si vraiment aucun appareil n'est abonné.
   if v_targets = 0 and exists (select 1 from public.parent_alerts a where a.id = v_alert and a.push_skip_reason = 'throttled') then
-    v_targets := (select count(*) from app.push_subscriptions ps
-                    join public.memberships m on m.user_id = ps.user_id
-                   where m.family_id = s.family_id and m.role in ('owner', 'parent', 'guardian')
-                     and ps.disabled_at is null);
+    v_can := case when exists (select 1 from app.push_subscriptions ps
+                                 join public.memberships m on m.user_id = ps.user_id
+                                where m.family_id = s.family_id and m.role in ('owner', 'parent', 'guardian')
+                                  and ps.disabled_at is null)
+                  then null else false end;
   end if;
 
   if v_alert is not null and s.notified_at is null and s.status::text <> 'resolved' then
@@ -189,7 +195,7 @@ begin
     'id', s.id, 'status', s.status::text,
     'started_at', s.started_at, 'notified_at', s.notified_at, 'seen_at', s.seen_at,
     'acked_at', s.acked_at, 'ack_shown_at', s.ack_shown_at, 'ended_at', s.ended_at,
-    'can_notify', coalesce(v_targets, 0) > 0,
+    'can_notify', v_can,
     'server_time', now());
 end;
 $$;

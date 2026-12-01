@@ -18,7 +18,9 @@
 -- Limitation : au-delà de 30 alertes du même type pour un enfant en 10 min, plus
 -- aucune alerte de ce type n'est créée (l'événement d'origine reste en base) ;
 -- au-delà de 5 en 10 min, l'alerte est créée SANS notification. Le SOS et sa fin
--- ne sont JAMAIS limités. Un événement remonté en retard est notifié comme les
+-- sont TOUJOURS créés ; la notification d'un SOS n'est retenue que si les parents
+-- sont déjà en train d'être prévenus (voir alert_raise), celle de sa fin seulement
+-- si le SOS lui-même a été retenu. Un événement remonté en retard est notifié comme les
 -- autres : son « retard » ne se juge que sur l'heure du téléphone, qu'un enfant
 -- pourrait reculer pour étouffer une alerte (revue du LOT 14) ; la limitation de
 -- rafale évite le flot après une longue coupure.
@@ -134,10 +136,12 @@ begin
     join public.alert_preferences p on p.user_id = m.user_id and p.alert_type = 'sos' and p.email_enabled
     where m.family_id = a.family_id
       and m.role in ('owner', 'parent', 'guardian')
-      -- Au plus 3 e-mails SOS en 10 min par enfant et par parent.
+      -- Au plus 3 e-mails SOS en 10 min par enfant et par parent (seuls comptent
+      -- ceux qui partent ou sont partis : un e-mail périmé ou abandonné n'a prévenu personne).
       and (select count(*) from app.push_outbox o2
              join public.parent_alerts a2 on a2.id = o2.alert_id
             where o2.channel = 'email' and o2.user_id = m.user_id and a2.child_id = a.child_id
+              and o2.status in ('pending', 'sending', 'sent')
               and o2.created_at > now() - interval '10 minutes') < 3;
     get diagnostics v_mail = row_count;
   end if;
@@ -180,6 +184,7 @@ as $$
 declare
   v_id      uuid;
   v_recent  integer;
+  v_routed  integer;
   v_when    timestamptz := least(coalesce(p_occurred_at, now()), now());
   v_skip    text;
 begin
@@ -226,11 +231,39 @@ begin
           v_when, now())
   returning id into v_id;
 
-  -- Au-delà, l'alerte EXISTE mais sans notification. SOS : jamais d'alerte perdue,
-  -- mais au plus 10 notifications en 10 min pour un enfant (une session d'appareil
-  -- compromise ne peut pas bombarder les parents ni le fournisseur d'e-mail).
-  if (p_type not in ('sos', 'sos_ended') and v_recent >= 5)
-     or (p_type in ('sos', 'sos_ended') and v_recent >= 10) then
+  -- Au-delà, l'alerte EXISTE mais sans notification.
+  if p_type = 'sos' then
+    -- SOS : jamais d'alerte perdue. Sa notification n'est retenue que si les parents
+    -- sont DÉJÀ en train d'être prévenus : au moins 10 SOS de l'enfant réellement
+    -- notifiés en 10 min (envoi en cours ou fait) dont un encore ouvert ; ou 30 SOS
+    -- notifiés en 10 min (session d'appareil compromise qui ouvre et ferme en boucle).
+    -- Un SOS clos, jamais parti (aucun abonné) ou lui-même retenu ne compte pas.
+    select count(*) into v_routed
+      from public.parent_alerts a
+     where a.family_id = p_family and a.type = 'sos'
+       and a.child_id is not distinct from p_child and a.id <> v_id
+       and a.created_at > now() - interval '10 minutes'
+       and a.push_state in ('pending', 'sent');
+    if v_routed >= 30
+       or (v_routed >= 10 and exists (
+             select 1 from public.parent_alerts a
+               join public.sos_events s on s.id = a.source_id
+              where a.family_id = p_family and a.type = 'sos' and a.source_table = 'sos_events'
+                and a.child_id is not distinct from p_child and a.id <> v_id
+                and a.created_at > now() - interval '10 minutes'
+                and a.push_state in ('pending', 'sent')
+                and s.status::text <> 'resolved')) then
+      v_skip := 'throttled';
+    end if;
+  elsif p_type = 'sos_ended' then
+    -- Une fin de SOS ne part que si le SOS lui-même est parti (bornée par la règle
+    -- ci-dessus ; jamais de « SOS terminé » sans le « SOS » qu'il remplace).
+    if exists (select 1 from public.parent_alerts a
+                where a.source_table = 'sos_events' and a.source_id = p_source_id
+                  and a.type = 'sos' and a.push_skip_reason = 'throttled') then
+      v_skip := 'throttled';
+    end if;
+  elsif v_recent >= 5 then
     v_skip := 'throttled';
   end if;
 
@@ -527,6 +560,7 @@ begin
     end if;
     if exists (select 1 from public.privacy_pauses pp
                 where pp.child_id = new.child_id and pp.ended_at is null
+                  and pp.started_at <= now()
                   and (pp.expires_at is null or pp.expires_at > now())) then
       return null;
     end if;
