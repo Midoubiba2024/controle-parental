@@ -47,6 +47,32 @@ const CODE_KEYS = new Map<string, ErrorKey>(Object.entries({
   over_request_rate_limit: "errors.rateLimited",
   session_expired: "errors.sessionExpired",
   PGRST301: "errors.sessionExpired",    // PostgREST : JWT expiré
+  // LOT 15 — compte, famille, consentements (RPC 0045–0052) et Supabase Auth (MFA).
+  mfa_required: "errors.mfaRequired",
+  insufficient_aal: "errors.mfaRequired",
+  mfa_verification_failed: "errors.mfaCodeInvalid",
+  mfa_challenge_expired: "errors.mfaCodeInvalid",
+  mfa_not_enabled: "errors.mfaNotEnabled",
+  reauthentication_needed: "errors.reauthNeeded",
+  adult_account_required: "errors.adultAccountRequired",
+  owner_required: "errors.ownerRequired2",
+  invalid_email: "errors.invalidEmail",
+  invalid_role: "errors.invalidRole",
+  already_member: "errors.alreadyMember",
+  too_many_active_invitations: "errors.tooManyInvitations",
+  last_owner: "errors.lastOwner",
+  too_many_attempts: "errors.tooManyAttempts",
+  too_many_requests: "errors.tooManyRequests",
+  family_decision_required: "errors.familyDecisionRequired",
+  attestation_required: "errors.attestationRequired",
+  invalid_birth_date: "errors.invalidBirthDate",
+  child_is_adult: "errors.childIsAdult",
+  supervision_ended: "errors.supervisionEnded",
+  wellbeing_not_allowed_for_profile: "errors.wellbeingNotAllowed",
+  note_required: "errors.noteRequired",
+  already_handled: "errors.alreadyHandled",
+  not_found: "errors.notFound",
+  invalid_setup: "errors.invalidInput",
 } satisfies Record<string, ErrorKey>));
 
 /** SQLSTATE PostgreSQL (repli après les codes métier et les messages connus). */

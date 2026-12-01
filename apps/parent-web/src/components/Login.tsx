@@ -1,18 +1,24 @@
 import { useState } from "react";
-import { Eye, EyeOff, FileText, LogIn, ShieldCheck, UserPlus, Waypoints } from "lucide-react";
+import { Eye, EyeOff, FileText, LogIn, Mail, ShieldCheck, UserPlus, Waypoints } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { errorMessage, useI18n } from "../i18n";
+import { emailRedirectUrl, requestPasswordReset } from "../lib/account";
+import { passwordIssue, PASSWORD_MIN } from "../lib/accountLogic";
 import { ic, Logo } from "./icons";
 
-export function Login() {
+type Mode = "signin" | "signup" | "forgot";
+
+/** `notice` : message à afficher d'emblée (lien de réinitialisation expiré…). */
+export function Login({ notice }: { notice?: string | null }) {
   const { t } = useI18n();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [showPw, setShowPw] = useState(false);
   // Message affiché dans une région TOUJOURS montée (annoncée à coup sûr) :
   // info (compte créé) en role=status, erreur en role=alert.
-  const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
+  const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(notice ? { text: notice, error: true } : null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
@@ -20,11 +26,17 @@ export function Login() {
     setBusy(true);
     setMsg(null);
     try {
-      if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({ email, password });
+      if (mode === "forgot") {
+        const error = await requestPasswordReset(email);
+        // Même message que le compte existe ou non ; seule une vraie panne est signalée.
+        setMsg(error ? { text: error, error: true } : { text: t("login.forgotSent"), error: false });
+      } else if (mode === "signup") {
+        const issue = passwordIssue(password, confirm, email);
+        if (issue) { setMsg({ text: t(`login.passwordIssue.${issue}`, { min: PASSWORD_MIN }), error: true }); return; }
+        const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: emailRedirectUrl() } });
         if (error) throw error;
         setMsg({ text: t("login.accountCreated"), error: false });
-        setMode("signin");
+        setMode("signin"); setConfirm("");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -58,7 +70,7 @@ export function Login() {
       <main className="auth-main">
         <div className="card auth-card">
           <h1>{t("login.title")}</h1>
-          <p className="card-sub">{mode === "signin" ? t("login.signInSubtitle") : t("login.signUpSubtitle")}</p>
+          <p className="card-sub">{mode === "signin" ? t("login.signInSubtitle") : mode === "signup" ? t("login.signUpSubtitle") : t("login.forgotSubtitle")}</p>
           <form onSubmit={submit}>
             <label htmlFor="login-email">{t("login.email")}
               <input id="login-email" type="email" value={email} required inputMode="email"
@@ -66,10 +78,13 @@ export function Login() {
                 onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
             </label>
             {/* Le label ne contient QUE le champ : le bouton afficher/masquer a son propre nom. */}
-            <div className="fld">
+            {mode !== "forgot" && <div className="fld">
               <label htmlFor="login-password">{t("login.password")}</label>
               <span className="pw-field">
-                <input id="login-password" type={showPw ? "text" : "password"} value={password} required minLength={8}
+                {/* Longueur minimale imposée aux NOUVEAUX mots de passe seulement. */}
+                <input id="login-password" type={showPw ? "text" : "password"} value={password} required
+                  minLength={mode === "signup" ? PASSWORD_MIN : undefined}
+                  aria-describedby={mode === "signup" ? "login-password-hint" : undefined}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete={mode === "signup" ? "new-password" : "current-password"} />
                 <button type="button" className="pw-toggle" onClick={() => setShowPw((v) => !v)}
@@ -78,11 +93,22 @@ export function Login() {
                   {showPw ? <EyeOff {...ic} /> : <Eye {...ic} />}
                 </button>
               </span>
-            </div>
+              {mode === "signup" && <p id="login-password-hint" className="card-sub" style={{ margin: 0, fontWeight: 400 }}>{t("login.passwordHint", { min: PASSWORD_MIN })}</p>}
+            </div>}
+            {mode === "signup" && (
+              <label htmlFor="login-confirm">{t("login.confirmPassword")}
+                <input id="login-confirm" type={showPw ? "text" : "password"} value={confirm} required
+                  onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" />
+              </label>
+            )}
             <button disabled={busy} type="submit" className="block" style={{ minHeight: 48, marginTop: 4 }}>
-              {mode === "signin" ? <LogIn {...ic} size={18} className="flip-rtl" /> : <UserPlus {...ic} size={18} />}
-              {busy ? t("common.busy") : mode === "signin" ? t("login.signIn") : t("login.signUp")}
+              {mode === "signin" ? <LogIn {...ic} size={18} className="flip-rtl" /> : mode === "signup" ? <UserPlus {...ic} size={18} /> : <Mail {...ic} size={18} />}
+              {busy ? t("common.busy") : mode === "signin" ? t("login.signIn") : mode === "signup" ? t("login.signUp") : t("login.forgotSubmit")}
             </button>
+            {mode === "signin" && (
+              <button type="button" className="link" style={{ alignSelf: "center" }}
+                onClick={() => { setMode("forgot"); setMsg(null); }}>{t("login.forgotLink")}</button>
+            )}
           </form>
           <p className="msg" role="status" aria-live="polite" style={{ marginTop: msg && !msg.error ? 14 : 0 }}>
             {msg && !msg.error ? msg.text : ""}
@@ -92,7 +118,7 @@ export function Login() {
           </p>
           <div className="auth-switch">
             <button type="button" className="link" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setMsg(null); }}>
-              {mode === "signin" ? t("login.switchToSignUp") : t("login.switchToSignIn")}
+              {mode === "signin" ? t("login.switchToSignUp") : mode === "signup" ? t("login.switchToSignIn") : t("login.backToSignIn")}
             </button>
           </div>
           <p className="auth-foot">

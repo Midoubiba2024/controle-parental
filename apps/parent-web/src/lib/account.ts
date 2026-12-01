@@ -1,0 +1,138 @@
+// LOT 15 — Compte parent : double authentification (TOTP, Supabase Auth),
+// codes de secours (RPC 0045), mot de passe, e-mail, suppression (RPC 0046).
+import { supabase } from "./supabase";
+import { errorMessage, t } from "../i18n";
+import { appBaseUrl, type DeletionDecision, type DeletionFamily } from "./accountLogic";
+
+export interface MfaState {
+  /** Niveau de la session courante. */
+  level: "aal1" | "aal2";
+  /** Un facteur vérifié existe et la session n'a pas encore présenté de code. */
+  needsChallenge: boolean;
+  /** Double authentification active sur le compte. */
+  enabled: boolean;
+  /** Facteur TOTP vérifié (le premier), s'il y en a un. */
+  factorId: string | null;
+}
+
+/** État de la double authentification ; null si la lecture a échoué (réseau). */
+export async function loadMfaState(): Promise<MfaState | null> {
+  const [aal, factors] = await Promise.all([
+    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+    supabase.auth.mfa.listFactors(),
+  ]);
+  if (aal.error || factors.error) return null;
+  const verified = factors.data.totp[0] ?? null;
+  const level = aal.data.currentLevel === "aal2" ? "aal2" : "aal1";
+  return { level, enabled: !!verified, factorId: verified?.id ?? null, needsChallenge: !!verified && level !== "aal2" };
+}
+
+/** Vérifie un code à 6 chiffres pour la session courante (passage en aal2). */
+export async function verifyTotp(factorId: string, code: string): Promise<string | null> {
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
+  return error ? errorMessage(error) : null;
+}
+
+export interface Enrollment { factorId: string; qr: string; secret: string }
+
+/** Démarre l'inscription d'un facteur TOTP (les essais inachevés sont retirés d'abord). */
+export async function startEnrollment(): Promise<{ data?: Enrollment; error?: string }> {
+  const list = await supabase.auth.mfa.listFactors();
+  if (list.error) return { error: errorMessage(list.error) };
+  for (const f of list.data.all) {
+    if (f.factor_type === "totp" && f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
+  }
+  const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp" });
+  if (error || !data) return { error: errorMessage(error) };
+  return { data: { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret } };
+}
+
+export async function cancelEnrollment(factorId: string): Promise<void> {
+  await supabase.auth.mfa.unenroll({ factorId });
+}
+
+/** Désactive la double authentification (exige une session aal2, côté Supabase Auth). */
+export async function disableMfa(factorId: string): Promise<string | null> {
+  const { error } = await supabase.auth.mfa.unenroll({ factorId });
+  if (error) return errorMessage(error);
+  // Le jeton courant porte encore aal2 : on le renouvelle pour refléter l'état réel.
+  await supabase.auth.refreshSession();
+  return null;
+}
+
+export interface RecoveryStatus { mfa_enabled: boolean; codes_remaining: number; generated_at: string | null }
+
+export async function recoveryStatus(): Promise<RecoveryStatus | null> {
+  const { data, error } = await supabase.rpc("mfa_recovery_status");
+  return error ? null : (data as RecoveryStatus);
+}
+
+/** Crée 8 codes de secours (remplace les précédents). Affichés une seule fois. */
+export async function generateRecoveryCodes(): Promise<{ codes?: string[]; error?: string }> {
+  const { data, error } = await supabase.rpc("mfa_recovery_generate");
+  if (error) return { error: errorMessage(error) };
+  return { codes: ((data as { codes?: string[] })?.codes ?? []) };
+}
+
+/**
+ * Utilise un code de secours : la double authentification est retirée du compte.
+ * Les erreurs métier sont RENVOYÉES par la RPC ({ error, retry_after_seconds }).
+ */
+export async function consumeRecoveryCode(code: string): Promise<{ ok: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("mfa_recovery_consume", { p_code: code });
+  if (error) return { ok: false, error: errorMessage(error) };
+  const r = (data ?? {}) as { recovered?: boolean; error?: string; retry_after_seconds?: number };
+  if (r.recovered) { await supabase.auth.refreshSession(); return { ok: true }; }
+  if (r.error === "too_many_attempts") {
+    return { ok: false, error: t("auth.recovery.retryIn", { count: Math.max(1, Math.ceil((r.retry_after_seconds ?? 900) / 60)) }) };
+  }
+  if (r.error === "code_not_found" || r.error === "invalid_code_format") return { ok: false, error: t("errors.recoveryCodeInvalid") };
+  return { ok: false, error: errorMessage({ code: r.error }) };
+}
+
+/** Adresse de retour des liens reçus par e-mail (page de la console, chemin relatif compris). */
+export function emailRedirectUrl(): string {
+  return appBaseUrl(window.location);
+}
+
+export async function requestPasswordReset(email: string): Promise<string | null> {
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: emailRedirectUrl() });
+  return error ? errorMessage(error) : null;
+}
+
+export async function updatePassword(password: string): Promise<string | null> {
+  const { error } = await supabase.auth.updateUser({ password });
+  return error ? errorMessage(error) : null;
+}
+
+export async function updateEmail(email: string): Promise<string | null> {
+  const { error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: emailRedirectUrl() });
+  return error ? errorMessage(error) : null;
+}
+
+export async function deletionPreview(): Promise<{ families?: DeletionFamily[]; error?: string }> {
+  const { data, error } = await supabase.rpc("account_deletion_preview");
+  if (error) return { error: errorMessage(error) };
+  return { families: ((data as { families?: DeletionFamily[] })?.families ?? []) };
+}
+
+export async function deleteAccount(decisions: DeletionDecision[]): Promise<string | null> {
+  const { error } = await supabase.rpc("delete_my_account", { p_decisions: decisions });
+  if (error) return errorMessage(error);
+  // Le compte n'existe plus : on efface seulement la session locale.
+  await supabase.auth.signOut({ scope: "local" });
+  return null;
+}
+
+/* --- Proposition d'activation à la première connexion -------------------- */
+// Mémorisée DANS LE COMPTE (user_metadata) : proposée une fois par compte, pas
+// une fois par navigateur. Un rappel discret reste affiché ensuite.
+const OFFER_KEY = "mfa_offer_seen_at";
+
+export function mfaOfferSeen(metadata: Record<string, unknown> | undefined): boolean {
+  return typeof metadata?.[OFFER_KEY] === "string";
+}
+
+export async function markMfaOfferSeen(): Promise<void> {
+  await supabase.auth.updateUser({ data: { [OFFER_KEY]: new Date().toISOString() } });
+}

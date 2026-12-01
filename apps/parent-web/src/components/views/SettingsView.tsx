@@ -7,6 +7,7 @@ import {
 } from "../../lib/theme";
 import { LanguageSwitcher } from "../LanguageSwitcher";
 import { ic } from "../icons";
+import { AccountSection } from "../settings/AccountSection";
 
 /* =============================================================================
    LOT 11 — Réglages de la console (préférences d'AFFICHAGE uniquement).
@@ -98,6 +99,9 @@ export function SettingsView() {
       )}
 
       <p className="note settings-note">{t("views.settings.note")}</p>
+
+      {/* LOT 15 — compte et sécurité (double authentification, mot de passe, suppression). */}
+      <AccountSection />
     </div>
   );
 }

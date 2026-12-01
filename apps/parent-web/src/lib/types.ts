@@ -16,6 +16,9 @@ export interface Child {
   age_profile: AgeProfile;
   user_id: string | null;
   created_at: string;
+  /** LOT 15 : arrêt définitif de la supervision (majorité), posé par le serveur. */
+  supervision_ended_at?: string | null;
+  supervision_end_reason?: string | null;
 }
 
 export interface Device {
@@ -31,13 +34,81 @@ export interface Device {
   revoked_at: string | null;
 }
 
+/** Entrée du journal telle que renvoyée par public.family_audit_log (0049). */
 export interface AuditEntry {
   id: string;
   action: string;
+  actor_id?: string | null;
   actor_role: string | null;
+  /** Nom affiché (ou e-mail) de l'adulte ; null : compte supprimé, appareil ou système. */
+  actor_name?: string | null;
   subject_child_id: string | null;
+  child_name?: string | null;
+  target_table?: string | null;
+  target_id?: string | null;
+  /** Pour les actions sur un adulte (member.*) : son nom. */
+  target_name?: string | null;
   created_at: string;
   detail: Record<string, unknown>;
+}
+
+/* --- LOT 15 — Compte, famille, consentements ----------------------------- */
+
+export interface FamilyMember {
+  user_id: string;
+  role: Exclude<Role, "child">;
+  display_name: string | null;
+  email: string | null;
+  joined_at: string;
+  is_self: boolean;
+  mfa_enabled: boolean;
+}
+
+export interface FamilyInvitation {
+  id: string;
+  family_id: string;
+  email: string;
+  role: "parent" | "guardian";
+  expires_at: string;
+  consumed_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export type ChildNoticeKind = "profile_changed" | "age_15" | "majority_soon" | "majority_reached";
+export interface ChildNotice {
+  id: string;
+  family_id: string;
+  child_id: string;
+  kind: ChildNoticeKind;
+  dedupe_key: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+  dismissed_at: string | null;
+}
+
+export interface Consent {
+  id: string;
+  child_id: string;
+  purpose: string;
+  basis: "parental_authority" | "child_assent" | "child_consent";
+  granted: boolean;
+  granted_by: string | null;
+  version: string;
+  source?: string;
+  created_at: string;
+}
+
+export interface DataRequest {
+  id: string;
+  family_id: string;
+  child_id: string;
+  kind: "access" | "erasure";
+  status: "pending" | "done" | "declined" | "cancelled";
+  child_note: string | null;
+  response_note: string | null;
+  handled_at: string | null;
+  created_at: string;
 }
 
 /* --- LOT 1 — Observation transparente (agrégats / métadonnées) ---------- */
@@ -368,14 +439,8 @@ export interface FilterStatus {
   updated_at: string;
 }
 
-// Déduit un profil d'âge par défaut à partir de la date de naissance.
-export function ageProfileFromBirth(birth: string | null): AgeProfile {
-  if (!birth) return "young_child";
-  const years = (Date.now() - new Date(birth).getTime()) / (365.25 * 864e5);
-  if (years < 11) return "young_child";
-  if (years < 15) return "preteen";
-  return "teen";
-}
+// (LOT 15 : la tranche d'âge est calculée par le SERVEUR — migration 0047. L'aperçu
+// de l'assistant de création utilise lib/accountLogic.ts → ageProfileFor.)
 
 /* --- LOT 6 — Bien-être & sécurité ado (signaux ON-DEVICE) --------------- */
 // 🔴 LIGNE ROUGE : ces types ne portent QUE des métadonnées (catégorie, gravité,
