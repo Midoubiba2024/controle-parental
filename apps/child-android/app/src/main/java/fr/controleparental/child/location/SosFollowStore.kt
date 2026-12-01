@@ -9,7 +9,9 @@ import android.content.SharedPreferences
  *  - heure murale du déclenchement de chaque SOS local : borne de repli de son
  *    âge après un redémarrage (SosFollow.localAge) ;
  *  - « Aide en route » postée, en attente que l'enfant puisse la voir ;
- *  - « Aide en route » vue par l'enfant, à confirmer au serveur (`sos_ack_shown`).
+ *  - « Aide en route » vue par l'enfant, à confirmer au serveur (`sos_ack_shown`) ;
+ *  - refus CERTAIN de l'envoi d'un SOS (4xx, SosCard.certainRefusal) : id tenté,
+ *    relu par l'écran « Mes données » à son (re)démarrage (SosCard.failureAtStart).
  *
  * Seulement des identifiants de SOS et des instants : aucune position, aucun
  * contenu. Chaque entrée expire après SosDelivery.FOLLOW_MAX_MS
@@ -45,6 +47,21 @@ class SosFollowStore(context: Context) {
 
     fun removeSeen(sosId: String) = remove(SEEN, sosId)
 
+    /** Refus CERTAIN de l'envoi du SOS [sosId] (écrit par LocationRepository.startSos). */
+    fun recordFailure(sosId: String, atWallMs: Long) = put(FAILED, sosId, atWallMs)
+
+    fun failures(nowWallMs: Long): Map<String, Long> = section(FAILED, nowWallMs)
+
+    /** Le serveur connaît ce SOS (lecture réussie) : son refus mémorisé ne vaut plus. */
+    fun removeFailure(sosId: String) = remove(FAILED, sosId)
+
+    /** Nouveau SOS tenté : les refus précédents ne sont plus affichés. */
+    fun clearFailures() {
+        val e = prefs.edit()
+        for (key in prefs.all.keys) if (key.startsWith(FAILED)) e.remove(key)
+        e.apply()
+    }
+
     /** Désappairage : rien du suivi de l'ancien enfant ne subsiste. */
     fun clear() {
         prefs.edit().clear().commit()
@@ -74,5 +91,6 @@ class SosFollowStore(context: Context) {
         const val START = "start:"
         const val WAITING = "wait:"
         const val SEEN = "seen:"
+        const val FAILED = "failed:"
     }
 }

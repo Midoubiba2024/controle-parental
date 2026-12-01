@@ -156,9 +156,14 @@ class LocationRepository(private val store: SupervisionStore) {
         val e = store.load() ?: return false
         val boot = BootClock.bootCount(context)
         val startedElapsed = BootClock.elapsedMs()
-        // Heure murale du déclenchement : borne de repli de l'âge de ce SOS après un
-        // redémarrage (suivi de son état, SosFollow.localAge). Mémoire locale bornée.
-        runCatching { SosFollowStore(context).recordStart(id, System.currentTimeMillis()) }
+        // Mémoire locale bornée du suivi : heure murale du déclenchement (borne de repli
+        // de l'âge de ce SOS après un redémarrage, SosFollow.localAge) ; un nouveau SOS
+        // tenté remplace le refus affiché pour le précédent.
+        val follow = SosFollowStore(context)
+        runCatching {
+            follow.clearFailures()
+            follow.recordStart(id, System.currentTimeMillis())
+        }
         val row = JSONObject()
             .put("id", id)
             .put("family_id", e.familyId)
@@ -182,10 +187,13 @@ class LocationRepository(private val store: SupervisionStore) {
             // Idempotent sur l'identifiant local : un rejeu (OkHttp ou manuel) ne
             // donne jamais de conflit 409.
             val res = client.upsert("sos_events", JSONArray().put(row), onConflict = "id", ignoreDuplicates = true)
-            // Échec CERTAIN (refus 4xx reçu) seulement : on restaure l'ancien SOS local.
-            if (res is SupabaseClient.Result.Error && res.code.startsWith("http_4")) {
+            // Échec CERTAIN (refus 4xx reçu) seulement : on restaure l'ancien SOS local,
+            // et le refus de CE SOS est mémorisé hors de l'écran (relu à sa réouverture,
+            // même après la mort du processus ; FOLLOW_MAX_MS au plus).
+            if (res is SupabaseClient.Result.Error && SosCard.certainRefusal(res.code)) {
                 Unenrollment.ifStillEnrolled(e.deviceId) {
                     if (store.localSos?.id == id) store.localSos = previous
+                    runCatching { follow.recordFailure(id, System.currentTimeMillis()) }
                 }
             }
             res is SupabaseClient.Result.Ok

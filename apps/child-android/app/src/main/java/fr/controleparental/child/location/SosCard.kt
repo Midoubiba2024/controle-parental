@@ -2,7 +2,8 @@ package fr.controleparental.child.location
 
 /**
  * LOT 14 — Décisions PURES de la carte SOS de l'écran « Mes données » : échec
- * d'envoi, conseil d'appel gardé à la recréation de l'écran, appareil sans
+ * d'envoi (gardé à la recréation de l'écran, et mémorisé sur le téléphone s'il est
+ * certain), conseil d'appel gardé à la recréation de l'écran, appareil sans
  * téléphone. Aucune dépendance Android : testées en JVM (SosCardTest).
  */
 object SosCard {
@@ -17,6 +18,31 @@ object SosCard {
      */
     fun failedAfterRead(failedId: String?, readId: String, read: SosDelivery.Read): String? =
         if (failedId == readId && read is SosDelivery.Read.Ok) null else failedId
+
+    /**
+     * Refus CERTAIN de l'envoi d'un SOS : une réponse 4xx a été reçue (format
+     * `http_4xx` ou `http_4xx:<code>`), le SOS n'existe pas côté serveur. Réseau
+     * (`http_0`), serveur (5xx), session (`refresh_…`, `not_enrolled`…) : incertain
+     * — le SOS est peut-être créé, il reste suivi et rien n'est mémorisé.
+     */
+    fun certainRefusal(errorCode: String): Boolean = errorCode.startsWith("http_4")
+
+    /**
+     * Échec à afficher quand l'écran (re)démarre : celui gardé à la rotation
+     * ([saved]), sinon le refus CERTAIN mémorisé sur le téléphone ([persisted] :
+     * id tenté → heure murale) le plus récent encore valable (FOLLOW_MAX_MS au plus).
+     * Survit ainsi à la mort du processus et à la réouverture de l'écran.
+     */
+    fun failureAtStart(saved: String?, persisted: Map<String, Long>, nowWallMs: Long): String? =
+        saved ?: persisted.filterValues { SosFollow.persistedValid(nowWallMs, it) }.maxByOrNull { it.value }?.key
+
+    /**
+     * Refus mémorisés après une lecture de l'état du SOS [readId] : seule une lecture
+     * RÉUSSIE de CE SOS (le serveur le connaît) efface le sien ; la lecture d'un autre
+     * SOS, une absence ou une erreur n'effacent rien.
+     */
+    fun failuresAfterRead(persisted: Map<String, Long>, readId: String, read: SosDelivery.Read): Map<String, Long> =
+        if (read is SosDelivery.Read.Ok) persisted - readId else persisted
 
     /**
      * Vue de départ quand l'écran (re)commence le suivi de [sosId] (rotation, thème,

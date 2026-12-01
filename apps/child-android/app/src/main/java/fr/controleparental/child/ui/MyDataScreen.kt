@@ -220,7 +220,9 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
 
     var sosBusy by remember { mutableStateOf(false) }
     // Échec d'envoi, lié au SOS TENTÉ (son id) : la lecture d'un AUTRE SOS (l'ancien,
-    // suivi de nouveau après un refus) ne l'efface pas. Gardé à la rotation de l'écran.
+    // suivi de nouveau après un refus) ne l'efface pas. Gardé à la rotation de l'écran ;
+    // un refus CERTAIN (4xx) est aussi mémorisé sur le téléphone par startSos et relu
+    // au (re)démarrage de l'écran (mort du processus, réouverture), plus bas.
     var sosFailedId by rememberSaveable { mutableStateOf<String?>(null) }
     // SOS dont le conseil d'appel est affiché : il reste affiché après une rotation ou
     // un changement de thème (même SOS), jusqu'à ce qu'un parent ait vu ou répondu.
@@ -234,6 +236,12 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
     // Mémoire locale du suivi (« Aide en route » vue, à confirmer) et état réel de l'écran.
     val sosFollow = remember { SosFollowStore(context) }
     val sosScreen = remember { SosScreen(context) }
+    // Refus CERTAIN mémorisé (id tenté) : relu à chaque (re)démarrage de l'écran, avant
+    // le suivi du SOS ci-dessous ; l'échec gardé à la rotation, s'il existe, prime.
+    LaunchedEffect(Unit) {
+        val nowWall = System.currentTimeMillis()
+        sosFailedId = SosCard.failureAtStart(sosFailedId, sosFollow.failures(nowWall), nowWall)
+    }
     // LOT 14 — l'app a été ouverte en TOUCHANT la notification « Aide en route » (SOS
     // courant ou précédent) : écran allumé et déverrouillé, l'enfant l'a vue. Mémorisée
     // puis confirmée au serveur (réessayée par la boucle du service si l'envoi échoue).
@@ -288,8 +296,11 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
             val now = BootClock.elapsedMs()
             val elapsed = elapsedSince(active)
             // L'échec affiché ne concerne que le SOS TENTÉ : retiré seulement si le serveur
-            // connaît CE SOS (jamais par la lecture de l'ancien SOS).
+            // connaît CE SOS (jamais par la lecture de l'ancien SOS). Même règle pour le
+            // refus mémorisé sur le téléphone (SosCard.failuresAfterRead) : seul celui de
+            // CE SOS est effacé, et seulement par une lecture réussie.
             sosFailedId = SosCard.failedAfterRead(sosFailedId, active.id, read)
+            if (read is SosDelivery.Read.Ok) sosFollow.removeFailure(active.id)
             when (read) {
                 is SosDelivery.Read.Ok -> {
                     last = read.snapshot; unreadableSince = null

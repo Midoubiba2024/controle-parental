@@ -7,7 +7,9 @@ import fr.controleparental.child.location.SosDelivery.Snapshot
 import fr.controleparental.child.location.SosDelivery.Stage
 import fr.controleparental.child.location.SosDelivery.View
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** LOT 14 (revue) : carte SOS de l'écran « Mes données » — décisions pures. */
@@ -37,6 +39,59 @@ class SosCardTest {
         assertEquals("sos-2", SosCard.failedAfterRead("sos-2", readId = "sos-2", read = Read.Error))
         // Aucun échec affiché : rien à retirer.
         assertNull(SosCard.failedAfterRead(null, readId = "sos-1", read = ok()))
+    }
+
+    // --- P12 (a bis) : refus CERTAIN mémorisé hors de l'écran ---------------------------
+    private val now = 1_800_000_000_000L
+    private val max = SosDelivery.FOLLOW_MAX_MS
+
+    @Test fun onlyACertainRefusalIsRemembered() {
+        // Réponse 4xx reçue : le SOS n'existe pas côté serveur (format de ce lot et du LOT 13d).
+        assertTrue(SosCard.certainRefusal("http_400"))
+        assertTrue(SosCard.certainRefusal("http_401"))
+        assertTrue(SosCard.certainRefusal("http_403:42501"))
+        // Réseau, serveur, session : incertain (le SOS est peut-être créé), rien de mémorisé.
+        assertFalse(SosCard.certainRefusal("http_0"))
+        assertFalse(SosCard.certainRefusal("http_500"))
+        assertFalse(SosCard.certainRefusal("http_503"))
+        assertFalse(SosCard.certainRefusal("refresh_http_400"))
+        assertFalse(SosCard.certainRefusal("not_enrolled"))
+        assertFalse(SosCard.certainRefusal("session_lost"))
+    }
+
+    @Test fun rememberedRefusalIsShownAgainWhenTheScreenRestarts() {
+        // Processus mort ou écran rouvert : plus rien de gardé à la rotation ; le refus
+        // mémorisé du SOS tenté est relu.
+        assertEquals("sos-2", SosCard.failureAtStart(saved = null, persisted = mapOf("sos-2" to now - 60_000), nowWallMs = now))
+        // Le plus récent s'il y en a plusieurs.
+        assertEquals(
+            "sos-3",
+            SosCard.failureAtStart(saved = null, persisted = mapOf("sos-2" to now - 60_000, "sos-3" to now - 1_000), nowWallMs = now),
+        )
+        // Rien de mémorisé : rien d'affiché.
+        assertNull(SosCard.failureAtStart(saved = null, persisted = emptyMap(), nowWallMs = now))
+    }
+
+    @Test fun failureKeptAtRotationWins() {
+        assertEquals("sos-4", SosCard.failureAtStart(saved = "sos-4", persisted = mapOf("sos-2" to now), nowWallMs = now))
+    }
+
+    @Test fun rememberedRefusalExpiresAfterTheFollowDuration() {
+        assertEquals("sos-2", SosCard.failureAtStart(saved = null, persisted = mapOf("sos-2" to now - max), nowWallMs = now))
+        assertNull(SosCard.failureAtStart(saved = null, persisted = mapOf("sos-2" to now - max - 1), nowWallMs = now))
+        // Heure du téléphone changée : borné aussi vers le futur.
+        assertNull(SosCard.failureAtStart(saved = null, persisted = mapOf("sos-2" to now + max + 1), nowWallMs = now))
+    }
+
+    @Test fun rememberedRefusalIsErasedOnlyByASuccessfulReadOfThisSos() {
+        val persisted = mapOf("sos-2" to now - 60_000)
+        // Lecture réussie de CE SOS (le serveur le connaît) : effacé.
+        assertEquals(emptyMap<String, Long>(), SosCard.failuresAfterRead(persisted, readId = "sos-2", read = ok()))
+        // Lecture d'un AUTRE SOS (l'ancien, suivi de nouveau) : ignorée.
+        assertEquals(persisted, SosCard.failuresAfterRead(persisted, readId = "sos-1", read = ok(acked = true)))
+        // Absence ou erreur de lecture : rien n'est effacé.
+        assertEquals(persisted, SosCard.failuresAfterRead(persisted, readId = "sos-2", read = Read.Absent))
+        assertEquals(persisted, SosCard.failuresAfterRead(persisted, readId = "sos-2", read = Read.Error))
     }
 
     // --- P12 (b) : le conseil d'appel survit à la recréation de l'écran -----------------
