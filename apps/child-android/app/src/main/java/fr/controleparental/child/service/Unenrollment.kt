@@ -113,6 +113,11 @@ object Unenrollment {
 
         // 1. Restrictions système (device owner) : suspensions, verrou des réglages, VPN always-on.
         runCatching { releaseDeviceOwnerRestrictions(context) }
+        // 1 bis. LOT 13d (T10) : plus de message « tes parents ont… » dans les dialogues
+        //    système. Avant l'étape 6 : une fois le statut rendu, l'app ne pourrait plus
+        //    les effacer. Aussi hors propriétaire (simple administrateur) : sans effet
+        //    s'il n'y a rien.
+        runCatching { ReinforcedEnforcer(context).clearSupportMessages() }
         // 2. Filtrage DNS : arrêt du tunnel (le service vide aussi son journal en attente).
         if (LocalDnsVpnService.isRunning) runCatching { LocalDnsVpnService.stop(context) }
         // 3. Géorepères de l'ancien enfant.

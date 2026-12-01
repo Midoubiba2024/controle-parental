@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.UserManager
+import fr.controleparental.child.R
 import fr.controleparental.child.service.AdminReceiver
 
 /**
@@ -85,6 +86,40 @@ class ReinforcedEnforcer(private val context: Context) {
             runCatching { dpm.removeActiveAdmin(admin); changed = true }
         }
         return changed
+    }
+
+    /**
+     * LOT 13d (T10) — Texte des dialogues système « bloqué par l'administrateur »
+     * (appli en pause, réglage verrouillé) : nos phrases au tutoiement à la place de
+     * « contact your IT admin » (SupportMessagePolicy). À appeler AVANT de poser les
+     * suspensions, à chaque synchro (idempotent : rien n'est réécrit s'il est déjà
+     * en place). [enrolled] faux → effacés.
+     */
+    fun applySupportMessages(enrolled: Boolean) {
+        when (SupportMessagePolicy.choose(enrolled, isDeviceOwner())) {
+            SupportMessagePolicy.Texts.REINFORCED -> setSupportMessages(
+                context.getText(R.string.admin_support_short),
+                context.getText(R.string.admin_support_long),
+            )
+            SupportMessagePolicy.Texts.NONE -> clearSupportMessages()
+        }
+    }
+
+    /**
+     * Efface les deux messages (Android reprend son texte par défaut). Au
+     * désenrôlement, AVANT tout retrait du statut : ensuite l'app n'est plus
+     * administrateur et ne peut plus les effacer.
+     */
+    fun clearSupportMessages() = setSupportMessages(null, null)
+
+    private fun setSupportMessages(short: CharSequence?, long: CharSequence?) {
+        if (!isAdminActive()) return
+        runCatching {
+            if (dpm.getShortSupportMessage(admin)?.toString() != short?.toString()) dpm.setShortSupportMessage(admin, short)
+        }
+        runCatching {
+            if (dpm.getLongSupportMessage(admin)?.toString() != long?.toString()) dpm.setLongSupportMessage(admin, long)
+        }
     }
 
     /** Active/lève les restrictions système anti-contournement (device owner). */

@@ -305,6 +305,9 @@ class SupervisionService : Service() {
             .getOrDefault(emptySet())
         val fetched = policyClient.fetchRules()
         Unenrollment.ifStillEnrolled(deviceId) {
+            // LOT 13d (T10) : texte compréhensible dans le dialogue « appli en pause /
+            // réglage verrouillé », posé AVANT les suspensions (règles reçues ou cache).
+            runCatching { reinforced.applySupportMessages(enrolled = true) }
             if (fetched != null) {
                 val cache = PolicyCache(this)
                 policyClient.commitToCache(cache, fetched, installed)

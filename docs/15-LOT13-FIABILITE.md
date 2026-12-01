@@ -296,6 +296,23 @@ sans réseau ou supervision arrêtée »).
   (2) le **dernier signal** du téléphone (`devices.last_seen_at`, mis à jour par la
   relève des commandes) : au-delà de 30 minutes de silence, la console l'affiche
   (« éteint, sans réseau, ou application désinstallée »), mesuré à l'heure de lecture.
+- **Appli en pause, réglage verrouillé : un texte que l'enfant comprend** (T10,
+  scénario S18.2 du LOT 13c). En mode Renforcé, ouvrir une appli suspendue ou un
+  réglage verrouillé affiche un dialogue **système** dont le texte par défaut parle
+  d'entreprise (« Blocked by work policy — For more info, contact your IT admin »).
+  À chaque synchro des règles, **avant** de poser les suspensions, l'app remplace ce
+  texte par son message d'assistance (`DevicePolicyManager.setShortSupportMessage`,
+  `R.string.admin_support_short`) : « C'est une règle de tes parents, posée avec
+  Supervision familiale. Ouvre l'appli Supervision familiale pour voir tes règles. »
+  (l'écran « Mes données » résume les applis en pause et le verrouillage des
+  réglages). Le message long (`setLongSupportMessage`, `admin_support_long`) dit ce
+  que permet le mode Renforcé, que le 112 reste possible, et comment il s'arrête.
+  Ce message est **unique pour tous les dialogues « bloqué par l'administrateur »**
+  du téléphone : il ne cite donc ni une appli ni un réglage précis, pour rester vrai
+  partout. Choix testé en JVM (`SupportMessagePolicy` : seulement si l'appareil est
+  appairé ET propriétaire ; texte court ≤ 200 caractères, au tutoiement, nommant
+  l'app). Les deux messages sont **effacés au désenrôlement**, avant tout retrait du
+  statut (ensuite l'app ne pourrait plus les effacer).
 - **Retrait du mode Renforcé (statut de propriétaire de l'appareil)** — étape
   irréversible, déclenchée **seulement sur un signal autoritaire du serveur** :
   - à la révocation de l'appareil par le parent, ou à son effacement (RGPD), le
@@ -412,3 +429,8 @@ Tests : `supabase/tests/06_commands_test.sql` et `03_rgpd_test.sql` (banc local
     même résultat à la reconnexion ; une simple erreur réseau ne rend rien.
 15. **Installation depuis le navigateur** (Android 15) : carte « Un réglage est
     grisé ? » ; débloquer via « Autoriser les paramètres restreints ».
+16. **Appli en pause en mode Renforcé** (S18.2), Android 14 et 15 : toucher une appli
+    bloquée → le dialogue système affiche « C'est une règle de tes parents… » au lieu
+    de « contact your IT admin » ; idem en touchant « Date et heure » quand les
+    réglages sont verrouillés. Écran système des applis d'administration : le message
+    long. Retirer l'appareil depuis la console → plus aucun de ces textes.

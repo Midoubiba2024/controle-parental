@@ -304,6 +304,14 @@
     <string name="ring_stop_action">Arrêter la sonnerie</string>
     <string name="protection_channel">Changements de protection</string>
     <string name="device_admin_disable_warning">Si tu désactives cette autorisation, tes parents ne pourront plus verrouiller l\'écran à distance. Ils seront prévenus.</string>
+    <!-- LOT 13d (T10) — Mode Renforcé : texte des dialogues système « bloqué par
+         l'administrateur » (appli en pause, réglage verrouillé…) à la place de
+         « contact your IT admin ». UN SEUL texte pour tous ces dialogues : il doit
+         rester vrai dans chacun. Court : 200 caractères au plus (au-delà, Android
+         peut le tronquer ; vérifié par SupportMessagePolicyTest). Le long s'affiche
+         dans l'écran système des applis d'administration de l'appareil. -->
+    <string name="admin_support_short">C\'est une règle de tes parents, posée avec Supervision familiale. Ouvre l\'appli Supervision familiale pour voir tes règles.</string>
+    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes et les options pour les développeurs. Les appels d\'urgence (112) restent toujours possibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur console, s\'il est allumé et connecté à Internet.</string>
     <string name="device_admin_removed_title">Autorisation retirée</string>
     <string name="device_admin_removed_text">L\'autorisation « administrateur de l\'appareil » a été retirée. Tes parents ne peuvent plus verrouiller l\'écran à distance. Ils sont prévenus.</string>
     <string name="permission_device_admin_title">Verrouillage de l\'écran à distance</string>
