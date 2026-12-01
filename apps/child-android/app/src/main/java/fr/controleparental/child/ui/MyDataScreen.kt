@@ -444,6 +444,10 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
                 ),
                 onAction = { enableFilter() },
             )
+            // LOT 13b : écran dédié (état réel, « Réactiver », sites bloqués, demandes d'accès).
+            TextButton(onClick = { runCatching { context.startActivity(FilterActivity.intent(context, null)) } }) {
+                Text(stringResource(R.string.filter_screen_open))
+            }
         }
 
         if (Config.featureCallLog) {

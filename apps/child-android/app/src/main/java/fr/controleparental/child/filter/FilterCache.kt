@@ -30,10 +30,40 @@ class FilterCache(context: Context) {
         get() = prefs.getString(KEY_CONFIG, null)
         set(v) { prefs.edit().putString(KEY_CONFIG, v).apply() }
 
+    /**
+     * Derniers SITES bloqués (LOT 13b), pour l'écran de filtrage de l'enfant et sa
+     * demande d'accès. Reste sur l'appareil ; effacé au désenrôlement.
+     */
+    var recentBlocksJson: String?
+        get() = prefs.getString(KEY_RECENT, null)
+        set(v) { prefs.edit().putString(KEY_RECENT, v).apply() }
+
+    /** Sites pour lesquels une demande d'accès est partie (site → date ISO), JSON. */
+    var requestedSitesJson: String?
+        get() = prefs.getString(KEY_REQUESTED, null)
+        set(v) { prefs.edit().putString(KEY_REQUESTED, v).apply() }
+
+    /** Dernière demande de réactivation du parent déjà AFFICHÉE (date ISO du serveur). */
+    var lastReactivationHandled: String?
+        get() = prefs.getString(KEY_REACTIVATION, null)
+        set(v) { prefs.edit().putString(KEY_REACTIVATION, v).apply() }
+
+    /**
+     * Le tunnel a été COUPÉ (par l'enfant ou par un autre VPN) et n'a pas encore
+     * été rétabli : l'écran et la notification proposent « Réactiver ».
+     */
+    var revoked: Boolean
+        get() = prefs.getBoolean(KEY_REVOKED, false)
+        set(v) { prefs.edit().putBoolean(KEY_REVOKED, v).apply() }
+
     /** Désenrôlement (LOT 12b) : rien de l'ancien enfant ne doit subsister. */
     fun clear() { prefs.edit().clear().commit() }
 
     private companion object {
         const val KEY_CONFIG = "filter_config_json"
+        const val KEY_RECENT = "filter_recent_blocks_json"
+        const val KEY_REQUESTED = "filter_requested_sites_json"
+        const val KEY_REACTIVATION = "filter_reactivation_handled"
+        const val KEY_REVOKED = "filter_revoked"
     }
 }

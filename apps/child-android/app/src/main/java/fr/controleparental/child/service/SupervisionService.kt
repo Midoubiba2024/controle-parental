@@ -23,6 +23,7 @@ import fr.controleparental.child.data.AppInventoryCollector
 import fr.controleparental.child.data.SupervisionSignal
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.BlockOverlay
+import fr.controleparental.child.filter.FilterWatchdog
 import fr.controleparental.child.enforce.CommandExecutor
 import fr.controleparental.child.enforce.Decision
 import fr.controleparental.child.enforce.EnforcementManager
@@ -176,6 +177,8 @@ class SupervisionService : Service() {
             if (tick % COMMANDS_EVERY == 0L) {
                 runCatching { executor.processPending() }
                 runCatching { executor.processMessages() }  // messages parent (LOT 5)
+                // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
+                runCatching { FilterWatchdog.tick(this) }
             }
             // Localisation : relevé périodique (si activé) + diffusion SOS live.
             // Le coordinateur borne lui-même ses cadences, l'appel à chaque tick

@@ -50,16 +50,63 @@ class FilterClient(private val store: SupervisionStore) {
         return runCatching { parseConfig(JSONObject(json)) }.getOrNull()
     }
 
-    /** Reporte l'état du VPN de filtrage (heartbeat / anti-contournement C9). */
-    suspend fun reportStatus(vpnActive: Boolean): Boolean {
+    /**
+     * Reporte l'ÉTAT du filtrage (battement / anti-contournement transparent C9) :
+     * actif, CONTOURNÉ ([bypassReason] non nul, ex. « private_dns ») ou coupé.
+     * [revokedNow] horodate une coupure (onRevoke) ; un simple battement « coupé »
+     * ne la réécrit pas.
+     */
+    suspend fun reportStatus(state: FilterState, bypassReason: String? = null, revokedNow: Boolean = false): Boolean {
         val e = store.load() ?: return false
         val row = JSONObject()
             .put("family_id", e.familyId)
             .put("child_id", e.childId)
             .put("device_id", e.deviceId)
-            .put("vpn_active", vpnActive)
-        if (vpnActive) row.put("last_active_at", nowIso()) else row.put("last_revoked_at", nowIso())
-        return client.upsert("filter_status", JSONArray().put(row), onConflict = "device_id") is SupabaseClient.Result.Ok
+            .put("vpn_active", state != FilterState.OFF)
+        if (state != FilterState.OFF) row.put("last_active_at", nowIso())
+        if (revokedNow) row.put("last_revoked_at", nowIso())
+        val full = JSONObject(row.toString())
+            .put("bypass_reason", if (state == FilterState.BYPASSED) (bypassReason ?: "unknown") else JSONObject.NULL)
+        val res = client.upsert("filter_status", JSONArray().put(full), onConflict = "device_id")
+        if (res is SupabaseClient.Result.Ok) return true
+        // Serveur pas encore migré (colonne bypass_reason inconnue → 400) : l'état
+        // actif/coupé doit quand même remonter.
+        if ((res as? SupabaseClient.Result.Error)?.code == "http_400") {
+            return client.upsert("filter_status", JSONArray().put(row), onConflict = "device_id") is SupabaseClient.Result.Ok
+        }
+        return false
+    }
+
+    /**
+     * Date (ISO, horloge du serveur) de la dernière « demande de réactivation »
+     * du parent pour CET appareil ; null s'il n'y en a pas ou si la lecture échoue.
+     */
+    suspend fun reactivationRequestedAt(): String? {
+        val e = store.load() ?: return null
+        val row = firstRow(client.get("filter_status", "device_id=eq.${e.deviceId}&select=reactivation_requested_at"))
+        return row?.optString("reactivation_requested_at")?.takeIf { it.isNotEmpty() && it != "null" }
+    }
+
+    /** Signale au parent que la notification « Réactiver » a bien été affichée. */
+    suspend fun ackReactivation(): Boolean {
+        val e = store.load() ?: return false
+        val patch = JSONObject().put("reactivation_notified_at", nowIso())
+        return client.patch("filter_status", "device_id=eq.${e.deviceId}", patch) is SupabaseClient.Result.Ok
+    }
+
+    /**
+     * État des demandes d'accès de l'enfant (C6) : site → statut le plus récent
+     * (pending | approved | denied | cancelled). null si la lecture échoue.
+     */
+    suspend fun browseRequestStatuses(): Map<String, String>? {
+        val e = store.load() ?: return null
+        val arr = rows(
+            client.get(
+                "requests",
+                "child_id=eq.${e.childId}&kind=eq.browse&select=payload,status,created_at&order=created_at.desc&limit=100",
+            ),
+        ) ?: return null
+        return parseBrowseStatuses(arr)
     }
 
     /** Journalise un lot d'événements de domaines (métadonnées seulement). */
@@ -78,7 +125,10 @@ class FilterClient(private val store: SupervisionStore) {
         return client.upsert("domain_events", arr) is SupabaseClient.Result.Ok
     }
 
-    /** L'enfant demande l'accès à un domaine bloqué (Ask-to-Browse, C6). */
+    /**
+     * L'enfant demande l'accès à un site bloqué (C6). L'appelant vérifie que le
+     * parent a autorisé les demandes (filter_policy.ask_to_browse).
+     */
     suspend fun createBrowseRequest(domain: String, note: String?): Boolean {
         val e = store.load() ?: return false
         val row = JSONObject()
@@ -130,20 +180,27 @@ class FilterClient(private val store: SupervisionStore) {
                 )
             } ?: FilterPolicyData.SAFE_DEFAULT
 
-            val allow = HashSet<String>()
-            val block = HashSet<String>()
+            val rules = ArrayList<FilterRuleData>()
             o.optJSONArray("rules")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val r = arr.optJSONObject(i) ?: continue
-                    val d = r.optString("domain").trim().lowercase()
-                    if (d.isEmpty()) continue
-                    when (r.optString("action")) {
-                        "allow" -> allow.add(d)
-                        "block" -> block.add(d)
-                    }
+                    rules.add(FilterRuleData(r.optString("domain"), r.optString("action")))
                 }
             }
-            return FilterConfig(policy, allow, block)
+            // Normalisation (« www. » retiré, adresses annexes) : FilterConfig.of.
+            return FilterConfig.of(policy, rules)
+        }
+
+        /** [arr] trié du plus récent au plus ancien : la première ligne d'un site l'emporte. */
+        fun parseBrowseStatuses(arr: JSONArray): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONObject(i) ?: continue
+                val domain = r.optJSONObject("payload")?.optString("domain").orEmpty()
+                val site = DomainRules.normalizeRule(domain) ?: continue
+                if (site !in out) out[site] = r.optString("status")
+            }
+            return out
         }
 
         private fun toStringSet(arr: JSONArray?): Set<String> {
