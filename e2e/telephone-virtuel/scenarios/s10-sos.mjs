@@ -1,14 +1,15 @@
 import { APPLI } from "../lib/telephone.mjs";
 import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, refuserSiDemande, relireLesRegles } from "./commun.mjs";
-import { texteAppli as T, motifAppli as M, motifParmi, estTexte, existe } from "../lib/textes.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, estTexte } from "../lib/textes.mjs";
 
 /**
- * Ce que l'appli dit à l'enfant une fois le SOS parti. Selon la version : « SOS envoyé »
- * (main), ou une suite d'états vrais (LOT 14 : « On vérifie que ton SOS est bien arrivé… »,
- * puis « SOS enregistré »…).
+ * Ce que l'appli dit à l'enfant une fois le SOS parti (LOT 14) : une suite d'états VRAIS
+ * (« On vérifie que ton SOS est bien arrivé… », puis « SOS enregistré »…). Les états qui
+ * supposent un parent prévenu sont acceptés ici et jugés en S10.2 (sur le banc, aucun
+ * téléphone de parent ne peut recevoir l'alerte : les afficher serait mentir).
  */
-const SOS_PARTI = ["sos_sent", "sos_stage_checking", "sos_stage_recorded", "sos_stage_recorded_sending", "sos_stage_notified", "sos_stage_seen", "sos_stage_help"];
+const SOS_PARTI = ["sos_stage_checking", "sos_stage_recorded", "sos_stage_recorded_sending", "sos_stage_notified", "sos_stage_seen", "sos_stage_help"];
 
 /** L'enfant ouvre l'appli et appuie sur « Envoyer un SOS » (aucune confirmation n'est demandée). Rend le texte affiché. */
 export async function declencherSos(tel) {
@@ -19,7 +20,6 @@ export async function declencherSos(tel) {
   // LOT 14 : l'appel d'urgence est proposé en permanence à côté du SOS, jamais masqué
   // (vérifié avant ET après l'envoi ; aucun appel n'est passé ici).
   const boutonUrgence = async (quand) => {
-    if (!existe("sos_call_emergency")) return;
     const appel = await tel.attendreTexte(M("sos_call_emergency"), { paquet: APPLI, delai: 30_000 }).catch(() => null);
     exiger(appel && /112/.test(appel.texte), `Le bouton « ${T("sos_call_emergency", "112")} » n'est pas proposé ${quand} le SOS.`);
   };
@@ -32,24 +32,17 @@ export async function declencherSos(tel) {
 }
 
 /**
- * Sur le banc, aucun téléphone de parent n'est abonné aux alertes : l'appli ne doit JAMAIS
- * dire à l'enfant que ses parents sont prévenus ou ont vu son SOS, et (LOT 14) doit lui
- * conseiller tout de suite d'appeler. Rend la phrase de conseil lue, ou null (version sans ce conseil).
+ * Sur le banc, aucun téléphone de parent n'est abonné aux alertes (comme en production tant
+ * que les notifications push ne sont pas configurées : can_notify = false). L'appli ne doit
+ * JAMAIS dire à l'enfant que ses parents sont prévenus ou ont vu son SOS, et doit lui
+ * conseiller tout de suite d'appeler. Rend la phrase de conseil lue.
  */
 export async function aucunParentPretendu(tel) {
-  const conseil = existe("sos_advice_no_device")
-    ? await tel.attendreTexte(M("sos_advice_no_device"), { paquet: APPLI, delai: 45_000 }).catch(() => null)
-    : null;
-  // Sans les états du LOT 14, « SOS envoyé. Tes parents sont prévenus… » est la seule phrase
-  // affichée : elle affirme ce que rien ne garantit.
-  const mensonges = ["sos_stage_notified", "sos_stage_seen", "sos_stage_help",
-    ...(existe("sos_stage_checking") ? [] : ["sos_sent"])].filter(existe);
-  if (mensonges.length) {
-    const lu = await tel.chercher(motifParmi(...mensonges), { paquet: APPLI });
-    exiger(!lu.length, `L'appli affirme « ${lu[0]?.texte} » alors qu'aucun téléphone de parent ne peut recevoir l'alerte.`);
-  }
-  if (existe("sos_advice_no_device")) exiger(conseil, `Aucun téléphone de parent ne peut recevoir l'alerte, et l'appli ne conseille pas d'appeler (« ${T("sos_advice_no_device", "112")} » absent).`);
-  return conseil?.texte ?? null;
+  const conseil = await tel.attendreTexte(M("sos_advice_no_device"), { paquet: APPLI, delai: 45_000 }).catch(() => null);
+  const lu = await tel.chercher(motifParmi("sos_stage_notified", "sos_stage_seen", "sos_stage_help"), { paquet: APPLI });
+  exiger(!lu.length, `L'appli affirme « ${lu[0]?.texte} » alors qu'aucun téléphone de parent ne peut recevoir l'alerte.`);
+  exiger(conseil, `Aucun téléphone de parent ne peut recevoir l'alerte, et l'appli ne conseille pas d'appeler (« ${T("sos_advice_no_device", "112")} » absent).`);
+  return conseil.texte;
 }
 
 /** Clôt (côté parent) toute alerte SOS encore ouverte de cet appareil : rien ne doit diffuser la position ensuite. */
@@ -111,7 +104,7 @@ export default {
         exiger(alerte, "Pas d'alerte à clore.");
         await etat.parent.modifier("sos_events", `id=eq.${alerte.id}`, { status: "resolved", ended_at: new Date().toISOString() });
         // LOT 14 : l'enfant voit que son SOS est terminé (l'appli relit l'état toutes les 15 s).
-        if (existe("sos_stage_resolved")) await tel.attendreTexte(M("sos_stage_resolved"), { paquet: APPLI, delai: 45_000 });
+        await tel.attendreTexte(M("sos_stage_resolved"), { paquet: APPLI, delai: 45_000 });
         await dormir(25_000);
         const apresCloture = await sosPositions();
         await dormir(30_000);

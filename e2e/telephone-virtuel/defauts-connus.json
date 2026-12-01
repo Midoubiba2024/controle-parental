@@ -7,10 +7,6 @@
     "Champ facultatif \"api\" : niveaux d'API Android concernés (ex. [35] = Android 15 seulement)."
   ],
   "defauts": {
-    "S10.2": {
-      "lot": "14",
-      "resume": "Après un SOS, l'appli affiche « SOS envoyé. Tes parents sont prévenus… » alors qu'aucun téléphone de parent ne peut recevoir l'alerte (aucun abonnement aux notifications). Observé le 1er décembre sous Android 14 et 15."
-    },
     "S19.1": {
       "lot": "à attribuer (découvert par le LOT 13c)",
       "resume": "Après une avance de l'heure du téléphone (Android re-date alors tout l'historique d'usage : trace « UsageStatsService: Time changed in by … seconds »), du temps de jeu qui n'aurait jamais dû remonter (d'avant l'appairage ou d'une coupure de la supervision) arrive encore chez le parent. Réduit par le LOT 13d sans être corrigé : 31 à 60 s avant lui ; 0 s au passage 12 ; 6 s (Android 14) et 42 s (Android 15) au passage 13 du 1er décembre. Piste : les coupures de supervision restent datées en heure murale quand Android re-date l'usage."

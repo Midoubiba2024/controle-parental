@@ -3,7 +3,8 @@ import { exiger } from "./commun.mjs";
 import { nePour } from "./s01-appairage.mjs";
 
 const TABLES = ["families", "children", "devices", "usage_daily", "app_inventory", "device_status", "app_rules", "commands",
-  "requests", "audit_log", "location_fixes", "pairing_codes", "messages", "time_grants", "sos_events", "access_policies"];
+  "requests", "audit_log", "location_fixes", "pairing_codes", "messages", "time_grants", "sos_events", "access_policies",
+  "parent_alerts"];   // LOT 14 : alertes au parent (SOS compris)
 
 export default {
   id: "S16",
@@ -78,7 +79,7 @@ export default {
       }
       const toutes = await tablette.lire("app_rules?select=child_id,target_value");
       exiger((toutes.donnees ?? []).every((l) => l.child_id === hugo.enfantId), "Sans filtre, la tablette de Hugo reçoit des règles d'un autre enfant.");
-      for (const table of ["safety_signals", "safety_settings", "comm_events", "domain_events", "geofences", "geofence_events", "location_settings", "filter_policy", "filter_rules"]) {
+      for (const table of ["safety_signals", "safety_settings", "comm_events", "domain_events", "geofences", "geofence_events", "location_settings", "filter_policy", "filter_rules", "parent_alerts"]) {
         const r = await tablette.lire(`${table}?child_id=eq.${lea.enfantId}&select=*`);
         exiger(Array.isArray(r.donnees) ? r.donnees.length === 0 : r.statut >= 400, `La tablette de Hugo lit ${r.donnees?.length} ligne(s) de Léa dans « ${table} ».`);
       }
