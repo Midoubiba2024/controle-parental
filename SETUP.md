@@ -133,9 +133,14 @@ Faites les étapes **dans cet ordre** :
    - chaque enfant existant reçoit un réglage de position **explicite et identique** à ce que
      son appareil appliquait (à la demande, zones actives) ; les nouveaux enfants partent de
      « désactivé » ;
-   - la tranche d'âge est recalculée par le serveur pour les enfants qui ont une date de
-     naissance (journalisé) ; un enfant déjà majeur voit sa supervision arrêtée lors de la
-     première passe quotidienne.
+   - la tranche d'âge des enfants qui ont une date de naissance est recalculée par le serveur
+     **lors de la première passe quotidienne** (pas au moment de la migration ; journalisé) ;
+     un enfant déjà majeur voit alors sa supervision arrêtée ;
+   - un **nouvel appareil** exige une date de naissance : pour un enfant créé avant ce lot qui
+     n'en a pas, la renseigner dans la page **Famille** (les appareils déjà appairés
+     continuent de fonctionner) ;
+   - les suppressions d'enfant et de famille ne passent plus que par la page Confidentialité
+     (mot de passe ou code redemandé juste avant).
 
 **e) Migrations d'autres lots appliquées APRÈS celles-ci** (numéros inférieurs fusionnés plus
    tard, ou supérieurs) : exécuter ensuite une fois, dans le SQL Editor,
@@ -144,26 +149,42 @@ Faites les étapes **dans cet ordre** :
    tables ajoutées depuis. Un lot qui ajoute une durée de conservation insère une ligne dans
    `app.retention_rules` au lieu de redéfinir `app.run_data_retention()` (docs/12).
 
-**f) Tâches planifiées** : **rien à ajouter**. La passe d'âge (anniversaires, rappels, arrêt à
-   18 ans) et les nouvelles purges (dont le journal à 2 ans) passent par la tâche existante
-   `data-retention-daily`. Si une tâche `audit-retention-daily` avait été créée (ancien §3-E de
-   docs/12), la retirer : `select cron.unschedule('audit-retention-daily');`.
+**f) Tâches planifiées** : la migration `0050` planifie elle-même `data-retention-daily`
+   (chaque jour à 3 h 15 UTC) **si l'extension `pg_cron` est activée** (Dashboard → Database →
+   Extensions) ; sinon, l'activer puis rejouer `0050`. La passe d'âge (anniversaires, rappels,
+   arrêt à 18 ans) et les purges (dont le journal à 2 ans) passent par cette tâche. La page
+   **Confidentialité** de la console affiche son dernier passage et **alerte** au-delà de
+   48 h. Si une tâche `audit-retention-daily` avait été créée (ancien §3-E de docs/12), la
+   retirer : `select cron.unschedule('audit-retention-daily');`.
 
 **g) Vérifier** (SQL Editor) :
    ```sql
    select app.run_data_retention();          -- contient "age_maintenance" et "audit_log"
    select count(*) from pg_policies where policyname = 'mfa_required';   -- = nombre de tables publiques
    select app.legal_version();               -- 2026-12-01
+   select jobname, schedule from cron.job where jobname = 'data-retention-daily';  -- 1 ligne
+   select count(*) from pg_trigger where tgname = 'zz_family_consistency';       -- > 20
+   -- Suppression du compte (0046) : le propriétaire des fonctions doit pouvoir effacer
+   -- les facteurs de double authentification. Doit renvoyer true :
+   select has_table_privilege('postgres', 'auth.mfa_factors', 'DELETE');
    ```
    puis `get_advisors(security)` : aucun nouvel avertissement attendu.
 
-**h) Console** : la fusion sur `main` la publie (GitHub Pages). À la connexion suivante,
+**h) Inscriptions** : `enable_signup = true` (supabase/config.toml) laisse quiconque créer un
+   compte parent sur ce projet depuis la console publique. Pour un hébergement réservé à une
+   famille, désactiver les inscriptions (Authentication → Providers → Email → « Allow new
+   users to sign up ») une fois les comptes des parents créés : les seconds parents
+   rejoignent par invitation après avoir créé leur compte, à rouvrir le temps de leur
+   inscription. La politique de confidentialité nomme le parent propriétaire comme
+   responsable : la personne qui administre l'hébergement doit pouvoir être contactée.
+
+**i) Console** : la fusion sur `main` la publie (GitHub Pages). À la connexion suivante,
    chaque parent se voit proposer la double authentification (reportable).
    Hébergement : toutes les pages GitHub Pages d'un même compte partagent la même origine
    (et donc l'accès à la session stockée dans le navigateur) : ne publier que la console sur
    ce compte Pages, ou lui donner un domaine personnalisé (docs/18 §1.7 bis).
 
-**i) Rendre la double authentification OBLIGATOIRE** (recommandé, dès que chaque parent de
+**j) Rendre la double authentification OBLIGATOIRE** (recommandé, dès que chaque parent de
    la famille l'a activée — visible dans la page Famille, « Adultes de la famille ») :
    ```sql
    update app.security_settings set mfa_mode = 'required', updated_at = now();

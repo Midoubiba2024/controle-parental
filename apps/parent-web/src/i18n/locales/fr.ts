@@ -139,13 +139,13 @@ const fr = {
       visible: "Toujours visible sur l’appareil de l’enfant, jamais caché.",
       metadata: "Jamais le contenu de ses messages, appels ou pages web.",
       // Vrai depuis le LOT 15 : réglages, commandes et ouverture des pages sensibles.
-      audit: "Vos réglages, vos commandes et l’ouverture des pages sensibles sont inscrits dans un journal.",
+      audit: "Vos règles, vos commandes et l’ouverture des pages sensibles depuis cette console sont inscrites dans un journal.",
     },
     // Variante courte des points (petits écrans, < 480 px) : une ligne chacun.
     pointsShort: {
       visible: "Toujours visible sur son appareil",
       metadata: "Jamais le contenu",
-      audit: "Vos actions sont journalisées",
+      audit: "Règles et commandes journalisées",
     },
     signInSubtitle: "Connectez-vous à votre espace parent.",
     signUpSubtitle: "Créez votre compte parent.",
@@ -1078,14 +1078,14 @@ const fr = {
         button: "Télécharger l’export (fichier JSON)",
         done: "Export téléchargé.",
         readableButton: "Télécharger la version lisible",
-        readableHint: "La version lisible est une page à ouvrir dans le navigateur et à imprimer. Le fichier JSON contient exactement les mêmes données, sous forme brute.",
+        readableHint: "La version lisible est une page à ouvrir dans le navigateur et à imprimer. Elle montre au plus 5 000 lignes par rubrique et masque les identifiants techniques ; le fichier JSON contient tout, sous forme brute.",
       },
 
       // Version lisible de l'export (page HTML générée dans le navigateur).
       exportReadable: {
         docTitle: "Données de {name}",
         generated: "Document créé le {date} depuis la console parent.",
-        intro: "Ce document reprend tout ce que le service a enregistré pour cet enfant. Il ne contient jamais le contenu de messages, d’appels ou de pages web.",
+        intro: "Ce document montre ce que le service a enregistré pour cet enfant (au plus 5 000 lignes par rubrique ; le fichier JSON contient tout). Il ne contient jamais le contenu des SMS, des appels, des autres applications ni des pages web. Il contient les messages écrits dans l’application entre les parents et l’enfant.",
         empty: "Aucune donnée.",
         rows: { one: "{count} ligne", other: "{count} lignes" },
         truncated: "Les {shown} premières lignes sur {total}. Le fichier JSON contient tout.",
@@ -1250,7 +1250,7 @@ const fr = {
         childNote: "Son message : « {note} »",
         yourAnswer: "Réponse donnée : « {note} »",
         due: "À traiter avant le {date}.",
-        accessHint: "Téléchargez l’export ci-dessus (version lisible), remettez-le à votre enfant, puis marquez la demande comme traitée.",
+        accessHint: "Téléchargez l’export ci-dessus, remettez à votre enfant la version lisible ET le fichier JSON (qui contient tout), puis marquez la demande comme traitée.",
         erasureHint: "Parlez-en avec votre enfant. Vous pouvez désactiver une fonction, réduire une durée de conservation, ou supprimer le profil plus bas. Si vous refusez, expliquez pourquoi.",
         markDone: "Marquer comme traitée",
         decline: "Refuser…",
@@ -1262,7 +1262,11 @@ const fr = {
       // Politique de rétention (purge automatique).
       retention: {
         title: "Conservation des données <muted>(suppression automatique)</muted>",
-        intro: "Les données anciennes sont supprimées automatiquement selon leur type, pour ne garder que le strict nécessaire (principe de minimisation du RGPD).",
+        intro: "Les données anciennes sont supprimées automatiquement selon leur type, par une tâche quotidienne du serveur, pour ne garder que le strict nécessaire (principe de minimisation du RGPD).",
+        // {date} = date et heure du dernier passage de la tâche quotidienne.
+        lastRun: "Dernier passage de l’effacement automatique : {date}.",
+        neverRun: "L’effacement automatique n’est encore jamais passé.",
+        staleHint: "La tâche quotidienne du serveur ne semble pas active : sans elle, ni effacement, ni rappels d’anniversaire, ni arrêt à 18 ans. Prévenez la personne qui administre l’hébergement (SETUP.md, mise en service du LOT 15).",
         colData: "Donnée",
         colRetention: "Conservation",
         // Durée de conservation en jours (« j » = jours).
@@ -1288,6 +1292,7 @@ const fr = {
           invitations: "Invitations d’adultes utilisées ou expirées",
           dataRequests: "Demandes de l’enfant sur ses données, une fois traitées",
           notices: "Notes sur l’âge, une fois lues",
+          privacyPauses: "Pauses de l’analyse de bien-être (après leur fin)",
           consents: "Accords enregistrés",
           afterMajority: "Profil d’un enfant devenu majeur",
         },
@@ -1375,7 +1380,7 @@ const fr = {
         cancel: "Annuler",
         nameLabel: "Votre nom affiché",
         namePlaceholder: "Par exemple : Maman",
-        nameHint: "Ce nom apparaît dans le journal, y compris pour l’enfant, à la place de votre adresse e-mail.",
+        nameHint: "Ce nom apparaît dans le journal à la place de votre adresse e-mail, et pour l’enfant quand son application le proposera (prochaine mise à jour). Deux adultes de la famille ne peuvent pas porter le même nom.",
         nameSave: "Enregistrer",
         nameSaved: "Nom enregistré.",
       },
@@ -1441,7 +1446,7 @@ const fr = {
         filteringLabel: "Filtrer les sites inadaptés",
         filteringHint: "Bloque les sites pour adultes. Vous voyez le nom des sites bloqués, jamais les pages consultées.",
         locationLabel: "Pouvoir demander sa position",
-        locationHint: "Vous pourrez demander « où es-tu ? » ; l’enfant en est averti à chaque fois. Désactivé si vous ne cochez pas.",
+        locationHint: "Vous pourrez demander « où es-tu ? ». Votre enfant sait que c’est possible : son écran « Mes données » l’indique (la demande elle-même ne s’affiche pas sur le moment). Désactivé si vous ne cochez pas.",
         zonesLabel: "Être prévenu des arrivées dans une zone",
         zonesHint: "Par exemple « bien arrivé à l’école ». Les zones se créent ensuite dans la page Sécurité / SOS.",
         notHere: "Le suivi régulier de la position et l’analyse de bien-être ne s’activent pas ici : ils demandent un accord explicite dans leur page.",
@@ -1460,7 +1465,7 @@ const fr = {
         hintTeen: "Nous vous proposons d’alléger la supervision et d’en décider avec votre enfant. Aucune fonction nouvelle n’a été activée.",
         hintYoung: "Les protections reviennent au profil le plus encadré ; l’analyse de bien-être est éteinte.",
         age15: "{name} a 15 ans : la majorité numérique.",
-        age15Hint: "À partir de cet âge, son propre accord compte. Nous vous proposons de revoir ensemble ce qui reste utile (position, filtrage, temps d’écran) et d’alléger le reste.",
+        age15Hint: "À partir de cet âge, sa réponse est enregistrée comme son consentement et son avis pèse davantage. Nous vous proposons de revoir ensemble ce qui reste utile (position, filtrage, temps d’écran) et d’alléger le reste. Rien ne change tant que vous ne modifiez pas les réglages.",
         majoritySoon: { one: "{name} aura 18 ans demain ({date}).", other: "{name} aura 18 ans dans {count} jours ({date})." },
         majoritySoonHint: "La supervision s’arrêtera automatiquement ce jour-là : appareils retirés, plus aucune donnée recueillie. Pensez à exporter ce que vous souhaitez garder.",
         majorityReached: "{name} est majeur : la supervision est arrêtée.",
@@ -1480,7 +1485,6 @@ const fr = {
         birthLabel: "Date de naissance",
         submit: "Ajouter l’enfant",
         title: "Ajouter un enfant",
-        birthHint: "La date de naissance adapte automatiquement les protections à l’âge de l’enfant (profil « jeune enfant » / « préado » / « ado »). Elle est facultative.",
       },
 
       pairing: {
@@ -1809,35 +1813,35 @@ const fr = {
       title: "Politique de confidentialité",
       s1: {
         title: "1. Qui est responsable de vos données",
-        body: "Ce service de contrôle parental est installé et administré par votre famille, pour votre famille. Le responsable du traitement est le parent propriétaire de la famille dans la console.\n\nLes données sont hébergées chez Supabase, dans un centre de données situé à Paris (Union européenne). La console parent est une page web publiée sur GitHub Pages.\n\nIl n’y a ni publicité, ni mesure d’audience, ni revente, ni partage des données de l’enfant avec qui que ce soit.",
+        body: "Ce service de contrôle parental est installé et administré par votre famille, pour votre famille. Le responsable du traitement est le parent propriétaire de la famille dans la console. Pour toute question, adressez-vous à lui, puis à la personne qui administre l’hébergement du service.\n\nLes données sont hébergées chez Supabase (société américaine), dans son centre de données de Paris (Union européenne). La console parent est une page web publiée sur GitHub Pages. Les e-mails du compte (confirmation, mot de passe oublié) passent par le service d’envoi d’e-mails choisi par la personne qui administre l’hébergement.\n\nIl n’y a ni publicité, ni mesure d’audience, ni revente, ni partage des données de l’enfant à des fins commerciales.",
       },
       s2: {
         title: "2. Ce que le service enregistre sur l’enfant",
-        body: "Uniquement des informations générales et des totaux, jamais de contenu :\n\n• Le profil : prénom, date de naissance, tranche d’âge.\n• Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.\n• La liste des applications installées, avec leur date d’installation.\n• L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives.\n• Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code ; ni nom de contact, ni contenu.\n• La position, seulement si un parent l’a activée : à la demande, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant.\n• Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.\n• Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet.\n• L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure).\n• Les demandes de l’enfant, les messages échangés avec ses parents dans l’application, les alertes SOS.\n• Les règles choisies par les parents, les accords enregistrés et le journal des actions.",
+        body: "Surtout des informations générales et des totaux. Seule exception : les messages écrits dans l’application entre les parents et l’enfant sont gardés en entier, pour que chacun puisse les relire.\n\n• Le profil : prénom, date de naissance, tranche d’âge.\n• Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.\n• La liste des applications installées, avec leur date d’installation.\n• L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives.\n• Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code, qui ne l’affiche pas (un numéro déjà connu peut toutefois être reconnu) ; ni nom de contact, ni contenu.\n• La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant le 1er décembre 2026, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.\n• Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.\n• Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).\n• L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.\n• Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.\n• Les règles choisies par les parents, les accords enregistrés et le journal des actions.",
       },
       s3: {
         title: "3. Ce que le service n’enregistre jamais",
-        body: "• Le contenu des messages, des appels et des notifications.\n• Les pages web consultées et leur contenu.\n• Le nom des contacts.\n• Les mots de passe et ce qui est tapé au clavier.\n• L’image de l’écran, de la caméra ou le son du micro.\n\nL’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.",
+        body: "• Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.\n• Les pages web consultées et leur contenu.\n• Le nom des contacts.\n• Les mots de passe et ce qui est tapé au clavier.\n• L’image de l’écran, de la caméra ou le son du micro.\n\nL’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.",
       },
       s4: {
         title: "4. Ce que le service enregistre sur les parents",
-        body: "• L’adresse e-mail et le mot de passe du compte (le mot de passe est conservé sous forme chiffrée par Supabase), et, si vous l’activez, la double authentification.\n• Le nom affiché que vous choisissez et votre rôle dans la famille.\n• Vos préférences d’affichage.\n• Le journal de vos actions : réglages modifiés, commandes envoyées à l’appareil, exports, et ouverture des pages sensibles depuis la console (carte, historique des sites, alertes de sécurité ado, journal des appels).\n• L’adresse e-mail d’une personne que vous invitez, le temps de l’invitation.\n\nSupabase garde aussi des journaux techniques des connexions (dont l’adresse internet), selon ses propres durées.",
+        body: "• L’adresse e-mail et le mot de passe du compte (le mot de passe est conservé par Supabase sous une forme brouillée qui ne permet pas de le relire), et, si vous l’activez, la double authentification.\n• Le nom affiché que vous choisissez et votre rôle dans la famille.\n• Vos préférences d’affichage.\n• Le journal de vos actions : réglages modifiés, commandes envoyées à l’appareil, exports, et ouverture des pages sensibles depuis la console (carte, historique des sites, alertes de sécurité ado, journal des appels).\n• L’adresse e-mail d’une personne que vous invitez, jusqu’à 30 jours après la fin de l’invitation.",
       },
       s5: {
         title: "5. Pourquoi, et sur quelle base",
-        body: "Le service aide les parents à protéger et accompagner leur enfant mineur. Il repose sur l’autorité parentale et sur l’information de l’enfant : avant tout appairage, le parent atteste exercer l’autorité parentale et avoir expliqué à l’enfant ce que fait l’application, avec la notice adaptée à son âge. À partir de 15 ans, l’accord du jeune lui-même compte.\n\nLe serveur sait déjà enregistrer la réponse de l’enfant depuis son appareil ; l’écran correspondant arrivera avec une prochaine mise à jour de l’application enfant. En attendant, c’est au parent de recueillir son avis.\n\nLes fonctions les plus sensibles (analyse de bien-être, journal complet des sites, suivi régulier de la position) sont éteintes par défaut. Les activer enregistre l’accord du parent qui le fait ; l’enfant en est informé dans « Mes données ».",
+        body: "Le service aide les parents à protéger et accompagner leur enfant mineur. Il repose sur l’autorité parentale et sur l’information de l’enfant : avant tout appairage, le parent atteste exercer l’autorité parentale et avoir expliqué à l’enfant ce que fait l’application, avec la notice adaptée à son âge. À partir de 15 ans, la réponse du jeune est enregistrée comme son consentement ; un refus est montré aux parents, qui doivent en tenir compte, mais n’arrête rien automatiquement.\n\nLe serveur sait déjà enregistrer la réponse de l’enfant depuis son appareil ; l’écran correspondant arrivera avec une prochaine mise à jour de l’application enfant. En attendant, c’est au parent de recueillir son avis.\n\nLes fonctions les plus sensibles (analyse de bien-être, journal complet des sites, suivi régulier de la position) sont éteintes par défaut. Les activer enregistre l’accord du parent qui le fait ; l’enfant en est informé dans « Mes données ».",
       },
       s6: {
         title: "6. Qui peut voir ces données",
-        body: "• Les adultes de la famille (propriétaire, parent, tuteur) invités par le propriétaire.\n• L’enfant, pour ses propres données, depuis son appareil.\n• La personne qui administre l’hébergement du service pour la famille a un accès technique à la base de données.\n• Supabase (hébergement) et GitHub (publication de la console) agissent comme prestataires techniques.\n• Le fond de carte vient d’OpenStreetMap : pour l’afficher, le navigateur du parent demande les images de la zone regardée aux serveurs d’OpenStreetMap, qui voient donc cette zone et l’adresse internet du parent, jamais l’identité de l’enfant.\n\nPersonne d’autre. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe.",
+        body: "• Les adultes de la famille (propriétaire, parent, tuteur) invités par le propriétaire.\n• L’enfant, pour ses propres données, depuis son appareil.\n• La personne qui administre l’hébergement du service pour la famille a un accès technique à la base de données.\n• Supabase (hébergement) et GitHub (publication de la console) agissent comme prestataires techniques. Supabase garde des journaux techniques (dont l’adresse internet des appareils et des navigateurs), selon ses propres durées.\n• Quand le filtrage web est actif, le téléphone de l’enfant demande l’adresse des sites autorisés au service Quad9 (fondation suisse) : Quad9 voit le nom de ces sites et l’adresse internet du téléphone, jamais le nom de l’enfant.\n• Sur Android, la position est calculée par les services de localisation de Google présents sur le téléphone.\n• Le fond de carte vient d’OpenStreetMap : pour l’afficher, le navigateur du parent demande les images de la zone regardée aux serveurs d’OpenStreetMap, qui voient donc cette zone et l’adresse internet du parent, jamais l’identité de l’enfant.\n\nPersonne d’autre que ces prestataires. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe.",
       },
       s7: {
         title: "7. Combien de temps",
-        body: "Les données anciennes sont effacées automatiquement chaque jour :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes : 90 jours.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS, demandes sur les données une fois traitées : un an.\n• Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).\n• Applications désinstallées : 90 jours après la désinstallation.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.\n• Profil, liste des applications installées, règles, accords et demandes en attente : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
+        body: "Les données anciennes sont effacées automatiquement par une tâche quotidienne du serveur (la page Confidentialité de la console indique son dernier passage) :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes : 90 jours.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS, demandes sur les données une fois traitées : un an.\n• Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).\n• Applications désinstallées : 90 jours après la désinstallation.\n• Pauses de l’analyse de bien-être : 90 jours après leur fin.\n• Notes sur l’âge : 90 jours après lecture, un an au plus.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.\n• Profil, liste des applications installées, règles, état du filtrage et de l’analyse, accords et demandes en attente : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
       },
       s8: {
         title: "8. La fin de la supervision à 18 ans",
-        body: "La supervision s’arrête automatiquement le jour des 18 ans de l’enfant : ses appareils sont retirés, plus rien n’est recueilli, et un nouvel appairage est refusé. Les parents sont prévenus 90, 30 et 7 jours avant. Les données restantes suivent les durées ci-dessus, et le profil est effacé 90 jours après l’arrêt.",
+        body: "La supervision s’arrête automatiquement le jour des 18 ans de l’enfant, d’après sa date de naissance (obligatoire dans la console) : ses appareils sont retirés, plus rien n’est recueilli, et un nouvel appairage est refusé. Les parents sont prévenus 90, 30 et 7 jours avant. Les données restantes suivent les durées ci-dessus, et le profil est effacé 90 jours après l’arrêt (le journal garde, sans le prénom, la trace des actions des adultes).",
       },
       s9: {
         title: "9. Vos droits et ceux de l’enfant",
@@ -1856,11 +1860,11 @@ const fr = {
       },
       s2: {
         title: "Ce que tes parents voient",
-        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Les sites qui ont été bloqués.\n• Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.\n• Où tu es, seulement s’ils l’ont choisi. L’application te le dit.\n• Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.\n• Les messages que vous échangez dans l’application, et tes demandes de temps.",
+        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Les sites qui ont été bloqués.\n• Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.\n• Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide.\n• Si tu appuies sur SOS, ils voient où tu es.\n• Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.\n• Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.",
       },
       s3: {
         title: "Ce que tes parents ne voient jamais",
-        body: "• Ce que tu écris et ce qu’on t’écrit.\n• Ce que tu dis au téléphone.\n• Tes photos.\n• Ton écran, ta caméra, ton micro.",
+        body: "• Ce que tu écris à tes amis et ce qu’ils t’écrivent.\n• Ce que tu dis au téléphone.\n• Tes photos.\n• Ton écran, ta caméra, ton micro.",
       },
       s4: {
         title: "Ce que tes parents peuvent faire",
@@ -1879,7 +1883,7 @@ const fr = {
       },
       s2: {
         title: "Ce qui est partagé avec tes parents",
-        body: "• Ton temps d’écran, application par application, et la liste de tes applications.\n• L’état de ton appareil (batterie, espace libre).\n• Tes appels, seulement si tu donnes l’accès : date, heure, durée. Le numéro est remplacé par un code. Jamais ce qui est dit.\n• Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».\n• Ta position, seulement si tes parents l’ont activée : quand ils la demandent, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches.\n• Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.",
+        body: "• Ton temps d’écran, application par application, et la liste de tes applications.\n• L’état de ton appareil (batterie, espace libre).\n• Tes appels, seulement si tu donnes l’accès : date, heure, durée. Le numéro est remplacé par un code (un numéro que tes parents connaissent déjà peut être reconnu). Jamais ce qui est dit.\n• Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».\n• Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.\n• Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.\n• Pour le filtrage, le nom des sites passe par un service extérieur (Quad9), qui ne sait pas qui tu es.",
       },
       s3: {
         title: "L’analyse de bien-être",
@@ -1887,15 +1891,15 @@ const fr = {
       },
       s4: {
         title: "Ce qui n’est jamais partagé",
-        body: "Le contenu de tes messages et de tes appels, le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro.",
+        body: "Le contenu de tes SMS, de tes appels et de tes messages sur les autres applications, le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro.",
       },
       s5: {
         title: "Ce que tes parents peuvent faire",
-        body: "Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Tout cela est visible sur ton écran. Leurs actions sont inscrites dans un journal. L’appel d’urgence (112) n’est jamais bloqué.",
+        body: "Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Une demande de position ne s’affiche pas sur le moment : « Mes données » te dit si tes parents peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal. L’appel d’urgence (112) n’est jamais bloqué.",
       },
       s6: {
         title: "Tes droits",
-        body: "• Tu peux demander plus de temps ou l’accès à un site.\n• Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Bientôt, tu pourras aussi le demander directement depuis ton appareil.\n• Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Bientôt, ton appareil te demandera aussi ton accord. À partir de 15 ans, c’est ton accord qui compte.\n• À 18 ans, tout s’arrête automatiquement : ton appareil est retiré et plus rien n’est recueilli.",
+        body: "• Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.\n• Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Bientôt, tu pourras aussi le demander directement depuis ton appareil.\n• Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Bientôt, ton appareil te demandera aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.\n• À 18 ans, la supervision s’arrête automatiquement : plus rien n’est recueilli, et les règles sont levées dès que ton appareil se connecte.",
       },
     },
   },

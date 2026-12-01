@@ -21,7 +21,7 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `location_fixes` | **réglable par enfant** (`location_settings.retention_days`, défaut **30 j**) | Données sensibles ; durée choisie par le parent, courte par défaut. |
 | `domain_events` | **réglable par enfant** (`filter_policy.retention_days`, défaut **30 j**) | Journal de domaines (métadonnées de filtrage). |
 | `device_status` | **30 j** | Relevés batterie/stockage, fort volume, faible valeur dans le temps. |
-| `comm_events` | **90 j** | Métadonnées d'appels/SMS (jamais de contenu, ni de nom en clair). |
+| `comm_events` | **90 j** | Métadonnées d'appels (les SMS ne sont jamais collectés ; jamais de contenu, ni de nom en clair). |
 | `geofence_events` | **90 j** | Transitions de zones. |
 | `safety_signals` | **90 j** | Alertes de métadonnées on‑device (ado). |
 | `safety_alerts` | **90 j** | Batterie faible, etc. |

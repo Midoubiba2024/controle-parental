@@ -231,6 +231,7 @@ export const RPC = {
     ...a, actor_id: USER.id, actor_name: "Maman", child_name: "Léa", target_table: null, target_id: null, target_name: null,
   })),
   mfa_recovery_status: () => ({ mfa_enabled: false, codes_remaining: 0, generated_at: null }),
+  maintenance_status: () => ({ last_retention_at: new Date(Date.now() - 5 * 3600e3).toISOString() }),
   // Code FICTIF au format LOT 12 : 10 caractères base32 Crockford, groupé 5+5.
   pairing_start: () => ({ code: "7KQ2MX9D4F", code_display: "7KQ2M-X9D4F", expires_at: iso(now + 10 * MIN), mode: "standard" }),
 };

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import type { Child, Family } from "../../lib/types";
@@ -44,6 +44,7 @@ const RETENTION: { key: RetentionKey; days: number | null; text?: "whileProfile"
   { key: "invitations", days: 30 },
   { key: "dataRequests", days: 365 },
   { key: "notices", days: 90 },
+  { key: "privacyPauses", days: 90 },
   { key: "consents", days: 0, text: "whileProfile" },
   { key: "afterMajority", days: 0, text: "afterMajority" },
 ];
@@ -51,7 +52,7 @@ type RetentionKey =
   | "locations" | "domainLog" | "deviceState" | "callSmsMetadata" | "zoneTransitions"
   | "safetySignals" | "alerts" | "screenTime" | "timeBonuses" | "commands"
   | "messaging" | "sosEpisodes" | "auditLog" | "uninstalledApps" | "decidedRequests" | "pairingCodes"
-  | "invitations" | "dataRequests" | "notices" | "consents" | "afterMajority";
+  | "invitations" | "dataRequests" | "notices" | "privacyPauses" | "consents" | "afterMajority";
 
 /** Balise <muted> des titres de carte : précision entre parenthèses, atténuée. */
 const MUTED_TAG = { muted: (c: ReactNode) => <span className="muted small nowrap">{c}</span> };
@@ -124,14 +125,34 @@ function ExportCard({ child }: { child: Child }) {
 }
 
 /* ------------------------------ Politique de rétention ------------------ */
+// LOT 15 : la purge repose sur une tâche quotidienne du serveur (pg_cron). Son
+// dernier passage est affiché ; au-delà de 48 h, un avertissement (tâche absente
+// ou en échec : ni purge, ni passe d'âge, ni arrêt à 18 ans).
+const STALE_MS = 48 * 3600_000;
 function RetentionCard() {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
+  const [last, setLast] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc("maintenance_status").then(({ data, error }) => {
+      if (!active) return;
+      setLast(error ? undefined : ((data as { last_retention_at?: string | null } | null)?.last_retention_at ?? null));
+    });
+    return () => { active = false; };
+  }, []);
+  const stale = last === null || (typeof last === "string" && Date.now() - new Date(last).getTime() > STALE_MS);
   return (
     <div className="card">
       <h2><Trans k="views.privacy.retention.title" tags={MUTED_TAG} /></h2>
       <p className="muted small" style={{ marginTop: 0 }}>
         {t("views.privacy.retention.intro")}
       </p>
+      {last !== undefined && (
+        <p className={stale ? "msg error" : "small"} role={stale ? "alert" : undefined} data-testid="retention-last-run">
+          {last ? t("views.privacy.retention.lastRun", { date: fmt.dateTime(last) }) : t("views.privacy.retention.neverRun")}
+          {stale && <> {t("views.privacy.retention.staleHint")}</>}
+        </p>
+      )}
       <div className="tbl-wrap"><table className="tbl pairs">
         <thead><tr><th>{t("views.privacy.retention.colData")}</th><th>{t("views.privacy.retention.colRetention")}</th></tr></thead>
         <tbody>

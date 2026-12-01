@@ -235,6 +235,7 @@ const DEFAULT_RPC = {
   child_attest: () => ({ attested: true }),
   child_notice_dismiss: () => ({ dismissed: true }),
   audit_view: () => ({ logged: true }),
+  maintenance_status: () => ({ last_retention_at: new Date(Date.now() - 5 * 3600e3).toISOString() }),
   data_request_handle: () => ({ status: "done" }),
   account_deletion_preview: () => ({ families: [{
     family_id: FAM, name: "DURAND", role: "owner", children: 1, sole_owner: true, sole_adult: false,
@@ -718,6 +719,9 @@ try {
     expect(html.includes("Accords enregistrés") && html.includes("Exercice de l’autorité parentale")
            && !html.includes(">parental_authority<"), "export lisible : sections et valeurs en français (pas de code brut)");
     expect(calls(st, "export_child_data").length === 1, "export demandé au serveur (journalisé par lui)");
+    const lastRun = page.getByTestId("retention-last-run");
+    expect((await lastRun.textContent()).startsWith("Dernier passage de l’effacement automatique")
+           && !(await lastRun.getAttribute("role")), "dernier passage de la purge affiché, sans alerte (moins de 48 h)");
     await shot(page, "K-confidentialite");
     await context.close();
   });
@@ -741,6 +745,16 @@ try {
     const order = st.calls.map((c) => c.name);
     expect(calls(st, "rgpd_delete_child")[0]?.body?.p_child_id === CHILD, "effacement demandé pour Léa");
     expect(order.lastIndexOf("token_password") < order.indexOf("rgpd_delete_child"), "mot de passe vérifié juste AVANT l'effacement");
+    await context.close();
+  });
+
+  await run("K3 — purge quotidienne absente : alerte", async () => {
+    const st = makeState({ tables: LOT15_TABLES, rpc: { maintenance_status: () => ({ last_retention_at: null }) } });
+    const { context, page } = await open(st, { view: "privacy" });
+    const lastRun = page.getByTestId("retention-last-run");
+    await lastRun.waitFor();
+    expect(await lastRun.getAttribute("role") === "alert" && (await lastRun.textContent()).includes("jamais passé"),
+           "aucune purge enregistrée : alerte (ni effacement, ni arrêt à 18 ans)");
     await context.close();
   });
 

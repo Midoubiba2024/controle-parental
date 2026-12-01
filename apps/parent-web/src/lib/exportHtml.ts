@@ -30,7 +30,7 @@ export interface ExportLabels {
 /** Colonnes purement techniques, jamais affichées dans la version lisible. */
 const HIDDEN = /(^id$|_id$|_by$|_hash$|^user_id$|^public_key$|^dedupe_key$|^settings$|^target_table$)/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
-export const MAX_ROWS = 500;
+export const MAX_ROWS = 5000;
 
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");

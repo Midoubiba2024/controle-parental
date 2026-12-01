@@ -106,7 +106,7 @@ non consentant** (le correspondant) ou viole la vie privée de l'enfant lui-mêm
 | Garde-fou | État |
 |---|---|
 | 1. Rôles séparés + attestation d'autorité parentale | ✅ attestation enregistrée, datée, versionnée, exigée avant tout appairage (0048). Vérification d'identité / VPC (US) : **non faite** |
-| 2. Co-consentement / consentement ≥ 15 ans | ✅ côté serveur (`child_record_assent`, base `child_consent` dès 15 ans) ; écran Android **à venir** |
+| 2. Co-consentement / consentement ≥ 15 ans | 🟡 côté serveur (`child_record_assent`, base `child_consent` dès 15 ans) ; écran Android **à venir** ; un refus est montré aux parents mais **n'arrête rien automatiquement** (choix assumé, écrit dans la notice 11 ans et plus) |
 | 4. Privacy by default | ✅ position désactivée par défaut pour tout nouvel enfant, assistant sans rien d'intrusif coché ; bien-être refusé par le serveur pour un jeune enfant |
 | 6. Rétention écrite et publiée | ✅ purge complète, y compris le journal (0050) ; politique dans la console |
 | 7. MFA parent, journal de sécurité | ✅ double authentification fortement proposée, **exigée par le serveur** une fois activée (0045) ; journal complet (0049) |
@@ -127,5 +127,6 @@ Détails : [`18-COMPTE-CONFORMITE.md`](18-COMPTE-CONFORMITE.md).
 | Fonctions sensibles (G/F) | Désactivées / minimales | Activables **en version transparente on-device**, affichées à l'ado |
 | Esprit | Protection & encadrement | **Médiation & co-régulation**, pas espionnage |
 
-À l'approche de **15 ans** (majorité numérique FR) puis **18 ans** : allègement automatique du
-monitoring, bascule vers le consentement propre du jeune, puis arrêt.
+À l'approche de **15 ans** (majorité numérique FR) puis **18 ans** : **propositions** d'allègement
+du monitoring (jamais appliquées sans le parent), réponse du jeune enregistrée comme son
+consentement propre, puis **arrêt automatique** le jour des 18 ans.

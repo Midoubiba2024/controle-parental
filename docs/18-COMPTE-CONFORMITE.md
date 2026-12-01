@@ -41,7 +41,7 @@ banc de test `supabase/tests/run.sh` (fichier `04_lot15_test.sql`). Côté conso
   du mode `opt_in` : quelqu'un qui a volé le mot de passe d'un compte **sans**
   facteur peut y inscrire **son** facteur et enfermer le parent dehors. Docs/02 et
   docs/03 demandent l'obligation : **basculer en `required` dès que les parents de
-  la famille ont activé la leur** (SETUP.md, LOT 15 étape i).
+  la famille ont activé la leur** (SETUP.md, LOT 15 étape j).
 - **Codes de secours** (Supabase n'en fournit pas) : 8 codes de 10 caractères
   Crockford, affichés **une seule fois**, stockés hachés (bcrypt), dans le schéma
   `app` sans aucun accès client. Un code valide **retire** la double
@@ -254,6 +254,22 @@ Erreurs levées : corps PostgREST `{ "code": "<SQLSTATE>", "message": "<code>" }
   `location_settings` explicite ; les valeurs par défaut de l'appli
   (`Settings.DEFAULT`, position à la demande active) ne servent plus que hors ligne
   avant toute lecture réussie. Les aligner sur « désactivé » est recommandé.
+- **Demande de position** (`locate`) : aucune trace à l'écran aujourd'hui. Les textes
+  disent donc seulement que l'enfant SAIT que c'est possible (« Mes données »). Une
+  notification brève « Tes parents ont demandé où tu es » rendrait la promesse plus forte ;
+  les textes de la console et des notices seraient alors à mettre à jour.
+- **18 ans** : l'appareil révoqué par `app.end_supervision` affiche aujourd'hui le message
+  générique de retrait (« demande un nouveau code »), faux puisque tout nouvel appairage
+  est refusé. Prévoir la raison « majorité » (§1.9) : « Tu as 18 ans : la supervision est
+  terminée. Tu peux désinstaller l'application. », et retirer le statut propriétaire de
+  l'appareil (mode Renforcé) au démontage.
+- **Inventaire** : `firstInstallTime` d'applications installées avant l'appairage est
+  envoyé ; le ramener à la date d'appairage (rien d'avant l'appairage).
+- **« Mes données »** (`shared_*`) et la carte « Ce que vous voyez » de la console
+  (`views.overview.transparency.see.retention`) disent encore que « la liste des applis et
+  les demandes restent tant que son profil existe » : depuis 0050, une application
+  désinstallée est effacée après 90 jours et une demande traitée après 180 jours. Les deux
+  listes doivent rester identiques : à corriger ensemble.
 
 ---
 
