@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.app.NotificationCompat
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 
 /**
@@ -261,7 +262,7 @@ object RingController {
     const val ACTION_STOP = "fr.controleparental.child.action.STOP_RING"
     private const val CHANNEL = "ring"
     /** 2003 est l'alerte « filtrage désactivé » (LocalDnsVpnService) : ID distinct. */
-    private const val NOTIF_ID = 2005
+    private const val NOTIF_ID = NotificationIds.RING
     private const val CALL_CHECK_MS = 1_000L
 }
 

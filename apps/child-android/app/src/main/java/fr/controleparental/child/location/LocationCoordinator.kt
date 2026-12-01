@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.Config
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
@@ -292,7 +293,7 @@ class LocationCoordinator(context: Context) {
 
         // S5 — avis « SOS sans position » (un par épisode), état du processus.
         private const val SOS_NOTICE_CHANNEL = "sos_status"
-        private const val SOS_NOTICE_ID = 2020
+        private const val SOS_NOTICE_ID = NotificationIds.SOS_NOTICE
         @Volatile private var sosNoticeEpisode: String? = null
         // Vrai au départ : un avis laissé par un processus précédent est retiré au
         // premier passage s'il n'est plus vrai (une seule annulation).

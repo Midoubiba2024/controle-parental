@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.SupervisionService
@@ -149,7 +150,7 @@ class CommandExecutor(
 
     /** ID de notification STABLE par message, dans une plage disjointe de la
      *  commande `message` (#4/#8) → pas de collision ni de spam au re-sondage. */
-    private fun messageNotifId(id: String): Int = MSG_NOTIF_BASE + ((id.hashCode() and 0x7fffffff) % 1000)
+    private fun messageNotifId(id: String): Int = MSG_NOTIF_BASE + ((id.hashCode() and 0x7fffffff) % NotificationIds.PARENT_MESSAGES_COUNT)
 
     /** Applique la commande ; null = ne rien rapporter maintenant (transitoire). */
     private suspend fun apply(c: CommandPolicy.Command, deviceId: String, remainingMs: Long): CommandPolicy.Outcome? {
@@ -292,10 +293,9 @@ class CommandExecutor(
         const val CHANNEL = "parent_messages"
         // Plages d'ID DISJOINTES : la commande `message` (one-shot) a son ID dédié,
         // les messages sondés occupent [3000,3999] via un hash stable de leur id.
-        const val CMD_MSG_NOTIF_ID = 2002
-        /** « Tes parents ont verrouillé l'écran » (2003 et 2004 sont pris par le filtrage
-         *  web ; unicité vérifiée par NotificationIdsTest). */
-        const val LOCK_NOTIF_ID = 2006
-        const val MSG_NOTIF_BASE = 3000
+        const val CMD_MSG_NOTIF_ID = NotificationIds.PARENT_MESSAGE_COMMAND
+        /** « Tes parents ont verrouillé l'écran » (registre unique : NotificationIds). */
+        const val LOCK_NOTIF_ID = NotificationIds.SCREEN_LOCKED
+        const val MSG_NOTIF_BASE = NotificationIds.PARENT_MESSAGES_FIRST
     }
 }

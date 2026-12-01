@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
 import fr.controleparental.child.data.AppInventoryCollector
@@ -228,7 +229,7 @@ object Unenrollment {
     }
 
     private const val CHANNEL_ID = "pairing_status"
-    private const val NOTIF_ID = 2010
+    private const val NOTIF_ID = NotificationIds.UNENROLLED
     private const val RELEASE_WAIT_MS = 3_000L
     private const val RELEASE_POLL_MS = 200L
 }

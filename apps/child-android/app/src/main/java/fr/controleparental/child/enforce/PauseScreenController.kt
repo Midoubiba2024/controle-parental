@@ -11,6 +11,7 @@ import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
 import java.util.Calendar
@@ -201,7 +202,7 @@ class PauseScreenController(
     private companion object {
         const val CHANNEL = "pause_warnings"
         // Plage disjointe de la supervision (1001) et des messages (2002, 3000-3999).
-        const val WARNING_NOTIF_ID = 2101
+        const val WARNING_NOTIF_ID = NotificationIds.PAUSE_WARNING
         const val WARNING_TIMEOUT_MS = 90_000L
     }
 }
