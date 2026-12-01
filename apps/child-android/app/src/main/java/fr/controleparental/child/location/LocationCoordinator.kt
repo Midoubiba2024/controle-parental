@@ -548,10 +548,7 @@ class LocationCoordinator(context: Context) {
         private const val WAKE_LOCK_TAG = "controleparental:sos-follow"
 
         // S5 — avis « SOS sans position » (un par épisode), état du processus.
-        // Canal PROPRE à cet avis (intégration LOT 14) : « sos_status » est celui des
-        // notifications de suivi du SOS (SosNotifier, « Tes parents ont vu… »), qui
-        // portent le même id avec l'id du SOS en étiquette (aucun écrasement mutuel).
-        private const val SOS_NOTICE_CHANNEL = "sos_position"
+        private const val SOS_NOTICE_CHANNEL = "sos_status"
         private const val SOS_NOTICE_ID = 2020
         @Volatile private var sosNoticeEpisode: String? = null
         // Vrai au départ : un avis laissé par un processus précédent est retiré au

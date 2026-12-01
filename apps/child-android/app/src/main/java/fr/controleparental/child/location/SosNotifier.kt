@@ -18,10 +18,13 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object SosNotifier {
 
-    private const val CHANNEL_ID = "sos_status"
+    // Canal et numéro PROPRES au suivi du SOS (« vu », « Aide en route ») : l'avis
+    // « SOS sans position » du LOT 13d a les siens (canal sos_status, 2020).
+    private const val CHANNEL_ID = "sos_follow"
     // Une notification PAR SOS : étiquette (tag) = id du SOS, même numéro. « Aide en
     // route » remplace « vu » pour le même SOS ; deux SOS ne s'écrasent pas.
-    private const val NOTIF_ID = 2020
+    // Unicité vérifiée par NotificationIdsTest.
+    const val NOTIF_ID = 2021
 
     /**
      * Étape la plus avancée déjà MONTRÉE à l'enfant, par SOS, pour ce processus :

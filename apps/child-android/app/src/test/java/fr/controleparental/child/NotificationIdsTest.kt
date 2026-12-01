@@ -23,6 +23,9 @@ class NotificationIdsTest {
     /** Arguments non constants admis, et ce qui les couvre (vérifié plus bas). */
     private val dynamicArgs = mapOf(
         "enforce/CommandExecutor.kt" to setOf("notifId"), // CMD_MSG_NOTIF_ID ou plage MSG_NOTIF_BASE
+        // LOT 14 : notify(tag = id du SOS, NOTIF_ID, …) — le 1er argument est l'étiquette ;
+        // le numéro (SosNotifier.NOTIF_ID) est ajouté explicitement plus bas.
+        "location/SosNotifier.kt" to setOf("sosId"),
     )
     private val messageRange = 3000..3999 // MSG_NOTIF_BASE + hash % 1000
 
@@ -70,6 +73,8 @@ class NotificationIdsTest {
         val exec = constsByFile.getValue("enforce/CommandExecutor.kt")
         ids += Id("enforce/CommandExecutor.kt", "CMD_MSG_NOTIF_ID", exec.getValue("CMD_MSG_NOTIF_ID"))
         assertEquals("MSG_NOTIF_BASE", messageRange.first, exec.getValue("MSG_NOTIF_BASE"))
+        // Suivi du SOS (LOT 14) : notification étiquetée par SOS, numéro constant.
+        ids += Id("location/SosNotifier.kt", "NOTIF_ID", constsByFile.getValue("location/SosNotifier.kt").getValue("NOTIF_ID"))
         return ids.distinct() to constsByFile
     }
 
@@ -96,6 +101,7 @@ class NotificationIdsTest {
             "enforce/RingController.kt:NOTIF_ID",
             "filter/FilterNotifications.kt:ID_STATUS",
             "filter/FilterNotifications.kt:ID_BLOCKED",
+            "location/SosNotifier.kt:NOTIF_ID",
         )) assertTrue("$expected non relevé (expression régulière à revoir ?) parmi $names", expected in names)
     }
 }
