@@ -365,6 +365,10 @@ export interface FilterStatus {
   vpn_active: boolean;
   last_active_at: string | null;
   last_revoked_at: string | null;
+  // LOT 13b (migration 0037) — absents tant que le serveur n'est pas migré.
+  bypass_reason?: string | null;                 // ex. "private_dns" : filtre contourné
+  reactivation_requested_at?: string | null;     // demande du parent (horloge serveur)
+  reactivation_notified_at?: string | null;      // notification affichée sur le téléphone
   updated_at: string;
 }
 
@@ -418,6 +422,10 @@ export interface SafetyStatus {
   analysis_active: boolean;     // l'analyse tourne (transparence on/off)
   last_active_at: string | null;
   last_revoked_at: string | null;
+  // LOT 13b (migration 0037) — absents tant que le serveur n'est pas migré.
+  bypass_reason?: string | null;                 // ex. "private_dns" : filtre contourné
+  reactivation_requested_at?: string | null;     // demande du parent (horloge serveur)
+  reactivation_notified_at?: string | null;      // notification affichée sur le téléphone
   updated_at: string;
 }
 

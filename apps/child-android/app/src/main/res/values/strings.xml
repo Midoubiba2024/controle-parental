@@ -44,9 +44,9 @@
     <string name="filter_blocked_channel">Sites bloqués</string>
     <string name="filter_blocked_channel_description">Prévient quand un site est bloqué, pour que tu puisses demander l\'accès.</string>
     <plurals name="filter_blocked_title">
-        <item quantity="one">Site bloqué — demander l\'accès ?</item>
-        <item quantity="many">Sites bloqués — demander l\'accès ?</item>
-        <item quantity="other">Sites bloqués — demander l\'accès ?</item>
+        <item quantity="one">%1$d site bloqué — demander l\'accès ?</item>
+        <item quantity="many">%1$d sites bloqués — demander l\'accès ?</item>
+        <item quantity="other">%1$d sites bloqués — demander l\'accès ?</item>
     </plurals>
     <string name="filter_blocked_text">%1$s. Touche pour demander l\'accès à tes parents.</string>
 

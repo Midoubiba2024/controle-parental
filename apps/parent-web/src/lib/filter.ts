@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { errorMessage, labelMap, t } from "../i18n";
 import type {
   AccessRequest, AgeProfile, DomainEvent, FilterCategory, FilterPolicy,
   FilterRule, FilterStatus, YoutubeMode,
 } from "./types";
+import { DEFAULT_POLICY, type EventReason } from "./filterJournal";
+
+export { normalizeDomain, normalizeDomainInput } from "./filterJournal";
 
 /* =============================================================================
    LOT 4 — Chargement + agrégation du FILTRAGE réseau pour un enfant.
@@ -20,10 +23,16 @@ export interface FilterData {
   events: DomainEvent[];         // journal de domaines (métadonnées)
   status: FilterStatus[];        // état du VPN par appareil (anti-contournement C9)
   browseRequests: AccessRequest[]; // demandes Ask-to-Browse (C6) en attente
+  /** Il reste des lignes plus anciennes à charger dans le journal. */
+  hasMoreEvents: boolean;
+  loadMoreEvents: () => void;
   loading: boolean;
   error: string | null;
   reload: () => void;
 }
+
+// Taille d'une page du journal (pagination : « Charger les lignes plus anciennes »).
+export const JOURNAL_PAGE = 200;
 
 export function useFilter(familyId: string | null, childId: string | null): FilterData {
   const [policy, setPolicy] = useState<FilterPolicy | null>(null);
@@ -33,17 +42,25 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
   const [browseRequests, setBrowseRequests] = useState<AccessRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [eventsLimit, setEventsLimit] = useState(JOURNAL_PAGE);
+  const [hasMoreEvents, setHasMoreEvents] = useState(false);
+  // Squelette au PREMIER chargement d'un enfant seulement : un rechargement après
+  // une action (ou « charger plus ») ne doit pas faire clignoter toute la vue.
+  const loadedFor = useRef<string | null>(null);
+
+  useEffect(() => { setEventsLimit(JOURNAL_PAGE); }, [childId]);
 
   const load = useCallback(async () => {
     if (!familyId || !childId) { setLoading(false); return; }
-    setLoading(true);
+    if (loadedFor.current !== childId) setLoading(true);
     setError(null);
 
     const [pol, fr, ev, st, br] = await Promise.all([
       supabase.from("filter_policy").select("*").eq("child_id", childId).maybeSingle(),
       supabase.from("filter_rules").select("*").eq("child_id", childId).order("created_at"),
       supabase.from("domain_events").select("*").eq("child_id", childId)
-        .order("occurred_at", { ascending: false }).limit(200),
+        .order("occurred_at", { ascending: false }).order("id", { ascending: false })
+        .range(0, eventsLimit - 1),
       supabase.from("filter_status").select("*").eq("child_id", childId),
       supabase.from("requests").select("*").eq("child_id", childId)
         .eq("kind", "browse").eq("status", "pending").order("created_at", { ascending: false }),
@@ -51,16 +68,25 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
 
     if (pol.error) setError(errorMessage(pol.error)); else setPolicy((pol.data as FilterPolicy) ?? null);
     if (!fr.error) setRules(fr.data as FilterRule[]);
-    if (!ev.error) setEvents(ev.data as DomainEvent[]);
+    if (!ev.error) {
+      setEvents(ev.data as DomainEvent[]);
+      setHasMoreEvents((ev.data ?? []).length >= eventsLimit);
+    }
     if (!st.error) setStatus(st.data as FilterStatus[]);
     if (!br.error) setBrowseRequests(br.data as AccessRequest[]);
 
+    loadedFor.current = childId;
     setLoading(false);
-  }, [familyId, childId]);
+  }, [familyId, childId, eventsLimit]);
 
   useEffect(() => { void load(); }, [load]);
 
-  return { policy, rules, events, status, browseRequests, loading, error, reload: load };
+  const loadMoreEvents = useCallback(() => setEventsLimit((n) => n + JOURNAL_PAGE), []);
+
+  return {
+    policy, rules, events, status, browseRequests, hasMoreEvents, loadMoreEvents,
+    loading, error, reload: load,
+  };
 }
 
 /* --------------------------- Catalogue de catégories --------------------- */
@@ -81,9 +107,13 @@ export const FILTER_CATEGORIES: FilterCategoryInfo[] = FILTER_CATEGORY_KEYS.map(
   get hint() { return t(`enums.filterCategory.${key}.hint`); },
 }));
 
-export function categoryLabel(cat: FilterCategory | null): string {
-  if (!cat) return t("enums.filterCategory.blacklist");
+export function categoryLabel(cat: FilterCategory): string {
   return FILTER_CATEGORIES.find((c) => c.key === cat)?.label ?? cat;
+}
+
+/** Libellé du MOTIF d'une ligne du journal (bloqué par…, autorisé, recherche sécurisée…). */
+export function reasonLabel(r: EventReason): string {
+  return r.kind === "category" ? categoryLabel(r.category) : t(`enums.domainReason.${r.kind}`);
 }
 
 // Couleur décorative stable par catégorie — UNE couleur par catégorie (jamais
@@ -153,34 +183,21 @@ export const YOUTUBE_MODE_LABEL: Readonly<Record<YoutubeMode, string>> = labelMa
 export const DOMAIN_ACTION_LABEL: Readonly<Record<DomainEvent["action"], string>> = labelMap(
   ["blocked", "allowed", "rewritten"], (k) => t(`enums.domainAction.${k}`));
 
-/* --------------------------- Normalisation de domaine -------------------- */
-// Hostname nu, minuscules, sans schéma/chemin/port. Renvoie null si invalide.
-export function normalizeDomain(input: string): string | null {
-  let d = input.trim().toLowerCase();
-  if (!d) return null;
-  d = d.replace(/^[a-z]+:\/\//, "");   // retire http(s)://
-  d = d.replace(/\/.*$/, "");          // retire le chemin
-  d = d.replace(/:\d+$/, "");          // retire le port
-  d = d.replace(/^\*\./, "");          // retire un wildcard de tête (*.ex.com → ex.com)
-  if (!/^[a-z0-9.-]+$/.test(d)) return null;
-  if (!d.includes(".") || d.startsWith(".") || d.endsWith(".")) return null;
-  if (d.length > 253) return null;
-  return d;
-}
-
 /** Base complète pour un upsert idempotent de la politique de filtrage. */
 export function toPolicyUpsert(policy: FilterPolicy | null, familyId: string, childId: string) {
+  // Sans réglage enregistré : on part de ce que le téléphone applique déjà.
+  const p = policy ?? DEFAULT_POLICY;
   return {
     family_id: familyId,
     child_id: childId,
-    enabled: policy?.enabled ?? true,
-    age_preset: policy?.age_preset ?? "young_child",
-    blocked_categories: policy?.blocked_categories ?? ["adult"],
-    safe_search: policy?.safe_search ?? true,
-    youtube_restriction: policy?.youtube_restriction ?? "moderate",
-    whitelist_only: policy?.whitelist_only ?? false,
-    ask_to_browse: policy?.ask_to_browse ?? false,
-    log_allowed: policy?.log_allowed ?? false,
-    retention_days: policy?.retention_days ?? 30,
+    enabled: p.enabled,
+    age_preset: p.age_preset,
+    blocked_categories: p.blocked_categories,
+    safe_search: p.safe_search,
+    youtube_restriction: p.youtube_restriction,
+    whitelist_only: p.whitelist_only,
+    ask_to_browse: p.ask_to_browse,
+    log_allowed: p.log_allowed,
+    retention_days: p.retention_days,
   };
 }
