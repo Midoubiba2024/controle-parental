@@ -364,6 +364,17 @@ notification permanente et l'écran « Filtrage du web », et au parent) :
   **redémarrage** du téléphone (ou à la mise à jour de l'appli) il repart seul si
   le consentement VPN d'Android existe toujours ; sinon la notification
   « Réactiver » est affichée.
+- **Jamais remplacer un autre VPN sans geste de l'enfant.** `VpnService.prepare()`
+  n'est pas une simple lecture : si notre appli a déjà le consentement et qu'un
+  autre VPN tourne, Android remplace cet autre VPN. La veille et la relance au
+  redémarrage ne l'appellent donc **jamais** quand un autre VPN est actif
+  (`WatchdogPolicy`, testé) : l'état « autre VPN » est signalé et, si le filtrage
+  était suspendu, l'enfant reçoit « Réactiver » avec un texte qui dit que cela
+  arrêtera l'autre VPN (après son accord). Un autre VPN n'est cherché, et
+  signalé, que si le filtrage a été activé sur ce téléphone.
+- **Reprise après une suspension « DNS privé »** : au plus deux relances sans
+  geste par épisode (le compteur repart à zéro dès que le tunnel tourne), puis
+  « Réactiver ».
 - **Console → « Demander la réactivation »** : écrit
   `filter_status.reactivation_requested_at` (horloge du serveur ; refusé pour un
   appareil retiré). `FilterWatchdog` (lancé par la boucle de supervision dans sa
@@ -373,7 +384,10 @@ notification permanente et l'écran « Filtrage du web », et au parent) :
   SERVEUR) **que si Android a réellement pu l'afficher**. Si l'enfant a coupé les
   notifications de l'appli ou le canal, rien n'est accusé et le parent le voit
   (`notifications_blocked = true`). La demande est consommée par le serveur dès
-  que le filtre redevient actif ; une nouvelle demande efface l'ancien accusé.
+  que l'appareil signale le filtre actif ; une nouvelle demande efface l'ancien
+  accusé. Les alertes sont réputées impossibles à afficher si les notifications de
+  l'appli, ou seulement le canal « Filtrage désactivé », sont coupées, ou si les
+  notifications de l'appli sont suspendues (Android 10+).
   **Android ne permet pas de démarrer un VPN sans le geste de l'utilisateur** :
   la console le dit telle quelle, elle ne promet pas une réactivation à distance.
 - **« VPN permanent » (réglage Android).** Réglages > Réseau et Internet > VPN >
@@ -393,7 +407,7 @@ Migration `0037` : colonnes `bypass_reason`, `reactivation_requested_at`,
 `reactivation_notified_at`, `notifications_blocked` ; une garde par trigger fait
 que le parent ne peut écrire **que** la demande (horodatée par le serveur, sans
 toucher `updated_at`, refusée pour un appareil retiré) et que l'appareil ne peut
-ni la forger ni l'effacer (seul le retour à l'état actif la consomme). L'appli
+ni la forger ni l'effacer (seul un signalement « actif » la consomme). L'appli
 tolère un serveur pas encore migré (l'état actif/coupé remonte quand même).
 
 ### 7.5 Demande d'accès à un site (C6)
@@ -408,6 +422,10 @@ dans ce cas (garanti aussi par le serveur, migration `0038`) :
   (`BlockNotifyPolicy`) ; jamais pour les adresses techniques (publicité,
   traceurs, sites malveillants, résolveurs chiffrés), quel que soit le motif du
   blocage, y compris en mode « seulement les sites autorisés » ;
+- un refus du serveur n'est jamais présenté comme une panne réseau : demandes
+  désactivées entre-temps (HTTP 403) → l'écran relit les réglages et le dit ;
+  plafond atteint (HTTP 429, `BrowseRequestPolicy.MAX_PENDING` = 20, même valeur
+  que 0038) → texte honnête, bouton désactivé avant même d'essayer ;
 - écran « Filtrage du web » : derniers sites bloqués (30 au plus, gardés sur
   l'appareil), bouton « Demander l'accès » et état de chaque demande (en
   attente, acceptée, refusée ; « acceptée » n'est annoncé comme ouvert que si le
@@ -415,8 +433,10 @@ dans ce cas (garanti aussi par le serveur, migration `0038`) :
 
 La demande porte sur ce qui bloque vraiment : la **règle** du parent (ex.
 `youtube.com` quand une adresse annexe de YouTube est bloquée), sinon le
-**domaine principal** du site (les adresses techniques de YouTube sont rangées
-sous `youtube.com`). L'accord du parent remplace alors la règle « Bloquer » par
+hébergement de contenu public précis (`firebasestorage.googleapis.com`… — jamais
+`googleapis.com`, qui ouvrirait les services essentiels), sinon le **domaine
+principal** du site (les adresses techniques de YouTube sont rangées sous
+`youtube.com`). L'accord du parent remplace alors la règle « Bloquer » par
 une règle « Autoriser » sur le même domaine. Rien n'est noté sans notification
 de supervision visible.
 
