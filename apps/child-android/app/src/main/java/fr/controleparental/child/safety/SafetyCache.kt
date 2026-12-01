@@ -46,7 +46,11 @@ class SafetyCache(context: Context) {
     /** Une pause de confidentialité (K8) est active (l'ado a suspendu l'analyse). */
     var pauseActive: Boolean
         get() = prefs.getBoolean(KEY_PAUSE, false)
-        set(v) { prefs.edit().putBoolean(KEY_PAUSE, v).apply() }
+        set(v) {
+            prefs.edit().putBoolean(KEY_PAUSE, v).apply()
+            // Respectée tout de suite par l'écouteur de notifications (S11.5).
+            PrivacyPauseState.update(v)
+        }
 
     /** Dernière synchro réussie de la config (epoch ms) ; 0 = jamais. */
     var lastSyncAt: Long
@@ -67,7 +71,10 @@ class SafetyCache(context: Context) {
     fun toConfig(): SafetyConfig = SafetyConfig(analysisEnabled = analysisEnabled, teenProfile = teenProfile)
 
     /** Désenrôlement (LOT 12b) : rien de l'ancien enfant ne doit subsister. */
-    fun clear() { prefs.edit().clear().commit() }
+    fun clear() {
+        prefs.edit().clear().commit()
+        PrivacyPauseState.forget()
+    }
 
     private companion object {
         const val KEY_ENABLED = "analysis_enabled"

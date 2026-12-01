@@ -117,8 +117,9 @@ class SafetyNotificationListener : NotificationListenerService() {
         maybeRefreshSnapshot(force = !sameEnrollment)
 
         // Défaut protecteur : pas de config fiable pour CET enfant, non
-        // consenti/gradué, ou en pause → rien.
-        if (!sameEnrollment || !snapSynced || !snapActive || snapPaused) return
+        // consenti/gradué, ou en pause → rien. La pause posée par l'ado est connue
+        // à l'instant même (PrivacyPauseState), sans attendre l'instantané (S11.5).
+        if (!PrivacyPauseState.allowsAnalysis(sameEnrollment, snapSynced, snapActive, snapPaused)) return
 
         // Extraction du texte EN MÉMOIRE (variable locale, jamais loggée/persistée).
         val text = extractText(n, sbn.postTime, presentBefore = sbn.key in preEnrollmentKeys) ?: return
