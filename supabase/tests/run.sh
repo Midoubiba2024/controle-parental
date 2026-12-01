@@ -193,6 +193,11 @@ select t.ok((select count(*) from pg_trigger where tgrelid = 'public.devices'::r
             and not has_function_privilege('anon', 'public.device_supervision_state(uuid)', 'execute'),
             'L13D après rejeu : trigger, RPC, contraintes et droits inchangés');
 SQL
+# Retour à l'ordre de PRODUCTION (0036 en production, LOT 15 appliqué après) : le
+# rejeu ci-dessus a remis le corps 13d de public.device_supervision_state, que
+# 0053 redéfinit (W12, fin « majority » lisible par l'application installée).
+"${PSQL[@]}" -d postgres -f "$MIGRATIONS/0053_l15_fin_appareil_majorite.sql" >/dev/null 2>"$PGDIR/migration.err" || {
+  echo "!! 0053 ne se réapplique pas après le rejeu LOT 13d"; cat "$PGDIR/migration.err"; exit 1; }
 
 # --- 4c septies) LOT 15 : compte, second parent, âge, consentements, journal, purge
 "${PSQL[@]}" -d postgres -f "$HERE/15_compte_conformite_test.sql" >>"$OUT" 2>&1 || {

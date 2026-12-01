@@ -126,8 +126,12 @@ begin
   delete from public.usage_daily where day < (now() - interval '180 days')::date;
   get diagnostics n = row_count; r := jsonb_set(r, '{usage_daily}', to_jsonb(n));
 
+  -- Bonus échus : le journal (0049, app.log_rule_change) n'écrit pas un « bonus
+  -- retiré » par ligne purgée (marqueur local à la transaction, levé aussitôt).
+  perform set_config('app.retention_purge', 'on', true);
   delete from public.time_grants where grant_date < (now() - interval '180 days')::date;
   get diagnostics n = row_count; r := jsonb_set(r, '{time_grants}', to_jsonb(n));
+  perform set_config('app.retention_purge', '', true);
 
   delete from public.commands where created_at < now() - interval '30 days';
   get diagnostics n = row_count; r := jsonb_set(r, '{commands}', to_jsonb(n));

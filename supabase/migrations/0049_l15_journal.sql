@@ -67,6 +67,12 @@ declare
 begin
   if tg_op = 'DELETE' then
     v_family := old.family_id; v_child := old.child_id; v_id := old.id; v_row := to_jsonb(old);
+    -- Purge de conservation (app.run_data_retention, marqueur local à sa
+    -- transaction) : effacement d'une donnée échue, pas un retrait décidé par
+    -- quelqu'un ; le bilan de la purge est dans app.maintenance_state.
+    if coalesce(current_setting('app.retention_purge', true), '') = 'on' then
+      return old;
+    end if;
     -- Effacement en cascade (enfant ou famille supprimé) : rien à journaliser ici.
     if not exists (select 1 from public.children c where c.id = v_child)
        or not exists (select 1 from public.families f where f.id = v_family) then
@@ -91,10 +97,11 @@ begin
     if v_fields is null then
       return new;
     end if;
-    -- Seules des colonnes d'auteur (*_by) passées à NULL : action référentielle
-    -- ON DELETE SET NULL (suppression d'un compte), pas une modification de règle.
+    -- Seules des références passées à NULL — auteur (*_by : suppression d'un
+    -- compte) ou demande d'origine d'un bonus (request_id : demande purgée ou
+    -- effacée) : action référentielle ON DELETE SET NULL, pas une modification.
     if not exists (select 1 from jsonb_array_elements_text(v_fields) f
-                   where f.value !~ '_by$' or v_row ->> f.value is not null) then
+                   where (f.value !~ '_by$' and f.value <> 'request_id') or v_row ->> f.value is not null) then
       return new;
     end if;
     v_detail := jsonb_build_object('fields', v_fields, 'values', coalesce(v_values, '{}'::jsonb));

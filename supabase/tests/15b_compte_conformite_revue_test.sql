@@ -234,9 +234,15 @@ select t.ok((select supervision_ended_at is not null from public.children where 
 select t.ok((select reason = 'majority' from app.device_endings where device_id = :'dev_kim'),
             'W12 18 ans : fin d''appareil tracée avec la raison « majority » (pas « parent_removed »)');
 select t.act(:'DV1', true); set role authenticated;
-select t.ok((public.device_supervision_state(:'dev_kim'))::jsonb = '{"state": "removed", "reason": "majority"}'::jsonb,
-            'W12 l''appareil lit {"state":"removed","reason":"majority"}');
+select public.device_supervision_state(:'dev_kim') as w12_state \gset
 reset role;
+-- Raison du CONTRAT 13d (DeviceCheck.REMOVAL_REASONS de l'application installée) :
+-- sinon repli « révoqué », statut de propriétaire GARDÉ sur le téléphone d'un majeur.
+select t.ok((:'w12_state'::jsonb) ->> 'state' = 'removed'
+            and (:'w12_state'::jsonb) ->> 'reason' in ('parent_removed', 'erased'),
+            'W12 l''appareil lit un retrait CONFIRMÉ avec une raison connue de l''application installée (statut rendu)');
+select t.ok(:'w12_state'::jsonb = '{"state": "removed", "reason": "parent_removed", "cause": "majority"}'::jsonb,
+            'W12 la vraie cause est transmise à part : {"state":"removed","reason":"parent_removed","cause":"majority"}');
 select t.act3(:'P1', false, 'aal1'); set role authenticated;
 select t.err(format('update public.children set supervision_ended_at = null where id = %L', :'kim'), 'serveur',
              'R19 un parent ne LÈVE pas la fin de supervision');
@@ -276,6 +282,33 @@ select t.ok(exists (select 1 from public.family_invitations where family_id = :'
             'R23 invitation expirée depuis 29 jours : conservée (purge à 30 jours)');
 select t.ok((select count(*) = 8 from app.mfa_recovery_codes where user_id = :'U4'),
             'R23 la purge ne détruit pas les codes de secours d''un compte dont la double authentification est active');
+
+-- R32 — Purge des bonus échus et des demandes traitées (revue d'intégration) : le
+-- journal n'écrit pas « bonus retiré » / « bonus modifié » pour une donnée échue.
+insert into public.requests (family_id, child_id, kind, status, decided_at, created_at)
+  values (:'pf', :'noa', 'extra_time', 'approved', now() - interval '200 days', now() - interval '200 days')
+  returning id as rq_old \gset
+insert into public.time_grants (family_id, child_id, grant_date, bonus_minutes)
+  values (:'pf', :'noa', (now() - interval '200 days')::date, 15) returning id as tg_old \gset
+insert into public.time_grants (family_id, child_id, grant_date, bonus_minutes, request_id)
+  values (:'pf', :'noa', current_date, 10, :'rq_old') returning id as tg_keep \gset
+select app.run_data_retention() \g /dev/null
+select t.ok(not exists (select 1 from public.time_grants where id = :'tg_old')
+            and not exists (select 1 from public.requests where id = :'rq_old'),
+            'R32 bonus et demande traitée de plus de 180 jours purgés');
+select t.ok(not exists (select 1 from public.audit_log where target_id = :'tg_old' and action = 'time_grants.delete'),
+            'R32 la purge n''écrit pas « bonus retiré » au journal');
+select t.ok((select request_id is null from public.time_grants where id = :'tg_keep'),
+            'R32 demande purgée : le bonus encore valable perd seulement son lien');
+select t.ok(not exists (select 1 from public.audit_log where target_id = :'tg_keep' and action = 'time_grants.update'),
+            'R32 … sans entrée « bonus modifié » (action référentielle)');
+select t.ok(coalesce(current_setting('app.retention_purge', true), '') = '',
+            'R32 le marqueur de purge est levé après la purge');
+select t.act3(:'P1', false, 'aal1'); set role authenticated;
+delete from public.time_grants where id = :'tg_keep';
+reset role;
+select t.ok(exists (select 1 from public.audit_log where target_id = :'tg_keep' and action = 'time_grants.delete'),
+            'R32 un bonus retiré par un parent reste au journal');
 
 -- R24 — assert_adult : session anonyme SANS claim is_anonymous (auth.users fait foi).
 select set_config('request.jwt.claims', jsonb_build_object('sub', :'AN', 'role', 'authenticated', 'aal', 'aal1')::text, false) \g /dev/null

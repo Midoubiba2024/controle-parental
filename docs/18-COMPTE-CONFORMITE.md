@@ -157,10 +157,14 @@ retrait par un parent : appartenance supprimée, `device.revoked` journalisé).
 Depuis la fusion de 13d (W12) : `app.end_supervision` écrit d'abord la fin
 d'appareil avec la raison **`majority`** (0053 l'admet dans le CHECK de
 `app.device_endings`), puis révoque ; le déclencheur de 13d (« parent_removed »,
-`on conflict do nothing`) garde cette raison, et `device_supervision_state` renvoie
-`{"state":"removed","reason":"majority"}`. Côté Android, `DeviceCheck.REMOVAL_REASONS`
-doit apprendre `majority` (lot Android) ; d'ici là, une raison inconnue ne rend jamais
-le statut de propriétaire (comportement sûr). Pas de raison « famille fermée » : la
+`on conflict do nothing`) garde cette raison. **Compatibilité** : l'application
+Android installée (LOT 13d) ne connaît que `parent_removed` et `erased`
+(`DeviceCheck.REMOVAL_REASONS`) ; une raison inconnue la ferait passer par le repli
+« révoqué », qui NE rend PAS le statut de propriétaire — le téléphone d'un jeune
+majeur resterait en mode Renforcé, impossible à désinstaller. `device_supervision_state`
+(redéfinie par 0053, corps 13d à une ligne près) répond donc
+`{"state":"removed","reason":"parent_removed","cause":"majority"}` : retrait
+confirmé, statut rendu ; la vraie raison est dans `cause` (§2.5). Pas de raison « famille fermée » : la
 suppression d'une famille supprime ses appareils, ce que 13d trace déjà (`erased`).
 
 ### 1.10 Revue de sécurité : intégrité entre familles et redevabilité
@@ -193,9 +197,12 @@ instant.
 | W14 — `create_family` au niveau aal1 | Déclencheur `trg_families_guard_mfa` (`mfa_required`), comme l'appairage. |
 | W3 — tests des autres lots | Aides de test du LOT 12 coupées par session (`t.auto_helpers = 'off'`) au lieu d'être supprimées ; `t.child_ready(enfant[, âge])` rend un enfant appairable ; `enable_confirmations = false` en local. |
 
-Après l'intégration de `main` (ce lot fusionne en dernier) : W1 (préréglage de filtrage affiché seulement s'il correspond aux réglages réels, page Filtrage du LOT 13b), W2 (« Demander la position » : absence de réglage = partage coupé, texte `transparency.defaultMode` aligné), W12 (raison `majority` dans `app.device_endings` du LOT 13d, écrite par `app.end_supervision`) et le banc complet de tous les lots (adaptation des tests qui insèrent dans `memberships` ou créent des enfants sans date ni attestation).
+Après l'intégration de `main` (ce lot fusionne en dernier) : W1 (préréglage de filtrage affiché seulement s'il correspond aux réglages réels, page Filtrage du LOT 13b), W2 (« Demander la position » : absence de réglage = partage coupé, texte `transparency.defaultMode` aligné), W12 (raison `majority` dans `app.device_endings` du LOT 13d, écrite par `app.end_supervision`, lue par le téléphone installé comme un retrait confirmé — `cause` à part, §1.9) et le banc complet de tous les lots (adaptation des tests qui insèrent dans `memberships` ou créent des enfants sans date ni attestation).
 
-Intégration 13d × LOT 15 (console) : le 13d remonte la vue affichée quand l'enfant sélectionné change (clé « vue + enfant », jamais de données de l'enfant précédent). Pour les vues familiales (Famille, Demandes, Réglages), l'enfant est retiré de la clé : sinon créer le premier enfant ou retirer l'enfant sélectionné depuis la page Famille la remonterait (ticket d'invitation affiché perdu, focus renvoyé en haut de page). Parcours `H4` de `e2e/lot15.mjs`, vérifié en échec sans le correctif.
+Intégration 13d × LOT 15 (relecture contradictoire après la fusion de `main`) :
+- **Console** : le 13d remonte la vue affichée quand l'enfant sélectionné change (clé « vue + enfant », jamais de données de l'enfant précédent). Seule la page Famille (qui a sa propre clé, la famille) en est exceptée : y créer le premier enfant ou retirer l'enfant sélectionné la remontait (ticket d'invitation perdu, focus renvoyé en haut de page). Demandes et Réglages gardent la clé du 13d : sans elle, le bonus manuel de la page Demandes partait vers un enfant périmé (famille précédente, ou aucun au premier chargement). Parcours `H4` et `H5` de `e2e/lot15.mjs`, chacun vérifié en échec sans son correctif.
+- **W12** : réponse compatible avec l'application installée (§1.9) ; tests du banc.
+- **Journal et purge** : la purge quotidienne n'écrit plus un « bonus retiré » par bonus échu (marqueur `app.retention_purge`, local à sa transaction), ni « bonus modifié » quand une demande purgée détache son bonus (`request_id` passé à NULL = action référentielle, comme `*_by`). Un retrait par un parent reste journalisé (R32).
 
 ## 2. Contrat pour l'application enfant (lot Android ultérieur)
 
@@ -281,9 +288,14 @@ Erreurs levées : corps PostgREST `{ "code": "<SQLSTATE>", "message": "<code>" }
   les textes de la console et des notices seraient alors à mettre à jour.
 - **18 ans** : l'appareil révoqué par `app.end_supervision` affiche aujourd'hui le message
   générique de retrait (« demande un nouveau code »), faux puisque tout nouvel appairage
-  est refusé. Prévoir la raison « majorité » (§1.9) : « Tu as 18 ans : la supervision est
-  terminée. Tu peux désinstaller l'application. », et retirer le statut propriétaire de
-  l'appareil (mode Renforcé) au démontage.
+  est refusé. Le serveur transmet la vraie raison à part (§1.9) :
+  `device_supervision_state` → `{"state":"removed","reason":"parent_removed","cause":"majority"}`
+  (le statut propriétaire est DÉJÀ rendu par l'application actuelle, `reason` étant du
+  contrat 13d). À faire : lire `cause` = `majority` pour afficher « Tu as 18 ans : la
+  supervision est terminée. Tu peux désinstaller l'application. » (ne JAMAIS faire
+  dépendre le retrait du statut de `cause` : `reason` reste la seule clé du verdict).
+  Plus tard seulement, quand toutes les applications installées connaîtront `majority`,
+  le serveur pourra renvoyer `reason: "majority"` directement.
 - **Inventaire** : `firstInstallTime` d'applications installées avant l'appairage est
   envoyé ; le ramener à la date d'appairage (rien d'avant l'appairage).
 - **« Mes données »** (`shared_retention`) dit encore que « la liste des applis et les

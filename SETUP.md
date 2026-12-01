@@ -158,7 +158,7 @@ Faites les étapes **dans cet ordre** :
    dans le dépôt). Modèles d'e-mails : garder `{{ .ConfirmationURL }}` (valeur par défaut).
 
 **d) Appliquer les migrations `0045` à `0053`, dans l'ordre** (APRÈS celles du LOT 13d : `0053`
-   complète sa table `app.device_endings`) (`supabase db push`, ou chaque
+   complète sa table `app.device_endings` et sa fonction `public.device_supervision_state`) (`supabase db push`, ou chaque
    fichier dans le SQL Editor). Toutes sont rejouables sans risque. Effets immédiats :
    - un compte qui a activé la double authentification doit saisir son code pour lire quoi que
      ce soit (aucun compte n'en a encore : sans effet le jour J) ; les **appareils** ne sont pas
