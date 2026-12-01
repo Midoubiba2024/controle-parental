@@ -1,6 +1,7 @@
 // Gestes communs à plusieurs scénarios.
 import { APPLI } from "../lib/telephone.mjs";
 import { dormir, jusqua, resteAbsent, normaliser } from "../lib/outils.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 export const exiger = (condition, message) => { if (!condition) throw new Error(message); };
 
@@ -45,7 +46,7 @@ export async function saisirCode(tel, code, { exigerActif = true } = {}) {
   const saisi = ecran.find((e) => e.paquet === APPLI && e.classe === "android.widget.EditText");
   exiger(saisi && normaliser(saisi.texte).replace(/[-\s]/g, "").toUpperCase() === code.toUpperCase(),
     `Le code n'a pas pu être saisi dans le champ (contenu : « ${saisi?.texte ?? "?"} ») : l'essai ne prouverait rien.`);
-  const bouton = ecran.find((e) => e.paquet === APPLI && e.texte === "Associer");
+  const bouton = ecran.find((e) => e.paquet === APPLI && egal(e.texte, "pairing_submit"));
   exiger(bouton, "Bouton « Associer » introuvable.");
   if (exigerActif) exiger(bouton.actif, `Le bouton « Associer » est resté grisé après la saisie du code (${tel.textesComplets()})`);
   await tel.toucherPoint(bouton.x, bouton.y);
@@ -61,7 +62,7 @@ export async function notificationSupervision(tel) {
 export async function supervisionLisibleDansLeVolet(tel, nomCapture, legende) {
   await tel.ouvrirVolet();
   try {
-    const vue = await jusqua(async () => (await tel.chercher("Supervision parentale active"))[0], { delai: 12_000, quoi: "« Supervision parentale active » dans le volet des notifications" });
+    const vue = await jusqua(async () => (await tel.chercher(T("supervision_notification_title")))[0], { delai: 12_000, quoi: "la notification de supervision dans le volet" });
     if (nomCapture) await tel.capture(nomCapture, legende);
     return vue;
   } finally {
@@ -74,7 +75,9 @@ export async function supervisionLisibleDansLeVolet(tel, nomCapture, legende) {
 /** L'enfant ferme puis rouvre l'appli de supervision : elle relit aussitôt les règles du parent. */
 export async function relireLesRegles(tel) {
   await tel.relancerAppli();
-  await dormir(7_000);
+  // La supervision doit être relancée : sinon un « pas d'écran de pause » ne prouverait rien.
+  await jusqua(() => notificationSupervision(tel), { delai: 25_000, quoi: "la supervision relancée après réouverture de l'appli" });
+  await dormir(5_000);   // la boucle relit les règles avant sa première évaluation
   await tel.accueil();
 }
 
@@ -93,6 +96,10 @@ export async function ouvrirSansPause(tel, { video = false, duree = 12_000 } = {
   exiger(tranquille, `Un écran de pause s'est affiché alors que rien ne devait bloquer : ${tel.textesAffiches(APPLI).join(" | ")}`);
   const titre = video ? "Vidéo fictive" : "Jeu fictif";
   exiger(await tel.visible(`${titre} — partie en cours`), `L'appli « ${titre} » n'est pas à l'écran.`);
+  // Double preuve d'absence : ni le robot ni le gestionnaire de fenêtres ne voient l'écran de pause…
+  exiger(!(await tel.fenetrePausePosee()), "Le gestionnaire de fenêtres montre l'écran de pause alors que le robot ne le lit pas : incohérence, essai non probant.");
+  // … et la supervision tournait bien pendant l'observation.
+  exiger(await notificationSupervision(tel), "La supervision ne tourne plus : l'absence d'écran de pause ne prouve rien.");
 }
 
 /** Envoie une commande du parent et attend que le téléphone en accuse réception. */

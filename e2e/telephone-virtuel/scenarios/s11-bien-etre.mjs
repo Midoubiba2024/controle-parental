@@ -1,6 +1,7 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent, dormir, lancer, normaliser } from "../lib/outils.mjs";
 import { exiger } from "./commun.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 const ECOUTEUR = `${APPLI}/${APPLI}.safety.SafetyNotificationListener`;
 // Mot-témoin glissé dans la notification : il ne doit JAMAIS sortir du téléphone.
@@ -38,7 +39,7 @@ export default {
         await accorderAccesNotifications(tel);
         await tel.lancerAppli();
         await dormir(4_000);
-        const carte = await tel.visible("Analyse de bien-être (sur l'appareil)", { paquet: APPLI });
+        const carte = await tel.visible(T("safety_title"), { paquet: APPLI });
         await tel.accueil();
         const t0 = await base.maintenant();
         await tel.notifierDepuisJeu("Camille", `Tu habites ou exactement ${TEMOIN}`, 11);
@@ -109,22 +110,22 @@ export default {
     await verifier("S11.4", async () => {
       await tel.relancerAppli();
       await dormir(4_000);   // l'écran relit les réglages de bien-être à son ouverture
-      await tel.defilerJusqua("Analyse de bien-être (sur l'appareil)", { paquet: APPLI });
+      await tel.defilerJusqua(T("safety_title"), { paquet: APPLI });
       await tel.glisserVersLeBas();
       await tel.capture("bien-etre-actif", "L'ado voit que l'analyse de bien-être est active, ce qu'elle fait, et peut la mettre en pause");
-      const etatCarte = await tel.defilerJusqua(/^(✓ active|non activée par tes parents|en pause|accès à accorder)$/, { paquet: APPLI, tentatives: 4 })
+      const etatCarte = await tel.defilerJusqua(motifParmi("safety_status_active", "safety_status_not_enabled", "safety_status_paused", "safety_status_needs_access"), { paquet: APPLI, tentatives: 4 })
         .catch(() => null);
-      if (!etatCarte || normaliser(etatCarte.texte) !== "✓ active") {
+      if (!etatCarte || !egal(etatCarte.texte, "safety_status_active")) {
         journal(`      carte bien-être — textes de l'appli : ${tel.textesComplets()}`);
         const [reglage] = await base.lignes(`select analysis_enabled from public.safety_settings where child_id = '${hugo.enfantId}'`);
         throw new Error(`La carte « Analyse de bien-être » indique « ${etatCarte?.texte ?? "(état introuvable)"} » alors que l'analyse est activée par le parent (analysis_enabled=${reglage?.analysis_enabled}), que l'accès aux notifications est accordé et qu'un signal vient d'être émis.`);
       }
-      await tel.defilerJusqua("Mettre en pause", { paquet: APPLI });
+      await tel.defilerJusqua(T("safety_pause"), { paquet: APPLI });
       return "Carte « Analyse de bien-être (sur l'appareil) — ✓ active » avec son explication et le bouton « Mettre en pause ».";
     });
 
     await verifier("S11.5", async () => {
-      const bouton = await tel.defilerJusqua("Mettre en pause", { paquet: APPLI });
+      const bouton = await tel.defilerJusqua(T("safety_pause"), { paquet: APPLI });
       await tel.toucherPoint(bouton.x, bouton.y);
       await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 1, { delai: 20_000, quoi: "la pause de confidentialité dans la base" });
       await tel.accueil();
@@ -136,7 +137,7 @@ export default {
       const [etatAnalyse] = await base.lignes(`select analysis_active from public.safety_status where device_id = '${hugo.appareilId}'`);
       // Fin de la pause par l'ado.
       await tel.lancerAppli();
-      const reprendre = await tel.defilerJusqua("Reprendre l'analyse", { paquet: APPLI });
+      const reprendre = await tel.defilerJusqua(T("safety_resume"), { paquet: APPLI });
       await tel.toucherPoint(reprendre.x, reprendre.y);
       await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 0, { delai: 20_000, quoi: "la fin de la pause dans la base" });
       await tel.accueil();

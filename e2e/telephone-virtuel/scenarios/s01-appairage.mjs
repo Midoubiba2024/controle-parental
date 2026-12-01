@@ -3,6 +3,7 @@ import { ConsoleParent } from "../lib/console.mjs";
 import { Parent, appairerParApi } from "../lib/parent.mjs";
 import { codeInvente, jusqua, dormir } from "../lib/outils.mjs";
 import { exiger, repondreDemandeNotifications, saisirCode, notificationSupervision, supervisionLisibleDansLeVolet } from "./commun.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 /** Date de naissance (AAAA-MM-JJ) d'un enfant qui a `ans` ans aujourd'hui. */
 export function nePour(ans) {
@@ -80,19 +81,19 @@ export default {
     let essaisRates = 0;
 
     await verifier("S01.3", async () => {
-      await refus(codeInvente([premierCode?.code]), "Code introuvable");
+      await refus(codeInvente([premierCode?.code]), M("pairing_error_not_found"));
       essaisRates += 1;
       await tel.capture("code-introuvable", "Un code inventé est refusé");
-      return "Message affiché à l'enfant : « Code introuvable. Vérifie la saisie. »";
+      return `Message affiché à l'enfant : « ${T("pairing_error_not_found")} »`;
     });
 
     await verifier("S01.4", async () => {
       exiger(premierCode, "Pas de code à faire expirer.");
       // On avance la date d'expiration du code (il vit normalement 10 minutes).
       await base.executer(`update public.pairing_codes set expires_at = now() - interval '1 second' where child_id = '${etat.lea.enfantId}' and consumed_at is null`);
-      await refus(premierCode.code, "Ce code a expiré");
+      await refus(premierCode.code, M("pairing_error_expired"));
       essaisRates += 1;
-      return "Message affiché : « Ce code a expiré. Demande-en un nouveau. »";
+      return `Message affiché : « ${T("pairing_error_expired")} »`;
     });
 
     await verifier("S01.5", async () => {
@@ -100,7 +101,7 @@ export default {
       const tablette = await appairerParApi(url, cle, code.code, "Tablette fictive");
       exiger(tablette.resultat.device_id, `La tablette fictive n'a pas pu utiliser le code : ${JSON.stringify(tablette.resultat)}`);
       etat.tablette = { appareilId: tablette.resultat.device_id, lire: tablette.lire };
-      await refus(code.code, "Ce code a déjà été utilisé");
+      await refus(code.code, M("pairing_error_already_used"));
       essaisRates += 1;
       // La tablette fictive ne sert qu'à consommer le code : le parent la retire aussitôt.
       await parent.retirerAppareil(etat.tablette.appareilId);
@@ -110,27 +111,27 @@ export default {
     await verifier("S01.6", async () => {
       let bloqueApres = null;
       for (let i = 0; i < 4 && bloqueApres === null; i++) {
-        if (await tel.visible("Trop d'essais", { paquet: APPLI })) { bloqueApres = essaisRates; break; }
+        if (await tel.visible(M("pairing_error_too_many_attempts"), { paquet: APPLI })) { bloqueApres = essaisRates; break; }
         await saisirCode(tel, codeInvente());
         essaisRates += 1;
-        await jusqua(async () => (await tel.visible("Code introuvable", { paquet: APPLI })) || (await tel.visible("Trop d'essais", { paquet: APPLI })),
+        await jusqua(async () => (await tel.visible(M("pairing_error_not_found"), { paquet: APPLI })) || (await tel.visible(M("pairing_error_too_many_attempts"), { paquet: APPLI })),
           { delai: 25_000, quoi: "la réponse au code erroné" });
         await dormir(800);
-        if (await tel.visible("Trop d'essais", { paquet: APPLI })) bloqueApres = essaisRates;
+        if (await tel.visible(M("pairing_error_too_many_attempts"), { paquet: APPLI })) bloqueApres = essaisRates;
       }
       exiger(bloqueApres !== null, `Aucun blocage après ${essaisRates} essais ratés.`);
       await tel.capture("trop-d-essais", "Après plusieurs codes faux, l'appairage est bloqué un moment");
-      const message = tel.textesAffiches(APPLI).find((t) => t.includes("Trop d'essais")) ?? "";
+      const message = tel.textesAffiches(APPLI).find((t) => estTexte(t, "pairing_error_too_many_attempts")) ?? "";
       exiger(bloqueApres <= 6, `Blocage trop tardif : au ${bloqueApres}ᵉ essai.`);
       // Le blocage doit être RÉEL : même le bon code est refusé tant qu'il dure.
       const avantBonCode = await base.maintenant();
       const bon = await parent.genererCode(etat.lea.familleId, etat.lea.enfantId);
-      const bouton = (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.texte === "Associer");
+      const bouton = (await tel.lireEcran()).find((e) => e.paquet === APPLI && egal(e.texte, "pairing_submit"));
       ctx.journal(`      bouton « Associer » pendant le blocage : ${bouton ? (bouton.actif ? "actif" : "grisé") : "absent"}`);
       const grise = bouton && !bouton.actif;
       await saisirCode(tel, bon.code, { exigerActif: false });   // le doigt touche « Associer », grisé ou non
       await dormir(8_000);
-      exiger(!(await tel.visible("Mes données", { paquet: APPLI })), "Pendant le blocage, un code valide a quand même relié l'appareil.");
+      exiger(!(await tel.visible(M("mydata_title"), { paquet: APPLI })), "Pendant le blocage, un code valide a quand même relié l'appareil.");
       const consomme = await base.compter("public.pairing_codes", `child_id = '${etat.lea.enfantId}' and consumed_at > '${avantBonCode}'`);
       exiger(consomme === 0, "Pendant le blocage, un code valide a été consommé.");
       const [{ n }] = await base.lignes("select count(*)::int as n from app.pairing_attempts where not succeeded");
@@ -151,7 +152,7 @@ export default {
       await tel.effacerDonneesAppli();
       await tel.lancerAppli();
       await repondreDemandeNotifications(tel, true);
-      await tel.attendreTexte("Associer cet appareil", { paquet: APPLI, delai: 30_000 });
+      await tel.attendreTexte(M("pairing_title"), { paquet: APPLI, delai: 30_000 });
       const code = await ctx.console.genererCode("Léa");
       await ctx.console.capture("code-final", "Console parent : le code que l'enfant va saisir", "S01");
       debutAppairage = await base.maintenant();
@@ -159,7 +160,7 @@ export default {
       etat.dernierCodeLea = code.code;
       etat.appairageTel = await tel.secondes();   // heure du TÉLÉPHONE à l'appairage
       await saisirCode(tel, code.code);
-      await tel.attendreTexte("Mes données", { paquet: APPLI, delai: 40_000 });
+      await tel.attendreTexte(M("mydata_title"), { paquet: APPLI, delai: 40_000 });
       await tel.capture("mes-donnees", "Appairage réussi : l'écran « Mes données » explique à l'enfant ce qui est partagé");
       return `Code ${code.affiche.replace(/[0-9A-Z]/g, "•")} lu dans la console et saisi sur le téléphone : l'écran « Mes données » s'affiche.`;
     });
@@ -195,7 +196,7 @@ export default {
 
     await verifier("S01.10", async () => {
       const n = await jusqua(() => notificationSupervision(tel), { delai: 20_000, quoi: "la notification de supervision" });
-      exiger(n.titre === "Supervision parentale active", `Titre inattendu : « ${n.titre} »`);
+      exiger(egal(n.titre, "supervision_notification_title"), `Titre inattendu : « ${n.titre} »`);
       await tel.accueil();
       await supervisionLisibleDansLeVolet(tel, "notification-supervision", "La notification permanente « Supervision parentale active », visible par l'enfant");
       return `Notification permanente « ${n.titre} — ${n.texte} » présente et lisible dans le volet.`;

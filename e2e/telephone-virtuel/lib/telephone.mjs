@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lancer, dormir, jusqua, contient, normaliser } from "./outils.mjs";
+import { egal } from "./textes.mjs";
 
 export const APPLI = "fr.controleparental.child";
 export const JEU = "fr.controleparental.essais.jeufictif";
@@ -257,10 +258,12 @@ export class Telephone {
   /** Ce que l'enfant voit de l'écran de pause (titre « Pause » appartenant à l'appli de supervision). */
   async ecranPause() {
     const ecran = await this.lireEcran();
-    const titre = ecran.find((e) => e.paquet === APPLI && normaliser(e.texte) === "Pause");
+    const titre = ecran.find((e) => e.paquet === APPLI && egal(e.texte, "block_title"));
     if (!titre) return null;
-    const textes = ecran.filter((e) => e.paquet === APPLI && e.texte).map((e) => normaliser(e.texte));
-    return { textes };
+    const elements = ecran.filter((e) => e.paquet === APPLI && e.texte);
+    // Les éléments sont rendus avec leurs coordonnées : on peut toucher un bouton de CETTE
+    // lecture sans relire l'écran (l'écran de pause peut être éphémère, défaut connu S03.3).
+    return { textes: elements.map((e) => normaliser(e.texte)), elements };
   }
 
   // --- Horloge du téléphone ----------------------------------------------------------
@@ -380,8 +383,15 @@ export class Telephone {
     if (!m) throw new Error(`État d'appel illisible : ${sortie.slice(0, 200)}`);
     return m[1] !== "0";
   }
+  async etatAppel() {
+    const sortie = await this.shell("dumpsys telephony.registry | grep -m1 mCallState", { tolere: true });
+    const m = /mCallState=(\d)/.exec(sortie);
+    if (!m) throw new Error(`État d'appel illisible : ${sortie.slice(0, 200)}`);
+    return Number(m[1]);   // 0 : aucun appel ; 1 : ça sonne ; 2 : appel décroché ou en cours
+  }
   async appelsDuModem() {
-    return (await lancer("adb", ["emu", "gsm", "list"], { tolere: true, delai: 10_000 })).sortie.split("\n").map((l) => l.trim()).filter((l) => /bound|active|ringing|held|dialing|alerting/i.test(l));
+    const r = await lancer("adb", ["emu", "gsm", "list"], { tolere: true, delai: 10_000 });
+    return `${r.sortie}\n${r.erreur}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^OK$/i.test(l));
   }
   /** Appel ENTRANT simulé par le modem de l'émulateur (numéro fictif). */
   async appelEntrant(numero) { await lancer("adb", ["emu", "gsm", "call", numero], { delai: 10_000 }); }
@@ -427,8 +437,8 @@ export class Telephone {
     await this.shell("cmd audio set-ringer-mode SILENT", { tolere: true });
     if ((await mode()) !== "SILENT") await this.shell("cmd audio set-ringer-mode silent", { tolere: true });
     if ((await mode()) !== "SILENT") {
-      // Comme un doigt : volume de la sonnerie au minimum, jusqu'au vibreur puis au silence.
-      for (let i = 0; i < 12 && (await mode()) !== "SILENT"; i++) await this.shell("input keyevent KEYCODE_VOLUME_DOWN", { tolere: true });
+      // Comme un doigt sur le volume de la SONNERIE (flux 2) : minimum, vibreur, puis silence.
+      for (let i = 0; i < 16 && (await mode()) !== "SILENT"; i++) await this.shell("cmd media_session volume --stream 2 --adj lower", { tolere: true });
     }
     return mode();
   }

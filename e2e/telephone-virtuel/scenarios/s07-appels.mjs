@@ -1,6 +1,7 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent, normaliser } from "../lib/outils.mjs";
 import { exiger, commander, ouvrirEtAttendrePause } from "./commun.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 // Numéro FICTIF (tranche 01 99 00 réservée par l'ARCEP aux œuvres de fiction). Jamais le 112.
 const NUMERO_FICTIF = "0199001234";
@@ -25,7 +26,7 @@ export default {
       let composeurOuvert = false;
       await verifier("S07.1", async () => {
         await ouvrirEtAttendrePause(tel);
-        await tel.toucher("Appel d'urgence", { paquet: APPLI, delai: 5_000 });
+        await tel.toucher(M("block_emergency_call"), { paquet: APPLI, delai: 5_000 });
         const devant = await jusqua(async () => { const p = await tel.premierPlan(); return estComposeur(p) ? p : null; }, { delai: 15_000, quoi: "l'ouverture du composeur téléphonique" });
         composeurOuvert = true;
         const numero = await jusqua(async () => (await tel.lireEcran()).find((e) => estComposeur(e.paquet) && e.texte.replace(/\D/g, "") === "112"),
@@ -65,17 +66,23 @@ export default {
         await ouvrirEtAttendrePause(tel);
         await tel.appelEntrant(NUMERO_FICTIF);
         try {
-          await jusqua(() => tel.appelEnCours(), { delai: 15_000, quoi: "la sonnerie de l'appel entrant simulé" });
+          await jusqua(async () => (await tel.etatAppel()) === 1, { delai: 15_000, quoi: "la sonnerie de l'appel entrant simulé" });
           // Comme l'enfant : il touche « Répondre » là où il le voit. Si l'écran de pause le
           // recouvrait, le doigt toucherait l'écran de pause et l'appel ne serait pas pris.
-          const repondre = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet !== APPLI &&
-            /^(answer|répondre|décrocher|accept)$/i.test(normaliser(e.texte || e.description))), { delai: 15_000, quoi: "le bouton « Répondre » de l'appel entrant" })
-            .catch(() => null);
+          const chercherRepondre = async () => (await tel.lireEcran()).find((e) => e.paquet !== APPLI &&
+            /^(answer|répondre|décrocher|accept|accepter)$/i.test(normaliser(e.texte || e.description)));
+          let repondre = await jusqua(chercherRepondre, { delai: 12_000, quoi: "le bouton « Répondre » de l'appel entrant" }).catch(() => null);
+          if (!repondre) {
+            // Bandeau d'appel déjà replié : l'enfant ouvre le volet des notifications, comme sur un vrai téléphone.
+            await tel.ouvrirVolet();
+            repondre = await jusqua(chercherRepondre, { delai: 8_000, quoi: "le bouton « Répondre » dans le volet" }).catch(() => null);
+          }
           await tel.capture("appel-entrant-pendant-pause", "Appel entrant (numéro fictif) pendant une pause : le bouton « Répondre » reste accessible");
           exiger(repondre, `Bouton « Répondre » introuvable pendant la sonnerie. Écran : ${tel.resumeEcran(30)}`);
           await tel.toucherPoint(repondre.x, repondre.y);
-          const pris = await jusqua(async () => (await tel.appelsDuModem()).some((l) => /active/i.test(l)), { delai: 12_000, quoi: "l'appel décroché" }).catch(() => false);
-          exiger(pris, `Le doigt a touché « Répondre », mais l'appel n'a pas été pris (modem : ${(await tel.appelsDuModem()).join(" ¦ ") || "rien"}).`);
+          const pris = await jusqua(async () => (await tel.etatAppel()) === 2, { delai: 12_000, quoi: "l'appel décroché" }).catch(() => false);
+          if (!pris) ctx.journal(`      appel entrant non décroché — écran : ${tel.resumeEcran(30)} ; modem : ${(await tel.appelsDuModem()).join(" ¦ ")}`);
+          exiger(pris, `Le doigt a touché « ${repondre.texte || repondre.description} », mais l'appel n'a pas été pris (état d'appel : ${await tel.etatAppel()}).`);
           const libre = await resteAbsent(() => tel.ecranPause(), { duree: 12_000, pas: 2_000 });
           exiger(libre, "Pendant l'appel décroché, l'écran de pause est revenu par-dessus.");
           return `Appel entrant du numéro fictif ${NUMERO_FICTIF} : « Répondre » touché et l'appel pris malgré la pause ; aucun écran de pause pendant l'appel.`;

@@ -38,7 +38,8 @@ export default {
       await sans("clair");
       const essai = await inspecter(reglages.apkAppli);
       exiger(essai.reseauPersonnalise, "La variante d'essai ne porte pas la configuration réseau des essais : le contrôle ne prouverait rien.");
-      return "APK livrés : aucun trafic en clair possible. Variante d'essai (jamais livrée) : seule à autoriser le HTTP vers 10.0.2.2.";
+      exiger(!essai.mentionneServeurHeberge, "La variante d'essai contient l'adresse du serveur hébergé : l'essai pourrait écrire dans la vraie base.");
+      return "APK livrés : aucun trafic en clair possible. Variante d'essai (jamais livrée) : seule à autoriser le HTTP vers 10.0.2.2, et sans l'adresse du serveur hébergé.";
     });
     await verifier("S17.4", async () => { await sans("liste"); return `${approuvees.length} autorisations, identiques à apps/child-android/autorisations-attendues.txt.`; });
     await verifier("S17.5", async () => {

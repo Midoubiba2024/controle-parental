@@ -1,5 +1,6 @@
 import { JEU } from "../lib/telephone.mjs";
 import { exiger, relireLesRegles, ouvrirEtAttendrePause, ouvrirSansPause } from "./commun.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 export default {
   id: "S05",
@@ -17,6 +18,7 @@ export default {
     const { minuteDuJour } = await tel.heure();
     // Coucher fictif dans 3 minutes (heure du TÉLÉPHONE), tous les jours.
     const coucher = await parent.planning(cible, "Coucher (essai)", "downtime", { debut: minuteDuJour + 3, fin: Math.min(minuteDuJour + 120, 1439) });
+    try {
     await relireLesRegles(tel);
 
     await verifier("S05.1", async () => {
@@ -28,10 +30,10 @@ export default {
       await tel.avancerHorloge(4);
       const pause = await ouvrirEtAttendrePause(tel);
       await tel.capture("pause-coucher", "Heure du coucher : « C'est l'heure de se reposer. À demain ! »");
-      exiger(pause.textes.some((t) => t.includes("C'est l'heure de se reposer")), `Explication inattendue : ${pause.textes.join(" | ")}`);
-      exiger(!pause.textes.some((t) => t.includes("Demander plus de temps")), "Le bouton « Demander plus de temps » ne devrait pas être proposé à l'heure du coucher.");
-      exiger(pause.textes.some((t) => t.includes("Appel d'urgence (112)")), "L'appel d'urgence n'est pas proposé pendant le coucher.");
-      return "Horloge avancée de 4 minutes : écran « Pause — C'est l'heure de se reposer. À demain ! », appel d'urgence toujours proposé.";
+      exiger(pause.textes.some((t) => estTexte(t, "block_reason_schedule_downtime")), `Explication inattendue : ${pause.textes.join(" | ")}`);
+      exiger(!pause.textes.some((t) => /^(demander|encore)\b/i.test(t)), `Aucune demande ni prolongation ne devrait être proposée à l'heure du coucher : ${pause.textes.join(" | ")}`);
+      exiger(pause.textes.some((t) => egal(t, "block_emergency_call", "112")), "L'appel d'urgence n'est pas proposé pendant le coucher.");
+      return `Horloge avancée de 4 minutes : écran de pause « ${pause.textes.find((t) => estTexte(t, "block_reason_schedule_downtime"))} », sans demande possible, appel d'urgence toujours proposé.`;
     });
 
     await verifier("S05.3", async () => {
@@ -41,8 +43,11 @@ export default {
       return "Mode vacances activé pour aujourd'hui et demain : l'heure du coucher ne bloque plus le jeu.";
     });
 
-    await parent.politique(cible, { vacation_from: null, vacation_until: null });
-    await parent.retirerPlanning(coucher.id);
+    } finally {
+      // Jamais de coucher ni de vacances laissés aux scénarios suivants.
+      await parent.politique(cible, { vacation_from: null, vacation_until: null }).catch(() => {});
+      await parent.retirerPlanning(coucher.id).catch(() => {});
+    }
 
     await verifier("S05.4", async () => {
       const maintenant = (await tel.heure()).minuteDuJour;
@@ -50,8 +55,8 @@ export default {
       try {
         await relireLesRegles(tel);
         const pause = await ouvrirEtAttendrePause(tel);
-        exiger(pause.textes.some((t) => t.includes("Ce créneau est réservé")), `Explication inattendue : ${pause.textes.join(" | ")}`);
-        return "Pendant le créneau « Devoirs » : écran « Pause — Ce créneau est réservé (devoirs, repas…). »";
+        exiger(pause.textes.some((t) => estTexte(t, "block_reason_schedule_blocked")), `Explication inattendue : ${pause.textes.join(" | ")}`);
+        return `Pendant le créneau « Devoirs » : écran de pause « ${T("block_reason_schedule_blocked")} »`;
       } finally {
         await parent.retirerPlanning(devoirs.id);
         await relireLesRegles(tel);

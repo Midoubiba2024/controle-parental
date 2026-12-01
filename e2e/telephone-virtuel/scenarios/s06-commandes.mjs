@@ -1,6 +1,7 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir, resteAbsent, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, commander, ouvrirEtAttendrePause, ouvrirSansPause } from "./commun.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 const ADMIN = `${APPLI}/.service.AdminReceiver`;
 
@@ -26,8 +27,8 @@ export default {
       await commander(ctx, cible, "pause");
       const pause = await ouvrirEtAttendrePause(tel);
       await tel.capture("pause-parent", "Pause envoyée par le parent");
-      exiger(pause.textes.some((t) => t.includes("Petite pause demandée par tes parents")), `Explication inattendue : ${pause.textes.join(" | ")}`);
-      return "Commande reçue en moins de 50 s ; écran « Pause — Petite pause demandée par tes parents. »";
+      exiger(pause.textes.some((t) => estTexte(t, "block_reason_paused")), `Explication inattendue : ${pause.textes.join(" | ")}`);
+      return `Commande reçue en moins de 50 s ; écran de pause « ${T("block_reason_paused")} »`;
     });
 
     await verifier("S06.2", async () => {
@@ -39,7 +40,7 @@ export default {
     await verifier("S06.3", async () => {
       await commander(ctx, cible, "lock_now");
       const pause = await ouvrirEtAttendrePause(tel);
-      exiger(pause.textes.some((t) => t.includes("Petite pause")), `Explication inattendue : ${pause.textes.join(" | ")}`);
+      exiger(pause.textes.some((t) => estTexte(t, "block_reason_paused")), `Explication inattendue : ${pause.textes.join(" | ")}`);
       await commander(ctx, cible, "resume");
       return "Sans le droit d'administrateur, l'appli ne peut pas éteindre l'écran : elle affiche l'écran de pause à la place (rien de caché).";
     });
@@ -81,9 +82,9 @@ export default {
 
     await verifier("S06.6", async () => {
       try {
-        if (etat.modeSonnerie !== "SILENT" && !sonnerie) throw new NonVerifiable(`Le téléphone virtuel n'a pas pu être mis en silencieux (mode ${etat.modeSonnerie}), et aucun son n'a été détecté : à vérifier à l'oreille sur le vrai téléphone.`);
+        if (etat.modeSonnerie !== "SILENT") throw new NonVerifiable(`Le téléphone virtuel n'a pas pu être mis en silencieux (mode ${etat.modeSonnerie}) : à vérifier à l'oreille sur le vrai téléphone, en silencieux.`);
         exiger(sonnerie, "Téléphone en silencieux : aucun son n'a été joué par l'appli à la réception de « faire sonner ».");
-        exiger(sonnerie.alarme || sonnerie.mode === "NORMAL", `Un son est lancé, mais sur un canal coupé par le mode silencieux : ${sonnerie.lecteurs[0]?.trim().slice(0, 160)}`);
+        exiger(sonnerie.alarme, `Un son est lancé, mais sur un canal coupé par le mode silencieux : ${sonnerie.lecteurs[0]?.trim().slice(0, 160)}`);
         return "Un son d'alarme est joué malgré le mode silencieux. (Le volume réel reste à vérifier à l'oreille sur le vrai téléphone.)";
       } finally {
         await tel.shell("cmd audio set-ringer-mode NORMAL", { tolere: true });

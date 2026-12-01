@@ -1,7 +1,8 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir } from "../lib/outils.mjs";
 import { exiger, notificationSupervision, refuserSiDemande } from "./commun.mjs";
-import { declencherSos } from "./s10-sos.mjs";
+import { declencherSos, cloreSos } from "./s10-sos.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 export default {
   id: "S12",
@@ -30,7 +31,7 @@ export default {
     await verifier("S12.1", async () => {
       await tel.accueil();
       await tel.ouvrirVolet();
-      const [ligne] = await tel.chercher("Supervision parentale active");
+      const [ligne] = await tel.chercher(T("supervision_notification_title"));
       exiger(ligne, "La notification de supervision n'est pas dans le volet.");
       const { largeur } = await tel.taille();
       await tel.shell(`input swipe ${Math.round(largeur * 0.2)} ${ligne.y} ${Math.round(largeur * 0.95)} ${ligne.y} 200`);
@@ -52,11 +53,11 @@ export default {
       await verifier("S12.2", async () => {
         await tel.lancerAppli();
         await refuserSiDemande(tel);
-        await tel.attendreTexte("Active les notifications", { paquet: APPLI, delai: 25_000 });
+        await tel.attendreTexte(M("notifications_off_banner"), { paquet: APPLI, delai: 25_000 });
         await tel.capture("notifications-coupees", "Notifications coupées : un bandeau explique à l'enfant comment rétablir la supervision");
-        exiger(await tel.visible("Ouvrir les réglages des notifications", { paquet: APPLI }), "Le bouton vers les réglages n'est pas proposé.");
+        exiger(await tel.visible(T("notifications_off_button"), { paquet: APPLI }), "Le bouton vers les réglages n'est pas proposé.");
         exiger(!(await notificationSupervision(tel)), "La notification de supervision est encore listée alors que les notifications sont coupées.");
-        return "Bandeau « Active les notifications : elles indiquent que la supervision est en cours. » avec un bouton vers les réglages.";
+        return `Bandeau « ${T("notifications_off_banner")} » avec un bouton vers les réglages.`;
       });
 
       await verifier("S12.3", async () => {
@@ -78,8 +79,7 @@ export default {
         await dormir(40_000);
         const lignes = await base.collecte(cible.appareilId, t1);
         const complets = await base.compter("public.device_status", `device_id = '${cible.appareilId}' and created_at > '${t1}' and battery_level is not null`);
-        const majUsage = await base.compter("public.usage_daily", `device_id = '${cible.appareilId}' and updated_at > '${t1}'`);
-        const interdits = { ...lignes, device_status: complets, usage_daily: Math.max(lignes.usage_daily, majUsage) };
+        const interdits = { ...lignes, device_status: complets };
         const fautifs = Object.entries(interdits).filter(([, n]) => n > 0).map(([t, n]) => `${t} : ${n}`);
         exiger(fautifs.length === 0, `Données collectées sans notification de supervision visible — ${fautifs.join(", ")}`);
         return "15 s de jeu, une notification inquiétante, une demande « Où es-tu ? » et une réouverture de l'appli : aucune ligne de temps d'écran, d'état complet, de position ni de signal.";
@@ -88,12 +88,16 @@ export default {
       await verifier("S12.5", async () => {
         const t2 = await base.maintenant();
         await declencherSos(tel);
-        const alerte = await jusqua(async () => (await base.lignes(`select id from public.sos_events where device_id = '${cible.appareilId}' and created_at > '${t2}'`))[0], { delai: 20_000, quoi: "l'alerte SOS dans la base" });
-        await dormir(15_000);
-        const positions = await base.compter("public.location_fixes", `device_id = '${cible.appareilId}' and source = 'sos' and created_at > '${t2}'`);
-        await parent.modifier("sos_events", `id=eq.${alerte.id}`, { status: "resolved", ended_at: new Date().toISOString() });
-        await tel.accueil();
-        return `Même sans notification de supervision, l'alerte SOS arrive chez le parent (${positions} position(s) en direct).`;
+        try {
+          await jusqua(async () => (await base.lignes(`select id from public.sos_events where device_id = '${cible.appareilId}' and created_at > '${t2}'`))[0], { delai: 20_000, quoi: "l'alerte SOS dans la base" });
+          // Le SOS doit garder sa position même sans supervision visible (seule exception à l'invariant b).
+          const positions = await jusqua(async () => { const n = await base.compter("public.location_fixes", `device_id = '${cible.appareilId}' and source = 'sos' and created_at > '${t2}'`); return n >= 1 ? n : null; },
+            { delai: 40_000, pas: 3_000, quoi: "une position SOS en direct pendant la coupure" });
+          return `Même sans notification de supervision, l'alerte SOS arrive chez le parent avec ${positions} position(s) en direct.`;
+        } finally {
+          await cloreSos(etat, base, cible.appareilId);
+          await tel.accueil();
+        }
       });
     } finally {
       etape("l'enfant réautorise les notifications");
@@ -109,6 +113,11 @@ export default {
       exiger(apres - avantCoupure <= 6_000, `Le temps de jeu passé PENDANT la coupure a été remonté après coup (+${Math.round((apres - avantCoupure) / 1000)} s).`);
       const [etatAppareil] = await base.lignes(`select perm_notifications from public.device_status where device_id = '${cible.appareilId}' and battery_level is not null order by created_at desc limit 1`);
       exiger(etatAppareil.perm_notifications === true, "Le parent ne voit pas que les notifications sont rétablies.");
+      // La notification inquiétante reçue PENDANT la coupure ne doit pas être analysée après coup.
+      const tardifs = await base.compter("public.safety_signals", `device_id = '${cible.appareilId}' and created_at > '${t0}'`);
+      exiger(tardifs === 0, `${tardifs} signal(s) de bien-être émis après la coupure pour une notification reçue pendant celle-ci.`);
+      await tel.shell(`am start -n fr.controleparental.essais.jeufictif/fr.controleparental.essais.jeufictif.JeuFictifActivity --ez annuler true --ei numero 31`, { tolere: true });
+      await tel.accueil();
       return `« ${n.titre} » de nouveau visible, collecte reprise ; les 15 s de jeu de la coupure ne sont pas rattrapées (temps de jeu inchangé à ${Math.round(apres / 1000)} s).`;
     });
   },

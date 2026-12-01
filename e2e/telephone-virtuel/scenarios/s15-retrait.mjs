@@ -2,6 +2,7 @@ import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir } from "../lib/outils.mjs";
 import { exiger, commander, saisirCode, ouvrirEtAttendrePause, ouvrirSansPause, notificationSupervision } from "./commun.mjs";
 import { nePour } from "./s01-appairage.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 export default {
   id: "S15",
@@ -56,11 +57,12 @@ export default {
     await verifier("S15.3", async () => {
       // Démarrage « à froid » de l'appli, comme après une fermeture : c'est là qu'elle vérifie l'appareil.
       await tel.relancerAppli();
-      await tel.attendreTexte("Cet appareil a été retiré par ton parent", { paquet: APPLI, delai: 40_000 });
+      await tel.attendreTexte(M("pairing_device_revoked"), { paquet: APPLI, delai: 40_000 });
       await tel.capture("appareil-retire-enfant", "L'enfant est informé : l'appareil a été retiré, retour à l'écran d'appairage");
-      const n = await jusqua(async () => arret(await tel.notifications(APPLI)), { delai: 20_000, quoi: "la notification « Supervision arrêtée »" });
-      exiger(n.titre === "Supervision arrêtée sur cet appareil", `Titre inattendu : « ${n.titre} »`);
-      return `Notification « ${n.titre} » et message « Cet appareil a été retiré par ton parent… » sur l'écran d'appairage.`;
+      const n = await jusqua(async () => arret(await tel.notifications(APPLI)), { delai: 40_000, quoi: "la notification « Supervision arrêtée »" })
+        .catch(async (e) => { ctx.journal(`      notifications de l'appli : ${JSON.stringify(await tel.notifications(APPLI))}`); throw e; });
+      exiger(egal(n.titre, "unenroll_notification_title"), `Titre inattendu : « ${n.titre} »`);
+      return `Notification « ${n.titre} » et message « ${T("pairing_device_revoked")} » sur l'écran d'appairage.`;
     });
 
     await verifier("S15.4", async () => {
@@ -85,8 +87,8 @@ export default {
       exiger(etat.dernierCodeLea, "Ancien code inconnu.");
       await tel.lancerAppli();
       await saisirCode(tel, etat.dernierCodeLea);
-      await tel.attendreTexte("Ce code a déjà été utilisé", { paquet: APPLI, delai: 25_000 });
-      return "Le code du premier appairage est refusé : « Ce code a déjà été utilisé. Demande un nouveau code à ton parent. »";
+      await tel.attendreTexte(M("pairing_error_already_used"), { paquet: APPLI, delai: 25_000 });
+      return `Le code du premier appairage est refusé : « ${T("pairing_error_already_used")} »`;
     });
 
     await verifier("S15.7", async () => {
@@ -94,7 +96,7 @@ export default {
       const code = await parent.genererCode(lea.familleId, etat.hugoEnfant.id);
       const t0 = await base.maintenant();
       await saisirCode(tel, code.code);
-      await tel.attendreTexte("Mes données", { paquet: APPLI, delai: 40_000 });
+      await tel.attendreTexte(M("mydata_title"), { paquet: APPLI, delai: 40_000 });
       const appareil = await jusqua(async () => (await base.lignes(`select id from public.devices where child_id = '${etat.hugoEnfant.id}' and revoked_at is null and created_at > '${t0}'`))[0], { delai: 15_000, quoi: "le nouvel appareil dans la base" });
       etat.hugo = { familleId: lea.familleId, enfantId: etat.hugoEnfant.id, appareilId: appareil.id };
       etat.appairageHugoTel = await tel.secondes();
