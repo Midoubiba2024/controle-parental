@@ -76,7 +76,7 @@ Les données anciennes sont effacées automatiquement chaque jour :
 - Appels, zones, alertes : 90 jours.
 - Temps d’écran, bonus, demandes traitées : 180 jours.
 - Messages, SOS, demandes sur les données une fois traitées : un an.
-- Journal des actions : deux ans.
+- Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).
 - Applications désinstallées : 90 jours après la désinstallation.
 - Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.
 - Profil, liste des applications installées, règles, accords et demandes en attente : tant que le profil existe.
@@ -89,7 +89,7 @@ La supervision s’arrête automatiquement le jour des 18 ans de l’enfant : se
 
 ## 9. Vos droits et ceux de l’enfant
 
-Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte.
+Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte. Par sécurité, ces trois suppressions demandent de confirmer son identité juste avant (mot de passe, ou code à 6 chiffres si la double authentification est active).
 
 L’enfant a les mêmes droits sur ses données : il peut demander à ses parents une copie ou un effacement. Le serveur est prêt pour qu’il le fasse aussi depuis son appareil ; cet écran arrivera avec une prochaine mise à jour de l’application enfant. Il faut lui répondre dans un délai d’un mois, et expliquer un refus.
 

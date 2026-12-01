@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FileText } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { loadAudit } from "../../lib/family";
+import { loadAudit, type AuditCursor } from "../../lib/family";
 import { fmtDateTime } from "../../lib/format";
 import { auditActionLabel, auditActorLabel, auditDetailLabel } from "../../lib/labels";
 import type { AuditEntry, Child } from "../../lib/types";
@@ -24,7 +24,9 @@ export function Journal({ familyId, children, selfId, version }: {
   const [more, setMore] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const load = useCallback(async (before: string | null) => {
+  // Pagination par curseur (date, identifiant) : aucune entrée sautée ni répétée
+  // quand plusieurs partagent le même instant.
+  const load = useCallback(async (before: AuditCursor | null) => {
     const r = await loadAudit(familyId, { childId: childId || null, before, limit: PAGE });
     if (r.error || !r.data) { setErr(r.error ?? null); return; }
     setErr(null);
@@ -75,7 +77,7 @@ export function Journal({ familyId, children, selfId, version }: {
           </ol>
           {more && (
             <div className="show-more">
-              <button type="button" className="link" onClick={() => void load(rows[rows.length - 1].created_at)}>
+              <button type="button" className="link" onClick={() => { const last = rows[rows.length - 1]; void load({ at: last.created_at, id: last.id }); }}>
                 {t("views.family.journal.older")}
               </button>
             </div>

@@ -3,7 +3,7 @@ import { KeyRound, Mail, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 import { Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import {
-  deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, loadMfaState, reauthenticate, recoveryStatus,
+  deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, loadMfaState, recoveryStatus,
   updateEmail, updatePassword, type MfaState, type RecoveryStatus,
 } from "../../lib/account";
 import {
@@ -12,7 +12,8 @@ import {
 } from "../../lib/accountLogic";
 import { roleLabel } from "../../lib/labels";
 import { ic } from "../icons";
-import { Feedback, PasswordField, TotpField } from "../auth/AuthParts";
+import { Feedback, PasswordField } from "../auth/AuthParts";
+import { ReauthFields, useReauth } from "../auth/Reauth";
 import { MfaSetup, RecoveryCodes } from "../auth/MfaSetup";
 
 /* =============================================================================
@@ -208,30 +209,24 @@ function DeleteBlock({ email }: { email: string | null }) {
   const [choices, setChoices] = useState<Record<string, DeletionChoice | undefined>>({});
   const [confirm, setConfirm] = useState("");
   // Nouvelle authentification juste avant la suppression (exigée par le serveur).
-  const [mfa, setMfa] = useState<MfaState | null>(null);
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  const reauth = useReauth();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function start() {
-    setOpen(true); setErr(null); setFamilies(null); setChoices({}); setConfirm(""); setPassword(""); setCode("");
-    const [r, m] = await Promise.all([deletionPreview(), loadMfaState()]);
+    setOpen(true); setErr(null); setFamilies(null); setChoices({}); setConfirm("");
+    const [r] = await Promise.all([deletionPreview(), reauth.prepare()]);
     if (r.error || !r.families) { setErr(r.error ?? t("errors.generic")); setOpen(false); return; }
-    setMfa(m);
     setFamilies(r.families);
   }
   const decisions = families ? buildDeletionDecisions(families, choices) : null;
   const typed = !!email && confirm.trim().toLowerCase() === email.toLowerCase();
 
-  const withCode = !!mfa?.enabled && !!mfa.factorId;
-  const reauthReady = withCode ? code.length === 6 : password.length > 0;
-
   async function doDelete() {
-    if (!decisions || !typed || !email || !reauthReady) return;
+    if (!decisions || !typed || !email || !reauth.ready) return;
     setBusy(true); setErr(null);
-    const reauth = await reauthenticate({ email, password, factorId: withCode ? mfa!.factorId : null, code });
-    if (reauth) { setBusy(false); setErr(reauth); setCode(""); return; }
+    const failed = await reauth.confirm();
+    if (failed) { setBusy(false); setErr(failed); return; }
     const error = await deleteAccount(decisions);
     setBusy(false);
     if (error) setErr(error);
@@ -286,13 +281,9 @@ function DeleteBlock({ email }: { email: string | null }) {
                 onChange={(e) => setConfirm(e.target.value)} />
             </>
           )}
-          <p className="small" style={{ margin: 0 }}>{t("views.settings.account.delete.reauthIntro")}</p>
-          {withCode
-            ? <TotpField id="del-reauth-code" value={code} onChange={setCode} autoFocus={false} />
-            : <PasswordField id="del-reauth-pw" label={t("views.settings.account.delete.reauthPassword")} value={password}
-                onChange={setPassword} autoComplete="current-password" />}
+          <ReauthFields r={reauth} idPrefix="del-reauth" />
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn-danger solid" disabled={busy || !decisions || !typed || !reauthReady} onClick={doDelete}>
+            <button type="button" className="btn-danger solid" disabled={busy || !decisions || !typed || !reauth.ready} onClick={doDelete}>
               {busy ? t("views.privacy.deleting") : t("views.settings.account.delete.confirmButton")}
             </button>
             <button type="button" className="ghost" disabled={busy} onClick={() => setOpen(false)}>{t("views.settings.account.delete.cancel")}</button>

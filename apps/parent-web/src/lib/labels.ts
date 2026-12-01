@@ -42,7 +42,7 @@ export const AUDIT_ACTIONS = [
   "command_locate", "command_cancelled",
   "view_location_map", "view_web_history", "view_wellbeing_alerts", "view_call_log",
   "member_invited", "member_invitation_revoked", "member_joined", "member_role_changed",
-  "member_removed", "member_left", "member_owner_transferred",
+  "member_removed", "member_left", "member_owner_transferred", "member_renamed", "device_deleted",
   "child_created", "child_profile_updated", "child_age_profile_changed", "child_purged_after_majority",
   "supervision_ended",
   "consent_parent_attested", "consent_child_recorded",
@@ -74,6 +74,12 @@ export function auditDetailLabel(a: AuditEntry): string | null {
   const d = a.detail ?? {};
   const str = (v: unknown) => (typeof v === "string" && v ? v : null);
   const key = auditActionKey(a.action);
+  // Entrée d'un enfant effacé : conservée (qui, quoi, quand) mais sans détail.
+  if (d.erased === true) return t("audit.detail.erased");
+  if (key === "member_renamed") {
+    const name = (v: unknown) => str(v) ?? t("audit.detail.noName");
+    return t("audit.detail.renamed", { from: name(d.from), to: name(d.to) });
+  }
   if (key === "member_role_changed" && str(d.to)) {
     const change = str(d.from) ? t("audit.detail.roleChange", { from: roleLabel(str(d.from)), to: roleLabel(str(d.to)) }) : roleLabel(str(d.to));
     return a.target_name ? `${t("audit.detail.about", { name: a.target_name })} · ${change}` : change;

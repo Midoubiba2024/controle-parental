@@ -66,15 +66,21 @@ export async function removeMember(familyId: string, userId: string): Promise<st
 }
 
 export async function setMyName(familyId: string, name: string): Promise<string | null> {
-  const { error } = await supabase.rpc("family_member_set_name", { p_family_id: familyId, p_name: name });
-  return error ? errorMessage(error) : null;
+  const { data, error } = await supabase.rpc("family_member_set_name", { p_family_id: familyId, p_name: name });
+  if (error) return errorMessage(error);
+  const code = (data as { error?: string } | null)?.error;
+  return code ? errorMessage({ message: code }) : null;
 }
 
 /* --- Journal -------------------------------------------------------------- */
 
-export async function loadAudit(familyId: string, opts: { childId?: string | null; before?: string | null; limit?: number } = {}): Promise<Result<AuditEntry[]>> {
+/** Curseur de pagination du journal : la dernière entrée reçue (date + identifiant). */
+export interface AuditCursor { at: string; id: string }
+
+export async function loadAudit(familyId: string, opts: { childId?: string | null; before?: AuditCursor | null; limit?: number } = {}): Promise<Result<AuditEntry[]>> {
   const { data, error } = await supabase.rpc("family_audit_log", {
-    p_family_id: familyId, p_limit: opts.limit ?? 50, p_before: opts.before ?? null, p_child_id: opts.childId ?? null,
+    p_family_id: familyId, p_limit: opts.limit ?? 50, p_child_id: opts.childId ?? null,
+    p_before: opts.before?.at ?? null, p_before_id: opts.before?.id ?? null,
   });
   return error ? { error: errorMessage(error) } : { data: (data ?? []) as AuditEntry[] };
 }

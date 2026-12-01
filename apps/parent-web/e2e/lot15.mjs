@@ -664,9 +664,32 @@ try {
     const html = readFileSync(await dl.path(), "utf8");
     expect(dl.suggestedFilename().endsWith(".html"), `export lisible téléchargé (${dl.suggestedFilename()})`);
     expect(!html.includes("<script>alert(1)</script>") && html.includes("&lt;script&gt;"), "export lisible : contenu échappé");
-    expect(html.includes("Accords enregistrés") && html.includes("Exercice") === false, "export lisible : sections en français");
+    expect(html.includes("Accords enregistrés") && html.includes("Exercice de l’autorité parentale")
+           && !html.includes(">parental_authority<"), "export lisible : sections et valeurs en français (pas de code brut)");
     expect(calls(st, "export_child_data").length === 1, "export demandé au serveur (journalisé par lui)");
     await shot(page, "K-confidentialite");
+    await context.close();
+  });
+
+  await run("K2 — Effacement d'un enfant : identité confirmée juste avant", async () => {
+    const st = makeState({ tables: LOT15_TABLES });
+    const { context, page } = await open(st, { view: "privacy" });
+    const card = page.locator(".danger-zone").filter({ hasText: "Supprimer les données de Léa" });
+    await card.getByRole("button", { name: "Supprimer cet enfant…" }).click();
+    const go = card.getByRole("button", { name: "Confirmer la suppression définitive" });
+    await card.getByLabel("Saisissez « Léa » pour confirmer").fill("Léa");
+    await card.getByLabel("Mot de passe actuel").waitFor();
+    expect(await go.isDisabled(), "effacement bloqué sans mot de passe");
+    await card.getByLabel("Mot de passe actuel").fill("mauvais mot de passe");
+    await go.click();
+    await card.locator(".msg.error").waitFor();
+    expect(!calls(st, "rgpd_delete_child").length, "mauvais mot de passe : rien n'est effacé");
+    await card.getByLabel("Mot de passe actuel").fill("phrase secrète longue");
+    await go.click();
+    await settle(page);
+    const order = st.calls.map((c) => c.name);
+    expect(calls(st, "rgpd_delete_child")[0]?.body?.p_child_id === CHILD, "effacement demandé pour Léa");
+    expect(order.lastIndexOf("token_password") < order.indexOf("rgpd_delete_child"), "mot de passe vérifié juste AVANT l'effacement");
     await context.close();
   });
 

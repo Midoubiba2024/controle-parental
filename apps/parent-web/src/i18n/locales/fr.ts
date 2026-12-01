@@ -169,6 +169,13 @@ const fr = {
   // Écrans de sécurité du compte (LOT 15) : double authentification, nouveau mot de passe.
   auth: {
     signOut: "Se déconnecter",
+    // Confirmation d'identité juste avant une suppression (compte, enfant, famille).
+    reauth: {
+      introPassword: "Par sécurité, confirmez votre identité avec votre mot de passe juste avant la suppression.",
+      introCode: "Par sécurité, confirmez votre identité avec un nouveau code à 6 chiffres de votre application juste avant la suppression.",
+      password: "Mot de passe actuel",
+      unavailable: "Impossible de vérifier votre identité pour l’instant. Rechargez la page, puis recommencez.",
+    },
     codeLabel: "Code à 6 chiffres",
     challenge: {
       title: "Vérification en deux étapes",
@@ -335,6 +342,9 @@ const fr = {
     childIsAdult: "Cette personne est majeure : elle ne peut pas être supervisée.",
     supervisionEnded: "La supervision de cet enfant est terminée (18 ans).",
     wellbeingNotAllowed: "L’analyse de bien-être n’est pas proposée pour un jeune enfant.",
+    familyMismatch: "Cet enfant ou cet appareil n’appartient pas à cette famille : l’action est refusée.",
+    commandImmutable: "Une commande déjà envoyée ne peut plus être modifiée. Annulez-la, puis envoyez-en une nouvelle.",
+    nameTaken: "Ce nom est déjà porté par un autre adulte de la famille : choisissez-en un autre.",
     birthDateRequired: "La date de naissance est nécessaire : elle adapte les protections à l’âge et arrête la supervision à 18 ans. Elle peut être corrigée, pas effacée.",
     fullHistoryNotAllowed: "Le journal de tous les sites visités n’est pas proposé pour un jeune enfant : seuls les sites bloqués sont notés.",
     noteRequired: "Expliquez votre réponse en quelques mots.",
@@ -1047,8 +1057,6 @@ const fr = {
           transferTo: "La confier à {who}, qui en devient propriétaire",
           deleteFamily: "La supprimer avec toutes ses données",
           confirmPrompt: "Pour confirmer, saisissez votre adresse e-mail <b>{email}</b>.",
-          reauthIntro: "Par sécurité, confirmez votre identité juste avant la suppression.",
-          reauthPassword: "Mot de passe actuel",
           confirmLabel: "Saisissez votre adresse e-mail pour confirmer",
           confirmButton: "Supprimer définitivement mon compte",
           cancel: "Annuler",
@@ -1289,7 +1297,7 @@ const fr = {
       // doit ressaisir à l'identique pour confirmer (comparaison non traduite).
       deleteChild: {
         title: "Supprimer les données de {name} <muted>(droit à l’effacement)</muted>",
-        intro: "Efface <b>définitivement</b> cet enfant et toutes ses données (positions, temps d’écran, messages, signaux…). Les autres membres de la famille ne sont pas affectés. <b>Action irréversible.</b>",
+        intro: "Efface <b>définitivement</b> cet enfant et toutes ses données (positions, temps d’écran, messages, signaux…). Les autres membres de la famille ne sont pas affectés. Le journal garde la trace des actions des adultes, sans son prénom ni le détail. <b>Action irréversible.</b>",
         button: "Supprimer cet enfant…",
         confirmPrompt: "Confirmation : saisissez le prénom <b>{name}</b> pour confirmer.",
         confirmLabel: "Saisissez « {name} » pour confirmer",
@@ -1693,6 +1701,10 @@ const fr = {
       profileChange: "{from} → {to}",
       about: "Concerne : {name}",
       label: "« {label} »",
+      // Changement de nom affiché d'un adulte : ancien → nouveau.
+      renamed: "{from} → {to}",
+      noName: "(sans nom)",
+      erased: "Détail retiré : le profil de l’enfant a été effacé",
     },
     actions: {
       family_created: "Famille créée",
@@ -1761,6 +1773,8 @@ const fr = {
       member_removed: "Adulte retiré de la famille",
       member_left: "Un adulte a quitté la famille",
       member_owner_transferred: "Propriété de la famille transférée automatiquement",
+      member_renamed: "Nom affiché d’un adulte modifié",
+      device_deleted: "Appareil supprimé",
       // Profil et âge.
       child_created: "Profil enfant créé",
       child_profile_updated: "Profil enfant corrigé (prénom ou date de naissance)",
@@ -1813,7 +1827,7 @@ const fr = {
       },
       s7: {
         title: "7. Combien de temps",
-        body: "Les données anciennes sont effacées automatiquement chaque jour :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes : 90 jours.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS, demandes sur les données une fois traitées : un an.\n• Journal des actions : deux ans.\n• Applications désinstallées : 90 jours après la désinstallation.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.\n• Profil, liste des applications installées, règles, accords et demandes en attente : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
+        body: "Les données anciennes sont effacées automatiquement chaque jour :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes : 90 jours.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS, demandes sur les données une fois traitées : un an.\n• Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).\n• Applications désinstallées : 90 jours après la désinstallation.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.\n• Profil, liste des applications installées, règles, accords et demandes en attente : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
       },
       s8: {
         title: "8. La fin de la supervision à 18 ans",
@@ -1821,7 +1835,7 @@ const fr = {
       },
       s9: {
         title: "9. Vos droits et ceux de l’enfant",
-        body: "Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte.\n\nL’enfant a les mêmes droits sur ses données : il peut demander à ses parents une copie ou un effacement. Le serveur est prêt pour qu’il le fasse aussi depuis son appareil ; cet écran arrivera avec une prochaine mise à jour de l’application enfant. Il faut lui répondre dans un délai d’un mois, et expliquer un refus.\n\nVous pouvez aussi vous adresser à la CNIL (www.cnil.fr) si vous estimez que vos droits ne sont pas respectés.",
+        body: "Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte. Par sécurité, ces trois suppressions demandent de confirmer son identité juste avant (mot de passe, ou code à 6 chiffres si la double authentification est active).\n\nL’enfant a les mêmes droits sur ses données : il peut demander à ses parents une copie ou un effacement. Le serveur est prêt pour qu’il le fasse aussi depuis son appareil ; cet écran arrivera avec une prochaine mise à jour de l’application enfant. Il faut lui répondre dans un délai d’un mois, et expliquer un refus.\n\nVous pouvez aussi vous adresser à la CNIL (www.cnil.fr) si vous estimez que vos droits ne sont pas respectés.",
       },
       s10: {
         title: "10. Évolution de ce texte",

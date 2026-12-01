@@ -7,6 +7,7 @@ import { ic } from "../icons";
 import { renderExportHtml } from "../../lib/exportHtml";
 import { exportLabels } from "../../lib/exportLabels";
 import { LegalCard } from "../privacy/Legal";
+import { ReauthFields, useReauth } from "../auth/Reauth";
 import { ConsentsCard, DataRequestsCard } from "../privacy/Records";
 
 /* =============================================================================
@@ -159,15 +160,19 @@ function DeleteChildCard({ child, onChanged }: { child: Child; onChanged: () => 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const canConfirm = confirmText.trim() === child.display_name;
+  // Le serveur exige une authentification récente (moins de 10 minutes).
+  const reauth = useReauth();
+  const canConfirm = confirmText.trim() === child.display_name && reauth.ready;
 
   async function doDelete() {
     if (!canConfirm) return;
     setBusy(true); setErr(null);
+    const failed = await reauth.confirm();
+    if (failed) { setBusy(false); setErr(failed); return; }
     const { error } = await supabase.rpc("rgpd_delete_child", { p_child_id: child.id });
     setBusy(false);
     if (error) { setErr(errorMessage(error)); return; }
-    setStep(0); setConfirmText("");
+    setStep(0); setConfirmText(""); reauth.reset();
     onChanged();
   }
 
@@ -178,7 +183,7 @@ function DeleteChildCard({ child, onChanged }: { child: Child; onChanged: () => 
         <Trans k="views.privacy.deleteChild.intro" tags={B_TAG} />
       </p>
       {step === 0 ? (
-        <button className="btn-danger" onClick={() => { setStep(1); setErr(null); }}>
+        <button className="btn-danger" onClick={() => { setStep(1); setErr(null); void reauth.prepare(); }}>
           <Trash2 {...ic} size={18} />{t("views.privacy.deleteChild.button")}
         </button>
       ) : (
@@ -189,11 +194,14 @@ function DeleteChildCard({ child, onChanged }: { child: Child; onChanged: () => 
           <input aria-label={t("views.privacy.deleteChild.confirmLabel", { name: child.display_name })}
             aria-describedby={`del-child-prompt-${child.id}`} value={confirmText} placeholder={child.display_name}
             onChange={(e) => setConfirmText(e.target.value)} />
+          <div className="stack" style={{ gap: 8, marginTop: 10 }}>
+            <ReauthFields r={reauth} idPrefix={`del-child-reauth-${child.id}`} />
+          </div>
           <div className="row" style={{ gap: 8, marginTop: 10 }}>
             <button className="btn-danger solid" disabled={!canConfirm || busy} onClick={doDelete}>
               {busy ? t("views.privacy.deleting") : t("views.privacy.deleteChild.confirmButton")}
             </button>
-            <button className="ghost" disabled={busy} onClick={() => { setStep(0); setConfirmText(""); setErr(null); }}>
+            <button className="ghost" disabled={busy} onClick={() => { setStep(0); setConfirmText(""); setErr(null); reauth.reset(); }}>
               {t("views.privacy.cancel")}
             </button>
           </div>
@@ -212,15 +220,19 @@ function DeleteFamilyCard({ family, onChanged }: { family: Family; onChanged: ()
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const canConfirm = confirmText.trim() === family.name;
+  // Le serveur exige une authentification récente (moins de 10 minutes).
+  const reauth = useReauth();
+  const canConfirm = confirmText.trim() === family.name && reauth.ready;
 
   async function doDelete() {
     if (!canConfirm) return;
     setBusy(true); setErr(null);
+    const failed = await reauth.confirm();
+    if (failed) { setBusy(false); setErr(failed); return; }
     const { error } = await supabase.rpc("rgpd_delete_family", { p_family_id: family.id });
     setBusy(false);
     if (error) { setErr(errorMessage(error)); return; }
-    setStep(0); setConfirmText("");
+    setStep(0); setConfirmText(""); reauth.reset();
     onChanged();
   }
 
@@ -231,7 +243,7 @@ function DeleteFamilyCard({ family, onChanged }: { family: Family; onChanged: ()
         <Trans k="views.privacy.deleteFamily.intro" tags={B_TAG} />
       </p>
       {step === 0 ? (
-        <button className="btn-danger" onClick={() => { setStep(1); setErr(null); }}>
+        <button className="btn-danger" onClick={() => { setStep(1); setErr(null); void reauth.prepare(); }}>
           <Trash2 {...ic} size={18} />{t("views.privacy.deleteFamily.button")}
         </button>
       ) : (
@@ -242,11 +254,14 @@ function DeleteFamilyCard({ family, onChanged }: { family: Family; onChanged: ()
           <input aria-label={t("views.privacy.deleteFamily.confirmLabel", { name: family.name })}
             aria-describedby={`del-fam-prompt-${family.id}`} value={confirmText} placeholder={family.name}
             onChange={(e) => setConfirmText(e.target.value)} />
+          <div className="stack" style={{ gap: 8, marginTop: 10 }}>
+            <ReauthFields r={reauth} idPrefix={`del-fam-reauth-${family.id}`} />
+          </div>
           <div className="row" style={{ gap: 8, marginTop: 10 }}>
             <button className="btn-danger solid" disabled={!canConfirm || busy} onClick={doDelete}>
               {busy ? t("views.privacy.deleting") : t("views.privacy.deleteFamily.confirmButton")}
             </button>
-            <button className="ghost" disabled={busy} onClick={() => { setStep(0); setConfirmText(""); setErr(null); }}>
+            <button className="ghost" disabled={busy} onClick={() => { setStep(0); setConfirmText(""); setErr(null); reauth.reset(); }}>
               {t("views.privacy.cancel")}
             </button>
           </div>
