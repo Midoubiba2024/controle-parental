@@ -172,12 +172,20 @@ class SosDeliveryTest {
         assertEquals(Advice.NOT_CONFIRMED, later.advice)
         // Réseau revenu : toujours affiché.
         assertEquals(Advice.NOT_CONFIRMED, SosDelivery.view(snap(notified = true), 60_000, null, previous = later).advice)
+        // « Aucun appareil », puis l'alerte part (reprise côté serveur) : le conseil reste,
+        // mais sous sa forme générale (« aucun appareil » serait devenu faux).
+        val noDevice = SosDelivery.view(snap(canNotify = false), 0, null)
+        assertEquals(Advice.NO_PARENT_DEVICE, noDevice.advice)
+        assertEquals(Advice.NOT_CONFIRMED, SosDelivery.view(snap(notified = true), 10_000, null, previous = noDevice).advice)
         // Un parent a vu : le conseil disparaît.
         assertEquals(Advice.NONE, SosDelivery.view(snap(notified = true, seen = true), 60_000, null, previous = later).advice)
     }
 
     @Test fun followedUpToTwoHoursUnlessClosed() {
-        assertTrue(SosDelivery.followable(snap(ageMs = null)))
+        // Âge inconnu (serveur ancien, après un redémarrage) : pas de suivi sans fin.
+        assertFalse(SosDelivery.followable(snap(ageMs = null)))
+        assertTrue(SosDelivery.followable(snap(ageMs = null), localAgeMs = 60_000))
+        assertFalse(SosDelivery.followable(snap(ageMs = null), localAgeMs = SosDelivery.FOLLOW_MAX_MS + 1))
         assertTrue(SosDelivery.followable(snap(ageMs = SosDelivery.FOLLOW_MAX_MS)))
         assertFalse(SosDelivery.followable(snap(ageMs = SosDelivery.FOLLOW_MAX_MS + 1)))
         assertFalse(SosDelivery.followable(snap(status = "resolved")))

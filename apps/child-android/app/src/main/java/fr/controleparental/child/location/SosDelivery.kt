@@ -71,9 +71,16 @@ object SosDelivery {
         val adviseCall: Boolean get() = advice != Advice.NONE
     }
 
-    /** Le suivi de ce SOS doit-il continuer ? (pas clos, et dans les [FOLLOW_MAX_MS]). */
-    fun followable(s: Snapshot): Boolean =
-        stage(s) != Stage.RESOLVED && (s.ageMs == null || s.ageMs <= FOLLOW_MAX_MS)
+    /**
+     * Le suivi de ce SOS doit-il continuer ? (pas clos, et dans les [FOLLOW_MAX_MS]).
+     * Âge : celui du serveur, sinon le temps écoulé local ([localAgeMs], même
+     * démarrage) ; âge inconnu (serveur ancien après un redémarrage) : on ne suit pas.
+     */
+    fun followable(s: Snapshot, localAgeMs: Long? = null): Boolean {
+        if (stage(s) == Stage.RESOLVED) return false
+        val age = s.ageMs ?: localAgeMs ?: return false
+        return age <= FOLLOW_MAX_MS
+    }
 
     /** Étape la plus avancée attestée par [s]. Clos > aide en route > vu > envoyé > enregistré. */
     fun stage(s: Snapshot): Stage = when {
@@ -110,7 +117,9 @@ object SosDelivery {
             waiting && elapsed >= ADVISE_UNSENT_AFTER_MS -> Advice.NOT_CONFIRMED
             stage == Stage.NOTIFIED && elapsed >= ADVISE_UNSEEN_AFTER_MS -> Advice.NOT_CONFIRMED
             unreadableForMs != null && unreadableForMs >= ADVISE_UNREADABLE_AFTER_MS -> Advice.NOT_CONFIRMED
-            previous != null && previous.adviseCall -> previous.advice
+            // Conseil déjà affiché : il reste (sous sa forme générale — « aucun appareil »
+            // peut être devenu faux si l'alerte est partie depuis).
+            previous != null && previous.adviseCall -> Advice.NOT_CONFIRMED
             else -> Advice.NONE
         }
         return View(stage, advice)

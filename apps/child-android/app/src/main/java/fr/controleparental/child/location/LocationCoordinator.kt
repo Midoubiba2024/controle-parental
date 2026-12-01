@@ -129,15 +129,19 @@ class LocationCoordinator(context: Context) {
      */
     private suspend fun followOutsideWindow(now: Long, inWindow: Set<String>) {
         if (now - lastFollowPollMs < SOS_POLL_MS) return
-        val ids = listOfNotNull(store.localSos?.id, store.localSosPrevious?.id)
-            .distinct().filter { it !in inWindow && it !in followDone }
-        if (ids.isEmpty()) return
+        val boot = BootClock.bootCount(appContext)
+        val locals = listOfNotNull(store.localSos, store.localSosPrevious)
+            .distinctBy { it.id }.filter { it.id !in inWindow && it.id !in followDone }
+        if (locals.isEmpty()) return
         lastFollowPollMs = now
-        for (id in ids) {
+        for (sos in locals) {
+            val id = sos.id
+            // Âge local connu seulement dans le même démarrage.
+            val localAge = if (sos.boot == boot) (now - sos.startedElapsedMs).coerceAtLeast(0L) else null
             when (val r = readSos(id)) {
                 is SosDelivery.Read.Ok -> {
+                    if (!SosDelivery.followable(r.snapshot, localAge)) { followDone += id; continue }
                     notifySosProgress(id, r.snapshot)
-                    if (!SosDelivery.followable(r.snapshot)) followDone += id
                 }
                 SosDelivery.Read.Absent -> followDone += id
                 SosDelivery.Read.Error -> Unit             // réessayé au prochain passage

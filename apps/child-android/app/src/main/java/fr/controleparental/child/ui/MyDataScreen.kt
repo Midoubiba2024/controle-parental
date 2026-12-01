@@ -45,6 +45,8 @@ import fr.controleparental.child.safety.SafetyClient
 import fr.controleparental.child.safety.SafetyNotificationListener
 import fr.controleparental.child.service.SupervisionService
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.withStarted
 import kotlinx.coroutines.delay
@@ -223,15 +225,21 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
     var sosSnapshot by remember { mutableStateOf<SosDelivery.Snapshot?>(null) }
     var sosView by remember { mutableStateOf<SosDelivery.View?>(null) }
     val lifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    // La carte SOS est-elle réellement visible (pas sortie de l'écran par le défilement) ?
+    var sosCardOnScreen by remember { mutableStateOf(false) }
     LaunchedEffect(sosActive?.id, lifecycle) {
         val active = sosActive ?: run { sosSnapshot = null; sosView = null; return@LaunchedEffect }
-        val fresh = elapsedSince(active)?.let { it <= SosDelivery.FOLLOW_MAX_MS } == true
+        val startElapsed = elapsedSince(active)
+        val fresh = startElapsed?.let { it <= SosDelivery.FOLLOW_MAX_MS } == true
+        // Écran ROUVERT sur un SOS déjà ancien : aucun état ni conseil déduit du seul
+        // temps écoulé avant la première lecture (il est peut-être déjà pris en charge).
+        val reopened = (startElapsed ?: Long.MAX_VALUE) >= SosDelivery.ADVISE_UNSENT_AFTER_MS
         var last: SosDelivery.Snapshot? = null
         var unreadableSince: Long? = null
         var ackReported = false
-        sosConfirmed = fresh
+        sosConfirmed = fresh && !reopened
         sosSnapshot = null
-        sosView = SosDelivery.view(null, elapsedSince(active), null)
+        sosView = SosDelivery.view(null, if (reopened) null else startElapsed, null)
         while (true) {
             // Aucune lecture tant que l'écran n'est pas au premier plan : l'état n'est
             // relu (et « Aide en route » n'est signalée) que si l'enfant peut le voir.
@@ -243,7 +251,7 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
                 is SosDelivery.Read.Ok -> {
                     // Le serveur connaît ce SOS : un « échec d'envoi » affiché à tort est retiré.
                     last = read.snapshot; unreadableSince = null; sosFailed = false
-                    if (!fresh && !SosDelivery.followable(read.snapshot)) { sosActive = null; return@LaunchedEffect }
+                    if (!fresh && !SosDelivery.followable(read.snapshot, elapsed)) { sosActive = null; return@LaunchedEffect }
                     sosConfirmed = true
                 }
                 SosDelivery.Read.Absent -> when {
@@ -257,9 +265,13 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
                 }
                 SosDelivery.Read.Error -> if (unreadableSince == null) unreadableSince = now
             }
-            val view = SosDelivery.view(last, elapsed, unreadableSince?.let { now - it }, previous = sosView)
+            val view = SosDelivery.view(
+                last, if (reopened && last == null) null else elapsed,
+                unreadableSince?.let { now - it }, previous = sosView,
+            )
             sosSnapshot = last
             sosView = view
+            if (fresh) sosConfirmed = true     // après la première tentative de lecture
             // L'enfant VOIT l'étape (écran au premier plan, carte dessinée) : on le
             // note pour ne pas le notifier une seconde fois, et « Aide en route » est
             // signalée au serveur (le parent sait que sa réponse est arrivée).
@@ -267,13 +279,19 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             ) {
                 withFrameNanos { }
-                SosNotifier.markShown(active.id, view.stage)
-                if (view.stage == SosDelivery.Stage.HELP_COMING && !ackReported && last?.ackShown != true) {
-                    ackReported = runCatching { locationRepo.sosAckShown(active.id) }.getOrDefault(false)
+                // Carte réellement à l'écran (pas sortie par le défilement) : sinon la
+                // notification du service prend le relais.
+                if (sosCardOnScreen) {
+                    SosNotifier.markShown(active.id, view.stage)
+                    if (view.stage == SosDelivery.Stage.HELP_COMING && !ackReported && last?.ackShown != true) {
+                        ackReported = runCatching { locationRepo.sosAckShown(active.id) }.getOrDefault(false)
+                    }
                 }
             }
             if (view.stage == SosDelivery.Stage.RESOLVED) return@LaunchedEffect
-            if (last != null && !SosDelivery.followable(last)) return@LaunchedEffect
+            if (last != null && !SosDelivery.followable(last, elapsed)) return@LaunchedEffect
+            // SOS récent jamais connu du serveur : pas de relecture au-delà de la durée de suivi.
+            if (last == null && (elapsed ?: Long.MAX_VALUE) > SosDelivery.FOLLOW_MAX_MS) return@LaunchedEffect
             if (store.localSos?.id != active.id) return@LaunchedEffect    // un autre SOS a pris le relais
             delay(SOS_STATE_POLL_MS)
         }
@@ -296,7 +314,12 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment) {
         Spacer(Modifier.height(20.dp))
 
         // --- Bouton SOS (déclenché par l'enfant → transparent, E1/E2) --------
-        Card(Modifier.fillMaxWidth()) {
+        Card(
+            Modifier.fillMaxWidth().onGloballyPositioned { c ->
+                // boundsInWindow est rognée par la zone de défilement.
+                sosCardOnScreen = c.size.height > 0 && c.boundsInWindow().height >= c.size.height * 0.6f
+            },
+        ) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.sos_title), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
