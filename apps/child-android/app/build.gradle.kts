@@ -129,6 +129,15 @@ android {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // LOT 13c — Variante RÉSERVÉE AU TÉLÉPHONE VIRTUEL (émulateur de la CI), jamais
+        // livrée : identique à « debug », plus le manifeste src/e2e/ qui autorise le
+        // HTTP en clair vers 10.0.2.2 (Supabase LOCAL de test sur la machine hôte).
+        // Les APK debug et release n'ont pas cette permission : contrôle automatique
+        // e2e/telephone-virtuel/garde-fous-apk.mjs. Voir docs/16-TELEPHONE-VIRTUEL.md.
+        create("e2e") {
+            initWith(getByName("debug"))
+            matchingFallbacks += "debug"
+        }
     }
 
     // --- LOT 3 — Variantes de localisation en arrière-plan --------------------
@@ -166,6 +175,8 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+    // « Mes données » relit l'état de l'analyse à chaque retour sur l'écran (LifecycleResumeEffect).
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.activity:activity-compose:1.9.2")
     // play-services-location tire transitivement androidx.fragment 1.0 : avant 1.3,
     // FragmentActivity casse le retour des demandes de permission (ActivityResult).

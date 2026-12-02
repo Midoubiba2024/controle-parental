@@ -94,6 +94,12 @@ jobs:
       HAS_SIGNING: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
       IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
+      # Dépôt récupéré EN PREMIER : les étapes `run` de ce job s'exécutent dans
+      # apps/child-android (defaults.run.working-directory). Sans cela, la toute première
+      # étape échouait (« No such file or directory ») avant même de regarder les secrets,
+      # et « Supprimer le keystore décodé » (if: always()) échouait à son tour.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
       - name: Vérifier les secrets de signature
         run: |
           if [ "$HAS_SIGNING" = "true" ]; then echo "Secrets de signature présents."; exit 0; fi
@@ -102,9 +108,6 @@ jobs:
             exit 1
           fi
           echo "::warning title=APK non signé avec la clé stable::Secrets de signature absents : seul l'APK DEBUG est produit. Sa clé change d'un run à l'autre, donc une mise à jour ne pourra PAS s'installer par-dessus (désinstallation nécessaire). Créez les 4 secrets décrits dans docs/10-INSTALLATION.md §0."
-
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        if: env.HAS_SIGNING == 'true'
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         if: env.HAS_SIGNING == 'true'
@@ -150,6 +153,23 @@ jobs:
           name: apk-enfant-release-${{ github.run_number }}
           path: ${{ runner.temp }}/apk/*-release-*.apk
           if-no-files-found: error
+
+  # LOT 13c — Banc SQL des migrations (supabase/tests/run.sh) : Postgres jetable, toutes
+  # les migrations, puis les assertions d'appairage, de cloisonnement et RGPD.
+  base:
+    name: Base de données (banc SQL des migrations)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Banc SQL (Postgres jetable, aucune connexion extérieure)
+        run: |
+          PGBIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$PGBIN" ] || [ ! -x "$PGBIN/initdb" ]; then
+            sudo apt-get update -q && sudo apt-get install -y -q postgresql
+            PGBIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)"
+          fi
+          echo "Postgres : $("$PGBIN/postgres" --version)"
+          sudo env PGBIN="$PGBIN" PGDIR=/tmp/banc-sql PGPORT=55433 bash supabase/tests/run.sh
 
   web:
     name: Console parent (web)

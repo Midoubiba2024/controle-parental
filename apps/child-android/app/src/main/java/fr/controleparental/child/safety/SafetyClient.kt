@@ -41,6 +41,8 @@ class SafetyClient(private val store: SupervisionStore) {
         // Enrôlement capturé AVANT le réseau : le cache n'est écrit que s'il est
         // toujours le courant (même verrou que le démontage — LOT 12b).
         val deviceId = e.deviceId
+        // Repère de la pause AVANT le réseau : un geste de l'ado pendant la relecture prime.
+        val pauseVersion = PrivacyPauseState.version()
 
         val settingsRes = client.get("safety_settings", "child_id=eq.$cid&select=analysis_enabled,mutual_visibility")
         val childRes = client.get("children", "id=eq.$cid&select=age_profile")
@@ -62,7 +64,7 @@ class SafetyClient(private val store: SupervisionStore) {
                 val profile = firstOf(childRes.body)?.optString("age_profile", "young_child") ?: "young_child"
                 cache.teenProfile = profile == "preteen" || profile == "teen"
             }
-            if (pauseRes is SupabaseClient.GetResult.Ok) {
+            if (pauseRes is SupabaseClient.GetResult.Ok && PrivacyPauseState.unchangedSince(pauseVersion)) {
                 cache.pauseActive = bodyArray(pauseRes.body).length() > 0
             }
             // "Synchronisé" (neverSynced=false) et rattaché à CET enrôlement seulement

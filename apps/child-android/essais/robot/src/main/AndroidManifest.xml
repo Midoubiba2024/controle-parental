@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Appli vide : seul son code de test (UI Automator) sert aux essais (LOT 13c). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:allowBackup="false"
+        android:label="Robot des essais"
+        tools:ignore="HardcodedText,MissingApplicationIcon" />
+</manifest>
