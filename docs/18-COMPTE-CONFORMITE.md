@@ -154,7 +154,10 @@ zones actives) — rien n'est coupé ni élargi, le réglage devient visible.
 La trace des fins d'appareil (`app.device_endings`) et la RPC d'état
 `public.device_supervision_state` appartiennent au **LOT 13d** : ce lot ne les crée
 pas. À 18 ans, `app.end_supervision` **révoque** les appareils (même chemin que le
-retrait par un parent : appartenance supprimée, `device.revoked` journalisé).
+retrait par un parent : appartenance supprimée, `device.revoked` journalisé). Le
+déclencheur d'alertes du LOT 14 (`app.alert_on_device_revoked`) ignore une supervision
+terminée (0054) : pas d'alerte « appareil retiré » la nuit des 18 ans, le parent reçoit la
+note « majority_reached ».
 Depuis la fusion de 13d (W12) : `app.end_supervision` écrit d'abord la fin
 d'appareil avec la raison **`majority`** (0053 l'admet dans le CHECK de
 `app.device_endings`), puis révoque ; le déclencheur de 13d (« parent_removed »,
@@ -305,6 +308,15 @@ Erreurs levées : corps PostgREST `{ "code": "<SQLSTATE>", "message": "<code>" }
   carte jumelle de la console (`views.overview.transparency.see.retention`) est corrigée
   par ce lot ; le texte Android est à aligner par le lot Android (les deux listes doivent
   rester identiques).
+- **Alertes envoyées aux parents (LOT 14)** : la carte de transparence de la console a une ligne
+  `views.overview.transparency.see.alerts` (après `messages`) ; « Mes données » doit avoir la
+  ligne jumelle (`shared_alerts`), même texte adapté à l'enfant : « Tes parents reçoivent une
+  alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur
+  écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle
+  application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La
+  notification montre seulement ton prénom et le type d'alerte. » Le serveur permet aussi à
+  l'appareil de lire les alertes le concernant (`parent_alerts_select_child`) : ne rien promettre
+  à l'enfant tant que l'application ne les affiche pas.
 - **Profils et appareils** : l'appareil ne lit plus que SON profil et SES appareils
   (`children_select` / `devices_select`, 0052) ; l'application ne lisait déjà que sa ligne.
 

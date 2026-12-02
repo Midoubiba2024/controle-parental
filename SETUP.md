@@ -197,7 +197,13 @@ Faites les étapes **dans cet ordre** :
      n'en a pas, la renseigner dans la page **Famille** (les appareils déjà appairés
      continuent de fonctionner) ;
    - les suppressions d'enfant et de famille ne passent plus que par la page Confidentialité
-     (mot de passe ou code redemandé juste avant).
+     (mot de passe ou code redemandé juste avant) ;
+   - la ligne de réglages de position d'un enfant ne peut plus être supprimée, seulement
+     modifiée (sans elle, l'appareil et les alertes de zones reviendraient à des valeurs
+     permissives) ;
+   - les alertes du LOT 14 sont incluses dans l'export de l'enfant et purgées aussi par la
+     tâche quotidienne `data-retention-daily` ; la fin de supervision à 18 ans ne produit plus
+     d'alerte « appareil retiré ».
 
 **e) Migrations d'autres lots appliquées APRÈS celles-ci** (numéros inférieurs fusionnés plus
    tard, ou supérieurs) : exécuter ensuite une fois, dans le SQL Editor,

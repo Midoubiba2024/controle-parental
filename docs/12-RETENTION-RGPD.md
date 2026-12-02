@@ -43,17 +43,28 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `consents` | **tant que le profil existe** | LOT 15. Registre en ajout seul (preuve des accords). |
 | essais de codes (`app.invitation_attempts`, `app.mfa_recovery_attempts`) | **24 h** | LOT 15. Anti force brute. |
 | profil d'un enfant **devenu majeur** | **90 j après l'arrêt** | LOT 15 (K11) : arrêt automatique de la supervision le jour des 18 ans, puis effacement du profil et de toutes ses données. |
+| `parent_alerts` (centre d'alertes) | **90 j** ; SOS et fin de SOS : **365 j** | LOT 14 (`app.run_alert_retention`, 0044). Type, heure, court détail (zone, applications, batterie, catégorie et gravité), état de la notification ; jamais le texte d'un message. Incluses dans l'export de l'enfant (0051). |
+| `parent_alert_reads` | **avec l'alerte** | LOT 14. Qui a lu quelle alerte, et quand. |
+| `app.push_outbox` (file d'envoi) | **7 j** | LOT 14. Contient le prénom de l'enfant et le type d'alerte (charge utile de la notification). |
+| `app.push_subscriptions` | **jusqu'au retrait** ; **30 j** après l'expiration | LOT 14. Adresse d'abonnement du navigateur du parent, clés de chiffrement, nom d'appareil. |
+| `alert_preferences` | **tant que le compte existe** | LOT 14. Choix de notification par type d'alerte. |
+| `app.alert_errors` | **30 j** | LOT 14. Erreurs techniques des déclencheurs d'alertes. |
+| `cron.job_run_details` | **7 j** | LOT 14. Historique de toutes les tâches planifiées. |
+| requêtes `pg_net` (`net.http_request_queue`, `net._http_response`) | le temps de l'envoi ; réponses : `pg_net.ttl` (6 h par défaut) | LOT 14. Le corps d'une requête d'envoi contient l'adresse d'abonnement, les clés et la charge utile (prénom, type d'alerte) ; la réponse, seulement le résultat. Hors de portée des clés étrangères : l'effacement d'un enfant ne les vise pas, leur durée de vie courte borne l'exposition. |
 
 **Registre (LOT 15)** : les règles simples « table + date + durée » vivent dans
 `app.retention_rules` (une ligne par règle, écrite par une migration). Un lot qui
 crée une table n'a plus à redéfinir `app.run_data_retention()` : il insère sa
 règle (exemple en tête de `0050_l15_conservation.sql`). Une règle invalide
 n'interrompt pas la purge (`<nom>_error` dans le compte rendu). La même passe
-appelle `app.run_age_maintenance()` (tranches d'âge, rappels, fin à 18 ans).
+appelle `app.run_age_maintenance()` (tranches d'âge, rappels, fin à 18 ans) et
+`app.run_alert_retention()` (alertes du LOT 14, aussi planifiée seule à 03:40 UTC,
+`alerts-retention`) : le dernier passage affiché par la console couvre donc aussi les alertes.
 
 **Observabilité** : `app.run_data_retention()` renvoie un JSON
-`{table: lignes_supprimées}` ; l'historique des exécutions planifiées est visible
-dans `cron.job_run_details`.
+`{table: lignes_supprimées}` (dernier passage et compte rendu : `app.maintenance_state`,
+affichés par la console) ; l'historique des exécutions planifiées est visible
+dans `cron.job_run_details` (7 derniers jours : purgé par `app.run_alert_retention`).
 
 > Les durées ci‑dessus sont des **choix d'ingénierie raisonnables** à faire
 > confirmer par le DPO. Les deux durées « localisation » et « filtrage » sont déjà
