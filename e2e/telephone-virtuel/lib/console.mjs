@@ -66,16 +66,25 @@ export class ConsoleParent {
     await p.getByRole("button", { name: "Créer un compte parent" }).click();
     await p.locator("#login-email").fill(email);
     await p.locator("#login-password").fill(motDePasse);
+    await p.locator("#login-confirm").fill(motDePasse);   // LOT 15 : confirmation exigée à l'inscription
     await p.locator("form button[type=submit]").click();
-    // Selon la configuration, l'inscription connecte directement ou renvoie au formulaire de connexion.
+    // Selon la configuration, l'inscription connecte directement ou renvoie au formulaire de
+    // connexion. LOT 15 : à la première connexion, la console propose d'abord la double
+    // authentification (« Plus tard »).
+    const offre = p.getByRole("button", { name: "Plus tard", exact: true });
     const suite = await Promise.race([
       p.getByPlaceholder("Nom du foyer").waitFor({ timeout: 20_000 }).then(() => "famille"),
+      offre.waitFor({ timeout: 20_000 }).then(() => "offre"),
       p.getByText("Compte créé").waitFor({ timeout: 20_000 }).then(() => "connexion"),
     ]).catch(() => "inconnu");
-    if (suite !== "famille") {
+    if (suite === "connexion" || suite === "inconnu") {
       await p.locator("#login-email").fill(email);
       await p.locator("#login-password").fill(motDePasse);
       await p.locator("form button[type=submit]").click();
+    }
+    if (suite !== "famille") {
+      await Promise.race([offre.waitFor({ timeout: 20_000 }), p.getByPlaceholder("Nom du foyer").waitFor({ timeout: 20_000 })]).catch(() => {});
+      if (await offre.isVisible().catch(() => false)) await offre.click();
       await p.getByPlaceholder("Nom du foyer").waitFor({ timeout: 20_000 });
     }
   }
@@ -90,22 +99,35 @@ export class ConsoleParent {
   /** Ouvre la vue « Famille » (enfants, appareils, appairage, journal d'audit). */
   async allerFamille() {
     const p = this.page;
-    const champ = p.locator("#child-name");
-    if (await champ.isVisible().catch(() => false)) return;
+    // LOT 15 : l'ajout d'un enfant est un assistant fermé par défaut ; la vue se
+    // reconnaît à son bouton « Ajouter un enfant » (ou à l'assistant ouvert).
+    const repere = p.locator('[data-testid="add-child"], [data-testid="child-wizard"]').first();
+    if (await repere.isVisible().catch(() => false)) return;
     await jusqua(async () => {
-      if (await champ.isVisible().catch(() => false)) return true;
+      if (await repere.isVisible().catch(() => false)) return true;
       const liens = p.locator("nav button, nav a, aside button, aside a").filter({ hasText: /Famille/ });
       if (await liens.count()) await liens.first().click().catch(() => {});
-      return champ.isVisible().catch(() => false);
+      return repere.isVisible().catch(() => false);
     }, { delai: 30_000, pas: 1_000, quoi: "la vue « Famille » de la console" });
   }
 
   async ajouterEnfant(prenom, dateNaissance) {
     const p = this.page;
     await this.allerFamille();
+    // LOT 15 : assistant en 3 étapes, une seule écriture à la fin (RPC child_create).
+    const assistant = p.locator('[data-testid="child-wizard"]');
+    if (!(await assistant.isVisible().catch(() => false))) await p.locator('[data-testid="add-child"]').click();
     await p.locator("#child-name").fill(prenom);
     await p.locator("#child-birth").fill(dateNaissance);
-    await p.getByRole("button", { name: "Ajouter l’enfant" }).click();
+    await assistant.getByRole("button", { name: "Continuer" }).click();
+    await p.locator("#wiz-authority").check();   // engagement : autorité parentale
+    await p.locator("#wiz-informed").check();    // engagement : enfant informé
+    await assistant.getByRole("button", { name: "Continuer" }).click();
+    // Étape 3 : rien d'intrusif n'est coché d'avance (LOT 15). Les parcours éprouvent
+    // ce que l'appli appliquait avant sans réglage : position à la demande et zones.
+    await p.locator("#wiz-location").check();
+    await p.locator("#wiz-zones").check();
+    await assistant.getByRole("button", { name: "Créer le profil" }).click();
     await p.locator(".child-card").filter({ hasText: prenom }).first().waitFor({ timeout: 20_000 });
   }
 
