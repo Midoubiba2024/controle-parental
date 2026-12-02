@@ -175,6 +175,44 @@ Faites les étapes **dans cet ordre** :
    `Authentication` → `Emails` → `SMTP Settings` (identifiants dans le tableau de bord, jamais
    dans le dépôt). Modèles d'e-mails : garder `{{ .ConfirmationURL }}` (valeur par défaut).
 
+**d0) Pré-vérifications (SQL Editor, AVANT `d`, lecture seule)** — aucune ne doit bloquer ;
+   elles disent ce que les migrations et la première passe quotidienne vont changer :
+   ```sql
+   -- 1. Seule contrainte ajoutée sur des données existantes (0053) : doit ne lister
+   --    que parent_removed / erased.
+   select reason, count(*) from app.device_endings group by reason;
+   -- 2. Lignes que 0052 réécrit : leur famille doit être celle de l'enfant (sinon la
+   --    garde de cohérence 0046 ferait échouer 0052). Attendu : 0 partout.
+   select 'filter_policy' t, count(*) from public.filter_policy x join public.children c on c.id = x.child_id where x.family_id <> c.family_id
+   union all select 'safety_settings', count(*) from public.safety_settings x join public.children c on c.id = x.child_id where x.family_id <> c.family_id
+   union all select 'location_settings', count(*) from public.location_settings x join public.children c on c.id = x.child_id where x.family_id <> c.family_id;
+   -- 3. Enfants de 18 ans ou plus : supervision arrêtée et appareils retirés à la
+   --    PREMIÈRE passe quotidienne (03:15 UTC). Attendu : vide (ou voulu).
+   select id, display_name, birth_date from public.children
+    where birth_date is not null and birth_date <= (now() at time zone 'Europe/Paris')::date - interval '18 years';
+   -- 4. Enfants sans date de naissance : un NOUVEL appareil sera refusé tant qu'elle
+   --    n'est pas renseignée (les appareils déjà appairés continuent).
+   select id, display_name, age_profile from public.children where birth_date is null;
+   -- 5. Tranche d'âge stockée ≠ tranche calculée : recalculée à la première passe.
+   select id, display_name, age_profile, birth_date from public.children
+    where birth_date is not null and age_profile::text <> case
+      when extract(year from age((now() at time zone 'Europe/Paris')::date, birth_date)) < 11 then 'young_child'
+      when extract(year from age((now() at time zone 'Europe/Paris')::date, birth_date)) < 15 then 'preteen'
+      else 'teen' end;
+   -- 6. Réglages sensibles que 0052 coupera (jeune enfant ou 18 ans) : bien-être, journal complet.
+   select c.display_name, 'analyse de bien-être' as reglage from public.safety_settings s join public.children c on c.id = s.child_id
+    where s.analysis_enabled and (c.age_profile = 'young_child' or c.birth_date <= (now() at time zone 'Europe/Paris')::date - interval '18 years')
+   union all
+   select c.display_name, 'journal complet des sites' from public.filter_policy f join public.children c on c.id = f.child_id
+    where f.log_allowed and (c.age_profile = 'young_child' or c.birth_date <= (now() at time zone 'Europe/Paris')::date - interval '18 years');
+   -- 7. Enfants sans réglage de position : 0052 leur écrit « à la demande, zones
+   --    actives » (comportement actuel de l'appareil) et prévient le parent.
+   select count(*) from public.children c where not exists (select 1 from public.location_settings l where l.child_id = c.id);
+   -- 8. Prérequis : pg_cron présent (planification de 0050) ; suppression de compte (0046).
+   select extname from pg_extension where extname = 'pg_cron';
+   select has_table_privilege('postgres', 'auth.mfa_factors', 'DELETE'), has_table_privilege('postgres', 'auth.users', 'DELETE');
+   ```
+
 **d) Appliquer les migrations `0045` à `0054`, dans l'ordre** (APRÈS celles des LOTS 13d et 14 :
    `0053` complète la table `app.device_endings` et la fonction `public.device_supervision_state`
    du 13d ; `0051` ajoute les alertes du 14 à l'export ; `0054` soumet ses notifications Web Push
