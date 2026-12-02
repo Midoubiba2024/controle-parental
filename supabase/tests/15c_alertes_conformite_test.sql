@@ -14,6 +14,8 @@ select set_config('t.auto_helpers', 'off', false) \g /dev/null
 
 \set M1  '15c00000-0000-0000-0000-000000000001'
 \set M2  '15c00000-0000-0000-0000-000000000002'
+\set D1  '15c00000-0000-0000-0000-000000000003'
+\set D2  '15c00000-0000-0000-0000-000000000004'
 \set ATT '{"parental_authority": true, "child_informed": true, "version": "2026-12-01"}'
 \set EPM 'https://fcm.googleapis.com/fcm/send/bernard-15c-parent'
 \set EPA 'https://fcm.googleapis.com/fcm/send/tiers-15c'
@@ -23,6 +25,7 @@ select set_config('t.auto_helpers', 'off', false) \g /dev/null
 
 insert into auth.users (id, email, is_anonymous) values
   (:'M1', 'bernard-15c@exemple.fr', false), (:'M2', 'martin-15c@exemple.fr', false);
+insert into auth.users (id, is_anonymous) values (:'D1', true), (:'D2', true);
 
 select t.act3(:'M1', false, 'aal1'); set role authenticated;
 select (public.create_family('BERNARD 15C'))->>'id' as fb \gset
@@ -103,6 +106,45 @@ select t.err(format('select app.export_child_alerts(%L)', :'ines'), 'accès refu
 reset role;
 
 -- =============================================================================
+-- Z — Réglages de position : la ligne ne se supprime pas côté client (0052)
+-- =============================================================================
+select t.act3(:'M1', false, 'aal2'); set role authenticated;
+delete from public.location_settings where child_id = :'ines';
+reset role;
+select t.ok(exists (select 1 from public.location_settings where child_id = :'ines'),
+            'Z1 un parent ne supprime pas la ligne de réglages de position (sans elle : valeurs permissives, zones actives)');
+
+-- =============================================================================
+-- A — Fin de supervision à 18 ans : pas de fausse alerte « appareil retiré » (0054)
+-- =============================================================================
+select t.act3(:'M1', false, 'aal2'); set role authenticated;
+select (public.child_create(:'fb', 'Camille', (current_date - interval '17 years')::date, :'ATT'::jsonb))->>'id' as cam \gset
+select (public.pairing_start(:'fb', :'cam'))->>'code' as code_c \gset
+select (public.child_create(:'fb', 'Noé', (current_date - interval '13 years')::date, :'ATT'::jsonb))->>'id' as noe \gset
+select (public.pairing_start(:'fb', :'noe'))->>'code' as code_n \gset
+reset role;
+select t.act3(:'D1', true, 'aal1'); set role authenticated;
+select public.pairing_complete(:'code_c', '{"platform":"android","model":"Tablette"}'::jsonb) ->> 'device_id' as dev_c \gset
+reset role;
+select t.act3(:'D2', true, 'aal1'); set role authenticated;
+select public.pairing_complete(:'code_n', '{"platform":"android","model":"Téléphone"}'::jsonb) ->> 'device_id' as dev_n \gset
+reset role;
+alter table public.children disable trigger user;
+update public.children set birth_date = (app.today() - interval '18 years')::date where id = :'cam';
+alter table public.children enable trigger user;
+select set_config('request.jwt.claims', '', false) \g /dev/null
+select app.run_age_maintenance() \g /dev/null
+select t.ok((select revoked_at is not null from public.devices where id = :'dev_c')
+            and exists (select 1 from public.child_notices where child_id = :'cam' and kind = 'majority_reached'),
+            'A1 18 ans : appareil retiré par la tâche quotidienne, note « majority_reached » au parent');
+select t.ok(not exists (select 1 from public.parent_alerts where device_id = :'dev_c' and type = 'device_removed'),
+            'A1 … et PAS d''alerte « appareil retiré » (ce n''est pas un contournement)');
+-- Témoin : un appareil d'un enfant supervisé retiré sans action d'un parent alerte toujours.
+update public.devices set revoked_at = now() where id = :'dev_n';
+select t.ok(exists (select 1 from public.parent_alerts where device_id = :'dev_n' and type = 'device_removed'),
+            'A2 témoin : appareil d''un enfant supervisé retiré sans action d''un parent → alerte maintenue');
+
+-- =============================================================================
 -- R — Effacement : famille, puis compte
 -- =============================================================================
 -- Envoi en file pour cette alerte (comme le ferait la répartition du LOT 14).
@@ -116,6 +158,8 @@ reset role;
 select t.ok(not exists (select 1 from public.parent_alerts where family_id = :'fb')
             and not exists (select 1 from app.push_outbox where alert_id = :'al1'),
             'R1 effacement de la famille : ses alertes et leurs envois en file disparaissent');
+select t.ok(not exists (select 1 from app.push_outbox where payload ->> 'child_id' in (:'ines', :'cam', :'noe')),
+            'R1 … plus aucun envoi ne porte un enfant de la famille');
 select t.ok(:'outbox_before'::boolean, 'R1 … (un envoi était bien en file avant l''effacement)');
 select t.act3(:'M1', false, 'aal2'); set role authenticated;
 select public.delete_my_account() \g /dev/null
@@ -125,9 +169,26 @@ select t.ok(not exists (select 1 from app.push_subscriptions where user_id = :'M
             and not exists (select 1 from app.push_outbox where user_id = :'M1'),
             'R2 suppression du compte : abonnements, préférences d''alertes et envois restants disparaissent');
 
+-- =============================================================================
+-- C — Conservation : la purge quotidienne surveillée (app.run_data_retention,
+-- dernier passage affiché par la console) purge aussi les alertes du LOT 14.
+-- =============================================================================
+select set_config('request.jwt.claims', '', false) \g /dev/null
+insert into public.parent_alerts (family_id, type, severity, created_at)
+  values (:'fm', 'low_battery', 'info', now() - interval '100 days') returning id as al_old \gset
+insert into public.parent_alerts (family_id, type, severity, created_at)
+  values (:'fm', 'sos', 'critical', now() - interval '100 days') returning id as al_sos \gset
+select app.run_data_retention() as ret \gset
+select t.ok(not exists (select 1 from public.parent_alerts where id = :'al_old') and (:'ret'::jsonb) ? 'alerts',
+            'C1 purge quotidienne : alertes de plus de 90 jours effacées (bilan « alerts » enregistré)');
+select t.ok(exists (select 1 from public.parent_alerts where id = :'al_sos'),
+            'C1 … une alerte SOS est gardée un an');
+select t.ok((select last_retention_at > now() - interval '1 minute' from app.maintenance_state),
+            'C1 … et le passage est celui que la console surveille');
+
 -- --- Nettoyage -------------------------------------------------------------------
 delete from public.families where id = :'fm';
-delete from auth.users where id in (:'M1', :'M2');
+delete from auth.users where id in (:'M1', :'M2', :'D1', :'D2');
 select t.ok(not exists (select 1 from public.families where id in (:'fb', :'fm'))
             and not exists (select 1 from app.push_subscriptions where user_id in (:'M1', :'M2')),
             '15c nettoyage complet');

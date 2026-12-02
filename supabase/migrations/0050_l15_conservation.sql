@@ -161,6 +161,19 @@ begin
     raise warning 'run_data_retention : passe d''âge : %', sqlerrm;
   end;
 
+  -- Alertes du LOT 14 (0044 : alertes 90 j, SOS 365 j, file d'envoi 7 j,
+  -- abonnements expirés 30 j). Aussi planifiée seule (« alerts-retention ») ;
+  -- lancée ICI pour que le passage surveillé par la console (app.maintenance_state)
+  -- couvre aussi les alertes. Rejouer la purge est sans effet.
+  if to_regprocedure('app.run_alert_retention()') is not null then
+    begin
+      r := jsonb_set(r, '{alerts}', app.run_alert_retention());
+    exception when others then
+      r := jsonb_set(r, '{alerts_error}', to_jsonb(sqlerrm));
+      raise warning 'run_data_retention : alertes : %', sqlerrm;
+    end;
+  end if;
+
   -- Registre des règles simples.
   for rule in select * from app.retention_rules order by name loop
     begin

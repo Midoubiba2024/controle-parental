@@ -217,7 +217,7 @@ echo "OK  L14 migrations 0040–0044 rejouées sans erreur (idempotentes)" >>"$O
 # Retour à l'ordre de PRODUCTION (LOT 14 en production, LOT 15 appliqué après) :
 # 0054 redéfinit app.is_adult_account (0042) et garde app.push_subscriptions
 # (double authentification) ; 0051 branche app.alerts_export_child (0044).
-for f in "$MIGRATIONS/0051_l15_droits_rgpd.sql" "$MIGRATIONS/0054_l15_alertes_double_auth.sql"; do
+for f in "$MIGRATIONS/0051_l15_droits_rgpd.sql" "$MIGRATIONS/0054_l15_alertes.sql"; do
   "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
     echo "!! $(basename "$f") ne se réapplique pas après le rejeu LOT 14"; cat "$PGDIR/migration.err"; exit 1; }
 done

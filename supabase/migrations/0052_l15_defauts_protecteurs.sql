@@ -186,6 +186,13 @@ alter table public.location_settings alter column enabled set default false;
 alter table public.location_settings alter column mode set default 'off';
 alter table public.location_settings alter column geofence_alerts_enabled set default false;
 
+-- La ligne de réglages de position ne se SUPPRIME plus côté client (revue LOT 14 ×
+-- LOT 15) : sans ligne, l'appareil (LocationRepository) et l'alerte de zones du
+-- LOT 14 (0041, coalesce(…, true)) reviennent à des valeurs PERMISSIVES (position
+-- à la demande, zones actives). La console ne la supprime jamais ; elle la met à
+-- jour. Effacement d'un enfant ou d'une famille : cascade (inchangé).
+drop policy if exists location_settings_delete on public.location_settings;
+
 comment on column public.location_settings.enabled is
   'LOT15 : suit le mode (false quand mode = off). Défaut : false — la position n''est partagée que si un parent l''a choisi.';
 

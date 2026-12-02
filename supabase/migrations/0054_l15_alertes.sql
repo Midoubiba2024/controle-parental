@@ -1,5 +1,5 @@
 -- =============================================================================
--- LOT 15 (10/10) — Alertes du LOT 14 et double authentification.
+-- LOT 15 (10/10) — Alertes du LOT 14 : double authentification, fin à 18 ans.
 --
 -- CONTEXTE : le LOT 15 promet qu'un compte qui a activé la double
 -- authentification ne peut RIEN faire avec son seul mot de passe (0045 : règles
@@ -26,8 +26,16 @@
 --   Les autres RPC du LOT 14 passent déjà par app.is_parent_of (double
 --   authentification comprise depuis 0045) ou ne lisent que les données de
 --   l'appelant (push_test_status, sos_ack_shown).
+--   3. Fin de supervision à 18 ans (0047) : la tâche quotidienne révoque les
+--      appareils sans utilisateur connecté ; le déclencheur du LOT 14 y voyait un
+--      appareil « retiré sans action d'un parent » et envoyait la nuit aux parents
+--      une alerte « appareil retiré » (ressemblant à un contournement), en double
+--      de la note « majority_reached ». app.alert_on_device_revoked (0041) ignore
+--      désormais un enfant dont la supervision est terminée (supervision_ended_at
+--      est posé AVANT la révocation). Corps de 0041 à un test près.
 --
--- ADDITIF, IDEMPOTENT. Dépend de 0042 (LOT 14) et de 0045.
+-- ADDITIF, IDEMPOTENT. Dépend de 0041, 0042 (LOT 14), 0045 et 0047.
+-- Un rejeu ULTÉRIEUR de 0041 ou 0042 annulerait 1 et 3 : rejouer alors 0054.
 -- =============================================================================
 
 -- 1) Adulte = compte non anonyme, sans appareil, membre adulte d'une famille, ET
@@ -79,3 +87,29 @@ end $$;
 
 comment on function app.is_adult_account() is
   'LOT14 + LOT15 (0054) : compte adulte d''une famille, jeton suffisant (app.mfa_ok). Utilisée par les RPC Web Push.';
+
+-- 3) Pas d'alerte « appareil retiré » pour la fin de supervision à 18 ans.
+create or replace function app.alert_on_device_revoked()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  begin
+    if not (old.revoked_at is null and new.revoked_at is not null) then return null; end if;
+    if app.is_parent_of(new.family_id) then return null; end if;
+    -- LOT 15 : fin de supervision (18 ans) — pas un retrait inattendu ; le parent
+    -- reçoit la note « majority_reached » (0047).
+    if exists (select 1 from public.children c
+                where c.id = new.child_id and c.supervision_ended_at is not null) then
+      return null;
+    end if;
+    perform app.alert_raise(new.family_id, new.child_id, new.id, 'device_removed', 'warning',
+                            'devices', new.id, '{}'::jsonb,
+                            'removed:' || new.id::text, interval '30 days', now());
+  exception when others then
+    perform app.alert_log_error('alert_on_device_revoked', sqlstate, sqlerrm);
+  end;
+  return null;
+end;
+$$;
+revoke execute on function app.alert_on_device_revoked() from public, anon, authenticated;
