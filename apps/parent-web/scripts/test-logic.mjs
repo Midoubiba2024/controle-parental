@@ -41,7 +41,7 @@ const P = await load("src/lib/legalParse.ts");
 const fr = (await load("src/i18n/locales/fr.ts")).default;
 const migrations = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()
   .map((f) => ({ f, sql: readFileSync(join(migrationsDir, f), "utf8") }));
-const lot15 = migrations.filter((m) => /^00(4[5-9]|5[0-2])_/.test(m.f));
+const lot15 = migrations.filter((m) => /^00(4[5-9]|5[0-4])_/.test(m.f));
 const day = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d, 12); };
 
 test("mot de passe : longueur, confirmation, différent de l'e-mail", () => {
@@ -193,6 +193,16 @@ test("export lisible : tout est échappé, colonnes techniques masquées, volume
   assert.ok(html.includes(`${X.MAX_ROWS}/${X.MAX_ROWS + 3}`), "troncature annoncée");
   assert.ok(html.includes("S:vide") && html.includes(">vide<"));
   assert.ok(!html.includes("S:ignoree") && !html.includes("S:export_metadata") && !html.includes("S:family"));
+});
+
+test("export : chaque rubrique renvoyée par le serveur a un titre dans la version lisible", () => {
+  const sql = lot15.find((m) => m.f.startsWith("0051")).sql;
+  const body = sql.slice(sql.indexOf("create or replace function public.export_child_data"));
+  const keys = [...body.slice(0, body.indexOf("return v_out;")).matchAll(/^\s+'([a-z_]+)',\s*(?:\(|app\.)/gm)].map((m) => m[1]);
+  assert.ok(keys.includes("parent_alerts") && keys.includes("child") && keys.length > 30, `rubriques lues : ${keys.join(", ")}`);
+  const sections = fr.views.privacy.exportReadable.sections;
+  const missing = keys.filter((k) => !["export_metadata", "family"].includes(k) && !sections[k]);
+  assert.deepEqual(missing, [], `rubriques sans titre (affichées avec leur code) : ${missing.join(", ")}`);
 });
 
 test("textes légaux : paragraphes et puces", () => {

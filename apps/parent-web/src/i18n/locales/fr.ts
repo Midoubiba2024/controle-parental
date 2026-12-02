@@ -1506,6 +1506,10 @@ const fr = {
           audit_log: "Journal",
           child_notices: "Notes sur l’âge",
           data_requests: "Demandes sur ses données",
+          parent_alerts: "Alertes envoyées aux parents",
+          device_push_tokens: "Jetons de notification des appareils",
+          schedules: "Plannings horaires",
+          schedule_windows: "Créneaux des plannings",
         },
         // Colonnes affichées (toute colonne absente d'ici est masquée : identifiant technique).
         columns: {
@@ -1545,6 +1549,7 @@ const fr = {
           day_of_week: "Jour de la semaine", limit_minutes: "Limite (minutes)",
           target_type: "Cible", target_value: "Valeur",
           actor_role: "Auteur", detail: "Détail", dismissed_at: "Lue le", response_note: "Réponse", handled_at: "Traitée le",
+          repeat_count: "Nombre de fois", last_occurred_at: "Dernière fois le", push_state: "Notification", first_notified_at: "Notifiée le",
         },
         // « Clé : valeur » dans une cellule détaillée.
         pair: "{key} : {value}",
@@ -1553,6 +1558,7 @@ const fr = {
             message: "Message", minutes: "Minutes", package_name: "Application", scope: "Portée",
             from: "Avant", to: "Après", label: "Nom", reason: "Motif", kind: "Type", status: "État",
             role: "Rôle", fields: "Modifié", days_left: "Jours restants", date: "Date", age: "Âge",
+            zone: "Zone", apps: "Applications", battery_level: "Batterie (%)",
           },
           direction: { incoming: "Reçu", outgoing: "Passé", missed: "Manqué", rejected: "Refusé", blocked: "Bloqué" },
           platform: { android: "Android", ios: "iOS", web: "Web" },
@@ -1562,6 +1568,9 @@ const fr = {
             approved: "Acceptée", denied: "Refusée", done: "Traitée", declined: "Refusée",
           },
           statusSos: { active: "En cours", acked: "Vue par un parent", resolved: "Terminée" },
+          // Alertes du LOT 14 (export) : gravité et état de la notification.
+          alertSeverity: { info: "Information", warning: "Attention", critical: "Urgent" },
+          pushState: { none: "Aucune", pending: "En attente", sent: "Envoyée", failed: "Échec de l’envoi", skipped: "Non envoyée" },
           fixSource: { periodic: "Relevé régulier", on_demand: "À la demande", sos: "SOS" },
           grantSource: { request: "Demande de l’enfant", reward: "Récompense", manual: "Ajout du parent" },
           consentSource: { rpc: "Choix enregistré", activation: "Activation d’une fonction", deactivation: "Désactivation d’une fonction", legacy: "Repris de l’existant" },

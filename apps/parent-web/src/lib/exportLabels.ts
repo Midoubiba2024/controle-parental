@@ -34,11 +34,13 @@ function codeLabel(section: string, column: string, code: string): string | null
       if (section === "domain_events") return enumLabel("filterCategory", code);
       return enumLabel("appCategory", code);
     case "transition": return enumLabel("geofenceTransition", code);
-    case "severity": return enumLabel("severity", code);
+    case "severity": return section === "parent_alerts" ? known(`${V}.alertSeverity.${code}`) : enumLabel("severity", code);
+    case "push_state": return known(`${V}.pushState.${code}`);
     case "youtube_restriction": return enumLabel("youtubeMode", code);
     case "mode": return section === "location_settings" ? enumLabel("locationMode", code) : known(`views.family.deviceMode.${code}`);
     case "type":
       if (section === "geofences") return enumLabel("geofenceType", code);
+      if (section === "parent_alerts") return enumLabel("alertType", code);
       return known(`${V}.commandType.${code}`);
     case "kind":
       if (section === "requests") return enumLabel("requestKind", code);
@@ -50,7 +52,9 @@ function codeLabel(section: string, column: string, code: string): string | null
 }
 
 /** Clés connues des objets imbriqués (charge utile d'une commande, détail du journal…). */
-const OBJECT_KEYS = new Set(["message", "minutes", "package_name", "scope", "from", "to", "label", "reason", "kind", "status", "role", "fields", "days_left", "date", "age"]);
+const OBJECT_KEYS = new Set(["message", "minutes", "package_name", "scope", "from", "to", "label", "reason", "kind", "status", "role", "fields", "days_left", "date", "age",
+  // Détail des alertes du LOT 14 (export).
+  "zone", "apps", "battery_level"]);
 
 function valueOf(section: string, column: string, v: unknown): string | null {
   if (v === null || v === undefined || v === "") return null;

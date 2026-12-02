@@ -15,8 +15,10 @@
 --      Traiter une demande d'effacement ne supprime rien automatiquement : le
 --      parent utilise ensuite les boutons d'effacement de la console.
 --   4. public.export_child_data (0022) : même fonction, complétée par les tables
---      du LOT 15 (notes d'âge, demandes de droits). La console en tire aussi une
---      version LISIBLE (page imprimable), en plus du fichier brut.
+--      du LOT 15 (notes d'âge, demandes de droits) et par les alertes envoyées
+--      aux parents à son sujet (LOT 14 : app.alerts_export_child, appelée par
+--      app.export_child_alerts qui vérifie l'autorité parentale). La console en
+--      tire aussi une version LISIBLE (page imprimable), en plus du fichier brut.
 --   5. Effacement d'un enfant ou de la famille : uniquement par les RPC de 0022,
 --      désormais SECURITY DEFINER avec authentification récente (moins de
 --      10 minutes) ; les règles DELETE directes sont retirées. Le journal de
@@ -195,8 +197,36 @@ grant  execute on function public.data_request_handle(uuid, text, text) to authe
 
 
 -- =============================================================================
--- Export (0022) complété : + child_notices, data_requests. Le reste du corps est
--- celui de 0022 (SECURITY INVOKER : s'exécute sous la RLS de l'appelant).
+-- Alertes du LOT 14 concernant l'enfant, pour l'export. app.alerts_export_child
+-- (0044, LOT 14) choisit les colonnes (sans identifiants techniques ni compteurs
+-- d'envoi) mais n'est exécutable par aucun client : cette fonction la rend
+-- accessible au SEUL parent de l'enfant (app.is_parent_of : adulte de la famille,
+-- double authentification comprise). Schéma app : non exposé par l'API.
+-- =============================================================================
+create or replace function app.export_child_alerts(p_child uuid)
+returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_family uuid;
+begin
+  select c.family_id into v_family from public.children c where c.id = p_child;
+  if v_family is null or not app.is_parent_of(v_family) then
+    raise exception 'accès refusé : autorité parentale requise sur cette famille' using errcode = '42501';
+  end if;
+  if to_regprocedure('app.alerts_export_child(uuid)') is null then
+    return '[]'::jsonb;   -- LOT 14 absent (banc partiel) : rien à exporter
+  end if;
+  return app.alerts_export_child(p_child);
+end;
+$$;
+revoke execute on function app.export_child_alerts(uuid) from public, anon;
+grant  execute on function app.export_child_alerts(uuid) to authenticated;
+
+-- =============================================================================
+-- Export (0022) complété : + child_notices, data_requests, parent_alerts. Le
+-- reste du corps est celui de 0022 (SECURITY INVOKER : s'exécute sous la RLS de
+-- l'appelant).
 -- =============================================================================
 create or replace function public.export_child_data(p_child_id uuid)
 returns jsonb
@@ -265,7 +295,9 @@ begin
                            where s.id in (select cs.schedule_id from public.child_schedules cs where cs.child_id = p_child_id)),
     'schedule_windows',  (select coalesce(jsonb_agg(to_jsonb(w)), '[]'::jsonb) from public.schedule_windows w
                            where w.schedule_id in (select cs.schedule_id from public.child_schedules cs where cs.child_id = p_child_id)),
-    'data_requests',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.data_requests t where t.child_id = p_child_id)
+    'data_requests',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.data_requests t where t.child_id = p_child_id),
+    -- Alertes envoyées aux parents au sujet de l'enfant (LOT 14).
+    'parent_alerts',     app.export_child_alerts(p_child_id)
   );
 
   -- Journalise l'accès (transparence K3 — visible de l'enfant dans « mes données »).
