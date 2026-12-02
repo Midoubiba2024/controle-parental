@@ -100,13 +100,13 @@ LAST="$(ls "$MIGRATIONS"/*.sql | tail -1)"
 "${PSQL[@]}" -d postgres -f "$LAST" >/dev/null 2>"$PGDIR/migration.err" || {
   echo "!! $(basename "$LAST") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 echo "== $(basename "$LAST") rejouée sans erreur (idempotente)"
-# LOT 15 : les migrations 0045 à 0053 sont rejouées EN ENTIER, dans l'ordre.
-for f in "$MIGRATIONS"/004[5-9]_*.sql "$MIGRATIONS"/005[0-3]_*.sql; do
+# LOT 15 : les migrations 0045 à 0054 sont rejouées EN ENTIER, dans l'ordre.
+for f in "$MIGRATIONS"/004[5-9]_*.sql "$MIGRATIONS"/005[0-4]_*.sql; do
   [ -f "$f" ] || continue
   "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
     echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 done
-echo "== migrations du LOT 15 (0045 à 0053) rejouées sans erreur (idempotentes)"
+echo "== migrations du LOT 15 (0045 à 0054) rejouées sans erreur (idempotentes)"
 
 # --- 4a) Tests principaux -------------------------------------------------------
 OUT="$PGDIR/test.out"
@@ -214,8 +214,18 @@ for f in "$MIGRATIONS"/004[0-4]_*.sql; do
     echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 done
 echo "OK  L14 migrations 0040–0044 rejouées sans erreur (idempotentes)" >>"$OUT"
+# Retour à l'ordre de PRODUCTION (LOT 14 en production, LOT 15 appliqué après) :
+# 0054 redéfinit app.is_adult_account (0042) et garde app.push_subscriptions
+# (double authentification) ; 0051 branche app.alerts_export_child (0044).
+for f in "$MIGRATIONS/0051_l15_droits_rgpd.sql" "$MIGRATIONS/0054_l15_alertes_double_auth.sql"; do
+  "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "$f") ne se réapplique pas après le rejeu LOT 14"; cat "$PGDIR/migration.err"; exit 1; }
+done
 "${PSQL[@]}" -d postgres -f "$HERE/04_alerts_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests d'alertes (LOT 14)"; exit 1; }
+# LOT 15 × LOT 14 : double authentification des abonnements, export, effacement.
+"${PSQL[@]}" -d postgres -f "$HERE/15c_alertes_conformite_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests LOT 15 × LOT 14 (alertes)"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
