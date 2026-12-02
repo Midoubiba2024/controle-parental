@@ -1,7 +1,8 @@
 # LOT 15 — Compte parent et conformité
 
-Source de vérité côté serveur : migrations `supabase/migrations/0045` à `0053`,
-banc de test `supabase/tests/run.sh` (fichier `04_lot15_test.sql`). Côté console :
+Source de vérité côté serveur : migrations `supabase/migrations/0045` à `0054`,
+banc de test `supabase/tests/run.sh` (fichiers `15_compte_conformite_test.sql`,
+`15b_compte_conformite_revue_test.sql`, `15c_alertes_conformite_test.sql`). Côté console :
 `apps/parent-web/src/lib/{account,accountLogic,family,legal,exportHtml}.ts`, écrans
 `components/auth/*`, `components/family/*`, `components/privacy/*`,
 `components/settings/AccountSection.tsx`. Tests : `npm run test:logic`,

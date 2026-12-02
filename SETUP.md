@@ -175,12 +175,14 @@ Faites les étapes **dans cet ordre** :
    `Authentication` → `Emails` → `SMTP Settings` (identifiants dans le tableau de bord, jamais
    dans le dépôt). Modèles d'e-mails : garder `{{ .ConfirmationURL }}` (valeur par défaut).
 
-**d) Appliquer les migrations `0045` à `0053`, dans l'ordre** (APRÈS celles du LOT 13d : `0053`
-   complète sa table `app.device_endings` et sa fonction `public.device_supervision_state`) (`supabase db push`, ou chaque
-   fichier dans le SQL Editor). Toutes sont rejouables sans risque. Effets immédiats :
+**d) Appliquer les migrations `0045` à `0054`, dans l'ordre** (APRÈS celles des LOTS 13d et 14 :
+   `0053` complète la table `app.device_endings` et la fonction `public.device_supervision_state`
+   du 13d ; `0051` ajoute les alertes du 14 à l'export ; `0054` soumet ses notifications Web Push
+   à la double authentification) (`supabase db push`, ou chaque fichier dans le SQL Editor).
+   Toutes sont rejouables sans risque. Effets immédiats :
    - un compte qui a activé la double authentification doit saisir son code pour lire quoi que
-     ce soit (aucun compte n'en a encore : sans effet le jour J) ; les **appareils** ne sont pas
-     concernés ;
+     ce soit, et pour abonner ou désabonner un navigateur aux alertes (aucun compte n'en a
+     encore : sans effet le jour J) ; les **appareils** ne sont pas concernés ;
    - `memberships` et `consents` ne sont plus modifiables directement (RPC uniquement) ;
    - un **nouveau code d'appairage** exige l'attestation du parent pour l'enfant : chaque
      parent la donne une fois dans la page **Famille** (encadré « Avant d'appairer un
@@ -219,6 +221,7 @@ Faites les étapes **dans cet ordre** :
    select app.legal_version();               -- 2026-12-01
    select jobname, schedule from cron.job where jobname = 'data-retention-daily';  -- 1 ligne
    select count(*) from pg_trigger where tgname = 'zz_family_consistency';       -- > 20
+   select count(*) from pg_trigger where tgname = 'trg_push_subscriptions_guard_mfa';  -- 1 (0054)
    -- Suppression du compte (0046) : le propriétaire des fonctions doit pouvoir effacer
    -- les facteurs de double authentification. Doit renvoyer true :
    select has_table_privilege('postgres', 'auth.mfa_factors', 'DELETE');
