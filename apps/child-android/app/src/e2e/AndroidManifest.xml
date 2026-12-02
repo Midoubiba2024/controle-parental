@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LOT 13c — Variante de build « e2e », RÉSERVÉE AU TÉLÉPHONE VIRTUEL (émulateur de la CI).
+  Seule différence avec l'APK livré : elle autorise le trafic HTTP en clair vers
+  10.0.2.2 (l'ordinateur hôte vu depuis l'émulateur, où tourne le Supabase LOCAL de test).
+  L'APK livré (debug comme release) n'a NI ce fichier NI cette configuration :
+  e2e/telephone-virtuel/garde-fous-apk.mjs le vérifie à chaque exécution de la CI.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- testOnly : installation réservée à adb (« install -t »), et l'essai peut retirer
+         l'administrateur de l'appareil après coup (dpm remove-active-admin). -->
+    <application
+        android:networkSecurityConfig="@xml/reseau_essais"
+        android:testOnly="true" />
+</manifest>

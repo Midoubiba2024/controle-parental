@@ -1,0 +1,150 @@
+// Gestes communs à plusieurs scénarios.
+import { APPLI } from "../lib/telephone.mjs";
+import { dormir, jusqua, resteAbsent, normaliser } from "../lib/outils.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
+
+export const exiger = (condition, message) => { if (!condition) throw new Error(message); };
+
+const BOUTONS_ACCEPTER = { ids: ["permission_allow_button"], textes: ["Allow", "Autoriser"] };
+const BOUTONS_REFUSER = { ids: ["permission_deny_button", "permission_deny_and_dont_ask_again_button"], textes: ["Don't allow", "Don’t allow", "Ne pas autoriser", "Refuser"] };
+
+/** Bouton de la question d'Android « Autoriser … à envoyer des notifications ? », s'il est affiché. */
+export async function boutonDemande(tel, accepter) {
+  const voulu = accepter ? BOUTONS_ACCEPTER : BOUTONS_REFUSER;
+  const ecran = await tel.lireEcran();
+  return ecran.find((e) => /permissioncontroller|packageinstaller/.test(e.paquet) &&
+    (voulu.ids.some((id) => e.identifiant.endsWith(id)) || voulu.textes.includes(e.texte))) ?? null;
+}
+
+/**
+ * À la première ouverture (et après un retrait de l'autorisation), Android demande :
+ * « Autoriser Supervision familiale à envoyer des notifications ? ». `accepter` : on
+ * touche « Autoriser » ; sinon « Ne pas autoriser ». Rend vrai si la question a été posée.
+ */
+export async function repondreDemandeNotifications(tel, accepter, { delai = 8_000 } = {}) {
+  const fin = Date.now() + delai;
+  while (Date.now() < fin) {
+    const bouton = await boutonDemande(tel, accepter);
+    if (bouton) { await tel.toucherPoint(bouton.x, bouton.y); await dormir(1_000); return true; }
+    await dormir(800);
+  }
+  return false;
+}
+
+/** L'enfant saisit un code dans le champ d'appairage puis touche « Associer ». */
+export async function saisirCode(tel, code, { exigerActif = true } = {}) {
+  const champ = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.classe === "android.widget.EditText"),
+    { delai: 20_000, quoi: "le champ « Code d'appairage »" });
+  await tel.toucherPoint(champ.x, champ.y);
+  // Champ vidé (un essai précédent a pu y laisser un code) : fin de ligne puis effacements.
+  await tel.shell("input keyevent KEYCODE_MOVE_END");
+  await tel.shell(`input keyevent ${Array(12).fill("KEYCODE_DEL").join(" ")}`);
+  await tel.saisir(code);
+  await tel.fermerClavier();
+  const ecran = await tel.lireEcran();
+  // La saisie a-t-elle vraiment eu lieu ? (le champ affiche le code groupé « XXXXX-XXXXX »)
+  const saisi = ecran.find((e) => e.paquet === APPLI && e.classe === "android.widget.EditText");
+  exiger(saisi && normaliser(saisi.texte).replace(/[-\s]/g, "").toUpperCase() === code.toUpperCase(),
+    `Le code n'a pas pu être saisi dans le champ (contenu : « ${saisi?.texte ?? "?"} ») : l'essai ne prouverait rien.`);
+  const bouton = ecran.find((e) => e.paquet === APPLI && egal(e.texte, "pairing_submit"));
+  exiger(bouton, "Bouton « Associer » introuvable.");
+  if (exigerActif) exiger(bouton.actif, `Le bouton « Associer » est resté grisé après la saisie du code (${tel.textesComplets()})`);
+  await tel.toucherPoint(bouton.x, bouton.y);
+  return { boutonActif: bouton.actif };
+}
+
+/** Notification de supervision (id 1001) telle que le système la connaît. */
+export async function notificationSupervision(tel) {
+  return (await tel.notifications(APPLI)).find((n) => n.numero === 1001) ?? null;
+}
+
+/** Ouvre le volet, vérifie que la notification de supervision s'y LIT, capture, referme. */
+export async function supervisionLisibleDansLeVolet(tel, nomCapture, legende) {
+  await tel.ouvrirVolet();
+  try {
+    const vue = await jusqua(async () => (await tel.chercher(T("supervision_notification_title")))[0], { delai: 12_000, quoi: "la notification de supervision dans le volet" });
+    if (nomCapture) await tel.capture(nomCapture, legende);
+    return vue;
+  } finally {
+    await tel.fermerVolet();
+  }
+}
+
+// --- Règles et écran de pause -----------------------------------------------------
+
+/** L'enfant ferme puis rouvre l'appli de supervision : elle relit aussitôt les règles du parent. */
+export async function relireLesRegles(tel) {
+  await tel.relancerAppli();
+  // La supervision doit être relancée : sinon un « pas d'écran de pause » ne prouverait rien.
+  await jusqua(() => notificationSupervision(tel), { delai: 25_000, quoi: "la supervision relancée après réouverture de l'appli" });
+  await dormir(5_000);   // la boucle relit les règles avant sa première évaluation
+  await tel.accueil();
+}
+
+/** Ouvre le jeu (ou la vidéo) depuis l'accueil et attend l'écran de pause ; rend ses textes. */
+export async function ouvrirEtAttendrePause(tel, { video = false, delai = 25_000 } = {}) {
+  await tel.accueil();
+  await (video ? tel.lancerVideo() : tel.lancerJeu());
+  return jusqua(() => tel.ecranPause(), { delai, pas: 1_000, quoi: "l'écran de pause" });
+}
+
+/** Ouvre le jeu (ou la vidéo) et vérifie qu'AUCUN écran de pause n'apparaît pendant `duree`. */
+export async function ouvrirSansPause(tel, { video = false, duree = 12_000, supervisionAttendue = true } = {}) {
+  await tel.accueil();
+  await (video ? tel.lancerVideo() : tel.lancerJeu());
+  const tranquille = await resteAbsent(() => tel.ecranPause(), { duree, pas: 2_000 });
+  exiger(tranquille, `Un écran de pause s'est affiché alors que rien ne devait bloquer : ${tel.textesAffiches(APPLI).join(" | ")}`);
+  const titre = video ? "Vidéo fictive" : "Jeu fictif";
+  exiger(await tel.visible(`${titre} — partie en cours`), `L'appli « ${titre} » n'est pas à l'écran.`);
+  // Double preuve d'absence : ni le robot ni le gestionnaire de fenêtres ne voient l'écran de pause…
+  exiger(!(await tel.fenetrePausePosee()), "Le gestionnaire de fenêtres montre l'écran de pause alors que le robot ne le lit pas : incohérence, essai non probant.");
+  // … et la supervision tournait bien pendant l'observation (sauf appareil retiré, où elle doit être arrêtée).
+  if (supervisionAttendue) exiger(await notificationSupervision(tel), "La supervision ne tourne plus : l'absence d'écran de pause ne prouve rien.");
+}
+
+/** Envoie une commande du parent et attend que le téléphone en accuse réception. */
+export const STATUTS_FINAUX = ["acked", "failed", "expired", "cancelled"];
+
+/** État d'une commande ; `resultat` vient de result_code (LOT 13d) s'il existe. */
+export async function etatCommande(base, id) {
+  const [l] = await base.lignes(`select status::text as statut, to_jsonb(c) ->> 'result_code' as resultat from public.commands c where id = '${id}'`);
+  return l ?? { statut: null, resultat: null };
+}
+
+/** Envoie une commande du parent et attend que le téléphone l'ait EXÉCUTÉE (statut « acked »). */
+/**
+ * Envoie une commande et attend son compte rendu. `issuesAttendues` : codes de résultat d'un
+ * refus VOULU (LOT 13d : « Où es-tu ? » sans autorisation → location_permission_denied) — la
+ * commande est alors bien traitée, et le parent sait pourquoi rien ne vient.
+ */
+export async function commander(ctx, cible, type, charge = {}, { delai = 50_000, issuesAttendues = [] } = {}) {
+  const [commande] = await ctx.etat.parent.commande(cible, type, charge);
+  const fin = await jusqua(async () => { const e = await etatCommande(ctx.base, commande.id); return STATUTS_FINAUX.includes(e.statut) ? e : null; },
+    { delai, pas: 2_000, quoi: `le compte rendu de la commande « ${type} »` });
+  const attendue = fin.statut !== "acked" && issuesAttendues.includes(fin.resultat);
+  exiger(fin.statut === "acked" || attendue, `Commande « ${type} » : ${fin.statut}${fin.resultat ? ` (${fin.resultat})` : ""}.`);
+  commande.statut = fin.statut;
+  commande.resultat = fin.resultat;
+  return commande;
+}
+
+/** Si Android redemande « Autoriser les notifications ? », l'enfant répond non (essais de coupure). */
+export function refuserSiDemande(tel) { return repondreDemandeNotifications(tel, false, { delai: 6_000 }); }
+
+/**
+ * Appareil actuellement relié : Hugo après le nouvel appairage (S15.7), sinon Léa tant
+ * qu'elle n'a pas été retirée. Si le téléphone n'est plus relié à personne (S15.7 en
+ * échec), les scénarios suivants n'ont pas d'objet : on le dit au lieu d'enchaîner des échecs.
+ */
+export function cibleActive(etat) {
+  if (etat.hugo?.appareilId) return etat.hugo;
+  if (etat.lea?.appareilId && !etat.retraitLe) return etat.lea;
+  throw new Error("Le téléphone n'est plus relié à aucun enfant (nouvel appairage de S15 en échec) : scénario sans objet.");
+}
+
+/** L'écouteur de notifications de l'appli est-il relié par le système ? */
+export async function ecouteurRelie(tel) {
+  const brut = await tel.shell("dumpsys notification", { tolere: true, delai: 30_000 });
+  const zone = brut.split(/Live notification listeners/i)[1]?.split(/\n\s*\n/)[0] ?? "";
+  return /SafetyNotificationListener/.test(zone);
+}

@@ -1,0 +1,36 @@
+// Ordre d'exécution des scénarios sur le téléphone virtuel. L'ordre compte : chaque
+// scénario part de l'état laissé par le précédent (appareil appairé, autorisations…).
+// Un scénario joué en plusieurs temps s'écrit [scénario, "phase"].
+import s00 from "./scenarios/s00-preparation.mjs";
+import s01 from "./scenarios/s01-appairage.mjs";
+import s02 from "./scenarios/s02-collecte.mjs";
+import s03 from "./scenarios/s03-blocage.mjs";
+import s04 from "./scenarios/s04-limite.mjs";
+import s05 from "./scenarios/s05-horaires.mjs";
+import s06 from "./scenarios/s06-commandes.mjs";
+import s07 from "./scenarios/s07-appels.mjs";
+import s08 from "./scenarios/s08-filtrage.mjs";
+import s09 from "./scenarios/s09-localisation.mjs";
+import s10 from "./scenarios/s10-sos.mjs";
+import s11 from "./scenarios/s11-bien-etre.mjs";
+import s12 from "./scenarios/s12-transparence.mjs";
+import s13 from "./scenarios/s13-redemarrage.mjs";
+import s14 from "./scenarios/s14-limite-android15.mjs";
+import s15 from "./scenarios/s15-retrait.mjs";
+import s16 from "./scenarios/s16-cloisonnement.mjs";
+import s17 from "./scenarios/s17-garde-fous.mjs";
+import s18 from "./scenarios/s18-renforce.mjs";
+import s19 from "./scenarios/s19-changement-heure.mjs";
+
+export const PARCOURS = [
+  s00, s01, s17,                       // mise en place, appairage, garde-fous de l'APK
+  s02, s03, s04, s05, s06, s07,        // téléphone de Léa (6 ans) : collecte, règles, commandes, appels
+  s16,                                 // cloisonnement (par l'API)
+  s09, s10, s08,                       // localisation, SOS, filtrage web
+  [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
+  s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
+  [s11, "préado"],                     // bien-être : profil préado
+  s12, s13, s14,                       // transparence, redémarrage, limite Android 15
+  s18,                                 // mode Renforcé (modifie l'administration de l'appareil)
+  s19,                                 // changement d'heure (rétablit la correction d'historique d'Android)
+];
