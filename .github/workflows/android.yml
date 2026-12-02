@@ -192,6 +192,8 @@ jobs:
       - run: npm run typecheck
       # LOT 9 : catalogues de traduction cohérents (clés, paramètres, pluriels).
       - run: npm run check:i18n
+      # LOT 15 : logique pure + contrôles croisés console ↔ migrations SQL.
+      - run: npm run test:logic
       # LOT 12 : « Localiser » / commandes visent l'appareil ACTIF le plus récent.
       - run: npm run check:devices
       # LOT 10/11 : identités visuelles cohérentes (fonds, mêmes jetons partout, blocs sombres, contrastes WCAG).
@@ -205,6 +207,40 @@ jobs:
           name: console-parent-dist-${{ github.run_number }}
           path: apps/parent-web/dist/
           if-no-files-found: error
+
+  # LOT 15 : banc SQL complet (Postgres 16 jetable : stubs Supabase + toutes les
+  # migrations + tests des lots) et parcours console du LOT 15 sur réseau simulé.
+  # Aucune connexion à un projet Supabase, aucun secret.
+  sql:
+    name: Banc SQL (Postgres 16)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Postgres 16 (binaires ; l'image en fournit déjà, sinon installation)
+        run: |
+          if [ ! -x /usr/lib/postgresql/16/bin/initdb ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-16
+          fi
+      - name: Banc SQL
+        run: sudo bash supabase/tests/run.sh
+
+  web-e2e:
+    name: Console — parcours du LOT 15 (Playwright, réseau simulé)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/parent-web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/parent-web/package-lock.json
+      - run: npm ci
+      - name: Chromium pour Playwright
+        run: npx playwright-core install --with-deps chromium
+      - run: npm run e2e:lot15
 
   # Sur un tag v* (ex. v0.1.0) : Release GitHub avec l'APK release SIGNÉ (jamais
   # l'APK DEBUG) et la console zippée. Échoue s'il n'y a pas d'APK signé.

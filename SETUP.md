@@ -24,8 +24,9 @@ Certaines opérations ne passent pas par les migrations SQL :
    > La RLS ne dépend PAS de ce hook (les helpers lisent `memberships` en direct), mais
    > le client et la Realtime Authorization en ont besoin.
 
-2. **MFA parent** : `Authentication` → `Multi-Factor` → activer TOTP (obligatoire pour les
-   comptes parents, cf. conformité).
+2. **MFA parent** : `Authentication` → `Multi-Factor` → TOTP activé (c'est le réglage par
+   défaut). Depuis le LOT 15, la double authentification est **proposée** à chaque parent et
+   **exigée par la base** dès qu'il l'a activée — voir [« Déploiement du LOT 15 »](#déploiement-du-lot-15--compte-parent-et-conformité).
 
 3. **Appairage des appareils enfant (LOT 12)** : voir la section
    [« Déploiement du LOT 12 »](#déploiement-du-lot-12--appairage-par-session-anonyme)
@@ -145,6 +146,157 @@ perd l'essentiel : pas de résultat réel des commandes (« écran verrouillé �
 pause », raison d'un échec de position), pas d'état « supervision arrêtée », et le mode
 Renforcé n'est jamais rendu quand on retire l'appareil. Ce mode replié n'est qu'une
 transition : appliquez les migrations d'abord.
+
+## Déploiement du LOT 15 — compte parent et conformité
+
+Détails et justification : [`docs/18-COMPTE-CONFORMITE.md`](docs/18-COMPTE-CONFORMITE.md).
+Prérequis : LOT 12 déployé, tâche `data-retention-daily` planifiée (docs/12 §3-D).
+Faites les étapes **dans cet ordre** :
+
+**a) Adresses de retour des e-mails.** `Authentication` → `URL Configuration` :
+   - **Site URL** : `https://midoubiba2024.github.io/controle-parental/` (adresse de la
+     console publiée ; à vérifier dans GitHub → Settings → Pages) ;
+   - **Redirect URLs** : ajouter la même adresse, et `http://localhost:5173/` pour le
+     développement. La console renvoie toujours vers **sa propre page** (chemins relatifs,
+     aucune route serveur) : sans cette autorisation, le lien « mot de passe oublié » ramène
+     sur la Site URL par défaut.
+
+**b) Règles des comptes e-mail.** `Authentication` → `Sign In / Providers` → `Email` :
+   - **Confirm email** : activé (une invitation de second parent exige un e-mail confirmé) ;
+   - **Secure email change** : activé (confirmation sur l'ancienne et la nouvelle adresse) ;
+   - **Secure password change** : activé (connexion de plus de 24 h : la console demande un code
+     reçu par e-mail avant d'appliquer le nouveau mot de passe — il faut donc un SMTP, étape c) ;
+   - **Minimum password length** : `10` (même règle que la console).
+   `Authentication` → `Multi-Factor` : **TOTP** activé (défaut).
+
+**c) Envoi des e-mails.** Le service d'e-mails intégré de Supabase n'écrit qu'aux membres de
+   l'équipe du projet et à faible débit : pour que les parents reçoivent les liens (confirmation,
+   mot de passe oublié, changement d'adresse), configurer un **SMTP** dans
+   `Authentication` → `Emails` → `SMTP Settings` (identifiants dans le tableau de bord, jamais
+   dans le dépôt). Modèles d'e-mails : garder `{{ .ConfirmationURL }}` (valeur par défaut).
+
+**d0) Pré-vérifications (SQL Editor, AVANT `d`, lecture seule)** — aucune ne doit bloquer ;
+   elles disent ce que les migrations et la première passe quotidienne vont changer :
+   ```sql
+   -- 1. Seule contrainte ajoutée sur des données existantes (0053) : doit ne lister
+   --    que parent_removed / erased.
+   select reason, count(*) from app.device_endings group by reason;
+   -- 2. Lignes que 0052 réécrit : leur famille doit être celle de l'enfant (sinon la
+   --    garde de cohérence 0046 ferait échouer 0052). Attendu : 0 partout.
+   select 'filter_policy' t, count(*) from public.filter_policy x join public.children c on c.id = x.child_id where x.family_id <> c.family_id
+   union all select 'safety_settings', count(*) from public.safety_settings x join public.children c on c.id = x.child_id where x.family_id <> c.family_id
+   union all select 'location_settings', count(*) from public.location_settings x join public.children c on c.id = x.child_id where x.family_id <> c.family_id;
+   -- 3. Enfants de 18 ans ou plus : supervision arrêtée et appareils retirés à la
+   --    PREMIÈRE passe quotidienne (03:15 UTC). Attendu : vide (ou voulu).
+   select id, display_name, birth_date from public.children
+    where birth_date is not null and birth_date <= (now() at time zone 'Europe/Paris')::date - interval '18 years';
+   -- 4. Enfants sans date de naissance : un NOUVEL appareil sera refusé tant qu'elle
+   --    n'est pas renseignée (les appareils déjà appairés continuent).
+   select id, display_name, age_profile from public.children where birth_date is null;
+   -- 5. Tranche d'âge stockée ≠ tranche calculée : recalculée à la première passe.
+   select id, display_name, age_profile, birth_date from public.children
+    where birth_date is not null and age_profile::text <> case
+      when extract(year from age((now() at time zone 'Europe/Paris')::date, birth_date)) < 11 then 'young_child'
+      when extract(year from age((now() at time zone 'Europe/Paris')::date, birth_date)) < 15 then 'preteen'
+      else 'teen' end;
+   -- 6. Réglages sensibles que 0052 coupera (jeune enfant ou 18 ans) : bien-être, journal complet.
+   select c.display_name, 'analyse de bien-être' as reglage from public.safety_settings s join public.children c on c.id = s.child_id
+    where s.analysis_enabled and (c.age_profile = 'young_child' or c.birth_date <= (now() at time zone 'Europe/Paris')::date - interval '18 years')
+   union all
+   select c.display_name, 'journal complet des sites' from public.filter_policy f join public.children c on c.id = f.child_id
+    where f.log_allowed and (c.age_profile = 'young_child' or c.birth_date <= (now() at time zone 'Europe/Paris')::date - interval '18 years');
+   -- 7. Enfants sans réglage de position : 0052 leur écrit « à la demande, zones
+   --    actives » (comportement actuel de l'appareil) et prévient le parent.
+   select count(*) from public.children c where not exists (select 1 from public.location_settings l where l.child_id = c.id);
+   -- 8. Prérequis : pg_cron présent (planification de 0050) ; suppression de compte (0046).
+   select extname from pg_extension where extname = 'pg_cron';
+   select has_table_privilege('postgres', 'auth.mfa_factors', 'DELETE'), has_table_privilege('postgres', 'auth.users', 'DELETE');
+   ```
+
+**d) Appliquer les migrations `0045` à `0054`, dans l'ordre** (APRÈS celles des LOTS 13d et 14 :
+   `0053` complète la table `app.device_endings` et la fonction `public.device_supervision_state`
+   du 13d ; `0051` ajoute les alertes du 14 à l'export ; `0054` soumet ses notifications Web Push
+   à la double authentification) (`supabase db push`, ou chaque fichier dans le SQL Editor).
+   Toutes sont rejouables sans risque. Effets immédiats :
+   - un compte qui a activé la double authentification doit saisir son code pour lire quoi que
+     ce soit, et pour abonner ou désabonner un navigateur aux alertes (aucun compte n'en a
+     encore : sans effet le jour J) ; les **appareils** ne sont pas concernés ;
+   - `memberships` et `consents` ne sont plus modifiables directement (RPC uniquement) ;
+   - un **nouveau code d'appairage** exige l'attestation du parent pour l'enfant : chaque
+     parent la donne une fois dans la page **Famille** (encadré « Avant d'appairer un
+     appareil… »). Les appareils déjà appairés continuent de fonctionner ;
+   - chaque enfant existant reçoit un réglage de position **explicite et identique** à ce que
+     son appareil appliquait (à la demande, zones actives) ; les nouveaux enfants partent de
+     « désactivé » ;
+   - la tranche d'âge des enfants qui ont une date de naissance est recalculée par le serveur
+     **lors de la première passe quotidienne** (pas au moment de la migration ; journalisé) ;
+     un enfant déjà majeur voit alors sa supervision arrêtée ;
+   - un **nouvel appareil** exige une date de naissance : pour un enfant créé avant ce lot qui
+     n'en a pas, la renseigner dans la page **Famille** (les appareils déjà appairés
+     continuent de fonctionner) ;
+   - les suppressions d'enfant et de famille ne passent plus que par la page Confidentialité
+     (mot de passe ou code redemandé juste avant) ;
+   - la ligne de réglages de position d'un enfant ne peut plus être supprimée, seulement
+     modifiée (sans elle, l'appareil et les alertes de zones reviendraient à des valeurs
+     permissives) ;
+   - les alertes du LOT 14 sont incluses dans l'export de l'enfant et purgées aussi par la
+     tâche quotidienne `data-retention-daily` ; la fin de supervision à 18 ans ne produit plus
+     d'alerte « appareil retiré ».
+
+**e) Migrations d'autres lots appliquées APRÈS celles-ci** (numéros inférieurs fusionnés plus
+   tard, ou supérieurs) : exécuter ensuite une fois, dans le SQL Editor,
+   `select app.apply_mfa_policies(); select app.apply_family_guards();` — pose la règle de
+   double authentification et la garde de cohérence famille ↔ enfant ↔ appareil sur les
+   tables ajoutées depuis. Un lot qui ajoute une durée de conservation insère une ligne dans
+   `app.retention_rules` au lieu de redéfinir `app.run_data_retention()` (docs/12).
+
+**f) Tâches planifiées** : la migration `0050` planifie elle-même `data-retention-daily`
+   (chaque jour à 3 h 15 UTC) **si l'extension `pg_cron` est activée** (Dashboard → Database →
+   Extensions) ; sinon, l'activer puis rejouer `0050`. La passe d'âge (anniversaires, rappels,
+   arrêt à 18 ans) et les purges (dont le journal à 2 ans) passent par cette tâche. La page
+   **Confidentialité** de la console affiche son dernier passage et **alerte** au-delà de
+   48 h. Si une tâche `audit-retention-daily` avait été créée (ancien §3-E de docs/12), la
+   retirer : `select cron.unschedule('audit-retention-daily');`.
+
+**g) Vérifier** (SQL Editor) :
+   ```sql
+   select app.run_data_retention();          -- contient "age_maintenance" et "audit_log"
+   select count(*) from pg_policies where policyname = 'mfa_required';   -- = nombre de tables publiques
+   select app.legal_version();               -- 2026-12-01
+   select jobname, schedule from cron.job where jobname = 'data-retention-daily';  -- 1 ligne
+   select count(*) from pg_trigger where tgname = 'zz_family_consistency';       -- > 20
+   select count(*) from pg_trigger where tgname = 'trg_push_subscriptions_guard_mfa';  -- 1 (0054)
+   -- Suppression du compte (0046) : le propriétaire des fonctions doit pouvoir effacer
+   -- les facteurs de double authentification. Doit renvoyer true :
+   select has_table_privilege('postgres', 'auth.mfa_factors', 'DELETE');
+   ```
+   puis `get_advisors(security)` : aucun nouvel avertissement attendu.
+
+**h) Inscriptions** : `enable_signup = true` (supabase/config.toml) laisse quiconque créer un
+   compte parent sur ce projet depuis la console publique. Pour un hébergement réservé à une
+   famille, désactiver les inscriptions (Authentication → Providers → Email → « Allow new
+   users to sign up ») une fois les comptes des parents créés : les seconds parents
+   rejoignent par invitation après avoir créé leur compte, à rouvrir le temps de leur
+   inscription. La politique de confidentialité nomme le parent propriétaire comme
+   responsable : la personne qui administre l'hébergement doit pouvoir être contactée.
+
+**i) Console** : la fusion sur `main` la publie (GitHub Pages). À la connexion suivante,
+   chaque parent se voit proposer la double authentification (reportable).
+   Hébergement : toutes les pages GitHub Pages d'un même compte partagent la même origine
+   (et donc l'accès à la session stockée dans le navigateur) : ne publier que la console sur
+   ce compte Pages, ou lui donner un domaine personnalisé (docs/18 §1.7 bis).
+
+**j) Rendre la double authentification OBLIGATOIRE** (recommandé, dès que chaque parent de
+   la famille l'a activée — visible dans la page Famille, « Adultes de la famille ») :
+   ```sql
+   update app.security_settings set mfa_mode = 'required', updated_at = now();
+   ```
+   Effet immédiat : un adulte sans facteur ne voit plus rien et la console lui impose
+   l'inscription ; les appareils des enfants ne sont pas concernés. Retour arrière :
+   `update app.security_settings set mfa_mode = 'opt_in', updated_at = now();`
+   **Parent bloqué** (téléphone perdu, plus de code de secours) : dans le SQL Editor,
+   `delete from auth.mfa_factors where user_id = (select id from auth.users where email = '<son e-mail>');`
+   après avoir vérifié son identité hors ligne. Il pourra se connecter et réinscrire un facteur.
 
 ## Edge Functions déployées
 

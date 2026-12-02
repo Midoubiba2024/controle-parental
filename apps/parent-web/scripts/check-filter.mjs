@@ -187,6 +187,28 @@ test("catégories sans liste : annoncées comme telles", () => {
 // =============================================================================
 
 // --- Préréglages : jamais de catégorie sans liste (le téléphone la compterait bloquée)
+// --- LOT 15 (revue W1) : préréglage affiché = préréglage RÉELLEMENT en vigueur -----
+test("W1 : un préréglage n'est « en vigueur » que si ses cinq réglages correspondent", () => {
+  // Enfant créé par l'assistant : age_preset = tranche, réglages = valeurs de base.
+  assert.equal(m.matchingPreset({ ...m.DEFAULT_POLICY, age_preset: "young_child" }), null);
+  for (const [k, s] of Object.entries(m.FILTER_PRESET_SETTINGS)) {
+    assert.equal(m.matchingPreset({ age_preset: k, ...s }), k, `${k} appliqué en entier`);
+    // Ordre des catégories indifférent.
+    assert.equal(m.matchingPreset({ age_preset: k, ...s, blocked_categories: [...s.blocked_categories].reverse() }), k);
+    // Un seul réglage différent : plus « en vigueur ».
+    assert.equal(m.matchingPreset({ age_preset: k, ...s, ask_to_browse: !s.ask_to_browse }), null, `${k} modifié`);
+    assert.equal(m.matchingPreset({ age_preset: k, ...s, safe_search: !s.safe_search }), null, `${k} SafeSearch modifié`);
+  }
+  // age_preset périmé mais réglages d'un autre préréglage : c'est celui-ci qui est en vigueur.
+  assert.equal(m.matchingPreset({ age_preset: "young_child", ...m.FILTER_PRESET_SETTINGS.teen }), "teen");
+  assert.equal(m.matchingPreset(null), null);
+});
+test("W1 : FilteringView affiche le préréglage en vigueur, pas age_preset seul", () => {
+  const src = readFileSync(join(root, "src/components/views/FilteringView.tsx"), "utf8");
+  assert.ok(/matchingPreset\(policy\)/.test(src), "FilteringView doit calculer le préréglage en vigueur");
+  assert.ok(!/aria-pressed=\{policy\?\.age_preset === k\}/.test(src), "aria-pressed ne doit plus dépendre de age_preset seul");
+});
+
 test("préréglages : ni « armes » ni « haine », « adulte » partout", () => {
   for (const [k, p] of Object.entries(m.FILTER_PRESET_SETTINGS)) {
     assert.ok(p.blocked_categories.includes("adult"), `${k} : adult`);

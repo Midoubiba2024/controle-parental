@@ -85,7 +85,11 @@ select t.act(:'PA', false); set role authenticated;
 select (public.create_family('DURAND 14-04'))->>'id' as fd \gset
 insert into public.children (family_id, display_name, age_profile) values (:'fd', 'Léa', 'preteen') returning id as lea \gset
 insert into public.children (family_id, display_name, age_profile) values (:'fd', 'Tom', 'young_child') returning id as tom \gset
+-- LOT 15 (0046) : memberships ne s'écrit plus côté client (invitation par code) ;
+-- le co-parent est ajouté directement par le banc, comme dans 03_rgpd_test.sql.
+reset role;
 insert into public.memberships (family_id, user_id, role) values (:'fd', :'PA2', 'parent');
+select t.act(:'PA', false); set role authenticated;
 select (public.pairing_start(:'fd', :'lea'))->>'code' as code_l \gset
 select (public.pairing_start(:'fd', :'tom'))->>'code' as code_t \gset
 reset role;
@@ -415,6 +419,9 @@ grant execute on all functions in schema t to public;
 
 -- D1 : zones.
 select t.act(:'PA', false); set role authenticated;
+-- LOT 15 (0052) : « Alertes de zones » est désactivé par défaut (réglage protecteur,
+-- ligne location_settings créée avec l'enfant) : le parent l'active explicitement.
+update public.location_settings set geofence_alerts_enabled = true where child_id = :'lea';
 insert into public.geofences (family_id, child_id, name, type, center_lat, center_lng, notify_enter, notify_exit)
   values (:'fd', :'lea', 'École', 'school', 48.85, 2.35, true, false) returning id as g1 \gset
 reset role;
@@ -433,7 +440,8 @@ select t.ok(not exists (select 1 from app.push_outbox o join public.parent_alert
                          where a.type = 'zone_enter' and o.payload::text like '%École%'),
             'D1 le nom de la zone n''est PAS dans la notification');
 select t.act(:'PA', false); set role authenticated;
-insert into public.location_settings (family_id, child_id, geofence_alerts_enabled) values (:'fd', :'lea', false);
+-- LOT 15 : la ligne existe déjà (créée avec l'enfant) : on la modifie.
+update public.location_settings set geofence_alerts_enabled = false where child_id = :'lea';
 update public.geofences set notify_exit = true where id = :'g1';
 reset role;
 select t.act(:'AL', true); set role authenticated;
@@ -516,8 +524,13 @@ select t.ok((select count(*) = 1 from public.parent_alerts where family_id = :'f
             'D4 filtre Internet coupé (VPN actif → inactif) → alerte');
 
 -- D5 : bien-être — catégorie et gravité seulement, préado / ado seulement.
-insert into public.safety_settings (family_id, child_id, analysis_enabled) values (:'fd', :'lea', true), (:'fd', :'tom', true)
+insert into public.safety_settings (family_id, child_id, analysis_enabled) values (:'fd', :'lea', true)
   on conflict (child_id) do update set analysis_enabled = true;
+-- LOT 15 (0047) : l'analyse ne peut même pas être ACTIVÉE pour un « jeune enfant » ;
+-- le signal ci-dessous (Tom) vérifie en plus que l'alerte ne part jamais.
+select t.err(format('insert into public.safety_settings (family_id, child_id, analysis_enabled) values (%L, %L, true) '
+                    'on conflict (child_id) do update set analysis_enabled = true', :'fd', :'tom'),
+             'wellbeing_not_allowed_for_profile', 'D5 LOT 15 : analyse impossible à activer pour un jeune enfant');
 insert into public.safety_signals (family_id, child_id, device_id, category, severity, source_app)
   select :'fd', :'lea', :'dl', (enum_range(null::app.safety_category))[1], 'high', 'com.exemple.chat';
 insert into public.safety_signals (family_id, child_id, device_id, category, severity)
@@ -654,9 +667,8 @@ update app.push_config set push_enabled = false;
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos7 \gset
 reset role;
-select t.act(:'PA', false); set role authenticated;
+-- LOT 15 (0046) : retrait d'un adulte par RPC seulement ; le banc retire directement.
 delete from public.memberships where family_id = :'fd' and user_id = :'PA2';
-reset role;
 update app.push_config set push_enabled = true;
 select app.push_tick() \g /dev/null
 select t.ok((select status = 'failed' and last_error = 'recipient_changed' from app.push_outbox o
@@ -1256,9 +1268,8 @@ select t.ok((select not p.prosecdef and p.proconfig @> array['search_path=""']
             'F8 garde unifiée en place : SECURITY INVOKER, search_path vide (0043 appliquée après 0036)');
 -- Action référentielle (écriture serveur) : le compte qui avait acquitté est supprimé.
 insert into auth.users (id, email, is_anonymous) values (:'PY', 'parent3-1404@exemple.fr', false);
-select t.act(:'PA', false); set role authenticated;
+-- LOT 15 (0046) : memberships ne s'écrit plus côté client ; ajout direct par le banc.
 insert into public.memberships (family_id, user_id, role) values (:'fd', :'PY', 'parent');
-reset role;
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (family_id, child_id, device_id) values (:'fd', :'lea', :'dl') returning id as sos_g3 \gset
 reset role;
