@@ -871,7 +871,7 @@ try {
     await legal.getByLabel("Texte à afficher").selectOption("child6");
     expect(await legal.getByText("Ce que tes parents ne voient jamais").isVisible(), "notice 6-10 ans affichée");
     await legal.getByLabel("Texte à afficher").selectOption("child11");
-    expect(await legal.getByText("L’analyse de bien-être").isVisible(), "notice 11 ans et plus affichée");
+    expect(await legal.getByText("L’analyse de bien-être", { exact: true }).isVisible(), "notice 11 ans et plus affichée");
     const consents = page.getByTestId("consents-card");
     expect(await consents.getByText("Supervision (réponse de l’enfant)").isVisible(), "accord de l'enfant affiché");
     expect(await consents.getByText("Enfant (assentiment) · réponse depuis son appareil · texte du 1 décembre 2026").isVisible(), "auteur, origine et version affichés");

@@ -27,6 +27,7 @@ Surtout des informations générales et des totaux. Seule exception : les messag
 - Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).
 - L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.
 - Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.
+- Les alertes envoyées aux parents à partir de ces informations (SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message de l’enfant, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré, alerte de bien-être) : type, heure et court détail (nom de la zone ou de l’application, niveau de batterie, catégorie et gravité) ; jamais le texte d’un message. Pour chaque alerte, l’état de la notification et, pour chaque parent, s’il l’a lue.
 - Les règles choisies par les parents, les accords enregistrés et le journal des actions.
 
 ## 3. Ce que le service n’enregistre jamais
@@ -46,6 +47,7 @@ L’application n’est jamais cachée : une notification permanente indique à 
 - Vos préférences d’affichage.
 - Le journal de vos actions : réglages modifiés, commandes envoyées à l’appareil, exports, et ouverture des pages sensibles depuis la console (carte, historique des sites, alertes de sécurité ado, journal des appels).
 - L’adresse e-mail d’une personne que vous invitez, jusqu’à 30 jours après la fin de l’invitation.
+- Si vous recevez les alertes sur un appareil : l’adresse d’abonnement fournie par son navigateur, les clés qui servent à chiffrer les notifications, un nom d’appareil (par exemple « iPhone · Safari ») et les dates d’abonnement, du dernier envoi réussi et du dernier échec. Vos choix de notification par type d’alerte, les alertes que vous avez lues et quand ; pour un SOS, le parent qui l’a vu en premier.
 
 ## 5. Pourquoi, et sur quelle base
 
@@ -64,8 +66,9 @@ Les fonctions les plus sensibles (analyse de bien-être, journal complet des sit
 - Quand le filtrage web est actif, le téléphone de l’enfant demande l’adresse des sites autorisés au service Quad9 (fondation suisse) : Quad9 voit le nom de ces sites et l’adresse internet du téléphone, jamais le nom de l’enfant.
 - Sur Android, la position est calculée par les services de localisation de Google présents sur le téléphone.
 - Le fond de carte vient d’OpenStreetMap : pour l’afficher, le navigateur du parent demande les images de la zone regardée aux serveurs d’OpenStreetMap, qui voient donc cette zone et l’adresse internet du parent, jamais l’identité de l’enfant.
+- Si un parent active les notifications sur un appareil, chaque notification passe par le service de notification de son navigateur (Google, Mozilla, Apple ou Microsoft, selon le navigateur). Le message est chiffré pour ce seul appareil : ce service ne peut pas le lire ; il voit l’adresse d’abonnement de l’appareil, l’heure de l’envoi, un identifiant technique de l’alerte et si l’envoi est urgent (c’est le cas d’un SOS). Sur l’appareil du parent, la notification affiche le prénom de l’enfant et le type d’alerte (par exemple « SOS de Léa »), sans position ni détail, y compris sur l’écran verrouillé selon les réglages du téléphone.
 
-Personne d’autre que ces prestataires. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe.
+Personne d’autre que ces prestataires. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe, ni abonner un appareil à ses alertes.
 
 ## 7. Combien de temps
 
@@ -73,9 +76,10 @@ Les données anciennes sont effacées automatiquement par une tâche quotidienne
 
 - État de l’appareil, commandes : 30 jours.
 - Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.
-- Appels, zones, alertes : 90 jours.
+- Appels, zones, alertes (dont celles de la page « Alertes » des parents, avec leur état lu ou non lu) : 90 jours.
 - Temps d’écran, bonus, demandes traitées : 180 jours.
-- Messages, SOS, demandes sur les données une fois traitées : un an.
+- Messages, SOS et leurs alertes, demandes sur les données une fois traitées : un an.
+- Notifications envoyées aux appareils des parents (file d’envoi) : 7 jours. Appareil abonné aux notifications : jusqu’à son retrait, ou 30 jours après l’expiration de son abonnement. Choix de notification : tant que le compte du parent existe.
 - Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).
 - Applications désinstallées : 90 jours après la désinstallation.
 - Pauses de l’analyse de bien-être : 90 jours après leur fin.

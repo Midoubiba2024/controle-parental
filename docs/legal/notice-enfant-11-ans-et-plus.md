@@ -18,10 +18,11 @@ Tes parents utilisent cette application pour t’accompagner, pas pour t’espio
 - Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.
 - Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.
 - Pour le filtrage, le nom des sites passe par un service extérieur (Quad9), qui ne sait pas qui tu es.
+- Des alertes sur le téléphone de tes parents : quand tu déclenches un SOS (et quand il se termine), quand tu arrives dans une zone ou en pars (selon leurs réglages), quand tu leur fais une demande ou leur envoies un message (jamais le texte), quand ta batterie est presque vide, quand une autorisation de l’application ou l’analyse de bien-être est coupée, quand le filtrage est coupé ou contourné, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d’alerte ; le détail se lit dans leur console. Ces alertes sont effacées après 90 jours (un an pour un SOS).
 
 ## L’analyse de bien-être
 
-Si tes parents l’activent et si tu accordes l’accès aux notifications, le texte de tes notifications est analysé sur ton appareil pour repérer un danger (harcèlement, contact suspect, mal-être). Le texte ne quitte jamais ton appareil. Tes parents reçoivent seulement une alerte : la catégorie, la gravité, l’application, le nombre de fois et l’heure. Tu peux mettre l’analyse en pause ; tes parents voient qu’une pause est en cours, pas ce qui est masqué.
+Si tes parents l’activent et si tu accordes l’accès aux notifications, le texte de tes notifications est analysé sur ton appareil pour repérer un danger (harcèlement, contact suspect, mal-être). Le texte ne quitte jamais ton appareil. Tes parents reçoivent seulement une alerte : la catégorie, la gravité, l’application, le nombre de fois et l’heure. Sur leur téléphone, la notification dit seulement « alerte de bien-être », sans la catégorie. Tu peux mettre l’analyse en pause ; tes parents voient qu’une pause est en cours, pas ce qui est masqué.
 
 ## Ce qui n’est jamais partagé
 

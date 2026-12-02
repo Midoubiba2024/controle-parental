@@ -20,6 +20,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Si tu appuies sur SOS, ils voient où tu es.
 - Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.
 - Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.
+- Tes parents reçoivent une alerte sur leur téléphone quand tu appuies sur SOS, quand tu arrives dans un endroit qu’ils ont choisi (ou que tu en pars, s’ils l’ont demandé), quand tu fais une demande, quand ta batterie est presque vide, quand une nouvelle application est installée, quand une protection de l’application est coupée, ou si ton appareil ne donne plus de nouvelles pendant une journée.
 
 ## Ce que tes parents ne voient jamais
 

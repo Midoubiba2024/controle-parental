@@ -47,6 +47,11 @@ const RETENTION: { key: RetentionKey; days: number | null; text?: "whileProfile"
   { key: "dataRequests", days: 365 },
   { key: "notices", days: 90 },
   { key: "privacyPauses", days: 90 },
+  // LOT 14 (app.run_alert_retention, aussi lancée par la purge quotidienne : 0050).
+  { key: "parentAlerts", days: 90 },
+  { key: "parentSosAlerts", days: 365 },
+  { key: "pushOutbox", days: 7 },
+  { key: "pushSubscriptions", days: 30 },
   { key: "consents", days: 0, text: "whileProfile" },
   { key: "afterMajority", days: 0, text: "afterMajority" },
 ];
@@ -54,7 +59,8 @@ type RetentionKey =
   | "locations" | "domainLog" | "deviceState" | "callSmsMetadata" | "zoneTransitions"
   | "safetySignals" | "alerts" | "screenTime" | "timeBonuses" | "commands"
   | "messaging" | "sosEpisodes" | "auditLog" | "uninstalledApps" | "decidedRequests" | "pairingCodes"
-  | "invitations" | "dataRequests" | "notices" | "privacyPauses" | "consents" | "afterMajority";
+  | "invitations" | "dataRequests" | "notices" | "privacyPauses" | "consents" | "afterMajority"
+  | "parentAlerts" | "parentSosAlerts" | "pushOutbox" | "pushSubscriptions";
 
 /** Balise <muted> des titres de carte : précision entre parenthèses, atténuée. */
 const MUTED_TAG = { muted: (c: ReactNode) => <span className="muted small nowrap">{c}</span> };
