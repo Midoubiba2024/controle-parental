@@ -121,6 +121,7 @@ class SupervisionStore(context: Context) {
             .remove(KEY_PENDING_OBTAINED_AT)
             .remove(KEY_PAIRING_BLOCKED_UNTIL)
             .remove(KEY_UNENROLL_REASON)
+            .remove(KEY_UNENROLL_MAJORITY)
             .commit()
         _unenrolled.value = null
         _current.value = Ids(e.deviceId, e.childId)
@@ -206,9 +207,11 @@ class SupervisionStore(context: Context) {
      * fin du démontage) — la reprise d'un démontage interrompu sait ainsi s'il faut
      * rendre le statut de propriétaire de l'appareil ([UnenrollReason.DEVICE_REMOVED]).
      */
-    fun unenroll(reason: UnenrollReason) {
+    fun unenroll(reason: UnenrollReason, majority: Boolean = false) {
         prefs.edit().clear()
             .putString(KEY_UNENROLL_REASON, reason.name)
+            // LOT 21 — fin à 18 ans : seulement le message de l'écran d'appairage.
+            .putBoolean(KEY_UNENROLL_MAJORITY, majority)
             .putString(KEY_TEARDOWN_REASON, reason.name)
             .putBoolean(KEY_TEARDOWN_PENDING, true)
             .commit()
@@ -219,9 +222,17 @@ class SupervisionStore(context: Context) {
 
     /** Message de désenrôlement affiché : consommé par l'écran d'appairage. */
     fun acknowledgeUnenrolled() {
-        prefs.edit().remove(KEY_UNENROLL_REASON).apply()
+        prefs.edit().remove(KEY_UNENROLL_REASON).remove(KEY_UNENROLL_MAJORITY).apply()
         _unenrolled.value = null
     }
+
+    /**
+     * LOT 21 — le dernier désenrôlement est la fin de la supervision à 18 ans
+     * (`device_supervision_state` → `cause` = `majority`) : l'écran d'appairage dit
+     * « Tu as 18 ans : la supervision est terminée » au lieu de « demande un nouveau code »
+     * (tout nouvel appairage serait refusé). N'influence JAMAIS le démontage lui-même.
+     */
+    val unenrolledForMajority: Boolean get() = prefs.getBoolean(KEY_UNENROLL_MAJORITY, false)
 
     /**
      * Un démontage ([Unenrollment]) a été demandé et n'est pas encore terminé
@@ -529,6 +540,7 @@ class SupervisionStore(context: Context) {
         private const val KEY_PENDING_USER_ID = "pending_user_id"
         private const val KEY_PAIRING_BLOCKED_UNTIL = "pairing_blocked_until"
         private const val KEY_UNENROLL_REASON = "unenroll_reason"
+        private const val KEY_UNENROLL_MAJORITY = "unenroll_majority"
         private const val KEY_TEARDOWN_PENDING = "unenroll_teardown_pending"
         private const val KEY_TEARDOWN_REASON = "unenroll_teardown_reason"
     }
