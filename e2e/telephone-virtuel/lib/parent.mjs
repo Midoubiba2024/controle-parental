@@ -1,7 +1,13 @@
 // Le rôle du PARENT joué par l'API du Supabase local, avec les MÊMES appels que la
 // console web (apps/parent-web) : inscription par e-mail, puis PostgREST sous son jeton.
 // Aucune clé de service : le parent n'a que les droits que la base lui accorde (RLS).
+import { readFileSync } from "node:fs";
 import { retenir } from "./secrets.mjs";
+
+// Version en vigueur des textes, telle que la console l'envoie (src/lib/legal.ts) : depuis le
+// LOT 20, seule une attestation sur cette version permet d'appairer (app.has_parental_attestation).
+const LEGAL_VERSION = readFileSync(new URL("../../../apps/parent-web/src/lib/legal.ts", import.meta.url), "utf8")
+  .match(/LEGAL_VERSION = "(\d{4}-\d{2}-\d{2})"/)[1];
 
 export class Parent {
   constructor(url, cle) { this.url = url; this.cle = cle; this.session = null; this.jetonLe = 0; }
@@ -97,7 +103,7 @@ export class Parent {
   async creerEnfant(familleId, prenom, dateNaissance, profil, reglages = { location: "on_demand", geofence_alerts: true, filtering: true }) {
     const enfant = await this.rpc("child_create", {
       p_family_id: familleId, p_display_name: prenom, p_birth_date: dateNaissance,
-      p_attestation: { parental_authority: true, child_informed: true, version: "2026-12-01" },
+      p_attestation: { parental_authority: true, child_informed: true, version: LEGAL_VERSION },
       p_setup: reglages,
     });
     if (profil && enfant?.age_profile !== profil) {
