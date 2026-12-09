@@ -6,5 +6,10 @@
     "le socle et tout retour en arrière fera échouer la CI. Rien n'est désactivé : tout tourne, tout est rapporté.",
     "Champ facultatif \"api\" : niveaux d'API Android concernés (ex. [35] = Android 15 seulement)."
   ],
-  "defauts": {}
+  "defauts": {
+    "S09.2": {
+      "lot": "LOT 17b",
+      "resume": "Depuis le LOT 17, « Où es-tu ? » renvoie parfois une position étrangère à celle simulée (39.23725, -123.15003 au lieu de la place de la Concorde), Android 14 et 15, intermittent ; cause et correctif : LOT 17b."
+    }
+  }
 }
