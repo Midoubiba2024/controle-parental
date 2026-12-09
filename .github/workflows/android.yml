@@ -57,6 +57,23 @@ jobs:
           ls -1 app/build/outputs/roborazzi/ 2>/dev/null | sed 's/^/   /' || true
           echo "$(ls app/build/outputs/roborazzi/*.png 2>/dev/null | wc -l) capture(s)."
 
+      # Miniatures (JPEG ~ 420 px) recopiées dans le journal, encodées en base64 entre
+      # deux balises : relecture des écrans sans télécharger l'artefact (données fictives).
+      - name: Miniatures des captures (journal)
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/miniatures"
+          for f in app/build/outputs/roborazzi/*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            convert "$f" -resize 420x -quality 80 "$RUNNER_TEMP/miniatures/$n.jpg"
+            echo "::group::miniature $n"
+            echo "MINIATURE-DEBUT $n"
+            base64 -w 0 "$RUNNER_TEMP/miniatures/$n.jpg"; echo
+            echo "MINIATURE-FIN $n"
+            echo "::endgroup::"
+          done
+
       - name: Publier les captures d'écran de référence (artefact)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

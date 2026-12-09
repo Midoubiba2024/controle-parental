@@ -18,7 +18,7 @@ export default {
   titre: "Filtrage du web",
   fonctions: {
     "S08.1": "Le filtre web s'active sur le téléphone et le parent le voit actif",
-    "S08.2": "L'enfant voit que le filtrage est actif (notification permanente et écran « Mes données »)",
+    "S08.2": "L'enfant voit que le filtrage est actif (notification permanente et onglet « Réglages » de l’appli)",
     "S08.3": "Un site mis en liste noire par le parent ne s'ouvre pas, et le blocage est signalé au parent",
     "S08.4": "Un site d'une catégorie interdite (jeux d'argent) ne s'ouvre pas",
     "S08.5": "google.com, bing.com et youtube.com restent toujours joignables, recherche sécurisée comprise",
@@ -101,7 +101,7 @@ export default {
         exiger(pastille, `La carte « ${T("permission_filter_title")} » n'indique pas que le filtrage est actif (pastille « ${T("permission_granted")} » absente).`);
         exiger(!ecran.some((e) => egal(e.texte, "permission_filter_action")), `Le bouton « ${T("permission_filter_action")} » est encore proposé alors que le filtre tourne.`);
         await tel.accueil();
-        return `Notification permanente « ${n.titre} » ; carte « ${T("permission_filter_title")} » marquée « ${pastille.texte} » dans « Mes données ».`;
+        return `Notification permanente « ${n.titre} » ; carte « ${T("permission_filter_title")} » marquée « ${pastille.texte} » dans l’onglet « Réglages ».`;
       });
 
       await verifier("S08.3", async () => {

@@ -57,7 +57,7 @@ export default {
         const rien = await resteAbsent(async () => (await signaux(lea.appareilId, t0)).length > 0, { duree: 30_000, pas: 3_000 });
         await parent.bienEtre(lea, { analysis_enabled: false });
         exiger(rien, "Un signal de bien-être a été émis pour un profil jeune enfant.");
-        exiger(!carte, "L'écran « Mes données » d'un jeune enfant affiche la carte d'analyse de bien-être.");
+        exiger(!carte, "L’onglet « Partagé » d’un jeune enfant affiche la carte d'analyse de bien-être.");
         return "Réglage forcé côté serveur et accès aux notifications accordé : le téléphone de Léa n'analyse rien et n'envoie aucun signal.";
       });
       return;
@@ -66,7 +66,7 @@ export default {
     // ----- Phase « préado » : le téléphone est maintenant celui de Hugo (12 ans) -----
     const hugo = etat.hugo;
     exiger(hugo?.appareilId, "Le téléphone n'est pas relié au profil de Hugo (voir S15).");
-    // S11.6 : l'écran « Mes données » est ouvert AVANT que le parent active l'analyse, puis
+    // S11.6 : l’onglet « Partagé » est ouvert AVANT que le parent active l'analyse, puis
     // l'ado y revient (sans fermer l'appli) : l'écran doit montrer l'état à jour.
     await tel.relancerAppli();
     await attendreEcranPrincipal(tel, { delai: 20_000 });
@@ -85,8 +85,8 @@ export default {
       await ouvrirOnglet(tel, "nav_shared");
       await tel.defilerJusqua(T("safety_title"), { paquet: APPLI });
       const puce = lirePuce(tel);
-      exiger(puce && egal(puce.texte, "safety_status_active"), `De retour sur « Mes données », l'ado lit « ${puce?.texte ?? "(état introuvable)"} » alors que ses parents ont activé l'analyse et qu'il a accordé l'accès : l'écran n'est pas mis à jour.`);
-      return "De retour sur « Mes données » sans fermer l'appli, l'ado voit tout de suite que l'analyse est active.";
+      exiger(puce && egal(puce.texte, "safety_status_active"), `De retour sur l’onglet « Partagé », l'ado lit « ${puce?.texte ?? "(état introuvable)"} » alors que ses parents ont activé l'analyse et qu'il a accordé l'accès : l'écran n'est pas mis à jour.`);
+      return "De retour sur l’onglet « Partagé » sans fermer l'appli, l'ado voit tout de suite que l'analyse est active.";
     });
     await tel.accueil();
 
