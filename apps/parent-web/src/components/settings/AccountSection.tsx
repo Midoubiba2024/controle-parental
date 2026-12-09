@@ -16,6 +16,7 @@ import { Feedback, PasswordField } from "../auth/AuthParts";
 import { ReauthFields, useReauth } from "../auth/Reauth";
 import { ConfirmBox } from "../ConfirmBox";
 import { useReturnFocus } from "../../lib/focus";
+import { holdReload } from "../../lib/reloadHold";
 import { MfaSetup, RecoveryCodes } from "../auth/MfaSetup";
 
 /* =============================================================================
@@ -89,7 +90,10 @@ function MfaBlock() {
   }
   async function regenerate() {
     setBusy(true); setErr(null); setInfo(null);
-    const r = await generateRecoveryCodes();
+    // LOT 18 : pas de rechargement automatique entre la création des nouveaux codes
+    // (les anciens sont alors invalides) et leur affichage (RecoveryCodes prend le relais).
+    const release = holdReload();
+    const r = await generateRecoveryCodes().finally(() => { window.setTimeout(release, 0); });
     setBusy(false);
     if (r.error || !r.codes) { setErr(r.error ?? t("errors.generic")); return; }
     setCodes(r.codes); setMode("codes");

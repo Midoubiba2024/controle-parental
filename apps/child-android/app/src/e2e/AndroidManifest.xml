@@ -8,8 +8,11 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- testOnly : installation réservée à adb (« install -t »), et l'essai peut retirer
-         l'administrateur de l'appareil après coup (dpm remove-active-admin). -->
+         l'administrateur de l'appareil après coup (dpm remove-active-admin).
+         LOT 18 : réglable à la construction (-Pe2eTestOnly=false) pour la version N+1 du
+         scénario S22 : Android refuse qu'une appli installe d'elle-même un APK « testOnly »
+         (INSTALL_FAILED_TEST_ONLY) ; les APK livrés ne le sont jamais. -->
     <application
         android:networkSecurityConfig="@xml/reseau_essais"
-        android:testOnly="true" />
+        android:testOnly="${e2eTestOnly}" />
 </manifest>

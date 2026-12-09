@@ -1347,3 +1347,24 @@ label.pref-row { flex-direction: row; align-items: flex-start; gap: 12px; font-w
 label.pref-row input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; flex: none; margin: 1px 0 0; accent-color: var(--c-accent); }
 .pref-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 15px; font-weight: 600; color: var(--c-ink); }
 .pref-hint { display: block; margin-top: 2px; font-size: var(--fs-small); color: var(--c-muted); }
+
+/* =============================================================================
+   LOT 18 (#42) — Messages de la mise à jour automatique de la console
+   (« Console mise à jour », « nouvelle version prête… »). Discrets, en bas de
+   l'écran, jamais par-dessus le bandeau SOS (en haut).
+   ============================================================================= */
+.update-notice-zone {
+  position: fixed; inset-inline: 16px; inset-block-end: 16px; z-index: 55;
+  display: flex; justify-content: center; pointer-events: none;
+}
+.update-notice {
+  pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 560px;
+  padding: 10px 14px; border-radius: var(--r-lg); background: var(--c-surface); color: var(--c-ink);
+  border: 1px solid var(--c-border); box-shadow: var(--shadow-card); font-size: 14px;
+}
+.update-notice > svg { flex: none; color: var(--c-plum); }
+.update-notice > span { flex: 1 1 auto; }
+.update-info { margin: 2px 0 0; padding-inline-start: 36px; font-size: var(--fs-small); color: var(--c-ink-2); }
+.update-info p { margin: 2px 0; }
+.update-info .tone-warn { color: var(--c-danger); font-weight: 600; }
+.update-info .tone-ok { color: var(--c-good); font-weight: 600; }

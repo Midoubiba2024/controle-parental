@@ -189,7 +189,7 @@ export function useAlerts(familyId: string | null): AlertsData {
 /* ------------------------------ Texte d'une alerte ------------------------ */
 
 const PERM_KEYS = ["perm_usage_access", "perm_overlay", "perm_notifications", "perm_location"] as const;
-const EXTRA_PROTECTIONS = ["filter_vpn", "wellbeing_analysis"] as const;
+const EXTRA_PROTECTIONS = ["filter_vpn", "wellbeing_analysis", "app_update"] as const;
 const SAFETY_CATEGORIES = ["harassment", "grooming", "sexual_content", "self_harm", "drugs"] as const;
 const SEVERITIES = ["low", "medium", "high"] as const;
 const inList = <T extends string>(list: readonly T[], v: unknown): v is T =>

@@ -589,6 +589,7 @@ const fr = {
         message: "Message",
         locate: "Demande de position",
         refresh_report: "Actualisation du relevé",
+        update_app: "Mise à jour de l’application",
       },
       ruleAction: {
         free: "Libre",
@@ -686,6 +687,8 @@ const fr = {
           ring_in_call: "Le téléphone n’a pas sonné : un appel est en cours.",
           ring_supervision_stopped: "Le téléphone n’a pas sonné : la supervision est arrêtée sur le téléphone (l’enfant doit rouvrir l’application).",
           lock_in_call: "Écran non verrouillé : un appel téléphonique était en cours (peut-être le 112) et le téléphone n’a pas pu attendre sa fin — date limite de la commande trop proche, ou supervision arrêtée. Réessayez après l’appel.",
+          // LOT 18 — « Mettre à jour maintenant ».
+          update_check_started: "Le téléphone vérifie et installe la dernière version (jamais pendant un SOS ou un appel).",
           // LOT 17 : « Actualiser maintenant ».
           report_sent: "Relevé complet envoyé (temps d’écran, applications, état du téléphone).",
           report_failed: "Le téléphone n’a pas pu envoyer son relevé (problème de réseau ou de serveur). Réessayez.",
@@ -1326,6 +1329,8 @@ const fr = {
       protections: {
         filter_vpn: "Filtre Internet",
         wellbeing_analysis: "Analyse de bien-être",
+        // LOT 18 — le téléphone n'a pas installé la dernière version depuis plus de 24 heures.
+        app_update: "Mises à jour automatiques (en retard depuis plus de 24 heures)",
       },
       listSeparator: ", ",
       // État d'envoi de la notification liée à l'alerte.
@@ -1441,6 +1446,14 @@ const fr = {
       language: {
         title: "Langue",
         sub: "Langue de la console sur cet appareil.",
+      },
+      // LOT 18 — version de la console (mise à jour automatique, même ouverte).
+      version: {
+        title: "Version de la console",
+        value: "Version {version}",
+        built: "Version {version}, publiée le {date}",
+        dev: "Version de développement (pas de mise à jour automatique)",
+        auto: "La console passe toute seule à la nouvelle version dès sa publication, même ouverte. Elle attend la fin d’une saisie en cours et ne se recharge jamais pendant un SOS affiché.",
       },
       // Rappel : ces réglages ne changent RIEN à ce qui est observé chez l'enfant.
       note: "Les réglages d’apparence, de langue et de notifications ne changent que l’affichage de votre console et vos notifications : ni les données recueillies, ni ce que voit l’enfant dans « Mes données ».",
@@ -1571,10 +1584,14 @@ const fr = {
           device_push_tokens: "Jetons de notification des appareils",
           schedules: "Plannings horaires",
           schedule_windows: "Créneaux des plannings",
+          app_update_status: "Mises à jour de l’application",
         },
         // Colonnes affichées (toute colonne absente d'ici est masquée : identifiant technique).
         columns: {
           display_name: "Prénom", birth_date: "Date de naissance", age_profile: "Tranche d’âge",
+          // LOT 18 — mises à jour de l'application de l'enfant.
+          version_name: "Version installée", available_version_name: "Dernière version publiée",
+          available_since: "Nouvelle version connue depuis le", reported_at: "Dernier compte rendu le",
           supervision_ended_at: "Supervision arrêtée le", supervision_end_reason: "Motif de l’arrêt",
           created_at: "Créé le", updated_at: "Modifié le", platform: "Système", mode: "Mode", label: "Nom",
           model: "Modèle", os_version: "Version du système", enrolled_at: "Appairé le", last_seen_at: "Vu le", revoked_at: "Retiré le",
@@ -1824,6 +1841,53 @@ const fr = {
       // sortir DÉFINITIVEMENT de ce mode.
       deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra refaire toute son installation (réinitialisation du téléphone comprise). Pour recevoir ce retrait, le téléphone doit être allumé et connecté à Internet dans les 30 jours ; au-delà, il reste dans ce mode et l’application ne pourra être retirée qu’en réinitialisant le téléphone.",
       deviceRevokeConfirmButton: "Retirer l’appareil",
+      // LOT 18 — Mises à jour automatiques de l'application de l'enfant.
+      update: {
+        installed: "Version installée : {version}",
+        installedOn: "Version installée : {version} · mise à jour installée le {date}",
+        latest: "Dernière version publiée : {version}",
+        unknownVersion: "Version inconnue : l’application du téléphone date d’avant les mises à jour automatiques.",
+        stateLabel: "Mises à jour : {state}",
+        state: {
+          unknown: "pas encore vérifiées",
+          up_to_date: "à jour",
+          update_available: "nouvelle version en attente",
+          downloading: "en cours (téléchargement)",
+          installing: "en cours (installation)",
+          needs_permission: "en attente d’une autorisation sur le téléphone",
+          pending_user_action: "en attente d’un appui sur le téléphone",
+          failed: "échec, nouvel essai automatique",
+          incompatible: "impossibles avec la version installée",
+          check_failed: "vérification impossible",
+        },
+        reason: {
+          update_notifications_off: "Les notifications de l’appli (ou celles du canal « Mises à jour ») sont coupées sur le téléphone : la mise à jour attend, car l’enfant ne serait pas prévenu. Réactivez-les dans les réglages du téléphone.",
+          signature_mismatch: "Le téléphone porte une version d’essai (signée par une autre clé) : réinstallez une fois la version release (notice d’installation, §7). Ensuite, tout se fera tout seul.",
+          manifest_unreachable: "Le téléphone n’arrive pas à joindre le serveur des mises à jour (pas d’Internet ?).",
+          network: "Téléchargement interrompu (réseau).",
+          storage: "Pas assez de place libre sur le téléphone.",
+          checksum_mismatch: "Fichier reçu abîmé : il sera téléchargé à nouveau.",
+          package_mismatch: "Fichier refusé : ce n’est pas l’application de supervision.",
+          version_mismatch: "Fichier refusé : sa version ne correspond pas à celle annoncée.",
+          archive_unreadable: "Fichier reçu illisible : il sera téléchargé à nouveau.",
+          user_action_required: "Android demande une confirmation : sur le téléphone, touchez la notification « Touche pour installer la mise à jour ».",
+          install_timeout: "Android n’a pas répondu à temps.",
+          install_session: "Android a refusé de commencer l’installation.",
+          install_aborted: "Installation annulée sur le téléphone.",
+          install_blocked: "Installation bloquée par Android.",
+          install_invalid: "Fichier refusé par Android.",
+          install_conflict: "Conflit avec l’application installée.",
+          install_incompatible: "Version incompatible avec ce téléphone.",
+          install_failed: "Installation refusée par Android.",
+          download_too_large: "Fichier reçu plus gros que prévu : refusé, nouvel essai plus tard.",
+        },
+        needsPermissionHelp: "Sur le téléphone, touchez la notification « Autoriser les mises à jour », puis activez « Autoriser cette source ». Une seule fois.",
+        late: "En retard depuis {since}.",
+        retry: "Mettre à jour maintenant",
+        retryLabel: "Mettre à jour maintenant l’application du téléphone {name}",
+        retrySent: "Demande envoyée : la mise à jour démarrera dans la demi-heure environ.",
+        reportedAt: "Dernier compte rendu : {when}",
+      },
       deviceRevokeCancel: "Annuler",
       // Mode d'appareil (valeurs de l'enum DeviceMode).
       deviceMode: {
@@ -2081,7 +2145,7 @@ const fr = {
         see: {
           usage: "Le temps passé et le nombre d’ouvertures par application et par jour, avec l’heure de dernière utilisation et le type d’application",
           inventory: "La liste des applications installées : leur nom, leur type, leur date d’installation, et quand une application apparaît ou disparaît",
-          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli",
+          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli, ainsi que la version de l’appli et l’état de ses mises à jour (faite, en attente ou bloquée)",
           location: "La position selon le mode choisi (périodique, quand vous demandez où il ou elle est, et quand la batterie est presque vide) : sur une carte, avec la date, l’heure, la précision et la batterie à ce moment-là, le trajet d’une journée, et une alerte de batterie faible",
           sos: "La position en direct pendant un SOS déclenché par l’enfant, même si le partage de position est désactivé",
           zones: "Les arrivées dans les zones (et les départs si vous les avez choisis), si les alertes de zones sont activées — même quand le partage de position est désactivé",
@@ -2197,6 +2261,14 @@ const fr = {
   // -------------------------------------------------------------------------
   // LOT 14 — Bandeau SOS affiché sur TOUTES les pages tant qu'un SOS est ouvert.
   // -------------------------------------------------------------------------
+  // LOT 18 (#42) — mise à jour automatique de la console.
+  appUpdate: {
+    updated: "Console mise à jour (version {version}).",
+    pendingInput: "Une nouvelle version de la console est prête : elle s’installera dès que votre saisie sera enregistrée ou abandonnée.",
+    pendingSos: "Une nouvelle version de la console est prête : elle s’installera après le SOS.",
+    pendingManual: "Une nouvelle version de la console est prête. Rechargez la page quand vous le souhaitez (ce navigateur ne permet pas la mise à jour automatique sans risque).",
+    dismiss: "Fermer",
+  },
   sosAlarm: {
     title: "SOS de {name}",
     unknownChild: "votre enfant",
@@ -2331,6 +2403,8 @@ const fr = {
       report_settings_update: "Fréquence des relevés modifiée",
       report_settings_delete: "Fréquence des relevés remise par défaut",
       command_refresh_report: "Relevé demandé (« Actualiser maintenant »)",
+      // LOT 18 — « Mettre à jour maintenant ».
+      command_update_app: "Mise à jour de l’application de l’enfant demandée",
       // Consultations sensibles.
       view_location_map: "Carte et positions consultées",
       view_web_history: "Historique des sites consulté",

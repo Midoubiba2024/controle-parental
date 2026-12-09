@@ -11,6 +11,17 @@ val supabaseUrl: String = (project.findProperty("supabaseUrl") as String?)
 val supabaseAnonKey: String = (project.findProperty("supabaseAnonKey") as String?)
     ?: "sb_publishable_BJow0lDQQdmoiiDE1JUXYg_9Dw_DnBI"
 
+// --- LOT 18 — Mises à jour automatiques (docs/22-MISES-A-JOUR-AUTO.md) ----------
+// Manifeste de la dernière version validée, lu chaque minute par le téléphone.
+// Production : fichier joint à la Release GitHub à étiquette FIXE « app-enfant »
+// (publiée par .github/workflows/publier-app-enfant.yml). Variante d'essai : serveur
+// local de l'émulateur (-PupdateManifestUrl=http://10.0.2.2:…/latest.json) ; le HTTP
+// en clair n'est accepté que pour une adresse en http:// (seule la variante e2e le
+// permet, par sa configuration réseau).
+val updateManifestUrl: String = (project.findProperty("updateManifestUrl") as String?)?.takeIf { it.isNotBlank() }
+    ?: "https://github.com/Midoubiba2024/controle-parental/releases/download/app-enfant/latest.json"
+val updateAllowCleartext: Boolean = updateManifestUrl.startsWith("http://")
+
 // --- LOT 8a — Signature release STABLE (sideload familial) -------------------
 // Une mise à jour installée par-dessus doit être signée avec la MÊME clé, sinon
 // Android refuse l'installation. Le keystore n'est JAMAIS commité : il est fourni
@@ -47,6 +58,12 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
+        buildConfigField("boolean", "UPDATE_ALLOW_CLEARTEXT", updateAllowCleartext.toString())
+        // LOT 18 : délai avant TOUT démarrage d'installation = minimum + tirage aléatoire
+        // (3 à 30 min) — l'heure de mise à jour ne dit rien d'un appel (docs/22).
+        buildConfigField("long", "UPDATE_START_MIN_MS", "180000L")
+        buildConfigField("long", "UPDATE_START_JITTER_MS", "1620000L")
 
         // --- LOT 1 — Observation transparente ---------------------------------
         // Journal d'appels (métadonnées) : fonction SENSIBLE (READ_CALL_LOG).
@@ -137,6 +154,13 @@ android {
         create("e2e") {
             initWith(getByName("debug"))
             matchingFallbacks += "debug"
+            // LOT 18 : « testOnly » de la variante d'essai (vrai par défaut, voir src/e2e/AndroidManifest.xml).
+            manifestPlaceholders["e2eTestOnly"] =
+                ((project.findProperty("e2eTestOnly") as String?)?.toBoolean() ?: true).toString()
+            // LOT 18 — POINT D'ESSAI : délai avant installation réduit à 0–10 s pour que S22
+            // tienne en 2 min. Les APK livrés gardent 3–30 min (tirage couvert par UpdatePolicyTest).
+            buildConfigField("long", "UPDATE_START_MIN_MS", "0L")
+            buildConfigField("long", "UPDATE_START_JITTER_MS", "10000L")
         }
     }
 

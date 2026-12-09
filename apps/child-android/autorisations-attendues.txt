@@ -26,3 +26,6 @@ android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS   # LOT 13d : demander �
 android.permission.PACKAGE_USAGE_STATS                  # temps d'écran (agrégats)
 android.permission.READ_CALL_LOG                        # métadonnées d'appels — fonction désactivée par défaut
 fr.controleparental.child.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   # bibliothèque androidx.core (interne à l'appli)
+# LOT 18 — mises à jour automatiques (approuvées par l'orchestrateur, tickets #41 / #42) :
+android.permission.REQUEST_INSTALL_PACKAGES             # installer la nouvelle version de CETTE app (paquet, version et signature vérifiés) ; accordée une fois par le parent
+android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION  # Android 12+ : la mise à jour de l'app par elle-même s'installe sans appui (notification de transparence ensuite)

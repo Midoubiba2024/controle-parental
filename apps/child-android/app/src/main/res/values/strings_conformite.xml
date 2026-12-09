@@ -140,6 +140,7 @@
     <string name="journal_action_report_settings_update">La fréquence des relevés a été changée</string>
     <string name="journal_action_report_settings_delete">Le réglage de la fréquence des relevés a été supprimé</string>
     <string name="journal_action_command_refresh_report">Tes parents ont demandé un relevé tout de suite</string>
+    <string name="journal_action_command_update_app">Tes parents ont demandé la mise à jour de l\'application</string>
 
     <!-- Mes demandes (§2.3) -->
     <string name="requests_title">Mes demandes</string>

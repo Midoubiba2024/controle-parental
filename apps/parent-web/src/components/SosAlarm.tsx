@@ -7,6 +7,7 @@ import {
   markSosSeen, SOS_FOLLOW_MAX_MS, sosNoLongerFollowed, useOpenSos, useSosSound, useSosTabTitle, type OpenSos,
 } from "../lib/sosWatch";
 import { ic } from "./icons";
+import { setSosShown } from "../lib/appUpdate";
 
 /* =============================================================================
    LOT 14 — Bandeau SOS PERSISTANT, sur toutes les pages, tant qu'un SOS est
@@ -54,6 +55,12 @@ export function SosAlarm({ userId, obscured, onOpen }: {
   const { blocked, unlock } = useSosSound(ringing);
   const nameOf = (s: OpenSos) => s.children?.display_name ?? t("sosAlarm.unknownChild");
   useSosTabTitle(open.length > 0 ? t("sosAlarm.tabTitle", { name: nameOf(open[0]) }) : null);
+
+  // LOT 18 : jamais de mise à jour automatique (rechargement) pendant un SOS affiché.
+  useEffect(() => {
+    setSosShown(open.length > 0);
+    return () => setSosShown(false);
+  }, [open.length]);
 
   // « Déclenché il y a … » reste juste.
   useEffect(() => {

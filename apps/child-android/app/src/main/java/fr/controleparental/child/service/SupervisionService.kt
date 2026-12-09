@@ -46,6 +46,7 @@ import fr.controleparental.child.enforce.ReinforcedEnforcer
 import fr.controleparental.child.location.LocationAckMemo
 import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.location.LocationRepository
+import fr.controleparental.child.update.AppUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -438,6 +439,9 @@ class SupervisionService : Service() {
             // commandes ci-dessous, ni bloquante pour ce cycle ou l'écran de pause
             // (FilterWatchdog borne sa cadence, ne se chevauche pas).
             scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
+            // LOT 18 : mise à jour automatique de l'app (manifeste lu chaque minute au plus,
+            // téléchargement et installation hors de ce cycle ; jamais pendant un SOS ou un appel).
+            scope.launch { runCatching { AppUpdater.tick(this@SupervisionService) } }
             runCatching { executor.processPending() }
             runCatching { executor.processMessages() }  // messages parent (LOT 5)
             val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)

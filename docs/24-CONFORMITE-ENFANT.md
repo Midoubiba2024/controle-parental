@@ -109,8 +109,14 @@ version pour ses propres changements ; l'app suivra par `npm run legal:export`.
   (`views.overview.transparency.see.messages`) — « il ne sonne pas ou il attend la fin de
   l'appel, et tes parents voient que ton téléphone était occupé ; ils ne voient jamais avec qui
   tu parles ni ce que tu dis ». Figé par `NoticeEnfantVersionTest.appelEnCoursDitALEnfant` et
-  `test:logic`. La mise à jour automatique (LOT 18) qui attend la fin d'un appel sera ajoutée
-  à ce texte quand le LOT 18 sera fusionné.
+  `test:logic`.
+- **Mise à jour automatique (LOT 18, vérifié à sa fusion)** : elle attend aussi la fin d'un
+  SOS ou d'un appel (`UpdatePolicy.isBusy`), mais cette attente est remontée au parent comme
+  un simple « nouvelle version en attente » (`WAIT_START` ne change pas l'état rapporté),
+  indiscernable du délai aléatoire de démarrage : le parent ne peut rien en déduire sur un
+  appel. Rien à ajouter aux notices, donc pas de nouvelle version de la notice (qui
+  redemanderait l'avis de l'enfant sans raison). L'action du parent « Mise à jour de
+  l'application » (`command_update_app`) a son libellé dans « Mon journal ».
 
 ### 2.7 Valeurs par défaut et inventaire (invariant c)
 
