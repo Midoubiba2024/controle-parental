@@ -100,10 +100,10 @@ libellées en français dans l'export lisible de la console. Journal : `child_ph
 | Aucune autorisation caméra ni galerie | sélecteur du système (`PickMultipleVisualMedia` / `PickVisualMedia`, images seulement) ; appareil photo du système (`TakePicture`) vers un `FileProvider` qui ne prête que `cache/sos-capture/` | garde-fou APK (CAMERA interdite), `SosExtrasTest`, `SosPhotosTest` |
 | Geste de l'enfant obligatoire | chaque lancement est dans un `onClick` de la carte du SOS ; aucune API caméra ni capture | `SosPhotosTest` (lecture des sources) |
 | Le SOS part immédiatement | photos envoyées après, seulement pour un SOS connu du serveur ; file hors ligne (WorkManager) ; un échec ne bloque rien | `SosPhotosTest`, téléphone virtuel S24.3 / S24.6 |
-| Minimisation | 1600 px au plus, JPEG 80 %, **EXIF / XMP / IPTC / commentaires supprimés** (`JpegMetadata`), 2 Mo au plus | `SosPhotosTest`, S24.6 (photo fictive avec EXIF → reçue sans) |
-| Stockage privé | bucket `sos-photos` privé ; dépôt par le seul appareil de l'enfant, au chemin enregistré (`sos_photo_register`) ; lecture par les adultes de la famille ; liens signés de 2 min | banc SQL G0–G8 |
-| Effacement à 30 jours | `app.run_sos_photo_retention` (chaque nuit) ; fichier retiré par la console via l'API Storage (`sos_photos_purge_due`), fiche du fichier retirée par la base en repli | banc SQL G11–G12 |
-| RGPD | cascade (SOS, enfant, famille) + trace du fichier à retirer ; export `app.sos_photos_export_child` | banc SQL F5, G13 |
+| Minimisation | 1600 px au plus, JPEG 80 % (réduit jusqu'à tenir), **EXIF / XMP / IPTC / commentaires supprimés** (`JpegMetadata`), **600 Ko au plus**, 3 par SOS | `SosPhotosTest`, banc SQL G, S24.6 (photo fictive avec EXIF → reçue sans) |
+| Stockage privé, en base | `public.sos_photos` (fiche, lisible des parents) + `app.sos_photo_blobs` (octets, aucun accès client) ; dépôt par le seul appareil appairé via `sos_photo_upload` (JPEG vérifié par ses premiers octets `FF D8 FF`, 10 par heure et par appareil) ; lecture par un adulte de la famille via `sos_photo_get`, **consultation journalisée** (`view.sos_photo`, une fois par 30 min) ; aucun bucket, aucun lien | banc SQL G |
+| Effacement à 30 jours | règle `sos_photos` du registre `app.retention_rules` (purge quotidienne commune) ; octets effacés avec la fiche (cascade) | banc SQL G (vieillissement réel), S24.6 (photo illisible après purge) |
+| RGPD | cascade (SOS, enfant, famille, `delete_my_account`) ; export `app.export_sos_photos` (métadonnées + image en base64) | banc SQL F5, G |
 | Jamais dans un SMS / WhatsApp | le relais annonce seulement « N photo(s) jointe(s), à voir dans la console » | banc SQL G10, tests de la fonction |
 
 Limite connue : sur le projet hébergé, si aucun parent n'ouvre la console après un

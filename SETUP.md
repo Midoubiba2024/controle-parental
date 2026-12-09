@@ -306,20 +306,21 @@ Aucune valeur secrète n'est jamais écrite dans le dépôt, un journal ou une P
 ### a) Migrations
 
 Appliquer, dans l'ordre : `0070_l20_sos_notes.sql`, `0071_l20_sos_relay.sql`,
-`0072_l20_relay_schedules_sos_state.sql`, `0073_l20_sos_photos.sql`, `0074_l20_rgpd_export_sos.sql`
-(APRÈS celles du LOT 15 : elles appellent d'elles-mêmes `app.apply_mfa_policies()` et
-`app.apply_family_guards()` si elles existent, inscrivent leurs durées dans
-`app.retention_rules` — aucune tâche planifiée propre quand ce registre existe — et
-`0074` inscrit ses parties d'export (`sos_notes`, `sos_photos`, `child_phones`,
-`sos_relay`) au registre `app.rgpd_export_parts` du LOT 17, sans redéfinir
-`public.export_child_data` ; à appliquer APRÈS `0061`). Vérifier :
-- tâches planifiées : `select jobname, schedule from cron.job where jobname like 'sos-%';`
-  (`sos-relay-tick`, `sos-relay-retention`, `sos-photos-retention`) ; sans `pg_cron` :
-  planifier `select app.relay_tick();` (15 s ou 1 min), `select app.run_relay_retention();`
-  et `select app.run_sos_photo_retention();` (chaque nuit) ;
-- bucket des photos : `select id, public, file_size_limit, allowed_mime_types from storage.buckets where id = 'sos-photos';`
-  → privé (`public = false`), 2 Mo, `image/jpeg` ; règles d'accès :
-  `select policyname from pg_policies where schemaname = 'storage' and policyname like 'sos_photos_%';` (3 lignes).
+`0072_l20_relay_schedules_sos_state.sql`, `0073_l20_sos_photos.sql`,
+`0074_l20_rgpd_export_legal.sql` (APRÈS celles du LOT 15 et du LOT 17 : elles appellent
+d'elles-mêmes `app.apply_mfa_policies()` et `app.apply_family_guards()`, inscrivent leurs
+durées dans `app.retention_rules` — purge par la tâche quotidienne commune, aucune tâche
+planifiée propre — et `0074` inscrit ses parties d'export (`sos_notes`, `sos_photos`,
+`child_phones`, `sos_relay`) au registre `app.rgpd_export_parts` sans redéfinir
+`public.export_child_data`). `0074` passe aussi `app.legal_version()` au **2026-12-09**
+(même date que `LEGAL_VERSION` de la console) : chaque parent reverra et acceptera les
+textes mis à jour (Twilio / WhatsApp, numéros, photos). Les photos sont gardées **dans la
+base** (table `app.sos_photo_blobs`) : aucun bucket Storage à créer. Vérifier :
+- tâche d'envoi : `select jobname, schedule from cron.job where jobname = 'sos-relay-tick';`
+  (sans `pg_cron` : planifier `select app.relay_tick();` toutes les 15 s ou chaque minute) ;
+- durées : `select name, keep from app.retention_rules where name like 'sos_%' or name in ('phone_verifications', 'parent_phones_unverified', 'relay_attempts');` ;
+- export : `select key from app.rgpd_export_parts where key in ('sos_notes', 'sos_photos', 'child_phones', 'sos_relay');` (4 lignes) ;
+- textes : `select app.legal_version();` → `2026-12-09`.
 
 ### b) Notification sur le téléphone du parent (Web Push, LOT 14 — `push_ready=false` aujourd'hui)
 
@@ -364,7 +365,10 @@ Appliquer, dans l'ordre : `0070_l20_sos_notes.sql`, `0071_l20_sos_relay.sql`,
    saisir le code reçu par SMS, cocher WhatsApp si voulu, « Envoyer un test » sur chaque canal.
 6. Plafonds et coût indicatif (modifiables par SQL, ligne unique `app.relay_config`) :
    `episode_cap` (10), `daily_cap` (30), `sos_reserve` (10), `sms_cost_cents`,
-   `whatsapp_cost_cents`.
+   `whatsapp_cost_cents` ; envois de codes : `codes_daily_cap` (30 / 24 h pour tout le
+   service ; en plus 5 par compte, 10 par famille, 3 par numéro, non contournables en
+   supprimant puis rajoutant le numéro) ; pays autorisés : `allowed_prefixes` (France,
+   DOM et UE par défaut), `denied_prefixes` (`+338`, numéros surtaxés).
 7. Rotation du secret partagé : `select app.relay_rotate_secret();` puis reporter aussitôt
    la nouvelle valeur dans `RELAY_HMAC_SECRET` (les envois sont repris entre-temps).
 

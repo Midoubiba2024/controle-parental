@@ -56,8 +56,9 @@ Garde-fous exigés (à vérifier par des tests) :
 - **Le SOS part immédiatement**, sans attendre les photos ; elles suivent ensuite (file d'attente,
   reprise sans réseau) ; l'échec d'une photo ne bloque jamais l'alerte.
 - **Minimisation** : photos redimensionnées et **métadonnées EXIF supprimées** avant l'envoi.
-- **Stockage privé** : lisible par les seuls parents de la famille (règles d'accès testées),
-  écrit par le seul appareil appairé, liens signés de courte durée, **effacement automatique**
+- **Stockage privé, en base** : lisible par les seuls parents de la famille (règles d'accès
+  testées, chaque consultation journalisée), écrit par le seul appareil appairé, 600 Ko et
+  3 photos au plus par SOS, jamais de lien public, **effacement automatique**
   à durée bornée (30 jours), inclus dans l'export et l'effacement RGPD.
 
 ## 3. Contraintes réglementaires structurantes
