@@ -1,6 +1,6 @@
 // =============================================================================
 // LOT 20 — cœur de l'Edge Function `sos-relay` : relais du SOS vers le téléphone
-// du parent, par SMS et par WhatsApp officiel (voir docs/18-SOS-ENRICHI.md).
+// du parent, par SMS et par WhatsApp officiel (voir docs/20-SOS-ENRICHI.md).
 //
 // Code PUR (API Web standard : crypto.subtle, fetch, Request, Response) : il tourne
 // tel quel sous Deno (Edge Functions) et sous Node (tests : node --test). Aucun

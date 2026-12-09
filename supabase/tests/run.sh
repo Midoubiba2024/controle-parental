@@ -14,7 +14,8 @@
 #      les trois migrations du LOT 13d (003[456]_l13d_*.sql) sont ensuite
 #      rejouées chacune deux fois de suite (idempotence) ; puis LOT 14
 #      (rejeu de 0040–0044 APRÈS celui de 0036 : la garde des SOS unifiée de 0043
-#      doit être la dernière installée ; 04_alerts_test.sql) ;
+#      doit être la dernière installée ; 04_alerts_test.sql) ; puis LOT 15
+#      (15_compte_conformite_test.sql, 15b_…) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -99,6 +100,13 @@ LAST="$(ls "$MIGRATIONS"/*.sql | tail -1)"
 "${PSQL[@]}" -d postgres -f "$LAST" >/dev/null 2>"$PGDIR/migration.err" || {
   echo "!! $(basename "$LAST") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 echo "== $(basename "$LAST") rejouée sans erreur (idempotente)"
+# LOT 15 : les migrations 0045 à 0054 sont rejouées EN ENTIER, dans l'ordre.
+for f in "$MIGRATIONS"/004[5-9]_*.sql "$MIGRATIONS"/005[0-4]_*.sql; do
+  [ -f "$f" ] || continue
+  "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "== migrations du LOT 15 (0045 à 0054) rejouées sans erreur (idempotentes)"
 
 # --- 4a) Tests principaux -------------------------------------------------------
 OUT="$PGDIR/test.out"
@@ -187,6 +195,18 @@ select t.ok((select count(*) from pg_trigger where tgrelid = 'public.devices'::r
             and not has_function_privilege('anon', 'public.device_supervision_state(uuid)', 'execute'),
             'L13D après rejeu : trigger, RPC, contraintes et droits inchangés');
 SQL
+# Retour à l'ordre de PRODUCTION (0036 en production, LOT 15 appliqué après) : le
+# rejeu ci-dessus a remis le corps 13d de public.device_supervision_state, que
+# 0053 redéfinit (W12, fin « majority » lisible par l'application installée).
+"${PSQL[@]}" -d postgres -f "$MIGRATIONS/0053_l15_fin_appareil_majorite.sql" >/dev/null 2>"$PGDIR/migration.err" || {
+  echo "!! 0053 ne se réapplique pas après le rejeu LOT 13d"; cat "$PGDIR/migration.err"; exit 1; }
+
+# --- 4c septies) LOT 15 : compte, second parent, âge, consentements, journal, purge
+"${PSQL[@]}" -d postgres -f "$HERE/15_compte_conformite_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du LOT 15"; exit 1; }
+# Tests issus de la revue de couverture (mutations) : à la suite, mêmes aides.
+"${PSQL[@]}" -d postgres -f "$HERE/15b_compte_conformite_revue_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du LOT 15 (revue de couverture)"; exit 1; }
 
 # --- 4c septies) LOT 14 : idempotence des migrations 0040–0044, puis alertes / envoi / SOS ---
 for f in "$MIGRATIONS"/004[0-4]_*.sql; do
@@ -194,8 +214,18 @@ for f in "$MIGRATIONS"/004[0-4]_*.sql; do
     echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 done
 echo "OK  L14 migrations 0040–0044 rejouées sans erreur (idempotentes)" >>"$OUT"
+# Retour à l'ordre de PRODUCTION (LOT 14 en production, LOT 15 appliqué après) :
+# 0054 redéfinit app.is_adult_account (0042) et garde app.push_subscriptions
+# (double authentification) ; 0051 branche app.alerts_export_child (0044).
+for f in "$MIGRATIONS/0051_l15_droits_rgpd.sql" "$MIGRATIONS/0054_l15_alertes.sql"; do
+  "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "$f") ne se réapplique pas après le rejeu LOT 14"; cat "$PGDIR/migration.err"; exit 1; }
+done
 "${PSQL[@]}" -d postgres -f "$HERE/04_alerts_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests d'alertes (LOT 14)"; exit 1; }
+# LOT 15 × LOT 14 : double authentification des abonnements, export, effacement.
+"${PSQL[@]}" -d postgres -f "$HERE/15c_alertes_conformite_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests LOT 15 × LOT 14 (alertes)"; exit 1; }
 
 # --- 4c octies) LOT 20 : rejeu de 0070–0072 APRÈS celui de 0040–0044 (sos_delivery_state
 # relais compris doit être la dernière installée), deux fois (idempotence), puis tests --

@@ -3,7 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import type { LucideIcon } from "lucide-react";
 import {
   Bell, Blocks, CalendarClock, Clock3, Funnel, House, Inbox, Gauge, Lock, LogOut, MapPin,
-  Menu, MessageCircle, Monitor, Moon, Phone, Settings, ShieldAlert, Sun, TriangleAlert, UserRoundCheck, Users, X,
+  Menu, MessageCircle, Monitor, Moon, Phone, Settings, ShieldAlert, ShieldCheck, Sun, TriangleAlert, UserRoundCheck, Users, X,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
@@ -19,6 +19,8 @@ import { purgeSosPhotos } from "../lib/sosRelay";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
 import { clearChunkReloadFlag } from "../lib/chunkReload";
+import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
+import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
 import { ic, Logo } from "./icons";
 import type { Child, Device, DeviceStatus, Family } from "../lib/types";
@@ -104,7 +106,12 @@ const ALL_VIEWS = NAV.flatMap((s) => s.items.map((i) => i.key));
 const MOBILE_QUERY = "(max-width: 900px), (max-height: 500px)";
 const MINUTE = 60_000;
 
-export function Dashboard({ session }: { session: Session }) {
+/** `onEnableMfa` : présent tant que la double authentification n'est pas activée (rappel discret). */
+export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
+  session: Session; onEnableMfa?: () => void;
+  /** Message à afficher en haut de la console à l'arrivée (LOT 15). */
+  notice?: string | null; onNoticeShown?: () => void;
+}) {
   const { t, fmt, locale } = useI18n();
   const [families, setFamilies] = useState<Family[]>([]);
   const [familyId, setFamilyId] = useState<string | null>(null);
@@ -131,21 +138,42 @@ export function Dashboard({ session }: { session: Session }) {
   const [pendingCount, setPendingCount] = useState(0);
   // Incrémenté par RequestsView après une réponse : le badge se met à jour aussitôt.
   const [requestsVersion, setRequestsVersion] = useState(0);
+  // LOT 15 : notes d'âge non lues (18 ans, fin de supervision, allègement,
+  // position conservée…) — pastille sur « Famille » et bandeau sur la vue
+  // d'ensemble, sinon elles ne se voyaient que dans la page Famille.
+  const [notices, setNotices] = useState<{ kind: string; child_id: string }[]>([]);
+  const [noticesVersion, setNoticesVersion] = useState(0);
+  const onNoticesChanged = useCallback(() => setNoticesVersion((v) => v + 1), []);
   const onRequestsChanged = useCallback(() => setRequestsVersion((v) => v + 1), []);
 
-  const loadFamilies = useCallback(async () => {
-    setLoading(true);
+  // LOT 15 : l'écran « Chargement… » ne remplace la console qu'au PREMIER
+  // chargement ; une relecture (famille rejointe, quittée) garde la page affichée
+  // et ses messages. `select` : famille à afficher ensuite (celle qu'on rejoint).
+  const familiesLoaded = useRef(false);
+  const loadFamilies = useCallback(async (select?: string) => {
+    if (!familiesLoaded.current) setLoading(true);
     // On ne retombe sur une liste vide (→ écran « Créer une famille ») QUE sur un
     // succès. Une erreur (réseau/RLS) ne doit pas masquer les familles existantes.
     const { data, error } = await supabase.from("families").select("id,name,created_at").order("created_at");
     if (error) { setError(errorMessage(error)); setLoading(false); return; }
     const list = (data ?? []) as Family[];
+    familiesLoaded.current = true;
     setFamilies(list);
-    // Famille inconnue (adresse d'une notification, famille quittée) : la première.
-    setFamilyId((cur) => (cur && list.some((f) => f.id === cur)) ? cur : list[0]?.id ?? null);
+    // Famille demandée (famille rejointe) si elle existe ; sinon la courante si elle
+    // existe encore ; sinon (adresse d'une notification, famille quittée) la première.
+    setFamilyId((cur) => (select && list.some((f) => f.id === select)) ? select
+      : (cur && list.some((f) => f.id === cur)) ? cur : list[0]?.id ?? null);
     setError(null);
     setLoading(false);
   }, []);
+  // Message éphémère en haut de la console (famille rejointe, mot de passe changé…).
+  const [flash, setFlash] = useState<string | null>(notice ?? null);
+  useEffect(() => { if (notice) { setFlash(notice); onNoticeShown?.(); } }, [notice, onNoticeShown]);
+  const onJoined = useCallback((id: string, name: string) => {
+    setFlash(t("views.family.join.done", { name }));
+    void loadFamilies(id);
+  }, [loadFamilies, t]);
+  const refreshFamilies = useCallback(() => { void loadFamilies(); }, [loadFamilies]);
 
   const loadChildren = useCallback(async () => {
     if (!familyId) { setChildren([]); return; }
@@ -204,6 +232,21 @@ export function Dashboard({ session }: { session: Session }) {
   }, [openTarget, offerPushHint]);
 
   useEffect(() => { void loadFamilies(); }, [loadFamilies]);
+  // LOT 15 : la famille courante a disparu (départ, suppression) → retour à la première.
+  useEffect(() => {
+    if (familyId && families.length > 0 && !families.some((f) => f.id === familyId)) setFamilyId(families[0].id);
+    if (families.length === 0 && familyId && !loading) setFamilyId(null);
+  }, [families, familyId, loading]);
+  // LOT 15 (K3) : l'ouverture d'une page sensible est inscrite au journal (serveur
+  // limité à une entrée par 30 min). Carte, historique des sites, alertes ado, appels.
+  // Pas d'entrée « alertes de bien-être » pour un jeune enfant : la page n'en montre pas.
+  const viewerId = session.user.id;
+  useEffect(() => {
+    const young = children.find((c) => c.id === childId)?.age_profile === "young_child";
+    if (view === "wellbeing" && young) return;
+    reportSensitiveView(view, childId, viewerId);
+  }, [view, childId, viewerId, children]);
+  useEffect(() => () => resetSensitiveViews(), [viewerId]);
   // LOT 20 — fichiers de photos de SOS effacées (30 jours, RGPD) retirés du stockage.
   useEffect(() => { void purgeSosPhotos().catch(() => 0); }, []);
   useEffect(() => { void loadChildren(); }, [loadChildren]);
@@ -224,6 +267,17 @@ export function Dashboard({ session }: { session: Session }) {
     })();
     return () => { active = false; };
   }, [familyId, view, now, requestsVersion]);
+  useEffect(() => {
+    let active = true;
+    if (!familyId) { setNotices([]); return; }
+    void (async () => {
+      const { data, error } = await supabase.from("child_notices").select("kind,child_id")
+        .eq("family_id", familyId).is("dismissed_at", null);
+      if (active && !error) setNotices((data ?? []) as { kind: string; child_id: string }[]);
+    })();
+    return () => { active = false; };
+  }, [familyId, view, noticesVersion]);
+  const urgentNotices = notices.filter((n) => ["location_review", "majority_soon", "majority_reached", "settings_reconciled"].includes(n.kind));
 
   // --- Tiroir mobile : Échap / voile ferment, focus piégé puis rendu ---------
   const closeDrawer = useCallback(() => {
@@ -304,13 +358,21 @@ export function Dashboard({ session }: { session: Session }) {
         <div className="card" style={{ width: "min(400px, 100%)" }}>
           <h2>{t("dashboard.loadFailed")}</h2>
           <p className="msg error" style={{ marginBottom: 16 }}>{error}</p>
-          <button onClick={() => { setError(null); void loadFamilies(); }}>{t("dashboard.retry")}</button>
+          <button onClick={() => { setError(null); familiesLoaded.current = false; void loadFamilies(); }}>{t("dashboard.retry")}</button>
         </div>
       </div>
     );
   }
   if (families.length === 0) {
-    return <div className="center"><CreateFamily onCreated={loadFamilies} /></div>;
+    return (
+      <div className="center" style={{ padding: "24px 16px" }}>
+        <div className="stack" style={{ gap: 20, width: "min(420px, 100%)" }}>
+          <CreateFamily onCreated={refreshFamilies} />
+          {/* LOT 15 : un second parent invité rejoint une famille existante. */}
+          <div className="card"><JoinByCode onJoined={onJoined} /></div>
+        </div>
+      </div>
+    );
   }
 
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
@@ -335,7 +397,8 @@ export function Dashboard({ session }: { session: Session }) {
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
   const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
 
-  function go(v: View) {
+  function go(v: View, forChild?: string) {
+    if (forChild) setChildId(forChild);
     setView(v);
     if (drawerOpen) closeDrawer();
   }
@@ -385,7 +448,13 @@ export function Dashboard({ session }: { session: Session }) {
                           <span className="visually-hidden">{t("dashboard.pendingRequests", { count: pendingCount })}</span>
                         </span>
                       )}
-                      {view === key && key !== "requests" && key !== "alerts" && !(key === "wellbeing" && youngChild) && <span className="nav-dot" aria-hidden="true" />}
+                      {key === "family" && notices.length > 0 && (
+                        <span className="nav-count" data-testid="family-notices-count">
+                          <span aria-hidden="true">{fmt.number(notices.length)}</span>
+                          <span className="visually-hidden">{t("dashboard.familyNotices", { count: notices.length })}</span>
+                        </span>
+                      )}
+                      {view === key && key !== "requests" && key !== "alerts" && !(key === "family" && notices.length > 0) && !(key === "wellbeing" && youngChild) && <span className="nav-dot" aria-hidden="true" />}
                     </button>
                   </li>
                 ))}
@@ -491,6 +560,14 @@ export function Dashboard({ session }: { session: Session }) {
           </div>
         </header>
 
+        {flash && (
+          <div className="banner info" role="status" data-testid="dashboard-flash">
+            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
+              <span>{flash}</span>
+              <button type="button" className="ghost" onClick={() => setFlash(null)}>{t("dashboard.flashClose")}</button>
+            </div>
+          </div>
+        )}
         <SosAlarm userId={session.user.id} obscured={drawerOpen}
           onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
         {pushHint.show && view !== "settings" && (
@@ -504,13 +581,36 @@ export function Dashboard({ session }: { session: Session }) {
         {error && <p className="msg error">{error}</p>}
         {obs.error && <p className="msg error">{obs.error}</p>}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices} />
+        {view === "overview" && urgentNotices.length > 0 && (
+          <div className="banner info" role="note" data-testid="notices-banner">
+            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
+              <span>{t("dashboard.noticesBanner", { count: urgentNotices.length })}</span>
+              <button type="button" className="ghost" onClick={() => go("family")}>{t("dashboard.noticesBannerAction")}</button>
+            </div>
+          </div>
+        )}
+        {onEnableMfa && (
+          <div className="banner info" role="note" data-testid="mfa-reminder">
+            <span className="banner-ic"><ShieldCheck {...ic} /></span>
+            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
+              <span>{t("auth.banner.text")}</span>
+              <button type="button" className="ghost" onClick={onEnableMfa}>{t("auth.banner.action")}</button>
+            </div>
+          </div>
+        )}
 
         {/* Clé = vue ET enfant : changer d'enfant remonte la vue (état neuf). Jamais
-            les données (commandes, règles, validations) de l'enfant précédent. */}
-        <ViewErrorBoundary key={`${view}:${childId ?? ""}`} onRetry={resetFailedViews}>
+            les données (commandes, règles, validations) de l'enfant précédent.
+            Page Famille seule exceptée (elle a sa propre clé, la famille) : y créer le
+            premier enfant ou retirer l'enfant sélectionné change childId et ne doit
+            pas la remonter (ticket d'invitation, focus). Demandes et Réglages gardent
+            l'enfant dans la clé : remontées au changement de famille et au premier
+            chargement des enfants (bonus manuel jamais adressé à un enfant périmé). */}
+        <ViewErrorBoundary key={`${view}:${view === "family" ? "" : childId ?? ""}`} onRetry={resetFailedViews}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
-            <FamilyView familyId={familyId!} onChildrenChanged={loadChildren} />
+            <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}
+              onFamiliesChanged={refreshFamilies} onJoined={onJoined} onNavigate={go} onNoticesChanged={onNoticesChanged} />
           ) : view === "settings" ? (
             <SettingsView userId={session.user.id} />
           ) : view === "alerts" ? (
@@ -643,7 +743,7 @@ function CreateFamily({ onCreated }: { onCreated: () => void }) {
   }
 
   return (
-    <form onSubmit={create} className="card" style={{ width: "min(420px, 100%)" }}>
+    <form onSubmit={create} className="card" style={{ width: "100%" }}>
       <div className="brand" style={{ padding: 0, color: "var(--c-ink)" }}>
         <span className="brand-logo"><Logo /></span>
         <h1 style={{ fontSize: 26 }}>{t("dashboard.createFamily.title")}</h1>

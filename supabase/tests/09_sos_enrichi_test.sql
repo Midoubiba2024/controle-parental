@@ -445,7 +445,7 @@ select t.ok(jsonb_array_length(public.sos_photos_purge_due() -> 'paths') = 0, 'G
 reset role;
 select t.ok(jsonb_array_length(app.sos_photos_export_child(:'lea')) >= 1, 'G13 export RGPD : métadonnées des photos de l''enfant');
 select t.act(:'PA', false); set role authenticated;
-select public.export_child_data(:'lea') -> 'sos_extras' as exp \gset
+select public.export_child_data(:'lea') as exp \gset
 reset role;
 select t.ok(jsonb_array_length(:'exp'::jsonb -> 'sos_notes') >= 3 and jsonb_array_length(:'exp'::jsonb -> 'sos_photos') >= 1
             and jsonb_array_length(:'exp'::jsonb -> 'child_phones') = 1 and jsonb_array_length(:'exp'::jsonb -> 'sos_relay') >= 1

@@ -9,6 +9,7 @@ import { LanguageSwitcher } from "../LanguageSwitcher";
 import { NotificationSettings } from "../NotificationSettings";
 import { SosRelaySettings } from "../SosRelaySettings";
 import { ic } from "../icons";
+import { AccountSection } from "../settings/AccountSection";
 
 /* =============================================================================
    LOT 11 — Réglages de la console : préférences d'affichage, et (LOT 14)
@@ -105,6 +106,9 @@ export function SettingsView({ userId }: { userId: string }) {
       )}
 
       <p className="note settings-note">{t("views.settings.note")}</p>
+
+      {/* LOT 15 — compte et sécurité (double authentification, mot de passe, suppression). */}
+      <AccountSection />
     </div>
   );
 }

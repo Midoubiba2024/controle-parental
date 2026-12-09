@@ -6,8 +6,8 @@
 -- LOT 15 en 0051). Ce lot ne recopie PAS son corps (il écraserait une version plus
 -- récente) : la fonction en place est RENOMMÉE public.export_child_data_core, et
 -- public.export_child_data devient une enveloppe qui l'appelle (vérification de
--- l'autorité parentale et journalisation comprises) puis ajoute la rubrique
--- « sos_extras ». Marche avec ou sans le LOT 15.
+-- l'autorité parentale et journalisation comprises) puis ajoute les sections
+-- sos_notes, sos_photos, child_phones et sos_relay. Marche avec ou sans le LOT 15.
 --
 -- Ré-exécutable : si un lot ultérieur redéfinit public.export_child_data (l'enveloppe
 -- disparaît), rejouer ce fichier ré-enveloppe la NOUVELLE version.
@@ -31,7 +31,7 @@ $$;
 revoke execute on function app.sos_relay_export_child(uuid) from public, anon;
 grant execute on function app.sos_relay_export_child(uuid) to authenticated;
 
--- Rubrique « sos_extras » (SECURITY INVOKER : les règles d'accès de l'appelant s'appliquent).
+-- Sections ajoutées à l'export (SECURITY INVOKER : les règles d'accès de l'appelant s'appliquent).
 create or replace function app.sos_extras_export_child(p_child uuid)
 returns jsonb
 language sql stable security invoker set search_path = ''
@@ -76,8 +76,8 @@ begin
     language plpgsql security invoker set search_path = ''
     as $b$
     begin
-      return public.export_child_data_core(p_child_id)
-             || jsonb_build_object('sos_extras', app.sos_extras_export_child(p_child_id));
+      -- Sections de premier niveau (l'export lisible de la console les affiche).
+      return public.export_child_data_core(p_child_id) || app.sos_extras_export_child(p_child_id);
     end;
     $b$;
   $f$;
