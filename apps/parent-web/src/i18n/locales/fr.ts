@@ -1320,7 +1320,7 @@ const fr = {
         filter_vpn: "Filtre Internet",
         wellbeing_analysis: "Analyse de bien-être",
         // LOT 18 — le téléphone n'a pas installé la dernière version depuis plus d'une heure.
-        app_update: "Mises à jour automatiques (en retard depuis plus d’une heure)",
+        app_update: "Mises à jour automatiques (en retard depuis plus de 24 heures)",
       },
       listSeparator: ", ",
       // État d'envoi de la notification liée à l'alerte.
@@ -1851,8 +1851,6 @@ const fr = {
           check_failed: "vérification impossible",
         },
         reason: {
-          // Un seul motif, volontairement vague : rien ne dit si c'est un appel ou un SOS.
-          deferred_busy: "Reportée de quelques minutes : le téléphone était occupé. Nouvel essai automatique.",
           update_notifications_off: "Les notifications de l’appli (ou celles du canal « Mises à jour ») sont coupées sur le téléphone : la mise à jour attend, car l’enfant ne serait pas prévenu. Réactivez-les dans les réglages du téléphone.",
           signature_mismatch: "Le téléphone porte une version d’essai (signée par une autre clé) : réinstallez une fois la version release (notice d’installation, §7). Ensuite, tout se fera tout seul.",
           manifest_unreachable: "Le téléphone n’arrive pas à joindre le serveur des mises à jour (pas d’Internet ?).",

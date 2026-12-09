@@ -26,16 +26,16 @@ export type UpdateState = (typeof UPDATE_STATES)[number];
 
 /** Raisons connues (codes courts du téléphone) ; une raison inconnue n'est jamais affichée brute. */
 export const UPDATE_REASONS = [
-  // Report pendant une activité du téléphone : UN seul code, sans dire laquelle (invariant b).
-  "deferred_busy", "update_notifications_off", "signature_mismatch", "manifest_unreachable",
+  // Aucune raison de report « occupé » : le téléphone n'en envoie jamais (invariant b).
+  "update_notifications_off", "signature_mismatch", "manifest_unreachable",
   "network", "storage", "checksum_mismatch", "package_mismatch", "version_mismatch", "archive_unreadable",
   "user_action_required", "install_timeout", "install_session", "install_aborted", "install_blocked",
   "install_invalid", "install_conflict", "install_incompatible", "install_failed", "download_too_large",
 ] as const;
 export type UpdateReason = (typeof UPDATE_REASONS)[number];
 
-/** Retard qui déclenche l'alerte (même seuil que le serveur, 0063). */
-export const UPDATE_LATE_AFTER_MS = 60 * 60_000;
+/** Retard qui déclenche l'alerte (même seuil que le serveur, 0063 : 24 h — un appel ne peut pas le franchir). */
+export const UPDATE_LATE_AFTER_MS = 24 * 60 * 60_000;
 
 export type UpdateTone = "ok" | "wait" | "warn" | "muted";
 
@@ -52,7 +52,8 @@ export interface DeviceUpdateView {
   behind: boolean;
 }
 
-const RETRYABLE: readonly UpdateState[] = ["failed", "check_failed", "pending_user_action", "needs_permission", "update_available"];
+// « Mettre à jour maintenant » : seulement après un ÉCHEC (forcer un nouvel essai).
+const RETRYABLE: readonly UpdateState[] = ["failed", "check_failed"];
 
 export function deviceUpdateView(s: Pick<AppUpdateStatus, "state" | "detail" | "version_code" | "available_version_code" | "available_since">,
   nowMs: number): DeviceUpdateView {

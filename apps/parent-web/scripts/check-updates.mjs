@@ -3,7 +3,7 @@
 //     rechargement (saisie en cours, SOS affiché, version identique, développement,
 //     garde anti-boucle), adresse de rechargement, message « Console mise à jour » ;
 //   * app enfant (#41) : src/lib/deviceUpdate.ts — état affiché d'un appareil,
-//     retard de plus d'une heure, bouton « Mettre à jour maintenant ».
+//     retard de plus de 24 h, bouton « Mettre à jour maintenant ».
 // Données fictives.
 import { readFileSync } from "node:fs";
 import ts from "typescript";
@@ -76,13 +76,17 @@ assert.deepEqual(deviceUpdateView(row(), now), { state: "up_to_date", reason: nu
 const pend = deviceUpdateView(row({ state: "pending_user_action", detail: "user_action_required", version_code: 100, available_since: new Date(now - 10 * 60_000).toISOString() }), now);
 assert.equal(pend.tone, "warn");
 assert.equal(pend.reason, "user_action_required");
-assert.equal(pend.canRetry, true, "en attente d'un appui : nouvel essai possible");
-assert.equal(pend.late, false, "moins d'une heure : pas encore en retard");
+assert.equal(pend.canRetry, false, "en attente d'un appui : pas de bouton (seulement après un échec)");
+assert.equal(pend.late, false, "moins de 24 h : pas encore en retard");
+assert.equal(deviceUpdateView(row({ state: "failed", detail: "network", version_code: 100 }), now).canRetry, true, "après un échec : nouvel essai possible");
+assert.equal(deviceUpdateView(row({ state: "update_available", version_code: 100 }), now).canRetry, false, "en attente : pas de bouton");
+assert.equal(UPDATE_LATE_AFTER_MS, 24 * 60 * 60_000, "même seuil que le serveur (24 h)");
+assert.equal(deviceUpdateView(row({ state: "failed", version_code: 100, available_since: new Date(now - 23 * 60 * 60_000).toISOString() }), now).late, false, "23 h : pas encore en retard");
 const late = deviceUpdateView(row({ state: "failed", detail: "network", version_code: 100, available_since: new Date(now - UPDATE_LATE_AFTER_MS).toISOString() }), now);
-assert.equal(late.late, true, "plus d'une heure de retard → signalé");
+assert.equal(late.late, true, "24 h de retard → signalé");
 assert.equal(late.behind, true);
-const deferred = deviceUpdateView(row({ state: "update_available", detail: "deferred_busy", version_code: 100, available_since: new Date(now - 60_000).toISOString() }), now);
-assert.deepEqual([deferred.tone, deferred.reason, deferred.late], ["wait", "deferred_busy", false], "report (téléphone occupé) : en attente, pas une panne");
+// Invariant (b) : une raison « occupé » (ancien téléphone, serveur non à jour) n'est jamais affichée.
+assert.equal(deviceUpdateView(row({ state: "update_available", detail: "deferred_busy", version_code: 100 }), now).reason, null);
 // Invariant (b) : aucune raison ne dit qu'un appel ou un SOS est en cours.
 for (const r of UPDATE_REASONS) assert.ok(!/call|sos|appel|recent/.test(r), `raison ${r} : ne révèle pas l'activité de l'enfant`);
 assert.equal(deviceUpdateView(row({ state: "downloading", version_code: 100 }), now).canRetry, false, "en cours : pas de bouton");
@@ -129,5 +133,9 @@ console.log("check-updates : OK (rechargement automatique de la console, état d
   assert.match(sec, /useReloadHold\(zone === null \|\|/, "zone en édition retenue");
   const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
   assert.match(main, /hasDirtyInput\(\) \|\| hasReloadHold\(\)/, "retenues prises en compte par la mise à jour automatique");
+  const acct = readFileSync(new URL("../src/components/settings/AccountSection.tsx", import.meta.url), "utf8");
+  assert.match(acct, /const release = holdReload\(\);\s*const r = await generateRecoveryCodes\(\)/, "nouveaux codes de secours : retenue pendant leur création");
+  const rules = readFileSync(new URL("../src/components/views/RulesView.tsx", import.meta.url), "utf8");
+  assert.match(rules, /useReloadHold\(mask !== 127\)/, "jours d'une plage horaire choisis : retenue");
 }
 console.log("check-updates : retenues explicites OK");
