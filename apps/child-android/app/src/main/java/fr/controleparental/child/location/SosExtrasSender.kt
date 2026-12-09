@@ -30,7 +30,8 @@ class SosExtrasSender(context: Context) {
 
     private val appContext = context.applicationContext
     private val store = SosExtrasStore(appContext)
-    private val supervision = SupervisionStore(appContext)
+    // Ouvert seulement au premier envoi (magasin chiffré) : afficher la carte ne touche à rien.
+    private val supervision by lazy { SupervisionStore(appContext) }
 
     /** Envoie les messages dus. Rend vrai s'il en reste à reprendre plus tard. */
     suspend fun flush(): Boolean = lock.withLock {
