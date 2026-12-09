@@ -15,10 +15,15 @@ create schema if not exists t;
 grant usage on schema t to public;
 
 -- Simule le JWT d'un utilisateur (claims lus par auth.uid()/auth.jwt()).
+-- LOT 15 : « amr » horodaté à maintenant = authentification récente (exigée pour
+-- effacer un enfant ou la famille). Les tests d'authentification ancienne
+-- utilisent t.act3 (15_compte_conformite_test.sql).
 create or replace function t.act(p_uid uuid, p_anon boolean)
 returns void language sql as $$
   select set_config('request.jwt.claims',
-    jsonb_build_object('sub', p_uid, 'role', 'authenticated', 'is_anonymous', p_anon)::text, false);
+    jsonb_build_object('sub', p_uid, 'role', 'authenticated', 'is_anonymous', p_anon,
+                       'amr', jsonb_build_array(jsonb_build_object(
+                         'method', 'password', 'timestamp', floor(extract(epoch from now())))))::text, false);
 $$;
 
 create or replace function t.ok(p_cond boolean, p_msg text)
@@ -74,6 +79,66 @@ begin
   raise exception 'ECHEC % : aucune erreur levée', p_msg;
 end $$;
 
+-- LOT 15 (0048) : aucun code d'appairage sans attestation du parent. Les tests
+-- ci-dessous (LOT 12) créent leurs enfants par INSERT direct : ce déclencheur DE
+-- TEST enregistre l'attestation à leur place. Il est retiré au début des tests du
+-- LOT 15 (15_compte_conformite_test.sql), qui vérifient le vrai parcours (child_create / child_attest).
+-- Interrupteur PAR SESSION (t.auto_helpers = 'off') : les tests du LOT 15 coupent
+-- ces aides dans LEUR session ; chaque autre fichier de test (nouvelle session)
+-- les retrouve actives. (Un « disable trigger » serait annulé par les
+-- « enable trigger user » des tests.)
+create or replace function t.auto_attest()
+returns trigger language plpgsql security definer as $$
+begin
+  if coalesce(current_setting('t.auto_helpers', true), '') = 'off' then return new; end if;
+  insert into public.consents (family_id, child_id, purpose, basis, granted, version, source)
+  values (new.family_id, new.id, 'parental_authority', 'parental_authority', true, 'test', 'legacy'),
+         (new.family_id, new.id, 'child_informed',     'parental_authority', true, 'test', 'legacy');
+  return new;
+end $$;
+create trigger trg_t_auto_attest after insert on public.children
+  for each row execute function t.auto_attest();
+-- LOT 15 : un nouvel appareil exige une date de naissance. Les enfants de ces tests
+-- n'en ont pas : ce déclencheur DE TEST en pose une, cohérente avec la tranche
+-- d'âge demandée (passe avant le calcul de la tranche, d'où le nom « a_… »).
+create or replace function t.auto_birth()
+returns trigger language plpgsql as $$
+begin
+  if coalesce(current_setting('t.auto_helpers', true), '') = 'off' then return new; end if;
+  if new.birth_date is null then
+    new.birth_date := current_date - case new.age_profile::text
+                        when 'teen' then interval '16 years'
+                        when 'preteen' then interval '12 years'
+                        else interval '9 years' end;
+  end if;
+  return new;
+end $$;
+create trigger a_t_auto_birth before insert on public.children
+  for each row execute function t.auto_birth();
+
+-- Aide RÉUTILISABLE par les tests de tous les lots : rend un enfant existant
+-- « prêt à appairer » au sens du LOT 15 (date de naissance cohérente avec sa
+-- tranche d'âge, attestation parentale inscrite). Sans effet si c'est déjà fait.
+-- À appeler en superutilisateur : select t.child_ready(:'enfant'[, âge en années]).
+-- La tranche d'âge est CALCULÉE par le serveur d'après la date de naissance : pour
+-- un préado ou un ado, passer l'âge voulu (ex. 12 ou 16) ; sans âge, 9 ans.
+create or replace function t.child_ready(p_child uuid, p_years integer default null)
+returns void language plpgsql security definer as $$
+declare c public.children;
+begin
+  select * into c from public.children where id = p_child;
+  if c.id is null then raise exception 't.child_ready : enfant % introuvable', p_child; end if;
+  if c.birth_date is null or p_years is not null then
+    update public.children
+       set birth_date = (current_date - make_interval(years => coalesce(p_years, 9)))::date
+     where id = p_child;
+  end if;
+  insert into public.consents (family_id, child_id, purpose, basis, granted, version, source)
+  select c.family_id, c.id, p.purpose, 'parental_authority', true, 'test', 'legacy'
+  from (values ('parental_authority'), ('child_informed')) p(purpose)
+  where not exists (select 1 from public.consents k where k.child_id = c.id and k.purpose = p.purpose and k.granted);
+end $$;
+
 grant execute on all functions in schema t to public;
 
 -- Code en clair conservé pour le test de course (table de TEST uniquement).
@@ -117,7 +182,8 @@ insert into public.children (family_id, display_name) values (:'f1', 'Alice') re
 insert into public.children (family_id, display_name) values (:'f1', 'Bob')   returning id as c2 \gset
 insert into public.access_policies (family_id, child_id, daily_limit_minutes) values (:'f1', :'c1', 60), (:'f1', :'c2', 90);
 insert into public.messages (family_id, child_id, sender, body) values (:'f1', :'c1', 'parent', 'Pour Alice'), (:'f1', :'c2', 'parent', 'Pour Bob');
-insert into public.consents (family_id, child_id, purpose, basis) values (:'f1', :'c1', 'screen_time', 'parental_authority');
+-- (LOT 15 : `consents` n'est plus inscriptible côté client ; les attestations de test
+--  viennent du déclencheur t.auto_attest ci-dessus.)
 reset role;
 
 select t.act(:'P2', false);
@@ -361,7 +427,7 @@ select t.err($$select public.create_family('Pirate')$$, 'anonymous_forbidden', '
 select t.err(format('select public.pairing_start(%L, %L)', :'f1', :'c1'), 'forbidden', 'T10 pairing_start refusé');
 select t.err($$insert into public.families (name) values ('x')$$, 'row-level security', 'T10 insert families refusé');
 select t.err(format('insert into public.memberships (family_id, user_id, role) values (%L, %L, %L)', :'f1', :'A10', 'owner'),
-             'row-level security|anonyme', 'T10 s''auto-ajouter owner refusé');
+             'row-level security|anonyme|permission denied', 'T10 s''auto-ajouter owner refusé');
 select t.err(format('insert into public.children (family_id, display_name) values (%L, %L)', :'f1', 'x'), 'row-level security', 'T10 insert children refusé');
 select t.err(format('insert into public.requests (family_id, child_id, kind) values (%L, %L, %L)', :'f1', :'c1', 'extra_time'),
              'row-level security', 'T10 insert requests refusé');
@@ -386,11 +452,11 @@ select t.ok((select revoked_at is null from public.devices where id = :'d1'), 'T
 -- Garde-fous côté PARENT.
 select t.act(:'P1', false); set role authenticated;
 select t.err(format('insert into public.memberships (family_id, user_id, role) values (%L, %L, %L)', :'f1', :'A10', 'parent'),
-             'anonyme', 'T10 un parent ne peut pas donner le rôle parent à un compte anonyme');
+             'anonyme|permission denied', 'T10 un parent ne peut pas donner le rôle parent à un compte anonyme');
 select t.err(format('insert into public.memberships (family_id, user_id, role) values (%L, %L, %L)', :'f1', :'A10', 'child'),
-             'appairage', 'T10 un parent ne crée pas d''appartenance child à la main');
+             'appairage|permission denied', 'T10 un parent ne crée pas d''appartenance child à la main');
 select t.err(format('update public.memberships set role = %L where user_id = %L', 'parent', :'A9'),
-             'anonyme|enfant', 'T10 un appareil ne peut pas être promu parent');
+             'anonyme|enfant|permission denied', 'T10 un appareil ne peut pas être promu parent');
 select t.err(format('insert into public.devices (family_id, child_id, auth_user_id) values (%L, %L, %L)', :'f1', :'c1', :'A10'),
              'réservé', 'T10 un parent ne pose pas auth_user_id à la main');
 select t.err(format('update public.devices set auth_user_id = %L where id = %L', :'A10', :'d9'),
@@ -485,15 +551,16 @@ select t.act(:'A8', true); set role authenticated;
 select t.ok(app.current_child_id() = :'c2'::uuid, 'T12 même famille : current_child_id = Bob');
 select t.ok(not app.device_belongs_to_current_child(:'d9'::uuid), 'T12 device_belongs : appareil d''Alice refusé à l''appareil de Bob');
 select t.err(format('insert into public.usage_daily (family_id, child_id, device_id, day, package_name) values (%L, %L, %L, current_date, %L)',
-                    :'f1', :'c1', :'d8', 'x'), 'row-level security', 'T12 même famille : télémétrie sous l''identité d''Alice refusée');
+                    :'f1', :'c1', :'d8', 'x'), 'row-level security|family_mismatch', 'T12 même famille : télémétrie sous l''identité d''Alice refusée');
 reset role;
 update public.children set user_id = null where id = :'c1';
 -- Variante : user_id = parent victime (donnée forgée) → le parent n'est pas bloqué.
 update public.children set user_id = :'P1' where id = :'c3';
 select t.act(:'P1', false); set role authenticated;
 select t.ok(app.current_child_id() is null, 'T12 variante : un parent n''est pas « enfant » par children.user_id seul');
-update public.memberships set role = 'owner' where user_id = :'P1' and family_id = :'f1';
-select t.ok(true, 'T12 variante : la ligne memberships du parent reste modifiable');
+-- LOT 15 (0046) : memberships n'est plus modifiable côté client (RPC uniquement).
+select t.err(format('update public.memberships set role = %L where user_id = %L and family_id = %L', 'owner', :'P1', :'f1'),
+             'permission denied', 'T12 variante : memberships n''est plus modifiable côté client (LOT 15)');
 reset role;
 update public.children set user_id = null where id = :'c3';
 -- Compte enfant HISTORIQUE (Edge Function) : reconnu SEULEMENT avec l'appartenance 'child'.

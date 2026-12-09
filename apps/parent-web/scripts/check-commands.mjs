@@ -182,7 +182,7 @@ assert.equal(deviceModeState("reinforced", undefined), "reinforced");
 assert.equal(deviceModeState("standard", false), "standard");
 
 // --- Demander la position (S6) : bouton coupé quand le partage l'est ----------------
-assert.equal(locateAvailability(null), "ok", "aucun réglage : partage à la demande par défaut (comme le téléphone)");
+assert.equal(locateAvailability(null), "sharing_off", "aucun réglage : partage désactivé (défaut serveur du LOT 15, W2)");
 assert.equal(locateAvailability({ enabled: true, mode: "on_demand" }), "ok");
 assert.equal(locateAvailability({ enabled: true, mode: "periodic" }), "ok");
 assert.equal(locateAvailability({ enabled: false, mode: "on_demand" }), "sharing_off");

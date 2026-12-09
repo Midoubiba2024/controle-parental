@@ -16,6 +16,9 @@
     "check:exemptions": "node scripts/check-exemptions.mjs",
     "check:filter": "node scripts/check-filter.mjs",
     "e2e:visual": "node e2e/visual.mjs",
+    "test:logic": "node --test scripts/test-logic.mjs",
+    "e2e:lot15": "node e2e/lot15.mjs",
+    "legal:export": "node scripts/export-legal.mjs",
     "e2e:alerts": "node e2e/alerts.mjs"
   },
   "dependencies": {
