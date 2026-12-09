@@ -161,6 +161,9 @@ export interface DeviceStatus {
   // Tour 1 (migration 0034) — l'app est RÉELLEMENT propriétaire de l'appareil
   // (mode Renforcé actif). null/absent = ancien client : inconnu.
   is_device_owner?: boolean | null;
+  // LOT 21 (migration 0080) — décalage NET de l'heure du téléphone depuis l'appairage
+  // (minutes, signé), présent seulement s'il atteint 5 minutes.
+  clock_shift_minutes?: number | null;
   captured_at: string;
   // Calculés par latestStatusPerDevice (lib/commands.ts) : date de la ligne la plus
   // récente (même réduite), « aucun relevé complet connu » et administrateur de

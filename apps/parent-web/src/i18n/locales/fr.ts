@@ -129,6 +129,16 @@ const fr = {
       body: "Sur l’appareil : <b>{labels}</b>. Une autorisation nécessaire a été retirée. Demandez à l’enfant de la réactiver depuis l’onglet « Réglages » de son appli (rien n’est caché — l’app reste visible et transparente).",
       separator: " · ",
     },
+    // LOT 21 — heure du téléphone de l'enfant fortement changée depuis l'appairage.
+    clockShift: {
+      title: "L’heure du téléphone a été changée",
+      // {duration} = durée déjà formatée (« 3 heures »).
+      ahead: "Elle est en avance de {duration} sur l’heure réelle depuis l’appairage. Par prudence, le temps d’écran qui pourrait dater d’avant l’appairage ou d’une coupure n’est pas compté : il peut paraître plus faible. Remettre l’heure automatique sur le téléphone fait disparaître ce message.",
+      behind: "Elle est en retard de {duration} sur l’heure réelle depuis l’appairage. Par prudence, le temps d’écran qui pourrait dater d’avant l’appairage ou d’une coupure n’est pas compté : il peut paraître plus faible. Remettre l’heure automatique sur le téléphone fait disparaître ce message.",
+      minutes: { one: "{count} minute", other: "{count} minutes" },
+      hours: { one: "{count} heure", other: "{count} heures" },
+      days: { one: "{count} jour", other: "{count} jours" },
+    },
     createFamily: {
       title: "Créer une famille",
       namePlaceholder: "Nom du foyer",
