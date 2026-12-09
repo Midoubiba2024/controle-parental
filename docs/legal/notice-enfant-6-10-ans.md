@@ -16,7 +16,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Si la batterie de ton appareil est presque vide.
 - Les sites qui ont été bloqués.
 - Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.
-- Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide.
+- Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.
 - Si tu appuies sur SOS, ils voient où tu es.
 - Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.
 - Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.

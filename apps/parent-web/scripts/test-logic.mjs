@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
-import { LEGAL_DIR, LEGAL_FILES, legalVersion, renderMarkdown } from "./export-legal.mjs";
+import { ANDROID_NOTICES, LEGAL_DIR, LEGAL_FILES, legalVersion, renderAndroidNotices, renderMarkdown } from "./export-legal.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migrationsDir = join(root, "../../supabase/migrations");
@@ -275,4 +275,11 @@ test("docs/legal/ = textes affichés par la console (une seule source)", () => {
     try { actual = readFileSync(join(LEGAL_DIR, file), "utf8"); } catch { /* absent */ }
     assert.equal(actual, expected, `docs/legal/${file} n'est plus à jour : npm run legal:export`);
   }
+});
+
+test("LOT 21 — notices embarquées dans l'app enfant = docs/legal (même texte, même version)", () => {
+  let actual = "";
+  try { actual = readFileSync(ANDROID_NOTICES, "utf8"); } catch { /* absent */ }
+  assert.equal(actual, renderAndroidNotices(fr, legalVersion()),
+    "apps/child-android/app/src/main/res/values/notices_enfant.xml n'est plus à jour : npm run legal:export");
 });

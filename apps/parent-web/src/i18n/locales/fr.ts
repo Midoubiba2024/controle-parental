@@ -1868,7 +1868,7 @@ const fr = {
         filteringLabel: "Filtrer les sites inadaptés",
         filteringHint: "Bloque les sites pour adultes. Vous voyez le nom des sites bloqués, jamais les pages consultées.",
         locationLabel: "Pouvoir demander sa position",
-        locationHint: "Vous pourrez demander « où es-tu ? ». Votre enfant sait que c’est possible : son écran « Mes données » l’indique (la demande elle-même ne s’affiche pas sur le moment). Désactivé si vous ne cochez pas.",
+        locationHint: "Vous pourrez demander « où es-tu ? ». Votre enfant sait que c’est possible (son écran « Mes données » l’indique) et une notification sur son téléphone lui dit à chaque fois que vous avez demandé où il ou elle est. Désactivé si vous ne cochez pas.",
         zonesLabel: "Être prévenu des arrivées dans une zone",
         zonesHint: "Par exemple « bien arrivé à l’école ». Les zones se créent ensuite dans la page Sécurité / SOS.",
         // Jeune enfant : le journal complet des sites et le bien-être ne sont pas proposés.
@@ -2020,7 +2020,7 @@ const fr = {
           messages: "La lecture de vos messages et la bonne réception de vos actions (pause, sonnerie, demande de position…)",
           alerts: "Une alerte sur vos appareils abonnés et dans la page « Alertes » : SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré — la notification ne montre que le prénom et le type d’alerte",
           export: "Un export de toutes ces informations dans un fichier",
-          retention: "Ces informations pendant une durée limitée, puis effacement automatique : en général de 1 mois à 1 an selon le type ; positions et sites visités : la durée que vous choisissez, jusqu’à 1 an. La liste des applis installées reste tant que son profil existe ; une appli désinstallée est effacée 90 jours après, une demande traitée 180 jours après (vous pouvez tout effacer en supprimant son profil)",
+          retention: "Ces informations pendant une durée limitée, puis effacement automatique : en général de 1 mois à 1 an selon le type ; positions et sites visités : la durée que vous choisissez, jusqu’à 1 an. La liste des applis installées reste tant que son profil existe ; une appli désinstallée est effacée 90 jours après, une demande de temps traitée 180 jours après, une demande sur ses données 1 an après la réponse ; le journal des actions est gardé 2 ans (vous pouvez tout effacer en supprimant son profil). À ses 18 ans, plus rien n’est recueilli et son profil est effacé 90 jours plus tard",
         },
         never: {
           content: "Le contenu de ses messages et de ses appels (hors messagerie de l’appli)",
@@ -2348,7 +2348,7 @@ const fr = {
       },
       s2: {
         title: "Ce que tes parents voient",
-        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Les sites qui ont été bloqués.\n• Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.\n• Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide.\n• Si tu appuies sur SOS, ils voient où tu es.\n• Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.\n• Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.\n• Tes parents reçoivent une alerte sur leur téléphone quand tu appuies sur SOS, quand tu arrives dans un endroit qu’ils ont choisi (ou que tu en pars, s’ils l’ont demandé), quand tu fais une demande, quand ta batterie est presque vide, quand une nouvelle application est installée, quand une protection de l’application est coupée, ou si ton appareil ne donne plus de nouvelles pendant une journée.",
+        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Les sites qui ont été bloqués.\n• Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.\n• Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.\n• Si tu appuies sur SOS, ils voient où tu es.\n• Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.\n• Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.\n• Tes parents reçoivent une alerte sur leur téléphone quand tu appuies sur SOS, quand tu arrives dans un endroit qu’ils ont choisi (ou que tu en pars, s’ils l’ont demandé), quand tu fais une demande, quand ta batterie est presque vide, quand une nouvelle application est installée, quand une protection de l’application est coupée, ou si ton appareil ne donne plus de nouvelles pendant une journée.",
       },
       s3: {
         title: "Ce que tes parents ne voient jamais",
@@ -2383,11 +2383,11 @@ const fr = {
       },
       s5: {
         title: "Ce que tes parents peuvent faire",
-        body: "Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Une demande de position ne s’affiche pas sur le moment : « Mes données » te dit si tes parents peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal. L’appel d’urgence (112) n’est jamais bloqué.",
+        body: "Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Quand tes parents demandent ta position, une notification te le dit ; « Mes données » te dit s’ils peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal, que tu peux lire dans « Mes données ». L’appel d’urgence (112) n’est jamais bloqué.",
       },
       s6: {
         title: "Tes droits",
-        body: "• Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.\n• Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Bientôt, tu pourras aussi le demander directement depuis ton appareil.\n• Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Bientôt, ton appareil te demandera aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.\n• À 18 ans, la supervision s’arrête automatiquement : plus rien n’est recueilli, et les règles sont levées dès que ton appareil se connecte.",
+        body: "• Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.\n• Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Tu peux aussi le demander directement depuis ton appareil, dans « Mes données ».\n• Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Après l’appairage, ton appareil te demande aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.\n• À 18 ans, la supervision s’arrête automatiquement : plus rien n’est recueilli, et les règles sont levées dès que ton appareil se connecte.",
       },
     },
   },
