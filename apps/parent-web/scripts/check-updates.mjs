@@ -81,8 +81,10 @@ assert.equal(pend.late, false, "moins d'une heure : pas encore en retard");
 const late = deviceUpdateView(row({ state: "failed", detail: "network", version_code: 100, available_since: new Date(now - UPDATE_LATE_AFTER_MS).toISOString() }), now);
 assert.equal(late.late, true, "plus d'une heure de retard → signalé");
 assert.equal(late.behind, true);
-const deferred = deviceUpdateView(row({ state: "update_available", detail: "deferred_call", version_code: 100, available_since: new Date(now - 60_000).toISOString() }), now);
-assert.deepEqual([deferred.tone, deferred.reason, deferred.late], ["wait", "deferred_call", false], "report pendant un appel : en attente, pas une panne");
+const deferred = deviceUpdateView(row({ state: "update_available", detail: "deferred_busy", version_code: 100, available_since: new Date(now - 60_000).toISOString() }), now);
+assert.deepEqual([deferred.tone, deferred.reason, deferred.late], ["wait", "deferred_busy", false], "report (téléphone occupé) : en attente, pas une panne");
+// Invariant (b) : aucune raison ne dit qu'un appel ou un SOS est en cours.
+for (const r of UPDATE_REASONS) assert.ok(!/call|sos|appel|recent/.test(r), `raison ${r} : ne révèle pas l'activité de l'enfant`);
 assert.equal(deviceUpdateView(row({ state: "downloading", version_code: 100 }), now).canRetry, false, "en cours : pas de bouton");
 assert.equal(deviceUpdateView(row({ state: "installing", version_code: 100 }), now).tone, "wait");
 const unknownReason = deviceUpdateView(row({ state: "failed", detail: "code_futur_inconnu" }), now);
@@ -101,3 +103,31 @@ for (const r of UPDATE_REASONS) {
 }
 
 console.log("check-updates : OK (rechargement automatique de la console, état des mises à jour de l'appareil)");
+
+// --- Retenues explicites (codes de secours, inscription MFA, zone en édition) ------
+{
+  const src = readFileSync(new URL("../src/lib/reloadHold.ts", import.meta.url), "utf8")
+    .replace('import { useEffect } from "react";', "const useEffect = () => {};");
+  const { outputText } = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } });
+  const h = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
+  let released = 0;
+  h.onReloadHoldReleased(() => { released += 1; });
+  assert.equal(h.hasReloadHold(), false, "aucune retenue au départ");
+  const codes = h.holdReload();
+  const zone = h.holdReload();
+  assert.equal(h.hasReloadHold(), true, "codes de secours affichés : pas de rechargement automatique");
+  codes(); codes();
+  assert.equal(h.hasReloadHold(), true, "une retenue levée deux fois ne lève pas les autres");
+  zone();
+  assert.equal(h.hasReloadHold(), false, "toutes levées : rechargement de nouveau permis");
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(released, 1, "la dernière retenue levée relance le rechargement en attente");
+  // Les écrans concernés posent bien leur retenue.
+  const mfa = readFileSync(new URL("../src/components/auth/MfaSetup.tsx", import.meta.url), "utf8");
+  assert.equal((mfa.match(/useReloadHold\(true\)/g) ?? []).length, 2, "inscription MFA et codes de secours retenus");
+  const sec = readFileSync(new URL("../src/components/views/SecurityView.tsx", import.meta.url), "utf8");
+  assert.match(sec, /useReloadHold\(zone === null \|\|/, "zone en édition retenue");
+  const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
+  assert.match(main, /hasDirtyInput\(\) \|\| hasReloadHold\(\)/, "retenues prises en compte par la mise à jour automatique");
+}
+console.log("check-updates : retenues explicites OK");

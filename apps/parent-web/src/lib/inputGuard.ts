@@ -15,9 +15,14 @@
 // champ vide correspondant si la page est rechargée malgré tout (fermeture de
 // l'appli par iOS, rechargement manuel).
 //
-// Les cases à cocher et interrupteurs ne comptent pas : ils s'enregistrent d'eux-mêmes.
+// Cases à cocher, boutons radio et curseurs : comptés seulement DANS un formulaire
+// (<form>, enregistré par un bouton) ; ailleurs ce sont des interrupteurs qui
+// s'enregistrent d'eux-mêmes. Les écrans dont l'état échappe aux champs (codes de
+// secours, centre d'une zone choisi sur la carte) posent une retenue (reloadHold).
 
 const TEXT_TYPES = new Set(["text", "search", "email", "tel", "url", "number", "date", "time", "datetime-local", "month", "week", "password", ""]);
+/** Comptés seulement dans un <form> (ailleurs : interrupteurs enregistrés d'eux-mêmes). */
+const FORM_TYPES = new Set(["checkbox", "radio", "range", "color"]);
 const DRAFTS_KEY = "cp.drafts";
 const DRAFT_TTL_MS = 2 * 60 * 60_000;
 
@@ -26,7 +31,19 @@ type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 function asField(t: EventTarget | null): Field | null {
   if (t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return t;
   if (t instanceof HTMLInputElement && TEXT_TYPES.has(t.type)) return t;
+  if (t instanceof HTMLInputElement && FORM_TYPES.has(t.type) && t.form !== null) return t;
   return null;
+}
+
+/** Valeur comparée à celle de départ (état coché pour une case ou un bouton radio). */
+function current(el: Field): string {
+  if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) return el.checked ? "1" : "0";
+  return el.value;
+}
+
+/** Brouillon possible : texte seulement (jamais un mot de passe, une case, un curseur). */
+function draftable(el: Field): boolean {
+  return !(el instanceof HTMLInputElement) || TEXT_TYPES.has(el.type);
 }
 
 const baseline = new WeakMap<Field, string>();
@@ -35,6 +52,7 @@ const settledListeners = new Set<() => void>();
 
 /** Clé stable d'un champ pour son brouillon : page + nom / libellé ; null = pas de brouillon. */
 function draftKey(el: Field): string | null {
+  if (!draftable(el)) return null;
   if (el instanceof HTMLInputElement && el.type === "password") return null;
   const label = el.getAttribute("name") || el.id || el.getAttribute("aria-label") || el.getAttribute("placeholder")
     || (el.labels && el.labels[0]?.textContent?.trim()) || "";
@@ -67,7 +85,7 @@ function saveDraft(el: Field, dirty: boolean): void {
 }
 
 function fieldDirty(el: Field): boolean {
-  return el.isConnected && baseline.has(el) && el.value !== baseline.get(el);
+  return el.isConnected && baseline.has(el) && current(el) !== baseline.get(el);
 }
 
 /** Une saisie est-elle en cours (champ modifié, encore affiché, non envoyé) ? */
@@ -93,7 +111,7 @@ function restoreInto(el: Field, value: string): void {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
     : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-  baseline.set(el, el.value);
+  baseline.set(el, current(el));
   setter?.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
   touched.add(el);
@@ -108,13 +126,18 @@ export function installInputGuard(): void {
 
   document.addEventListener("focusin", (e) => {
     const el = asField(e.target);
-    if (el && !baseline.has(el)) baseline.set(el, el.value);
+    if (el && !baseline.has(el)) baseline.set(el, current(el));
   }, true);
 
   const onEdit = (e: Event) => {
     const el = asField(e.target);
     if (!el) return;
-    if (!baseline.has(el)) baseline.set(el, "");
+    // Pas de « focusin » avant (clic direct sur une case, un curseur) : l'état de
+    // départ est l'inverse de l'état coché, ou inconnu (curseur) → modifié.
+    if (!baseline.has(el)) {
+      const box = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
+      baseline.set(el, box ? (current(el) === "1" ? "0" : "1") : draftable(el) ? "" : "\u0000");
+    }
     touched.add(el);
     const dirty = fieldDirty(el);
     saveDraft(el, dirty);

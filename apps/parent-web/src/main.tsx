@@ -6,6 +6,7 @@ import { clearChunkReloadFlag, RELOAD_FLAG } from "./lib/chunkReload";
 import { initAppearance } from "./lib/theme";
 import { startAppUpdateWatch } from "./lib/appUpdate";
 import { hasDirtyInput, installInputGuard, onInputSettled } from "./lib/inputGuard";
+import { hasReloadHold, onReloadHoldReleased } from "./lib/reloadHold";
 import "./styles.css";
 
 // Chunk introuvable (nouvelle version publiée) : on recharge UNE seule fois la
@@ -22,9 +23,13 @@ window.addEventListener("vite:preloadError", (event) => {
 });
 
 // LOT 18 (#42) — Mise à jour automatique de la console, même déjà ouverte : jamais
-// pendant une saisie en cours (brouillon gardé) ni pendant un SOS affiché.
+// pendant une saisie en cours (brouillon gardé), un formulaire modifié, un écran
+// retenu (codes de secours, inscription MFA, zone en édition) ni un SOS affiché.
 installInputGuard();
-startAppUpdateWatch({ isDirty: hasDirtyInput, onInputSettled });
+startAppUpdateWatch({
+  isDirty: () => hasDirtyInput() || hasReloadHold(),
+  onInputSettled: (fn) => { onInputSettled(fn); onReloadHoldReleased(fn); },
+});
 
 // Palette et mode (déjà posés par le script d'index.html) : theme-color et
 // polices de l'identité choisie (chargées à la demande, hors Cocon).

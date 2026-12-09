@@ -345,7 +345,7 @@ function DeviceUpdateInfo({ device: d, name, update, onSent }: {
         {t("views.family.update.stateLabel", { state: t(`views.family.update.state.${v.state}`) })}
       </p>
       {v.reason && <p>{t(`views.family.update.reason.${v.reason}`)}</p>}
-      {v.state === "needs_permission" && <p>{t("views.family.update.needsPermissionHelp")}</p>}
+      {v.state === "needs_permission" && v.reason !== "update_notifications_off" && <p>{t("views.family.update.needsPermissionHelp")}</p>}
       {v.late && update.available_since && (
         <p className="tone-warn">{t("views.family.update.late", { since: fmtAgo(update.available_since) })}</p>
       )}

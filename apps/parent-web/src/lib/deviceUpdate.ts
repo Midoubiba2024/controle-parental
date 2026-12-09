@@ -26,7 +26,8 @@ export type UpdateState = (typeof UPDATE_STATES)[number];
 
 /** Raisons connues (codes courts du téléphone) ; une raison inconnue n'est jamais affichée brute. */
 export const UPDATE_REASONS = [
-  "deferred_sos", "deferred_call", "deferred_recent", "signature_mismatch", "manifest_unreachable",
+  // Report pendant une activité du téléphone : UN seul code, sans dire laquelle (invariant b).
+  "deferred_busy", "update_notifications_off", "signature_mismatch", "manifest_unreachable",
   "network", "storage", "checksum_mismatch", "package_mismatch", "version_mismatch", "archive_unreadable",
   "user_action_required", "install_timeout", "install_session", "install_aborted", "install_blocked",
   "install_invalid", "install_conflict", "install_incompatible", "install_failed", "download_too_large",

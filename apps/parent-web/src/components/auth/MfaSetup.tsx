@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n";
 import { cancelEnrollment, generateRecoveryCodes, recordMfaChange, startEnrollment, verifyTotp, type Enrollment } from "../../lib/account";
 import { isTotp } from "../../lib/accountLogic";
 import { useFocusOnMount } from "../../lib/focus";
+import { useReloadHold } from "../../lib/reloadHold";
 import { ic } from "../icons";
 import { Feedback, TotpField } from "./AuthParts";
 
@@ -22,6 +23,9 @@ export function MfaSetup({ onDone, onCancel }: { onDone: () => void; onCancel: (
   const [codes, setCodes] = useState<string[] | null>(null);
   const verified = useRef(false);
   const factor = useRef<string | null>(null);
+  // LOT 18 : pas de mise à jour automatique (rechargement) pendant l'inscription —
+  // elle annulerait le facteur en cours — ni avant « J'ai noté mes codes ».
+  useReloadHold(true);
 
   useEffect(() => {
     let active = true;
@@ -116,6 +120,8 @@ function localDay(d = new Date()): string {
 export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const { t } = useI18n();
   const [saved, setSaved] = useState(false);
+  // Codes affichés UNE seule fois : aucun rechargement automatique avant « Terminer ».
+  useReloadHold(true);
   // Le titre reçoit le focus à l'affichage : un lecteur d'écran annonce le nouvel
   // écran au lieu de rester sur le bouton « Activer », qui a disparu.
   const titleRef = useFocusOnMount<HTMLHeadingElement>();

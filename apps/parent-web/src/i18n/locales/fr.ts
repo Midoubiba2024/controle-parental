@@ -1851,9 +1851,9 @@ const fr = {
           check_failed: "vérification impossible",
         },
         reason: {
-          deferred_sos: "Reportée : un SOS est en cours.",
-          deferred_call: "Reportée : un appel est en cours.",
-          deferred_recent: "Reportée de quelques minutes après un appel ou un SOS.",
+          // Un seul motif, volontairement vague : rien ne dit si c'est un appel ou un SOS.
+          deferred_busy: "Reportée de quelques minutes : le téléphone était occupé. Nouvel essai automatique.",
+          update_notifications_off: "Les notifications de l’appli (ou celles du canal « Mises à jour ») sont coupées sur le téléphone : la mise à jour attend, car l’enfant ne serait pas prévenu. Réactivez-les dans les réglages du téléphone.",
           signature_mismatch: "Le téléphone porte une version d’essai (signée par une autre clé) : réinstallez une fois la version release (notice d’installation, §7). Ensuite, tout se fera tout seul.",
           manifest_unreachable: "Le téléphone n’arrive pas à joindre le serveur des mises à jour (pas d’Internet ?).",
           network: "Téléchargement interrompu (réseau).",
@@ -2137,7 +2137,7 @@ const fr = {
         see: {
           usage: "Le temps passé et le nombre d’ouvertures par application et par jour, avec l’heure de dernière utilisation et le type d’application",
           inventory: "La liste des applications installées : leur nom, leur type, leur date d’installation, et quand une application apparaît ou disparaît",
-          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli",
+          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli, ainsi que la version de l’appli et l’état de ses mises à jour (faite, en attente ou bloquée)",
           location: "La position selon le mode choisi (périodique, quand vous demandez où il ou elle est, et quand la batterie est presque vide) : sur une carte, avec la date, l’heure, la précision et la batterie à ce moment-là, le trajet d’une journée, et une alerte de batterie faible",
           sos: "La position en direct pendant un SOS déclenché par l’enfant, même si le partage de position est désactivé",
           zones: "Les arrivées dans les zones (et les départs si vous les avez choisis), si les alertes de zones sont activées — même quand le partage de position est désactivé",
