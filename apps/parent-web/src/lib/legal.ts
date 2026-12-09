@@ -4,11 +4,11 @@
 import { t } from "../i18n";
 
 /**
- * Version en vigueur des textes. DOIT rester égale à app.legal_version()
- * (supabase/migrations/0048_l15_consentements.sql) — vérifié par test:logic.
+ * Version en vigueur des textes. DOIT rester égale à app.legal_version() — la
+ * dernière migration qui la définit (LOT 20 : 0074) — vérifié par test:logic.
  * À changer dès qu'un texte change sur le fond.
  */
-export const LEGAL_VERSION = "2026-12-01";
+export const LEGAL_VERSION = "2026-12-09";
 
 export type LegalDocId = "policy" | "child6" | "child11";
 

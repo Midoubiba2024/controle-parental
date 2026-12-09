@@ -74,3 +74,9 @@ verify_jwt = false
 # usage de service_role) est RETIRÉE : la dépublier sur le projet hébergé.
 [functions.push-send]
 verify_jwt = false
+
+# LOT 20 : relais du SOS vers le téléphone du parent (SMS, WhatsApp). Même modèle que
+# push-send : appelée UNIQUEMENT par la base (pg_net), requêtes signées HMAC, aucun
+# JWT, aucun accès base, aucune clé Supabase. Secrets : SETUP.md, « Relais du SOS ».
+[functions.sos-relay]
+verify_jwt = false

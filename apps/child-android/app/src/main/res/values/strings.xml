@@ -250,6 +250,40 @@
     <string name="sos_notif_help_text">Tes parents ont vu ton SOS et t\'ont répondu « Aide en route ».</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="sos_failed">Impossible d\'envoyer le SOS (pas de réseau ?). Réessaie ou appelle le %1$s.</string>
+    <!-- LOT 20 — Compléments du SOS (après l'envoi) : message, « Appeler papa / maman ». -->
+    <string name="sos_extras_title">Ajouter à ton SOS</string>
+    <string name="sos_extras_intro">Ton SOS est déjà parti. Ce que tu ajoutes ici est envoyé à tes parents, avec ton SOS.</string>
+    <string name="sos_extras_add_message">Ajouter un message</string>
+    <string name="sos_extras_quick_label">Un message en un appui :</string>
+    <string name="sos_quick_lost">Je suis perdu(e)</string>
+    <string name="sos_quick_danger">Je me sens en danger</string>
+    <string name="sos_quick_call_me">Appelle-moi</string>
+    <string name="sos_quick_battery_low">Ma batterie est faible</string>
+    <string name="sos_extras_text_label">Ou écris un message à tes parents</string>
+    <string name="sos_extras_text_count">%1$d / %2$d caractères</string>
+    <string name="sos_extras_send">Envoyer à mes parents</string>
+    <string name="sos_extras_sent_title">Tes messages :</string>
+    <string name="sos_extras_note_line">« %1$s » — %2$s</string>
+    <string name="sos_extras_state_sent">envoyé</string>
+    <string name="sos_extras_state_pending">en attente : partira dès que le réseau revient</string>
+    <string name="sos_extras_state_refused">pas envoyé : ce SOS est terminé depuis trop longtemps</string>
+    <string name="sos_channels_active">Ton SOS et tes messages arrivent aussi à tes parents par : %1$s.</string>
+    <string name="sos_channels_console_only">Pour l\'instant, tes parents voient ton SOS et tes messages dans leur console.</string>
+    <string name="sos_channels_separator">, </string>
+    <string name="sos_channel_push">une notification sur leur téléphone</string>
+    <string name="sos_channel_sms">SMS</string>
+    <string name="sos_channel_whatsapp">WhatsApp</string>
+    <string name="sos_photos_choose">Ajouter des photos</string>
+    <string name="sos_photos_take">Prendre une photo</string>
+    <string name="sos_photos_hint">Tu peux encore en ajouter %1$d. C\'est toi qui choisis : elles sont envoyées à tes parents seulement.</string>
+    <string name="sos_photos_max">Tu as ajouté 3 photos : c\'est le maximum.</string>
+    <string name="sos_photos_preparing">Préparation de la photo…</string>
+    <string name="sos_photos_unreadable">Cette photo n\'a pas pu être lue. Essaie avec une autre.</string>
+    <string name="sos_photos_no_camera">L\'appareil photo n\'a pas pu s\'ouvrir. Tu peux choisir une photo déjà prise.</string>
+    <string name="sos_photos_line">Photo %1$d — %2$s</string>
+    <string name="sos_extras_call_parent">Appeler %1$s</string>
+    <string name="sos_extras_call_hint">Le téléphone s\'ouvre avec le numéro déjà écrit : c\'est toi qui appuies sur « Appeler ».</string>
+    <string name="sos_extras_dial_failed">Le téléphone n\'a pas pu s\'ouvrir. Va voir un adulte, ou demande-lui son téléphone.</string>
     <string name="supervision_level_label">Niveau de supervision</string>
     <string name="supervision_level_reinforced">Renforcé</string>
     <string name="supervision_level_standard">Standard</string>
@@ -307,7 +341,7 @@
     <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : en général entre 1 mois et 1 an selon le type (tes positions et les sites visités : la durée choisie par tes parents, jusqu\'à 1 an). La liste de tes applications reste tant que ton profil existe ; une application désinstallée est effacée 90 jours après, une demande traitée 180 jours après (tes parents peuvent tout effacer en supprimant ton profil).</string>
     <!-- LOT 16 : ligne jumelle de views.overview.transparency.see.alerts (console, LOT 14 / 15). -->
     <string name="shared_alerts">Les alertes envoyées à tes parents. Tes parents reçoivent une alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d\'alerte.</string>
-    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
+    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro : l\'application ne s\'en sert jamais. Seule exception : jusqu\'à 3 photos que tu choisis toi-même dans ta galerie, ou que tu prends avec l\'appareil photo du téléphone, pour les joindre à ton SOS. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
     <string name="rules_title">Mes règles en ce moment</string>
     <string name="rules_card_label">Règles d\'accès définies par mes parents</string>
     <string name="rules_none">Aucune règle particulière pour l\'instant.</string>
@@ -580,7 +614,8 @@
     <string name="shared_item_retention_summary">puis effacé automatiquement</string>
     <string name="shared_never_title">Jamais</string>
     <string name="shared_never_messages">Messages</string>
-    <string name="shared_never_photos">Photos</string>
+    <!-- LOT 20 : seule exception, les photos que l'enfant joint lui-même à son SOS (règle n° 1, §2 bis). -->
+    <string name="shared_never_photos">Photos (sauf celles jointes à ton SOS)</string>
     <string name="shared_never_camera">Caméra</string>
     <string name="shared_never_micro">Micro</string>
     <string name="shared_never_screen">Écran</string>

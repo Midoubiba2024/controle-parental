@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useReloadHold } from "../../lib/reloadHold";
 import {
   useLocation, saveGeofence, deleteGeofence, saveLocationSettings, saveGeofenceAlerts,
@@ -13,6 +13,7 @@ import { EmptyState, ViewSkeleton, useClockTick } from "../Ui";
 import { ic } from "../icons";
 import { Trans, useI18n, t as tr } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
+import { SosDetails } from "../SosDetails";
 import type { Child, Geofence, GeofenceType, LocationMode, SosEvent } from "../../lib/types";
 import { CadencePicker } from "../CadencePicker";
 import { LOCATION_BATTERY_WARN_SEC, LOCATION_DEFAULT_SEC, LOCATION_MAX_SEC, LOCATION_MIN_SEC, locationCadenceApplication, minutesToSec, secToMinutes } from "../../lib/reports";
@@ -24,10 +25,13 @@ import { useDeviceReportState } from "../../lib/refreshReport";
    sécurité (geofences D4/D5) et réglage du partage de position (graduation âge).
    ============================================================================= */
 
-export function SecurityView({ familyId, child }: { familyId: string; child: Child }) {
+export function SecurityView({ familyId, child, focusSos }: { familyId: string; child: Child; focusSos?: string | null }) {
   const { t, fmt } = useI18n();
   const loc = useLocation(child.id);
   const [msg, setMsg] = useState<string | null>(null);
+  // LOT 20 — fiche d'un SOS de l'historique ouverte (lien d'un SMS / WhatsApp : ?sos=…).
+  const [detailsId, setDetailsId] = useState<string | null>(focusSos ?? null);
+  useEffect(() => { if (focusSos) setDetailsId(focusSos); }, [focusSos]);
 
   async function run(fn: () => Promise<{ error: string | null }>) {
     setMsg(null);
@@ -59,17 +63,30 @@ export function SecurityView({ familyId, child }: { familyId: string; child: Chi
             hint={t("views.security.history.emptyHint")} />
         ) : (
           <div className="tbl-wrap"><table className="tbl compact">
-            <thead><tr><th>{t("views.security.history.colStatus")}</th><th>{t("views.security.history.colPeriod")}</th></tr></thead>
+            <thead><tr><th>{t("views.security.history.colStatus")}</th><th>{t("views.security.history.colPeriod")}</th><th>{t("views.security.history.colDetails")}</th></tr></thead>
             <tbody>
               {loc.sos.map((s) => (
-                <tr key={s.id}>
+                <Fragment key={s.id}>
+                <tr>
                   <td><span className={`pill ${s.status === "resolved" ? "" : "blocked"}`}>{sosStatusLabel(s)}</span></td>
                   <td className="muted" data-label={t("common.cellLabel", { label: t("views.security.history.colPeriod") })}>
                     {s.ended_at
                       ? t("views.security.history.range", { start: fmtDateTime(s.started_at), end: sameDay(s.started_at, s.ended_at) ? fmt.time(s.ended_at) : fmtDateTime(s.ended_at) })
                       : t("views.security.history.ongoing", { start: fmtDateTime(s.started_at) })}
                   </td>
+                  <td>
+                    <button type="button" className="ghost" aria-expanded={detailsId === s.id}
+                      onClick={() => setDetailsId(detailsId === s.id ? null : s.id)}>
+                      {t(detailsId === s.id ? "views.security.history.hideDetails" : "views.security.history.showDetails")}
+                    </button>
+                  </td>
                 </tr>
+                {detailsId === s.id && (
+                  <tr><td colSpan={3}>
+                    <SosDetails sosId={s.id} open={s.status !== "resolved"} childId={child.id} familyId={familyId} childName={child.display_name} />
+                  </td></tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table></div>
@@ -167,6 +184,10 @@ function SosBanner({ sos, loc, run, childName }: {
       {pos.state === "window_over" && (
         <p className="muted small" style={{ marginBottom: 0 }}>{t("views.location.sos.windowOver")}</p>
       )}
+      {/* LOT 20 — messages de l'enfant, SMS / WhatsApp envoyés, « Appeler <prénom> ». */}
+      <div style={{ marginTop: 14 }}>
+        <SosDetails sosId={sos.id} open childId={sos.child_id} familyId={sos.family_id} childName={childName} />
+      </div>
     </div>
   );
 }

@@ -6,7 +6,7 @@
    node:test. Compatible Node 20 (pas de « type stripping »).
 
    Contrôles croisés console ↔ serveur (supabase/migrations) :
-     * LEGAL_VERSION (console) = app.legal_version() (migration 0048) ;
+     * LEGAL_VERSION (console) = app.legal_version() (dernière migration qui la définit) ;
      * chaque action écrite au journal par une migration a un libellé français ;
      * chaque code d'erreur des RPC du LOT 15 est traduit (src/i18n/errors.ts) ;
      * normalisation des codes identique à app.pairing_code_normalize.
@@ -233,9 +233,27 @@ test("textes légaux : paragraphes et puces", () => {
 test("version des textes : console = serveur", () => {
   const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
   const client = legal.match(/LEGAL_VERSION = "([^"]+)"/)?.[1];
-  const server = lot15.find((m) => m.f.startsWith("0048")).sql.match(/select '([^']+)'::text; \$\$;/)?.[1];
+  // Dernière migration qui (re)définit app.legal_version() : c'est elle qui fait foi.
+  const defs = migrations.filter((m) => /function app\.legal_version\(\)/.test(m.sql));
+  const server = defs.at(-1)?.sql.match(/function app\.legal_version\(\)[\s\S]*?select '([^']+)'::text; \$\$;/)?.[1];
   assert.ok(client && server);
   assert.equal(client, server);
+});
+
+test("attestation : seule la version EN VIGUEUR compte (console = serveur)", () => {
+  // Une montée de version des textes doit réafficher l'encadré d'attestation : la console
+  // filtre sur LEGAL_VERSION, et la DERNIÈRE définition serveur exige app.legal_version().
+  const family = readFileSync(join(root, "src/lib/family.ts"), "utf8");
+  const fn = family.slice(family.indexOf("export async function attestedChildIds"));
+  assert.match(fn.slice(0, fn.indexOf("\n}\n")), /\.eq\("version", LEGAL_VERSION\)/);
+  const defs = migrations.filter((m) => /function app\.has_parental_attestation\(/.test(m.sql));
+  const last = defs.at(-1)?.sql ?? "";
+  const body = last.slice(last.lastIndexOf("create or replace function app.has_parental_attestation("));
+  assert.equal((body.slice(0, body.indexOf("$$;")).match(/c\.version = app\.legal_version\(\)/g) ?? []).length, 2,
+    "app.has_parental_attestation doit exiger la version en vigueur pour les deux accords");
+  // L'attestation envoyée porte bien la version en vigueur.
+  const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
+  assert.match(legal, /version: LEGAL_VERSION/);
 });
 
 test("journal : chaque action écrite par le serveur a un libellé français", () => {

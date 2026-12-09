@@ -53,6 +53,8 @@ export const AUDIT_ACTIONS = [
   "report_settings_insert", "report_settings_update", "report_settings_delete", "command_refresh_report",
   // LOT 18 : « Mettre à jour maintenant » (commande update_app, journal du LOT 15).
   "command_update_app",
+  // LOT 20 — numéro du téléphone de l'enfant (bouton « Appeler <prénom> »).
+  "child_phone_set", "child_phone_removed", "view_sos_photo",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

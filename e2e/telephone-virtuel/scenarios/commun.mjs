@@ -31,8 +31,38 @@ export async function repondreDemandeNotifications(tel, accepter, { delai = 8_00
   return false;
 }
 
+/**
+ * Attend `motif` dans l'appli en répondant « Autoriser » à la question d'Android sur les
+ * notifications si elle arrive PENDANT l'attente (émulateur lent : elle peut venir après
+ * les 8 s de repondreDemandeNotifications et rester au premier plan). Ni le délai ni ce qui
+ * est attendu ne changent ; chaque réponse est écrite au journal. Rend { element, repondu }.
+ */
+export async function attendreEnAutorisantNotifications(tel, motif, { delai = 30_000 } = {}) {
+  let repondu = false;
+  const element = await jusqua(async () => {
+    const bouton = await boutonDemande(tel, true);
+    if (bouton) {
+      tel.journal?.("      question d'Android « envoyer des notifications ? » affichée pendant l'attente : « Autoriser » touché");
+      await tel.toucherPoint(bouton.x, bouton.y);
+      await dormir(1_000);
+      repondu = true;
+      return null;
+    }
+    return (await tel.chercher(motif, { paquet: APPLI }))[0];
+  }, { delai, pas: 1_000, quoi: `« ${motif} » à l'écran` });
+  return { element, repondu };
+}
+
 /** L'enfant saisit un code dans le champ d'appairage puis touche « Associer ». */
 export async function saisirCode(tel, code, { exigerActif = true } = {}) {
+  // Question d'Android sur les notifications restée au premier plan (émulateur lent) :
+  // on y répond d'abord, et on l'écrit au journal, avant de chercher le champ.
+  const question = await boutonDemande(tel, true);
+  if (question) {
+    tel.journal?.("      question d'Android « envoyer des notifications ? » au premier plan avant la saisie du code : « Autoriser » touché");
+    await tel.toucherPoint(question.x, question.y);
+    await dormir(1_000);
+  }
   const champ = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.classe === "android.widget.EditText"),
     { delai: 20_000, quoi: "le champ « Code d'appairage »" });
   await tel.toucherPoint(champ.x, champ.y);

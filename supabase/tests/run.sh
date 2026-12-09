@@ -266,6 +266,33 @@ done
 echo "OK  L18 migrations 0062–0064 rejouées sans erreur (idempotentes)" >>"$OUT"
 "${PSQL[@]}" -d postgres -f "$HERE/09_app_update_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests de mise à jour automatique (LOT 18)"; exit 1; }
+# --- 4c nonies) LOT 20 : rejeu de 0070–0072 APRÈS celui de 0040–0044 (sos_delivery_state
+# relais compris doit être la dernière installée), deux fois (idempotence), puis tests --
+for f in "$MIGRATIONS"/007[0-4]_l20_*.sql; do
+  for pass in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$f") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+done
+echo "OK  L20 migrations 0070–0074 rejouées deux fois sans erreur (idempotentes)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/09_sos_enrichi_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests du SOS enrichi (LOT 20)"; exit 1; }
+# Schéma FINAL (0074 en dernier : attestation exigée sur la version en vigueur) : les
+# parcours de conformité du LOT 15 passent aussi sur une base NEUVE où toutes les
+# migrations sont appliquées dans l'ordre (sans le rejeu de 0048 qui les précède plus haut).
+"${PSQL[@]}" -d postgres -c "drop database if exists finale" -c "create database finale" >/dev/null
+"${PSQL[@]}" -d finale -f "$HERE/stubs.sql" >/dev/null 2>"$PGDIR/finale.err" || {
+  cat "$PGDIR/finale.err"; echo "!! stubs sur la base finale"; exit 1; }
+for f in "$MIGRATIONS"/*.sql; do
+  "${PSQL[@]}" -d finale -f "$f" >/dev/null 2>"$PGDIR/finale.err" || {
+    echo "!! $(basename "$f") sur la base finale"; cat "$PGDIR/finale.err"; exit 1; }
+done
+for f in 01_pairing_complete_test.sql 15_compte_conformite_test.sql 15b_compte_conformite_revue_test.sql 15c_alertes_conformite_test.sql; do
+  "${PSQL[@]}" -d finale -f "$HERE/$f" >>"$OUT" 2>&1 || {
+    tail -40 "$OUT"; echo "!! ÉCHEC de $f sur le schéma final (après le LOT 20)"; exit 1; }
+done
+"${PSQL[@]}" -d postgres -c "drop database finale" >/dev/null
+echo "OK  L20 parcours 01, 15, 15b, 15c rejoués sur une base neuve au schéma final (attestation versionnée)" >>"$OUT"
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
@@ -300,6 +327,26 @@ else
   echo "   (node absent : tests de push-send non lancés — node --test supabase/functions/push-send/core.test.ts)"
 fi
 rm -f "$PGDIR/contract.secret"
+
+# --- 4d ter) LOT 20 : contrat base ↔ Edge Function `sos-relay` -------------------------
+"${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
+  where convert_from(q.body, 'UTF8')::jsonb ->> 'channel' = 'sms'
+    and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'sos'
+    and (convert_from(q.body, 'UTF8')::jsonb ->> 'payload') like '%Léa%' order by q.id desc limit 1" >"$PGDIR/relay.body"
+"${PSQL[@]}" -d postgres -At -c "select hmac_secret from app.relay_config" >"$PGDIR/relay.secret"
+chmod 600 "$PGDIR/relay.secret"
+if command -v node >/dev/null 2>&1; then
+  if CP_RELAY_CONTRACT_BODY="$PGDIR/relay.body" CP_RELAY_CONTRACT_SECRET="$PGDIR/relay.secret" \
+     node --test "$FUNCS/sos-relay/core.test.ts" >"$PGDIR/node-relay.out" 2>&1 \
+     && ! grep -q '^# skipped [1-9]' "$PGDIR/node-relay.out"; then
+    echo "OK  EDGE sos-relay : $(grep -c '^ok ' "$PGDIR/node-relay.out") tests, dont le contrat de signature base ↔ fonction" >>"$OUT"
+  else
+    cat "$PGDIR/node-relay.out"; echo "ECHEC EDGE tests de sos-relay" >>"$OUT"
+  fi
+else
+  echo "   (node absent : tests de sos-relay non lancés — node --test supabase/functions/sos-relay/core.test.ts)"
+fi
+rm -f "$PGDIR/relay.secret"
 
 # --- 4e) LOT 14 : plus AUCUNE Edge Function n'utilise service_role ni la base -----
 if [ -e "$FUNCS/dispatch-push" ]; then

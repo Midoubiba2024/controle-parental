@@ -36,6 +36,13 @@ import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
 
+// Version en vigueur des textes légaux, lue dans la source de la console
+// (src/lib/legal.ts) pour ne pas la recopier ici à chaque mise à jour.
+const LEGAL_VERSION = readFileSync(new URL("../src/lib/legal.ts", import.meta.url), "utf8")
+  .match(/LEGAL_VERSION = "(\d{4}-\d{2}-\d{2})"/)?.[1];
+// … et telle que la console l'affiche (« 9 décembre 2026 »).
+const LEGAL_DATE = new Date(`${LEGAL_VERSION}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-lot15.supabase.co";
 const STORAGE_KEY = "sb-demo-lot15-auth-token";
@@ -256,7 +263,7 @@ const DEFAULT_RPC = {
     s.tables.consents = [...(s.tables.consents ?? []),
       ...["parental_authority", "child_informed"].map((purpose, i) => ({
         id: `att-${b.p_child_id}-${i}`, family_id: FAM, child_id: b.p_child_id, purpose, basis: "parental_authority",
-        granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: now }))];
+        granted: true, granted_by: USER.id, version: LEGAL_VERSION, source: "rpc", created_at: now }))];
     return { attested: true };
   },
   child_notice_dismiss: () => ({ dismissed: true }),
@@ -272,7 +279,7 @@ const DEFAULT_RPC = {
   export_child_data: () => ({
     export_metadata: { exported_at: new Date().toISOString() },
     child: { id: CHILD, display_name: "Léa <script>alert(1)</script>", birth_date: "2016-03-14", age_profile: "young_child" },
-    consents: [{ id: "c1", purpose: "parental_authority", basis: "parental_authority", granted: true, version: "2026-12-01", created_at: new Date().toISOString() }],
+    consents: [{ id: "c1", purpose: "parental_authority", basis: "parental_authority", granted: true, version: LEGAL_VERSION, created_at: new Date().toISOString() }],
     messages: [],
   }),
 };
@@ -280,9 +287,9 @@ const DEFAULT_RPC = {
 /** Tables du LOT 15 ajoutées aux fixtures. */
 const LOT15_TABLES = {
   consents: [
-    { id: "cs1", family_id: FAM, child_id: CHILD, purpose: "parental_authority", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
-    { id: "cs2", family_id: FAM, child_id: CHILD, purpose: "child_informed", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
-    { id: "cs3", family_id: FAM, child_id: CHILD, purpose: "supervision", basis: "child_assent", granted: true, granted_by: "x", version: "2026-12-01", source: "rpc", created_at: new Date(Date.now() - 8e7).toISOString() },
+    { id: "cs1", family_id: FAM, child_id: CHILD, purpose: "parental_authority", basis: "parental_authority", granted: true, granted_by: USER.id, version: LEGAL_VERSION, source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
+    { id: "cs2", family_id: FAM, child_id: CHILD, purpose: "child_informed", basis: "parental_authority", granted: true, granted_by: USER.id, version: LEGAL_VERSION, source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
+    { id: "cs3", family_id: FAM, child_id: CHILD, purpose: "supervision", basis: "child_assent", granted: true, granted_by: "x", version: LEGAL_VERSION, source: "rpc", created_at: new Date(Date.now() - 8e7).toISOString() },
     { id: "cs4", family_id: FAM, child_id: CHILD, purpose: "location_tracking", basis: "parental_authority", granted: true, granted_by: null, version: "legacy", source: "legacy", created_at: new Date(Date.now() - 9e7).toISOString() },
   ],
   child_notices: [
@@ -684,7 +691,7 @@ try {
     await confirm.click();
     await settle(page);
     const at = calls(st, "child_attest")[0]?.body;
-    expect(at?.p_child_id === "child-old" && at?.p_attestation?.version === "2026-12-01" && /^[0-9a-f]{64}$/.test(at?.p_attestation?.text_hash ?? ""), "attestation versionnée et empreinte des textes envoyées");
+    expect(at?.p_child_id === "child-old" && LEGAL_VERSION && at?.p_attestation?.version === LEGAL_VERSION && /^[0-9a-f]{64}$/.test(at?.p_attestation?.text_hash ?? ""), "attestation versionnée et empreinte des textes envoyées");
     expect(await hugoCard.getByText("Générer un code d’appairage").count() === 1, "après l'attestation : appairage proposé pour cet enfant");
 
     // Modification du profil.
@@ -880,8 +887,8 @@ try {
     expect(await legal.getByText("L’analyse de bien-être", { exact: true }).isVisible(), "notice 11 ans et plus affichée");
     const consents = page.getByTestId("consents-card");
     expect(await consents.getByText("Supervision (réponse de l’enfant)").isVisible(), "accord de l'enfant affiché");
-    expect(await consents.getByText("Enfant (assentiment) · réponse depuis son appareil · texte du 1 décembre 2026").isVisible(), "auteur, origine et version affichés");
-    expect(await consents.getByText("Parent · attestation · texte du 1 décembre 2026").first().isVisible(), "attestation du parent : origine affichée");
+    expect(await consents.getByText(`Enfant (assentiment) · réponse depuis son appareil · texte du ${LEGAL_DATE}`).isVisible(), "auteur, origine et version affichés");
+    expect(await consents.getByText(`Parent · attestation · texte du ${LEGAL_DATE}`).first().isVisible(), "attestation du parent : origine affichée");
     expect(await consents.getByText("Automatique · réglage antérieur aux accords datés · aucun texte daté").isVisible(),
       "accord repris d'un réglage antérieur : jamais présenté comme un accord sur un texte daté");
     const dr = page.getByTestId("data-requests");
@@ -936,6 +943,28 @@ try {
     expect(await lastRun.getAttribute("role") === "alert" && (await lastRun.textContent()).includes("jamais passé"),
            "aucune purge enregistrée : alerte (ni effacement, ni arrêt à 18 ans)");
     await context.close();
+  });
+
+  await run("K4 — nouvelle version des textes : attestation et SMS / WhatsApp redemandés", async () => {
+    // Léa attestée sur une version ANTÉRIEURE : la console redemande l'attestation, et
+    // Réglages prévient qu'aucun SMS / WhatsApp ne part avant (le serveur le refuse aussi).
+    const ancienne = (TABLES.consents ?? []).map((c) => ({ ...c, version: "2026-12-01" }));
+    const overview = {
+      sms_ready: true, whatsapp_ready: false, function_configured: true, probed_at: null, terms_ok: false,
+      episode_cap: 10, daily_cap: 30, sms_cost_cents: 8, whatsapp_cost_cents: 6, month_sms: 0, month_whatsapp: 0, phones: [],
+    };
+    const st = makeState({ tables: { consents: ancienne }, rpc: { sos_relay_overview: () => overview } });
+    const fam = await open(st, { view: "family" });
+    const leaCard = fam.page.locator("article.child-card").filter({ hasText: "Léa" }).first();
+    await leaCard.getByTestId("attest-box").waitFor();
+    expect(await leaCard.getByTestId("attest-box").isVisible(), "attestation d'une version antérieure : l'encadré d'attestation réapparaît");
+    expect(await leaCard.getByText("Générer un code d’appairage").count() === 0, "… et aucun nouvel appairage n'est proposé avant");
+    await fam.context.close();
+    const reg = await open(st, { view: "settings" });
+    const bandeau = reg.page.getByTestId("relay-terms-required");
+    await bandeau.waitFor();
+    expect((await bandeau.textContent()).includes("aucun SMS ni WhatsApp"), "Réglages : SMS / WhatsApp suspendus tant que les textes ne sont pas acceptés");
+    await reg.context.close();
   });
 
   await run("L — petits écrans", async () => {
