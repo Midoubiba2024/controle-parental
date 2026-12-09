@@ -115,8 +115,17 @@ Package `fr.controleparental.child.location` :
   dans le futur est refusé. Le repli sur la dernière position connue du système
   (`lastLocation`) obéit à la même borne : sans relevé frais, la demande échoue
   (« localisation impossible ») plutôt que d'envoyer une position périmée d'un autre lieu.
-  Seule l'alerte « batterie faible » joint la dernière position connue telle quelle, avec
-  sa vraie heure de capture (D7).
+  Le fournisseur fusionné peut aussi rendre une ancienne position **ré-horodatée**
+  (vue sur le téléphone virtuel, S09.2) : un relevé qui tombe sur le point d'un relevé
+  périmé du GPS ou du réseau du système, sans relevé frais qui le confirme, est refusé ;
+  un relevé GPS frais qui le dément le remplace. L'alerte « batterie faible » (D7) ne
+  joint plus que ce relevé frais.
+- **SOS (et seulement le SOS)** : sans relevé frais, repli **honnête** sur la dernière
+  position d'un fournisseur du **système** (GPS, puis réseau — jamais le fusionné),
+  envoyée avec son **vrai instant de relevé** (calculé depuis `elapsedRealtimeNanos`),
+  seulement si elle a été captée après l'appairage. La console affiche l'heure de relevé
+  (« Position SOS · date », « il y a … ») et ne parle de « diffusion en direct » que pour
+  des relevés de moins de 2 min : un repli n'est jamais présenté comme actuel.
 
 ### Variantes de compilation (product flavors)
 

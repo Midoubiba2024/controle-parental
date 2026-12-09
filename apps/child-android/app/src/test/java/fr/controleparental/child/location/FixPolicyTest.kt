@@ -123,4 +123,45 @@ class FixPolicyTest {
         assertTrue("distance $d", d in 1_600.0..1_750.0)
         assertEquals(0.0, FixPolicy.distanceM(gpsAncien, fusionneReHorodate), 0.01)
     }
+
+    // ---- LOT 17b : SOS — frais > repli système HONNÊTE > rien ----
+
+    private val murMaintenant = 1_765_000_000_000L          // horloge murale « maintenant » (ms)
+    private val appairage = murMaintenant - 3_600_000L      // appairé il y a 1 h
+
+    @Test fun sosFreshFixWins() {
+        val c = FixPolicy.sosChoice(true, gpsAncien, null, demande, murMaintenant, appairage)
+        assertEquals(FixPolicy.SosPick.FRESH, c.pick)
+    }
+
+    @Test fun sosFallsBackToSystemGpsWithItsRealCaptureTime() {
+        // GPS du système capté 214 s avant maintenant (et = 18 min 37 s, maintenant = 22 min 11 s).
+        val c = FixPolicy.sosChoice(false, gpsAncien, null, demande, murMaintenant, appairage)
+        assertEquals(FixPolicy.SosPick.SYSTEM_GPS, c.pick)
+        assertEquals(murMaintenant - 214_000L, c.capturedAtMs)
+    }
+
+    @Test fun sosFallsBackToNetworkWhenNoUsableGps() {
+        val reseau = fix(demande - 60 * s, concorde, 40.0)
+        val c = FixPolicy.sosChoice(false, null, reseau, demande, murMaintenant, appairage)
+        assertEquals(FixPolicy.SosPick.SYSTEM_NETWORK, c.pick)
+        assertEquals(murMaintenant - 60_000L, c.capturedAtMs)
+        // GPS à l'horodatage incohérent : ignoré, le réseau répond.
+        val gpsFutur = fix(demande + 5 * s, concorde, 5.0)
+        assertEquals(FixPolicy.SosPick.SYSTEM_NETWORK, FixPolicy.sosChoice(false, gpsFutur, reseau, demande, murMaintenant, appairage).pick)
+    }
+
+    @Test fun sosNeverSendsAPositionFromBeforePairing() {
+        // Relevé de 2 h avant maintenant, appairage il y a 1 h : rien (invariant c).
+        val avant = fix(100 * s, concorde, 5.0)                 // capté 7 200 s avant « maintenant »
+        assertEquals(FixPolicy.SosPick.NONE, FixPolicy.sosChoice(false, avant, avant, 7_300 * s, murMaintenant, appairage).pick)
+    }
+
+    @Test fun sosWithIncoherentOrMissingTimestampsSendsNothing() {
+        val sansHorodatage = fix(0L, concorde, 5.0)
+        val futur = fix(demande + 1, concorde, 5.0)
+        assertEquals(FixPolicy.SosPick.NONE, FixPolicy.sosChoice(false, sansHorodatage, futur, demande, murMaintenant, appairage).pick)
+        assertEquals(FixPolicy.SosPick.NONE, FixPolicy.sosChoice(false, null, null, demande, murMaintenant, appairage).pick)
+        assertEquals(null, FixPolicy.honestCapturedAtMs(-1L, demande, murMaintenant))
+    }
 }

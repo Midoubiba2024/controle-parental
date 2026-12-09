@@ -102,4 +102,41 @@ object FixPolicy {
             Math.cos(Math.toRadians(a.latitude)) * Math.cos(Math.toRadians(b.latitude)) * Math.sin(dLon / 2).let { it * it }
         return 2 * r * Math.asin(Math.min(1.0, Math.sqrt(h)))
     }
+
+    /** LOT 17b — Origine de la position d'un SOS. */
+    enum class SosPick { FRESH, SYSTEM_GPS, SYSTEM_NETWORK, NONE }
+
+    /** Choix SOS : origine, et VRAI instant de relevé (horloge murale) pour un repli. */
+    data class SosChoice(val pick: SosPick, val capturedAtMs: Long?)
+
+    /**
+     * LOT 17b — Instant RÉEL d'un relevé, converti depuis son horodatage monotone
+     * (`elapsedRealtimeNanos`) : maintenant − âge. Jamais `Location.time`, qu'un
+     * fournisseur peut ré-horodater. null si l'horodatage est absent ou dans le futur.
+     */
+    fun honestCapturedAtMs(fixElapsedNs: Long, nowElapsedNs: Long, nowWallMs: Long): Long? {
+        if (fixElapsedNs <= 0L || fixElapsedNs > nowElapsedNs) return null
+        return nowWallMs - (nowElapsedNs - fixElapsedNs) / 1_000_000L
+    }
+
+    /**
+     * LOT 17b — Position d'un SOS (et SEULEMENT d'un SOS) : un relevé frais d'abord
+     * ([freshAvailable], déjà jugé par [pick]) ; sinon un repli HONNÊTE sur la dernière
+     * position d'un fournisseur du SYSTÈME — GPS, puis réseau ; jamais le fusionné, qui
+     * peut ré-horodater — envoyée avec son VRAI instant de relevé, et seulement si elle
+     * a été captée après l'appairage (invariant c). Sinon rien. La console affiche
+     * l'heure de relevé : un repli n'est jamais présenté comme une position actuelle.
+     */
+    fun sosChoice(
+        freshAvailable: Boolean, gps: Fix?, network: Fix?,
+        nowElapsedNs: Long, nowWallMs: Long, enrolledAt: Long,
+    ): SosChoice {
+        if (freshAvailable) return SosChoice(SosPick.FRESH, null)
+        for ((fix, pick) in listOf(gps to SosPick.SYSTEM_GPS, network to SosPick.SYSTEM_NETWORK)) {
+            if (fix == null) continue
+            val at = honestCapturedAtMs(fix.elapsedNs, nowElapsedNs, nowWallMs) ?: continue
+            if (at >= enrolledAt) return SosChoice(pick, at)
+        }
+        return SosChoice(SosPick.NONE, null)
+    }
 }

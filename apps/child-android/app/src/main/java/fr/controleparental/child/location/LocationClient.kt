@@ -152,14 +152,29 @@ class LocationClient(private val context: Context) {
         const val TRACE_TAG = "CP-Position"
     }
 
-    /** Dernière position connue (cache système), sans nouvelle acquisition. */
-    @SuppressLint("MissingPermission")  // garde-fou runtime : hasAnyLocationPermission()
-    suspend fun lastKnown(): Location? = withContext(Dispatchers.IO) {
-        if (!hasAnyLocationPermission()) return@withContext null
-        try {
-            Tasks.await(fused.lastLocation)
-        } catch (_: Exception) {
-            null
+    /** Relevé d'un SOS : position et instant de relevé à transmettre. */
+    class SosFix(val location: Location, val capturedAtMs: Long)
+
+    /**
+     * LOT 17b — Position d'un SOS : relevé frais (currentFix) ; sinon repli HONNÊTE sur
+     * la dernière position d'un fournisseur du système (GPS puis réseau), datée de son
+     * VRAI instant de relevé, seulement si captée après l'appairage [enrolledAt]
+     * (FixPolicy.sosChoice). Réservé au SOS déclenché par l'enfant.
+     */
+    suspend fun sosFix(enrolledAt: Long): SosFix? = withContext(Dispatchers.IO) {
+        val fresh = currentFix(highAccuracy = true)
+        val gps = if (hasFine()) platformLast(LocationManager.GPS_PROVIDER) else null
+        val network = platformLast(LocationManager.NETWORK_PROVIDER)
+        val choice = FixPolicy.sosChoice(
+            freshAvailable = fresh != null, gps = gps?.fix(), network = network?.fix(),
+            nowElapsedNs = SystemClock.elapsedRealtimeNanos(), nowWallMs = System.currentTimeMillis(), enrolledAt = enrolledAt,
+        )
+        if (BuildConfig.DEBUG) Log.i(TRACE_TAG, "sos retenu=${choice.pick}")
+        when (choice.pick) {
+            FixPolicy.SosPick.FRESH -> fresh?.let { SosFix(it, it.time.takeIf { t -> t > 0 } ?: System.currentTimeMillis()) }
+            FixPolicy.SosPick.SYSTEM_GPS -> gps?.let { SosFix(it, choice.capturedAtMs ?: return@withContext null) }
+            FixPolicy.SosPick.SYSTEM_NETWORK -> network?.let { SosFix(it, choice.capturedAtMs ?: return@withContext null) }
+            FixPolicy.SosPick.NONE -> null
         }
     }
 }
