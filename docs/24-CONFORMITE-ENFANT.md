@@ -3,7 +3,7 @@
 Le LOT 15 a livré côté serveur ce qu'il faut pour que l'**enfant** voie et exerce ses droits
 (contrat : [`18-COMPTE-CONFORMITE.md`](18-COMPTE-CONFORMITE.md) §2). Ce lot branche
 l'application enfant sur ce contrat, dans l'interface à onglets du LOT 16
-([`19-INTERFACE-ENFANT.md`](19-INTERFACE-ENFANT.md)). Aucune migration.
+([`19-INTERFACE-ENFANT.md`](19-INTERFACE-ENFANT.md)). Une migration : **0080** (`device_status.clock_shift_minutes`, §4).
 
 ## 1. Ce que voit l'enfant
 
@@ -123,28 +123,35 @@ d'appairage et les coupures restaient en heure murale : après une avance d'heur
 d'avant l'appairage ou d'une coupure passait pour de l'usage d'après.
 
 **Correctif** (`data/ClockRebase.kt`, pur) : un ancrage (heure murale, `elapsedRealtime`,
-numéro de démarrage) est tenu à jour ; sur le même démarrage, l'écart mesure chaque changement
-d'heure (même seuil qu'Android), mémorisé depuis l'appairage. Pour l'**usage seulement** :
-- borne basse = appairage + décalage cumulé (exact, l'appairage est pris au décalage 0) ;
+numéro de démarrage, processus) est gardé ; sur le même démarrage, l'écart heure murale ↔ temps
+écoulé depuis l'ancrage mesure chaque changement d'heure. Pour l'**usage seulement** (le journal
+d'appels et la date d'installation, qu'Android ne re-date pas, gardent l'heure murale brute) :
+- borne basse = appairage + décalage **net** depuis l'appairage (exact) ;
 - coupures exclues à toutes leurs positions possibles (sans décalage et décalées de chaque
   somme des derniers changements) : on exclut plus, jamais moins ;
-- autre démarrage : nouvel ancrage sans décalage (Android ne re-date rien d'un démarrage à
-  l'autre) ; `ClockChangeReceiver` (ACTION_TIME_CHANGED / TIMEZONE_CHANGED, diffusions système
-  protégées, sans autorisation) mesure le changement aussitôt, même appli fermée, avant qu'un
-  redémarrage ne le rende invisible.
-Mesures prises à chaque constat de supervision, sur changement d'heure, et juste avant de lire
-l'usage. Le journal d'appels et la date d'installation (non re-datés par Android) gardent leurs
-bornes en heure murale.
+- mesures à chaque constat de supervision (boucle, tâche de fond), juste avant de lire l'usage,
+  et dès qu'Android annonce un changement (`ClockChangeReceiver`, ACTION_TIME_CHANGED /
+  TIMEZONE_CHANGED, diffusions système protégées, sans autorisation, même appli fermée).
 
-**Preuve.** `ClockRebaseTest` rejoue le défaut de façon déterministe (faux historique re-daté
-comme le fait Android, vraie chaîne de calcul de l'appli) : le défaut se reproduit sans le
-correctif, et avec lui rien d'avant l'appairage ni d'une coupure n'est compté (avance, recul,
-changements multiples, constat tardif, redémarrage). Sur émulateur : S19.1 sur Android 14 et 15 ;
-la ligne S19.1 est retirée de `e2e/telephone-virtuel/defauts-connus.json`.
+Les six cas relevés en revue, chacun prouvé par un test déterministe de `ClockRebaseTest` :
 
-**Limite connue.** Heure changée, appli **arrêtée de force** (le récepteur ne reçoit plus rien),
-puis redémarrage avant toute relance de l'appli : le changement n'est pas mesurable ; les
-mécanismes du LOT 13d (coupure non observée) s'appliquent.
+| Cas | Traitement |
+|---|---|
+| 1. Heure changée **pendant une coupure en cours** | la mesure ne dépend pas des coupures ; la coupure en cours est exclue à toutes ses positions. Test : le défaut se reproduit sans le correctif (+12 min : jeu d'avant l'appairage ; −4 min : jeu de la coupure), plus rien avec. Émulateur : **S19.2** (heure reculée de 3 min pendant une coupure). |
+| 2. Changement **non observé puis redémarrage** | à l'extinction propre (ACTION_SHUTDOWN, enregistré par le service de supervision), dernier constat et démarrage « clos ». Démarrage précédent **non clos** (arrêt brutal, appli arrêtée de force, extinction sans diffusion) : on suppose le pire, rien d'antérieur au premier constat du nouveau démarrage n'est plus compté (`worstFloor`). |
+| 3. **Petits écarts cumulés** | l'ancrage ne bouge qu'au-delà du seuil d'Android (2 s) : 20 × 100 s comme 20 × 1,5 s sont cumulés (même comportement qu'Android). |
+| 4. **Compteur de démarrages illisible** | la mesure reste possible dans le même processus ; autre processus sans compteur : on ne sait pas, on suppose le pire. |
+| 5. **Constats simultanés** (boucle, tâche de fond, relevés) | constats de visibilité et mesures de l'heure sous un verrou statique commun (`OBSERVE_LOCK`). |
+| 6. **Décalage qui ne redescend jamais** | décalage NET (somme signée) : une heure avancée d'un an puis remise revient à zéro. Décalage net ≥ 5 min : signalé au parent (`device_status.clock_shift_minutes`, migration **0080**), bandeau « L'heure du téléphone a été changée » dans la console (sans contenu ; il disparaît quand l'heure est remise). |
+
+Prix assumé : après un changement d'heure (ou un redémarrage non clos), le temps d'écran de la
+période concernée peut être **sous-estimé** ; le parent en est prévenu (cas 6) quand le
+décalage est important.
+
+**Preuve.** `ClockRebaseTest` (14 cas) rejoue le défaut de façon déterministe (faux historique
+re-daté comme le fait Android, vrais `VisibilityGaps`, `CollectionWindows`, `UsageAggregation`).
+Sur émulateur : S19.1 et S19.2 sur Android 14 et 15 ; la ligne S19.1 est retirée de
+`e2e/telephone-virtuel/defauts-connus.json`.
 
 **Coordination LOT 17.** Le LOT 17 (#46) décale aussi le plancher d'appairage
 (`VisibilityGaps.clockShift`). À l'intégration de `main`, un seul mécanisme est gardé pour

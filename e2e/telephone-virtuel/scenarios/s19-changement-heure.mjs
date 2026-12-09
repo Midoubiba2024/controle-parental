@@ -1,6 +1,6 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
-import { exiger, notificationSupervision } from "./commun.mjs";
+import { exiger, notificationSupervision, refuserSiDemande } from "./commun.mjs";
 
 /**
  * Invariant (c) : rien d'avant l'appairage. Quand l'heure du téléphone change, Android
@@ -14,6 +14,7 @@ export default {
   titre: "Changement d'heure après l'appairage",
   fonctions: {
     "S19.1": "Après une avance de l'heure du téléphone, le temps d'écran d'avant l'appairage (ou d'une coupure) ne remonte pas",
+    "S19.2": "Heure reculée PENDANT une coupure de la supervision : le jeu joué pendant la coupure, re-daté par Android, ne remonte pas (LOT 21)",
   },
 
   async executer(ctx) {
@@ -64,6 +65,55 @@ export default {
       const gain = Math.round((apres - avant) / 1000);
       exiger(gain <= 3, `Après une avance de ${minutes} min de l'heure, ${gain} s de jeu qui n'auraient jamais dû remonter (avant l'appairage de Hugo ou pendant une coupure de la supervision) arrivent chez le parent ; le jeu n'a pas été ouvert entre-temps.${trace ? ` Android : « ${trace.replace(/\s+/g, " ").slice(-90)} ».` : ""}`);
       return `Heure avancée de ${minutes} min : le temps de jeu remonté reste ${Math.round(apres / 1000)} s (aucun usage d'avant l'appairage).`;
+    });
+
+    // LOT 21 — cas relevé en revue : le changement d'heure survient PENDANT une coupure en
+    // cours. Le jeu joué pendant la coupure, re-daté par Android 3 minutes plus tôt, tombe
+    // juste avant le début (reculé) de la coupure : sans le correctif (ClockRebase), il
+    // remonte chez le parent.
+    await verifier("S19.2", async () => {
+      const hugo = etat.hugo;
+      if (!hugo?.appareilId) throw new NonVerifiable("Le téléphone n'est pas relié au profil de Hugo : pas de coupure à éprouver.");
+      const tempsJeu = async () => Number((await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${hugo.appareilId}' and package_name = '${JEU}'`))[0].ms);
+      const collecter = async () => {
+        const t = await base.maintenant();
+        await tel.relancerAppli();
+        await refuserSiDemande(tel);
+        await jusqua(async () => (await base.compter("public.device_status", `device_id = '${hugo.appareilId}' and created_at > '${t}' and battery_level is not null`)) > 0, { delai: 90_000, pas: 3_000, quoi: "une collecte complète" });
+        await dormir(4_000);
+        await tel.accueil();
+      };
+      await collecter();
+      const avant = await tempsJeu();
+      const jourAvant = await tel.jour();
+      etape("coupure : l'enfant retire les notifications de l'appli, puis joue 20 secondes");
+      await tel.shell(`pm revoke ${APPLI} android.permission.POST_NOTIFICATIONS`);
+      let trace = "";
+      try {
+        await jusqua(async () => !(await notificationSupervision(tel)), { delai: 20_000, quoi: "la disparition de la notification de supervision" });
+        await dormir(8_000);   // la boucle constate la coupure
+        await tel.lancerJeu();
+        await dormir(20_000);
+        await tel.shell(`am force-stop ${JEU}`, { tolere: true });
+        await tel.accueil();
+        etape("pendant la coupure, l'heure du téléphone est reculée de 3 minutes");
+        await tel.shell("logcat -c", { tolere: true });
+        await tel.reglerHorloge((await tel.secondes()) - 180);
+        await dormir(10_000);
+        trace = (await tel.shell("logcat -d -b main,system | grep -i -E 'Time changed (in )?(by|UsageStats)' | tail -1", { tolere: true })).trim();
+      } finally {
+        etape("l'enfant réautorise les notifications (fin de la coupure)");
+        await tel.shell(`pm grant ${APPLI} android.permission.POST_NOTIFICATIONS`, { tolere: true });
+      }
+      await collecter();
+      await collecter();
+      await tel.capture("heure-reculee-pendant-coupure", "Heure reculée pendant une coupure : la collecte qui suit");
+      if (!trace) throw new NonVerifiable("Android n'a pas signalé de correction de l'historique d'usage : l'essai ne prouve rien.");
+      if ((await tel.jour()) !== jourAvant) throw new NonVerifiable("Le recul d'heure a changé de jour : mesure non comparable.");
+      const apres = await tempsJeu();
+      const gain = Math.round((apres - avant) / 1000);
+      exiger(gain <= 3, `Heure reculée de 3 min pendant une coupure : ${gain} s de jeu joué PENDANT la coupure arrivent chez le parent.`);
+      return `Jeu joué pendant la coupure, heure reculée de 3 min : aucun temps de jeu remonté (${Math.round(apres / 1000)} s au total, inchangé).`;
     });
   },
 };
