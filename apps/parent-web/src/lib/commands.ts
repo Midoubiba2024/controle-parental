@@ -208,7 +208,9 @@ export const RING_MAX_MS = 60_000;
 /** Marge (relève, horloges) avant de dire « terminée » sans accusé de fin. */
 const RING_END_SLACK_MS = 20_000;
 
-export const RING_END_REASONS = ["child_button", "child_key", "parent", "timeout", "call", "other"] as const;
+/** Raisons de fin rapportées par le téléphone. Aucune ne nomme un appel (confidentialité) :
+ *  un appel ou le composeur au premier plan arrête la sonnerie en « other ». */
+export const RING_END_REASONS = ["child_button", "child_key", "parent", "timeout", "other"] as const;
 export type RingEndReason = (typeof RING_END_REASONS)[number];
 
 /**

@@ -38,8 +38,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * au prochain démarrage du service si le processus meurt pendant la sonnerie.
  *
  * Le téléphone ne sonne PAS (et le parent sait pourquoi) :
- *   * pendant un appel, 112 compris — et une sonnerie s'arrête si un appel
- *     commence ;
+ *   * pendant un appel, 112 compris, quand le composeur / l'écran d'appel est au
+ *     premier plan, et pendant les 2 minutes qui suivent (retenue « urgence ») — et
+ *     une sonnerie s'arrête si l'un d'eux survient (raison neutre « autre arrêt ») ;
  *   * quand le service de supervision n'est pas au premier plan : pas de son
  *     depuis une tâche de fond (Android 15 refuse le focus audio en arrière-plan,
  *     et seul le service garantit l'arrêt au bout d'une minute) ;
@@ -80,12 +81,20 @@ object RingController {
     /** Volume d'alarme posé par la sonnerie (son propre réglage n'est pas un appui de l'enfant). */
     @Volatile private var alarmMaxSet = -1
 
-    /** Un appel commence pendant la sonnerie (112 compris) : on se tait aussitôt. */
+    /**
+     * Un appel commence pendant la sonnerie (112 compris), ou le composeur / l'écran
+     * d'appel passe au premier plan : on se tait aussitôt. Raison NEUTRE (« autre
+     * arrêt ») : aucune donnée dérivée d'un appel n'est rapportée au parent.
+     * Limite : sans accès aux données d'usage, le premier plan est inconnu ; seul le
+     * mode audio (appel lancé) protège alors — le composeur ouvert sans appel n'est pas vu.
+     */
     private val callWatch: Runnable = object : Runnable {
         override fun run() {
             val app = appContext ?: return
             if (!synchronized(lock) { player != null }) return
-            if (RingPolicy.callInProgress(audioMode(app))) stop(app, AttentionPolicy.RingStop.CALL) else handler.postDelayed(this, CALL_CHECK_MS)
+            val yieldNow = RingPolicy.callInProgress(audioMode(app)) ||
+                runCatching { AttentionCoordinator.emergencyBusy(app) }.getOrDefault(false)
+            if (yieldNow) stop(app, AttentionPolicy.RingStop.OTHER) else handler.postDelayed(this, CALL_CHECK_MS)
         }
     }
 
@@ -101,7 +110,8 @@ object RingController {
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val filter = runCatching { nm.currentInterruptionFilter }.getOrDefault(RingPolicy.FILTER_ALL)
-        RingPolicy.refusal(audioMode(app), serviceForeground, filter, priorityCategories(nm))?.let { return it }
+        val emergencyBusy = runCatching { AttentionCoordinator.emergencyBusy(app) }.getOrDefault(false)
+        RingPolicy.refusal(audioMode(app), serviceForeground, filter, priorityCategories(nm), emergencyBusy)?.let { return it }
 
         // Une sonnerie déjà en cours est remplacée par la nouvelle : « autre arrêt »,
         // rapporté dans TOUS les cas (même si la nouvelle ne peut pas sonner).

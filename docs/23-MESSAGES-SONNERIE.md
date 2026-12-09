@@ -13,7 +13,7 @@ Maquettes validées : `docs/maquettes/app-enfant/Message.dc.html` et `Sonnerie.d
 
 | Niveau choisi à l'envoi | Sur le téléphone |
 |---|---|
-| **Important** (défaut de la console) | Carte **en grand au milieu de l'écran**, son court (≈ 4 s), bouton **« J'ai lu »**, bouton **« Appel d'urgence 112 »** |
+| **Important** (défaut de la console) | Carte **en grand au milieu de l'écran**, son court (≈ 4 s), bouton **« J'ai lu »**, bouton **« Appel d'urgence 112 »** (en tête du bandeau épinglé) |
 | **Normal** | Notification, comme avant (son de notification, respecte le silencieux) |
 
 Une commande sans niveau (console ancienne, essais existants) reste **Normale**.
@@ -43,11 +43,12 @@ composeur d'urgence.
   est jeté. La ligne sous « J'ai lu » le dit honnêtement : « Tes parents verront que tu
   l'as lu » seulement si l'accusé partira, sinon « La supervision n'est pas visible en
   ce moment : tes parents ne verront pas que tu l'as lu ».
-* **Disposition (règle n° 3)** : « J'ai lu » (ou « Lire le message ») et **« Appel
-  d'urgence 112 » sont épinglés en bas**, hors de la zone qui défile : toujours entiers
-  et cliquables sans défiler, quels que soient la longueur du message (500 caractères),
-  la taille de l'écran et la taille du texte (200 %). Seul le contenu (dont le texte du
-  parent) défile. Les marges suivent les barres du système et l'encoche (bord à bord,
+* **Disposition (règle n° 3)** : **« Appel d'urgence 112 » EN TÊTE** puis « J'ai lu »
+  (ou « Lire le message ») sont **épinglés en bas**, hors de la zone qui défile : toujours
+  entiers et cliquables sans défiler, quels que soient la longueur du message
+  (500 caractères), la taille de l'écran, la taille d'affichage et la taille du texte
+  (200 %) ; si la place manque, ce n'est jamais le 112 qui est rogné. Seul le contenu
+  (dont le texte du parent et l'indication sous « J'ai lu ») défile. Les marges suivent les barres du système et l'encoche (bord à bord,
   targetSdk 35) : rien sous la barre de navigation à trois boutons. Même disposition
   pour l'écran « Arrêter la sonnerie » (112 épinglé ; rond « Arrêter » borné en taille).
 * Les messages Importants non lus attendent sur le téléphone (24 h, 5 au plus), un à la
@@ -67,10 +68,33 @@ composeur d'urgence.
 * **Console** : bouton **« Arrêter la sonnerie »** tant que le téléphone sonne (nouvelle
   commande `ring_stop`, relevée par le canal existant ~15 s) et état de la sonnerie :
   « sonne », « arrêtée par l'enfant », « arrêtée par vous », « arrêtée seule après
-  1 minute », « arrêtée : appel en cours ».
-* Inchangé : 60 s au plus, volume d'alarme rétabli dans TOUS les cas d'arrêt, jamais
-  pendant un appel, l'écran géant n'est jamais posé par-dessus le composeur d'urgence ou
-  l'écran SOS (la notification « Arrêter la sonnerie » reste disponible).
+  1 minute », « arrêtée » (autre arrêt, raison neutre).
+* **Téléphone occupé** : pas de sonnerie pendant un appel, quand le composeur ou l'écran
+  d'appel est au premier plan, ni pendant les **2 minutes** qui suivent (retenue
+  « urgence », aussi armée par le bouton 112) — refus avec le code existant
+  `ring_in_call` (« occupé »), qui ne distingue jamais « composeur » ni « 112 ». Une
+  sonnerie en cours s'arrête dès qu'un appel commence ou que le composeur / l'écran
+  d'appel passe au premier plan (raison neutre `other`). **Limite** : sans accès aux
+  données d'usage, le premier plan est inconnu ; seul le mode audio (appel lancé)
+  protège alors — un composeur ouvert sans appel n'est pas vu (le bouton 112 de l'appli,
+  lui, coupe toujours la sonnerie).
+* Inchangé : 60 s au plus, volume d'alarme rétabli dans TOUS les cas d'arrêt, l'écran
+  géant n'est jamais posé par-dessus le composeur d'urgence ou l'écran SOS (la
+  notification « Arrêter la sonnerie » reste disponible).
+
+### Confidentialité des appels
+
+Aucune collecte passive liée aux appels : ni historique, ni horodatage, ni alerte, ni
+rapport dérivé d'un appel. En particulier :
+
+* l'heure et la raison de fin d'une sonnerie ne disent **jamais** qu'un appel a
+  commencé : un appel ou le composeur arrête la sonnerie en `other` (« arrêtée ») ; le
+  serveur **refuse** la valeur `call` (contrainte et RPC, défense en profondeur) ;
+* un message Important différé est rapporté `message_waiting` (« pas encore affiché en
+  grand, il le sera dès que possible ») sans cause : l'appareil ne remonte aucune raison
+  « appel » ;
+* seule l'inférence « occupé » d'une action du parent impossible à exécuter
+  (`ring_in_call`, préexistante) subsiste, divulguée par le LOT 21.
 
 ## 2. Serveur (migrations 0065–0067)
 
@@ -81,7 +105,8 @@ composeur d'urgence.
     `ring_stop` expire en 2 minutes (inutile au-delà d'une sonnerie de 60 s) ;
   * table `public.command_receipts` (une ligne par commande) : `read_at` (message lu),
     `ring_ended_at` + `ring_end_reason` (`child_button`, `child_key`, `parent`, `timeout`,
-    `call`, `other`). **Aucune écriture directe** pour les comptes clients ; lecture :
+    `other` — **pas de `call`**, refusé par la contrainte et la RPC : confidentialité des
+    appels). **Aucune écriture directe** pour les comptes clients ; lecture :
     parents de la famille et l'appareil concerné ; garde-fous génériques du LOT 15
     (MFA, cohérence de famille) appliqués s'ils existent ;
   * RPC `public.command_receipt(p_command, p_event, p_age_ms, p_reason)` (SECURITY

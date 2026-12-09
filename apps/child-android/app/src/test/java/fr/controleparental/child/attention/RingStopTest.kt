@@ -65,8 +65,9 @@ class RingStopTest {
 
     @Test fun reasonsMatchTheServer() {
         // Mêmes valeurs que la contrainte command_receipts_ring_end_reason_known (0066).
+        // Pas de « call » : aucune donnée dérivée d'un appel n'est rapportée (confidentialité).
         assertEquals(
-            listOf("child_button", "child_key", "parent", "timeout", "call", "other"),
+            listOf("child_button", "child_key", "parent", "timeout", "other"),
             AttentionPolicy.RingStop.values().map { it.wire },
         )
     }

@@ -77,14 +77,20 @@ class AttentionUrgenceVisibleTest {
         }
     }
 
-    private fun message(fontScale: Float, verrouille: Boolean = false) {
+    private fun message(fontScale: Float, verrouille: Boolean = false, accusePart: Boolean = true) {
         val (_, racine) = monter(fontScale) { ctx ->
             AttentionViews.message(
                 ctx, messageLong, receivedWallMs = 0L, onRead = {}, onEmergency = {},
-                guide = {}, onUnlock = if (verrouille) ({}) else null,
+                guide = {}, onUnlock = if (verrouille) ({}) else null, receiptSent = accusePart,
             )
         }
         entierementVisible(racine, AttentionViews.TAG_EMERGENCY, "« Appel d'urgence 112 »")
+        // Le 112 est EN TÊTE du bandeau épinglé : si la place manque, ce n'est jamais lui qui est rogné.
+        val urgence = racine.findViewWithTag<View>(AttentionViews.TAG_EMERGENCY)
+        val bandeau = urgence.parent as ViewGroup
+        assertEquals("le 112 est le premier élément du bandeau épinglé", 0, bandeau.indexOfChild(urgence))
+        val indication = racine.findViewWithTag<View>(AttentionViews.TAG_READ_HINT)
+        if (indication != null) assertTrue("l'indication sous « J'ai lu » défile (elle ne pousse pas le 112)", dansUnDefilement(indication))
         if (!verrouille) {
             entierementVisible(racine, AttentionViews.TAG_READ, "« J'ai lu »")
             val texte = racine.findViewWithTag<TextView>(AttentionViews.TAG_MESSAGE_TEXT)
@@ -106,6 +112,16 @@ class AttentionUrgenceVisibleTest {
 
     @Test @Config(qualifiers = "w720dp-h360dp-land")
     fun messageLongPaysageTexte200() = message(2f)
+
+    /** Taille d'affichage au maximum (moins de dp), paysage, texte à 200 %, indication longue. */
+    @Test @Config(qualifiers = "w560dp-h280dp-land")
+    fun messageTailleAffichageMaxPaysageTexte200IndicationLongue() = message(2f, accusePart = false)
+
+    @Test @Config(qualifiers = "w280dp-h560dp")
+    fun messageTailleAffichageMaxPortraitTexte200IndicationLongue() = message(2f, accusePart = false)
+
+    @Test @Config(qualifiers = "w560dp-h280dp-land")
+    fun sonnerieTailleAffichageMaxPaysageTexte200() = sonnerie(2f)
 
     @Test @Config(qualifiers = "w360dp-h640dp")
     fun messageVerrouillePetitEcranTexte200() = message(2f, verrouille = true)

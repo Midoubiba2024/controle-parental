@@ -189,6 +189,8 @@ select t.errstate(format('select public.command_receipt(%L, %L, 0, %L)', :'r_fai
             '55000', 'M4 une sonnerie refusée (appel en cours) n''a pas de fin');
 select t.errstate(format('select public.command_receipt(%L, %L, 0, %L)', :'r1', 'ring_end', 'oubli'),
             '22023', 'M4 raison inconnue refusée');
+select t.errstate(format('select public.command_receipt(%L, %L, 0, %L)', :'r1', 'ring_end', 'call'),
+            '22023', 'M4 confidentialité : la raison « call » (début d''un appel) est refusée — aucune donnée dérivée d''un appel');
 select t.errstate(format('select public.command_receipt(%L, %L)', :'r1', 'ring_end'),
             '22023', 'M4 fin de sonnerie sans raison refusée');
 select t.errstate(format('select public.command_receipt(%L, %L, 0, %L)', :'m_imp', 'ring_end', 'parent'),
@@ -239,6 +241,8 @@ reset role;
 select t.noact();
 select t.errstate(format($q$update public.command_receipts set ring_end_reason = 'oubli' where command_id = %L$q$, :'r1'),
             '23514', 'M4 contrainte : raison de fin inconnue refusée même côté serveur');
+select t.errstate(format($q$update public.command_receipts set ring_end_reason = 'call' where command_id = %L$q$, :'r1'),
+            '23514', 'M4 contrainte : « call » refusé même côté serveur (confidentialité des appels)');
 select t.errstate(format($q$update public.command_receipts set ring_ended_at = null where command_id = %L$q$, :'r1'),
             '23514', 'M4 contrainte : pas de raison sans heure de fin');
 

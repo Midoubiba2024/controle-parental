@@ -297,4 +297,27 @@ class AttentionPolicyTest {
     fun repliEnNotificationSimpleACodePropre() {
         assertTrue(AttentionPolicy.MESSAGE_NOTIFICATION_FALLBACK in AttentionPolicy.RESULT_CODES)
     }
+
+    @Test
+    fun laSonnerieCedeAuComposeurEtALaRetenue() {
+        assertTrue("composeur / écran d'appel au premier plan", AttentionPolicy.ringMustYield(emergencyInFront = true, emergencyHold = false))
+        assertTrue("retenue de 2 minutes après le 112", AttentionPolicy.ringMustYield(emergencyInFront = false, emergencyHold = true))
+        assertFalse(AttentionPolicy.ringMustYield(emergencyInFront = false, emergencyHold = false))
+        // Scénario de la relecture : 112 touché pendant la sonnerie, le parent relance
+        // « Faire sonner » 30 s plus tard → refus, avec le code NEUTRE de l'appel en cours.
+        val marks = AttentionPolicy.HoldMarks(pressedElapsed = 0L, lastSeenElapsed = null)
+        val hold = AttentionPolicy.emergencyHold(marks.pressedElapsed, marks.lastSeenElapsed, 30_000L)
+        val busy = AttentionPolicy.ringMustYield(emergencyInFront = false, emergencyHold = hold)
+        assertEquals("ring_in_call", RingPolicy.refusal(RingPolicy.MODE_NORMAL, true, RingPolicy.FILTER_ALL, null, emergencyBusy = busy))
+        // Retenue écoulée, composeur fermé : la sonnerie est de nouveau permise.
+        val later = AttentionPolicy.emergencyHold(marks.pressedElapsed, marks.lastSeenElapsed, AttentionPolicy.EMERGENCY_HOLD_MS)
+        assertNull(RingPolicy.refusal(RingPolicy.MODE_NORMAL, true, RingPolicy.FILTER_ALL, null,
+            emergencyBusy = AttentionPolicy.ringMustYield(false, later)))
+    }
+
+    @Test
+    fun aucuneRaisonDeFinNeNommeUnAppel() {
+        assertFalse(AttentionPolicy.RingStop.values().any { it.wire == "call" })
+        assertFalse(AttentionPolicy.RESULT_CODES.any { "call" in it })
+    }
 }

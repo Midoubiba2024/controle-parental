@@ -240,9 +240,12 @@ assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).s
     created_at: "2026-12-01T09:59:30Z", expires_at: "2026-12-01T10:09:30Z", command_receipts: null, ...o });
   const end = (reason) => ({ command_receipts: { read_at: null, ring_ended_at: "2026-12-01T09:59:50Z", ring_end_reason: reason } });
   assert.deepEqual(ringView(ring(), now), { state: "ringing" }, "sonne (lancée il y a 20 s)");
-  for (const reason of ["child_button", "child_key", "parent", "timeout", "call", "other"]) {
+  for (const reason of ["child_button", "child_key", "parent", "timeout", "other"]) {
     assert.deepEqual(ringView(ring(end(reason)), now), { state: "stopped", reason }, `arrêtée : ${reason}`);
   }
+  assert.ok(!m.RING_END_REASONS.includes("call"), "aucune raison de fin ne nomme un appel (confidentialité)");
+  assert.deepEqual(ringView(ring(end("call")), now), { state: "stopped", reason: "other" },
+    "une ancienne valeur « call » s'affiche de façon neutre (« arrêtée »)");
   assert.deepEqual(ringView(ring(end("raison_future")), now), { state: "stopped", reason: "other" }, "raison inconnue : « arrêtée »");
   assert.deepEqual(ringView(ring({ acked_at: "2026-12-01T09:58:00Z" }), now), { state: "ended" },
     "plus d'une minute sans accusé : terminée (elle s'arrête toujours seule)");

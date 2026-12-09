@@ -11,7 +11,9 @@
 --        * ring_ended_at / ring_end_reason — comment la sonnerie s'est arrêtée :
 --          child_button (bouton à l'écran ou de la notification), child_key
 --          (volume, marche/arrêt), parent (commande ring_stop), timeout (seule
---          après 1 minute), call (un appel a commencé), other (autre arrêt).
+--          après 1 minute), other (autre arrêt, dont un appel ou le composeur
+--          au premier plan : volontairement NON distingué — aucune donnée
+--          dérivée d'un appel n'est collectée ; « call » est refusé).
 --      AUCUNE écriture directe par un compte client (ni parent, ni appareil) :
 --      tout passe par la RPC ci-dessous. Lecture : parents de la famille et
 --      l'appareil concerné (RLS).
@@ -119,7 +121,7 @@ do $$ begin
   alter table public.command_receipts
     add constraint command_receipts_ring_end_reason_known
     check (ring_end_reason is null
-           or ring_end_reason in ('child_button', 'child_key', 'parent', 'timeout', 'call', 'other'));
+           or ring_end_reason in ('child_button', 'child_key', 'parent', 'timeout', 'other'));
 exception when duplicate_object then null; end $$;
 do $$ begin
   alter table public.command_receipts
@@ -184,7 +186,7 @@ begin
   elsif p_event = 'ring_end' then
     if c.type::text <> 'ring'
        or p_reason is null
-       or p_reason not in ('child_button', 'child_key', 'parent', 'timeout', 'call', 'other') then
+       or p_reason not in ('child_button', 'child_key', 'parent', 'timeout', 'other') then
       raise exception 'accusé : fin de sonnerie invalide' using errcode = '22023';
     end if;
     if c.status::text <> 'acked' or c.result_code is distinct from 'ringing' then

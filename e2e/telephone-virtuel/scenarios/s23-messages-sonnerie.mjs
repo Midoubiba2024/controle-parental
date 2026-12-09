@@ -109,7 +109,7 @@ export default {
     "S23.9": "Le volume d'alarme est rétabli après chaque sonnerie arrêtée",
     "S23.10": "Bouton « Appel d'urgence 112 » de la carte : le composeur s'ouvre avec 112 pré-rempli (sans appeler) et rien n'est reposé par-dessus pendant 2 minutes",
     "S23.11": "Message de 500 caractères, texte du téléphone à 200 %, écran de 360 × 640 dp : « Appel d'urgence 112 » et « J'ai lu » entièrement visibles et cliquables sans défiler",
-    "S23.12": "Bouton « Appel d'urgence 112 » de l'écran « Arrêter la sonnerie » : la sonnerie s'arrête AVANT l'ouverture du composeur (112 pré-rempli, jamais appelé)",
+    "S23.12": "Bouton « Appel d'urgence 112 » de l'écran « Arrêter la sonnerie » : la sonnerie s'arrête AVANT l'ouverture du composeur (112 pré-rempli, jamais appelé) ; une nouvelle « Faire sonner » pendant le composeur est refusée sans aucun son",
   },
 
   async executer(ctx) {
@@ -406,10 +406,23 @@ export default {
           const lecteurs = (await tel.sonnerie()).lecteurs;
           await tel.capture("sonnerie-bouton-112", "Bouton 112 de l'écran de sonnerie : sonnerie coupée, composeur ouvert avec 112 (l'essai n'appelle jamais)");
           exiger(lecteurs.length === 0, `La sonnerie joue encore dans le composeur d'urgence : ${JSON.stringify(lecteurs)}`);
+          const numero = await jusqua(async () => (await tel.lireEcran()).find((e) => estComposeur(e.paquet) && e.texte.replace(/\D/g, "") === "112"),
+            { delai: 12_000, pas: 1_000, quoi: "le numéro 112 dans le composeur" }).catch(() => null);
+          exiger(numero, `Le 112 n'est pas pré-rempli dans le composeur : ${tel.textesAffiches().slice(0, 12).join(" | ")}`);
           exiger(!(await tel.appelEnCours()), "Un appel a été lancé automatiquement : l'appli ne doit qu'ouvrir le composeur.");
           const fin = await jusqua(async () => (await accuse(base, r.id))?.ring_end_reason, { delai: 30_000, quoi: "la fin de la sonnerie rapportée au parent" });
           exiger(fin === "child_button", `Raison rapportée : ${fin} (attendu : child_button).`);
-          return `Appui sur « Appel d'urgence 112 » pendant la sonnerie : silence dès l'ouverture du composeur (${composeur}), aucun appel ; le parent lit « arrêtée par l'enfant ».`;
+          // Le parent relance « Faire sonner » alors que l'enfant est encore sur le composeur
+          // (retenue de 2 minutes) : refus, avec le code NEUTRE « appel en cours », et aucun son.
+          const relance = await envoyer(ctx, cible, "ring");
+          let sonRepart = false;
+          await resteAbsent(async () => { if ((await tel.sonnerie()).lecteurs.length) sonRepart = true; return sonRepart; }, { duree: 8_000, pas: 1_000 });
+          await tel.capture("sonnerie-refusee-composeur", "Nouvelle « Faire sonner » pendant le composeur d'urgence : refusée, aucun son");
+          exiger(relance.statut === "failed" && relance.resultat === "ring_in_call",
+            `Nouvelle sonnerie pendant le composeur : ${relance.statut} (${relance.resultat}) ; attendu : refusée « ring_in_call ».`);
+          exiger(!sonRepart, "Une sonnerie est repartie par-dessus le composeur d'urgence.");
+          exiger(estComposeur(await tel.premierPlan()), "Le composeur n'est plus au premier plan.");
+          return `Appui sur « Appel d'urgence 112 » pendant la sonnerie : silence dès l'ouverture du composeur (${composeur}), 112 pré-rempli, aucun appel ; le parent lit « arrêtée par l'enfant » ; une nouvelle « Faire sonner » est refusée (« ring_in_call »), sans aucun son.`;
         } finally {
           if (composeur) await tel.shell(`am force-stop ${composeur}`, { tolere: true });   // on ne laisse pas « 112 » saisi
           await tel.accueil().catch(() => {});

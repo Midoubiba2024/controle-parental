@@ -242,6 +242,9 @@ object AttentionCoordinator {
     fun tick(context: Context) {
         val app = context.applicationContext ?: context
         val ring = RingController.session.value
+        // Chaque passage : le composeur vu au premier plan arme la retenue, même sans
+        // message ni sonnerie (une sonnerie demandée juste après sera refusée).
+        noteEmergency(currentProbe().emergency, callOngoing(app), SystemClock.elapsedRealtime())
         if (ring == null && pendingCount == 0 && overlay?.isShowing != true) return
         // Stockage chiffré pas encore ouvert (Keystore, lent) : préparé hors du fil
         // principal, la boucle repasse ensuite. La sonnerie, elle, n'en a pas besoin.
@@ -331,6 +334,45 @@ object AttentionCoordinator {
     }
 
     // --- Urgence ---------------------------------------------------------------------
+
+    /**
+     * Retenue « urgence » : armée par le bouton 112 OU par le composeur / l'écran d'appel
+     * vu au premier plan, prolongée tant qu'un appel est vu (simples affectations).
+     */
+    private fun noteEmergency(emergencyInFront: Boolean, inCall: Boolean, now: Long) {
+        val marks = AttentionPolicy.holdMarks(
+            AttentionPolicy.HoldMarks(emergencyPressedElapsed, lastCallSeenElapsed), emergencyInFront, inCall, now,
+        )
+        emergencyPressedElapsed = marks.pressedElapsed
+        lastCallSeenElapsed = marks.lastSeenElapsed
+    }
+
+    private fun currentProbe(): AttentionPolicy.ForegroundProbe =
+        if (SupervisionService.foregroundActive) {
+            runCatching { foregroundProbe?.invoke() }.getOrNull() ?: AttentionPolicy.ForegroundProbe.UNKNOWN
+        } else {
+            AttentionPolicy.ForegroundProbe.UNKNOWN
+        }
+
+    private fun callOngoing(app: Context): Boolean = RingPolicy.callInProgress(
+        runCatching { (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode }.getOrDefault(RingPolicy.MODE_IN_CALL),
+    )
+
+    /**
+     * La sonnerie doit-elle céder ? Composeur / écran d'appel au premier plan, ou retenue
+     * « urgence » (112 touché, composeur vu il y a moins de 2 minutes). Léger (valeurs déjà
+     * calculées), appelable de n'importe quel fil. Rapporté au parent comme « appel en
+     * cours » / « autre arrêt » : jamais « composeur » ni « 112 ».
+     */
+    fun emergencyBusy(context: Context): Boolean {
+        val app = context.applicationContext ?: context
+        val now = SystemClock.elapsedRealtime()
+        val probe = currentProbe()
+        noteEmergency(probe.emergency, callOngoing(app), now)
+        return AttentionPolicy.ringMustYield(
+            probe.emergency, AttentionPolicy.emergencyHold(emergencyPressedElapsed, lastCallSeenElapsed, now),
+        )
+    }
 
     /**
      * « Appel d'urgence 112 » : la sonnerie en cours est coupée d'abord ; puis plus RIEN n'est posé (carte, plein écran, écran de
@@ -453,13 +495,7 @@ object AttentionCoordinator {
         } else {
             AttentionPolicy.ForegroundProbe.UNKNOWN
         }
-        // Retenue « urgence » : armée par le bouton 112 OU par le composeur d'urgence vu au
-        // premier plan, prolongée tant qu'un appel est vu (simples affectations).
-        val marks = AttentionPolicy.holdMarks(
-            AttentionPolicy.HoldMarks(emergencyPressedElapsed, lastCallSeenElapsed), probe.emergency, inCall, now,
-        )
-        emergencyPressedElapsed = marks.pressedElapsed
-        lastCallSeenElapsed = marks.lastSeenElapsed
+        noteEmergency(probe.emergency, inCall, now)
         val appOnScreen = SupervisionService.appOnScreen(app)
         // Jamais d'ouverture du stockage ici (fil principal) : s'il n'est pas prêt,
         // l'écran SOS est supposé ouvert (prudence) et la préparation est lancée.

@@ -49,8 +49,8 @@ object AttentionViews {
      * [receiptSent] : l'accusé « J'ai lu » partira réellement (supervision visible) ;
      * sinon la ligne sous le bouton le dit honnêtement.
      *
-     * Disposition (règle n° 3) : l'APPEL D'URGENCE et le bouton d'action sont ÉPINGLÉS en
-     * bas, hors de la zone qui défile — toujours visibles sans défiler, quelles que soient
+     * Disposition (règle n° 3) : l'APPEL D'URGENCE (en tête) et le bouton d'action sont
+     * ÉPINGLÉS en bas, hors de la zone qui défile — toujours visibles sans défiler, quelles que soient
      * la longueur du message, la taille de l'écran et la taille du texte. Seul le contenu
      * (dont le texte du parent) défile.
      */
@@ -120,23 +120,28 @@ object AttentionViews {
             column.addView(outlinedButton(context, context.getString(R.string.attention_fullscreen_allow), null) { guide() }, wrap())
         }
 
-        // Bas épinglé : action principale, puis l'appel d'urgence.
-        val actions = pinnedBar(context, bg)
-        if (onUnlock != null) {
-            actions.addView(filledButton(context, context.getString(R.string.attention_locked_open), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 56, disableOnClick = false) { onUnlock() },
-                matchWrap())
-        } else {
-            actions.addView(filledButton(context, context.getString(R.string.attention_message_read), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 56) { onRead() }.apply {
-                tag = TAG_READ
-            }, matchWrap())
-            actions.addView(label(context, context.getString(
+        // Indication sous la carte (zone qui défile : sa longueur ne pousse jamais le 112).
+        if (onUnlock == null) {
+            column.addView(label(context, context.getString(
                 if (receiptSent) R.string.attention_message_read_hint else R.string.attention_message_read_hint_unseen,
-            ), 14f, c(context, R.color.attention_marque_doux)).apply {
+            ), 15f, c(context, R.color.attention_marque_doux)).apply {
                 tag = TAG_READ_HINT
-                setPadding(0, dp(context, 6), 0, 0)
+                setPadding(0, dp(context, 12), 0, 0)
             }, matchWrap())
         }
-        actions.addView(emergencyButton(context, onEmergency), matchWrap().apply { topMargin = dp(context, 10) })
+
+        // Bas épinglé : l'APPEL D'URGENCE EN TÊTE (jamais rogné, même si la place manque),
+        // puis l'action principale.
+        val actions = pinnedBar(context, bg)
+        actions.addView(emergencyButton(context, onEmergency), matchWrap())
+        val action = if (onUnlock != null) {
+            filledButton(context, context.getString(R.string.attention_locked_open), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 56, disableOnClick = false) { onUnlock() }
+        } else {
+            filledButton(context, context.getString(R.string.attention_message_read), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 56) { onRead() }.apply {
+                tag = TAG_READ
+            }
+        }
+        actions.addView(action, matchWrap().apply { topMargin = dp(context, 10) })
         return screen(context, column, actions, bg, context.getString(R.string.attention_message_title))
     }
 

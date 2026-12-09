@@ -83,9 +83,19 @@ object RingPolicy {
     /**
      * Raison de NE PAS sonner (code rapporté au parent), ou null pour essayer.
      * L'appel en cours passe avant tout : rien ne doit toucher un appel au 112.
+     * [emergencyBusy] : composeur ou écran d'appel au premier plan, ou retenue « urgence »
+     * active (AttentionCoordinator.emergencyBusy).
      */
-    fun refusal(audioMode: Int, serviceForeground: Boolean, interruptionFilter: Int, priorityCategories: Int?): String? = when {
-        callInProgress(audioMode) -> CommandPolicy.RING_IN_CALL
+    fun refusal(
+        audioMode: Int,
+        serviceForeground: Boolean,
+        interruptionFilter: Int,
+        priorityCategories: Int?,
+        emergencyBusy: Boolean = false,
+    ): String? = when {
+        // LOT 19 : composeur / écran d'appel au premier plan, ou retenue de 2 minutes après
+        // le 112 : même code que l'appel en cours (rien ne révèle « composeur » ni « 112 »).
+        emergencyBusy || callInProgress(audioMode) -> CommandPolicy.RING_IN_CALL
         !serviceForeground -> CommandPolicy.RING_SUPERVISION_STOPPED
         blockedByDoNotDisturb(interruptionFilter, priorityCategories) -> CommandPolicy.RING_BLOCKED_DND
         else -> null

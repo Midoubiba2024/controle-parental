@@ -179,6 +179,12 @@ object AttentionPolicy {
         add(EmergencyStep.OPEN_DIALER)
     }
 
+    /**
+     * La sonnerie doit-elle céder (refus au lancement, arrêt en cours) ? Composeur ou écran
+     * d'appel au premier plan, ou retenue « urgence » active.
+     */
+    fun ringMustYield(emergencyInFront: Boolean, emergencyHold: Boolean): Boolean = emergencyInFront || emergencyHold
+
     /** Raison rapportée au parent quand le 112 coupe la sonnerie : c'est l'enfant qui l'a arrêtée. */
     val EMERGENCY_RING_STOP: RingStop get() = RingStop.CHILD_BUTTON
 
@@ -365,7 +371,6 @@ object AttentionPolicy {
         CHILD_KEY("child_key"),
         PARENT("parent"),
         TIMEOUT("timeout"),
-        CALL("call"),
         OTHER("other"),
     }
 
