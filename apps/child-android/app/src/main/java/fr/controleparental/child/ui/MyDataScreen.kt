@@ -729,8 +729,8 @@ fun MyDataScreen(
                 sosFailedId = SosCard.failedAfterAttempt(ok, attempted)
                 sosBusy = false
                 if (ok) {
-                    val fix = locationClient.currentFix(highAccuracy = true)
-                    if (fix != null) locationRepo.insertFix(fix, source = "sos", batteryLevel = null)
+                    val fix = locationClient.sosFix(store.enrolledAt)
+                    if (fix != null) locationRepo.insertFix(fix.location, source = "sos", batteryLevel = null, capturedAtMs = fix.capturedAtMs)
                 }
             }
         }
