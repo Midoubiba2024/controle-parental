@@ -101,7 +101,7 @@ class AdminReceiver : DeviceAdminReceiver() {
             .setContentTitle(app.getString(R.string.device_admin_removed_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

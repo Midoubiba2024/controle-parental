@@ -170,6 +170,25 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // LOT 16 — Captures d'écran de référence sur JVM (Robolectric + Roborazzi, rendu
+    // natif) : ressources Android disponibles dans les tests, images écrites dans
+    // app/build/outputs/roborazzi/ (publiées en artefact par la CI).
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("roborazzi.test.record", "true")
+                it.maxHeapSize = "3g"
+                // Message complet des échecs dans le journal de la CI (rapports en artefact sinon).
+                it.testLogging {
+                    events("failed")
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                    showStackTraces = false
+                }
+            }
+        }
+    }
 }
 
 dependencies {
@@ -178,6 +197,8 @@ dependencies {
     // « Mes données » relit l'état de l'analyse à chaque retour sur l'écran (LifecycleResumeEffect).
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.activity:activity-compose:1.9.2")
+    // LOT 16 — écran de démarrage (API SplashScreen, rétroportée jusqu'à Android 8).
+    implementation("androidx.core:core-splashscreen:1.0.1")
     // play-services-location tire transitivement androidx.fragment 1.0 : avant 1.3,
     // FragmentActivity casse le retour des demandes de permission (ActivityResult).
     // Version explicite récente (lint InvalidFragmentVersionForActivityResult).
@@ -190,6 +211,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // LOT 16 — activité d'accueil des tests Compose (variante debug seulement, jamais en release).
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
@@ -212,4 +235,11 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // Vecteurs dorés DNS : nos réponses fabriquées relues par une implémentation indépendante (DnsGoldenTest).
     testImplementation("dnsjava:dnsjava:3.6.3")
+    // LOT 16 — captures d'écran de référence de l'interface enfant (JVM, sans émulateur).
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.40.1")
 }

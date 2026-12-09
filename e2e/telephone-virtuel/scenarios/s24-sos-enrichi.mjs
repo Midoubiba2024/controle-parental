@@ -7,7 +7,7 @@ import { APPLI } from "../lib/telephone.mjs";
 import { dormir, jusqua } from "../lib/outils.mjs";
 import { motifAppli as M, texteAppli as T } from "../lib/textes.mjs";
 import { RelaisSimule, adresseHoteDocker } from "../lib/relais-simule.mjs";
-import { exiger, relireLesRegles } from "./commun.mjs";
+import { exiger, relireLesRegles, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
 import { declencherSos, cloreSos } from "./s10-sos.mjs";
 
 // Numéro de la plage réservée à la fiction (ARCEP : 06 39 98 xx xx).
@@ -37,14 +37,12 @@ export default {
       await page.reload();
     };
     const tick = () => base.executer("select app.relay_tick()").catch(() => {});
-    // L'écran « Mes données » rouvert garde sa position de défilement : on remonte en haut
-    // (carte SOS) avant de chercher un bouton de la carte des compléments.
-    const versLeHaut = async () => {
-      const { largeur, hauteur } = await tel.taille();
-      for (let i = 0; i < 10; i++) {
-        await tel.shell(`input swipe ${Math.round(largeur / 2)} ${Math.round(hauteur * 0.3)} ${Math.round(largeur / 2)} ${Math.round(hauteur * 0.85)} 250`);
-      }
-      await dormir(600);
+    // LOT 16 : la carte des compléments est dans la section SOS de l'onglet Accueil ;
+    // l'onglet est rouvert depuis son haut (passage par un autre onglet).
+    const accueil = async () => {
+      await tel.lancerAppli();
+      await attendreEcranPrincipal(tel, { delai: 20_000 });
+      await ouvrirOnglet(tel, "nav_home");
     };
     let sos = null;
 
@@ -164,8 +162,7 @@ export default {
 
       await verifier("S24.5", async () => {
         const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paquet);
-        await tel.lancerAppli();
-        await versLeHaut();
+        await accueil();
         // Texte EXACT « Appeler Papa » : le motif générique « Appeler … » reconnaîtrait aussi
         // « Appeler le 112 », placé au-dessus (et l'essai ne doit jamais toucher ce bouton-là).
         const appelerPapa = new RegExp(`^${T("sos_extras_call_parent", "Papa").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
@@ -193,8 +190,7 @@ export default {
         await tel.shell("content call --uri content://media --method scan_volume --arg external_primary", { tolere: true });
         await dormir(3_000);
         const t0 = Date.now();
-        await tel.lancerAppli();
-        await versLeHaut();
+        await accueil();
         await tel.defilerJusqua(M("sos_photos_choose"), { paquet: APPLI });
         await tel.toucher(M("sos_photos_choose"), { paquet: APPLI });
         // Sélecteur de photos DU SYSTÈME : l'enfant touche la photo, puis « Ajouter ».

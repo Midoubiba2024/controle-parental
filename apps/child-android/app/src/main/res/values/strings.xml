@@ -221,7 +221,8 @@
     <string name="sos_title">Besoin d\'aide ? SOS</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="sos_intro">Envoie une alerte à tes parents, avec ta position en direct si elle est autorisée. C\'est toi qui le déclenches, et tu vois ici si l\'alerte est bien partie. Les appels d\'urgence (%1$s) restent toujours possibles, séparément.</string>
-    <string name="sos_button">"🆘  Envoyer un SOS"</string>
+    <!-- LOT 16 : libellé du gros bouton SOS (sous « SOS », maquettes validées). -->
+    <string name="sos_button">Alerter mes parents</string>
     <string name="sos_sending">Envoi…</string>
     <!-- LOT 14 — état VRAI du SOS : chaque phrase correspond à un fait confirmé par le serveur. Ne jamais promettre plus. -->
     <string name="sos_stage_checking">On vérifie que ton SOS est bien arrivé…</string>
@@ -234,7 +235,7 @@
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="sos_advice_call">Tes parents n\'ont pas encore confirmé avoir vu ton SOS. Appelle tout de suite un proche, ou le %1$s si tu es en danger.</string>
     <string name="sos_advice_no_device">Le téléphone de tes parents ne peut pas recevoir l\'alerte pour l\'instant. Appelle tout de suite un proche, ou le %1$s si tu es en danger.</string>
-    <string name="sos_call_emergency">Appeler le %1$s</string>
+    <string name="sos_call_emergency">Appel d\'urgence %1$s</string>
     <string name="sos_call_someone">Appeler quelqu\'un</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <!-- Un bouton d'appel n'a rien pu ouvrir (aucune appli de téléphone). -->
@@ -316,16 +317,19 @@
     <string name="shared_filter_log_allowed">En ce moment, TOUS les sites que tu visites sont notés. Seulement leur nom et l\'heure (pas le contenu), et pas seulement les sites bloqués. Tes parents ont activé ce réglage ; tu peux leur demander de le désactiver.</string>
     <string name="shared_safety_active">L\'analyse de bien-être est active. Le texte de tes notifications EST analysé SUR CET APPAREIL pour repérer un danger (harcèlement, mal-être, contact suspect…). Tes parents reçoivent seulement une ALERTE : la catégorie (ex. « harcèlement »), sa gravité, l\'application concernée, le nombre de fois et l\'heure — JAMAIS tes messages, jamais le texte. Ils voient aussi si l\'analyse est active ou coupée, et quand tu mets une pause (pas ce qu\'elle cache). Tu peux l\'arrêter ou mettre une pause.</string>
     <string name="shared_safety_pending">L\'analyse de bien-être attend ton accord. Le texte de tes notifications SERA analysé sur cet appareil (pour repérer un danger) UNIQUEMENT quand tu auras accordé l\'accès aux notifications et hors pause. Même alors, tes parents ne reçoivent qu\'une alerte (catégorie, gravité, application concernée, nombre de fois, heure) — jamais tes messages. Ils voient dès maintenant si l\'analyse est active ou non, et quand une pause est en cours.</string>
-    <string name="shared_requests">Tes demandes de temps. Quand tu demandes plus de temps depuis l\'écran de pause, tes parents voient l\'application, le nombre de minutes et l\'heure.</string>
+    <string name="shared_requests">Tes demandes de temps. Quand tu demandes plus de temps (depuis l\'accueil ou depuis l\'écran de pause), tes parents voient le nombre de minutes, l\'heure et, s\'il y en a une, l\'application concernée.</string>
     <string name="shared_messages">Les messages de tes parents. Ils voient quand leur message s\'est affiché sur ton appareil (il est alors marqué « lu »). Quand ils envoient une action (pause, faire sonner, demander où tu es…), ils voient si l\'appareil l\'a bien reçue.</string>
     <string name="shared_export">Un fichier avec tout ça. Tes parents peuvent télécharger toutes ces informations dans un fichier.</string>
-    <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : en général entre 1 mois et 1 an selon le type (tes positions et les sites visités : la durée choisie par tes parents, jusqu\'à 1 an). La liste de tes applications et tes demandes restent tant que ton profil existe (tes parents peuvent tout effacer en supprimant ton profil).</string>
+    <!-- LOT 16 : aligné sur la carte jumelle de la console (views.overview.transparency.see.retention, LOT 15 / 0050). -->
+    <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : en général entre 1 mois et 1 an selon le type (tes positions et les sites visités : la durée choisie par tes parents, jusqu\'à 1 an). La liste de tes applications reste tant que ton profil existe ; une application désinstallée est effacée 90 jours après, une demande traitée 180 jours après (tes parents peuvent tout effacer en supprimant ton profil).</string>
+    <!-- LOT 16 : ligne jumelle de views.overview.transparency.see.alerts (console, LOT 14 / 15). -->
+    <string name="shared_alerts">Les alertes envoyées à tes parents. Tes parents reçoivent une alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d\'alerte.</string>
     <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
     <string name="rules_title">Mes règles en ce moment</string>
     <string name="rules_card_label">Règles d\'accès définies par mes parents</string>
     <string name="rules_none">Aucune règle particulière pour l\'instant.</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
-    <string name="rules_footer">Tu peux demander plus de temps directement sur l\'écran de pause. Les appels d\'urgence (%1$s) restent toujours possibles.</string>
+    <string name="rules_footer">Tu peux demander plus de temps sur l\'écran de pause, ou depuis l\'accueil quand une limite de temps existe. Les appels d\'urgence (%1$s) restent toujours possibles.</string>
     <string name="parent_messages_title">Messages de mes parents</string>
     <string name="permissions_title">Autorisations</string>
     <string name="permission_granted">✓ accordé</string>
@@ -455,4 +459,201 @@
     <!-- Retrait confirmé par le serveur ET statut de propriétaire / administrateur
          réellement rendu (UnenrollReason.DEVICE_REMOVED). -->
     <string name="pairing_device_removed_released">Cet appareil a été retiré par ton parent : il n\'est plus supervisé, toutes les restrictions sont levées et tu peux désinstaller l\'application. Pour le relier à nouveau, demande un nouveau code à ton parent. En mode Renforcé, il faudra aussi refaire l\'installation du mode Renforcé.</string>
+
+    <!-- ================================================================== -->
+    <!-- LOT 16 — Nouvelle interface (4 onglets, accueil, transparence, réglages). -->
+    <!-- Maquettes validées : docs/maquettes/app-enfant/. -->
+    <!-- ================================================================== -->
+    <string name="list_separator">", "</string>
+    <string name="sentence_separator">" "</string>
+
+    <!-- Barre d'onglets -->
+    <string name="nav_home">Accueil</string>
+    <string name="nav_rules">Mes règles</string>
+    <string name="nav_settings">Réglages</string>
+
+    <!-- SOS (gros bouton et barre épinglée) -->
+    <string name="sos_button_big">SOS</string>
+    <string name="sos_bar_description">SOS : alerter mes parents</string>
+
+    <!-- Accueil -->
+    <string name="home_greeting_name">Bonjour %1$s</string>
+    <string name="home_greeting">Bonjour !</string>
+    <!-- %1$s = niveau de supervision (Standard / Renforcé). -->
+    <string name="home_status">Supervision active · mode %1$s</string>
+    <string name="home_today_title">Aujourd\'hui</string>
+    <!-- %1$s = durée (ex. « 2 h »). -->
+    <string name="home_limit">Limite : %1$s</string>
+    <string name="home_remaining">restantes</string>
+    <!-- Lecteur d'écran : %1$s = temps restant, %2$s = limite du jour. -->
+    <string name="home_remaining_a11y">%1$s restantes sur %2$s aujourd\'hui</string>
+    <string name="home_usage_unknown">Le temps déjà utilisé n\'est pas encore connu.</string>
+    <string name="home_no_limit">Pas de limite de temps aujourd\'hui.</string>
+    <!-- %1$s = heure de début de la pause du soir. -->
+    <string name="home_next_pause">Pause dès %1$s</string>
+    <!-- %1$s = heure du message. -->
+    <string name="home_message_header_time">Message de tes parents · %1$s</string>
+    <string name="home_request_more_time">Demander du temps en plus</string>
+    <string name="home_young_greeting">Coucou !</string>
+    <string name="home_young_status">Supervision active</string>
+    <string name="home_young_still">Encore</string>
+    <!-- %1$s = heure de la pause du soir. -->
+    <string name="home_young_bedtime">Dodo à %1$s</string>
+    <string name="home_young_shared_link">Ce que voient mes parents</string>
+
+    <!-- Mes règles -->
+    <string name="rules_subtitle">Choisies par tes parents.</string>
+    <string name="rules_screen_time_title">Temps d\'écran</string>
+    <string name="rules_every_day">Chaque jour</string>
+    <!-- %1$s = durée (ex. « 2 h »). -->
+    <string name="rules_per_day">%1$s par jour</string>
+    <string name="rules_no_limit">Pas de limite</string>
+    <!-- %1$s = durée du bonus accordé aujourd'hui. -->
+    <string name="rules_bonus_today">Bonus d\'aujourd\'hui : %1$s en plus.</string>
+    <string name="rules_schedules_title">Horaires</string>
+    <string name="rules_kind_downtime">Pause du soir</string>
+    <string name="rules_kind_blocked">Créneau réservé</string>
+    <string name="rules_kind_allowed">Plage autorisée</string>
+    <string name="rules_kind_school">École</string>
+    <string name="rules_kind_other">Horaire</string>
+    <!-- %1$s = début, %2$s = fin. -->
+    <string name="rules_window">%1$s → %2$s</string>
+    <string name="rules_apps_title">Applications</string>
+    <string name="rules_app_blocked">En pause</string>
+    <string name="rules_app_limited">Temps limité</string>
+    <string name="rules_app_allowed">Autorisée</string>
+    <string name="rules_always_title">Toujours permis</string>
+    <string name="rules_other_title">Autres règles</string>
+    <string name="rules_filter_on">Actif</string>
+    <string name="rules_filter_off">Coupé</string>
+    <string name="rules_category_game">Jeux</string>
+    <string name="rules_category_video">Vidéos</string>
+    <string name="rules_category_social">Réseaux sociaux</string>
+    <string name="rules_category_audio">Musique et audio</string>
+    <string name="rules_category_image">Photos et images</string>
+    <string name="rules_category_news">Actualités</string>
+    <string name="rules_category_maps">Plans et trajets</string>
+    <string name="rules_category_productivity">Outils et travail</string>
+    <string name="rules_category_other">Autres applications</string>
+
+    <!-- Partagé — « Ce que voient tes parents » (titre court + résumé VRAI ; le détail
+         complet est le texte « shared_… » ci-dessus, inchangé). -->
+    <string name="shared_screen_title">Ce que voient tes parents</string>
+    <string name="shared_never_banner">Jamais le contenu de tes messages, tes photos ou tes conversations.</string>
+    <string name="shared_see_title">Ce qu\'ils voient</string>
+    <string name="shared_detail_open">Détail affiché</string>
+    <string name="shared_detail_closed">Toucher pour le détail</string>
+    <string name="shared_item_usage">Temps d\'écran</string>
+    <string name="shared_item_usage_summary">par application, jamais ce que tu fais dedans</string>
+    <string name="shared_item_inventory">Applis installées</string>
+    <string name="shared_item_inventory_summary">nom, type et date d\'installation</string>
+    <string name="shared_item_device">État du téléphone</string>
+    <string name="shared_item_device_summary">batterie, place libre et autorisations</string>
+    <string name="shared_item_location">Position</string>
+    <string name="shared_item_location_unknown_summary">peut être partagée de temps en temps</string>
+    <string name="shared_item_location_off_summary">pas partagée, sauf si tu déclenches un SOS</string>
+    <string name="shared_item_location_off_zones_summary">pas en continu : seulement le SOS et les zones</string>
+    <string name="shared_item_location_periodic_summary">régulièrement, et quand tes parents demandent</string>
+    <string name="shared_item_location_on_demand_summary">seulement quand tes parents demandent</string>
+    <string name="shared_item_location_map">Tes positions sur une carte</string>
+    <string name="shared_item_location_map_summary">date, heure, précision et batterie</string>
+    <string name="shared_item_sos">SOS</string>
+    <string name="shared_item_sos_summary">seulement si tu le déclenches</string>
+    <string name="shared_item_zones">Zones (maison, école…)</string>
+    <string name="shared_item_zones_summary">arrivées et départs des zones</string>
+    <string name="shared_item_zones_inactive_summary">inactives sur ce téléphone pour l\'instant</string>
+    <string name="shared_item_zones_disabled_summary">alertes désactivées par tes parents</string>
+    <string name="shared_item_calls">Appels</string>
+    <string name="shared_item_calls_summary">type, heure et durée, jamais ce qui est dit</string>
+    <string name="shared_item_calls_pending_summary">seulement si tu le permets</string>
+    <string name="shared_item_filter">Sites bloqués</string>
+    <string name="shared_item_filter_summary">nom du site et heure, jamais les pages</string>
+    <string name="shared_item_web_log">Tous les sites visités</string>
+    <string name="shared_item_web_log_summary">nom du site et heure : réglage choisi par tes parents</string>
+    <string name="shared_item_safety">Analyse de bien-être</string>
+    <string name="shared_item_safety_summary">une alerte seulement, jamais le texte</string>
+    <string name="shared_item_safety_pending_summary">attend ton accord ; jamais le texte</string>
+    <string name="shared_item_requests">Tes demandes de temps</string>
+    <string name="shared_item_requests_summary">application, minutes et heure</string>
+    <string name="shared_item_messages">Messages de tes parents</string>
+    <string name="shared_item_messages_summary">quand ils s\'affichent sur ton téléphone</string>
+    <string name="shared_item_alerts">Alertes à tes parents</string>
+    <string name="shared_item_alerts_summary">ton prénom et le type d\'alerte seulement</string>
+    <string name="shared_item_journal">Journal des actions</string>
+    <string name="shared_item_journal_summary">gardé 2 ans</string>
+    <string name="shared_journal">Le journal des actions. Ce que tes parents font avec cette application pour toi (une règle changée, une demande acceptée, ta position demandée…) est noté avec la date et le nom de l\'adulte. Ce journal est gardé 2 ans.</string>
+    <string name="shared_item_majority">À tes 18 ans</string>
+    <string name="shared_item_majority_summary">la supervision s\'arrête</string>
+    <string name="shared_majority">À 18 ans, tout s\'arrête. Le jour de tes 18 ans (d\'après la date de naissance donnée par tes parents), la supervision se termine : ce téléphone n\'est plus relié et plus rien n\'est partagé.</string>
+    <!-- Lecteur d'écran : pastille de l'onglet Réglages. -->
+    <plurals name="settings_badge_description">
+        <item quantity="one">%1$d réglage à corriger</item>
+        <item quantity="many">%1$d réglages à corriger</item>
+        <item quantity="other">%1$d réglages à corriger</item>
+    </plurals>
+    <string name="shared_item_export">Un fichier avec tout ça</string>
+    <string name="shared_item_export_summary">tes parents peuvent le télécharger</string>
+    <string name="shared_item_retention">Combien de temps c\'est gardé</string>
+    <string name="shared_item_retention_summary">puis effacé automatiquement</string>
+    <string name="shared_never_title">Jamais</string>
+    <string name="shared_never_messages">Messages</string>
+    <string name="shared_never_photos">Photos</string>
+    <string name="shared_never_camera">Caméra</string>
+    <string name="shared_never_micro">Micro</string>
+    <string name="shared_never_screen">Écran</string>
+    <!-- %1$s = « il y a 3 min », « à l'instant »… (heure du dernier relevé réussi). -->
+    <string name="shared_last_upload">Dernier envoi : %1$s</string>
+    <string name="shared_last_upload_none">Aucun relevé envoyé pour l\'instant.</string>
+    <string name="shared_ago_now">à l\'instant</string>
+    <plurals name="shared_ago_minutes">
+        <item quantity="one">il y a %1$d min</item>
+        <item quantity="many">il y a %1$d min</item>
+        <item quantity="other">il y a %1$d min</item>
+    </plurals>
+    <plurals name="shared_ago_hours">
+        <item quantity="one">il y a %1$d h</item>
+        <item quantity="many">il y a %1$d h</item>
+        <item quantity="other">il y a %1$d h</item>
+    </plurals>
+    <plurals name="shared_ago_days">
+        <item quantity="one">il y a %1$d jour</item>
+        <item quantity="many">il y a %1$d jours</item>
+        <item quantity="other">il y a %1$d jours</item>
+    </plurals>
+
+    <!-- Réglages -->
+    <string name="settings_all_ok_title">Tout fonctionne</string>
+    <plurals name="settings_all_ok_text">
+        <item quantity="one">%1$d autorisation nécessaire est activée.</item>
+        <item quantity="many">Les %1$d autorisations nécessaires sont activées.</item>
+        <item quantity="other">Les %1$d autorisations nécessaires sont activées.</item>
+    </plurals>
+    <string name="settings_show_detail">Voir le détail</string>
+    <string name="settings_hide_detail">Masquer le détail</string>
+    <plurals name="settings_to_fix_title">
+        <item quantity="one">%1$d réglage à corriger</item>
+        <item quantity="many">%1$d réglages à corriger</item>
+        <item quantity="other">%1$d réglages à corriger</item>
+    </plurals>
+    <string name="settings_optional_title">Facultatif</string>
+    <string name="settings_granted_title">Déjà activé</string>
+    <plurals name="settings_granted_show">
+        <item quantity="one">Voir %1$d réglage déjà activé</item>
+        <item quantity="many">Voir les %1$d réglages déjà activés</item>
+        <item quantity="other">Voir les %1$d réglages déjà activés</item>
+    </plurals>
+    <plurals name="settings_granted_hide">
+        <item quantity="one">Masquer %1$d réglage déjà activé</item>
+        <item quantity="many">Masquer les %1$d réglages déjà activés</item>
+        <item quantity="other">Masquer les %1$d réglages déjà activés</item>
+    </plurals>
+    <string name="settings_phone_title">Mon téléphone</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_display_title">Affichage</string>
+    <string name="settings_text_size">Taille du texte</string>
+    <string name="settings_text_size_value">Celle du téléphone</string>
+    <string name="settings_help_how">Comment ça marche ?</string>
+    <string name="settings_help_pause">Quand une limite ou un horaire est atteint, un écran « Pause » s\'affiche. Tu peux y demander du temps en plus si tes parents l\'ont permis, revenir à l\'accueil ou appeler les urgences.</string>
+    <string name="settings_help_shared">L\'onglet « Partagé » dit exactement ce que tes parents voient, et ce qu\'ils ne voient jamais.</string>
+    <string name="settings_help_settings">Si un réglage nécessaire est coupé, il apparaît ici avec un bouton pour le réactiver. Tes parents voient aussi qu\'il est coupé.</string>
 </resources>

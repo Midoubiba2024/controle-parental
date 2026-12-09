@@ -35,7 +35,15 @@ class SafetyClient(private val store: SupervisionStore) {
      * close. `lastSyncAt` (qui lève `neverSynced`) n'avance que si les GARDES
      * (consentement + profil) sont connues de façon fiable.
      */
-    suspend fun syncSettings(cache: SafetyCache): SafetyConfig? {
+    /**
+     * [onProfile] (LOT 16) : profil d'âge et prénom de l'enfant relus au passage, pour
+     * l'interface (accueil jeune enfant, « Bonjour Léa ») — rattachés à l'appairage
+     * [deviceId] courant, jamais appelé pour un appairage remplacé entre-temps.
+     */
+    suspend fun syncSettings(
+        cache: SafetyCache,
+        onProfile: (deviceId: String, ageProfile: String, displayName: String?) -> Unit = { _, _, _ -> },
+    ): SafetyConfig? {
         val e = store.load() ?: return null
         val cid = e.childId
         // Enrôlement capturé AVANT le réseau : le cache n'est écrit que s'il est
@@ -45,7 +53,7 @@ class SafetyClient(private val store: SupervisionStore) {
         val pauseVersion = PrivacyPauseState.version()
 
         val settingsRes = client.get("safety_settings", "child_id=eq.$cid&select=analysis_enabled,mutual_visibility")
-        val childRes = client.get("children", "id=eq.$cid&select=age_profile")
+        val childRes = client.get("children", "id=eq.$cid&select=age_profile,display_name")
         val pauseRes = client.get("privacy_pauses", "child_id=eq.$cid&ended_at=is.null&select=id&limit=1")
 
         val settingsOk = settingsRes is SupabaseClient.GetResult.Ok
@@ -61,8 +69,13 @@ class SafetyClient(private val store: SupervisionStore) {
                 cache.mutualVisibility = row?.optBoolean("mutual_visibility", true) ?: true
             }
             if (childRes is SupabaseClient.GetResult.Ok) {
-                val profile = firstOf(childRes.body)?.optString("age_profile", "young_child") ?: "young_child"
+                val row = firstOf(childRes.body)
+                val profile = row?.optString("age_profile", "young_child") ?: "young_child"
                 cache.teenProfile = profile == "preteen" || profile == "teen"
+                if (row != null) {
+                    val name = if (row.isNull("display_name")) null else row.optString("display_name").trim().takeIf { it.isNotEmpty() }
+                    runCatching { onProfile(deviceId, profile, name) }
+                }
             }
             if (pauseRes is SupabaseClient.GetResult.Ok && PrivacyPauseState.unchangedSince(pauseVersion)) {
                 cache.pauseActive = bodyArray(pauseRes.body).length() > 0

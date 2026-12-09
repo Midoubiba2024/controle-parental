@@ -1,6 +1,6 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir } from "../lib/outils.mjs";
-import { exiger, commander, saisirCode, ouvrirEtAttendrePause, ouvrirSansPause, notificationSupervision } from "./commun.mjs";
+import { exiger, commander, saisirCode, ouvrirEtAttendrePause, ouvrirSansPause, notificationSupervision, attendreEcranPrincipal } from "./commun.mjs";
 import { nePour } from "./s01-appairage.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
@@ -107,7 +107,7 @@ export default {
       const code = await parent.genererCode(lea.familleId, etat.hugoEnfant.id);
       const t0 = await base.maintenant();
       await saisirCode(tel, code.code);
-      await tel.attendreTexte(M("mydata_title"), { paquet: APPLI, delai: 40_000 });
+      await attendreEcranPrincipal(tel, { delai: 40_000 });
       const appareil = await jusqua(async () => (await base.lignes(`select id from public.devices where child_id = '${etat.hugoEnfant.id}' and revoked_at is null and created_at > '${t0}'`))[0], { delai: 15_000, quoi: "le nouvel appareil dans la base" });
       etat.hugo = { familleId: lea.familleId, enfantId: etat.hugoEnfant.id, appareilId: appareil.id };
       etat.appairageHugoTel = await tel.secondes();

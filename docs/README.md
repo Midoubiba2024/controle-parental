@@ -26,6 +26,7 @@ d'intrusivité adaptatif selon l'âge.
 | [`14-APPAIRAGE.md`](14-APPAIRAGE.md) | **LOT 12** — **appairage** de l'appareil enfant : session anonyme Supabase + RPC `pairing_complete`, code de 10 caractères, erreurs, révocation, re-appairage (contrat de l'app Android) |
 | [`15-LOT13-FIABILITE.md`](15-LOT13-FIABILITE.md) | **LOT 13d** — tenue du **service de supervision** sous Android 8 à 15 (type `specialUse`, matrice de démarrage, surveillance), **commandes** avec date limite et résultat rapporté, pause avec durée, sonnerie, administrateur de l'appareil |
 | [`16-TELEPHONE-VIRTUEL.md`](16-TELEPHONE-VIRTUEL.md) | **LOT 13c** — le **« téléphone virtuel »** : essais de bout en bout sur émulateur (Supabase local + console réelle + famille fictive), lecture du rapport, et liste de contrôle de ce qui reste à vérifier sur le vrai téléphone |
+| [`19-INTERFACE-ENFANT.md`](19-INTERFACE-ENFANT.md) | **LOT 16** — **interface de l'app enfant** : 4 onglets (Accueil, Mes règles, Mes données, Réglages), SOS et 112 depuis chaque onglet, accueil jeune enfant, thème et logo, captures d'écran de référence |
 
 ## État du projet
 

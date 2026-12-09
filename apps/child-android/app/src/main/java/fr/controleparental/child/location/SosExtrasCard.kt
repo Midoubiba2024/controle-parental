@@ -80,7 +80,7 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
         scope.launch {
             val again = runCatching { sender.flush() }.getOrDefault(true)
             reload()
-            if (again) SosExtrasSender.schedule(context)
+            if (again) runCatching { SosExtrasSender.schedule(context) }
         }
     }
 

@@ -1,0 +1,147 @@
+package fr.controleparental.child.ui.model
+
+import androidx.annotation.StringRes
+import fr.controleparental.child.enforce.RequestState
+import fr.controleparental.child.location.SosCard
+
+/**
+ * LOT 16 — État COMPLET de l'interface enfant, sans dépendance Android : les onglets
+ * (ui/tabs) l'affichent tel quel, ce qui permet les captures d'écran de référence sur
+ * JVM avec des données fictives. Il est construit par MyDataScreen à partir des états
+ * réels (autorisations, règles, SOS…).
+ */
+data class ChildUiState(
+    val profile: AgeProfile,
+    val childName: String?,
+    val reinforced: Boolean,
+    val sos: SosUi,
+    val today: TodayUi,
+    val messages: List<ParentMessageUi>,
+    val extraTime: ExtraTimeUi?,
+    val rules: RulesUi,
+    val shared: SharedUi,
+    val settings: SettingsUi,
+)
+
+enum class ChildTab { HOME, RULES, SHARED, SETTINGS }
+
+/** Profil d'âge choisi par le parent (children.age_profile) ; UNKNOWN tant qu'il n'est pas synchronisé. */
+enum class AgeProfile {
+    YOUNG_CHILD, PRETEEN, TEEN, UNKNOWN;
+
+    /** Accueil simplifié (peu de mots, gros pictogrammes) : jeune enfant seulement. */
+    val simpleHome: Boolean get() = this == YOUNG_CHILD
+
+    companion object {
+        fun fromWire(value: String?): AgeProfile = when (value) {
+            "young_child" -> YOUNG_CHILD
+            "preteen" -> PRETEEN
+            "teen" -> TEEN
+            else -> UNKNOWN
+        }
+    }
+}
+
+/** Carte SOS : état VRAI (lu sur le serveur) et boutons d'appel. */
+data class SosUi(
+    val busy: Boolean = false,
+    val failed: Boolean = false,
+    @StringRes val stage: Int? = null,
+    @StringRes val advice: Int? = null,
+    val showCallSomeone: Boolean = false,
+    val noPhone: SosCard.NoPhone = SosCard.NoPhone.NONE,
+    /** LOT 20 — SOS auquel l'enfant peut ajouter message, photos, « Appeler papa » (null : aucun). */
+    val extrasSosId: String? = null,
+    /** LOT 20 — le serveur connaît ce SOS : les compléments peuvent partir. */
+    val extrasServerKnows: Boolean = false,
+)
+
+/**
+ * « Aujourd'hui » : [limitMinutes] = limite du jour (bonus compris) s'il en existe une ;
+ * [remainingMinutes] = temps restant d'après le moteur de règles, null s'il n'est pas
+ * connu à l'instant (pas d'anneau alors) ; [nextPauseMinuteOfDay] = début de la
+ * prochaine pause du soir aujourd'hui.
+ */
+data class TodayUi(
+    val limitMinutes: Int? = null,
+    val remainingMinutes: Int? = null,
+    val nextPauseMinuteOfDay: Int? = null,
+)
+
+data class ParentMessageUi(val id: String, val body: String, val minuteOfDay: Int?)
+
+/** « Demander du temps en plus » (demande « pour tout » du registre de l'écran de pause). */
+data class ExtraTimeUi(val state: RequestState, val sending: Boolean = false, val failed: Boolean = false) {
+    val canRequest: Boolean get() = state == RequestState.NONE && !sending
+}
+
+// --- Mes règles ---------------------------------------------------------------
+
+enum class PillStyle { TEAL, WARNING, SUCCESS }
+
+data class RuleRow(val label: UiText, val value: UiText, val detail: UiText? = null, val pill: PillStyle? = null)
+
+data class RulesUi(
+    val known: Boolean,
+    val screenTime: List<RuleRow> = emptyList(),
+    val screenTimeNotes: List<UiText> = emptyList(),
+    val schedules: List<RuleRow> = emptyList(),
+    val apps: List<RuleRow> = emptyList(),
+    val alwaysAllowed: List<UiText> = emptyList(),
+    val others: List<UiText> = emptyList(),
+    val filter: FilterUi? = null,
+) {
+    val empty: Boolean
+        get() = screenTime.isEmpty() && schedules.isEmpty() && apps.isEmpty() && alwaysAllowed.isEmpty() && others.isEmpty()
+}
+
+/** Filtrage du web tel qu'il tourne sur le téléphone ([on]) et ce qu'il bloque. */
+data class FilterUi(val on: Boolean, val hint: List<UiText>)
+
+// --- Partagé ------------------------------------------------------------------
+
+enum class SharedIcon { USAGE, APPS, DEVICE, LOCATION, MAP, SOS, ZONES, CALLS, FILTER, WEB_LOG, SAFETY, REQUESTS, MESSAGES, ALERTS, EXPORT, RETENTION, JOURNAL, MAJORITY }
+
+data class SharedItemUi(val icon: SharedIcon, val title: UiText, val summary: UiText, val detail: UiText)
+
+data class SharedUi(
+    val items: List<SharedItemUi>,
+    /** Heure (epoch ms) du dernier relevé envoyé avec succès par CET appairage ; null = aucun. */
+    val lastUploadAtMs: Long?,
+    val nowMs: Long,
+    /** Analyse de bien-être : profils préado / ado seulement (null sinon). */
+    val safety: SafetyUi?,
+)
+
+data class SafetyUi(
+    val analysisEnabled: Boolean,
+    val listenerEnabled: Boolean,
+    val pauseActive: Boolean,
+    val busy: Boolean = false,
+    val signals: List<SignalUi> = emptyList(),
+)
+
+data class SignalUi(@StringRes val category: Int, @StringRes val severity: Int, val day: String)
+
+// --- Réglages -----------------------------------------------------------------
+
+enum class PermissionKind { USAGE, OVERLAY, DEVICE_ADMIN, BATTERY, LOCATION, BACKGROUND_LOCATION, FILTER, CALL_LOG }
+
+data class PermissionUi(
+    val kind: PermissionKind,
+    val granted: Boolean,
+    /** Nécessaire au bon fonctionnement (sinon facultative : l'enfant peut refuser). */
+    val required: Boolean,
+    val title: UiText,
+    val explanation: UiText,
+    val actionLabel: UiText,
+    /** État affiché à la place de « accordé / non accordé » (ex. batterie « Restreinte »). */
+    val statusLabel: UiText? = null,
+)
+
+data class SettingsUi(
+    val permissions: List<PermissionUi>,
+    /** #36 — carte « Un réglage est grisé ? » (voir [RestrictedSettings]). */
+    val showRestrictedSettings: Boolean,
+    val versionName: String,
+)

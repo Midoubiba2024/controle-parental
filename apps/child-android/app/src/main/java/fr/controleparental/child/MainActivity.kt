@@ -6,6 +6,13 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import fr.controleparental.child.ui.theme.ChildTheme
+import fr.controleparental.child.ui.theme.ChildThemeColors
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Intent
 import android.net.Uri
@@ -73,7 +80,11 @@ class MainActivity : ComponentActivity() {
     ) { /* l'état de supervision reste actif même si la notif est refusée */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // LOT 16 — écran de démarrage (logo), puis le thème normal.
+        installSplashScreen()
         super.onCreate(savedInstanceState)
+        // Bord à bord (imposé par Android 15) : l'interface gère les barres système.
+        enableEdgeToEdge()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -96,8 +107,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier) {
+            ChildTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     // Enrôlement courant : alimenté par l'enregistrement lui-même
                     // (appairage réussi, désenrôlement), donc juste même après une
                     // rotation pendant « Association… ».
@@ -109,14 +120,17 @@ class MainActivity : ComponentActivity() {
                         if (current != null) SupervisionService.start(this@MainActivity, FgsPolicy.Origin.APP)
                     }
                     if (enrollment != null) {
-                        Column {
-                            // Transparence (LOT 12b) : sans notification, la supervision
-                            // ne se voit plus — collecte et analyse sont suspendues (seul
-                            // l'état des permissions est signalé au parent) ; on explique
-                            // pourquoi et comment la rétablir.
-                            if (!notificationsAllowed) NotificationsOffBanner { openNotificationSettings() }
-                            MyDataScreen(enrollment = enrollment, resumeTick = resumeTick)
-                        }
+                        MyDataScreen(
+                            enrollment = enrollment,
+                            resumeTick = resumeTick,
+                            topBanner = {
+                                // Transparence (LOT 12b) : sans notification, la supervision
+                                // ne se voit plus — collecte et analyse sont suspendues (seul
+                                // l'état des permissions est signalé au parent) ; on explique
+                                // pourquoi et comment la rétablir.
+                                if (!notificationsAllowed) NotificationsOffBanner { openNotificationSettings() }
+                            },
+                        )
                     } else {
                         PairingScreen(store = store, notice = unenrolled)
                     }
@@ -139,21 +153,25 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Bandeau : notifications refusées ou canal de supervision coupé. */
+/** Bandeau : notifications refusées ou canal de supervision coupé (couleurs « attention »). */
 @Composable
 private fun NotificationsOffBanner(onOpenSettings: () -> Unit) {
+    val c = ChildThemeColors.current
     Card(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = c.warningBg, contentColor = c.warningInk),
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 stringResource(R.string.notifications_off_banner),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onOpenSettings) { Text(stringResource(R.string.notifications_off_button)) }
+            Button(onClick = onOpenSettings, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.notifications_off_button), style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }

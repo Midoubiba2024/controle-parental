@@ -72,7 +72,7 @@ object FilterNotifications {
     /** Notification PERMANENTE du service (premier plan) : dit l'état réel du tunnel. */
     fun status(context: Context, state: FilterState): Notification {
         ensureChannels(context)
-        val (title, text, alert) = when (state) {
+        val (title, text, _) = when (state) {
             FilterState.PAUSED -> Triple(R.string.filter_paused_title, R.string.filter_paused_text, false)
             FilterState.BYPASSED -> Triple(R.string.filter_bypassed_title, R.string.filter_bypassed_short, true)
             else -> Triple(R.string.filter_notification_title, R.string.filter_notification_text, false)
@@ -80,7 +80,7 @@ object FilterNotifications {
         return Notification.Builder(context, CHANNEL_STATUS)
             .setContentTitle(context.getString(title))
             .setContentText(context.getString(text))
-            .setSmallIcon(if (alert) android.R.drawable.ic_dialog_alert else android.R.drawable.ic_menu_view)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .setContentIntent(open(context, null, 0))
             .setCategory(Notification.CATEGORY_STATUS)
@@ -98,7 +98,7 @@ object FilterNotifications {
             .setContentTitle(context.getString(title))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)
             .setContentIntent(intent)
         if (action != null) b.addAction(action)
@@ -151,7 +151,7 @@ object FilterNotifications {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)
             .setContentIntent(open(context, null, 3))
             .build()
