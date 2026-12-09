@@ -25,6 +25,7 @@ import fr.controleparental.child.data.SupervisionSignal
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.filter.FilterWatchdog
+import fr.controleparental.child.attention.AttentionCoordinator
 import fr.controleparental.child.enforce.CommandExecutor
 import fr.controleparental.child.enforce.PauseScreenController
 import fr.controleparental.child.enforce.EnforcementManager
@@ -101,6 +102,9 @@ class SupervisionService : Service() {
         executor = CommandExecutor(this, PolicyCache(this), reinforced, location)
         policyClient = PolicyClient(SupervisionStore(this))
         registerBatteryReceiver()
+        // LOT 19 : le message des parents et l'écran « Arrêter la sonnerie » ne se
+        // posent jamais par-dessus un écran d'urgence du système.
+        AttentionCoordinator.emergencyProbe = { manager.emergencyScreenInFront() }
         // Filet LOT 12b : relancé par le système (START_STICKY) après un processus
         // tué en plein démontage → le rejouer, même si startForeground échoue ensuite.
         Unenrollment.resumeIfPending(this)
@@ -277,7 +281,12 @@ class SupervisionService : Service() {
             // jetée (l'écran de pause ne repasse pas par-dessus le composeur).
             val gen = manager.generation()
             val res = runCatching { manager.evaluateForeground() }.getOrNull()
-            val shown = withContext(Dispatchers.Main) { applyDecision(res, gen) }
+            val shown = withContext(Dispatchers.Main) {
+                // LOT 19 : message Important en attente (différé pendant un appel ou
+                // l'écran d'urgence) et écran « Arrêter la sonnerie ».
+                runCatching { AttentionCoordinator.tick(this@SupervisionService) }
+                applyDecision(res, gen)
+            }
             if (shown != null) runCatching { manager.onPauseScreenShown(shown, res?.pkg) }
 
             tick++
@@ -343,6 +352,7 @@ class SupervisionService : Service() {
             scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
             runCatching { executor.processPending() }
             runCatching { executor.processMessages() }  // messages parent (LOT 5)
+            runCatching { AttentionCoordinator.flushReceipts(this@SupervisionService) }  // « J'ai lu », fin de sonnerie (LOT 19)
             val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)
             if (approved || manager.syncDue()) runCatching { syncRules(full = false) }
         }

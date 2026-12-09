@@ -45,6 +45,13 @@
     <!-- Faire sonner l'appareil même en silencieux (commande « sonner », V15) :
          son sur le flux alarme + vibration, 60 s au plus (LOT 13d). -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- LOT 19 — Notifications PLEIN ÉCRAN (approuvée par l'orchestrateur) : écran
+         éteint ou verrouillé, le message IMPORTANT des parents (#38) et l'écran
+         « Arrêter la sonnerie » (#39) s'affichent en grand par-dessus l'écran
+         verrouillé, utilisables sans déverrouiller. Visible par nature (rien
+         d'occulte). Android 14+ : accès spécial que l'enfant peut retirer ; repli
+         sur une notification prioritaire. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <!-- Temps d'écran : accès aux statistiques d'usage (permission SPÉCIALE,
          accordée par l'enfant/parent via Réglages → Accès aux données d'usage).
@@ -185,6 +192,20 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- LOT 19 — Message des parents / « Arrêter la sonnerie » en plein écran,
+             par-dessus l'écran verrouillé (ouvert par une notification plein écran
+             ou en touchant la notification). Interne, hors des applis récentes. -->
+        <activity
+            android:name=".attention.AttentionActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:taskAffinity="fr.controleparental.child.attention"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:label="@string/attention_message_title"
+            tools:targetApi="27" />
 
         <!-- LOT 13d — bouton « Arrêter la sonnerie » de la notification (interne). -->
         <receiver

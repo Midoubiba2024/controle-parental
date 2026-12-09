@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LOT 19 — Message des parents en plein écran (#38) et « Arrêter la sonnerie » (#39).
+  Fichier séparé de strings.xml (lots menés en parallèle) ; textes des maquettes
+  validées docs/maquettes/app-enfant/Message.dc.html et Sonnerie.dc.html.
+-->
+<resources>
+    <!-- Message des parents (niveau Important) -->
+    <string name="attention_message_badge">Message important</string>
+    <string name="attention_message_title">Message de tes parents</string>
+    <!-- Heure d'envoi, ex. « à 18:42 » (format d'heure du téléphone). -->
+    <string name="attention_message_time">à %1$s</string>
+    <string name="attention_message_read">J\'ai lu</string>
+    <string name="attention_message_read_hint">Tes parents verront que tu l\'as lu.</string>
+    <string name="attention_emergency_call">Appel d\'urgence %1$s</string>
+    <string name="attention_emergency_not_opened">Le composeur ne s\'est pas ouvert : compose le %1$s.</string>
+    <string name="attention_fullscreen_needed">Pour voir les messages de tes parents en grand, même écran verrouillé, autorise les « notifications plein écran ».</string>
+    <string name="attention_fullscreen_allow">Autoriser</string>
+
+    <!-- Notification d'un message Important (plein écran, ou repli) -->
+    <string name="attention_channel_important">Messages importants de tes parents</string>
+    <string name="attention_channel_important_description">Messages que tes parents veulent que tu voies tout de suite : ils s\'affichent en grand.</string>
+    <string name="attention_notification_title">Message important de tes parents</string>
+    <string name="attention_notification_public">Tes parents t\'ont envoyé un message important.</string>
+
+    <!-- « Faire sonner » : écran Arrêter la sonnerie -->
+    <string name="attention_ring_title">Tes parents font sonner ton téléphone</string>
+    <string name="attention_ring_stop">Arrêter la\nsonnerie</string>
+    <string name="attention_ring_stop_description">Arrêter la sonnerie</string>
+    <!-- Compte à rebours de l'arrêt automatique, ex. « 0:48 ». -->
+    <string name="attention_ring_countdown">Elle s\'arrête toute seule dans %1$s</string>
+    <string name="attention_ring_key_hint">Un bouton de volume l\'arrête aussi.</string>
+</resources>

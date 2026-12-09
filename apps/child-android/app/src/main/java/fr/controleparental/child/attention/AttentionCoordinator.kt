@@ -1,0 +1,501 @@
+package fr.controleparental.child.attention
+
+import android.app.KeyguardManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.hardware.display.DisplayManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.Display
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import fr.controleparental.child.Config
+import fr.controleparental.child.NotificationIds
+import fr.controleparental.child.R
+import fr.controleparental.child.data.SupabaseClient
+import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.enforce.RingController
+import fr.controleparental.child.enforce.RingPolicy
+import fr.controleparental.child.location.BootClock
+import fr.controleparental.child.service.SupervisionService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+
+/**
+ * LOT 19 — Message des parents en plein écran (#38) et écran « Arrêter la
+ * sonnerie » (#39). Décisions pures : [AttentionPolicy].
+ *
+ * Message Important : mis en FILE (survit à la mort du processus, 24 h, 5 au plus),
+ * affiché un à la fois, le plus ancien d'abord, jusqu'à « J'ai lu » :
+ *   * écran allumé et déverrouillé → superposition ([AttentionOverlay]) ;
+ *   * écran éteint ou verrouillé → notification plein écran ([AttentionActivity]
+ *     par-dessus l'écran verrouillé, « J'ai lu » sans déverrouiller) — seulement
+ *     pour un message encore jamais affiché : appuyer sur marche/arrêt après l'avoir
+ *     vu ne rallume pas l'écran ;
+ *   * repli : notification prioritaire qui ouvre la carte ;
+ *   * appel en cours, composeur / écran d'urgence, écran SOS → RIEN n'est posé ; la
+ *     boucle du service ([tick], chaque seconde) l'affiche dès que c'est fini.
+ * Son court sur le flux alarme au premier affichage (au plus un toutes les 5 min,
+ * jamais pendant un appel, « Ne pas déranger » respecté, volume non modifié).
+ *
+ * Sonnerie : tant que RingController sonne, l'écran « Arrêter la sonnerie » est posé
+ * en superposition si l'écran est allumé et déverrouillé (sinon c'est la notification
+ * plein écran de la sonnerie qui l'ouvre), avec le compte à rebours.
+ *
+ * Accusés (« J'ai lu », fin de sonnerie et sa raison) : mis en file puis envoyés par
+ * la RPC command_receipt, réessayés au cycle réseau suivant ([flushReceipts]).
+ * Tout est lié à l'appairage courant : un autre appairage efface file et accusés.
+ */
+object AttentionCoordinator {
+
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val flushMutex = Mutex()
+    private val lock = Any()
+
+    @Volatile private var prefsRef: SharedPreferences? = null
+    @Volatile private var storeRef: SupervisionStore? = null
+    /** Nombre de messages en file (-1 : inconnu, à relire). Évite toute lecture quand il n'y a rien. */
+    @Volatile private var pendingCount = -1
+
+    /** Fil principal seulement. */
+    private var overlay: AttentionOverlay? = null
+    /** Fil principal : comment chaque message a déjà été affiché (premier affichage = son). */
+    private val displayed = HashMap<String, AttentionPolicy.Display>()
+    /** Fil principal : rien n'est posé avant cette heure (appui sur « Appel d'urgence »). */
+    private var holdUntilElapsed = 0L
+    @Volatile private var lastChimeElapsed: Long? = null
+
+    /** Écran plein écran au premier plan : "ring" ou l'id du message (AttentionActivity). */
+    @Volatile var activityShowing: String? = null
+
+    /**
+     * Écran d'urgence du système au premier plan ? Fourni par le service de
+     * supervision (EnforcementManager.emergencyScreenInFront) ; faux sans lui.
+     */
+    @Volatile var emergencyProbe: (() -> Boolean)? = null
+
+    const val ACTIVITY_RING = "ring"
+    private const val HOLD_AFTER_EMERGENCY_MS = 5_000L
+    private const val CHANNEL_IMPORTANT = "parent_messages_important"
+    private const val NOTIF_ID = NotificationIds.PARENT_MESSAGE_IMPORTANT
+
+    // --- Messages ------------------------------------------------------------------
+
+    /**
+     * Nouveau message Important (commande `message`, n'importe quel fil). Mis en file,
+     * affiché aussitôt si possible ; renvoie le code de résultat pour le parent, ou
+     * null si rien n'est affichable (le message n'est alors pas gardé).
+     */
+    fun deliverImportant(context: Context, id: String, text: String): String? {
+        val app = context.applicationContext ?: context
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            val prefs = prefs(app) ?: return null
+            checkPairing(app, prefs)
+            val json = AttentionPolicy.enqueue(prefs.getString(KEY_QUEUE, null), AttentionPolicy.Pending(id, text, now), now)
+            prefs.edit().putString(KEY_QUEUE, json).commit()
+            pendingCount = AttentionPolicy.queue(json, now).size
+        }
+        val code = AttentionPolicy.messageResultCode(AttentionPolicy.decide(readScreen(app)))
+        if (code == null) {
+            remove(app, id)
+        } else {
+            main.post { tick(app) }
+        }
+        return code
+    }
+
+    /** Messages en attente (le plus ancien d'abord). */
+    fun pending(context: Context): List<AttentionPolicy.Pending> {
+        val app = context.applicationContext ?: context
+        val prefs = prefs(app) ?: return emptyList()
+        synchronized(lock) {
+            checkPairing(app, prefs)
+            return AttentionPolicy.queue(prefs.getString(KEY_QUEUE, null), System.currentTimeMillis())
+        }
+    }
+
+    /** « J'ai lu » (fil principal) : retiré de la file, écrans fermés, accusé envoyé. */
+    fun markRead(context: Context, id: String) {
+        val app = context.applicationContext ?: context
+        remove(app, id)
+        if (overlay?.kind == AttentionOverlay.Kind.MESSAGE && overlay?.messageId == id) overlay?.hide()
+        displayed.remove(id)
+        runCatching { notificationManager(app).cancel(NOTIF_ID) }
+        addReceipt(app, AttentionPolicy.Receipt(id, AttentionPolicy.EVENT_READ, null,
+            SystemClock.elapsedRealtime(), BootClock.bootCount(app), System.currentTimeMillis()))
+        main.post { tick(app) }     // message suivant éventuel
+    }
+
+    private fun remove(app: Context, id: String) {
+        synchronized(lock) {
+            val prefs = prefs(app) ?: return
+            val now = System.currentTimeMillis()
+            val json = AttentionPolicy.dequeue(prefs.getString(KEY_QUEUE, null), id, now)
+            prefs.edit().putString(KEY_QUEUE, json).commit()
+            pendingCount = AttentionPolicy.queue(json, now).size
+        }
+    }
+
+    // --- Sonnerie --------------------------------------------------------------------
+
+    /** La sonnerie vient de commencer : l'écran « Arrêter » est posé sans attendre la boucle. */
+    fun onRingStarted(context: Context) {
+        val app = context.applicationContext ?: context
+        main.post { tick(app) }
+    }
+
+    /** La sonnerie s'est arrêtée (n'importe quel fil) : écran retiré, raison rapportée au parent. */
+    fun onRingStopped(context: Context, commandId: String?, reason: AttentionPolicy.RingStop) {
+        val app = context.applicationContext ?: context
+        val plan = AttentionPolicy.ringStopPlan(reason, commandId)
+        if (plan.receipt != null && commandId != null) {
+            addReceipt(app, AttentionPolicy.Receipt(commandId, AttentionPolicy.EVENT_RING_END, plan.receipt,
+                SystemClock.elapsedRealtime(), BootClock.bootCount(app), System.currentTimeMillis()))
+        }
+        if (plan.removeScreens) main.post {
+            if (overlay?.kind == AttentionOverlay.Kind.RING) overlay?.hide()
+            tick(app)
+        }
+    }
+
+    /** Un écran « Arrêter la sonnerie » est-il réellement affiché (écran maintenu allumé) ? */
+    fun ringScreenVisible(): Boolean = overlay?.kind == AttentionOverlay.Kind.RING || activityShowing == ACTIVITY_RING
+
+    // --- Passage de la boucle (fil principal, ~1 s) ------------------------------------
+
+    fun tick(context: Context) {
+        val app = context.applicationContext ?: context
+        val ring = RingController.session.value
+        if (ring == null && pendingCount == 0 && overlay?.isShowing != true) return
+        val ov = overlay ?: AttentionOverlay(app).also { overlay = it }
+        val now = SystemClock.elapsedRealtime()
+        val held = now < holdUntilElapsed
+        val screen = readScreen(app)
+
+        // 1) Sonnerie : passe avant le message.
+        if (ring != null) {
+            if (!held && activityShowing != ACTIVITY_RING && AttentionPolicy.ringOverlay(screen)) {
+                ov.showRing(
+                    AttentionPolicy.ringRemainingMs(ring.startedElapsed, now),
+                    onStop = { RingController.stop(app, AttentionPolicy.RingStop.CHILD_BUTTON) },
+                    onStopKey = { RingController.stop(app, AttentionPolicy.RingStop.CHILD_KEY) },
+                    onEmergency = { openEmergency(app, locked = false) },
+                )
+            } else if (ov.kind == AttentionOverlay.Kind.RING) {
+                ov.hide()
+            }
+            if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
+            return
+        }
+        if (ov.kind == AttentionOverlay.Kind.RING) ov.hide()
+
+        // 2) Message Important en attente.
+        val head = pending(app).firstOrNull()
+        if (head == null) {
+            pendingCount = 0
+            if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
+            return
+        }
+        val display = if (held) AttentionPolicy.Display.DEFER else AttentionPolicy.decide(screen)
+        val first = head.id !in displayed
+        when (display) {
+            AttentionPolicy.Display.DEFER, AttentionPolicy.Display.NONE -> {
+                if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
+            }
+            AttentionPolicy.Display.OVERLAY -> {
+                if (activityShowing == head.id) return
+                if (ov.showMessage(head, onRead = { markRead(app, head.id) }, onEmergency = { openEmergency(app, locked = false) })) {
+                    if (first) chime(app)
+                    displayed[head.id] = display
+                    runCatching { notificationManager(app).cancel(NOTIF_ID) }
+                }
+            }
+            AttentionPolicy.Display.FULL_SCREEN -> {
+                if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
+                if (first) {
+                    // Jamais vu : la notification plein écran allume l'écran et ouvre la carte.
+                    if (notifyMessage(app, head, fullScreen = true)) { chime(app); displayed[head.id] = display }
+                } else if (displayed[head.id] == AttentionPolicy.Display.OVERLAY) {
+                    // Déjà vu, écran verrouillé depuis : rappel discret, sans rallumer l'écran.
+                    if (notifyMessage(app, head, fullScreen = false)) displayed[head.id] = AttentionPolicy.Display.PRIORITY_NOTIFICATION
+                }
+            }
+            AttentionPolicy.Display.PRIORITY_NOTIFICATION -> {
+                if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
+                if (first && notifyMessage(app, head, fullScreen = false)) { chime(app); displayed[head.id] = display }
+            }
+        }
+    }
+
+    // --- Urgence ---------------------------------------------------------------------
+
+    /**
+     * « Appel d'urgence 112 » : rien n'est reposé pendant quelques secondes (la boucle
+     * voit ensuite le composeur au premier plan), puis le composeur s'ouvre, numéro
+     * pré-rempli — JAMAIS composé automatiquement. Écran verrouillé : composeur
+     * d'urgence du système (utilisable sans déverrouiller), sinon composeur classique.
+     */
+    fun openEmergency(context: Context, locked: Boolean): Boolean {
+        val app = context.applicationContext ?: context
+        holdUntilElapsed = SystemClock.elapsedRealtime() + HOLD_AFTER_EMERGENCY_MS
+        overlay?.hide()
+        val tel = Uri.parse("tel:${Config.EMERGENCY_NUMBER}")
+        val candidates = buildList {
+            if (locked) add(Intent(ACTION_EMERGENCY_DIAL, tel))
+            add(Intent(Intent.ACTION_DIAL, tel))
+        }
+        for (intent in candidates) {
+            try {
+                app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (_: ActivityNotFoundException) {
+            } catch (_: SecurityException) {
+            }
+        }
+        holdUntilElapsed = 0L
+        runCatching {
+            Toast.makeText(app, app.getString(R.string.attention_emergency_not_opened, Config.EMERGENCY_NUMBER), Toast.LENGTH_LONG).show()
+        }
+        main.post { tick(app) }
+        return false
+    }
+
+    private const val ACTION_EMERGENCY_DIAL = "com.android.phone.EmergencyDialer.DIAL"
+
+    // --- Accusés ---------------------------------------------------------------------
+
+    private fun addReceipt(app: Context, r: AttentionPolicy.Receipt) {
+        synchronized(lock) {
+            val prefs = prefs(app) ?: return
+            checkPairing(app, prefs)
+            prefs.edit().putString(KEY_OUTBOX, AttentionPolicy.outboxAdd(prefs.getString(KEY_OUTBOX, null), r)).commit()
+        }
+        scope.launch { runCatching { flushReceipts(app) } }
+    }
+
+    /** Envoie les accusés en attente (cycle réseau du service, et aussitôt après un geste). */
+    suspend fun flushReceipts(context: Context) = flushMutex.withLock {
+        val app = context.applicationContext ?: context
+        val prefs = prefs(app) ?: return@withLock
+        val list = synchronized(lock) {
+            checkPairing(app, prefs)
+            AttentionPolicy.outbox(prefs.getString(KEY_OUTBOX, null))
+        }
+        if (list.isEmpty()) return@withLock
+        val store = store(app) ?: return@withLock
+        if (!store.isEnrolled) return@withLock
+        val client = SupabaseClient(store)
+        for (r in list) {
+            val age = AttentionPolicy.ageMs(r, SystemClock.elapsedRealtime(), BootClock.bootCount(app), System.currentTimeMillis())
+            val args = JSONObject().put("p_command", r.commandId).put("p_event", r.event).put("p_age_ms", age)
+            if (r.reason != null) args.put("p_reason", r.reason)
+            val error = when (val res = client.rpc("command_receipt", args)) {
+                is SupabaseClient.GetResult.Ok -> null
+                is SupabaseClient.GetResult.Error -> res.code
+            }
+            when (AttentionPolicy.receiptAction(error, age)) {
+                AttentionPolicy.ReceiptAction.SENT, AttentionPolicy.ReceiptAction.DROP -> synchronized(lock) {
+                    prefs.edit().putString(KEY_OUTBOX, AttentionPolicy.outboxRemove(prefs.getString(KEY_OUTBOX, null), r)).commit()
+                }
+                // Panne passagère : on garde, on réessaiera (et on s'arrête si c'est le réseau).
+                AttentionPolicy.ReceiptAction.KEEP -> if (error == "http_0" || error?.startsWith("auth_") == true) return@withLock
+            }
+        }
+    }
+
+    // --- État de l'appareil ----------------------------------------------------------
+
+    private fun readScreen(app: Context): AttentionPolicy.Screen {
+        val audioMode = runCatching { (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode }
+            .getOrDefault(RingPolicy.MODE_IN_CALL)   // illisible : « en appel » (on ne recouvre jamais un appel)
+        val screenOn = runCatching {
+            val dm = app.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            dm.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_ON
+        }.getOrDefault(true)
+        val locked = runCatching { (app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked }
+            .getOrDefault(false)
+        val appOnScreen = SupervisionService.appOnScreen(app)
+        val sos = if (appOnScreen) runCatching { store(app)?.localSos }.getOrNull() else null
+        return AttentionPolicy.Screen(
+            inCall = RingPolicy.callInProgress(audioMode),
+            emergencyInFront = runCatching { emergencyProbe?.invoke() }.getOrNull() == true,
+            sosInFront = AttentionPolicy.sosInFront(appOnScreen, sos?.startedElapsedMs, sos?.boot,
+                BootClock.bootCount(app), SystemClock.elapsedRealtime()),
+            screenOn = screenOn,
+            keyguardLocked = locked,
+            canOverlay = runCatching { Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(app) }.getOrDefault(false),
+            canFullScreen = canUseFullScreen(app),
+            notificationsAllowed = notificationsAllowed(app),
+        )
+    }
+
+    /** Notifications plein écran permises (Android 14+ : accès spécial, accordable par l'enfant). */
+    fun canUseFullScreen(app: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { notificationManager(app).canUseFullScreenIntent() }.getOrDefault(false)
+        } else {
+            true
+        }
+
+    /** Réglage système « Notifications plein écran » de l'appli (Android 14+), sinon null. */
+    fun fullScreenSettingsIntent(app: Context): Intent? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${app.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            null
+        }
+
+    private fun notificationsAllowed(app: Context): Boolean {
+        if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = notificationManager(app).getNotificationChannel(CHANNEL_IMPORTANT)
+            if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) return false
+        }
+        return true
+    }
+
+    // --- Notification ---------------------------------------------------------------
+
+    private fun notifyMessage(app: Context, p: AttentionPolicy.Pending, fullScreen: Boolean): Boolean = runCatching {
+        val nm = notificationManager(app)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_IMPORTANT, app.getString(R.string.attention_channel_important), NotificationManager.IMPORTANCE_HIGH)
+                    .apply {
+                        description = app.getString(R.string.attention_channel_important_description)
+                        setSound(null, null)          // son joué par l'appli, une fois, borné (chime)
+                        enableVibration(true)
+                    },
+            )
+        }
+        val open = PendingIntent.getActivity(
+            app, p.id.hashCode(), AttentionActivity.messageIntent(app, p.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val publicVersion = NotificationCompat.Builder(app, CHANNEL_IMPORTANT)
+            .setContentTitle(app.getString(R.string.attention_notification_title))
+            .setContentText(app.getString(R.string.attention_notification_public))
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .build()
+        val b = NotificationCompat.Builder(app, CHANNEL_IMPORTANT)
+            .setContentTitle(app.getString(R.string.attention_notification_title))
+            .setContentText(p.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(p.text))
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setWhen(p.receivedWallMs)
+            .setShowWhen(true)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+        if (fullScreen) b.setFullScreenIntent(open, true)
+        // Plein écran refusé (Android 14+) : l'enfant peut l'autoriser d'un geste.
+        if (!fullScreen && !canUseFullScreen(app)) {
+            fullScreenSettingsIntent(app)?.let { settings ->
+                val pi = PendingIntent.getActivity(app, 1, settings, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                b.addAction(0, app.getString(R.string.attention_fullscreen_allow), pi)
+            }
+        }
+        nm.notify(NOTIF_ID, b.build())
+        true
+    }.getOrDefault(false)
+
+    private fun notificationManager(app: Context): NotificationManager =
+        app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    // --- Son court -------------------------------------------------------------------
+
+    /**
+     * Son court (≤ [AttentionPolicy.CHIME_MAX_MS]) sur le flux ALARME : il s'entend en
+     * silencieux. Volume du téléphone NON modifié. Jamais pendant un appel ni pendant
+     * une sonnerie ; « Ne pas déranger » respecté ; au plus un toutes les 5 minutes.
+     */
+    private fun chime(app: Context) {
+        if (RingController.session.value != null) return
+        val now = SystemClock.elapsedRealtime()
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val nm = notificationManager(app)
+        val mode = runCatching { am.mode }.getOrDefault(RingPolicy.MODE_IN_CALL)
+        val filter = runCatching { nm.currentInterruptionFilter }.getOrDefault(RingPolicy.FILTER_ALL)
+        val categories = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { nm.notificationPolicy.priorityCategories }.getOrNull()
+        } else null
+        if (!AttentionPolicy.chimeAllowed(lastChimeElapsed, now, mode, filter, categories)) return
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
+        val mp = MediaPlayer()
+        try {
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            mp.setDataSource(app, uri)
+            mp.setOnCompletionListener { runCatching { it.release() } }
+            mp.prepare()
+            mp.start()
+            lastChimeElapsed = now
+            main.postDelayed({ runCatching { if (mp.isPlaying) mp.stop() }; runCatching { mp.release() } }, AttentionPolicy.CHIME_MAX_MS)
+        } catch (_: Exception) {
+            runCatching { mp.release() }
+        }
+    }
+
+    // --- Stockage --------------------------------------------------------------------
+
+    private fun prefs(app: Context): SharedPreferences? = prefsRef ?: runCatching {
+        val key = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        EncryptedSharedPreferences.create(
+            app, "attention_secure", key,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    }.getOrNull()?.also { prefsRef = it }
+
+    private fun store(app: Context): SupervisionStore? =
+        storeRef ?: runCatching { SupervisionStore(app) }.getOrNull()?.also { storeRef = it }
+
+    /**
+     * Invariant (c) : rien d'un autre appairage. File et accusés sont rattachés à
+     * l'appareil appairé ; s'il change (retrait, nouvel appairage), tout est effacé.
+     * Appelé sous [lock].
+     */
+    private fun checkPairing(app: Context, prefs: SharedPreferences) {
+        val current = SupervisionStore.current.value?.deviceId ?: return
+        val saved = prefs.getString(KEY_DEVICE, null)
+        if (saved == current) return
+        prefs.edit().clear().putString(KEY_DEVICE, current).commit()
+        pendingCount = 0
+        main.post { overlay?.hide(); displayed.clear(); runCatching { notificationManager(app).cancel(NOTIF_ID) } }
+    }
+
+    private const val KEY_QUEUE = "queue"
+    private const val KEY_OUTBOX = "outbox"
+    private const val KEY_DEVICE = "device"
+}

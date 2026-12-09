@@ -148,6 +148,22 @@ class EnforcementManager(private val context: Context) {
     /** La décision évaluée sous la génération [snapshot] est-elle périmée ? */
     fun isStale(snapshot: Long): Boolean = uiGen.isStale(snapshot)
 
+    /** Dernier paquet vu au premier plan (LOT 19), null écran éteint ou inconnu. */
+    @Volatile private var lastForegroundPkg: String? = null
+
+    /**
+     * LOT 19 — Un écran d'urgence du système (composeur, écran d'appel, SOS,
+     * assistance d'urgence) est-il au premier plan ? Le message des parents et
+     * l'écran « Arrêter la sonnerie » ne s'y posent jamais par-dessus.
+     */
+    fun emergencyScreenInFront(): Boolean {
+        if (!power.isInteractive) return false
+        val pkg = lastForegroundPkg ?: return false
+        return fr.controleparental.child.attention.AttentionPolicy.isEmergencyScreen(
+            pkg, systemPackages.exemptions().emergency, systemPackages.notScreenTime(),
+        )
+    }
+
     /** Décision pour l'app actuellement au premier plan (null = rien à recouvrir). */
     fun evaluateForeground(now: Long = System.currentTimeMillis()): Evaluation? = synchronized(lock) {
         if (!usageAccess.hasUsageAccess()) { bootstrapped = false; return null }
@@ -159,6 +175,9 @@ class EnforcementManager(private val context: Context) {
         pump(now)
         tracker.setScreenOn(true, now)
         persistSignOfLife(now)
+        // LOT 19 : premier plan connu AVANT les sorties anticipées (écran verrouillé,
+        // appel) : le composeur d'urgence ouvert depuis l'écran verrouillé compte.
+        lastForegroundPkg = tracker.foregroundPackage(now)
         if (keyguard.isKeyguardLocked) return null     // écran verrouillé (appel d'urgence du verrou)
         if (callInProgress()) return null              // ne jamais gêner un appel
         val pkg = tracker.foregroundPackage(now) ?: return null

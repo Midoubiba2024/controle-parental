@@ -1,0 +1,193 @@
+package fr.controleparental.child.attention
+
+import android.media.AudioManager
+import android.view.KeyEvent
+import fr.controleparental.child.enforce.RingPolicy
+import fr.controleparental.child.enforce.SystemExemptions
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * LOT 19 (#38) — Message des parents en plein écran : niveau, décision d'affichage
+ * (écran allumé / éteint / verrouillé, appel en cours, écran d'urgence, SOS → report),
+ * son borné, file des messages et accusés de lecture.
+ */
+class AttentionPolicyTest {
+
+    private val free = AttentionPolicy.Screen(
+        inCall = false, emergencyInFront = false, sosInFront = false,
+        screenOn = true, keyguardLocked = false, canOverlay = true, canFullScreen = true, notificationsAllowed = true,
+    )
+
+    // --- Niveau -------------------------------------------------------------------
+
+    @Test fun levelImportantOnlyWhenAsked() {
+        assertEquals(AttentionPolicy.Level.IMPORTANT, AttentionPolicy.levelOf(JSONObject("""{"message":"x","level":"important"}""")))
+        assertEquals(AttentionPolicy.Level.NORMAL, AttentionPolicy.levelOf(JSONObject("""{"message":"x","level":"normal"}""")))
+        // Console d'avant le LOT 19 (et essais existants) : notification, comme avant.
+        assertEquals(AttentionPolicy.Level.NORMAL, AttentionPolicy.levelOf(JSONObject("""{"message":"x"}""")))
+        assertEquals(AttentionPolicy.Level.NORMAL, AttentionPolicy.levelOf(JSONObject("""{"level":"URGENT"}""")))
+        assertEquals(AttentionPolicy.Level.NORMAL, AttentionPolicy.levelOf(null))
+    }
+
+    // --- Décision d'affichage ---------------------------------------------------------
+
+    @Test fun screenOnUnlockedShowsOverlay() {
+        assertEquals(AttentionPolicy.Display.OVERLAY, AttentionPolicy.decide(free))
+    }
+
+    @Test fun screenOffOrLockedUsesFullScreenNotification() {
+        assertEquals(AttentionPolicy.Display.FULL_SCREEN, AttentionPolicy.decide(free.copy(screenOn = false)))
+        assertEquals(AttentionPolicy.Display.FULL_SCREEN, AttentionPolicy.decide(free.copy(keyguardLocked = true)))
+        assertEquals(AttentionPolicy.Display.FULL_SCREEN, AttentionPolicy.decide(free.copy(screenOn = false, keyguardLocked = true)))
+    }
+
+    @Test fun callInProgressDefersEverything() {
+        // Règle n° 3 : rien par-dessus un appel (112 compris), écran allumé ou non.
+        for (s in listOf(free, free.copy(screenOn = false), free.copy(keyguardLocked = true), free.copy(canOverlay = false))) {
+            assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(s.copy(inCall = true)))
+        }
+    }
+
+    @Test fun emergencyDialerAndSosScreenDefer() {
+        assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(free.copy(emergencyInFront = true)))
+        // Composeur d'urgence ouvert depuis l'écran verrouillé : pas de plein écran par-dessus.
+        assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(free.copy(keyguardLocked = true, emergencyInFront = true)))
+        assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(free.copy(sosInFront = true)))
+    }
+
+    @Test fun fallbacksWhenAccessIsMissing() {
+        // Android 14+ : plein écran refusé → notification prioritaire.
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(keyguardLocked = true, canFullScreen = false)))
+        // Superposition retirée, écran déverrouillé → notification prioritaire.
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(canOverlay = false)))
+        // Notifications coupées, écran verrouillé : rien d'affichable (le parent le sait).
+        assertEquals(AttentionPolicy.Display.NONE, AttentionPolicy.decide(free.copy(keyguardLocked = true, notificationsAllowed = false)))
+        // Notifications coupées mais superposition possible : la carte s'affiche quand même.
+        assertEquals(AttentionPolicy.Display.OVERLAY, AttentionPolicy.decide(free.copy(notificationsAllowed = false)))
+        assertEquals(AttentionPolicy.Display.NONE, AttentionPolicy.decide(free.copy(canOverlay = false, notificationsAllowed = false)))
+    }
+
+    @Test fun resultCodesForTheParent() {
+        assertEquals("message_fullscreen", AttentionPolicy.messageResultCode(AttentionPolicy.Display.OVERLAY))
+        assertEquals("message_fullscreen", AttentionPolicy.messageResultCode(AttentionPolicy.Display.FULL_SCREEN))
+        assertEquals("message_waiting", AttentionPolicy.messageResultCode(AttentionPolicy.Display.DEFER))
+        assertEquals("message_priority_notification", AttentionPolicy.messageResultCode(AttentionPolicy.Display.PRIORITY_NOTIFICATION))
+        assertNull(AttentionPolicy.messageResultCode(AttentionPolicy.Display.NONE))
+        // Format accepté par le serveur (commands_result_code_format).
+        for (code in AttentionPolicy.RESULT_CODES) assertTrue(code, Regex("^[a-z][a-z0-9_]{0,63}$").matches(code))
+    }
+
+    @Test fun ringOverlayOnlyOnUnlockedScreenAndNeverOverEmergency() {
+        assertTrue(AttentionPolicy.ringOverlay(free))
+        assertFalse("écran verrouillé : la notification plein écran s'en charge", AttentionPolicy.ringOverlay(free.copy(keyguardLocked = true)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(screenOn = false)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(inCall = true)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(emergencyInFront = true)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(sosInFront = true)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(canOverlay = false)))
+    }
+
+    @Test fun emergencyScreensAreDialersAndSosButNotHomeOrSystemUi() {
+        val ex = SystemExemptions.build(
+            self = "fr.controleparental.child", defaultDialer = "com.google.android.dialer", systemDialer = "com.android.dialer",
+            defaultHome = "com.android.launcher3", systemHomes = setOf("com.android.launcher3"),
+            emergencyHandlers = setOf("com.android.emergency"),
+        )
+        val notScreen = SystemExemptions.notScreenTime("fr.controleparental.child", setOf("com.android.launcher3"))
+        assertTrue(AttentionPolicy.isEmergencyScreen("com.google.android.dialer", ex.emergency, notScreen))
+        assertTrue(AttentionPolicy.isEmergencyScreen("com.android.phone", ex.emergency, notScreen))
+        assertTrue(AttentionPolicy.isEmergencyScreen("com.android.emergency", ex.emergency, notScreen))
+        assertTrue(AttentionPolicy.isEmergencyScreen("com.google.android.apps.safetyhub", ex.emergency, notScreen))
+        assertFalse(AttentionPolicy.isEmergencyScreen("com.android.launcher3", ex.emergency, notScreen))
+        assertFalse(AttentionPolicy.isEmergencyScreen("com.android.systemui", ex.emergency, notScreen))
+        assertFalse(AttentionPolicy.isEmergencyScreen("fr.controleparental.child", ex.emergency, notScreen))
+        assertFalse(AttentionPolicy.isEmergencyScreen("fr.controleparental.essais.jeufictif", ex.emergency, notScreen))
+        assertFalse(AttentionPolicy.isEmergencyScreen(null, ex.emergency, notScreen))
+    }
+
+    @Test fun sosScreenIsOurAppWithARecentSosOfThisBoot() {
+        assertTrue(AttentionPolicy.sosInFront(true, 1_000L, 7, 7, 61_000L))
+        assertFalse("appli pas à l'écran", AttentionPolicy.sosInFront(false, 1_000L, 7, 7, 61_000L))
+        assertFalse("pas de SOS", AttentionPolicy.sosInFront(true, null, null, 7, 61_000L))
+        assertFalse("SOS d'un autre démarrage", AttentionPolicy.sosInFront(true, 1_000L, 6, 7, 61_000L))
+        assertFalse("SOS ancien", AttentionPolicy.sosInFront(true, 1_000L, 7, 7, 1_000L + AttentionPolicy.SOS_SCREEN_MS + 1))
+    }
+
+    // --- Son -----------------------------------------------------------------------
+
+    @Test fun chimeIsRateLimitedAndNeverDuringACall() {
+        val all = RingPolicy.FILTER_ALL
+        assertTrue(AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_NORMAL, all, null))
+        assertFalse("une minute après le précédent", AttentionPolicy.chimeAllowed(10_000L, 70_000L, AudioManager.MODE_NORMAL, all, null))
+        assertTrue("5 minutes après", AttentionPolicy.chimeAllowed(10_000L, 10_000L + AttentionPolicy.CHIME_MIN_INTERVAL_MS, AudioManager.MODE_NORMAL, all, null))
+        assertTrue("horloge repartie de zéro (redémarrage)", AttentionPolicy.chimeAllowed(500_000L, 1_000L, AudioManager.MODE_NORMAL, all, null))
+        assertFalse("appel en cours", AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_IN_CALL, all, null))
+        assertFalse("téléphone qui sonne", AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_RINGTONE, all, null))
+        assertFalse("« Ne pas déranger » total", AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_NORMAL, RingPolicy.FILTER_NONE, null))
+        assertTrue("« Alarmes seulement »", AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_NORMAL, RingPolicy.FILTER_ALARMS, null))
+        assertTrue(AttentionPolicy.CHIME_MAX_MS <= 10_000L)
+    }
+
+    // --- File des messages ----------------------------------------------------------
+
+    @Test fun queueKeepsOldestFirstWithoutDuplicatesAndBounded() {
+        var json: String? = null
+        val now = 1_000_000_000L
+        for (i in 1..7) json = AttentionPolicy.enqueue(json, AttentionPolicy.Pending("m$i", "Message $i", now + i), now + 10)
+        json = AttentionPolicy.enqueue(json, AttentionPolicy.Pending("m7", "doublon", now + 7), now + 10)
+        val q = AttentionPolicy.queue(json, now + 10)
+        assertEquals(listOf("m3", "m4", "m5", "m6", "m7"), q.map { it.id })
+        assertEquals("Message 3", q.first().text)
+        val after = AttentionPolicy.queue(AttentionPolicy.dequeue(json, "m3", now + 10), now + 10)
+        assertEquals("m4", after.first().id)
+        // Plus de 24 h : oublié.
+        assertTrue(AttentionPolicy.queue(json, now + AttentionPolicy.QUEUE_MAX_AGE_MS + 100).isEmpty())
+        assertTrue(AttentionPolicy.queue("pas du json", now).isEmpty())
+    }
+
+    // --- Accusés -----------------------------------------------------------------------
+
+    @Test fun readReceiptKeepsTheTimeOfTheGesture() {
+        val r = AttentionPolicy.Receipt("c1", AttentionPolicy.EVENT_READ, null, atElapsed = 50_000L, boot = 3, atWall = 9_000_000L)
+        var json = AttentionPolicy.outboxAdd(null, r)
+        // Second appui (ou rejeu) : le premier geste compte.
+        json = AttentionPolicy.outboxAdd(json, r.copy(atElapsed = 90_000L))
+        val list = AttentionPolicy.outbox(json)
+        assertEquals(1, list.size)
+        assertEquals(50_000L, list.single().atElapsed)
+        // Âge mesuré en temps écoulé (insensible à l'heure du téléphone) …
+        assertEquals(30_000L, AttentionPolicy.ageMs(list.single(), nowElapsed = 80_000L, currentBoot = 3, nowWall = 1L))
+        // … et, après un redémarrage, sur l'heure murale (jamais négatif).
+        assertEquals(60_000L, AttentionPolicy.ageMs(list.single(), nowElapsed = 1_000L, currentBoot = 4, nowWall = 9_060_000L))
+        assertEquals(0L, AttentionPolicy.ageMs(list.single(), nowElapsed = 1_000L, currentBoot = 4, nowWall = 1L))
+        assertTrue(AttentionPolicy.outbox(AttentionPolicy.outboxRemove(json, r)).isEmpty())
+    }
+
+    @Test fun receiptDeliveryActions() {
+        assertEquals(AttentionPolicy.ReceiptAction.SENT, AttentionPolicy.receiptAction(null, 0L))
+        // Message pas encore « affiché » pour le serveur (compte rendu en route) : on garde.
+        assertEquals(AttentionPolicy.ReceiptAction.KEEP, AttentionPolicy.receiptAction("http_400:55000", 1_000L))
+        assertEquals(AttentionPolicy.ReceiptAction.KEEP, AttentionPolicy.receiptAction("http_0", 1_000L))
+        assertEquals(AttentionPolicy.ReceiptAction.KEEP, AttentionPolicy.receiptAction("http_503", 1_000L))
+        assertEquals(AttentionPolicy.ReceiptAction.KEEP, AttentionPolicy.receiptAction("http_401", 1_000L))
+        // Pas notre commande / appareil retiré / RPC absente : refus définitif.
+        assertEquals(AttentionPolicy.ReceiptAction.DROP, AttentionPolicy.receiptAction("http_403:42501", 1_000L))
+        assertEquals(AttentionPolicy.ReceiptAction.DROP, AttentionPolicy.receiptAction("http_400:22023", 1_000L))
+        assertEquals(AttentionPolicy.ReceiptAction.DROP, AttentionPolicy.receiptAction("http_404", 1_000L))
+        // Trop vieux : abandonné.
+        assertEquals(AttentionPolicy.ReceiptAction.DROP, AttentionPolicy.receiptAction("http_0", AttentionPolicy.OUTBOX_MAX_AGE_MS + 1))
+    }
+
+    @Test fun keyCodesMatchAndroid() {
+        assertEquals(KeyEvent.KEYCODE_VOLUME_UP, AttentionPolicy.KEYCODE_VOLUME_UP)
+        assertEquals(KeyEvent.KEYCODE_VOLUME_DOWN, AttentionPolicy.KEYCODE_VOLUME_DOWN)
+        assertEquals(KeyEvent.KEYCODE_POWER, AttentionPolicy.KEYCODE_POWER)
+        assertEquals(KeyEvent.KEYCODE_VOLUME_MUTE, AttentionPolicy.KEYCODE_VOLUME_MUTE)
+        assertEquals(AudioManager.STREAM_ALARM, AttentionPolicy.STREAM_ALARM)
+    }
+}

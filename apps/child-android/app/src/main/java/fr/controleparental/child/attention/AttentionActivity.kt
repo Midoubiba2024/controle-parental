@@ -1,0 +1,157 @@
+package fr.controleparental.child.attention
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.WindowManager
+import fr.controleparental.child.enforce.RingController
+
+/**
+ * LOT 19 — Écran plein écran PAR-DESSUS L'ÉCRAN VERROUILLÉ : message des parents
+ * (« J'ai lu ») ou « Arrêter la sonnerie ». Ouvert par une notification plein écran
+ * (écran éteint ou verrouillé), ou en touchant la notification. Utilisable SANS
+ * déverrouiller ; l'écran reste allumé pendant qu'il est affiché.
+ *
+ * Transparence : rien de caché, tout est dit à l'écran ; le bouton « Appel d'urgence
+ * 112 » ouvre le composeur d'urgence (numéro pré-rempli, jamais composé
+ * automatiquement). La touche Retour et l'accueil restent opérants.
+ */
+class AttentionActivity : Activity() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var ringHandle: AttentionViews.RingHandle? = null
+    private var mode: String? = null
+    private var messageId: String? = null
+
+    private val ringTicker = object : Runnable {
+        override fun run() {
+            val session = RingController.session.value
+            if (session == null) {
+                finish()
+                return
+            }
+            ringHandle?.setRemaining(AttentionPolicy.ringRemainingMs(session.startedElapsed, SystemClock.elapsedRealtime()))
+            handler.postDelayed(this, 1_000L)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        render(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        render(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AttentionCoordinator.activityShowing = if (mode == MODE_RING) AttentionCoordinator.ACTIVITY_RING else messageId
+        if (mode == MODE_RING) {
+            handler.removeCallbacks(ringTicker)
+            handler.post(ringTicker)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ringTicker)
+        AttentionCoordinator.activityShowing = null
+    }
+
+    /** Volume (et sourdine) : arrêtent la sonnerie, comme un réveil. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (mode == MODE_RING && AttentionPolicy.isStopKey(keyCode)) {
+            if (event.repeatCount == 0) RingController.stop(this, AttentionPolicy.RingStop.CHILD_KEY)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun render(intent: Intent?) {
+        mode = intent?.getStringExtra(EXTRA_MODE)
+        when (mode) {
+            MODE_RING -> renderRing()
+            MODE_MESSAGE -> renderMessage(intent?.getStringExtra(EXTRA_ID))
+            else -> finish()
+        }
+    }
+
+    private fun renderRing() {
+        val session = RingController.session.value ?: run { finish(); return }
+        messageId = null
+        val handle = AttentionViews.ring(
+            this,
+            AttentionPolicy.ringRemainingMs(session.startedElapsed, SystemClock.elapsedRealtime()),
+            onStop = {
+                RingController.stop(this, AttentionPolicy.RingStop.CHILD_BUTTON)
+                finish()
+            },
+            onEmergency = { emergency() },
+        )
+        ringHandle = handle
+        setContentView(handle.root)
+    }
+
+    private fun renderMessage(id: String?) {
+        // Déjà lu (ou effacé) : rien à montrer.
+        val p = AttentionCoordinator.pending(this).firstOrNull { it.id == id } ?: run { finish(); return }
+        messageId = p.id
+        ringHandle = null
+        val guide = if (!AttentionCoordinator.canUseFullScreen(this)) {
+            AttentionCoordinator.fullScreenSettingsIntent(this)?.let { settings -> { runCatching { startActivity(settings) }; Unit } }
+        } else null
+        setContentView(
+            AttentionViews.message(
+                this, p.text, p.receivedWallMs,
+                onRead = {
+                    AttentionCoordinator.markRead(this, p.id)
+                    finish()
+                },
+                onEmergency = { emergency() },
+                guide = guide,
+            ),
+        )
+    }
+
+    private fun emergency() {
+        val locked = runCatching { (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked }
+            .getOrDefault(false)
+        AttentionCoordinator.openEmergency(this, locked)
+    }
+
+    companion object {
+        private const val EXTRA_MODE = "mode"
+        private const val EXTRA_ID = "id"
+        private const val MODE_MESSAGE = "message"
+        private const val MODE_RING = "ring"
+
+        fun messageIntent(context: Context, id: String): Intent =
+            Intent(context, AttentionActivity::class.java)
+                .putExtra(EXTRA_MODE, MODE_MESSAGE)
+                .putExtra(EXTRA_ID, id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+        fun ringIntent(context: Context): Intent =
+            Intent(context, AttentionActivity::class.java)
+                .putExtra(EXTRA_MODE, MODE_RING)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+}

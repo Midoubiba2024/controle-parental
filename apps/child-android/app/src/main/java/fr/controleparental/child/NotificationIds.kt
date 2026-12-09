@@ -34,6 +34,8 @@ object NotificationIds {
     const val RING = 2005
     /** « Tes parents ont verrouillé l'écran » (CommandExecutor, LOT 13d). */
     const val SCREEN_LOCKED = 2006
+    /** Message IMPORTANT du parent : plein écran ou repli (AttentionCoordinator, LOT 19). */
+    const val PARENT_MESSAGE_IMPORTANT = 2007
     /** Fin de supervision (Unenrollment). */
     const val UNENROLLED = 2010
     /** Administrateur de l'appareil retiré (AdminReceiver). */
