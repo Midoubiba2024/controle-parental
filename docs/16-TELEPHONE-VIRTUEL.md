@@ -70,6 +70,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
 | S18 | Mode Renforcé (téléphone dédié) : appli bloquée suspendue par Android, message qui nomme les parents, levée de la règle |
 | S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter |
+| S24 | SOS enrichi (LOT 20) : relais SMS / WhatsApp vers un **prestataire simulé local** (aucun message ne sort du banc), numéro du parent vérifié dans la console, SOS jamais retardé, message de l'enfant et photo fictive (reçue **sans EXIF**) sur la fiche du SOS, « Appeler Papa » (composeur pré-rempli, aucun appel) |
 
 ## 4. Comment c'est fait (pour les développeurs)
 

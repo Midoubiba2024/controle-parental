@@ -154,7 +154,11 @@ Aucune valeur secrète n'est jamais écrite dans le dépôt, un journal ou une P
 ### a) Migrations
 
 Appliquer, dans l'ordre : `0070_l20_sos_notes.sql`, `0071_l20_sos_relay.sql`,
-`0072_l20_relay_schedules_sos_state.sql`, `0073_l20_sos_photos.sql`. Vérifier :
+`0072_l20_relay_schedules_sos_state.sql`, `0073_l20_sos_photos.sql`, `0074_l20_rgpd_export_sos.sql`
+(APRÈS celles du LOT 15 : elles appellent d'elles-mêmes `app.apply_mfa_policies()` et
+`app.apply_family_guards()` si elles existent, inscrivent leurs durées dans
+`app.retention_rules` — sinon elles planifient leurs propres purges — et complètent
+`public.export_child_data` sans la recopier). Vérifier :
 - tâches planifiées : `select jobname, schedule from cron.job where jobname like 'sos-%';`
   (`sos-relay-tick`, `sos-relay-retention`, `sos-photos-retention`) ; sans `pg_cron` :
   planifier `select app.relay_tick();` (15 s ou 1 min), `select app.run_relay_retention();`

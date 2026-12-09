@@ -14,15 +14,15 @@ import { declencherSos, cloreSos } from "./s10-sos.mjs";
 const NUMERO = "+33639980001";
 
 export default {
-  id: "S20",
+  id: "S24",
   titre: "SOS enrichi : relais SMS / WhatsApp, message de l'enfant, « Appeler papa »",
   fonctions: {
-    "S20.1": "Relais configuré vers un prestataire simulé : la console affiche SMS et WhatsApp « configurés »",
-    "S20.2": "Le parent ajoute son numéro dans Réglages → « Être prévenu d'un SOS » et le vérifie avec le code reçu par SMS ; « Envoyer un test » arrive",
-    "S20.3": "SOS de l'enfant : enregistré tout de suite, puis SMS et WhatsApp reçus (prénom, heure, lien) sans position ; 112 toujours proposé",
-    "S20.4": "L'enfant ajoute un message rapide et un texte libre APRÈS le SOS : visibles sur la fiche du SOS dans la console, et relayés par SMS",
-    "S20.5": "« Appeler Papa » ouvre le composeur avec le numéro pré-rempli, sans lancer d'appel",
-    "S20.6": "L'enfant joint une photo (sélecteur du système) : elle arrive SANS métadonnées EXIF dans le stockage privé, visible du parent sur la fiche du SOS",
+    "S24.1": "Relais configuré vers un prestataire simulé : la console affiche SMS et WhatsApp « configurés »",
+    "S24.2": "Le parent ajoute son numéro dans Réglages → « Être prévenu d'un SOS » et le vérifie avec le code reçu par SMS ; « Envoyer un test » arrive",
+    "S24.3": "SOS de l'enfant : enregistré tout de suite, puis SMS et WhatsApp reçus (prénom, heure, lien) sans position ; 112 toujours proposé",
+    "S24.4": "L'enfant ajoute un message rapide et un texte libre APRÈS le SOS : visibles sur la fiche du SOS dans la console, et relayés par SMS",
+    "S24.5": "« Appeler Papa » ouvre le composeur avec le numéro pré-rempli, sans lancer d'appel",
+    "S24.6": "L'enfant joint une photo (sélecteur du système) : elle arrive SANS métadonnées EXIF dans le stockage privé, visible du parent sur la fiche du SOS",
   },
 
   async executer({ tel, base, verifier, etat, journal, console: consoleParent }) {
@@ -40,7 +40,7 @@ export default {
     let sos = null;
 
     try {
-      await verifier("S20.1", async () => {
+      await verifier("S24.1", async () => {
         await base.executer(`update app.relay_config set function_url = 'http://${hote}:${relais.port}/sos-relay',
           console_url = '${consoleParent?.adresse ?? "http://127.0.0.1/"}', enabled = true,
           probed_at = null, probe_request_id = null, probe_error = null`);
@@ -54,11 +54,11 @@ export default {
         await page.getByTestId("relay-channel-sms").getByText(/Configuré/).waitFor({ timeout: 20_000 });
         await page.getByTestId("relay-channel-whatsapp").getByText(/Configuré/).waitFor({ timeout: 5_000 });
         await page.getByTestId("sos-relay-settings").scrollIntoViewIfNeeded();
-        await consoleParent.capture("relais-configure", "Réglages → « Être prévenu d'un SOS » : SMS et WhatsApp configurés", "S20");
+        await consoleParent.capture("relais-configure", "Réglages → « Être prévenu d'un SOS » : SMS et WhatsApp configurés", "S24");
         return `Sonde signée lue par la base (SMS ${pret.sms_ready}, WhatsApp ${pret.whatsapp_ready}) ; la console affiche les deux canaux « configurés ».`;
       });
 
-      await verifier("S20.2", async () => {
+      await verifier("S24.2", async () => {
         const t0 = Date.now();
         await page.getByTestId("relay-new-phone").fill("06 39 98 00 01");
         await page.getByTestId("relay-new-label").fill("Papa");
@@ -79,13 +79,13 @@ export default {
         const essai = await jusqua(async () => { await tick(); return relais.recus({ canal: "sms", a: NUMERO, depuis: t1 })[0]; },
           { delai: 45_000, pas: 1_500, quoi: "le SMS d'essai chez le prestataire simulé" });
         await page.getByTestId("relay-notice").waitFor({ timeout: 20_000 });
-        await consoleParent.capture("relais-numero-verifie", "Numéro vérifié par code, WhatsApp activé, essai envoyé", "S20");
+        await consoleParent.capture("relais-numero-verifie", "Numéro vérifié par code, WhatsApp activé, essai envoyé", "S24");
         const [ligne] = await base.lignes(`select verified_at is not null as ok, whatsapp_enabled from public.parent_phones where phone = '${NUMERO}'`);
         exiger(ligne?.ok && ligne.whatsapp_enabled, "Numéro non vérifié ou WhatsApp non activé en base.");
         return `Code reçu par SMS (simulé) et saisi dans la console : numéro vérifié ; essai reçu « ${RelaisSimule.texte(essai).slice(0, 60)}… ».`;
       });
 
-      await verifier("S20.3", async () => {
+      await verifier("S24.3", async () => {
         await relireLesRegles(tel);
         const avant = await base.maintenant();
         const t0 = Date.now();
@@ -115,8 +115,8 @@ export default {
         return `SOS enregistré en ${retard.toFixed(1)} s ; ${recus.length} message(s) reçu(s) (SMS et WhatsApp) avec prénom, heure et lien, sans position ; l'enfant lit « ${affiche} » puis « tes parents prévenus ».`;
       });
 
-      await verifier("S20.4", async () => {
-        exiger(sos, "Pas de SOS (S20.3).");
+      await verifier("S24.4", async () => {
+        exiger(sos, "Pas de SOS (S24.3).");
         const t0 = Date.now();
         await tel.toucher(M("sos_extras_add_message"), { paquet: APPLI, delai: 20_000 }).catch(async () => {
           await tel.defilerJusqua(M("sos_extras_add_message"), { paquet: APPLI });
@@ -146,11 +146,11 @@ export default {
         await page.getByText("« Je suis perdu(e) »").first().waitFor({ timeout: 25_000 });
         await page.getByText("« gare »").first().waitFor({ timeout: 10_000 });
         await page.getByTestId("sos-details").first().scrollIntoViewIfNeeded();
-        await consoleParent.capture("fiche-sos", "Fiche du SOS : messages de l'enfant et SMS / WhatsApp envoyés", "S20");
+        await consoleParent.capture("fiche-sos", "Fiche du SOS : messages de l'enfant et SMS / WhatsApp envoyés", "S24");
         return `Message rapide et texte libre enregistrés après le SOS, visibles sur la fiche du SOS de la console et relayés : « ${sms.texte.split("\n")[0]} ».`;
       });
 
-      await verifier("S20.5", async () => {
+      await verifier("S24.5", async () => {
         const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paquet);
         await tel.lancerAppli();
         await tel.defilerJusqua(M("sos_extras_call_parent"), { paquet: APPLI });
@@ -166,8 +166,8 @@ export default {
         return `Composeur (${devant}) ouvert avec le numéro de Papa ; aucun appel lancé.`;
       });
 
-      await verifier("S20.6", async () => {
-        exiger(sos, "Pas de SOS (S20.3).");
+      await verifier("S24.6", async () => {
+        exiger(sos, "Pas de SOS (S24.3).");
         // Photo FICTIVE avec une EXIF portant une « position » : elle ne doit jamais sortir du téléphone.
         const jpeg = avecExif(await page.screenshot({ type: "jpeg", quality: 80 }), "POSITION-FICTIVE 48.8566 2.3522");
         const local = join(process.env.DOSSIER_SORTIE || tmpdir(), "photo-fictive-exif.jpg");
@@ -208,7 +208,7 @@ export default {
         await vue("security");
         await page.getByTestId("sos-photos").first().locator("img").first().waitFor({ timeout: 30_000 });
         await page.getByTestId("sos-photos").first().scrollIntoViewIfNeeded();
-        await consoleParent.capture("fiche-sos-photo", "Fiche du SOS : photo jointe par l'enfant (lien signé de courte durée)", "S20");
+        await consoleParent.capture("fiche-sos-photo", "Fiche du SOS : photo jointe par l'enfant (lien signé de courte durée)", "S24");
         return `Photo choisie dans le sélecteur du système, reçue en ${photo.width}×${photo.height} sans EXIF (${recu.length} octets) ; visible sur la fiche du SOS ; SMS : « ${sms.texte.split("\n")[0]} ».`;
       });
     } finally {

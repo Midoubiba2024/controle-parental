@@ -333,14 +333,45 @@ as $$
 $$;
 revoke execute on function app.sos_photos_export_child(uuid) from public, anon, authenticated;
 
+-- --- Conservation : 30 jours, dans le registre du LOT 15 s'il existe (la purge
+--     quotidienne commune efface les lignes ; le déclencheur ci-dessus retire la fiche
+--     du fichier et trace le chemin pour la console). Sinon : tâche propre ci-dessous.
+do $$
+begin
+  if to_regclass('app.retention_rules') is not null then
+    insert into app.retention_rules (name, relation, ts_expr, keep, condition, note) values
+      ('sos_photos', 'public.sos_photos', 'created_at', interval '30 days', null,
+         'LOT 20 : photos jointes par l''enfant à son SOS : 30 jours (docs/02-CONFORMITE.md §2 bis).'),
+      ('sos_photos_pending', 'public.sos_photos', 'created_at', interval '1 day', 'state = ''pending''',
+         'LOT 20 : photo enregistrée mais jamais déposée : 1 jour.'),
+      ('sos_photo_tombstones', 'app.sos_photo_tombstones', 'created_at', interval '60 days', null,
+         'LOT 20 : chemins de fichiers photo à retirer par la console : 60 jours.')
+    on conflict (name) do update
+      set relation = excluded.relation, ts_expr = excluded.ts_expr, keep = excluded.keep,
+          condition = excluded.condition, note = excluded.note;
+  end if;
+end $$;
+
 -- --- Planification -----------------------------------------------------------------
 do $$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
-    perform cron.schedule('sos-photos-retention', '55 3 * * *', 'select app.run_sos_photo_retention();');
+    if to_regclass('app.retention_rules') is null then
+      perform cron.schedule('sos-photos-retention', '55 3 * * *', 'select app.run_sos_photo_retention();');
+    elsif exists (select 1 from cron.job where jobname = 'sos-photos-retention') then
+      perform cron.unschedule('sos-photos-retention');
+    end if;
   else
     raise notice 'pg_cron absente : planifier app.run_sos_photo_retention() chaque nuit (SETUP.md).';
   end if;
 exception when others then
   raise notice 'Planification pg_cron non faite (%).', sqlerrm;
+end $$;
+
+-- --- Compatibilité LOT 15 (fusionné avant ou après) : règle de double authentification
+--     et garde de cohérence famille ↔ enfant ↔ appareil posées sur les nouvelles tables.
+do $$
+begin
+  if to_regprocedure('app.apply_mfa_policies()') is not null then perform app.apply_mfa_policies(); end if;
+  if to_regprocedure('app.apply_family_guards()') is not null then perform app.apply_family_guards(); end if;
 end $$;

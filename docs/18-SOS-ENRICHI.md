@@ -86,7 +86,7 @@ Export : `app.sos_notes_export_child(child)` à brancher dans `public.export_chi
   contrat de signature base ↔ fonction (requête réelle produite par PostgreSQL).
 - **JVM** `SosExtrasTest` : aucun complément avant le SOS, file hors ligne, bouton « Appeler »
   = composeur pré-rempli sans appel, aucune autorisation caméra / appel / SMS.
-- **Téléphone virtuel** S20 : relais vers un prestataire simulé local (la vraie fonction, servie
+- **Téléphone virtuel** S24 : relais vers un prestataire simulé local (la vraie fonction, servie
   par Node devant une fausse API Twilio), vérification du numéro dans la console, SOS relayé,
   message de l'enfant visible sur la fiche du SOS, « Appeler Papa ».
 
@@ -96,8 +96,8 @@ Export : `app.sos_notes_export_child(child)` à brancher dans `public.export_chi
 |---|---|---|
 | Aucune autorisation caméra ni galerie | sélecteur du système (`PickMultipleVisualMedia` / `PickVisualMedia`, images seulement) ; appareil photo du système (`TakePicture`) vers un `FileProvider` qui ne prête que `cache/sos-capture/` | garde-fou APK (CAMERA interdite), `SosExtrasTest`, `SosPhotosTest` |
 | Geste de l'enfant obligatoire | chaque lancement est dans un `onClick` de la carte du SOS ; aucune API caméra ni capture | `SosPhotosTest` (lecture des sources) |
-| Le SOS part immédiatement | photos envoyées après, seulement pour un SOS connu du serveur ; file hors ligne (WorkManager) ; un échec ne bloque rien | `SosPhotosTest`, téléphone virtuel S20.3 / S20.6 |
-| Minimisation | 1600 px au plus, JPEG 80 %, **EXIF / XMP / IPTC / commentaires supprimés** (`JpegMetadata`), 2 Mo au plus | `SosPhotosTest`, S20.6 (photo fictive avec EXIF → reçue sans) |
+| Le SOS part immédiatement | photos envoyées après, seulement pour un SOS connu du serveur ; file hors ligne (WorkManager) ; un échec ne bloque rien | `SosPhotosTest`, téléphone virtuel S24.3 / S24.6 |
+| Minimisation | 1600 px au plus, JPEG 80 %, **EXIF / XMP / IPTC / commentaires supprimés** (`JpegMetadata`), 2 Mo au plus | `SosPhotosTest`, S24.6 (photo fictive avec EXIF → reçue sans) |
 | Stockage privé | bucket `sos-photos` privé ; dépôt par le seul appareil de l'enfant, au chemin enregistré (`sos_photo_register`) ; lecture par les adultes de la famille ; liens signés de 2 min | banc SQL G0–G8 |
 | Effacement à 30 jours | `app.run_sos_photo_retention` (chaque nuit) ; fichier retiré par la console via l'API Storage (`sos_photos_purge_due`), fiche du fichier retirée par la base en repli | banc SQL G11–G12 |
 | RGPD | cascade (SOS, enfant, famille) + trace du fichier à retirer ; export `app.sos_photos_export_child` | banc SQL F5, G13 |

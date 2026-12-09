@@ -151,3 +151,11 @@ as $$
    where n.child_id = p_child;
 $$;
 revoke execute on function app.sos_notes_export_child(uuid) from public, anon, authenticated;
+
+-- --- Compatibilité LOT 15 (fusionné avant ou après) : règle de double authentification
+--     et garde de cohérence famille ↔ enfant ↔ appareil posées sur les nouvelles tables.
+do $$
+begin
+  if to_regprocedure('app.apply_mfa_policies()') is not null then perform app.apply_mfa_policies(); end if;
+  if to_regprocedure('app.apply_family_guards()') is not null then perform app.apply_family_guards(); end if;
+end $$;

@@ -46,12 +46,39 @@ begin
     exception when others then
       perform cron.schedule('sos-relay-tick', '* * * * *', 'select app.relay_tick();');
     end;
-    perform cron.schedule('sos-relay-retention', '50 3 * * *', 'select app.run_relay_retention();');
+    -- Registre de conservation du LOT 15 présent : la purge quotidienne commune
+    -- (data-retention-daily) applique ces durées ; pas de tâche propre.
+    if to_regclass('app.retention_rules') is null then
+      perform cron.schedule('sos-relay-retention', '50 3 * * *', 'select app.run_relay_retention();');
+    elsif exists (select 1 from cron.job where jobname = 'sos-relay-retention') then
+      perform cron.unschedule('sos-relay-retention');
+    end if;
   else
     raise notice 'pg_cron absente : planifier app.relay_tick (toutes les 15 s, ou chaque minute) et app.run_relay_retention (chaque nuit) — voir SETUP.md.';
   end if;
 exception when others then
   raise notice 'Planification pg_cron non faite par la migration (%). Voir SETUP.md.', sqlerrm;
+end $$;
+
+-- Durées de conservation dans le registre du LOT 15 (s'il existe ; sinon
+-- app.run_relay_retention, planifiée ci-dessus, fait la même chose).
+do $$
+begin
+  if to_regclass('app.retention_rules') is not null then
+    insert into app.retention_rules (name, relation, ts_expr, keep, condition, note) values
+      ('sos_relay_tests_codes', 'app.sos_relay_outbox', 'created_at', interval '30 days', 'kind in (''test'', ''code'')',
+         'LOT 20 : essais et codes de vérification envoyés aux parents : 30 jours.'),
+      ('sos_relay_outbox', 'app.sos_relay_outbox', 'created_at', interval '365 days', null,
+         'LOT 20 : trace des SMS / WhatsApp d''un SOS : comme le SOS, 365 jours.'),
+      ('phone_verifications', 'app.phone_verifications', 'expires_at', interval '1 day', null,
+         'LOT 20 : codes de vérification périmés : 1 jour après péremption.'),
+      ('parent_phones_unverified', 'public.parent_phones', 'created_at', interval '30 days',
+         'verified_at is null and not show_to_child',
+         'LOT 20 : numéro jamais vérifié ni montré à l''enfant : 30 jours.')
+    on conflict (name) do update
+      set relation = excluded.relation, ts_expr = excluded.ts_expr, keep = excluded.keep,
+          condition = excluded.condition, note = excluded.note;
+  end if;
 end $$;
 
 -- =============================================================================

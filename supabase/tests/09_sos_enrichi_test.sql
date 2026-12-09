@@ -61,7 +61,11 @@ select t.act(:'PA', false); set role authenticated;
 select (public.create_family('DURAND 20-09'))->>'id' as fd \gset
 insert into public.children (family_id, display_name, age_profile) values (:'fd', 'Léa', 'preteen') returning id as lea \gset
 insert into public.children (family_id, display_name, age_profile) values (:'fd', 'Tom', 'young_child') returning id as tom \gset
+-- Co-parent posé par le banc (superutilisateur) : depuis le LOT 15, l'appartenance
+-- passe par une invitation (RPC) ; ce fichier teste le SOS, pas l'invitation.
+reset role;
 insert into public.memberships (family_id, user_id, role) values (:'fd', :'PA2', 'parent');
+select t.act(:'PA', false); set role authenticated;
 select (public.pairing_start(:'fd', :'lea'))->>'code' as code_l \gset
 select (public.pairing_start(:'fd', :'tom'))->>'code' as code_t \gset
 reset role;
@@ -440,6 +444,16 @@ select t.act(:'PB', false); set role authenticated;
 select t.ok(jsonb_array_length(public.sos_photos_purge_due() -> 'paths') = 0, 'G12 jamais les chemins d''une autre famille');
 reset role;
 select t.ok(jsonb_array_length(app.sos_photos_export_child(:'lea')) >= 1, 'G13 export RGPD : métadonnées des photos de l''enfant');
+select t.act(:'PA', false); set role authenticated;
+select public.export_child_data(:'lea') -> 'sos_extras' as exp \gset
+reset role;
+select t.ok(jsonb_array_length(:'exp'::jsonb -> 'sos_notes') >= 3 and jsonb_array_length(:'exp'::jsonb -> 'sos_photos') >= 1
+            and jsonb_array_length(:'exp'::jsonb -> 'child_phones') = 1 and jsonb_array_length(:'exp'::jsonb -> 'sos_relay') >= 1
+            and :'exp' !~ '\+33639980001',
+            'G14 export RGPD de l''enfant (export_child_data) : messages, photos, son numéro, envois de ses SOS — jamais le numéro d''un parent');
+select t.act(:'PB', false); set role authenticated;
+select t.err($$select public.export_child_data('$$ || :'lea' || $$')$$, 'refus|autorit|introuvable', 'G14 un parent d''une autre famille n''exporte rien');
+reset role;
 
 -- =============================================================================
 -- F — Essai, configuration retirée, retrait du parent, rétention, RGPD
