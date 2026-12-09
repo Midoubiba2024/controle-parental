@@ -944,6 +944,9 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
             stringResource(R.string.rights_footer),
             style = MaterialTheme.typography.bodySmall,
         )
+        // LOT 18 — version installée (composable séparé : la mise en page est au LOT 16).
+        Spacer(Modifier.height(8.dp))
+        AppVersionLine()
     }
 }
 

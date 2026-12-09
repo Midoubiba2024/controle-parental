@@ -11,6 +11,17 @@ val supabaseUrl: String = (project.findProperty("supabaseUrl") as String?)
 val supabaseAnonKey: String = (project.findProperty("supabaseAnonKey") as String?)
     ?: "sb_publishable_BJow0lDQQdmoiiDE1JUXYg_9Dw_DnBI"
 
+// --- LOT 18 — Mises à jour automatiques (docs/18-MISES-A-JOUR-AUTO.md) ----------
+// Manifeste de la dernière version validée, lu chaque minute par le téléphone.
+// Production : fichier joint à la Release GitHub à étiquette FIXE « app-enfant »
+// (publiée par .github/workflows/publier-app-enfant.yml). Variante d'essai : serveur
+// local de l'émulateur (-PupdateManifestUrl=http://10.0.2.2:…/latest.json) ; le HTTP
+// en clair n'est accepté que pour une adresse en http:// (seule la variante e2e le
+// permet, par sa configuration réseau).
+val updateManifestUrl: String = (project.findProperty("updateManifestUrl") as String?)?.takeIf { it.isNotBlank() }
+    ?: "https://github.com/Midoubiba2024/controle-parental/releases/download/app-enfant/latest.json"
+val updateAllowCleartext: Boolean = updateManifestUrl.startsWith("http://")
+
 // --- LOT 8a — Signature release STABLE (sideload familial) -------------------
 // Une mise à jour installée par-dessus doit être signée avec la MÊME clé, sinon
 // Android refuse l'installation. Le keystore n'est JAMAIS commité : il est fourni
@@ -47,6 +58,8 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
+        buildConfigField("boolean", "UPDATE_ALLOW_CLEARTEXT", updateAllowCleartext.toString())
 
         // --- LOT 1 — Observation transparente ---------------------------------
         // Journal d'appels (métadonnées) : fonction SENSIBLE (READ_CALL_LOG).

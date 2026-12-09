@@ -50,6 +50,8 @@ object CommandPolicy {
     const val RING_IN_CALL = "ring_in_call"
     /** Commande relevée par la tâche de fond : pas de son depuis un Worker (Android 15+). */
     const val RING_SUPERVISION_STOPPED = "ring_supervision_stopped"
+    /** LOT 18 — « Mettre à jour maintenant » : nouvelle vérification lancée. */
+    const val UPDATE_CHECK_STARTED = "update_check_started"
 
     data class Outcome(val status: String, val code: String) {
         companion object {

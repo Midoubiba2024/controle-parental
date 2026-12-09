@@ -1,0 +1,594 @@
+package fr.controleparental.child.update
+
+import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.StatFs
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.pm.PackageInfoCompat
+import fr.controleparental.child.BuildConfig
+import fr.controleparental.child.MainActivity
+import fr.controleparental.child.NotificationIds
+import fr.controleparental.child.R
+import fr.controleparental.child.data.Http
+import fr.controleparental.child.data.SupabaseClient
+import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.location.BootClock
+import fr.controleparental.child.location.LocationCoordinator
+import fr.controleparental.child.location.SosWindow
+import java.io.File
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+
+/**
+ * LOT 18 — Mise à jour AUTOMATIQUE de l'app, sans action de personne
+ * (docs/18-MISES-A-JOUR-AUTO.md). Appelée par le service de supervision
+ * ([tick], toutes les ~15 s ; une vérification par minute au plus).
+ *
+ * 1. lit le manifeste publié par la CI (adresse : BuildConfig.UPDATE_MANIFEST_URL) ;
+ * 2. décide (UpdatePolicy.decide) : à jour / report (SOS, appel) / autorisation
+ *    manquante / attente après un échec / installer ;
+ * 3. télécharge l'APK, vérifie SHA-256, paquet, version et certificat de signature ;
+ * 4. l'installe par PackageInstaller, SANS appui (USER_ACTION_NOT_REQUIRED,
+ *    Android 12+, l'app se met à jour elle-même) ; Android remplace l'app puis
+ *    MY_PACKAGE_REPLACED relance la supervision (BootReceiver) ;
+ * 5. rend compte au serveur (RPC app_update_report) à chaque changement d'état.
+ *
+ * Transparence : notification « mise à jour installée » après chaque mise à jour
+ * ([onPackageReplaced]) ; si Android exige un appui ou une autorisation, une
+ * notification le dit. Aucune donnée de l'enfant n'est concernée.
+ */
+object AppUpdater {
+    private const val TAG = "MiseAJour"
+    private const val PREFS = "app_update"
+    private const val CHANNEL_INFO = "app_updates"
+    private const val CHANNEL_ACTION = "app_update_action"
+    private const val UPDATES_DIR = "updates"
+    const val ACTION_INSTALL_STATUS = "fr.controleparental.child.update.INSTALL_STATUS"
+    const val EXTRA_VERSION = "version"
+
+    private val running = AtomicBoolean(false)
+    @Volatile private var lastCheckElapsed = 0L
+    @Volatile private var forceNext = false
+    /** Premier compte rendu de ce processus : toujours envoyé (version après une mise à jour). */
+    @Volatile private var reportedThisProcess = false
+    // Suivi SOS / appel (temps écoulé), mis à jour à chaque passage (~15 s).
+    @Volatile private var wasBusy = false
+    @Volatile private var lastBusyEndedElapsed: Long? = null
+
+    /** Une seule instance par processus (préférences chiffrées coûteuses à ouvrir). */
+    @Volatile private var storeCache: SupervisionStore? = null
+    private fun store(context: Context): SupervisionStore =
+        storeCache ?: SupervisionStore(context.applicationContext).also { storeCache = it }
+
+    /** Client de téléchargement : APK de quelques Mo, réseau parfois lent. */
+    private val downloadClient: OkHttpClient by lazy {
+        Http.client.newBuilder().callTimeout(15, TimeUnit.MINUTES).readTimeout(60, TimeUnit.SECONDS).build()
+    }
+
+    /** « Mettre à jour maintenant » (commande du parent) : vérification au prochain passage, sans attente. */
+    fun requestCheckNow() {
+        forceNext = true
+    }
+
+    /**
+     * Passage du service de supervision (~15 s). Ne bloque jamais : une seule
+     * vérification à la fois, une par minute au plus (sauf commande du parent).
+     */
+    suspend fun tick(context: Context) {
+        val app = context.applicationContext
+        val now = SystemClock.elapsedRealtime()
+        val busy = runCatching { observeBusy(app, now) }.getOrNull()
+        if (!forceNext && lastCheckElapsed != 0L && now - lastCheckElapsed < UpdatePolicy.CHECK_INTERVAL_MS) return
+        if (!running.compareAndSet(false, true)) return
+        try {
+            lastCheckElapsed = now
+            val forced = forceNext
+            forceNext = false
+            withContext(Dispatchers.IO) { check(app, forced, busy) }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(TAG, "vérification interrompue : ${e.javaClass.simpleName}")
+        } finally {
+            running.set(false)
+        }
+    }
+
+    // --- Vérification ------------------------------------------------------------
+
+    private suspend fun check(context: Context, forced: Boolean, observedBusy: UpdatePolicy.Busy?) {
+        val store = store(context)
+        val enrollment = store.load() ?: return          // non appairé : rien à faire ni à rendre
+        val prefs = prefs(context)
+        val installed = BuildConfig.VERSION_CODE
+        val nowWall = System.currentTimeMillis()
+
+        val manifest = fetchManifest()
+        if (manifest == null) {
+            val failures = prefs.getInt(K_MANIFEST_FAILURES, 0) + 1
+            prefs.edit().putInt(K_MANIFEST_FAILURES, failures).apply()
+            val state = UpdatePolicy.stateWhenManifestMissing(failures, prefs.getString(K_STATE, null))
+            val detail = if (state == UpdatePolicy.STATE_CHECK_FAILED) UpdatePolicy.MANIFEST_UNREACHABLE else prefs.getString(K_DETAIL, null)
+            report(context, store, enrollment.deviceId, state, detail.takeIf { state != UpdatePolicy.STATE_UNKNOWN }, null)
+            return
+        }
+        prefs.edit().putInt(K_MANIFEST_FAILURES, 0).apply()
+        Log.i(TAG, "manifeste lu : version publiée ${manifest.versionCode}, installée $installed")
+
+        val busy = observedBusy ?: UpdatePolicy.Busy(sosLive = false, callActive = false, lastBusyEndedElapsedMs = null)
+        val decision = UpdatePolicy.decide(
+            installedVersion = installed,
+            manifest = manifest,
+            ownCertSha256 = ownCertificates(context).singleOrNull(),
+            canInstall = canInstall(context),
+            busy = busy,
+            attempts = attempts(prefs),
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            nowWallMs = nowWall,
+            forced = forced,
+        )
+        Log.i(TAG, "décision : ${decision.action} ${decision.detail ?: ""}")
+        when (decision.action) {
+            UpdatePolicy.Action.UP_TO_DATE -> {
+                clearAttempts(prefs)
+                cancelActionNotification(context)
+                deleteDownloads(context)
+                report(context, store, enrollment.deviceId, UpdatePolicy.STATE_UP_TO_DATE, null, manifest)
+            }
+            UpdatePolicy.Action.INCOMPATIBLE, UpdatePolicy.Action.DEFER ->
+                report(context, store, enrollment.deviceId, decision.state!!, decision.detail, manifest)
+            UpdatePolicy.Action.ASK_PERMISSION -> {
+                notifyPermissionNeeded(context)
+                report(context, store, enrollment.deviceId, UpdatePolicy.STATE_NEEDS_PERMISSION, null, manifest)
+            }
+            UpdatePolicy.Action.WAIT_RETRY, UpdatePolicy.Action.WAIT_INSTALL -> {
+                val state = prefs.getString(K_STATE, null) ?: UpdatePolicy.STATE_UPDATE_AVAILABLE
+                report(context, store, enrollment.deviceId, state, prefs.getString(K_DETAIL, null), manifest)
+            }
+            UpdatePolicy.Action.DOWNLOAD_AND_INSTALL -> {
+                cancelActionNotification(context)
+                report(context, store, enrollment.deviceId, UpdatePolicy.STATE_DOWNLOADING, null, manifest)
+                downloadAndInstall(context, store, enrollment.deviceId, manifest)
+            }
+        }
+    }
+
+    private suspend fun downloadAndInstall(context: Context, store: SupervisionStore, deviceId: String, manifest: UpdatePolicy.Manifest) {
+        val dir = File(context.noBackupFilesDir, UPDATES_DIR).apply { mkdirs() }
+        val free = runCatching { StatFs(dir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+        if (!UpdatePolicy.enoughSpace(free, manifest.size)) {
+            fail(context, store, deviceId, manifest, UpdatePolicy.STORAGE)
+            return
+        }
+        val apk = File(dir, "app-${manifest.versionCode}.apk")
+        val fileSha = download(manifest.apkUrl, apk) ?: run {
+            fail(context, store, deviceId, manifest, UpdatePolicy.NETWORK)
+            return
+        }
+        // Vérifications AVANT l'installation (Android vérifie en plus la signature).
+        val archive = runCatching { archiveInfo(context, apk) }.getOrNull()
+        val refused = UpdatePolicy.verifyArchive(
+            manifest = manifest,
+            fileSha256 = fileSha,
+            ownPackage = context.packageName,
+            archivePackage = archive?.packageName,
+            archiveVersion = archive?.let { PackageInfoCompat.getLongVersionCode(it) },
+            ownCerts = ownCertificates(context),
+            archiveCerts = archive?.let { certificatesOf(it) } ?: emptySet(),
+        )
+        if (refused != null) {
+            apk.delete()
+            fail(context, store, deviceId, manifest, refused)
+            return
+        }
+        // Le téléchargement a pu durer : SOS ou appel commencé entre-temps → on attend.
+        val busy = observeBusy(context, SystemClock.elapsedRealtime())
+        if (busy.sosLive || busy.callActive) {
+            report(context, store, deviceId, UpdatePolicy.STATE_UPDATE_AVAILABLE,
+                if (busy.sosLive) UpdatePolicy.DEFERRED_SOS else UpdatePolicy.DEFERRED_CALL, manifest)
+            return
+        }
+        report(context, store, deviceId, UpdatePolicy.STATE_INSTALLING, null, manifest)
+        prefs(context).edit()
+            .putInt(K_INSTALLING_VERSION, manifest.versionCode)
+            .putLong(K_INSTALL_STARTED, System.currentTimeMillis())
+            .putInt(K_PREVIOUS_VERSION, BuildConfig.VERSION_CODE)
+            .putString(K_PENDING_NAME, manifest.versionName)
+            .commit()
+        try {
+            install(context, apk, manifest.versionCode)
+            Log.i(TAG, "installation de la version ${manifest.versionCode} lancée")
+        } catch (e: Exception) {
+            Log.w(TAG, "session d'installation refusée : ${e.javaClass.simpleName}")
+            prefs(context).edit().remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).commit()
+            fail(context, store, deviceId, manifest, UpdatePolicy.INSTALL_SESSION)
+        }
+    }
+
+    /** Échec : état remonté, nouvel essai automatique après une attente croissante. */
+    private suspend fun fail(context: Context, store: SupervisionStore, deviceId: String, manifest: UpdatePolicy.Manifest, detail: String) {
+        val p = prefs(context)
+        val failures = p.getInt(K_FAILURES, 0) + 1
+        p.edit().putInt(K_FAILURES, failures)
+            .putLong(K_RETRY_AT, System.currentTimeMillis() + UpdatePolicy.backoffMs(failures)).apply()
+        Log.w(TAG, "échec de la mise à jour vers ${manifest.versionCode} : $detail (essai n° $failures)")
+        report(context, store, deviceId, UpdatePolicy.STATE_FAILED, detail, manifest)
+    }
+
+    // --- Réseau ------------------------------------------------------------------
+
+    private fun fetchManifest(): UpdatePolicy.Manifest? {
+        val base = BuildConfig.UPDATE_MANIFEST_URL
+        if (base.isBlank()) return null
+        val req = Request.Builder()
+            .url(UpdatePolicy.manifestUrlWithBuster(base, System.currentTimeMillis()))
+            .header("Cache-Control", "no-cache")
+            .build()
+        return runCatching {
+            Http.syncClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string() ?: return null
+                if (body.length > 16 * 1024) return null
+                UpdatePolicy.parseManifest(body, allowCleartext = BuildConfig.UPDATE_ALLOW_CLEARTEXT)
+            }
+        }.getOrNull()
+    }
+
+    /** Télécharge vers [target] (fichier partiel puis renommé) ; rend le SHA-256, ou null. */
+    private fun download(url: String, target: File): String? {
+        val part = File(target.parentFile, target.name + ".part")
+        return runCatching {
+            downloadClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body ?: return null
+                part.outputStream().use { out -> body.byteStream().copyTo(out, 64 * 1024) }
+            }
+            val sha = part.inputStream().use { UpdatePolicy.sha256Hex(it) }
+            target.delete()
+            if (!part.renameTo(target)) return null
+            sha
+        }.getOrElse { part.delete(); null }
+    }
+
+    // --- Installation ------------------------------------------------------------
+
+    private fun install(context: Context, apk: File, versionCode: Int) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(apk.length())
+            // Android 12+ : aucune confirmation quand l'app se met à jour elle-même
+            // (UPDATE_PACKAGES_WITHOUT_USER_ACTION + « Installer des applis inconnues »).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+        }
+        val sessionId = installer.createSession(params)
+        try {
+            installer.openSession(sessionId).use { session ->
+                session.openWrite("base.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out, 64 * 1024) }
+                    session.fsync(out)
+                }
+                val intent = Intent(context, UpdateStatusReceiver::class.java)
+                    .setAction(ACTION_INSTALL_STATUS)
+                    .setPackage(context.packageName)
+                    .putExtra(EXTRA_VERSION, versionCode)
+                // MUTABLE obligatoire : Android y ajoute le statut et, s'il faut un appui,
+                // l'écran de confirmation. Intention EXPLICITE (composant fixé).
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                val pending = PendingIntent.getBroadcast(context, sessionId, intent, flags)
+                session.commit(pending.intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(sessionId) }
+            throw e
+        }
+    }
+
+    /** Compte rendu d'Android sur une installation (UpdateStatusReceiver). */
+    suspend fun onInstallStatus(context: Context, status: Int, versionCode: Int, confirm: Intent?) {
+        val app = context.applicationContext
+        val p = prefs(app)
+        val failures = if (status == UpdatePolicy.STATUS_SUCCESS || status == UpdatePolicy.STATUS_PENDING_USER_ACTION) {
+            p.getInt(K_FAILURES, 0)
+        } else p.getInt(K_FAILURES, 0) + 1
+        val outcome = UpdatePolicy.installOutcome(status, failures)
+        Log.i(TAG, "compte rendu d'installation (version $versionCode) : statut $status → ${outcome.state} ${outcome.detail ?: ""}")
+        val e = p.edit().putInt(K_FAILURES, failures).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED)
+        outcome.retryInMs?.let { e.putLong(K_RETRY_AT, System.currentTimeMillis() + it) }
+        e.commit()
+        if (outcome.askUser && confirm != null) notifyTapToInstall(app, confirm)
+        if (status == UpdatePolicy.STATUS_SUCCESS) return
+        val store = store(app)
+        val deviceId = store.load()?.deviceId ?: return
+        report(app, store, deviceId, outcome.state, outcome.detail, null, availableOverride = versionCode)
+    }
+
+    // --- Après la mise à jour ----------------------------------------------------
+
+    /**
+     * MY_PACKAGE_REPLACED (BootReceiver) : la nouvelle version tourne. Notification
+     * de transparence pour l'enfant, nettoyage ; le compte rendu (nouvelle version)
+     * part au premier passage du service, relancé par BootReceiver.
+     */
+    fun onPackageReplaced(context: Context) {
+        val app = context.applicationContext
+        val p = prefs(app)
+        val current = BuildConfig.VERSION_CODE
+        val seen = p.getInt(K_LAST_RUNNING_VERSION, 0)
+        p.edit()
+            .putInt(K_LAST_RUNNING_VERSION, current)
+            .putLong(K_UPDATED_AT, System.currentTimeMillis())
+            .remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).remove(K_RETRY_AT).remove(K_FAILURES)
+            .remove(K_STATE).remove(K_DETAIL)
+            .commit()
+        deleteDownloads(app)
+        cancelActionNotification(app)
+        if (seen != current) notifyUpdated(app)
+        // Nouveau processus : vérification et compte rendu tout de suite.
+        lastCheckElapsed = 0L
+        reportedThisProcess = false
+    }
+
+    /** Date de la dernière mise à jour observée (heure murale), ou null. Lu par l'écran « Mes données ». */
+    fun lastUpdatedAt(context: Context): Long? =
+        prefs(context.applicationContext).getLong(K_UPDATED_AT, 0L).takeIf { it > 0L }
+
+    // --- Comptes rendus ------------------------------------------------------------
+
+    private suspend fun report(
+        context: Context,
+        store: SupervisionStore,
+        deviceId: String,
+        state: String,
+        detail: String?,
+        manifest: UpdatePolicy.Manifest?,
+        availableOverride: Int? = null,
+    ) {
+        val p = prefs(context)
+        val available = manifest?.versionCode ?: availableOverride
+        val next = UpdatePolicy.Report(state, detail, available ?: p.getInt(K_LAST_AVAILABLE, 0).takeIf { it > 0 })
+        val previous = p.getString(K_REPORTED, null)?.let { decodeReport(it) }
+        val lastAt = p.getLong(K_REPORTED_AT, 0L).takeIf { it > 0L }
+        val e = p.edit().putString(K_STATE, state).putString(K_DETAIL, detail)
+        if (available != null) e.putInt(K_LAST_AVAILABLE, available)
+        manifest?.versionName?.let { e.putString(K_LAST_AVAILABLE_NAME, it) }
+        e.apply()
+        val now = System.currentTimeMillis()
+        if (reportedThisProcess && !UpdatePolicy.shouldReport(previous, lastAt, next, now)) return
+        val args = JSONObject()
+            .put("p_device", deviceId)
+            .put("p_version_code", BuildConfig.VERSION_CODE)
+            .put("p_version_name", BuildConfig.VERSION_NAME)
+            .put("p_state", state)
+            .put("p_detail", detail ?: JSONObject.NULL)
+            .put("p_available_version_code", available ?: JSONObject.NULL)
+            .put("p_available_version_name", manifest?.versionName ?: JSONObject.NULL)
+            .put("p_installed_at", installedAtIso(context) ?: JSONObject.NULL)
+        when (val res = SupabaseClient(store, Http.syncClient).rpc("app_update_report", args)) {
+            is SupabaseClient.GetResult.Ok -> {
+                reportedThisProcess = true
+                p.edit().putString(K_REPORTED, encodeReport(next)).putLong(K_REPORTED_AT, now).apply()
+                Log.i(TAG, "compte rendu envoyé : $state ${detail ?: ""} (installée ${BuildConfig.VERSION_CODE}, disponible ${next.availableVersion ?: "?"})")
+            }
+            // Serveur sans la migration 0063 (http_404) ou hors ligne : nouvel essai au passage suivant.
+            is SupabaseClient.GetResult.Error -> Log.w(TAG, "compte rendu non envoyé : ${res.code}")
+        }
+    }
+
+    private fun encodeReport(r: UpdatePolicy.Report): String =
+        JSONObject().put("s", r.state).put("d", r.detail ?: JSONObject.NULL).put("a", r.availableVersion ?: JSONObject.NULL).toString()
+
+    private fun decodeReport(s: String): UpdatePolicy.Report? = runCatching {
+        val o = JSONObject(s)
+        UpdatePolicy.Report(
+            o.getString("s"),
+            if (o.isNull("d")) null else o.getString("d"),
+            if (o.isNull("a")) null else o.getInt("a"),
+        )
+    }.getOrNull()
+
+    /** Date d'installation d'Android (premier compte rendu seulement, côté serveur). */
+    private fun installedAtIso(context: Context): String? = runCatching {
+        val t = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        if (t > 0) Instant.ofEpochMilli(t).toString() else null
+    }.getOrNull()
+
+    // --- SOS, appel ------------------------------------------------------------------
+
+    private fun observeBusy(context: Context, nowElapsed: Long): UpdatePolicy.Busy {
+        val sos = runCatching { sosLive(context, nowElapsed) }.getOrDefault(false)
+        val mode = runCatching { (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode }.getOrNull()
+        val call = UpdatePolicy.callActive(mode)
+        val busyNow = sos || call
+        if (wasBusy && !busyNow) lastBusyEndedElapsed = nowElapsed
+        if (busyNow) lastBusyEndedElapsed = null
+        wasBusy = busyNow
+        return UpdatePolicy.Busy(sos, call, lastBusyEndedElapsed)
+    }
+
+    /** SOS déclenché sur CET appareil, encore dans sa fenêtre de diffusion (15 min). */
+    private fun sosLive(context: Context, nowElapsed: Long): Boolean {
+        val store = store(context)
+        val boot = BootClock.bootCount(context)
+        return listOfNotNull(store.localSos, store.localSosPrevious).any { s ->
+            SosWindow.isLive(s.id, s.id, s.boot, boot, s.startedElapsedMs, nowElapsed, LocationCoordinator.MAX_SOS_LIVE_MS)
+        }
+    }
+
+    // --- Autorisations, certificats --------------------------------------------------
+
+    /** « Installer des applis inconnues » accordé à l'app (Android 8+). */
+    fun canInstall(context: Context): Boolean =
+        runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+
+    @SuppressLint("PackageManagerGetSignatures")
+    private fun ownCertificates(context: Context): Set<String> = runCatching {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
+        else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+        certificatesOf(context.packageManager.getPackageInfo(context.packageName, flags))
+    }.getOrDefault(emptySet())
+
+    @SuppressLint("PackageManagerGetSignatures")
+    private fun archiveInfo(context: Context, apk: File): PackageInfo? {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
+        else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+        @Suppress("DEPRECATION")
+        return context.packageManager.getPackageArchiveInfo(apk.path, flags)
+    }
+
+    /** Empreintes SHA-256 des certificats de signature ACTUELS d'un paquet. */
+    private fun certificatesOf(info: PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val s = info.signingInfo ?: return emptySet()
+            if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory?.takeLast(1)?.toTypedArray()
+        } else {
+            @Suppress("DEPRECATION") info.signatures
+        }
+        return sigs.orEmpty().map { UpdatePolicy.sha256Hex(it.toByteArray()) }.toSet()
+    }
+
+    // --- Notifications (registre unique : NotificationIds) -------------------------
+
+    private fun ensureChannels(nm: NotificationManager, context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_INFO, context.getString(R.string.update_channel), NotificationManager.IMPORTANCE_LOW)
+                    .apply { description = context.getString(R.string.update_channel_description) },
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ACTION, context.getString(R.string.update_action_channel), NotificationManager.IMPORTANCE_DEFAULT),
+            )
+        }
+    }
+
+    private fun canNotify(context: Context): Boolean =
+        runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(false)
+
+    private fun notifyUpdated(context: Context) {
+        if (!canNotify(context)) return
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            ensureChannels(nm, context)
+            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            val text = context.getString(R.string.update_installed_text, BuildConfig.VERSION_NAME)
+            val n = NotificationCompat.Builder(context, CHANNEL_INFO)
+                .setContentTitle(context.getString(R.string.update_installed_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(NotificationIds.APP_UPDATED, n)
+        }
+    }
+
+    private fun notifyPermissionNeeded(context: Context) {
+        if (!canNotify(context)) return
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            ensureChannels(nm, context)
+            val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val tap = PendingIntent.getActivity(context, 1, settings, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val text = context.getString(R.string.update_permission_text)
+            val n = NotificationCompat.Builder(context, CHANNEL_ACTION)
+                .setContentTitle(context.getString(R.string.update_permission_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentIntent(tap)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(NotificationIds.APP_UPDATE_ACTION, n)
+        }
+    }
+
+    /** STATUS_PENDING_USER_ACTION : « Touche pour installer la mise à jour » (écran d'Android). */
+    private fun notifyTapToInstall(context: Context, confirm: Intent) {
+        if (!canNotify(context)) return
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            ensureChannels(nm, context)
+            val tap = PendingIntent.getActivity(
+                context, 2, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val text = context.getString(R.string.update_tap_text)
+            val n = NotificationCompat.Builder(context, CHANNEL_ACTION)
+                .setContentTitle(context.getString(R.string.update_tap_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentIntent(tap)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(NotificationIds.APP_UPDATE_ACTION, n)
+        }
+    }
+
+    private fun cancelActionNotification(context: Context) {
+        runCatching {
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NotificationIds.APP_UPDATE_ACTION)
+        }
+    }
+
+    // --- Mémoire --------------------------------------------------------------------
+
+    private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun attempts(p: SharedPreferences) = UpdatePolicy.Attempts(
+        retryAtWallMs = p.getLong(K_RETRY_AT, 0L).takeIf { it > 0L },
+        installingVersion = p.getInt(K_INSTALLING_VERSION, 0).takeIf { it > 0 },
+        installStartedWallMs = p.getLong(K_INSTALL_STARTED, 0L).takeIf { it > 0L },
+    )
+
+    private fun clearAttempts(p: SharedPreferences) {
+        p.edit().remove(K_RETRY_AT).remove(K_FAILURES).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).apply()
+    }
+
+    private fun deleteDownloads(context: Context) {
+        runCatching { File(context.noBackupFilesDir, UPDATES_DIR).deleteRecursively() }
+    }
+
+    private const val K_STATE = "state"
+    private const val K_DETAIL = "detail"
+    private const val K_FAILURES = "failures"
+    private const val K_RETRY_AT = "retry_at"
+    private const val K_MANIFEST_FAILURES = "manifest_failures"
+    private const val K_INSTALLING_VERSION = "installing_version"
+    private const val K_INSTALL_STARTED = "install_started"
+    private const val K_PREVIOUS_VERSION = "previous_version"
+    private const val K_PENDING_NAME = "pending_name"
+    private const val K_LAST_AVAILABLE = "last_available"
+    private const val K_LAST_AVAILABLE_NAME = "last_available_name"
+    private const val K_LAST_RUNNING_VERSION = "last_running_version"
+    private const val K_UPDATED_AT = "updated_at"
+    private const val K_REPORTED = "reported"
+    private const val K_REPORTED_AT = "reported_at"
+}

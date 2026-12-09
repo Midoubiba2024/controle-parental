@@ -16,6 +16,7 @@ import fr.controleparental.child.data.SupervisionSignal
 import fr.controleparental.child.service.Unenrollment
 import fr.controleparental.child.location.BootClock
 import fr.controleparental.child.location.CheckInResult
+import fr.controleparental.child.update.AppUpdater
 import fr.controleparental.child.location.LocationCoordinator
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -218,6 +219,12 @@ class CommandExecutor(
                     SupervisionSignal.reportNotificationsOff(context, store)
                 }
                 CommandPolicy.locateOutcome(result, SupervisionService.foregroundActive, notificationsAllowed)
+            }
+            // LOT 18 — « Mettre à jour maintenant » : nouvel essai immédiat (au prochain
+            // passage du service, ~15 s), sans lever le report pendant un SOS ou un appel.
+            "update_app" -> {
+                AppUpdater.requestCheckNow()
+                CommandPolicy.Outcome.done(CommandPolicy.UPDATE_CHECK_STARTED)
             }
             else -> CommandPolicy.Outcome.failed(CommandPolicy.UNSUPPORTED_COMMAND)
         }

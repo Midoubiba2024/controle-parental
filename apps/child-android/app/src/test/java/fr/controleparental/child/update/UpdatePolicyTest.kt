@@ -1,0 +1,247 @@
+package fr.controleparental.child.update
+
+import fr.controleparental.child.update.UpdatePolicy.Action
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * LOT 18 — Mise à jour automatique de l'app : décision « installer maintenant ? »,
+ * report pendant un SOS ou un appel, attente après un échec, codes de
+ * PackageInstaller (dont STATUS_PENDING_USER_ACTION), SHA-256 et contrôles de
+ * l'APK, lecture du manifeste, cadence des comptes rendus. Données fictives.
+ */
+class UpdatePolicyTest {
+
+    private val sha = "a".repeat(64)
+    private val cert = "c".repeat(64)
+    private fun manifest(code: Int = 101, cert: String? = this.cert) =
+        UpdatePolicy.Manifest(code, "0.1.0 (build $code)", "https://exemple.fr/app-$code.apk", sha, 12_000_000L, cert)
+
+    private val calm = UpdatePolicy.Busy(sosLive = false, callActive = false, lastBusyEndedElapsedMs = null)
+    private val noAttempts = UpdatePolicy.Attempts()
+    private val now = 10_000_000L
+    private val wall = 1_800_000_000_000L
+
+    private fun decide(
+        installed: Int = 100,
+        m: UpdatePolicy.Manifest = manifest(),
+        own: String? = cert,
+        canInstall: Boolean = true,
+        busy: UpdatePolicy.Busy = calm,
+        attempts: UpdatePolicy.Attempts = noAttempts,
+        forced: Boolean = false,
+    ) = UpdatePolicy.decide(installed, m, own, canInstall, busy, attempts, now, wall, forced)
+
+    // --- Décision ---------------------------------------------------------------
+
+    @Test fun newerVersionInstallsWithoutAnyoneActing() {
+        val d = decide()
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, d.action)
+        assertEquals(UpdatePolicy.STATE_DOWNLOADING, d.state)
+    }
+
+    @Test fun sameOrOlderVersionIsUpToDate() {
+        assertEquals(Action.UP_TO_DATE, decide(installed = 101).action)
+        // Pas de retour arrière : une version publiée plus ancienne n'est jamais installée.
+        assertEquals(Action.UP_TO_DATE, decide(installed = 150).action)
+        assertEquals(UpdatePolicy.STATE_UP_TO_DATE, decide(installed = 101).state)
+    }
+
+    @Test fun sosDefersTheUpdate() {
+        val d = decide(busy = calm.copy(sosLive = true))
+        assertEquals(Action.DEFER, d.action)
+        assertEquals(UpdatePolicy.STATE_UPDATE_AVAILABLE, d.state)
+        assertEquals(UpdatePolicy.DEFERRED_SOS, d.detail)
+    }
+
+    @Test fun callInProgressDefersTheUpdate() {
+        val d = decide(busy = calm.copy(callActive = true))
+        assertEquals(Action.DEFER, d.action)
+        assertEquals(UpdatePolicy.DEFERRED_CALL, d.detail)
+    }
+
+    @Test fun forcedRetryNeverOverridesSosOrCall() {
+        assertEquals(Action.DEFER, decide(busy = calm.copy(sosLive = true), forced = true).action)
+        assertEquals(Action.DEFER, decide(busy = calm.copy(callActive = true), forced = true).action)
+    }
+
+    @Test fun waitsAFewMinutesAfterACallOrSos() {
+        val justEnded = calm.copy(lastBusyEndedElapsedMs = now - 60_000L)
+        assertEquals(UpdatePolicy.DEFERRED_RECENT, decide(busy = justEnded).detail)
+        val longAgo = calm.copy(lastBusyEndedElapsedMs = now - UpdatePolicy.QUIET_AFTER_BUSY_MS)
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(busy = longAgo).action)
+    }
+
+    @Test fun everyCallModeCounts() {
+        assertTrue(UpdatePolicy.callActive(UpdatePolicy.MODE_RINGTONE))
+        assertTrue(UpdatePolicy.callActive(UpdatePolicy.MODE_IN_CALL))
+        assertTrue(UpdatePolicy.callActive(UpdatePolicy.MODE_IN_COMMUNICATION))
+        assertTrue(UpdatePolicy.callActive(UpdatePolicy.MODE_CALL_SCREENING))
+        assertFalse(UpdatePolicy.callActive(0))
+        assertFalse(UpdatePolicy.callActive(null))
+    }
+
+    @Test fun missingInstallPermissionAsksForIt() {
+        val d = decide(canInstall = false)
+        assertEquals(Action.ASK_PERMISSION, d.action)
+        assertEquals(UpdatePolicy.STATE_NEEDS_PERMISSION, d.state)
+    }
+
+    @Test fun debugBuildSignedByAnotherKeyDownloadsNothing() {
+        val d = decide(own = "d".repeat(64))
+        assertEquals(Action.INCOMPATIBLE, d.action)
+        assertEquals(UpdatePolicy.STATE_INCOMPATIBLE, d.state)
+        assertEquals(UpdatePolicy.SIGNATURE_MISMATCH, d.detail)
+        // Empreinte non publiée ou illisible : Android vérifiera (et l'APK téléchargé aussi).
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(m = manifest(cert = null), own = "d".repeat(64)).action)
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(own = null).action)
+    }
+
+    @Test fun waitsAfterAFailureUnlessTheParentForcesARetry() {
+        val later = noAttempts.copy(retryAtWallMs = wall + 120_000L)
+        assertEquals(Action.WAIT_RETRY, decide(attempts = later).action)
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = later, forced = true).action)
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = noAttempts.copy(retryAtWallMs = wall - 1)).action)
+        // Horloge reculée (date de nouvel essai absurde) : on n'attend pas des jours.
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = noAttempts.copy(retryAtWallMs = wall + 86_400_000L)).action)
+    }
+
+    @Test fun doesNotRestartAnInstallationAlreadyInProgress() {
+        val inFlight = noAttempts.copy(installingVersion = 101, installStartedWallMs = wall - 60_000L)
+        assertEquals(Action.WAIT_INSTALL, decide(attempts = inFlight).action)
+        val stale = inFlight.copy(installStartedWallMs = wall - UpdatePolicy.INSTALL_TIMEOUT_MS)
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = stale).action)
+        // Une version encore plus récente publiée entre-temps : on la prend.
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(m = manifest(102), attempts = inFlight).action)
+    }
+
+    @Test fun backoffGrowsThenCaps() {
+        assertEquals(60_000L, UpdatePolicy.backoffMs(1))
+        assertEquals(120_000L, UpdatePolicy.backoffMs(2))
+        assertEquals(240_000L, UpdatePolicy.backoffMs(3))
+        assertEquals(UpdatePolicy.RETRY_MAX_MS, UpdatePolicy.backoffMs(6))
+        assertEquals(UpdatePolicy.RETRY_MAX_MS, UpdatePolicy.backoffMs(500))
+    }
+
+    // --- PackageInstaller -----------------------------------------------------------
+
+    @Test fun pendingUserActionAsksTheChildAndRetriesLater() {
+        val o = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, failures = 0)
+        assertEquals(UpdatePolicy.STATE_PENDING_USER_ACTION, o.state)
+        assertEquals(UpdatePolicy.USER_ACTION_REQUIRED, o.detail)
+        assertTrue("notification « Touche pour installer la mise à jour »", o.askUser)
+        assertEquals(UpdatePolicy.USER_ACTION_RETRY_MS, o.retryInMs)
+    }
+
+    @Test fun installFailuresAreReportedAndRetried() {
+        val storage = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_FAILURE_STORAGE, failures = 2)
+        assertEquals(UpdatePolicy.STATE_FAILED, storage.state)
+        assertEquals(UpdatePolicy.STORAGE, storage.detail)
+        assertEquals(UpdatePolicy.backoffMs(2), storage.retryInMs)
+        assertFalse(storage.askUser)
+        val unknown = UpdatePolicy.installOutcome(42, failures = 1)
+        assertEquals("install_failed", unknown.detail)
+        assertNotNull(unknown.retryInMs)
+        for (s in listOf(1, 2, 3, 4, 5, 6, 7, 8)) {
+            val o = UpdatePolicy.installOutcome(s, failures = 1)
+            assertEquals(UpdatePolicy.STATE_FAILED, o.state)
+            assertTrue("code court : ${o.detail}", Regex("^[a-z][a-z0-9_]{0,63}$").matches(o.detail!!))
+        }
+        val success = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_SUCCESS, failures = 0)
+        assertNull(success.retryInMs)
+    }
+
+    // --- SHA-256 et contrôles de l'APK ----------------------------------------------
+
+    @Test fun sha256MatchesKnownVectors() {
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", UpdatePolicy.sha256Hex(ByteArray(0)))
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            UpdatePolicy.sha256Hex("abc".byteInputStream()),
+        )
+        // Lecture par blocs : même résultat qu'en une fois, sur plus d'un bloc.
+        val big = ByteArray(200_000) { (it % 251).toByte() }
+        assertEquals(UpdatePolicy.sha256Hex(big), UpdatePolicy.sha256Hex(big.inputStream()))
+    }
+
+    @Test fun archiveChecksRefuseAnythingThatDoesNotMatch() {
+        val m = manifest()
+        val own = setOf(cert)
+        fun verify(fileSha: String = sha, pkg: String? = "fr.controleparental.child", version: Long? = 101L, certs: Set<String> = own) =
+            UpdatePolicy.verifyArchive(m, fileSha, "fr.controleparental.child", pkg, version, own, certs)
+        assertNull(verify())
+        assertNull("empreinte en majuscules acceptée", verify(fileSha = sha.uppercase()))
+        assertEquals(UpdatePolicy.CHECKSUM_MISMATCH, verify(fileSha = "b".repeat(64)))
+        assertEquals(UpdatePolicy.PACKAGE_MISMATCH, verify(pkg = "com.exemple.autre"))
+        assertEquals(UpdatePolicy.ARCHIVE_UNREADABLE, verify(pkg = null))
+        assertEquals(UpdatePolicy.VERSION_MISMATCH, verify(version = 100L))
+        assertEquals(UpdatePolicy.SIGNATURE_MISMATCH, verify(certs = setOf("d".repeat(64))))
+        assertEquals(UpdatePolicy.SIGNATURE_MISMATCH, verify(certs = emptySet()))
+    }
+
+    @Test fun spaceCheckKeepsAMargin() {
+        assertTrue(UpdatePolicy.enoughSpace(1_000_000_000L, 12_000_000L))
+        assertFalse(UpdatePolicy.enoughSpace(60_000_000L, 12_000_000L))
+    }
+
+    // --- Manifeste -----------------------------------------------------------------
+
+    private val good = """
+        {"versionCode": 101, "versionName": "0.1.0 (build 101)",
+         "apkUrl": "https://github.com/exemple/controle-parental/releases/download/app-enfant/controle-parental-enfant-v101.apk",
+         "sha256": "${"A".repeat(64)}", "size": 12345678,
+         "signingCertSha256": "${"CC:".repeat(31)}CC", "commit": "abc1234"}
+    """.trimIndent()
+
+    @Test fun readsTheManifest() {
+        val m = UpdatePolicy.parseManifest(good, allowCleartext = false)!!
+        assertEquals(101, m.versionCode)
+        assertEquals("0.1.0 (build 101)", m.versionName)
+        assertEquals("a".repeat(64), m.sha256)
+        assertEquals("c".repeat(64), m.signingCertSha256)
+        assertEquals(12_345_678L, m.size)
+    }
+
+    @Test fun refusesInvalidManifests() {
+        assertNull(UpdatePolicy.parseManifest("pas du json", false))
+        assertNull(UpdatePolicy.parseManifest(good.replace("101,", "0,"), false))
+        assertNull("sha256 manquant", UpdatePolicy.parseManifest(good.replace("A".repeat(64), "1234"), false))
+        assertNull("empreinte de certificat illisible", UpdatePolicy.parseManifest(good.replace("CC:", "ZZ:"), false))
+        assertNull("http refusé hors essai", UpdatePolicy.parseManifest(good.replace("https://", "http://"), false))
+        assertNotNull("http permis pour la variante d'essai", UpdatePolicy.parseManifest(good.replace("https://", "http://"), true))
+        assertNull("autre schéma", UpdatePolicy.parseManifest(good.replace("https://", "file://"), true))
+        val noCert = UpdatePolicy.parseManifest(good.replace(Regex(""",\s*"signingCertSha256":\s*"[^"]*""""), ""), false)
+        assertNotNull(noCert)
+        assertNull(noCert!!.signingCertSha256)
+    }
+
+    @Test fun manifestUrlCarriesACacheBuster() {
+        assertEquals("https://h/l.json?t=1800000000", UpdatePolicy.manifestUrlWithBuster("https://h/l.json", wall))
+        assertEquals("https://h/l.json?a=1&t=1800000000", UpdatePolicy.manifestUrlWithBuster("https://h/l.json?a=1", wall))
+    }
+
+    // --- Comptes rendus ----------------------------------------------------------------
+
+    @Test fun reportsOnChangeAndPeriodically() {
+        val r = UpdatePolicy.Report(UpdatePolicy.STATE_UPDATE_AVAILABLE, UpdatePolicy.DEFERRED_CALL, 101)
+        assertTrue("premier compte rendu", UpdatePolicy.shouldReport(null, null, r, wall))
+        assertFalse(UpdatePolicy.shouldReport(r, wall - 60_000L, r, wall))
+        assertTrue("changement", UpdatePolicy.shouldReport(r, wall - 60_000L, r.copy(detail = UpdatePolicy.DEFERRED_SOS), wall))
+        assertTrue("15 min", UpdatePolicy.shouldReport(r, wall - UpdatePolicy.REPORT_EVERY_MS, r, wall))
+        val ok = UpdatePolicy.Report(UpdatePolicy.STATE_UP_TO_DATE, null, 101)
+        assertFalse("à jour : toutes les 6 h", UpdatePolicy.shouldReport(ok, wall - UpdatePolicy.REPORT_EVERY_MS, ok, wall))
+        assertTrue(UpdatePolicy.shouldReport(ok, wall - UpdatePolicy.REPORT_EVERY_UP_TO_DATE_MS, ok, wall))
+        assertTrue("horloge reculée", UpdatePolicy.shouldReport(ok, wall + 60_000L, ok, wall))
+    }
+
+    @Test fun unreachableManifestIsNotAlarmingAtFirst() {
+        assertEquals(UpdatePolicy.STATE_UNKNOWN, UpdatePolicy.stateWhenManifestMissing(1, null))
+        assertEquals(UpdatePolicy.STATE_UP_TO_DATE, UpdatePolicy.stateWhenManifestMissing(5, UpdatePolicy.STATE_UP_TO_DATE))
+        assertEquals(UpdatePolicy.STATE_UNKNOWN, UpdatePolicy.stateWhenManifestMissing(5, UpdatePolicy.STATE_DOWNLOADING))
+        assertEquals(UpdatePolicy.STATE_CHECK_FAILED, UpdatePolicy.stateWhenManifestMissing(UpdatePolicy.CHECK_FAILED_AFTER, UpdatePolicy.STATE_UP_TO_DATE))
+    }
+}

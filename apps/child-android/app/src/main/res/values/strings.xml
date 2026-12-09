@@ -421,4 +421,18 @@
     <!-- Retrait confirmé par le serveur ET statut de propriétaire / administrateur
          réellement rendu (UnenrollReason.DEVICE_REMOVED). -->
     <string name="pairing_device_removed_released">Cet appareil a été retiré par ton parent : il n\'est plus supervisé, toutes les restrictions sont levées et tu peux désinstaller l\'application. Pour le relier à nouveau, demande un nouveau code à ton parent. En mode Renforcé, il faudra aussi refaire l\'installation du mode Renforcé.</string>
+
+    <!-- LOT 18 — Mises à jour automatiques de l'app (transparence : l'enfant sait que l'app
+         s'est mise à jour toute seule, et pourquoi on lui demande parfois un appui). -->
+    <string name="update_channel">Mises à jour</string>
+    <string name="update_channel_description">Indique que Supervision familiale s\'est mise à jour toute seule.</string>
+    <string name="update_action_channel">Mise à jour à confirmer</string>
+    <string name="update_installed_title">Supervision familiale a été mise à jour</string>
+    <string name="update_installed_text">Nouvelle version installée automatiquement : %1$s. Rien ne change pour toi : tes parents t\'accompagnent comme avant.</string>
+    <string name="update_permission_title">Autoriser les mises à jour</string>
+    <string name="update_permission_text">Une nouvelle version de Supervision familiale est prête. Touche ici, puis active « Autoriser cette source » pour qu\'elle s\'installe toute seule maintenant et la prochaine fois.</string>
+    <string name="update_tap_title">Touche pour installer la mise à jour</string>
+    <string name="update_tap_text">Android demande une confirmation pour installer la nouvelle version de Supervision familiale. Touche ici puis « Mettre à jour ».</string>
+    <string name="app_version_line">Version : %1$s</string>
+    <string name="app_version_updated_line">Version : %1$s · mise à jour installée le %2$s</string>
 </resources>
