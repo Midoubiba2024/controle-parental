@@ -431,6 +431,7 @@ class SupervisionStore(context: Context) {
             ),
         )
         runCatching { Log.i(CLOCK_TAG, "extinction : démarrage clos proprement") }
+        Unit
     }
 
     /** Décalage net de l'heure depuis l'appairage, à signaler au parent (minutes) ; null s'il est faible. */
