@@ -35,7 +35,13 @@ drop function if exists app.sos_photo_can_read(text);
 drop function if exists app.sos_photo_can_delete(text);
 drop function if exists app.sos_photo_object_exists(text);
 drop function if exists app.sos_photos_export_child(uuid);
-drop trigger if exists trg_sos_photos_after_delete on public.sos_photos;
+do $$
+begin
+  -- Base neuve : la table n'existe pas encore (DROP TRIGGER exige la table).
+  if to_regclass('public.sos_photos') is not null then
+    execute 'drop trigger if exists trg_sos_photos_after_delete on public.sos_photos';
+  end if;
+end $$;
 drop function if exists app.sos_photos_after_delete();
 drop table if exists app.sos_photo_tombstones;
 do $$
