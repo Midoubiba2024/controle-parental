@@ -268,6 +268,22 @@ done
 echo "OK  L20 migrations 0070–0074 rejouées deux fois sans erreur (idempotentes)" >>"$OUT"
 "${PSQL[@]}" -d postgres -f "$HERE/09_sos_enrichi_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests du SOS enrichi (LOT 20)"; exit 1; }
+# Schéma FINAL (0074 en dernier : attestation exigée sur la version en vigueur) : les
+# parcours de conformité du LOT 15 passent aussi sur une base NEUVE où toutes les
+# migrations sont appliquées dans l'ordre (sans le rejeu de 0048 qui les précède plus haut).
+"${PSQL[@]}" -d postgres -c "drop database if exists finale" -c "create database finale" >/dev/null
+"${PSQL[@]}" -d finale -f "$HERE/stubs.sql" >/dev/null 2>"$PGDIR/finale.err" || {
+  cat "$PGDIR/finale.err"; echo "!! stubs sur la base finale"; exit 1; }
+for f in "$MIGRATIONS"/*.sql; do
+  "${PSQL[@]}" -d finale -f "$f" >/dev/null 2>"$PGDIR/finale.err" || {
+    echo "!! $(basename "$f") sur la base finale"; cat "$PGDIR/finale.err"; exit 1; }
+done
+for f in 01_pairing_complete_test.sql 15_compte_conformite_test.sql 15b_compte_conformite_revue_test.sql 15c_alertes_conformite_test.sql; do
+  "${PSQL[@]}" -d finale -f "$HERE/$f" >>"$OUT" 2>&1 || {
+    tail -40 "$OUT"; echo "!! ÉCHEC de $f sur le schéma final (après le LOT 20)"; exit 1; }
+done
+"${PSQL[@]}" -d postgres -c "drop database finale" >/dev/null
+echo "OK  L20 parcours 01, 15, 15b, 15c rejoués sur une base neuve au schéma final (attestation versionnée)" >>"$OUT"
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"

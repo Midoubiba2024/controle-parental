@@ -33,7 +33,9 @@ update app.security_settings set mfa_mode = 'opt_in';
 \set DV2 'ffffffff-0000-0000-0000-000000000011'
 \set DV3 'ffffffff-0000-0000-0000-000000000012'
 \set P1  'ffffffff-0000-0000-0000-000000000013'
-\set ATT '{"parental_authority": true, "child_informed": true, "version": "2026-12-01"}'
+-- Version EN VIGUEUR des textes (depuis le LOT 20, seule une attestation sur la version
+-- courante permet d'appairer) : lue sur le serveur, jamais recopiée.
+select jsonb_build_object('parental_authority', true, 'child_informed', true, 'version', app.legal_version())::text as "ATT" \gset
 
 insert into auth.users (id, email, is_anonymous) values
   (:'U4', 'attaquant@exemple.fr', false), (:'U5', 'victime@exemple.fr', false),

@@ -628,9 +628,37 @@ select t.act(:'ATM', true); set role authenticated;
 insert into public.sos_events (id, family_id, child_id, device_id, status) values (:'sos3', :'fd', :'tom', :'dt', 'active');
 reset role;
 select t.ok(not exists (select 1 from app.sos_relay_outbox where sos_id = :'sos3'),
-            'I2 SOS d''un enfant non attesté en version courante : aucun SMS / WhatsApp (la notification et la console restent)');
-select t.ok(exists (select 1 from public.devices where id = :'dt' and revoked_at is null),
-            'I2 l''appareil déjà appairé continue de fonctionner (son SOS est enregistré)');
+            'I2 SOS d''un enfant non attesté en version courante : aucun SMS / WhatsApp');
+select t.ok(exists (select 1 from public.parent_alerts a where a.type = 'sos' and a.source_id = :'sos3'),
+            'I2 … mais l''alerte « sos » des parents (console, notification) est bien créée');
+-- L'appareil déjà appairé continue de collecter : une vraie écriture de l'enfant passe.
+select t.act(:'ATM', true); set role authenticated;
+insert into public.usage_daily (family_id, child_id, device_id, day, package_name, total_foreground_ms)
+values (:'fd', :'tom', :'dt', current_date, 'fr.exemple.jeu-i2', 1000);
+-- Ce que l'enfant lit : aucun SMS annoncé (même prédicat que l'envoi).
+select (public.sos_call_contacts() -> 'channels' ->> 'sms') as ch_sms_old \gset
+reset role;
+select t.ok(exists (select 1 from public.usage_daily where device_id = :'dt' and package_name = 'fr.exemple.jeu-i2'),
+            'I2 l''appareil déjà appairé continue d''envoyer ses relevés (temps d''écran)');
+select t.ok(:'ch_sms_old' = 'false', 'I2 l''enfant ne lit pas « SMS » tant que le relais n''enverrait rien');
+-- Côté parent : rien d'activé, aucun appel au prestataire avant l'acceptation des textes.
+select t.act(:'PA', false); set role authenticated;
+select public.parent_phone_add('+33639980077', 'Papi') as add_old \gset
+reset role;
+select t.ok((:'add_old'::jsonb ->> 'error') = 'terms_required' and (:'add_old'::jsonb ->> 'id') is not null,
+            'I2 numéro enregistré, mais aucun code envoyé (terms_required)');
+select t.ok(not (select sms_enabled from public.parent_phones where id = (:'add_old'::jsonb ->> 'id')::uuid)
+            and not exists (select 1 from app.sos_relay_outbox o where o.phone_id = (:'add_old'::jsonb ->> 'id')::uuid),
+            'I2 … SMS non activé, aucun message en file pour ce numéro');
+select t.act(:'PA', false); set role authenticated;
+select t.ok((public.sos_relay_test(:'ph1', 'sms') ->> 'error') = 'terms_required', 'I2 « Envoyer un test » refusé (terms_required)');
+reset role;
+-- Enfant dont la supervision est terminée (18 ans) : ne bloque pas les canaux.
+insert into public.children (family_id, display_name, age_profile) values (:'fd', 'Max', 'teen') returning id as max \gset
+delete from public.consents where child_id = :'max';
+update public.children set supervision_ended_at = now() where id = :'max';
+select t.ok(not app.relay_terms_ok(:'PA') and app.relay_terms_ok(gen_random_uuid()),
+            'I2 relay_terms_ok : faux tant que Tom n''est pas ré-attesté ; vrai sans aucun enfant');
 
 -- Ré-attestation sur les textes en vigueur : tout revient.
 select t.act(:'PA', false); set role authenticated;
@@ -639,7 +667,17 @@ select public.child_attest(:'tom', jsonb_build_object('parental_authority', true
 select t.ok(app.has_parental_attestation(:'tom'), 'I3 ré-attestation sur les textes en vigueur : valable');
 select t.ok((public.sos_relay_overview() ->> 'terms_ok')::boolean,
             'I3 la console n''affiche plus « textes à accepter » pour Tom');
+select t.ok((public.sos_relay_test(:'ph1', 'sms') ->> 'error') is distinct from 'terms_required', 'I3 « Envoyer un test » de nouveau possible');
 reset role;
+select t.ok(app.relay_terms_ok(:'PA'), 'I3 enfant à la supervision terminée (Max, non attesté) : ne bloque pas les canaux');
+update public.children set supervision_ended_at = null where id = :'max';
+select t.ok(not app.relay_terms_ok(:'PA'), 'I3 … mais un enfant encore supervisé non attesté les bloque');
+delete from public.children where id = :'max';
+select t.act(:'ATM', true); set role authenticated;
+select (public.sos_call_contacts() -> 'channels' ->> 'sms') as ch_sms_new \gset
+reset role;
+select t.ok(:'ch_sms_new' = 'true', 'I3 l''enfant lit de nouveau « SMS » (le relais enverrait)');
+delete from public.parent_phones where id = (:'add_old'::jsonb ->> 'id')::uuid;
 select t.ok(app.relay_enqueue(:'sos3', 'sos') >= 1, 'I3 SOS relayé de nouveau une fois les textes acceptés');
 
 -- « Prévenus » : un envoi en attente sur un canal qui n'est PLUS prêt ne compte pas.
@@ -658,7 +696,7 @@ update app.sos_relay_outbox set status = 'failed' where sos_id = :'sos3' and sta
 update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos3';
 
 -- --- Nettoyage ------------------------------------------------------------------------
-\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,public.parent_phones,public.child_phones,app.phone_verifications,app.sos_relay_outbox,public.sos_photos,app.sos_photo_blobs,app.relay_attempts}'
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,public.parent_phones,public.child_phones,app.phone_verifications,app.sos_relay_outbox,public.sos_photos,app.sos_photo_blobs,app.relay_attempts,public.usage_daily,public.consents}'
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id in (:'fd', :'fm');
 delete from auth.users where id in (:'PA', :'PA2', :'PB', :'AL', :'ATM', :'AZ');

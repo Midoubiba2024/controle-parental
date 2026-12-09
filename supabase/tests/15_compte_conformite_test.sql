@@ -66,7 +66,9 @@ insert into auth.users (id, email, is_anonymous, email_confirmed_at) values
 insert into auth.users (id, is_anonymous)
 select ('cccccccc-0000-0000-0000-00000000000' || i)::uuid, true from generate_series(1, 6) i;
 
-\set ATT '{"parental_authority": true, "child_informed": true, "version": "2026-12-01"}'
+-- Version EN VIGUEUR des textes (depuis le LOT 20, seule une attestation sur la version
+-- courante permet d'appairer) : lue sur le serveur, jamais recopiée.
+select jsonb_build_object('parental_authority', true, 'child_informed', true, 'version', app.legal_version())::text as "ATT" \gset
 
 -- =============================================================================
 -- A — Création d'un enfant, attestation, valeurs par défaut protectrices
@@ -92,7 +94,7 @@ select t.err(format('select public.child_create(%L, %L, %L, %L, %L)', :'f', 'Lé
 select (public.child_create(:'f', 'Léa', (current_date - interval '6 years')::date, :'ATT'::jsonb))->>'id' as lea \gset
 select t.ok((select age_profile = 'young_child' from public.children where id = :'lea'), 'A2 6 ans → jeune enfant (calcul serveur)');
 select t.ok((select count(*) = 2 from public.consents where child_id = :'lea' and granted
-             and purpose in ('parental_authority', 'child_informed') and version = '2026-12-01' and granted_by = :'Q1'),
+             and purpose in ('parental_authority', 'child_informed') and version = app.legal_version() and granted_by = :'Q1'),
             'A2 attestation du parent enregistrée, datée, versionnée');
 select t.ok(exists (select 1 from public.audit_log where action = 'child.created' and subject_child_id = :'lea' and actor_id = :'Q1'),
             'A2 création de l''enfant journalisée (qui, pour quel enfant)');
@@ -739,13 +741,13 @@ select (public.pairing_start(:'f', :'ines'))->>'code' as code_i \gset
 reset role;
 select t.act(:'X3', true); set role authenticated;
 select (public.pairing_complete(:'code_l', '{"platform":"android","model":"Tablette de Léa"}'))->>'device_id' as dev_l \gset
-select public.child_record_assent(true, '2026-12-01') as as1 \gset
+select public.child_record_assent(true, app.legal_version()) as as1 \gset
 select t.ok(:'as1'::jsonb ->> 'recorded' = 'true' and :'as1'::jsonb ->> 'basis' = 'child_assent', 'E1 accord de l''enfant de moins de 15 ans : « assentiment »');
 select t.ok((select count(*) >= 5 and bool_and(child_id = app.current_child_id()) from public.consents),
             'E1 l''appareil ne lit que les consentements de SON enfant');
 reset role;
 select t.ok((select count(*) = 1 from public.consents where child_id = :'lea' and purpose = 'supervision' and basis = 'child_assent'
-             and granted and granted_by = :'X3' and device_id = :'dev_l' and version = '2026-12-01'),
+             and granted and granted_by = :'X3' and device_id = :'dev_l' and version = app.legal_version()),
             'E1 accord enregistré : auteur, appareil, version du texte');
 select t.ok(exists (select 1 from public.audit_log where action = 'consent.child_recorded' and subject_child_id = :'lea'), 'E1 accord journalisé');
 select t.act(:'X4', true); set role authenticated;
