@@ -213,8 +213,10 @@ class LocationCoordinator(context: Context) {
         val access = access()
         updateSosNotice(access, active)
         if (access != LocationAccess.Access.OK) return
-        val loc = client.currentFix(highAccuracy = true) ?: return
-        repo.insertFix(loc, source = "sos", batteryLevel = batteryLevel())
+        // LOT 17b : relevé frais, sinon repli HONNÊTE (dernière position d'un fournisseur
+        // du système, datée de son vrai instant de relevé, captée après l'appairage).
+        val fix = client.sosFix(store.enrolledAt) ?: return
+        repo.insertFix(fix.location, source = "sos", batteryLevel = batteryLevel(), capturedAtMs = fix.capturedAtMs)
     }
 
     /**
@@ -527,14 +529,11 @@ class LocationCoordinator(context: Context) {
         val s = refreshSettings()
         if (!s.enabled || s.mode == "off") return
         val battery = batteryLevel()
-        // Jamais une position mise en cache AVANT l'appairage (LOT 12b). S5 : sans
-        // accès effectif, pas de relevé voué à l'échec ; l'alerte part quand même.
-        val enrolledAt = store.enrolledAt
-        val loc = if (access() == LocationAccess.Access.OK) {
-            client.lastKnown()?.takeIf { it.time >= enrolledAt } ?: client.currentFix(highAccuracy = false)
-        } else {
-            null
-        }
+        // LOT 17b : relevé FRAIS seulement (currentFix : borne de 30 s, provenance
+        // vérifiée). La dernière position du fournisseur fusionné peut être ré-horodatée
+        // (S09.2) : elle n'est plus jointe telle quelle. S5 : sans accès effectif, pas de
+        // relevé voué à l'échec ; l'alerte part quand même.
+        val loc = if (access() == LocationAccess.Access.OK) client.currentFix(highAccuracy = false) else null
         if (loc != null) repo.insertFix(loc, source = "periodic", batteryLevel = battery)
         repo.insertSafetyAlert("low_battery", battery)
     }

@@ -43,15 +43,31 @@ export default {
       for (const p of ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION"]) await tel.shell(`pm grant ${APPLI} android.permission.${p}`, { tolere: true });
       await relireLesRegles(tel);
 
+      // LOT 17b — Diagnostic joint au journal du job (les artefacts ne sont pas toujours
+      // lisibles) : relevés reçus (précision, heure de capture / d'arrivée), décision de
+      // l'appli (trace d'essai « CP-Position », sans coordonnées) et dernières positions
+      // connues de chaque fournisseur du système (GPS, réseau, fusionné).
+      const diagnosticPosition = async (quand, depuis) => {
+        const lignes = await base.lignes(`select latitude, longitude, accuracy_m, captured_at, created_at from public.location_fixes where device_id = '${cible.appareilId}' and created_at > '${depuis}' and source = 'on_demand' order by created_at`);
+        journal(`      position (${quand}) — demande à ${depuis} ; relevés : ${lignes.map((l) => `${l.latitude}, ${l.longitude} ±${Math.round(l.accuracy_m ?? -1)} m capté ${l.captured_at} reçu ${l.created_at}`).join(" | ") || "aucun"}`);
+        const traces = (await tel.shell("logcat -d -s CP-Position:I", { tolere: true, delai: 30_000 })).split("\n").filter((l) => l.includes("releve")).slice(-4);
+        journal(`      position (${quand}) — appli : ${traces.map((l) => l.trim()).join(" | ") || "aucune trace"}`);
+        const loc = await tel.shell("dumpsys location", { tolere: true, delai: 30_000 });
+        const connues = loc.split("\n").filter((l) => /last (known )?location|Location\[(gps|network|fused)/i.test(l)).map((l) => l.trim()).slice(0, 10);
+        journal(`      position (${quand}) — système : ${connues.join(" | ") || "aucune ligne"}`);
+      };
+
       let noteEquilibree = "";
       await verifier("S09.2", async () => {
         const t0 = await base.maintenant();
-        const demander = async () => {
+        const demander = async (quand) => {
           // Sans position disponible, la demande est bien traitée mais échoue (« location_unavailable »).
           await commander(ctx, cible, "locate", {}, { delai: 80_000, issuesAttendues: ["location_unavailable"] });
-          return jusqua(async () => { const l = await positions(t0, "on_demand"); return l.length ? l : null; }, { delai: 30_000, quoi: "la position demandée" }).catch(() => null);
+          const recues = await jusqua(async () => { const l = await positions(t0, "on_demand"); return l.length ? l : null; }, { delai: 30_000, quoi: "la position demandée" }).catch(() => null);
+          await diagnosticPosition(quand, t0);
+          return recues;
         };
-        let recues = await demander();
+        let recues = await demander("précision équilibrée");
         if (!recues) {
           // Précision « équilibrée » (réglage par défaut) : sur un vrai téléphone, Wi-Fi et
           // antennes la fournissent ; l'émulateur n'en simule aucun, seul son GPS répond.
@@ -59,7 +75,7 @@ export default {
           noteEquilibree = " En précision « équilibrée » (réglage par défaut), aucune position : l'émulateur n'a ni Wi-Fi ni antennes simulés — à vérifier sur le vrai téléphone. Essai poursuivi en précision élevée (GPS simulé).";
           await parent.localisation(cible, { high_accuracy: true });
           await relireLesRegles(tel);
-          recues = await demander();
+          recues = await demander("précision élevée");
         }
         exiger(recues, "Aucune position reçue, même en précision élevée (GPS simulé).");
         const p = recues[recues.length - 1];
