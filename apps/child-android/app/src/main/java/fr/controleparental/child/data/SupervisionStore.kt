@@ -84,6 +84,11 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_OBTAINED_AT, e.obtainedAt)
             // Minimisation (LOT 12b) : toute collecte commence à l'appairage.
             .putLong(KEY_ENROLLED_AT, now)
+            // LOT 21 (S19.1) — ancrage de l'heure pour le re-datage de l'usage par Android.
+            .putLong(KEY_CLOCK_ANCHOR_WALL, now)
+            .putLong(KEY_CLOCK_ANCHOR_ELAPSED, BootClock.elapsedMs())
+            .putInt(KEY_CLOCK_ANCHOR_BOOT, BootClock.bootCount(appContext))
+            .remove(KEY_CLOCK_CHANGES)
             .putLong(KEY_CALL_WM, now)
             // Rien d'un appairage précédent (écriture tardive d'un client en vol).
             .remove(KEY_LOC_SETTINGS)
@@ -303,6 +308,8 @@ class SupervisionStore(context: Context) {
         nowElapsed: Long = BootClock.elapsedMs(),
     ) {
         if (!isEnrolled) return
+        // LOT 21 (S19.1) — heure changée depuis le dernier constat : notée avant tout.
+        runCatching { rebaseClock(now, nowElapsed) }
         val step = VisibilityGaps.observe(
             visibilityState(), visible, now, nowElapsed, PROCESS_TOKEN, BootClock.bootCount(appContext),
         )
@@ -328,6 +335,46 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_CALLS_FLOOR_AT, st.callsFloorAt)
             .apply()
     }
+
+    // --- LOT 21 (défaut S19.1) — usage re-daté par Android quand l'heure change -------
+
+    private fun clockState() = ClockRebase.State(
+        anchorWall = prefs.getLong(KEY_CLOCK_ANCHOR_WALL, 0L),
+        anchorElapsed = prefs.getLong(KEY_CLOCK_ANCHOR_ELAPSED, 0L),
+        anchorBoot = prefs.getInt(KEY_CLOCK_ANCHOR_BOOT, -1),
+        changes = ClockRebase.changesFromJson(prefs.getString(KEY_CLOCK_CHANGES, null)),
+    )
+
+    /**
+     * Mesure un changement d'heure depuis l'ancrage (même démarrage) et l'enregistre
+     * (ClockRebase). Appelé à chaque constat de supervision, sur ACTION_TIME_CHANGED
+     * (ClockChangeReceiver) et juste avant de lire l'usage.
+     */
+    @Synchronized
+    fun rebaseClock(now: Long = System.currentTimeMillis(), nowElapsed: Long = BootClock.elapsedMs()): ClockRebase.State {
+        val current = clockState()
+        if (!isEnrolled) return current
+        val step = ClockRebase.observe(current, now, nowElapsed, BootClock.bootCount(appContext))
+        if (step.changed) {
+            prefs.edit()
+                .putLong(KEY_CLOCK_ANCHOR_WALL, step.state.anchorWall)
+                .putLong(KEY_CLOCK_ANCHOR_ELAPSED, step.state.anchorElapsed)
+                .putInt(KEY_CLOCK_ANCHOR_BOOT, step.state.anchorBoot)
+                .putString(KEY_CLOCK_CHANGES, ClockRebase.changesToJson(step.state.changes))
+                .commit()
+        }
+        return step.state
+    }
+
+    /** Borne basse de l'USAGE, dans le repère re-daté par Android (appairage + changements d'heure). */
+    fun usageFloor(clock: ClockRebase.State = rebaseClock()): Long {
+        val v = visibilityState()
+        return maxOf(ClockRebase.usageFloor(enrolledAt, v.purgedThrough, clock), collectionFloor())
+    }
+
+    /** Coupures à exclure de l'USAGE, à toutes leurs positions possibles après re-datage. */
+    fun usageExcludedGaps(clock: ClockRebase.State = rebaseClock(), now: Long = System.currentTimeMillis()): List<VisibilityGaps.Gap> =
+        ClockRebase.usageGaps(excludedGaps(now), clock)
 
     /** Borne basse de lecture des appels : appairage, coupures purgées (V4), plancher propre aux appels (T2). */
     fun callsFloor(): Long = VisibilityGaps.callsFloor(enrolledAt, visibilityState())
@@ -541,6 +588,10 @@ class SupervisionStore(context: Context) {
         private const val KEY_PAIRING_BLOCKED_UNTIL = "pairing_blocked_until"
         private const val KEY_UNENROLL_REASON = "unenroll_reason"
         private const val KEY_UNENROLL_MAJORITY = "unenroll_majority"
+        private const val KEY_CLOCK_ANCHOR_WALL = "clock_anchor_wall"
+        private const val KEY_CLOCK_ANCHOR_ELAPSED = "clock_anchor_elapsed"
+        private const val KEY_CLOCK_ANCHOR_BOOT = "clock_anchor_boot"
+        private const val KEY_CLOCK_CHANGES = "clock_changes"
         private const val KEY_TEARDOWN_PENDING = "unenroll_teardown_pending"
         private const val KEY_TEARDOWN_REASON = "unenroll_teardown_reason"
     }

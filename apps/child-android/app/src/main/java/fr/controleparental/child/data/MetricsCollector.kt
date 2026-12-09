@@ -32,9 +32,13 @@ class MetricsCollector(private val context: Context) {
         // … ni des coupures OBSERVÉES de la supervision visible (VisibilityGaps) :
         // elles sont exclues, rien n'est rattrapé ni écrasé à tort.
         // … ni d'avant la fin d'une coupure PURGÉE (heure avancée puis remise, LOT 13d).
-        val enrolledAt = store.collectionFloor()
+        // … ni, l'heure du téléphone ayant changé, ce qu'Android a re-daté d'autant : bornes
+        // ramenées dans son repère (ClockRebase, LOT 21 — défaut S19.1).
         val gaps = store.excludedGaps()
-        val usage = UsageStatsCollector(context).collect(daysBack = 3, notBefore = enrolledAt, gaps = gaps)
+        val clock = store.rebaseClock()
+        val usage = UsageStatsCollector(context).collect(
+            daysBack = 3, notBefore = store.usageFloor(clock), gaps = store.usageExcludedGaps(clock),
+        )
         val ids = BatchRows.base(e.familyId, e.childId, e.deviceId)
         // Un upsert PAR JEU DE CLÉS : une colonne facultative inconnue est retirée
         // (pas d'écrasement par NULL) sans casser l'homogénéité du lot (PGRST102).

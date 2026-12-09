@@ -188,6 +188,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- LOT 21 (défaut S19.1) — heure ou fuseau changé : décalage mesuré aussitôt, pour
+             borner l'usage qu'Android re-date (ClockRebase). Diffusions système protégées. -->
+        <receiver
+            android:name=".service.ClockChangeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- LOT 13d — bouton « Arrêter la sonnerie » de la notification (interne). -->
         <receiver
             android:name=".enforce.RingStopReceiver"
