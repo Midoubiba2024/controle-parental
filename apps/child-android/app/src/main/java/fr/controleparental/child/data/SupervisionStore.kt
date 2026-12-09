@@ -109,6 +109,7 @@ class SupervisionStore(context: Context) {
             .remove(KEY_PURGED_THROUGH)
             .remove(KEY_CALLS_FLOOR_AT)
             .remove(KEY_INVISIBLE_HIGH)
+            .remove(KEY_CLOCK_SHIFT)
             .remove(KEY_SUPERVISION_STOP)
             .remove(KEY_SUPERVISION_REPORTED)
             .remove(KEY_SUPERVISION_REPORTED_AT)
@@ -296,6 +297,7 @@ class SupervisionStore(context: Context) {
         lastCheckAt = prefs.getLong(KEY_VIS_CHECK_AT, 0L),
         lastCheckElapsed = prefs.getLong(KEY_VIS_CHECK_ELAPSED, 0L),
         callsFloorAt = prefs.getLong(KEY_CALLS_FLOOR_AT, 0L),
+        clockShift = prefs.getLong(KEY_CLOCK_SHIFT, 0L),
     )
 
     /**
@@ -342,6 +344,7 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_VIS_CHECK_AT, st.lastCheckAt)
             .putLong(KEY_VIS_CHECK_ELAPSED, st.lastCheckElapsed)
             .putLong(KEY_CALLS_FLOOR_AT, st.callsFloorAt)
+            .putLong(KEY_CLOCK_SHIFT, st.clockShift)
             .apply()
     }
 
@@ -399,7 +402,11 @@ class SupervisionStore(context: Context) {
     /** Borne basse de l'USAGE, dans le repère re-daté par Android (appairage + changements d'heure). */
     fun usageFloor(clock: ClockRebase.State = rebaseClock()): Long {
         val v = visibilityState()
-        return maxOf(ClockRebase.usageFloor(enrolledAt, v.purgedThrough, clock), collectionFloor())
+        // Seule source du décalage pour l'usage : ClockRebase (décalage NET, tous les cas de
+        // la revue). Le `clockShift` du LOT 17 (VisibilityGaps, cumul des seules avances) n'y
+        // entre pas : il ne redescend jamais (heure avancée d'un an puis remise → plus aucun
+        // temps d'écran pendant un an). Ses copies décalées des coupures restent exclues.
+        return maxOf(ClockRebase.usageFloor(enrolledAt, v.purgedThrough, clock), enrolledAt, v.purgedThrough)
     }
 
     /** Coupures à exclure de l'USAGE, à toutes leurs positions possibles après re-datage. */
@@ -594,6 +601,7 @@ class SupervisionStore(context: Context) {
         private const val KEY_PURGED_THROUGH = "supervision_gaps_purged_through"
         private const val KEY_CALLS_FLOOR_AT = "supervision_calls_floor_at"
         private const val KEY_INVISIBLE_HIGH = "supervision_invisible_high"
+        private const val KEY_CLOCK_SHIFT = "supervision_clock_shift"   // LOT 17
         private const val KEY_SUPERVISION_STOP = "supervision_stop_state"
         private const val KEY_SUPERVISION_REPORTED = "supervision_reported_state"
         private const val KEY_SUPERVISION_REPORTED_AT = "supervision_reported_at"

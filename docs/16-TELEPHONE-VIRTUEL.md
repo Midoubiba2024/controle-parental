@@ -52,7 +52,7 @@ rappelés en avertissement, sans rendre le job rouge.
 |---|---|
 | S00 | Serveur de test démarré à neuf avec toutes les migrations ; tâches d'entretien RGPD (pg_cron) ; installation de l'appli |
 | S01 | Appairage : code affiché par la **vraie console**, saisi sur le téléphone ; codes faux, expirés, déjà utilisés ; blocage après cinq essais |
-| S02 | Collecte : applications, temps d'écran (tâche horaire programmée, collecte à la réouverture de l'appli), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
+| S02 | Collecte : applications, temps d'écran (filet de secours horaire programmé, collecte au redémarrage de la supervision), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
 | S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
@@ -72,6 +72,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter (S19.1) ; heure reculée **pendant une coupure** : rien de la coupure ne remonte (S19.2, LOT 21) |
 | S25 | **LOT 21** — conformité côté enfant, en trois temps : écran d'accord juste après l'appairage de Léa (notice 6-10 ans ; refus puis accord enregistrés par le serveur), puis après celui de Hugo (notice 11 ans et plus) ; demande de position notifiée et visible dans « Mon journal » ; demande d'effacement créée puis retirée ; inventaire sans date antérieure à l'appairage ; en tout dernier, fin de la supervision à 18 ans (`app.end_supervision`) et message « Tu as 18 ans » |
 | S20 | SOS et appel d'urgence à un appui depuis **chaque onglet** de l'appli enfant (Accueil, Mes règles, Mes données, Réglages) ; composeur ouvert avec le 112 pré-rempli (**sans jamais appeler**) ; SOS lancé depuis « Mes règles » ; accueil défilé |
+| S21 | Relevés (LOT 17, joué juste après S06) : fréquence d'une minute (relevé en ≤ 90 s, puis chaque minute), fréquence et dernier envoi visibles par l'enfant, « Actualiser maintenant » (≤ 30 s), autorisation retirée puis remise (≤ 30 s), relevé complet dès l'accès au temps d'écran redonné, commandes toujours rapides à 60 min, règle appliquée écran éteint en < 15 s, notifications coupées : « Actualiser » échoue sans aucun relevé complet |
 
 ## 4. Comment c'est fait (pour les développeurs)
 

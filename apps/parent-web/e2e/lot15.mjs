@@ -622,7 +622,13 @@ try {
     });
     const { context, page, errors } = await open(st, { view: "family" });
     await page.getByTestId("members-card").getByText("parent2@exemple.fr").first().waitFor();
-    expect(await page.getByTestId("age-notices").getByText("Léa est maintenant dans la tranche « Préado ».").isVisible(), "note d'âge affichée");
+    // La note d'âge vient d'une AUTRE lecture que la carte des membres (listNotices, dans le
+    // chargement de la page Famille) : elle peut arriver après — on l'attend (bornée), au
+    // lieu de lire sa visibilité à l'instant (course révélée par le LOT 17, qui ajoute des
+    // lectures à cette page).
+    const note = page.getByTestId("age-notices").getByText("Léa est maintenant dans la tranche « Préado ».");
+    await note.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+    expect(await note.isVisible(), "note d'âge affichée");
     expect(await page.getByTestId("age-notices").getByText("Aucune fonction nouvelle n’a été activée.").isVisible(), "aucune activation automatique annoncée");
     await page.getByTestId("age-notices").getByRole("button", { name: "J’ai compris" }).click();
     await settle(page);

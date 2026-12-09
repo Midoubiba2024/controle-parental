@@ -205,6 +205,19 @@ test("export : chaque rubrique renvoyée par le serveur a un titre dans la versi
   assert.deepEqual(missing, [], `rubriques sans titre (affichées avec leur code) : ${missing.join(", ")}`);
 });
 
+test("export : chaque partie du registre app.rgpd_export_parts a un titre dans la version lisible", () => {
+  // LOT 17 — registre d'export : chaque lot y ENREGISTRE ses rubriques (migrations).
+  const all = migrations.map((m) => m.sql).join("\n");
+  const keys = new Set();
+  for (const ins of all.matchAll(/insert into app\.rgpd_export_parts\s*\([^)]*\)\s*values([\s\S]*?)on conflict/g)) {
+    for (const k of ins[1].matchAll(/\(\s*'([a-z][a-z0-9_]*)'\s*,\s*'app\./g)) keys.add(k[1]);
+  }
+  assert.ok(keys.has("report_settings") && keys.has("device_report_state"), `parties lues : ${[...keys].join(", ")}`);
+  const sections = fr.views.privacy.exportReadable.sections;
+  const missing = [...keys].filter((k) => !sections[k]);
+  assert.deepEqual(missing, [], `parties du registre sans titre : ${missing.join(", ")}`);
+});
+
 test("textes légaux : paragraphes et puces", () => {
   assert.deepEqual(P.parseLegalBody("Intro.\n\n• un\n• deux\nSuite."), [
     { kind: "p", text: "Intro." }, { kind: "ul", items: ["un", "deux"] }, { kind: "p", text: "Suite." },

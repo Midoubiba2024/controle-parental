@@ -239,4 +239,11 @@ class ClockRebaseTest {
         s.t.changerHeure(3 * min); constat(s)
         assertEquals(null, ClockRebase.reportMinutes(s.clock))
     }
+
+    @Test fun leJournalDAppelsNeSuitPasLeDecalage() {
+        // Android ne re-date pas le journal d'appels : son plancher reste en heure murale,
+        // même après une avance d'heure observée par le LOT 17 (clockShift).
+        val st = VisibilityGaps.State(clockShift = 365L * 24 * 60 * min)
+        assertEquals(1_000L, VisibilityGaps.callsFloor(1_000L, st))
+    }
 }

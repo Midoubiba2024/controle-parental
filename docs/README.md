@@ -28,6 +28,7 @@ d'intrusivité adaptatif selon l'âge.
 | [`16-TELEPHONE-VIRTUEL.md`](16-TELEPHONE-VIRTUEL.md) | **LOT 13c** — le **« téléphone virtuel »** : essais de bout en bout sur émulateur (Supabase local + console réelle + famille fictive), lecture du rapport, et liste de contrôle de ce qui reste à vérifier sur le vrai téléphone |
 | [`24-CONFORMITE-ENFANT.md`](24-CONFORMITE-ENFANT.md) | **LOT 21** — **conformité côté enfant** : écran d'accord après l'appairage (notices embarquées, file hors ligne), « Mon journal », « Mes demandes » (accès / effacement), notes sur l'âge et fin à 18 ans, demande de position notifiée, inventaire et position par défaut (invariant c) |
 | [`19-INTERFACE-ENFANT.md`](19-INTERFACE-ENFANT.md) | **LOT 16** — **interface de l'app enfant** : 4 onglets (Accueil, Mes règles, Mes données, Réglages), SOS et 112 depuis chaque onglet, accueil jeune enfant, thème et logo, captures d'écran de référence |
+| [`21-RELEVES.md`](21-RELEVES.md) | **LOT 17** — **relevés** : fréquence réglable par enfant (1 à 240 min), « Actualiser maintenant », envois immédiats sur événement, règles appliquées en moins de 15 s, accusé de l'appareil, registre d'export RGPD (`app.rgpd_export_parts`) |
 
 ## État du projet
 

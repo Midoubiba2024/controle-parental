@@ -10,6 +10,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
+import fr.controleparental.child.data.ReportRunner
+import fr.controleparental.child.data.ReportTrigger
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.SupervisionService
 import fr.controleparental.child.data.SupervisionSignal
@@ -17,6 +19,10 @@ import fr.controleparental.child.service.Unenrollment
 import fr.controleparental.child.location.BootClock
 import fr.controleparental.child.location.CheckInResult
 import fr.controleparental.child.location.LocationCoordinator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -37,6 +43,8 @@ import kotlinx.coroutines.sync.withLock
  *                         pendant un appel ni depuis la tâche de fond (RingPolicy) ;
  *   * message           → notification visible avec le message du parent ;
  *   * locate            → check-in de position ponctuel (LOT 3, D2), jamais sans
+ *                         notification de supervision visible ;
+ *   * refresh_report    → relevé complet immédiat (LOT 17), jamais sans
  *                         notification de supervision visible.
  *
  * Une commande dont la DATE LIMITE est passée n'est jamais exécutée : elle est
@@ -221,6 +229,24 @@ class CommandExecutor(
                     // LOT 21 — l'enfant voit chaque demande de position exécutée.
                     ?.also { runCatching { LocateNotice.show(context, it.code) } }
             }
+            // LOT 17 — « Actualiser maintenant » : relevé COMPLET immédiat (usage,
+            // inventaire, appels — métadonnées —, état de l'appareil), jamais sans
+            // notification de supervision visible (ReportRunner).
+            // Revue B1 : le relevé tourne HORS du verrou des commandes (RefreshTracker) ;
+            // son compte rendu part dès qu'il est prêt (nouvelle relève immédiate).
+            "refresh_report" -> RefreshTracker.take(c.id) {
+                val id = c.id
+                refreshScope.launch {
+                    val outcome = runCatching {
+                        val result = ReportRunner.run(context, ReportTrigger.Reason.REFRESH_COMMAND)
+                        CommandPolicy.refreshOutcome(
+                            result.outcome, SupervisionService.foregroundActive, SupervisionService.notificationsAllowed(context),
+                        )
+                    }.getOrElse { CommandPolicy.Outcome.failed(CommandPolicy.REPORT_FAILED) }
+                    RefreshTracker.complete(id, outcome)
+                    if (outcome != null) runCatching { processPending() }
+                }
+            }
             else -> CommandPolicy.Outcome.failed(CommandPolicy.UNSUPPORTED_COMMAND)
         }
     }
@@ -291,6 +317,8 @@ class CommandExecutor(
     private companion object {
         /** Une seule relève à la fois dans le processus (boucle du service, tâche de fond). */
         val processLock = Mutex()
+        /** LOT 17 (revue B1) : relevés « Actualiser maintenant », hors du verrou des commandes. */
+        val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         const val CHANNEL = "parent_messages"
         // Plages d'ID DISJOINTES : la commande `message` (one-shot) a son ID dédié,

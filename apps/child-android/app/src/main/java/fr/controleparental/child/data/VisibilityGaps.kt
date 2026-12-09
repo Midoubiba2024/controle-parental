@@ -92,6 +92,13 @@ object VisibilityGaps {
          * ou date du dernier appel du journal après un recul prouvé (0 = aucun).
          */
         val callsFloorAt: Long = 0L,
+        /**
+         * LOT 17 — décalage CUMULÉ des heures avancées pendant que la supervision était
+         * visible ([observedClockChange]) : Android re-date alors tout l'historique
+         * d'usage du même écart, le plancher d'appairage le suit
+         * ([collectionFloor] = appairage + décalage). 0 = aucun.
+         */
+        val clockShift: Long = 0L,
     )
 
     /**
@@ -117,6 +124,21 @@ object VisibilityGaps {
         var persist = false
         var callLogFloorNeeded = false
         var callLogCheckNeeded = false
+        // LOT 17 (défaut S19.1) — heure changée PENDANT que la supervision tourne,
+        // visible, sur le même processus et le même démarrage (aucune coupure en cours,
+        // qui couvre déjà toutes ses heures) : Android re-date tout l'historique d'usage
+        // du même écart. Le plancher d'appairage, la fin des coupures purgées et les
+        // coupures connues sont décalés d'autant — l'usage d'avant l'appairage ou d'une
+        // coupure, re-daté, reste exclu ; l'usage légitime, re-daté lui aussi, reste
+        // compté (pas de jour écrasé à la baisse).
+        if (st.processToken == processToken && st.boot == boot && st.invisibleFrom == 0L &&
+            measurable(st, nowElapsed, boot)
+        ) {
+            observedClockChange(st, now, nowElapsed)?.let { delta ->
+                st = shiftedByClockChange(st, delta)
+                persist = true
+            }
+        }
         // Nouveau processus / démarrage : la continuité n'est plus garantie depuis
         // le dernier battement persisté (le service et sa notification ont disparu).
         if (st.processToken != processToken || st.boot != boot) {
@@ -225,6 +247,38 @@ object VisibilityGaps {
     }
 
     /**
+     * LOT 17 — écart (ms, signé) d'un changement d'heure mesuré entre le dernier
+     * constat enregistré et maintenant (même processus, même démarrage), ou null si
+     * l'heure n'a pas bougé au-delà de [CLOCK_TOLERANCE_MS].
+     */
+    fun observedClockChange(s: State, now: Long, nowElapsed: Long): Long? {
+        val delta = (now - s.lastCheckAt) - (nowElapsed - s.lastCheckElapsed)
+        return delta.takeIf { abs(it) > CLOCK_TOLERANCE_MS }
+    }
+
+    /**
+     * Applique un changement d'heure de [delta] à ce qui porte des dates d'usage :
+     *  - coupures : leurs copies décalées s'ajoutent (on exclut plus, jamais moins) ;
+     *  - heure AVANCÉE : plancher d'appairage ([State.clockShift]) et fin des coupures
+     *    purgées décalés d'autant ;
+     *  - heure RECULÉE : planchers inchangés (l'usage re-daté plus tôt tombe au pire
+     *    sous le plancher : échec fermé). Le journal d'appels n'est pas re-daté par
+     *    Android : son plancher propre ([State.callsFloorAt]) ne bouge pas.
+     */
+    fun shiftedByClockChange(s: State, delta: Long): State {
+        val shiftedGaps = normalize(s.gaps + s.gaps.map { Gap(it.from + delta, it.to + delta) })
+        return if (delta > 0) {
+            s.copy(
+                gaps = shiftedGaps,
+                clockShift = s.clockShift + delta,
+                purgedThrough = if (s.purgedThrough > 0L) s.purgedThrough + delta else 0L,
+            )
+        } else {
+            s.copy(gaps = shiftedGaps)
+        }
+    }
+
+    /**
      * Le temps écoulé depuis le dernier constat se mesure-t-il ? Même démarrage
      * (compteur lisible et identique) et temps écoulé qui n'a pas reculé.
      */
@@ -274,9 +328,11 @@ object VisibilityGaps {
 
     /**
      * Borne basse de lecture des appels : appairage, coupures purgées (V4) et
-     * plancher propre aux appels (coupure non mesurable, recul prouvé — T2).
+     * plancher propre aux appels (coupure non mesurable, recul prouvé — T2). Jamais le
+     * décalage d'heure [State.clockShift] (LOT 21) : Android ne re-date pas le journal
+     * d'appels, ses dates restent en heure murale.
      */
-    fun callsFloor(enrolledAt: Long, s: State): Long = maxOf(collectionFloor(enrolledAt, s), s.callsFloorAt)
+    fun callsFloor(enrolledAt: Long, s: State): Long = maxOf(enrolledAt, s.purgedThrough, s.callsFloorAt)
 
     /**
      * Tour 3 (T2) — plancher des appels d'après le journal, au premier constat d'un
@@ -296,7 +352,7 @@ object VisibilityGaps {
      * purgée. Une coupure purgée (ancienneté, ou heure du téléphone avancée puis
      * remise) ne peut plus être exclue : rien d'antérieur n'est relu (LOT 13d).
      */
-    fun collectionFloor(enrolledAt: Long, s: State): Long = maxOf(enrolledAt, s.purgedThrough)
+    fun collectionFloor(enrolledAt: Long, s: State): Long = maxOf(enrolledAt + s.clockShift, s.purgedThrough)
 
     /**
      * Intervalles à EXCLURE de la collecte : coupures closes + coupure en cours

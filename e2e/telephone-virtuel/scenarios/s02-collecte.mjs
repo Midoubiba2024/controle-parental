@@ -65,11 +65,18 @@ export default {
       // tâche). Plutôt que de changer l'heure du téléphone (ce qu'Android répercute sur tout
       // l'historique d'usage), la supervision est relancée (voir Telephone.collecterApres).
       etape("la supervision redémarre, une minute après la partie (comme au rallumage du téléphone) : collecte immédiate");
-      await tel.collecterApres(finJeu);
+      // LOT 17 : des relevés partent aussi PENDANT la partie (accès au temps d'écran
+      // accordé juste avant, fréquence choisie) — une ligne partielle peut déjà exister.
+      // On juge la ligne mise à jour par la collecte qui suit la relance de la supervision.
+      await tel.accueil();
+      const attente = finJeu + 65_000 - Date.now();
+      if (attente > 0) await dormir(attente);
+      const relance = await base.maintenant();
+      await tel.relancerAppli();
       await tel.accueil();
       const ligne = await jusqua(async () => (await base.lignes(
-        `select total_foreground_ms, launch_count, app_label, category from public.usage_daily where device_id = '${appareil}' and package_name = '${JEU}'`))[0],
-        { delai: 75_000, pas: 3_000, quoi: "le temps d'écran du jeu dans la base" });
+        `select total_foreground_ms, launch_count, app_label, category from public.usage_daily where device_id = '${appareil}' and package_name = '${JEU}' and greatest(created_at, updated_at) > '${relance}'`))[0],
+        { delai: 75_000, pas: 3_000, quoi: "le temps d'écran du jeu remonté après la relance de la supervision" });
       const secondes = Math.round(ligne.total_foreground_ms / 1000);
       exiger(secondes >= 8 && secondes <= 50, `Temps d'écran incohérent : ${secondes} s remontées pour environ 20 s de jeu.`);
       exiger(ligne.launch_count >= 1, "Aucune ouverture comptée.");
