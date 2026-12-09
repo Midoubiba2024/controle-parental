@@ -467,10 +467,21 @@ export class Telephone {
     return { lecteurs, alarme: lecteurs.some((l) => /USAGE_ALARM/.test(l)), mode };
   }
 
+  /**
+   * Redémarrage PROPRE, comme l'enfant depuis le menu marche/arrêt : Android diffuse
+   * ACTION_SHUTDOWN (l'appli y clôt sa mesure de l'heure, ClockRebase — sans quoi elle
+   * suppose le pire au démarrage suivant). `adb reboot` équivaut à une batterie arrachée
+   * (aucune diffusion) : il ne sert plus que de repli si le redémarrage propre ne part pas.
+   */
   async redemarrer() {
     const ancien = (await this.shell("cat /proc/sys/kernel/random/boot_id", { tolere: true })).trim();
-    await this.adb(["reboot"], { tolere: true });
-    await lancer("adb", ["wait-for-disconnect"], { tolere: true, delai: 60_000 });
+    await this.shell("svc power reboot", { tolere: true });
+    const parti = await lancer("adb", ["wait-for-disconnect"], { tolere: true, delai: 90_000 });
+    if (parti.code !== 0) {
+      console.log("(redémarrage propre sans effet : repli sur « adb reboot »)");
+      await this.adb(["reboot"], { tolere: true });
+      await lancer("adb", ["wait-for-disconnect"], { tolere: true, delai: 60_000 });
+    }
     await this.adb(["wait-for-device"], { delai: 300_000 });
     await jusqua(async () => {
       const id = (await this.shell("cat /proc/sys/kernel/random/boot_id", { tolere: true })).trim();

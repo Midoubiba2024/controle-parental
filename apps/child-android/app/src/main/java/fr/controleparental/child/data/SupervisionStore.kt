@@ -2,6 +2,7 @@ package fr.controleparental.child.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import fr.controleparental.child.pairing.AuthSession
@@ -92,6 +93,12 @@ class SupervisionStore(context: Context) {
             .remove(KEY_CLOCK_CHANGES)
             .remove(KEY_CLOCK_CLOSED)
             .remove(KEY_CLOCK_WORST_FLOOR)
+            .remove(KEY_CLOCK_SEQ)
+            .remove(KEY_CLOCK_WORST_SEQ)
+            .remove(KEY_CLOCK_LEGACY_SEQ)
+            .putInt(KEY_INVISIBLE_FROM_SEQ, 0)
+            .putInt(KEY_PURGED_FROM_SEQ, 0)
+            .putInt(KEY_PURGED_TO_SEQ, 0)
             .putLong(KEY_CALL_WM, now)
             // Rien d'un appairage précédent (écriture tardive d'un client en vol).
             .remove(KEY_LOC_SETTINGS)
@@ -298,6 +305,10 @@ class SupervisionStore(context: Context) {
         lastCheckElapsed = prefs.getLong(KEY_VIS_CHECK_ELAPSED, 0L),
         callsFloorAt = prefs.getLong(KEY_CALLS_FLOOR_AT, 0L),
         clockShift = prefs.getLong(KEY_CLOCK_SHIFT, 0L),
+        // Absents (état d'avant le LOT 21) : repère de l'amorce (ClockRebase.legacy).
+        invisibleFromSeq = prefs.getInt(KEY_INVISIBLE_FROM_SEQ, VisibilityGaps.LEGACY_SEQ),
+        purgedFromSeq = prefs.getInt(KEY_PURGED_FROM_SEQ, VisibilityGaps.LEGACY_SEQ),
+        purgedToSeq = prefs.getInt(KEY_PURGED_TO_SEQ, VisibilityGaps.LEGACY_SEQ),
     )
 
     /**
@@ -323,6 +334,7 @@ class SupervisionStore(context: Context) {
         if (!isEnrolled) return
         val step = VisibilityGaps.observe(
             visibilityState(), visible, now, nowElapsed, PROCESS_TOKEN, BootClock.bootCount(appContext),
+            seq = clockState().seq,
         )
         if (!step.persist) return
         var st = step.state
@@ -345,20 +357,33 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_VIS_CHECK_ELAPSED, st.lastCheckElapsed)
             .putLong(KEY_CALLS_FLOOR_AT, st.callsFloorAt)
             .putLong(KEY_CLOCK_SHIFT, st.clockShift)
+            .putInt(KEY_INVISIBLE_FROM_SEQ, st.invisibleFromSeq)
+            .putInt(KEY_PURGED_FROM_SEQ, st.purgedFromSeq)
+            .putInt(KEY_PURGED_TO_SEQ, st.purgedToSeq)
             .apply()
     }
 
     // --- LOT 21 (défaut S19.1) — usage re-daté par Android quand l'heure change -------
 
-    private fun clockState() = ClockRebase.State(
-        anchorWall = prefs.getLong(KEY_CLOCK_ANCHOR_WALL, 0L),
-        anchorElapsed = prefs.getLong(KEY_CLOCK_ANCHOR_ELAPSED, 0L),
-        anchorBoot = prefs.getInt(KEY_CLOCK_ANCHOR_BOOT, -1),
-        anchorProcess = prefs.getString(KEY_CLOCK_ANCHOR_PROCESS, null),
-        changes = ClockRebase.changesFromJson(prefs.getString(KEY_CLOCK_CHANGES, null)),
-        closed = prefs.getBoolean(KEY_CLOCK_CLOSED, false),
-        worstFloor = prefs.getLong(KEY_CLOCK_WORST_FLOOR, 0L),
-    )
+    private fun clockState(): ClockRebase.State {
+        // Appairé avant le LOT 21 : aucun ancrage. Amorce par le décalage du LOT 17 (constat 1
+        // de la relecture) : le plancher ne retombe jamais sous celui de main.
+        if (isEnrolled && !prefs.contains(KEY_CLOCK_ANCHOR_WALL)) {
+            return ClockRebase.legacy(prefs.getLong(KEY_CLOCK_SHIFT, 0L))
+        }
+        return ClockRebase.State(
+            anchorWall = prefs.getLong(KEY_CLOCK_ANCHOR_WALL, 0L),
+            anchorElapsed = prefs.getLong(KEY_CLOCK_ANCHOR_ELAPSED, 0L),
+            anchorBoot = prefs.getInt(KEY_CLOCK_ANCHOR_BOOT, -1),
+            anchorProcess = prefs.getString(KEY_CLOCK_ANCHOR_PROCESS, null),
+            changes = ClockRebase.changesFromJson(prefs.getString(KEY_CLOCK_CHANGES, null)),
+            closed = prefs.getBoolean(KEY_CLOCK_CLOSED, false),
+            worstFloor = prefs.getLong(KEY_CLOCK_WORST_FLOOR, 0L),
+            seq = prefs.getInt(KEY_CLOCK_SEQ, ClockRebase.changesFromJson(prefs.getString(KEY_CLOCK_CHANGES, null)).size),
+            worstSeq = prefs.getInt(KEY_CLOCK_WORST_SEQ, 0),
+            legacySeq = prefs.getInt(KEY_CLOCK_LEGACY_SEQ, 0),
+        )
+    }
 
     private fun saveClock(st: ClockRebase.State) {
         prefs.edit()
@@ -369,6 +394,9 @@ class SupervisionStore(context: Context) {
             .putString(KEY_CLOCK_CHANGES, ClockRebase.changesToJson(st.changes))
             .putBoolean(KEY_CLOCK_CLOSED, st.closed)
             .putLong(KEY_CLOCK_WORST_FLOOR, st.worstFloor)
+            .putInt(KEY_CLOCK_SEQ, st.seq)
+            .putInt(KEY_CLOCK_WORST_SEQ, st.worstSeq)
+            .putInt(KEY_CLOCK_LEGACY_SEQ, st.legacySeq)
             .commit()
     }
 
@@ -382,7 +410,15 @@ class SupervisionStore(context: Context) {
             val current = clockState()
             if (!isEnrolled) return@synchronized current
             val step = ClockRebase.observe(current, now, nowElapsed, BootClock.bootCount(appContext), PROCESS_TOKEN)
-            if (step.changed) saveClock(step.state)
+            if (step.changed) {
+                saveClock(step.state)
+                // Trace sans contenu (vérifiée par le téléphone virtuel, S19.1) : nouvel ancrage
+                // après un démarrage, clos proprement ou non (on suppose alors le pire).
+                if (current.anchorWall > 0L && step.state.anchorWall == now && step.state.seq == current.seq) {
+                    val pire = step.state.worstFloor != current.worstFloor
+                    runCatching { Log.i(CLOCK_TAG, if (pire) "nouvel ancrage : démarrage précédent non clos, on suppose le pire" else "nouvel ancrage : démarrage précédent clos proprement") }
+                }
+            }
             step.state
         }
 
@@ -394,24 +430,19 @@ class SupervisionStore(context: Context) {
                 clockState(), System.currentTimeMillis(), BootClock.elapsedMs(), BootClock.bootCount(appContext), PROCESS_TOKEN,
             ),
         )
+        runCatching { Log.i(CLOCK_TAG, "extinction : démarrage clos proprement") }
     }
 
     /** Décalage net de l'heure depuis l'appairage, à signaler au parent (minutes) ; null s'il est faible. */
     fun clockShiftMinutes(): Int? = ClockRebase.reportMinutes(clockState())
 
-    /** Borne basse de l'USAGE, dans le repère re-daté par Android (appairage + changements d'heure). */
-    fun usageFloor(clock: ClockRebase.State = rebaseClock()): Long {
-        val v = visibilityState()
-        // Seule source du décalage pour l'usage : ClockRebase (décalage NET, tous les cas de
-        // la revue). Le `clockShift` du LOT 17 (VisibilityGaps, cumul des seules avances) n'y
-        // entre pas : il ne redescend jamais (heure avancée d'un an puis remise → plus aucun
-        // temps d'écran pendant un an). Ses copies décalées des coupures restent exclues.
-        return maxOf(ClockRebase.usageFloor(enrolledAt, v.purgedThrough, clock), enrolledAt, v.purgedThrough)
-    }
+    /** Borne basse de l'USAGE, dans le repère re-daté par Android (ClockRebase, source unique). */
+    fun usageFloor(clock: ClockRebase.State = rebaseClock()): Long =
+        ClockRebase.usageFloor(enrolledAt, visibilityState(), clock)
 
-    /** Coupures à exclure de l'USAGE, à toutes leurs positions possibles après re-datage. */
+    /** Coupures à exclure de l'USAGE, décalées des seuls changements d'heure postérieurs à leur prise. */
     fun usageExcludedGaps(clock: ClockRebase.State = rebaseClock(), now: Long = System.currentTimeMillis()): List<VisibilityGaps.Gap> =
-        ClockRebase.usageGaps(excludedGaps(now), clock)
+        ClockRebase.usageGaps(visibilityState(), clock, now)
 
     /** Borne basse de lecture des appels : appairage, coupures purgées (V4), plancher propre aux appels (T2). */
     fun callsFloor(): Long = VisibilityGaps.callsFloor(enrolledAt, visibilityState())
@@ -633,6 +664,13 @@ class SupervisionStore(context: Context) {
         private const val KEY_CLOCK_ANCHOR_PROCESS = "clock_anchor_process"
         private const val KEY_CLOCK_CLOSED = "clock_closed"
         private const val KEY_CLOCK_WORST_FLOOR = "clock_worst_floor"
+        private const val KEY_CLOCK_SEQ = "clock_seq"
+        private const val CLOCK_TAG = "Horloge"
+        private const val KEY_CLOCK_WORST_SEQ = "clock_worst_seq"
+        private const val KEY_CLOCK_LEGACY_SEQ = "clock_legacy_seq"
+        private const val KEY_INVISIBLE_FROM_SEQ = "supervision_invisible_from_seq"
+        private const val KEY_PURGED_FROM_SEQ = "supervision_purged_from_seq"
+        private const val KEY_PURGED_TO_SEQ = "supervision_purged_to_seq"
 
         /**
          * Verrou COMMUN des constats (VisibilityGaps, ClockRebase) : boucle du service, tâche

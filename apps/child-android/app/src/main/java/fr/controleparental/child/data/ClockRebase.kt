@@ -14,24 +14,31 @@ import org.json.JSONArray
  * de l'heure, de l'usage d'AVANT l'appairage (ou d'une coupure) passait pour de l'usage
  * d'après.
  *
- * Chaque borne est ramenée dans le repère RE-DATÉ par Android :
+ * Chaque borne de l'USAGE est ramenée dans le repère RE-DATÉ par Android. SOURCE UNIQUE
+ * du décalage : ce fichier (le LOT 17 décalait aussi coupures et purgedThrough dans
+ * VisibilityGaps, ce qui doublait le décalage ; retiré). VisibilityGaps reste en heure
+ * murale brute (appels, positions, inventaire ne sont pas re-datés).
  *  - un ancrage (heure murale, temps écoulé, numéro de démarrage, processus) est gardé ;
  *    sur le même démarrage, l'écart heure murale ↔ temps écoulé depuis l'ancrage mesure le
  *    changement d'heure ; l'ancrage ne bouge qu'au-delà de [THRESHOLD_MS] : de petits écarts
  *    répétés se CUMULENT (comme chez Android) au lieu de passer chacun sous le seuil ;
- *  - décalage NET depuis l'appairage ([State.shift], somme signée) : une heure avancée puis
- *    remise revient à zéro — rien n'est exclu pour rien pendant un an ;
- *  - l'appairage (pris au décalage 0) devient `appairage + décalage net` : exact ;
- *  - les coupures (même EN COURS pendant le changement) ne savent pas à quel décalage elles
- *    ont été notées : chacune est exclue à TOUTES ses positions possibles (sans décalage, et
- *    décalée de chaque somme des derniers changements) — on exclut plus, jamais moins ;
+ *  - chaque changement reçoit un numéro ([State.seq]) ; chaque borne notée (coupure,
+ *    purgedThrough, plancher « le pire ») garde le nombre de changements connus quand
+ *    elle a été notée : elle n'est décalée QUE par les changements POSTÉRIEURS ([shiftFrom]).
+ *    Une coupure en cours pendant un changement est exclue à chacune de ses positions
+ *    possibles (de son début à sa fin) — on exclut plus, jamais moins ;
+ *  - l'appairage (noté avant tout changement) devient `appairage + décalage net` : une
+ *    heure avancée puis remise revient à zéro, rien n'est exclu pour rien ;
  *  - compteur de démarrages illisible : la mesure reste possible dans le MÊME processus ;
  *  - autre démarrage : Android ne re-date rien d'un démarrage à l'autre (son ancrage repart).
- *    Si le démarrage précédent n'a pas été CLOS proprement ([close], à l'extinction, ou
- *    changement vu par ClockChangeReceiver), un changement non observé a pu re-dater
- *    l'historique d'un écart inconnu : on suppose le pire et rien d'antérieur au premier
- *    constat du nouveau démarrage n'est plus compté ([State.worstFloor]). Idem quand on ne
- *    peut pas savoir s'il s'agit d'un autre démarrage (compteur illisible, autre processus).
+ *    Si le démarrage précédent n'a pas été CLOS proprement ([close], à l'extinction), un
+ *    changement non observé a pu re-dater l'historique d'un écart inconnu : on suppose le
+ *    pire et rien d'antérieur au premier constat du nouveau démarrage n'est plus compté
+ *    ([State.worstFloor], décalé ensuite par les seuls changements postérieurs). Idem quand
+ *    on ne peut pas savoir s'il s'agit d'un autre démarrage (compteur illisible, autre
+ *    processus) ;
+ *  - appareil appairé AVANT le LOT 21 (aucun ancrage) : l'état est amorcé par le décalage
+ *    déjà mesuré par le LOT 17 ([legacy]) — jamais moins que ce que faisait main.
  * Le journal d'appels et la date d'installation ne sont PAS re-datés par Android : leurs
  * bornes restent en heure murale brute (VisibilityGaps.callsFloor, installedAtSince).
  */
@@ -41,7 +48,7 @@ object ClockRebase {
     const val THRESHOLD_MS = 2_000L
 
     /** Changements gardés un par un ; au-delà, les plus anciens sont fusionnés (somme). */
-    const val MAX_CHANGES = 12
+    const val MAX_CHANGES = 32
 
     /** Décalage net à partir duquel le parent est prévenu (ligne d'état, sans contenu). */
     const val REPORT_MIN_SHIFT_MS = 5 * 60_000L
@@ -59,6 +66,12 @@ object ClockRebase {
         val closed: Boolean = false,
         /** « Supposer le pire » : rien d'antérieur n'est compté (0 = aucun), dans le repère de sa notation. */
         val worstFloor: Long = 0L,
+        /** Nombre TOTAL de changements mesurés depuis l'appairage (fusionnés compris). */
+        val seq: Int = 0,
+        /** Changements connus quand [worstFloor] a été noté. */
+        val worstSeq: Int = 0,
+        /** Repère des bornes notées avant le LOT 21 (VisibilityGaps.LEGACY_SEQ) : celui de l'amorce. */
+        val legacySeq: Int = 0,
     ) {
         /** Décalage NET depuis l'appairage. */
         val shift: Long get() = changes.sum()
@@ -83,11 +96,13 @@ object ClockRebase {
             // Autre démarrage (ou impossible de le savoir) : nouvel ancrage, sans décalage.
             // Démarrage précédent non clos : un changement a pu passer inaperçu → le pire.
             val doubt = s.anchorWall > 0L && !s.closed
+            val previousWorst = if (s.worstFloor > 0L) s.worstFloor + maxShift(s, s.worstSeq, s.worstSeq) else 0L
             return Step(
-                State(
+                s.copy(
                     anchorWall = now, anchorElapsed = nowElapsed, anchorBoot = boot, anchorProcess = process,
-                    changes = s.changes, closed = false,
-                    worstFloor = if (doubt) maxOf(s.worstFloor, now) else s.worstFloor,
+                    closed = false,
+                    worstFloor = if (doubt) maxOf(previousWorst, now) else s.worstFloor,
+                    worstSeq = if (doubt) s.seq else s.worstSeq,
                 ),
                 changed = true,
             )
@@ -98,42 +113,76 @@ object ClockRebase {
         if (abs(delta) <= THRESHOLD_MS) return Step(base, changed = base !== s)
         var changes = s.changes + delta
         while (changes.size > MAX_CHANGES) changes = listOf(changes[0] + changes[1]) + changes.drop(2)
-        return Step(base.copy(anchorWall = now, anchorElapsed = nowElapsed, changes = changes), changed = true)
+        return Step(base.copy(anchorWall = now, anchorElapsed = nowElapsed, changes = changes, seq = s.seq + 1), changed = true)
     }
 
     /** Extinction propre : dernier constat, puis démarrage marqué clos (pas de doute au suivant). */
     fun close(s: State, now: Long, nowElapsed: Long, boot: Int, process: String?): State =
         observe(s, now, nowElapsed, boot, process).state.copy(closed = true)
 
+    /** Amorce d'un appareil appairé avant le LOT 21 : le décalage du LOT 17, déjà appliqué à ses bornes. */
+    fun legacy(lot17Shift: Long): State {
+        val changes = if (lot17Shift != 0L) listOf(lot17Shift) else emptyList()
+        return State(changes = changes, seq = changes.size, legacySeq = changes.size)
+    }
+
+    /** Repère réel d'une borne ([VisibilityGaps.LEGACY_SEQ] → celui de l'amorce). */
+    fun resolve(s: State, seq: Int): Int = if (seq < 0) s.legacySeq else seq
+
     /**
-     * Décalages possibles d'une borne notée à un moment inconnu depuis l'appairage : 0 et
-     * chaque somme des derniers changements (une borne notée avant le k-ième changement a
-     * été re-datée de tous ceux d'après).
+     * Décalage d'une borne notée quand [k] changements étaient connus : somme des
+     * changements de numéro ≥ k. null = inconnu (k tombe dans des changements fusionnés).
      */
-    fun possibleShifts(s: State): List<Long> {
+    fun shiftFrom(s: State, k: Int): Long? {
+        if (k >= s.seq) return 0L
+        if (k <= 0) return s.shift
+        val first = s.seq - s.changes.size           // changes[0] couvre les numéros 0..first
+        val i = k - first
+        return if (i >= 1) s.changes.subList(i, s.changes.size).sum() else null
+    }
+
+    /** Toutes les sommes de suffixes (repli quand le repère est inconnu) : on exclut plus, jamais moins. */
+    private fun allShifts(s: State): Set<Long> {
         val out = linkedSetOf(0L)
         var suffix = 0L
         for (d in s.changes.asReversed()) { suffix += d; out += suffix }
-        return out.toList()
+        return out
     }
+
+    /** Décalages possibles d'une borne notée entre [lo] et [hi] changements connus. */
+    fun shiftsBetween(s: State, lo: Int, hi: Int): Set<Long> {
+        val from = resolve(s, lo).coerceIn(0, s.seq)
+        val to = resolve(s, hi).coerceIn(from, s.seq)
+        val out = linkedSetOf<Long>()
+        for (k in from..to) {
+            val d = shiftFrom(s, k)
+            if (d == null) out += allShifts(s) else out += d
+        }
+        return out
+    }
+
+    private fun maxShift(s: State, lo: Int, hi: Int): Long = shiftsBetween(s, lo, hi).maxOrNull() ?: 0L
 
     /**
      * Borne basse de l'USAGE : appairage re-daté (exact) ; fin des coupures purgées et
-     * plancher « le pire » à leur position la plus tardive possible. 0 = aucune.
+     * plancher « le pire », décalés des seuls changements postérieurs à leur notation.
+     * 0 = aucune.
      */
-    fun usageFloor(enrolledAt: Long, purgedThrough: Long, s: State): Long {
-        val latest = possibleShifts(s).maxOrNull() ?: 0L
+    fun usageFloor(enrolledAt: Long, v: VisibilityGaps.State, s: State): Long {
         val floor = if (enrolledAt > 0L) enrolledAt + s.shift else 0L
-        val purged = if (purgedThrough > 0L) purgedThrough + latest else 0L
-        val worst = if (s.worstFloor > 0L) s.worstFloor + latest else 0L
+        val purged = if (v.purgedThrough > 0L) v.purgedThrough + maxShift(s, v.purgedFromSeq, v.purgedToSeq) else 0L
+        val worst = if (s.worstFloor > 0L) s.worstFloor + maxShift(s, s.worstSeq, s.worstSeq) else 0L
         return maxOf(floor, purged, worst)
     }
 
-    /** Coupures à exclure de l'USAGE : chacune à toutes ses positions possibles (fusionnées). */
-    fun usageGaps(gaps: List<VisibilityGaps.Gap>, s: State): List<VisibilityGaps.Gap> {
-        if (s.changes.isEmpty()) return gaps
-        val shifts = possibleShifts(s)
-        return VisibilityGaps.normalize(gaps.flatMap { g -> shifts.map { d -> VisibilityGaps.Gap(g.from + d, g.to + d) } }, cap = Int.MAX_VALUE)
+    /** Coupures à exclure de l'USAGE : chacune à ses positions possibles après re-datage (fusionnées). */
+    fun usageGaps(v: VisibilityGaps.State, s: State, now: Long): List<VisibilityGaps.Gap> {
+        val raw = VisibilityGaps.excluded(v, now, s.seq)
+        if (s.changes.isEmpty()) return raw
+        return VisibilityGaps.normalize(
+            raw.flatMap { g -> shiftsBetween(s, g.fromSeq, g.toSeq).map { d -> VisibilityGaps.Gap(g.from + d, g.to + d) } },
+            cap = Int.MAX_VALUE,
+        )
     }
 
     /**

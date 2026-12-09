@@ -35,9 +35,9 @@ class ClockRebaseTest {
     }
 
     /** Ce que l'appli enverrait pour [pkg] (ms), avec ou sans le correctif. */
-    private fun envoye(t: Telephone, pkg: String, enrolledAt: Long, gaps: List<VisibilityGaps.Gap>, clock: ClockRebase.State?): Long {
-        val floor = clock?.let { ClockRebase.usageFloor(enrolledAt, 0L, it) } ?: enrolledAt
-        val excl = clock?.let { ClockRebase.usageGaps(gaps, it) } ?: gaps
+    private fun envoye(t: Telephone, pkg: String, enrolledAt: Long, vis: VisibilityGaps.State, clock: ClockRebase.State?): Long {
+        val floor = clock?.let { ClockRebase.usageFloor(enrolledAt, vis, it) } ?: maxOf(enrolledAt, vis.purgedThrough)
+        val excl = clock?.let { ClockRebase.usageGaps(vis, it, t.wall) } ?: VisibilityGaps.excluded(vis, t.wall)
         val agg = HashMap<String, UsageAggregation.Agg>()
         val dayStart = t.wall - 24 * 60 * min
         for ((a, b) in CollectionWindows.visibleWindows(dayStart, t.wall, floor, excl)) {
@@ -46,7 +46,7 @@ class ClockRebaseTest {
         return agg[pkg]?.foregroundMs ?: 0L
     }
 
-    private data class Scene(val t: Telephone, val pairing: Long, var clock: ClockRebase.State, val gaps: List<VisibilityGaps.Gap>)
+    private data class Scene(val t: Telephone, val pairing: Long, var clock: ClockRebase.State, val gaps: VisibilityGaps.State)
 
     /** Jeu AVANT l'appairage (20 min), vidéo légitime (5 min), jeu pendant une coupure (3 min). */
     private fun scene(): Scene {
@@ -62,7 +62,7 @@ class ClockRebaseTest {
         t.passer(1 * min)
         t.jouer(jeu, 3 * min)
         t.passer(1 * min)
-        val gaps = listOf(VisibilityGaps.Gap(pairing, pairing + min), VisibilityGaps.Gap(coupureDebut, t.wall))
+        val gaps = VisibilityGaps.State(gaps = listOf(VisibilityGaps.Gap(pairing, pairing + min), VisibilityGaps.Gap(coupureDebut, t.wall)))
         t.passer(10 * min)
         return Scene(t, pairing, clock, gaps)
     }
@@ -148,8 +148,8 @@ class ClockRebaseTest {
     // --- Revue de l'orchestrateur : six cas, chacun rejoué de façon déterministe ---------
 
     /** Coupure suivie par le VRAI VisibilityGaps (constats successifs), comme dans l'appli. */
-    private fun visibilite(st: VisibilityGaps.State, t: Telephone, visible: Boolean) =
-        VisibilityGaps.observe(st, visible, t.wall, t.elapsed, t.process, t.boot).state
+    private fun visibilite(st: VisibilityGaps.State, t: Telephone, visible: Boolean, seq: Int = 0) =
+        VisibilityGaps.observe(st, visible, t.wall, t.elapsed, t.process, t.boot, seq).state
 
     @Test fun cas1ChangementDHeurePendantUneCoupureEnCours() {
         // Écarts choisis pour que l'usage re-daté tombe HORS de la coupure élargie : +12 min
@@ -169,15 +169,16 @@ class ClockRebaseTest {
             t.jouer(jeu, 3 * min); vis = visibilite(vis, t, visible = false)
             t.changerHeure(delta)
             clock = ClockRebase.observe(clock, t.wall, t.elapsed, t.boot, t.process).state
-            vis = visibilite(vis, t, visible = false)
-            t.passer(2 * min); vis = visibilite(vis, t, visible = false)
-            t.passer(min); vis = visibilite(vis, t, visible = true)   // retour de la supervision
+            vis = visibilite(vis, t, visible = false, seq = clock.seq)
+            // Encore du jeu APRÈS le changement, coupure toujours en cours (non re-daté, lui).
+            t.jouer(jeu, min); vis = visibilite(vis, t, visible = false, seq = clock.seq)
+            t.passer(2 * min); vis = visibilite(vis, t, visible = false, seq = clock.seq)
+            t.passer(min); vis = visibilite(vis, t, visible = true, seq = clock.seq)   // retour de la supervision
             t.passer(5 * min)
-            val gaps = VisibilityGaps.excluded(vis, t.wall)
-            assertTrue("delta=$delta : le défaut se reproduit sans le correctif", envoye(t, jeu, pairing, gaps, clock = null) > 0L)
-            assertEquals("delta=$delta : jeu d'avant l'appairage ou de la coupure", 0L, envoye(t, jeu, pairing, gaps, clock))
+            assertTrue("delta=$delta : le défaut se reproduit sans le correctif", envoye(t, jeu, pairing, vis, clock = null) > 0L)
+            assertEquals("delta=$delta : jeu d'avant l'appairage ou de la coupure", 0L, envoye(t, jeu, pairing, vis, clock))
             // Changement pendant une coupure : on exclut plus, jamais moins (vidéo au plus comptée en entier).
-            assertTrue("delta=$delta : jamais plus que la vidéo réelle", envoye(t, video, pairing, gaps, clock) <= 5 * min)
+            assertTrue("delta=$delta : jamais plus que la vidéo réelle", envoye(t, video, pairing, vis, clock) <= 5 * min)
         }
     }
 
@@ -238,6 +239,142 @@ class ClockRebaseTest {
         // Petit décalage : pas de signalement.
         s.t.changerHeure(3 * min); constat(s)
         assertEquals(null, ClockRebase.reportMinutes(s.clock))
+    }
+
+    // --- Relecture adversariale (constats 1, 7, 8, 18, 19) ------------------------------
+
+    @Test fun coupureNoteeEntreDeuxChangementsDecaleeParLesSuivantsSeulement() {
+        // Constat 18 : +60 min, PUIS une coupure (jeu dedans), PUIS +30 min. La coupure n'a
+        // été re-datée que de +30 min : décalée de +90 (tout l'historique) ou de 0, elle
+        // laisserait passer le jeu.
+        val s = scene(); constat(s)
+        s.t.changerHeure(60 * min); constat(s)
+        s.t.passer(5 * min)
+        var vis = s.gaps
+        vis = visibilite(vis, s.t, visible = true, seq = s.clock.seq)
+        vis = visibilite(vis, s.t, visible = false, seq = s.clock.seq)
+        s.t.jouer(jeu, 4 * min)
+        s.t.passer(min); vis = visibilite(vis, s.t, visible = true, seq = s.clock.seq)
+        s.t.passer(10 * min)
+        s.t.changerHeure(30 * min); constat(s)
+        s.t.passer(2 * min)
+        assertEquals(1, vis.gaps.last().fromSeq)
+        assertEquals("jeu de la coupure (et d'avant l'appairage)", 0L, envoye(s.t, jeu, s.pairing, vis, s.clock))
+        assertEquals("vidéo légitime", 5 * min, envoye(s.t, video, s.pairing, vis, s.clock))
+    }
+
+    @Test fun coupureFutureNonDecaleeParDesChangementsAnciens() {
+        // Constat 8 : heure reculée de 2 h puis remise (net 0). Une coupure prise APRÈS ne
+        // bouge pas ; l'usage réel 2 h après elle reste compté (avant : exclu à +2 h, sans bandeau).
+        val s = scene(); constat(s)
+        s.t.changerHeure(-120 * min); constat(s)
+        s.t.passer(min)
+        s.t.changerHeure(120 * min); constat(s)
+        assertEquals(0L, s.clock.shift)
+        var vis = visibilite(s.gaps, s.t, visible = true, seq = s.clock.seq)
+        s.t.passer(min); vis = visibilite(vis, s.t, visible = false, seq = s.clock.seq)
+        val debut = s.t.wall
+        s.t.passer(10 * min); vis = visibilite(vis, s.t, visible = true, seq = s.clock.seq)
+        s.t.passer(debut + 120 * min - s.t.wall)
+        s.t.jouer(video, 6 * min)              // 2 h après la coupure : là où l'ancien calcul l'excluait
+        s.t.passer(min)
+        assertEquals("vidéo d'après la coupure", 11 * min, envoye(s.t, video, s.pairing, vis, s.clock))
+        assertEquals(0L, envoye(s.t, jeu, s.pairing, vis, s.clock))
+    }
+
+    @Test fun decalageGardeApresUnRedemarragePropre() {
+        // Constat 19 : extinction propre, autre démarrage — le décalage déjà subi par
+        // l'historique reste (Android ne re-date rien au démarrage, ne « dé-date » rien non plus).
+        val s = scene()
+        s.t.changerHeure(70 * min); constat(s)
+        s.clock = ClockRebase.close(s.clock, s.t.wall, s.t.elapsed, s.t.boot, s.t.process)
+        s.t.redemarrer(2 * min); constat(s)
+        assertEquals(70 * min, s.clock.shift)
+        assertEquals(0L, s.clock.worstFloor)
+        assertEquals("jeu d'avant l'appairage, re-daté de +70 min", 0L, envoye(s.t, jeu, s.pairing, s.gaps, s.clock))
+        assertEquals(5 * min, envoye(s.t, video, s.pairing, s.gaps, s.clock))
+    }
+
+    @Test fun plancherLePireDecaleParUnChangementSuivant() {
+        // Constat 19 : redémarrage non clos (le pire), PUIS heure avancée : ce qui précédait
+        // le plancher « le pire » est re-daté par Android, le plancher doit le suivre.
+        val s = scene(); constat(s)
+        s.t.jouer(video, 3 * min)                // juste avant le redémarrage : exclu (on suppose le pire)
+        s.t.redemarrer(1_000L); constat(s)
+        val pire = s.clock.worstFloor
+        assertTrue(pire > 0L)
+        s.t.passer(min)
+        s.t.changerHeure(40 * min); constat(s)
+        assertEquals(pire + 40 * min, ClockRebase.usageFloor(s.pairing, s.gaps, s.clock))
+        assertEquals("rien d'avant le plancher le pire", 0L, envoye(s.t, video, s.pairing, s.gaps, s.clock))
+        s.t.jouer(video, 4 * min)
+        assertEquals("l'usage d'après reste compté", 4 * min, envoye(s.t, video, s.pairing, s.gaps, s.clock))
+    }
+
+    @Test fun miseAJourDepuisUnEtatSansAncrage() {
+        // Constat 1 : appareil appairé AVANT le LOT 21 (aucun ancrage), heure avancée de 2 h
+        // vue par le LOT 17 (clockShift), puis mise à jour automatique. Appairage 10:00, jeu
+        // 8:30–9:50 re-daté 10:30–11:50 par Android : il ne doit pas remonter.
+        val t = Telephone(wall = 1_796_000_000_000L, elapsed = 3_600_000L)
+        t.jouer(jeu, 80 * min)
+        t.passer(10 * min)
+        val pairing = t.wall
+        t.passer(60 * min)
+        t.changerHeure(120 * min)              // mesuré par le LOT 17 : clockShift = +2 h
+        t.passer(20 * min)                     // mise à jour : nouveau processus
+        t.process = "p-maj"
+        val json = "[{\"from\":${pairing + 10 * min},\"to\":${pairing + 15 * min}}]"
+        val vis = VisibilityGaps.State(gaps = VisibilityGaps.gapsFromJson(json))
+        var clock = ClockRebase.legacy(120 * min)
+        clock = ClockRebase.observe(clock, t.wall, t.elapsed, t.boot, t.process).state
+        assertEquals(0L, clock.worstFloor)
+        assertEquals(pairing + 120 * min, ClockRebase.usageFloor(pairing, vis, clock))
+        assertEquals("jeu d'avant l'appairage", 0L, envoye(t, jeu, pairing, vis, clock))
+        // Sans amorce : le défaut revient (c'est ce que l'amorce corrige).
+        val sansAmorce = ClockRebase.observe(ClockRebase.State(), t.wall, t.elapsed, t.boot, t.process).state
+        assertTrue(envoye(t, jeu, pairing, vis, sansAmorce) > 0L)
+        // Les coupures héritées (déjà décalées par le LOT 17) ne le sont pas une 2e fois…
+        assertEquals(listOf(VisibilityGaps.Gap(pairing + 10 * min, pairing + 15 * min)), ClockRebase.usageGaps(vis, clock, t.wall))
+        // … mais un changement APRÈS la mise à jour les décale, une fois.
+        t.passer(min); t.changerHeure(30 * min)
+        clock = ClockRebase.observe(clock, t.wall, t.elapsed, t.boot, t.process).state
+        assertEquals(listOf(VisibilityGaps.Gap(pairing + 40 * min, pairing + 45 * min)), ClockRebase.usageGaps(vis, clock, t.wall))
+    }
+
+    @Test fun purgedThroughDecaleUneSeuleFoisEtRedescend() {
+        // Constat 7 : fin de coupure purgée, heure avancée d'une semaine. Le plancher suit
+        // (+7 j) une seule fois — jamais au-delà de maintenant — et redescend quand l'heure
+        // est remise.
+        val jour = 24 * 60 * min
+        val s = scene(); constat(s)
+        val vis = s.gaps.copy(purgedThrough = s.pairing + 2 * min, purgedFromSeq = 0, purgedToSeq = 0)
+        s.t.changerHeure(7 * jour); constat(s)
+        val floor = ClockRebase.usageFloor(s.pairing, vis, s.clock)
+        assertEquals(s.pairing + 7 * jour + 2 * min, floor)
+        assertTrue("plancher dans le passé", floor < s.t.wall)
+        s.t.jouer(video, 2 * min)
+        assertEquals(7 * min, envoye(s.t, video, s.pairing, vis, s.clock))
+        s.t.passer(min); s.t.changerHeure(-7 * jour); constat(s)
+        assertEquals(s.pairing + 2 * min, ClockRebase.usageFloor(s.pairing, vis, s.clock))
+        // VisibilityGaps ne touche plus purgedThrough (appels en heure brute) : source unique.
+        val avant = VisibilityGaps.State(lastVisibleAt = 1_000L, lastCheckAt = 1_000L, lastCheckElapsed = 1_000L,
+            processToken = "p", boot = 1, purgedThrough = 500L)
+        val vu = VisibilityGaps.observe(avant, true, 1_000L + 7 * jour + min, 1_000L + min, "p", 1).state
+        assertEquals(500L, vu.purgedThrough)
+        assertEquals(0L, vu.clockShift)
+    }
+
+    @Test fun repereInconnuApresFusionOnExclutPlus() {
+        // Au-delà de MAX_CHANGES, les plus anciens changements sont fusionnés : une borne
+        // notée au milieu de la fusion est exclue à toutes les positions possibles.
+        var st = ClockRebase.atEnrollment(1_000_000L, 10_000L, 1, "p")
+        var wall = 1_000_000L; var el = 10_000L
+        repeat(ClockRebase.MAX_CHANGES + 3) { wall += 10 * min + 60_000L; el += 10 * min; st = ClockRebase.observe(st, wall, el, 1, "p").state }
+        assertEquals(ClockRebase.MAX_CHANGES + 3, st.seq)
+        assertEquals(null, ClockRebase.shiftFrom(st, 2))
+        assertEquals(st.shift, ClockRebase.shiftFrom(st, 0))
+        assertEquals(60_000L, ClockRebase.shiftFrom(st, st.seq - 1))
+        assertTrue(ClockRebase.shiftsBetween(st, 2, 2).contains(st.shift))
     }
 
     @Test fun leJournalDAppelsNeSuitPasLeDecalage() {

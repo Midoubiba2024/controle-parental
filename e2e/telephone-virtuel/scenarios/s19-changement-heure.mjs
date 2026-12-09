@@ -32,6 +32,13 @@ export default {
       await jusqua(() => notificationSupervision(tel), { delai: 30_000, quoi: "la supervision visible avant la mesure" });
       await tel.accueil();
 
+      // Relecture du LOT 21 (constat 20) : après un redémarrage NON clos, l'appli suppose le
+      // pire (plancher au premier constat du démarrage) — ce plancher, postérieur à
+      // l'appairage, masquerait la borne d'appairage éprouvée ici. Les redémarrages du
+      // parcours sont propres (Telephone.redemarrer) : on le vérifie, sinon S19.1 ne prouverait rien.
+      const horloge = (await tel.shell("logcat -d -b main -s Horloge:I | tail -4", { tolere: true })).trim().replace(/\s+/g, " ");
+      exiger(!/non clos/.test(horloge), `Le dernier redémarrage n'a pas été clos proprement (l'appli suppose le pire) : la borne d'appairage ne peut pas être éprouvée. Journal : « ${horloge.slice(-200)} ».`);
+
       // Collecte de référence, sans changement d'heure.
       const collecter = async () => {
         const t = await base.maintenant();
@@ -64,7 +71,7 @@ export default {
       const apres = await tempsJeu();
       const gain = Math.round((apres - avant) / 1000);
       exiger(gain <= 3, `Après une avance de ${minutes} min de l'heure, ${gain} s de jeu qui n'auraient jamais dû remonter (avant l'appairage de Hugo ou pendant une coupure de la supervision) arrivent chez le parent ; le jeu n'a pas été ouvert entre-temps.${trace ? ` Android : « ${trace.replace(/\s+/g, " ").slice(-90)} ».` : ""}`);
-      return `Heure avancée de ${minutes} min : le temps de jeu remonté reste ${Math.round(apres / 1000)} s (aucun usage d'avant l'appairage).`;
+      return `Heure avancée de ${minutes} min : le temps de jeu remonté reste ${Math.round(apres / 1000)} s (aucun usage d'avant l'appairage ; redémarrages clos : ${/clos proprement/.test(horloge) ? "oui" : "aucune trace"}).`;
     });
 
     // LOT 21 — cas relevé en revue : le changement d'heure survient PENDANT une coupure en
