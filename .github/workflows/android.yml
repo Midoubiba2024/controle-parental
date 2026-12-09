@@ -61,7 +61,9 @@ jobs:
       # deux balises : relecture des écrans sans télécharger l'artefact (données fictives).
       - name: Miniatures des captures (journal)
         if: always()
+        continue-on-error: true
         run: |
+          command -v convert >/dev/null || { sudo apt-get update -q >/dev/null && sudo apt-get install -y -q imagemagick >/dev/null; }
           mkdir -p "$RUNNER_TEMP/miniatures"
           for f in app/build/outputs/roborazzi/*.png; do
             [ -f "$f" ] || continue
