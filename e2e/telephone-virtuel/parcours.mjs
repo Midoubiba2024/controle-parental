@@ -21,12 +21,13 @@ import s16 from "./scenarios/s16-cloisonnement.mjs";
 import s17 from "./scenarios/s17-garde-fous.mjs";
 import s18 from "./scenarios/s18-renforce.mjs";
 import s19 from "./scenarios/s19-changement-heure.mjs";
+import s20 from "./scenarios/s20-sos-enrichi.mjs";
 
 export const PARCOURS = [
   s00, s01, s17,                       // mise en place, appairage, garde-fous de l'APK
   s02, s03, s04, s05, s06, s07,        // téléphone de Léa (6 ans) : collecte, règles, commandes, appels
   s16,                                 // cloisonnement (par l'API)
-  s09, s10, s08,                       // localisation, SOS, filtrage web
+  s09, s10, s20, s08,                  // localisation, SOS, SOS enrichi (LOT 20), filtrage web
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
   s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
   [s11, "préado"],                     // bien-être : profil préado

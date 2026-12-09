@@ -146,6 +146,66 @@ pause », raison d'un échec de position), pas d'état « supervision arrêtée 
 Renforcé n'est jamais rendu quand on retire l'appareil. Ce mode replié n'est qu'une
 transition : appliquez les migrations d'abord.
 
+## Déploiement du LOT 20 — SOS relayé vers le téléphone du parent
+
+Toutes ces actions sont faites par l'**orchestrateur, avec le parent**, après revue de la PR.
+Aucune valeur secrète n'est jamais écrite dans le dépôt, un journal ou une PR.
+
+### a) Migrations
+
+Appliquer, dans l'ordre : `0070_l20_sos_notes.sql`, `0071_l20_sos_relay.sql`,
+`0072_l20_relay_schedules_sos_state.sql`. Vérifier les tâches planifiées :
+`select jobname, schedule from cron.job where jobname like 'sos-relay%';` (deux lignes).
+Sans `pg_cron` : planifier `select app.relay_tick();` (15 s ou 1 min) et
+`select app.run_relay_retention();` (chaque nuit).
+
+### b) Notification sur le téléphone du parent (Web Push, LOT 14 — `push_ready=false` aujourd'hui)
+
+1. Clés VAPID (une seule fois, sur un poste de confiance) :
+   `node supabase/functions/push-send/gen-vapid.mjs` → clé publique + clé privée.
+2. Secrets de la fonction `push-send` (Dashboard → Edge Functions → Secrets) :
+   `PUSH_HMAC_SECRET` = résultat de `select hmac_secret from app.push_config;`,
+   `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:` du responsable).
+3. Déploiement : `supabase functions deploy push-send --no-verify-jwt --project-ref xjfuaszukuumqxgzitzq`.
+4. Base (SQL Editor) :
+   `select app.push_configure('https://xjfuaszukuumqxgzitzq.supabase.co/functions/v1/push-send', '<clé publique VAPID>');`
+   → `{"ready": true}` ; contrôle : `select app.push_ready();` → `true`.
+5. Recette : Console → Réglages → « Recevoir les alertes sur cet appareil » puis
+   « Envoyer une notification d'essai ». **iPhone** : ajouter d'abord la console à l'écran
+   d'accueil (iOS 16.4 ou plus), puis l'ouvrir depuis cette icône.
+
+### c) SMS et WhatsApp (Twilio — un seul prestataire pour les deux)
+
+1. **Compte Twilio** (facturé à l'usage : quelques centimes par SMS en France) :
+   - un expéditeur SMS : numéro Twilio, ou mieux un *Messaging Service* (`MG…`) avec
+     identifiant alphanumérique si la destination le permet ;
+   - **WhatsApp Business Platform** (expéditeur WhatsApp rattaché à Twilio) et deux
+     **modèles** à faire approuver (Content Template Builder) :
+     - *alerte* (catégorie « Utility »), 3 variables, par exemple :
+       `Contrôle parental : {{1}}. {{2}} Ouvrir la console : {{3}}` ;
+     - *code* (catégorie « Authentication », facultatif : sans lui, les codes de
+       vérification partent par SMS).
+2. **Secrets** de la fonction `sos-relay` :
+   - `RELAY_HMAC_SECRET` = résultat de `select hmac_secret from app.relay_config;` ;
+   - `RELAY_PROVIDER` = `twilio` ; `TWILIO_ACCOUNT_SID` (`AC…`), `TWILIO_AUTH_TOKEN` ;
+   - `TWILIO_SMS_FROM` (`+33…` ou `MG…`) ;
+   - WhatsApp : `TWILIO_WHATSAPP_FROM` (`+…`), `TWILIO_WA_TEMPLATE_ALERT` (`HX…`),
+     `TWILIO_WA_TEMPLATE_CODE` (`HX…`, facultatif) ;
+   - `EMERGENCY_NUMBER` (facultatif, 112 par défaut).
+3. Déploiement : `supabase functions deploy sos-relay --no-verify-jwt --project-ref xjfuaszukuumqxgzitzq`.
+4. Base (SQL Editor) :
+   `select app.relay_configure('https://xjfuaszukuumqxgzitzq.supabase.co/functions/v1/sos-relay', 'https://<compte>.github.io/controle-parental/');`
+   puis, après ~15 s : `select sms_ready, whatsapp_ready, probe_error from app.relay_config;`.
+   Un canal sans ses secrets reste `false` : la console affiche « pas encore configuré » et
+   rien ne part sur ce canal.
+5. Recette (parent) : Console → Réglages → « Être prévenu d'un SOS » → ajouter son numéro,
+   saisir le code reçu par SMS, cocher WhatsApp si voulu, « Envoyer un test » sur chaque canal.
+6. Plafonds et coût indicatif (modifiables par SQL, ligne unique `app.relay_config`) :
+   `episode_cap` (10), `daily_cap` (30), `sos_reserve` (10), `sms_cost_cents`,
+   `whatsapp_cost_cents`.
+7. Rotation du secret partagé : `select app.relay_rotate_secret();` puis reporter aussitôt
+   la nouvelle valeur dans `RELAY_HMAC_SECRET` (les envois sont repris entre-temps).
+
 ## Edge Functions déployées
 
 | Fonction | `verify_jwt` | Rôle |
@@ -155,6 +215,7 @@ transition : appliquez les migrations d'abord.
 | `pairing-complete` | ❌ (public) | **À supprimer** (étape d) → session anonyme + RPC `public.pairing_complete` |
 | `dispatch-push` | ✅ | **À supprimer** (LOT 14) — ne pouvait rien envoyer |
 | `push-send` | ❌ (requête signée HMAC) | Notifications Web Push aux parents — mise en service : `docs/17-ALERTES-PARENT.md` §9 |
+| `sos-relay` | ❌ (requête signée HMAC) | LOT 20 — SOS relayé par SMS / WhatsApp (Twilio) — mise en service : « Déploiement du LOT 20 » ci-dessous |
 
 Le dépôt ne garde de `create-family`, `pairing-start` et `pairing-complete` que des
 bouchons inertes (réponse 410, aucune clé ni accès à la base), au cas où on les
