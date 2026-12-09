@@ -176,6 +176,11 @@ select t.errstate(format($q$select public.app_update_report(%L, 5, null, 'unknow
                   'U5 appareil retiré : compte rendu refusé');
 reset role;
 
+-- LOT 15 : règles communes posées sur la nouvelle table publique.
+select t.ok((select count(*) = 1 from pg_policy p where p.polrelid = 'public.app_update_status'::regclass and p.polname = 'mfa_required' and not p.polpermissive)
+            and (select count(*) = 1 from pg_trigger g where g.tgrelid = 'public.app_update_status'::regclass and g.tgname = 'zz_family_consistency'),
+            'U5 LOT 15 : règle restrictive mfa_required et garde zz_family_consistency présentes sur app_update_status');
+
 -- Export RGPD de l'enfant : l'état des mises à jour de ses appareils y figure.
 select t.act(:'PD', false); set role authenticated;
 select t.ok(jsonb_array_length(public.export_child_data(:'lea') -> 'app_update_status') = 1

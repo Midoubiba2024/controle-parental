@@ -161,7 +161,9 @@ jobs:
           # LOT 18 — version N+1 (101) de l'APK d'essai, construite AVANT la version N (100)
           # installée sur le téléphone : même machine, même clé de signature. Son manifeste
           # est produit par le script de publication de PRODUCTION.
-          ./gradlew :app:assembleWithBgLocationE2e -PversionCode=101 "${ESSAI_ARGS[@]}"
+          # Sans « testOnly » : Android refuse qu'une appli installe d'elle-même un APK de test
+          # (INSTALL_FAILED_TEST_ONLY) ; les APK livrés ne le sont jamais.
+          ./gradlew :app:assembleWithBgLocationE2e -PversionCode=101 -Pe2eTestOnly=false "${ESSAI_ARGS[@]}"
           mkdir -p "$MAJ_DOSSIER"
           cp app/build/outputs/apk/withBgLocation/e2e/app-withBgLocation-e2e.apk "$MAJ_DOSSIER/controle-parental-enfant-v101.apk"
           bash ../../.github/scripts/publier-app-enfant.sh manifeste "$MAJ_DOSSIER/controle-parental-enfant-v101.apk" http://10.0.2.2:8099 "$GITHUB_SHA" > "$MAJ_DOSSIER/latest.json"

@@ -150,6 +150,9 @@ android {
         create("e2e") {
             initWith(getByName("debug"))
             matchingFallbacks += "debug"
+            // LOT 18 : « testOnly » de la variante d'essai (vrai par défaut, voir src/e2e/AndroidManifest.xml).
+            manifestPlaceholders["e2eTestOnly"] =
+                ((project.findProperty("e2eTestOnly") as String?)?.toBoolean() ?: true).toString()
         }
     }
 

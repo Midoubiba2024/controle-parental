@@ -20,6 +20,8 @@ class UpdateStatusReceiver : BroadcastReceiver() {
         if (intent.action != AppUpdater.ACTION_INSTALL_STATUS) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val version = intent.getIntExtra(AppUpdater.EXTRA_VERSION, 0)
+        // Message technique d'Android (ex. INSTALL_FAILED_…) : journal seulement, pour le diagnostic.
+        val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
         val confirm: Intent? = if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
@@ -31,7 +33,7 @@ class UpdateStatusReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                runCatching { AppUpdater.onInstallStatus(app, status, version, confirm) }
+                runCatching { AppUpdater.onInstallStatus(app, status, version, confirm, message) }
             } finally {
                 pending.finish()
             }

@@ -308,14 +308,14 @@ object AppUpdater {
     }
 
     /** Compte rendu d'Android sur une installation (UpdateStatusReceiver). */
-    suspend fun onInstallStatus(context: Context, status: Int, versionCode: Int, confirm: Intent?) {
+    suspend fun onInstallStatus(context: Context, status: Int, versionCode: Int, confirm: Intent?, message: String? = null) {
         val app = context.applicationContext
         val p = prefs(app)
         val failures = if (status == UpdatePolicy.STATUS_SUCCESS || status == UpdatePolicy.STATUS_PENDING_USER_ACTION) {
             p.getInt(K_FAILURES, 0)
         } else p.getInt(K_FAILURES, 0) + 1
         val outcome = UpdatePolicy.installOutcome(status, failures)
-        Log.i(TAG, "compte rendu d'installation (version $versionCode) : statut $status → ${outcome.state} ${outcome.detail ?: ""}")
+        Log.i(TAG, "compte rendu d'installation (version $versionCode) : statut $status → ${outcome.state} ${outcome.detail ?: ""} — Android : ${message?.take(300) ?: "?"}")
         val e = p.edit().putInt(K_FAILURES, failures).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED)
         outcome.retryInMs?.let { e.putLong(K_RETRY_AT, System.currentTimeMillis() + it) }
         e.commit()

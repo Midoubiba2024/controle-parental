@@ -32,7 +32,8 @@ export const PARCOURS = [
   s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
   [s11, "préado"],                     // bien-être : profil préado
   s12, s13, s14,                       // transparence, redémarrage, limite Android 15
-  s22,                                 // LOT 18 : mise à jour automatique N → N+1 sans aucun appui
   s18,                                 // mode Renforcé (modifie l'administration de l'appareil)
   s19,                                 // changement d'heure (rétablit la correction d'historique d'Android)
+  s22,                                 // LOT 18 : mise à jour N → N+1 sans aucun appui — EN DERNIER : la
+                                       // version N+1 n'est plus « testOnly » (S06 / S18 en ont besoin)
 ];
