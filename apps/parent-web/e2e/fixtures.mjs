@@ -29,7 +29,9 @@ export const USER = {
   email: "parent@exemple.fr",
   email_confirmed_at: ago(90 * 24 * H),
   app_metadata: { provider: "email", providers: ["email"] },
-  user_metadata: {},
+  // LOT 15 : proposition de double authentification déjà vue (sinon elle
+  // s'afficherait avant la console à la première ouverture).
+  user_metadata: { mfa_offer_seen_at: ago(30 * 24 * H) },
   created_at: ago(90 * 24 * H),
   updated_at: ago(24 * H),
 };
@@ -252,12 +254,29 @@ export const TABLES = {
   time_grants: [], commands, requests, messages, location_settings, location_fixes, geofences,
   geofence_events, sos_events, safety_alerts, filter_policy, filter_rules, filter_status, domain_events,
   safety_settings: [], safety_signals: [], safety_status: [], privacy_pauses: [],
+  // LOT 15 : attestation du parent enregistrée et réponse de Léa (sinon la console
+  // demande l'attestation avant tout appairage), sans note d'âge ni demande en cours.
+  consents: [
+    { id: "cs-1", family_id: FAM, child_id: CHILD, purpose: "parental_authority", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: ago(39 * 24 * H) },
+    { id: "cs-2", family_id: FAM, child_id: CHILD, purpose: "child_informed", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: ago(39 * 24 * H) },
+    { id: "cs-3", family_id: FAM, child_id: CHILD, purpose: "supervision", basis: "child_assent", granted: true, granted_by: null, version: "2026-12-01", source: "rpc", created_at: ago(38 * 24 * H) },
+  ],
+  child_notices: [], data_requests: [], family_invitations: [],
   parent_alerts, alert_preferences: [],
   // LOT 17 : fréquence des relevés de l'enfant (15 min).
   report_settings: [{ child_id: CHILD, family_id: FAM, interval_min: 15, updated_at: ago(2 * 24 * H) }],
 };
 
 export const RPC = {
+  // LOT 15 — adultes de la famille, journal nommé, état des codes de secours.
+  family_members: () => ([
+    { user_id: USER.id, role: "owner", display_name: "Maman", email: USER.email, joined_at: ago(40 * 24 * H), is_self: true, mfa_enabled: false },
+  ]),
+  family_audit_log: () => audit_log.map((a) => ({
+    ...a, actor_id: USER.id, actor_name: "Maman", child_name: "Léa", target_table: null, target_id: null, target_name: null,
+  })),
+  mfa_recovery_status: () => ({ mfa_enabled: false, codes_remaining: 0, generated_at: null }),
+  maintenance_status: () => ({ last_retention_at: new Date(Date.now() - 5 * 3600e3).toISOString() }),
   // LOT 14 : serveur d'envoi configuré (clé PUBLIQUE VAPID d'exemple), 2 alertes non lues.
   alerts_capabilities: () => ({ push_ready: true, vapid_public_key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", email_available: false }),
   alerts_unread_count: () => parent_alerts.filter((a) => a.parent_alert_reads.length === 0).length,

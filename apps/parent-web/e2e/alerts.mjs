@@ -58,7 +58,10 @@ const ok = (msg) => { passed++; console.log(`  ✓ ${msg}`); };
 function session() {
   const exp = Math.floor(Date.now() / 1000) + 3600;
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-  const jwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", exp, email: USER.email })}.signature`;
+  // LOT 15 : la console lit le niveau d'assurance du jeton dès le démarrage
+  // (double authentification) ; le client Supabase valide alors son format —
+  // signature en base64url (« signature ») et claims aal / amr.
+  const jwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", aud: "authenticated", exp, email: USER.email, aal: "aal1", amr: [{ method: "password", timestamp: exp - 60 }] })}.c2lnbmF0dXJl`;
   return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user: USER };
 }
 
@@ -99,7 +102,9 @@ async function mockNetwork(context, state) {
     if (req.method() === "OPTIONS") return json({}, 200);
     const path = url.pathname;
     const body = () => { try { return JSON.parse(req.postData() || "{}"); } catch { return {}; } };
-    if (path.startsWith("/auth/v1/user")) return json({ ...USER, user_metadata: {} });
+    // LOT 15 : garder « proposition de double authentification déjà vue »
+    // (fixtures.USER), sinon la console l'affiche avant tout écran.
+    if (path.startsWith("/auth/v1/user")) return json({ ...USER, user_metadata: { mfa_offer_seen_at: USER.user_metadata?.mfa_offer_seen_at } });
     if (path.startsWith("/auth/v1/token")) return json(session());
     if (path.startsWith("/auth/v1/logout")) return json({}, 204);
     if (path.startsWith("/rest/v1/rpc/")) {

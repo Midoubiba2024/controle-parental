@@ -268,13 +268,15 @@ export function deviceModeState(
 
 /**
  * « Demander la position » (S6) : inutile si le partage est coupé pour l'enfant
- * (le téléphone répondrait « partage désactivé »). Sans réglage enregistré, le
- * téléphone applique « à la demande » (LocationRepository.Settings.DEFAULT).
+ * (le téléphone répondrait « partage désactivé »).
+ * LOT 15 (W2) : le serveur donne à chaque enfant une ligne de réglage EXPLICITE,
+ * « désactivé » par défaut (0052). Une absence de ligne (lecture en échec, ancien
+ * serveur) ne promet donc pas une position : partage considéré coupé.
  */
 export function locateAvailability(
   settings: Pick<LocationSettings, "enabled" | "mode"> | null,
 ): "ok" | "sharing_off" {
-  if (!settings) return "ok";
+  if (!settings) return "sharing_off";
   return !settings.enabled || settings.mode === "off" ? "sharing_off" : "ok";
 }
 

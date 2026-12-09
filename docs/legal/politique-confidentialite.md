@@ -1,0 +1,106 @@
+<!-- Fichier GÉNÉRÉ depuis apps/parent-web/src/i18n/locales/fr.ts (clé legal.policy) : ne pas modifier ici. -->
+<!-- Régénérer : cd apps/parent-web && npm run legal:export -->
+
+# Politique de confidentialité
+
+Version du 2026-12-01. Texte affiché dans la console parent, page Confidentialité.
+
+## 1. Qui est responsable de vos données
+
+Ce service de contrôle parental est installé et administré par votre famille, pour votre famille. Le responsable du traitement est le parent propriétaire de la famille dans la console. Pour toute question, adressez-vous à lui, puis à la personne qui administre l’hébergement du service.
+
+Les données sont hébergées chez Supabase (société américaine), dans son centre de données de Paris (Union européenne). La console parent est une page web publiée sur GitHub Pages. Les e-mails du compte (confirmation, mot de passe oublié) passent par le service d’envoi d’e-mails choisi par la personne qui administre l’hébergement.
+
+Il n’y a ni publicité, ni mesure d’audience, ni revente, ni partage des données de l’enfant à des fins commerciales.
+
+## 2. Ce que le service enregistre sur l’enfant
+
+Surtout des informations générales et des totaux. Seule exception : les messages écrits dans l’application entre les parents et l’enfant sont gardés en entier, pour que chacun puisse les relire.
+
+- Le profil : prénom, date de naissance, tranche d’âge.
+- Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.
+- La liste des applications installées, avec leur date d’installation.
+- L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives.
+- Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code, qui ne l’affiche pas (un numéro déjà connu peut toutefois être reconnu) ; ni nom de contact, ni contenu.
+- La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant cette version du service, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.
+- Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.
+- Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).
+- L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.
+- Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.
+- Les alertes envoyées aux parents à partir de ces informations (SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message de l’enfant, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré, alerte de bien-être) : type, heure et court détail (nom de la zone ou de l’application, niveau de batterie, catégorie et gravité) ; jamais le texte d’un message. Pour chaque alerte, l’état de la notification et, pour chaque parent, s’il l’a lue.
+- Les règles choisies par les parents, les accords enregistrés et le journal des actions.
+
+## 3. Ce que le service n’enregistre jamais
+
+- Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.
+- Les pages web consultées et leur contenu.
+- Le nom des contacts.
+- Les mots de passe et ce qui est tapé au clavier.
+- L’image de l’écran, de la caméra ou le son du micro.
+
+L’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.
+
+## 4. Ce que le service enregistre sur les parents
+
+- L’adresse e-mail et le mot de passe du compte (le mot de passe est conservé par Supabase sous une forme brouillée qui ne permet pas de le relire), et, si vous l’activez, la double authentification.
+- Le nom affiché que vous choisissez et votre rôle dans la famille.
+- Vos préférences d’affichage.
+- Le journal de vos actions : réglages modifiés, commandes envoyées à l’appareil, exports, et ouverture des pages sensibles depuis la console (carte, historique des sites, alertes de sécurité ado, journal des appels).
+- L’adresse e-mail d’une personne que vous invitez, jusqu’à 30 jours après la fin de l’invitation.
+- Si vous recevez les alertes sur un appareil : l’adresse d’abonnement fournie par son navigateur, les clés qui servent à chiffrer les notifications, un nom d’appareil (par exemple « iPhone · Safari ») et les dates d’abonnement, du dernier envoi réussi et du dernier échec. Vos choix de notification par type d’alerte, les alertes que vous avez lues et quand ; pour un SOS, le parent qui l’a vu en premier.
+
+## 5. Pourquoi, et sur quelle base
+
+Le service aide les parents à protéger et accompagner leur enfant mineur. Il repose sur l’autorité parentale et sur l’information de l’enfant : avant tout appairage, le parent atteste exercer l’autorité parentale et avoir expliqué à l’enfant ce que fait l’application, avec la notice adaptée à son âge. À partir de 15 ans, la réponse du jeune est enregistrée comme son consentement ; un refus est montré aux parents, qui doivent en tenir compte, mais n’arrête rien automatiquement.
+
+Le serveur sait déjà enregistrer la réponse de l’enfant depuis son appareil ; l’écran correspondant arrivera avec une prochaine mise à jour de l’application enfant. En attendant, c’est au parent de recueillir son avis.
+
+Les fonctions les plus sensibles (analyse de bien-être, journal complet des sites, suivi régulier de la position) sont éteintes par défaut. Les activer enregistre l’accord du parent qui le fait ; l’enfant en est informé dans « Mes données ».
+
+## 6. Qui peut voir ces données
+
+- Les adultes de la famille (propriétaire, parent, tuteur) invités par le propriétaire.
+- L’enfant, pour ses propres données, depuis son appareil.
+- La personne qui administre l’hébergement du service pour la famille a un accès technique à la base de données.
+- Supabase (hébergement) et GitHub (publication de la console) agissent comme prestataires techniques. Supabase garde des journaux techniques (dont l’adresse internet des appareils et des navigateurs), selon ses propres durées.
+- Quand le filtrage web est actif, le téléphone de l’enfant demande l’adresse des sites autorisés au service Quad9 (fondation suisse) : Quad9 voit le nom de ces sites et l’adresse internet du téléphone, jamais le nom de l’enfant.
+- Sur Android, la position est calculée par les services de localisation de Google présents sur le téléphone.
+- Le fond de carte vient d’OpenStreetMap : pour l’afficher, le navigateur du parent demande les images de la zone regardée aux serveurs d’OpenStreetMap, qui voient donc cette zone et l’adresse internet du parent, jamais l’identité de l’enfant.
+- Si un parent active les notifications sur un appareil, chaque notification passe par le service de notification de son navigateur (Google, Mozilla, Apple ou Microsoft, selon le navigateur). Le message est chiffré pour ce seul appareil : ce service ne peut pas le lire ; il voit l’adresse d’abonnement de l’appareil, l’heure de l’envoi, un identifiant technique de l’alerte et si l’envoi est urgent (c’est le cas d’un SOS). Sur l’appareil du parent, la notification affiche le prénom de l’enfant et le type d’alerte (par exemple « SOS de Léa »), sans position ni détail, y compris sur l’écran verrouillé selon les réglages du téléphone.
+
+Personne d’autre que ces prestataires. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe, ni abonner un appareil à ses alertes.
+
+## 7. Combien de temps
+
+Les données anciennes sont effacées automatiquement par une tâche quotidienne du serveur (la page Confidentialité de la console indique son dernier passage) :
+
+- État de l’appareil, commandes : 30 jours.
+- Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.
+- Appels, zones, alertes (dont celles de la page « Alertes » des parents, avec leur état lu ou non lu) : 90 jours.
+- Temps d’écran, bonus, demandes traitées : 180 jours.
+- Messages, SOS et leurs alertes, demandes sur les données une fois traitées : un an.
+- Notifications envoyées aux appareils des parents (file d’envoi) : 7 jours. Appareil abonné aux notifications : jusqu’à son retrait, ou 30 jours après l’expiration de son abonnement. Choix de notification : tant que le compte du parent existe.
+- Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).
+- Applications désinstallées : 90 jours après la désinstallation.
+- Pauses de l’analyse de bien-être : 90 jours après leur fin.
+- Notes sur l’âge : 90 jours après lecture, un an au plus.
+- Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.
+- Profil, liste des applications installées, règles, état du filtrage et de l’analyse, accords et demandes en attente : tant que le profil existe.
+
+Le détail figure dans la page Confidentialité de la console.
+
+## 8. La fin de la supervision à 18 ans
+
+La supervision s’arrête automatiquement le jour des 18 ans de l’enfant, d’après sa date de naissance (obligatoire dans la console) : ses appareils sont retirés, plus rien n’est recueilli, et un nouvel appairage est refusé. Les parents sont prévenus 90, 30 et 7 jours avant. Les données restantes suivent les durées ci-dessus, et le profil est effacé 90 jours après l’arrêt (le journal garde, sans le prénom, la trace des actions des adultes).
+
+## 9. Vos droits et ceux de l’enfant
+
+Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte. Par sécurité, ces trois suppressions demandent de confirmer son identité juste avant (mot de passe, ou code à 6 chiffres si la double authentification est active).
+
+L’enfant a les mêmes droits sur ses données : il peut demander à ses parents une copie ou un effacement. Le serveur est prêt pour qu’il le fasse aussi depuis son appareil ; cet écran arrivera avec une prochaine mise à jour de l’application enfant. Il faut lui répondre dans un délai d’un mois, et expliquer un refus.
+
+Vous pouvez aussi vous adresser à la CNIL (www.cnil.fr) si vous estimez que vos droits ne sont pas respectés.
+
+## 10. Évolution de ce texte
+
+Ce texte porte une date de version. S’il change sur le fond, la nouvelle version est datée et les accords déjà enregistrés gardent la trace de la version acceptée.

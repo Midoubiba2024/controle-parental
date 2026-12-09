@@ -1,0 +1,349 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { KeyRound, Mail, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
+import { Trans, useI18n } from "../../i18n";
+import { supabase } from "../../lib/supabase";
+import {
+  changePassword, deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, loadMfaState, recoveryStatus,
+  updateEmail, type MfaState, type RecoveryStatus,
+} from "../../lib/account";
+import {
+  buildDeletionDecisions, deletionOutcome, passwordIssue, PASSWORD_MIN,
+  type DeletionChoice, type DeletionFamily,
+} from "../../lib/accountLogic";
+import { roleLabel } from "../../lib/labels";
+import { ic } from "../icons";
+import { Feedback, PasswordField } from "../auth/AuthParts";
+import { ReauthFields, useReauth } from "../auth/Reauth";
+import { ConfirmBox } from "../ConfirmBox";
+import { useReturnFocus } from "../../lib/focus";
+import { MfaSetup, RecoveryCodes } from "../auth/MfaSetup";
+
+/* =============================================================================
+   LOT 15 — Réglages › Compte et sécurité : double authentification (activer,
+   désactiver, codes de secours), mot de passe, adresse e-mail, suppression du
+   compte avec ses conséquences famille par famille.
+   ============================================================================= */
+const B = { b: (c: ReactNode) => <b>{c}</b> };
+
+export function AccountSection() {
+  const { t } = useI18n();
+  const [email, setEmail] = useState<string | null>(null);
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? null));
+  }, []);
+
+  return (
+    <section className="card stack" style={{ gap: 22 }} aria-labelledby="settings-account">
+      <div>
+        <h2 id="settings-account">{t("views.settings.account.title")}</h2>
+        <p className="card-sub">{t("views.settings.account.sub")}</p>
+        {email && <p className="small muted" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>{t("views.settings.account.signedInAs", { email })}</p>}
+      </div>
+      <MfaBlock />
+      <hr className="divider" />
+      <PasswordBlock email={email} />
+      <hr className="divider" />
+      <EmailBlock />
+      <hr className="divider" />
+      <DeleteBlock email={email} />
+    </section>
+  );
+}
+
+function MfaBlock() {
+  const { t } = useI18n();
+  const [mfa, setMfa] = useState<MfaState | null>(null);
+  const [rec, setRec] = useState<RecoveryStatus | null>(null);
+  const [mode, setMode] = useState<"idle" | "setup" | "confirmOff" | "confirmRegen" | "codes">("idle");
+  // Focus : retour au bouton d'origine à l'annulation ; sur le titre du bloc quand
+  // l'écran d'inscription ou de codes se referme (le bouton n'existe plus).
+  const offBtn = useReturnFocus<HTMLButtonElement>(mode === "confirmOff");
+  const regenBtn = useReturnFocus<HTMLButtonElement>(mode === "confirmRegen");
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const backToTitle = () => window.requestAnimationFrame(() => titleRef.current?.focus());
+  const [codes, setCodes] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    const [m, r] = await Promise.all([loadMfaState(), recoveryStatus()]);
+    setMfa(m); setRec(r);
+  }, []);
+  useEffect(() => { void reload(); }, [reload]);
+
+  // La console demande un NOUVEAU code avant de désactiver (comme une suppression).
+  // Supabase Auth, lui, n'exige qu'une session aal2 : un retrait fait hors de la
+  // console est retracé au chargement suivant (App → recordMfaChange).
+  const offReauth = useReauth();
+  async function turnOff() {
+    if (!mfa?.factorId || !offReauth.ready) return;
+    setBusy(true); setErr(null);
+    const failed = await offReauth.confirm();
+    if (failed) { setBusy(false); setErr(failed); return; }
+    const error = await disableMfa(mfa.factorId);
+    setBusy(false);
+    if (error) { setErr(error); return; }
+    setMode("idle"); setInfo(t("views.settings.account.mfa.disabled")); backToTitle();
+    void reload();
+  }
+  async function regenerate() {
+    setBusy(true); setErr(null); setInfo(null);
+    const r = await generateRecoveryCodes();
+    setBusy(false);
+    if (r.error || !r.codes) { setErr(r.error ?? t("errors.generic")); return; }
+    setCodes(r.codes); setMode("codes");
+  }
+
+  const on = !!mfa?.enabled;
+  return (
+    <div className="stack" style={{ gap: 12 }} data-testid="mfa-block">
+      <div className="row between" style={{ gap: 12 }}>
+        <h3 style={{ margin: 0 }} tabIndex={-1} ref={titleRef}>{t("views.settings.account.mfa.title")}</h3>
+        {mfa && <span className={`badge ${on ? "sage" : "sand"}`}>{on ? t("views.settings.account.mfa.statusOn") : t("views.settings.account.mfa.statusOff")}</span>}
+      </div>
+      {mode === "setup" ? (
+        <MfaSetup onCancel={() => { setMode("idle"); backToTitle(); }}
+          onDone={() => { setMode("idle"); setInfo(t("views.settings.account.mfa.enabledDone")); backToTitle(); void reload(); }} />
+      ) : mode === "codes" ? (
+        <RecoveryCodes codes={codes} onDone={() => { setMode("idle"); setCodes([]); backToTitle(); void reload(); }} />
+      ) : (
+        <>
+          <p className="card-sub" style={{ margin: 0 }}>{on ? t("views.settings.account.mfa.descOn") : t("views.settings.account.mfa.descOff")}</p>
+          {on && rec && (
+            <p className={rec.codes_remaining === 0 ? "msg error" : "small muted"} style={{ margin: 0 }}>
+              {rec.codes_remaining === 0 ? t("views.settings.account.mfa.codesNone") : t("views.settings.account.mfa.codesLeft", { count: rec.codes_remaining })}
+            </p>
+          )}
+          {mfa && (
+            <div className="row" style={{ gap: 8 }}>
+              {!on && (
+                <button type="button" onClick={() => { setMode("setup"); setInfo(null); setErr(null); }}>
+                  <ShieldCheck {...ic} size={18} />{t("views.settings.account.mfa.enable")}
+                </button>
+              )}
+              {on && (
+                <>
+                  <button type="button" className="ghost" disabled={busy} ref={regenBtn} aria-expanded={mode === "confirmRegen"}
+                    onClick={() => { setMode(mode === "confirmRegen" ? "idle" : "confirmRegen"); setInfo(null); setErr(null); }}>
+                    <KeyRound {...ic} size={18} />{t("views.settings.account.mfa.regenerate")}
+                  </button>
+                  {!mfa.required && (
+                    <button type="button" className="ghost" ref={offBtn} aria-expanded={mode === "confirmOff"}
+                      onClick={() => {
+                        const opening = mode !== "confirmOff";
+                        setMode(opening ? "confirmOff" : "idle"); setInfo(null); setErr(null);
+                        if (opening) void offReauth.prepare();
+                      }}>
+                      <ShieldOff {...ic} size={18} />{t("views.settings.account.mfa.disable")}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {mode === "confirmRegen" && (
+            // Créer de nouveaux codes invalide les anciens : on le dit avant.
+            <ConfirmBox question={t("views.settings.account.mfa.regenerateConfirm")} actions={<>
+              <button type="button" disabled={busy} onClick={regenerate}>
+                {busy ? t("common.busy") : t("views.settings.account.mfa.regenerateButton")}
+              </button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => setMode("idle")}>{t("views.settings.account.mfa.cancel")}</button>
+            </>} />
+          )}
+          {mode === "confirmOff" && (
+            <ConfirmBox question={t("views.settings.account.mfa.disableConfirm")} actions={<>
+              <button type="button" className="btn-danger solid" disabled={busy || !offReauth.ready} onClick={turnOff}>
+                {busy ? t("common.busy") : t("views.settings.account.mfa.disableButton")}
+              </button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => { setMode("idle"); offReauth.reset(); }}>{t("views.settings.account.mfa.cancel")}</button>
+            </>}>
+              <ReauthFields r={offReauth} idPrefix="mfa-off-reauth" />
+            </ConfirmBox>
+          )}
+          {on && <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.mfa.regenerateHint")}</p>}
+          {on && mfa?.required && <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.mfa.requiredNote")}</p>}
+        </>
+      )}
+      <Feedback error={err} info={info} />
+    </div>
+  );
+}
+
+function PasswordBlock({ email }: { email: string | null }) {
+  const { t } = useI18n();
+  const [pw, setPw] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  // Code reçu par e-mail, demandé quand la connexion date de plus de 24 h.
+  const [codeSent, setCodeSent] = useState(false);
+  const [nonce, setNonce] = useState("");
+  const codeRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => { if (codeSent) codeRef.current?.focus(); }, [codeSent]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setInfo(null);
+    const issue = passwordIssue(pw, confirm, email);
+    if (issue) { setErr(t(`login.passwordIssue.${issue}`, { min: PASSWORD_MIN })); return; }
+    if (codeSent && !nonce.trim()) { setErr(t("views.settings.account.password.codeMissing")); return; }
+    setBusy(true); setErr(null);
+    const r = await changePassword(pw, codeSent ? nonce.trim() : undefined);
+    setBusy(false);
+    if (r.needsCode) { setCodeSent(true); setInfo(t("views.settings.account.password.codeSent", { email: email ?? "" })); return; }
+    if (r.codeInvalid) { setCodeSent(false); setNonce(""); }
+    if (r.error) { setErr(r.error); return; }
+    setPw(""); setConfirm(""); setNonce(""); setCodeSent(false); setInfo(t("views.settings.account.password.done"));
+  }
+  return (
+    <form onSubmit={submit} className="stack" style={{ gap: 12 }} aria-labelledby="acc-pw-title">
+      <h3 id="acc-pw-title" style={{ margin: 0 }}>{t("views.settings.account.password.title")}</h3>
+      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "14px 16px", alignItems: "start" }}>
+        <PasswordField id="acc-pw" label={t("auth.reset.newLabel")} value={pw} onChange={setPw} hint />
+        <PasswordField id="acc-pw2" label={t("login.confirmPassword")} value={confirm} onChange={setConfirm} />
+      </div>
+      {codeSent && (
+        <label htmlFor="acc-pw-code" style={{ maxWidth: 260 }}>{t("views.settings.account.password.codeLabel")}
+          <input id="acc-pw-code" ref={codeRef} value={nonce} inputMode="numeric" autoComplete="one-time-code" translate="no"
+            onChange={(e) => setNonce(e.target.value.replace(/\s+/g, ""))} />
+        </label>
+      )}
+      <div><button type="submit" className="ghost" disabled={busy || !pw}>{busy ? t("common.busy") : t("views.settings.account.password.submit")}</button></div>
+      <Feedback error={err} info={info} />
+    </form>
+  );
+}
+
+function EmailBlock() {
+  const { t } = useI18n();
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setErr(null); setInfo(null);
+    const target = value.trim();
+    const error = await updateEmail(target);
+    setBusy(false);
+    if (error) { setErr(error); return; }
+    setValue(""); setInfo(t("views.settings.account.email.sent", { email: target }));
+  }
+  return (
+    <form onSubmit={submit} className="stack" style={{ gap: 12 }} aria-labelledby="acc-email-title">
+      <h3 id="acc-email-title" style={{ margin: 0 }}>{t("views.settings.account.email.title")}</h3>
+      <label htmlFor="acc-email" style={{ maxWidth: 420 }}>{t("views.settings.account.email.newLabel")}
+        <input id="acc-email" type="email" value={value} required inputMode="email" autoCapitalize="none"
+          autoCorrect="off" spellCheck={false} autoComplete="email" onChange={(e) => setValue(e.target.value)} />
+      </label>
+      <div><button type="submit" className="ghost" disabled={busy || !value.trim()}><Mail {...ic} size={18} />{busy ? t("common.busy") : t("views.settings.account.email.submit")}</button></div>
+      <Feedback error={err} info={info} />
+    </form>
+  );
+}
+
+function DeleteBlock({ email }: { email: string | null }) {
+  const { t } = useI18n();
+  const [families, setFamilies] = useState<DeletionFamily[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [choices, setChoices] = useState<Record<string, DeletionChoice | undefined>>({});
+  const [confirm, setConfirm] = useState("");
+  // Nouvelle authentification juste avant la suppression (exigée par le serveur).
+  const reauth = useReauth();
+  const [busy, setBusy] = useState(false);
+  // Focus : sur la boîte de confirmation quand elle s'affiche, retour au bouton
+  // « Supprimer mon compte… » à l'annulation.
+  const opener = useReturnFocus<HTMLButtonElement>(open);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function start() {
+    setOpen(true); setErr(null); setFamilies(null); setChoices({}); setConfirm("");
+    const [r] = await Promise.all([deletionPreview(), reauth.prepare()]);
+    if (r.error || !r.families) { setErr(r.error ?? t("errors.generic")); setOpen(false); return; }
+    setFamilies(r.families);
+  }
+  useEffect(() => { if (open && families) boxRef.current?.focus(); }, [open, families]);
+  const decisions = families ? buildDeletionDecisions(families, choices) : null;
+  const typed = !!email && confirm.trim().toLowerCase() === email.toLowerCase();
+
+  async function doDelete() {
+    if (!decisions || !typed || !email || !reauth.ready) return;
+    setBusy(true); setErr(null);
+    const failed = await reauth.confirm();
+    if (failed) { setBusy(false); setErr(failed); return; }
+    const error = await deleteAccount(decisions);
+    setBusy(false);
+    if (error) setErr(error);
+    // Succès : la session locale est effacée, l'écran de connexion s'affiche.
+  }
+  const kids = (n: number) => t("views.settings.account.childrenCount", { count: n });
+  const who = (a: DeletionFamily["other_adults"][number]) => a.display_name || a.email || roleLabel(a.role);
+
+  return (
+    <div className="stack danger-zone" style={{ gap: 12 }} data-testid="delete-account">
+      <h3 style={{ margin: 0 }}>{t("views.settings.account.delete.title")}</h3>
+      <p className="muted small" style={{ margin: 0 }}><Trans k="views.settings.account.delete.intro" tags={B} /></p>
+      <div>
+        <button type="button" className="btn-danger" ref={opener} aria-expanded={open}
+          onClick={() => (open ? setOpen(false) : void start())}>
+          <Trash2 {...ic} size={18} />{t("views.settings.account.delete.button")}
+        </button>
+      </div>
+      {!open ? null : !families ? (
+        <p className="muted" role="status">{t("views.settings.account.delete.loading")}</p>
+      ) : (
+        <div className="confirm-box stack" style={{ gap: 12 }} tabIndex={-1} ref={boxRef}
+          role="group" aria-label={t("views.settings.account.delete.title")}>
+          {families.length === 0 && <p style={{ margin: 0 }}>{t("views.settings.account.delete.none")}</p>}
+          {families.map((f) => {
+            const outcome = deletionOutcome(f);
+            if (outcome === "leave") return <p key={f.family_id} style={{ margin: 0 }}><Trans k="views.settings.account.delete.leave" params={{ name: f.name }} tags={B} /></p>;
+            if (outcome === "family_deleted") {
+              return <p key={f.family_id} style={{ margin: 0 }}><Trans k="views.settings.account.delete.familyDeleted" params={{ name: f.name, children: kids(f.children) }} tags={B} /></p>;
+            }
+            const c = choices[f.family_id];
+            return (
+              <fieldset key={f.family_id} style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend style={{ padding: 0, marginBottom: 6 }}><Trans k="views.settings.account.delete.decision" params={{ name: f.name, children: kids(f.children) }} tags={B} /></legend>
+                {f.other_adults.map((a) => (
+                  <label key={a.user_id} className="row" style={{ gap: 10, fontWeight: 500, alignItems: "flex-start" }}>
+                    <input type="radio" name={`del-${f.family_id}`} style={{ width: "auto", marginTop: 4 }}
+                      checked={c?.action === "transfer" && c.new_owner === a.user_id}
+                      onChange={() => setChoices((p) => ({ ...p, [f.family_id]: { action: "transfer", new_owner: a.user_id } }))} />
+                    <span style={{ overflowWrap: "anywhere" }}>{t("views.settings.account.delete.transferTo", { who: who(a) })}</span>
+                  </label>
+                ))}
+                <label className="row" style={{ gap: 10, fontWeight: 500, alignItems: "flex-start" }}>
+                  <input type="radio" name={`del-${f.family_id}`} style={{ width: "auto", marginTop: 4 }}
+                    checked={c?.action === "delete"}
+                    onChange={() => setChoices((p) => ({ ...p, [f.family_id]: { action: "delete" } }))} />
+                  <span>{t("views.settings.account.delete.deleteFamily")}</span>
+                </label>
+              </fieldset>
+            );
+          })}
+          {email && (
+            <>
+              <p className="small" id="del-account-prompt" style={{ margin: 0 }}><Trans k="views.settings.account.delete.confirmPrompt" params={{ email }} tags={B} /></p>
+              <input aria-label={t("views.settings.account.delete.confirmLabel")} aria-describedby="del-account-prompt"
+                value={confirm} placeholder={email} autoComplete="off" autoCapitalize="none" spellCheck={false}
+                onChange={(e) => setConfirm(e.target.value)} />
+            </>
+          )}
+          <ReauthFields r={reauth} idPrefix="del-reauth" />
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn-danger solid" disabled={busy || !decisions || !typed || !reauth.ready} onClick={doDelete}>
+              {busy ? t("views.privacy.deleting") : t("views.settings.account.delete.confirmButton")}
+            </button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => setOpen(false)}>{t("views.settings.account.delete.cancel")}</button>
+          </div>
+        </div>
+      )}
+      {err && <p className="msg error" role="alert">{err}</p>}
+    </div>
+  );
+}

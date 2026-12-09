@@ -274,6 +274,11 @@ select t.errstate(format($q$delete from public.device_report_state where device_
 select t.ok((select count(*) >= 4 from public.audit_log where family_id = :'fd' and action in ('report_settings.insert', 'report_settings.update')
                and target_table = 'report_settings' and detail -> 'values' ? 'interval_min'),
             'L17 R6 chaque changement de fréquence est journalisé, avec sa valeur');
+select public.export_child_data(:'lea') as export \gset
+select t.ok(jsonb_array_length(:'export'::jsonb -> 'report_settings') = 1
+            and jsonb_array_length(:'export'::jsonb -> 'device_report_state') = 1
+            and (:'export'::jsonb -> 'report_settings' -> 0 ->> 'interval_min')::int = 30,
+            'L17 R6 export RGPD : fréquence des relevés et état de l''appareil inclus');
 reset role;
 select t.act(:'PX', false); set role authenticated;
 select t.ok((select count(*) = 0 from public.device_report_state where device_id = :'dev_l'), 'L17 R6 un autre parent ne lit pas l''état');
@@ -314,7 +319,7 @@ begin
   end loop;
 end $$;
 
-\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.commands,public.report_settings,public.location_settings,public.app_rules,public.screen_time_limits,public.schedules,public.schedule_windows,app.child_sync_state,public.device_status,public.device_report_state}'
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.commands,public.report_settings,public.location_settings,public.app_rules,public.screen_time_limits,public.schedules,public.schedule_windows,app.child_sync_state,public.device_status,public.device_report_state,public.report_settings}'
 select t.noact();
 delete from public.families where id in (:'fd', :'fx');
 delete from auth.users where id in (:'PD', :'PX', :'DL', :'DH', :'DX');
