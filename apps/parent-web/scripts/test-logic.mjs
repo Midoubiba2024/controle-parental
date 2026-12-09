@@ -240,6 +240,22 @@ test("version des textes : console = serveur", () => {
   assert.equal(client, server);
 });
 
+test("attestation : seule la version EN VIGUEUR compte (console = serveur)", () => {
+  // Une montée de version des textes doit réafficher l'encadré d'attestation : la console
+  // filtre sur LEGAL_VERSION, et la DERNIÈRE définition serveur exige app.legal_version().
+  const family = readFileSync(join(root, "src/lib/family.ts"), "utf8");
+  const fn = family.slice(family.indexOf("export async function attestedChildIds"));
+  assert.match(fn.slice(0, fn.indexOf("\n}\n")), /\.eq\("version", LEGAL_VERSION\)/);
+  const defs = migrations.filter((m) => /function app\.has_parental_attestation\(/.test(m.sql));
+  const last = defs.at(-1)?.sql ?? "";
+  const body = last.slice(last.lastIndexOf("create or replace function app.has_parental_attestation("));
+  assert.equal((body.slice(0, body.indexOf("$$;")).match(/c\.version = app\.legal_version\(\)/g) ?? []).length, 2,
+    "app.has_parental_attestation doit exiger la version en vigueur pour les deux accords");
+  // L'attestation envoyée porte bien la version en vigueur.
+  const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
+  assert.match(legal, /version: LEGAL_VERSION/);
+});
+
 test("journal : chaque action écrite par le serveur a un libellé français", () => {
   const all = migrations.map((m) => m.sql).join("\n");
   const actions = new Set();

@@ -40,6 +40,8 @@ import { TABLES, RPC, USER } from "./fixtures.mjs";
 // (src/lib/legal.ts) pour ne pas la recopier ici à chaque mise à jour.
 const LEGAL_VERSION = readFileSync(new URL("../src/lib/legal.ts", import.meta.url), "utf8")
   .match(/LEGAL_VERSION = "(\d{4}-\d{2}-\d{2})"/)?.[1];
+// … et telle que la console l'affiche (« 9 décembre 2026 »).
+const LEGAL_DATE = new Date(`${LEGAL_VERSION}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-lot15.supabase.co";
@@ -261,7 +263,7 @@ const DEFAULT_RPC = {
     s.tables.consents = [...(s.tables.consents ?? []),
       ...["parental_authority", "child_informed"].map((purpose, i) => ({
         id: `att-${b.p_child_id}-${i}`, family_id: FAM, child_id: b.p_child_id, purpose, basis: "parental_authority",
-        granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: now }))];
+        granted: true, granted_by: USER.id, version: LEGAL_VERSION, source: "rpc", created_at: now }))];
     return { attested: true };
   },
   child_notice_dismiss: () => ({ dismissed: true }),
@@ -277,7 +279,7 @@ const DEFAULT_RPC = {
   export_child_data: () => ({
     export_metadata: { exported_at: new Date().toISOString() },
     child: { id: CHILD, display_name: "Léa <script>alert(1)</script>", birth_date: "2016-03-14", age_profile: "young_child" },
-    consents: [{ id: "c1", purpose: "parental_authority", basis: "parental_authority", granted: true, version: "2026-12-01", created_at: new Date().toISOString() }],
+    consents: [{ id: "c1", purpose: "parental_authority", basis: "parental_authority", granted: true, version: LEGAL_VERSION, created_at: new Date().toISOString() }],
     messages: [],
   }),
 };
@@ -285,9 +287,9 @@ const DEFAULT_RPC = {
 /** Tables du LOT 15 ajoutées aux fixtures. */
 const LOT15_TABLES = {
   consents: [
-    { id: "cs1", family_id: FAM, child_id: CHILD, purpose: "parental_authority", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
-    { id: "cs2", family_id: FAM, child_id: CHILD, purpose: "child_informed", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
-    { id: "cs3", family_id: FAM, child_id: CHILD, purpose: "supervision", basis: "child_assent", granted: true, granted_by: "x", version: "2026-12-01", source: "rpc", created_at: new Date(Date.now() - 8e7).toISOString() },
+    { id: "cs1", family_id: FAM, child_id: CHILD, purpose: "parental_authority", basis: "parental_authority", granted: true, granted_by: USER.id, version: LEGAL_VERSION, source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
+    { id: "cs2", family_id: FAM, child_id: CHILD, purpose: "child_informed", basis: "parental_authority", granted: true, granted_by: USER.id, version: LEGAL_VERSION, source: "rpc", created_at: new Date(Date.now() - 864e5).toISOString() },
+    { id: "cs3", family_id: FAM, child_id: CHILD, purpose: "supervision", basis: "child_assent", granted: true, granted_by: "x", version: LEGAL_VERSION, source: "rpc", created_at: new Date(Date.now() - 8e7).toISOString() },
     { id: "cs4", family_id: FAM, child_id: CHILD, purpose: "location_tracking", basis: "parental_authority", granted: true, granted_by: null, version: "legacy", source: "legacy", created_at: new Date(Date.now() - 9e7).toISOString() },
   ],
   child_notices: [
@@ -885,8 +887,8 @@ try {
     expect(await legal.getByText("L’analyse de bien-être", { exact: true }).isVisible(), "notice 11 ans et plus affichée");
     const consents = page.getByTestId("consents-card");
     expect(await consents.getByText("Supervision (réponse de l’enfant)").isVisible(), "accord de l'enfant affiché");
-    expect(await consents.getByText("Enfant (assentiment) · réponse depuis son appareil · texte du 1 décembre 2026").isVisible(), "auteur, origine et version affichés");
-    expect(await consents.getByText("Parent · attestation · texte du 1 décembre 2026").first().isVisible(), "attestation du parent : origine affichée");
+    expect(await consents.getByText(`Enfant (assentiment) · réponse depuis son appareil · texte du ${LEGAL_DATE}`).isVisible(), "auteur, origine et version affichés");
+    expect(await consents.getByText(`Parent · attestation · texte du ${LEGAL_DATE}`).first().isVisible(), "attestation du parent : origine affichée");
     expect(await consents.getByText("Automatique · réglage antérieur aux accords datés · aucun texte daté").isVisible(),
       "accord repris d'un réglage antérieur : jamais présenté comme un accord sur un texte daté");
     const dr = page.getByTestId("data-requests");

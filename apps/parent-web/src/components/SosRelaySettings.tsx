@@ -25,6 +25,7 @@ type Notice = { tone: "ok" | "error"; text: string } | null;
 const ERRORS = [
   "failed", "invalid_phone", "invalid_label", "too_many", "duplicate", "not_configured", "rate_limited",
   "already_verified", "not_found", "expired", "too_many_attempts", "wrong_code", "not_verified", "forbidden",
+  "country_not_allowed", "terms_required",
 ] as const;
 type ErrorCode = (typeof ERRORS)[number];
 const errorCode = (code: string | undefined): ErrorCode =>
@@ -86,6 +87,9 @@ export function SosRelaySettings() {
       {/* --- État des canaux ------------------------------------------------------ */}
       <div className="settings-group">
         <h3 className="settings-h3">{t("views.settings.sosRelay.channelsTitle")}</h3>
+        {o?.terms_ok === false && (
+          <p className="pref-hint" role="status" data-testid="relay-terms-required">{t("views.settings.sosRelay.termsRequired")}</p>
+        )}
         <ul className="pref-list">
           <li><span className="pref-name">{t("views.settings.sosRelay.channel.push")}</span>{" "}
             <span className="pref-hint">{t("views.settings.sosRelay.pushHint")}</span></li>
@@ -185,7 +189,11 @@ function PhoneRow({ p, o, busy, setBusy, setNotice, refresh, codeNotice }: {
   }
   async function toggle(patch: { sms?: boolean; whatsapp?: boolean; show_to_child?: boolean }) {
     const r = await updatePhone(p.id, patch);
-    if (r.error !== null || r.data.error) setNotice({ tone: "error", text: t("views.settings.sosRelay.saveFailed") });
+    if (r.error !== null || r.data.error) {
+      // Textes en vigueur non acceptés : le dire précisément (sinon « échec »).
+      const code = r.error === null && r.data.error === "terms_required" ? "terms_required" : null;
+      setNotice({ tone: "error", text: code ? t(`views.settings.sosRelay.errors.${code}`) : t("views.settings.sosRelay.saveFailed") });
+    }
     await refresh();
   }
   const enabled = (ch: RelayChannel) => (ch === "sms" ? p.sms_enabled : p.whatsapp_enabled);

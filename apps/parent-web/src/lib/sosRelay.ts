@@ -5,7 +5,7 @@
    que le serveur sait faire (canal « pas encore configuré » sans secrets).
    ============================================================================= */
 import { supabase } from "./supabase";
-import { errorMessage } from "../i18n";
+import { errorMessage, t } from "../i18n";
 
 export type RelayChannel = "sms" | "whatsapp";
 export const RELAY_CHANNELS: readonly RelayChannel[] = ["sms", "whatsapp"];
@@ -18,6 +18,8 @@ export interface ParentPhone {
 }
 export interface RelayOverview {
   sms_ready: boolean; whatsapp_ready: boolean; function_configured: boolean; probed_at: string | null;
+  /** Textes en vigueur acceptés pour tous ses enfants (sinon aucun SMS / WhatsApp). */
+  terms_ok?: boolean;
   episode_cap: number; daily_cap: number; sms_cost_cents: number; whatsapp_cost_cents: number;
   month_sms: number; month_whatsapp: number; phones: ParentPhone[];
 }
@@ -26,6 +28,8 @@ export type RpcResult<T> = { data: T; error: null } | { data: null; error: strin
 async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<RpcResult<T>> {
   const { data, error } = await supabase.rpc(name, args ?? {});
   if (error) return { data: null, error: errorMessage(error) };
+  // Réponse vide (serveur plus ancien, réseau coupé en route) : une erreur, jamais un plantage.
+  if (data === null || data === undefined) return { data: null, error: t("errors.generic") };
   return { data: data as T, error: null };
 }
 
