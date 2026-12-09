@@ -310,8 +310,9 @@ Appliquer, dans l'ordre : `0070_l20_sos_notes.sql`, `0071_l20_sos_relay.sql`,
 (APRÈS celles du LOT 15 : elles appellent d'elles-mêmes `app.apply_mfa_policies()` et
 `app.apply_family_guards()` si elles existent, inscrivent leurs durées dans
 `app.retention_rules` — aucune tâche planifiée propre quand ce registre existe — et
-`0074` redéfinit `public.export_child_data` en entier : corps du LOT 15 + sections du
-LOT 20). Vérifier :
+`0074` inscrit ses parties d'export (`sos_notes`, `sos_photos`, `child_phones`,
+`sos_relay`) au registre `app.rgpd_export_parts` du LOT 17, sans redéfinir
+`public.export_child_data` ; à appliquer APRÈS `0061`). Vérifier :
 - tâches planifiées : `select jobname, schedule from cron.job where jobname like 'sos-%';`
   (`sos-relay-tick`, `sos-relay-retention`, `sos-photos-retention`) ; sans `pg_cron` :
   planifier `select app.relay_tick();` (15 s ou 1 min), `select app.run_relay_retention();`

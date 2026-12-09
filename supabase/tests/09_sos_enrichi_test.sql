@@ -445,15 +445,30 @@ select t.ok(jsonb_array_length(public.sos_photos_purge_due() -> 'paths') = 0, 'G
 reset role;
 select t.ok(jsonb_array_length(app.sos_photos_export_child(:'lea')) >= 1, 'G13 export RGPD : métadonnées des photos de l''enfant');
 select t.act(:'PA', false); set role authenticated;
-select public.export_child_data(:'lea') as exp \gset
+select jsonb_build_object('sos_notes', app.export_sos_notes(:'lea'), 'sos_photos', app.export_sos_photos(:'lea'),
+                          'child_phones', app.export_child_phones(:'lea'), 'sos_relay', app.export_sos_relay(:'lea')) as exp \gset
 reset role;
 select t.ok(jsonb_array_length(:'exp'::jsonb -> 'sos_notes') >= 3 and jsonb_array_length(:'exp'::jsonb -> 'sos_photos') >= 1
             and jsonb_array_length(:'exp'::jsonb -> 'child_phones') = 1 and jsonb_array_length(:'exp'::jsonb -> 'sos_relay') >= 1
-            and :'exp' !~ '\+33639980001',
-            'G14 export RGPD de l''enfant (export_child_data) : messages, photos, son numéro, envois de ses SOS — jamais le numéro d''un parent');
+            and :'exp' !~ '\+33639980001' and :'exp' !~* 'https?://',
+            'G14 parties d''export du LOT 20 (messages, photos, numéro de l''enfant, envois de ses SOS) — jamais le numéro d''un parent ni d''URL');
 select t.act(:'PB', false); set role authenticated;
-select t.err($$select public.export_child_data('$$ || :'lea' || $$')$$, 'refus|autorit|introuvable', 'G14 un parent d''une autre famille n''exporte rien');
+select t.ok(app.export_sos_notes(:'lea') = '[]'::jsonb and app.export_sos_photos(:'lea') = '[]'::jsonb
+            and app.export_child_phones(:'lea') = '[]'::jsonb and app.export_sos_relay(:'lea') = '[]'::jsonb,
+            'G14 un parent d''une autre famille n''exporte rien');
 reset role;
+-- Registre du LOT 17 (app.rgpd_export_parts) : les quatre clés y sont, et l'export complet les porte.
+select (to_regclass('app.rgpd_export_parts') is not null) as registre \gset
+\if :registre
+select t.ok((select count(*) from app.rgpd_export_parts where key in ('sos_notes', 'sos_photos', 'child_phones', 'sos_relay')) = 4,
+            'G15 clés du LOT 20 inscrites au registre des parties d''export');
+select t.act(:'PA', false); set role authenticated;
+select public.export_child_data(:'lea') as full_exp \gset
+reset role;
+select t.ok(:'full_exp'::jsonb ?& array['sos_notes', 'sos_photos', 'child_phones', 'sos_relay'], 'G15 export_child_data porte les clés du LOT 20');
+\else
+\echo '   (registre app.rgpd_export_parts absent — LOT 17 pas encore fusionné : G15 non joué)'
+\endif
 
 -- =============================================================================
 -- F — Essai, configuration retirée, retrait du parent, rétention, RGPD

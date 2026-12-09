@@ -74,8 +74,9 @@ base ──(pg_net, requête signée HMAC-SHA256)──▶ Edge Function sos-rel
 | `app.relay_config` | secret HMAC, adresse, plafonds | aucun client | propriétaire | — |
 
 Effacement RGPD : cascades (enfant → SOS → messages et envois ; compte parent → numéros).
-Export : `public.export_child_data` (0074, redéfinie en entier à partir du LOT 15)
-porte les sections `sos_notes`, `sos_photos` (métadonnées), `child_phones` et `sos_relay`,
+Export : 0074 crée une fonction par clé (`app.export_sos_notes`, `app.export_sos_photos`,
+`app.export_child_phones`, `app.export_sos_relay`, SECURITY INVOKER) et les inscrit au
+registre `app.rgpd_export_parts` du LOT 17, que parcourt `public.export_child_data` ; sections
 libellées en français dans l'export lisible de la console. Journal : `child_phone_set` /
 `child_phone_removed` (jamais le numéro). RPC adultes : `app.assert_adult()` en tête.
 
