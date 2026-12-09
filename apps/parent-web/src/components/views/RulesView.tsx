@@ -6,10 +6,12 @@ import { useRules, AGE_PRESETS, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
 import { inventoryBaselines, installedAfterBaseline } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtAgo, fmtDateTime, fmtDuration, shiftDay } from "../../lib/format";
-import { COMMAND_RESULT_CODES, DEVICES_REFRESH_MS, MESSAGE_MAX, PAUSE_DURATIONS, commandPollDelay, commandView, deviceSignal,
-  messagePayload, pausePayload, signalAgeMs, type CommandDisplayStatus } from "../../lib/commands";
+import { fmt } from "../../i18n/format";
+import { COMMAND_RESULT_CODES, DEFAULT_MESSAGE_LEVEL, DEVICES_REFRESH_MS, MESSAGE_LEVELS, MESSAGE_MAX, PAUSE_DURATIONS,
+  canStopRing, commandPollDelay, commandView, deviceSignal, messageLevelOf, messagePayload, messageReadView, pausePayload,
+  receiptPollDelay, ringView, signalAgeMs, type CommandDisplayStatus, type MessageLevel } from "../../lib/commands";
 import type { CSSProperties } from "react";
-import { BellRing, CalendarDays, Check, Lock, Pause, Play, Plus, Send, Smartphone, X } from "lucide-react";
+import { BellOff, BellRing, CalendarDays, Check, Lock, Pause, Play, Plus, Send, Smartphone, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { ic } from "../icons";
 import { errorMessage, Trans, useI18n } from "../../i18n";
@@ -22,7 +24,7 @@ const CATEGORIES = ["social", "game", "video", "audio", "productivity", "maps", 
 
 const COMMAND_STATUSES: readonly CommandDisplayStatus[] = [
   "pending", "delivered", "acked", "failed", "expired", "cancelled", "awaiting_report"];
-const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate"];
+const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate", "ring_stop"];
 
 /** Erreur Supabase → message traduit (jamais le message brut). */
 function toResult(error: unknown): { error: string | null } {
@@ -273,6 +275,8 @@ function InstantControlCard({
   const active = activeDevicesNewestFirst(devices);
   const [deviceId, setDeviceId] = useState<string>(active[0]?.id ?? "");
   const [lockMsg, setLockMsg] = useState("");
+  // LOT 19 : niveau du message (Important = en grand sur l'écran du téléphone, avec un son).
+  const [msgLevel, setMsgLevel] = useState<MessageLevel>(DEFAULT_MESSAGE_LEVEL);
   // Durée de la pause en minutes ("" = jusqu'à « Reprendre »).
   const [pauseMinutes, setPauseMinutes] = useState<string>("");
   const now = Date.now();
@@ -286,8 +290,12 @@ function InstantControlCard({
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
-    const delay = commandPollDelay(commands, Date.now(), commandsFetchedAt);
-    if (delay == null) return;
+    // LOT 19 : relecture aussi pendant une sonnerie (fin attendue) et tant qu'un
+    // message Important récent n'est pas lu (« Lu à … »).
+    const delays = [commandPollDelay(commands, Date.now(), commandsFetchedAt), receiptPollDelay(commands, Date.now())]
+      .filter((d): d is number => d != null);
+    if (delays.length === 0) return;
+    const delay = Math.min(...delays);
     const id = window.setTimeout(() => {
       // Page cachée : rien ; la relecture reprend au retour (visibilitychange).
       if (document.visibilityState !== "visible") return;
@@ -337,13 +345,13 @@ function InstantControlCard({
   // pause — et rien du tout si la supervision est arrêtée (lock_supervision_stopped).
   const lockIsPauseOnly = targetStatus?.perm_device_admin === false;
 
-  function send(type: "resume" | "ring", payload?: Record<string, unknown>) {
+  function send(type: "resume" | "ring" | "ring_stop", payload?: Record<string, unknown>) {
     if (!deviceId) return;
     run(() => sendCommand({ familyId, childId, deviceId, type, payload }), "commands");
   }
   /** Message seul (bouton « Envoyer ») : champ vidé une fois la commande partie. */
   function sendMessage() {
-    const msg = messagePayload(lockMsg);
+    const msg = messagePayload(lockMsg, msgLevel);
     if (!deviceId || !msg) return;
     run(async () => {
       const res = await sendCommand({ familyId, childId, deviceId, type: "message", payload: msg });
@@ -359,7 +367,7 @@ function InstantControlCard({
    */
   function sendWithMessage(type: "lock_now" | "pause", payload: Record<string, unknown>) {
     if (!deviceId) return;
-    const msg = messagePayload(lockMsg);
+    const msg = messagePayload(lockMsg, msgLevel);
     run(async () => {
       const first = await sendCommand({ familyId, childId, deviceId, type, payload });
       if (first.error || !msg) return first;
@@ -405,6 +413,12 @@ function InstantControlCard({
             <button className="ghost" disabled={busy} onClick={() => send("resume")}><Play {...ic} size={18} />{t("views.rules.instantControl.resume")}</button>
             <button className="ghost" disabled={busy} onClick={() => send("ring")}><BellRing {...ic} size={18} />{t("views.rules.instantControl.ring")}</button>
           </div>
+          {/* LOT 19 : arrêter depuis la console la sonnerie en cours (ou tout juste demandée). */}
+          {canStopRing(commands, now, commandsFetchedAt ?? now) && (
+            <button style={{ marginTop: 10, width: "100%" }} disabled={busy} onClick={() => send("ring_stop")}>
+              <BellOff {...ic} size={18} />{t("views.rules.instantControl.ringStop")}
+            </button>
+          )}
           <label className="inline" style={{ marginTop: 12, gap: 8 }}>
             <span className="small">{t("views.rules.instantControl.pauseDuration")}</span>
             <select value={pauseMinutes} onChange={(e) => setPauseMinutes(e.target.value)}>
@@ -423,7 +437,20 @@ function InstantControlCard({
               : "views.rules.instantControl.lockHint")}
           </p>
           <p className="card-sub" style={{ marginTop: 6 }}>{t("views.rules.instantControl.ringHint")}</p>
-          <div className="inline" style={{ marginTop: 12 }}>
+          <fieldset className="inline" style={{ marginTop: 12, border: 0, padding: 0, gap: 12 }} aria-describedby="msg-level-hint">
+            <legend className="small" style={{ padding: 0, marginBottom: 4 }}>{t("views.rules.instantControl.messageLevel")}</legend>
+            {MESSAGE_LEVELS.map((level) => (
+              <label key={level} className="check">
+                <input type="radio" name={`msg-level-${childId}`} value={level} checked={msgLevel === level}
+                  onChange={() => setMsgLevel(level)} />
+                <span>{t(`views.rules.instantControl.messageLevels.${level}`)}</span>
+              </label>
+            ))}
+          </fieldset>
+          <p id="msg-level-hint" className="card-sub" style={{ marginTop: 2 }}>
+            {t(`views.rules.instantControl.messageLevelHints.${msgLevel}`)}
+          </p>
+          <div className="inline" style={{ marginTop: 8 }}>
             <input aria-label={t("views.rules.instantControl.messagePlaceholder")} aria-describedby="lock-msg-hint"
               placeholder={t("views.rules.instantControl.messagePlaceholder")} value={lockMsg} maxLength={MESSAGE_MAX}
               onChange={(e) => setLockMsg(e.target.value)} style={{ flex: 1, minWidth: 180 }} />
@@ -442,11 +469,15 @@ function InstantControlCard({
               // seulement si la date limite était déjà passée à cette lecture ; passée
               // depuis → « en attente de confirmation du téléphone » (relecture en cours).
               const v = commandView(c, now, commandsFetchedAt ?? now);
+              const ring = ringView(c, now);
+              const read = messageReadView(c);
+              const level = messageLevelOf(c);
               return (
                 <li key={c.id} style={{ fontSize: 14, paddingBlock: 4 }}>
                   <div className="row" style={{ gap: 8 }}>
                     <span style={{ fontWeight: 600 }}>
                       {COMMAND_TYPES.includes(c.type) ? t(`views.rules.commandType.${c.type}`) : c.type}
+                      {level === "important" && <> · {t("views.rules.instantControl.messageLevels.important")}</>}
                     </span>
                     <span className="badge">
                       {COMMAND_STATUSES.includes(v.status) ? t(`views.rules.instantControl.commandStatus.${v.status}`) : v.status}
@@ -456,6 +487,20 @@ function InstantControlCard({
                   {v.reason && COMMAND_RESULT_CODES.includes(v.reason) && (
                     <div className={v.tone === "warn" ? "small" : "muted small"} role={v.tone === "warn" ? "status" : undefined}>
                       {t(`views.rules.instantControl.result.${v.reason}`)}
+                    </div>
+                  )}
+                  {ring && (
+                    <div className={ring.state === "ringing" ? "small" : "muted small"} role="status">
+                      {ring.state === "stopped"
+                        ? t(`views.rules.instantControl.ringState.${ring.reason}`)
+                        : t(`views.rules.instantControl.ringState.${ring.state}`)}
+                    </div>
+                  )}
+                  {read && (
+                    <div className={read.read ? "small" : "muted small"} role="status">
+                      {read.read
+                        ? t("views.rules.instantControl.readAt", { time: fmt.time(read.at) })
+                        : t("views.rules.instantControl.notReadYet")}
                     </div>
                   )}
                   {v.status === "awaiting_report" && (
