@@ -43,8 +43,17 @@ manifeste() { # $1 = apk, $2 = adresse de base, $3 = commit (facultatif)
   [ -n "$code" ] || { echo "versionCode illisible dans $apk" >&2; exit 2; }
   # Un APK non signé (secrets de signature absents) n'est jamais publié.
   "$apksigner" verify "$apk" >/dev/null || { echo "APK non signé ou signature invalide : $apk" >&2; exit 3; }
-  cert="$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -1 | tr -d ': ' | tr 'A-F' 'a-f')"
-  [[ "$cert" =~ ^[0-9a-f]{64}$ ]] || { echo "empreinte du certificat illisible" >&2; exit 2; }
+  # Empreinte SHA-256 du certificat de signature (= celle que calcule l'app sur
+  # Signature.toByteArray()). apksigner d'abord, keytool (JDK) en repli ; formats
+  # « ab12… » ou « AB:12:… » acceptés.
+  local certs
+  certs="$("$apksigner" verify --print-certs "$apk" 2>&1 || true)"
+  cert="$(grep -i 'SHA-256 digest' <<<"$certs" | head -1 | sed 's/.*digest:[[:space:]]*//' | tr -d ': \r' | tr 'A-F' 'a-f' || true)"
+  if ! [[ "$cert" =~ ^[0-9a-f]{64}$ ]] && command -v keytool >/dev/null; then
+    certs="$certs"$'\n'"$(keytool -printcert -jarfile "$apk" 2>&1 || true)"
+    cert="$(grep -E '^[[:space:]]*SHA256:' <<<"$certs" | head -1 | sed 's/.*SHA256:[[:space:]]*//' | tr -d ': \r' | tr 'A-F' 'a-f' || true)"
+  fi
+  [[ "$cert" =~ ^[0-9a-f]{64}$ ]] || { echo "empreinte du certificat illisible ; sortie des outils :" >&2; echo "$certs" | head -20 >&2; exit 2; }
   sha="$(sha256sum "$apk" | cut -d' ' -f1)"
   size="$(stat -c%s "$apk")"
   jq -n --argjson code "$code" --arg name "$name" --arg url "$base/$(basename "$apk")" --arg sha "$sha" \
