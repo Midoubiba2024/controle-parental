@@ -9,6 +9,7 @@ import { deviceModeState } from "../../lib/commands";
 import { ageProfileLabel, auditActionLabel, roleLabel } from "../../lib/labels";
 import { CardHead, EmptyState, useShowMore } from "../Ui";
 import { auditIcon, ic, icSm } from "../icons";
+import { ReportCadenceCard } from "../ReportCadenceCard";
 
 /**
  * Libellé du mode d'appareil (valeur inconnue → affichée brute). S2h : « Renforcé »
@@ -231,6 +232,10 @@ function ChildCard({ child, devices, owners, onChanged }: {
 
       {code && <PairingTicket code={pairingDisplay(code)} expiresAt={code.expires_at} />}
       {err && <p className="msg error">{err}</p>}
+
+      <hr className="divider" />
+      <ReportCadenceCard childId={child.id} childName={child.display_name} />
+      <hr className="divider" />
 
       {devices.length === 0 ? (
         <div className="note">

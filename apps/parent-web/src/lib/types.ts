@@ -97,6 +97,16 @@ export interface DeviceStatus {
   signal_at?: string;
   reduced?: boolean;
   device_admin_removed?: boolean;
+  /** LOT 17 (#37) — autorisations vues ACCORDÉES au moins une fois (lignes lues). */
+  perm_ever_granted?: string[];
+}
+
+/** LOT 17 — fréquence des relevés d'un enfant (0057). Sans ligne : 15 min. */
+export interface ReportSettings {
+  child_id: string;
+  family_id: string;
+  interval_min: number;
+  updated_at: string;
 }
 
 export type CommDirection = "incoming" | "outgoing" | "missed" | "rejected" | "blocked";
@@ -178,7 +188,8 @@ export interface ChildSchedule {
   enabled: boolean;
 }
 
-export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate";
+// LOT 17 : refresh_report = « Actualiser maintenant » (relevé complet immédiat).
+export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate" | "refresh_report";
 export type CommandStatus = "pending" | "delivered" | "acked" | "failed" | "expired" | "cancelled";
 
 export interface Command {

@@ -1,4 +1,4 @@
-import { createElement, lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import type { Session } from "@supabase/supabase-js";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -10,6 +10,11 @@ import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
 import { useObservation } from "../lib/observation";
 import { deviceReportBadge } from "../lib/commands";
+import { latestActiveDevice } from "../lib/devices";
+import { permissionLoss, reportTiming, statusAge, type PermissionKey } from "../lib/reports";
+import { useRefreshReport, useReportInterval } from "../lib/refreshReport";
+import { intervalShort } from "./CadencePicker";
+import { RefreshReportButton, RefreshReportStatus, type RefreshHandle } from "./RefreshReport";
 import { fmtAgo } from "../lib/format";
 import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
@@ -265,6 +270,16 @@ export function Dashboard({ session }: { session: Session }) {
 
   const obs = useObservation(childId);
   const reloadObs = obs.reload;
+  // LOT 17 — fréquence des relevés de l'enfant (relue à chaque relecture) et
+  // « Actualiser maintenant » (appareil actif le plus récent de l'enfant affiché).
+  const reportInterval = useReportInterval(childId, obs.fetchedAt);
+  const refreshDevice = obs.loading ? null : latestActiveDevice(obs.devices);
+  const refreshTarget = useMemo(
+    () => (familyId && childId && refreshDevice && refreshDevice.child_id === childId
+      ? { familyId, childId, deviceId: refreshDevice.id } : null),
+    [familyId, childId, refreshDevice],
+  );
+  const refresh = useRefreshReport(refreshTarget, reloadObs);
 
   // Tic d'une minute + retour au premier plan (iPhone : onglet repris, page
   // restaurée depuis le cache) : on rafraîchit l'heure ET les données.
@@ -324,6 +339,10 @@ export function Dashboard({ session }: { session: Session }) {
   // Date d'un RELEVÉ COMPLET (jamais d'une ligne réduite) ; sans relevé complet :
   // « aucun relevé, dernier signal … », jamais en vert (lib/commands.ts).
   const badge = st ? deviceReportBadge(st, now) : null;
+  // LOT 17 — « relevé il y a 2 min · prochain vers 14:35 » (ou « en retard »),
+  // mesuré à l'heure de LECTURE des données.
+  const timing = st && badge?.kind === "report" ? reportTiming(st.captured_at, reportInterval, obs.fetchedAt ?? now) : null;
+  const pillFresh = timing ? !timing.late : !!badge?.fresh;
   const youngChild = currentChild?.age_profile === "young_child";
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
@@ -465,11 +484,19 @@ export function Dashboard({ session }: { session: Session }) {
                 </div>
               )}
               {showChildPicker && badge && currentChild && (
-                <div className={`status-pill${badge.fresh ? "" : " stale"}`}>
+                <div className={`status-pill${pillFresh ? "" : " stale"}`}>
                   <span className="dot" aria-hidden="true" />
-                  {t(badge.kind === "report" ? "dashboard.deviceFreshness" : "dashboard.deviceSignalOnly",
-                    { name: currentChild.display_name, ago: fmtAgo(badge.at) })}
+                  {badge.kind !== "report"
+                    ? t("dashboard.deviceSignalOnly", { name: currentChild.display_name, ago: fmtAgo(badge.at) })
+                    : timing?.nextAtMs != null
+                      ? t("dashboard.deviceFreshnessNext", { name: currentChild.display_name, ago: fmtAgo(badge.at), time: fmt.time(timing.nextAtMs) })
+                      : timing?.late
+                        ? t("dashboard.deviceFreshnessLate", { name: currentChild.display_name, ago: fmtAgo(badge.at), interval: intervalShort(reportInterval) })
+                        : t("dashboard.deviceFreshness", { name: currentChild.display_name, ago: fmtAgo(badge.at) })}
                 </div>
+              )}
+              {showChildPicker && refreshTarget && currentChild && (
+                <RefreshReportButton refresh={refresh} />
               )}
             </div>
           </div>
@@ -497,7 +524,9 @@ export function Dashboard({ session }: { session: Session }) {
         )}
         {error && <p className="msg error">{error}</p>}
         {obs.error && <p className="msg error">{obs.error}</p>}
-        <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices} />
+        {showChildPicker && <RefreshReportStatus state={refresh.state} />}
+        <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices}
+          readAtMs={obs.fetchedAt} refresh={refreshTarget ? refresh : null} />
 
         {/* Clé = vue ET enfant : changer d'enfant remonte la vue (état neuf). Jamais
             les données (commandes, règles, validations) de l'enfant précédent. */}
@@ -565,15 +594,18 @@ function initial(name: string | null | undefined): string {
 // Tour 1 (S4) : « perm_device_admin » — administrateur de l'appareil RETIRÉ (il était
 // actif, il ne l'est plus : device_admin_removed, lib/commands.ts). Jamais d'alerte
 // pour un administrateur qui n'a jamais été activé.
-type ProtectionKey = "perm_usage_access" | "perm_overlay" | "perm_notifications" | "perm_location"
-  | "perm_device_admin" | "supervision_stopped";
+type ProtectionKey = PermissionKey | "perm_device_admin" | "supervision_stopped";
 
-function ProtectionBanner({ childId, status, devices }: {
+function ProtectionBanner({ childId, status, devices, readAtMs, refresh }: {
   childId: string | null;
   status: DeviceStatus[];
   devices: Device[];
+  /** LOT 17 : heure de lecture de l'état (son âge est affiché). */
+  readAtMs: number | null;
+  /** LOT 17 : « Actualiser maintenant » (null : aucun appareil actif). */
+  refresh: RefreshHandle | null;
 }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
   // La localisation n'est « attendue » que si le partage est activé pour l'enfant.
   const [locationExpected, setLocationExpected] = useState(false);
   useEffect(() => {
@@ -591,30 +623,63 @@ function ProtectionBanner({ childId, status, devices }: {
   // maintenir la bannière rouge jusqu'à la purge de rétention.
   const liveDevices = new Map(devices.filter((d) => !d.revoked_at).map((d) => [d.id, d]));
 
-  const off = new Set<ProtectionKey>();
+  // LOT 17 (#37) : « retirée » (accordée puis retirée) ≠ « pas encore accordée »
+  // (installation en cours) — le parent ne croit plus à tort qu'une protection a
+  // été retirée juste après l'appairage.
+  const removed = new Set<ProtectionKey>();
+  const pending = new Set<ProtectionKey>();
+  let signalAt: string | null = null;
   for (const s of status) {
     const dev = liveDevices.get(s.device_id);
     if (!dev) continue;                       // appareil révoqué / inconnu → ignoré
-    if (s.perm_usage_access === false) off.add("perm_usage_access");
-    if (s.perm_notifications === false) off.add("perm_notifications");
-    if (s.perm_location === false && locationExpected) off.add("perm_location");
+    const mark = (k: PermissionKey) =>
+      (permissionLoss(k, s.perm_ever_granted) === "removed" ? removed : pending).add(k);
+    if (s.perm_usage_access === false) mark("perm_usage_access");
+    if (s.perm_notifications === false) mark("perm_notifications");
+    if (s.perm_location === false && locationExpected) mark("perm_location");
     // Renforcé demandé mais non actif (l'app n'est pas propriétaire de l'appareil) :
     // le blocage repasse par l'écran de pause, la superposition est donc attendue.
     const pauseScreenNeeded = dev.mode === "standard" || s.is_device_owner === false;
-    if (s.perm_overlay === false && pauseScreenNeeded) off.add("perm_overlay");
-    if (s.device_admin_removed) off.add("perm_device_admin");
-    if (s.supervision_state != null && s.supervision_state !== "active") off.add("supervision_stopped");
+    if (s.perm_overlay === false && pauseScreenNeeded) mark("perm_overlay");
+    if (s.device_admin_removed) removed.add("perm_device_admin");
+    if (s.supervision_state != null && s.supervision_state !== "active") removed.add("supervision_stopped");
+    const at = s.signal_at ?? s.captured_at;
+    if (at && (!signalAt || at > signalAt)) signalAt = at;
   }
-  if (off.size === 0) return null;
-  const labels = [...off].map((k) => t(`enums.protection.${k}`)).join(t("dashboard.protection.separator"));
+  if (removed.size === 0 && pending.size === 0) return null;
+  const label = (keys: Set<ProtectionKey>) => [...keys].map((k) => t(`enums.protection.${k}`)).join(t("dashboard.protection.separator"));
+  // LOT 17 : l'état affiché peut dater — son âge est dit, avec « Actualiser ».
+  const age = statusAge(signalAt, readAtMs);
+  const staleLine = age.stale && age.ageMs != null && (
+    <p className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+      <span>{t("dashboard.protection.stale", { age: fmt.durationShort(age.ageMs) })}</span>
+      {refresh && <RefreshReportButton refresh={refresh} />}
+    </p>
+  );
   return (
-    <div className="banner danger" role="alert">
-      <span className="banner-ic"><TriangleAlert {...ic} /></span>
-      <div>
-        <strong>{t("dashboard.protection.title")}</strong>
-        <p><Trans k="dashboard.protection.body" params={{ labels }} tags={{ b: (c) => <b>{c}</b> }} /></p>
-      </div>
-    </div>
+    <>
+      {removed.size > 0 && (
+        <div className="banner danger" role="alert">
+          <span className="banner-ic"><TriangleAlert {...ic} /></span>
+          <div>
+            <strong>{t("dashboard.protection.title")}</strong>
+            <p><Trans k="dashboard.protection.body" params={{ labels: label(removed) }} tags={{ b: (c) => <b>{c}</b> }} /></p>
+            {staleLine}
+          </div>
+        </div>
+      )}
+      {pending.size > 0 && (
+        <div className="banner info" role="status">
+          <span className="banner-ic"><TriangleAlert {...ic} /></span>
+          <div>
+            <strong>{t("dashboard.protection.pendingTitle")}</strong>
+            <p><Trans k="dashboard.protection.pendingBody" params={{ count: pending.size, labels: label(pending) }}
+              tags={{ b: (c) => <b>{c}</b> }} /></p>
+            {removed.size === 0 && staleLine}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

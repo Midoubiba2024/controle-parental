@@ -13,6 +13,8 @@ import { ic } from "../icons";
 import { Trans, useI18n, t as tr } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
 import type { Child, Geofence, GeofenceType, LocationMode, SosEvent } from "../../lib/types";
+import { CadencePicker } from "../CadencePicker";
+import { LOCATION_BATTERY_WARN_SEC, LOCATION_DEFAULT_SEC, LOCATION_MAX_SEC, LOCATION_MIN_SEC, minutesToSec, secToMinutes } from "../../lib/reports";
 
 /* =============================================================================
    LOT 3 — Vue « Sécurité / SOS » : épisodes SOS (position live, accusé « aide en
@@ -200,16 +202,13 @@ function SettingsCard({ familyId, child, loc, run }: {
         </label>
 
         {mode === "periodic" && (
-          <label className="fld">
-            {t("views.security.settings.frequencyLabel")}
-            <select value={s?.periodic_interval_sec ?? 900} onChange={(e) =>
-              run(() => saveLocationSettings(familyId, child.id, { periodic_interval_sec: Number(e.target.value) }))}>
-              <option value={300}>{t("views.security.settings.every5Min")}</option>
-              <option value={900}>{t("views.security.settings.every15Min")}</option>
-              <option value={1800}>{t("views.security.settings.every30Min")}</option>
-              <option value={3600}>{t("views.security.settings.everyHour")}</option>
-            </select>
-          </label>
+          // LOT 17 : mêmes choix que les relevés (1 à 60 min, personnalisé jusqu'à 6 h) ;
+          // plancher serveur 60 s (0057), avertissement batterie sous 5 min.
+          <CadencePicker label={t("views.security.settings.frequencyLabel")}
+            minutes={secToMinutes(s?.periodic_interval_sec ?? LOCATION_DEFAULT_SEC)}
+            min={secToMinutes(LOCATION_MIN_SEC)} max={secToMinutes(LOCATION_MAX_SEC)}
+            batteryWarnBelow={secToMinutes(LOCATION_BATTERY_WARN_SEC)}
+            onSave={(m) => run(() => saveLocationSettings(familyId, child.id, { periodic_interval_sec: minutesToSec(m) }))} />
         )}
 
         <label className="fld">

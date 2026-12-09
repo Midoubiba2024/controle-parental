@@ -22,7 +22,7 @@ const CATEGORIES = ["social", "game", "video", "audio", "productivity", "maps", 
 
 const COMMAND_STATUSES: readonly CommandDisplayStatus[] = [
   "pending", "delivered", "acked", "failed", "expired", "cancelled", "awaiting_report"];
-const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate"];
+const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate", "refresh_report"];
 
 /** Erreur Supabase → message traduit (jamais le message brut). */
 function toResult(error: unknown): { error: string | null } {
