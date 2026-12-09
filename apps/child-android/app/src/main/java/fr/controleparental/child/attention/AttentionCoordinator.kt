@@ -104,6 +104,9 @@ object AttentionCoordinator {
      */
     @Volatile var foregroundProbe: (() -> AttentionPolicy.ForegroundProbe)? = null
 
+    /** Écran de pause affiché ? (service de supervision ; fil principal) Absent : non. */
+    @Volatile var pauseScreenProbe: (() -> Boolean)? = null
+
     const val ACTIVITY_RING = "ring"
     private const val CHANNEL_IMPORTANT = "parent_messages_important"
     private const val NOTIF_ID = NotificationIds.PARENT_MESSAGE_IMPORTANT
@@ -274,6 +277,7 @@ object AttentionCoordinator {
     /** Le service de supervision s'arrête : plus de boucle pour surveiller la carte → retirée. */
     fun onServiceStopped() {
         foregroundProbe = null
+        pauseScreenProbe = null
         main.post { overlay?.hide() }
     }
 
@@ -413,6 +417,8 @@ object AttentionCoordinator {
             emergencyHold = AttentionPolicy.emergencyHold(emergencyPressedElapsed, lastCallSeenElapsed, now),
             interactive = interactive,
             keyguardLocked = locked,
+            pauseScreenShown = runCatching { pauseScreenProbe?.invoke() }.getOrNull() == true,
+            ownAppInFront = appOnScreen,
             canOverlay = runCatching { Settings.canDrawOverlays(app) }.getOrDefault(false),
             canFullScreen = canUseFullScreen(app),
             notificationsAllowed = notificationsAllowed(app),
@@ -464,13 +470,13 @@ object AttentionCoordinator {
         val publicVersion = NotificationCompat.Builder(app, CHANNEL_IMPORTANT)
             .setContentTitle(app.getString(R.string.attention_notification_title))
             .setContentText(app.getString(R.string.attention_notification_public))
-            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setSmallIcon(R.drawable.ic_notification)
             .build()
         val b = NotificationCompat.Builder(app, CHANNEL_IMPORTANT)
             .setContentTitle(app.getString(R.string.attention_notification_title))
             .setContentText(p.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(p.text))
-            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setSmallIcon(R.drawable.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

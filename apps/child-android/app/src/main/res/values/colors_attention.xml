@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LOT 19 — Teintes des écrans « Message de tes parents » et « Arrêter la sonnerie »,
+  prises dans la charte (docs/maquettes/app-enfant/README.md : marque, survol, fond doux,
+  sarcelle) et dans les maquettes validées Message.dc.html / Sonnerie.dc.html. Les
+  couleurs de base viennent de colors.xml (LOT 16) ; ici seulement les nuances propres
+  à ces deux écrans plein écran.
+-->
+<resources>
+    <!-- Message : fond sombre chaud, pastille et titre sur la marque. -->
+    <color name="attention_message_fond">#3B2A24</color>
+    <color name="attention_marque_survol">#8E3522</color>
+    <color name="attention_marque_doux">#F6E4DC</color>
+    <!-- Sonnerie : sarcelle sombre, cercle sarcelle, liseré et texte secondaire clairs. -->
+    <color name="attention_sonnerie_fond">#174F4C</color>
+    <color name="attention_sonnerie_lisere">#9CD6CF</color>
+    <color name="attention_sonnerie_secondaire">#D3ECE9</color>
+</resources>

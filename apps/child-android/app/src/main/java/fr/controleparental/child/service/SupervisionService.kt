@@ -97,6 +97,7 @@ class SupervisionService : Service() {
         // Objets touchant WindowManager créés sur le thread principal.
         overlay = BlockOverlay(this)
         manager = EnforcementManager(this).apply { loadFromCache() }
+        enforcement = manager
         reinforced = ReinforcedEnforcer(this)
         location = LocationCoordinator(this)
         executor = CommandExecutor(this, PolicyCache(this), reinforced, location)
@@ -105,6 +106,8 @@ class SupervisionService : Service() {
         // LOT 19 : le message des parents et l'écran « Arrêter la sonnerie » ne se
         // posent jamais par-dessus un écran d'urgence du système.
         AttentionCoordinator.foregroundProbe = { manager.foregroundProbe() }
+        // LOT 19 × LOT 16 : jamais par-dessus l'écran de pause (son 112 fixé en haut).
+        AttentionCoordinator.pauseScreenProbe = { overlay.isShowing }
         // Filet LOT 12b : relancé par le système (START_STICKY) après un processus
         // tué en plein démontage → le rejouer, même si startForeground échoue ensuite.
         Unenrollment.resumeIfPending(this)
@@ -205,6 +208,7 @@ class SupervisionService : Service() {
 
     override fun onDestroy() {
         foregroundActive = false
+        if (enforcement === manager) enforcement = null
         locationAccessEffective = false
         scope.cancel()
         runCatching { overlay.hide() }
@@ -286,9 +290,11 @@ class SupervisionService : Service() {
             val res = runCatching { manager.evaluateForeground() }.getOrNull()
             val shown = withContext(Dispatchers.Main) {
                 // LOT 19 : message Important en attente (différé pendant un appel ou
-                // l'écran d'urgence) et écran « Arrêter la sonnerie ».
+                // l'écran d'urgence) et écran « Arrêter la sonnerie » — APRÈS l'écran de
+                // pause : jamais posés par-dessus lui (son bouton 112).
+                val decided = applyDecision(res, gen)
                 runCatching { AttentionCoordinator.tick(this@SupervisionService) }
-                applyDecision(res, gen)
+                decided
             }
             if (shown != null) runCatching { manager.onPauseScreenShown(shown, res?.pkg) }
 
@@ -442,7 +448,7 @@ class SupervisionService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.supervision_notification_title))
             .setContentText(getString(R.string.supervision_notification_text))
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)            // non balayable
             .setContentIntent(openApp)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -453,6 +459,14 @@ class SupervisionService : Service() {
     }
 
     companion object {
+        /**
+         * LOT 16 — Moteur de règles du service en cours (même processus que l'interface) :
+         * l'accueil y envoie « Demander du temps en plus » et lit l'état de la demande.
+         * null quand le service ne tourne pas (la demande est alors dite impossible).
+         */
+        @Volatile
+        var enforcement: EnforcementManager? = null
+
         private const val CHANNEL_ID = "supervision"
         private const val NOTIF_ID = NotificationIds.SUPERVISION
         private const val EVAL_MS = 1_000L        // écran de pause : évaluation locale ~1 s

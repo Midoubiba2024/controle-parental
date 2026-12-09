@@ -55,16 +55,16 @@ object AttentionViews {
         guide: (() -> Unit)? = null,
         onUnlock: (() -> Unit)? = null,
     ): View {
-        val column = column(context, MESSAGE_BG, top = 28, bottom = 28)
+        val column = column(context, c(context, R.color.attention_message_fond), top = 28, bottom = 28)
 
         // Pastille « Message important ».
         val chip = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(CHIP_BG, dp(context, 999).toFloat())
+            background = rounded(c(context, R.color.attention_marque_doux), dp(context, 999).toFloat())
             setPadding(dp(context, 14), dp(context, 8), dp(context, 14), dp(context, 8))
-            addView(icon(context, R.drawable.ic_attention_bell, BRAND_DARK, 18))
-            addView(label(context, context.getString(R.string.attention_message_badge), 15f, BRAND_DARK, bold = true).apply {
+            addView(icon(context, R.drawable.ic_attention_bell, c(context, R.color.attention_marque_survol), 18))
+            addView(label(context, context.getString(R.string.attention_message_badge), 15f, c(context, R.color.attention_marque_survol), bold = true).apply {
                 setPaddingRelative(dp(context, 8), 0, 0, 0)
             })
         }
@@ -75,35 +75,35 @@ object AttentionViews {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = rounded(Color.WHITE, dp(context, 28).toFloat())
+            background = rounded(c(context, R.color.charte_carte), dp(context, 28).toFloat())
             setPadding(dp(context, 24), dp(context, 24), dp(context, 24), dp(context, 24))
         }
         val bubble = FrameLayout(context).apply {
-            background = rounded(BRAND, dp(context, 32).toFloat())
-            addView(icon(context, R.drawable.ic_attention_message, Color.WHITE, 32),
+            background = rounded(c(context, R.color.charte_marque), dp(context, 32).toFloat())
+            addView(icon(context, R.drawable.ic_attention_message, c(context, R.color.charte_carte), 32),
                 FrameLayout.LayoutParams(dp(context, 32), dp(context, 32), Gravity.CENTER))
         }
         card.addView(bubble, LinearLayout.LayoutParams(dp(context, 64), dp(context, 64)))
-        card.addView(label(context, context.getString(R.string.attention_message_title), 18f, BRAND_DARK, bold = true).apply {
+        card.addView(label(context, context.getString(R.string.attention_message_title), 18f, c(context, R.color.attention_marque_survol), bold = true).apply {
             setPadding(0, dp(context, 12), 0, 0)
             ViewCompat.setAccessibilityHeading(this, true)
         }, matchWrap())
         card.addView(label(context, context.getString(R.string.attention_message_time,
-            DateFormat.getTimeFormat(context).format(Date(receivedWallMs))), 15f, INK_SOFT), matchWrap())
+            DateFormat.getTimeFormat(context).format(Date(receivedWallMs))), 15f, c(context, R.color.charte_secondaire)), matchWrap())
         if (onUnlock != null) {
-            card.addView(label(context, context.getString(R.string.attention_locked_hint), 20f, INK, bold = true).apply {
+            card.addView(label(context, context.getString(R.string.attention_locked_hint), 20f, c(context, R.color.charte_encre), bold = true).apply {
                 setPadding(0, dp(context, 16), 0, dp(context, 20))
             }, matchWrap())
-            card.addView(filledButton(context, context.getString(R.string.attention_locked_open), BRAND, Color.WHITE, 20f, 60, disableOnClick = false) { onUnlock() },
+            card.addView(filledButton(context, context.getString(R.string.attention_locked_open), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 60, disableOnClick = false) { onUnlock() },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 60)))
         } else {
-            card.addView(label(context, text, 27f, INK, bold = true).apply {
+            card.addView(label(context, text, 27f, c(context, R.color.charte_encre), bold = true).apply {
                 setPadding(0, dp(context, 16), 0, dp(context, 20))
                 setLineSpacing(0f, 1.1f)
             }, matchWrap())
-            card.addView(filledButton(context, context.getString(R.string.attention_message_read), BRAND, Color.WHITE, 20f, 60) { onRead() },
+            card.addView(filledButton(context, context.getString(R.string.attention_message_read), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 60) { onRead() },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 60)))
-            card.addView(label(context, context.getString(R.string.attention_message_read_hint), 15f, INK_SOFT).apply {
+            card.addView(label(context, context.getString(R.string.attention_message_read_hint), 15f, c(context, R.color.charte_secondaire)).apply {
                 setPadding(0, dp(context, 12), 0, 0)
             }, matchWrap())
         }
@@ -113,7 +113,7 @@ object AttentionViews {
         })
 
         if (guide != null) {
-            column.addView(label(context, context.getString(R.string.attention_fullscreen_needed), 15f, Color.WHITE).apply {
+            column.addView(label(context, context.getString(R.string.attention_fullscreen_needed), 15f, c(context, R.color.charte_carte)).apply {
                 setPadding(0, dp(context, 16), 0, dp(context, 8))
             }, matchWrap())
             column.addView(outlinedButton(context, context.getString(R.string.attention_fullscreen_allow), null) { guide() }, wrap())
@@ -121,21 +121,21 @@ object AttentionViews {
 
         column.addView(spacer(context))
         column.addView(emergencyButton(context, onEmergency), wrap())
-        return scroll(context, column, MESSAGE_BG, context.getString(R.string.attention_message_title))
+        return scroll(context, column, c(context, R.color.attention_message_fond), context.getString(R.string.attention_message_title))
     }
 
     /** Écran « Arrêter la sonnerie » ; [onStop] : grand bouton ; [onEmergency] : appel d'urgence. */
     fun ring(context: Context, remainingMs: Long, onStop: () -> Unit, onEmergency: () -> Unit): RingHandle {
-        val column = column(context, RING_BG, top = 40, bottom = 28)
+        val column = column(context, c(context, R.color.attention_sonnerie_fond), top = 40, bottom = 28)
 
         val bell = FrameLayout(context).apply {
-            background = rounded(RING_CIRCLE, dp(context, 48).toFloat()).apply { setStroke(dp(context, 3), RING_CIRCLE_BORDER) }
-            addView(icon(context, R.drawable.ic_attention_bell, Color.WHITE, 48),
+            background = rounded(c(context, R.color.charte_sarcelle), dp(context, 48).toFloat()).apply { setStroke(dp(context, 3), c(context, R.color.attention_sonnerie_lisere)) }
+            addView(icon(context, R.drawable.ic_attention_bell, c(context, R.color.charte_carte), 48),
                 FrameLayout.LayoutParams(dp(context, 48), dp(context, 48), Gravity.CENTER))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         column.addView(bell, LinearLayout.LayoutParams(dp(context, 96), dp(context, 96)))
-        column.addView(label(context, context.getString(R.string.attention_ring_title), 27f, Color.WHITE, bold = true).apply {
+        column.addView(label(context, context.getString(R.string.attention_ring_title), 27f, c(context, R.color.charte_carte), bold = true).apply {
             setPadding(0, dp(context, 16), 0, 0)
             ViewCompat.setAccessibilityHeading(this, true)
         }, matchWrap())
@@ -145,14 +145,14 @@ object AttentionViews {
         val stop = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = rounded(Color.WHITE, dp(context, 105).toFloat())
+            background = rounded(c(context, R.color.charte_carte), dp(context, 105).toFloat())
             isClickable = true
             isFocusable = true
             contentDescription = context.getString(R.string.attention_ring_stop_description)
-            addView(icon(context, R.drawable.ic_attention_stop, RING_BG, 40).apply {
+            addView(icon(context, R.drawable.ic_attention_stop, c(context, R.color.attention_sonnerie_fond), 40).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             })
-            addView(label(context, context.getString(R.string.attention_ring_stop), 24f, RING_BG, bold = true).apply {
+            addView(label(context, context.getString(R.string.attention_ring_stop), 24f, c(context, R.color.attention_sonnerie_fond), bold = true).apply {
                 setPadding(0, dp(context, 8), 0, 0)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             })
@@ -162,15 +162,15 @@ object AttentionViews {
             }
         }
         column.addView(stop, LinearLayout.LayoutParams(dp(context, 210), dp(context, 210)))
-        val countdown = label(context, "", 18f, Color.WHITE, bold = true).apply { setPadding(0, dp(context, 18), 0, 0) }
+        val countdown = label(context, "", 18f, c(context, R.color.charte_carte), bold = true).apply { setPadding(0, dp(context, 18), 0, 0) }
         column.addView(countdown, matchWrap())
-        column.addView(label(context, context.getString(R.string.attention_ring_key_hint), 16f, RING_HINT).apply {
+        column.addView(label(context, context.getString(R.string.attention_ring_key_hint), 16f, c(context, R.color.attention_sonnerie_secondaire)).apply {
             setPadding(0, dp(context, 8), 0, 0)
         }, matchWrap())
         column.addView(spacer(context))
         column.addView(emergencyButton(context, onEmergency), wrap())
 
-        val root = scroll(context, column, RING_BG, context.getString(R.string.attention_ring_title))
+        val root = scroll(context, column, c(context, R.color.attention_sonnerie_fond), context.getString(R.string.attention_ring_title))
         return RingHandle(root, countdown, context).also { it.setRemaining(remainingMs) }
     }
 
@@ -232,13 +232,13 @@ object AttentionViews {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             minimumHeight = dp(context, 48)
-            background = rounded(Color.TRANSPARENT, dp(context, 14).toFloat()).apply { setStroke(dp(context, 2), Color.WHITE) }
+            background = rounded(Color.TRANSPARENT, dp(context, 14).toFloat()).apply { setStroke(dp(context, 2), c(context, R.color.charte_carte)) }
             setPadding(dp(context, 20), dp(context, 10), dp(context, 20), dp(context, 10))
             isClickable = true
             isFocusable = true
             contentDescription = text
-            if (iconRes != null) addView(icon(context, iconRes, Color.WHITE, 20))
-            addView(label(context, text, 17f, Color.WHITE, bold = true).apply {
+            if (iconRes != null) addView(icon(context, iconRes, c(context, R.color.charte_carte), 20))
+            addView(label(context, text, 17f, c(context, R.color.charte_carte), bold = true).apply {
                 if (iconRes != null) setPaddingRelative(dp(context, 8), 0, 0, 0)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             })
@@ -255,15 +255,6 @@ object AttentionViews {
 
     private fun dp(context: Context, value: Int): Int = (value * context.resources.displayMetrics.density + 0.5f).toInt()
 
-    // Couleurs des maquettes validées (charte LOT 16).
-    private val MESSAGE_BG = Color.parseColor("#3B2A24")
-    private val CHIP_BG = Color.parseColor("#F6E4DC")
-    private val BRAND = Color.parseColor("#B5472F")
-    private val BRAND_DARK = Color.parseColor("#8E3522")
-    private val INK = Color.parseColor("#2A1E1A")
-    private val INK_SOFT = Color.parseColor("#6B5A52")
-    private val RING_BG = Color.parseColor("#174F4C")
-    private val RING_CIRCLE = Color.parseColor("#1F6F6B")
-    private val RING_CIRCLE_BORDER = Color.parseColor("#9CD6CF")
-    private val RING_HINT = Color.parseColor("#D3ECE9")
+    // Couleurs de la charte (LOT 16, colors.xml) et nuances des deux écrans (colors_attention.xml).
+    private fun c(context: Context, res: Int): Int = ContextCompat.getColor(context, res)
 }

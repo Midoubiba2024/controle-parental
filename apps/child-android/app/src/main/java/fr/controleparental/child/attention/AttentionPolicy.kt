@@ -85,7 +85,16 @@ object AttentionPolicy {
         val canOverlay: Boolean,
         val canFullScreen: Boolean,
         val notificationsAllowed: Boolean,
+        /**
+         * Écran de pause affiché (avec son bouton 112 fixé en haut, LOT 16), ou notre
+         * propre appli au premier plan (barre SOS, LOT 16) : jamais recouverts par une
+         * superposition — notification à la place.
+         */
+        val pauseScreenShown: Boolean = false,
+        val ownAppInFront: Boolean = false,
     ) {
+        /** Une superposition recouvrirait l'écran de pause ou l'appli (112, barre SOS). */
+        val overlayWouldCoverEmergencyUi: Boolean get() = pauseScreenShown || ownAppInFront
         /** Rien ne doit être posé : appel, écran d'urgence, écran SOS, ou bouton 112 récent. */
         val mustDefer: Boolean get() = inCall || emergencyInFront || sosInFront || emergencyHold
     }
@@ -104,7 +113,8 @@ object AttentionPolicy {
     fun decide(s: Screen): Display = when {
         s.mustDefer -> Display.DEFER
         !s.interactive && s.serviceForeground && s.canFullScreen && s.notificationsAllowed -> Display.FULL_SCREEN
-        s.interactive && !s.keyguardLocked && s.canOverlay && s.serviceForeground && s.foregroundKnown -> Display.OVERLAY
+        s.interactive && !s.keyguardLocked && s.canOverlay && s.serviceForeground && s.foregroundKnown &&
+            !s.overlayWouldCoverEmergencyUi -> Display.OVERLAY
         s.notificationsAllowed -> Display.PRIORITY_NOTIFICATION
         else -> Display.NONE
     }
@@ -114,7 +124,8 @@ object AttentionPolicy {
      * ([decide] → OVERLAY). Sinon la notification « Arrêter la sonnerie » reste.
      */
     fun ringOverlay(s: Screen): Boolean =
-        !s.mustDefer && s.interactive && !s.keyguardLocked && s.canOverlay && s.serviceForeground && s.foregroundKnown
+        !s.mustDefer && s.interactive && !s.keyguardLocked && s.canOverlay && s.serviceForeground && s.foregroundKnown &&
+            !s.overlayWouldCoverEmergencyUi
 
     /**
      * La notification de sonnerie peut-elle ouvrir l'écran « Arrêter » par-dessus

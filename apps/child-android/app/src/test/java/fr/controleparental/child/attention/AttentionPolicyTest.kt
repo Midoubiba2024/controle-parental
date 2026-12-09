@@ -62,6 +62,15 @@ class AttentionPolicyTest {
         assertFalse(AttentionPolicy.ringOverlay(free.copy(serviceForeground = false)))
     }
 
+    @Test fun neverOverThePauseScreenOrTheAppItself() {
+        // LOT 16 : l'écran de pause a son bouton 112 fixé en haut, l'appli sa barre SOS —
+        // jamais recouverts par une superposition : notification à la place.
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(pauseScreenShown = true)))
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(ownAppInFront = true)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(pauseScreenShown = true)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(ownAppInFront = true)))
+    }
+
     @Test fun callInProgressDefersEverything() {
         // Règle n° 3 : rien par-dessus un appel (112 compris), écran allumé ou non.
         for (s in listOf(free, off, free.copy(keyguardLocked = true), free.copy(canOverlay = false), free.copy(foregroundKnown = false))) {
