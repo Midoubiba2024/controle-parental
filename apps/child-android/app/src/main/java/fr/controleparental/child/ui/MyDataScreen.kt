@@ -681,6 +681,8 @@ fun MyDataScreen(
             items = sharedItems,
             lastUploadAtMs = lastUploadAt,
             reportIntervalMin = reportIntervalMin,
+            // Même condition que la collecte (CallLogCollector.isEnabledAndGranted).
+            reportIncludesCalls = Config.featureCallLog && callLogGranted,
             nowMs = nowMs,
             safety = if (showSafety) {
                 SafetyUi(

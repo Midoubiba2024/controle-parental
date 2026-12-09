@@ -105,6 +105,11 @@ fun SharedTab(shared: SharedUi, actions: ChildActions) {
             }
             // LOT 17 — fréquence des relevés choisie par les parents, et ce qui part tout de suite.
             Text(SharedItems.reportCadenceText(shared.reportIntervalMin).text(), style = MaterialTheme.typography.bodyMedium)
+            // Contenu EXACT de ce qui part (journal d'appels seulement s'il est collecté).
+            Text(
+                stringResource(if (shared.reportIncludesCalls) R.string.report_cadence_contents_calls else R.string.report_cadence_contents),
+                style = MaterialTheme.typography.bodySmall,
+            )
             Text(stringResource(R.string.report_cadence_exceptions), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.report_cadence_sleep), style = MaterialTheme.typography.bodySmall)
         }
