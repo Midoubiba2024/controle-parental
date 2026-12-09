@@ -17,7 +17,8 @@
 #      doit être la dernière installée ; 04_alerts_test.sql) ; puis LOT 15
 #      (15_compte_conformite_test.sql, 15b_…) ; puis LOT 17
 #      (0057–0061 rejouées deux fois ; 09_releves_test.sql : fréquence des
-#      relevés, signal « règles modifiées », commande refresh_report) ;
+#      relevés, signal « règles modifiées », commande refresh_report) ; puis LOT 18
+#      (rejeu de 0062–0064, 09_app_update_test.sql : mises à jour automatiques) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -257,6 +258,14 @@ SQL
 "${PSQL[@]}" -d postgres -f "$HERE/09_releves_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests des relevés (LOT 17)"; exit 1; }
 
+# --- 4c octies) LOT 18 : mises à jour automatiques (compte rendu, alerte, commande) ---
+for f in "$MIGRATIONS"/006[234]_l18_*.sql; do
+  "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L18 migrations 0062–0064 rejouées sans erreur (idempotentes)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/09_app_update_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests de mise à jour automatique (LOT 18)"; exit 1; }
 # --- 4c nonies) LOT 20 : rejeu de 0070–0072 APRÈS celui de 0040–0044 (sos_delivery_state
 # relais compris doit être la dernière installée), deux fois (idempotence), puis tests --
 for f in "$MIGRATIONS"/007[0-4]_l20_*.sql; do

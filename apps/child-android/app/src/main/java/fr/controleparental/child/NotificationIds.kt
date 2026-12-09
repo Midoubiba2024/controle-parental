@@ -45,6 +45,10 @@ object NotificationIds {
      * LOT 14). Une notification par SOS : étiquette = id du SOS, même numéro.
      */
     const val SOS_FOLLOW = 2021
+    /** « Supervision familiale a été mise à jour (version …) » (AppUpdater, LOT 18). */
+    const val APP_UPDATED = 2030
+    /** « Autoriser les mises à jour » / « Touche pour installer la mise à jour » (AppUpdater, LOT 18). */
+    const val APP_UPDATE_ACTION = 2031
     /** Avertissement avant une pause, « encore 5 / 1 minute(s) » (PauseScreenController, LOT 13a). */
     const val PAUSE_WARNING = 2101
 

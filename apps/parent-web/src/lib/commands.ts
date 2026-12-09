@@ -26,6 +26,8 @@ export const COMMAND_RESULT_CODES = [
   "lock_in_call",
   // LOT 17 : « Actualiser maintenant » (refresh_report).
   "report_sent", "report_failed",
+  // LOT 18 : « Mettre à jour maintenant » (nouvelle vérification lancée sur le téléphone).
+  "update_check_started",
 ] as const;
 export type CommandResultCode = (typeof COMMAND_RESULT_CODES)[number];
 

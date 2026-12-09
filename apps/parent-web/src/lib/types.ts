@@ -275,8 +275,8 @@ export interface ChildSchedule {
   enabled: boolean;
 }
 
-// LOT 17 : refresh_report = « Actualiser maintenant » (relevé complet immédiat).
-export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate" | "refresh_report";
+// LOT 17 : refresh_report = « Actualiser maintenant » (relevé complet immédiat) ; LOT 18 : update_app = « Mettre à jour maintenant ».
+export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate" | "refresh_report" | "update_app";
 export type CommandStatus = "pending" | "delivered" | "acked" | "failed" | "expired" | "cancelled";
 
 export interface Command {

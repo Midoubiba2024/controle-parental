@@ -18,6 +18,7 @@ import fr.controleparental.child.data.SupervisionSignal
 import fr.controleparental.child.service.Unenrollment
 import fr.controleparental.child.location.BootClock
 import fr.controleparental.child.location.CheckInResult
+import fr.controleparental.child.update.AppUpdater
 import fr.controleparental.child.location.LocationCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -244,6 +245,13 @@ class CommandExecutor(
                     RefreshTracker.complete(id, outcome)
                     if (outcome != null) runCatching { processPending() }
                 }
+            }
+            // LOT 18 — « Mettre à jour maintenant » : lève l'attente après un ÉCHEC seulement
+            // (UpdatePolicy.forceHonoured) ; le démarrage garde son délai aléatoire (3 à 30 min)
+            // et attend toujours la fin d'un SOS ou d'un appel. Accusé normal dans tous les cas.
+            "update_app" -> {
+                AppUpdater.requestCheckNow()
+                CommandPolicy.Outcome.done(CommandPolicy.UPDATE_CHECK_STARTED)
             }
             else -> CommandPolicy.Outcome.failed(CommandPolicy.UNSUPPORTED_COMMAND)
         }
