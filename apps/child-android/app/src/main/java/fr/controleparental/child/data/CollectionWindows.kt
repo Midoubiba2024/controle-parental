@@ -25,6 +25,16 @@ object CollectionWindows {
      */
     fun quotaCountFrom(dayStart: Long, enrolledAt: Long, now: Long): Long = maxOf(dayStart, quotaFloor(enrolledAt, now))
 
+    /**
+     * LOT 21 (invariant c) — date d'installation envoyée pour l'inventaire : une
+     * application installée AVANT l'appairage est datée de l'appairage (rien d'avant
+     * lui ne part, pas même cette date). [enrolledAt] = 0 : inchangée. La date
+     * d'installation d'Android n'est pas re-datée quand l'heure change : heure murale
+     * brute de l'appairage.
+     */
+    fun installedAtSince(installedAt: Long?, enrolledAt: Long): Long? =
+        installedAt?.let { if (enrolledAt > 0L) maxOf(it, enrolledAt) else it }
+
     /** Début de lecture du journal d'appels (epoch ms). */
     fun callsSince(watermark: Long, enrolledAt: Long): Long = maxOf(watermark, enrolledAt)
 

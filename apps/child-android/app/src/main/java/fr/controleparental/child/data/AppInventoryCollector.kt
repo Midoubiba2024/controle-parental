@@ -20,7 +20,11 @@ class AppInventoryCollector(private val context: Context) {
         val installedAt: Long?,     // epoch ms (firstInstallTime) ou null
     )
 
-    fun collect(): List<AppRow> {
+    /**
+     * [notBefore] (LOT 21) : instant d'appairage — une date d'installation antérieure
+     * est ramenée à lui (CollectionWindows.installedAtSince) ; 0 = inchangée.
+     */
+    fun collect(notBefore: Long = 0L): List<AppRow> {
         val launcher = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
         val pm = context.packageManager
         val seen = HashSet<String>()
@@ -40,7 +44,7 @@ class AppInventoryCollector(private val context: Context) {
                 appLabel = activity.label?.toString(),
                 category = AppMeta.categoryOf(info),
                 isSystem = AppMeta.isSystem(info),
-                installedAt = installedAt,
+                installedAt = CollectionWindows.installedAtSince(installedAt, notBefore),
             )
         }
         // LOT 13a : un écran d'accueil TIERS choisi par l'enfant (navigateur
@@ -55,7 +59,9 @@ class AppInventoryCollector(private val context: Context) {
                         appLabel = pm.getApplicationLabel(info).toString(),
                         category = AppMeta.categoryOf(info),
                         isSystem = AppMeta.isSystem(info),
-                        installedAt = runCatching { pm.getPackageInfo(home, 0).firstInstallTime }.getOrNull(),
+                        installedAt = CollectionWindows.installedAtSince(
+                            runCatching { pm.getPackageInfo(home, 0).firstInstallTime }.getOrNull(), notBefore,
+                        ),
                     )
                 }
             }
