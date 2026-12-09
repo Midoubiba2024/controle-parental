@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
-import { ANDROID_NOTICES, LEGAL_DIR, LEGAL_FILES, legalVersion, renderAndroidNotices, renderMarkdown } from "./export-legal.mjs";
+import { ANDROID_NOTICES, LEGAL_DIR, LEGAL_FILES, childNoticeVersion, legalVersion, renderAndroidNotices, renderMarkdown, versionOf } from "./export-legal.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migrationsDir = join(root, "../../supabase/migrations");
@@ -283,7 +283,7 @@ test("erreurs des RPC du LOT 15 : toutes traduites", () => {
 
 test("docs/legal/ = textes affichés par la console (une seule source)", () => {
   for (const [doc, file] of Object.entries(LEGAL_FILES)) {
-    const expected = renderMarkdown(doc, fr, legalVersion());
+    const expected = renderMarkdown(doc, fr, versionOf(doc));
     let actual = "";
     try { actual = readFileSync(join(LEGAL_DIR, file), "utf8"); } catch { /* absent */ }
     assert.equal(actual, expected, `docs/legal/${file} n'est plus à jour : npm run legal:export`);
@@ -293,6 +293,25 @@ test("docs/legal/ = textes affichés par la console (une seule source)", () => {
 test("LOT 21 — notices embarquées dans l'app enfant = docs/legal (même texte, même version)", () => {
   let actual = "";
   try { actual = readFileSync(ANDROID_NOTICES, "utf8"); } catch { /* absent */ }
-  assert.equal(actual, renderAndroidNotices(fr, legalVersion()),
+  assert.equal(actual, renderAndroidNotices(fr, childNoticeVersion()),
     "apps/child-android/app/src/main/res/values/notices_enfant.xml n'est plus à jour : npm run legal:export");
+});
+
+test("LOT 21 — version des notices enfant : jamais antérieure à celle des textes du parent", () => {
+  assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(childNoticeVersion()), childNoticeVersion());
+  assert.ok(childNoticeVersion() >= legalVersion(), `CHILD_NOTICE_VERSION ${childNoticeVersion()} < LEGAL_VERSION ${legalVersion()}`);
+});
+
+test("LOT 21 — ce qu'une action du parent laisse deviner pendant un appel est dit à l'enfant", () => {
+  // Sonnerie ou verrouillage pendant un appel : le parent voit « occupé » (ring_in_call,
+  // lock_in_call) ; l'enfant le sait, et sait que ni l'interlocuteur ni le contenu ne sont vus.
+  const textes = {
+    "notice 6-10 ans": Object.values(fr.legal.child6).map((s) => s.body ?? "").join(" "),
+    "notice 11 ans et plus": Object.values(fr.legal.child11).map((s) => s.body ?? "").join(" "),
+    "carte « Vous voyez » (see.messages)": fr.views.overview.transparency.see.messages,
+  };
+  for (const [ou, texte] of Object.entries(textes)) {
+    assert.match(texte, /occupé/, `${ou} : « occupé » absent`);
+    assert.match(texte, /jamais avec qui/, `${ou} : « jamais avec qui » absent`);
+  }
 });

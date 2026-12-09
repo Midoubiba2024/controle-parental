@@ -2089,7 +2089,7 @@ const fr = {
           filter: "Le filtrage web : nom, catégorie et heure des sites bloqués et des recherches rendues plus sûres — et de chaque site visité si vous activez ce journal — et si le filtrage est actif ou coupé, et depuis quand ; jamais les pages ni leur contenu",
           safety: "Les alertes de sécurité (préado et ado) : catégorie, gravité, appli concernée, nombre et heure, calculées sur l’appareil — jamais le texte ; ainsi que l’état de l’analyse et les pauses",
           requests: "Ses demandes de temps supplémentaire",
-          messages: "La lecture de vos messages et la bonne réception de vos actions (pause, sonnerie, demande de position…)",
+          messages: "La lecture de vos messages et la bonne réception de vos actions (pause, sonnerie, demande de position…) ; si vous faites sonner ou verrouillez le téléphone pendant un appel, il ne sonne pas ou il attend la fin de l’appel, et vous voyez qu’il était occupé — jamais avec qui l’enfant parle ni ce qu’il dit",
           alerts: "Une alerte sur vos appareils abonnés et dans la page « Alertes » : SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré — la notification ne montre que le prénom et le type d’alerte",
           export: "Un export de toutes ces informations dans un fichier",
           retention: "Ces informations pendant une durée limitée, puis effacement automatique : en général de 1 mois à 1 an selon le type ; positions et sites visités : la durée que vous choisissez, jusqu’à 1 an. La liste des applis installées reste tant que son profil existe ; une appli désinstallée est effacée 90 jours après, une demande de temps traitée 180 jours après, une demande sur ses données 1 an après la réponse ; le journal des actions est gardé 2 ans (vous pouvez tout effacer en supprimant son profil). À ses 18 ans, plus rien n’est recueilli et son profil est effacé 90 jours plus tard",
@@ -2432,7 +2432,7 @@ const fr = {
       },
       s4: {
         title: "Ce que tes parents peuvent faire",
-        body: "• Choisir combien de temps tu peux utiliser l’appareil.\n• Bloquer des applications ou des sites qui ne sont pas pour ton âge.\n• Mettre l’appareil en pause. Tu le vois à l’écran.\n\nTu peux toujours demander plus de temps. Tu peux toujours appeler les secours (le 112).",
+        body: "• Choisir combien de temps tu peux utiliser l’appareil.\n• Bloquer des applications ou des sites qui ne sont pas pour ton âge.\n• Mettre l’appareil en pause. Tu le vois à l’écran.\n• Faire sonner l’appareil ou le verrouiller. Si tu es au téléphone à ce moment-là, il ne sonne pas ou il attend la fin de l’appel, et tes parents voient que ton téléphone était occupé. Ils ne voient jamais avec qui tu parles ni ce que tu dis.\n\nTu peux toujours demander plus de temps. Tu peux toujours appeler les secours (le 112).",
       },
       s5: {
         title: "Si quelque chose t’inquiète",
@@ -2459,7 +2459,7 @@ const fr = {
       },
       s5: {
         title: "Ce que tes parents peuvent faire",
-        body: "Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Quand tes parents demandent ta position, une notification te le dit ; « Mes données » te dit s’ils peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal, que tu peux lire dans « Mes données ». L’appel d’urgence (112) n’est jamais bloqué.",
+        body: "Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Si tu es en appel quand tes parents font sonner ou verrouillent ton téléphone, il ne sonne pas ou il attend la fin de l’appel, et ils voient que ton téléphone était occupé ; ils ne voient jamais avec qui tu parles ni ce que tu dis. Quand tes parents demandent ta position, une notification te le dit ; « Mes données » te dit s’ils peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal, que tu peux lire dans « Mes données ». L’appel d’urgence (112) n’est jamais bloqué.",
       },
       s6: {
         title: "Tes droits",

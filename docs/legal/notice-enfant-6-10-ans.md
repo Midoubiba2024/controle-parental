@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (6-10 ans)
 
-Version du 2026-12-01. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-09. Texte affiché dans la console parent, page Confidentialité.
 
 ## Pourquoi cette application est là
 
@@ -34,6 +34,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Choisir combien de temps tu peux utiliser l’appareil.
 - Bloquer des applications ou des sites qui ne sont pas pour ton âge.
 - Mettre l’appareil en pause. Tu le vois à l’écran.
+- Faire sonner l’appareil ou le verrouiller. Si tu es au téléphone à ce moment-là, il ne sonne pas ou il attend la fin de l’appel, et tes parents voient que ton téléphone était occupé. Ils ne voient jamais avec qui tu parles ni ce que tu dis.
 
 Tu peux toujours demander plus de temps. Tu peux toujours appeler les secours (le 112).
 

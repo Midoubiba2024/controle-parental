@@ -10,6 +10,22 @@ import { t } from "../i18n";
  */
 export const LEGAL_VERSION = "2026-12-01";
 
+/**
+ * LOT 21 — Version des NOTICES ENFANT (legal.child6 / legal.child11), propre à elles :
+ * l'application enfant les embarque (res/values/notices_enfant.xml) et redemande l'avis
+ * de l'enfant (child_record_assent) quand elle monte. Jamais antérieure à LEGAL_VERSION
+ * (test:logic). Monter LEGAL_VERSION ne la change pas d'office ; changer le fond d'une
+ * notice enfant impose de la monter (NoticeEnfantVersionTest, app enfant).
+ * 2026-12-09 : ce qu'une action du parent laisse deviner pendant un appel (sonnerie,
+ * verrouillage) est dit à l'enfant.
+ */
+export const CHILD_NOTICE_VERSION = "2026-12-09";
+
+/** Version d'un document légal (les notices enfant ont la leur). */
+export function legalVersionOf(doc: LegalDocId): string {
+  return doc === "policy" ? LEGAL_VERSION : CHILD_NOTICE_VERSION;
+}
+
 export type LegalDocId = "policy" | "child6" | "child11";
 
 /** Sections de chaque document, dans l'ordre d'affichage. */

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Printer, ScrollText } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { LEGAL_VERSION, legalSections, legalTitle, type LegalDocId } from "../../lib/legal";
+import { legalSections, legalVersionOf, legalTitle, type LegalDocId } from "../../lib/legal";
 import { escapeHtml } from "../../lib/exportHtml";
 import { CardHead } from "../Ui";
 import { ic } from "../icons";
@@ -38,7 +38,7 @@ export function LegalCard() {
   const sections = legalSections(doc);
   // Midi local : une date seule (« 2026-12-01 ») serait lue en UTC et pourrait
   // s'afficher la veille selon le fuseau.
-  const version = t("views.privacy.legalCard.version", { version: fmt.date(`${LEGAL_VERSION}T12:00:00`, { day: "numeric", month: "long", year: "numeric" }) });
+  const version = t("views.privacy.legalCard.version", { version: fmt.date(`${legalVersionOf(doc)}T12:00:00`, { day: "numeric", month: "long", year: "numeric" }) });
 
   function print() {
     const body = sections.map((s) => `<h2>${escapeHtml(s.title)}</h2>${s.blocks.map((b) => b.kind === "p"

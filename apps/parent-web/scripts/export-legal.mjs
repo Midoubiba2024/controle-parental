@@ -33,6 +33,16 @@ export function legalVersion() {
   return readFileSync(join(root, "src/lib/legal.ts"), "utf8").match(/LEGAL_VERSION = "([^"]+)"/)[1];
 }
 
+/** LOT 21 — version propre aux notices enfant (CHILD_NOTICE_VERSION, src/lib/legal.ts). */
+export function childNoticeVersion() {
+  return readFileSync(join(root, "src/lib/legal.ts"), "utf8").match(/CHILD_NOTICE_VERSION = "([^"]+)"/)[1];
+}
+
+/** Version affichée d'un document : la politique suit LEGAL_VERSION, les notices enfant la leur. */
+export function versionOf(doc) {
+  return doc === "policy" ? legalVersion() : childNoticeVersion();
+}
+
 /** Markdown d'un document (même découpage que la console : « • » = puce). */
 export function renderMarkdown(doc, fr, version) {
   const d = fr.legal[doc];
@@ -101,12 +111,11 @@ export function renderAndroidNotices(fr, version) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const fr = await loadFr();
-  const version = legalVersion();
   mkdirSync(LEGAL_DIR, { recursive: true });
   for (const [doc, file] of Object.entries(LEGAL_FILES)) {
-    writeFileSync(join(LEGAL_DIR, file), renderMarkdown(doc, fr, version));
+    writeFileSync(join(LEGAL_DIR, file), renderMarkdown(doc, fr, versionOf(doc)));
     console.log(`✓ docs/legal/${file}`);
   }
-  writeFileSync(ANDROID_NOTICES, renderAndroidNotices(fr, version));
+  writeFileSync(ANDROID_NOTICES, renderAndroidNotices(fr, childNoticeVersion()));
   console.log("✓ apps/child-android/app/src/main/res/values/notices_enfant.xml");
 }

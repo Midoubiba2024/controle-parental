@@ -2,7 +2,7 @@
 <!-- Fichier GÉNÉRÉ depuis apps/parent-web/src/i18n/locales/fr.ts (clés legal.child6 / legal.child11) : ne pas modifier ici. -->
 <!-- Régénérer : cd apps/parent-web && npm run legal:export. Lignes : « ## » = titre de section, « - » = puce. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr" tools:ignore="MissingTranslation">
-    <string name="notice_version" translatable="false">2026-12-01</string>
+    <string name="notice_version" translatable="false">2026-12-09</string>
     <string name="notice_child6_title">Ce que fait cette application — pour toi (6-10 ans)</string>
     <string-array name="notice_child6_lines">
         <item>## Pourquoi cette application est là</item>
@@ -27,6 +27,7 @@
         <item>- Choisir combien de temps tu peux utiliser l’appareil.</item>
         <item>- Bloquer des applications ou des sites qui ne sont pas pour ton âge.</item>
         <item>- Mettre l’appareil en pause. Tu le vois à l’écran.</item>
+        <item>- Faire sonner l’appareil ou le verrouiller. Si tu es au téléphone à ce moment-là, il ne sonne pas ou il attend la fin de l’appel, et tes parents voient que ton téléphone était occupé. Ils ne voient jamais avec qui tu parles ni ce que tu dis.</item>
         <item>Tu peux toujours demander plus de temps. Tu peux toujours appeler les secours (le 112).</item>
         <item>## Si quelque chose t’inquiète</item>
         <item>Tu as un bouton SOS pour prévenir tes parents. Et tu peux toujours leur poser des questions : dans l’application, la page « Mes données » te montre tout ce qui est partagé. Tu peux aussi leur demander de voir tes données, ou de les effacer.</item>
@@ -49,7 +50,7 @@
         <item>## Ce qui n’est jamais partagé</item>
         <item>Le contenu de tes SMS, de tes appels et de tes messages sur les autres applications, le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro.</item>
         <item>## Ce que tes parents peuvent faire</item>
-        <item>Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Quand tes parents demandent ta position, une notification te le dit ; « Mes données » te dit s’ils peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal, que tu peux lire dans « Mes données ». L’appel d’urgence (112) n’est jamais bloqué.</item>
+        <item>Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Si tu es en appel quand tes parents font sonner ou verrouillent ton téléphone, il ne sonne pas ou il attend la fin de l’appel, et ils voient que ton téléphone était occupé ; ils ne voient jamais avec qui tu parles ni ce que tu dis. Quand tes parents demandent ta position, une notification te le dit ; « Mes données » te dit s’ils peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal, que tu peux lire dans « Mes données ». L’appel d’urgence (112) n’est jamais bloqué.</item>
         <item>## Tes droits</item>
         <item>- Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.</item>
         <item>- Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Tu peux aussi le demander directement depuis ton appareil, dans « Mes données ».</item>
