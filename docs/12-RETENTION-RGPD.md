@@ -21,7 +21,7 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `location_fixes` | **réglable par enfant** (`location_settings.retention_days`, défaut **30 j**) | Données sensibles ; durée choisie par le parent, courte par défaut. |
 | `domain_events` | **réglable par enfant** (`filter_policy.retention_days`, défaut **30 j**) | Journal de domaines (métadonnées de filtrage). |
 | `device_status` | **30 j** | Relevés batterie/stockage, fort volume, faible valeur dans le temps. |
-| `comm_events` | **90 j** | Métadonnées d'appels/SMS (jamais de contenu, ni de nom en clair). |
+| `comm_events` | **90 j** | Métadonnées d'appels (les SMS ne sont jamais collectés ; jamais de contenu, ni de nom en clair). |
 | `geofence_events` | **90 j** | Transitions de zones. |
 | `safety_signals` | **90 j** | Alertes de métadonnées on‑device (ado). |
 | `safety_alerts` | **90 j** | Batterie faible, etc. |
@@ -31,13 +31,40 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `messages` | **365 j** | Messagerie interne parent↔enfant. |
 | `sos_events` | **365 j** | Épisodes de sécurité — conservés un an. |
 | `privacy_pauses` | **90 j après clôture** | Métadonnées de durée (K8). |
-| `app.device_endings` (LOT 13d) | **30 j** après la fin de l'appareil | Trace minimale « cet appareil a été retiré / effacé » : identifiant de l'appareil, identifiant de son compte anonyme, raison (`parent_removed` ou `erased`), date. Aucune donnée de l'enfant. **Finalité** : permettre au téléphone, quand il se reconnecte, de savoir avec certitude qu'il doit rendre le mode Renforcé (statut de propriétaire de l'appareil) — sans elle, il resterait impossible à désinstaller sans réinitialisation. Inaccessible aux comptes (RLS sans policy). Purgée par `app.purge_orphan_device_users`. |
+| `app.device_endings` (LOT 13d) | **30 j** après la fin de l'appareil | Trace minimale « cet appareil a été retiré / effacé » : identifiant de l'appareil, identifiant de son compte anonyme, raison (`parent_removed`, `erased`, ou `majority` — LOT 15, fin de supervision à 18 ans), date. Aucune autre donnée de l'enfant (la raison `majority` indique seulement qu'il a atteint 18 ans). **Finalité** : permettre au téléphone, quand il se reconnecte, de savoir avec certitude qu'il doit rendre le mode Renforcé (statut de propriétaire de l'appareil) — sans elle, il resterait impossible à désinstaller sans réinitialisation. Inaccessible aux comptes (RLS sans policy). Purgée par `app.purge_orphan_device_users`. |
 | Comptes anonymes des appareils retirés (`auth.users`) | **jusqu'à 30 j** après le retrait (au moins 7 j après création) | Sans appartenance ni appareil actif, ils ne donnent plus aucun accès ; conservés tant qu'une trace `device_endings` récente existe, pour que le téléphone puisse la lire en se reconnectant, puis purgés par `app.purge_orphan_device_users` (planification : `SETUP.md`). |
-| `audit_log` | **730 j** | **Conservé le plus longtemps** : traçabilité (K3), responsabilité RGPD. Purgé hors de la fonction (table sensible — voir §3‑E). |
+| `audit_log` | **730 j** | **Conservé le plus longtemps** : traçabilité (K3), responsabilité RGPD. Purgé par la passe quotidienne depuis le LOT 15 (0050). |
+| `app_inventory` (désinstallées) | **90 j après `removed_at`** | LOT 15. Les applications encore installées restent tant que le profil existe. |
+| `requests` (traitées / annulées) | **180 j** | LOT 15. Une demande **en attente** n'est jamais purgée. |
+| `pairing_codes` | **30 j après usage ou expiration** | LOT 15. Empreintes seulement, jamais le code. |
+| `family_invitations` | **30 j après usage, annulation ou expiration** | LOT 15. Contient l'adresse e-mail de l'invité (tiers). |
+| `data_requests` (closes) | **365 j** | LOT 15. Preuve de la réponse donnée à l'enfant. |
+| `child_notices` | **90 j après lecture**, 365 j sinon | LOT 15. Notes d'âge au parent. |
+| `consents` | **tant que le profil existe** | LOT 15. Registre en ajout seul (preuve des accords). |
+| essais de codes (`app.invitation_attempts`, `app.mfa_recovery_attempts`) | **24 h** | LOT 15. Anti force brute. |
+| profil d'un enfant **devenu majeur** | **90 j après l'arrêt** | LOT 15 (K11) : arrêt automatique de la supervision le jour des 18 ans, puis effacement du profil et de toutes ses données. |
+| `parent_alerts` (centre d'alertes) | **90 j** ; SOS et fin de SOS : **365 j** | LOT 14 (`app.run_alert_retention`, 0044). Type, heure, court détail (zone, applications, batterie, catégorie et gravité), état de la notification ; jamais le texte d'un message. Incluses dans l'export de l'enfant (0051). |
+| `parent_alert_reads` | **avec l'alerte** | LOT 14. Qui a lu quelle alerte, et quand. |
+| `app.push_outbox` (file d'envoi) | **7 j** | LOT 14. Contient le prénom de l'enfant et le type d'alerte (charge utile de la notification). |
+| `app.push_subscriptions` | **jusqu'au retrait** ; **30 j** après l'expiration | LOT 14. Adresse d'abonnement du navigateur du parent, clés de chiffrement, nom d'appareil. |
+| `alert_preferences` | **tant que le compte existe** | LOT 14. Choix de notification par type d'alerte. |
+| `app.alert_errors` | **30 j** | LOT 14. Erreurs techniques des déclencheurs d'alertes. |
+| `cron.job_run_details` | **7 j** | LOT 14. Historique de toutes les tâches planifiées. |
+| requêtes `pg_net` (`net.http_request_queue`, `net._http_response`) | le temps de l'envoi ; réponses : `pg_net.ttl` (6 h par défaut) | LOT 14. Le corps d'une requête d'envoi contient l'adresse d'abonnement, les clés et la charge utile (prénom, type d'alerte) ; la réponse, seulement le résultat. Hors de portée des clés étrangères : l'effacement d'un enfant ne les vise pas, leur durée de vie courte borne l'exposition. |
+
+**Registre (LOT 15)** : les règles simples « table + date + durée » vivent dans
+`app.retention_rules` (une ligne par règle, écrite par une migration). Un lot qui
+crée une table n'a plus à redéfinir `app.run_data_retention()` : il insère sa
+règle (exemple en tête de `0050_l15_conservation.sql`). Une règle invalide
+n'interrompt pas la purge (`<nom>_error` dans le compte rendu). La même passe
+appelle `app.run_age_maintenance()` (tranches d'âge, rappels, fin à 18 ans) et
+`app.run_alert_retention()` (alertes du LOT 14, aussi planifiée seule à 03:40 UTC,
+`alerts-retention`) : le dernier passage affiché par la console couvre donc aussi les alertes.
 
 **Observabilité** : `app.run_data_retention()` renvoie un JSON
-`{table: lignes_supprimées}` ; l'historique des exécutions planifiées est visible
-dans `cron.job_run_details`.
+`{table: lignes_supprimées}` (dernier passage et compte rendu : `app.maintenance_state`,
+affichés par la console) ; l'historique des exécutions planifiées est visible
+dans `cron.job_run_details` (7 derniers jours : purgé par `app.run_alert_retention`).
 
 > Les durées ci‑dessus sont des **choix d'ingénierie raisonnables** à faire
 > confirmer par le DPO. Les deux durées « localisation » et « filtrage » sont déjà
@@ -62,6 +89,14 @@ d'un contrôle explicite d'autorité parentale). Source :
   famille demeure. **Double confirmation** dans la console (saisie du prénom).
 - **Effacement famille** — `rgpd_delete_family(family)` : supprime toute la famille
   (réservé à l'`owner`). **Double confirmation** (saisie du nom du foyer).
+- **LOT 15** — **export lisible** (page HTML imprimable générée dans le navigateur,
+  mêmes données que le JSON) ; **rectification** du prénom et de la date de
+  naissance (page Famille) ; **demandes de l'enfant** (copie ou effacement) via
+  `child_request_data`, traitées par le parent (`data_request_handle`, motif
+  obligatoire en cas de refus, délai affiché d'un mois) — l'écran Android arrive
+  dans un lot ultérieur (contrat : [`18-COMPTE-CONFORMITE.md`](18-COMPTE-CONFORMITE.md) §2) ;
+  **suppression du compte parent** (`delete_my_account`, décision exigée pour
+  chaque famille dont il est le dernier propriétaire).
 
 > L'effacement repose sur les cascades FK. **DEUX prérequis** (bloc **§3‑A**
 > ci‑dessous) conditionnent son fonctionnement, à appliquer avant toute suppression :
@@ -187,10 +222,13 @@ déclenchement, `select * from cron.job_run_details order by start_time desc lim
 Test immédiat possible : `select app.run_data_retention();` (renvoie le JSON des
 compteurs ; `0` partout sur une base sans données anciennes).
 
-### E. (Optionnel) Purge de `audit_log` au‑delà de 730 j
+### E. ~~(Optionnel) Purge de `audit_log` au‑delà de 730 j~~ — remplacé par le LOT 15
 
-Volontairement **hors** de `app.run_data_retention()` (table d'audit sensible).
-À planifier séparément si souhaité, **après** le §3‑A :
+Depuis la migration 0050, la purge du journal au-delà de 730 jours fait partie de
+`app.run_data_retention()` (tâche `data-retention-daily` déjà planifiée). Si la
+tâche ci-dessous avait été créée, la retirer : `select cron.unschedule('audit-retention-daily');`
+(sans conséquence si elle n'existe pas : vérifier d'abord `select jobname from cron.job;`).
+Ancien bloc, pour mémoire :
 
 ```sql
 select cron.schedule(

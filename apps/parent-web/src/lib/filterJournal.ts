@@ -79,6 +79,30 @@ export const FILTER_PRESET_SETTINGS: Readonly<Record<AgeProfile, PresetSettings>
   },
 };
 
+/**
+ * LOT 15 (revue W1) — Préréglage RÉELLEMENT en vigueur : celui dont les cinq
+ * réglages (catégories, SafeSearch, YouTube, liste blanche, demandes d'accès)
+ * correspondent tous à la politique. `age_preset` seul n'est qu'une indication :
+ * la création d'un enfant l'écrit sans appliquer le préréglage (le téléphone ne
+ * lit pas agePreset). Aucun préréglage ne correspond → null (« personnalisé »).
+ * Le préréglage indiqué par age_preset est préféré s'il correspond.
+ */
+export function matchingPreset(p: {
+  age_preset?: AgeProfile | null; blocked_categories: readonly string[]; safe_search: boolean;
+  youtube_restriction: YoutubeMode; whitelist_only: boolean; ask_to_browse: boolean;
+} | null | undefined): AgeProfile | null {
+  if (!p) return null;
+  const same = (s: PresetSettings) => {
+    const a = new Set(p.blocked_categories);
+    return a.size === s.blocked_categories.length && s.blocked_categories.every((c) => a.has(c))
+      && p.safe_search === s.safe_search && p.youtube_restriction === s.youtube_restriction
+      && p.whitelist_only === s.whitelist_only && p.ask_to_browse === s.ask_to_browse;
+  };
+  const keys = Object.keys(FILTER_PRESET_SETTINGS) as AgeProfile[];
+  const order = p.age_preset ? [p.age_preset, ...keys.filter((k) => k !== p.age_preset)] : keys;
+  return order.find((k) => FILTER_PRESET_SETTINGS[k] && same(FILTER_PRESET_SETTINGS[k])) ?? null;
+}
+
 /* --------------------------- Normalisation de domaine -------------------- */
 export interface NormalizedDomain { domain: string; strippedWww: boolean }
 

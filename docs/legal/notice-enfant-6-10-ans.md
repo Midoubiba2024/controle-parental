@@ -1,0 +1,42 @@
+<!-- Fichier GÉNÉRÉ depuis apps/parent-web/src/i18n/locales/fr.ts (clé legal.child6) : ne pas modifier ici. -->
+<!-- Régénérer : cd apps/parent-web && npm run legal:export -->
+
+# Ce que fait cette application — pour toi (6-10 ans)
+
+Version du 2026-12-01. Texte affiché dans la console parent, page Confidentialité.
+
+## Pourquoi cette application est là
+
+Tes parents ont installé cette application sur ton appareil pour t’aider à bien l’utiliser et pour te protéger. Elle n’est jamais cachée : tu la vois toujours.
+
+## Ce que tes parents voient
+
+- Combien de temps tu passes sur tes jeux et tes applications.
+- Quelles applications sont installées.
+- Si la batterie de ton appareil est presque vide.
+- Les sites qui ont été bloqués.
+- Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.
+- Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide.
+- Si tu appuies sur SOS, ils voient où tu es.
+- Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.
+- Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.
+- Tes parents reçoivent une alerte sur leur téléphone quand tu appuies sur SOS, quand tu arrives dans un endroit qu’ils ont choisi (ou que tu en pars, s’ils l’ont demandé), quand tu fais une demande, quand ta batterie est presque vide, quand une nouvelle application est installée, quand une protection de l’application est coupée, ou si ton appareil ne donne plus de nouvelles pendant une journée.
+
+## Ce que tes parents ne voient jamais
+
+- Ce que tu écris à tes amis et ce qu’ils t’écrivent.
+- Ce que tu dis au téléphone.
+- Tes photos.
+- Ton écran, ta caméra, ton micro.
+
+## Ce que tes parents peuvent faire
+
+- Choisir combien de temps tu peux utiliser l’appareil.
+- Bloquer des applications ou des sites qui ne sont pas pour ton âge.
+- Mettre l’appareil en pause. Tu le vois à l’écran.
+
+Tu peux toujours demander plus de temps. Tu peux toujours appeler les secours (le 112).
+
+## Si quelque chose t’inquiète
+
+Tu as un bouton SOS pour prévenir tes parents. Et tu peux toujours leur poser des questions : dans l’application, la page « Mes données » te montre tout ce qui est partagé. Tu peux aussi leur demander de voir tes données, ou de les effacer.

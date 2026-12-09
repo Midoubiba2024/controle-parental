@@ -101,6 +101,24 @@ non consentant** (le correspondant) ou viole la vie privée de l'enfant lui-mêm
 14. **Intrusivité dégressive selon l'âge**, implication croissante de l'ado (dashboard partagé,
     localisation mutuelle plutôt qu'unilatérale).
 
+### État de mise en œuvre (LOT 15, décembre 2026)
+
+| Garde-fou | État |
+|---|---|
+| 1. Rôles séparés + attestation d'autorité parentale | ✅ attestation enregistrée, datée, versionnée, exigée avant tout appairage (0048). Vérification d'identité / VPC (US) : **non faite** |
+| 2. Co-consentement / consentement ≥ 15 ans | 🟡 côté serveur (`child_record_assent`, base `child_consent` dès 15 ans) ; écran Android **à venir** ; un refus est montré aux parents mais **n'arrête rien automatiquement** (choix assumé, écrit dans la notice 11 ans et plus) |
+| 4. Privacy by default | ✅ position désactivée par défaut pour tout nouvel enfant, assistant sans rien d'intrusif coché ; bien-être refusé par le serveur pour un jeune enfant |
+| 6. Rétention écrite et publiée | ✅ purge complète, y compris le journal (0050) et les alertes du LOT 14 (lancées par la même passe surveillée) ; politique dans la console |
+| 7. MFA parent, journal de sécurité | ✅ double authentification fortement proposée, **exigée par le serveur** une fois activée (0045) ; journal complet (0049) |
+| 8. Portail de droits | ✅ export brut et lisible, rectification, effacement, suppression du compte ; demandes de l'enfant côté serveur (écran Android à venir) |
+| 9. AIPD/DPIA, registre | ❌ **à faire** par le responsable avant mise en service — y inscrire aussi les services de notification des navigateurs (Google, Mozilla, Apple, Microsoft : messages chiffrés, adresse d'abonnement, adresse de contact VAPID) et, avant toute activation de l'e-mail du SOS, son prestataire |
+| Alertes et notifications (LOT 14) | 🟡 notification sans position (prénom et type d'alerte), chiffrée pour le seul appareil abonné, abonnement voulu par le parent et soumis à la double authentification (0054) ; alertes dans l'export (0051) et dans la purge surveillée ; textes légaux à jour ; « Mes données » côté Android à aligner (docs/18 §2.5) |
+| 11. Politique de confidentialité + notice enfant | ✅ [`legal/`](legal/) (deux notices : 6-10 ans, 11 ans et plus), versionnées |
+| 13. Fin de surveillance à 18 ans | ✅ arrêt automatique le jour des 18 ans, effacement 90 jours après (0047, 0050) |
+| 14. Intrusivité dégressive | ✅ tranche d'âge tenue par le serveur, propositions d'allègement (jamais d'activation automatique) |
+
+Détails : [`18-COMPTE-CONFORMITE.md`](18-COMPTE-CONFORMITE.md).
+
 ## 5. Curseur par âge (nos deux profils)
 
 | | **~6 ans (jeune enfant)** | **~12 ans (pré-ado)** |
@@ -110,5 +128,6 @@ non consentant** (le correspondant) ou viole la vie privée de l'enfant lui-mêm
 | Fonctions sensibles (G/F) | Désactivées / minimales | Activables **en version transparente on-device**, affichées à l'ado |
 | Esprit | Protection & encadrement | **Médiation & co-régulation**, pas espionnage |
 
-À l'approche de **15 ans** (majorité numérique FR) puis **18 ans** : allègement automatique du
-monitoring, bascule vers le consentement propre du jeune, puis arrêt.
+À l'approche de **15 ans** (majorité numérique FR) puis **18 ans** : **propositions** d'allègement
+du monitoring (jamais appliquées sans le parent), réponse du jeune enregistrée comme son
+consentement propre, puis **arrêt automatique** le jour des 18 ans.

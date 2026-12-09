@@ -67,5 +67,10 @@ export function auditIcon(action: string): { Icon: LucideIcon; tone: Tone } {
   if (a === "device_revoked") return { Icon: Smartphone, tone: "danger" };
   if (a === "rgpd_export") return { Icon: Download, tone: "sand" };
   if (a.startsWith("rgpd_delete")) return { Icon: Trash2, tone: "danger" };
+  // LOT 15 : familles d'actions du journal complet.
+  if (a.startsWith("command_")) return { Icon: Smartphone, tone: "accent" };
+  if (a.startsWith("view_")) return { Icon: Map, tone: "sand" };
+  if (a.startsWith("member_")) return { Icon: Users, tone: "plum" };
+  if (a === "supervision_ended") return { Icon: ShieldAlert, tone: "danger" };
   return { Icon: FileText, tone: "neutral" };
 }

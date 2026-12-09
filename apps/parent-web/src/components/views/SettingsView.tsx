@@ -10,6 +10,7 @@ import { NotificationSettings } from "../NotificationSettings";
 import { ic } from "../icons";
 import { APP_BUILT_AT, APP_VERSION, shortVersion } from "../../lib/appUpdate";
 import { fmtDateTime } from "../../lib/format";
+import { AccountSection } from "../settings/AccountSection";
 
 /* =============================================================================
    LOT 11 — Réglages de la console : préférences d'affichage, et (LOT 14)
@@ -114,6 +115,9 @@ export function SettingsView({ userId }: { userId: string }) {
       </section>
 
       <p className="note settings-note">{t("views.settings.note")}</p>
+
+      {/* LOT 15 — compte et sécurité (double authentification, mot de passe, suppression). */}
+      <AccountSection />
     </div>
   );
 }
