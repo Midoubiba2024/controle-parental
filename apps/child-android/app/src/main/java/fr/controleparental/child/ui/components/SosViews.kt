@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -177,9 +178,17 @@ fun SosBar(busy: Boolean, actions: ChildActions, modifier: Modifier = Modifier) 
                 disabledContainerColor = c.sos.copy(alpha = 0.75f), disabledContentColor = c.onSos,
             ),
         ) {
-            Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(if (busy) R.string.sos_sending else R.string.sos_button_big), style = MaterialTheme.typography.titleMedium)
+            // Grand texte (taille du téléphone augmentée) : le mot reste entier, sans pictogramme.
+            if (LocalDensity.current.fontScale < 1.3f) {
+                Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                stringResource(if (busy) R.string.sos_sending else R.string.sos_button_big),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
         EmergencyButton(actions, Modifier.weight(1.6f), compact = true)
     }

@@ -17,7 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -65,6 +67,10 @@ fun ChildApp(
     topBanner: @Composable () -> Unit = {},
 ) {
     val c = ChildThemeColors.current
+    // Libellés des onglets : 14 sp, agrandis au plus de 20 % avec la taille du texte du
+    // téléphone (quatre onglets sur la largeur d'un téléphone), comme la barre d'Android.
+    val fontScale = LocalDensity.current.fontScale
+    val labelSize = (14f * minOf(fontScale, 1.2f) / fontScale).sp
     Scaffold(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         containerColor = MaterialTheme.colorScheme.background,
@@ -80,9 +86,10 @@ fun ChildApp(
                             label = {
                                 Text(
                                     stringResource(spec.label),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = labelSize),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Visible,
                                 )
                             },
                             modifier = Modifier.testTag(spec.tag),

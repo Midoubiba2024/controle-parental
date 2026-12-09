@@ -460,7 +460,6 @@
     <string name="home_request_more_time">Demander du temps en plus</string>
     <string name="home_young_greeting">Coucou !</string>
     <string name="home_young_still">Encore</string>
-    <string name="home_young_left">à jouer</string>
     <!-- %1$s = heure de la pause du soir. -->
     <string name="home_young_bedtime">Dodo à %1$s</string>
     <string name="home_young_shared_link">Ce que voient mes parents</string>

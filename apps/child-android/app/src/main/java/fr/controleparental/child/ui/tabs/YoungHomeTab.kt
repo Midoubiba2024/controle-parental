@@ -67,7 +67,7 @@ fun YoungHomeTab(
             ChildCard(radius = 28.dp, padding = 20.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (fraction != null && today.remainingMinutes != null) {
-                        TimeRing(fraction, today.remainingMinutes, today.limitMinutes, sizeDp = 96, labelRes = R.string.home_young_left)
+                        TimeRing(fraction, today.remainingMinutes, today.limitMinutes, sizeDp = 88, showText = false)
                         Spacer(Modifier.width(18.dp))
                         Column {
                             Text(stringResource(R.string.home_young_still), style = MaterialTheme.typography.titleMedium, color = c.inkSecondary)

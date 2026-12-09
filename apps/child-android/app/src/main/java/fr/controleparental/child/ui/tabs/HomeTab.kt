@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -147,7 +148,14 @@ private fun TodayCard(today: TodayUi, rulesKnown: Boolean) {
 
 /** Anneau du temps restant (sarcelle sur fond doux), d'après le moteur de règles. */
 @Composable
-fun TimeRing(fraction: Float, remainingMinutes: Int, limitMinutes: Int, sizeDp: Int = 116, labelRes: Int = R.string.home_remaining) {
+fun TimeRing(
+    fraction: Float,
+    remainingMinutes: Int,
+    limitMinutes: Int,
+    sizeDp: Int = 116,
+    labelRes: Int = R.string.home_remaining,
+    showText: Boolean = true,
+) {
     val c = ChildThemeColors.current
     val remaining = durationText(remainingMinutes).text()
     val description = stringResource(R.string.home_remaining_a11y, remaining, durationText(limitMinutes).text())
@@ -164,9 +172,21 @@ fun TimeRing(fraction: Float, remainingMinutes: Int, limitMinutes: Int, sizeDp: 
                 drawArc(c.teal, -90f, 360f * fraction, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(remaining, style = MaterialTheme.typography.headlineSmall)
-            Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, color = c.inkSecondary)
+        if (showText) {
+            // Texte DANS le dessin : taille fixe (il ne déborde pas de l'anneau quand le texte
+            // du téléphone est agrandi) ; le lecteur d'écran lit la description complète.
+            val density = LocalDensity.current
+            val big = with(density) { 24.dp.toSp() }
+            val small = with(density) { 14.dp.toSp() }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(remaining, style = MaterialTheme.typography.headlineSmall.copy(fontSize = big, lineHeight = big * 1.15f), maxLines = 1)
+                Text(
+                    stringResource(labelRes),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = small, lineHeight = small * 1.2f),
+                    color = c.inkSecondary,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
