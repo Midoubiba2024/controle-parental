@@ -41,21 +41,30 @@ class ComplianceClient(context: Context) {
     // --- Accord (§2.1) ---------------------------------------------------------------
 
     suspend fun consents(): List<ComplianceModels.ConsentRow>? {
-        val res = client.get("consents", "select=purpose,basis,granted,version,created_at&order=created_at.desc&limit=50")
+        // Filtre SERVEUR sur les réponses de l'enfant (relecture, constat 17) : les autres
+        // lignes (bascules de position, etc.) ne repoussent jamais sa réponse hors de la fenêtre.
+        val filter = "purpose=eq.supervision&basis=in.(${ComplianceModels.CHILD_BASES.joinToString(",")})"
+        val res = client.get("consents", "select=purpose,basis,granted,version,created_at&$filter&order=created_at.desc&limit=50")
         return (res as? SupabaseClient.GetResult.Ok)?.body?.let(ComplianceModels::parseConsents)
     }
 
     /**
-     * L'enfant répond (accord ou refus) : la réponse est d'abord MÉMORISÉE (version
-     * répondue + file d'attente), puis envoyée ; hors ligne, une tâche WorkManager la
-     * rejoue jusqu'au succès (même après un redémarrage).
+     * L'enfant répond (accord ou refus) : la réponse est MÉMORISÉE (version répondue + file
+     * d'attente) et son envoi confié à WorkManager AVANT tout envoi (relecture, constat 10) —
+     * rejouée jusqu'au succès, même après un redémarrage ; une rotation ou une fermeture de
+     * l'écran pendant l'envoi ne la perd jamais. Sans suspension : appelé directement depuis
+     * l'écran, qui tente aussitôt l'envoi ([flushAssents]). Faux si l'appareil n'est plus appairé.
      */
-    suspend fun answer(granted: Boolean, version: String, textHash: String?): Boolean {
+    fun record(granted: Boolean, version: String, textHash: String?): Boolean {
         val device = store.load()?.deviceId ?: return false
         local.addAnswer(device, AssentQueue.Pending(granted, version, textHash, System.currentTimeMillis()))
-        val drained = flushAssents()
-        if (!drained) AssentSyncWorker.schedule(app)
-        return drained
+        AssentSyncWorker.schedule(app, keepRunning = true)
+        return true
+    }
+
+    /** File non vide (envoi impossible tout de suite) : l'envoi en tâche de fond est programmé. */
+    fun ensureSync() {
+        if (pendingAnswers().isNotEmpty()) AssentSyncWorker.schedule(app, keepRunning = true)
     }
 
     /** Réponses en attente d'envoi sur cet appairage (affichage « pas encore envoyée »). */
@@ -193,13 +202,15 @@ class AssentSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
     companion object {
         private const val NAME = "assent_sync"
 
-        fun schedule(context: Context, delayMs: Long = 0L) {
+        /** [keepRunning] : une tâche déjà programmée (ou en cours d'envoi) est gardée telle quelle. */
+        fun schedule(context: Context, delayMs: Long = 0L, keepRunning: Boolean = false) {
             val request = OneTimeWorkRequestBuilder<AssentSyncWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .setInitialDelay(delayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.REPLACE, request)
+            val policy = if (keepRunning) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
+            WorkManager.getInstance(context).enqueueUniqueWork(NAME, policy, request)
         }
     }
 }

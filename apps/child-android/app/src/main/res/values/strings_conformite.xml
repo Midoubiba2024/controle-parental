@@ -12,7 +12,7 @@
     <string name="assent_title">Ton avis sur cette application</string>
     <string name="assent_intro_young">Ton téléphone vient d\'être relié. Lis (ou demande qu\'on te lise) ce que fait l\'application, puis dis si tu es d\'accord.</string>
     <string name="assent_intro_older">Ton téléphone vient d\'être relié. Voici ce que fait l\'application et ce que voient tes parents. Ensuite, dis si tu es d\'accord.</string>
-    <string name="assent_teen_consent">Tu as 15 ans ou plus : ta réponse compte comme ton consentement.</string>
+    <string name="assent_teen_consent">Si tu as 15 ans ou plus, ta réponse compte comme ton consentement.</string>
     <string name="assent_refusal_note">Si tu n\'es pas d\'accord, ta réponse est envoyée telle quelle à tes parents. Rien ne s\'arrête tout seul, mais ils la voient et doivent en parler avec toi. Tu peux changer d\'avis quand tu veux, dans « Mes données ».</string>
     <string name="assent_accept">J\'ai compris, d\'accord</string>
     <string name="assent_refuse">Je ne suis pas d\'accord</string>
@@ -178,7 +178,7 @@
     <string name="notices_title">Pour toi</string>
     <string name="notice_majority_soon">Tes 18 ans approchent : la supervision s\'arrêtera le %1$s. Ce téléphone ne sera alors plus relié, et plus rien ne sera partagé.</string>
     <string name="notice_majority_soon_nodate">Tes 18 ans approchent : ce jour-là, la supervision s\'arrêtera et plus rien ne sera partagé.</string>
-    <string name="notice_age_15">Tu as 15 ans : ta réponse sur l\'application compte maintenant comme ton consentement, et tes parents peuvent alléger tes règles.</string>
+    <string name="notice_age_15">Tu as 15 ans : ta réponse sur l\'application comptera désormais comme ton consentement, elle te sera donc redemandée. Tes parents peuvent aussi alléger tes règles.</string>
     <string name="notice_profile_changed">Ta tranche d\'âge a changé : ce que tu vois ici est adapté à ton âge.</string>
 
     <!-- 18 ans : écran d'appairage après la fin de la supervision (§2.4) -->

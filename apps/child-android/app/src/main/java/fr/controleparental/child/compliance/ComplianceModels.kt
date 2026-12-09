@@ -77,11 +77,42 @@ object ComplianceModels {
      *  - [localAnsweredVersion] : version déjà répondue sur ce téléphone (même hors ligne,
      *    en attente d'envoi) — jamais reposée deux fois pour la même version.
      */
-    fun assentNeeded(appVersion: String, serverRows: List<ConsentRow>?, localAnsweredVersion: String?): Boolean {
-        if (localAnsweredVersion != null && localAnsweredVersion >= appVersion) return false
+    fun assentNeeded(
+        appVersion: String,
+        serverRows: List<ConsentRow>?,
+        localAnsweredVersion: String?,
+        /** Note « 15 ans » du serveur (epoch ms), null s'il n'y en a pas. */
+        consentSinceMs: Long? = null,
+        /** Réponse la plus récente encore en attente d'envoi (epoch ms). */
+        pendingAnsweredAtMs: Long? = null,
+    ): Boolean {
         val server = serverRows?.let(::latestChildAnswer)
+        // Relecture (constat 3) : à 15 ans, la réponse compte comme CONSENTEMENT ; une réponse
+        // enregistrée avant comme simple assentiment est redemandée une fois (le serveur fixe
+        // la base à l'enregistrement : la nouvelle réponse sera `child_consent`).
+        if (consentSinceMs != null && server != null && server.basis == BASIS_ASSENT &&
+            (epochMs(server.createdAt) ?: Long.MAX_VALUE) < consentSinceMs &&
+            (pendingAnsweredAtMs == null || pendingAnsweredAtMs < consentSinceMs)
+        ) return true
+        if (localAnsweredVersion != null && localAnsweredVersion >= appVersion) return false
         return !(server != null && server.version >= appVersion)
     }
+
+    const val BASIS_ASSENT = "child_assent"
+
+    /**
+     * Ouvrir l'écran d'accord de soi-même ? Seulement si la lecture SERVEUR des réponses a
+     * abouti (relecture, constat 11 : hors ligne, `serverRows = null` ne veut pas dire « jamais
+     * répondu »), s'il est attendu et pas encore proposé pour cette version.
+     */
+    fun shouldAutoOpen(serverRows: List<ConsentRow>?, needed: Boolean, alreadyShown: Boolean): Boolean =
+        serverRows != null && needed && !alreadyShown
+
+    /** Instant de la note « 15 ans » la plus récente (epoch ms), ou null. */
+    fun consentAgeSince(notices: List<ChildNotice>): Long? =
+        notices.filter { it.kind == "age_15" }.mapNotNull { epochMs(it.createdAt) }.maxOrNull()
+
+    fun epochMs(iso: String): Long? = runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
 
     /**
      * Rejeu d'une réponse en attente : déjà enregistrée par le serveur ? (réponse perdue

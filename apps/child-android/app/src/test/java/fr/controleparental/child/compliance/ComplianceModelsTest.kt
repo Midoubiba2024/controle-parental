@@ -37,6 +37,52 @@ class ComplianceModelsTest {
         assertTrue(ComplianceModels.assentNeeded("2027-03-01", listOf(row("child_assent", true, v, "2026-12-02T10:00:00+00:00")), v))
     }
 
+    @Test fun ouvertureAutomatiqueSeulementApresLectureDuServeur() {
+        // Constat 11 : hors ligne (lecture null), l'écran ne s'ouvre pas de lui-même…
+        assertFalse(ComplianceModels.shouldAutoOpen(null, needed = true, alreadyShown = false))
+        // … il s'ouvre une fois la lecture faite, s'il est attendu et pas déjà proposé.
+        assertTrue(ComplianceModels.shouldAutoOpen(emptyList(), needed = true, alreadyShown = false))
+        assertFalse(ComplianceModels.shouldAutoOpen(emptyList(), needed = true, alreadyShown = true))
+        assertFalse(ComplianceModels.shouldAutoOpen(emptyList(), needed = false, alreadyShown = false))
+    }
+
+    @Test fun reponseConfieeATacheDeFondAvantLEnvoi() {
+        // Constat 10 : la réponse est mémorisée et son envoi programmé (WorkManager) AVANT
+        // l'envoi, hors coroutine de l'écran ; une file restée pleine relance la tâche.
+        val ctl = RepoFiles.text("apps/child-android/app/src/main/java/fr/controleparental/child/ui/mydata/ComplianceController.kt")
+        val answer = ctl.substring(ctl.indexOf("fun answer("), ctl.indexOf("fun noticeText("))
+        assertTrue("record() avant scope.launch", answer.indexOf("client.record(") in 0 until answer.indexOf("scope.launch"))
+        assertTrue("refresh() relance l'envoi en tâche de fond", ctl.substring(ctl.indexOf("fun refresh()"), ctl.indexOf("fun ui(")).contains("client.ensureSync()"))
+        val cli = RepoFiles.text("apps/child-android/app/src/main/java/fr/controleparental/child/compliance/ComplianceClient.kt")
+        val record = cli.substring(cli.indexOf("fun record("), cli.indexOf("fun ensureSync("))
+        assertTrue("record() programme la tâche", record.indexOf("AssentSyncWorker.schedule") > record.indexOf("local.addAnswer"))
+        // Constat 17 : filtre serveur sur les réponses de l'enfant.
+        assertTrue(cli.contains("purpose=eq.supervision&basis=in."))
+    }
+
+    @Test fun a15AnsLAssentimentEstRedemandeCommeConsentement() {
+        // Relecture (constat 3) : la note « 15 ans » promet que la réponse compte comme
+        // consentement ; une réponse d'avant, enregistrée comme assentiment, est redemandée.
+        val v = "2026-12-10"
+        val avant = listOf(row("child_assent", true, v, "2027-01-10T10:00:00+00:00"))
+        val note = ComplianceModels.epochMs("2027-02-01T08:00:00+00:00")!!
+        assertTrue(ComplianceModels.assentNeeded(v, avant, v, note))
+        // Déjà redonnée (en attente d'envoi) après la note : plus redemandée.
+        assertFalse(ComplianceModels.assentNeeded(v, avant, v, note, pendingAnsweredAtMs = note + 60_000))
+        // Enregistrée comme consentement : rien à redemander.
+        assertFalse(ComplianceModels.assentNeeded(v, listOf(row("child_consent", true, v, "2027-02-02T10:00:00+00:00")) + avant, v, note))
+        // Assentiment donné APRÈS la note (date de naissance absente côté serveur) : pas de boucle.
+        assertFalse(ComplianceModels.assentNeeded(v, listOf(row("child_assent", true, v, "2027-02-03T10:00:00+00:00")), v, note))
+        // Sans note « 15 ans » : comportement inchangé.
+        assertFalse(ComplianceModels.assentNeeded(v, avant, v))
+        val notes = listOf(
+            ComplianceModels.ChildNotice("majority_soon", null, "2027-03-01T08:00:00+00:00"),
+            ComplianceModels.ChildNotice("age_15", null, "2027-02-01T08:00:00+00:00"),
+        )
+        assertEquals(note, ComplianceModels.consentAgeSince(notes))
+        assertEquals(null, ComplianceModels.consentAgeSince(notes.take(1)))
+    }
+
     @Test fun pasDeDoublonQuandLaReponseEstDejaEnregistree() {
         val v = "2026-12-01"
         val rows = listOf(

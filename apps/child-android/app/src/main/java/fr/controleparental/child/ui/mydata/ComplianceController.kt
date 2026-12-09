@@ -55,6 +55,15 @@ class ComplianceController(
 
     private var requests by mutableStateOf(RequestsUi())
     private var notices by mutableStateOf<List<NoticeUi>>(emptyList())
+    /** Note « 15 ans » du serveur (epoch ms) : la réponse comptera comme consentement. */
+    private var consentSince by mutableStateOf<Long?>(null)
+
+    /** La lecture serveur des réponses a abouti (aucune ouverture automatique avant). */
+    val consentsRead: Boolean get() = serverRows != null
+
+    private fun needed(): Boolean = ComplianceModels.assentNeeded(
+        version, serverRows, localVersion, consentSince, pending.maxOfOrNull { it.answeredAt },
+    )
 
     // --- Lecture ---------------------------------------------------------------------
 
@@ -62,17 +71,21 @@ class ComplianceController(
     fun refresh() {
         scope.launch {
             runCatching { client.flushAssents() }
+            client.ensureSync()   // file restée non vide : envoi en tâche de fond (constat 10)
             pending = client.pendingAnswers()
             localVersion = client.localAnsweredVersion()
             client.consents()?.let { serverRows = it }
-            client.notices()?.let { notices = ComplianceTexts.notices(it) }
+            client.notices()?.let {
+                notices = ComplianceTexts.notices(it)
+                consentSince = ComplianceModels.consentAgeSince(it)
+            }
             loadRequests(quiet = true)
         }
     }
 
     fun ui(profile: AgeProfile): ComplianceUi {
         val doc = ComplianceTexts.docFor(profile)
-        val needed = ComplianceModels.assentNeeded(version, serverRows, localVersion)
+        val needed = needed()
         val last = pending.lastOrNull()?.granted ?: serverRows?.let(ComplianceModels::latestChildAnswer)?.granted
         return ComplianceUi(
             page = page,
@@ -97,12 +110,16 @@ class ComplianceController(
     /** Ouvre l'écran d'accord s'il est attendu et n'a pas encore été proposé pour cette version. */
     fun autoOpenAssent(profile: AgeProfile) {
         if (page != MyDataPage.NONE || ComplianceTexts.docFor(profile) == null) return
-        if (!ComplianceModels.assentNeeded(version, serverRows, localVersion)) return
-        if (prefs.getString(shownKey(), null) == version) return
+        // Constat 11 : jamais sur la seule absence de réponse du serveur (hors ligne, lecture lente).
+        val shown = prefs.getString(shownKey(), null) == shownMark()
+        if (!ComplianceModels.shouldAutoOpen(serverRows, needed(), shown)) return
         pageState.value = MyDataPage.ASSENT
     }
 
     private fun shownKey() = "assent_shown_$deviceId"
+
+    /** Proposé une fois par version… et une fois de plus à 15 ans (consentement). */
+    private fun shownMark() = version + (consentSince?.let { "@15:$it" } ?: "")
 
     // --- Navigation ------------------------------------------------------------------
 
@@ -120,7 +137,7 @@ class ComplianceController(
     fun close() = open(MyDataPage.NONE)
 
     private fun markAssentShown() {
-        prefs.edit().putString(shownKey(), version).apply()
+        prefs.edit().putString(shownKey(), shownMark()).apply()
     }
 
     // --- Accord ----------------------------------------------------------------------
@@ -128,10 +145,15 @@ class ComplianceController(
     fun answer(granted: Boolean, doc: NoticeDoc) {
         if (assentBusy) return
         markAssentShown()
+        val (title, lines) = noticeText(doc)
+        // Mémorisée et confiée à WorkManager AVANT l'envoi, hors coroutine : une rotation ou
+        // une fermeture pendant l'envoi ne perd jamais la réponse (constat 10).
+        if (!client.record(granted, version, ComplianceModels.textHash(title, lines))) return
+        pending = client.pendingAnswers()
+        localVersion = client.localAnsweredVersion()
         scope.launch {
             assentBusy = true
-            val (title, lines) = noticeText(doc)
-            val sent = runCatching { client.answer(granted, version, ComplianceModels.textHash(title, lines)) }.getOrDefault(false)
+            val sent = runCatching { client.flushAssents() }.getOrDefault(false)
             pending = client.pendingAnswers()
             localVersion = client.localAnsweredVersion()
             if (sent) client.consents()?.let { serverRows = it }
@@ -241,6 +263,6 @@ fun rememberComplianceController(deviceId: String, profile: AgeProfile, resumeTi
     val controller = remember(deviceId) { ComplianceController(context.applicationContext, scope, deviceId, pageState) }
     LaunchedEffect(deviceId, resumeTick) { controller.refresh() }
     // Profil connu (synchro des réglages) et état de l'accord relu : proposé si attendu.
-    LaunchedEffect(deviceId, profile, controller.ui(profile).assent?.needed) { controller.autoOpenAssent(profile) }
+    LaunchedEffect(deviceId, profile, controller.consentsRead, controller.ui(profile).assent?.needed) { controller.autoOpenAssent(profile) }
     return controller
 }
