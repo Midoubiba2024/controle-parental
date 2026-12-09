@@ -18,7 +18,8 @@
 --   3) public.command_receipt(p_command, p_event, p_age_ms, p_reason) :
 --      SECURITY DEFINER ; SEUL l'appareil destinataire (non retiré, lié au compte
 --      appelant : app.device_belongs_to_current_child) peut :
---        * 'read'     : marquer lu SON message exécuté (acked) ;
+--        * 'read'     : marquer lu SON message IMPORTANT exécuté (acked) — un message
+--                       Normal n'est qu'une notification, sans « J'ai lu » ;
 --        * 'ring_end' : dire comment SA sonnerie (acked, « ringing ») s'est arrêtée.
 --      Le premier accusé est conservé (rejouable sans effet). L'heure est celle
 --      du geste : now() − p_age_ms (temps écoulé mesuré sur le téléphone, insensible
@@ -172,8 +173,9 @@ begin
   end if;
 
   if p_event = 'read' then
-    if c.type::text <> 'message' or p_reason is not null then
-      raise exception 'accusé : « lu » ne concerne qu''un message' using errcode = '22023';
+    if c.type::text <> 'message' or p_reason is not null
+       or coalesce(c.payload ->> 'level', 'normal') <> 'important' then
+      raise exception 'accusé : « lu » ne concerne qu''un message Important' using errcode = '22023';
     end if;
     if c.status::text <> 'acked' then
       raise exception 'accusé : message pas encore affiché (%)', c.status using errcode = '55000';
@@ -229,3 +231,15 @@ comment on function public.command_receipt(uuid, text, bigint, text) is
 do $$ begin
   alter publication supabase_realtime add table public.command_receipts;
 exception when duplicate_object then null; when undefined_object then null; end $$;
+
+-- Compatibilité LOT 15 (migrations 0045–0054, appliquées AVANT celle-ci en production) :
+-- ses garde-fous génériques (MFA des parents, cohérence de famille) s'appliquent aussi à
+-- la nouvelle table. Sans le LOT 15 (banc d'un autre lot), rien n'est fait.
+do $$ begin
+  if to_regprocedure('app.apply_mfa_policies()') is not null then
+    perform app.apply_mfa_policies();
+  end if;
+  if to_regprocedure('app.apply_family_guards()') is not null then
+    perform app.apply_family_guards();
+  end if;
+end $$;

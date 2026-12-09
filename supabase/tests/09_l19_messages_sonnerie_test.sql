@@ -59,6 +59,10 @@ select t.act(:'PD', false); set role authenticated;
 insert into public.commands (family_id, child_id, device_id, type, payload)
   values (:'fd', :'lea', :'dev_a', 'message', '{"message": "Viens dîner, c''est prêt !", "level": "important"}') returning id as m_imp \gset
 insert into public.commands (family_id, child_id, device_id, type, payload)
+  values (:'fd', :'lea', :'dev_a', 'message', '{"message": "Rentre avant 19 h", "level": "important"}') returning id as m_imp2 \gset
+insert into public.commands (family_id, child_id, device_id, type, payload)
+  values (:'fd', :'lea', :'dev_a', 'message', '{"message": "Bonne nuit", "level": "important"}') returning id as m_imp3 \gset
+insert into public.commands (family_id, child_id, device_id, type, payload)
   values (:'fd', :'lea', :'dev_a', 'message', '{"message": "À tout à l''heure", "level": "normal"}') returning id as m_norm \gset
 insert into public.commands (family_id, child_id, device_id, type, payload)
   values (:'fd', :'lea', :'dev_a', 'message', '{"message": "Sans niveau (console d''avant)"}') returning id as m_old \gset
@@ -96,11 +100,12 @@ select t.errstate(format('select public.command_receipt(%L, %L)', :'m_imp', 'rea
             '55000', 'M2 un message pas encore affiché ne peut pas être marqué lu');
 -- Relève puis affichage (compte rendu « exécuté »).
 select jsonb_array_length(public.commands_pull(:'dev_a')) as n_pull \gset
-update public.commands set status = 'acked', acked_at = now(), result_code = 'message_shown' where id in (:'m_imp', :'m_norm', :'m_old');
+update public.commands set status = 'acked', acked_at = now(), result_code = 'message_fullscreen' where id in (:'m_imp', :'m_imp2', :'m_imp3');
+update public.commands set status = 'acked', acked_at = now(), result_code = 'message_shown' where id in (:'m_norm', :'m_old');
 update public.commands set status = 'acked', acked_at = now(), result_code = 'ringing' where id = :'r1';
 update public.commands set status = 'acked', acked_at = now(), result_code = 'ring_stopped' where id = :'rs';
 reset role;
-select t.ok(:n_pull = 5, 'M2 l''appareil relève ses 5 commandes (dont ring_stop)');
+select t.ok(:n_pull = 7, 'M2 l''appareil relève ses 7 commandes (dont ring_stop)');
 
 -- =============================================================================
 -- M3 — Accusé de lecture : seul l'appareil destinataire
@@ -131,9 +136,9 @@ select t.act(:'DA', true); set role authenticated;
 -- « J'ai lu » touché il y a 30 s (réseau revenu depuis) : l'heure est celle du geste.
 select (public.command_receipt(:'m_imp', 'read', 30000)) ->> 'read_at' as read1 \gset
 -- Âge plus grand que le temps écoulé depuis la réception : borné à la réception.
-select (public.command_receipt(:'m_norm', 'read', 3600000)) ->> 'read_at' as read_floor \gset
+select (public.command_receipt(:'m_imp2', 'read', 3600000)) ->> 'read_at' as read_floor \gset
 reset role;
-select t.ok(:'read_floor'::timestamptz >= (select delivered_at from public.commands where id = :'m_norm'),
+select t.ok(:'read_floor'::timestamptz >= (select delivered_at from public.commands where id = :'m_imp2'),
             'M3 âge trop grand : heure de lecture bornée à la réception du message');
 select t.ok((select read_at between now() - interval '31 seconds' and now() - interval '29 seconds'
              from public.command_receipts where command_id = :'m_imp'),
@@ -141,7 +146,12 @@ select t.ok((select read_at between now() - interval '31 seconds' and now() - in
 select t.act(:'DA', true); set role authenticated;
 select public.command_receipt(:'m_imp', 'read', 0) ->> 'read_at' as read2 \gset
 select t.ok(:'read1' = :'read2', 'M3 accusé rejoué : la première heure de lecture est conservée');
-select public.command_receipt(:'m_old', 'read', -5000) ->> 'read_at' as read_neg \gset
+select public.command_receipt(:'m_imp3', 'read', -5000) ->> 'read_at' as read_neg \gset
+-- Message Normal (une notification, sans « J'ai lu ») ou sans niveau : pas d'accusé de lecture.
+select t.errstate(format('select public.command_receipt(%L, %L)', :'m_norm', 'read'),
+            '22023', 'M3 « lu » refusé pour un message Normal');
+select t.errstate(format('select public.command_receipt(%L, %L)', :'m_old', 'read'),
+            '22023', 'M3 « lu » refusé pour un message sans niveau (console d''avant le LOT 19)');
 select t.ok(:'read_neg'::timestamptz <= now(), 'M3 âge négatif : jamais une heure de lecture dans le futur');
 select t.ok((select count(*) = 3 from public.command_receipts), 'M3 l''appareil destinataire lit ses accusés');
 reset role;
