@@ -266,6 +266,14 @@
     <string name="sos_extras_state_sent">envoyé</string>
     <string name="sos_extras_state_pending">en attente : partira dès que le réseau revient</string>
     <string name="sos_extras_state_refused">pas envoyé : ce SOS est terminé depuis trop longtemps</string>
+    <string name="sos_photos_choose">Ajouter des photos</string>
+    <string name="sos_photos_take">Prendre une photo</string>
+    <string name="sos_photos_hint">Tu peux encore en ajouter %1$d. C\'est toi qui choisis : elles sont envoyées à tes parents seulement.</string>
+    <string name="sos_photos_max">Tu as ajouté 3 photos : c\'est le maximum.</string>
+    <string name="sos_photos_preparing">Préparation de la photo…</string>
+    <string name="sos_photos_unreadable">Cette photo n\'a pas pu être lue. Essaie avec une autre.</string>
+    <string name="sos_photos_no_camera">L\'appareil photo n\'a pas pu s\'ouvrir. Tu peux choisir une photo déjà prise.</string>
+    <string name="sos_photos_line">Photo %1$d — %2$s</string>
     <string name="sos_extras_call_parent">Appeler %1$s</string>
     <string name="sos_extras_call_hint">Le téléphone s\'ouvre avec le numéro déjà écrit : c\'est toi qui appuies sur « Appeler ».</string>
     <string name="sos_extras_dial_failed">Le téléphone n\'a pas pu s\'ouvrir. Va voir un adulte, ou demande-lui son téléphone.</string>

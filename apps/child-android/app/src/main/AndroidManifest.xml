@@ -186,6 +186,20 @@
             </intent-filter>
         </receiver>
 
+        <!-- LOT 20 — Photo PRISE PAR L'ENFANT avec l'appareil photo DU SYSTÈME pour son SOS
+             (règle n° 1, exception §2 bis) : l'appli ne fait que prêter un fichier de son
+             cache (sos-capture/) à l'appareil photo, le temps de la prise. AUCUNE autorisation
+             CAMERA : c'est l'application Appareil photo qui prend la photo, sur geste de l'enfant. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.sosphotos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/sos_photo_paths" />
+        </provider>
+
         <!-- LOT 13d — bouton « Arrêter la sonnerie » de la notification (interne). -->
         <receiver
             android:name=".enforce.RingStopReceiver"

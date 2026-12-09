@@ -3,6 +3,9 @@ package fr.controleparental.child.location
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,8 +32,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.controleparental.child.R
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 /**
@@ -57,8 +64,17 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
     var text by rememberSaveable(sosId) { mutableStateOf("") }
     var open by rememberSaveable(sosId) { mutableStateOf(false) }
     var dialFailed by remember { mutableStateOf(false) }
+    var photos by remember { mutableStateOf(store.photos(System.currentTimeMillis()).filter { it.sosId == sosId }) }
+    var photoProblem by remember { mutableStateOf<Int?>(null) }
+    var preparing by remember { mutableStateOf(false) }
+    // Fichier de la photo en cours de prise (appareil photo du système), dans le cache PRIVÉ de l'appli.
+    var captureFile by rememberSaveable(sosId) { mutableStateOf<String?>(null) }
 
-    fun reload() { notes = store.notes(System.currentTimeMillis()).filter { it.sosId == sosId } }
+    fun reload() {
+        val now = System.currentTimeMillis()
+        notes = store.notes(now).filter { it.sosId == sosId }
+        photos = store.photos(now).filter { it.sosId == sosId }
+    }
     fun flushNow() {
         scope.launch {
             val again = runCatching { sender.flush() }.getOrDefault(true)
@@ -78,6 +94,30 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
             delay(5_000)
             reload()
         }
+    }
+
+    /** Photos rendues par le sélecteur ou l'appareil photo, suite à un GESTE de l'enfant. */
+    fun attach(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            preparing = true; photoProblem = null
+            for (uri in uris.take(SosPhotos.remaining(store.photos(System.currentTimeMillis()), sosId))) {
+                val ready = withContext(Dispatchers.Default) { SosPhotoSanitizer.prepare(context, uri) }
+                if (ready == null) { photoProblem = R.string.sos_photos_unreadable; continue }
+                store.addPhoto(SosPhotos.Photo(UUID.randomUUID().toString(), sosId, ready.jpeg.size, ready.width, ready.height,
+                    System.currentTimeMillis()), ready.jpeg)
+            }
+            captureFile?.let { File(it).delete() }
+            preparing = false
+            reload()
+            flushNow()
+        }
+    }
+    val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(SosPhotos.MAX_PER_SOS)) { attach(it) }
+    val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> attach(listOfNotNull(uri)) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = captureFile
+        if (ok && f != null) attach(listOf(Uri.fromFile(File(f)))) else f?.let { File(it).delete() }
     }
 
     fun add(quick: String?, free: String?) {
@@ -129,6 +169,39 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
             Button(enabled = SosExtras.cleanText(text) != null, onClick = { add(null, text); text = "" }) {
                 Text(stringResource(R.string.sos_extras_send))
             }
+        }
+
+        // --- Photos : 3 au plus, choisies ou prises par l'enfant lui-même -------------------
+        //     (sélecteur et appareil photo DU SYSTÈME ; l'appli n'a pas l'autorisation CAMERA).
+        val left = SosPhotos.remaining(photos, sosId)
+        Spacer(Modifier.height(8.dp))
+        if (left > 0) {
+            OutlinedButton(enabled = !preparing, onClick = {
+                val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                if (left >= 2) pickMany.launch(request) else pickOne.launch(request)
+            }) { Text(stringResource(R.string.sos_photos_choose)) }
+            OutlinedButton(enabled = !preparing, onClick = {
+                val dir = File(context.cacheDir, "sos-capture").apply { mkdirs() }
+                val f = File(dir, "${UUID.randomUUID()}.jpg")
+                captureFile = f.absolutePath
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", f)
+                try { takePicture.launch(uri) } catch (_: RuntimeException) { photoProblem = R.string.sos_photos_no_camera; f.delete() }
+            }) { Text(stringResource(R.string.sos_photos_take)) }
+            Text(stringResource(R.string.sos_photos_hint, left), style = MaterialTheme.typography.bodySmall)
+        } else {
+            Text(stringResource(R.string.sos_photos_max), style = MaterialTheme.typography.bodySmall)
+        }
+        if (preparing) Text(stringResource(R.string.sos_photos_preparing), style = MaterialTheme.typography.bodySmall)
+        photoProblem?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        photos.forEachIndexed { i, p ->
+            val state = stringResource(
+                when (p.state) {
+                    SosPhotos.State.SENT -> R.string.sos_extras_state_sent
+                    SosPhotos.State.PENDING -> R.string.sos_extras_state_pending
+                    SosPhotos.State.REFUSED -> R.string.sos_extras_state_refused
+                },
+            )
+            Text(stringResource(R.string.sos_photos_line, i + 1, state), style = MaterialTheme.typography.bodySmall)
         }
 
         // --- Ce que l'enfant a envoyé, et où en est chaque envoi ---------------------------

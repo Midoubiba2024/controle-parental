@@ -40,7 +40,8 @@ class SosExtrasSender(context: Context) {
         val notes = store.notes(now)
         // Le serveur connaît-il le SOS ? Sinon on le lui demande (le SOS a pu partir
         // pendant que l'écran était fermé) ; jamais de complément avant lui.
-        val pendingSos = notes.filter { it.state == SosExtras.State.PENDING }.map { it.sosId }.toSet() - store.confirmed()
+        val pendingSos = (notes.filter { it.state == SosExtras.State.PENDING }.map { it.sosId } +
+            store.photos(now).filter { it.state == SosPhotos.State.PENDING }.map { it.sosId }).toSet() - store.confirmed()
         val repo = LocationRepository(supervision)
         for (sos in pendingSos) {
             if (repo.sosDeliveryState(sos) is SosDelivery.Read.Ok) store.markConfirmed(sos)
@@ -59,8 +60,48 @@ class SosExtrasSender(context: Context) {
                 SosExtras.Outcome.Retry -> retry = true
             }
         }
-        // Messages d'un SOS pas encore confirmé : à reprendre aussi.
-        retry || store.notes(now).any { it.state == SosExtras.State.PENDING && it.sosId !in store.confirmed() }
+        // Photos : enregistrées, déposées, puis signalées prêtes. Indépendantes des
+        // messages et du SOS : un échec ne bloque rien d'autre.
+        for (p in SosPhotos.toSend(store.photos(now), store.confirmed(), now)) {
+            if (!sendPhoto(client, p, now)) retry = true
+        }
+        store.cleanPhotoFiles(now)
+        // Messages ou photos d'un SOS pas encore confirmé : à reprendre aussi.
+        retry || store.notes(now).any { it.state == SosExtras.State.PENDING && it.sosId !in store.confirmed() } ||
+            store.photos(now).any { it.state == SosPhotos.State.PENDING && it.sosId !in store.confirmed() }
+    }
+
+    /** Une photo : rend vrai si elle est traitée (envoyée ou refusée), faux s'il faut reprendre. */
+    private suspend fun sendPhoto(client: SupabaseClient, p: SosPhotos.Photo, now: Long): Boolean {
+        val bytes = store.photoBytes(p.id) ?: run { store.setPhotoState(p.id, SosPhotos.State.REFUSED, now); return true }
+        val reg = JSONObject().put("p_id", p.id).put("p_sos", p.sosId).put("p_bytes", bytes.size)
+            .put("p_width", p.width).put("p_height", p.height)
+        val registered = when (val r = client.rpc("sos_photo_register", reg)) {
+            is SupabaseClient.GetResult.Ok -> SosPhotos.registered(r.body, null)
+            is SupabaseClient.GetResult.Error -> SosPhotos.registered(null, r.code)
+        }
+        val path = when (registered) {
+            SosPhotos.Registered.Refused -> { store.setPhotoState(p.id, SosPhotos.State.REFUSED, now); return true }
+            SosPhotos.Registered.Retry -> return false
+            is SosPhotos.Registered.Path -> {
+                if (registered.ready) { store.setPhotoState(p.id, SosPhotos.State.SENT, now); return true }
+                registered.path
+            }
+        }
+        // Un dépôt déjà fait (reprise après une réponse perdue) est refusé par le stockage :
+        // la confirmation ci-dessous tranche, le serveur vérifie que le fichier existe.
+        client.uploadObject(BUCKET, path, bytes, "image/jpeg")
+        return when (val r = client.rpc("sos_photo_uploaded", JSONObject().put("p_id", p.id))) {
+            is SupabaseClient.GetResult.Ok -> {
+                val o = runCatching { JSONObject(r.body) }.getOrNull()
+                when {
+                    o?.optString("state") == "ready" -> { store.setPhotoState(p.id, SosPhotos.State.SENT, now); true }
+                    o?.optString("error") == "not_allowed" -> { store.setPhotoState(p.id, SosPhotos.State.REFUSED, now); true }
+                    else -> false
+                }
+            }
+            is SupabaseClient.GetResult.Error -> false
+        }
     }
 
     /** Contacts « Appeler » relus sur le serveur (gardés pour marcher hors ligne). */
@@ -75,6 +116,7 @@ class SosExtrasSender(context: Context) {
     companion object {
         private val lock = Mutex()
         private const val WORK = "sos_extras_flush"
+        const val BUCKET = "sos-photos"
 
         /** Reprise dès le retour du réseau (une seule tâche à la fois). */
         fun schedule(context: Context) {
