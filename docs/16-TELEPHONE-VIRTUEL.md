@@ -70,6 +70,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
 | S18 | Mode Renforcé (téléphone dédié) : appli bloquée suspendue par Android, message qui nomme les parents, levée de la règle |
 | S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter |
+| S25 | **LOT 21** — conformité côté enfant, en trois temps : écran d'accord juste après l'appairage de Léa (notice 6-10 ans ; refus puis accord enregistrés par le serveur), puis après celui de Hugo (notice 11 ans et plus) ; demande de position notifiée et visible dans « Mon journal » ; demande d'effacement créée puis retirée ; inventaire sans date antérieure à l'appairage ; en tout dernier, fin de la supervision à 18 ans (`app.end_supervision`) et message « Tu as 18 ans » |
 | S20 | SOS et appel d'urgence à un appui depuis **chaque onglet** de l'appli enfant (Accueil, Mes règles, Mes données, Réglages) ; composeur ouvert avec le 112 pré-rempli (**sans jamais appeler**) ; SOS lancé depuis « Mes règles » ; accueil défilé |
 
 ## 4. Comment c'est fait (pour les développeurs)
