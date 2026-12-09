@@ -44,7 +44,7 @@ create table if not exists public.app_update_status (
   installed_at            timestamptz,
   previous_version_code   integer,
   -- Alerte « en retard » : début du retard pour lequel elle a été levée, et quand
-  -- (une alerte par franchissement du seuil d'une heure, au plus une par 24 h).
+  -- (une alerte par franchissement du seuil de 24 h, au plus une par 24 h).
   alerted_since           timestamptz,
   alerted_at              timestamptz,
   reported_at             timestamptz not null default now(),
@@ -55,9 +55,9 @@ alter table public.app_update_status add column if not exists alerted_at timesta
 comment on table public.app_update_status is
   'LOT18 : état des mises à jour automatiques de l''app enfant, une ligne par appareil. Écrite uniquement par public.app_update_report (appareil). Lecture : parents de la famille et l''enfant.';
 comment on column public.app_update_status.state is
-  'LOT18 : unknown (pas encore de manifeste lu), up_to_date, update_available (nouvelle version, installation imminente ou reportée : voir detail), downloading, installing, needs_permission (« Installer des applis inconnues » non accordé), pending_user_action (Android demande un appui), failed (voir detail ; nouvel essai automatique), incompatible (APK installé signé par une autre clé, ex. version DEBUG : réinstaller la version release), check_failed (manifeste injoignable depuis longtemps).';
+  'LOT18 : unknown (pas encore de manifeste lu), up_to_date, update_available (nouvelle version connue, pas encore installée), downloading, installing, needs_permission (« Installer des applis inconnues » non accordé), pending_user_action (Android demande un appui), failed (voir detail ; nouvel essai automatique), incompatible (APK installé signé par une autre clé, ex. version DEBUG : réinstaller la version release), check_failed (manifeste injoignable depuis longtemps).';
 comment on column public.app_update_status.available_since is
-  'LOT18 : heure serveur de la première annonce de available_version_code par le téléphone ; sert à l''alerte « en retard depuis plus d''une heure ».';
+  'LOT18 : heure serveur de la première annonce de available_version_code par le téléphone ; sert à l''alerte « en retard depuis plus de 24 heures ».';
 
 create index if not exists idx_app_update_status_family on public.app_update_status (family_id);
 create index if not exists idx_app_update_status_child  on public.app_update_status (child_id);

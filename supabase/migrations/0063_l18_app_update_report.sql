@@ -13,14 +13,14 @@
 --       installation observée — le téléphone ne fournit aucune date qui compte ;
 --     * lève l'alerte « protection désactivée : mises à jour automatiques »
 --       (centre d'alertes du LOT 14, type protection_off, sans nouvelle valeur de
---       liste fermée) quand l'appareil est en retard depuis plus d'une heure, ou
+--       liste fermée) quand l'appareil est en retard depuis plus de 24 heures, ou
 --       porte une version signée par une autre clé (version DEBUG) depuis plus
---       d'une heure. UNE alerte par franchissement du seuil (début de retard
+--       de 24 heures. UNE alerte par franchissement du seuil (début de retard
 --       mémorisé dans alerted_since), et au plus une par 24 h et par appareil ;
 --     * ne garde aucune date d'avant l'appairage (invariant c : installed_at
 --       antérieure à devices.enrolled_at → inconnue) ;
---     * invariant (b) : un report pendant une activité du téléphone n'a qu'UN code,
---       « deferred_busy » (tout « deferred_* » y est ramené : jamais appel / SOS).
+--     * invariant (b) : aucune raison de report n'est gardée (tout « deferred… »
+--       → null) ; le téléphone, lui, n'en envoie jamais.
 --
 --   Export RGPD : partie app.export_app_update_status inscrite au registre
 --   app.rgpd_export_parts (LOT 17). Règles du LOT 15 (mfa_required, garde de
@@ -72,9 +72,10 @@ begin
   if p_detail is not null and p_detail !~ '^[a-z][a-z0-9_]{0,63}$' then
     raise exception 'mise à jour : raison invalide (code court attendu)' using errcode = '22023';
   end if;
-  -- Invariant (b) : aucune raison ne doit dire « appel » ou « SOS ».
+  -- Invariant (b) : aucune raison de report (« deferred… ») n'est gardée — les appels
+  -- ne sont pas supervisés, rien qui en dérive n'est enregistré.
   if p_detail like 'deferred%' then
-    p_detail := 'deferred_busy';
+    p_detail := null;
   end if;
 
   -- Un appareil à la fois (rapports concurrents d'un même téléphone).
@@ -133,13 +134,12 @@ begin
     previous_version_code = excluded.previous_version_code,
     reported_at = excluded.reported_at;
 
-  -- Alerte : en retard depuis plus d'une heure (jamais pour un appareil « à jour »),
-  -- une seule fois pour ce retard (alerted_since) et au plus une fois par 24 h —
-  -- les comptes rendus suivants (toutes les 15 min) ne la relancent pas.
-  if v_behind and p_state <> 'up_to_date' and v_since <= now() - interval '1 hour'
+  -- Alerte : en retard depuis plus de 24 HEURES (jamais pour un appareil « à jour ») —
+  -- seuil qu'aucun appel ne peut franchir, et moins bruyant (nuit, Wi-Fi coupé…) ;
+  -- une seule fois pour ce retard (alerted_since) et au plus une fois par 24 h.
+  if v_behind and p_state <> 'up_to_date' and v_since <= now() - interval '24 hours'
      and (not v_found or v_prev.alerted_since is distinct from v_since)
      and (not v_found or v_prev.alerted_at is null or v_prev.alerted_at <= now() - interval '24 hours') then
-    update public.app_update_status s set alerted_since = v_since, alerted_at = now() where s.device_id = p_device;
     begin
       perform app.alert_raise(v_dev.family_id, v_dev.child_id, p_device, 'protection_off', 'warning',
                               'app_update_status', p_device,
@@ -148,6 +148,8 @@ begin
                                                  'available_version_code', v_avail,
                                                  'state', p_state, 'reason', p_detail),
                               'prot:' || p_device::text || ':app_update', interval '6 hours', now());
+      -- Mémorisé SEULEMENT après une alerte levée : un échec ne la perd pas pour ce retard.
+      update public.app_update_status s set alerted_since = v_since, alerted_at = now() where s.device_id = p_device;
       v_alert := true;
     exception when others then
       perform app.alert_log_error('app_update_report', sqlstate, sqlerrm);
@@ -161,7 +163,7 @@ revoke execute on function public.app_update_report(uuid, integer, text, text, t
 grant  execute on function public.app_update_report(uuid, integer, text, text, text, integer, text, timestamptz) to authenticated;
 
 comment on function public.app_update_report(uuid, integer, text, text, text, integer, text, timestamptz) is
-  'LOT18 : compte rendu de mise à jour automatique par l''appareil enfant (version installée, version disponible, état) ; lève l''alerte protection_off / app_update après 1 h de retard.';
+  'LOT18 : compte rendu de mise à jour automatique par l''appareil enfant (version installée, version disponible, état) ; lève l''alerte protection_off / app_update après 24 h de retard (une fois par retard, au plus une par 24 h).';
 
 -- =============================================================================
 -- Export RGPD : PAS de redéfinition de public.export_child_data (plusieurs lots la
