@@ -26,7 +26,7 @@ l'application.
 - **Textes embarqués = docs/legal.** `res/values/notices_enfant.xml` est **généré** depuis le
   catalogue de la console (`npm run legal:export`, comme `docs/legal/`) : une seule source.
   `NoticeEnfantVersionTest` (JVM, app) compare version ET lignes aux notices
-  `docs/legal/notice-enfant-*.md` et à `LEGAL_VERSION` ; `test:logic` (console) vérifie que le
+  `docs/legal/notice-enfant-*.md` et à `CHILD_NOTICE_VERSION` ; `test:logic` (console) vérifie que le
   fichier est à jour. Quand un lot change les textes légaux (le LOT 20 monte leur version),
   la CI de l'app échoue tant que l'app n'est pas régénérée — et la nouvelle version, arrivée par
   la mise à jour, fait **reproposer** l'écran.
@@ -93,6 +93,24 @@ envoyée). Textes mis à jour : console (case « Pouvoir demander sa position »
 change pas pour le pire (l'enfant est mieux informé, rien de nouveau n'est collecté) ; de même
 pour « Bientôt, … » devenu « depuis ton appareil » (accord et demandes). Le LOT 20 monte la
 version pour ses propres changements ; l'app suivra par `npm run legal:export`.
+
+### 2.6 bis Version propre aux notices enfant ; appel en cours
+
+- Les notices enfant ont leur **propre version**, `CHILD_NOTICE_VERSION`
+  (`apps/parent-web/src/lib/legal.ts`), jamais antérieure à `LEGAL_VERSION` (textes du
+  parent, que seul le LOT 20 fait monter). C'est elle qu'embarque l'application, qu'affichent
+  `docs/legal/notice-enfant-*.md` et la page Confidentialité pour ces notices, et qu'enregistre
+  `child_record_assent` (`p_version`). La monter **redemande l'avis de l'enfant** (§2.1).
+- **2026-12-09** (relecture du LOT 18) : une action du parent peut lui laisser deviner qu'un
+  appel est en cours — « Faire sonner » pendant un appel (`ring_in_call`), « Verrouiller »
+  différé ou impossible (`lock_in_call`). Aucune collecte passive liée aux appels, mais ce que
+  le parent peut en déduire est **dit à l'enfant** : notices 6-10 ans et 11 ans et plus,
+  « Mes données » (`shared_messages`) et la carte jumelle de la console
+  (`views.overview.transparency.see.messages`) — « il ne sonne pas ou il attend la fin de
+  l'appel, et tes parents voient que ton téléphone était occupé ; ils ne voient jamais avec qui
+  tu parles ni ce que tu dis ». Figé par `NoticeEnfantVersionTest.appelEnCoursDitALEnfant` et
+  `test:logic`. La mise à jour automatique (LOT 18) qui attend la fin d'un appel sera ajoutée
+  à ce texte quand le LOT 18 sera fusionné.
 
 ### 2.7 Valeurs par défaut et inventaire (invariant c)
 

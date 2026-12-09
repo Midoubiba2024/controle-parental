@@ -23,8 +23,26 @@ class NoticeEnfantVersionTest {
     @Test fun memeVersionQueLesNoticesEtLaConsole() {
         val app = RepoFiles.androidStrings().getValue("notice_version")
         for ((_, path) in docs) assertEquals("version de $path", mdVersion(RepoFiles.text(path)), app)
-        val console = Regex("""LEGAL_VERSION = "([^"]+)"""").find(RepoFiles.text("apps/parent-web/src/lib/legal.ts"))!!.groupValues[1]
-        assertEquals("version de la console (LEGAL_VERSION)", console, app)
+        // Les notices enfant ont leur propre version (CHILD_NOTICE_VERSION), jamais antérieure à
+        // celle des textes du parent (LEGAL_VERSION) : la monter redemande l'avis de l'enfant.
+        val legal = RepoFiles.text("apps/parent-web/src/lib/legal.ts")
+        val child = Regex("""CHILD_NOTICE_VERSION = "([^"]+)"""").find(legal)!!.groupValues[1]
+        val parent = Regex("""LEGAL_VERSION = "([^"]+)"""").find(legal)!!.groupValues[1]
+        assertEquals("version des notices enfant de la console (CHILD_NOTICE_VERSION)", child, app)
+        assertTrue("CHILD_NOTICE_VERSION $child antérieure à LEGAL_VERSION $parent", child >= parent)
+    }
+
+    @Test fun appelEnCoursDitALEnfant() {
+        // Sonnerie ou verrouillage pendant un appel : le parent voit que le téléphone était
+        // occupé (ring_in_call, lock_in_call). L'enfant le lit dans sa notice et dans « Mes
+        // données », avec ce que le parent ne voit jamais.
+        val strings = RepoFiles.androidStrings()
+        val textes = docs.mapValues { (doc, _) -> RepoFiles.androidArray("notices_enfant.xml", "notice_${doc}_lines").joinToString(" ") } +
+            mapOf("Mes données (shared_messages)" to strings.getValue("shared_messages"))
+        for ((ou, texte) in textes) {
+            assertTrue("$ou : « occupé » absent", "occupé" in texte)
+            assertTrue("$ou : « jamais avec qui tu parles » absent", "jamais avec qui tu parles" in texte)
+        }
     }
 
     @Test fun memesLignesQueLesNotices() {
