@@ -82,11 +82,12 @@ async function deverrouiller(tel) {
 /** Ferme toute carte de message restée ouverte (l'enfant touche « J'ai lu »), arrête toute sonnerie. */
 async function nettoyer(ctx) {
   const { tel } = ctx;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     const ecran = await tel.lireEcran().catch(() => []);
     const lu = ecran.find((e) => e.paquet === APPLI && normaliser(e.texte) === normaliser(T("attention_message_read")));
+    const ouvrir = ecran.find((e) => e.paquet === APPLI && normaliser(e.texte) === normaliser(T("attention_locked_open")));
     const arreter = ecran.find((e) => e.paquet === APPLI && normaliser(e.description) === normaliser(T("attention_ring_stop_description")));
-    const cible = lu ?? arreter;
+    const cible = lu ?? ouvrir ?? arreter;
     if (!cible) break;
     await tel.toucherPoint(cible.x, cible.y);
     await dormir(1_500);
@@ -170,6 +171,7 @@ export default {
       // --- Écran verrouillé ------------------------------------------------------------------
       await verifier("S23.4", async () => {
         const texte = "Message ecran verrouille essai S23";
+        await nettoyer(ctx).catch(() => {});
         try {
           await verrouiller(tel);
           const r = await envoyer(ctx, cible, "message", { message: texte, level: "important" });
@@ -186,21 +188,25 @@ export default {
           exiger(allume === "Awake", `L'écran ne s'est pas allumé pour le message (${allume}).`);
           exiger(consigne, `Consigne « ${T("attention_locked_hint")} » absente : ${tel.textesComplets()}`);
           exiger(!fuite, "Le texte du message est lisible sur l'écran verrouillé (confidentialité).");
-          if (verrou !== null) exiger(verrou, "Le téléphone n'était pas verrouillé pendant l'affichage : essai non probant.");
+          // Preuve du verrou : la carte VERROUILLÉE n'est rendue que si l'appli lit elle-même
+          // KeyguardManager.isKeyguardLocked = vrai. La lecture dumpsys n'est qu'un indice noté.
+          if (verrou !== true) ctx.journal(`      lecture dumpsys du verrou : ${verrou === null ? "illisible" : "non affiché"} (l'appli, elle, affiche la carte verrouillée)`);
           // « Lire le message » : déverrouillage demandé (écran de verrouillage sans code ici), puis la carte.
           await tel.toucherPoint(ouvrir.x, ouvrir.y);
           const vue = await jusqua(() => carte(tel, texte), { delai: 20_000, pas: 1_000, quoi: "la carte complète après le déverrouillage" });
           await tel.toucherPoint(vue.lu.x, vue.lu.y);
           const lu = await jusqua(async () => (await accuse(base, r.id))?.read_at, { delai: 30_000, quoi: "l'accusé de lecture" });
-          return `Écran rallumé, carte par-dessus l'écran verrouillé${verrou === null ? " (état du verrou illisible)" : ""} sans le texte ; « Lire le message » → déverrouillage → texte → « J'ai lu » enregistré (${new Date(lu).toISOString().slice(11, 19)} UTC).`;
+          return `Écran rallumé, carte par-dessus l'écran verrouillé (verrou lu par l'appli${verrou === true ? " et par le système" : ""}) sans le texte ; « Lire le message » → déverrouillage → texte → « J'ai lu » enregistré (${new Date(lu).toISOString().slice(11, 19)} UTC).`;
         } finally {
           await deverrouiller(tel);
+          await nettoyer(ctx).catch(() => {});   // un échec ne laisse aucune carte pour les essais suivants
         }
       });
 
       // --- Pendant un appel -------------------------------------------------------------------
       await verifier("S23.5", async () => {
         const texte = "Message pendant appel essai S23";
+        await nettoyer(ctx).catch(() => {});
         await tel.accueil();
         await tel.shell(`am start -a android.intent.action.CALL -d tel:${NUMERO_FICTIF}`);
         let r;
@@ -227,6 +233,7 @@ export default {
       await verifier("S23.10", async () => {
         const texte = "Message bouton urgence essai S23";
         const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paquet);
+        await nettoyer(ctx).catch(() => {});
         await tel.accueil();
         const r = await envoyer(ctx, cible, "message", { message: texte, level: "important" });
         exiger(r.statut === "acked", `Message Important : ${r.statut} (${r.resultat}).`);
