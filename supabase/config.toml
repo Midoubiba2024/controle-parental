@@ -53,6 +53,17 @@ anonymous_users = 10
 enabled = true
 uri = "pg-functions://postgres/public/custom_access_token_hook"
 
+# LOT 22 — inscriptions sur invitation : GoTrue appelle ce hook AVANT toute
+# création de compte (migration 0075). Compte anonyme (appareil de l'enfant) :
+# toujours accepté. Compte e-mail : invitation vivante pour cette adresse, ou
+# fenêtre app.security_settings.signup_open_until ouverte ; sinon 403
+# « signup_closed ». enable_signup reste à true (le couper bloquerait aussi
+# l'appairage, qui ouvre une session anonyme). Hébergé : Authentication > Hooks >
+# « Before User Created » > Postgres > public.hook_before_user_created (SETUP.md).
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/hook_before_user_created"
+
 # verify_jwt par fonction (doit refléter le déploiement hébergé).
 # LOT 12 : create-family, pairing-start et pairing-complete sont RETIRÉES (bouchons
 # qui répondent 410 sans clé ni accès base) au profit des RPC public.create_family,
