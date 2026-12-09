@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (6-10 ans)
 
-Version du 2026-12-09. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-10. Texte affiché dans la console parent, page Confidentialité.
 
 ## Pourquoi cette application est là
 
@@ -14,6 +14,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Combien de temps tu passes sur tes jeux et tes applications.
 - Quelles applications sont installées.
 - Si la batterie de ton appareil est presque vide.
+- Si l’heure de ton appareil a été changée de plus de 5 minutes : seulement de combien.
 - Les sites qui ont été bloqués.
 - Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.
 - Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.

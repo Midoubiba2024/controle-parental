@@ -2,7 +2,7 @@
 <!-- Fichier GÉNÉRÉ depuis apps/parent-web/src/i18n/locales/fr.ts (clés legal.child6 / legal.child11) : ne pas modifier ici. -->
 <!-- Régénérer : cd apps/parent-web && npm run legal:export. Lignes : « ## » = titre de section, « - » = puce. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr" tools:ignore="MissingTranslation">
-    <string name="notice_version" translatable="false">2026-12-09</string>
+    <string name="notice_version" translatable="false">2026-12-10</string>
     <string name="notice_child6_title">Ce que fait cette application — pour toi (6-10 ans)</string>
     <string-array name="notice_child6_lines">
         <item>## Pourquoi cette application est là</item>
@@ -11,6 +11,7 @@
         <item>- Combien de temps tu passes sur tes jeux et tes applications.</item>
         <item>- Quelles applications sont installées.</item>
         <item>- Si la batterie de ton appareil est presque vide.</item>
+        <item>- Si l’heure de ton appareil a été changée de plus de 5 minutes : seulement de combien.</item>
         <item>- Les sites qui ont été bloqués.</item>
         <item>- Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.</item>
         <item>- Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.</item>
@@ -38,7 +39,7 @@
         <item>Tes parents utilisent cette application pour t’accompagner, pas pour t’espionner. Elle n’est jamais cachée : une notification reste affichée, et l’écran « Mes données » te montre à tout moment ce qui est partagé.</item>
         <item>## Ce qui est partagé avec tes parents</item>
         <item>- Ton temps d’écran, application par application, et la liste de tes applications.</item>
-        <item>- L’état de ton appareil (batterie, espace libre).</item>
+        <item>- L’état de ton appareil (batterie, espace libre), et de combien son heure a été changée si c’est de plus de 5 minutes (seulement l’écart).</item>
         <item>- Tes appels, seulement si tu donnes l’accès : date, heure, durée. Le numéro est remplacé par un code (un numéro que tes parents connaissent déjà peut être reconnu). Jamais ce qui est dit.</item>
         <item>- Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».</item>
         <item>- Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.</item>

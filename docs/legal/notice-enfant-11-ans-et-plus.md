@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (11 ans et plus)
 
-Version du 2026-12-09. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-10. Texte affiché dans la console parent, page Confidentialité.
 
 ## L’idée
 
@@ -12,7 +12,7 @@ Tes parents utilisent cette application pour t’accompagner, pas pour t’espio
 ## Ce qui est partagé avec tes parents
 
 - Ton temps d’écran, application par application, et la liste de tes applications.
-- L’état de ton appareil (batterie, espace libre).
+- L’état de ton appareil (batterie, espace libre), et de combien son heure a été changée si c’est de plus de 5 minutes (seulement l’écart).
 - Tes appels, seulement si tu donnes l’accès : date, heure, durée. Le numéro est remplacé par un code (un numéro que tes parents connaissent déjà peut être reconnu). Jamais ce qui est dit.
 - Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».
 - Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.

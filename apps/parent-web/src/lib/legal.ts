@@ -18,8 +18,10 @@ export const LEGAL_VERSION = "2026-12-01";
  * notice enfant impose de la monter (NoticeEnfantVersionTest, app enfant).
  * 2026-12-09 : ce qu'une action du parent laisse deviner pendant un appel (sonnerie,
  * verrouillage) est dit à l'enfant.
+ * 2026-12-10 : l'écart d'heure signalé au parent (device_status.clock_shift_minutes) est dit
+ * à l'enfant (relecture du LOT 21, constats 2 et 14).
  */
-export const CHILD_NOTICE_VERSION = "2026-12-09";
+export const CHILD_NOTICE_VERSION = "2026-12-10";
 
 /** Version d'un document légal (les notices enfant ont la leur). */
 export function legalVersionOf(doc: LegalDocId): string {
