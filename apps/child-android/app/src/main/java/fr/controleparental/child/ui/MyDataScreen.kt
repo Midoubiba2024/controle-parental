@@ -90,6 +90,10 @@ import fr.controleparental.child.ui.model.SosTexts
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.model.UiText
+import fr.controleparental.child.compliance.ComplianceModels
+import fr.controleparental.child.ui.mydata.ComplianceTexts
+import fr.controleparental.child.ui.mydata.MyDataPage
+import fr.controleparental.child.ui.mydata.rememberComplianceController
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.UUID
@@ -132,6 +136,8 @@ fun MyDataScreen(
     // LOT 16 — profil d'âge et prénom (synchro des réglages ci-dessous) : accueil adapté.
     val profileStore = remember { ChildProfileStore(context) }
     var profile by remember { mutableStateOf(profileStore.read(enrollment.deviceId)) }
+    // LOT 21 — accord, « Mon journal », « Mes demandes », notes sur l'âge (ui/mydata).
+    val compliance = rememberComplianceController(enrollment.deviceId, AgeProfile.fromWire(profile.ageProfile), resumeTick)
     val usage = remember { UsageStatsCollector(context) }
     var usageGranted by remember { mutableStateOf(usage.hasUsageAccess()) }
 
@@ -702,6 +708,7 @@ fun MyDataScreen(
             ),
             versionName = BuildConfig.VERSION_NAME,
         ),
+        compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile)),
     )
 
     // --- Gestes de l'enfant -------------------------------------------------------
@@ -709,6 +716,7 @@ fun MyDataScreen(
         override fun sos() {
             // L'état de l'alerte se lit sur l'accueil : on y revient tout de suite.
             tab = ChildTab.HOME
+            compliance.close()
             if (sosBusy) return
             scope.launch {
                 sosBusy = true; sosFailedId = null
@@ -800,6 +808,17 @@ fun MyDataScreen(
             runCatching { listenerSettings.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
 
+        // LOT 21 — tes droits.
+        override fun openPage(page: MyDataPage) = compliance.open(page)
+        override fun closePage() = compliance.close()
+        override fun answerAssent(granted: Boolean) {
+            ComplianceTexts.docFor(AgeProfile.fromWire(profile.ageProfile))?.let { compliance.answer(granted, it) }
+        }
+        override fun reloadJournal() = compliance.reloadJournal()
+        override fun loadMoreJournal() = compliance.loadMoreJournal()
+        override fun submitDataRequest(kind: ComplianceModels.RequestKind, note: String?) = compliance.submit(kind, note)
+        override fun cancelDataRequest(id: String) = compliance.cancel(id)
+
         override fun toggleSafetyPause() {
             if (safetyBusy) return
             scope.launch {
@@ -815,7 +834,7 @@ fun MyDataScreen(
         state = state,
         actions = actions,
         tab = tab,
-        onTab = { tab = it },
+        onTab = { tab = it; compliance.close() },
         sosCardFraction = sosCardFraction,
         onSosCardVisible = { sosCardFraction = it },
         topBanner = topBanner,

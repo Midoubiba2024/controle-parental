@@ -261,11 +261,11 @@
     <string name="shared_location_off">Ta position n\'est pas partagée en ce moment. Seule exception : si tu déclenches toi-même un SOS.</string>
     <string name="shared_location_off_with_zones">Ta position n\'est pas envoyée en continu en ce moment. Exceptions : si tu déclenches un SOS, et quand tu arrives dans une zone (ou la quittes, si tes parents l\'ont choisi) — tes parents savent alors que tu es à cet endroit.</string>
     <plurals name="shared_location_periodic">
-        <item quantity="one">Ta position, environ toutes les %1$d minute. Et aussi quand tes parents demandent où tu es, et quand ta batterie est presque vide. Jamais en secret.</item>
-        <item quantity="many">Ta position, environ toutes les %1$d minutes. Et aussi quand tes parents demandent où tu es, et quand ta batterie est presque vide. Jamais en secret.</item>
-        <item quantity="other">Ta position, environ toutes les %1$d minutes. Et aussi quand tes parents demandent où tu es, et quand ta batterie est presque vide. Jamais en secret.</item>
+        <item quantity="one">Ta position, environ toutes les %1$d minute. Et aussi quand tes parents demandent où tu es (une notification te le dit), et quand ta batterie est presque vide. Jamais en secret.</item>
+        <item quantity="many">Ta position, environ toutes les %1$d minutes. Et aussi quand tes parents demandent où tu es (une notification te le dit), et quand ta batterie est presque vide. Jamais en secret.</item>
+        <item quantity="other">Ta position, environ toutes les %1$d minutes. Et aussi quand tes parents demandent où tu es (une notification te le dit), et quand ta batterie est presque vide. Jamais en secret.</item>
     </plurals>
-    <string name="shared_location_on_demand">Ta position, seulement à certains moments. Quand tes parents demandent où tu es, et quand ta batterie est presque vide. Jamais en secret.</string>
+    <string name="shared_location_on_demand">Ta position, seulement à certains moments. Quand tes parents demandent où tu es (une notification te le dit à chaque fois), et quand ta batterie est presque vide. Jamais en secret.</string>
     <string name="shared_location_unknown">Ta position peut être partagée de temps en temps. Le réglage n\'a pas pu être vérifié (pas de connexion) : ta position peut être envoyée régulièrement, quand tes parents demandent où tu es, et quand ta batterie est presque vide.</string>
     <string name="shared_location_details">Ce que tes parents voient de ta position. Chaque position sur une carte, avec la date, l\'heure, la précision et la batterie à ce moment-là. Ils peuvent revoir le chemin parcouru dans une journée. Quand ta batterie est presque vide, ils reçoivent aussi une alerte.</string>
     <plurals name="shared_sos">

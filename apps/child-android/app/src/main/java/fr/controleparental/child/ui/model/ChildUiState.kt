@@ -3,6 +3,7 @@ package fr.controleparental.child.ui.model
 import androidx.annotation.StringRes
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.location.SosCard
+import fr.controleparental.child.ui.mydata.ComplianceUi
 
 /**
  * LOT 16 — État COMPLET de l'interface enfant, sans dépendance Android : les onglets
@@ -21,6 +22,8 @@ data class ChildUiState(
     val rules: RulesUi,
     val shared: SharedUi,
     val settings: SettingsUi,
+    /** LOT 21 — accord, journal, demandes, notes sur l'âge (ui/mydata). */
+    val compliance: ComplianceUi = ComplianceUi(),
 )
 
 enum class ChildTab { HOME, RULES, SHARED, SETTINGS }
