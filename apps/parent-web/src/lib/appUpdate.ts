@@ -109,6 +109,8 @@ let isDirty: () => boolean = () => false;
 let started = false;
 let pending: string | null = null;
 let checking = false;
+/** Rechargement déjà lancé : jamais une seconde navigation qui annulerait la première. */
+let reloading = false;
 
 /** Nouvelle version prête mais en attente (saisie ou SOS), pour un indicateur discret. */
 export interface PendingUpdate { version: string; blockers: ReloadBlocker[] }
@@ -162,7 +164,7 @@ async function updateServiceWorker(): Promise<void> {
 }
 
 async function tryReload(): Promise<void> {
-  if (!pending) return;
+  if (!pending || reloading) return;
   const s = storage();
   const decision = reloadDecision({
     current: APP_VERSION, remote: pending, dirtyInput: isDirty(), sosShown,
@@ -172,6 +174,7 @@ async function tryReload(): Promise<void> {
   if (decision.kind === "wait") { emit({ version: decision.version, blockers: decision.blockers }); return; }
   if (decision.kind !== "reload") { emit(null); return; }
   emit(null);
+  reloading = true;
   const version = decision.version;
   try {
     const list = JSON.parse(s?.getItem(ATTEMPTS_KEY) ?? "[]") as unknown[];
@@ -180,7 +183,7 @@ async function tryReload(): Promise<void> {
   } catch { /* stockage indisponible : le rechargement reste possible */ }
   await updateServiceWorker();
   // Revérifié après l'attente du service worker : une saisie a pu commencer.
-  if (isDirty() || sosShown) { void tryReload(); return; }
+  if (isDirty() || sosShown) { reloading = false; void tryReload(); return; }
   window.location.replace(reloadUrl(window.location, version));
 }
 

@@ -41,6 +41,21 @@ const baseUrl = server.resolvedUrls.local[0];
 const executablePath = process.env.PW_CHROMIUM || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const browser = await chromium.launch({ executablePath, args: ["--lang=fr-FR"] });
 let publiee = "e2e-1";
+
+/**
+ * La page part vers ?v=<version> : attente du DÉBUT de la navigation (« commit »).
+ * Un chargement interrompu par le rechargement (ERR_ABORTED) n'est pas un échec
+ * si l'adresse a bien changé.
+ */
+async function attendreVersion(page, version) {
+  const motif = new RegExp(`[?&]v=${version}`);
+  const fin = Date.now() + LIMITE_MS + 5_000;
+  while (!motif.test(page.url())) {
+    if (Date.now() > fin) throw new Error(`pas de rechargement vers ?v=${version} en ${Math.round((LIMITE_MS + 5_000) / 1000)} s`);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+}
 let resultat = 0;
 const t0 = () => Date.now();
 const secondes = (debut) => Math.round((Date.now() - debut) / 1000);
@@ -72,7 +87,7 @@ try {
   await page.waitForTimeout(10_000);   // la page est « déjà ouverte » depuis un moment
   publiee = "e2e-2";
   let debut = t0();
-  await page.waitForURL(/[?&]v=e2e-2/, { timeout: LIMITE_MS + 5_000 });
+  await attendreVersion(page, "e2e-2");
   const m1 = Date.now() - debut;
   assert.ok(m1 <= LIMITE_MS, `M1 rechargement en ${secondes(debut)} s (limite 70 s)`);
   console.log(`   OK  M1 rechargée toute seule vers ?v=e2e-2 en ${Math.round(m1 / 1000)} s`);
@@ -113,9 +128,11 @@ try {
 
   // Abandon de la saisie (champs vidés) → rechargement en 70 s au plus.
   debut = t0();
-  await email.fill("");
-  await page.locator("input[type=password]").fill("");
-  await page.waitForURL(/[?&]v=e2e-3/, { timeout: LIMITE_MS + 5_000 });
+  // Attente armée AVANT l'abandon : le rechargement peut partir aussitôt.
+  const navigation = attendreVersion(page, "e2e-3");
+  await email.fill("").catch(() => {});
+  await page.locator("input[type=password]").fill("").catch(() => {});
+  await navigation;
   const m2 = Date.now() - debut;
   assert.ok(m2 <= LIMITE_MS, `M2 rechargement ${secondes(debut)} s après l'abandon de la saisie (limite 70 s)`);
   console.log(`   OK  M2 rechargée ${Math.round(m2 / 1000)} s après l'abandon de la saisie`);
