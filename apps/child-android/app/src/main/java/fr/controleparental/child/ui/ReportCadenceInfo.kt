@@ -75,6 +75,7 @@ fun ReportCadenceInfo(deviceId: String) {
             )
             Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.report_cadence_exceptions), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.report_cadence_sleep), style = MaterialTheme.typography.bodySmall)
         }
     }
     Spacer(Modifier.height(12.dp))

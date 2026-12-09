@@ -8,8 +8,8 @@
   ],
   "defauts": {
     "S19.1": {
-      "lot": "à attribuer (découvert par le LOT 13c)",
-      "resume": "Après une avance de l'heure du téléphone (Android re-date alors tout l'historique d'usage : trace « UsageStatsService: Time changed in by … seconds »), du temps de jeu qui n'aurait jamais dû remonter (d'avant l'appairage ou d'une coupure de la supervision) arrive encore chez le parent. Réduit par le LOT 13d sans être corrigé : 31 à 60 s avant lui ; 0 s au passage 12 ; 6 s (Android 14) et 42 s (Android 15) au passage 13 du 1er décembre. Piste : les coupures de supervision restent datées en heure murale quand Android re-date l'usage."
+      "lot": "LOT 17 (PR #46 — correctif : heure changée pendant que la supervision est visible)",
+      "resume": "Après une avance de l'heure du téléphone (Android re-date alors tout l'historique d'usage : trace « UsageStatsService: Time changed in by … seconds »), du temps de jeu qui n'aurait jamais dû remonter (d'avant l'appairage ou d'une coupure de la supervision) arrive encore chez le parent. 31 à 60 s avant le LOT 13d ; 80 s (Android 14) et 47 s (Android 15) sur main le 2 décembre ; 168 s et 183 s avec les relevés fréquents du LOT 17 (passage du 9 décembre, commit 1c8dbf9). Cause : un changement d'heure OBSERVÉ pendant que la supervision est visible n'était pas pris en compte (seuls ceux d'une coupure l'étaient) ; le LOT 17 décale alors le plancher d'appairage et les coupures du même écart qu'Android (VisibilityGaps.shiftedByClockChange). Retirer cette ligne dès que S19.1 passe."
     }
   }
 }

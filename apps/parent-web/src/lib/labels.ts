@@ -20,6 +20,8 @@ export function roleLabel(r: string | null | undefined): string {
 const AUDIT_ACTIONS = [
   "family_created", "pairing_code_created", "device_enrolled", "device_revoked",
   "rgpd_export", "rgpd_delete_child", "rgpd_delete_family",
+  // LOT 17 : fréquence des relevés, « Actualiser maintenant » (journal du LOT 15 : command.<type>).
+  "report_settings_insert", "report_settings_update", "report_settings_delete", "command_refresh_report",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

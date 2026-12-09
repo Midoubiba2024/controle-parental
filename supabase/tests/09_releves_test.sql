@@ -241,6 +241,47 @@ select t.ok(not exists (select 1 from jsonb_array_elements(public.commands_pull(
 reset role;
 
 -- =============================================================================
+-- R6 — État par appareil (0060) : autorisations accordées au moins une fois,
+--      fréquence appliquée (accusé de l'appareil), journal des changements
+-- =============================================================================
+select t.act(:'DL', true); set role authenticated;
+insert into public.device_status (family_id, child_id, device_id, perm_usage_access, perm_overlay, perm_notifications, perm_location, captured_at)
+  values (:'fd', :'lea', :'dev_l', false, false, true, false, now() - interval '3 minutes');
+insert into public.device_status (family_id, child_id, device_id, perm_usage_access, perm_overlay, perm_notifications, perm_location, captured_at)
+  values (:'fd', :'lea', :'dev_l', true, false, true, false, now() - interval '2 minutes');
+insert into public.device_status (family_id, child_id, device_id, perm_usage_access, perm_overlay, perm_notifications, perm_location, captured_at)
+  values (:'fd', :'lea', :'dev_l', false, false, true, false, now() - interval '1 minute');
+select t.ok((select granted_usage_access and granted_notifications and not granted_overlay and not granted_location
+               from public.device_report_state where device_id = :'dev_l'),
+            'L17 R6 accordée puis retirée : « déjà accordée » reste vrai ; jamais accordée : faux');
+select t.ok((public.device_report_ack(:'dev_l', 5, true) ->> 'applied_interval_min')::int = 5,
+            'L17 R6 l''appareil accuse la fréquence appliquée (5 min) et un relevé réussi');
+select t.ok((select applied_interval_min = 5 and applied_at is not null and last_report_at is not null
+               from public.device_report_state where device_id = :'dev_l'),
+            'L17 R6 fréquence appliquée et dernier relevé enregistrés');
+select t.errstate(format('select public.device_report_ack(%L, 0)', :'dev_l'), '22023', 'L17 R6 accusé hors bornes (0) refusé');
+select t.errstate(format('select public.device_report_ack(%L, 241)', :'dev_l'), '22023', 'L17 R6 accusé hors bornes (241) refusé');
+select t.errstate(format('select public.device_report_ack(%L, 5)', :'dev_h'), '42501', 'L17 R6 le téléphone de Léa n''accuse pas pour celui de Hugo');
+select t.errstate(format($q$update public.device_report_state set granted_overlay = true where device_id = %L$q$, :'dev_l'), '42501',
+                  'L17 R6 l''appareil ne réécrit pas son état (écriture directe refusée)');
+reset role;
+select t.act(:'PD', false); set role authenticated;
+select t.ok((select count(*) = 1 from public.device_report_state where device_id = :'dev_l'), 'L17 R6 le parent lit l''état de l''appareil');
+select t.errstate(format($q$delete from public.device_report_state where device_id = %L$q$, :'dev_l'), '42501',
+                  'L17 R6 le parent ne réécrit pas l''état (tenu par le serveur)');
+select t.ok((select count(*) >= 4 from public.audit_log where family_id = :'fd' and action in ('report_settings.insert', 'report_settings.update')
+               and target_table = 'report_settings' and detail -> 'values' ? 'interval_min'),
+            'L17 R6 chaque changement de fréquence est journalisé, avec sa valeur');
+reset role;
+select t.act(:'PX', false); set role authenticated;
+select t.ok((select count(*) = 0 from public.device_report_state where device_id = :'dev_l'), 'L17 R6 un autre parent ne lit pas l''état');
+reset role;
+select t.act(:'DH', true); set role authenticated;
+select t.ok((select count(*) = 0 from public.device_report_state where device_id = :'dev_l'), 'L17 R6 le téléphone de Hugo ne lit pas l''état de celui de Léa');
+reset role;
+select t.ok(not has_function_privilege('anon', 'public.device_report_ack(uuid,integer,boolean)', 'execute'), 'L17 R6 accusé fermé aux anonymes');
+
+-- =============================================================================
 -- Nettoyage (convention de run.sh) : familles → cascade (enfants, appareils,
 -- réglages, règles, plannings, commandes, compteur app.child_sync_state…), puis
 -- comptes auth.
@@ -271,7 +312,7 @@ begin
   end loop;
 end $$;
 
-\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.commands,public.report_settings,public.location_settings,public.app_rules,public.screen_time_limits,public.schedules,public.schedule_windows,app.child_sync_state}'
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.commands,public.report_settings,public.location_settings,public.app_rules,public.screen_time_limits,public.schedules,public.schedule_windows,app.child_sync_state,public.device_status,public.device_report_state}'
 select t.noact();
 delete from public.families where id in (:'fd', :'fx');
 delete from auth.users where id in (:'PD', :'PX', :'DL', :'DH', :'DX');

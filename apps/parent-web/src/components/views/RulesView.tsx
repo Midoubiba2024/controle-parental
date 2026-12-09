@@ -455,7 +455,9 @@ function InstantControlCard({
                   </div>
                   {v.reason && COMMAND_RESULT_CODES.includes(v.reason) && (
                     <div className={v.tone === "warn" ? "small" : "muted small"} role={v.tone === "warn" ? "status" : undefined}>
-                      {t(`views.rules.instantControl.result.${v.reason}`)}
+                      {c.type === "refresh_report" && (v.reason === "supervision_not_visible" || v.reason === "supervision_stopped")
+                        ? t(`views.rules.instantControl.refreshResult.${v.reason}`)
+                        : t(`views.rules.instantControl.result.${v.reason}`)}
                     </div>
                   )}
                   {v.status === "awaiting_report" && (

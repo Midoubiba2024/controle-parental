@@ -270,7 +270,8 @@
     <string name="report_cadence_last_today">Dernier envoi : aujourd\'hui à %1$s.</string>
     <string name="report_cadence_last_day">Dernier envoi : le %1$s à %2$s.</string>
     <string name="report_cadence_never">Pas encore d\'envoi depuis l\'association de cet appareil.</string>
-    <string name="report_cadence_exceptions">Un relevé part aussi tout de suite quand tes parents appuient sur « Actualiser », quand une autorisation de cette application change, ou quand le téléphone redémarre. Ton SOS, lui, part toujours immédiatement.</string>
+    <string name="report_cadence_exceptions">Un relevé part aussi tout de suite quand tes parents appuient sur « Actualiser », quand une autorisation de cette application change, quand le téléphone redémarre ou retrouve Internet, à la fin de l\'association de l\'appareil, et quand tu rouvres l\'application (si le dernier envoi date de plus de 2 minutes). Ton SOS, lui, part toujours immédiatement.</string>
+    <string name="report_cadence_sleep">Quand le téléphone est en veille, Android peut espacer ces envois.</string>
     <!-- Chaque ligne : une phrase courte d'abord, les détails ensuite (lisible dès 6 ans). -->
     <string name="shared_usage">Le temps passé sur tes applications. Pour chaque application et chaque jour : combien de temps, combien de fois tu l\'as ouverte, à quelle heure tu l\'as utilisée pour la dernière fois, et son type (jeu, vidéo, réseau social…). Jamais ce que tu fais dedans.</string>
     <string name="shared_inventory">La liste de tes applications. Leur nom, leur type, leur date d\'installation, et quand une application apparaît ou disparaît.</string>

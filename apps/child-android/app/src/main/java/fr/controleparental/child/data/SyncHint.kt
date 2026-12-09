@@ -53,3 +53,30 @@ class SyncHintClient(private val store: SupervisionStore) {
         @Volatile var missingUntil = 0L
     }
 }
+
+/**
+ * LOT 17 (revue N2) — accusé de l'appareil : fréquence des relevés RÉELLEMENT
+ * appliquée, et relevé complet réussi (device_report_ack, 0060). La console ne dit
+ * « appliqué » qu'après cet accusé. Serveur sans la RPC : accusé ignoré (repli).
+ */
+class ReportAckClient(private val store: SupervisionStore) {
+    private val client = SupabaseClient(store, Http.syncClient)
+
+    suspend fun ack(intervalMin: Int, report: Boolean): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < missingUntil) return false
+        val e = store.load() ?: return false
+        val args = JSONObject().put("p_device", e.deviceId).put("p_interval_min", intervalMin).put("p_report", report)
+        return when (val res = client.rpc("device_report_ack", args)) {
+            is SupabaseClient.GetResult.Ok -> true
+            is SupabaseClient.GetResult.Error -> {
+                if (SyncHint.rpcMissing(res.code)) missingUntil = now + SyncHint.MISSING_RPC_BACKOFF_MS
+                false
+            }
+        }
+    }
+
+    private companion object {
+        @Volatile var missingUntil = 0L
+    }
+}

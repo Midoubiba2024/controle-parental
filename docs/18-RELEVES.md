@@ -30,9 +30,19 @@ messages, pause, verrouillage, réponses aux demandes).
   (lecture locale toutes les ~3 s ; accès au temps d'écran accordé → relevé COMPLET, usage
   compris), démarrage de la supervision (redémarrage, appairage), fin de l'appairage, retour
   du réseau, ouverture de l'appli (si le dernier relevé a plus de 2 min). Jamais deux envois
-  sur événement à moins de 10 s (l'événement attend, il n'est pas perdu).
+  sur événement à moins de 10 s, et au plus 6 par 10 min (l'événement attend, regroupé
+  avec les suivants ; il n'est jamais perdu).
 - **« Actualiser maintenant »** : commande `refresh_report` (0059) relevée en ~15 s →
-  relevé complet → compte rendu `report_sent` / `report_failed` / `supervision_*`.
+  relevé complet lancé HORS du verrou des commandes (`RefreshTracker` : « Faire sonner »,
+  pause, messages passent pendant ce temps) → compte rendu `report_sent` /
+  `report_failed` / `supervision_*` dès la fin du relevé.
+- **Accusé** (0060, `device_report_ack`) : le téléphone confirme la fréquence qu'il
+  applique et chaque relevé réussi ; la console ne dit « appliqué » qu'après cet accusé
+  (une appli d'avant le LOT 17 n'accuse rien : « en attente d'application », retard jugé
+  sur un relevé horaire).
+- **Changement d'heure** pendant que la supervision est visible : Android re-date tout
+  l'historique d'usage ; le plancher d'appairage et les coupures sont décalés du même
+  écart (`VisibilityGaps.shiftedByClockChange`, défaut S19.1).
 - **Règles appliquées en < 15 s**, écran allumé ou non : à chaque relève des commandes, la
   RPC `device_sync_hint` (0058) renvoie la version des règles de l'enfant (incrémentée par
   des déclencheurs sur les tables de règles et de position) et la fréquence des relevés ;
@@ -43,16 +53,25 @@ messages, pause, verrouillage, réponses aux demandes).
 
 Garde-fous inchangés : aucune collecte sans notification de supervision visible (sinon,
 pour un événement, seul l'état des protections part — ligne réduite) ; coupures et
-période d'avant l'appairage exclues ; remontées idempotentes (upsert) — une fréquence
-élevée augmente le nombre d'envois, pas le volume stocké.
+période d'avant l'appairage exclues. Volume : temps d'écran et inventaire mis à jour sur
+place (upsert) ; à la fréquence choisie, une ligne d'état n'est ajoutée que si son
+contenu change (batterie par paliers de 5 %, charge, place libre par Go, autorisations,
+supervision) ou au plus tard toutes les heures (`StatusDedup`) ; sinon seul l'horodatage
+du dernier relevé avance (`device_report_state.last_report_at`). Les relevés sur
+événement ajoutent toujours leur ligne.
+
+**Honnêteté** : « jusqu'à chaque minute quand le téléphone est actif ; en veille, Android
+peut espacer les envois » — aucun verrou de veille permanent n'est pris.
 
 ## 3. Côté console
 
 - Pastille : « Appareil de Léa · relevé il y a 2 min · prochain vers 14:35 », ou « en
   retard (prévu toutes les 15 min) » ; bouton **Actualiser** (suivi du compte rendu).
 - Bannière des autorisations : « Installation en cours » (jamais accordée depuis
-  l'appairage) distinguée de « Une protection est désactivée » (accordée puis retirée), et
-  âge de l'état affiché (« État relevé il y a 47 min … — Actualiser »).
+  l'appairage) distinguée de « Une protection est désactivée » (accordée puis retirée) —
+  décidé par le SERVEUR (`device_report_state.granted_*`, tenu depuis l'appairage), pas
+  par les lignes lues — et âge de l'état affiché (« État relevé il y a 47 min … »).
+- Fiche de l'enfant : « Appliqué sur le téléphone » seulement après l'accusé de l'appareil.
 
 ## 4. Migrations
 
@@ -61,7 +80,13 @@ période d'avant l'appairage exclues ; remontées idempotentes (upsert) — une 
 | 0057 | `report_settings` (1..240 min), RPC `set_report_interval`, RLS ; plancher de `location_settings.periodic_interval_sec` abaissé à 60 s |
 | 0058 | `app.child_sync_state` + déclencheurs, RPC `device_sync_hint` |
 | 0059 | type de commande `refresh_report` |
+| 0060 | `device_report_state` (fréquence appliquée, dernier relevé, autorisations déjà accordées), RPC `device_report_ack`, journal des changements de fréquence |
+
+Compatibilité LOT 15 : 0057 et 0060 appellent `app.apply_mfa_policies()` et
+`app.apply_family_guards()` s'ils existent ; `set_report_interval` passe par
+`app.assert_adult()` s'il existe. À la fusion après le LOT 15 : ajouter `report_settings`
+et `device_report_state` à `export_child_data` (0051).
 
 Tests : banc SQL `supabase/tests/09_releves_test.sql` ; JVM `ReportCadenceTest`,
 `ReportTriggerTest`, `SyncHintTest`, `RefreshCommandTest` ; console
-`scripts/check-reports.mjs` ; téléphone virtuel S20.
+`scripts/check-reports.mjs` ; téléphone virtuel S21.

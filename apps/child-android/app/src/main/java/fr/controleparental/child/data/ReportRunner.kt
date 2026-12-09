@@ -36,6 +36,13 @@ object ReportRunner {
 
     val running: Boolean get() = lock.isLocked
 
+    /** Envois sur événement récents (horloge monotone) : plafond de ReportTrigger. */
+    private val eventRuns = ArrayList<Long>()
+    fun eventsInWindow(now: Long): Int = synchronized(eventRuns) {
+        eventRuns.removeAll { now - it >= ReportTrigger.EVENT_WINDOW_MS || now < it }
+        ReportTrigger.eventsInWindow(eventRuns, now)
+    }
+
     suspend fun run(context: Context, reason: ReportTrigger.Reason): Result = lock.withLock {
         val app = context.applicationContext ?: context
         val store = SupervisionStore(app)
@@ -47,6 +54,7 @@ object ReportRunner {
             return@withLock Result(Outcome.REUSED)
         }
         lastAttemptElapsed = now
+        if (reason.isEvent) synchronized(eventRuns) { eventRuns += now }
         val visible = SupervisionService.supervisionVisible(app)
         // Coupure OBSERVÉE (ou retour) : enregistrée, puis exclue de la collecte.
         runCatching { store.observeSupervision(visible) }
@@ -54,13 +62,20 @@ object ReportRunner {
             if (reason.sendsProtectionsWhenHidden) runCatching { SupervisionSignal.reportProtections(app, store) }
             return@withLock Result(Outcome.NOT_VISIBLE)
         }
-        val report = runCatching { MetricsCollector(app).collectAndUpload() }
+        val report = runCatching { MetricsCollector(app).collectAndUpload(forceStatusRow = reason.forcesStatusRow) }
             .getOrElse { MetricsCollector.Report(errors = listOf("exception:${it.javaClass.simpleName}")) }
         if (report.errors.isEmpty()) {
             lastSuccessElapsed = now
             // Désenrôlé pendant l'envoi : rien n'est noté pour l'ancien appairage.
             if (SupervisionStore.current.value?.deviceId == deviceId) {
-                runCatching { ReportPrefs(app).recordSent(deviceId, System.currentTimeMillis()) }
+                val prefs = ReportPrefs(app)
+                runCatching { prefs.recordSent(deviceId, System.currentTimeMillis()) }
+                // Accusé au serveur : relevé réussi (même sans nouvelle ligne d'état) et
+                // fréquence réellement appliquée (revue N2).
+                val minutes = prefs.intervalMin(deviceId)
+                if (runCatching { ReportAckClient(store).ack(minutes, report = true) }.getOrDefault(false)) {
+                    runCatching { prefs.setAcked(deviceId, minutes) }
+                }
             }
             Result(Outcome.SENT)
         } else {

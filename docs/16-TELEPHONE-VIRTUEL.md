@@ -70,7 +70,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
 | S18 | Mode Renforcé (téléphone dédié) : appli bloquée suspendue par Android, message qui nomme les parents, levée de la règle |
 | S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter |
-| S20 | Relevés (LOT 17, joué juste après S06) : fréquence d'une minute (relevé en ≤ 90 s, puis chaque minute), fréquence et dernier envoi visibles par l'enfant, « Actualiser maintenant » (≤ 30 s), autorisation retirée puis remise (≤ 30 s), relevé complet dès l'accès au temps d'écran redonné, commandes toujours rapides à 60 min, règle appliquée écran éteint en < 15 s |
+| S21 | Relevés (LOT 17, joué juste après S06) : fréquence d'une minute (relevé en ≤ 90 s, puis chaque minute), fréquence et dernier envoi visibles par l'enfant, « Actualiser maintenant » (≤ 30 s), autorisation retirée puis remise (≤ 30 s), relevé complet dès l'accès au temps d'écran redonné, commandes toujours rapides à 60 min, règle appliquée écran éteint en < 15 s, notifications coupées : « Actualiser » échoue sans aucun relevé complet |
 
 ## 4. Comment c'est fait (pour les développeurs)
 

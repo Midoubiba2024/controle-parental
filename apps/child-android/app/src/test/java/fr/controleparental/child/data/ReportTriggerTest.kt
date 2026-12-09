@@ -92,4 +92,34 @@ class ReportTriggerTest {
         assertNull(Reason.fromWire(null))
         assertNull(Reason.fromWire("inconnue"))
     }
+
+    @Test fun auPlusSixEnvoisSurEvenementParDixMinutes() {
+        val now = 1_000_000L
+        // 6 envois sur événement dans les 10 dernières minutes : le suivant attend (regroupé).
+        val runs = (1..6).map { now - it * 60_000L }
+        assertEquals(6, ReportTrigger.eventsInWindow(runs, now))
+        assertEquals(Decision.DEFER, ReportTrigger.decide(Reason.PERMISSION_CHANGED, now, now - 60_000L, now - 60_000L, eventsInWindow = 6))
+        assertEquals(Decision.RUN, ReportTrigger.decide(Reason.PERMISSION_CHANGED, now, now - 60_000L, now - 60_000L, eventsInWindow = 5))
+        // Les envois plus anciens que 10 min sortent de la fenêtre.
+        assertEquals(0, ReportTrigger.eventsInWindow(listOf(now - 11 * 60_000L), now))
+        // La fréquence choisie et « Actualiser maintenant » ne sont pas plafonnés.
+        assertEquals(Decision.RUN, ReportTrigger.decide(Reason.CADENCE, now, null, null, eventsInWindow = 99))
+        assertEquals(Decision.RUN, ReportTrigger.decide(Reason.REFRESH_COMMAND, now, null, null, eventsInWindow = 99))
+        assertFalse(Reason.REFRESH_COMMAND.isEvent)
+        assertTrue(Reason.START.isEvent && Reason.APP_OPENED.isEvent && Reason.NETWORK_BACK.isEvent)
+    }
+
+    @Test fun ligneDEtatAjouteeSeulementSiElleChange() {
+        val p = base.copy(usageAccess = true)
+        val f1 = StatusDedup.fingerprint(76, false, 18_400_000_000L, p)
+        val t = 1_800_000_000_000L
+        assertTrue("première ligne", StatusDedup.shouldInsert(false, f1, null, 0L, t))
+        assertFalse("rien n'a changé (cadence)", StatusDedup.shouldInsert(false, f1, f1, t - 5 * 60_000L, t))
+        assertEquals("batterie 76 → 77 % : même palier de 5 %", f1, StatusDedup.fingerprint(77, false, 18_400_000_000L, p))
+        assertTrue("autorisation retirée", StatusDedup.shouldInsert(false, StatusDedup.fingerprint(76, false, 18_400_000_000L, base), f1, t - 60_000L, t))
+        assertTrue("au plus tard toutes les heures", StatusDedup.shouldInsert(false, f1, f1, t - 60 * 60_000L, t))
+        assertTrue("événement : toujours une ligne", StatusDedup.shouldInsert(true, f1, f1, t - 60_000L, t))
+        assertTrue(Reason.START.forcesStatusRow && Reason.REFRESH_COMMAND.forcesStatusRow)
+        assertFalse(Reason.CADENCE.forcesStatusRow || Reason.FALLBACK.forcesStatusRow)
+    }
 }

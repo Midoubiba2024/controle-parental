@@ -11,8 +11,8 @@ import { flushAppearance } from "../lib/appearanceSync";
 import { useObservation } from "../lib/observation";
 import { deviceReportBadge } from "../lib/commands";
 import { latestActiveDevice } from "../lib/devices";
-import { permissionLoss, reportTiming, statusAge, type PermissionKey } from "../lib/reports";
-import { useRefreshReport, useReportInterval } from "../lib/refreshReport";
+import { cadenceApplication, grantedEver, lastReportAt, permissionLoss, reportTiming, statusAge, type PermissionKey } from "../lib/reports";
+import { useDeviceReportState, useRefreshReport, useReportInterval } from "../lib/refreshReport";
 import { intervalShort } from "./CadencePicker";
 import { RefreshReportButton, RefreshReportStatus, type RefreshHandle } from "./RefreshReport";
 import { fmtAgo } from "../lib/format";
@@ -25,7 +25,7 @@ import { ViewErrorBoundary } from "./ErrorBoundary";
 import { clearChunkReloadFlag } from "../lib/chunkReload";
 import { ViewSkeleton } from "./Ui";
 import { ic, Logo } from "./icons";
-import type { Child, Device, DeviceStatus, Family } from "../lib/types";
+import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../lib/types";
 
 /* --- Vues chargées À LA DEMANDE (un chunk par vue) ------------------------ */
 // Le premier écran ne télécharge que la coquille + la vue active ; Leaflet n'est
@@ -273,6 +273,7 @@ export function Dashboard({ session }: { session: Session }) {
   // LOT 17 — fréquence des relevés de l'enfant (relue à chaque relecture) et
   // « Actualiser maintenant » (appareil actif le plus récent de l'enfant affiché).
   const reportInterval = useReportInterval(childId, obs.fetchedAt);
+  const reportStates = useDeviceReportState(childId, obs.fetchedAt);
   const refreshDevice = obs.loading ? null : latestActiveDevice(obs.devices);
   const refreshTarget = useMemo(
     () => (familyId && childId && refreshDevice && refreshDevice.child_id === childId
@@ -341,7 +342,13 @@ export function Dashboard({ session }: { session: Session }) {
   const badge = st ? deviceReportBadge(st, now) : null;
   // LOT 17 — « relevé il y a 2 min · prochain vers 14:35 » (ou « en retard »),
   // mesuré à l'heure de LECTURE des données.
-  const timing = st && badge?.kind === "report" ? reportTiming(st.captured_at, reportInterval, obs.fetchedAt ?? now) : null;
+  // Revue N2 : dernier relevé RÉUSSI (même sans nouvelle ligne d'état) et retard jugé
+  // sur la fréquence APPLIQUÉE par le téléphone (accusé), jamais sur celle demandée.
+  const devState = st ? reportStates?.find((r) => r.device_id === st.device_id) ?? null : null;
+  const lastAt = st && badge?.kind === "report" ? lastReportAt(st.captured_at, devState?.last_report_at) : null;
+  const effectiveInterval = reportStates == null ? reportInterval
+    : cadenceApplication(reportInterval, devState?.applied_interval_min).effective;
+  const timing = lastAt ? reportTiming(lastAt, effectiveInterval, obs.fetchedAt ?? now) : null;
   const pillFresh = timing ? !timing.late : !!badge?.fresh;
   const youngChild = currentChild?.age_profile === "young_child";
 
@@ -489,9 +496,9 @@ export function Dashboard({ session }: { session: Session }) {
                   {badge.kind !== "report"
                     ? t("dashboard.deviceSignalOnly", { name: currentChild.display_name, ago: fmtAgo(badge.at) })
                     : timing?.nextAtMs != null
-                      ? t("dashboard.deviceFreshnessNext", { name: currentChild.display_name, ago: fmtAgo(badge.at), time: fmt.time(timing.nextAtMs) })
+                      ? t("dashboard.deviceFreshnessNext", { name: currentChild.display_name, ago: fmtAgo(timing.lastAt ?? badge.at), time: fmt.time(timing.nextAtMs) })
                       : timing?.late
-                        ? t("dashboard.deviceFreshnessLate", { name: currentChild.display_name, ago: fmtAgo(badge.at), interval: intervalShort(reportInterval) })
+                        ? t("dashboard.deviceFreshnessLate", { name: currentChild.display_name, ago: fmtAgo(timing.lastAt ?? badge.at), interval: intervalShort(effectiveInterval) })
                         : t("dashboard.deviceFreshness", { name: currentChild.display_name, ago: fmtAgo(badge.at) })}
                 </div>
               )}
@@ -526,7 +533,7 @@ export function Dashboard({ session }: { session: Session }) {
         {obs.error && <p className="msg error">{obs.error}</p>}
         {showChildPicker && <RefreshReportStatus state={refresh.state} />}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices}
-          readAtMs={obs.fetchedAt} refresh={refreshTarget ? refresh : null} />
+          readAtMs={obs.fetchedAt} refresh={refreshTarget ? refresh : null} serverStates={reportStates} />
 
         {/* Clé = vue ET enfant : changer d'enfant remonte la vue (état neuf). Jamais
             les données (commandes, règles, validations) de l'enfant précédent. */}
@@ -596,7 +603,7 @@ function initial(name: string | null | undefined): string {
 // pour un administrateur qui n'a jamais été activé.
 type ProtectionKey = PermissionKey | "perm_device_admin" | "supervision_stopped";
 
-function ProtectionBanner({ childId, status, devices, readAtMs, refresh }: {
+function ProtectionBanner({ childId, status, devices, readAtMs, refresh, serverStates }: {
   childId: string | null;
   status: DeviceStatus[];
   devices: Device[];
@@ -604,6 +611,8 @@ function ProtectionBanner({ childId, status, devices, readAtMs, refresh }: {
   readAtMs: number | null;
   /** LOT 17 : « Actualiser maintenant » (null : aucun appareil actif). */
   refresh: RefreshHandle | null;
+  /** LOT 17 (revue B2) : autorisations déjà accordées, tenues par le serveur. */
+  serverStates: DeviceReportState[] | null;
 }) {
   const { t, fmt } = useI18n();
   // La localisation n'est « attendue » que si le partage est activé pour l'enfant.
@@ -632,8 +641,9 @@ function ProtectionBanner({ childId, status, devices, readAtMs, refresh }: {
   for (const s of status) {
     const dev = liveDevices.get(s.device_id);
     if (!dev) continue;                       // appareil révoqué / inconnu → ignoré
+    const ever = grantedEver(s.perm_ever_granted, serverStates?.find((r) => r.device_id === s.device_id));
     const mark = (k: PermissionKey) =>
-      (permissionLoss(k, s.perm_ever_granted) === "removed" ? removed : pending).add(k);
+      (permissionLoss(k, ever) === "removed" ? removed : pending).add(k);
     if (s.perm_usage_access === false) mark("perm_usage_access");
     if (s.perm_notifications === false) mark("perm_notifications");
     if (s.perm_location === false && locationExpected) mark("perm_location");

@@ -106,3 +106,44 @@ export function permissionLoss(key: PermissionKey, everGranted: readonly string[
 /** Suivi de « Actualiser maintenant » : relève rapide de la commande, bornée. */
 export const REFRESH_POLL_MS = 3_000;
 export const REFRESH_GIVE_UP_MS = 90_000;
+
+/** Fréquence d'une appli d'avant le LOT 17 (aucun accusé) : relevé horaire. */
+export const LEGACY_INTERVAL_MINUTES = 60;
+
+/**
+ * Revue B2 — autorisations vues accordées au moins une fois : union de ce que dit
+ * le SERVEUR (device_report_state, depuis l'appairage, insensible à la fenêtre de
+ * lecture) et des lignes lues (serveur sans la migration 0060).
+ */
+export function grantedEver(
+  rowsBased: readonly string[] | undefined,
+  server: { granted_usage_access: boolean; granted_overlay: boolean; granted_notifications: boolean; granted_location: boolean } | null | undefined,
+): string[] {
+  const out = new Set(rowsBased ?? []);
+  if (server?.granted_usage_access) out.add("perm_usage_access");
+  if (server?.granted_overlay) out.add("perm_overlay");
+  if (server?.granted_notifications) out.add("perm_notifications");
+  if (server?.granted_location) out.add("perm_location");
+  return [...out].sort();
+}
+
+/** Dernier relevé RÉUSSI : ligne d'état complète ou accusé (relevé sans changement, 0060). */
+export function lastReportAt(fullCapturedAt: string | null | undefined, ackedAt: string | null | undefined): string | null {
+  const a = fullCapturedAt ? Date.parse(fullCapturedAt) : NaN;
+  const b = ackedAt ? Date.parse(ackedAt) : NaN;
+  if (Number.isNaN(a) && Number.isNaN(b)) return null;
+  if (Number.isNaN(b) || (!Number.isNaN(a) && a >= b)) return fullCapturedAt ?? null;
+  return ackedAt ?? null;
+}
+
+/**
+ * Revue N2 — la fréquence demandée est-elle appliquée par le téléphone ?
+ * `applied` : accusée par l'appareil (null = appli d'avant le LOT 17 ou pas encore).
+ * Le retard se juge sur la fréquence APPLIQUÉE, jamais sur celle demandée.
+ */
+export function cadenceApplication(requested: number, applied: number | null | undefined): {
+  state: "applied" | "pending"; effective: number;
+} {
+  if (applied != null && applied === requested) return { state: "applied", effective: applied };
+  return { state: "pending", effective: applied ?? LEGACY_INTERVAL_MINUTES };
+}

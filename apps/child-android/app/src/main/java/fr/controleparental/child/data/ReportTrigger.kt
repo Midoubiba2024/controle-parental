@@ -32,6 +32,12 @@ object ReportTrigger {
         USAGE_ACCESS_GRANTED("usage_access_granted", 6, true),
         REFRESH_COMMAND("refresh_command", 7, true);
 
+        /** Envoi sur événement (soumis au plafond [EVENT_BUDGET] par [EVENT_WINDOW_MS]). */
+        val isEvent: Boolean get() = this != CADENCE && this != FALLBACK && this != REFRESH_COMMAND
+
+        /** La ligne d'état est-elle ajoutée même inchangée (StatusDedup) ? Oui pour tout sauf la cadence. */
+        val forcesStatusRow: Boolean get() = this != CADENCE && this != FALLBACK
+
         companion object {
             fun fromWire(w: String?): Reason? = values().firstOrNull { it.wire == w }
         }
@@ -39,6 +45,14 @@ object ReportTrigger {
 
     /** Entre deux envois sur événement (autorisations qui changent coup sur coup). */
     const val EVENT_MIN_GAP_MS = 10_000L
+    /**
+     * Revue N4 — plafond des envois sur événement : au plus [EVENT_BUDGET] par
+     * [EVENT_WINDOW_MS] ; au-delà, l'événement attend (les suivants sont regroupés
+     * avec lui, [merge]) jusqu'à ce que la fenêtre se libère.
+     */
+    const val EVENT_BUDGET = 6
+    const val EVENT_WINDOW_MS = 10 * 60_000L
+
     /** Ouverture de l'appli : relevé si le dernier réussi a plus de 2 min. */
     const val APP_OPEN_MIN_AGE_MS = 120_000L
     /** Retour du réseau : relevé si le dernier réussi a plus d'une minute (ou a échoué). */
@@ -53,7 +67,15 @@ object ReportTrigger {
      * @param lastSuccess dernier relevé complet réussi
      * @param lastAttempt dernière tentative (réussie ou non)
      */
-    fun decide(reason: Reason, now: Long, lastSuccess: Long?, lastAttempt: Long?): Decision {
+    fun decide(reason: Reason, now: Long, lastSuccess: Long?, lastAttempt: Long?, eventsInWindow: Int = 0): Decision {
+        val decision = decideIgnoringBudget(reason, now, lastSuccess, lastAttempt)
+        return if (decision == Decision.RUN && reason.isEvent && eventsInWindow >= EVENT_BUDGET) Decision.DEFER else decision
+    }
+
+    /** Envois sur événement encore dans la fenêtre du plafond (horloge monotone). */
+    fun eventsInWindow(eventRuns: List<Long>, now: Long): Int = eventRuns.count { now - it in 0 until EVENT_WINDOW_MS }
+
+    private fun decideIgnoringBudget(reason: Reason, now: Long, lastSuccess: Long?, lastAttempt: Long?): Decision {
         val sinceSuccess = lastSuccess?.let { now - it }
         val sinceAttempt = lastAttempt?.let { now - it }
         val lastFailed = lastAttempt != null && (lastSuccess == null || lastSuccess < lastAttempt)

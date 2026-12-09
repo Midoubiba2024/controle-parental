@@ -85,4 +85,22 @@ for (const c of ["report_sent", "report_failed", "supervision_not_visible", "sup
 }
 assert.ok(r.REFRESH_GIVE_UP_MS >= 60_000, "la console attend au moins une minute (relève ~15 s + relevé)");
 
+// --- Revue B2 : « déjà accordée » décidé par le serveur (0060), pas par la fenêtre lue ---
+const serveur = { granted_usage_access: true, granted_overlay: false, granted_notifications: true, granted_location: false };
+// 200 lignes à 1 min : plus aucune ligne lue ne dit « accordée »… le serveur, si.
+assert.equal(r.permissionLoss("perm_usage_access", r.grantedEver([], serveur)), "removed", "retirée, même hors de la fenêtre lue");
+assert.equal(r.permissionLoss("perm_overlay", r.grantedEver([], serveur)), "not_yet", "jamais accordée");
+assert.deepEqual(r.grantedEver(["perm_location"], null), ["perm_location"], "serveur sans 0060 : lignes lues");
+assert.deepEqual(r.grantedEver(["perm_location"], serveur), ["perm_location", "perm_notifications", "perm_usage_access"]);
+
+// --- Revue N2 : « appliqué » sur accusé ; retard jugé sur la fréquence appliquée ------
+assert.deepEqual(r.cadenceApplication(5, 5), { state: "applied", effective: 5 });
+assert.deepEqual(r.cadenceApplication(5, 15), { state: "pending", effective: 15 }, "pas encore pris en compte : ancienne fréquence");
+assert.deepEqual(r.cadenceApplication(5, null), { state: "pending", effective: 60 }, "appli d'avant le LOT 17 : horaire");
+// Relevé sans changement (pas de nouvelle ligne) : l'accusé fait foi.
+assert.equal(r.lastReportAt("2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z"), "2026-12-01T10:05:00Z");
+assert.equal(r.lastReportAt("2026-12-01T10:06:00Z", "2026-12-01T10:05:00Z"), "2026-12-01T10:06:00Z");
+assert.equal(r.lastReportAt(null, null), null);
+assert.equal(r.reportTiming(r.lastReportAt("2026-12-01T13:00:00Z", "2026-12-01T14:20:00Z"), 15, read).late, false, "relevé inchangé : pas « en retard »");
+
 console.log("check-reports : OK");

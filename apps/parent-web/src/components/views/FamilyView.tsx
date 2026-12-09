@@ -234,7 +234,8 @@ function ChildCard({ child, devices, owners, onChanged }: {
       {err && <p className="msg error">{err}</p>}
 
       <hr className="divider" />
-      <ReportCadenceCard childId={child.id} childName={child.display_name} />
+      <ReportCadenceCard childId={child.id} childName={child.display_name}
+        deviceIds={devices.filter((d) => !d.revoked_at).map((d) => d.id)} />
       <hr className="divider" />
 
       {devices.length === 0 ? (

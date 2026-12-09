@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { commandView, type CommandResultCode } from "./commands";
 import { REFRESH_GIVE_UP_MS, REFRESH_POLL_MS, reportIntervalOf } from "./reports";
-import type { Command } from "./types";
+import type { Command, DeviceReportState } from "./types";
 
 export type RefreshState =
   | { phase: "idle" }
@@ -93,3 +93,23 @@ export function useReportInterval(childId: string | null, reloadKey: unknown): n
   return minutes;
 }
 
+
+/**
+ * LOT 17 (revue B2/N2) — état des relevés par appareil tenu par le serveur
+ * (0060) : fréquence appliquée (accusé), dernier relevé réussi, autorisations
+ * déjà accordées. null = serveur sans la migration (repli sur les lignes lues).
+ */
+export function useDeviceReportState(childId: string | null, reloadKey: unknown): DeviceReportState[] | null {
+  const [rows, setRows] = useState<DeviceReportState[] | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (!childId) { setRows(null); return; }
+    void (async () => {
+      const { data, error } = await supabase.from("device_report_state").select("*").eq("child_id", childId);
+      if (!active) return;
+      setRows(error ? null : (data as DeviceReportState[]));
+    })();
+    return () => { active = false; };
+  }, [childId, reloadKey]);
+  return rows;
+}

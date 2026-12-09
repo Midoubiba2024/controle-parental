@@ -24,6 +24,7 @@ import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
 import fr.controleparental.child.data.AppInventoryCollector
 import fr.controleparental.child.data.DeviceStatusCollector
+import fr.controleparental.child.data.ReportAckClient
 import fr.controleparental.child.data.ReportPrefs
 import fr.controleparental.child.data.ReportRunner
 import fr.controleparental.child.data.ReportTrigger
@@ -382,7 +383,7 @@ class SupervisionService : Service() {
         var reason: ReportTrigger.Reason? = null
         val pending = pendingReport.get()
         if (pending != null) {
-            when (ReportTrigger.decide(pending, now, lastSuccess, lastAttempt)) {
+            when (ReportTrigger.decide(pending, now, lastSuccess, lastAttempt, ReportRunner.eventsInWindow(now))) {
                 ReportTrigger.Decision.RUN -> { pendingReport.compareAndSet(pending, null); reason = pending }
                 ReportTrigger.Decision.SKIP, ReportTrigger.Decision.REUSE -> pendingReport.compareAndSet(pending, null)
                 ReportTrigger.Decision.DEFER -> Unit   // trop tôt après le précédent : il attend
@@ -441,12 +442,20 @@ class SupervisionService : Service() {
     // Dernière version des règles vue (null : pas encore lue depuis le démarrage).
     private var lastRulesVersion: Long? = null
     private val syncHintClient by lazy { SyncHintClient(SupervisionStore(this)) }
+    private val reportAckClient by lazy { ReportAckClient(SupervisionStore(this)) }
 
     /** Lit le signal ; mémorise la fréquence des relevés. Vrai si les règles ont changé. */
     private suspend fun checkSyncHint(now: Long): Boolean {
         val hint = syncHintClient.fetch(now) ?: return false
         val deviceId = SupervisionStore.current.value?.deviceId ?: return false
         Unenrollment.ifStillEnrolled(deviceId) { reportPrefs.setInterval(deviceId, hint.reportIntervalMin) }
+        // Revue N2 — accusé de la fréquence APPLIQUÉE (la console n'affiche « appliqué »
+        // qu'après lui). Une fois par changement.
+        if (reportPrefs.ackedInterval(deviceId) != hint.reportIntervalMin &&
+            runCatching { reportAckClient.ack(hint.reportIntervalMin, report = false) }.getOrDefault(false)
+        ) {
+            Unenrollment.ifStillEnrolled(deviceId) { reportPrefs.setAcked(deviceId, hint.reportIntervalMin) }
+        }
         val changed = SyncHint.rulesChanged(lastRulesVersion, hint.rulesVersion)
         lastRulesVersion = hint.rulesVersion
         return changed

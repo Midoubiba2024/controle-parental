@@ -33,6 +33,9 @@ export function RefreshReportStatus({ state }: { state: RefreshState }) {
       if (state.ok) { text = t("dashboard.refresh.done"); cls = "msg ok"; }
       else if (state.reason === "timeout") text = t("dashboard.refresh.timeout");
       else if (state.reason === "send_failed") { text = t("dashboard.refresh.sendFailed"); cls = "msg error"; }
+      else if (state.reason === "supervision_not_visible" || state.reason === "supervision_stopped") {
+        text = t(`dashboard.refresh.${state.reason}`); cls = "msg error";
+      }
       else if (state.reason) { text = t(`views.rules.instantControl.result.${state.reason}`); cls = "msg error"; }
       else { text = t("dashboard.refresh.failed"); cls = "msg error"; }
   }

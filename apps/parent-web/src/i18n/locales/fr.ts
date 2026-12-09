@@ -93,6 +93,9 @@ const fr = {
       timeout: "Pas encore de réponse du téléphone (éteint, sans réseau ou supervision arrêtée). Le relevé arrivera dès qu’il se reconnectera.",
       sendFailed: "Demande non envoyée. La mise à jour du serveur n’est peut-être pas encore appliquée : réessayez plus tard.",
       failed: "Le téléphone n’a pas pu envoyer son relevé.",
+      // Revue N1 : échecs propres à « Actualiser maintenant ».
+      supervision_not_visible: "Rien n’a été relevé : la notification de supervision est coupée sur le téléphone. Seul l’état des autorisations a été envoyé.",
+      supervision_stopped: "Rien n’a été relevé : la supervision est arrêtée sur le téléphone (l’enfant doit rouvrir l’application). Seul l’état des autorisations a été envoyé.",
     },
     // Ligne au-dessus des commandes : {date} = date du jour en toutes lettres.
     headerDate: "{date}",
@@ -533,6 +536,11 @@ const fr = {
           // LOT 17 : « Actualiser maintenant ».
           report_sent: "Relevé complet envoyé (temps d’écran, applications, état du téléphone).",
           report_failed: "Le téléphone n’a pas pu envoyer son relevé (problème de réseau ou de serveur). Réessayez.",
+        },
+        // Revue N1 : résultat d'« Actualiser maintenant » dans l'historique (au lieu des textes de position).
+        refreshResult: {
+          supervision_not_visible: "Rien n’a été relevé : la notification de supervision est coupée sur le téléphone.",
+          supervision_stopped: "Rien n’a été relevé : la supervision est arrêtée sur le téléphone.",
         },
       },
 
@@ -1358,9 +1366,12 @@ const fr = {
       // LOT 17 — fréquence des relevés de cet enfant (0057). {name} = prénom.
       reports: {
         title: "Fréquence des relevés",
-        hint: "Temps d’écran, applications, appels (jamais leur contenu) et état du téléphone. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données ».",
+        hint: "Temps d’écran, applications, appels (jamais leur contenu) et état du téléphone. Jusqu’à chaque minute quand le téléphone est actif ; en veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données ».",
         label: "Envoyer un relevé",
-        saved: "Enregistré : appliqué sur le téléphone en moins de 15 secondes.",
+        saved: "Enregistré. Le téléphone le confirme en général en moins de 15 secondes.",
+        // Revue N2 : « appliqué » seulement sur accusé de l'appareil.
+        applied: "Appliqué sur le téléphone (fréquence : {interval}).",
+        pending: "En attente d’application sur le téléphone. Si cela dure, le téléphone est éteint ou sans réseau, ou son application doit être mise à jour (elle envoie alors un relevé par heure).",
         unavailable: "Réglage bientôt disponible : la mise à jour du serveur n’est pas encore appliquée.",
       },
       noDeviceTitle: "Aucun appareil appairé pour l’instant",
@@ -1669,6 +1680,10 @@ const fr = {
       rgpd_export: "Export des données (RGPD)",
       rgpd_delete_child: "Suppression d’un profil enfant (RGPD)",
       rgpd_delete_family: "Suppression de la famille (RGPD)",
+      report_settings_insert: "Fréquence des relevés réglée",
+      report_settings_update: "Fréquence des relevés modifiée",
+      report_settings_delete: "Fréquence des relevés remise par défaut",
+      command_refresh_report: "Relevé demandé (« Actualiser maintenant »)",
     },
   },
 

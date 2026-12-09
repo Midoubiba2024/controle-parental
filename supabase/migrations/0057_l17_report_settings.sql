@@ -9,12 +9,14 @@
 --
 -- Ce réglage NE TOUCHE PAS : le SOS (instantané, position en direct ~12 s), ni le
 -- canal des commandes (« Faire sonner », messages, pause, verrouillage, réponses
--- aux demandes : ~15 s). Les remontées restent idempotentes (upsert) : une
--- fréquence élevée augmente le nombre d'envois, pas le volume stocké.
+-- aux demandes : ~15 s). Les remontées restent idempotentes (upsert).
 --
 -- Bornes contrôlées CÔTÉ SERVEUR (CHECK + RPC + RLS), jamais seulement dans la
 -- console. Transparence : l'enfant lit son propre réglage (affiché dans « Mes
--- données »).
+-- données »). Volume : le temps d'écran et l'inventaire sont mis à jour sur place
+-- (upsert) ; une ligne d'état de l'appareil n'est ajoutée que si son contenu a
+-- changé (sinon seul l'horodatage du dernier relevé avance, 0060) ou au plus tard
+-- toutes les heures.
 --
 -- ADDITIF, IDEMPOTENT (rejouable).
 -- =============================================================================
@@ -36,7 +38,7 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 comment on table public.report_settings is
-  'LOT17 : fréquence des relevés (usage, inventaire, appels — métadonnées —, état de l''appareil) par enfant, 1 à 240 min. Sans ligne : 15 min. Ni le SOS ni les commandes n''y sont soumis.';
+  'LOT17 : fréquence des relevés (usage, inventaire, appels — métadonnées —, état de l''appareil) par enfant, 1 à 240 min. Sans ligne : 15 min. Ni le SOS ni les commandes n''y sont soumis. Un relevé sans changement ne crée pas de nouvelle ligne d''état (0060 : device_report_state.last_report_at).';
 
 create or replace trigger trg_report_settings_touch before update on public.report_settings
   for each row execute function app.touch_updated_at();
@@ -82,6 +84,12 @@ declare
   v_family uuid;
   v_row    public.report_settings;
 begin
+  -- LOT 15 (s'il est déployé) : appelant = adulte authentifié, double
+  -- authentification respectée. Appel dynamique : la migration reste valable
+  -- avant comme après le LOT 15.
+  if to_regprocedure('app.assert_adult()') is not null then
+    execute 'select app.assert_adult()';
+  end if;
   if p_minutes is null or p_minutes not between 1 and 240 then
     raise exception 'relevés : fréquence invalide (1 à 240 minutes)' using errcode = '22023';
   end if;
@@ -117,3 +125,10 @@ do $$ begin
     add constraint location_settings_periodic_interval_bounds
     check (periodic_interval_sec between 60 and 21600);
 exception when duplicate_object then null; end $$;
+
+-- --- 4) LOT 15 (s'il est déployé) : nouvelles tables soumises aux mêmes règles -----
+-- (double authentification, gardes de famille). Sans le LOT 15 : sans effet.
+do $$ begin
+  if to_regprocedure('app.apply_mfa_policies()') is not null then perform app.apply_mfa_policies(); end if;
+  if to_regprocedure('app.apply_family_guards()') is not null then perform app.apply_family_guards(); end if;
+end $$;

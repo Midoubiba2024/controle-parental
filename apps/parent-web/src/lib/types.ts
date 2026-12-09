@@ -101,6 +101,19 @@ export interface DeviceStatus {
   perm_ever_granted?: string[];
 }
 
+/** LOT 17 — état des relevés d'un appareil, tenu par le serveur (0060). */
+export interface DeviceReportState {
+  device_id: string;
+  child_id: string;
+  applied_interval_min: number | null;
+  applied_at: string | null;
+  last_report_at: string | null;
+  granted_usage_access: boolean;
+  granted_overlay: boolean;
+  granted_notifications: boolean;
+  granted_location: boolean;
+}
+
 /** LOT 17 — fréquence des relevés d'un enfant (0057). Sans ligne : 15 min. */
 export interface ReportSettings {
   child_id: string;
