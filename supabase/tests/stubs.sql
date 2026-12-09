@@ -111,20 +111,3 @@ begin
   return v_id;
 end $$;
 
--- LOT 20 — bouchon du schéma `storage` de Supabase (tables seules, comme l'image
--- Postgres de Supabase avant les migrations de storage-api) : le bucket privé et
--- ses règles d'accès (RLS de storage.objects) se testent dans le banc.
-create schema if not exists storage;
-create table if not exists storage.buckets (
-  id text primary key, name text not null, owner uuid, public boolean default false,
-  file_size_limit bigint, allowed_mime_types text[], created_at timestamptz default now()
-);
-create table if not exists storage.objects (
-  id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets (id),
-  name text, owner uuid, metadata jsonb, created_at timestamptz default now(),
-  unique (bucket_id, name)
-);
-alter table storage.objects enable row level security;
-grant usage on schema storage to anon, authenticated, service_role;
-grant select, insert, update, delete on storage.objects to authenticated;
-grant select on storage.buckets to authenticated;

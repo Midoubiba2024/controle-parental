@@ -139,18 +139,8 @@ $$;
 revoke execute on function public.sos_add_note(uuid, uuid, text, text) from public, anon;
 grant execute on function public.sos_add_note(uuid, uuid, text, text) to authenticated;
 
--- --- Export RGPD (à brancher dans public.export_child_data, cf. 0044) -------------
-create or replace function app.sos_notes_export_child(p_child uuid)
-returns jsonb
-language sql stable security definer set search_path = ''
-as $$
-  select coalesce(jsonb_agg(jsonb_build_object(
-           'sos_id', n.sos_id, 'quick_code', n.quick_code, 'body', n.body, 'created_at', n.created_at)
-         order by n.created_at), '[]'::jsonb)
-    from public.sos_notes n
-   where n.child_id = p_child;
-$$;
-revoke execute on function app.sos_notes_export_child(uuid) from public, anon, authenticated;
+-- Export RGPD : partie « sos_notes » du registre d'export (0074).
+drop function if exists app.sos_notes_export_child(uuid);
 
 -- --- Compatibilité LOT 15 (fusionné avant ou après) : règle de double authentification
 --     et garde de cohérence famille ↔ enfant ↔ appareil posées sur les nouvelles tables.

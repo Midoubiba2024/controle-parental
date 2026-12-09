@@ -31,8 +31,8 @@ begin
   delete from app.phone_verifications where expires_at < now() - interval '1 day';
   get diagnostics n = row_count; r := jsonb_set(r, '{phone_verifications}', to_jsonb(n));
   -- Numéro jamais vérifié depuis 30 jours : retiré.
-  delete from public.parent_phones where verified_at is null and created_at < now() - interval '30 days'
-     and not show_to_child;
+  delete from public.parent_phones where verified_at is null and created_at < now() - interval '30 days';
+  delete from app.relay_attempts where attempted_at < now() - interval '24 hours';
   return r;
 end;
 $$;
@@ -73,8 +73,10 @@ begin
       ('phone_verifications', 'app.phone_verifications', 'expires_at', interval '1 day', null,
          'LOT 20 : codes de vérification périmés : 1 jour après péremption.'),
       ('parent_phones_unverified', 'public.parent_phones', 'created_at', interval '30 days',
-         'verified_at is null and not show_to_child',
-         'LOT 20 : numéro jamais vérifié ni montré à l''enfant : 30 jours.')
+         'verified_at is null',
+         'LOT 20 : numéro jamais vérifié : 30 jours.'),
+      ('relay_attempts', 'app.relay_attempts', 'attempted_at', interval '24 hours', null,
+         'LOT 20 : essais d''envoi de codes et de messages d''essai (plafonds) : 24 heures.')
     on conflict (name) do update
       set relation = excluded.relation, ts_expr = excluded.ts_expr, keep = excluded.keep,
           condition = excluded.condition, note = excluded.note;

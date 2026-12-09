@@ -64,6 +64,17 @@ create table if not exists app.relay_config (
   probe_request_id     bigint,
   probe_requested_at   timestamptz,
   probe_error          text,
+  -- Indicatifs autorisés pour un numéro de parent (France et outre-mer, autres pays de
+  -- l'UE ; réglable par le propriétaire) — évite les numéros internationaux surtaxés.
+  allowed_prefixes     text[] not null default array[
+    '+33', '+262', '+590', '+594', '+596', '+269', '+687', '+689',
+    '+30', '+31', '+32', '+34', '+351', '+352', '+353', '+356', '+357', '+358', '+359',
+    '+36', '+370', '+371', '+372', '+385', '+386', '+39', '+40', '+420', '+421',
+    '+43', '+45', '+46', '+48', '+49'],
+  -- Numéros français à tarification spéciale (08…) : jamais.
+  denied_prefixes      text[] not null default array['+338'],
+  -- Coupe-circuit de coût : codes de vérification envoyés par tout le projet en 24 h.
+  codes_daily_cap      integer not null default 30 check (codes_daily_cap between 1 and 1000),
   episode_cap          integer not null default 10 check (episode_cap between 1 and 100),
   daily_cap            integer not null default 30 check (daily_cap between 1 and 500),
   sos_reserve          integer not null default 10 check (sos_reserve between 0 and 100),
@@ -72,6 +83,13 @@ create table if not exists app.relay_config (
   whatsapp_cost_cents  numeric(6,2) not null default 6 check (whatsapp_cost_cents >= 0),
   updated_at           timestamptz not null default now()
 );
+alter table app.relay_config add column if not exists allowed_prefixes text[] not null default array[
+    '+33', '+262', '+590', '+594', '+596', '+269', '+687', '+689',
+    '+30', '+31', '+32', '+34', '+351', '+352', '+353', '+356', '+357', '+358', '+359',
+    '+36', '+370', '+371', '+372', '+385', '+386', '+39', '+40', '+420', '+421',
+    '+43', '+45', '+46', '+48', '+49'];
+alter table app.relay_config add column if not exists denied_prefixes text[] not null default array['+338'];
+alter table app.relay_config add column if not exists codes_daily_cap integer not null default 30;
 alter table app.relay_config enable row level security;
 revoke all on table app.relay_config from public, anon, authenticated;
 insert into app.relay_config (id, hmac_secret)
@@ -107,18 +125,48 @@ exception when duplicate_object then null; end $$;
 revoke all on public.parent_phones from anon, authenticated;
 grant select on public.parent_phones to authenticated;
 
--- Codes de vérification (PRIVÉ). Le code en clair n'est gardé que le temps de
--- l'envoyer (effacé dès que le prestataire l'a accepté, ou à péremption).
+-- Codes de vérification (PRIVÉ) : EMPREINTE seulement. Le code en clair ne vit que
+-- dans la charge utile de son envoi (app.sos_relay_outbox.secret_payload), effacée
+-- dès que l'envoi est terminé (accepté, refusé ou périmé).
 create table if not exists app.phone_verifications (
   phone_id      uuid primary key references public.parent_phones (id) on delete cascade,
   code_hash     text not null,
-  pending_code  text,
   expires_at    timestamptz not null,
   attempts      integer not null default 0,
   created_at    timestamptz not null default now()
 );
+alter table app.phone_verifications drop column if exists pending_code;
 alter table app.phone_verifications enable row level security;
 revoke all on table app.phone_verifications from public, anon, authenticated;
+
+-- Essais d'envoi de codes et de messages d'essai (PRIVÉ). Volontairement SANS clé
+-- étrangère : supprimer un numéro ou un compte n'efface pas les essais, sinon une
+-- boucle ajout / suppression contournerait les plafonds (envoi de SMS à n'importe
+-- quel numéro aux frais de la famille). Purge après 24 h (app.retention_rules, 0072).
+create table if not exists app.relay_attempts (
+  id            bigint generated always as identity primary key,
+  kind          text not null check (kind in ('code', 'test')),
+  user_id       uuid not null,
+  family_ids    uuid[] not null default '{}',
+  phone_hash    text not null,
+  attempted_at  timestamptz not null default now()
+);
+create index if not exists idx_relay_attempts_user  on app.relay_attempts (user_id, attempted_at);
+create index if not exists idx_relay_attempts_phone on app.relay_attempts (phone_hash, attempted_at);
+create index if not exists idx_relay_attempts_time  on app.relay_attempts (kind, attempted_at);
+alter table app.relay_attempts enable row level security;
+revoke all on table app.relay_attempts from public, anon, authenticated;
+
+-- Indicatif autorisé ?
+create or replace function app.relay_phone_allowed(p_phone text)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select p_phone ~ '^\+[1-9][0-9]{7,14}$'
+     and exists (select 1 from app.relay_config c, unnest(c.allowed_prefixes) a where c.id and left(p_phone, char_length(a)) = a)
+     and not exists (select 1 from app.relay_config c, unnest(c.denied_prefixes) d where c.id and left(p_phone, char_length(d)) = d);
+$$;
+revoke execute on function app.relay_phone_allowed(text) from public, anon, authenticated;
 
 -- =============================================================================
 -- 3) Numéro du téléphone de l'enfant (bouton « Appeler <prénom> » de la console).
@@ -160,7 +208,7 @@ begin
   if tg_op = 'UPDATE' and new.phone = old.phone then return null; end if;
   -- Effacement en cascade (enfant, famille) : pas de trace vers une ligne disparue.
   if tg_op = 'DELETE' and not exists (select 1 from public.children c where c.id = r.child_id) then return null; end if;
-  perform app.audit(r.family_id, case when tg_op = 'DELETE' then 'child_phone_removed' else 'child_phone_set' end,
+  perform app.audit(r.family_id, case when tg_op = 'DELETE' then 'child_phone.removed' else 'child_phone.set' end,
                     r.child_id, 'child_phones', r.child_id, '{}'::jsonb);
   return null;
 exception when others then
@@ -203,6 +251,22 @@ create table if not exists app.sos_relay_outbox (
   sent_at          timestamptz,
   constraint sos_relay_outbox_family_kinds check (kind in ('test', 'code') or (family_id is not null and sos_id is not null))
 );
+-- Charge utile d'un code de vérification : seule place où le code existe en clair,
+-- effacée dès que l'envoi est terminé (déclencheur ci-dessous).
+alter table app.sos_relay_outbox add column if not exists secret_payload jsonb;
+create or replace function app.relay_outbox_forget_secret()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if new.status not in ('pending', 'sending') then new.secret_payload := null; end if;
+  return new;
+end;
+$$;
+revoke execute on function app.relay_outbox_forget_secret() from public, anon, authenticated;
+create or replace trigger trg_relay_outbox_forget_secret
+  before insert or update of status on app.sos_relay_outbox
+  for each row execute function app.relay_outbox_forget_secret();
 create index if not exists idx_relay_outbox_due     on app.sos_relay_outbox (next_attempt_at) where status = 'pending';
 create index if not exists idx_relay_outbox_sending on app.sos_relay_outbox (requested_at) where status = 'sending';
 create index if not exists idx_relay_outbox_sos     on app.sos_relay_outbox (sos_id);
@@ -413,7 +477,7 @@ begin
   select * into o from app.sos_relay_outbox where id = p_outbox;
   select * into cfg from app.relay_config where id;
   if o.kind = 'code' then
-    select v.pending_code into v_code from app.phone_verifications v where v.phone_id = o.phone_id;
+    v_code := o.secret_payload ->> 'code';
     return jsonb_build_object('v', 1, 'lang', 'fr', 'kind', 'code', 'code', v_code);
   end if;
   if o.kind = 'test' then
@@ -527,6 +591,7 @@ begin
     -- Destinataire revalidé à l'ENVOI : numéro toujours à lui, vérifié (sauf code),
     -- canal toujours voulu, toujours adulte de la famille.
     if r.phone_user <> r.user_id
+       or not app.relay_phone_allowed(r.phone)
        or (r.kind <> 'code' and r.verified_at is null)
        or (r.kind in ('sos', 'update', 'ended', 'test')
            and not ((r.channel = 'sms' and r.sms_enabled) or (r.channel = 'whatsapp' and r.whatsapp_enabled) or r.kind = 'test'))
@@ -540,8 +605,8 @@ begin
       update app.sos_relay_outbox set status = 'expired', last_error = 'sos_ended' where id = r.id;
       continue;
     end if;
-    if r.kind = 'code' and not exists (select 1 from app.phone_verifications v
-                                         where v.phone_id = r.phone_id and v.pending_code is not null and v.expires_at > now()) then
+    if r.kind = 'code' and (r.secret_payload is null or not exists (select 1 from app.phone_verifications v
+                                         where v.phone_id = r.phone_id and v.expires_at > now())) then
       update app.sos_relay_outbox set status = 'expired', last_error = 'code_expired' where id = r.id;
       continue;
     end if;
@@ -621,9 +686,6 @@ begin
       update app.sos_relay_outbox
          set status = 'sent', sent_at = now(), provider_status = v_status, provider_ref = v_ref, last_error = null
        where id = r.id;
-      if r.kind = 'code' then
-        update app.phone_verifications set pending_code = null where phone_id = r.phone_id;
-      end if;
       -- État VRAI affiché à l'enfant : un message accepté par le prestataire fait
       -- sonner un téléphone de parent — « tes parents ont été prévenus ».
       if r.kind = 'sos' then
@@ -787,36 +849,51 @@ as $$
 $$;
 revoke execute on function app.relay_code_channel() from public, anon, authenticated;
 
--- Nouveau code (6 chiffres, 10 min, 5 essais). Au plus 3 codes par heure et par
--- numéro, 10 par jour et par compte.
+-- Nouveau code (6 chiffres, 10 min, 5 essais). Plafonds comptés sur app.relay_attempts
+-- (jamais effacée par cascade) : 5 codes par compte, 10 par famille et 3 par numéro de
+-- destination en 24 h ; coupe-circuit de 30 codes en 24 h pour tout le projet.
 create or replace function app.phone_send_code(p_phone uuid)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  p      public.parent_phones%rowtype;
-  v_ch   text := app.relay_code_channel();
-  v_code text;
+  p        public.parent_phones%rowtype;
+  cfg      app.relay_config%rowtype;
+  v_ch     text := app.relay_code_channel();
+  v_code   text;
+  v_hash   text;
+  v_fams   uuid[];
 begin
   select * into p from public.parent_phones where id = p_phone;
+  select * into cfg from app.relay_config where id;
   if v_ch is null then return jsonb_build_object('error', 'not_configured'); end if;
-  if (select count(*) from app.sos_relay_outbox o
-       where o.phone_id = p_phone and o.kind = 'code' and o.created_at > now() - interval '1 hour') >= 3
-     or (select count(*) from app.sos_relay_outbox o
-          where o.user_id = p.user_id and o.kind = 'code' and o.created_at > now() - interval '24 hours') >= 10 then
+  if not app.relay_phone_allowed(p.phone) then return jsonb_build_object('error', 'country_not_allowed'); end if;
+  v_hash := encode(extensions.digest(p.phone, 'sha256'), 'hex');
+  select coalesce(array_agg(m.family_id), '{}') into v_fams
+    from public.memberships m where m.user_id = p.user_id and m.role in ('owner', 'parent', 'guardian');
+  -- Sérialise les demandes (plafonds exacts, même en parallèle).
+  perform pg_advisory_xact_lock(hashtextextended('cp.relay_attempts', 0));
+  if (select count(*) from app.relay_attempts a
+       where a.kind = 'code' and a.user_id = p.user_id and a.attempted_at > now() - interval '24 hours') >= 5
+     or (select count(*) from app.relay_attempts a
+          where a.kind = 'code' and a.family_ids && v_fams and a.attempted_at > now() - interval '24 hours') >= 10
+     or (select count(*) from app.relay_attempts a
+          where a.kind = 'code' and a.phone_hash = v_hash and a.attempted_at > now() - interval '24 hours') >= 3
+     or (select count(*) from app.relay_attempts a
+          where a.kind = 'code' and a.attempted_at > now() - interval '24 hours') >= cfg.codes_daily_cap then
     return jsonb_build_object('error', 'rate_limited');
   end if;
+  insert into app.relay_attempts (kind, user_id, family_ids, phone_hash) values ('code', p.user_id, v_fams, v_hash);
   v_code := lpad(((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32)::bigint) % 1000000)::text, 6, '0');
-  insert into app.phone_verifications (phone_id, code_hash, pending_code, expires_at, attempts, created_at)
-  values (p_phone, encode(extensions.digest(p_phone::text || ':' || v_code, 'sha256'), 'hex'), v_code,
+  insert into app.phone_verifications (phone_id, code_hash, expires_at, attempts, created_at)
+  values (p_phone, encode(extensions.digest(p_phone::text || ':' || v_code, 'sha256'), 'hex'),
           now() + interval '10 minutes', 0, now())
   on conflict (phone_id) do update
-     set code_hash = excluded.code_hash, pending_code = excluded.pending_code,
-         expires_at = excluded.expires_at, attempts = 0, created_at = now();
+     set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, created_at = now();
   update app.sos_relay_outbox set status = 'expired', last_error = 'superseded'
    where phone_id = p_phone and kind = 'code' and status = 'pending';
-  insert into app.sos_relay_outbox (kind, channel, user_id, phone_id, max_attempts, expires_at)
-  values ('code', v_ch, p.user_id, p_phone, 4, now() + interval '10 minutes');
+  insert into app.sos_relay_outbox (kind, channel, user_id, phone_id, max_attempts, expires_at, secret_payload)
+  values ('code', v_ch, p.user_id, p_phone, 4, now() + interval '10 minutes', jsonb_build_object('code', v_code));
   perform app.relay_dispatch(null, null, 5);
   return jsonb_build_object('code_sent', true, 'channel', v_ch);
 end;
@@ -836,6 +913,7 @@ begin
   perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if not app.is_adult_account() then return jsonb_build_object('error', 'forbidden'); end if;
   if v_phone !~ '^\+[1-9][0-9]{7,14}$' then return jsonb_build_object('error', 'invalid_phone'); end if;
+  if not app.relay_phone_allowed(v_phone) then return jsonb_build_object('error', 'country_not_allowed'); end if;
   if v_label is null then return jsonb_build_object('error', 'invalid_label'); end if;
   if (select count(*) from public.parent_phones x where x.user_id = v_uid) >= 3 then
     return jsonb_build_object('error', 'too_many');
@@ -952,10 +1030,13 @@ begin
     return jsonb_build_object('error', 'not_verified');
   end if;
   if not app.relay_channel_ready(p_channel) then return jsonb_build_object('error', 'not_configured'); end if;
-  if (select count(*) from app.sos_relay_outbox o
-       where o.user_id = v_uid and o.kind = 'test' and o.created_at > now() - interval '1 hour') >= 5 then
+  perform pg_advisory_xact_lock(hashtextextended('cp.relay_attempts', 0));
+  if (select count(*) from app.relay_attempts a
+       where a.kind = 'test' and a.user_id = v_uid and a.attempted_at > now() - interval '1 hour') >= 5 then
     return jsonb_build_object('error', 'rate_limited');
   end if;
+  insert into app.relay_attempts (kind, user_id, phone_hash)
+  select 'test', v_uid, encode(extensions.digest(p.phone, 'sha256'), 'hex') from public.parent_phones p where p.id = p_phone;
   insert into app.sos_relay_outbox (kind, channel, user_id, phone_id, max_attempts, expires_at)
   values ('test', p_channel, v_uid, p_phone, 3, now() + interval '10 minutes')
   returning id into v_id;
@@ -1075,15 +1156,31 @@ create or replace function public.sos_call_contacts()
 returns jsonb
 language plpgsql stable security definer set search_path = ''
 as $$
-declare v_child uuid := app.current_child_id();
+declare
+  v_child  uuid := app.current_child_id();
+  v_family uuid;
 begin
   if v_child is null then return jsonb_build_object('error', 'forbidden'); end if;
-  return jsonb_build_object('contacts', coalesce((
-    select jsonb_agg(jsonb_build_object('label', p.label, 'phone', p.phone) order by p.created_at)
-      from public.children c
-      join public.memberships m on m.family_id = c.family_id and m.role in ('owner', 'parent', 'guardian')
-      join public.parent_phones p on p.user_id = m.user_id and p.show_to_child
-     where c.id = v_child), '[]'::jsonb));
+  select c.family_id into v_family from public.children c where c.id = v_child;
+  return jsonb_build_object(
+    -- Numéros VÉRIFIÉS que les adultes ont choisi de montrer (jamais une faute de frappe).
+    'contacts', coalesce((
+      select jsonb_agg(jsonb_build_object('label', p.label, 'phone', p.phone) order by p.created_at)
+        from public.memberships m
+        join public.parent_phones p on p.user_id = m.user_id and p.show_to_child and p.verified_at is not null
+       where m.family_id = v_family and m.role in ('owner', 'parent', 'guardian')), '[]'::jsonb),
+    -- Transparence : par quels moyens un SOS de l'enfant prévient ses parents aujourd'hui.
+    'channels', jsonb_build_object(
+      'push', exists (select 1 from public.memberships m join app.push_subscriptions s on s.user_id = m.user_id
+                       where m.family_id = v_family and m.role in ('owner', 'parent', 'guardian') and s.disabled_at is null),
+      'sms', app.relay_channel_ready('sms') and exists (
+               select 1 from public.memberships m join public.parent_phones p on p.user_id = m.user_id
+                where m.family_id = v_family and m.role in ('owner', 'parent', 'guardian')
+                  and p.verified_at is not null and p.sms_enabled),
+      'whatsapp', app.relay_channel_ready('whatsapp') and exists (
+               select 1 from public.memberships m join public.parent_phones p on p.user_id = m.user_id
+                where m.family_id = v_family and m.role in ('owner', 'parent', 'guardian')
+                  and p.verified_at is not null and p.whatsapp_enabled)));
 end;
 $$;
 revoke execute on function public.sos_call_contacts() from public, anon;

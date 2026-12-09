@@ -147,7 +147,9 @@ select t.act(:'AL', true); set role authenticated;
 select t.ok((public.sos_add_note(gen_random_uuid(), :'sos1', 'call_me', null) ->> 'error') = 'not_allowed',
             'A11 SOS clos depuis plus de 30 min : refusé');
 reset role;
-select t.ok(jsonb_array_length(app.sos_notes_export_child(:'lea')) = 3, 'A12 export RGPD : les messages de l''enfant y figurent');
+select t.act(:'PA', false); set role authenticated;
+select t.ok(jsonb_array_length(app.export_sos_notes(:'lea')) = 3, 'A12 export RGPD : les messages de l''enfant y figurent');
+reset role;
 
 -- =============================================================================
 -- B — Numéros des parents, vérification, cloisonnement
@@ -175,10 +177,11 @@ reset role;
 select t.act(:'AL', true); set role authenticated;
 select t.err($$select public.parent_phone_add('+33639980002', 'Moi')$$, 'adult_account_required', 'B8 un appareil enfant n''enregistre pas de numéro (app.assert_adult)');
 select t.ok((select count(*) from public.parent_phones) = 0, 'B8 un appareil enfant ne lit pas la table des numéros');
--- Contacts « Appeler » : numéros montrés à l'enfant, même non vérifiés.
-select t.ok((public.sos_call_contacts() -> 'contacts' -> 0 ->> 'phone') = '+33639980001'
-            and (public.sos_call_contacts() -> 'contacts' -> 0 ->> 'label') = 'Papa',
-            'B9 l''appareil de Léa reçoit le numéro de « Papa » pour le bouton « Appeler »');
+-- Contacts « Appeler » : seulement des numéros VÉRIFIÉS (jamais une faute de frappe).
+select t.ok(jsonb_array_length(public.sos_call_contacts() -> 'contacts') = 0,
+            'B9 numéro pas encore vérifié : jamais montré à l''enfant');
+select t.ok((public.sos_call_contacts() -> 'channels') = '{"push": false, "sms": false, "whatsapp": false}'::jsonb,
+            'B9 l''enfant voit par quels moyens ses parents sont prévenus (aucun pour l''instant)');
 reset role;
 select t.act(:'AZ', true); set role authenticated;
 select t.ok(jsonb_array_length(public.sos_call_contacts() -> 'contacts') = 0, 'B9 un enfant d''une autre famille ne reçoit aucun numéro');
@@ -186,11 +189,10 @@ reset role;
 select t.act(:'PA', false); set role authenticated;
 select public.parent_phone_update(:'ph1', null, null, null, false) \g /dev/null
 reset role;
-select t.act(:'AL', true); set role authenticated;
-select t.ok(jsonb_array_length(public.sos_call_contacts() -> 'contacts') = 0, 'B10 numéro retiré de l''appareil quand le parent ne veut plus le montrer');
-reset role;
 select t.act(:'PA', false); set role authenticated;
 select public.parent_phone_update(:'ph1', null, null, null, true) \g /dev/null
+select t.ok((public.parent_phone_add('+33899123456', 'Surtaxé') ->> 'error') = 'country_not_allowed', 'B10 numéro surtaxé (08…) refusé');
+select t.ok((public.parent_phone_add('+12025550123', 'Ailleurs') ->> 'error') = 'country_not_allowed', 'B10 indicatif hors liste autorisée refusé');
 reset role;
 
 -- Numéro de l'enfant (bouton « Appeler Léa » de la console).
@@ -237,8 +239,9 @@ select t.ok((select code_hash <> :'the_code' from app.phone_verifications where 
             'C6 le code n''est conservé qu''en empreinte (et en clair le temps de l''envoi)');
 select t.relay_respond(:'code_row', 200, '{"outcome":"sent","provider_status":201,"provider_ref":"SM0001"}');
 select app.relay_collect(:'code_row', null) \g /dev/null
-select t.ok((select pending_code is null from app.phone_verifications where phone_id = :'ph1'),
-            'C7 code accepté par le prestataire : plus de code en clair en base');
+select t.ok((select secret_payload is null from app.sos_relay_outbox where id = :'code_row')
+            and not exists (select 1 from information_schema.columns where table_schema = 'app' and table_name = 'phone_verifications' and column_name = 'pending_code'),
+            'C7 code envoyé : plus aucun code en clair en base (seulement son empreinte)');
 select t.act(:'PA', false); set role authenticated;
 select t.ok((public.parent_phone_verify(:'ph1', case when :'the_code' = '000000' then '000001' else '000000' end) ->> 'error') = 'wrong_code',
             'C8 mauvais code refusé');
@@ -255,6 +258,47 @@ select t.act(:'PA2', false); set role authenticated;
 select t.ok((public.parent_phone_verify(:'ph2', :'code2') ->> 'verified') = 'true', 'C10 numéro du co-parent vérifié');
 reset role;
 select t.relay_answer_all('{"outcome":"sent","provider_status":201}');
+select t.act(:'AL', true); set role authenticated;
+select t.ok((public.sos_call_contacts() -> 'contacts' -> 0 ->> 'phone') = '+33639980001'
+            and (public.sos_call_contacts() -> 'contacts' -> 0 ->> 'label') = 'Papa'
+            and (public.sos_call_contacts() -> 'channels' ->> 'sms') = 'true',
+            'C11 numéro vérifié : l''appareil de Léa reçoit « Papa » et sait que le SMS est actif');
+reset role;
+select t.act(:'PA', false); set role authenticated;
+select public.parent_phone_update(:'ph1', null, null, null, false) \g /dev/null
+reset role;
+select t.act(:'AL', true); set role authenticated;
+select t.ok(jsonb_array_length(public.sos_call_contacts() -> 'contacts') = 1, 'C11 numéro retiré de l''appareil quand le parent ne veut plus le montrer');
+reset role;
+select t.act(:'PA', false); set role authenticated;
+select public.parent_phone_update(:'ph1', null, null, null, true) \g /dev/null
+reset role;
+
+-- Plafonds des codes (contre l'envoi de SMS à n'importe quel numéro aux frais de la famille) :
+-- comptés sur des essais que supprimer un numéro n'efface PAS.
+select t.act(:'PA', false); set role authenticated;
+select public.parent_phone_add('+33639980021', 'Essai') ->> 'id' as px \gset
+select public.parent_phone_delete(:'px') \g /dev/null
+select public.parent_phone_add('+33639980021', 'Essai') ->> 'id' as px \gset
+select public.parent_phone_delete(:'px') \g /dev/null
+select public.parent_phone_add('+33639980021', 'Essai') ->> 'id' as px \gset
+select t.ok((public.parent_phone_send_code(:'px') ->> 'error') = 'rate_limited',
+            'C12 boucle ajout / suppression : 3 codes par numéro de destination en 24 h, puis refus');
+select public.parent_phone_delete(:'px') \g /dev/null
+-- Codes du compte en 24 h : ph1, puis 3 pour +33639980021 ; le 5e passe, le 6e est refusé.
+select public.parent_phone_add('+33639980022', 'Essai 2') ->> 'id' as px2 \gset
+select public.parent_phone_add('+33639980024', 'Essai 3') as add3 \gset
+select t.ok((:'add3'::jsonb ->> 'error') = 'rate_limited', 'C12 5 codes par compte en 24 h, puis refus');
+select public.parent_phone_delete(:'px2') \g /dev/null
+select public.parent_phone_delete((:'add3'::jsonb ->> 'id')::uuid) \g /dev/null
+reset role;
+update app.relay_config set codes_daily_cap = (select count(*) from app.relay_attempts where kind = 'code' and attempted_at > now() - interval '24 hours');
+select t.act(:'PA2', false); set role authenticated;
+select public.parent_phone_add('+33639980023', 'Coupe-circuit') ->> 'id' as py \gset
+select t.ok((public.parent_phone_send_code(:'py') ->> 'error') = 'rate_limited', 'C13 coupe-circuit global du projet atteint : plus aucun code');
+select public.parent_phone_delete(:'py') \g /dev/null
+reset role;
+update app.relay_config set codes_daily_cap = 30;
 
 -- =============================================================================
 -- D — SOS relayé : immédiat, signé, sans position ; messages regroupés ; fin
@@ -374,90 +418,102 @@ select t.ok(exists (select 1 from public.sos_events where id = :'sos5')
 update app.relay_config set episode_cap = 10, daily_cap = 30, sos_reserve = 10;
 
 -- =============================================================================
--- G — Photos jointes au SOS (règle n° 1, exception §2 bis) : bucket privé, RLS,
---     3 au plus, 30 jours, RGPD. Le SOS ne les attend jamais (envoi séparé).
+-- G — Photos jointes au SOS (règle n° 1, exception §2 bis) : gardées EN BASE,
+--     3 au plus, 600 Ko, JPEG réel, lecture journalisée, 30 jours, RGPD.
 -- =============================================================================
-select t.ok((select not public and allowed_mime_types = array['image/jpeg'] and file_size_limit = 2097152
-               from storage.buckets where id = 'sos-photos'),
-            'G0 bucket sos-photos PRIVÉ, JPEG seulement, 2 Mo au plus');
+-- « JPEG » FICTIF : octets magiques + quelques octets (la base ne décode pas l'image).
+select encode('\xffd8ffe000104a46494600'::bytea || decode(repeat('ab', 2000), 'hex') || '\xffd9'::bytea, 'base64') as jpg \gset
 select gen_random_uuid() as sos7 \gset
 select gen_random_uuid() as ph_a \gset
-select gen_random_uuid() as ph_b \gset
 select t.act(:'AL', true); set role authenticated;
 insert into public.sos_events (id, family_id, child_id, device_id, status) values (:'sos7', :'fd', :'lea', :'dl', 'active');
-select public.sos_photo_register(:'ph_a', :'sos7', 120000, 1600, 1200) ->> 'path' as path_a \gset
-select t.ok(:'path_a' = :'fd' || '/' || :'sos7' || '/' || :'ph_a' || '.jpg', 'G1 photo enregistrée par l''appareil de l''enfant, chemin {famille}/{sos}/{photo}.jpg');
-select t.ok((public.sos_photo_register(:'ph_a', :'sos7', 120000) ->> 'path') = :'path_a', 'G1 rejeu (file hors ligne) : même photo, aucun doublon');
-select t.ok((public.sos_photo_uploaded(:'ph_a') ->> 'error') = 'not_uploaded', 'G2 pas visible tant que le fichier n''est pas déposé');
--- Dépôt : seulement à son chemin enregistré, une seule fois.
-insert into storage.objects (bucket_id, name) values ('sos-photos', :'path_a');
-select t.err($$insert into storage.objects (bucket_id, name) values ('sos-photos', '$$ || :'fd' || $$/$$ || :'sos7' || $$/autre.jpg')$$,
-             'row-level security', 'G3 aucun dépôt hors d''une photo enregistrée');
-select t.ok((public.sos_photo_uploaded(:'ph_a') ->> 'state') = 'ready', 'G4 fichier déposé : photo prête');
-select t.err($$insert into storage.objects (bucket_id, name) values ('sos-photos', '$$ || :'path_a' || $$')$$,
-             'row-level security|duplicate', 'G4 aucun second dépôt au même chemin');
-select t.ok((select count(*) from storage.objects where bucket_id = 'sos-photos') = 0, 'G5 l''enfant ne relit pas les photos (lecture réservée aux parents)');
-select t.ok((select count(*) from public.sos_photos) = 0, 'G5 ni leurs métadonnées');
-select public.sos_photo_register(:'ph_b', :'sos7', 90000) \g /dev/null
-select public.sos_photo_register(gen_random_uuid(), :'sos7', 90000) \g /dev/null
-select t.ok((public.sos_photo_register(gen_random_uuid(), :'sos7', 90000) ->> 'error') = 'too_many', 'G6 trois photos au plus par SOS');
-select t.ok((public.sos_photo_register(gen_random_uuid(), :'sos7', 3000000) ->> 'error') in ('invalid', 'too_many'), 'G6 photo trop lourde refusée');
+select t.ok((public.sos_photo_upload(:'ph_a', :'sos7', :'jpg', 1600, 1200) ->> 'id') = :'ph_a', 'G1 l''appareil de l''enfant joint une photo à SON SOS');
+select t.ok((public.sos_photo_upload(:'ph_a', :'sos7', :'jpg', 1600, 1200) ->> 'id') = :'ph_a', 'G1 rejeu (file hors ligne) : même photo, aucun doublon');
+select t.ok((public.sos_photo_upload(gen_random_uuid(), :'sos7', encode('PNG-fictif'::bytea, 'base64')) ->> 'error') = 'invalid', 'G2 pas un JPEG (octets magiques) : refusé');
+select t.ok((public.sos_photo_upload(gen_random_uuid(), :'sos7', 'pas du base64 !') ->> 'error') = 'invalid', 'G2 base64 illisible : refusé');
+select t.ok((public.sos_photo_upload(gen_random_uuid(), :'sos7', encode('\xffd8ff'::bytea || decode(repeat('00', 614400), 'hex'), 'base64')) ->> 'error') = 'too_large',
+            'G2 plus de 600 Ko : refusé');
+select t.ok((public.sos_photo_upload(gen_random_uuid(), :'sos7', :'jpg', 4000, 3000) ->> 'error') = 'invalid', 'G2 photo non réduite (plus de 1600 px) : refusée');
+select public.sos_photo_upload(gen_random_uuid(), :'sos7', :'jpg') \g /dev/null
+select public.sos_photo_upload(gen_random_uuid(), :'sos7', :'jpg') \g /dev/null
+select t.ok((public.sos_photo_upload(gen_random_uuid(), :'sos7', :'jpg') ->> 'error') = 'too_many', 'G3 trois photos au plus par SOS');
+select t.ok((select count(*) from public.sos_photos) = 0, 'G4 l''enfant ne relit pas les photos (lecture réservée aux parents)');
+select t.err($$select public.sos_photo_get('$$ || :'ph_a' || $$')$$, 'adult_account_required', 'G4 ni par la RPC de lecture');
+select t.err($$select * from app.sos_photo_blobs$$, 'permission denied', 'G4 l''image est dans une table privée');
 reset role;
 select t.act(:'ATM', true); set role authenticated;
-select t.ok((public.sos_photo_register(gen_random_uuid(), :'sos7', 1000) ->> 'error') = 'not_allowed', 'G7 un autre enfant n''ajoute pas de photo au SOS de Léa');
-select t.err($$insert into storage.objects (bucket_id, name) values ('sos-photos', '$$ || :'fd' || $$/$$ || :'sos7' || $$/$$ || :'ph_b' || $$.jpg')$$,
-             'row-level security', 'G7 ni ne dépose le fichier d''une photo de Léa');
+select t.ok((public.sos_photo_upload(gen_random_uuid(), :'sos7', :'jpg') ->> 'error') = 'not_allowed', 'G5 un autre enfant n''ajoute pas de photo au SOS de Léa');
 reset role;
 select t.act(:'PA', false); set role authenticated;
-select t.ok((select count(*) from storage.objects where bucket_id = 'sos-photos' and name = :'path_a') = 1
-            and (select count(*) from public.sos_photos where sos_id = :'sos7' and state = 'ready') = 1,
-            'G8 le parent de la famille lit la photo prête');
+select t.ok((select count(*) from public.sos_photos where sos_id = :'sos7') = 3, 'G6 le parent de la famille voit les métadonnées des photos');
+select t.ok((public.sos_photo_get(:'ph_a') ->> 'jpeg_base64') = replace(:'jpg', E'\n', '')
+              or replace(public.sos_photo_get(:'ph_a') ->> 'jpeg_base64', E'\n', '') = replace(:'jpg', E'\n', ''),
+            'G6 … et l''image, par la RPC de lecture');
+select public.sos_photo_get(:'ph_a') \g /dev/null
 reset role;
+select t.ok((select count(*) from public.audit_log where action = 'view.sos_photo' and subject_child_id = :'lea' and actor_id = :'PA') = 1,
+            'G7 consultation journalisée (« view.sos_photo »), une fois par 30 minutes');
 select t.act(:'PB', false); set role authenticated;
-select t.ok((select count(*) from storage.objects where bucket_id = 'sos-photos') = 0 and (select count(*) from public.sos_photos) = 0,
-            'G8 un parent d''une autre famille ne lit rien');
-update storage.objects set name = 'x' where bucket_id = 'sos-photos';   -- aucune règle de modification : sans effet
-delete from storage.objects where bucket_id = 'sos-photos';             -- suppression réservée aux parents de la famille
+select t.ok((select count(*) from public.sos_photos) = 0 and (public.sos_photo_get(:'ph_a') ->> 'error') = 'not_found',
+            'G8 un parent d''une autre famille ne voit rien');
 reset role;
-select t.ok((select name from storage.objects where bucket_id = 'sos-photos' and name = :'path_a') is not null, 'G8 photo intacte : ni modifiée ni supprimée par un parent d''une autre famille');
-select t.ok((select (detail ->> 'photos')::int from public.parent_alerts where source_id = :'sos7' and type = 'sos') = 1,
+select t.ok((select (detail ->> 'photos')::int from public.parent_alerts where source_id = :'sos7' and type = 'sos') = 3,
             'G9 alerte « sos » : compteur de photos, jamais de nouvelle alerte');
-select t.ok((select count(*) from app.sos_relay_outbox where sos_id = :'sos7' and kind = 'update') >= 1,
-            'G10 photo prête : un message de relais l''annonce (à voir dans la console)');
 update app.sos_relay_outbox set next_attempt_at = now() where sos_id = :'sos7' and kind = 'update' and status = 'pending';
 select app.relay_dispatch(null, :'sos7', 10) \g /dev/null
 select o.request_id as ph_req from app.sos_relay_outbox o where o.sos_id = :'sos7' and o.kind = 'update' and o.status = 'sending' limit 1 \gset
-select t.ok(((t.relay_body(:'ph_req') ->> 'payload')::jsonb ->> 'photos')::int = 1
-            and t.relay_body(:'ph_req')::text !~ '\.jpg',
-            'G10 le relais porte le NOMBRE de photos, jamais la photo ni son chemin');
--- 30 jours : la photo et son fichier disparaissent ; la console reçoit le chemin à retirer.
+select t.ok(((t.relay_body(:'ph_req') ->> 'payload')::jsonb ->> 'photos')::int = 3
+            and t.relay_body(:'ph_req')::text !~ 'ffd8|/9j/',
+            'G10 le relais porte le NOMBRE de photos, jamais l''image');
+-- 30 jours : la photo ET son image disparaissent (purge commune du LOT 15 si elle existe).
 update public.sos_photos set created_at = now() - interval '31 days' where id = :'ph_a';
-select (app.run_sos_photo_retention() ->> 'sos_photos')::int as purged_ph \gset
-select t.ok(:'purged_ph' >= 1 and not exists (select 1 from public.sos_photos where id = :'ph_a')
-            and not exists (select 1 from storage.objects where name = :'path_a'),
-            'G11 effacement automatique à 30 jours (ligne et fiche du fichier)');
+select (to_regprocedure('app.run_data_retention()') is not null) as purge_commune \gset
+\if :purge_commune
+select app.run_data_retention() \g /dev/null
+\else
+select app.run_sos_photo_retention() \g /dev/null
+\endif
+select t.ok(not exists (select 1 from public.sos_photos where id = :'ph_a') and not exists (select 1 from app.sos_photo_blobs where photo_id = :'ph_a')
+            and (select count(*) from public.sos_photos where sos_id = :'sos7') = 2,
+            'G11 effacement automatique à 30 jours : ligne ET image (les photos récentes restent)');
 select t.act(:'PA', false); set role authenticated;
-select t.ok(public.sos_photos_purge_due() -> 'paths' ? :'path_a', 'G12 la console d''un parent reçoit le fichier à retirer par l''API Storage');
-select t.ok(public.sos_photos_purged(array[:'path_a']) = 1, 'G12 puis la trace est oubliée');
+select t.ok((public.sos_photo_get(:'ph_a') ->> 'error') = 'not_found', 'G11 … la photo n''est plus lisible');
 reset role;
-select t.act(:'PB', false); set role authenticated;
-select t.ok(jsonb_array_length(public.sos_photos_purge_due() -> 'paths') = 0, 'G12 jamais les chemins d''une autre famille');
+-- Suppression du compte du parent propriétaire (LOT 15) : la famille et ses photos partent.
+select gen_random_uuid() as sos8 \gset
+select gen_random_uuid() as ph_z \gset
+select t.act(:'AZ', true); set role authenticated;
+insert into public.sos_events (id, family_id, child_id, device_id, status) values (:'sos8', :'fm', :'zoe', :'dz', 'active');
+select public.sos_photo_upload(:'ph_z', :'sos8', :'jpg') \g /dev/null
 reset role;
-select t.ok(jsonb_array_length(app.sos_photos_export_child(:'lea')) >= 1, 'G13 export RGPD : métadonnées des photos de l''enfant');
+select t.ok(exists (select 1 from app.sos_photo_blobs where photo_id = :'ph_z'), 'G12 photo de Zoé enregistrée');
+select (to_regprocedure('public.delete_my_account(jsonb)') is not null) as suppr_compte \gset
+\if :suppr_compte
+select set_config('request.jwt.claims', jsonb_build_object('sub', :'PB', 'role', 'authenticated', 'aal', 'aal1', 'is_anonymous', false,
+         'amr', jsonb_build_array(jsonb_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, false) \g /dev/null
+set role authenticated;
+select public.delete_my_account(jsonb_build_array(jsonb_build_object('family_id', :'fm', 'action', 'delete'))) \g /dev/null
+reset role;
+\else
+delete from public.families where id = :'fm';
+\endif
+select t.ok(not exists (select 1 from public.sos_photos where id = :'ph_z') and not exists (select 1 from app.sos_photo_blobs where photo_id = :'ph_z'),
+            'G12 compte du parent supprimé (famille supprimée avec lui) : photo et image effacées');
+select t.ok(jsonb_array_length(app.sos_photos_export_full(:'lea')) = 0,
+            'G13 export : rien sans l''autorité parentale (appelant non parent)');
 select t.act(:'PA', false); set role authenticated;
 select jsonb_build_object('sos_notes', app.export_sos_notes(:'lea'), 'sos_photos', app.export_sos_photos(:'lea'),
                           'child_phones', app.export_child_phones(:'lea'), 'sos_relay', app.export_sos_relay(:'lea')) as exp \gset
 reset role;
-select t.ok(jsonb_array_length(:'exp'::jsonb -> 'sos_notes') >= 3 and jsonb_array_length(:'exp'::jsonb -> 'sos_photos') >= 1
+select t.ok(jsonb_array_length(:'exp'::jsonb -> 'sos_notes') >= 3 and jsonb_array_length(:'exp'::jsonb -> 'sos_photos') = 2
+            and (:'exp'::jsonb -> 'sos_photos' -> 0 ->> 'jpeg_base64') is not null
             and jsonb_array_length(:'exp'::jsonb -> 'child_phones') = 1 and jsonb_array_length(:'exp'::jsonb -> 'sos_relay') >= 1
             and :'exp' !~ '\+33639980001' and :'exp' !~* 'https?://',
-            'G14 parties d''export du LOT 20 (messages, photos, numéro de l''enfant, envois de ses SOS) — jamais le numéro d''un parent ni d''URL');
-select t.act(:'PB', false); set role authenticated;
-select t.ok(app.export_sos_notes(:'lea') = '[]'::jsonb and app.export_sos_photos(:'lea') = '[]'::jsonb
-            and app.export_child_phones(:'lea') = '[]'::jsonb and app.export_sos_relay(:'lea') = '[]'::jsonb,
-            'G14 un parent d''une autre famille n''exporte rien');
+            'G14 parties d''export du LOT 20 (messages, photos avec leur image, numéro de l''enfant, envois de ses SOS) — jamais le numéro d''un parent ni d''URL');
+select t.act(:'PA2', false); set role authenticated;
+select t.ok(app.export_sos_notes(:'zoe') = '[]'::jsonb and app.export_sos_photos(:'zoe') = '[]'::jsonb,
+            'G14 rien pour un enfant d''une autre famille');
 reset role;
--- Registre du LOT 17 (app.rgpd_export_parts) : les quatre clés y sont, et l'export complet les porte.
 select (to_regclass('app.rgpd_export_parts') is not null) as registre \gset
 \if :registre
 select t.ok((select count(*) from app.rgpd_export_parts where key in ('sos_notes', 'sos_photos', 'child_phones', 'sos_relay')) = 4,
@@ -508,8 +564,8 @@ select t.ok(not exists (select 1 from public.sos_notes where child_id = :'lea')
             and not exists (select 1 from app.sos_relay_outbox where sos_id in (:'sos1', :'sos2', :'sos3', :'sos4', :'sos5', :'sos6'))
             and not exists (select 1 from public.child_phones where child_id = :'lea')
             and not exists (select 1 from public.sos_photos where child_id = :'lea')
-            and exists (select 1 from app.sos_photo_tombstones where path like :'fd' || '/' || :'sos7' || '/%'),
-            'F5 effacement RGPD de l''enfant : messages, photos (fichiers à retirer tracés), relais de ses SOS et son numéro disparaissent');
+            and not exists (select 1 from app.sos_photo_blobs b where not exists (select 1 from public.sos_photos p where p.id = b.photo_id)),
+            'F5 effacement RGPD de l''enfant : messages, photos (image comprise), relais de ses SOS et son numéro disparaissent');
 delete from auth.users where id = :'PA2';
 select t.ok(not exists (select 1 from public.parent_phones where user_id = :'PA2'), 'F6 compte parent supprimé : ses numéros disparaissent');
 select t.ok(not exists (select 1 from information_schema.role_table_grants
@@ -527,18 +583,18 @@ select t.ok((select count(distinct tablename) from pg_policies
 select t.ok((select count(distinct c.relname) from pg_trigger g join pg_class c on c.oid = g.tgrelid
               where g.tgname = 'zz_family_consistency' and c.relname in ('sos_notes', 'child_phones', 'sos_photos')) = 3,
             'H2 garde de cohérence famille ↔ enfant ↔ appareil (zz_family_consistency) sur sos_notes, child_phones, sos_photos');
-select t.ok((select count(*) from public.audit_log where action = 'child_phone_set') >= 1,
+select t.ok((select count(*) from public.audit_log where action = 'child_phone.set') >= 1,
             'H3 journal : numéro de l''enfant enregistré (jamais le numéro lui-même)');
-select t.ok(not exists (select 1 from public.audit_log where action like 'child_phone%' and detail::text ~ '\+33'),
+select t.ok(not exists (select 1 from public.audit_log where action like 'child_phone.%' and detail::text ~ '\+33'),
             'H3 … le journal ne contient jamais le numéro');
 
 -- --- Nettoyage ------------------------------------------------------------------------
-\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,public.parent_phones,public.child_phones,app.phone_verifications,app.sos_relay_outbox,public.sos_photos}'
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,public.parent_phones,public.child_phones,app.phone_verifications,app.sos_relay_outbox,public.sos_photos,app.sos_photo_blobs,app.relay_attempts}'
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id in (:'fd', :'fm');
 delete from auth.users where id in (:'PA', :'PA2', :'PB', :'AL', :'ATM', :'AZ');
-delete from app.sos_photo_tombstones where path like :'fd' || '/%';
-delete from storage.objects where bucket_id = 'sos-photos' and name like :'fd' || '/%';
+-- Essais d'envoi : volontairement sans cascade (plafonds) ; le banc les retire lui-même.
+delete from app.relay_attempts where user_id in (:'PA', :'PA2', :'PB');
 update app.relay_config set function_url = null, sms_ready = false, whatsapp_ready = false, probe_request_id = null,
        probed_at = null, console_url = null;
 select coalesce(string_agg(format('%s.%s=%s', tbl, col, n), ', '), '') as restes

@@ -9,15 +9,15 @@
 --
 -- Ce fichier NE redéfinit PAS export_child_data. Il crée une fonction par clé :
 --   sos_notes     messages joints par l'enfant à ses SOS ;
---   sos_photos    métadonnées des photos jointes à ses SOS (et chemin dans le
---                 bucket PRIVÉ, jamais d'URL publique ; fichiers effacés à 30 jours) ;
+--   sos_photos    photos jointes à ses SOS : métadonnées et image (base64), gardées
+--                 en base (jamais d'URL), effacées à 30 jours ;
 --   child_phones  numéro de son téléphone (bouton « Appeler <prénom> ») ;
 --   sos_relay     SMS / WhatsApp envoyés aux parents pour ses SOS (type, canal,
 --                 état, dates — jamais un numéro de parent) ;
 -- puis les inscrit au registre s'il existe (sinon : message ; à rejouer après 0061).
 --
--- L'effacement RGPD : cascades SQL (0070–0073) ; les FICHIERS photo sont retirés du
--- stockage par 0073 (déclencheur + console via l'API Storage).
+-- L'effacement RGPD : cascades SQL (0070–0073), image des photos comprise (0073).
+-- Textes légaux : nouvelle version (app.legal_version), voir la fin du fichier.
 -- ADDITIF, IDEMPOTENT. Dépend de 0070–0073 (et de 0061 pour l'inscription).
 -- =============================================================================
 
@@ -34,12 +34,28 @@ as $$
     from public.sos_notes t where t.child_id = p_child;
 $$;
 
+-- Photos : métadonnées + image (base64), gardée en base (0073). Image PRIVÉE : lue
+-- par une fonction qui vérifie l'autorité parentale.
+create or replace function app.sos_photos_export_full(p_child uuid)
+returns jsonb
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', t.id, 'sos_id', t.sos_id, 'created_at', t.created_at, 'bytes', t.bytes,
+           'width', t.width, 'height', t.height, 'jpeg_base64', encode(b.jpeg, 'base64'))
+         order by t.created_at), '[]'::jsonb)
+    from public.sos_photos t
+    join app.sos_photo_blobs b on b.photo_id = t.id
+   where t.child_id = p_child and app.is_parent_of(t.family_id) and not app.jwt_is_anonymous();
+$$;
+revoke execute on function app.sos_photos_export_full(uuid) from public, anon;
+grant execute on function app.sos_photos_export_full(uuid) to authenticated;
+
 create or replace function app.export_sos_photos(p_child uuid)
 returns jsonb
 language sql stable security invoker set search_path = ''
 as $$
-  select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at), '[]'::jsonb)
-    from public.sos_photos t where t.child_id = p_child;
+  select app.sos_photos_export_full(p_child);
 $$;
 
 create or replace function app.export_child_phones(p_child uuid)
@@ -91,11 +107,21 @@ begin
   end if;
   insert into app.rgpd_export_parts (key, fn, note) values
     ('sos_notes',    'app.export_sos_notes',    'LOT 20 : messages joints par l''enfant à ses SOS.'),
-    ('sos_photos',   'app.export_sos_photos',   'LOT 20 : photos jointes à ses SOS (métadonnées et chemin dans le bucket privé ; fichiers effacés à 30 jours).'),
+    ('sos_photos',   'app.export_sos_photos',   'LOT 20 : photos jointes à ses SOS (métadonnées et image en base64 ; effacées à 30 jours).'),
     ('child_phones', 'app.export_child_phones', 'LOT 20 : numéro du téléphone de l''enfant (bouton « Appeler »).'),
     ('sos_relay',    'app.export_sos_relay',    'LOT 20 : SMS / WhatsApp envoyés aux parents pour ses SOS (sans numéro de parent).')
   on conflict (key) do update set fn = excluded.fn, note = excluded.note;
 end $$;
+
+-- --- Textes légaux : nouvelle version (photos du SOS, SMS / WhatsApp, numéros) -----
+-- Même date que LEGAL_VERSION (apps/parent-web/src/lib/legal.ts) : l'attestation du
+-- parent et l'accord de l'enfant sont redemandés sur la nouvelle version.
+create or replace function app.legal_version()
+returns text
+language sql immutable set search_path = ''
+as $$ select '2026-12-09'::text; $$;
+revoke execute on function app.legal_version() from public, anon;
+grant  execute on function app.legal_version() to authenticated;
 
 -- --- Compatibilité LOT 15 : règles posées sur toutes les tables publiques ---------
 do $$
