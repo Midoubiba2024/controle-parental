@@ -18,6 +18,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
 import java.util.Calendar
@@ -42,11 +43,21 @@ class PauseScreenView(private val context: Context) {
 
     private fun color(id: Int): Int = ContextCompat.getColor(context, id)
 
-    /** Racine défilante, opaque : l'appli recouverte ne se lit pas, aucun appui ne la traverse. */
-    fun newRoot(): ScrollView = ScrollView(context).apply {
-        isFillViewport = true
+    /**
+     * Racine opaque (l'appli recouverte ne se lit pas, aucun appui ne la traverse) : en
+     * haut, l'APPEL D'URGENCE fixé — toujours visible sans défiler, quelles que soient la
+     * taille de l'écran, l'orientation et la taille du texte —, puis le contenu qui défile.
+     * Les marges suivent les barres du système (la fenêtre superposée peut passer dessous).
+     */
+    fun newRoot(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
         setBackgroundColor(color(R.color.charte_fond))
         isClickable = true
+        ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
     }
 
     fun populate(
@@ -61,10 +72,29 @@ class PauseScreenView(private val context: Context) {
         val ink = color(R.color.charte_encre)
         val secondary = color(R.color.charte_secondaire)
         val pad = dp(24)
+
+        // URGENCE — toujours disponible, FIXÉE en haut (hors de la zone qui défile).
+        val emergencyLabel = if (canCall) R.string.block_emergency_call else R.string.block_emergency_help
+        val emergency = button(context.getString(emergencyLabel, Config.EMERGENCY_NUMBER), Style.EMERGENCY) {
+            actions.onEmergency(model)
+        }.apply {
+            tag = TAG_EMERGENCY
+            (layoutParams as LinearLayout.LayoutParams).topMargin = 0
+        }
+        root.addView(
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(pad, dp(12), pad, dp(4))
+                addView(emergency)
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+
+        val scroll = ScrollView(context).apply { isFillViewport = true }
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(pad, pad, pad, pad)
+            setPadding(pad, dp(12), pad, pad)
         }
 
         // Logo de l'application : l'enfant reconnaît d'où vient la pause (transparence).
@@ -123,13 +153,10 @@ class PauseScreenView(private val context: Context) {
         }
         // Accès à l'accueil (ne piège pas l'enfant).
         column.addView(button(context.getString(R.string.block_go_home), Style.NEUTRAL) { actions.onHome(model) })
-        // URGENCE — toujours disponible.
-        val emergencyLabel = if (canCall) R.string.block_emergency_call else R.string.block_emergency_help
-        column.addView(button(context.getString(emergencyLabel, Config.EMERGENCY_NUMBER), Style.EMERGENCY) {
-            actions.onEmergency(model)
-        })
 
-        root.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        scroll.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        ViewCompat.requestApplyInsets(root)
     }
 
     private fun detail(model: PauseScreenModel): String? {
@@ -198,4 +225,9 @@ class PauseScreenView(private val context: Context) {
     }
 
     private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density + 0.5f).toInt()
+
+    companion object {
+        /** Repère (View.tag) du bouton d'appel d'urgence, pour les tests. */
+        const val TAG_EMERGENCY = "pause-urgence"
+    }
 }

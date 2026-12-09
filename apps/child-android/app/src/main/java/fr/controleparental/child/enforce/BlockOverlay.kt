@@ -8,7 +8,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
-import android.widget.ScrollView
+import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.core.view.ViewCompat
 import fr.controleparental.child.R
@@ -52,7 +52,7 @@ class BlockOverlay(private val context: Context) {
 
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private var view: ScrollView? = null
+    private var view: ViewGroup? = null
     private var currentModel: PauseScreenModel? = null
     private var currentActions: Actions? = null
     private var focusRequest: AudioFocusRequest? = null
@@ -156,7 +156,7 @@ class BlockOverlay(private val context: Context) {
 
     // --- Contenu --------------------------------------------------------------
 
-    private fun populate(root: ScrollView, model: PauseScreenModel, actions: Actions) {
+    private fun populate(root: ViewGroup, model: PauseScreenModel, actions: Actions) {
         // LOT 16 : contenu à la charte (PauseScreenView), mêmes textes et mêmes boutons.
         content.populate(root, model, notice.text, canCall, actions)
     }
