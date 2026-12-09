@@ -37,6 +37,15 @@ export default {
       await page.reload();
     };
     const tick = () => base.executer("select app.relay_tick()").catch(() => {});
+    // L'écran « Mes données » rouvert garde sa position de défilement : on remonte en haut
+    // (carte SOS) avant de chercher un bouton de la carte des compléments.
+    const versLeHaut = async () => {
+      const { largeur, hauteur } = await tel.taille();
+      for (let i = 0; i < 10; i++) {
+        await tel.shell(`input swipe ${Math.round(largeur / 2)} ${Math.round(hauteur * 0.3)} ${Math.round(largeur / 2)} ${Math.round(hauteur * 0.85)} 250`);
+      }
+      await dormir(600);
+    };
     let sos = null;
 
     try {
@@ -72,8 +81,11 @@ export default {
         await page.getByTestId("relay-verify").click();
         await page.getByText(/Vérifié/).first().waitFor({ timeout: 15_000 });
         // WhatsApp activé pour ce numéro, puis un essai SMS.
-        await page.getByTestId("relay-toggle-whatsapp").check();
-        await dormir(1_500);
+        // Case pilotée par le serveur (réglage enregistré puis relu) : on clique, puis on
+        // attend qu'elle soit cochée — check() de Playwright exige un changement immédiat.
+        await page.getByTestId("relay-toggle-whatsapp").click();
+        await jusqua(async () => (await page.getByTestId("relay-toggle-whatsapp").isChecked()) || null,
+          { delai: 15_000, pas: 500, quoi: "la case WhatsApp cochée" });
         const t1 = Date.now();
         await page.getByTestId("relay-test-sms").click();
         const essai = await jusqua(async () => { await tick(); return relais.recus({ canal: "sms", a: NUMERO, depuis: t1 })[0]; },
@@ -153,6 +165,7 @@ export default {
       await verifier("S24.5", async () => {
         const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paquet);
         await tel.lancerAppli();
+        await versLeHaut();
         await tel.defilerJusqua(M("sos_extras_call_parent"), { paquet: APPLI });
         await tel.toucher(M("sos_extras_call_parent"), { paquet: APPLI });
         const devant = await jusqua(async () => { const p = await tel.premierPlan(); return estComposeur(p) ? p : null; },
@@ -178,6 +191,7 @@ export default {
         await dormir(3_000);
         const t0 = Date.now();
         await tel.lancerAppli();
+        await versLeHaut();
         await tel.defilerJusqua(M("sos_photos_choose"), { paquet: APPLI });
         await tel.toucher(M("sos_photos_choose"), { paquet: APPLI });
         // Sélecteur de photos DU SYSTÈME : l'enfant touche la photo, puis « Ajouter ».
@@ -190,7 +204,12 @@ export default {
           (/button_add/.test(e.identifiant) || /^(Add|Ajouter)\b/i.test(e.texte))), { delai: 8_000, quoi: "le bouton « Ajouter » du sélecteur" }).catch(() => null);
         if (ajouter) await tel.toucherPoint(ajouter.x, ajouter.y);
         const photo = await jusqua(async () => (await base.lignes(`select path, width, height from public.sos_photos
-            where sos_id = '${sos.id}' and state = 'ready'`))[0], { delai: 60_000, pas: 2_000, quoi: "la photo prête dans la base" });
+            where sos_id = '${sos.id}' and state = 'ready'`))[0], { delai: 60_000, pas: 2_000, quoi: "la photo prête dans la base" })
+          .catch(async (e) => {
+            const illisible = await tel.visible(M("sos_photos_unreadable"), { paquet: APPLI }).catch(() => false);
+            const lignes = await base.lignes(`select state, bytes from public.sos_photos where sos_id = '${sos.id}'`).catch(() => []);
+            throw new Error(`${e.message} — l'appli dit « photo illisible » : ${illisible} ; lignes en base : ${JSON.stringify(lignes)}`);
+          });
         const r = await fetch(`${etat.parent.url}/storage/v1/object/authenticated/sos-photos/${photo.path}`,
           { headers: { apikey: etat.parent.cle, Authorization: `Bearer ${await etat.parent.jeton()}` } });
         exiger(r.ok, `Le parent ne peut pas lire la photo (HTTP ${r.status}).`);
