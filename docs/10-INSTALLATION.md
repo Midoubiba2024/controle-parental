@@ -258,7 +258,8 @@ terminal dans le dossier).
 
 Une fois les étapes ci-dessous faites **une seule fois**, chaque nouvelle version
 **validée** (fusion sur `main`, tous les tests verts, téléphone virtuel compris) arrive
-**toute seule** sur le téléphone de l'enfant en **1 à 2 minutes**, sans action de
+**toute seule** sur le téléphone de l'enfant **dans la demi-heure** (délai aléatoire de
+3 à 30 min avant chaque installation, pour ne rien laisser deviner des appels), sans action de
 personne. Détails : [`22-MISES-A-JOUR-AUTO.md`](22-MISES-A-JOUR-AUTO.md).
 
 ### Une seule fois
@@ -289,7 +290,7 @@ personne. Détails : [`22-MISES-A-JOUR-AUTO.md`](22-MISES-A-JOUR-AUTO.md).
   **conservés**. L'enfant voit une notification « Supervision familiale a été mise à jour
   (version …) » et la version dans « Mes données ».
 - **Jamais pendant un SOS, un appel ou un appel d'urgence** : la mise à jour attend la fin,
-  plus quelques minutes.
+  puis encore 3 à 30 min (tirage au hasard).
 - **Notifications de l'appli à laisser actives** (canaux « Mises à jour » et « Mise à jour à confirmer » compris) : si
   elles sont coupées, rien ne s'installe — l'enfant ne serait pas prévenu — et la fiche
   de l'appareil l'indique. Sans la notification de supervision visible, le téléphone ne

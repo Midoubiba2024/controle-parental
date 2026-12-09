@@ -3,12 +3,14 @@
 Décision du parent : **dès qu'une version est validée** (fusion sur `main`, tous les tests
 verts, téléphone virtuel compris), elle est publiée et arrive d'elle-même :
 
-- sur le **téléphone de l'enfant** : sous **Android 12 et plus**, en **1 à 2 minutes**,
+- sur le **téléphone de l'enfant** : sous **Android 12 et plus**, **dans la demi-heure**
+  (délai tiré au hasard entre 3 et 30 min avant chaque installation — invariant b, voir
+  plus bas ; la décision initiale du parent disait « 1 à 2 minutes »),
   **sans appui**, une fois faite la mise en place unique (installation de l'APK release,
   autorisation « Installer des applis inconnues » accordée une fois). Sous **Android 8 à
   11**, Android exige toujours une confirmation : une notification « Touche pour installer
   la mise à jour » le demande. Jamais pendant un SOS, un appel ou un appel d'urgence
-  (report de quelques minutes) ;
+  (l'attente s'allonge jusqu'à leur fin, puis 3 à 30 min encore) ;
 - dans la **console parent**, même déjà ouverte (onglet laissé ouvert, appli de l'écran
   d'accueil de l'iPhone), sans jamais perdre une saisie ni recharger pendant un SOS affiché
   (la mise à jour attend ; sans `sessionStorage`, elle est seulement signalée).
@@ -74,27 +76,32 @@ Décision pure et testée (`UpdatePolicy.decide`, `UpdatePolicyTest`) :
 | « Installer des applis inconnues » non accordé | notification « Autoriser les mises à jour » (`needs_permission`) |
 | Notifications de l'app ou canaux « Mises à jour » / « Mise à jour à confirmer » coupés | **pas d'installation** (l'enfant ne serait pas prévenu, invariant a) ; parent : `needs_permission` / `update_notifications_off` |
 | Installation lancée il y a moins de 10 min, ou attente après un échec / un appui demandé | on attend ; état inchangé |
-| SOS en cours, appel en cours (sonnerie, appel téléphonique, filtrage, appel par Internet — 112 compris), ou l'un d'eux fini depuis moins de 3 min + un délai tiré au hasard (0 à 27 min, une fois par épisode) | report **purement local** : aucun état, aucune raison, aucun compte rendu |
+| Essai dû (nouvelle version, essai après échec, commande du parent) | instant « pas avant » tiré au hasard : **3 à 30 min** (gardé, survit à un redémarrage) ; état précédent remonté, à la même cadence |
+| Avant cet instant, ou SOS en cours, appel en cours (sonnerie, appel téléphonique, filtrage, appel par Internet — 112 compris), ou l'un d'eux fini depuis moins de 3 à 30 min (tirage par épisode) | attente — **exactement la même chose remontée qu'au calme** (état précédent, même cadence) |
 | Échec réseau / place / installation | nouvel essai avec attente croissante (1, 2, 4… 30 min) ; état remonté |
 | Android demande une confirmation (`STATUS_PENDING_USER_ACTION`, et toujours sous Android 8–11) | notification « Touche pour installer la mise à jour » (`pending_user_action`) ; nouvel essai après 30 min, 1 h, 2 h, 4 h puis 8 h au plus, avec l'APK **déjà vérifié** (pas de nouveau téléchargement) ; les sessions d'installation précédentes sont abandonnées |
 
 **Invariant (b) — rien sur les appels.** Les appels ne sont pas supervisés
-(docs/02) : rien qui en dérive ne sort du téléphone.
+(docs/02) : rien qui en dérive ne sort du téléphone — ni dans ce qui part, ni dans
+**quand** cela part.
 
-- Le report pendant un SOS ou un appel reste **local** : aucun compte rendu, quel que
-  soit l'âge du dernier ou l'état précédent (`UpdatePolicy.mayReport`) ; le serveur
-  efface toute raison `deferred…` qu'un téléphone enverrait.
-- L'activité n'est regardée qu'en **dernier**, quand l'installation allait vraiment
-  commencer : une mise à jour en attente (autorisation, appui, échec récent) ne dépend
-  jamais d'un appel.
-- Après la fin d'un SOS ou d'un appel, l'attente est de 3 min **plus un tirage aléatoire
-  de 0 à 27 min** fixé une fois par épisode : l'heure de la mise à jour (visible du
-  parent) ne date pas la fin d'un appel.
-- Seuil de l'alerte « en retard » : **24 h** — aucun appel ne le franchit.
+- **Tout** démarrage d'installation attend un délai tiré au hasard (3 à 30 min) ; un SOS
+  ou un appel ne fait qu'**allonger** cette attente, qui existe de toute façon.
+- Pendant toute attente, le téléphone remonte **l'état précédent, à la même cadence**
+  qu'au calme (`UpdatePolicy.outgoing`, testé pour chaque état × âge du dernier compte
+  rendu × essai forcé ou non) : jamais un nouvel état, jamais un silence.
+- Si un appel commence pendant le téléchargement, l'état « en cours (téléchargement) »
+  continue d'être remonté à la cadence normale ; l'installation attend.
+- Après la fin d'un SOS ou d'un appel, nouvelle attente tirée au hasard (3 à 30 min) ;
+  l'instant « pas avant » est gardé dans les préférences (un redémarrage ne l'annule pas).
+- Aucune raison de report n'existe (le serveur efface toute raison `deferred…`), et
+  l'alerte « en retard » ne part qu'après **24 h**.
 
 Le parent peut forcer un nouvel essai : bouton **« Mettre à jour maintenant »**
-(commande `update_app`, ~15 s), proposé **seulement après un échec** (`failed`,
-`check_failed`).
+(commande `update_app`), proposé **seulement après un échec** (`failed`,
+`check_failed`) ; le téléphone ne l'honore que dans ces états (sinon accusé sans effet),
+et le démarrage garde son délai aléatoire : « la mise à jour démarrera dans la
+demi-heure environ ».
 
 ### Transparence
 
@@ -166,12 +173,14 @@ Le parent peut forcer un nouvel essai : bouton **« Mettre à jour maintenant »
   qu'elle ne pourrait recevoir que si sa propre boucle de mise à jour tourne encore.
 - Le téléphone virtuel ne teste que **Android 14 et 15** : un plantage propre à Android
   8–13 passerait la CI et serait installé partout.
-- **Ce qui reste visible pour le parent** : l'état des mises à jour (à jour, en cours,
-  autorisation ou appui attendu, échec et sa raison technique). Un essai forcé
-  (« Mettre à jour maintenant ») qui ne démarre pas tout de suite peut avoir de
-  nombreuses causes (réseau, téléphone éteint ou en veille, notification de supervision
-  coupée, attente après un échec, SOS ou appel…) : la console n'en dit pas davantage, et
-  **aucune raison ni horodatage d'appel ne sort du téléphone**.
+- **Ce qui reste, honnêtement** : un appel (ou un SOS) de **plus de ~30 min** retarde
+  visiblement l'installation au-delà du délai aléatoire habituel — c'est inévitable, la
+  règle n° 3 interdit d'installer pendant un appel. Rien d'autre : **aucune raison ni
+  horodatage d'appel ne sort du téléphone**, l'état remonté et sa cadence sont les mêmes
+  appel ou non, et un démarrage qui tarde peut avoir bien d'autres causes (délai
+  aléatoire, réseau, téléphone éteint ou en veille, notification de supervision coupée).
+- La décision initiale du parent (#41 : « installée en 1 à 2 minutes ») devient « dans
+  la demi-heure » : c'est le prix de l'invariant (b). À valider par le parent.
 - **Garde proposé (lot suivant)** : l'app enfant remonte un « démarrage réussi » (service
   de supervision au premier plan, premier compte rendu envoyé) après chaque mise à jour ;
   le workflow de publication lit, avant de publier N+2, la part des appareils passés à
