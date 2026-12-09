@@ -228,6 +228,8 @@ assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).s
     { state: "read", at: "2026-12-01T09:59:30Z" }, "accusé rendu en tableau par PostgREST");
   // Appli enfant d'avant le LOT 19 : simple notification, jamais d'accusé — pas « Pas encore lu » sans fin.
   assert.deepEqual(messageReadView(msg({ result_code: "message_shown" })), { state: "legacy" }, "appli à mettre à jour");
+  assert.deepEqual(messageReadView(msg({ result_code: "message_notification_fallback" })), { state: "fallback" },
+    "stockage sécurisé indisponible : jamais « appli à mettre à jour », jamais « Pas encore lu »");
   assert.equal(receiptPollDelay([msg({ result_code: "message_shown" })], now), null, "appli d'avant le LOT 19 : on ne relit pas");
   assert.equal(messageReadView(msg({ status: "delivered" })), null, "pas encore affiché : rien sur la lecture");
   assert.equal(messageReadView(msg({ payload: { message: "x", level: "normal" } })), null, "Normal : pas de « J'ai lu »");

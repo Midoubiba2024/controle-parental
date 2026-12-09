@@ -149,6 +149,39 @@ object AttentionPolicy {
         return nowElapsed - since in 0 until EMERGENCY_HOLD_MS
     }
 
+    /** Repères de la retenue « urgence » : instant d'armement et dernier instant d'urgence vu. */
+    data class HoldMarks(val pressedElapsed: Long?, val lastSeenElapsed: Long?)
+
+    /**
+     * Mise à jour des repères de la retenue à chaque lecture de l'état : elle s'arme
+     * AUSSI quand le composeur / l'appel d'urgence est au premier plan (sonde), même
+     * s'il a été ouvert sans les boutons du lot ; un appel en cours la prolonge une
+     * fois armée. Ensuite, [emergencyHold] la tient [EMERGENCY_HOLD_MS].
+     */
+    fun holdMarks(marks: HoldMarks, emergencyInFront: Boolean, inCall: Boolean, nowElapsed: Long): HoldMarks = when {
+        emergencyInFront -> HoldMarks(marks.pressedElapsed ?: nowElapsed, nowElapsed)
+        marks.pressedElapsed != null && inCall -> marks.copy(lastSeenElapsed = nowElapsed)
+        else -> marks
+    }
+
+    /** Étapes du bouton « Appel d'urgence 112 », dans l'ordre où elles s'exécutent. */
+    enum class EmergencyStep { STOP_RING, HOLD, HIDE_SCREENS, OPEN_DIALER }
+
+    /**
+     * Règle n° 3 : la sonnerie est coupée IMMÉDIATEMENT, AVANT l'ouverture du composeur
+     * (jamais d'alarme à plein volume pendant un appel d'urgence) ; la retenue est armée
+     * et les écrans retirés avant que le composeur ne s'ouvre.
+     */
+    fun emergencyPlan(ringing: Boolean): List<EmergencyStep> = buildList {
+        if (ringing) add(EmergencyStep.STOP_RING)
+        add(EmergencyStep.HOLD)
+        add(EmergencyStep.HIDE_SCREENS)
+        add(EmergencyStep.OPEN_DIALER)
+    }
+
+    /** Raison rapportée au parent quand le 112 coupe la sonnerie : c'est l'enfant qui l'a arrêtée. */
+    val EMERGENCY_RING_STOP: RingStop get() = RingStop.CHILD_BUTTON
+
     /**
      * L'écran plein écran d'un message est affiché SUR l'écran verrouillé : le texte
      * n'y est pas montré (confidentialité) ; « Déverrouille pour le lire ».
@@ -174,6 +207,8 @@ object AttentionPolicy {
     const val MESSAGE_PRIORITY_NOTIFICATION = "message_priority_notification"
     const val RING_STOPPED = "ring_stopped"
     const val RING_NOT_RINGING = "ring_not_ringing"
+    /** Message Important montré en simple notification : file sécurisée indisponible (pas de « J'ai lu »). */
+    const val MESSAGE_NOTIFICATION_FALLBACK = "message_notification_fallback"
 
     /**
      * Écran d'urgence du système au premier plan : composeurs, écrans d'appel,
@@ -422,6 +457,7 @@ object AttentionPolicy {
     /** Codes de résultat du LOT 19 tels que rapportés (et connus de la console). */
     val RESULT_CODES = setOf(
         MESSAGE_FULLSCREEN, MESSAGE_WAITING, MESSAGE_PRIORITY_NOTIFICATION, RING_STOPPED, RING_NOT_RINGING,
+        MESSAGE_NOTIFICATION_FALLBACK,
         CommandPolicy.MESSAGE_SHOWN, CommandPolicy.NOTIFICATIONS_OFF,
     )
 }

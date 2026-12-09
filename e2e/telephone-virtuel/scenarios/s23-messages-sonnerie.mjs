@@ -108,6 +108,8 @@ export default {
     "S23.8": "« Faire sonner » : un bouton de volume arrête la sonnerie",
     "S23.9": "Le volume d'alarme est rétabli après chaque sonnerie arrêtée",
     "S23.10": "Bouton « Appel d'urgence 112 » de la carte : le composeur s'ouvre avec 112 pré-rempli (sans appeler) et rien n'est reposé par-dessus pendant 2 minutes",
+    "S23.11": "Message de 500 caractères, texte du téléphone à 200 %, écran de 360 × 640 dp : « Appel d'urgence 112 » et « J'ai lu » entièrement visibles et cliquables sans défiler",
+    "S23.12": "Bouton « Appel d'urgence 112 » de l'écran « Arrêter la sonnerie » : la sonnerie s'arrête AVANT l'ouverture du composeur (112 pré-rempli, jamais appelé)",
   },
 
   async executer(ctx) {
@@ -222,11 +224,13 @@ export default {
           await tel.raccrocher(NUMERO_FICTIF);
         }
         await tel.accueil();
-        const vue = await jusqua(() => carte(tel, texte), { delai: 25_000, pas: 1_500, quoi: "l'affichage du message après l'appel" });
+        // L'écran d'appel au premier plan arme la retenue « urgence » (on ne sait pas quel
+        // numéro a été appelé) : le message revient au plus tard 2 minutes après l'appel.
+        const vue = await jusqua(() => carte(tel, texte), { delai: 160_000, pas: 3_000, quoi: "l'affichage du message après l'appel (retenue de 2 minutes)" });
         await tel.capture("message-apres-appel", "Après l'appel : le message Important s'affiche");
         await tel.toucherPoint(vue.lu.x, vue.lu.y);
         await jusqua(async () => (await accuse(base, r.id))?.read_at, { delai: 30_000, quoi: "l'accusé de lecture après l'appel" });
-        return `Pendant l'appel vers ${NUMERO_FICTIF} : rien par-dessus (compte rendu « en attente ») ; affiché juste après, puis lu.`;
+        return `Pendant l'appel vers ${NUMERO_FICTIF} : rien par-dessus (compte rendu « en attente ») ; affiché après l'appel (retenue de 2 minutes), puis lu.`;
       });
 
       // --- Bouton 112 de la carte (règle n° 3) -------------------------------------------------
@@ -259,10 +263,50 @@ export default {
           await tel.accueil();
         }
         // Composeur fermé, retenue écoulée : le message revient, l'enfant le lit.
-        const apres = await jusqua(() => carte(tel, texte), { delai: 40_000, pas: 2_000, quoi: "le retour de la carte une fois le composeur fermé" });
+        // La retenue court encore 2 minutes après la dernière fois où le composeur était vu.
+        const apres = await jusqua(() => carte(tel, texte), { delai: 160_000, pas: 3_000, quoi: "le retour de la carte une fois le composeur fermé" });
         await tel.toucherPoint(apres.lu.x, apres.lu.y);
         await jusqua(async () => (await accuse(base, r.id))?.read_at, { delai: 30_000, quoi: "l'accusé de lecture" });
         return `Composeur (${composeur}) ouvert avec « 112 » saisi, aucun appel ; rien par-dessus pendant ${Math.round((Date.now() - appui) / 1000)} s ; le message revient après, puis est lu.`;
+      });
+
+      // --- Grande police, petit écran, message long : le 112 ne défile jamais --------------------
+      await verifier("S23.11", async () => {
+        const debut = "Message long essai S23";
+        const phrase = " Léa, pense à ranger ta chambre puis à préparer ton sac pour demain matin.";
+        let texte = debut;
+        while (texte.length + phrase.length <= 500) texte += phrase;
+        texte = texte.padEnd(500, ".");
+        await nettoyer(ctx).catch(() => {});
+        const police = (await tel.shell("settings get system font_scale", { tolere: true })).trim();
+        try {
+          await tel.shell("settings put system font_scale 2.0");
+          await tel.shell("wm size 720x1280");
+          await tel.shell("wm density 320");     // 720 × 1280 px à 320 dpi = 360 × 640 dp
+          tel.tailleEcran = null;
+          await dormir(3_000);
+          await tel.accueil();
+          const { largeur, hauteur } = await tel.taille();
+          const r = await envoyer(ctx, cible, "message", { message: texte, level: "important" });
+          exiger(r.statut === "acked", `Message Important : ${r.statut} (${r.resultat}).`);
+          const vue = await jusqua(() => carte(tel, debut), { delai: 20_000, pas: 1_000, quoi: "la carte du message long" });
+          await tel.capture("message-long-police-200", "Message de 500 caractères, texte à 200 %, écran 360 × 640 dp : « J'ai lu » et « Appel d'urgence 112 » visibles sans défiler");
+          const entier = (e) => e && e.haut >= 0 && e.gauche >= 0 && e.bas <= hauteur && e.droite <= largeur && (e.bas - e.haut) >= 48 * 2 && e.cliquable && e.actif;
+          exiger(vue.urgence, `Bouton « Appel d'urgence 112 » absent de l'écran (sans défiler) : ${tel.textesComplets()}`);
+          exiger(entier(vue.urgence), `Bouton 112 rogné ou non cliquable : [${vue.urgence.gauche},${vue.urgence.haut}][${vue.urgence.droite},${vue.urgence.bas}] sur ${largeur}×${hauteur}.`);
+          exiger(entier(vue.lu), `Bouton « J'ai lu » rogné ou non cliquable : [${vue.lu.gauche},${vue.lu.haut}][${vue.lu.droite},${vue.lu.bas}] sur ${largeur}×${hauteur}.`);
+          await tel.toucherPoint(vue.lu.x, vue.lu.y);
+          await jusqua(async () => (await accuse(base, r.id))?.read_at, { delai: 30_000, quoi: "l'accusé de lecture du message long" });
+          return `Écran ${largeur}×${hauteur} px (360 × 640 dp), texte à 200 %, message de ${texte.length} caractères : 112 en [${vue.urgence.haut}–${vue.urgence.bas}] et « J'ai lu » en [${vue.lu.haut}–${vue.lu.bas}], entiers et cliquables sans défiler ; lu.`;
+        } finally {
+          await tel.shell(`settings put system font_scale ${/^\d/.test(police) ? police : "1.0"}`, { tolere: true });
+          await tel.shell("wm size reset", { tolere: true });
+          await tel.shell("wm density reset", { tolere: true });
+          tel.tailleEcran = null;
+          await dormir(2_000);
+          await nettoyer(ctx).catch(() => {});
+          await tel.accueil().catch(() => {});
+        }
       });
 
       // --- Sonnerie, écran verrouillé -----------------------------------------------------------
@@ -339,6 +383,36 @@ export default {
           exiger(fin === "child_key", `Raison rapportée : ${fin} (attendu : child_key).`);
           return "Un appui sur « volume − » arrête la sonnerie ; le parent lit « arrêtée par l'enfant (bouton du téléphone) ».";
         } finally {
+          volumes.push([avant, await volumeAlarme(tel)]);
+        }
+      });
+
+      // --- 112 de l'écran de sonnerie : l'alarme se tait AVANT le composeur (règle n° 3) --------
+      await verifier("S23.12", async () => {
+        const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paquet);
+        await tel.accueil();
+        const avant = await volumeAlarme(tel);
+        let composeur = null;
+        try {
+          const r = await envoyer(ctx, cible, "ring");
+          exiger(r.statut === "acked" && r.resultat === "ringing", `« Faire sonner » : ${r.statut} (${r.resultat}).`);
+          await jusqua(() => boutonArreter(tel), { delai: 15_000, pas: 1_000, quoi: "l'écran « Arrêter la sonnerie »" });
+          const urgence = (await tel.lireEcran()).find((e) => e.paquet === APPLI &&
+            [e.texte, e.description].some((t) => normaliser(t) === normaliser(T("attention_emergency_call", "112"))));
+          exiger(urgence, `Bouton « Appel d'urgence 112 » absent de l'écran de sonnerie : ${tel.textesComplets()}`);
+          await tel.toucherPoint(urgence.x, urgence.y);
+          composeur = await jusqua(async () => { const p = await tel.premierPlan(); return estComposeur(p) ? p : null; }, { delai: 15_000, pas: 500, quoi: "l'ouverture du composeur" });
+          // Dès que le composeur est là, plus aucun son d'alarme.
+          const lecteurs = (await tel.sonnerie()).lecteurs;
+          await tel.capture("sonnerie-bouton-112", "Bouton 112 de l'écran de sonnerie : sonnerie coupée, composeur ouvert avec 112 (l'essai n'appelle jamais)");
+          exiger(lecteurs.length === 0, `La sonnerie joue encore dans le composeur d'urgence : ${JSON.stringify(lecteurs)}`);
+          exiger(!(await tel.appelEnCours()), "Un appel a été lancé automatiquement : l'appli ne doit qu'ouvrir le composeur.");
+          const fin = await jusqua(async () => (await accuse(base, r.id))?.ring_end_reason, { delai: 30_000, quoi: "la fin de la sonnerie rapportée au parent" });
+          exiger(fin === "child_button", `Raison rapportée : ${fin} (attendu : child_button).`);
+          return `Appui sur « Appel d'urgence 112 » pendant la sonnerie : silence dès l'ouverture du composeur (${composeur}), aucun appel ; le parent lit « arrêtée par l'enfant ».`;
+        } finally {
+          if (composeur) await tel.shell(`am force-stop ${composeur}`, { tolere: true });   // on ne laisse pas « 112 » saisi
+          await tel.accueil().catch(() => {});
           volumes.push([avant, await volumeAlarme(tel)]);
         }
       });

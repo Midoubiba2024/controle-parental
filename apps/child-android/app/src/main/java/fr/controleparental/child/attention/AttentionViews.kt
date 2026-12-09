@@ -17,6 +17,7 @@ import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
 import java.util.Date
@@ -27,9 +28,9 @@ import java.util.Date
  * Les MÊMES vues servent à la superposition (écran déverrouillé) et à l'activité
  * plein écran (écran verrouillé) : un seul rendu, une seule source de textes.
  *
- * Vues Android simples (comme l'écran de pause) : aucune dépendance au thème de
- * l'appli, qui sera remplacé par le LOT 16. Tailles en sp, boutons de 48 dp au moins,
- * contenu défilant (petits écrans, grande police), titres annoncés comme en-têtes.
+ * Vues Android simples (comme l'écran de pause) : tailles en sp, boutons de 48 dp au
+ * moins, APPEL D'URGENCE épinglé hors défilement (petits écrans, grande police), titres
+ * annoncés comme en-têtes.
  */
 object AttentionViews {
 
@@ -45,6 +46,13 @@ object AttentionViews {
      * [guide] : ligne facultative « Autoriser les notifications plein écran ».
      * [onUnlock] non null : téléphone VERROUILLÉ — le texte n'est pas montré
      * (confidentialité), seulement « Déverrouille pour le lire » et « Lire le message ».
+     * [receiptSent] : l'accusé « J'ai lu » partira réellement (supervision visible) ;
+     * sinon la ligne sous le bouton le dit honnêtement.
+     *
+     * Disposition (règle n° 3) : l'APPEL D'URGENCE et le bouton d'action sont ÉPINGLÉS en
+     * bas, hors de la zone qui défile — toujours visibles sans défiler, quelles que soient
+     * la longueur du message, la taille de l'écran et la taille du texte. Seul le contenu
+     * (dont le texte du parent) défile.
      */
     fun message(
         context: Context,
@@ -54,8 +62,10 @@ object AttentionViews {
         onEmergency: () -> Unit,
         guide: (() -> Unit)? = null,
         onUnlock: (() -> Unit)? = null,
+        receiptSent: Boolean = true,
     ): View {
-        val column = column(context, c(context, R.color.attention_message_fond), top = 28, bottom = 28)
+        val bg = c(context, R.color.attention_message_fond)
+        val column = column(context, bg, top = 20, bottom = 16)
 
         // Pastille « Message important ».
         val chip = LinearLayout(context).apply {
@@ -69,9 +79,9 @@ object AttentionViews {
             })
         }
         column.addView(chip, wrap())
-        column.addView(spacer(context))
+        column.addView(spacer(context, 16))
 
-        // Carte blanche au centre.
+        // Carte blanche au centre (défile avec le texte).
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -92,25 +102,16 @@ object AttentionViews {
             DateFormat.getTimeFormat(context).format(Date(receivedWallMs))), 15f, c(context, R.color.charte_secondaire)), matchWrap())
         if (onUnlock != null) {
             card.addView(label(context, context.getString(R.string.attention_locked_hint), 20f, c(context, R.color.charte_encre), bold = true).apply {
-                setPadding(0, dp(context, 16), 0, dp(context, 20))
+                setPadding(0, dp(context, 16), 0, 0)
             }, matchWrap())
-            card.addView(filledButton(context, context.getString(R.string.attention_locked_open), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 60, disableOnClick = false) { onUnlock() },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 60)))
         } else {
             card.addView(label(context, text, 27f, c(context, R.color.charte_encre), bold = true).apply {
-                setPadding(0, dp(context, 16), 0, dp(context, 20))
+                tag = TAG_MESSAGE_TEXT
+                setPadding(0, dp(context, 16), 0, 0)
                 setLineSpacing(0f, 1.1f)
             }, matchWrap())
-            card.addView(filledButton(context, context.getString(R.string.attention_message_read), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 60) { onRead() },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 60)))
-            card.addView(label(context, context.getString(R.string.attention_message_read_hint), 15f, c(context, R.color.charte_secondaire)).apply {
-                setPadding(0, dp(context, 12), 0, 0)
-            }, matchWrap())
         }
-        column.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            val side = dp(context, 0)
-            setMargins(side, 0, side, 0)
-        })
+        column.addView(card, matchWrap())
 
         if (guide != null) {
             column.addView(label(context, context.getString(R.string.attention_fullscreen_needed), 15f, c(context, R.color.charte_carte)).apply {
@@ -119,41 +120,70 @@ object AttentionViews {
             column.addView(outlinedButton(context, context.getString(R.string.attention_fullscreen_allow), null) { guide() }, wrap())
         }
 
-        column.addView(spacer(context))
-        column.addView(emergencyButton(context, onEmergency), wrap())
-        return scroll(context, column, c(context, R.color.attention_message_fond), context.getString(R.string.attention_message_title))
+        // Bas épinglé : action principale, puis l'appel d'urgence.
+        val actions = pinnedBar(context, bg)
+        if (onUnlock != null) {
+            actions.addView(filledButton(context, context.getString(R.string.attention_locked_open), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 56, disableOnClick = false) { onUnlock() },
+                matchWrap())
+        } else {
+            actions.addView(filledButton(context, context.getString(R.string.attention_message_read), c(context, R.color.charte_marque), c(context, R.color.charte_carte), 20f, 56) { onRead() }.apply {
+                tag = TAG_READ
+            }, matchWrap())
+            actions.addView(label(context, context.getString(
+                if (receiptSent) R.string.attention_message_read_hint else R.string.attention_message_read_hint_unseen,
+            ), 14f, c(context, R.color.attention_marque_doux)).apply {
+                tag = TAG_READ_HINT
+                setPadding(0, dp(context, 6), 0, 0)
+            }, matchWrap())
+        }
+        actions.addView(emergencyButton(context, onEmergency), matchWrap().apply { topMargin = dp(context, 10) })
+        return screen(context, column, actions, bg, context.getString(R.string.attention_message_title))
     }
 
-    /** Écran « Arrêter la sonnerie » ; [onStop] : grand bouton ; [onEmergency] : appel d'urgence. */
+    /**
+     * Écran « Arrêter la sonnerie » ; [onStop] : grand bouton ; [onEmergency] : appel
+     * d'urgence (qui coupe AUSSI la sonnerie, voir AttentionCoordinator.openEmergency).
+     * L'appel d'urgence est épinglé en bas, hors de la zone qui défile.
+     */
     fun ring(context: Context, remainingMs: Long, onStop: () -> Unit, onEmergency: () -> Unit): RingHandle {
-        val column = column(context, c(context, R.color.attention_sonnerie_fond), top = 40, bottom = 28)
+        val bg = c(context, R.color.attention_sonnerie_fond)
+        val column = column(context, bg, top = 24, bottom = 16)
+        val fontScale = context.resources.configuration.fontScale
 
-        val bell = FrameLayout(context).apply {
-            background = rounded(c(context, R.color.charte_sarcelle), dp(context, 48).toFloat()).apply { setStroke(dp(context, 3), c(context, R.color.attention_sonnerie_lisere)) }
-            addView(icon(context, R.drawable.ic_attention_bell, c(context, R.color.charte_carte), 48),
-                FrameLayout.LayoutParams(dp(context, 48), dp(context, 48), Gravity.CENTER))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        if (fontScale < LARGE_FONT_SCALE) {
+            // Cloche décorative : retirée en très grande police pour laisser la place au bouton.
+            val bell = FrameLayout(context).apply {
+                background = rounded(c(context, R.color.charte_sarcelle), dp(context, 40).toFloat()).apply { setStroke(dp(context, 3), c(context, R.color.attention_sonnerie_lisere)) }
+                addView(icon(context, R.drawable.ic_attention_bell, c(context, R.color.charte_carte), 40),
+                    FrameLayout.LayoutParams(dp(context, 40), dp(context, 40), Gravity.CENTER))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            column.addView(bell, LinearLayout.LayoutParams(dp(context, 80), dp(context, 80)))
         }
-        column.addView(bell, LinearLayout.LayoutParams(dp(context, 96), dp(context, 96)))
         column.addView(label(context, context.getString(R.string.attention_ring_title), 27f, c(context, R.color.charte_carte), bold = true).apply {
-            setPadding(0, dp(context, 16), 0, 0)
+            setPadding(0, dp(context, 12), 0, 0)
             ViewCompat.setAccessibilityHeading(this, true)
         }, matchWrap())
-        column.addView(spacer(context))
+        column.addView(spacer(context, 16))
 
-        // Grand bouton rond « Arrêter la sonnerie ».
+        // Grand bouton rond « Arrêter la sonnerie » : taille bornée (il tient dans un
+        // écran bas, en paysage) et texte borné à 130 % pour rester dans le rond.
+        val heightDp = context.resources.configuration.screenHeightDp.takeIf { it > 0 } ?: 640
+        val sizeDp = (heightDp * 0.42f).toInt().coerceIn(140, 210)
         val stop = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = rounded(c(context, R.color.charte_carte), dp(context, 105).toFloat())
+            background = rounded(c(context, R.color.charte_carte), dp(context, sizeDp / 2).toFloat())
+            setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12))
             isClickable = true
             isFocusable = true
+            tag = TAG_STOP
             contentDescription = context.getString(R.string.attention_ring_stop_description)
-            addView(icon(context, R.drawable.ic_attention_stop, c(context, R.color.attention_sonnerie_fond), 40).apply {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            })
-            addView(label(context, context.getString(R.string.attention_ring_stop), 24f, c(context, R.color.attention_sonnerie_fond), bold = true).apply {
-                setPadding(0, dp(context, 8), 0, 0)
+            addView(icon(context, R.drawable.ic_attention_stop, c(context, R.color.attention_sonnerie_fond), if (sizeDp < 180) 28 else 40))
+            addView(label(context, context.getString(R.string.attention_ring_stop), 0f, c(context, R.color.attention_sonnerie_fond), bold = true).apply {
+                val sp = (if (sizeDp < 180) 18f else 24f) * minOf(fontScale, MAX_STOP_SCALE)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, sp)
+                setPadding(0, dp(context, 6), 0, 0)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             })
             setOnClickListener {
@@ -161,25 +191,42 @@ object AttentionViews {
                 onStop()
             }
         }
-        column.addView(stop, LinearLayout.LayoutParams(dp(context, 210), dp(context, 210)))
-        val countdown = label(context, "", 18f, c(context, R.color.charte_carte), bold = true).apply { setPadding(0, dp(context, 18), 0, 0) }
+        column.addView(stop, LinearLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp)))
+        val countdown = label(context, "", 18f, c(context, R.color.charte_carte), bold = true).apply { setPadding(0, dp(context, 14), 0, 0) }
         column.addView(countdown, matchWrap())
         column.addView(label(context, context.getString(R.string.attention_ring_key_hint), 16f, c(context, R.color.attention_sonnerie_secondaire)).apply {
             setPadding(0, dp(context, 8), 0, 0)
         }, matchWrap())
-        column.addView(spacer(context))
-        column.addView(emergencyButton(context, onEmergency), wrap())
 
-        val root = scroll(context, column, c(context, R.color.attention_sonnerie_fond), context.getString(R.string.attention_ring_title))
+        val actions = pinnedBar(context, bg)
+        actions.addView(emergencyButton(context, onEmergency), matchWrap())
+        val root = screen(context, column, actions, bg, context.getString(R.string.attention_ring_title))
         return RingHandle(root, countdown, context).also { it.setRemaining(remainingMs) }
     }
+
+    /** Repères des vues (tests). */
+    const val TAG_EMERGENCY = "attention-urgence"
+    const val TAG_READ = "attention-lu"
+    const val TAG_READ_HINT = "attention-lu-indication"
+    const val TAG_MESSAGE_TEXT = "attention-texte"
+    const val TAG_STOP = "attention-arreter"
+    private const val LARGE_FONT_SCALE = 1.3f
+    private const val MAX_STOP_SCALE = 1.3f
 
     // --- Briques -------------------------------------------------------------------
 
     private fun emergencyButton(context: Context, onEmergency: () -> Unit): View =
         outlinedButton(context, context.getString(R.string.attention_emergency_call, Config.EMERGENCY_NUMBER), R.drawable.ic_attention_phone) {
             onEmergency()
-        }
+        }.apply { tag = TAG_EMERGENCY }
+
+    /** Bandeau du bas, hors défilement : toujours entièrement à l'écran. */
+    private fun pinnedBar(context: Context, bg: Int) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setBackgroundColor(bg)
+        setPadding(dp(context, 24), dp(context, 8), dp(context, 24), dp(context, 16))
+    }
 
     private fun column(context: Context, bg: Int, top: Int, bottom: Int) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -188,17 +235,34 @@ object AttentionViews {
         setPadding(dp(context, 24), dp(context, top), dp(context, 24), dp(context, bottom))
     }
 
-    private fun scroll(context: Context, column: LinearLayout, bg: Int, paneTitle: String): ScrollView =
-        ScrollView(context).apply {
-            isFillViewport = true
-            setBackgroundColor(bg)          // opaque : rien ne se lit dessous
-            isClickable = true              // aucun appui ne traverse
+    /**
+     * Racine opaque (rien ne se lit dessous, aucun appui ne traverse) : contenu qui défile
+     * en haut, bandeau [actions] épinglé en bas. Les marges suivent les barres du système
+     * et l'encoche (targetSdk 35 bord à bord, superposition sous les barres) : rien sous
+     * la barre de navigation à trois boutons.
+     */
+    private fun screen(context: Context, column: LinearLayout, actions: LinearLayout, bg: Int, paneTitle: String): View =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            isClickable = true
             ViewCompat.setAccessibilityPaneTitle(this, paneTitle)
-            addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+            val scroll = ScrollView(context).apply {
+                isFillViewport = true
+                setBackgroundColor(bg)
+                addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
-    private fun spacer(context: Context) = View(context).apply {
-        layoutParams = LinearLayout.LayoutParams(1, dp(context, 24), 1f)
+    private fun spacer(context: Context, heightDp: Int) = View(context).apply {
+        layoutParams = LinearLayout.LayoutParams(1, dp(context, heightDp))
     }
 
     private fun label(context: Context, value: String, sizeSp: Float, color: Int, bold: Boolean = false) = TextView(context).apply {

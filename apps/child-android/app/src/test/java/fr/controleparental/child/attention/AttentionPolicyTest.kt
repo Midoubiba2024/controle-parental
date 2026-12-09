@@ -249,4 +249,52 @@ class AttentionPolicyTest {
         assertEquals(KeyEvent.KEYCODE_VOLUME_MUTE, AttentionPolicy.KEYCODE_VOLUME_MUTE)
         assertEquals(AudioManager.STREAM_ALARM, AttentionPolicy.STREAM_ALARM)
     }
+
+    // --- Revue finale : 112 de la sonnerie et retenue armée par le composeur -------------
+
+    @Test
+    fun le112CoupeLaSonnerieAvantDOuvrirLeComposeur() {
+        val plan = AttentionPolicy.emergencyPlan(ringing = true)
+        val stop = plan.indexOf(AttentionPolicy.EmergencyStep.STOP_RING)
+        val dial = plan.indexOf(AttentionPolicy.EmergencyStep.OPEN_DIALER)
+        assertTrue("la sonnerie doit être coupée", stop >= 0)
+        assertTrue("la sonnerie est coupée AVANT l'ouverture du composeur", stop < dial)
+        assertTrue("retenue armée avant le composeur", plan.indexOf(AttentionPolicy.EmergencyStep.HOLD) < dial)
+        assertTrue("écrans retirés avant le composeur", plan.indexOf(AttentionPolicy.EmergencyStep.HIDE_SCREENS) < dial)
+        assertEquals(AttentionPolicy.EmergencyStep.OPEN_DIALER, plan.last())
+        assertEquals("rapporté au parent : arrêtée par l'enfant", "child_button", AttentionPolicy.EMERGENCY_RING_STOP.wire)
+        assertFalse("sans sonnerie, rien à couper", AttentionPolicy.EmergencyStep.STOP_RING in AttentionPolicy.emergencyPlan(ringing = false))
+        assertEquals(AttentionPolicy.EmergencyStep.OPEN_DIALER, AttentionPolicy.emergencyPlan(ringing = false).last())
+    }
+
+    @Test
+    fun leComposeurAuPremierPlanArmeLaRetenueSansLeBouton() {
+        val vide = AttentionPolicy.HoldMarks(null, null)
+        // Composeur vu à t = 10 s, sans appui sur le bouton du lot.
+        val armee = AttentionPolicy.holdMarks(vide, emergencyInFront = true, inCall = false, nowElapsed = 10_000)
+        assertEquals(10_000L, armee.pressedElapsed)
+        assertTrue(AttentionPolicy.emergencyHold(armee.pressedElapsed, armee.lastSeenElapsed, 10_000))
+        // Encore vu à t = 70 s : la retenue court 2 minutes à partir de là.
+        val encore = AttentionPolicy.holdMarks(armee, emergencyInFront = true, inCall = false, nowElapsed = 70_000)
+        assertEquals("l'instant d'armement ne bouge pas", 10_000L, encore.pressedElapsed)
+        val quitte = AttentionPolicy.holdMarks(encore, emergencyInFront = false, inCall = false, nowElapsed = 75_000)
+        assertEquals(encore, quitte)
+        assertTrue(AttentionPolicy.emergencyHold(quitte.pressedElapsed, quitte.lastSeenElapsed, 70_000 + AttentionPolicy.EMERGENCY_HOLD_MS - 1))
+        assertFalse(AttentionPolicy.emergencyHold(quitte.pressedElapsed, quitte.lastSeenElapsed, 70_000 + AttentionPolicy.EMERGENCY_HOLD_MS))
+    }
+
+    @Test
+    fun unAppelNeProlongeQueLaRetenueDejaArmee() {
+        val vide = AttentionPolicy.HoldMarks(null, null)
+        assertEquals("un appel seul n'arme pas la retenue (le report pendant l'appel suffit)", vide,
+            AttentionPolicy.holdMarks(vide, emergencyInFront = false, inCall = true, nowElapsed = 5_000))
+        val armee = AttentionPolicy.HoldMarks(1_000, null)
+        assertEquals(AttentionPolicy.HoldMarks(1_000, 90_000),
+            AttentionPolicy.holdMarks(armee, emergencyInFront = false, inCall = true, nowElapsed = 90_000))
+    }
+
+    @Test
+    fun repliEnNotificationSimpleACodePropre() {
+        assertTrue(AttentionPolicy.MESSAGE_NOTIFICATION_FALLBACK in AttentionPolicy.RESULT_CODES)
+    }
 }

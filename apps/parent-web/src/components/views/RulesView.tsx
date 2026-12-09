@@ -508,6 +508,7 @@ function InstantControlCard({
                     <div className={read.state === "read" ? "small" : "muted small"} role="status">
                       {read.state === "read" ? t("views.rules.instantControl.readAt", { time: fmt.time(read.at) })
                         : read.state === "unread" ? t("views.rules.instantControl.notReadYet")
+                        : read.state === "fallback" ? t("views.rules.instantControl.readFallback")
                         : t("views.rules.instantControl.readLegacy")}
                     </div>
                   )}

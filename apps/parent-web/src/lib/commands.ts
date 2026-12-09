@@ -28,13 +28,15 @@ export const COMMAND_RESULT_CODES = [
   "report_sent", "report_failed",
   // LOT 19 : message Important (plein écran, différé, repli) et « Arrêter la sonnerie ».
   "message_fullscreen", "message_waiting", "message_priority_notification",
+  "message_notification_fallback",
   "ring_stopped", "ring_not_ringing",
 ] as const;
 export type CommandResultCode = (typeof COMMAND_RESULT_CODES)[number];
 
 /** Résultats « exécutée, mais pas comme demandé » : à signaler au parent. */
 const DEGRADED: readonly CommandResultCode[] = [
-  "paused_no_device_admin", "paused_supervision_stopped", "message_priority_notification"];
+  "paused_no_device_admin", "paused_supervision_stopped", "message_priority_notification",
+  "message_notification_fallback"];
 
 /**
  * Statut AFFICHÉ : celui de la base, ou `awaiting_report` = date limite passée
@@ -186,15 +188,18 @@ const IMPORTANT_MESSAGE_CODES: readonly string[] = ["message_fullscreen", "messa
  * (le message Normal, une notification, n'a pas de bouton « J'ai lu »).
  * `legacy` : appli enfant d'avant le LOT 19 — le message est parti en simple
  * notification, il n'y aura jamais d'accusé de lecture (et on ne l'attend pas).
+ * `fallback` : appli à jour, mais l'affichage en grand n'a pas pu être préparé
+ * (stockage sécurisé indisponible) : simple notification, pas d'accusé non plus.
  * null : rien à dire (pas un message Important, ou pas encore affiché).
  */
 export function messageReadView(
   c: Pick<Command, "type" | "payload" | "status" | "result_code" | "command_receipts">,
-): { state: "read"; at: string } | { state: "unread" } | { state: "legacy" } | null {
+): { state: "read"; at: string } | { state: "unread" } | { state: "legacy" } | { state: "fallback" } | null {
   if (messageLevelOf(c) !== "important") return null;
   const readAt = receiptOf(c)?.read_at;
   if (readAt) return { state: "read", at: readAt };
   if (c.status !== "acked") return null;
+  if (c.result_code === "message_notification_fallback") return { state: "fallback" };
   return IMPORTANT_MESSAGE_CODES.includes(c.result_code ?? "") ? { state: "unread" } : { state: "legacy" };
 }
 

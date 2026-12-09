@@ -146,6 +146,7 @@ class AttentionActivity : Activity() {
                 onEmergency = { emergency() },
                 guide = guide,
                 onUnlock = unlock,
+                receiptSent = AttentionCoordinator.receiptWillBeSent(this),
             ),
         )
     }
@@ -154,7 +155,10 @@ class AttentionActivity : Activity() {
         runCatching { (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked }.getOrDefault(true)
 
     private fun emergency() {
-        AttentionCoordinator.openEmergency(this, keyguardLocked())
+        // Sonnerie coupée d'abord (dans openEmergency), puis composeur. Cet écran se retire :
+        // il ne doit pas réapparaître à la fermeture du composeur, pendant la retenue de
+        // 2 minutes (le message reste en attente et revient après).
+        if (AttentionCoordinator.openEmergency(this, keyguardLocked())) finish()
     }
 
     companion object {

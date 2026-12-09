@@ -24,12 +24,12 @@ composeur d'urgence.
 
 | Situation | Affichage |
 |---|---|
-| Appel en cours ou qui sonne (112 compris ; mode audio illisible = en appel), composeur / écran d'urgence du système au premier plan, écran SOS de l'appli ouvert, bouton « 112 » de la carte touché il y a moins de 2 min (prolongé pendant tout appel) | **Différé** : rien n'est posé par-dessus ; affiché quand la situation cesse |
+| Appel en cours ou qui sonne (112 compris ; mode audio illisible = en appel), composeur / écran d'appel ou d'urgence du système au premier plan **ou vu il y a moins de 2 min** (on ne sait pas quel numéro a été composé : un appel ordinaire retarde donc aussi le message de 2 min), écran SOS de l'appli ouvert, bouton « 112 » de la carte ou de l'écran de sonnerie touché il y a moins de 2 min (prolongé pendant tout appel) | **Différé** : rien n'est posé par-dessus ; affiché quand la situation cesse |
 | Écran allumé et déverrouillé, premier plan **connu et récent** (boucle du service, accès aux données d'usage), service au premier plan, superposition accordée | **Superposition** plein écran ; la boucle la retire dès que la situation change |
 | Écran **éteint**, service au premier plan, notifications plein écran permises | **Notification plein écran** : l'écran s'allume sur la carte, par-dessus l'écran verrouillé ; tant que le téléphone est verrouillé, le **texte n'est pas montré** (« Déverrouille ton téléphone pour le lire », « Lire le message ») |
 | Sinon (écran allumé mais verrouillé, premier plan inconnu, supervision arrêtée, accès plein écran refusé sous Android 14+, superposition refusée) | **Notification prioritaire** (heads-up) ; la toucher ouvre la carte ; affiché en grand dès que possible |
 | Notifications coupées et rien d'affichable | Le message n'est **pas** gardé ; le parent lit « notifications coupées » |
-| Stockage chiffré du téléphone indisponible | Repli sur la notification normale (« affiché dans une notification ») |
+| Stockage chiffré du téléphone indisponible | Repli sur la notification normale ; la console lit « affiché en simple notification : l'affichage en grand n'a pas pu être préparé », jamais « appli à mettre à jour » ni « Pas encore lu » |
 
 * **Son** : flux ALARME (s'entend en silencieux), jamais pendant un appel, respecte
   « Ne pas déranger » qui coupe les alarmes (réglage jamais modifié), volume du
@@ -40,7 +40,16 @@ composeur d'urgence.
   mettre à jour »). L'heure est celle du geste (temps écoulé mesuré sur le téléphone,
   recalé par le serveur), même si le réseau revient plus tard. Les accusés ne partent
   que si la supervision est visible (invariant (b)) ; un accusé né pendant une coupure
-  est jeté.
+  est jeté. La ligne sous « J'ai lu » le dit honnêtement : « Tes parents verront que tu
+  l'as lu » seulement si l'accusé partira, sinon « La supervision n'est pas visible en
+  ce moment : tes parents ne verront pas que tu l'as lu ».
+* **Disposition (règle n° 3)** : « J'ai lu » (ou « Lire le message ») et **« Appel
+  d'urgence 112 » sont épinglés en bas**, hors de la zone qui défile : toujours entiers
+  et cliquables sans défiler, quels que soient la longueur du message (500 caractères),
+  la taille de l'écran et la taille du texte (200 %). Seul le contenu (dont le texte du
+  parent) défile. Les marges suivent les barres du système et l'encoche (bord à bord,
+  targetSdk 35) : rien sous la barre de navigation à trois boutons. Même disposition
+  pour l'écran « Arrêter la sonnerie » (112 épinglé ; rond « Arrêter » borné en taille).
 * Les messages Importants non lus attendent sur le téléphone (24 h, 5 au plus), un à la
   fois, les plus anciens d'abord ; ils survivent à un redémarrage du processus.
 
@@ -50,7 +59,10 @@ composeur d'urgence.
   l'écran est allumé et déverrouillé (mêmes conditions prudentes que la carte), écran
   plein par-dessus l'écran verrouillé si l'écran était **éteint** au lancement
   (utilisable **sans déverrouiller**), sinon la notification « Arrêter la sonnerie » ;
-  compte à rebours de l'arrêt automatique (60 s, inchangé), bouton 112.
+  compte à rebours de l'arrêt automatique (60 s, inchangé), bouton 112 épinglé. Le
+  bouton 112 **coupe la sonnerie immédiatement, AVANT d'ouvrir le composeur** (jamais
+  d'alarme à plein volume pendant un appel d'urgence) ; le parent lit « arrêtée par
+  l'enfant ».
 * **Boutons physiques** : volume (+ ou −) ou marche/arrêt arrêtent la sonnerie.
 * **Console** : bouton **« Arrêter la sonnerie »** tant que le téléphone sonne (nouvelle
   commande `ring_stop`, relevée par le canal existant ~15 s) et état de la sonnerie :
@@ -108,10 +120,15 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
 
 ## 4. Tests
 
-* JVM : `AttentionPolicyTest`, `RingStopTest`.
+* JVM : `AttentionPolicyTest` (dont l'ordre « sonnerie coupée avant le composeur » et la
+  retenue armée par le composeur), `RingStopTest`, `AttentionUrgenceVisibleTest`
+  (Robolectric : 112 et « J'ai lu » entiers, cliquables, hors défilement — message de
+  500 caractères, texte à 200 %, 320 / 360 × 640 dp et paysage ; écran de sonnerie).
 * Banc SQL : `supabase/tests/09_l19_messages_sonnerie_test.sql`.
 * Téléphone virtuel : scénario `S23` (message Important écran allumé / éteint — texte
   caché tant que verrouillé —, « J'ai lu » → « Lu à » en console, report pendant un appel
   fictif, bouton 112 de la carte : composeur ouvert avec 112 pré-rempli SANS appeler et
-  rien par-dessus pendant 2 min, écran « Arrêter la sonnerie » sans déverrouiller, arrêt
-  depuis la console, touche volume, volume d'alarme rétabli).
+  rien par-dessus pendant 2 min, message de 500 caractères à 200 % sur 360 × 640 dp avec
+  112 et « J'ai lu » visibles sans défiler, écran « Arrêter la sonnerie » sans
+  déverrouiller, arrêt depuis la console, touche volume, bouton 112 de la sonnerie qui
+  coupe le son avant le composeur, volume d'alarme rétabli).

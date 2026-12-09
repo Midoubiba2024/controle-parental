@@ -233,7 +233,12 @@ class CommandExecutor(
                     CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
                 } else if (canNotify()) {
                     notifyMessage(text, CMD_MSG_NOTIF_ID)
-                    CommandPolicy.Outcome.done(CommandPolicy.MESSAGE_SHOWN)
+                    // Message Important dont la file sécurisée n'a pas pu s'ouvrir : simple
+                    // notification, code propre (le parent ne lit pas « appli à mettre à jour »).
+                    CommandPolicy.Outcome.done(
+                        if (important is AttentionCoordinator.Delivery.StorageUnavailable) AttentionPolicy.MESSAGE_NOTIFICATION_FALLBACK
+                        else CommandPolicy.MESSAGE_SHOWN,
+                    )
                 } else {
                     CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
                 }

@@ -230,6 +230,10 @@ object AttentionCoordinator {
         }
     }
 
+    /** L'accusé « J'ai lu » partira-t-il réellement ? (supervision visible : invariant b) */
+    fun receiptWillBeSent(context: Context): Boolean =
+        AttentionPolicy.receiptAllowed(SupervisionService.supervisionVisible(context.applicationContext ?: context))
+
     /** Un écran « Arrêter la sonnerie » est-il réellement affiché (écran maintenu allumé) ? */
     fun ringScreenVisible(): Boolean = overlay?.kind == AttentionOverlay.Kind.RING || activityShowing == ACTIVITY_RING
 
@@ -329,7 +333,7 @@ object AttentionCoordinator {
     // --- Urgence ---------------------------------------------------------------------
 
     /**
-     * « Appel d'urgence 112 » : plus RIEN n'est posé (carte, plein écran, écran de
+     * « Appel d'urgence 112 » : la sonnerie en cours est coupée d'abord ; puis plus RIEN n'est posé (carte, plein écran, écran de
      * sonnerie) tant qu'un appel dure et pendant 2 minutes ensuite
      * ([AttentionPolicy.emergencyHold]) ; puis le composeur s'ouvre, numéro pré-rempli
      * — JAMAIS composé automatiquement. Écran verrouillé : composeur d'urgence du
@@ -337,9 +341,29 @@ object AttentionCoordinator {
      */
     fun openEmergency(context: Context, locked: Boolean): Boolean {
         val app = context.applicationContext ?: context
-        emergencyPressedElapsed = SystemClock.elapsedRealtime()
-        lastCallSeenElapsed = null
-        overlay?.hide()
+        for (step in AttentionPolicy.emergencyPlan(ringing = RingController.session.value != null)) {
+            when (step) {
+                // Règle n° 3 : plus d'alarme AVANT que le composeur ne s'ouvre.
+                AttentionPolicy.EmergencyStep.STOP_RING ->
+                    runCatching { RingController.stop(app, AttentionPolicy.EMERGENCY_RING_STOP) }
+                AttentionPolicy.EmergencyStep.HOLD -> {
+                    emergencyPressedElapsed = SystemClock.elapsedRealtime()
+                    lastCallSeenElapsed = null
+                }
+                AttentionPolicy.EmergencyStep.HIDE_SCREENS -> overlay?.hide()
+                AttentionPolicy.EmergencyStep.OPEN_DIALER -> if (dial(app, locked)) return true
+            }
+        }
+        emergencyPressedElapsed = null
+        runCatching {
+            Toast.makeText(app, app.getString(R.string.attention_emergency_not_opened, Config.EMERGENCY_NUMBER), Toast.LENGTH_LONG).show()
+        }
+        main.post { tick(app) }
+        return false
+    }
+
+    /** Composeur, numéro pré-rempli — JAMAIS composé automatiquement. */
+    private fun dial(app: Context, locked: Boolean): Boolean {
         val tel = Uri.parse("tel:${Config.EMERGENCY_NUMBER}")
         val candidates = buildList {
             if (locked) add(Intent(ACTION_EMERGENCY_DIAL, tel))
@@ -353,11 +377,6 @@ object AttentionCoordinator {
             } catch (_: SecurityException) {
             }
         }
-        emergencyPressedElapsed = null
-        runCatching {
-            Toast.makeText(app, app.getString(R.string.attention_emergency_not_opened, Config.EMERGENCY_NUMBER), Toast.LENGTH_LONG).show()
-        }
-        main.post { tick(app) }
         return false
     }
 
@@ -424,9 +443,6 @@ object AttentionCoordinator {
         val audioMode = runCatching { (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode }
             .getOrDefault(RingPolicy.MODE_IN_CALL)
         val inCall = RingPolicy.callInProgress(audioMode)
-        // Retenue après le bouton 112 : prolongée tant qu'un appel est vu (fil quelconque :
-        // simples affectations, lues au passage suivant).
-        if (emergencyPressedElapsed != null && inCall) lastCallSeenElapsed = now
         val interactive = runCatching { (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }
             .getOrDefault(true)
         val locked = runCatching { (app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked }
@@ -437,6 +453,13 @@ object AttentionCoordinator {
         } else {
             AttentionPolicy.ForegroundProbe.UNKNOWN
         }
+        // Retenue « urgence » : armée par le bouton 112 OU par le composeur d'urgence vu au
+        // premier plan, prolongée tant qu'un appel est vu (simples affectations).
+        val marks = AttentionPolicy.holdMarks(
+            AttentionPolicy.HoldMarks(emergencyPressedElapsed, lastCallSeenElapsed), probe.emergency, inCall, now,
+        )
+        emergencyPressedElapsed = marks.pressedElapsed
+        lastCallSeenElapsed = marks.lastSeenElapsed
         val appOnScreen = SupervisionService.appOnScreen(app)
         // Jamais d'ouverture du stockage ici (fil principal) : s'il n'est pas prêt,
         // l'écran SOS est supposé ouvert (prudence) et la préparation est lancée.
@@ -565,10 +588,15 @@ object AttentionCoordinator {
             )
             mp.setDataSource(app, uri)
             mp.setOnCompletionListener { runCatching { it.release() } }
-            mp.prepare()
-            mp.start()
+            mp.setOnErrorListener { player, _, _ -> runCatching { player.release() }; true }
+            // Préparation ASYNCHRONE : rien de lent sur le fil principal.
+            mp.setOnPreparedListener { player ->
+                if (RingController.session.value != null) { runCatching { player.release() }; return@setOnPreparedListener }
+                runCatching { player.start() }
+                main.postDelayed({ runCatching { if (player.isPlaying) player.stop() }; runCatching { player.release() } }, AttentionPolicy.CHIME_MAX_MS)
+            }
             lastChimeElapsed = now
-            main.postDelayed({ runCatching { if (mp.isPlaying) mp.stop() }; runCatching { mp.release() } }, AttentionPolicy.CHIME_MAX_MS)
+            mp.prepareAsync()
         } catch (_: Exception) {
             runCatching { mp.release() }
         }
