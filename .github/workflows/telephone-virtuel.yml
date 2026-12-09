@@ -96,7 +96,7 @@ jobs:
       SECRETS_ESSAI: ${{ github.workspace }}/../secrets-essai.txt
       NIVEAU_API: ${{ matrix.api }}
       SUPABASE_URL: http://127.0.0.1:54321
-      # LOT 18 — version N+1 et son latest.json, servis par le scénario S20.
+      # LOT 18 — version N+1 et son latest.json, servis par le scénario S22.
       MAJ_DOSSIER: ${{ github.workspace }}/../mise-a-jour
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -156,7 +156,7 @@ jobs:
         run: |
           ./gradlew :app:assembleWithBgLocationDebug :app:assembleWithBgLocationRelease
           # La variante « e2e » pointe vers le Supabase local vu depuis l'émulateur (10.0.2.2),
-          # et (LOT 18) vers un serveur de mise à jour LOCAL (10.0.2.2:8099, scénario S20).
+          # et (LOT 18) vers un serveur de mise à jour LOCAL (10.0.2.2:8099, scénario S22).
           ESSAI_ARGS=(-PsupabaseUrl=http://10.0.2.2:54321 -PsupabaseAnonKey="$SUPABASE_ANON_KEY" -PdnsUpstream="$DNS_AMONT" -PupdateManifestUrl=http://10.0.2.2:8099/latest.json)
           # LOT 18 — version N+1 (101) de l'APK d'essai, construite AVANT la version N (100)
           # installée sur le téléphone : même machine, même clé de signature. Son manifeste

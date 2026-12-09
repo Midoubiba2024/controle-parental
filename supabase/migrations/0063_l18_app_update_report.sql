@@ -141,3 +141,39 @@ grant  execute on function public.app_update_report(uuid, integer, text, text, t
 
 comment on function public.app_update_report(uuid, integer, text, text, text, integer, text, timestamptz) is
   'LOT18 : compte rendu de mise à jour automatique par l''appareil enfant (version installée, version disponible, état) ; lève l''alerte protection_off / app_update après 1 h de retard.';
+
+-- =============================================================================
+-- Export RGPD (public.export_child_data, 0022 — ou sa version du LOT 15, 0051) :
+-- l'état des mises à jour des appareils de l'enfant y est ajouté, juste avant
+-- les commandes. Greffe idempotente sur la définition EN PLACE (quelle que soit
+-- la version) : rien n'est fait si elle y figure déjà ou si l'ancre est absente
+-- (signalé). À REJOUER si 0022 / 0051 est rejouée après cette migration.
+-- =============================================================================
+do $$
+declare
+  v_def    text;
+  v_anchor constant text := $a$'commands',$a$;
+begin
+  if to_regprocedure('public.export_child_data(uuid)') is null then
+    raise notice 'LOT18 : public.export_child_data absente, export non complété';
+    return;
+  end if;
+  v_def := pg_get_functiondef('public.export_child_data(uuid)'::regprocedure);
+  if position('app_update_status' in v_def) > 0 then return; end if;
+  if position(v_anchor in v_def) = 0 then
+    raise warning 'LOT18 : ancre « commands » introuvable dans export_child_data, export non complété';
+    return;
+  end if;
+  v_def := overlay(v_def placing
+    $x$'app_update_status', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.app_update_status t where t.child_id = p_child_id),
+    $x$ || v_anchor
+    from position(v_anchor in v_def) for length(v_anchor));
+  execute v_def;
+end $$;
+
+-- LOT 15 (compte parent et conformité) présent : ses règles (double authentification,
+-- garde de famille) s'appliquent aussi à la table ajoutée par ce lot. Sans lui : rien.
+do $$ begin
+  if to_regprocedure('app.apply_mfa_policies()') is not null then perform app.apply_mfa_policies(); end if;
+  if to_regprocedure('app.apply_family_guards()') is not null then perform app.apply_family_guards(); end if;
+end $$;

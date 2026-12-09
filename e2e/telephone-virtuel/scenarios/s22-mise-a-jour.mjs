@@ -51,14 +51,14 @@ async function tracesMiseAJour(tel) {
 }
 
 export default {
-  id: "S20",
+  id: "S22",
   titre: "Mise à jour automatique de l'application, sans aucun appui",
   fonctions: {
-    "S20.1": "La version installée sur le téléphone est remontée au parent",
-    "S20.2": "Sans l'autorisation « Installer des applis inconnues », rien ne s'installe : l'enfant voit une notification et le parent l'état « en attente d'une autorisation »",
-    "S20.3": "Une nouvelle version validée s'installe toute seule, sans aucun appui, en 2 minutes au plus",
-    "S20.4": "Après la mise à jour, la supervision repart seule et l'appairage est conservé",
-    "S20.5": "La nouvelle version est remontée au parent, et l'enfant est prévenu par une notification",
+    "S22.1": "La version installée sur le téléphone est remontée au parent",
+    "S22.2": "Sans l'autorisation « Installer des applis inconnues », rien ne s'installe : l'enfant voit une notification et le parent l'état « en attente d'une autorisation »",
+    "S22.3": "Une nouvelle version validée s'installe toute seule, sans aucun appui, en 2 minutes au plus",
+    "S22.4": "Après la mise à jour, la supervision repart seule et l'appairage est conservé",
+    "S22.5": "La nouvelle version est remontée au parent, et l'enfant est prévenu par une notification",
   },
 
   async executer(ctx) {
@@ -72,7 +72,7 @@ export default {
     const N = await versionInstallee(tel);
     journal(`      version installée : ${N} ; manifeste publié : ${manifeste ? `${manifeste.versionCode} (${manifeste.apkUrl})` : "ABSENT"}`);
 
-    await verifier("S20.1", async () => {
+    await verifier("S22.1", async () => {
       exiger(N != null, "Version de l'appli illisible (dumpsys package).");
       const ligne = await jusqua(async () => {
         const r = await etatServeur();
@@ -87,7 +87,7 @@ export default {
     await tel.shell(`appops set ${APPLI} REQUEST_INSTALL_PACKAGES deny`, { tolere: true });
     const { serveur, requetes } = await servir(dossier, journal);
     try {
-      await verifier("S20.2", async () => {
+      await verifier("S22.2", async () => {
         etape(`version ${manifeste.versionCode} publiée sur le serveur local ; autorisation d'installer refusée`);
         const ligne = await jusqua(async () => {
           const r = await etatServeur();
@@ -104,7 +104,7 @@ export default {
 
       let installeeEnMs = null;
       let pidAvant = await tel.pidAppli();
-      await verifier("S20.3", async () => {
+      await verifier("S22.3", async () => {
         etape("autorisation « Installer des applis inconnues » accordée (une seule fois, comme le parent) — plus aucun geste ensuite");
         await tel.shell(`appops set ${APPLI} REQUEST_INSTALL_PACKAGES allow`);
         const debut = Date.now();
@@ -118,7 +118,7 @@ export default {
         return `Version ${N} → ${manifeste.versionCode} installée en ${Math.round(installeeEnMs / 1000)} s, sans aucun appui ni écran de confirmation.`;
       });
 
-      await verifier("S20.4", async () => {
+      await verifier("S22.4", async () => {
         const n = await jusqua(() => notificationSupervision(tel), { delai: 90_000, pas: 3_000, quoi: "la notification de supervision après la mise à jour" });
         const pidApres = await tel.pidAppli();
         exiger(pidApres && pidApres !== pidAvant, `Le processus de l'appli n'a pas changé (${pidAvant} → ${pidApres}) : la mise à jour n'a pas remplacé l'appli.`);
@@ -131,7 +131,7 @@ export default {
         return `« ${n.titre} » visible sans rien toucher ; nouveau processus (${pidAvant} → ${pidApres}) ; appairage conservé (« Mes données »).`;
       });
 
-      await verifier("S20.5", async () => {
+      await verifier("S22.5", async () => {
         const ligne = await jusqua(async () => {
           const r = await etatServeur();
           return r && r.version_code === manifeste.versionCode && r.state === "up_to_date" ? r : null;

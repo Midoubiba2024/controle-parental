@@ -70,7 +70,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
 | S18 | Mode Renforcé (téléphone dédié) : appli bloquée suspendue par Android, message qui nomme les parents, levée de la règle |
 | S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter |
-| S20 | Mise à jour automatique (LOT 18) : version N installée, N+1 publiée sur un serveur local (même clé, même exécution de CI, manifeste du script de production) → sans l'autorisation « Installer des applis inconnues » rien ne s'installe (notification + état chez le parent) ; autorisation accordée → N+1 installée **sans aucun appui en ≤ 2 min**, supervision relancée, appairage conservé, version remontée, enfant prévenu |
+| S22 | Mise à jour automatique (LOT 18) : version N installée, N+1 publiée sur un serveur local (même clé, même exécution de CI, manifeste du script de production) → sans l'autorisation « Installer des applis inconnues » rien ne s'installe (notification + état chez le parent) ; autorisation accordée → N+1 installée **sans aucun appui en ≤ 2 min**, supervision relancée, appairage conservé, version remontée, enfant prévenu |
 
 ## 4. Comment c'est fait (pour les développeurs)
 

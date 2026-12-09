@@ -113,6 +113,6 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
 - Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 1 h, commande).
 - Console : `scripts/check-updates.mjs` (conditions de rechargement) et
   `e2e/mise-a-jour.mjs` (Playwright : rechargement ≤ 70 s ; aucune perte de saisie).
-- Téléphone virtuel : **S20** — version N installée, N+1 publiée sur un serveur local
+- Téléphone virtuel : **S22** — version N installée, N+1 publiée sur un serveur local
   (même clé, même exécution de CI) → N+1 installée **sans aucun appui** en ≤ 2 min,
   supervision relancée, appairage conservé, version remontée.

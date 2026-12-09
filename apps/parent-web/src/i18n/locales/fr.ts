@@ -1691,6 +1691,7 @@ const fr = {
       rgpd_export: "Export des données (RGPD)",
       rgpd_delete_child: "Suppression d’un profil enfant (RGPD)",
       rgpd_delete_family: "Suppression de la famille (RGPD)",
+      command_update_app: "Mise à jour de l’application de l’enfant demandée",
     },
   },
 

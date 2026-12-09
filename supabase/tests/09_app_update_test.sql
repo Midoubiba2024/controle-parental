@@ -34,7 +34,7 @@ insert into auth.users (id, is_anonymous) values (:'DA', true), (:'DX', true);
 
 select t.act(:'PD', false); set role authenticated;
 select (public.create_family('DURAND 18-09'))->>'id' as fd \gset
-insert into public.children (family_id, display_name) values (:'fd', 'Léa') returning id as lea \gset
+insert into public.children (family_id, display_name, birth_date) values (:'fd', 'Léa', '2020-03-01') returning id as lea \gset
 select (public.pairing_start(:'fd', :'lea', 'standard'))->>'code' as code_a \gset
 reset role;
 select t.act(:'DA', true); set role authenticated;
@@ -43,7 +43,7 @@ reset role;
 
 select t.act(:'PX', false); set role authenticated;
 select (public.create_family('LEROY 18-09'))->>'id' as fx \gset
-insert into public.children (family_id, display_name) values (:'fx', 'Enfant voisin') returning id as cx \gset
+insert into public.children (family_id, display_name, birth_date) values (:'fx', 'Enfant voisin', '2015-06-01') returning id as cx \gset
 select (public.pairing_start(:'fx', :'cx', 'standard'))->>'code' as code_x \gset
 reset role;
 select t.act(:'DX', true); set role authenticated;
@@ -174,6 +174,13 @@ update public.devices set revoked_at = now() where id = :'dev_x';
 select t.act(:'DX', true); set role authenticated;
 select t.errstate(format($q$select public.app_update_report(%L, 5, null, 'unknown')$q$, :'dev_x'), '42501',
                   'U5 appareil retiré : compte rendu refusé');
+reset role;
+
+-- Export RGPD de l'enfant : l'état des mises à jour de ses appareils y figure.
+select t.act(:'PD', false); set role authenticated;
+select t.ok(jsonb_array_length(public.export_child_data(:'lea') -> 'app_update_status') = 1
+            and (public.export_child_data(:'lea') -> 'app_update_status' -> 0 ->> 'device_id') = :'dev_a',
+            'U5 export RGPD de l''enfant : état des mises à jour de son téléphone inclus');
 reset role;
 
 -- =============================================================================

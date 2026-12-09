@@ -8,7 +8,7 @@
 #       { versionCode, versionName, apkUrl, sha256, size, signingCertSha256, commit,
 #         publishedAt } — apkUrl = <adresse de base>/<nom du fichier APK>.
 #       Lu par le téléphone (UpdatePolicy.parseManifest). Sert AUSSI au téléphone
-#       virtuel (scénario S20), qui publie ainsi exactement le même manifeste.
+#       virtuel (scénario S22), qui publie ainsi exactement le même manifeste.
 #
 #   publier-app-enfant.sh publier <apk> <dépôt owner/nom> <commit>
 #       Publie l'APK release SIGNÉ puis latest.json dans la Release à étiquette FIXE
