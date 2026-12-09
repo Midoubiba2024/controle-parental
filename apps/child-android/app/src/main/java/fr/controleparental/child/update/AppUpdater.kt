@@ -42,7 +42,7 @@ import org.json.JSONObject
 
 /**
  * LOT 18 — Mise à jour AUTOMATIQUE de l'app, sans action de personne
- * (docs/18-MISES-A-JOUR-AUTO.md). Appelée par le service de supervision
+ * (docs/22-MISES-A-JOUR-AUTO.md). Appelée par le service de supervision
  * ([tick], toutes les ~15 s ; une vérification par minute au plus).
  *
  * 1. lit le manifeste publié par la CI (adresse : BuildConfig.UPDATE_MANIFEST_URL) ;
@@ -181,9 +181,12 @@ object AppUpdater {
             return
         }
         val apk = File(dir, "app-${manifest.versionCode}.apk")
-        val fileSha = download(manifest.apkUrl, apk) ?: run {
-            fail(context, store, deviceId, manifest, UpdatePolicy.NETWORK)
-            return
+        val fileSha = when (val d = download(manifest.apkUrl, apk, UpdatePolicy.maxDownloadBytes(manifest.size))) {
+            is Download.Ok -> d.sha256
+            is Download.Failed -> {
+                fail(context, store, deviceId, manifest, d.detail)
+                return
+            }
         }
         // Vérifications AVANT l'installation (Android vérifie en plus la signature).
         val archive = runCatching { archiveInfo(context, apk) }.getOrNull()
@@ -254,20 +257,44 @@ object AppUpdater {
         }.getOrNull()
     }
 
-    /** Télécharge vers [target] (fichier partiel puis renommé) ; rend le SHA-256, ou null. */
-    private fun download(url: String, target: File): String? {
+    /** Issue d'un téléchargement : empreinte SHA-256, ou raison de l'échec. */
+    private sealed interface Download {
+        data class Ok(val sha256: String) : Download
+        data class Failed(val detail: String) : Download
+    }
+
+    /**
+     * Télécharge vers [target] (fichier partiel puis renommé). Jamais plus de
+     * [maxBytes] : au-delà, le téléchargement est coupé et le fichier partiel supprimé
+     * (un fichier plus gros que celui annoncé n'est pas le bon).
+     */
+    private fun download(url: String, target: File, maxBytes: Long): Download {
         val part = File(target.parentFile, target.name + ".part")
-        return runCatching {
+        val result = runCatching {
             downloadClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body ?: return null
-                part.outputStream().use { out -> body.byteStream().copyTo(out, 64 * 1024) }
+                if (!resp.isSuccessful) return@runCatching Download.Failed(UpdatePolicy.NETWORK)
+                val body = resp.body ?: return@runCatching Download.Failed(UpdatePolicy.NETWORK)
+                if (body.contentLength() > maxBytes) return@runCatching Download.Failed(UpdatePolicy.DOWNLOAD_TOO_LARGE)
+                var total = 0L
+                part.outputStream().use { out ->
+                    body.byteStream().use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > maxBytes) return@runCatching Download.Failed(UpdatePolicy.DOWNLOAD_TOO_LARGE)
+                            out.write(buf, 0, n)
+                        }
+                    }
+                }
             }
             val sha = part.inputStream().use { UpdatePolicy.sha256Hex(it) }
             target.delete()
-            if (!part.renameTo(target)) return null
-            sha
-        }.getOrElse { part.delete(); null }
+            if (!part.renameTo(target)) Download.Failed(UpdatePolicy.STORAGE) else Download.Ok(sha)
+        }.getOrElse { Download.Failed(UpdatePolicy.NETWORK) }
+        if (result is Download.Failed) part.delete()
+        return result
     }
 
     // --- Installation ------------------------------------------------------------

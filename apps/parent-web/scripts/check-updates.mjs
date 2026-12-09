@@ -45,6 +45,8 @@ assert.deepEqual(reloadDecision({ ...base, sosShown: true }), { kind: "wait", ve
 assert.deepEqual(reloadDecision({ ...base, sosShown: true, dirtyInput: true }).blockers, ["sos", "input"]);
 assert.deepEqual(reloadDecision({ ...base, recentAttempts: 2 }), { kind: "none" }, "déjà tenté deux fois : pas de boucle");
 assert.deepEqual(reloadDecision({ ...base, recentAttempts: 1 }), { kind: "reload", version: "v2" }, "une seconde tentative reste permise");
+assert.deepEqual(reloadDecision({ ...base, storageAvailable: false }), { kind: "wait", version: "v2", blockers: ["storage"] },
+  "sessionStorage indisponible : jamais de rechargement automatique (ni garde anti-boucle ni brouillon)");
 
 // --- Adresse de rechargement ----------------------------------------------------
 assert.equal(reloadUrl({ pathname: "/controle-parental/", search: "", hash: "" }, "v2"), "/controle-parental/?v=v2");

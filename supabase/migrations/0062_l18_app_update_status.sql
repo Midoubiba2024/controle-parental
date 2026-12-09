@@ -1,7 +1,7 @@
 -- =============================================================================
 -- LOT 18 (1/2) — Mises à jour automatiques de l'app enfant : STRUCTURE.
 --
--- Voir docs/18-MISES-A-JOUR-AUTO.md. Suite : 0063 (RPC de compte rendu, alerte).
+-- Voir docs/22-MISES-A-JOUR-AUTO.md. Suite : 0063 (RPC de compte rendu, alerte).
 --
 --   * app.command_type + 'update_app' : bouton « Mettre à jour maintenant » de la
 --     console. Il ne sert qu'à FORCER un nouvel essai (après un échec) : le

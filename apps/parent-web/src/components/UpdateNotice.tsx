@@ -28,7 +28,8 @@ export function UpdateNotice() {
 
   const text = updated
     ? t("appUpdate.updated", { version: shortVersion(updated) })
-    : waiting ? t(waiting.blockers.includes("sos") ? "appUpdate.pendingSos" : "appUpdate.pendingInput") : null;
+    : waiting ? t(waiting.blockers.includes("storage") ? "appUpdate.pendingManual"
+      : waiting.blockers.includes("sos") ? "appUpdate.pendingSos" : "appUpdate.pendingInput") : null;
 
   return (
     <div className="update-notice-zone" role="status" aria-live="polite">

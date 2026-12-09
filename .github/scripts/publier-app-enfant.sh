@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # LOT 18 — Publication de l'app enfant pour la MISE À JOUR AUTOMATIQUE
-# (docs/18-MISES-A-JOUR-AUTO.md). Aucun secret : le GITHUB_TOKEN du workflow suffit.
+# (docs/22-MISES-A-JOUR-AUTO.md). Aucun secret : le GITHUB_TOKEN du workflow suffit.
 #
 #   publier-app-enfant.sh manifeste <apk> <adresse de base> [commit]
 #       Écrit sur la sortie standard le manifeste latest.json de cet APK :
@@ -77,7 +77,7 @@ publier() { # $1 = apk, $2 = dépôt, $3 = commit
   if ! gh release view "$TAG" -R "$repo" >/dev/null 2>&1; then
     gh release create "$TAG" -R "$repo" --target "$commit" --latest=false \
       --title "App enfant — dernière version validée" \
-      --notes "Dernière version de l'application enfant VALIDÉE (fusion sur main, tous les tests verts, téléphone virtuel compris). Les téléphones des enfants la lisent chaque minute et l'installent d'eux-mêmes (docs/18-MISES-A-JOUR-AUTO.md). Ne pas supprimer cette Release : son adresse est inscrite dans l'application."
+      --notes "Dernière version de l'application enfant VALIDÉE (fusion sur main, tous les tests verts, téléphone virtuel compris). Les téléphones des enfants la lisent chaque minute et l'installent d'eux-mêmes (docs/22-MISES-A-JOUR-AUTO.md). Ne pas supprimer cette Release : son adresse est inscrite dans l'application."
   fi
 
   # Jamais de retour arrière : une version égale ou plus récente déjà publiée est gardée.

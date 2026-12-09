@@ -181,12 +181,18 @@ select t.ok((select count(*) = 1 from pg_policy p where p.polrelid = 'public.app
             and (select count(*) = 1 from pg_trigger g where g.tgrelid = 'public.app_update_status'::regclass and g.tgname = 'zz_family_consistency'),
             'U5 LOT 15 : règle restrictive mfa_required et garde zz_family_consistency présentes sur app_update_status');
 
--- Export RGPD de l'enfant : l'état des mises à jour de ses appareils y figure.
+-- Export RGPD de l'enfant : la partie du lot rend l'état de ses appareils ; et, dès que
+-- le registre du LOT 17 existe, la clé app_update_status figure dans l'export complet.
 select t.act(:'PD', false); set role authenticated;
-select t.ok(jsonb_array_length(public.export_child_data(:'lea') -> 'app_update_status') = 1
-            and (public.export_child_data(:'lea') -> 'app_update_status' -> 0 ->> 'device_id') = :'dev_a',
-            'U5 export RGPD de l''enfant : état des mises à jour de son téléphone inclus');
+select t.ok(jsonb_array_length(app.export_app_update_status(:'lea')) = 1
+            and (app.export_app_update_status(:'lea') -> 0 ->> 'device_id') = :'dev_a',
+            'U5 partie d''export RGPD : état des mises à jour du téléphone de l''enfant');
+select t.ok(to_regclass('app.rgpd_export_parts') is null
+            or (public.export_child_data(:'lea') -> 'app_update_status' -> 0 ->> 'device_id') = :'dev_a',
+            'U5 export RGPD complet : clé app_update_status présente (registre du LOT 17)');
 reset role;
+select t.ok(not has_function_privilege('anon', 'app.export_app_update_status(uuid)', 'execute'),
+            'U5 partie d''export non accessible sans session');
 
 -- =============================================================================
 -- U6 — Commande « Mettre à jour maintenant » (update_app)

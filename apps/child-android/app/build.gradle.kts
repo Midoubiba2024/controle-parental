@@ -11,7 +11,7 @@ val supabaseUrl: String = (project.findProperty("supabaseUrl") as String?)
 val supabaseAnonKey: String = (project.findProperty("supabaseAnonKey") as String?)
     ?: "sb_publishable_BJow0lDQQdmoiiDE1JUXYg_9Dw_DnBI"
 
-// --- LOT 18 — Mises à jour automatiques (docs/18-MISES-A-JOUR-AUTO.md) ----------
+// --- LOT 18 — Mises à jour automatiques (docs/22-MISES-A-JOUR-AUTO.md) ----------
 // Manifeste de la dernière version validée, lu chaque minute par le téléphone.
 // Production : fichier joint à la Release GitHub à étiquette FIXE « app-enfant »
 // (publiée par .github/workflows/publier-app-enfant.yml). Variante d'essai : serveur

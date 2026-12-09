@@ -64,7 +64,7 @@
          parents arrive. Permission normale (aucune demande à l'utilisateur). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- LOT 18 — Mises à jour AUTOMATIQUES de l'app par elle-même (docs/18-MISES-A-JOUR-AUTO.md) :
+    <!-- LOT 18 — Mises à jour AUTOMATIQUES de l'app par elle-même (docs/22-MISES-A-JOUR-AUTO.md) :
          * REQUEST_INSTALL_PACKAGES : installer la nouvelle version de CETTE app (PackageInstaller).
            Le parent l'accorde une fois (« Installer des applis inconnues ») ; sans elle, une
            notification le demande. L'app n'installe jamais d'autre application : paquet,

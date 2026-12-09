@@ -259,7 +259,7 @@ terminal dans le dossier).
 Une fois les étapes ci-dessous faites **une seule fois**, chaque nouvelle version
 **validée** (fusion sur `main`, tous les tests verts, téléphone virtuel compris) arrive
 **toute seule** sur le téléphone de l'enfant en **1 à 2 minutes**, sans action de
-personne. Détails : [`18-MISES-A-JOUR-AUTO.md`](18-MISES-A-JOUR-AUTO.md).
+personne. Détails : [`22-MISES-A-JOUR-AUTO.md`](22-MISES-A-JOUR-AUTO.md).
 
 ### Une seule fois
 

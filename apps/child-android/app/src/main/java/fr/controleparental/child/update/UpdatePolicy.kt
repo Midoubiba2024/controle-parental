@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /**
  * LOT 18 — Règles PURES de la mise à jour automatique de l'app (sans Android,
- * testées par UpdatePolicyTest). Voir docs/18-MISES-A-JOUR-AUTO.md.
+ * testées par UpdatePolicyTest). Voir docs/22-MISES-A-JOUR-AUTO.md.
  *
  * Le service de supervision lit chaque minute un petit manifeste publié par la CI
  * (`latest.json` : versionCode, adresse de l'APK, SHA-256, empreinte du certificat
@@ -48,6 +48,7 @@ object UpdatePolicy {
     const val USER_ACTION_REQUIRED = "user_action_required"
     const val INSTALL_TIMEOUT = "install_timeout"
     const val INSTALL_SESSION = "install_session"
+    const val DOWNLOAD_TOO_LARGE = "download_too_large"
 
     // --- Cadences ----------------------------------------------------------------
     /** Lecture du manifeste : chaque minute (quelques centaines d'octets). */
@@ -313,6 +314,22 @@ object UpdatePolicy {
     fun enoughSpace(freeBytes: Long, apkSize: Long?): Boolean =
         freeBytes >= (apkSize ?: DEFAULT_APK_SIZE) * 3 + SPACE_MARGIN_BYTES
 
+    /**
+     * Taille maximale téléchargée : celle annoncée par le manifeste + une petite marge ;
+     * sans taille annoncée, un plafond fixe. Au-delà, le téléchargement est coupé.
+     */
+    fun maxDownloadBytes(announcedSize: Long?): Long =
+        if (announcedSize != null && announcedSize > 0) announcedSize + DOWNLOAD_MARGIN_BYTES else MAX_APK_BYTES
+
+    /**
+     * Installation sans aucun appui possible ? Seulement à partir d'Android 12
+     * (setRequireUserAction). Avant : Android demande toujours une confirmation
+     * (STATUS_PENDING_USER_ACTION → notification « Touche pour installer »).
+     */
+    fun silentInstallSupported(sdk: Int): Boolean = sdk >= 31
+
+    private const val DOWNLOAD_MARGIN_BYTES = 64L * 1024
+    private const val MAX_APK_BYTES = 150L * 1024 * 1024
     private const val DEFAULT_APK_SIZE = 40L * 1024 * 1024
     private const val SPACE_MARGIN_BYTES = 50L * 1024 * 1024
 

@@ -1523,10 +1523,14 @@ const fr = {
           device_push_tokens: "Jetons de notification des appareils",
           schedules: "Plannings horaires",
           schedule_windows: "Créneaux des plannings",
+          app_update_status: "Mises à jour de l’application",
         },
         // Colonnes affichées (toute colonne absente d'ici est masquée : identifiant technique).
         columns: {
           display_name: "Prénom", birth_date: "Date de naissance", age_profile: "Tranche d’âge",
+          // LOT 18 — mises à jour de l'application de l'enfant.
+          version_name: "Version installée", available_version_name: "Dernière version publiée",
+          available_since: "Nouvelle version connue depuis le", reported_at: "Dernier compte rendu le",
           supervision_ended_at: "Supervision arrêtée le", supervision_end_reason: "Motif de l’arrêt",
           created_at: "Créé le", updated_at: "Modifié le", platform: "Système", mode: "Mode", label: "Nom",
           model: "Modèle", os_version: "Version du système", enrolled_at: "Appairé le", last_seen_at: "Vu le", revoked_at: "Retiré le",
@@ -1805,6 +1809,7 @@ const fr = {
           install_conflict: "Conflit avec l’application installée.",
           install_incompatible: "Version incompatible avec ce téléphone.",
           install_failed: "Installation refusée par Android.",
+          download_too_large: "Fichier reçu plus gros que prévu : refusé, nouvel essai plus tard.",
         },
         needsPermissionHelp: "Sur le téléphone, touchez la notification « Autoriser les mises à jour », puis activez « Autoriser cette source ». Une seule fois.",
         late: "En retard depuis {since}.",
@@ -2191,6 +2196,7 @@ const fr = {
     updated: "Console mise à jour (version {version}).",
     pendingInput: "Une nouvelle version de la console est prête : elle s’installera dès que votre saisie sera enregistrée ou abandonnée.",
     pendingSos: "Une nouvelle version de la console est prête : elle s’installera après le SOS.",
+    pendingManual: "Une nouvelle version de la console est prête. Rechargez la page quand vous le souhaitez (ce navigateur ne permet pas la mise à jour automatique sans risque).",
     dismiss: "Fermer",
   },
   sosAlarm: {

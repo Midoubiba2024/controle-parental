@@ -428,7 +428,7 @@
     <string name="update_channel_description">Indique que Supervision familiale s\'est mise à jour toute seule.</string>
     <string name="update_action_channel">Mise à jour à confirmer</string>
     <string name="update_installed_title">Supervision familiale a été mise à jour</string>
-    <string name="update_installed_text">Nouvelle version installée automatiquement : %1$s. Rien ne change pour toi : tes parents t\'accompagnent comme avant.</string>
+    <string name="update_installed_text">Nouvelle version installée automatiquement : %1$s. Ce qui change pour toi est expliqué dans « Mes données ».</string>
     <string name="update_permission_title">Autoriser les mises à jour</string>
     <string name="update_permission_text">Une nouvelle version de Supervision familiale est prête. Touche ici, puis active « Autoriser cette source » pour qu\'elle s\'installe toute seule maintenant et la prochaine fois.</string>
     <string name="update_tap_title">Touche pour installer la mise à jour</string>

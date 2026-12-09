@@ -1,7 +1,7 @@
 -- =============================================================================
 -- LOT 18 (2/2) — Mises à jour automatiques de l'app enfant : COMPTE RENDU et ALERTE.
 --
--- Voir docs/18-MISES-A-JOUR-AUTO.md. Dépend de 0062 (table app_update_status).
+-- Voir docs/22-MISES-A-JOUR-AUTO.md. Dépend de 0062 (table app_update_status).
 --
 --   public.app_update_report(...) : appelée par l'APPAREIL de l'enfant (session
 --   anonyme appairée) à chaque changement d'état de sa mise à jour, et au moins
@@ -18,9 +18,9 @@
 --       d'une heure. Dédoublonnage : une alerte par appareil et par fenêtre de 6 h
 --       (comme les autres protections).
 --
---   Export RGPD : public.export_child_data redéfinie EN ENTIER (corps de 0051) avec
---   la clé « app_update_status ». Règles du LOT 15 (mfa_required, garde de famille)
---   posées sur la nouvelle table en fin de migration.
+--   Export RGPD : partie app.export_app_update_status inscrite au registre
+--   app.rgpd_export_parts (LOT 17). Règles du LOT 15 (mfa_required, garde de
+--   famille) posées sur la nouvelle table en fin de migration.
 --
 -- ADDITIF et IDEMPOTENT. Aucune Edge Function, aucune clé service_role.
 -- =============================================================================
@@ -147,95 +147,35 @@ comment on function public.app_update_report(uuid, integer, text, text, text, in
   'LOT18 : compte rendu de mise à jour automatique par l''appareil enfant (version installée, version disponible, état) ; lève l''alerte protection_off / app_update après 1 h de retard.';
 
 -- =============================================================================
--- Export RGPD : public.export_child_data REDÉFINIE EN ENTIER (corps de 0051, LOT 15,
--- tel qu'en production) + la clé « app_update_status » (état des mises à jour des
--- appareils de l'enfant). Un lot suivant qui redéfinit cette fonction reprend
--- toutes les clés (coordination de l'orchestrateur).
+-- Export RGPD : PAS de redéfinition de public.export_child_data (plusieurs lots la
+-- redéfiniraient ; la dernière appliquée effacerait les clés des autres). Ce lot
+-- fournit sa partie et l'inscrit au REGISTRE app.rgpd_export_parts (posé par le
+-- LOT 17, 0061) : export_child_data ajoute une clé par ligne du registre.
+-- Sans le registre (LOT 17 pas encore appliqué) : la fonction existe, l'inscription
+-- se fait au rejeu de cette migration une fois le registre présent.
 -- =============================================================================
-create or replace function public.export_child_data(p_child_id uuid)
+create or replace function app.export_app_update_status(p_child uuid)
 returns jsonb
-language plpgsql
-security invoker
-set search_path = ''
+language sql stable security invoker set search_path = ''
 as $$
-declare
-  v_family uuid;
-  v_out    jsonb;
-begin
-  select c.family_id into v_family from public.children c where c.id = p_child_id;
-  if v_family is null then
-    raise exception 'enfant introuvable';
-  end if;
-  if not app.is_parent_of(v_family) then
-    raise exception 'accès refusé : autorité parentale requise sur cette famille';
-  end if;
-
-  v_out := jsonb_build_object(
-    'export_metadata', jsonb_build_object(
-      'exported_at', now(),
-      'child_id',    p_child_id,
-      'family_id',   v_family,
-      'format',      'rgpd-access-v2',
-      'scope',       'Toutes les données de l''enfant (métadonnées et agrégats ; aucun contenu de tiers — voir docs/02-CONFORMITE.md).'
-    ),
-    'child',             (select to_jsonb(t) from public.children t where t.id = p_child_id),
-    'family',            (select to_jsonb(t) from public.families t where t.id = v_family),
-    'devices',           (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.devices t where t.child_id = p_child_id),
-    'consents',          (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.consents t where t.child_id = p_child_id),
-    'usage_daily',       (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.usage_daily t where t.child_id = p_child_id),
-    'app_inventory',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.app_inventory t where t.child_id = p_child_id),
-    'device_status',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.device_status t where t.child_id = p_child_id),
-    'comm_events',       (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.comm_events t where t.child_id = p_child_id),
-    'access_policies',   (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.access_policies t where t.child_id = p_child_id),
-    'screen_time_limits',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.screen_time_limits t where t.child_id = p_child_id),
-    'app_rules',         (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.app_rules t where t.child_id = p_child_id),
-    'child_schedules',   (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.child_schedules t where t.child_id = p_child_id),
-    -- LOT 18 : état des mises à jour automatiques des appareils de l'enfant.
-    'app_update_status', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.app_update_status t where t.child_id = p_child_id),
-    'commands',          (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.commands t where t.child_id = p_child_id),
-    'requests',          (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.requests t where t.child_id = p_child_id),
-    'time_grants',       (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.time_grants t where t.child_id = p_child_id),
-    'messages',          (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.messages t where t.child_id = p_child_id),
-    'location_settings', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.location_settings t where t.child_id = p_child_id),
-    'location_fixes',    (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.location_fixes t where t.child_id = p_child_id),
-    'geofences',         (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.geofences t where t.child_id = p_child_id),
-    'geofence_events',   (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.geofence_events t where t.child_id = p_child_id),
-    'sos_events',        (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.sos_events t where t.child_id = p_child_id),
-    'safety_alerts',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.safety_alerts t where t.child_id = p_child_id),
-    'filter_policy',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.filter_policy t where t.child_id = p_child_id),
-    'filter_rules',      (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.filter_rules t where t.child_id = p_child_id),
-    'domain_events',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.domain_events t where t.child_id = p_child_id),
-    'filter_status',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.filter_status t where t.child_id = p_child_id),
-    'safety_signals',    (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.safety_signals t where t.child_id = p_child_id),
-    'safety_settings',   (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.safety_settings t where t.child_id = p_child_id),
-    'safety_status',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.safety_status t where t.child_id = p_child_id),
-    'privacy_pauses',    (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.privacy_pauses t where t.child_id = p_child_id),
-    'audit_log',         (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.audit_log t where t.subject_child_id = p_child_id)
-  ) || jsonb_build_object(
-    'child_notices',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.child_notices t where t.child_id = p_child_id),
-    -- Jetons de notification des appareils de l'enfant (identifiants techniques).
-    'device_push_tokens',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.device_push_tokens t
-                           where t.device_id in (select d.id from public.devices d where d.child_id = p_child_id)),
-    -- Plannings horaires attribués à l'enfant (réutilisables, au niveau famille).
-    'schedules',         (select coalesce(jsonb_agg(to_jsonb(s)), '[]'::jsonb) from public.schedules s
-                           where s.id in (select cs.schedule_id from public.child_schedules cs where cs.child_id = p_child_id)),
-    'schedule_windows',  (select coalesce(jsonb_agg(to_jsonb(w)), '[]'::jsonb) from public.schedule_windows w
-                           where w.schedule_id in (select cs.schedule_id from public.child_schedules cs where cs.child_id = p_child_id)),
-    'data_requests',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.data_requests t where t.child_id = p_child_id),
-    -- Alertes envoyées aux parents au sujet de l'enfant (LOT 14).
-    'parent_alerts',     app.export_child_alerts(p_child_id)
-  );
-
-  -- Journalise l'accès (transparence K3 — visible de l'enfant dans « mes données »).
-  perform app.audit(v_family, 'rgpd.export', p_child_id, 'children', p_child_id,
-                     jsonb_build_object('via', 'export_child_data'));
-
-  return v_out;
-end;
+  select coalesce(jsonb_agg(to_jsonb(t) order by t.device_id), '[]'::jsonb)
+    from public.app_update_status t
+   where t.child_id = p_child;
 $$;
+revoke execute on function app.export_app_update_status(uuid) from public, anon;
+grant  execute on function app.export_app_update_status(uuid) to authenticated;
+comment on function app.export_app_update_status(uuid) is
+  'LOT18 : partie « app_update_status » de l''export RGPD de l''enfant (SECURITY INVOKER : sous la RLS de l''appelant).';
 
-revoke execute on function public.export_child_data(uuid) from public, anon;
-grant execute on function public.export_child_data(uuid) to authenticated;
+do $$ begin
+  if to_regclass('app.rgpd_export_parts') is not null then
+    insert into app.rgpd_export_parts (key, fn, note)
+    values ('app_update_status', 'app.export_app_update_status', 'LOT 18 : état de mise à jour de l''appli enfant')
+    on conflict (key) do update set fn = excluded.fn, note = excluded.note;
+  else
+    raise notice 'LOT18 : registre app.rgpd_export_parts absent (LOT 17) — partie d''export non inscrite';
+  end if;
+end $$;
 
 -- LOT 15 (compte parent et conformité) présent : ses règles (double authentification,
 -- garde de famille) s'appliquent aussi à la table ajoutée par ce lot. Sans lui : rien.

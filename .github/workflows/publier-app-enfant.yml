@@ -1,5 +1,5 @@
 # LOT 18 — Publication de l'app enfant pour la MISE À JOUR AUTOMATIQUE des téléphones
-# (docs/18-MISES-A-JOUR-AUTO.md, ticket #41).
+# (docs/22-MISES-A-JOUR-AUTO.md, ticket #41).
 #
 # Une version n'est publiée que lorsqu'elle est VALIDÉE : fusion sur main ET les deux
 # workflows verts pour ce même commit — « Build APK & console » (tests JVM, lint, banc

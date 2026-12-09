@@ -146,6 +146,31 @@ class UpdatePolicyTest {
         assertEquals(UpdatePolicy.USER_ACTION_RETRY_MS, o.retryInMs)
     }
 
+    @Test fun android8To11AlwaysAskAndRetryWithoutLooping() {
+        // Android 8 à 11 : pas d'installation silencieuse possible.
+        assertFalse(UpdatePolicy.silentInstallSupported(26))
+        assertFalse(UpdatePolicy.silentInstallSupported(30))
+        assertTrue(UpdatePolicy.silentInstallSupported(31))
+        assertTrue(UpdatePolicy.silentInstallSupported(35))
+        // Android demande un appui → notification « Touche pour installer » + nouvel essai dans 30 min.
+        val o = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, failures = 0)
+        assertTrue(o.askUser)
+        val retryAt = wall + o.retryInMs!!
+        // Pendant ces 30 minutes : rien n'est retéléchargé ni réinstallé (pas de boucle de notifications)…
+        assertEquals(Action.WAIT_RETRY, decide(attempts = noAttempts.copy(retryAtWallMs = retryAt)).action)
+        // … sauf si le parent force un nouvel essai ;
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = noAttempts.copy(retryAtWallMs = retryAt), forced = true).action)
+        // … puis nouvel essai automatique une fois le délai passé.
+        assertEquals(Action.DOWNLOAD_AND_INSTALL,
+            UpdatePolicy.decide(100, manifest(), cert, true, calm, noAttempts.copy(retryAtWallMs = retryAt), now, retryAt, false).action)
+    }
+
+    @Test fun downloadIsCappedToTheAnnouncedSize() {
+        assertEquals(12_000_000L + 64 * 1024, UpdatePolicy.maxDownloadBytes(12_000_000L))
+        assertEquals(150L * 1024 * 1024, UpdatePolicy.maxDownloadBytes(null))
+        assertEquals(150L * 1024 * 1024, UpdatePolicy.maxDownloadBytes(0L))
+    }
+
     @Test fun installFailuresAreReportedAndRetried() {
         val storage = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_FAILURE_STORAGE, failures = 2)
         assertEquals(UpdatePolicy.STATE_FAILED, storage.state)

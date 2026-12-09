@@ -11,8 +11,8 @@
        recharge TOUTE SEULE vers ./?v=e2e-2 en 70 s au plus.
    M2. Saisie en cours (formulaire rempli, non envoyé) : `version.json` passe à
        « e2e-3 » → AUCUN rechargement pendant 75 s, la saisie reste intacte et un
-       message discret dit que la nouvelle version attend ; dès l'envoi du
-       formulaire → rechargement en 70 s au plus.
+       message discret dit que la nouvelle version attend ; un envoi qui ÉCHOUE ne
+       libère rien ; saisie abandonnée (champs vidés) → rechargement en 70 s au plus.
    M3. Le brouillon n'est jamais un mot de passe (sessionStorage relu).
 
    Réseau : Supabase est simulé (rien ne sort) ; identités fictives.
@@ -103,13 +103,22 @@ try {
   assert.ok(!brouillons.includes("Mot-de-passe-fictif-2026"), "M3 un mot de passe n'est JAMAIS gardé en brouillon");
   console.log("   OK  M3 brouillon gardé, sans le mot de passe");
 
-  // Envoi du formulaire (la connexion échoue : identifiants fictifs) → la saisie est terminée.
-  debut = t0();
+  // Envoi qui ÉCHOUE (identifiants fictifs refusés) : le formulaire reste rempli, la saisie
+  // n'est pas terminée → toujours aucun rechargement.
   await page.locator("input[type=password]").press("Enter");
+  await page.waitForTimeout(70_000);
+  assert.ok(!/[?&]v=e2e-3/.test(page.url()), "M2 un envoi en échec ne doit pas libérer le rechargement");
+  assert.equal(await email.inputValue(), "parent@exemple.fr", "M2 la saisie reste intacte après un envoi en échec");
+  console.log("   OK  M2 envoi en échec : toujours aucun rechargement, saisie intacte");
+
+  // Abandon de la saisie (champs vidés) → rechargement en 70 s au plus.
+  debut = t0();
+  await email.fill("");
+  await page.locator("input[type=password]").fill("");
   await page.waitForURL(/[?&]v=e2e-3/, { timeout: LIMITE_MS + 5_000 });
   const m2 = Date.now() - debut;
-  assert.ok(m2 <= LIMITE_MS, `M2 rechargement ${secondes(debut)} s après l'envoi (limite 70 s)`);
-  console.log(`   OK  M2 rechargée ${Math.round(m2 / 1000)} s après l'envoi du formulaire`);
+  assert.ok(m2 <= LIMITE_MS, `M2 rechargement ${secondes(debut)} s après l'abandon de la saisie (limite 70 s)`);
+  console.log(`   OK  M2 rechargée ${Math.round(m2 / 1000)} s après l'abandon de la saisie`);
   publiee = "e2e-1";
 
   assert.deepEqual(erreurs, [], `erreurs JavaScript dans la page : ${erreurs.join(" | ")}`);

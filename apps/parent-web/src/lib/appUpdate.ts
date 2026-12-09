@@ -38,7 +38,7 @@ export function parseVersionFile(body: unknown): VersionFile | null {
   return { version: o.version, builtAt: typeof o.builtAt === "string" ? o.builtAt : null };
 }
 
-export type ReloadBlocker = "input" | "sos";
+export type ReloadBlocker = "input" | "sos" | "storage";
 export type ReloadDecision =
   | { kind: "none" }
   | { kind: "wait"; version: string; blockers: ReloadBlocker[] }
@@ -52,10 +52,13 @@ export type ReloadDecision =
  */
 export function reloadDecision(args: {
   current: string; remote: string | null; dirtyInput: boolean; sosShown: boolean; recentAttempts?: number;
+  /** sessionStorage indisponible : ni garde anti-boucle ni brouillon → jamais de rechargement automatique. */
+  storageAvailable?: boolean;
 }): ReloadDecision {
   const { current, remote } = args;
   if (current === "dev" || !remote || remote === current) return { kind: "none" };
   if ((args.recentAttempts ?? 0) >= MAX_ATTEMPTS) return { kind: "none" };
+  if (args.storageAvailable === false) return { kind: "wait", version: remote, blockers: ["storage"] };
   const blockers: ReloadBlocker[] = [];
   if (args.sosShown) blockers.push("sos");
   if (args.dirtyInput) blockers.push("input");
@@ -133,7 +136,12 @@ export function onPendingUpdate(fn: (p: PendingUpdate | null) => void): () => vo
 }
 
 function storage(): Storage | null {
-  try { return window.sessionStorage; } catch { return null; }
+  try {
+    const s = window.sessionStorage;
+    s.setItem("cp.storageProbe", "1");
+    s.removeItem("cp.storageProbe");
+    return s;
+  } catch { return null; }
 }
 
 async function fetchRemote(): Promise<string | null> {
@@ -159,6 +167,7 @@ async function tryReload(): Promise<void> {
   const decision = reloadDecision({
     current: APP_VERSION, remote: pending, dirtyInput: isDirty(), sosShown,
     recentAttempts: recentAttempts(s?.getItem(ATTEMPTS_KEY) ?? null, pending, Date.now()),
+    storageAvailable: s !== null,
   });
   if (decision.kind === "wait") { emit({ version: decision.version, blockers: decision.blockers }); return; }
   if (decision.kind !== "reload") { emit(null); return; }
@@ -197,9 +206,13 @@ export function startAppUpdateWatch(opts: { isDirty: () => boolean; onInputSettl
   isDirty = opts.isDirty;
   opts.onInputSettled(() => { void tryReload(); });
   window.setInterval(() => { void check(); }, VERSION_CHECK_MS);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void check(); });
-  window.addEventListener("focus", () => { void check(); });
-  window.addEventListener("online", () => { void check(); });
+  // Sans sessionStorage (navigation privée stricte…), pas de vérifications rapprochées :
+  // la nouvelle version est seulement signalée (rechargement par le parent).
+  if (storage() !== null) {
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void check(); });
+    window.addEventListener("focus", () => { void check(); });
+    window.addEventListener("online", () => { void check(); });
+  }
   // Premier passage peu après le démarrage (la page vient peut-être d'un vieux cache).
   window.setTimeout(() => { void check(); }, 5_000);
 }

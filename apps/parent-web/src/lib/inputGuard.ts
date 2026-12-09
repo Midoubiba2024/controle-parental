@@ -4,11 +4,11 @@
 //
 // Sans toucher aux formulaires existants : un champ (texte, nombre, date, heure,
 // liste, zone de texte) est « en cours » tant qu'il est affiché et que sa valeur
-// diffère de celle qu'il avait quand on y est entré. La saisie est considérée
-// TERMINÉE quand le champ revient à sa valeur de départ (message envoyé puis vidé,
-// abandon), disparaît (formulaire fermé, page quittée), ou quand on envoie le
-// formulaire (événement submit, ou appui sur un bouton du même bloc : la valeur
-// affichée devient la nouvelle référence 1,5 s après).
+// diffère de celle qu'il avait quand on y est entré. La saisie n'est considérée
+// TERMINÉE que si le champ revient à sa valeur de départ (message envoyé puis vidé
+// par la console, abandon) ou disparaît (formulaire fermé après un envoi réussi,
+// page quittée). Un simple clic, ou un envoi qui échoue et laisse le formulaire
+// rempli, ne la termine PAS : mieux vaut retarder la mise à jour que perdre un texte.
 //
 // Par prudence, le texte en cours est aussi gardé en BROUILLON dans sessionStorage
 // (cet onglet seulement, 2 h au plus, jamais un mot de passe) et remis dans le
@@ -20,7 +20,6 @@
 const TEXT_TYPES = new Set(["text", "search", "email", "tel", "url", "number", "date", "time", "datetime-local", "month", "week", "password", ""]);
 const DRAFTS_KEY = "cp.drafts";
 const DRAFT_TTL_MS = 2 * 60 * 60_000;
-const SETTLE_AFTER_CLICK_MS = 1_500;
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
@@ -89,11 +88,6 @@ function notifySettledSoon(): void {
   window.setTimeout(() => { if (!hasDirtyInput()) settledListeners.forEach((fn) => fn()); }, 0);
 }
 
-function rebaseline(el: Field): void {
-  baseline.set(el, el.value);
-  saveDraft(el, false);
-}
-
 /** Remet un brouillon dans un champ vide (contrôlé par React : setter natif + événement input). */
 function restoreInto(el: Field, value: string): void {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
@@ -128,28 +122,6 @@ export function installInputGuard(): void {
   };
   document.addEventListener("input", onEdit, true);
   document.addEventListener("change", onEdit, true);
-
-  // Envoi d'un formulaire : la valeur envoyée devient la référence.
-  document.addEventListener("submit", (e) => {
-    const form = e.target instanceof HTMLFormElement ? e.target : null;
-    for (const el of [...touched]) if (form?.contains(el)) rebaseline(el);
-    notifySettledSoon();
-  }, true);
-
-  // Appui sur un bouton du même bloc (Enregistrer, Envoyer, Annuler…) : 1,5 s plus
-  // tard, si le champ n'a pas bougé depuis l'appui, sa valeur devient la référence.
-  document.addEventListener("click", (e) => {
-    const target = e.target instanceof Element ? e.target : null;
-    const button = target?.closest("button, [role=button], input[type=submit]");
-    if (!button) return;
-    const block = button.closest("form, [role=dialog], .card, section") ?? document.body;
-    const snapshot = [...touched].filter((el) => block.contains(el)).map((el) => [el, el.value] as const);
-    if (!snapshot.length) return;
-    window.setTimeout(() => {
-      for (const [el, value] of snapshot) if (el.isConnected && el.value === value) rebaseline(el);
-      notifySettledSoon();
-    }, SETTLE_AFTER_CLICK_MS);
-  }, true);
 
   // Champ retiré de la page (formulaire fermé) : la saisie est abandonnée.
   new MutationObserver(() => {

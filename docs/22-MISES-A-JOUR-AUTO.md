@@ -1,13 +1,17 @@
-# 18 — Mises à jour automatiques (LOT 18 : tickets #41 et #42)
+# 22 — Mises à jour automatiques (LOT 18 : tickets #41 et #42)
 
 Décision du parent : **dès qu'une version est validée** (fusion sur `main`, tous les tests
-verts, téléphone virtuel compris), elle arrive **toute seule**, sans action ni demande de
-personne :
+verts, téléphone virtuel compris), elle est publiée et arrive d'elle-même :
 
-- sur le **téléphone de l'enfant** en **1 à 2 minutes** (jamais pendant un SOS, un appel ou
-  un appel d'urgence : report de quelques minutes) ;
+- sur le **téléphone de l'enfant** : sous **Android 12 et plus**, en **1 à 2 minutes**,
+  **sans appui**, une fois faite la mise en place unique (installation de l'APK release,
+  autorisation « Installer des applis inconnues » accordée une fois). Sous **Android 8 à
+  11**, Android exige toujours une confirmation : une notification « Touche pour installer
+  la mise à jour » le demande. Jamais pendant un SOS, un appel ou un appel d'urgence
+  (report de quelques minutes) ;
 - dans la **console parent**, même déjà ouverte (onglet laissé ouvert, appli de l'écran
-  d'accueil de l'iPhone), sans jamais perdre une saisie ni recharger pendant un SOS affiché.
+  d'accueil de l'iPhone), sans jamais perdre une saisie ni recharger pendant un SOS affiché
+  (la mise à jour attend ; sans `sessionStorage`, elle est seulement signalée).
 
 Procédure pour le parent (une seule fois) : [`10-INSTALLATION.md` §7](10-INSTALLATION.md).
 

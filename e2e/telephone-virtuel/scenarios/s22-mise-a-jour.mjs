@@ -72,8 +72,16 @@ export default {
     const N = await versionInstallee(tel);
     journal(`      version installée : ${N} ; manifeste publié : ${manifeste ? `${manifeste.versionCode} (${manifeste.apkUrl})` : "ABSENT"}`);
 
+    // Le mode Standard doit être celui qu'on éprouve : S18 (mode Renforcé, joué avant) doit
+    // avoir rendu le statut de propriétaire de l'appareil, sinon l'installation pourrait
+    // passer par un autre chemin (propriétaire de l'appareil) et S22 ne prouverait rien.
+    const proprietaires = (await tel.shell("dpm list-owners", { tolere: true })).trim();
+    const resteProprietaire = Boolean(etat.resteProprietaire) || /fr\.controleparental\.child/.test(proprietaires);
+    journal(`      propriétaires de l'appareil avant S22 : ${proprietaires.replace(/\s+/g, " ") || "(aucun)"}`);
+
     await verifier("S22.1", async () => {
       exiger(N != null, "Version de l'appli illisible (dumpsys package).");
+      exiger(!resteProprietaire, `L'appli est encore propriétaire de l'appareil après S18 (${proprietaires.replace(/\s+/g, " ")}) : S22 ne prouverait pas le mode Standard.`);
       const ligne = await jusqua(async () => {
         const r = await etatServeur();
         return r && r.version_code === N ? r : null;
