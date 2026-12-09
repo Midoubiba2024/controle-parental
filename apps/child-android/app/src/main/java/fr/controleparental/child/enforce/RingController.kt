@@ -247,7 +247,7 @@ object RingController {
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setContentTitle(app.getString(R.string.ring_notification_title))
             .setContentText(app.getString(R.string.ring_notification_text))
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)

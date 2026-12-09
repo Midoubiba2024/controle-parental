@@ -49,8 +49,11 @@ messages, pause, verrouillage, réponses aux demandes).
   des déclencheurs sur les tables de règles et de position) et la fréquence des relevés ;
   une version qui change déclenche une synchro des règles et des réglages de position.
   Serveur sans 0058 : comportement d'avant (synchro légère ~1 min, complète ~5 min).
-- **Transparence** : « Mes données » montre la fréquence (« Tes parents reçoivent un relevé
-  … toutes les 5 minutes ») et l'heure du dernier envoi (`ui/ReportCadenceInfo.kt`).
+- **Transparence** : onglet « Mes données » (LOT 16), carte « Dernier envoi » : la
+  fréquence (« Tes parents reçoivent un relevé … toutes les 5 minutes »), ce qui part tout
+  de suite et l'effet de la veille. Le dernier envoi a UNE seule source (`LastUpload`, LOT
+  16), écrite par `ReportRunner` quel que soit le chemin (service, tâche de secours,
+  « Actualiser maintenant »).
 
 Garde-fous inchangés : aucune collecte sans notification de supervision visible (sinon,
 pour un événement, seul l'état des protections part — ligne réduite) ; coupures et

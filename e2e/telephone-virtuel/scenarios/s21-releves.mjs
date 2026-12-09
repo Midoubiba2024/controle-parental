@@ -1,7 +1,7 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir } from "../lib/outils.mjs";
 import { motifAppli as M } from "../lib/textes.mjs";
-import { exiger, commander, etatCommande, STATUTS_FINAUX, ouvrirEtAttendrePause, ouvrirSansPause, notificationSupervision, refuserSiDemande } from "./commun.mjs";
+import { exiger, commander, etatCommande, STATUTS_FINAUX, ouvrirEtAttendrePause, ouvrirSansPause, notificationSupervision, refuserSiDemande, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
 
 // LOT 17 (#40, #37) — fréquence des relevés réglable, « Actualiser maintenant »,
 // envois immédiats sur changement d'autorisation, règles appliquées en < 15 s.
@@ -55,9 +55,12 @@ export default {
       });
 
       await verifier("S21.2", async () => {
+        // LOT 16 : onglet « Mes données » (« Partagé »), carte « Dernier envoi ».
         await tel.lancerAppli();
+        await attendreEcranPrincipal(tel);
+        await ouvrirOnglet(tel, "mydata_title");
+        const envoi = await tel.defilerJusqua(M("shared_last_upload"), { paquet: APPLI });
         const ligne = await tel.defilerJusqua(M("report_cadence_every_minute"), { paquet: APPLI });
-        const envoi = await tel.defilerJusqua(M("report_cadence_last_today"), { paquet: APPLI });
         await tel.capture("releves-transparence", "Mes données : fréquence des relevés et dernier envoi");
         await tel.accueil();
         return `« ${ligne.texte ?? "fréquence affichée"} » — « ${envoi.texte ?? "dernier envoi affiché"} ».`;

@@ -22,6 +22,9 @@ import fr.controleparental.child.filter.FilterRuntime
 import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.location.GeofenceManager
 import fr.controleparental.child.safety.SafetyCache
+import fr.controleparental.child.data.ChildProfileStore
+import fr.controleparental.child.data.LastUpload
+import fr.controleparental.child.enforce.TodayStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -129,6 +132,10 @@ object Unenrollment {
         // LOT 13b : plus aucune alerte de filtrage (« Réactiver », « site bloqué »).
         runCatching { FilterRuntime.reset(); FilterNotifications.clearAll(context) }
         runCatching { SafetyCache(context).clear() }
+        // LOT 16 : profil (prénom, âge), heure du dernier relevé et temps du jour affichés.
+        runCatching { ChildProfileStore(context).clear() }
+        runCatching { LastUpload.clear(context) }
+        runCatching { TodayStatus.clear() }
         // 4 bis. Plus aucune collecte planifiée (périodique et ponctuelle).
         runCatching { MetricsWorker.cancel(context) }
         // 4 ter. Surveillance du service, notification « supervision arrêtée » et
@@ -219,7 +226,7 @@ object Unenrollment {
             .setContentTitle(context.getString(R.string.unenroll_notification_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(open)
             .setAutoCancel(true)
             // Mise à jour après le retrait du statut (étape 6) : pas de seconde alerte.

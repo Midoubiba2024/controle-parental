@@ -1,28 +1,17 @@
 package fr.controleparental.child.enforce
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
-import android.text.format.DateFormat
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.core.view.ViewCompat
-import fr.controleparental.child.Config
 import fr.controleparental.child.R
-import java.util.Calendar
 
 /**
  * LOT 2 / 13a — Écran de PAUSE plein écran (mode Standard, via SYSTEM_ALERT_WINDOW).
@@ -63,13 +52,16 @@ class BlockOverlay(private val context: Context) {
 
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private var view: ScrollView? = null
+    private var view: ViewGroup? = null
     private var currentModel: PauseScreenModel? = null
     private var currentActions: Actions? = null
     private var focusRequest: AudioFocusRequest? = null
 
     /** Consigne affichée dans l'écran de pause, rattachée à un écran (voir [PauseNotice]). */
     private val notice = PauseNotice()
+
+    /** LOT 16 — contenu de l'écran de pause à la charte. */
+    private val content = PauseScreenView(context)
 
     /** L'appareil peut-il appeler ? Sinon le bouton d'urgence donne une consigne honnête. */
     var canCall: Boolean = true
@@ -94,11 +86,8 @@ class BlockOverlay(private val context: Context) {
             return true
         }
 
-        val root = ScrollView(context).apply {
-            isFillViewport = true
-            setBackgroundColor(COLOR_BACKGROUND)   // opaque : l'appli recouverte ne se lit pas
-            isClickable = true                     // aucun appui ne traverse vers l'appli
-        }
+        // Opaque (l'appli recouverte ne se lit pas) ; aucun appui ne traverse vers l'appli.
+        val root = content.newRoot()
         ViewCompat.setAccessibilityPaneTitle(root, context.getString(R.string.block_title))
         populate(root, model, actions)
 
@@ -167,123 +156,10 @@ class BlockOverlay(private val context: Context) {
 
     // --- Contenu --------------------------------------------------------------
 
-    private fun populate(root: ScrollView, model: PauseScreenModel, actions: Actions) {
-        root.removeAllViews()
-        val pad = dp(24)
-        val column = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(pad, pad, pad, pad)
-        }
-
-        column.addView(text(context.getString(R.string.block_icon), 46f, COLOR_TITLE).apply {
-            // Pictogramme décoratif : le titre « Pause » porte déjà le sens.
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        })
-        column.addView(text(context.getString(R.string.block_title), 26f, COLOR_TITLE).apply {
-            setPaddingRelative(0, dp(8), 0, dp(4))
-            ViewCompat.setAccessibilityHeading(this, true)
-        })
-        model.appLabel?.let {
-            column.addView(text(it, 18f, COLOR_TITLE).apply { setTypeface(typeface, Typeface.BOLD) })
-        }
-        column.addView(text(context.getString(messageRes(model.reason)), 16f, COLOR_TEXT).apply {
-            setPaddingRelative(0, dp(8), 0, 0)
-        })
-        detail(model)?.let { column.addView(text(it, 16f, COLOR_TEXT).apply { setPaddingRelative(0, dp(4), 0, 0) }) }
-        notice.text?.let {
-            column.addView(text(it, 16f, COLOR_TITLE).apply {
-                setPaddingRelative(0, dp(12), 0, 0)
-                setTypeface(typeface, Typeface.BOLD)
-                ViewCompat.setAccessibilityLiveRegion(this, ViewCompat.ACCESSIBILITY_LIVE_REGION_ASSERTIVE)
-            })
-        }
-        requestStateRes(model.requestState)?.let {
-            column.addView(text(context.getString(it), 16f, COLOR_TITLE).apply {
-                setPaddingRelative(0, dp(12), 0, 0)
-                setTypeface(typeface, Typeface.BOLD)
-                ViewCompat.setAccessibilityLiveRegion(this, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
-            })
-        }
-
-        // Prolongation « encore X minutes » (délai de grâce réglé par les parents).
-        model.graceMinutes?.let { minutes ->
-            column.addView(button(context.resources.getQuantityString(R.plurals.block_grace_button, minutes, minutes)) {
-                isEnabled = false          // un double appui ne compte qu'une fois
-                actions.onGrace(model)
-            })
-        }
-        // Demande aux parents : seulement si elle peut avoir un effet, et une seule à la fois.
-        if (model.canRequest) {
-            model.request?.let { action ->
-                column.addView(button(requestLabel(action)) {
-                    isEnabled = false      // une seule demande par appui
-                    actions.onRequest(model)
-                })
-            }
-        }
-        // Accès à l'accueil (ne piège pas l'enfant).
-        column.addView(button(context.getString(R.string.block_go_home)) { actions.onHome(model) })
-        // URGENCE — toujours disponible.
-        val emergencyLabel = if (canCall) R.string.block_emergency_call else R.string.block_emergency_help
-        column.addView(button(context.getString(emergencyLabel, Config.EMERGENCY_NUMBER)) {
-            actions.onEmergency(model)
-        })
-
-        root.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    private fun populate(root: ViewGroup, model: PauseScreenModel, actions: Actions) {
+        // LOT 16 : contenu à la charte (PauseScreenView), mêmes textes et mêmes boutons.
+        content.populate(root, model, notice.text, canCall, actions)
     }
-
-    private fun detail(model: PauseScreenModel): String? {
-        model.untilMinuteOfDay?.let { minute ->
-            val cal = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, minute / 60); set(Calendar.MINUTE, minute % 60)
-            }
-            // Format d'heure choisi par l'utilisateur (12 h / 24 h).
-            return context.getString(R.string.block_until, DateFormat.getTimeFormat(context).format(cal.time))
-        }
-        model.limitMinutes?.takeIf { it > 0 }?.let { limit ->
-            return context.getString(R.string.block_limit_today, duration(limit))
-        }
-        return null
-    }
-
-    private fun duration(minutes: Int): String = when {
-        minutes < 60 -> context.getString(R.string.block_duration_minutes, minutes)
-        minutes % 60 == 0 -> context.getString(R.string.block_duration_hours, minutes / 60)
-        else -> context.getString(R.string.block_duration_hours_minutes, minutes / 60, minutes % 60)
-    }
-
-    private fun requestLabel(action: RequestAction): String = when (action) {
-        RequestAction.EXTRA_TIME_APP, RequestAction.EXTRA_TIME_GLOBAL ->
-            context.getString(R.string.block_request_more_time, RequestAction.EXTRA_MINUTES)
-        RequestAction.APPROVE_NEW_APP -> context.getString(R.string.block_request_approval)
-        RequestAction.UNBLOCK_APP -> context.getString(R.string.block_request_unblock)
-    }
-
-    private fun text(value: String, sizeSp: Float, color: Int) = TextView(context).apply {
-        text = value
-        textSize = sizeSp
-        setTextColor(color)
-        gravity = Gravity.CENTER
-    }
-
-    private fun button(label: String, onClick: Button.() -> Unit) = Button(context).apply {
-        text = label
-        isAllCaps = false
-        textSize = 16f
-        minHeight = dp(48)
-        minimumHeight = dp(48)
-        // Pleine largeur : reste lisible après une rotation, sur un petit écran
-        // comme avec une grande police.
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply {
-            topMargin = dp(12)
-        }
-        setOnClickListener { onClick() }
-    }
-
-    private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density + 0.5f).toInt()
 
     // --- Son ------------------------------------------------------------------
 
@@ -319,10 +195,6 @@ class BlockOverlay(private val context: Context) {
     }
 
     companion object {
-        private val COLOR_BACKGROUND = Color.parseColor("#FBF6EF")   // crème, opaque
-        private val COLOR_TITLE = Color.parseColor("#2A2330")
-        private val COLOR_TEXT = Color.parseColor("#5A5361")          // contraste élevé sur crème
-
         /** Message (traduit) expliquant à l'enfant le motif de la pause. */
         @StringRes
         fun messageRes(reason: BlockReason): Int = when (reason) {

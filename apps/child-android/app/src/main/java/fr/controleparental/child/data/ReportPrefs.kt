@@ -11,25 +11,27 @@ import kotlinx.coroutines.flow.asStateFlow
  * parent (reçue du serveur) et heure du dernier relevé envoyé. Rien de personnel
  * (deux nombres) : préférences simples, rattachées à l'appareil enrôlé — après un
  * nouvel appairage, les valeurs de l'ancien sont ignorées (défaut 15 min, aucun
- * envoi). Lue par l'écran « Mes données » (transparence : l'enfant voit la
- * fréquence et l'heure du dernier envoi).
+ * envoi). L'heure du dernier envoi vit dans LastUpload (LOT 16, une seule source).
+ * Lue par l'onglet « Partagé » (transparence : fréquence et dernier envoi).
  */
 class ReportPrefs(context: Context) {
 
-    private val prefs = (context.applicationContext ?: context)
-        .getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext ?: context
+    private val prefs = appContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     /** Ce que voit l'enfant : fréquence (minutes) et dernier envoi (heure murale, ms). */
     data class Snapshot(val intervalMin: Int, val lastSentAtMs: Long?)
 
     fun snapshot(deviceId: String?): Snapshot {
-        if (deviceId == null || prefs.getString(KEY_DEVICE, null) != deviceId) {
-            return Snapshot(NetworkCadence.REPORT_DEFAULT_MINUTES, null)
+        if (deviceId == null) return Snapshot(NetworkCadence.REPORT_DEFAULT_MINUTES, null)
+        if (prefs.getString(KEY_DEVICE, null) != deviceId) {
+            return Snapshot(NetworkCadence.REPORT_DEFAULT_MINUTES, LastUpload.read(appContext, deviceId))
         }
         val minutes = prefs.getInt(KEY_INTERVAL, NetworkCadence.REPORT_DEFAULT_MINUTES)
             .coerceIn(NetworkCadence.REPORT_MIN_MINUTES, NetworkCadence.REPORT_MAX_MINUTES)
-        val last = prefs.getLong(KEY_LAST_SENT, 0L).takeIf { it > 0L }
-        return Snapshot(minutes, last)
+        // Dernier envoi : UNE seule source (LastUpload, LOT 16), écrite par ReportRunner
+        // quel que soit le chemin (service, tâche de secours, « Actualiser maintenant »).
+        return Snapshot(minutes, LastUpload.read(appContext, deviceId))
     }
 
     fun intervalMin(deviceId: String?): Int = snapshot(deviceId).intervalMin
@@ -43,7 +45,7 @@ class ReportPrefs(context: Context) {
     }
 
     fun recordSent(deviceId: String, wallMs: Long) {
-        edit(deviceId).putLong(KEY_LAST_SENT, wallMs).apply()
+        LastUpload.record(appContext, deviceId, wallMs)
         publish(deviceId)
     }
 
@@ -78,7 +80,6 @@ class ReportPrefs(context: Context) {
         private const val FILE = "lot17_report_cadence"
         private const val KEY_DEVICE = "device_id"
         private const val KEY_INTERVAL = "interval_min"
-        private const val KEY_LAST_SENT = "last_sent_at"
         private const val KEY_ACKED = "acked_interval_min"
         private const val KEY_STATUS_PRINT = "status_fingerprint"
         private const val KEY_STATUS_AT = "status_row_at"

@@ -2,7 +2,7 @@ import { APPLI } from "../lib/telephone.mjs";
 import { ConsoleParent } from "../lib/console.mjs";
 import { Parent, appairerParApi } from "../lib/parent.mjs";
 import { codeInvente, jusqua, dormir } from "../lib/outils.mjs";
-import { exiger, repondreDemandeNotifications, saisirCode, notificationSupervision, supervisionLisibleDansLeVolet } from "./commun.mjs";
+import { exiger, repondreDemandeNotifications, saisirCode, notificationSupervision, supervisionLisibleDansLeVolet, attendreEcranPrincipal } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 /** Date de naissance (AAAA-MM-JJ) d'un enfant qui a `ans` ans aujourd'hui. */
@@ -131,7 +131,7 @@ export default {
       const grise = bouton && !bouton.actif;
       await saisirCode(tel, bon.code, { exigerActif: false });   // le doigt touche « Associer », grisé ou non
       await dormir(8_000);
-      exiger(!(await tel.visible(M("mydata_title"), { paquet: APPLI })), "Pendant le blocage, un code valide a quand même relié l'appareil.");
+      exiger(!(await tel.visible(M("nav_home"), { paquet: APPLI })), "Pendant le blocage, un code valide a quand même relié l'appareil.");
       const consomme = await base.compter("public.pairing_codes", `child_id = '${etat.lea.enfantId}' and consumed_at > '${avantBonCode}'`);
       exiger(consomme === 0, "Pendant le blocage, un code valide a été consommé.");
       const [{ n }] = await base.lignes("select count(*)::int as n from app.pairing_attempts where not succeeded");
@@ -160,9 +160,9 @@ export default {
       etat.dernierCodeLea = code.code;
       etat.appairageTel = await tel.secondes();   // heure du TÉLÉPHONE à l'appairage
       await saisirCode(tel, code.code);
-      await tel.attendreTexte(M("mydata_title"), { paquet: APPLI, delai: 40_000 });
-      await tel.capture("mes-donnees", "Appairage réussi : l'écran « Mes données » explique à l'enfant ce qui est partagé");
-      return `Code ${code.affiche.replace(/[0-9A-Z]/g, "•")} lu dans la console et saisi sur le téléphone : l'écran « Mes données » s'affiche.`;
+      await attendreEcranPrincipal(tel, { delai: 40_000 });
+      await tel.capture("mes-donnees", "Appairage réussi : l'accueil de l'appli enfant (SOS, appel d'urgence, onglets « Mes règles », « Mes données », « Réglages »)");
+      return `Code ${code.affiche.replace(/[0-9A-Z]/g, "•")} lu dans la console et saisi sur le téléphone : l'appli enfant s'affiche (onglets, SOS).`;
     });
     if (!relie) throw new Error("L'appairage a échoué : les vérifications suivantes n'ont pas de sens.");
 

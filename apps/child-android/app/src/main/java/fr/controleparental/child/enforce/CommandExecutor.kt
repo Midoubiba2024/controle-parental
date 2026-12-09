@@ -276,7 +276,7 @@ class CommandExecutor(
             .setContentTitle(context.getString(R.string.lock_notification_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(R.drawable.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             // Contenu sans rien de personnel : affiché en entier sur l'écran verrouillé.
@@ -304,7 +304,7 @@ class CommandExecutor(
             .setContentTitle(context.getString(R.string.parent_message_title))
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setSmallIcon(R.drawable.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setGroup(CHANNEL)
             .setAutoCancel(true)

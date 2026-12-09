@@ -1,0 +1,144 @@
+package fr.controleparental.child.ui
+
+import fr.controleparental.child.R
+import fr.controleparental.child.enforce.AccessPolicyData
+import fr.controleparental.child.enforce.AppRuleData
+import fr.controleparental.child.enforce.RequestState
+import fr.controleparental.child.enforce.RuleSet
+import fr.controleparental.child.enforce.ScheduleData
+import fr.controleparental.child.enforce.ScheduleWindowData
+import fr.controleparental.child.location.SosCard
+import fr.controleparental.child.ui.model.AgeProfile
+import fr.controleparental.child.ui.model.ChildUiState
+import fr.controleparental.child.ui.model.ExtraTimeUi
+import fr.controleparental.child.ui.model.FilterUi
+import fr.controleparental.child.ui.model.ParentMessageUi
+import fr.controleparental.child.ui.model.PermissionKind
+import fr.controleparental.child.ui.model.PermissionUi
+import fr.controleparental.child.ui.model.RulesSummary
+import fr.controleparental.child.ui.model.SafetyUi
+import fr.controleparental.child.ui.model.SettingsUi
+import fr.controleparental.child.ui.model.SharedItems
+import fr.controleparental.child.ui.model.SharedUi
+import fr.controleparental.child.ui.model.SignalUi
+import fr.controleparental.child.ui.model.SosUi
+import fr.controleparental.child.ui.model.TodayUi
+import fr.controleparental.child.ui.model.UiText
+
+/**
+ * Données FICTIVES des captures d'écran de référence (famille DURAND, enfant Léa) :
+ * aucune donnée réelle. Les écrans sont construits par la même logique que l'appli
+ * (RulesSummary, SharedItems), avec les vrais textes de strings.xml.
+ */
+object ScreenFixtures {
+
+    private const val TOUS_LES_JOURS = 0b1111111
+    private const val LUNDI_VENDREDI = 0b0111110
+
+    val rules = RuleSet(
+        policy = AccessPolicyData(
+            enforcementMode = "standard", dailyLimitMinutes = 120, graceEnabled = true, graceMinutes = 5, graceUsesPerDay = 1,
+            blockNewApps = true, maxContentRating = null, lockSystemSettings = false, vacationFrom = null, vacationUntil = null,
+        ),
+        weekdayLimits = mapOf(0 to 180, 6 to 180),
+        appRules = listOf(
+            AppRuleData("category", "game", "limit", 60),
+            AppRuleData("category", "video", "limit", 45),
+            AppRuleData("category", "social", "block", null),
+            AppRuleData("package", "fr.exemple.telephone", "always_allow", null),
+            AppRuleData("package", "fr.exemple.messages", "always_allow", null),
+            AppRuleData("package", "fr.exemple.plans", "always_allow", null),
+        ),
+        schedules = listOf(
+            ScheduleData("s1", "downtime", listOf(ScheduleWindowData(TOUS_LES_JOURS, 21 * 60, 7 * 60))),
+            ScheduleData("s2", "school", listOf(ScheduleWindowData(LUNDI_VENDREDI, 8 * 60 + 30, 16 * 60 + 30))),
+        ),
+        grantsToday = emptyList(),
+    )
+
+    private val labels = mapOf("fr.exemple.telephone" to "Téléphone", "fr.exemple.messages" to "Messages", "fr.exemple.plans" to "Plans")
+
+    private val filter = FilterUi(
+        on = true,
+        hint = listOf(UiText.Plural(R.plurals.permission_filter_blocked_categories, 2), UiText.Res(R.string.permission_filter_safe_search)),
+    )
+
+    private fun perm(kind: PermissionKind, granted: Boolean, title: Int, explanation: Int, action: Int, required: Boolean = true) =
+        PermissionUi(
+            kind, granted, required,
+            title = UiText.Res(title), explanation = UiText.Res(explanation),
+            actionLabel = UiText.Res(if (granted) R.string.permission_enabled else action),
+        )
+
+    fun permissions(allOk: Boolean): List<PermissionUi> = listOf(
+        perm(PermissionKind.USAGE, true, R.string.permission_usage_title, R.string.permission_usage_explanation, R.string.permission_enable_in_settings),
+        perm(PermissionKind.OVERLAY, allOk, R.string.permission_overlay_title, R.string.permission_overlay_explanation, R.string.permission_enable_in_settings),
+        perm(PermissionKind.DEVICE_ADMIN, true, R.string.permission_device_admin_title, R.string.permission_device_admin_explanation, R.string.permission_device_admin_action),
+        if (allOk) {
+            perm(PermissionKind.BATTERY, true, R.string.permission_battery_title, R.string.permission_battery_explanation, R.string.permission_battery_action)
+        } else {
+            PermissionUi(
+                PermissionKind.BATTERY, granted = false, required = true,
+                title = UiText.Res(R.string.permission_battery_title),
+                explanation = UiText.Res(R.string.permission_battery_restricted_explanation),
+                actionLabel = UiText.Res(R.string.open_app_info),
+                statusLabel = UiText.Res(R.string.permission_battery_restricted_status),
+            )
+        },
+        perm(PermissionKind.LOCATION, true, R.string.permission_location_title, R.string.permission_location_explanation, R.string.permission_location_action),
+        perm(PermissionKind.BACKGROUND_LOCATION, allOk, R.string.permission_bg_location_title, R.string.permission_bg_location_explanation,
+            R.string.permission_bg_location_action, required = false),
+        PermissionUi(
+            PermissionKind.FILTER, granted = true, required = true,
+            title = UiText.Res(R.string.permission_filter_title),
+            explanation = UiText.Joined(listOf(UiText.Res(R.string.permission_filter_explanation)) + filter.hint, R.string.sentence_separator),
+            actionLabel = UiText.Res(R.string.permission_enabled),
+        ),
+    )
+
+    private fun shared(teen: Boolean) = SharedUi(
+        items = SharedItems.compute(
+            SharedItems.Facts(
+                location = SharedItems.LocationFacts(off = false, periodicMinutes = 15, geofenceAlertsEnabled = true),
+                sosLiveMinutes = 60, zoneCount = 2, zonesActive = true,
+                callLogFeature = false, callLogGranted = false,
+                filterFeature = true, filterOn = true, filterLogsAllSites = false,
+                showSafety = teen, analysisEnabled = teen, listenerEnabled = teen, pauseActive = false,
+            ),
+        ),
+        lastUploadAtMs = NOW - 3 * 60_000L,
+        nowMs = NOW,
+        safety = if (teen) {
+            SafetyUi(
+                analysisEnabled = true, listenerEnabled = true, pauseActive = false,
+                signals = listOf(SignalUi(R.string.safety_category_harassment, R.string.safety_severity_medium, "2026-12-07")),
+            )
+        } else null,
+    )
+
+    const val NOW = 1_796_000_000_000L
+
+    fun state(
+        profile: AgeProfile = AgeProfile.PRETEEN,
+        allPermissionsOk: Boolean = true,
+        sos: SosUi = SosUi(),
+        restricted: Boolean = false,
+    ): ChildUiState {
+        val young = profile == AgeProfile.YOUNG_CHILD
+        return ChildUiState(
+            profile = profile,
+            childName = "Léa",
+            reinforced = false,
+            sos = sos,
+            today = if (young) TodayUi(60, 30, 20 * 60) else TodayUi(120, 75, 21 * 60),
+            messages = listOf(ParentMessageUi("m1", "Pense à finir tes devoirs avant de jouer.", 18 * 60 + 42)),
+            extraTime = ExtraTimeUi(RequestState.NONE),
+            rules = RulesSummary.of(rules, appLabel = { labels[it] }, filter = filter),
+            shared = shared(teen = !young),
+            settings = SettingsUi(permissions(allPermissionsOk), showRestrictedSettings = restricted, versionName = "0.1.0 (build 42)"),
+        )
+    }
+
+    val sosEnvoye = SosUi(stage = R.string.sos_stage_recorded, advice = R.string.sos_advice_no_device, showCallSomeone = true)
+    val sosEchoue = SosUi(failed = true, showCallSomeone = true, noPhone = SosCard.NoPhone.NONE)
+}

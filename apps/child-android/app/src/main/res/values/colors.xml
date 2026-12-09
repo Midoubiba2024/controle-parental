@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LOT 16 — Charte « Supervision familiale » (docs/maquettes/app-enfant/README.md).
+  Couleurs lues par les vues classiques (écran de pause, écran de démarrage, icône).
+  Les écrans Compose utilisent les mêmes valeurs (ui/theme/Palette.kt) ; contrastes AA
+  vérifiés par PaletteContrastTest.
+-->
+<resources>
+    <color name="charte_fond">#FAF6EF</color>
+    <color name="charte_carte">#FFFFFF</color>
+    <color name="charte_bordure">#EADFD3</color>
+    <color name="charte_encre">#2A1E1A</color>
+    <color name="charte_secondaire">#6B5A52</color>
+    <color name="charte_marque">#B5472F</color>
+    <color name="charte_sur_marque">#FFFFFF</color>
+    <color name="charte_sarcelle">#1F6F6B</color>
+    <color name="charte_sur_sarcelle">#FFFFFF</color>
+    <color name="charte_sos">#C62828</color>
+    <color name="charte_sos_texte">#A21F1F</color>
+    <color name="charte_attention_fond">#FCEBD9</color>
+    <color name="charte_attention_encre">#7A3E06</color>
+    <!-- Icône de l'application : fond terracotta, trait crème. -->
+    <color name="ic_launcher_background">#B5472F</color>
+    <color name="ic_launcher_trait">#FFFDF9</color>
+</resources>
