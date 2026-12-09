@@ -1,0 +1,135 @@
+package fr.controleparental.child.ui
+
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.viewinterop.AndroidView
+import com.github.takahirom.roborazzi.captureRoboImage
+import fr.controleparental.child.enforce.BlockOverlay
+import fr.controleparental.child.enforce.BlockReason
+import fr.controleparental.child.enforce.PauseScreenModel
+import fr.controleparental.child.enforce.PauseScreenView
+import fr.controleparental.child.enforce.RequestAction
+import fr.controleparental.child.enforce.RequestState
+import fr.controleparental.child.ui.model.AgeProfile
+import fr.controleparental.child.ui.model.ChildTab
+import fr.controleparental.child.ui.theme.ChildTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * LOT 16 — Captures d'écran de RÉFÉRENCE de l'interface enfant, sur JVM (Robolectric,
+ * rendu natif, sans émulateur) : chaque onglet et état, en clair et en sombre, texte à
+ * 100 % et 200 %, profils préado et jeune enfant, autorisations OK / à corriger, SOS,
+ * écran de pause. Images : app/build/outputs/roborazzi/ (artefact de la CI).
+ * Données fictives seulement ([ScreenFixtures]).
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "fr-rFR-w400dp-h860dp-xhdpi")
+class ChildScreenshotsTest(private val scenario: Scenario) {
+
+    class Scenario(val name: String, val dark: Boolean, val fontScale: Float, val content: @Composable () -> Unit) {
+        override fun toString() = name
+    }
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun capture() {
+        compose.setContent {
+            ChildTheme(darkTheme = scenario.dark) {
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(d.density, scenario.fontScale)) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { scenario.content() }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/${scenario.name}.png")
+    }
+
+    companion object {
+
+        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab, sosVisible: Float? = 1f): @Composable () -> Unit = {
+            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, sosCardFraction = sosVisible, onSosCardVisible = {})
+        }
+
+        /** Écran de pause (vues classiques), avec la configuration voulue (sombre, taille du texte). */
+        private fun pause(dark: Boolean, fontScale: Float): @Composable () -> Unit = {
+            AndroidView(factory = { ctx ->
+                val conf = Configuration(ctx.resources.configuration).apply {
+                    this.fontScale = fontScale
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+                }
+                val themed = ctx.createConfigurationContext(conf)
+                val view = PauseScreenView(themed)
+                val root = view.newRoot()
+                view.populate(
+                    root,
+                    PauseScreenModel(
+                        pkg = "fr.exemple.jeu", reason = BlockReason.LIMIT_GLOBAL, appLabel = "Jeu fictif",
+                        untilMinuteOfDay = null, limitMinutes = 120, request = RequestAction.EXTRA_TIME_GLOBAL,
+                        requestState = RequestState.NONE, graceMinutes = 5,
+                    ),
+                    notice = null, canCall = true,
+                    actions = object : BlockOverlay.Actions {
+                        override fun onRequest(model: PauseScreenModel) {}
+                        override fun onGrace(model: PauseScreenModel) {}
+                        override fun onHome(model: PauseScreenModel) {}
+                        override fun onEmergency(model: PauseScreenModel) {}
+                    },
+                )
+                root
+            }, modifier = Modifier.fillMaxSize())
+        }
+
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun scenarios(): List<Array<Any>> {
+            val preado = ScreenFixtures.state()
+            val petite = ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD)
+            val aCorriger = ScreenFixtures.state(allPermissionsOk = false, restricted = true)
+            val ecrans = listOf(
+                "accueil-preado" to app(preado, ChildTab.HOME),
+                "accueil-jeune-enfant" to app(petite, ChildTab.HOME),
+                "regles" to app(preado, ChildTab.RULES),
+                "partage-preado" to app(preado, ChildTab.SHARED),
+                "partage-jeune-enfant" to app(petite, ChildTab.SHARED),
+                "reglages-tout-fonctionne" to app(preado, ChildTab.SETTINGS),
+                "reglages-a-corriger" to app(aCorriger, ChildTab.SETTINGS),
+                "pause" to null,
+            )
+            val out = mutableListOf<Scenario>()
+            for ((nom, contenu) in ecrans) {
+                for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+                    val suffixe = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
+                    out += Scenario("$nom-$suffixe", dark, scale, contenu ?: pause(dark, scale))
+                }
+            }
+            // États du SOS et barre épinglée (clair, 100 %).
+            out += Scenario("accueil-sos-envoye-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye), ChildTab.HOME))
+            out += Scenario("accueil-sos-echec-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEchoue), ChildTab.HOME))
+            out += Scenario(
+                "accueil-jeune-enfant-sos-envoye-clair-100", false, 1f,
+                app(ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD, sos = ScreenFixtures.sosEnvoye), ChildTab.HOME),
+            )
+            out += Scenario("accueil-defile-barre-sos-clair-100", false, 1f, app(preado, ChildTab.HOME, sosVisible = 0.3f))
+            return out.map { arrayOf<Any>(it) }
+        }
+    }
+}

@@ -6,7 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.MaterialTheme
+import fr.controleparental.child.ui.theme.ChildTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,7 +38,7 @@ class FilterActivity : ComponentActivity() {
         // des barres système (safeDrawingPadding dans FilterScreen).
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
+            ChildTheme {
                 Surface {
                     val current by SupervisionStore.current.collectAsState()
                     // Désenrôlé pendant que l'écran est ouvert : il n'a plus lieu d'être.

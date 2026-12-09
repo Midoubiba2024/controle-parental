@@ -148,3 +148,53 @@ export async function ecouteurRelie(tel) {
   const zone = brut.split(/Live notification listeners/i)[1]?.split(/\n\s*\n/)[0] ?? "";
   return /SafetyNotificationListener/.test(zone);
 }
+
+// --- LOT 16 : interface en onglets (Accueil, Mes règles, Mes données, Réglages) -----------
+
+/** Noms (strings.xml) des quatre onglets de l'appli enfant. */
+export const ONGLETS = ["nav_home", "nav_rules", "mydata_title", "nav_settings"];
+
+/** L'écran principal de l'appli (après l'appairage) est affiché : sa barre d'onglets est là. */
+export function attendreEcranPrincipal(tel, { delai = 30_000 } = {}) {
+  return tel.attendreTexte(M("nav_home"), { paquet: APPLI, delai });
+}
+
+/** L'onglet `nom` dans la barre du bas (élément de l'appli dont le texte est EXACTEMENT son libellé). */
+async function onglet(tel, nom) {
+  return jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && egal(e.texte, nom)),
+    { delai: 15_000, quoi: `l'onglet « ${T(nom)} » dans la barre du bas` });
+}
+
+/**
+ * Ouvre l'onglet `nom` (« nav_home », « nav_rules », « mydata_title », « nav_settings »), affiché
+ * depuis son HAUT : on passe d'abord par un autre onglet (chaque onglet repart en haut quand
+ * on y revient), pour que la recherche en faisant défiler voie tout son contenu.
+ */
+export async function ouvrirOnglet(tel, nom, { depuisLeHaut = true } = {}) {
+  if (depuisLeHaut) {
+    const autre = await onglet(tel, nom === "nav_rules" ? "nav_home" : "nav_rules");
+    await tel.toucherPoint(autre.x, autre.y);
+    await dormir(600);
+  }
+  const cible = await onglet(tel, nom);
+  await tel.toucherPoint(cible.x, cible.y);
+  await dormir(900);
+  return cible;
+}
+
+/**
+ * Carte d'une autorisation dans « Réglages » (`titre` : nom de son titre dans strings.xml).
+ * Une autorisation déjà accordée est rangée sous « Tout fonctionne » / « déjà activés » :
+ * on déplie alors le détail (rien n'est caché, seulement rangé).
+ */
+export async function carteAutorisation(tel, titre) {
+  await ouvrirOnglet(tel, "nav_settings");
+  const trouvee = await tel.defilerJusqua(T(titre), { paquet: APPLI, tentatives: 6 }).catch(() => null);
+  if (trouvee) return trouvee;
+  await ouvrirOnglet(tel, "nav_settings");
+  const detail = await tel.defilerJusqua(motifParmi("settings_show_detail", "settings_granted_show"), { paquet: APPLI, tentatives: 10 });
+  await tel.toucherPoint(detail.x, detail.y);
+  await dormir(900);
+  return tel.defilerJusqua(T(titre), { paquet: APPLI });
+}
+

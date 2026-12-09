@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- LOT 16 — Thème hôte en mode sombre (fond sombre de la charte). -->
+    <style name="Theme.ControleParental" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/charte_fond</item>
+        <item name="android:colorAccent">@color/charte_marque</item>
+    </style>
+</resources>

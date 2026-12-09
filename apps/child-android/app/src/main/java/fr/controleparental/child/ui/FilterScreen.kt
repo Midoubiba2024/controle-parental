@@ -8,7 +8,9 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -161,8 +163,10 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
         val alert = state != FilterState.ACTIVE && state != FilterState.PAUSED
         Card(
             Modifier.fillMaxWidth(),
+            shape = CharteCardShape,
             colors = if (alert) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-            else CardDefaults.cardColors(),
+            else charteCardColors(),
+            border = if (alert) null else charteCardBorder(),
         ) {
             Column(Modifier.padding(16.dp)) {
                 Text(
@@ -197,7 +201,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
 
         // --- Ce que fait le filtre ---------------------------------------------
         Spacer(Modifier.height(12.dp))
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth(), shape = CharteCardShape, colors = charteCardColors(), border = charteCardBorder()) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.filter_rules_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(6.dp))
@@ -222,7 +226,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
 
         // --- Ce que voient tes parents (d'après ce que le téléphone envoie vraiment) --
         Spacer(Modifier.height(12.dp))
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth(), shape = CharteCardShape, colors = charteCardColors(), border = charteCardBorder()) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.filter_see_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(6.dp))
@@ -247,7 +251,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
 
         // --- Sites bloqués et demandes d'accès (seulement si les parents le permettent) --
         Spacer(Modifier.height(12.dp))
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth(), shape = CharteCardShape, colors = charteCardColors(), border = charteCardBorder()) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.filter_blocked_list_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(6.dp))
@@ -356,3 +360,12 @@ private fun categoryLabel(category: String?): Int = when (category) {
     "piracy" -> R.string.filter_category_piracy
     else -> R.string.filter_category_other
 }
+
+/** LOT 16 — cartes à la charte (fond carte, bordure fine, coins de 22 dp). */
+private val CharteCardShape = RoundedCornerShape(22.dp)
+
+@Composable
+private fun charteCardColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+
+@Composable
+private fun charteCardBorder() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
