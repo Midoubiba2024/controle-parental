@@ -591,6 +591,8 @@ class SupervisionService : Service() {
          * ponctuelle (rien n'est collecté sans notification visible).
          */
         fun requestReport(context: Context, reason: ReportTrigger.Reason) {
+            // Appareil retiré ou jamais appairé : aucune tâche n'est (re)planifiée.
+            if (SupervisionStore.current.value == null) return
             if (foregroundActive) {
                 pendingReport.updateAndGet { ReportTrigger.merge(it, reason) }
             } else {

@@ -43,10 +43,10 @@ class ReportTriggerTest {
         assertNull("l'état du service a son propre signal", ReportTrigger.permissionChange(base, base.copy(supervisionState = "stopped")))
     }
 
-    @Test fun evenementImmediatMaisJamaisDeuxEnvoisEn20s() {
+    @Test fun evenementImmediatMaisJamaisDeuxEnvoisEn10s() {
         for (r in listOf(Reason.PERMISSION_CHANGED, Reason.USAGE_ACCESS_GRANTED, Reason.START, Reason.PAIRED)) {
             assertEquals("$r sans envoi récent", Decision.RUN, ReportTrigger.decide(r, 100_000L, null, null))
-            assertEquals("$r 30 s après", Decision.RUN, ReportTrigger.decide(r, 100_000L, 70_000L, 70_000L))
+            assertEquals("$r 12 s après", Decision.RUN, ReportTrigger.decide(r, 100_000L, 88_000L, 88_000L))
             assertEquals("$r 5 s après : attend (pas perdu)", Decision.DEFER, ReportTrigger.decide(r, 100_000L, 95_000L, 95_000L))
             assertEquals("$r juste après un ÉCHEC : attend aussi", Decision.DEFER, ReportTrigger.decide(r, 100_000L, null, 95_000L))
         }

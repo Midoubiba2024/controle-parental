@@ -38,7 +38,7 @@ object ReportTrigger {
     }
 
     /** Entre deux envois sur événement (autorisations qui changent coup sur coup). */
-    const val EVENT_MIN_GAP_MS = 20_000L
+    const val EVENT_MIN_GAP_MS = 10_000L
     /** Ouverture de l'appli : relevé si le dernier réussi a plus de 2 min. */
     const val APP_OPEN_MIN_AGE_MS = 120_000L
     /** Retour du réseau : relevé si le dernier réussi a plus d'une minute (ou a échoué). */
