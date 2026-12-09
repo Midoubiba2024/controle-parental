@@ -80,3 +80,30 @@ class ReportAckClient(private val store: SupervisionStore) {
         @Volatile var missingUntil = 0L
     }
 }
+
+/**
+ * LOT 17 (revue N5) — accusé de la cadence de position RÉELLEMENT appliquée
+ * (device_location_ack, 0061) : la console n'affiche « 1 min » comme appliqué
+ * qu'après lui (une appli plus ancienne applique au moins 5 min, sans accusé).
+ */
+class LocationAckClient(private val store: SupervisionStore) {
+    private val client = SupabaseClient(store, Http.syncClient)
+
+    suspend fun ack(intervalSec: Int): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < missingUntil) return false
+        val e = store.load() ?: return false
+        val args = JSONObject().put("p_device", e.deviceId).put("p_interval_sec", intervalSec)
+        return when (val res = client.rpc("device_location_ack", args)) {
+            is SupabaseClient.GetResult.Ok -> true
+            is SupabaseClient.GetResult.Error -> {
+                if (SyncHint.rpcMissing(res.code)) missingUntil = now + SyncHint.MISSING_RPC_BACKOFF_MS
+                false
+            }
+        }
+    }
+
+    private companion object {
+        @Volatile var missingUntil = 0L
+    }
+}

@@ -24,6 +24,7 @@ import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
 import fr.controleparental.child.data.AppInventoryCollector
 import fr.controleparental.child.data.DeviceStatusCollector
+import fr.controleparental.child.data.LocationAckClient
 import fr.controleparental.child.data.ReportAckClient
 import fr.controleparental.child.data.ReportPrefs
 import fr.controleparental.child.data.ReportRunner
@@ -43,6 +44,7 @@ import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
 import fr.controleparental.child.location.LocationCoordinator
+import fr.controleparental.child.location.LocationRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -422,6 +424,7 @@ class SupervisionService : Service() {
             lastFullSyncAt = now
             runCatching { syncRules(full = true) }
             runCatching { location.onSync() }   // réglages + ré-enregistrement geofences
+            runCatching { ackLocationCadence() }
         }
         if (due.commands) {
             lastCommandsAt = now
@@ -437,8 +440,22 @@ class SupervisionService : Service() {
             // écran allumé ou non (signal léger, une petite requête sans contenu).
             val rulesChanged = runCatching { checkSyncHint(now) }.getOrDefault(false)
             if (approved || rulesChanged || manager.syncDue()) runCatching { syncRules(full = false) }
-            if (rulesChanged) runCatching { location.onSync() }   // réglages de position, zones
+            if (rulesChanged) {
+                runCatching { location.onSync() }   // réglages de position, zones
+                runCatching { ackLocationCadence() }
+            }
         }
+    }
+
+    // LOT 17 (revue N5) — cadence de position appliquée, accusée une fois par changement.
+    private var lastLocationAck: Int? = null
+    private val locationAckClient by lazy { LocationAckClient(SupervisionStore(this)) }
+
+    private suspend fun ackLocationCadence() {
+        val s = LocationRepository(SupervisionStore(this)).cachedSettings() ?: return
+        val applied = s.periodicIntervalSec.coerceIn(LocationCoordinator.MIN_PERIODIC_INTERVAL_SEC, 21_600)
+        if (applied == lastLocationAck) return
+        if (locationAckClient.ack(applied)) lastLocationAck = applied
     }
 
     // Dernière version des règles vue (null : pas encore lue depuis le démarrage).
