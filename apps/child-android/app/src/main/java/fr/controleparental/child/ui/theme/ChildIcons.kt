@@ -1,0 +1,100 @@
+package fr.controleparental.child.ui.theme
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/**
+ * LOT 16 — Pictogrammes au trait arrondi des maquettes (docs/maquettes/app-enfant),
+ * dessinés en vectoriel dans l'APK (pas de bibliothèque d'icônes externe). Chaque
+ * pictogramme est décoratif : le texte voisin ou la description portent le sens.
+ */
+object ChildIcons {
+
+    private fun circle(cx: Float, cy: Float, r: Float) =
+        "M${cx - r} ${cy}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0"
+
+    private fun icon(name: String, vararg paths: String, stroke: Float = 2f): ImageVector {
+        val builder = ImageVector.Builder(
+            name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+        )
+        for (d in paths) {
+            builder.addPath(
+                pathData = addPathNodes(d),
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = stroke,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+        return builder.build()
+    }
+
+    private const val SHIELD = "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+    private const val HEART_SMALL =
+        "M12 15.5s-3.2-1.9-3.2-4.1a1.8 1.8 0 0 1 3.2-1.1 1.8 1.8 0 0 1 3.2 1.1c0 2.2-3.2 4.1-3.2 4.1z"
+
+    val Logo by lazy { icon("logo", SHIELD, HEART_SMALL, stroke = 1.9f) }
+    val Sos by lazy { icon("sos", SHIELD, "M12 8v5M12 16.5v.01", stroke = 2.2f) }
+    val Phone by lazy {
+        icon(
+            "phone",
+            "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 " +
+                "2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3" +
+                "a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z",
+        )
+    }
+    val Home by lazy { icon("home", "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z") }
+    val Rules by lazy {
+        icon("rules", "M9 6h11M9 12h11M9 18h11", "m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17")
+    }
+    val Eye by lazy { icon("eye", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", circle(12f, 12f, 3f)) }
+    val Settings by lazy {
+        icon(
+            "settings", circle(12f, 12f, 3f),
+            "M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1",
+        )
+    }
+    val Moon by lazy { icon("moon", "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z") }
+    val Message by lazy { icon("message", "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z") }
+    val PlusCircle by lazy { icon("plus", circle(12f, 12f, 9f), "M12 8v8M8 12h8") }
+    val Clock by lazy { icon("clock", circle(12f, 12f, 9f), "M12 7v5l3 2") }
+    val Calendar by lazy {
+        icon("calendar", "M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M8 2v4M16 2v4")
+    }
+    val Apps by lazy { icon("apps", "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z") }
+    val Check by lazy { icon("check", "M20 6 9 17l-5-5", stroke = 2.6f) }
+    val CheckCircle by lazy { icon("check_circle", circle(12f, 12f, 9f), "m8 12 3 3 5-6") }
+    val Alert by lazy {
+        icon("alert", "M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01")
+    }
+    val ChevronRight by lazy { icon("chevron_right", "m9 18 6-6-6-6") }
+    val ChevronDown by lazy { icon("chevron_down", "m6 9 6 6 6-6") }
+    val ChevronUp by lazy { icon("chevron_up", "m6 15 6-6 6 6") }
+    val Smartphone by lazy {
+        icon("smartphone", "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01")
+    }
+    val MapPin by lazy { icon("map_pin", "M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z", circle(12f, 10f, 2.5f)) }
+    val Globe by lazy {
+        icon("globe", circle(12f, 12f, 9f), "M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18")
+    }
+    val Lock by lazy { icon("lock", "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4") }
+    val Info by lazy { icon("info", circle(12f, 12f, 9f), "M12 11v5M12 8h.01") }
+    val Help by lazy { icon("help", circle(12f, 12f, 9f), "M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01") }
+    val File by lazy { icon("file", "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6") }
+    val Heart by lazy {
+        icon(
+            "heart",
+            "M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5" +
+                "c0 2.3 1.5 4 3 5.5l7 7z",
+        )
+    }
+    val Send by lazy { icon("send", "m22 2-7 20-4-9-9-4z", "M22 2 11 13") }
+    val Bell by lazy { icon("bell", "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0") }
+    val Text by lazy { icon("text", "M4 7V5h16v2M9 19h6M12 5v14") }
+}
