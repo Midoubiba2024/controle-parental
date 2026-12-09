@@ -31,7 +31,7 @@ base ──(pg_net, requête signée HMAC-SHA256)──▶ Edge Function sos-rel
 ```
 
 - **Même modèle que `push-send`** : la fonction n'a aucun accès à la base, aucune clé
-  Supabase, jamais de `service_role` ; elle vérifie la signature (`v1 \\n ts \\n id \\n channel \\n to \\n kind \\n payload`)
+  Supabase, jamais de `service_role` ; elle vérifie la signature (`v1`, `ts`, `id`, `channel`, `to`, `kind`, `payload`, séparés par un saut de ligne)
   et sa fraîcheur (± 5 min) avant tout.
 - **Prestataire remplaçable** : interface `RelayProvider` (`core.ts`) ; Twilio aujourd'hui
   (SMS et WhatsApp Business Platform, un seul compte). Identifiants **uniquement** en secrets
