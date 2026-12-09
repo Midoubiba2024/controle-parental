@@ -1,9 +1,72 @@
 -- =============================================================================
--- LOT 17 (revue de la PR #46) — Export RGPD complété : + report_settings (0057)
--- et device_report_state (0060). Le reste du corps est celui de 0051 (LOT 15) ;
--- SECURITY INVOKER (RLS de l'appelant), accès journalisé comme avant.
+-- LOT 17 — REGISTRE D'EXPORT RGPD (décision d'architecture, même principe que
+-- app.retention_rules du LOT 15).
+--
+-- Plusieurs lots ajoutent des données à l'export (public.export_child_data).
+-- Redéfinir la fonction EN ENTIER dans chaque lot ferait perdre en production les
+-- clés des autres (la dernière migration appliquée gagne). Désormais :
+--   * public.export_child_data est redéfinie UNE DERNIÈRE FOIS ici : corps de 0051
+--     + toutes les parties du registre app.rgpd_export_parts ;
+--   * chaque lot n'ENREGISTRE que sa partie :
+--       insert into app.rgpd_export_parts (key, fn, note)
+--       values ('<clé>', 'app.export_<clé>', '<lot / contenu>')
+--       on conflict (key) do update set fn = excluded.fn, note = excluded.note;
+--   * contrat d'une partie : app.export_<clé>(p_child uuid) returns jsonb, STABLE,
+--     SECURITY INVOKER (la RLS de l'appelant s'applique), search_path vide,
+--     exécutable par authenticated seulement ; '[]'::jsonb si rien.
+--   * chaque clé a son titre dans la version lisible de la console
+--     (views.privacy.exportReadable.sections.<clé>, contrôlé par test:logic).
+-- Parties du LOT 17 : report_settings (fréquence des relevés), device_report_state
+-- (état des relevés par appareil).
 -- ADDITIF, IDEMPOTENT. Dépend de 0051, 0057 et 0060.
 -- =============================================================================
+
+create table if not exists app.rgpd_export_parts (
+  key  text primary key check (key ~ '^[a-z][a-z0-9_]{0,59}$'),
+  fn   regproc not null,
+  note text
+);
+alter table app.rgpd_export_parts enable row level security;
+revoke all on table app.rgpd_export_parts from public, anon, authenticated;
+comment on table app.rgpd_export_parts is
+  'LOT17 : registre des parties de l''export RGPD (clé → fonction app.export_<clé>(uuid) returns jsonb, SECURITY INVOKER). Écrit par les migrations uniquement.';
+
+-- Lecture du registre par l'export (SECURITY INVOKER : l'appelant n'a aucun droit
+-- sur la table) : clé et fonction seulement, dans l'ordre des clés.
+create or replace function app.rgpd_export_part_list()
+returns table (key text, fn text)
+language sql stable security definer set search_path = ''
+as $$
+  select r.key, r.fn::text from app.rgpd_export_parts r order by r.key;
+$$;
+revoke execute on function app.rgpd_export_part_list() from public, anon;
+grant  execute on function app.rgpd_export_part_list() to authenticated;
+
+-- --- Parties du LOT 17 -------------------------------------------------------------
+create or replace function app.export_report_settings(p_child uuid)
+returns jsonb
+language sql stable security invoker set search_path = ''
+as $$
+  select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.report_settings t where t.child_id = p_child;
+$$;
+revoke execute on function app.export_report_settings(uuid) from public, anon;
+grant  execute on function app.export_report_settings(uuid) to authenticated;
+
+create or replace function app.export_device_report_state(p_child uuid)
+returns jsonb
+language sql stable security invoker set search_path = ''
+as $$
+  select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.device_report_state t where t.child_id = p_child;
+$$;
+revoke execute on function app.export_device_report_state(uuid) from public, anon;
+grant  execute on function app.export_device_report_state(uuid) to authenticated;
+
+insert into app.rgpd_export_parts (key, fn, note) values
+  ('report_settings', 'app.export_report_settings', 'LOT 17 : fréquence des relevés choisie par le parent'),
+  ('device_report_state', 'app.export_device_report_state', 'LOT 17 : état des relevés par appareil (fréquence appliquée, dernier relevé, autorisations déjà accordées)')
+on conflict (key) do update set fn = excluded.fn, note = excluded.note;
+
+-- --- Export : corps de 0051 + registre ---------------------------------------------
 create or replace function public.export_child_data(p_child_id uuid)
 returns jsonb
 language plpgsql
@@ -13,6 +76,8 @@ as $$
 declare
   v_family uuid;
   v_out    jsonb;
+  v_part   jsonb;
+  p        record;
 begin
   select c.family_id into v_family from public.children c where c.id = p_child_id;
   if v_family is null then
@@ -74,12 +139,18 @@ begin
     'data_requests',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.data_requests t where t.child_id = p_child_id),
     -- Alertes envoyées aux parents au sujet de l'enfant (LOT 14).
     'parent_alerts',     app.export_child_alerts(p_child_id)
-  ) || jsonb_build_object(
-    -- LOT 17 : fréquence des relevés choisie, état des relevés par appareil
-    -- (fréquence appliquée, dernier relevé, autorisations déjà accordées).
-    'report_settings',   (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.report_settings t where t.child_id = p_child_id),
-    'device_report_state', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.device_report_state t where t.child_id = p_child_id)
   );
+
+  -- Parties enregistrées par les lots (registre app.rgpd_export_parts, LOT 17) :
+  -- une clé déjà présente fait échouer l'export (jamais d'écrasement silencieux) ;
+  -- une partie en erreur aussi (jamais d'export incomplet en silence).
+  for p in select r.key, r.fn from app.rgpd_export_part_list() r loop
+    if v_out ? p.key then
+      raise exception 'rgpd_export_parts : clé % déjà présente', p.key;
+    end if;
+    execute format('select %s($1)', p.fn) using p_child_id into v_part;
+    v_out := v_out || jsonb_build_object(p.key, coalesce(v_part, '[]'::jsonb));
+  end loop;
 
   -- Journalise l'accès (transparence K3 — visible de l'enfant dans « mes données »).
   perform app.audit(v_family, 'rgpd.export', p_child_id, 'children', p_child_id,

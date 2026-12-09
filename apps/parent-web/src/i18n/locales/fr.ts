@@ -1553,6 +1553,9 @@ const fr = {
           child_notices: "Notes sur l’âge",
           data_requests: "Demandes sur ses données",
           parent_alerts: "Alertes envoyées aux parents",
+          // LOT 17 — parties du registre app.rgpd_export_parts (0061).
+          report_settings: "Fréquence des relevés",
+          device_report_state: "État des relevés de l’appareil",
           device_push_tokens: "Jetons de notification des appareils",
           schedules: "Plannings horaires",
           schedule_windows: "Créneaux des plannings",

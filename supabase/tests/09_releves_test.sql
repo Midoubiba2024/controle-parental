@@ -280,7 +280,22 @@ select public.export_child_data(:'lea') as export \gset
 select t.ok(jsonb_array_length(:'export'::jsonb -> 'report_settings') = 1
             and jsonb_array_length(:'export'::jsonb -> 'device_report_state') = 1
             and (:'export'::jsonb -> 'report_settings' -> 0 ->> 'interval_min')::int = 30,
-            'L17 R6 export RGPD : fréquence des relevés et état de l''appareil inclus');
+            'L17 R6 export RGPD : fréquence des relevés et état de l''appareil inclus (registre)');
+-- Registre : toutes les clés de 0051 + une clé par partie enregistrée.
+reset role;
+select t.ok((select count(*) from jsonb_object_keys(:'export'::jsonb)) = 38 + (select count(*) from app.rgpd_export_parts)
+            and (select bool_and(:'export'::jsonb ? r.key) from app.rgpd_export_parts r)
+            and :'export'::jsonb ? 'parent_alerts' and :'export'::jsonb ? 'usage_daily',
+            'L17 R7 export : les 38 rubriques de 0051 + une par partie du registre');
+-- Une partie qui reprendrait une clé existante fait échouer l'export (jamais d'écrasement).
+insert into app.rgpd_export_parts (key, fn, note) values ('usage_daily', 'app.export_report_settings', 'essai du banc');
+select t.act(:'PD', false); set role authenticated;
+select t.err(format('select public.export_child_data(%L)', :'lea'), 'rgpd_export_parts : clé usage_daily déjà présente',
+             'L17 R7 export : une clé en double fait échouer l''export');
+reset role;
+delete from app.rgpd_export_parts where key = 'usage_daily';
+select t.ok(not has_table_privilege('authenticated', 'app.rgpd_export_parts', 'select'), 'L17 R7 registre illisible des clients');
+select t.act(:'PD', false); set role authenticated;
 reset role;
 select t.act(:'PX', false); set role authenticated;
 select t.ok((select count(*) = 0 from public.device_report_state where device_id = :'dev_l'), 'L17 R6 un autre parent ne lit pas l''état');

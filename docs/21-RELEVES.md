@@ -1,4 +1,4 @@
-# 18 — Relevés : fréquence réglable, « Actualiser maintenant », envois immédiats (LOT 17)
+# 21 — Relevés : fréquence réglable, « Actualiser maintenant », envois immédiats (LOT 17)
 
 Tickets #40 (spécification) et #37. Un **relevé** regroupe le temps d'écran agrégé, la
 liste des applications, le journal d'appels (MÉTADONNÉES, si la fonction est activée) et
@@ -81,7 +81,13 @@ peut espacer les envois » — aucun verrou de veille permanent n'est pris.
 | 0058 | `app.child_sync_state` + déclencheurs, RPC `device_sync_hint` |
 | 0059 | type de commande `refresh_report` |
 | 0060 | `device_report_state` (fréquence appliquée, dernier relevé, autorisations déjà accordées), RPC `device_report_ack` |
-| 0061 | export RGPD (`export_child_data`, corps de 0051) complété : `report_settings`, `device_report_state` ; politiques du LOT 15 appliquées aux tables du lot |
+| 0061 | **registre d'export RGPD** `app.rgpd_export_parts` : `export_child_data` redéfinie une dernière fois (corps de 0051 + parties du registre ; clé en double → échec) ; parties `report_settings` et `device_report_state` ; politiques du LOT 15 appliquées aux tables du lot |
+
+**Ajouter une rubrique à l'export (lots suivants)** : ne plus redéfinir `export_child_data`.
+Écrire `app.export_<clé>(p_child uuid) returns jsonb` (STABLE, SECURITY INVOKER,
+`search_path` vide, exécutable par `authenticated`, `'[]'::jsonb` si rien), puis
+`insert into app.rgpd_export_parts (key, fn, note) values ('<clé>', 'app.export_<clé>', '…') on conflict (key) do update set fn = excluded.fn, note = excluded.note;`
+et ajouter le titre `views.privacy.exportReadable.sections.<clé>` (contrôlé par `npm run test:logic`).
 
 LOT 15 : `set_report_interval` passe par `app.assert_adult()` ; les changements de
 fréquence sont journalisés par `app.log_rule_change()` (`report_settings.*`) ; les
