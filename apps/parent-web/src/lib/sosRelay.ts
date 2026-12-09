@@ -114,31 +114,18 @@ export async function saveChildPhone(childId: string, familyId: string, phone: s
 }
 
 // --- Photos jointes par l'enfant (règle n° 1, exception §2 bis) ------------------------
-// Bucket PRIVÉ : la console lit par liens signés de courte durée (2 min), jamais publics.
-export const SOS_PHOTOS_BUCKET = "sos-photos";
-export const SOS_PHOTO_URL_TTL_S = 120;
+// Gardées EN BASE (jamais dans un stockage de fichiers) : la console lit chaque image
+// par la RPC sos_photo_get, qui vérifie l'autorité parentale et journalise la
+// consultation (« view.sos_photo »). L'image n'est jamais mise en cache par la console.
 export interface SosPhotoView { id: string; created_at: string; width: number | null; height: number | null; url: string | null }
 
 export async function loadSosPhotos(sosId: string): Promise<SosPhotoView[]> {
-  const { data } = await supabase.from("sos_photos").select("id,path,created_at,width,height")
-    .eq("sos_id", sosId).eq("state", "ready").order("created_at");
-  const rows = (data ?? []) as { id: string; path: string; created_at: string; width: number | null; height: number | null }[];
-  if (rows.length === 0) return [];
-  const { data: signed } = await supabase.storage.from(SOS_PHOTOS_BUCKET).createSignedUrls(rows.map((r) => r.path), SOS_PHOTO_URL_TTL_S);
-  const byPath = new Map((signed ?? []).map((s) => [s.path, s.signedUrl] as const));
-  return rows.map((r) => ({ id: r.id, created_at: r.created_at, width: r.width, height: r.height, url: byPath.get(r.path) ?? null }));
-}
-
-/**
- * Retire du stockage les fichiers des photos effacées (30 jours, SOS, enfant, famille) :
- * la base garde leur chemin, la console les supprime par l'API Storage (aucune clé de
- * service), puis la base oublie la trace. Silencieux : relancé à chaque ouverture.
- */
-export async function purgeSosPhotos(): Promise<number> {
-  const { data } = await supabase.rpc("sos_photos_purge_due");
-  const paths = ((data as { paths?: string[] } | null)?.paths ?? []).filter((p) => typeof p === "string");
-  if (paths.length === 0) return 0;
-  await supabase.storage.from(SOS_PHOTOS_BUCKET).remove(paths);
-  const { data: n } = await supabase.rpc("sos_photos_purged", { p_paths: paths });
-  return typeof n === "number" ? n : 0;
+  const { data } = await supabase.from("sos_photos").select("id,created_at,width,height")
+    .eq("sos_id", sosId).order("created_at");
+  const rows = (data ?? []) as { id: string; created_at: string; width: number | null; height: number | null }[];
+  return Promise.all(rows.map(async (r) => {
+    const { data: got } = await supabase.rpc("sos_photo_get", { p_photo: r.id });
+    const b64 = (got as { jpeg_base64?: string } | null)?.jpeg_base64?.replace(/\s/g, "");
+    return { ...r, url: b64 ? `data:image/jpeg;base64,${b64}` : null };
+  }));
 }

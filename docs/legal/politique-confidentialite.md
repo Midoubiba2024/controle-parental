@@ -3,7 +3,7 @@
 
 # Politique de confidentialité
 
-Version du 2026-12-01. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-09. Texte affiché dans la console parent, page Confidentialité.
 
 ## 1. Qui est responsable de vos données
 
@@ -27,7 +27,9 @@ Surtout des informations générales et des totaux. Seule exception : les messag
 - Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).
 - L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.
 - Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.
-- Les alertes envoyées aux parents à partir de ces informations (SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message de l’enfant, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré, alerte de bien-être) : type, heure et court détail (nom de la zone ou de l’application, niveau de batterie, catégorie et gravité) ; jamais le texte d’un message. Pour chaque alerte, l’état de la notification et, pour chaque parent, s’il l’a lue.
+- Avec un SOS qu’il déclenche lui-même, et seulement s’il le choisit : un court message (message tout prêt ou texte de 200 caractères au plus) et jusqu’à 3 photos qu’il choisit dans sa galerie ou qu’il prend lui-même avec l’appareil photo du téléphone. L’application n’a pas accès à la caméra et ne prend jamais de photo elle-même. Les photos sont réduites et débarrassées de leurs informations cachées (position, date, modèle du téléphone) avant d’être envoyées.
+- Le numéro du téléphone de l’enfant, si un parent l’enregistre (pour l’appeler en un geste depuis la console).
+- Les alertes envoyées aux parents à partir de ces informations (SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message de l’enfant, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré, alerte de bien-être) : type, heure et court détail (nom de la zone ou de l’application, niveau de batterie, catégorie et gravité) ; jamais le texte d’un message, sauf le message que l’enfant joint lui-même à son SOS. Pour chaque alerte, l’état de la notification et, pour chaque parent, s’il l’a lue.
 - Les règles choisies par les parents, les accords enregistrés et le journal des actions.
 
 ## 3. Ce que le service n’enregistre jamais
@@ -36,7 +38,7 @@ Surtout des informations générales et des totaux. Seule exception : les messag
 - Les pages web consultées et leur contenu.
 - Le nom des contacts.
 - Les mots de passe et ce qui est tapé au clavier.
-- L’image de l’écran, de la caméra ou le son du micro.
+- L’image de l’écran, de la caméra ou le son du micro. Seule exception : les photos que l’enfant choisit lui-même de joindre à son SOS (voir plus haut).
 
 L’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.
 
@@ -48,6 +50,7 @@ L’application n’est jamais cachée : une notification permanente indique à 
 - Le journal de vos actions : réglages modifiés, commandes envoyées à l’appareil, exports, et ouverture des pages sensibles depuis la console (carte, historique des sites, alertes de sécurité ado, journal des appels).
 - L’adresse e-mail d’une personne que vous invitez, jusqu’à 30 jours après la fin de l’invitation.
 - Si vous recevez les alertes sur un appareil : l’adresse d’abonnement fournie par son navigateur, les clés qui servent à chiffrer les notifications, un nom d’appareil (par exemple « iPhone · Safari ») et les dates d’abonnement, du dernier envoi réussi et du dernier échec. Vos choix de notification par type d’alerte, les alertes que vous avez lues et quand ; pour un SOS, le parent qui l’a vu en premier.
+- Si vous voulez être prévenu d’un SOS par SMS ou WhatsApp : vos numéros de téléphone, le nom vu par l’enfant (« Papa », « Maman »…), vos choix (SMS, WhatsApp, montrer le numéro à l’enfant pour son bouton « Appeler »), la date de vérification du numéro et, pour chaque envoi, son type, son canal, son état et son heure. Le code de vérification n’est jamais gardé en clair. Les numéros ne sont montrés à l’enfant qu’une fois vérifiés.
 
 ## 5. Pourquoi, et sur quelle base
 
@@ -67,6 +70,7 @@ Les fonctions les plus sensibles (analyse de bien-être, journal complet des sit
 - Sur Android, la position est calculée par les services de localisation de Google présents sur le téléphone.
 - Le fond de carte vient d’OpenStreetMap : pour l’afficher, le navigateur du parent demande les images de la zone regardée aux serveurs d’OpenStreetMap, qui voient donc cette zone et l’adresse internet du parent, jamais l’identité de l’enfant.
 - Si un parent active les notifications sur un appareil, chaque notification passe par le service de notification de son navigateur (Google, Mozilla, Apple ou Microsoft, selon le navigateur). Le message est chiffré pour ce seul appareil : ce service ne peut pas le lire ; il voit l’adresse d’abonnement de l’appareil, l’heure de l’envoi, un identifiant technique de l’alerte et si l’envoi est urgent (c’est le cas d’un SOS). Sur l’appareil du parent, la notification affiche le prénom de l’enfant et le type d’alerte (par exemple « SOS de Léa »), sans position ni détail, y compris sur l’écran verrouillé selon les réglages du téléphone.
+- Si un parent choisit d’être prévenu d’un SOS par SMS ou par WhatsApp : ces messages passent par Twilio (société américaine, prestataire d’envoi), et, pour WhatsApp, par Meta (WhatsApp). Ils contiennent le prénom de l’enfant, l’heure du SOS, un lien vers la console (connexion requise), le texte des derniers messages que l’enfant a joints à son SOS et le nombre de photos jointes ; jamais sa position, jamais les photos elles-mêmes. Ils s’affichent sur l’écran du téléphone du parent, y compris verrouillé. Ces données peuvent être traitées hors de l’Union européenne : le transfert repose sur les garanties prévues par le RGPD (clauses contractuelles types de la Commission européenne, ou cadre de protection des données UE–États-Unis quand le prestataire y adhère). Le numéro du parent est aussi connu de ces prestataires.
 
 Personne d’autre que ces prestataires. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe, ni abonner un appareil à ses alertes.
 
@@ -78,7 +82,9 @@ Les données anciennes sont effacées automatiquement par une tâche quotidienne
 - Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.
 - Appels, zones, alertes (dont celles de la page « Alertes » des parents, avec leur état lu ou non lu) : 90 jours.
 - Temps d’écran, bonus, demandes traitées : 180 jours.
-- Messages, SOS et leurs alertes, demandes sur les données une fois traitées : un an.
+- Messages, SOS et leurs alertes, demandes sur les données une fois traitées : un an. Les messages joints par l’enfant à son SOS et la trace des SMS / WhatsApp envoyés pour ce SOS suivent le SOS : un an.
+- Photos jointes par l’enfant à un SOS : 30 jours.
+- Numéros de téléphone des parents : tant que le parent les garde (un numéro jamais vérifié : 30 jours). Numéro de l’enfant : tant que le profil existe. SMS d’essai et codes de vérification envoyés : 30 jours ; trace des demandes de code (pour limiter les envois) : 24 heures.
 - Notifications envoyées aux appareils des parents (file d’envoi) : 7 jours. Appareil abonné aux notifications : jusqu’à son retrait, ou 30 jours après l’expiration de son abonnement. Choix de notification : tant que le compte du parent existe.
 - Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).
 - Applications désinstallées : 90 jours après la désinstallation.

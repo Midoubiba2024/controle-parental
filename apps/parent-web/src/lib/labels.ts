@@ -50,7 +50,7 @@ export const AUDIT_ACTIONS = [
   "rights_requested", "rights_handled", "rights_cancelled",
   "account_mfa_recovery_codes_generated", "account_mfa_recovery_used",
   // LOT 20 — numéro du téléphone de l'enfant (bouton « Appeler <prénom> »).
-  "child_phone_set", "child_phone_removed",
+  "child_phone_set", "child_phone_removed", "view_sos_photo",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

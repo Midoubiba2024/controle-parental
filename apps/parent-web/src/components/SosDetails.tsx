@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { supabase } from "../lib/supabase";
 import { Image as ImageIcon, MessageSquareText, Phone, Send } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
@@ -22,12 +23,18 @@ export function SosDetails({ sosId, open, childId, familyId, childName }: {
   const [notes, setNotes] = useState<SosNote[]>([]);
   const [relay, setRelay] = useState<RelayItem[]>([]);
   const [photos, setPhotos] = useState<SosPhotoView[]>([]);
+  const photoCount = useRef<number | null>(null);
 
   const reload = useCallback(async () => {
-    const [n, r, p] = await Promise.all([loadSosNotes(sosId), loadRelayStatus(sosId), loadSosPhotos(sosId)]);
+    const [n, r] = await Promise.all([loadSosNotes(sosId), loadRelayStatus(sosId)]);
     setNotes(n);
     setRelay(r.data?.items ?? []);
-    setPhotos(p);
+    // Photos : relues seulement quand leur nombre change (chaque lecture d'image est journalisée).
+    const { count } = await supabase.from("sos_photos").select("id", { count: "exact", head: true }).eq("sos_id", sosId);
+    if (count !== photoCount.current) {
+      photoCount.current = count ?? 0;
+      setPhotos(await loadSosPhotos(sosId));
+    }
   }, [sosId]);
 
   useEffect(() => {
@@ -62,10 +69,7 @@ export function SosDetails({ sosId, open, childId, familyId, childName }: {
         <>
           <div className="sos-photos" data-testid="sos-photos">
             {photos.map((p, i) => p.url && (
-              <a key={p.id} href={p.url} target="_blank" rel="noopener noreferrer">
-                <img src={p.url} alt={t("views.security.extras.photoAlt", { n: i + 1, name: childName, time: fmt.time(p.created_at) })}
-                  loading="lazy" referrerPolicy="no-referrer" />
-              </a>
+              <img key={p.id} src={p.url} alt={t("views.security.extras.photoAlt", { n: i + 1, name: childName, time: fmt.time(p.created_at) })} />
             ))}
           </div>
           <p className="muted small">{t("views.security.extras.photosRetention")}</p>
