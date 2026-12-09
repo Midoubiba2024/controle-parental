@@ -274,7 +274,7 @@
     <!-- Chaque ligne : une phrase courte d'abord, les détails ensuite (lisible dès 6 ans). -->
     <string name="shared_usage">Le temps passé sur tes applications. Pour chaque application et chaque jour : combien de temps, combien de fois tu l\'as ouverte, à quelle heure tu l\'as utilisée pour la dernière fois, et son type (jeu, vidéo, réseau social…). Jamais ce que tu fais dedans.</string>
     <string name="shared_inventory">La liste de tes applications. Leur nom, leur type, leur date d\'installation, et quand une application apparaît ou disparaît.</string>
-    <string name="shared_device">L\'état de l\'appareil. Son modèle, sa batterie (et s\'il est en charge), la place libre, et si les autorisations de cette application (temps d\'écran, écran de pause, notifications, position) sont activées ou coupées.</string>
+    <string name="shared_device">L\'état de l\'appareil. Son modèle, sa batterie (et s\'il est en charge), la place libre, et si les autorisations de cette application (temps d\'écran, écran de pause, notifications, position) sont activées ou coupées. Et la version de cette application : tes parents voient si sa mise à jour est faite, en attente ou bloquée.</string>
     <string name="shared_location_off">Ta position n\'est pas partagée en ce moment. Seule exception : si tu déclenches toi-même un SOS.</string>
     <string name="shared_location_off_with_zones">Ta position n\'est pas envoyée en continu en ce moment. Exceptions : si tu déclenches un SOS, et quand tu arrives dans une zone (ou la quittes, si tes parents l\'ont choisi) — tes parents savent alors que tu es à cet endroit.</string>
     <plurals name="shared_location_periodic">
@@ -646,7 +646,7 @@
     <string name="update_channel_description">Indique que Supervision familiale s\'est mise à jour toute seule.</string>
     <string name="update_action_channel">Mise à jour à confirmer</string>
     <string name="update_installed_title">Supervision familiale a été mise à jour</string>
-    <string name="update_installed_text">Nouvelle version installée automatiquement : %1$s. Ce qui change pour toi est expliqué dans « Mes données ».</string>
+    <string name="update_installed_text">Nouvelle version installée automatiquement : %1$s. Tu retrouves le numéro de version et la date de la mise à jour dans « Mes données ».</string>
     <string name="update_permission_title">Autoriser les mises à jour</string>
     <string name="update_permission_text">Une nouvelle version de Supervision familiale est prête. Touche ici, puis active « Autoriser cette source » pour qu\'elle s\'installe toute seule maintenant et la prochaine fois.</string>
     <string name="update_tap_title">Touche pour installer la mise à jour</string>

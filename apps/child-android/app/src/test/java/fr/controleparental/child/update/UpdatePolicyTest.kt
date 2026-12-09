@@ -19,7 +19,9 @@ class UpdatePolicyTest {
     private val sha = "a".repeat(64)
     private val cert = "c".repeat(64)
     private fun manifest(code: Int = 101, cert: String? = this.cert) =
-        UpdatePolicy.Manifest(code, "0.1.0 (build $code)", "https://exemple.fr/app-$code.apk", sha, 12_000_000L, cert)
+        UpdatePolicy.Manifest(code, "0.1.0 (build $code)", "$prefix" + "app-$code.apk", sha, 12_000_000L, cert)
+    private val manifestUrl = "https://github.com/exemple/controle-parental/releases/download/app-enfant/latest.json"
+    private val prefix = "https://github.com/exemple/controle-parental/releases/download/app-enfant/"
 
     private val calm = UpdatePolicy.Busy(sosLive = false, callActive = false, lastBusyEndedElapsedMs = null)
     private val noAttempts = UpdatePolicy.Attempts()
@@ -34,7 +36,9 @@ class UpdatePolicyTest {
         busy: UpdatePolicy.Busy = calm,
         attempts: UpdatePolicy.Attempts = noAttempts,
         forced: Boolean = false,
-    ) = UpdatePolicy.decide(installed, m, own, canInstall, busy, attempts, now, wall, forced)
+        visible: Boolean = true,
+        notice: Boolean = true,
+    ) = UpdatePolicy.decide(installed, m, own, canInstall, busy, attempts, now, wall, forced, visible, notice)
 
     // --- Décision ---------------------------------------------------------------
 
@@ -51,17 +55,49 @@ class UpdatePolicyTest {
         assertEquals(UpdatePolicy.STATE_UP_TO_DATE, decide(installed = 101).state)
     }
 
-    @Test fun sosDefersTheUpdate() {
-        val d = decide(busy = calm.copy(sosLive = true))
-        assertEquals(Action.DEFER, d.action)
-        assertEquals(UpdatePolicy.STATE_UPDATE_AVAILABLE, d.state)
-        assertEquals(UpdatePolicy.DEFERRED_SOS, d.detail)
+    @Test fun sosAndCallDeferTheUpdateWithOneGenericReason() {
+        // Invariant (b) : le parent ne sait pas SI c'est un appel ou un SOS.
+        val sos = decide(busy = calm.copy(sosLive = true))
+        val call = decide(busy = calm.copy(callActive = true))
+        val recent = decide(busy = calm.copy(lastBusyEndedElapsedMs = now - 60_000L))
+        for (d in listOf(sos, call, recent)) {
+            assertEquals(Action.DEFER, d.action)
+            assertEquals(UpdatePolicy.STATE_UPDATE_AVAILABLE, d.state)
+            assertEquals(UpdatePolicy.DEFERRED_BUSY, d.detail)
+        }
     }
 
-    @Test fun callInProgressDefersTheUpdate() {
-        val d = decide(busy = calm.copy(callActive = true))
-        assertEquals(Action.DEFER, d.action)
-        assertEquals(UpdatePolicy.DEFERRED_CALL, d.detail)
+    @Test fun aWaitingUpdateNeverRevealsCalls() {
+        // Mise à jour en attente (autorisation, appui Android 8–11, échec récent) : un appel
+        // ne change RIEN à ce qui est remonté.
+        val inCall = calm.copy(callActive = true)
+        assertEquals(decide(canInstall = false), decide(canInstall = false, busy = inCall))
+        val waiting = noAttempts.copy(retryAtWallMs = wall + 20 * 60_000L)
+        assertEquals(decide(attempts = waiting), decide(attempts = waiting, busy = inCall))
+        val inFlight = noAttempts.copy(installingVersion = 101, installStartedWallMs = wall - 60_000L)
+        assertEquals(decide(attempts = inFlight), decide(attempts = inFlight, busy = inCall))
+        assertEquals(decide(notice = false), decide(notice = false, busy = calm.copy(sosLive = true)))
+    }
+
+    @Test fun nothingAtAllWithoutAVisibleSupervisionNotification() {
+        for (busy in listOf(calm, calm.copy(callActive = true), calm.copy(sosLive = true))) {
+            val d = decide(visible = false, busy = busy)
+            assertEquals(Action.SUSPENDED, d.action)
+            assertNull("aucun état remonté", d.state)
+            assertNull(d.detail)
+        }
+        assertEquals(Action.SUSPENDED, decide(visible = false, forced = true).action)
+        assertEquals(Action.SUSPENDED, decide(visible = false, installed = 101).action)
+    }
+
+    @Test fun noInstallWhenTheChildCannotBeToldAboutIt() {
+        // Android 12+, notifications de l'appli ou canal « Mises à jour » coupés : pas
+        // d'installation silencieuse (invariant a), le parent le voit.
+        val d = decide(notice = false)
+        assertEquals(Action.NOTICE_OFF, d.action)
+        assertEquals(UpdatePolicy.STATE_NEEDS_PERMISSION, d.state)
+        assertEquals(UpdatePolicy.UPDATE_NOTICE_OFF, d.detail)
+        assertEquals(Action.NOTICE_OFF, decide(notice = false, forced = true).action)
     }
 
     @Test fun forcedRetryNeverOverridesSosOrCall() {
@@ -71,7 +107,7 @@ class UpdatePolicyTest {
 
     @Test fun waitsAFewMinutesAfterACallOrSos() {
         val justEnded = calm.copy(lastBusyEndedElapsedMs = now - 60_000L)
-        assertEquals(UpdatePolicy.DEFERRED_RECENT, decide(busy = justEnded).detail)
+        assertEquals(UpdatePolicy.DEFERRED_BUSY, decide(busy = justEnded).detail)
         val longAgo = calm.copy(lastBusyEndedElapsedMs = now - UpdatePolicy.QUIET_AFTER_BUSY_MS)
         assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(busy = longAgo).action)
     }
@@ -117,6 +153,7 @@ class UpdatePolicyTest {
         assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = noAttempts.copy(retryAtWallMs = wall - 1)).action)
         // Horloge reculée (date de nouvel essai absurde) : on n'attend pas des jours.
         assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = noAttempts.copy(retryAtWallMs = wall + 86_400_000L)).action)
+        assertEquals(Action.WAIT_RETRY, decide(attempts = noAttempts.copy(retryAtWallMs = wall + UpdatePolicy.USER_ACTION_RETRY_MAX_MS)).action)
     }
 
     @Test fun doesNotRestartAnInstallationAlreadyInProgress() {
@@ -138,12 +175,15 @@ class UpdatePolicyTest {
 
     // --- PackageInstaller -----------------------------------------------------------
 
-    @Test fun pendingUserActionAsksTheChildAndRetriesLater() {
-        val o = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, failures = 0)
+    @Test fun pendingUserActionAsksTheChildAndRetriesLessAndLessOften() {
+        val o = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, failures = 0, userActionPrompts = 1)
         assertEquals(UpdatePolicy.STATE_PENDING_USER_ACTION, o.state)
         assertEquals(UpdatePolicy.USER_ACTION_REQUIRED, o.detail)
         assertTrue("notification « Touche pour installer la mise à jour »", o.askUser)
-        assertEquals(UpdatePolicy.USER_ACTION_RETRY_MS, o.retryInMs)
+        assertEquals(30 * 60_000L, o.retryInMs)
+        // Attente croissante : 30 min, 1 h, 2 h, 4 h, puis 8 h au plus.
+        val waits = (1..7).map { UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, 0, it).retryInMs }
+        assertEquals(listOf(30L, 60L, 120L, 240L, 480L, 480L, 480L).map { it * 60_000L }, waits)
     }
 
     @Test fun android8To11AlwaysAskAndRetryWithoutLooping() {
@@ -153,7 +193,7 @@ class UpdatePolicyTest {
         assertTrue(UpdatePolicy.silentInstallSupported(31))
         assertTrue(UpdatePolicy.silentInstallSupported(35))
         // Android demande un appui → notification « Touche pour installer » + nouvel essai dans 30 min.
-        val o = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, failures = 0)
+        val o = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, failures = 0, userActionPrompts = 1)
         assertTrue(o.askUser)
         val retryAt = wall + o.retryInMs!!
         // Pendant ces 30 minutes : rien n'est retéléchargé ni réinstallé (pas de boucle de notifications)…
@@ -162,7 +202,7 @@ class UpdatePolicyTest {
         assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = noAttempts.copy(retryAtWallMs = retryAt), forced = true).action)
         // … puis nouvel essai automatique une fois le délai passé.
         assertEquals(Action.DOWNLOAD_AND_INSTALL,
-            UpdatePolicy.decide(100, manifest(), cert, true, calm, noAttempts.copy(retryAtWallMs = retryAt), now, retryAt, false).action)
+            UpdatePolicy.decide(100, manifest(), cert, true, calm, noAttempts.copy(retryAtWallMs = retryAt), now, retryAt, false, true, true).action)
     }
 
     @Test fun downloadIsCappedToTheAnnouncedSize() {
@@ -232,7 +272,9 @@ class UpdatePolicyTest {
     """.trimIndent()
 
     @Test fun readsTheManifest() {
-        val m = UpdatePolicy.parseManifest(good, allowCleartext = false)!!
+        assertEquals(prefix, UpdatePolicy.apkUrlPrefix(manifestUrl))
+        assertEquals(prefix, UpdatePolicy.apkUrlPrefix("$manifestUrl?t=1"))
+        val m = UpdatePolicy.parseManifest(good, allowCleartext = false, apkPrefix = prefix)!!
         assertEquals(101, m.versionCode)
         assertEquals("0.1.0 (build 101)", m.versionName)
         assertEquals("a".repeat(64), m.sha256)
@@ -241,16 +283,34 @@ class UpdatePolicyTest {
     }
 
     @Test fun refusesInvalidManifests() {
-        assertNull(UpdatePolicy.parseManifest("pas du json", false))
-        assertNull(UpdatePolicy.parseManifest(good.replace("101,", "0,"), false))
-        assertNull("sha256 manquant", UpdatePolicy.parseManifest(good.replace("A".repeat(64), "1234"), false))
-        assertNull("empreinte de certificat illisible", UpdatePolicy.parseManifest(good.replace("CC:", "ZZ:"), false))
-        assertNull("http refusé hors essai", UpdatePolicy.parseManifest(good.replace("https://", "http://"), false))
-        assertNotNull("http permis pour la variante d'essai", UpdatePolicy.parseManifest(good.replace("https://", "http://"), true))
-        assertNull("autre schéma", UpdatePolicy.parseManifest(good.replace("https://", "file://"), true))
-        val noCert = UpdatePolicy.parseManifest(good.replace(Regex(""",\s*"signingCertSha256":\s*"[^"]*""""), ""), false)
+        assertNull(UpdatePolicy.parseManifest("pas du json", false, prefix))
+        assertNull(UpdatePolicy.parseManifest(good.replace("101,", "0,"), false, prefix))
+        assertNull("sha256 manquant", UpdatePolicy.parseManifest(good.replace("A".repeat(64), "1234"), false, prefix))
+        assertNull("empreinte de certificat illisible", UpdatePolicy.parseManifest(good.replace("CC:", "ZZ:"), false, prefix))
+        assertNull("http refusé hors essai", UpdatePolicy.parseManifest(good.replace("https://", "http://"), false, prefix))
+        assertNotNull("http permis pour la variante d'essai", UpdatePolicy.parseManifest(good.replace("https://", "http://"), true, prefix.replace("https://", "http://")))
+        assertNull("autre schéma", UpdatePolicy.parseManifest(good.replace("https://", "file://"), true, prefix))
+        val noCert = UpdatePolicy.parseManifest(good.replace(Regex(""",\s*"signingCertSha256":\s*"[^"]*""""), ""), false, prefix)
         assertNotNull(noCert)
         assertNull(noCert!!.signingCertSha256)
+    }
+
+    @Test fun apkMustComeFromTheAppReleaseOnly() {
+        fun with(url: String) = UpdatePolicy.parseManifest(good.replace(
+            "https://github.com/exemple/controle-parental/releases/download/app-enfant/controle-parental-enfant-v101.apk", url), false, prefix)
+        assertNotNull("casse du propriétaire indifférente (GitHub)",
+            with("https://github.com/EXEMPLE/controle-parental/releases/download/app-enfant/a.apk"))
+        assertNull("autre dépôt", with("https://github.com/pirate/controle-parental/releases/download/app-enfant/a.apk"))
+        assertNull("autre Release", with("https://github.com/exemple/controle-parental/releases/download/v9/a.apk"))
+        assertNull("autre site", with("https://exemple.fr/app-enfant/a.apk"))
+        assertNull("remontée de dossier", with("${prefix}../v9/a.apk"))
+        assertNull("sous-dossier", with("${prefix}x/a.apk"))
+        assertNull("paramètres", with("${prefix}a.apk?x=1"))
+        assertNull("pas un APK", with("${prefix}a.zip"))
+        assertNull("préfixe trop court refusé", UpdatePolicy.parseManifest(good, false, "https://"))
+        // Variante d'essai : serveur local, à côté du manifeste.
+        assertTrue(UpdatePolicy.apkUrlAllowed("http://10.0.2.2:8099/controle-parental-enfant-v101.apk",
+            UpdatePolicy.apkUrlPrefix("http://10.0.2.2:8099/latest.json")))
     }
 
     @Test fun manifestUrlCarriesACacheBuster() {
@@ -260,11 +320,21 @@ class UpdatePolicyTest {
 
     // --- Comptes rendus ----------------------------------------------------------------
 
+    @Test fun deferralsAreNeverReportedOnTheSpot() {
+        // Invariant (b) : entrer dans un report ou en sortir ne date pas un appel / SOS.
+        val waiting = UpdatePolicy.Report(UpdatePolicy.STATE_PENDING_USER_ACTION, UpdatePolicy.USER_ACTION_REQUIRED, 101)
+        val deferred = UpdatePolicy.Report(UpdatePolicy.STATE_UPDATE_AVAILABLE, UpdatePolicy.DEFERRED_BUSY, 101)
+        val downloading = UpdatePolicy.Report(UpdatePolicy.STATE_DOWNLOADING, null, 101)
+        assertFalse(UpdatePolicy.shouldReport(waiting, wall - 60_000L, deferred, wall))
+        assertFalse(UpdatePolicy.shouldReport(deferred, wall - 60_000L, downloading, wall))
+        assertTrue("cadence de 15 min seulement", UpdatePolicy.shouldReport(waiting, wall - UpdatePolicy.REPORT_EVERY_MS, deferred, wall))
+    }
+
     @Test fun reportsOnChangeAndPeriodically() {
-        val r = UpdatePolicy.Report(UpdatePolicy.STATE_UPDATE_AVAILABLE, UpdatePolicy.DEFERRED_CALL, 101)
+        val r = UpdatePolicy.Report(UpdatePolicy.STATE_FAILED, UpdatePolicy.NETWORK, 101)
         assertTrue("premier compte rendu", UpdatePolicy.shouldReport(null, null, r, wall))
         assertFalse(UpdatePolicy.shouldReport(r, wall - 60_000L, r, wall))
-        assertTrue("changement", UpdatePolicy.shouldReport(r, wall - 60_000L, r.copy(detail = UpdatePolicy.DEFERRED_SOS), wall))
+        assertTrue("changement", UpdatePolicy.shouldReport(r, wall - 60_000L, r.copy(detail = UpdatePolicy.STORAGE), wall))
         assertTrue("15 min", UpdatePolicy.shouldReport(r, wall - UpdatePolicy.REPORT_EVERY_MS, r, wall))
         val ok = UpdatePolicy.Report(UpdatePolicy.STATE_UP_TO_DATE, null, 101)
         assertFalse("à jour : toutes les 6 h", UpdatePolicy.shouldReport(ok, wall - UpdatePolicy.REPORT_EVERY_MS, ok, wall))

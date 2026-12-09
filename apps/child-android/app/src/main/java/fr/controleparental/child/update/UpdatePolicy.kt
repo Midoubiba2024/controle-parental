@@ -17,6 +17,12 @@ import org.json.JSONObject
  * Règle n° 3 du projet : rien ne doit gêner un SOS ni un appel (112 compris) —
  * l'installation remplace l'app et coupe un instant la supervision : elle est
  * REPORTÉE pendant un SOS, un appel, et quelques minutes après.
+ *
+ * Invariant (b) : ce report ne doit RIEN dire de l'activité de l'enfant. Une seule
+ * raison générique ([DEFERRED_BUSY], jamais « appel » ni « SOS »), testée en DERNIER
+ * (seulement quand l'installation allait vraiment commencer), et jamais remontée sur
+ * le moment (cadence de 15 min, [shouldReport]). Sans notification de supervision
+ * visible, ni vérification, ni installation, ni compte rendu ([Action.SUSPENDED]).
  */
 object UpdatePolicy {
 
@@ -33,9 +39,10 @@ object UpdatePolicy {
     const val STATE_CHECK_FAILED = "check_failed"
 
     // --- Raisons (codes courts, format vérifié par le serveur) -----------------
-    const val DEFERRED_SOS = "deferred_sos"
-    const val DEFERRED_CALL = "deferred_call"
-    const val DEFERRED_RECENT = "deferred_recent"
+    /** Report (SOS, appel ou juste après) : code UNIQUE, sans dire lequel. */
+    const val DEFERRED_BUSY = "deferred_busy"
+    /** Notifications de l'app ou canal « Mises à jour » coupés : pas d'installation silencieuse. */
+    const val UPDATE_NOTICE_OFF = "update_notifications_off"
     const val SIGNATURE_MISMATCH = "signature_mismatch"
     const val MANIFEST_UNREACHABLE = "manifest_unreachable"
     const val MANIFEST_INVALID = "manifest_invalid"
@@ -58,8 +65,14 @@ object UpdatePolicy {
     /** Attente croissante après un échec : 1, 2, 4, 8, 16 puis 30 min au plus. */
     const val RETRY_BASE_MS = 60_000L
     const val RETRY_MAX_MS = 30 * 60_000L
-    /** Android demande un appui : on retente sans appui au plus toutes les 30 min. */
+    /**
+     * Android demande un appui (toujours sous Android 8–11) : nouvel essai après
+     * 30 min, puis 1 h, 2 h, 4 h, 8 h au plus (l'APK déjà vérifié est réutilisé).
+     */
     const val USER_ACTION_RETRY_MS = 30 * 60_000L
+    const val USER_ACTION_RETRY_MAX_MS = 8 * 60 * 60_000L
+    /** Manifeste : quelques centaines d'octets ; au-delà de 16 Kio, refusé sans être lu. */
+    const val MAX_MANIFEST_BYTES = 16L * 1024
     /** Installation lancée sans nouvelles (pas de compte rendu d'Android) : abandon. */
     const val INSTALL_TIMEOUT_MS = 10 * 60_000L
     /** Manifeste injoignable : « vérification impossible » au bout de ~30 essais (30 min). */
@@ -88,17 +101,37 @@ object UpdatePolicy {
         s?.replace(":", "")?.replace(" ", "")?.trim()?.lowercase()?.takeIf { HEX64.matches(it) }
 
     /**
+     * Dossier du manifeste : l'APK doit être publié À CÔTÉ de lui (même Release
+     * « app-enfant » du dépôt ; serveur local pour la variante d'essai).
+     */
+    fun apkUrlPrefix(manifestUrl: String): String =
+        manifestUrl.substringBefore('?').substringBeforeLast('/') + "/"
+
+    private val APK_NAME = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.apk$")
+
+    /**
+     * Adresse de l'APK permise : dans le dossier [prefix] (comparaison sans casse :
+     * GitHub ne distingue pas la casse du propriétaire), un simple nom de fichier
+     * `.apk` (ni sous-dossier, ni « .. », ni paramètres).
+     */
+    fun apkUrlAllowed(url: String, prefix: String): Boolean {
+        if (prefix.length < 9 || !url.regionMatches(0, prefix, 0, prefix.length, ignoreCase = true)) return false
+        return APK_NAME.matches(url.substring(prefix.length))
+    }
+
+    /**
      * Lit `latest.json`. null = manifeste invalide (rien n'est téléchargé). Adresse de
      * l'APK en https uniquement, sauf [allowCleartext] (variante d'essai : serveur
-     * local de l'émulateur, déjà seul autorisé par la configuration réseau).
+     * local de l'émulateur, déjà seul autorisé par la configuration réseau), et
+     * uniquement dans le dossier [apkPrefix] ([apkUrlAllowed]).
      */
-    fun parseManifest(body: String, allowCleartext: Boolean): Manifest? {
+    fun parseManifest(body: String, allowCleartext: Boolean, apkPrefix: String): Manifest? {
         val o = runCatching { JSONObject(body) }.getOrNull() ?: return null
         val code = o.optInt("versionCode", 0)
         if (code <= 0) return null
         val url = o.optString("apkUrl").trim()
         val schemeOk = url.startsWith("https://") || (allowCleartext && url.startsWith("http://"))
-        if (!schemeOk || url.length > 2048) return null
+        if (!schemeOk || url.length > 2048 || !apkUrlAllowed(url, apkPrefix)) return null
         val sha = normalizeHex(o.optString("sha256")) ?: return null
         val size = o.optLong("size", -1L).takeIf { it > 0 }
         val cert = if (o.has("signingCertSha256") && !o.isNull("signingCertSha256")) {
@@ -120,8 +153,12 @@ object UpdatePolicy {
         UP_TO_DATE,
         /** APK publié signé par une autre clé : rien à télécharger (version DEBUG installée). */
         INCOMPATIBLE,
+        /** Notification de supervision invisible : rien (ni réseau, ni compte rendu). */
+        SUSPENDED,
         /** SOS, appel, ou juste après : on attend (vérification suivante). */
         DEFER,
+        /** Notifications de l'app / canal « Mises à jour » coupés : l'enfant ne serait pas prévenu. */
+        NOTICE_OFF,
         /** « Installer des applis inconnues » non accordé : le demander à l'enfant / au parent. */
         ASK_PERMISSION,
         /** Échec récent ou appui demandé : nouvel essai plus tard (état inchangé). */
@@ -180,6 +217,13 @@ object UpdatePolicy {
      * @param canInstall « Installer des applis inconnues » accordé (canRequestPackageInstalls)
      * @param forced « Mettre à jour maintenant » du parent : l'attente après un échec est levée
      *               (jamais le report SOS / appel)
+     * @param supervisionVisible notification de supervision réellement visible (invariant b)
+     * @param updateNoticeAllowed notifications de l'app et canal « Mises à jour » actifs :
+     *               l'enfant sera prévenu de la mise à jour (invariant a)
+     *
+     * Ordre : l'activité de l'enfant (SOS, appel) n'est regardée qu'en DERNIER, quand
+     * l'installation allait commencer — une mise à jour en attente (autorisation,
+     * appui, échec récent) ne dit donc jamais rien des appels.
      */
     fun decide(
         installedVersion: Int,
@@ -191,20 +235,17 @@ object UpdatePolicy {
         nowElapsedMs: Long,
         nowWallMs: Long,
         forced: Boolean,
+        supervisionVisible: Boolean = true,
+        updateNoticeAllowed: Boolean = true,
     ): Decision {
+        if (!supervisionVisible) return Decision(Action.SUSPENDED, null, null)
         if (manifest.versionCode <= installedVersion) return Decision(Action.UP_TO_DATE, STATE_UP_TO_DATE, null)
         val publishedCert = manifest.signingCertSha256
         if (publishedCert != null && ownCertSha256 != null && publishedCert != ownCertSha256) {
             return Decision(Action.INCOMPATIBLE, STATE_INCOMPATIBLE, SIGNATURE_MISMATCH)
         }
-        // Règle n° 3 : ni pendant un SOS, ni pendant un appel, ni juste après.
-        if (busy.sosLive) return Decision(Action.DEFER, STATE_UPDATE_AVAILABLE, DEFERRED_SOS)
-        if (busy.callActive) return Decision(Action.DEFER, STATE_UPDATE_AVAILABLE, DEFERRED_CALL)
-        val ended = busy.lastBusyEndedElapsedMs
-        if (ended != null && nowElapsedMs - ended in 0 until QUIET_AFTER_BUSY_MS) {
-            return Decision(Action.DEFER, STATE_UPDATE_AVAILABLE, DEFERRED_RECENT)
-        }
         if (!canInstall) return Decision(Action.ASK_PERMISSION, STATE_NEEDS_PERMISSION, null)
+        if (!updateNoticeAllowed) return Decision(Action.NOTICE_OFF, STATE_NEEDS_PERMISSION, UPDATE_NOTICE_OFF)
         // Installation de CETTE version lancée récemment : Android répond (ou l'app est
         // remplacée et relancée). Au-delà du délai, on considère l'essai perdu.
         val started = attempts.installStartedWallMs
@@ -214,10 +255,26 @@ object UpdatePolicy {
             return Decision(Action.WAIT_INSTALL, null, null)
         }
         val retryAt = attempts.retryAtWallMs
-        if (!forced && retryAt != null && nowWallMs < retryAt && retryAt - nowWallMs <= RETRY_MAX_MS * 2) {
+        if (!forced && retryAt != null && nowWallMs < retryAt && retryAt - nowWallMs <= USER_ACTION_RETRY_MAX_MS) {
             return Decision(Action.WAIT_RETRY, null, null)
         }
+        // Règle n° 3 : ni pendant un SOS, ni pendant un appel, ni juste après — même
+        // si le parent force. Raison générique (invariant b).
+        if (isBusy(busy, nowElapsedMs)) return Decision(Action.DEFER, STATE_UPDATE_AVAILABLE, DEFERRED_BUSY)
         return Decision(Action.DOWNLOAD_AND_INSTALL, STATE_DOWNLOADING, null)
+    }
+
+    /** SOS, appel, ou fin de l'un d'eux il y a moins de [QUIET_AFTER_BUSY_MS]. */
+    fun isBusy(busy: Busy, nowElapsedMs: Long): Boolean {
+        if (busy.sosLive || busy.callActive) return true
+        val ended = busy.lastBusyEndedElapsedMs ?: return false
+        return nowElapsedMs - ended in 0 until QUIET_AFTER_BUSY_MS
+    }
+
+    /** Attente avant l'essai sans appui n° [prompts] + 1 (prompts ≥ 1) : 30 min, 1 h, 2 h… 8 h. */
+    fun userActionRetryMs(prompts: Int): Long {
+        val shift = (prompts - 1).coerceIn(0, 10)
+        return (USER_ACTION_RETRY_MS shl shift).coerceAtMost(USER_ACTION_RETRY_MAX_MS)
     }
 
     /** Attente avant l'essai n° [failures] + 1 (failures ≥ 1). */
@@ -248,11 +305,11 @@ object UpdatePolicy {
      */
     data class InstallOutcome(val state: String, val detail: String?, val retryInMs: Long?, val askUser: Boolean)
 
-    fun installOutcome(status: Int, failures: Int): InstallOutcome = when (status) {
+    fun installOutcome(status: Int, failures: Int, userActionPrompts: Int = 1): InstallOutcome = when (status) {
         // Android veut une confirmation (toujours sous Android < 12 ; sinon si une
         // condition de l'installation silencieuse manque) : on le dit à l'enfant par
-        // une notification, et on retentera sans appui plus tard.
-        STATUS_PENDING_USER_ACTION -> InstallOutcome(STATE_PENDING_USER_ACTION, USER_ACTION_REQUIRED, USER_ACTION_RETRY_MS, askUser = true)
+        // une notification, et on retentera plus tard, de moins en moins souvent.
+        STATUS_PENDING_USER_ACTION -> InstallOutcome(STATE_PENDING_USER_ACTION, USER_ACTION_REQUIRED, userActionRetryMs(userActionPrompts), askUser = true)
         // Normalement jamais reçu : l'app est remplacée (et relancée) avant.
         STATUS_SUCCESS -> InstallOutcome(STATE_INSTALLING, null, null, askUser = false)
         STATUS_FAILURE_STORAGE -> InstallOutcome(STATE_FAILED, STORAGE, backoffMs(failures), askUser = false)
@@ -344,10 +401,13 @@ object UpdatePolicy {
      */
     fun shouldReport(previous: Report?, lastReportWallMs: Long?, next: Report, nowWallMs: Long): Boolean {
         if (previous == null || lastReportWallMs == null) return true
-        if (previous != next) return true
         val every = if (next.state == STATE_UP_TO_DATE) REPORT_EVERY_UP_TO_DATE_MS else REPORT_EVERY_MS
         val since = nowWallMs - lastReportWallMs
-        return since < 0 || since >= every
+        val periodic = since < 0 || since >= every
+        // Invariant (b) : entrer dans un report ou en sortir n'est JAMAIS remonté sur le
+        // moment (cela daterait un appel ou un SOS) : seulement à la cadence de 15 min.
+        if (previous.detail == DEFERRED_BUSY || next.detail == DEFERRED_BUSY) return periodic
+        return previous != next || periodic
     }
 
     /**

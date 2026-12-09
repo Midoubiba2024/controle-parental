@@ -30,6 +30,7 @@ import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.location.BootClock
 import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.location.SosWindow
+import fr.controleparental.child.service.SupervisionService
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -56,7 +57,11 @@ import org.json.JSONObject
  *
  * Transparence : notification « mise à jour installée » après chaque mise à jour
  * ([onPackageReplaced]) ; si Android exige un appui ou une autorisation, une
- * notification le dit. Aucune donnée de l'enfant n'est concernée.
+ * notification le dit. Aucune installation si l'enfant ne peut pas être prévenu
+ * (notifications ou canal « Mises à jour » coupés). Rien du tout — ni lecture du
+ * manifeste, ni installation, ni compte rendu — sans notification de supervision
+ * visible (invariant b). Le report pendant un SOS ou un appel ne dit pas lequel et
+ * n'est pas remonté sur le moment (UpdatePolicy.shouldReport).
  */
 object AppUpdater {
     private const val TAG = "MiseAJour"
@@ -99,6 +104,9 @@ object AppUpdater {
         val app = context.applicationContext
         val now = SystemClock.elapsedRealtime()
         val busy = runCatching { observeBusy(app, now) }.getOrNull()
+        // Invariant (b) : sans notification de supervision visible, rien (ni réseau, ni
+        // installation, ni compte rendu). La commande du parent attend le retour de la notification.
+        if (!SupervisionService.supervisionVisible(app)) return
         if (!forceNext && lastCheckElapsed != 0L && now - lastCheckElapsed < UpdatePolicy.CHECK_INTERVAL_MS) return
         if (!running.compareAndSet(false, true)) return
         try {
@@ -146,16 +154,19 @@ object AppUpdater {
             nowElapsedMs = SystemClock.elapsedRealtime(),
             nowWallMs = nowWall,
             forced = forced,
+            supervisionVisible = SupervisionService.supervisionVisible(context),
+            updateNoticeAllowed = updateNoticeAllowed(context),
         )
         Log.i(TAG, "décision : ${decision.action} ${decision.detail ?: ""}")
         when (decision.action) {
+            UpdatePolicy.Action.SUSPENDED -> Unit
             UpdatePolicy.Action.UP_TO_DATE -> {
                 clearAttempts(prefs)
                 cancelActionNotification(context)
                 deleteDownloads(context)
                 report(context, store, enrollment.deviceId, UpdatePolicy.STATE_UP_TO_DATE, null, manifest)
             }
-            UpdatePolicy.Action.INCOMPATIBLE, UpdatePolicy.Action.DEFER ->
+            UpdatePolicy.Action.INCOMPATIBLE, UpdatePolicy.Action.DEFER, UpdatePolicy.Action.NOTICE_OFF ->
                 report(context, store, enrollment.deviceId, decision.state!!, decision.detail, manifest)
             UpdatePolicy.Action.ASK_PERMISSION -> {
                 notifyPermissionNeeded(context)
@@ -181,7 +192,13 @@ object AppUpdater {
             return
         }
         val apk = File(dir, "app-${manifest.versionCode}.apk")
-        val fileSha = when (val d = download(manifest.apkUrl, apk, UpdatePolicy.maxDownloadBytes(manifest.size))) {
+        // APK déjà téléchargé et vérifié (Android attendait un appui) : réutilisé tel quel
+        // s'il a toujours la somme publiée — pas de nouveau téléchargement complet.
+        val kept = if (apk.isFile) runCatching { apk.inputStream().use { UpdatePolicy.sha256Hex(it) } }.getOrNull() else null
+        val fileSha = if (kept != null && kept == manifest.sha256) {
+            Log.i(TAG, "APK ${manifest.versionCode} déjà téléchargé : réutilisé")
+            kept
+        } else when (val d = download(manifest.apkUrl, apk, UpdatePolicy.maxDownloadBytes(manifest.size))) {
             is Download.Ok -> d.sha256
             is Download.Failed -> {
                 fail(context, store, deviceId, manifest, d.detail)
@@ -204,11 +221,16 @@ object AppUpdater {
             fail(context, store, deviceId, manifest, refused)
             return
         }
-        // Le téléchargement a pu durer : SOS ou appel commencé entre-temps → on attend.
-        val busy = observeBusy(context, SystemClock.elapsedRealtime())
-        if (busy.sosLive || busy.callActive) {
-            report(context, store, deviceId, UpdatePolicy.STATE_UPDATE_AVAILABLE,
-                if (busy.sosLive) UpdatePolicy.DEFERRED_SOS else UpdatePolicy.DEFERRED_CALL, manifest)
+        // Le téléchargement a pu durer : SOS ou appel commencé entre-temps, notification
+        // coupée → on attend (raison générique, invariant b).
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!SupervisionService.supervisionVisible(context)) return
+        if (UpdatePolicy.isBusy(observeBusy(context, nowElapsed), nowElapsed)) {
+            report(context, store, deviceId, UpdatePolicy.STATE_UPDATE_AVAILABLE, UpdatePolicy.DEFERRED_BUSY, manifest)
+            return
+        }
+        if (!updateNoticeAllowed(context)) {
+            report(context, store, deviceId, UpdatePolicy.STATE_NEEDS_PERMISSION, UpdatePolicy.UPDATE_NOTICE_OFF, manifest)
             return
         }
         report(context, store, deviceId, UpdatePolicy.STATE_INSTALLING, null, manifest)
@@ -250,9 +272,17 @@ object AppUpdater {
         return runCatching {
             Http.syncClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: return null
-                if (body.length > 16 * 1024) return null
-                UpdatePolicy.parseManifest(body, allowCleartext = BuildConfig.UPDATE_ALLOW_CLEARTEXT)
+                val body = resp.body ?: return null
+                // Taille contrôlée AVANT de lire : annoncée, puis lecture bornée à 16 Kio + 1.
+                if (body.contentLength() > UpdatePolicy.MAX_MANIFEST_BYTES) return null
+                val source = body.source()
+                if (source.request(UpdatePolicy.MAX_MANIFEST_BYTES + 1)) return null
+                val text = source.buffer.readUtf8()
+                UpdatePolicy.parseManifest(
+                    text,
+                    allowCleartext = BuildConfig.UPDATE_ALLOW_CLEARTEXT,
+                    apkPrefix = UpdatePolicy.apkUrlPrefix(base),
+                )
             }
         }.getOrNull()
     }
@@ -301,6 +331,14 @@ object AppUpdater {
 
     private fun install(context: Context, apk: File, versionCode: Int) {
         val installer = context.packageManager.packageInstaller
+        // Sessions laissées par un essai précédent (Android attendait un appui) : abandonnées.
+        runCatching {
+            for (old in installer.mySessions) {
+                if (old.appPackageName == null || old.appPackageName == context.packageName) {
+                    runCatching { installer.abandonSession(old.sessionId) }
+                }
+            }
+        }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(apk.length())
@@ -341,9 +379,12 @@ object AppUpdater {
         val failures = if (status == UpdatePolicy.STATUS_SUCCESS || status == UpdatePolicy.STATUS_PENDING_USER_ACTION) {
             p.getInt(K_FAILURES, 0)
         } else p.getInt(K_FAILURES, 0) + 1
-        val outcome = UpdatePolicy.installOutcome(status, failures)
+        val prompts = if (status == UpdatePolicy.STATUS_PENDING_USER_ACTION) p.getInt(K_USER_ACTION_PROMPTS, 0) + 1
+        else p.getInt(K_USER_ACTION_PROMPTS, 0)
+        val outcome = UpdatePolicy.installOutcome(status, failures, prompts)
         Log.i(TAG, "compte rendu d'installation (version $versionCode) : statut $status → ${outcome.state} ${outcome.detail ?: ""} — Android : ${message?.take(300) ?: "?"}")
-        val e = p.edit().putInt(K_FAILURES, failures).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED)
+        val e = p.edit().putInt(K_FAILURES, failures).putInt(K_USER_ACTION_PROMPTS, prompts)
+            .remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED)
         outcome.retryInMs?.let { e.putLong(K_RETRY_AT, System.currentTimeMillis() + it) }
         e.commit()
         if (outcome.askUser && confirm != null) notifyTapToInstall(app, confirm)
@@ -369,7 +410,7 @@ object AppUpdater {
             .putInt(K_LAST_RUNNING_VERSION, current)
             .putLong(K_UPDATED_AT, System.currentTimeMillis())
             .remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).remove(K_RETRY_AT).remove(K_FAILURES)
-            .remove(K_STATE).remove(K_DETAIL)
+            .remove(K_USER_ACTION_PROMPTS).remove(K_STATE).remove(K_DETAIL)
             .commit()
         deleteDownloads(app)
         cancelActionNotification(app)
@@ -394,6 +435,8 @@ object AppUpdater {
         manifest: UpdatePolicy.Manifest?,
         availableOverride: Int? = null,
     ) {
+        // Invariant (b) : aucun compte rendu sans notification de supervision visible.
+        if (!SupervisionService.supervisionVisible(context)) return
         val p = prefs(context)
         val available = manifest?.versionCode ?: availableOverride
         val next = UpdatePolicy.Report(state, detail, available ?: p.getInt(K_LAST_AVAILABLE, 0).takeIf { it > 0 })
@@ -406,7 +449,10 @@ object AppUpdater {
         manifest?.versionName?.let { e.putString(K_LAST_AVAILABLE_NAME, it) }
         e.apply()
         val now = System.currentTimeMillis()
-        if (reportedThisProcess && previous != null && !UpdatePolicy.shouldReport(previous, lastAt, next, now)) return
+        // Premier compte rendu du processus : toujours envoyé (nouvelle version), sauf un
+        // report (SOS / appel) qui suit la cadence de 15 min dans tous les cas.
+        val firstOfProcess = !reportedThisProcess && next.detail != UpdatePolicy.DEFERRED_BUSY
+        if (!firstOfProcess && previous != null && !UpdatePolicy.shouldReport(previous, lastAt, next, now)) return
         val args = JSONObject()
             .put("p_device", deviceId)
             .put("p_version_code", BuildConfig.VERSION_CODE)
@@ -522,6 +568,22 @@ object AppUpdater {
     private fun canNotify(context: Context): Boolean =
         runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(false)
 
+    /**
+     * L'enfant sera-t-il prévenu de la mise à jour ? Notifications de l'app autorisées
+     * ET canal « Mises à jour » non coupé (créé au besoin). Sinon : pas d'installation
+     * (silencieuse ou non), état « en attente d'une autorisation » côté parent.
+     */
+    private fun updateNoticeAllowed(context: Context): Boolean = runCatching {
+        if (!canNotify(context)) return@runCatching false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            ensureChannels(nm, context)
+            val ch = nm.getNotificationChannel(CHANNEL_INFO)
+            if (ch == null || ch.importance == NotificationManager.IMPORTANCE_NONE) return@runCatching false
+        }
+        true
+    }.getOrDefault(false)
+
     private fun notifyUpdated(context: Context) {
         if (!canNotify(context)) return
         runCatching {
@@ -604,7 +666,7 @@ object AppUpdater {
     )
 
     private fun clearAttempts(p: SharedPreferences) {
-        p.edit().remove(K_RETRY_AT).remove(K_FAILURES).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).apply()
+        p.edit().remove(K_RETRY_AT).remove(K_FAILURES).remove(K_USER_ACTION_PROMPTS).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).apply()
     }
 
     private fun deleteDownloads(context: Context) {
@@ -614,6 +676,7 @@ object AppUpdater {
     private const val K_STATE = "state"
     private const val K_DETAIL = "detail"
     private const val K_FAILURES = "failures"
+    private const val K_USER_ACTION_PROMPTS = "user_action_prompts"
     private const val K_RETRY_AT = "retry_at"
     private const val K_MANIFEST_FAILURES = "manifest_failures"
     private const val K_INSTALLING_VERSION = "installing_version"
