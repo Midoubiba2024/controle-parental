@@ -217,20 +217,19 @@ select t.ok((select string_agg(ring_end_reason, ',' order by ring_end_reason) = 
             'M4 le parent lit l''état final de chaque sonnerie');
 reset role;
 
--- Droit d'accès (0067) : les accusés de Léa sont exportables ; et, avec le registre du
--- LOT 17 (app.rgpd_export_parts), la clé command_receipts figure dans l'export.
+-- Droit d'accès (0067) : les accusés de Léa sont exportables, et la clé command_receipts
+-- figure dans l'export complet (registre app.rgpd_export_parts du LOT 17).
 select t.act(:'PD', false); set role authenticated;
 select app.export_command_receipts(:'lea') as receipts_lea \gset
-select (to_regclass('app.rgpd_export_parts') is not null) as with_registry \gset
-select case when :'with_registry'::boolean then public.export_child_data(:'lea') else '{}'::jsonb end as export_lea \gset
+select public.export_child_data(:'lea') as export_lea \gset
 reset role;
 select t.ok(jsonb_array_length(:'receipts_lea'::jsonb) = 5
             and (:'receipts_lea'::jsonb) @> jsonb_build_array(jsonb_build_object('command_id', :'r2', 'ring_end_reason', 'parent')),
             'M4 export RGPD : les 5 accusés de Léa (lectures, fins de sonnerie) sont exportables');
-select t.ok(not :'with_registry'::boolean
-            or jsonb_array_length(:'export_lea'::jsonb -> 'command_receipts') = 5,
-            'M4 export RGPD : clé command_receipts dans l''export (registre du LOT 17)'
-            || case when :'with_registry'::boolean then '' else ' — registre absent sur ce banc, vérifié après le LOT 17' end);
+select t.ok(exists (select 1 from app.rgpd_export_parts where key = 'command_receipts' and fn = 'app.export_command_receipts'),
+            'M4 export RGPD : inscription au registre app.rgpd_export_parts (LOT 17)');
+select t.ok(jsonb_array_length(:'export_lea'::jsonb -> 'command_receipts') = 5,
+            'M4 export RGPD : clé command_receipts dans l''export complet de Léa');
 select t.act(:'PX', false); set role authenticated;
 select t.ok(jsonb_array_length(app.export_command_receipts(:'lea')) = 0,
             'M4 export RGPD : un parent d''une autre famille n''exporte aucun accusé de Léa');

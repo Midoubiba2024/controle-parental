@@ -6,8 +6,7 @@
 -- Décision d'architecture (orchestrateur) : public.export_child_data n'est PAS
 -- redéfinie ici. Le LOT 17 (0061) tient un registre app.rgpd_export_parts
 -- (clé → fonction) et la dernière définition de l'export ajoute une clé par ligne.
--- Ce lot fournit sa fonction et s'y inscrit ; sans le registre (banc d'un autre
--- lot), seule la fonction est créée.
+-- Ce lot fournit sa fonction et s'y inscrit (inscription obligatoire).
 --
 -- Effacement : les accusés partent en cascade avec leurs commandes (inchangé).
 -- ADDITIF et IDEMPOTENT.
@@ -29,12 +28,10 @@ grant  execute on function app.export_command_receipts(uuid) to authenticated;
 comment on function app.export_command_receipts(uuid) is
   'LOT19 : accusés du téléphone de l''enfant pour l''export RGPD (sous la RLS de l''appelant).';
 
-do $$ begin
-  if to_regclass('app.rgpd_export_parts') is not null then
-    insert into app.rgpd_export_parts (key, fn, note)
-    values ('command_receipts', 'app.export_command_receipts', 'LOT 19 : accusés de lecture des messages')
-    on conflict (key) do update set fn = excluded.fn, note = excluded.note;
-  else
-    raise notice 'LOT19 : registre app.rgpd_export_parts absent (LOT 17) — fonction créée, inscription à l''export au rejeu après le LOT 17.';
-  end if;
-end $$;
+-- Inscription INCONDITIONNELLE au registre d'export du LOT 17 (0061, appliquée avant
+-- celle-ci) : si le registre manquait, la migration échouerait bruyamment plutôt que
+-- de laisser un export RGPD incomplet sans erreur. Le déclencheur du registre vérifie
+-- le contrat (STABLE, SECURITY INVOKER, (uuid) → jsonb, clé hors rubriques de base).
+insert into app.rgpd_export_parts (key, fn, note)
+values ('command_receipts', 'app.export_command_receipts', 'LOT 19 : accusés de lecture des messages')
+on conflict (key) do update set fn = excluded.fn, note = excluded.note;
