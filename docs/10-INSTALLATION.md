@@ -290,6 +290,10 @@ personne. Détails : [`22-MISES-A-JOUR-AUTO.md`](22-MISES-A-JOUR-AUTO.md).
   (version …) » et la version dans « Mes données ».
 - **Jamais pendant un SOS, un appel ou un appel d'urgence** : la mise à jour attend la fin,
   plus quelques minutes.
+- **Notifications de l'appli à laisser actives** (canal « Mises à jour » compris) : si
+  elles sont coupées, rien ne s'installe — l'enfant ne serait pas prévenu — et la fiche
+  de l'appareil l'indique. Sans la notification de supervision visible, le téléphone ne
+  vérifie même pas les mises à jour.
 - **Console → Famille → fiche de l'appareil** : « Version installée · mise à jour installée
   le … », et l'état (à jour / en cours / en attente d'un appui / échec). Si le téléphone
   reste **en retard plus d'une heure**, une alerte « protection désactivée : mises à jour

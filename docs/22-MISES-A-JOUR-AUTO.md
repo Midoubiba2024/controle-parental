@@ -47,6 +47,10 @@ installée » pour l'enfant → version remontée au serveur (app_update_report)
 | **Release `app-enfant` (retenu)** | Adresse stable et publique `https://github.com/<dépôt>/releases/download/app-enfant/latest.json` ; aucun secret ; pas de limite de débit de l'API (téléchargement de fichier, pas l'API REST) ; le téléchargement redirige vers le CDN de GitHub. Une vérification par minute et par appareil = quelques centaines d'octets. |
 
 Le téléphone ajoute un paramètre anti-cache et `Cache-Control: no-cache` à chaque lecture.
+Le manifeste est refusé **sans être lu** s'il dépasse 16 Kio (taille annoncée, puis lecture
+bornée). L'adresse de l'APK qu'il donne doit être un simple fichier `.apk` **dans le même
+dossier que le manifeste** — la Release `app-enfant` du dépôt (serveur local pour la
+variante d'essai) : ni autre dépôt, ni autre Release, ni sous-dossier, ni paramètres.
 
 ### Sécurité
 
@@ -64,14 +68,23 @@ Le téléphone ajoute un paramètre anti-cache et `Cache-Control: no-cache` à c
 
 Décision pure et testée (`UpdatePolicy.decide`, `UpdatePolicyTest`) :
 
-| Situation | Décision |
+| Situation (dans cet ordre) | Décision |
 |---|---|
-| SOS en cours (fenêtre SOS ouverte) | report (`deferred_sos`) |
-| Appel en cours (sonnerie, appel téléphonique, filtrage d'appel, appel par Internet) — 112 compris | report (`deferred_call`) |
-| SOS ou appel terminé depuis moins de 3 min | report (`deferred_recent`) |
+| Notification de supervision **non visible** (service arrêté, notifications ou canal « supervision » coupés, notification balayée) | **rien** : ni lecture du manifeste, ni installation, ni compte rendu (invariant b) |
 | « Installer des applis inconnues » non accordé | notification « Autoriser les mises à jour » (`needs_permission`) |
+| Notifications de l'app ou canal « Mises à jour » coupés | **pas d'installation** (l'enfant ne serait pas prévenu, invariant a) ; parent : `needs_permission` / `update_notifications_off` |
+| Installation lancée il y a moins de 10 min, ou attente après un échec / un appui demandé | on attend ; état inchangé |
+| SOS en cours, appel en cours (sonnerie, appel téléphonique, filtrage, appel par Internet — 112 compris), ou l'un d'eux fini depuis moins de 3 min | report, raison **unique** `deferred_busy` |
 | Échec réseau / place / installation | nouvel essai avec attente croissante (1, 2, 4… 30 min) ; état remonté |
-| Android demande une confirmation (`STATUS_PENDING_USER_ACTION`, et toujours sous Android < 12) | notification « Touche pour installer la mise à jour » (`pending_user_action`) |
+| Android demande une confirmation (`STATUS_PENDING_USER_ACTION`, et toujours sous Android 8–11) | notification « Touche pour installer la mise à jour » (`pending_user_action`) ; nouvel essai après 30 min, 1 h, 2 h, 4 h puis 8 h au plus, avec l'APK **déjà vérifié** (pas de nouveau téléchargement) ; les sessions d'installation précédentes sont abandonnées |
+
+**Invariant (b) — rien sur les appels ni les SOS.** L'activité de l'enfant n'est regardée
+qu'en **dernier**, quand l'installation allait vraiment commencer : une mise à jour en
+attente (autorisation, appui, échec récent) ne remonte donc jamais rien qui dépende d'un
+appel. Le report n'a qu'une raison générique (`deferred_busy`, le serveur y ramène tout
+`deferred_*`), et entrer dans un report ou en sortir n'est **jamais remonté sur le
+moment** : seulement à la cadence de 15 min des comptes rendus. Console : « Reportée de
+quelques minutes : le téléphone était occupé ».
 
 Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour maintenant »**
 (commande `update_app`, ~15 s) ; il n'est utile qu'après un échec.
@@ -79,7 +92,9 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
 ### Transparence
 
 - Notification après chaque mise à jour : « Supervision familiale a été mise à jour
-  (version …) ». Version affichée dans « Mes données ».
+  (version …) ». Version et date de la mise à jour affichées dans « Mes données » ;
+  « Partagé » (et son jumeau dans la console) dit que le parent voit la version de
+  l'appli et l'état de ses mises à jour.
 - Côté console : fiche de l'appareil « Version installée · mise à jour installée le … »,
   état (à jour / en cours / en attente d'un appui / échec), alerte « protection
   désactivée : mises à jour automatiques » si l'appareil reste en retard plus d'une heure.
@@ -91,7 +106,11 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
   Lecture : parents de la famille et l'enfant lui-même. Écriture : uniquement par la RPC
   `public.app_update_report` (appareil de l'enfant, `security definer`).
 - Alerte `protection_off` / `app_update` (centre d'alertes du LOT 14) si une version plus
-  récente est connue du téléphone depuis plus d'une heure sans être installée.
+  récente est connue du téléphone depuis plus d'une heure sans être installée — **une
+  seule fois par franchissement du seuil** (`alerted_since`) et au plus une fois par 24 h
+  et par appareil (`alerted_at`) : les comptes rendus suivants ne la relancent pas.
+- Date d'installation : jamais antérieure à l'appairage de l'appareil (sinon inconnue,
+  invariant c) ; raisons de report ramenées à `deferred_busy` (invariant b).
 - Commande `update_app` (0062 pour la valeur d'énumération, exécutée par l'appareil).
 - Export RGPD : la partie `app_update_status` est inscrite au registre
   `app.rgpd_export_parts` du LOT 17 (fonction `app.export_app_update_status`, 0063) ;
@@ -111,7 +130,11 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
   `updateViaCache: "none"`) puis rechargement vers `./?v=<version>` (contourne le cache de
   10 min de GitHub Pages).
 - **Attente** tant qu'une saisie est en cours (champ modifié et non envoyé ; brouillon
-  gardé dans `sessionStorage`, restauré au besoin) ou qu'un SOS est affiché.
+  gardé dans `sessionStorage`, restauré au besoin), qu'un formulaire est modifié (cases,
+  boutons radio et curseurs d'un `<form>` compris), qu'un écran est **retenu**
+  (`lib/reloadHold.ts` : inscription à la double authentification, **codes de secours**
+  affichés jusqu'à « J'ai noté mes codes », zone en édition — centre choisi sur la carte
+  compris) ou qu'un SOS est affiché.
 - Après rechargement : message discret « Console mise à jour (version …) » ; version
   visible dans Réglages.
 - Ordre de déploiement inchangé : les migrations sont appliquées en production AVANT la
@@ -127,3 +150,17 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
 - Téléphone virtuel : **S22** — version N installée, N+1 publiée sur un serveur local
   (même clé, même exécution de CI) → N+1 installée **sans aucun appui** en ≤ 2 min,
   supervision relancée, appairage conservé, version remontée.
+
+## 5. Risque résiduel et garde proposé
+
+- **Pas de retour arrière** : Android n'installe jamais une version plus ancienne. Une
+  version qui planterait au démarrage ne se corrige que par une version suivante —
+  qu'elle ne pourrait recevoir que si sa propre boucle de mise à jour tourne encore.
+- Le téléphone virtuel ne teste que **Android 14 et 15** : un plantage propre à Android
+  8–13 passerait la CI et serait installé partout.
+- **Garde proposé (lot suivant)** : l'app enfant remonte un « démarrage réussi » (service
+  de supervision au premier plan, premier compte rendu envoyé) après chaque mise à jour ;
+  le workflow de publication lit, avant de publier N+2, la part des appareils passés à
+  N+1 sans « démarrage réussi » après 30 min, et **suspend la publication** (job en échec
+  explicite, alerte au parent) tant qu'elle n'est pas nulle. À compléter par un essai sur
+  un émulateur Android 8 ou 9 dans le téléphone virtuel.
