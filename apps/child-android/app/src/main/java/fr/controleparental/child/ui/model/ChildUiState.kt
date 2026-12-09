@@ -111,6 +111,10 @@ data class SharedUi(
     val nowMs: Long,
     /** Analyse de bien-être : profils préado / ado seulement (null sinon). */
     val safety: SafetyUi?,
+    /** LOT 17 — fréquence des relevés choisie par les parents (minutes, 1 à 240). */
+    val reportIntervalMin: Int = 15,
+    /** LOT 17 — le relevé contient aussi le journal d'appels (fonction activée ET autorisée). */
+    val reportIncludesCalls: Boolean = false,
 )
 
 data class SafetyUi(

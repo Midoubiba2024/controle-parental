@@ -98,20 +98,17 @@ begin
   end loop;
 end $$;
 
--- --- Inscription au registre du LOT 17 (0061) --------------------------------------
-do $$
-begin
-  if to_regclass('app.rgpd_export_parts') is null then
-    raise notice 'app.rgpd_export_parts absent (LOT 17 pas encore appliqué) : rejouer 0074 après 0061.';
-    return;
-  end if;
-  insert into app.rgpd_export_parts (key, fn, note) values
-    ('sos_notes',    'app.export_sos_notes',    'LOT 20 : messages joints par l''enfant à ses SOS.'),
-    ('sos_photos',   'app.export_sos_photos',   'LOT 20 : photos jointes à ses SOS (métadonnées et image en base64 ; effacées à 30 jours).'),
-    ('child_phones', 'app.export_child_phones', 'LOT 20 : numéro du téléphone de l''enfant (bouton « Appeler »).'),
-    ('sos_relay',    'app.export_sos_relay',    'LOT 20 : SMS / WhatsApp envoyés aux parents pour ses SOS (sans numéro de parent).')
-  on conflict (key) do update set fn = excluded.fn, note = excluded.note;
-end $$;
+-- --- Inscription au registre du LOT 17 (0061, appliquée avant) ---------------------
+-- Inconditionnelle : sans le registre, la migration échoue (ordre 0061 → 0074).
+-- Le contrôle de 0061 vérifie chaque fonction à l'inscription (STABLE, SECURITY
+-- INVOKER, (uuid) → jsonb, clé hors rubriques de base). app.relay_attempts n'est pas
+-- exporté : aucune donnée de l'enfant (empreinte de numéro, compte parent, 24 h).
+insert into app.rgpd_export_parts (key, fn, note) values
+  ('sos_notes',    'app.export_sos_notes',    'LOT 20 : messages joints par l''enfant à ses SOS.'),
+  ('sos_photos',   'app.export_sos_photos',   'LOT 20 : photos jointes à ses SOS (métadonnées et image en base64 ; effacées à 30 jours).'),
+  ('child_phones', 'app.export_child_phones', 'LOT 20 : numéro du téléphone de l''enfant (bouton « Appeler »).'),
+  ('sos_relay',    'app.export_sos_relay',    'LOT 20 : SMS / WhatsApp envoyés aux parents pour ses SOS (sans numéro de parent).')
+on conflict (key) do update set fn = excluded.fn, note = excluded.note;
 
 -- --- Textes légaux : nouvelle version (photos du SOS, SMS / WhatsApp, numéros) -----
 -- Même date que LEGAL_VERSION (apps/parent-web/src/lib/legal.ts) : l'attestation du

@@ -38,7 +38,9 @@ class GeofencePolicyTest {
 
     @Test fun periodicIntervalShownToTheChildMatchesTheAppliedOne() {
         assertEquals(15, LocationCoordinator.periodicIntervalMinutes(900))
-        assertEquals(5, LocationCoordinator.periodicIntervalMinutes(60))   // plancher de 5 min
+        // LOT 17 : plancher abaissé à 1 min (migration 0057) — l'enfant voit la cadence appliquée.
+        assertEquals(1, LocationCoordinator.periodicIntervalMinutes(60))
+        assertEquals(1, LocationCoordinator.periodicIntervalMinutes(30))   // sous le plancher : 1 min appliquée
         assertEquals(5, LocationCoordinator.periodicIntervalMinutes(300))
         assertEquals(10, LocationCoordinator.periodicIntervalMinutes(610))
     }

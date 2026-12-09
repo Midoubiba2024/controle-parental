@@ -2,6 +2,7 @@ package fr.controleparental.child.ui
 
 import android.content.Context
 import fr.controleparental.child.data.PairingClient
+import fr.controleparental.child.data.ReportTrigger
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
@@ -49,6 +50,9 @@ object PairingController {
                         app,
                         if (SupervisionService.appOnScreen(app)) FgsPolicy.Origin.APP else FgsPolicy.Origin.SYSTEM_RESTART,
                     )
+                    // LOT 17 — fin de l'appairage : relevé tout de suite (jamais sans
+                    // notification de supervision visible ; rien d'avant l'appairage).
+                    SupervisionService.requestReport(app, ReportTrigger.Reason.PAIRED)
                     State(errorSeq = previous.errorSeq)
                 }
                 is PairingClient.Result.Error -> State(errorCode = r.code, errorSeq = previous.errorSeq + 1)

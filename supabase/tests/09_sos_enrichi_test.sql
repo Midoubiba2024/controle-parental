@@ -514,17 +514,15 @@ select t.act(:'PA2', false); set role authenticated;
 select t.ok(app.export_sos_notes(:'zoe') = '[]'::jsonb and app.export_sos_photos(:'zoe') = '[]'::jsonb,
             'G14 rien pour un enfant d''une autre famille');
 reset role;
-select (to_regclass('app.rgpd_export_parts') is not null) as registre \gset
-\if :registre
 select t.ok((select count(*) from app.rgpd_export_parts where key in ('sos_notes', 'sos_photos', 'child_phones', 'sos_relay')) = 4,
             'G15 clés du LOT 20 inscrites au registre des parties d''export');
 select t.act(:'PA', false); set role authenticated;
 select public.export_child_data(:'lea') as full_exp \gset
 reset role;
 select t.ok(:'full_exp'::jsonb ?& array['sos_notes', 'sos_photos', 'child_phones', 'sos_relay'], 'G15 export_child_data porte les clés du LOT 20');
-\else
-\echo '   (registre app.rgpd_export_parts absent — LOT 17 pas encore fusionné : G15 non joué)'
-\endif
+select t.ok((select count(*) from app.rgpd_export_parts where key in ('sos_notes', 'sos_photos', 'child_phones', 'sos_relay')
+               and fn in ('app.export_sos_notes', 'app.export_sos_photos', 'app.export_child_phones', 'app.export_sos_relay')) = 4,
+            'G15 fonctions inscrites sous leur nom qualifié (contrôle du registre passé)');
 
 -- =============================================================================
 -- F — Essai, configuration retirée, retrait du parent, rétention, RGPD

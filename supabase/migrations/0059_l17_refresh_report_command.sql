@@ -1,0 +1,14 @@
+-- =============================================================================
+-- LOT 17 (3/3) — Commande « Actualiser maintenant » (refresh_report).
+--
+-- Le parent demande un relevé COMPLET immédiat (usage, inventaire, appels —
+-- métadonnées —, état de l'appareil). La commande passe par le canal existant
+-- des commandes (relève ~15 s, migration 0035 : date limite 10 min, compte rendu
+-- report_sent / report_failed / supervision_not_visible). Jamais de collecte sans
+-- notification de supervision visible : sinon seul l'état des protections est
+-- envoyé (ligne réduite) et la commande échoue avec sa raison.
+--
+-- ADDITIF : nouvelle valeur d'enum (non utilisée dans cette transaction, comme
+-- 'locate' en 0013). IF NOT EXISTS : rejouable.
+-- =============================================================================
+alter type app.command_type add value if not exists 'refresh_report';

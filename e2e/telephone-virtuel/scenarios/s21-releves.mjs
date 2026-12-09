@@ -1,0 +1,185 @@
+import { APPLI, JEU } from "../lib/telephone.mjs";
+import { jusqua, dormir } from "../lib/outils.mjs";
+import { motifAppli as M } from "../lib/textes.mjs";
+import { exiger, commander, etatCommande, STATUTS_FINAUX, ouvrirEtAttendrePause, ouvrirSansPause, notificationSupervision, refuserSiDemande, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
+
+// LOT 17 (#40, #37) — fréquence des relevés réglable, « Actualiser maintenant »,
+// envois immédiats sur changement d'autorisation, règles appliquées en < 15 s.
+export default {
+  id: "S21",
+  titre: "Relevés : fréquence choisie, « Actualiser maintenant », envois immédiats",
+  fonctions: {
+    "S21.1": "Fréquence réglée à 1 minute : le téléphone l'accuse, un nouveau relevé arrive en 90 secondes au plus, puis chaque minute",
+    "S21.2": "L'enfant voit la fréquence des relevés et l'heure du dernier envoi dans « Mes données »",
+    "S21.3": "« Actualiser maintenant » : relevé complet reçu en 30 secondes au plus (fréquence 60 min)",
+    "S21.4": "Autorisation retirée puis remise : l'état de l'appareil est à jour chez le parent en 30 secondes au plus",
+    "S21.5": "Accès au temps d'écran redonné : relevé COMPLET immédiat, pas seulement l'autorisation",
+    "S21.6": "Fréquence de 60 min : les commandes (message du parent) arrivent toujours en moins de 30 secondes",
+    "S21.7": "Règle modifiée par le parent écran éteint : appliquée en moins de 15 secondes (écran de pause dès le réveil)",
+    "S21.8": "Notifications coupées : « Actualiser maintenant » échoue avec sa raison et aucun relevé complet ne part",
+  },
+
+  async executer(ctx) {
+    const { tel, base, verifier, etat, etape } = ctx;
+    const cible = { ...etat.lea, paquet: JEU };
+    const parent = etat.parent;
+    const appareil = cible.appareilId;
+    // Relevés COMPLETS (batterie connue) arrivés après `depuis`, du plus ancien au plus récent.
+    const complets = (depuis) => base.lignes(
+      `select captured_at, created_at, perm_usage_access, perm_overlay from public.device_status
+        where device_id = '${appareil}' and created_at > '${depuis}' and battery_level is not null order by created_at`);
+    const regler = (minutes) => parent.rpc("set_report_interval", { p_child: cible.enfantId, p_minutes: minutes });
+    // Le téléphone relit la fréquence à chaque relève des commandes (~15 s).
+    const laisserAppliquer = () => dormir(20_000);
+
+    try {
+      await verifier("S21.1", async () => {
+        etape("le parent règle la fréquence des relevés à 1 minute");
+        await regler(1);
+        const t0 = await base.maintenant();
+        const debut = Date.now();
+        // Un relevé sans changement n'ajoute pas de ligne d'état : l'accusé de l'appareil
+        // (device_report_state.last_report_at) fait foi.
+        const etatAppareil = async () => (await base.lignes(
+          `select applied_interval_min, last_report_at from public.device_report_state where device_id = '${appareil}'`))[0];
+        await jusqua(async () => (await etatAppareil())?.applied_interval_min === 1, { delai: 30_000, pas: 2_000, quoi: "l'accusé de la fréquence d'une minute" });
+        const accuse = Math.round((Date.now() - debut) / 1000);
+        const releve = async (depuis) => { const e = await etatAppareil(); return e?.last_report_at && Date.parse(e.last_report_at) > Date.parse(depuis) ? e.last_report_at : null; };
+        const premier = await jusqua(() => releve(t0), { delai: 90_000, pas: 3_000, quoi: "un relevé après le passage à 1 minute" });
+        const delai1 = Math.round((Date.now() - debut) / 1000);
+        const second = await jusqua(() => releve(premier), { delai: 90_000, pas: 3_000, quoi: "le relevé suivant (1 minute plus tard)" });
+        const ecart = Math.round((Date.parse(second) - Date.parse(premier)) / 1000);
+        exiger(ecart >= 45 && ecart <= 90, `Deux relevés à ${ecart} s d'écart pour une fréquence d'une minute.`);
+        const lignes = await base.compter("public.device_status", `device_id = '${appareil}' and created_at > '${t0}'`);
+        return `Fréquence accusée en ${accuse} s ; premier relevé ${delai1} s après le réglage, le suivant ${ecart} s plus tard ; ${lignes} ligne(s) d'état ajoutée(s) (seulement si l'état change).`;
+      });
+
+      await verifier("S21.2", async () => {
+        // LOT 16 : onglet « Mes données » (« Partagé »), carte « Dernier envoi ».
+        await tel.lancerAppli();
+        await attendreEcranPrincipal(tel);
+        await ouvrirOnglet(tel, "mydata_title");
+        const envoi = await tel.defilerJusqua(M("shared_last_upload"), { paquet: APPLI });
+        const ligne = await tel.defilerJusqua(M("report_cadence_every_minute"), { paquet: APPLI });
+        await tel.capture("releves-transparence", "Mes données : fréquence des relevés et dernier envoi");
+        await tel.accueil();
+        return `« ${ligne.texte ?? "fréquence affichée"} » — « ${envoi.texte ?? "dernier envoi affiché"} ».`;
+      });
+
+      etape("le parent repasse à 60 minutes : seuls les événements déclenchent un relevé");
+      await regler(60);
+      await laisserAppliquer();
+
+      await verifier("S21.3", async () => {
+        const t0 = await base.maintenant();
+        const debut = Date.now();
+        const commande = await commander(ctx, cible, "refresh_report", {}, { delai: 30_000 });
+        const duree = Math.round((Date.now() - debut) / 1000);
+        exiger(commande.resultat === "report_sent", `Compte rendu inattendu : ${commande.resultat}`);
+        const ligne = (await complets(t0))[0];
+        exiger(ligne, "Le téléphone dit avoir envoyé son relevé, mais aucun état complet n'est arrivé.");
+        return `Commande « Actualiser maintenant » exécutée en ${duree} s ; relevé complet reçu (batterie, autorisations).`;
+      });
+
+      await verifier("S21.4", async () => {
+        const dernier = async (depuis, champ, valeur) => (await base.lignes(
+          `select ${champ}, created_at from public.device_status where device_id = '${appareil}' and created_at > '${depuis}' and ${champ} = ${valeur} order by created_at desc limit 1`))[0];
+        etape("l'autorisation « affichage par-dessus les autres applis » est retirée");
+        const t0 = await base.maintenant();
+        let debut = Date.now();
+        await tel.shell(`appops set ${APPLI} SYSTEM_ALERT_WINDOW deny`);
+        await jusqua(() => dernier(t0, "perm_overlay", false), { delai: 30_000, pas: 2_000, quoi: "l'autorisation retirée chez le parent" });
+        const retrait = Math.round((Date.now() - debut) / 1000);
+        etape("l'autorisation est remise");
+        const t1 = await base.maintenant();
+        debut = Date.now();
+        await tel.shell(`appops set ${APPLI} SYSTEM_ALERT_WINDOW allow`);
+        await jusqua(() => dernier(t1, "perm_overlay", true), { delai: 30_000, pas: 2_000, quoi: "l'autorisation remise chez le parent" });
+        const remise = Math.round((Date.now() - debut) / 1000);
+        return `Retrait vu par le parent en ${retrait} s, remise en ${remise} s (fréquence des relevés : 60 min).`;
+      });
+
+      await verifier("S21.5", async () => {
+        await tel.shell(`appops set ${APPLI} GET_USAGE_STATS deny`);
+        await dormir(25_000);   // retrait signalé ; le prochain événement attend 20 s au plus
+        const t0 = await base.maintenant();
+        const debut = Date.now();
+        await tel.shell(`appops set ${APPLI} GET_USAGE_STATS allow`);
+        const ligne = await jusqua(async () => (await complets(t0)).find((l) => l.perm_usage_access === true),
+          { delai: 30_000, pas: 2_000, quoi: "un relevé COMPLET avec l'accès au temps d'écran" });
+        exiger(ligne, "Aucun relevé complet.");
+        return `Relevé complet (batterie, stockage, temps d'écran) reçu ${Math.round((Date.now() - debut) / 1000)} s après l'octroi.`;
+      });
+
+      await verifier("S21.6", async () => {
+        const debut = Date.now();
+        const commande = await commander(ctx, cible, "message", { message: "À table, Léa !" }, { delai: 30_000 });
+        exiger(commande.statut === "acked", `Message : ${commande.statut}`);
+        await tel.shell(`cmd notification cancel_all ${APPLI}`, { tolere: true });
+        return `Message du parent affiché en ${Math.round((Date.now() - debut) / 1000)} s alors que les relevés sont réglés à 60 min.`;
+      });
+
+      await verifier("S21.7", async () => {
+        await tel.accueil();
+        etape("écran éteint, le parent bloque le jeu");
+        await tel.shell("input keyevent KEYCODE_SLEEP");
+        await dormir(3_000);
+        const debut = Date.now();
+        await parent.regleAppli(cible, "block");
+        try {
+          await dormir(15_000);
+          etape("15 s plus tard, l'enfant rallume l'écran et ouvre le jeu");
+          await tel.reveiller();
+          await dormir(1_000);
+          await ouvrirEtAttendrePause(tel, { delai: 8_000 });
+          return `Règle appliquée : écran de pause ${Math.round((Date.now() - debut) / 1000)} s après la modification (téléphone resté écran éteint 15 s).`;
+        } finally {
+          await parent.retirerRegleAppli(cible);
+          await tel.accueil();
+        }
+      });
+
+      // Le jeu se rouvre normalement (règle retirée, appliquée elle aussi en < 15 s).
+      await dormir(18_000);
+      await ouvrirSansPause(tel, { duree: 8_000 }).catch((e) => ctx.journal(`      !! après S21.7 : ${e.message}`));
+      await tel.accueil();
+
+      await verifier("S21.8", async () => {
+        etape("l'enfant coupe les notifications de l'appli, puis le parent appuie sur « Actualiser maintenant »");
+        const t0 = await base.maintenant();
+        await tel.shell(`pm revoke ${APPLI} android.permission.POST_NOTIFICATIONS`);
+        try {
+          // L'appli est arrêtée par Android au retrait de l'autorisation : l'enfant la rouvre
+          // (et refuse la demande de notifications) — la supervision tourne, mais invisible.
+          await tel.relancerAppli();
+          await refuserSiDemande(tel);
+          await tel.accueil();
+          await dormir(5_000);
+          const commande = await commander(ctx, cible, "refresh_report", {},
+            { delai: 60_000, issuesAttendues: ["supervision_not_visible", "supervision_stopped"] });
+          exiger(commande.statut === "failed", `« Actualiser maintenant » sans notification : ${commande.statut} (${commande.resultat}) au lieu d'un échec.`);
+          const pleins = (await complets(t0)).length;
+          exiger(pleins === 0, `${pleins} relevé(s) complet(s) envoyé(s) sans notification de supervision visible.`);
+          const [reduite] = await base.lignes(`select perm_notifications from public.device_status where device_id = '${appareil}' and created_at > '${t0}' and battery_level is null order by created_at desc limit 1`);
+          return `Échec rapporté au parent (« ${commande.resultat} ») ; aucun relevé complet${reduite ? ", seul l'état des autorisations est parti (notifications : coupées)" : ""}.`;
+        } finally {
+          etape("l'enfant réautorise les notifications");
+          await tel.shell(`pm grant ${APPLI} android.permission.POST_NOTIFICATIONS`, { tolere: true });
+          await tel.relancerAppli();
+          await jusqua(() => notificationSupervision(tel), { delai: 30_000, quoi: "le retour de la notification de supervision" })
+            .catch((e) => ctx.journal(`      !! après S21.8 : ${e.message}`));
+          await tel.accueil();
+        }
+      });
+    } finally {
+      // Retour au défaut (15 min) pour les scénarios suivants.
+      await regler(15).catch(() => {});
+      // Aucune commande laissée en suspens.
+      const ouvertes = await base.lignes(`select id from public.commands where device_id = '${appareil}' and status::text in ('pending','delivered')`);
+      for (const { id } of ouvertes) {
+        const e = await etatCommande(base, id);
+        if (!STATUTS_FINAUX.includes(e.statut)) ctx.journal(`      commande encore ouverte après S21 : ${id} (${e.statut})`);
+      }
+    }
+  },
+};
