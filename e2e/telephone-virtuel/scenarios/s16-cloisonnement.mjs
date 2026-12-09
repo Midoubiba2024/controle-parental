@@ -1,5 +1,6 @@
 import { Parent, appairerParApi } from "../lib/parent.mjs";
 import { exiger } from "./commun.mjs";
+import { avecFenetreInscription } from "../lib/inscriptions.mjs";
 import { nePour } from "./s01-appairage.mjs";
 
 const TABLES = ["families", "children", "devices", "usage_daily", "app_inventory", "device_status", "app_rules", "commands",
@@ -16,7 +17,7 @@ export default {
     "S16.4": "Un visiteur sans compte ne lit rien",
   },
 
-  async executer({ base, reglages, verifier, etat }) {
+  async executer({ base, reglages, verifier, etat, journal }) {
     const { url, cle } = reglages;
     const lea = etat.lea;
     const parent = etat.parent;
@@ -26,7 +27,9 @@ export default {
 
     let autre = null;
     await verifier("S16.1", async () => {
-      autre = await Parent.inscrire(url, cle, "autre.parent@exemple.fr", "Autre-mot-de-passe-fictif-2026");
+      // LOT 22 : parent fictif sans invitation → fenêtre d'inscription ouverte EXPLICITEMENT (journal).
+      autre = await avecFenetreInscription({ base, journal, etat }, "création du compte de autre.parent@exemple.fr (S16)",
+        () => Parent.inscrire(url, cle, "autre.parent@exemple.fr", "Autre-mot-de-passe-fictif-2026"));
       await autre.creerFamille("MARTIN");
       let vues = 0;
       for (const table of TABLES) {

@@ -24,9 +24,12 @@ import s19 from "./scenarios/s19-changement-heure.mjs";
 import s20 from "./scenarios/s20-sos-onglets.mjs";
 import s21 from "./scenarios/s21-releves.mjs";
 import s22 from "./scenarios/s22-mise-a-jour.mjs";
+import s23 from "./scenarios/s23-inscriptions.mjs";
 
 export const PARCOURS = [
-  s00, s01, s17,                       // mise en place, appairage, garde-fous de l'APK
+  s00, s01,                            // mise en place, appairage
+  s23,                                 // LOT 22 : inscriptions sur invitation (fenêtre fermée depuis S01)
+  s17,                                 // garde-fous de l'APK
   s02, s03, s04, s05, s06,             // téléphone de Léa (6 ans) : collecte, règles, commandes
   s21,                                 // relevés : fréquence, « Actualiser maintenant », envois immédiats (LOT 17)
   s07,                                 // appels

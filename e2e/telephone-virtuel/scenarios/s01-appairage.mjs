@@ -1,6 +1,7 @@
 import { APPLI } from "../lib/telephone.mjs";
 import { ConsoleParent } from "../lib/console.mjs";
 import { Parent, appairerParApi } from "../lib/parent.mjs";
+import { avecFenetreInscription } from "../lib/inscriptions.mjs";
 import { codeInvente, jusqua, dormir } from "../lib/outils.mjs";
 import { exiger, repondreDemandeNotifications, saisirCode, notificationSupervision, supervisionLisibleDansLeVolet, attendreEcranPrincipal } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
@@ -40,7 +41,10 @@ export default {
         dossier: tel.dossier, journal: ctx.journal,
       });
       await ctx.console.capture("connexion", "Console parent : écran de connexion", "S01");
-      await ctx.console.creerCompte(reglages.parentEmail, reglages.parentMotDePasse);
+      // LOT 22 : inscriptions sur invitation. Le parent fictif n'a pas d'invitation : le banc
+      // ouvre EXPLICITEMENT la fenêtre d'inscription le temps de créer son compte (journal).
+      await avecFenetreInscription(ctx, "création du compte de parent@exemple.fr dans la console (S01)",
+        () => ctx.console.creerCompte(reglages.parentEmail, reglages.parentMotDePasse));
       await ctx.console.creerFamille("DURAND");
       await ctx.console.ajouterEnfant("Léa", nePour(6));
       await ctx.console.capture("famille", "Console parent : la famille DURAND et l'enfant Léa", "S01");
