@@ -568,7 +568,7 @@ class LocationCoordinator(context: Context) {
          */
         @Volatile var sosLiveOpen: Boolean? = null
             private set
-        const val MIN_PERIODIC_INTERVAL_SEC = 300 // plancher du relevé périodique
+        const val MIN_PERIODIC_INTERVAL_SEC = 60  // plancher du relevé périodique (LOT 17 : 1 min, migration 0057)
 
         /** Intervalle réellement appliqué au relevé périodique, en minutes (arrondi). */
         fun periodicIntervalMinutes(intervalSec: Int): Int =

@@ -1,5 +1,6 @@
 package fr.controleparental.child.enforce
 
+import fr.controleparental.child.data.ReportRunner
 import fr.controleparental.child.location.CheckInResult
 import java.time.Instant
 import org.json.JSONArray
@@ -50,6 +51,10 @@ object CommandPolicy {
     const val RING_IN_CALL = "ring_in_call"
     /** Commande relevée par la tâche de fond : pas de son depuis un Worker (Android 15+). */
     const val RING_SUPERVISION_STOPPED = "ring_supervision_stopped"
+    /** LOT 17 — « Actualiser maintenant » : relevé complet envoyé. */
+    const val REPORT_SENT = "report_sent"
+    /** LOT 17 — « Actualiser maintenant » : l'envoi du relevé a échoué (réseau, serveur). */
+    const val REPORT_FAILED = "report_failed"
     /** LOT 18 — « Mettre à jour maintenant » : nouvelle vérification lancée. */
     const val UPDATE_CHECK_STARTED = "update_check_started"
 
@@ -229,6 +234,24 @@ object CommandPolicy {
             else -> null
         }
     }
+
+    /**
+     * LOT 17 — résultat de « Actualiser maintenant » (refresh_report). Supervision
+     * non visible : RIEN n'est collecté (seul l'état des protections est parti) et
+     * le parent apprend pourquoi ; état transitoire (notification sur le point de
+     * réapparaître) : null, la commande reste « reçue » et est rejouée.
+     */
+    fun refreshOutcome(result: ReportRunner.Outcome, serviceRunning: Boolean, notificationsAllowed: Boolean): Outcome? =
+        when (result) {
+            ReportRunner.Outcome.SENT, ReportRunner.Outcome.REUSED -> Outcome.done(REPORT_SENT)
+            ReportRunner.Outcome.FAILED -> Outcome.failed(REPORT_FAILED)
+            ReportRunner.Outcome.NOT_VISIBLE -> when {
+                !serviceRunning -> Outcome.failed(SUPERVISION_STOPPED)
+                !notificationsAllowed -> Outcome.failed(SUPERVISION_NOT_VISIBLE)
+                else -> null
+            }
+            ReportRunner.Outcome.NOT_ENROLLED -> null
+        }
 
     /**
      * Repli pour un serveur d'avant la migration 0034 (pas de statut « failed » ni

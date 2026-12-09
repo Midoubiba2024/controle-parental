@@ -150,9 +150,9 @@ comment on function public.app_update_report(uuid, integer, text, text, text, in
 -- Export RGPD : PAS de redéfinition de public.export_child_data (plusieurs lots la
 -- redéfiniraient ; la dernière appliquée effacerait les clés des autres). Ce lot
 -- fournit sa partie et l'inscrit au REGISTRE app.rgpd_export_parts (posé par le
--- LOT 17, 0061) : export_child_data ajoute une clé par ligne du registre.
--- Sans le registre (LOT 17 pas encore appliqué) : la fonction existe, l'inscription
--- se fait au rejeu de cette migration une fois le registre présent.
+-- LOT 17, 0061, appliquée AVANT celle-ci) : export_child_data ajoute une clé par
+-- ligne du registre. Inscription INCONDITIONNELLE : sans registre, la migration
+-- échoue franchement (jamais un export incomplet en silence).
 -- =============================================================================
 create or replace function app.export_app_update_status(p_child uuid)
 returns jsonb
@@ -167,15 +167,9 @@ grant  execute on function app.export_app_update_status(uuid) to authenticated;
 comment on function app.export_app_update_status(uuid) is
   'LOT18 : partie « app_update_status » de l''export RGPD de l''enfant (SECURITY INVOKER : sous la RLS de l''appelant).';
 
-do $$ begin
-  if to_regclass('app.rgpd_export_parts') is not null then
-    insert into app.rgpd_export_parts (key, fn, note)
-    values ('app_update_status', 'app.export_app_update_status', 'LOT 18 : état de mise à jour de l''appli enfant')
-    on conflict (key) do update set fn = excluded.fn, note = excluded.note;
-  else
-    raise notice 'LOT18 : registre app.rgpd_export_parts absent (LOT 17) — partie d''export non inscrite';
-  end if;
-end $$;
+insert into app.rgpd_export_parts (key, fn, note)
+values ('app_update_status', 'app.export_app_update_status', 'LOT 18 : état de mise à jour de l''appli enfant')
+on conflict (key) do update set fn = excluded.fn, note = excluded.note;
 
 -- LOT 15 (compte parent et conformité) présent : ses règles (double authentification,
 -- garde de famille) s'appliquent aussi à la table ajoutée par ce lot. Sans lui : rien.

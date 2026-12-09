@@ -84,7 +84,7 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
   état (à jour / en cours / en attente d'un appui / échec), alerte « protection
   désactivée : mises à jour automatiques » si l'appareil reste en retard plus d'une heure.
 
-## 2. Serveur (migrations 0062–0063)
+## 2. Serveur (migrations 0062–0064)
 
 - `public.app_update_status` : une ligne par appareil (version installée, version
   disponible vue par le téléphone et depuis quand, état, détail, date d'installation).
@@ -92,7 +92,14 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
   `public.app_update_report` (appareil de l'enfant, `security definer`).
 - Alerte `protection_off` / `app_update` (centre d'alertes du LOT 14) si une version plus
   récente est connue du téléphone depuis plus d'une heure sans être installée.
-- Commande `update_app` (0063).
+- Commande `update_app` (0062 pour la valeur d'énumération, exécutée par l'appareil).
+- Export RGPD : la partie `app_update_status` est inscrite au registre
+  `app.rgpd_export_parts` du LOT 17 (fonction `app.export_app_update_status`, 0063) ;
+  `export_child_data` n'est pas redéfinie.
+- 0064 durcit le contrôle du registre (`app.rgpd_export_parts_check`) : une partie qui
+  renvoie un ensemble (`setof`) ou que le rôle `authenticated` ne peut pas exécuter est
+  refusée.
+- Ordre d'installation : 0062 → 0063 → 0064, après les migrations du LOT 17.
 
 ## 3. Console parent (#42)
 

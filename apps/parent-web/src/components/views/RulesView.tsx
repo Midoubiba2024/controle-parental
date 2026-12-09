@@ -22,7 +22,7 @@ const CATEGORIES = ["social", "game", "video", "audio", "productivity", "maps", 
 
 const COMMAND_STATUSES: readonly CommandDisplayStatus[] = [
   "pending", "delivered", "acked", "failed", "expired", "cancelled", "awaiting_report"];
-const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate", "update_app"];
+const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate", "refresh_report", "update_app"];
 
 /** Erreur Supabase → message traduit (jamais le message brut). */
 function toResult(error: unknown): { error: string | null } {
@@ -455,7 +455,9 @@ function InstantControlCard({
                   </div>
                   {v.reason && COMMAND_RESULT_CODES.includes(v.reason) && (
                     <div className={v.tone === "warn" ? "small" : "muted small"} role={v.tone === "warn" ? "status" : undefined}>
-                      {t(`views.rules.instantControl.result.${v.reason}`)}
+                      {c.type === "refresh_report" && (v.reason === "supervision_not_visible" || v.reason === "supervision_stopped")
+                        ? t(`views.rules.instantControl.refreshResult.${v.reason}`)
+                        : t(`views.rules.instantControl.result.${v.reason}`)}
                     </div>
                   )}
                   {v.status === "awaiting_report" && (

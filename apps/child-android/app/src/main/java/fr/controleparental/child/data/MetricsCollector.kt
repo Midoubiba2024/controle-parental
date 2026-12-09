@@ -21,9 +21,15 @@ class MetricsCollector(private val context: Context) {
         val statusWritten: Boolean = false,
         val callRows: Int = 0,
         val errors: List<String> = emptyList(),
+        /** LOT 17 : état inchangé, aucune ligne ajoutée (StatusDedup). */
+        val statusUnchanged: Boolean = false,
     )
 
-    suspend fun collectAndUpload(): Report {
+    /**
+     * [forceStatusRow] (LOT 17) : faux pour un relevé à la fréquence choisie — la
+     * ligne d'état n'est ajoutée que si son contenu a changé (StatusDedup).
+     */
+    suspend fun collectAndUpload(forceStatusRow: Boolean = true): Report {
         val e = store.load() ?: return Report(errors = listOf("not_enrolled"))
         val errors = mutableListOf<String>()
 
@@ -106,8 +112,18 @@ class MetricsCollector(private val context: Context) {
         //    perdue puis ré-émise au rejeu ne crée PAS de doublon. (La purge de
         //    rétention de device_status est planifiée en L8.)
         var statusOk = false
+        var statusUnchanged = false
+        val prefs = ReportPrefs(context)
         if (errors.isEmpty()) {
             val status = DeviceStatusCollector(context).collect()
+            val print = StatusDedup.fingerprint(status.batteryLevel, status.isCharging, status.storageFreeBytes, status.protections())
+            val (lastPrint, lastAt) = prefs.lastStatusRow(e.deviceId)
+            if (store.pendingStatusCapturedAt == 0L &&
+                !StatusDedup.shouldInsert(forceStatusRow, print, lastPrint, lastAt, System.currentTimeMillis())
+            ) {
+                statusOk = true
+                statusUnchanged = true
+            } else {
             val capturedAt = store.pendingStatusCapturedAt.takeIf { it != 0L }
                 ?: System.currentTimeMillis()
             store.pendingStatusCapturedAt = capturedAt
@@ -137,11 +153,16 @@ class MetricsCollector(private val context: Context) {
             }
             when (res) {
                 is SupabaseClient.Result.Error -> errors += "status:${res.code}"
-                else -> { statusOk = true; store.pendingStatusCapturedAt = 0L }
+                else -> {
+                    statusOk = true
+                    store.pendingStatusCapturedAt = 0L
+                    prefs.recordStatusRow(e.deviceId, print, System.currentTimeMillis())
+                }
+            }
             }
         }
 
-        return Report(usage.size, inventory.size, statusOk, callCount, errors)
+        return Report(usage.size, inventory.size, statusOk, callCount, errors, statusUnchanged)
     }
 
     /** Colonnes communes (identité famille/enfant/appareil) pour chaque ligne. */

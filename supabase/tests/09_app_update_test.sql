@@ -187,12 +187,30 @@ select t.act(:'PD', false); set role authenticated;
 select t.ok(jsonb_array_length(app.export_app_update_status(:'lea')) = 1
             and (app.export_app_update_status(:'lea') -> 0 ->> 'device_id') = :'dev_a',
             'U5 partie d''export RGPD : état des mises à jour du téléphone de l''enfant');
-select t.ok(to_regclass('app.rgpd_export_parts') is null
-            or (public.export_child_data(:'lea') -> 'app_update_status' -> 0 ->> 'device_id') = :'dev_a',
+select t.ok((public.export_child_data(:'lea') -> 'app_update_status' -> 0 ->> 'device_id') = :'dev_a',
             'U5 export RGPD complet : clé app_update_status présente (registre du LOT 17)');
 reset role;
 select t.ok(not has_function_privilege('anon', 'app.export_app_update_status(uuid)', 'execute'),
             'U5 partie d''export non accessible sans session');
+select t.ok((select count(*) = 1 from app.rgpd_export_parts where key = 'app_update_status' and fn = 'app.export_app_update_status'),
+            'U5 partie inscrite au registre de l''export');
+
+-- 0064 — registre durci : « setof jsonb » et partie non exécutable par authenticated refusés.
+create function app.export_essai_ensemble(p uuid) returns setof jsonb language sql stable set search_path = '' as $f$ select '[]'::jsonb $f$;
+create function app.export_essai_sans_droit(p uuid) returns jsonb language sql stable set search_path = '' as $f$ select '[]'::jsonb $f$;
+revoke execute on function app.export_essai_sans_droit(uuid) from public, anon, authenticated;
+grant execute on function app.export_essai_ensemble(uuid) to authenticated;
+select t.errstate($q$insert into app.rgpd_export_parts (key, fn) values ('essai_ensemble', 'app.export_essai_ensemble')$q$, '23514',
+                  'U7 registre : partie « setof jsonb » refusée (l''export n''en garderait que la 1re ligne)');
+select t.errstate($q$insert into app.rgpd_export_parts (key, fn) values ('essai_sans_droit', 'app.export_essai_sans_droit')$q$, '23514',
+                  'U7 registre : partie non exécutable par authenticated refusée (export cassé pour toutes les familles)');
+drop function app.export_essai_ensemble(uuid); drop function app.export_essai_sans_droit(uuid);
+-- Contrat de CHAQUE partie inscrite, après toutes les migrations (0061 + 0064).
+select t.ok((select bool_and(not p.prosecdef and p.provolatile = 's' and p.prorettype = 'jsonb'::regtype and p.pronargs = 1
+                             and not p.proretset and has_function_privilege('authenticated', p.oid, 'execute'))
+               from app.rgpd_export_parts r join pg_proc p on p.oid = to_regprocedure(r.fn || '(uuid)'))
+            and (select count(*) from app.rgpd_export_parts r where to_regprocedure(r.fn || '(uuid)') is null) = 0,
+            'U7 registre : chaque partie inscrite renvoie UNE valeur jsonb et est exécutable par authenticated');
 
 -- =============================================================================
 -- U6 — Commande « Mettre à jour maintenant » (update_app)

@@ -42,6 +42,7 @@ import fr.controleparental.child.data.AppMeta
 import fr.controleparental.child.data.ChildProfileStore
 import fr.controleparental.child.data.DeviceStatusCollector
 import fr.controleparental.child.data.LastUpload
+import fr.controleparental.child.data.ReportPrefs
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.enforce.BlockOverlay
@@ -496,7 +497,12 @@ fun MyDataScreen(
         }
     }
     val todaySnapshot by TodayStatus.state.collectAsState()
-    val lastUploadAt = remember(nowMs) { LastUpload.read(context, enrollment.deviceId) }
+    // LOT 17 — dernier envoi (LastUpload, écrit par ReportRunner quel que soit le chemin)
+    // et fréquence des relevés : relus à chaque envoi du service (même processus).
+    val reportWritten by ReportPrefs.updates.collectAsState()
+    val reportPrefs = remember { ReportPrefs(context) }
+    val lastUploadAt = remember(nowMs, reportWritten) { LastUpload.read(context, enrollment.deviceId) }
+    val reportIntervalMin = remember(nowMs, reportWritten) { reportPrefs.intervalMin(enrollment.deviceId) }
 
     // « Demander du temps en plus » : la demande « pour tout » du moteur de règles (même
     // registre que l'écran de pause : une seule à la fois, statut relu par le service).
@@ -675,6 +681,9 @@ fun MyDataScreen(
         shared = SharedUi(
             items = sharedItems,
             lastUploadAtMs = lastUploadAt,
+            reportIntervalMin = reportIntervalMin,
+            // Même condition que la collecte (CallLogCollector.isEnabledAndGranted).
+            reportIncludesCalls = Config.featureCallLog && callLogGranted,
             nowMs = nowMs,
             safety = if (showSafety) {
                 SafetyUi(

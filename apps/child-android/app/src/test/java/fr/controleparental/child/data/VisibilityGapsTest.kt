@@ -411,4 +411,67 @@ class VisibilityGapsTest {
         // Constat ordinaire du même processus : jamais.
         assertFalse(VisibilityGaps.observe(calm.state, true, d0 + 11 * h + m, 100_000, "processus-3", boot + 1).callLogFloorNeeded)
     }
+
+    // --- LOT 17 (défaut S19.1) : heure changée PENDANT que la supervision est visible ---
+
+    @Test fun clockSetForwardWhileVisibleShiftsThePairingFloorAndTheGaps() {
+        val enrolledAt = d0 + 9 * h
+        var s = visible(VisibilityGaps.State(), d0 + 9 * h)
+        s = hidden(s, d0 + 9 * h + 10 * m); s = visible(s, d0 + 9 * h + 20 * m)      // coupure de 10 min
+        s = visible(s, d0 + 10 * h)                                                   // battement
+        // L'enfant avance l'heure de 30 min : 1 min s'écoule réellement.
+        val delta = 30 * m
+        val now = d0 + 10 * h + m + delta
+        s = visible(s, now, elapsed = el(d0 + 10 * h + m))
+        assertEquals(delta, s.clockShift)
+        // Android a re-daté l'usage de +30 min : le plancher d'appairage le suit…
+        assertEquals(enrolledAt + delta, VisibilityGaps.collectionFloor(enrolledAt, s))
+        // … et la coupure aussi (l'ancienne copie reste : on exclut plus, jamais moins).
+        assertTrue(s.gaps.toString(), s.gaps.contains(gap(d0 + 9 * h + delta, d0 + 9 * h + 20 * m + delta)))
+        assertTrue(s.gaps.contains(gap(d0 + 9 * h, d0 + 9 * h + 20 * m)))
+        // L'usage légitime (après l'appairage, hors coupure), re-daté, reste compté :
+        // le plancher n'est PAS relevé à « maintenant » (pas de journée écrasée à la baisse).
+        assertTrue(VisibilityGaps.collectionFloor(enrolledAt, s) < now - 30 * m)
+        assertEquals(0L, s.invisibleFrom)
+    }
+
+    @Test fun clockShiftsAccumulateAndArePersistedOnce() {
+        var s = visible(VisibilityGaps.State(), d0 + 9 * h)
+        val first = VisibilityGaps.observe(s, true, d0 + 9 * h + m + 20 * m, el(d0 + 9 * h + m), p, boot)
+        assertTrue(first.persist)
+        s = first.state
+        assertEquals(20 * m, s.clockShift)
+        // Constat suivant, heure stable : aucun nouveau décalage.
+        s = visible(s, d0 + 9 * h + 2 * m + 20 * m, elapsed = el(d0 + 9 * h + 2 * m))
+        assertEquals(20 * m, s.clockShift)
+        // Seconde avance de 15 min.
+        s = visible(s, d0 + 9 * h + 3 * m + 35 * m, elapsed = el(d0 + 9 * h + 3 * m))
+        assertEquals(35 * m, s.clockShift)
+    }
+
+    @Test fun smallClockCorrectionWhileVisibleShiftsNothing() {
+        var s = visible(VisibilityGaps.State(), d0 + 9 * h)
+        s = visible(s, d0 + 9 * h + m + 90_000, elapsed = el(d0 + 9 * h + m))      // +90 s (synchro réseau)
+        assertEquals(0L, s.clockShift)
+        assertEquals(d0 + 9 * h, VisibilityGaps.collectionFloor(d0 + 9 * h, s))
+    }
+
+    @Test fun clockSetBackWhileVisibleNeverLowersTheFloor() {
+        val enrolledAt = d0 + 9 * h
+        var s = visible(VisibilityGaps.State(), d0 + 9 * h)
+        s = hidden(s, d0 + 9 * h + 10 * m); s = visible(s, d0 + 9 * h + 20 * m)
+        s = visible(s, d0 + 10 * h)
+        s = visible(s, d0 + 10 * h + m - 30 * m, elapsed = el(d0 + 10 * h + m))     // −30 min
+        assertEquals(0L, s.clockShift)
+        assertEquals(enrolledAt, VisibilityGaps.collectionFloor(enrolledAt, s))
+        assertTrue("coupure re-datée plus tôt, exclue aussi",
+            s.gaps.contains(gap(d0 + 9 * h - 30 * m, d0 + 9 * h + 20 * m - 30 * m)))
+    }
+
+    @Test fun observedChangeComputesTheSignedDelta() {
+        val s = VisibilityGaps.State(lastCheckAt = d0, lastCheckElapsed = 1_000_000L)
+        assertEquals(25 * m, VisibilityGaps.observedClockChange(s, d0 + m + 25 * m, 1_000_000L + m))
+        assertEquals(-25 * m, VisibilityGaps.observedClockChange(s, d0 + m - 25 * m, 1_000_000L + m))
+        assertEquals(null, VisibilityGaps.observedClockChange(s, d0 + m + tol, 1_000_000L + m))
+    }
 }
