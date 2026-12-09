@@ -22,7 +22,7 @@ export default {
     "S24.3": "SOS de l'enfant : enregistré tout de suite, puis SMS et WhatsApp reçus (prénom, heure, lien) sans position ; 112 toujours proposé",
     "S24.4": "L'enfant ajoute un message rapide et un texte libre APRÈS le SOS : visibles sur la fiche du SOS dans la console, et relayés par SMS",
     "S24.5": "« Appeler Papa » ouvre le composeur avec le numéro pré-rempli, sans lancer d'appel",
-    "S24.6": "L'enfant joint une photo (sélecteur du système) : elle arrive SANS métadonnées EXIF dans le stockage privé, visible du parent sur la fiche du SOS",
+    "S24.6": "L'enfant joint une photo (sélecteur du système) : elle arrive SANS métadonnées EXIF, gardée en base, visible du parent sur la fiche du SOS ; après la purge des 30 jours, plus lisible",
   },
 
   async executer({ tel, base, verifier, etat, journal, console: consoleParent }) {
@@ -203,21 +203,22 @@ export default {
         const ajouter = await jusqua(async () => (await tel.lireEcran()).find((e) => estSelecteur(e) &&
           (/button_add/.test(e.identifiant) || /^(Add|Ajouter)\b/i.test(e.texte))), { delai: 8_000, quoi: "le bouton « Ajouter » du sélecteur" }).catch(() => null);
         if (ajouter) await tel.toucherPoint(ajouter.x, ajouter.y);
-        const photo = await jusqua(async () => (await base.lignes(`select path, width, height from public.sos_photos
-            where sos_id = '${sos.id}' and state = 'ready'`))[0], { delai: 60_000, pas: 2_000, quoi: "la photo prête dans la base" })
+        const photo = await jusqua(async () => (await base.lignes(`select id, width, height from public.sos_photos
+            where sos_id = '${sos.id}'`))[0], { delai: 60_000, pas: 2_000, quoi: "la photo dans la base" })
           .catch(async (e) => {
             const illisible = await tel.visible(M("sos_photos_unreadable"), { paquet: APPLI }).catch(() => false);
-            const lignes = await base.lignes(`select state, bytes from public.sos_photos where sos_id = '${sos.id}'`).catch(() => []);
-            throw new Error(`${e.message} — l'appli dit « photo illisible » : ${illisible} ; lignes en base : ${JSON.stringify(lignes)}`);
+            throw new Error(`${e.message} — l'appli dit « photo illisible » : ${illisible}`);
           });
-        const r = await fetch(`${etat.parent.url}/storage/v1/object/authenticated/sos-photos/${photo.path}`,
-          { headers: { apikey: etat.parent.cle, Authorization: `Bearer ${await etat.parent.jeton()}` } });
-        exiger(r.ok, `Le parent ne peut pas lire la photo (HTTP ${r.status}).`);
-        const recu = Buffer.from(await r.arrayBuffer());
-        exiger(recu[0] === 0xff && recu[1] === 0xd8, "Le fichier reçu n'est pas un JPEG.");
+        // Lecture par le parent (RPC : autorité parentale vérifiée, consultation journalisée).
+        const lue = await etat.parent.rpc("sos_photo_get", { p_photo: photo.id });
+        exiger(lue?.jpeg_base64, `Le parent ne peut pas lire la photo : ${JSON.stringify(lue).slice(0, 200)}`);
+        const recu = Buffer.from(String(lue.jpeg_base64).replace(/\s/g, ""), "base64");
+        exiger(recu[0] === 0xff && recu[1] === 0xd8, "L'image reçue n'est pas un JPEG.");
         const brut = recu.toString("latin1");
         exiger(!brut.includes("Exif") && !brut.includes("POSITION-FICTIVE"), "Des métadonnées EXIF sont encore dans la photo envoyée.");
         exiger(Math.max(photo.width, photo.height) <= 1600, `Photo non réduite : ${photo.width}×${photo.height}.`);
+        const journal = await base.compter("public.audit_log", `action = 'view.sos_photo' and subject_child_id = '${cible.enfantId}'`);
+        exiger(journal >= 1, "La consultation de la photo n'est pas inscrite au journal.");
         const sms = await jusqua(async () => {
           await tick();
           return relais.recus({ canal: "sms", a: NUMERO, depuis: t0 }).find((m) => /photo/.test(m.texte ?? ""));
@@ -227,8 +228,15 @@ export default {
         await vue("security");
         await page.getByTestId("sos-photos").first().locator("img").first().waitFor({ timeout: 30_000 });
         await page.getByTestId("sos-photos").first().scrollIntoViewIfNeeded();
-        await consoleParent.capture("fiche-sos-photo", "Fiche du SOS : photo jointe par l'enfant (lien signé de courte durée)", "S24");
-        return `Photo choisie dans le sélecteur du système, reçue en ${photo.width}×${photo.height} sans EXIF (${recu.length} octets) ; visible sur la fiche du SOS ; SMS : « ${sms.texte.split("\n")[0]} ».`;
+        await consoleParent.capture("fiche-sos-photo", "Fiche du SOS : photo jointe par l'enfant (lue en base, consultation journalisée)", "S24");
+        // Effacement automatique à 30 jours : la photo est vieillie puis la purge quotidienne passe.
+        await base.executer(`update public.sos_photos set created_at = now() - interval '31 days' where id = '${photo.id}'`);
+        const purge = (await base.lignes("select to_regprocedure('app.run_data_retention()') is not null as commune"))[0]?.commune;
+        await base.executer(purge ? "select app.run_data_retention()" : "select app.run_sos_photo_retention()");
+        const apres = await etat.parent.rpc("sos_photo_get", { p_photo: photo.id });
+        exiger(apres?.error === "not_found" && !(await base.compter("app.sos_photo_blobs", `photo_id = '${photo.id}'`)),
+          `Après la purge des 30 jours, la photo est encore lisible : ${JSON.stringify(apres).slice(0, 120)}`);
+        return `Photo choisie dans le sélecteur du système, reçue en ${photo.width}×${photo.height} sans EXIF (${recu.length} octets) ; visible sur la fiche du SOS, consultation journalisée ; plus lisible après la purge des 30 jours ; SMS : « ${sms.texte.split("\n")[0]} ».`;
       });
     } finally {
       await tel.shell("rm -f /sdcard/Pictures/sos-photo-fictive.jpg", { tolere: true }).catch(() => {});
