@@ -1,0 +1,280 @@
+-- =============================================================================
+-- Tests LOT 17 — fréquence des relevés (bornes, RPC, RLS), plancher de la
+-- position périodique, signal léger « règles modifiées » (device_sync_hint) et
+-- commande « Actualiser maintenant » (refresh_report).
+-- Exécuté par run.sh APRÈS 08 (outils t.* de 01 et t.noact de 08 déjà créés).
+-- Crée ses propres acteurs : ne dépend d'aucune donnée des tests précédents.
+--
+-- Identifiants (convention du banc, cf. en-tête de run.sh) : UUID
+-- 17000000-0000-0000-0000-00000000009N (9 = ce fichier), familles
+-- « DURAND 17-09 » (enfants Léa et Hugo) et « LEROY 17-09 », e-mails
+-- *-1709@exemple.fr (fictifs). Tout ce que ce fichier crée est supprimé à la fin,
+-- et vérifié.
+-- =============================================================================
+\set ON_ERROR_STOP 1
+\pset tuples_only on
+\pset format unaligned
+set client_min_messages = notice;
+
+\set PD  '17000000-0000-0000-0000-000000000091'
+\set PX  '17000000-0000-0000-0000-000000000092'
+\set DL  '17000000-0000-0000-0000-000000000093'
+\set DH  '17000000-0000-0000-0000-000000000094'
+\set DX  '17000000-0000-0000-0000-000000000095'
+
+select t.noact();
+insert into auth.users (id, email, is_anonymous) values
+  (:'PD', 'parent-1709@exemple.fr', false),
+  (:'PX', 'autre-parent-1709@exemple.fr', false);
+insert into auth.users (id, is_anonymous) values (:'DL', true), (:'DH', true), (:'DX', true);
+
+-- Famille DURAND : Léa et Hugo, un téléphone chacun. Autre famille : un téléphone X.
+select t.act(:'PD', false); set role authenticated;
+select (public.create_family('DURAND 17-09'))->>'id' as fd \gset
+insert into public.children (family_id, display_name) values (:'fd', 'Léa') returning id as lea \gset
+insert into public.children (family_id, display_name) values (:'fd', 'Hugo') returning id as hugo \gset
+select (public.pairing_start(:'fd', :'lea', 'standard'))->>'code' as code_l \gset
+select (public.pairing_start(:'fd', :'hugo', 'standard'))->>'code' as code_h \gset
+reset role;
+select t.act(:'DL', true); set role authenticated;
+select public.pairing_complete(:'code_l', '{"platform":"android","model":"Téléphone de Léa"}'::jsonb) ->> 'device_id' as dev_l \gset
+reset role;
+select t.act(:'DH', true); set role authenticated;
+select public.pairing_complete(:'code_h', '{"platform":"android","model":"Téléphone de Hugo"}'::jsonb) ->> 'device_id' as dev_h \gset
+reset role;
+select t.act(:'PX', false); set role authenticated;
+select (public.create_family('LEROY 17-09'))->>'id' as fx \gset
+insert into public.children (family_id, display_name) values (:'fx', 'Enfant voisin') returning id as cx \gset
+select (public.pairing_start(:'fx', :'cx', 'standard'))->>'code' as code_x \gset
+reset role;
+select t.act(:'DX', true); set role authenticated;
+select public.pairing_complete(:'code_x', '{"platform":"android","model":"Téléphone X"}'::jsonb) ->> 'device_id' as dev_x \gset
+reset role;
+select t.ok(:'dev_l' is not null and :'dev_h' is not null and :'dev_x' is not null, 'L17 mise en place : trois appareils appairés');
+
+-- =============================================================================
+-- R1 — Fréquence des relevés : bornes 1..240 min (RPC + CHECK), parent seulement
+-- =============================================================================
+select t.act(:'DL', true); set role authenticated;
+select t.ok((public.device_sync_hint(:'dev_l') ->> 'report_interval_min')::int = 15,
+            'L17 R1 sans réglage, le téléphone reçoit la fréquence par défaut : 15 min');
+reset role;
+
+select t.act(:'PD', false); set role authenticated;
+select t.ok((public.set_report_interval(:'lea', 1) ->> 'interval_min')::int = 1, 'L17 R1 le parent règle 1 min (borne basse)');
+select t.ok((public.set_report_interval(:'lea', 240) ->> 'interval_min')::int = 240, 'L17 R1 le parent règle 240 min (borne haute)');
+select t.ok((public.set_report_interval(:'lea', 5) ->> 'interval_min')::int = 5, 'L17 R1 le parent règle 5 min (mise à jour, pas de doublon)');
+select t.ok((select count(*) = 1 and min(interval_min) = 5 and min(updated_by::text) = :'PD'
+               from public.report_settings where child_id = :'lea'),
+            'L17 R1 une seule ligne par enfant, auteur enregistré');
+select t.errstate(format('select public.set_report_interval(%L, 0)', :'lea'), '22023', 'L17 R1 RPC : 0 min refusé');
+select t.errstate(format('select public.set_report_interval(%L, 241)', :'lea'), '22023', 'L17 R1 RPC : 241 min refusé');
+select t.errstate(format('select public.set_report_interval(%L, null)', :'lea'), '22023', 'L17 R1 RPC : fréquence vide refusée');
+select t.errstate(format('update public.report_settings set interval_min = 0 where child_id = %L', :'lea'), '23514',
+                  'L17 R1 CHECK : écriture directe de 0 min refusée');
+select t.errstate(format('update public.report_settings set interval_min = 241 where child_id = %L', :'lea'), '23514',
+                  'L17 R1 CHECK : écriture directe de 241 min refusée');
+select t.errstate(format('insert into public.report_settings (child_id, family_id, interval_min) values (%L, %L, 0)', :'hugo', :'fd'), '23514',
+                  'L17 R1 CHECK : insertion directe de 0 min refusée');
+-- Famille ↔ enfant vérifiés : un enfant rattaché à la mauvaise famille est refusé.
+select t.errstate(format('insert into public.report_settings (child_id, family_id, interval_min) values (%L, %L, 30)', :'cx', :'fd'), '42501',
+                  'L17 R1 RLS : impossible de régler un enfant d''une autre famille (insertion directe)');
+reset role;
+
+-- Autre famille : ni RPC, ni lecture, ni écriture.
+select t.act(:'PX', false); set role authenticated;
+select t.errstate(format('select public.set_report_interval(%L, 30)', :'lea'), '42501', 'L17 R1 RPC : un autre parent ne règle pas Léa');
+select t.ok((select count(*) = 0 from public.report_settings where child_id = :'lea'), 'L17 R1 RLS : un autre parent ne lit pas le réglage de Léa');
+update public.report_settings set interval_min = 60 where child_id = :'lea';
+reset role;
+select t.ok((select interval_min = 5 from public.report_settings where child_id = :'lea'), 'L17 R1 RLS : un autre parent ne modifie pas le réglage de Léa');
+
+-- =============================================================================
+-- R2 — Transparence et cloisonnement : l'enfant LIT son réglage, rien d'autre
+-- =============================================================================
+select t.act(:'DL', true); set role authenticated;
+select t.ok((select count(*) = 1 and min(interval_min) = 5 from public.report_settings where child_id = :'lea'),
+            'L17 R2 le téléphone de Léa lit son propre réglage (transparence)');
+select t.errstate(format('select public.set_report_interval(%L, 240)', :'lea'), '42501', 'L17 R2 le téléphone ne peut pas changer sa fréquence (RPC)');
+update public.report_settings set interval_min = 240 where child_id = :'lea';
+select t.errstate(format('insert into public.report_settings (child_id, family_id, interval_min) values (%L, %L, 240)', :'hugo', :'fd'), '42501',
+                  'L17 R2 le téléphone ne peut pas créer de réglage');
+reset role;
+select t.ok((select interval_min = 5 from public.report_settings where child_id = :'lea'), 'L17 R2 le téléphone ne modifie pas sa fréquence (écriture directe sans effet)');
+
+select t.act(:'PD', false); set role authenticated;
+select public.set_report_interval(:'hugo', 45) \g /dev/null
+reset role;
+select t.act(:'DL', true); set role authenticated;
+select t.ok((select count(*) = 0 from public.report_settings where child_id = :'hugo'),
+            'L17 R2 cloisonnement : le téléphone de Léa ne lit pas le réglage de Hugo');
+reset role;
+select t.act(:'DH', true); set role authenticated;
+select t.ok((public.device_sync_hint(:'dev_h') ->> 'report_interval_min')::int = 45, 'L17 R2 Hugo reçoit SA fréquence (45 min)');
+reset role;
+
+-- =============================================================================
+-- R3 — Position périodique : bornes 60..21600 s (plancher abaissé à 1 min)
+-- =============================================================================
+select t.act(:'PD', false); set role authenticated;
+insert into public.location_settings (family_id, child_id, mode, periodic_interval_sec)
+  values (:'fd', :'lea', 'periodic', 60);
+select t.ok((select periodic_interval_sec = 60 from public.location_settings where child_id = :'lea'), 'L17 R3 position toutes les 60 s acceptée (nouveau plancher)');
+update public.location_settings set periodic_interval_sec = 21600 where child_id = :'lea';
+select t.ok((select periodic_interval_sec = 21600 from public.location_settings where child_id = :'lea'), 'L17 R3 position toutes les 6 h acceptée (plafond inchangé)');
+select t.errstate(format('update public.location_settings set periodic_interval_sec = 59 where child_id = %L', :'lea'), '23514', 'L17 R3 position sous 60 s refusée');
+select t.errstate(format('update public.location_settings set periodic_interval_sec = 21601 where child_id = %L', :'lea'), '23514', 'L17 R3 position au-delà de 6 h refusée');
+reset role;
+select t.ok((select count(*) = 1 from pg_constraint where conrelid = 'public.location_settings'::regclass
+               and contype = 'c' and pg_get_constraintdef(oid) ~ 'periodic_interval_sec'),
+            'L17 R3 une seule contrainte de bornes sur periodic_interval_sec (l''ancienne est retirée)');
+
+-- =============================================================================
+-- R4 — Signal léger : toute modification par le parent incrémente la version
+-- =============================================================================
+create or replace function t.hint_version(p_uid uuid, p_device uuid)
+returns bigint language plpgsql as $$
+declare v bigint;
+begin
+  perform t.act(p_uid, true);
+  set local role authenticated;
+  v := (public.device_sync_hint(p_device) ->> 'rules_version')::bigint;
+  reset role;
+  return v;
+end $$;
+
+select t.hint_version(:'DL', :'dev_l') as v0 \gset
+select t.hint_version(:'DH', :'dev_h') as h0 \gset
+
+select t.act(:'PD', false); set role authenticated;
+insert into public.app_rules (family_id, child_id, target_type, target_value, action)
+  values (:'fd', :'lea', 'package', 'com.exemple.jeu', 'block') returning id as rule \gset
+reset role;
+select t.hint_version(:'DL', :'dev_l') as v1 \gset
+select t.ok(:v1 > :v0, 'L17 R4 règle d''appli ajoutée : la version de Léa augmente');
+select t.ok(t.hint_version(:'DH', :'dev_h') = :h0, 'L17 R4 … et pas celle de Hugo (signal par enfant)');
+
+select t.act(:'PD', false); set role authenticated;
+update public.app_rules set action = 'allow' where id = :'rule';
+reset role;
+select t.hint_version(:'DL', :'dev_l') as v2 \gset
+select t.ok(:v2 > :v1, 'L17 R4 règle modifiée : la version augmente');
+
+select t.act(:'PD', false); set role authenticated;
+delete from public.app_rules where id = :'rule';
+insert into public.screen_time_limits (family_id, child_id, day_of_week, limit_minutes) values (:'fd', :'lea', null, 90);
+reset role;
+select t.hint_version(:'DL', :'dev_l') as v3 \gset
+select t.ok(:v3 >= :v2 + 2, 'L17 R4 règle supprimée puis limite de temps ajoutée : deux incréments');
+
+-- Planning (table de FAMILLE) : tous les enfants sont prévenus.
+select t.act(:'PD', false); set role authenticated;
+insert into public.schedules (family_id, name, kind) values (:'fd', 'Coucher', 'downtime') returning id as sch \gset
+reset role;
+select t.hint_version(:'DL', :'dev_l') as v4 \gset
+select t.hint_version(:'DH', :'dev_h') as h1 \gset
+select t.ok(:v4 > :v3 and :h1 > :h0, 'L17 R4 planning de famille créé : Léa ET Hugo sont prévenus');
+select t.act(:'PD', false); set role authenticated;
+insert into public.schedule_windows (schedule_id, dow_mask, start_minute, end_minute) values (:'sch', 127, 1200, 1440);
+reset role;
+select t.ok(t.hint_version(:'DL', :'dev_l') > :v4 and t.hint_version(:'DH', :'dev_h') > :h1,
+            'L17 R4 créneau ajouté au planning : Léa et Hugo sont prévenus');
+
+-- Fréquence des relevés et position : signalées aussi (appliquées en < 15 s).
+select t.hint_version(:'DL', :'dev_l') as v5 \gset
+select t.act(:'PD', false); set role authenticated;
+select public.set_report_interval(:'lea', 30) \g /dev/null
+reset role;
+select t.hint_version(:'DL', :'dev_l') as v6 \gset
+select t.ok(:v6 > :v5, 'L17 R4 fréquence des relevés modifiée : la version augmente');
+select t.act(:'DL', true); set role authenticated;
+select t.ok((public.device_sync_hint(:'dev_l') ->> 'report_interval_min')::int = 30, 'L17 R4 … et la nouvelle fréquence (30 min) est transmise');
+reset role;
+select t.act(:'PD', false); set role authenticated;
+update public.location_settings set periodic_interval_sec = 300 where child_id = :'lea';
+reset role;
+select t.ok(t.hint_version(:'DL', :'dev_l') > :v6, 'L17 R4 réglage de position modifié : la version augmente');
+
+-- Garde : seul l'appareil de l'enfant lit son signal.
+select t.act(:'DH', true); set role authenticated;
+select t.errstate(format('select public.device_sync_hint(%L)', :'dev_l'), '42501', 'L17 R4 le téléphone de Hugo ne lit pas le signal de Léa');
+reset role;
+select t.act(:'DX', true); set role authenticated;
+select t.errstate(format('select public.device_sync_hint(%L)', :'dev_l'), '42501', 'L17 R4 un appareil d''une autre famille ne lit pas le signal de Léa');
+select t.errstate('select public.device_sync_hint(null)', '42501', 'L17 R4 appareil vide refusé');
+reset role;
+select t.ok(not has_function_privilege('anon', 'public.device_sync_hint(uuid)', 'execute')
+            and not has_function_privilege('anon', 'public.set_report_interval(uuid,integer)', 'execute'),
+            'L17 R4 RPC fermées aux visiteurs anonymes');
+select t.ok(not has_table_privilege('authenticated', 'app.child_sync_state', 'select')
+            and not has_table_privilege('anon', 'public.report_settings', 'select'),
+            'L17 R4 compteur interne illisible des clients ; réglage illisible des anonymes');
+
+-- =============================================================================
+-- R5 — Commande « Actualiser maintenant »
+-- =============================================================================
+select t.act(:'PD', false); set role authenticated;
+insert into public.commands (family_id, child_id, device_id, type)
+  values (:'fd', :'lea', :'dev_l', 'refresh_report') returning id as c_refresh \gset
+reset role;
+select t.ok((select status::text = 'pending' and payload = '{}'::jsonb
+                    and expires_at between now() + interval '9 minutes' and now() + interval '11 minutes'
+               from public.commands where id = :'c_refresh'),
+            'L17 R5 « Actualiser maintenant » : commande envoyée, date limite 10 min');
+select t.act(:'PD', false); set role authenticated;
+select t.errstate(format($q$insert into public.commands (family_id, child_id, device_id, type, payload)
+                            values (%L, %L, %L, 'refresh_report', '{"duration_minutes": 5}')$q$, :'fd', :'lea', :'dev_l'),
+                  '22023', 'L17 R5 aucune durée acceptée sur une actualisation');
+reset role;
+select t.act(:'DL', true); set role authenticated;
+select public.commands_pull(:'dev_l') as pull \gset
+select t.ok(exists (select 1 from jsonb_array_elements(:'pull'::jsonb) e
+                     where e ->> 'id' = :'c_refresh' and e ->> 'type' = 'refresh_report'),
+            'L17 R5 le téléphone relève la commande d''actualisation');
+update public.commands set status = 'acked', result_code = 'report_sent', acked_at = now() where id = :'c_refresh';
+reset role;
+select t.ok((select status::text = 'acked' and result_code = 'report_sent' from public.commands where id = :'c_refresh'),
+            'L17 R5 compte rendu « relevé envoyé » enregistré');
+select t.act(:'DH', true); set role authenticated;
+select t.ok(not exists (select 1 from jsonb_array_elements(public.commands_pull(:'dev_h')) e where e ->> 'id' = :'c_refresh'),
+            'L17 R5 la commande de Léa n''arrive pas sur le téléphone de Hugo');
+reset role;
+
+-- =============================================================================
+-- Nettoyage (convention de run.sh) : familles → cascade (enfants, appareils,
+-- réglages, règles, plannings, commandes, compteur app.child_sync_state…), puis
+-- comptes auth.
+-- =============================================================================
+create or replace function t.leftovers(p_tables text[], p_ids uuid[])
+returns table (tbl text, col text, n bigint) language plpgsql as $$
+declare r record; v_tbl text;
+begin
+  foreach v_tbl in array p_tables loop
+    if to_regclass(v_tbl) is null then
+      raise exception 'ECHEC t.leftovers : table % introuvable (liste des tables écrites à mettre à jour)', v_tbl;
+    end if;
+  end loop;
+  for r in
+    select format('%I.%I', s.nspname, c.relname) as rel, a.attname
+      from pg_attribute a
+      join pg_class c     on c.oid = a.attrelid
+      join pg_namespace s on s.oid = c.relnamespace
+     where c.oid in (select to_regclass(x) from unnest(p_tables) x)
+       and a.atttypid = 'uuid'::regtype and a.attnum > 0 and not a.attisdropped
+     order by 1, 2
+  loop
+    execute format('select count(*) from %s where %I = any($1)', r.rel, r.attname) into n using p_ids;
+    if n > 0 then
+      tbl := r.rel; col := r.attname;
+      return next;
+    end if;
+  end loop;
+end $$;
+
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.commands,public.report_settings,public.location_settings,public.app_rules,public.screen_time_limits,public.schedules,public.schedule_windows,app.child_sync_state}'
+select t.noact();
+delete from public.families where id in (:'fd', :'fx');
+delete from auth.users where id in (:'PD', :'PX', :'DL', :'DH', :'DX');
+select t.ok(not exists (select 1 from t.leftovers(:'TABLES_ECRITES'::text[],
+              array[:'PD', :'PX', :'DL', :'DH', :'DX', :'fd', :'fx', :'lea', :'hugo', :'cx', :'dev_l', :'dev_h', :'dev_x']::uuid[])),
+            'L17 nettoyage : plus aucune ligne ne référence les acteurs de ce fichier');

@@ -14,7 +14,9 @@
 #      les trois migrations du LOT 13d (003[456]_l13d_*.sql) sont ensuite
 #      rejouées chacune deux fois de suite (idempotence) ; puis LOT 14
 #      (rejeu de 0040–0044 APRÈS celui de 0036 : la garde des SOS unifiée de 0043
-#      doit être la dernière installée ; 04_alerts_test.sql) ;
+#      doit être la dernière installée ; 04_alerts_test.sql) ; puis LOT 17
+#      (0057–0059 rejouées deux fois ; 09_releves_test.sql : fréquence des
+#      relevés, signal « règles modifiées », commande refresh_report) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -196,6 +198,28 @@ done
 echo "OK  L14 migrations 0040–0044 rejouées sans erreur (idempotentes)" >>"$OUT"
 "${PSQL[@]}" -d postgres -f "$HERE/04_alerts_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests d'alertes (LOT 14)"; exit 1; }
+
+# --- 4c octies) LOT 17 : fréquence des relevés, signal « règles modifiées », actualisation --
+# Migrations 0057–0059 rejouées chacune DEUX FOIS DE SUITE (idempotence), puis tests.
+L17=("$MIGRATIONS"/005[7-9]_l17_*.sql)
+if [ "${#L17[@]}" -ne 3 ] || [ ! -f "${L17[0]}" ]; then
+  echo "!! migrations LOT 17 attendues : 3 fichiers 005[7-9]_l17_*.sql (trouvé : ${L17[*]})"; exit 1
+fi
+for f in "${L17[@]}"; do
+  for pass in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$f") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+  echo "OK  L17 $(basename "$f") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+done
+"${PSQL[@]}" -d postgres -At >>"$OUT" 2>&1 <<'SQL' || { cat "$OUT"; echo "!! ÉCHEC après rejeu LOT 17"; exit 1; }
+select t.ok((select count(*) from pg_trigger where tgname = 'trg_l17_sync_bump') = 10
+            and (select count(*) from pg_policy where polrelid = 'public.report_settings'::regclass) = 4
+            and (select count(*) from pg_enum where enumtypid = 'app.command_type'::regtype and enumlabel = 'refresh_report') = 1,
+            'L17 après rejeu : 10 déclencheurs, 4 règles RLS, un seul type refresh_report');
+SQL
+"${PSQL[@]}" -d postgres -f "$HERE/09_releves_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests des relevés (LOT 17)"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
