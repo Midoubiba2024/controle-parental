@@ -243,6 +243,26 @@ else
 fi
 rm -f "$PGDIR/contract.secret"
 
+# --- 4d ter) LOT 20 : contrat base ↔ Edge Function `sos-relay` -------------------------
+"${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
+  where convert_from(q.body, 'UTF8')::jsonb ->> 'channel' = 'sms'
+    and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'sos'
+    and (convert_from(q.body, 'UTF8')::jsonb ->> 'payload') like '%Léa%' order by q.id desc limit 1" >"$PGDIR/relay.body"
+"${PSQL[@]}" -d postgres -At -c "select hmac_secret from app.relay_config" >"$PGDIR/relay.secret"
+chmod 600 "$PGDIR/relay.secret"
+if command -v node >/dev/null 2>&1; then
+  if CP_RELAY_CONTRACT_BODY="$PGDIR/relay.body" CP_RELAY_CONTRACT_SECRET="$PGDIR/relay.secret" \
+     node --test "$FUNCS/sos-relay/core.test.ts" >"$PGDIR/node-relay.out" 2>&1 \
+     && ! grep -q '^# skipped [1-9]' "$PGDIR/node-relay.out"; then
+    echo "OK  EDGE sos-relay : $(grep -c '^ok ' "$PGDIR/node-relay.out") tests, dont le contrat de signature base ↔ fonction" >>"$OUT"
+  else
+    cat "$PGDIR/node-relay.out"; echo "ECHEC EDGE tests de sos-relay" >>"$OUT"
+  fi
+else
+  echo "   (node absent : tests de sos-relay non lancés — node --test supabase/functions/sos-relay/core.test.ts)"
+fi
+rm -f "$PGDIR/relay.secret"
+
 # --- 4e) LOT 14 : plus AUCUNE Edge Function n'utilise service_role ni la base -----
 if [ -e "$FUNCS/dispatch-push" ]; then
   echo "ECHEC EDGE dispatch-push existe encore (dernier usage de service_role)" >>"$OUT"

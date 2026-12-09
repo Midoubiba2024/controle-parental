@@ -1,0 +1,323 @@
+// =============================================================================
+// LOT 20 — cœur de l'Edge Function `sos-relay` : relais du SOS vers le téléphone
+// du parent, par SMS et par WhatsApp officiel (voir docs/18-SOS-ENRICHI.md).
+//
+// Code PUR (API Web standard : crypto.subtle, fetch, Request, Response) : il tourne
+// tel quel sous Deno (Edge Functions) et sous Node (tests : node --test). Aucun
+// import, aucune dépendance, AUCUN accès à la base, aucune clé Supabase.
+//
+//   1. vérifie la signature HMAC de la requête (secret partagé avec la base,
+//      app.relay_config.hmac_secret = RELAY_HMAC_SECRET) et sa fraîcheur ;
+//   2. compose le texte (catalogue ci-dessous) à partir des VARIABLES envoyées par
+//      la base : prénom, heure, lien vers la console, messages de l'enfant —
+//      jamais de position, jamais de photo (le message s'affiche écran verrouillé) ;
+//   3. l'envoie par le prestataire (interface RelayProvider : Twilio aujourd'hui,
+//      un autre demain sans toucher au reste) ;
+//   4. répond 200 {"outcome": "sent" | "retry" | "rejected" | "not_configured"} ;
+//      une sonde (channel "status") reçoit {"outcome": "status", "sms", "whatsapp"}.
+//
+// Rien n'est journalisé du message, du numéro ni des secrets.
+// =============================================================================
+
+// --- Textes (catalogue) -----------------------------------------------------------
+/**
+ * Catalogue des textes envoyés au parent : le SEUL endroit du module où ils sont
+ * écrits. Français seulement : la base envoie `lang` ("fr") ; une autre langue
+ * s'ajoute ici (même clés). Caractères du jeu GSM 7 bits de préférence (un « · »
+ * ou un emoji fait passer le SMS en UCS-2 : deux fois plus de segments payants).
+ *
+ * Variables : {name} prénom, {time} heure du SOS, {end} heure de fin, {link} lien
+ * vers la fiche du SOS dans la console (connexion requise), {notes} messages de
+ * l'enfant, {code} code de vérification, {emergency} numéro d'urgence.
+ */
+export const TEXT_CATALOG = {
+  fr: {
+    fallbackName: "Votre enfant",
+    sosTitle: "SOS de {name} à {time}",
+    sosDetail: "{name} a appuyé sur le bouton SOS. En cas de danger immédiat, appelez le {emergency}.",
+    updateTitle: "Message de {name} (SOS de {time})",
+    updateDetail: "{notes}",
+    endedTitle: "SOS de {name} terminé",
+    endedDetail: "Le SOS de {time} est terminé{endAt}.",
+    endedAt: " à {end}",
+    testTitle: "Essai réussi",
+    testDetail: "Vous recevrez ici les SOS de vos enfants.",
+    openConsole: "Ouvrir la console : {link}",
+    code: "Votre code de vérification : {code}. Il sert à recevoir les SOS de vos enfants. Valable 10 minutes.",
+    quick: {
+      lost: "Je suis perdu(e)",
+      danger: "Je me sens en danger",
+      call_me: "Appelle-moi",
+      battery_low: "Ma batterie est faible",
+    },
+    noteSeparator: " / ",
+  },
+} as const;
+export type Lang = keyof typeof TEXT_CATALOG;
+
+export const DEFAULT_EMERGENCY_NUMBER = "112";
+export const MAX_SKEW_SECONDS = 300;
+const MAX_BODY_BYTES = 8 * 1024;
+export const OUTBOUND_TIMEOUT_MS = 5000;
+/** Longueur maximale d'un SMS composé (au-delà : tronqué, coût borné). */
+export const MAX_SMS_CHARS = 480;
+
+export interface Env {
+  hmacSecret?: string;            // RELAY_HMAC_SECRET (= app.relay_config.hmac_secret)
+  provider?: string;              // RELAY_PROVIDER ("twilio")
+  twilioAccountSid?: string;      // TWILIO_ACCOUNT_SID
+  twilioAuthToken?: string;       // TWILIO_AUTH_TOKEN — jamais dans le dépôt
+  twilioSmsFrom?: string;         // TWILIO_SMS_FROM : numéro (+33…) ou service de messagerie (MG…)
+  twilioWhatsappFrom?: string;    // TWILIO_WHATSAPP_FROM : numéro WhatsApp Business (+…)
+  twilioWaTemplateAlert?: string; // TWILIO_WA_TEMPLATE_ALERT : modèle approuvé (HX…), 3 variables
+  twilioWaTemplateCode?: string;  // TWILIO_WA_TEMPLATE_CODE  : modèle « authentification » (HX…), 1 variable
+  emergencyNumber?: string;       // EMERGENCY_NUMBER (112 par défaut)
+}
+
+export type Channel = "sms" | "whatsapp";
+export type Outcome = "sent" | "retry" | "rejected" | "not_configured";
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+// --- Message à envoyer, indépendant du prestataire --------------------------------
+export interface OutboundMessage {
+  channel: Channel;
+  to: string;                     // E.164
+  text: string;                   // texte complet (SMS)
+  /** WhatsApp : modèle approuvé et ses variables (texte en dehors de la fenêtre de 24 h interdit). */
+  template?: { kind: "alert" | "code"; vars: string[] };
+  idempotencyKey: string;
+}
+export interface SendResult { outcome: Outcome; status: number | null; ref?: string; error?: string }
+
+/** Interface REMPLAÇABLE : un autre prestataire = une autre implémentation. */
+export interface RelayProvider {
+  readonly name: string;
+  ready(channel: Channel): boolean;
+  /** Le canal sait-il envoyer un code de vérification ? */
+  readyForCode(channel: Channel): boolean;
+  send(m: OutboundMessage): Promise<SendResult>;
+}
+
+// --- Twilio (SMS + WhatsApp Business Platform, même compte) ------------------------
+export const TWILIO_API = "https://api.twilio.com/2010-04-01";
+
+export function twilioProvider(env: Env, doFetch: Fetch): RelayProvider {
+  const creds = !!(env.twilioAccountSid && /^AC[0-9a-fA-F]{32}$/.test(env.twilioAccountSid) && env.twilioAuthToken);
+  const smsReady = creds && !!env.twilioSmsFrom && /^(\+[1-9][0-9]{6,14}|MG[0-9a-fA-F]{32})$/.test(env.twilioSmsFrom);
+  const waReady = creds && !!env.twilioWhatsappFrom && /^\+[1-9][0-9]{6,14}$/.test(env.twilioWhatsappFrom) &&
+    !!env.twilioWaTemplateAlert && /^HX[0-9a-fA-F]{32}$/.test(env.twilioWaTemplateAlert);
+  const waCode = waReady && !!env.twilioWaTemplateCode && /^HX[0-9a-fA-F]{32}$/.test(env.twilioWaTemplateCode);
+  return {
+    name: "twilio",
+    ready: (c) => (c === "sms" ? smsReady : waReady),
+    readyForCode: (c) => (c === "sms" ? smsReady : waCode),
+    async send(m) {
+      const form = new URLSearchParams();
+      if (m.channel === "sms") {
+        form.set("To", m.to);
+        if (env.twilioSmsFrom!.startsWith("MG")) form.set("MessagingServiceSid", env.twilioSmsFrom!);
+        else form.set("From", env.twilioSmsFrom!);
+        form.set("Body", m.text);
+      } else {
+        form.set("To", `whatsapp:${m.to}`);
+        form.set("From", `whatsapp:${env.twilioWhatsappFrom}`);
+        const sid = m.template?.kind === "code" ? env.twilioWaTemplateCode : env.twilioWaTemplateAlert;
+        form.set("ContentSid", sid!);
+        const vars: Record<string, string> = {};
+        (m.template?.vars ?? []).forEach((v, i) => { vars[String(i + 1)] = v; });
+        form.set("ContentVariables", JSON.stringify(vars));
+      }
+      let res: Response;
+      try {
+        res = await doFetch(`${TWILIO_API}/Accounts/${env.twilioAccountSid}/Messages.json`, {
+          method: "POST",
+          headers: {
+            Authorization: `Basic ${btoa(`${env.twilioAccountSid}:${env.twilioAuthToken}`)}`,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: form.toString(),
+          redirect: "error",
+          signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+        });
+      } catch {
+        return { outcome: "retry", status: null, error: "network" };
+      }
+      let body: { sid?: unknown; code?: unknown } = {};
+      try { body = (await res.json()) as typeof body; } catch { /* corps illisible */ }
+      if (res.status >= 200 && res.status < 300) {
+        return { outcome: "sent", status: res.status, ref: typeof body.sid === "string" ? body.sid.slice(0, 64) : undefined };
+      }
+      const code = typeof body.code === "number" ? String(body.code) : undefined;
+      // Identifiants refusés : erreur de CONFIGURATION, pas du destinataire — repris
+      // jusqu'à péremption, le temps de corriger les secrets.
+      if (res.status === 401 || res.status === 403) return { outcome: "retry", status: res.status, error: "provider_auth" };
+      if (res.status === 429 || res.status >= 500) return { outcome: "retry", status: res.status, error: code };
+      // 400 : numéro invalide (21211), destinataire désinscrit « STOP » (21610)…
+      return { outcome: "rejected", status: res.status, error: code ?? `http_${res.status}` };
+    },
+  };
+}
+
+export function providerFromEnv(env: Env, doFetch: Fetch): RelayProvider | null {
+  if ((env.provider ?? "twilio") === "twilio") return twilioProvider(env, doFetch);
+  return null;
+}
+
+// --- Encodages, signature -------------------------------------------------------------
+const te = new TextEncoder();
+function buf(bytes: Uint8Array): ArrayBuffer { const c = new Uint8Array(bytes.length); c.set(bytes); return c.buffer; }
+function hexDecode(s: string): Uint8Array | null {
+  if (!/^[0-9a-f]{64}$/.test(s)) return null;
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) out[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+export interface SignedRequest {
+  v: number; ts: number; id: string; channel: string; to: string; kind: string; payload: string; sig: string;
+}
+
+/** Chaîne signée — identique à celle construite par app.relay_post (0071). */
+export function canonical(r: Omit<SignedRequest, "sig" | "v">): string {
+  return ["v1", String(r.ts), r.id, r.channel, r.to, r.kind, r.payload].join("\n");
+}
+
+export async function sign(secret: string, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", buf(te.encode(secret)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, buf(te.encode(message))));
+  return Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function verifySignature(secret: string, message: string, sigHex: string): Promise<boolean> {
+  const sig = hexDecode(sigHex);
+  if (!sig) return false;
+  const key = await crypto.subtle.importKey("raw", buf(te.encode(secret)), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  return crypto.subtle.verify("HMAC", key, buf(sig), buf(te.encode(message)));
+}
+
+// --- Composition des textes ----------------------------------------------------------------
+function fill(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(vars, k) ? vars[k] : m));
+}
+/** Une variable : une ligne, sans caractère de contrôle ni espaces répétés (règle WhatsApp). */
+function clean(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  return v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, max);
+}
+
+export function emergencyNumber(configured: string | undefined): string {
+  return configured !== undefined && /^[0-9+]{2,15}$/.test(configured) ? configured : DEFAULT_EMERGENCY_NUMBER;
+}
+
+export type Kind = "sos" | "update" | "ended" | "test" | "code";
+export interface Payload {
+  v: 1; lang?: string; kind: Kind;
+  child?: string; time?: string; ended_time?: string | null; link?: string;
+  notes?: { q?: string; t?: string }[];
+  code?: string;
+}
+
+/** Variables reçues → message validé, ou null (requête mal formée : refus définitif). */
+export function parsePayload(raw: string, kind: string): Payload | null {
+  let p: Partial<Payload>;
+  try { p = JSON.parse(raw) as Partial<Payload>; } catch { return null; }
+  if (!p || typeof p !== "object" || p.v !== 1 || p.kind !== kind) return null;
+  if (!["sos", "update", "ended", "test", "code"].includes(kind)) return null;
+  if (kind === "code") return typeof p.code === "string" && /^[0-9]{6}$/.test(p.code) ? p as Payload : null;
+  if (p.time !== undefined && (typeof p.time !== "string" || !/^[0-9]{2}:[0-9]{2}$/.test(p.time))) return null;
+  if (p.link !== undefined && p.link !== "" && (typeof p.link !== "string" || !/^https?:\/\/[^\s]{1,500}$/.test(p.link))) return null;
+  if (p.notes !== undefined && (!Array.isArray(p.notes) || p.notes.length > 3)) return null;
+  return p as Payload;
+}
+
+export interface Composed { text: string; vars: string[] }
+
+/** Texte du SMS et variables du modèle WhatsApp (titre, détail, lien). */
+export function compose(p: Payload, emergency: string): Composed {
+  const t = TEXT_CATALOG[(p.lang && p.lang in TEXT_CATALOG ? p.lang : "fr") as Lang];
+  if (p.kind === "code") {
+    const text = fill(t.code, { code: p.code! });
+    return { text, vars: [p.code!] };
+  }
+  const name = clean(p.child, 40) || t.fallbackName;
+  const time = clean(p.time, 5);
+  const link = clean(p.link, 500);
+  const notes = (p.notes ?? [])
+    .map((n) => (typeof n.q === "string" && n.q in t.quick ? t.quick[n.q as keyof typeof t.quick] : clean(n.t, 200)))
+    .filter((s) => s.length > 0)
+    .map((s) => `« ${s} »`)
+    .join(t.noteSeparator);
+  const vars = { name, time, notes, emergency, end: clean(p.ended_time ?? "", 5) };
+  let title: string;
+  let detail: string;
+  switch (p.kind) {
+    case "sos": title = fill(t.sosTitle, vars); detail = fill(t.sosDetail, vars); break;
+    case "update": title = fill(t.updateTitle, vars); detail = notes ? fill(t.updateDetail, vars) : ""; break;
+    case "ended":
+      title = fill(t.endedTitle, vars);
+      detail = fill(t.endedDetail, { ...vars, endAt: vars.end ? fill(t.endedAt, vars) : "" });
+      break;
+    default: title = t.testTitle; detail = t.testDetail;
+  }
+  const open = link ? fill(t.openConsole, { link }) : "";
+  let text = [title + (detail ? ` : ${detail}` : "."), open].filter(Boolean).join("\n");
+  if (text.length > MAX_SMS_CHARS) text = text.slice(0, MAX_SMS_CHARS - 1) + "…";
+  return { text, vars: [title, detail || "-", link || "-"] };
+}
+
+// --- Traitement d'une requête ---------------------------------------------------------------
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+const str = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
+
+export async function handle(
+  req: Request, env: Env, doFetch: Fetch = fetch, now: () => number = Date.now,
+  provider: RelayProvider | null = providerFromEnv(env, doFetch),
+): Promise<Response> {
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!env.hmacSecret || env.hmacSecret.length < 32) return json({ error: "not_configured" }, 500);
+
+  let raw: string;
+  try { raw = await req.text(); } catch { return json({ error: "bad_request" }, 400); }
+  if (te.encode(raw).length > MAX_BODY_BYTES) return json({ error: "too_large" }, 413);
+  let b: Partial<SignedRequest>;
+  try { b = JSON.parse(raw) as Partial<SignedRequest>; } catch { return json({ error: "bad_request" }, 400); }
+  if (!b || typeof b !== "object" || b.v !== 1 || typeof b.ts !== "number" || !Number.isFinite(b.ts) ||
+      !str(b.id, 64) || !str(b.channel, 16) || !str(b.to, 20) || !str(b.kind, 16) ||
+      !str(b.payload, MAX_BODY_BYTES) || !str(b.sig, 64)) {
+    return json({ error: "bad_request" }, 400);
+  }
+  const r = b as SignedRequest;
+  // 1) Signature AVANT tout autre traitement ; 2) fraîcheur (rejeu).
+  if (!(await verifySignature(env.hmacSecret, canonical(r), r.sig))) return json({ error: "bad_signature" }, 401);
+  if (Math.abs(Math.floor(now() / 1000) - r.ts) > MAX_SKEW_SECONDS) return json({ error: "stale_request" }, 401);
+
+  if (r.channel === "status") {
+    return json({
+      outcome: "status", provider: provider?.name ?? null,
+      sms: provider?.ready("sms") ?? false, whatsapp: provider?.ready("whatsapp") ?? false,
+      sms_code: provider?.readyForCode("sms") ?? false, whatsapp_code: provider?.readyForCode("whatsapp") ?? false,
+    });
+  }
+  if (r.channel !== "sms" && r.channel !== "whatsapp") return json({ error: "bad_request" }, 400);
+  const channel: Channel = r.channel;
+  if (!/^\+[1-9][0-9]{7,14}$/.test(r.to)) return json({ outcome: "rejected", provider_status: null, error: "invalid_number" });
+  const p = parsePayload(r.payload, r.kind);
+  if (!p) return json({ outcome: "rejected", provider_status: null, error: "invalid_payload" });
+  if (!provider || !provider.ready(channel)) return json({ outcome: "not_configured", provider_status: null });
+  // Canal prêt pour les alertes mais sans modèle de code (WhatsApp) : refus de CE
+  // message seulement — le canal reste « configuré » pour les SOS.
+  if (p.kind === "code" && !provider.readyForCode(channel)) {
+    return json({ outcome: "rejected", provider_status: null, error: "code_not_configured" });
+  }
+  const c = compose(p, emergencyNumber(env.emergencyNumber));
+  const res = await provider.send({
+    channel, to: r.to, text: c.text, idempotencyKey: r.id,
+    template: channel === "whatsapp" ? { kind: p.kind === "code" ? "code" : "alert", vars: c.vars } : undefined,
+  });
+  return json({
+    outcome: res.outcome, provider_status: res.status,
+    ...(res.ref ? { provider_ref: res.ref } : {}), ...(res.error ? { error: res.error } : {}),
+  });
+}
