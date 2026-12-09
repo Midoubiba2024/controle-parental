@@ -279,6 +279,11 @@ export default {
         texte = texte.padEnd(500, ".");
         await nettoyer(ctx).catch(() => {});
         const police = (await tel.shell("settings get system font_scale", { tolere: true })).trim();
+        // Géométrie imposée par le banc (executer.mjs : wm size / wm density) : à rétablir
+        // TELLE QUELLE ensuite. Un « reset » rendrait la géométrie d'usine de l'émulateur et
+        // fausserait les scénarios suivants (S11 lisait la carte bien-être hors de l'écran).
+        const tailleAvant = (await tel.shell("wm size", { tolere: true })).match(/Override size:\s*(\d+x\d+)/)?.[1];
+        const densiteAvant = (await tel.shell("wm density", { tolere: true })).match(/Override density:\s*(\d+)/)?.[1];
         try {
           await tel.shell("settings put system font_scale 2.0");
           await tel.shell("wm size 720x1280");
@@ -300,8 +305,9 @@ export default {
           return `Écran ${largeur}×${hauteur} px (360 × 640 dp), texte à 200 %, message de ${texte.length} caractères : 112 en [${vue.urgence.haut}–${vue.urgence.bas}] et « J'ai lu » en [${vue.lu.haut}–${vue.lu.bas}], entiers et cliquables sans défiler ; lu.`;
         } finally {
           await tel.shell(`settings put system font_scale ${/^\d/.test(police) ? police : "1.0"}`, { tolere: true });
-          await tel.shell("wm size reset", { tolere: true });
-          await tel.shell("wm density reset", { tolere: true });
+          await tel.shell(tailleAvant ? `wm size ${tailleAvant}` : "wm size reset", { tolere: true });
+          await tel.shell(densiteAvant ? `wm density ${densiteAvant}` : "wm density reset", { tolere: true });
+          ctx.journal(`      géométrie rétablie : ${(await tel.shell("wm size", { tolere: true })).trim().replace(/\s+/g, " ")} ; ${(await tel.shell("wm density", { tolere: true })).trim().replace(/\s+/g, " ")} ; police ${(await tel.shell("settings get system font_scale", { tolere: true })).trim()}`);
           tel.tailleEcran = null;
           await dormir(2_000);
           await nettoyer(ctx).catch(() => {});
