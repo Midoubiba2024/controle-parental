@@ -1,8 +1,10 @@
 -- =============================================================================
--- Tests LOT 18 — mises à jour automatiques de l'app enfant (0062–0063) :
+-- Tests LOT 18 — mises à jour automatiques de l'app enfant (0062–0064) :
 -- compte rendu de l'appareil (public.app_update_report), cloisonnement, dates
--- calculées par le serveur, alerte « mises à jour automatiques » après une heure
--- de retard, commande « Mettre à jour maintenant » (update_app).
+-- calculées par le serveur (rien d'avant l'appairage), aucune raison de report
+-- gardée, alerte « mises à jour automatiques » après 24 h de retard (une fois par
+-- franchissement, au plus une par 24 h, jamais perdue), commande update_app,
+-- export RGPD par registre et contrôles du registre (0064).
 -- Exécuté par run.sh après les autres fichiers (outils t.* de 01 déjà créés).
 --
 -- Identifiants (convention du banc, cf. en-tête de run.sh) : UUID

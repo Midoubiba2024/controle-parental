@@ -136,7 +136,8 @@ begin
     reported_at = excluded.reported_at;
 
   -- Alerte : en retard depuis plus de 24 HEURES (jamais pour un appareil « à jour ») —
-  -- seuil qu'aucun appel ne peut franchir, et moins bruyant (nuit, Wi-Fi coupé…) ;
+  -- seuil qu'un appel ordinaire ne franchit pas (un appel par Internet de plus de 24 h
+  -- le pourrait), et moins bruyant (nuit, Wi-Fi coupé…) ;
   -- une seule fois pour ce retard (alerted_since) et au plus une fois par 24 h.
   if v_behind and p_state <> 'up_to_date' and v_since <= now() - interval '24 hours'
      and (not v_found or v_prev.alerted_since is distinct from v_since)
