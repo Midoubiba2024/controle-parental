@@ -103,7 +103,7 @@ version pour ses propres changements ; l'app suivra par `npm run legal:export`.
 
 ### 2.8 Défaut connu S19.1
 
-Voir §4 (traité après la fusion du LOT 17, qui touche les mêmes fichiers).
+Corrigé : voir §4.
 
 ## 3. Invariants
 
@@ -117,7 +117,38 @@ Voir §4 (traité après la fusion du LOT 17, qui touche les mêmes fichiers).
 
 ## 4. Défaut S19.1 (changement d'heure)
 
-*(complété après la fusion du LOT 17)*
+**Cause.** Quand l'heure du téléphone change, Android re-date TOUT l'historique d'usage du même
+écart (UsageStatsService, seuil 2 s, mesuré en heure murale contre `elapsedRealtime`). L'heure
+d'appairage et les coupures restaient en heure murale : après une avance d'heure, de l'usage
+d'avant l'appairage ou d'une coupure passait pour de l'usage d'après.
+
+**Correctif** (`data/ClockRebase.kt`, pur) : un ancrage (heure murale, `elapsedRealtime`,
+numéro de démarrage) est tenu à jour ; sur le même démarrage, l'écart mesure chaque changement
+d'heure (même seuil qu'Android), mémorisé depuis l'appairage. Pour l'**usage seulement** :
+- borne basse = appairage + décalage cumulé (exact, l'appairage est pris au décalage 0) ;
+- coupures exclues à toutes leurs positions possibles (sans décalage et décalées de chaque
+  somme des derniers changements) : on exclut plus, jamais moins ;
+- autre démarrage : nouvel ancrage sans décalage (Android ne re-date rien d'un démarrage à
+  l'autre) ; `ClockChangeReceiver` (ACTION_TIME_CHANGED / TIMEZONE_CHANGED, diffusions système
+  protégées, sans autorisation) mesure le changement aussitôt, même appli fermée, avant qu'un
+  redémarrage ne le rende invisible.
+Mesures prises à chaque constat de supervision, sur changement d'heure, et juste avant de lire
+l'usage. Le journal d'appels et la date d'installation (non re-datés par Android) gardent leurs
+bornes en heure murale.
+
+**Preuve.** `ClockRebaseTest` rejoue le défaut de façon déterministe (faux historique re-daté
+comme le fait Android, vraie chaîne de calcul de l'appli) : le défaut se reproduit sans le
+correctif, et avec lui rien d'avant l'appairage ni d'une coupure n'est compté (avance, recul,
+changements multiples, constat tardif, redémarrage). Sur émulateur : S19.1 sur Android 14 et 15 ;
+la ligne S19.1 est retirée de `e2e/telephone-virtuel/defauts-connus.json`.
+
+**Limite connue.** Heure changée, appli **arrêtée de force** (le récepteur ne reçoit plus rien),
+puis redémarrage avant toute relance de l'appli : le changement n'est pas mesurable ; les
+mécanismes du LOT 13d (coupure non observée) s'appliquent.
+
+**Coordination LOT 17.** Le LOT 17 (#46) décale aussi le plancher d'appairage
+(`VisibilityGaps.clockShift`). À l'intégration de `main`, un seul mécanisme est gardé pour
+l'usage (pas de double décalage).
 
 ## 5. Tests
 
@@ -128,6 +159,7 @@ Voir §4 (traité après la fusion du LOT 17, qui touche les mêmes fichiers).
 | `NoticeEnfantVersionTest` | notices embarquées = `docs/legal` (version et lignes) = `LEGAL_VERSION` |
 | `JournalLabelsTest` | chaque action de la console a son libellé enfant ; auteur (nom + rôle) |
 | `SharedListsTwinTest` | « Mes données » = carte de la console ; mêmes durées |
+| `ClockRebaseTest` | défaut S19.1 rejoué de façon déterministe (re-datage d'Android simulé) |
 | `InventoryDatesTest`, `LocationDefaultsTest`, `LocateNoticeTest` | inventaire, défaut hors ligne, notification de position |
 | `test:logic` (console) | `notices_enfant.xml` à jour |
 | Téléphone virtuel **S25** | accord après appairage (refus puis accord en base), notice préado, notification de position, journal, demande d'effacement créée puis retirée, inventaire, message des 18 ans (captures à chaque étape) |
