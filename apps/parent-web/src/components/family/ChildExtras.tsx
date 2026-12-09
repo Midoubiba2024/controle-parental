@@ -3,7 +3,7 @@ import { CalendarClock, Pencil } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { attestChild, dismissNotice, updateChildProfile } from "../../lib/family";
 import { birthIssue, majorityDate } from "../../lib/accountLogic";
-import { LEGAL_VERSION, parentalAttestation } from "../../lib/legal";
+import { CHILD_NOTICE_VERSION, LEGAL_VERSION, parentalAttestation } from "../../lib/legal";
 import { ageProfileLabel } from "../../lib/labels";
 import type { Child, ChildNotice } from "../../lib/types";
 import { ic } from "../icons";
@@ -103,7 +103,9 @@ export function AttestBox({ child, onDone }: { child: Child; onDone: () => void 
         <span>{t("views.family.attest.informed")}</span>
       </label>
       <p className="small muted" style={{ margin: 0 }}>
-        {t("views.family.attest.readTexts")} {t("views.family.attest.version", { version: fmt.date(`${LEGAL_VERSION}T12:00:00`, DAY) })}
+        {t("views.family.attest.readTexts")} {t("views.family.attest.version", {
+          version: fmt.date(`${LEGAL_VERSION}T12:00:00`, DAY), childVersion: fmt.date(`${CHILD_NOTICE_VERSION}T12:00:00`, DAY),
+        })}
       </p>
       <NoticeToRead profile={child.age_profile} name={child.display_name} />
       {err && <p className="msg error" role="alert">{err}</p>}

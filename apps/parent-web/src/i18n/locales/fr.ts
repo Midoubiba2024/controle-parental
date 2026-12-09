@@ -1985,7 +1985,9 @@ const fr = {
         theChild: "l’enfant",
         informed: "J’ai expliqué à l’enfant ce que fait cette application, avec la notice qui lui est destinée.",
         readTexts: "La notice destinée à l’enfant et la politique de confidentialité sont dans la page Confidentialité.",
-        version: "Textes en vigueur : version du {version}.",
+        // {version} : politique de confidentialité (LEGAL_VERSION) ; {childVersion} : notices
+        // de l'enfant (CHILD_NOTICE_VERSION, LOT 21), datées séparément.
+        version: "Textes en vigueur : politique de confidentialité du {version}, notices de l’enfant du {childVersion}.",
         submit: "Confirmer",
       },
       wizard: {

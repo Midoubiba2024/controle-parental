@@ -39,6 +39,17 @@ l'application.
 - **Refus** : enregistré tel quel (`p_granted: false`), ne coupe rien ; l'enfant peut changer
   d'avis à tout moment.
 - **Empreinte** : SHA-256 du titre et des lignes affichées, envoyée en `p_text_hash`.
+- **15 ans** (relecture, constat 3) : le serveur fige la base à l'enregistrement
+  (`child_assent` / `child_consent`). Quand la note `age_15` arrive et que la dernière réponse
+  est un simple assentiment antérieur, l'écran d'accord est **reproposé une fois** : la
+  nouvelle réponse est enregistrée comme consentement. Les textes ne promettent rien de plus
+  (« Si tu as 15 ans ou plus… », « elle te sera donc redemandée »).
+- **Jamais d'ouverture automatique sans lecture du serveur** (constat 11) : hors ligne,
+  « pas de réponse lue » ne veut pas dire « jamais répondu » (`ComplianceModels.shouldAutoOpen`).
+- **Réponse jamais perdue** (constat 10) : mémorisée et confiée à WorkManager *avant* l'envoi,
+  hors de la coroutine de l'écran (`ComplianceClient.record`) ; chaque relecture relance
+  l'envoi si la file n'est pas vide. Lecture des réponses filtrée côté serveur
+  (`purpose=eq.supervision&basis=in.(child_assent,child_consent)`, constat 17).
 - **File hors ligne fiable** (`AssentQueue`, `ComplianceClient.flushAssents`, `AssentSyncWorker`) :
   la réponse est d'abord écrite sur le téléphone, puis envoyée ; sinon WorkManager la rejoue
   dès que le réseau revient (même après un redémarrage). **Sans doublon** : avant chaque envoi,
@@ -110,6 +121,13 @@ version pour ses propres changements ; l'app suivra par `npm run legal:export`.
   l'appel, et tes parents voient que ton téléphone était occupé ; ils ne voient jamais avec qui
   tu parles ni ce que tu dis ». Figé par `NoticeEnfantVersionTest.appelEnCoursDitALEnfant` et
   `test:logic`.
+- **2026-12-10** (relecture du LOT 21, constats 2 et 14) : l'écart d'heure envoyé au parent
+  (`device_status.clock_shift_minutes`, au-delà de 5 min) est dit à l'enfant — deux notices,
+  « Mes données » (`shared_device`) et la carte jumelle (`see.device`). `DeviceStatusTransparencyTest`
+  relie chaque colonne écrite dans `device_status` à un texte : une colonne ajoutée sans texte
+  fait échouer le test. Le bandeau du parent parle d'un décalage **depuis l'heure affichée à
+  l'appairage** (pas de « l'heure réelle ») et les relevés sont lus dans l'ordre d'arrivée
+  (`created_at`, heure du serveur) : une heure reculée ne masque plus le dernier état.
 - **Mise à jour automatique (LOT 18, vérifié à sa fusion)** : elle attend aussi la fin d'un
   SOS ou d'un appel (`UpdatePolicy.isBusy`), mais cette attente est remontée au parent comme
   un simple « nouvelle version en attente » (`WAIT_START` ne change pas l'état rapporté),
@@ -122,8 +140,11 @@ version pour ses propres changements ; l'app suivra par `npm run legal:export`.
 
 - `LocationRepository.Settings.DEFAULT` : position **désactivée** tant qu'aucune lecture du
   serveur n'a réussi (le serveur fournit toujours une ligne explicite).
-- Inventaire : `firstInstallTime` antérieur à l'appairage → ramené à l'appairage
-  (`CollectionWindows.installedAtSince`, heure murale brute : Android ne re-date pas cette date).
+- Inventaire : `firstInstallTime` antérieur à l'appairage **ou dans une coupure observée** →
+  date envoyée **inconnue** (`null`), jamais remplacée par l'appairage (relecture, constat 4 :
+  sinon 40 applis « installées le jour de l'appairage » et une « dernière installée »
+  arbitraire). Heure murale brute (`CollectionWindows.installedAtSince`, `store.excludedGaps()`) ;
+  la console ignore déjà les dates nulles (Vue d'ensemble, Applications).
 
 ### 2.8 Défaut connu S19.1
 
@@ -172,14 +193,36 @@ Prix assumé : après un changement d'heure (ou un redémarrage non clos), le te
 période concernée peut être **sous-estimé** ; le parent en est prévenu (cas 6) quand le
 décalage est important.
 
-**Preuve.** `ClockRebaseTest` (14 cas) rejoue le défaut de façon déterministe (faux historique
+**Preuve.** `ClockRebaseTest` (23 cas) et `VisibilityGapsTest` rejoue le défaut de façon déterministe (faux historique
 re-daté comme le fait Android, vrais `VisibilityGaps`, `CollectionWindows`, `UsageAggregation`).
 Sur émulateur : S19.1 et S19.2 sur Android 14 et 15 ; la ligne S19.1 est retirée de
 `e2e/telephone-virtuel/defauts-connus.json`.
 
-**Coordination LOT 17.** Le LOT 17 (#46) décale aussi le plancher d'appairage
-(`VisibilityGaps.clockShift`). À l'intégration de `main`, un seul mécanisme est gardé pour
-l'usage (pas de double décalage).
+**Relecture adversariale (constats 1, 7, 8, 18–20) — source UNIQUE du décalage.**
+- *Double décalage (7).* Le LOT 17 décalait coupures, `purgedThrough` et plancher dans
+  `VisibilityGaps` (seules les avances), et ClockRebase redécalait par-dessus. Le décalage du
+  LOT 17 est **retiré** : `VisibilityGaps` reste en heure murale brute (appels, positions :
+  jamais re-datés par Android — `purgedThrough` des appels n'est plus faussé non plus) ;
+  ClockRebase est la seule source, pour l'usage seulement. `VisibilityGaps.clockShift` est figé.
+- *Repère de chaque borne (8, 18).* Chaque changement d'heure reçoit un numéro (`seq`) ; chaque
+  coupure garde le nombre de changements connus à son début et à sa fin (`Gap.fromSeq/toSeq`),
+  `purgedThrough` et le plancher « le pire » aussi. Une borne n'est décalée **que des
+  changements postérieurs** à sa prise (`ClockRebase.shiftFrom`) ; une coupure en cours
+  pendant un changement est exclue à chacune de ses positions possibles. « Reculée de 2 h puis
+  remise » ne décale plus les coupures futures ni le plancher.
+- *Appareil appairé avant le LOT 21 (1).* Sans ancrage, l'état est **amorcé** par le
+  `clockShift` déjà mesuré par le LOT 17 (`ClockRebase.legacy`) ; les coupures et
+  `purgedThrough` d'avant (sans repère, `LEGACY_SEQ`) sont lus dans le repère de l'amorce
+  (le LOT 17 les avait déjà décalés). Plancher jamais sous celui de `main`.
+- *Mutations (18, 19).* `ClockRebaseTest` tue chacune : décalage de tout l'historique,
+  changements vidés au redémarrage, plancher « le pire » non décalé, amorce absente,
+  `appairage + décalage → appairage`, double décalage de `purgedThrough`, coupure en cours
+  limitée à son repère de début.
+- *Émulateur (20).* `adb reboot` ne diffuse pas `ACTION_SHUTDOWN` : l'appli supposait le pire
+  et ce plancher masquait la borne d'appairage de S19.1. `Telephone.redemarrer` redémarre
+  désormais **proprement** (`svc power reboot`, comme le menu marche/arrêt ; repli sur
+  `adb reboot`) ; l'appli trace sans contenu (`Horloge`) l'extinction close et le nouvel
+  ancrage ; S19.1 **échoue** si le dernier redémarrage n'a pas été clos.
 
 ## 5. Tests
 
@@ -191,11 +234,19 @@ l'usage (pas de double décalage).
 | `JournalLabelsTest` | chaque action de la console a son libellé enfant ; auteur (nom + rôle) |
 | `SharedListsTwinTest` | « Mes données » = carte de la console ; mêmes durées |
 | `ClockRebaseTest` | défaut S19.1 rejoué de façon déterministe (re-datage d'Android simulé) |
-| `InventoryDatesTest`, `LocationDefaultsTest`, `LocateNoticeTest` | inventaire, défaut hors ligne, notification de position |
+| `InventoryDatesTest`, `LocationDefaultsTest`, `LocateNoticeTest` | inventaire (date inconnue avant l'appairage ou dans une coupure), défaut hors ligne, notification de position |
+| `DeviceStatusTransparencyTest` | chaque colonne écrite dans `device_status` est dite à l'enfant et au parent (heure et batterie aussi dans les notices) |
 | `test:logic` (console) | `notices_enfant.xml` à jour |
 | Téléphone virtuel **S25** | accord après appairage (refus puis accord en base), notice préado, notification de position, journal, demande d'effacement créée puis retirée, inventaire, message des 18 ans (captures à chaque étape) |
 
 ## 6. Points ouverts
+
+- **Attestation du parent (constat 13)** : `child_informed` reste daté de `LEGAL_VERSION`. Le
+  serveur range `parental_authority` et `child_informed` sous une seule version et exige
+  depuis le LOT 20 qu'elle égale `app.legal_version()` (0074, `has_parental_attestation`) :
+  envoyer `CHILD_NOTICE_VERSION` bloquerait les nouveaux appairages. Il faut une migration
+  (version propre à `child_informed`, ou `app.child_notice_version()`). En attendant :
+  l'empreinte couvre le texte exact des notices, et la console affiche les deux dates.
 
 - Les alertes du parent lisibles par l'appareil (`parent_alerts_select_child`) ne sont pas
   affichées à l'enfant : rien ne lui est promis à ce sujet (§2.5).

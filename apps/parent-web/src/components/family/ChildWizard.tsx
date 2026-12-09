@@ -5,7 +5,7 @@ import { createChild } from "../../lib/family";
 import {
   ageProfileFor, birthIssue, defaultSetup, setupPayload, suggestedScreenMinutes, type WizardSetup,
 } from "../../lib/accountLogic";
-import { LEGAL_VERSION, parentalAttestation } from "../../lib/legal";
+import { CHILD_NOTICE_VERSION, LEGAL_VERSION, parentalAttestation } from "../../lib/legal";
 import { ageProfileLabel } from "../../lib/labels";
 import { useReturnFocus } from "../../lib/focus";
 import { LegalText } from "../privacy/Legal";
@@ -67,6 +67,7 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
     stepRef.current?.focus();
   }, [step, open]);
   const versionDate = fmt.date(`${LEGAL_VERSION}T12:00:00`, { day: "numeric", month: "long", year: "numeric" });
+  const childVersionDate = fmt.date(`${CHILD_NOTICE_VERSION}T12:00:00`, { day: "numeric", month: "long", year: "numeric" });
   const reset = () => {
     setOpen(false); setStep(1); setName(""); setBirth(""); setAuthority(false); setInformed(false);
     setSetup(defaultSetup()); setLimit(false); setErr(null);
@@ -150,7 +151,7 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
           <legend style={LEGEND} tabIndex={-1} ref={stepRef}>{t("views.family.wizard.attestTitle")}</legend>
           {check("wiz-authority", t("views.family.attest.authority"), t("views.family.attest.readTexts"), authority, setAuthority)}
           {check("wiz-informed", t("views.family.attest.informed"),
-            t("views.family.attest.version", { version: versionDate }), informed, setInformed)}
+            t("views.family.attest.version", { version: versionDate, childVersion: childVersionDate }), informed, setInformed)}
           <NoticeToRead profile={profile} name={name.trim()} />
         </fieldset>
       )}

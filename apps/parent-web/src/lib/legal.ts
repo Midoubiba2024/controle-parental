@@ -74,6 +74,11 @@ export async function sha256Hex(text: string): Promise<string | null> {
 /**
  * Attestation du parent envoyée à public.child_create / child_attest : version
  * des textes + empreinte de ce qui a été affiché (politique + les deux notices).
+ * `version` reste LEGAL_VERSION : le serveur range parental_authority ET child_informed
+ * sous cette seule version, et exige depuis le LOT 20 qu'elle égale app.legal_version()
+ * (0074, has_parental_attestation). Dater child_informed de CHILD_NOTICE_VERSION demande
+ * une migration (point ouvert du LOT 21) ; d'ici là, l'empreinte couvre le texte exact des
+ * notices affichées, et l'écran montre les deux dates.
  */
 export async function parentalAttestation(): Promise<Record<string, unknown>> {
   const hash = await sha256Hex((["policy", "child6", "child11"] as const).map(legalPlainText).join("\n\n---\n\n"));
