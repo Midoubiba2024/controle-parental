@@ -24,6 +24,8 @@ export const COMMAND_RESULT_CODES = [
   "location_needs_app_open", "lock_supervision_stopped", "ring_in_call", "ring_supervision_stopped",
   // Tour 3 : « Verrouiller » pendant un appel téléphonique, plus le temps d'attendre.
   "lock_in_call",
+  // LOT 17 : « Actualiser maintenant » (refresh_report).
+  "report_sent", "report_failed",
   // LOT 19 : message Important (plein écran, différé, repli) et « Arrêter la sonnerie ».
   "message_fullscreen", "message_waiting", "message_priority_notification",
   "ring_stopped", "ring_not_ringing",
@@ -339,7 +341,16 @@ export function latestStatusPerDevice(rows: readonly DeviceStatus[]): DeviceStat
   const full = new Map<string, DeviceStatus>();
   const adminWasOn = new Set<string>();
   const owner = new Map<string, boolean>();
+  const ever = new Map<string, Set<string>>();
   for (const r of rows) {
+    // LOT 17 (#37) : autorisations vues accordées au moins une fois (« retirée » vs « pas encore accordée »).
+    for (const k of ["perm_usage_access", "perm_overlay", "perm_notifications", "perm_location"] as const) {
+      if (r[k] === true) {
+        const set = ever.get(r.device_id) ?? new Set<string>();
+        set.add(k);
+        ever.set(r.device_id, set);
+      }
+    }
     const isNewest = !newest.has(r.device_id);
     if (isNewest) newest.set(r.device_id, r);
     if (!full.has(r.device_id) && !isReducedStatus(r)) full.set(r.device_id, r);
@@ -361,6 +372,7 @@ export function latestStatusPerDevice(rows: readonly DeviceStatus[]): DeviceStat
       device_admin_removed: n.perm_device_admin === false && adminWasOn.has(n.device_id),
       signal_at: n.captured_at,
       reduced: !f,
+      perm_ever_granted: [...(ever.get(n.device_id) ?? [])].sort(),
     };
   });
 }

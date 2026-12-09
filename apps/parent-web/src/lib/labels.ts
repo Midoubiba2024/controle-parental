@@ -49,6 +49,8 @@ export const AUDIT_ACTIONS = [
   "consent_parent_attested", "consent_child_recorded",
   "rights_requested", "rights_handled", "rights_cancelled",
   "account_mfa_recovery_codes_generated", "account_mfa_recovery_used",
+  // LOT 17 : fréquence des relevés, « Actualiser maintenant » (journal du LOT 15 : command.<type>).
+  "report_settings_insert", "report_settings_update", "report_settings_delete", "command_refresh_report",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

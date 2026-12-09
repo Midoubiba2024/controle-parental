@@ -81,6 +81,24 @@ const fr = {
     // Seule une ligne d'état RÉDUITE existe (aucun relevé complet) : jamais présentée
     // comme un relevé, jamais en vert.
     deviceSignalOnly: "Appareil de {name} · aucun relevé, dernier signal {ago}",
+    // LOT 17 : {time} = heure prévue du prochain relevé (« 14:35 »).
+    deviceFreshnessNext: "Appareil de {name} · relevé {ago} · prochain vers {time}",
+    // LOT 17 : le relevé attendu n'est pas arrivé ; {interval} = « 15 min », « 2 h ».
+    deviceFreshnessLate: "Appareil de {name} · relevé {ago} · en retard (prévu toutes les {interval})",
+    // LOT 17 : « Actualiser maintenant » (relevé complet immédiat, par le canal des commandes).
+    refresh: {
+      button: "Actualiser maintenant",
+      buttonShort: "Actualiser",
+      sending: "Demande envoyée au téléphone…",
+      waiting: "En attente du téléphone (moins de 30 secondes en général)…",
+      done: "Relevé reçu : les données sont à jour.",
+      timeout: "Pas encore de réponse du téléphone (éteint, sans réseau ou supervision arrêtée). Le relevé arrivera dès qu’il se reconnectera.",
+      sendFailed: "Demande non envoyée. La mise à jour du serveur n’est peut-être pas encore appliquée : réessayez plus tard.",
+      failed: "Le téléphone n’a pas pu envoyer son relevé.",
+      // Revue N1 : échecs propres à « Actualiser maintenant ».
+      supervision_not_visible: "Rien n’a été relevé : la notification de supervision est coupée sur le téléphone. Seul l’état des autorisations a été envoyé.",
+      supervision_stopped: "Rien n’a été relevé : la supervision est arrêtée sur le téléphone (l’enfant doit rouvrir l’application). Seul l’état des autorisations a été envoyé.",
+    },
     // Ligne au-dessus des commandes : {date} = date du jour en toutes lettres.
     headerDate: "{date}",
     // Profil de l’enfant à la suite de la date (masqué sur petit écran ; repris, pour
@@ -128,12 +146,35 @@ const fr = {
       title: "Une protection est désactivée",
       body: "Sur l’appareil : <b>{labels}</b>. Une autorisation nécessaire a été retirée. Demandez à l’enfant de la réactiver depuis l’onglet « Réglages » de son appli (rien n’est caché — l’app reste visible et transparente).",
       separator: " · ",
+      // LOT 17 (#37) : jamais accordée depuis l'appairage — installation en cours, pas un retrait.
+      pendingTitle: "Installation en cours",
+      pendingBody: {
+        one: "Il reste {count} autorisation à accorder sur le téléphone : <b>{labels}</b>. L’enfant peut le faire depuis son écran « Mes données ».",
+        other: "Il reste {count} autorisations à accorder sur le téléphone : <b>{labels}</b>. L’enfant peut le faire depuis son écran « Mes données ».",
+      },
+      // LOT 17 : état affiché ancien ; {age} = « 47 min », « 2 h ».
+      stale: "État relevé il y a {age} : il a peut-être changé depuis.",
     },
     createFamily: {
       title: "Créer une famille",
       namePlaceholder: "Nom du foyer",
       submit: "Créer la famille",
     },
+  },
+
+  // LOT 17 — choix d'une fréquence (relevés, position périodique).
+  cadence: {
+    everyMinutes: { one: "Chaque minute", other: "Toutes les {count} min" },
+    everyHours: { one: "Toutes les heures", other: "Toutes les {count} h" },
+    option: "{every} · consommation {level}",
+    summary: "{every} · consommation {level}.",
+    consumption: { low: "faible", medium: "moyenne", high: "élevée" },
+    custom: "Personnalisé…",
+    customLabel: "Nombre de minutes ({min} à {max})",
+    apply: "Appliquer",
+    invalid: "Saisissez un nombre entier de minutes entre {min} et {max}.",
+    batteryWarning: "Moins de 5 minutes : la batterie du téléphone sera nettement plus sollicitée.",
+    short: { minutes: "{count} min", hours: "{count} h" },
   },
 
   login: {
@@ -537,6 +578,7 @@ const fr = {
         ring: "Sonnerie",
         message: "Message",
         locate: "Demande de position",
+        refresh_report: "Actualisation du relevé",
         ring_stop: "Arrêt de la sonnerie",
       },
       ruleAction: {
@@ -663,6 +705,14 @@ const fr = {
           ring_stopped: "Sonnerie arrêtée.",
           ring_not_ringing: "Le téléphone ne sonnait plus.",
           lock_in_call: "Écran non verrouillé : un appel téléphonique était en cours (peut-être le 112) et le téléphone n’a pas pu attendre sa fin — date limite de la commande trop proche, ou supervision arrêtée. Réessayez après l’appel.",
+          // LOT 17 : « Actualiser maintenant ».
+          report_sent: "Relevé complet envoyé (temps d’écran, applications, état du téléphone).",
+          report_failed: "Le téléphone n’a pas pu envoyer son relevé (problème de réseau ou de serveur). Réessayez.",
+        },
+        // Revue N1 : résultat d'« Actualiser maintenant » dans l'historique (au lieu des textes de position).
+        refreshResult: {
+          supervision_not_visible: "Rien n’a été relevé : la notification de supervision est coupée sur le téléphone.",
+          supervision_stopped: "Rien n’a été relevé : la supervision est arrêtée sur le téléphone.",
         },
       },
 
@@ -1106,10 +1156,8 @@ const fr = {
         modePeriodic: "Périodique",
         modePeriodicRecommended: "Périodique — conseillé",
         frequencyLabel: "Fréquence",
-        every5Min: "Toutes les 5 min",
-        every15Min: "Toutes les 15 min",
-        every30Min: "Toutes les 30 min",
-        everyHour: "Toutes les heures",
+        frequencyApplied: "Appliquée sur le téléphone.",
+        frequencyPending: "En attente d’application sur le téléphone. Si cela dure, le téléphone est éteint ou sans réseau, ou son application doit être mise à jour (elle partage alors la position au plus toutes les 5 minutes).",
         retentionLabel: "Conservation",
         retentionDays: "{days} jours",
         accuracyLabel: "Précision",
@@ -1536,6 +1584,9 @@ const fr = {
           child_notices: "Notes sur l’âge",
           data_requests: "Demandes sur ses données",
           parent_alerts: "Alertes envoyées aux parents",
+          // LOT 17 — parties du registre app.rgpd_export_parts (0061).
+          report_settings: "Fréquence des relevés",
+          device_report_state: "État des relevés de l’appareil",
           command_receipts: "Accusés du téléphone (message lu, fin de sonnerie)",
           device_push_tokens: "Jetons de notification des appareils",
           schedules: "Plannings horaires",
@@ -1771,6 +1822,17 @@ const fr = {
       // {a} · {b} : résumé « 1 enfant · aucun appareil appairé »
       summary: "{children} · {devices}",
       age: { one: "{count} an", other: "{count} ans" },
+      // LOT 17 — fréquence des relevés de cet enfant (0057). {name} = prénom.
+      reports: {
+        title: "Fréquence des relevés",
+        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Jusqu’à chaque minute quand le téléphone est actif ; en veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données ».",
+        label: "Envoyer un relevé",
+        saved: "Enregistré. Le téléphone le confirme en général en moins de 15 secondes.",
+        // Revue N2 : « appliqué » seulement sur accusé de l'appareil.
+        applied: "Appliqué sur le téléphone (fréquence : {interval}).",
+        pending: "En attente d’application sur le téléphone. Si cela dure, le téléphone est éteint ou sans réseau, ou son application doit être mise à jour (elle envoie alors un relevé par heure).",
+        unavailable: "Réglage bientôt disponible : la mise à jour du serveur n’est pas encore appliquée.",
+      },
       noDeviceTitle: "Aucun appareil appairé pour l’instant",
       noDeviceHint: "Installez l’application enfant sur l’appareil de {name}, ouvrez-la, puis saisissez le code d’appairage de 10 caractères (par exemple 7KQ2M-X9D4F) avant son expiration. L’appareil apparaîtra ici dès qu’il sera relié.",
       devicesTitle: "Appareils",
@@ -2285,6 +2347,10 @@ const fr = {
       command_message: "Message affiché sur l’appareil",
       command_locate: "Position demandée",
       command_cancelled: "Commande annulée",
+      report_settings_insert: "Fréquence des relevés réglée",
+      report_settings_update: "Fréquence des relevés modifiée",
+      report_settings_delete: "Fréquence des relevés remise par défaut",
+      command_refresh_report: "Relevé demandé (« Actualiser maintenant »)",
       command_ring_stop: "Arrêt de la sonnerie demandé",
       // Consultations sensibles.
       view_location_map: "Carte et positions consultées",

@@ -15,6 +15,7 @@ import { AttestBox, ChildAgeNote, ChildEdit, NoticesCard } from "../family/Child
 import { Journal } from "../family/Journal";
 import { ConfirmBox } from "../ConfirmBox";
 import { useReturnFocus } from "../../lib/focus";
+import { ReportCadenceCard } from "../ReportCadenceCard";
 
 /**
  * Libellé du mode d'appareil (valeur inconnue → affichée brute). S2h : « Renforcé »
@@ -204,6 +205,11 @@ function ChildCard({ child, devices, needsAttestation, owners, onChanged }: {
 
       {code && <PairingTicket code={pairingDisplay(code)} expiresAt={code.expires_at} />}
       {err && <p className="msg error">{err}</p>}
+
+      <hr className="divider" />
+      <ReportCadenceCard childId={child.id} childName={child.display_name}
+        deviceIds={devices.filter((d) => !d.revoked_at).map((d) => d.id)} />
+      <hr className="divider" />
 
       {ended && devices.length === 0 ? null : devices.length === 0 ? (
         <div className="note">

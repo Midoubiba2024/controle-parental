@@ -125,4 +125,15 @@ object SharedItems {
         }
         return UiText.Res(R.string.shared_last_upload, listOf(ago))
     }
+
+    /**
+     * LOT 17 — « Tes parents reçoivent un relevé … toutes les 5 minutes » : la fréquence
+     * choisie par les parents, dite telle quelle (chaque minute, toutes les heures…).
+     */
+    fun reportCadenceText(minutes: Int): UiText = when {
+        minutes <= 1 -> UiText.Res(R.string.report_cadence_every_minute)
+        minutes == 60 -> UiText.Res(R.string.report_cadence_every_hour)
+        minutes % 60 == 0 -> UiText.Plural(R.plurals.report_cadence_every_hours, minutes / 60)
+        else -> UiText.Plural(R.plurals.report_cadence_every_minutes, minutes)
+    }
 }

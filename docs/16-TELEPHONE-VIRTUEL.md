@@ -52,7 +52,7 @@ rappelés en avertissement, sans rendre le job rouge.
 |---|---|
 | S00 | Serveur de test démarré à neuf avec toutes les migrations ; tâches d'entretien RGPD (pg_cron) ; installation de l'appli |
 | S01 | Appairage : code affiché par la **vraie console**, saisi sur le téléphone ; codes faux, expirés, déjà utilisés ; blocage après cinq essais |
-| S02 | Collecte : applications, temps d'écran (tâche horaire programmée, collecte à la réouverture de l'appli), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
+| S02 | Collecte : applications, temps d'écran (filet de secours horaire programmé, collecte au redémarrage de la supervision), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
 | S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
@@ -71,6 +71,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S18 | Mode Renforcé (téléphone dédié) : appli bloquée suspendue par Android, message qui nomme les parents, levée de la règle |
 | S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter |
 | S20 | SOS et appel d'urgence à un appui depuis **chaque onglet** de l'appli enfant (Accueil, Mes règles, Mes données, Réglages) ; composeur ouvert avec le 112 pré-rempli (**sans jamais appeler**) ; SOS lancé depuis « Mes règles » ; accueil défilé |
+| S21 | Relevés (LOT 17, joué juste après S06) : fréquence d'une minute (relevé en ≤ 90 s, puis chaque minute), fréquence et dernier envoi visibles par l'enfant, « Actualiser maintenant » (≤ 30 s), autorisation retirée puis remise (≤ 30 s), relevé complet dès l'accès au temps d'écran redonné, commandes toujours rapides à 60 min, règle appliquée écran éteint en < 15 s, notifications coupées : « Actualiser » échoue sans aucun relevé complet |
 | S23 | LOT 19 : message des parents en grand (écran allumé ; écran éteint, texte caché tant que verrouillé ; pendant un appel fictif ; bouton 112 de la carte sans rien par-dessus pendant 2 min), « J’ai lu » → « Lu à … » en console ; « Arrêter la sonnerie » sans déverrouiller, depuis la console, par la touche volume ; volume d’alarme rétabli (joué après S07) |
 
 ## 4. Comment c'est fait (pour les développeurs)
