@@ -148,6 +148,30 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 revoke all on public.child_phones from anon, authenticated;
 grant select, insert, update, delete on public.child_phones to authenticated;
+-- Journal (LOT 15, K3) : numéro de l'enfant enregistré ou retiré par un adulte —
+-- jamais le numéro lui-même.
+create or replace function app.child_phones_audit()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare r public.child_phones%rowtype;
+begin
+  if tg_op = 'DELETE' then r := old; else r := new; end if;
+  if tg_op = 'UPDATE' and new.phone = old.phone then return null; end if;
+  -- Effacement en cascade (enfant, famille) : pas de trace vers une ligne disparue.
+  if tg_op = 'DELETE' and not exists (select 1 from public.children c where c.id = r.child_id) then return null; end if;
+  perform app.audit(r.family_id, case when tg_op = 'DELETE' then 'child_phone_removed' else 'child_phone_set' end,
+                    r.child_id, 'child_phones', r.child_id, '{}'::jsonb);
+  return null;
+exception when others then
+  perform app.alert_log_error('child_phones_audit', sqlstate, sqlerrm);
+  return null;
+end;
+$$;
+revoke execute on function app.child_phones_audit() from public, anon, authenticated;
+create or replace trigger trg_child_phones_audit
+  after insert or update or delete on public.child_phones
+  for each row execute function app.child_phones_audit();
 
 -- =============================================================================
 -- 4) File d'envoi (PRIVÉE).
@@ -809,6 +833,7 @@ declare
   v_label text := nullif(btrim(left(regexp_replace(coalesce(p_label, ''), '[[:cntrl:]]', '', 'g'), 30)), '');
   v_id    uuid;
 begin
+  perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if not app.is_adult_account() then return jsonb_build_object('error', 'forbidden'); end if;
   if v_phone !~ '^\+[1-9][0-9]{7,14}$' then return jsonb_build_object('error', 'invalid_phone'); end if;
   if v_label is null then return jsonb_build_object('error', 'invalid_label'); end if;
@@ -831,6 +856,7 @@ returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 begin
+  perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if not app.is_adult_account()
      or not exists (select 1 from public.parent_phones p where p.id = p_id and p.user_id = (select auth.uid())) then
     return jsonb_build_object('error', 'not_found');
@@ -850,6 +876,7 @@ language plpgsql security definer set search_path = ''
 as $$
 declare v app.phone_verifications%rowtype;
 begin
+  perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if not app.is_adult_account()
      or not exists (select 1 from public.parent_phones p where p.id = p_id and p.user_id = (select auth.uid())) then
     return jsonb_build_object('error', 'not_found');
@@ -878,6 +905,7 @@ language plpgsql security definer set search_path = ''
 as $$
 declare v_label text := nullif(btrim(left(regexp_replace(coalesce(p_label, ''), '[[:cntrl:]]', '', 'g'), 30)), '');
 begin
+  perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if not app.is_adult_account() then return jsonb_build_object('error', 'forbidden'); end if;
   update public.parent_phones
      set label = coalesce(v_label, label),
@@ -898,6 +926,7 @@ language plpgsql security definer set search_path = ''
 as $$
 declare n integer;
 begin
+  perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if (select auth.uid()) is null then return false; end if;
   delete from public.parent_phones where id = p_id and user_id = (select auth.uid());
   get diagnostics n = row_count;
@@ -916,6 +945,7 @@ declare
   v_uid uuid := (select auth.uid());
   v_id  uuid;
 begin
+  perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if not app.is_adult_account() then return jsonb_build_object('error', 'forbidden'); end if;
   if p_channel not in ('sms', 'whatsapp') then return jsonb_build_object('error', 'invalid'); end if;
   if not exists (select 1 from public.parent_phones p where p.id = p_phone and p.user_id = v_uid and p.verified_at is not null) then
@@ -942,6 +972,7 @@ language plpgsql security definer set search_path = ''
 as $$
 declare o app.sos_relay_outbox%rowtype;
 begin
+  perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if not exists (select 1 from app.sos_relay_outbox x
                   where x.id = p_id and x.user_id = (select auth.uid()) and x.kind = 'test') then
     return jsonb_build_object('error', 'not_found');
@@ -966,6 +997,7 @@ declare
   v_uid uuid := (select auth.uid());
   cfg   app.relay_config%rowtype;
 begin
+  perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if not app.is_adult_account() then return jsonb_build_object('error', 'forbidden'); end if;
   select * into cfg from app.relay_config where id;
   return jsonb_build_object(
@@ -1011,6 +1043,7 @@ language plpgsql security definer set search_path = ''
 as $$
 declare s public.sos_events%rowtype;
 begin
+  perform app.assert_adult();             -- compte adulte (double authentification si activée)
   select * into s from public.sos_events where id = p_sos;
   if not found or not app.is_parent_of(s.family_id) or app.jwt_is_anonymous() then
     return jsonb_build_object('error', 'not_found');

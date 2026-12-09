@@ -2419,6 +2419,9 @@ const fr = {
       // Compte.
       account_mfa_recovery_codes_generated: "Codes de secours créés",
       account_mfa_recovery_used: "Code de secours utilisé (double authentification retirée)",
+      // LOT 20 — numéro du téléphone de l'enfant (jamais le numéro lui-même).
+      child_phone_set: "Numéro du téléphone de l’enfant enregistré",
+      child_phone_removed: "Numéro du téléphone de l’enfant retiré",
     },
   },
 

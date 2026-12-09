@@ -285,7 +285,7 @@ language sql stable security definer set search_path = ''
 as $$
   select jsonb_build_object('paths', coalesce(jsonb_agg(t.path), '[]'::jsonb))
     from (select t.path from app.sos_photo_tombstones t
-           where not app.jwt_is_anonymous()
+           where app.assert_adult() is not null
              and (t.requested_by = (select auth.uid()) or (t.family_id is not null and app.is_parent_of(t.family_id)))
            order by t.created_at limit 100) t;
 $$;
@@ -298,7 +298,7 @@ language plpgsql security definer set search_path = ''
 as $$
 declare n integer;
 begin
-  if app.jwt_is_anonymous() then return 0; end if;
+  perform app.assert_adult();
   delete from app.sos_photo_tombstones t
    where t.path = any(p_paths)
      and (t.requested_by = (select auth.uid()) or (t.family_id is not null and app.is_parent_of(t.family_id)))

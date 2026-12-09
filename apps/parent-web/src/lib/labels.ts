@@ -49,6 +49,8 @@ export const AUDIT_ACTIONS = [
   "consent_parent_attested", "consent_child_recorded",
   "rights_requested", "rights_handled", "rights_cancelled",
   "account_mfa_recovery_codes_generated", "account_mfa_recovery_used",
+  // LOT 20 — numéro du téléphone de l'enfant (bouton « Appeler <prénom> »).
+  "child_phone_set", "child_phone_removed",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

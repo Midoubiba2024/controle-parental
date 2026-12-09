@@ -173,7 +173,7 @@ select t.ok((public.parent_phone_verify(:'ph1', '000000') ->> 'error') = 'not_fo
 select t.ok(not public.parent_phone_delete(:'ph1'), 'B7 un autre parent ne supprime pas le numéro');
 reset role;
 select t.act(:'AL', true); set role authenticated;
-select t.ok((public.parent_phone_add('+33639980002', 'Moi') ->> 'error') = 'forbidden', 'B8 un appareil enfant n''enregistre pas de numéro');
+select t.err($$select public.parent_phone_add('+33639980002', 'Moi')$$, 'adult_account_required', 'B8 un appareil enfant n''enregistre pas de numéro (app.assert_adult)');
 select t.ok((select count(*) from public.parent_phones) = 0, 'B8 un appareil enfant ne lit pas la table des numéros');
 -- Contacts « Appeler » : numéros montrés à l'enfant, même non vérifiés.
 select t.ok((public.sos_call_contacts() -> 'contacts' -> 0 ->> 'phone') = '+33639980001'
@@ -328,7 +328,7 @@ select t.act(:'PB', false); set role authenticated;
 select t.ok((public.sos_relay_status(:'sos2') ->> 'error') = 'not_found', 'D14 un parent d''une autre famille ne voit rien');
 reset role;
 select t.act(:'AL', true); set role authenticated;
-select t.ok((public.sos_relay_status(:'sos2') ->> 'error') = 'not_found', 'D14 l''appareil enfant ne lit pas la file de relais');
+select t.err($$select public.sos_relay_status('$$ || :'sos2' || $$')$$, 'adult_account_required', 'D14 l''appareil enfant ne lit pas la file de relais (app.assert_adult)');
 -- Fin du SOS par l'enfant : « SOS terminé » vers les numéros qui ont reçu le SOS.
 update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos2';
 reset role;
@@ -501,6 +501,21 @@ select t.ok(not exists (select 1 from information_schema.role_table_grants
                          where table_schema = 'app' and table_name in ('relay_config', 'sos_relay_outbox', 'phone_verifications')
                            and grantee in ('anon', 'authenticated')),
             'F7 tables privées du relais : aucun droit client');
+
+-- =============================================================================
+-- H — Règles du LOT 15 posées sur les nouvelles tables publiques du lot
+-- =============================================================================
+select t.ok((select count(distinct tablename) from pg_policies
+              where schemaname = 'public' and policyname = 'mfa_required'
+                and tablename in ('sos_notes', 'parent_phones', 'child_phones', 'sos_photos')) = 4,
+            'H1 double authentification (mfa_required) sur sos_notes, parent_phones, child_phones, sos_photos');
+select t.ok((select count(distinct c.relname) from pg_trigger g join pg_class c on c.oid = g.tgrelid
+              where g.tgname = 'zz_family_consistency' and c.relname in ('sos_notes', 'child_phones', 'sos_photos')) = 3,
+            'H2 garde de cohérence famille ↔ enfant ↔ appareil (zz_family_consistency) sur sos_notes, child_phones, sos_photos');
+select t.ok((select count(*) from public.audit_log where action = 'child_phone_set') >= 1,
+            'H3 journal : numéro de l''enfant enregistré (jamais le numéro lui-même)');
+select t.ok(not exists (select 1 from public.audit_log where action like 'child_phone%' and detail::text ~ '\+33'),
+            'H3 … le journal ne contient jamais le numéro');
 
 -- --- Nettoyage ------------------------------------------------------------------------
 \set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,public.parent_phones,public.child_phones,app.phone_verifications,app.sos_relay_outbox,public.sos_photos}'
