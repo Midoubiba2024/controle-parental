@@ -945,6 +945,28 @@ try {
     await context.close();
   });
 
+  await run("K4 — nouvelle version des textes : attestation et SMS / WhatsApp redemandés", async () => {
+    // Léa attestée sur une version ANTÉRIEURE : la console redemande l'attestation, et
+    // Réglages prévient qu'aucun SMS / WhatsApp ne part avant (le serveur le refuse aussi).
+    const ancienne = (TABLES.consents ?? []).map((c) => ({ ...c, version: "2026-12-01" }));
+    const overview = {
+      sms_ready: true, whatsapp_ready: false, function_configured: true, probed_at: null, terms_ok: false,
+      episode_cap: 10, daily_cap: 30, sms_cost_cents: 8, whatsapp_cost_cents: 6, month_sms: 0, month_whatsapp: 0, phones: [],
+    };
+    const st = makeState({ tables: { consents: ancienne }, rpc: { sos_relay_overview: () => overview } });
+    const fam = await open(st, { view: "family" });
+    const leaCard = fam.page.locator("article.child-card").filter({ hasText: "Léa" }).first();
+    await leaCard.getByTestId("attest-box").waitFor();
+    expect(await leaCard.getByTestId("attest-box").isVisible(), "attestation d'une version antérieure : l'encadré d'attestation réapparaît");
+    expect(await leaCard.getByText("Générer un code d’appairage").count() === 0, "… et aucun nouvel appairage n'est proposé avant");
+    await fam.context.close();
+    const reg = await open(st, { view: "settings" });
+    const bandeau = reg.page.getByTestId("relay-terms-required");
+    await bandeau.waitFor();
+    expect((await bandeau.textContent()).includes("aucun SMS ni WhatsApp"), "Réglages : SMS / WhatsApp suspendus tant que les textes ne sont pas acceptés");
+    await reg.context.close();
+  });
+
   await run("L — petits écrans", async () => {
     const st = makeState({ aal: "aal2", factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }], tables: LOT15_TABLES });
     for (const view of ["family", "privacy", "settings"]) {

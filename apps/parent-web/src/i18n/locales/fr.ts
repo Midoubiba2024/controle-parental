@@ -1520,7 +1520,7 @@ const fr = {
           wrong_code: "Code incorrect.",
           not_verified: "Vérifiez d’abord ce numéro.",
           forbidden: "Réglage réservé aux comptes parents.",
-          country_not_allowed: "Numéro non accepté : seuls les numéros de France (outre-mer compris) et des autres pays de l’Union européenne sont possibles.",
+          country_not_allowed: "Numéro non accepté. Sont possibles : la France métropolitaine ; la Guadeloupe, Saint-Martin et Saint-Barthélemy (+590) ; la Martinique (+596) ; la Guyane (+594) ; La Réunion et Mayotte (+262) ; les autres pays de l’Union européenne. Pas la Nouvelle-Calédonie, la Polynésie française, Saint-Pierre-et-Miquelon, Wallis-et-Futuna ni les pays hors UE.",
           terms_required: "Acceptez d’abord les textes mis à jour (page Famille, pour chaque enfant) : ils décrivent les SMS et WhatsApp envoyés.",
         },
         verified: "Numéro vérifié : il recevra les SOS sur les canaux cochés.",
