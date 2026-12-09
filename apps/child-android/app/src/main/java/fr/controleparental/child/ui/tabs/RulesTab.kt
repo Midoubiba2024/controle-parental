@@ -1,0 +1,127 @@
+package fr.controleparental.child.ui.tabs
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import fr.controleparental.child.Config
+import fr.controleparental.child.R
+import fr.controleparental.child.ui.ChildActions
+import fr.controleparental.child.ui.components.BlockGap
+import fr.controleparental.child.ui.components.CardTitle
+import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.components.LabelValueRow
+import fr.controleparental.child.ui.components.Pill
+import fr.controleparental.child.ui.components.ScreenHeader
+import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.model.PillStyle
+import fr.controleparental.child.ui.model.RuleRow
+import fr.controleparental.child.ui.model.RulesUi
+import fr.controleparental.child.ui.model.text
+import fr.controleparental.child.ui.theme.ChildIcons
+import fr.controleparental.child.ui.theme.ChildThemeColors
+
+/** Onglet « Mes règles » — maquette Regles.dc.html, d'après les règles réelles. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RulesTab(rules: RulesUi, actions: ChildActions) {
+    val c = ChildThemeColors.current
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        verticalArrangement = Arrangement.spacedBy(BlockGap),
+    ) {
+        ScreenHeader(stringResource(R.string.nav_rules), stringResource(R.string.rules_subtitle))
+        if (rules.empty) {
+            ChildCard { Text(stringResource(R.string.rules_none), style = MaterialTheme.typography.bodyMedium) }
+        }
+        if (rules.screenTime.isNotEmpty()) {
+            ChildCard {
+                CardTitle(stringResource(R.string.rules_screen_time_title), ChildIcons.Clock)
+                rules.screenTime.forEach { RuleLine(it) }
+                rules.screenTimeNotes.forEach {
+                    Text(it.text(), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+                }
+            }
+        }
+        if (rules.schedules.isNotEmpty()) {
+            ChildCard {
+                CardTitle(stringResource(R.string.rules_schedules_title), ChildIcons.Calendar)
+                rules.schedules.forEach { RuleLine(it) }
+            }
+        }
+        if (rules.apps.isNotEmpty()) {
+            ChildCard {
+                CardTitle(stringResource(R.string.rules_apps_title), ChildIcons.Apps)
+                rules.apps.forEach { RuleLine(it) }
+            }
+        }
+        if (rules.alwaysAllowed.isNotEmpty()) {
+            ChildCard {
+                CardTitle(stringResource(R.string.rules_always_title), ChildIcons.CheckCircle)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rules.alwaysAllowed.forEach { Pill(it.text(), PillStyle.SUCCESS) }
+                }
+            }
+        }
+        if (rules.others.isNotEmpty()) {
+            ChildCard {
+                CardTitle(stringResource(R.string.rules_other_title), ChildIcons.Info)
+                rules.others.forEach { Text(stringResource(R.string.mydata_list_item, it.text()), style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+        rules.filter?.let { filter ->
+            ChildCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { CardTitle(stringResource(R.string.filter_screen_title), ChildIcons.Globe) }
+                    Spacer(Modifier.width(8.dp))
+                    Pill(
+                        stringResource(if (filter.on) R.string.rules_filter_on else R.string.rules_filter_off),
+                        if (filter.on) PillStyle.SUCCESS else PillStyle.WARNING,
+                    )
+                }
+                if (filter.hint.isNotEmpty()) {
+                    Text(filter.hint.joinToString(" ") { it.text() }, style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+                }
+                TextButton(onClick = { actions.openFilterScreen() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.filter_screen_open), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        Text(
+            stringResource(R.string.rules_footer, Config.EMERGENCY_NUMBER),
+            style = MaterialTheme.typography.bodySmall,
+            color = c.inkSecondary,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun RuleLine(row: RuleRow) {
+    if (row.pill != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(row.label.text(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(10.dp))
+            Pill(row.value.text(), row.pill)
+        }
+    } else {
+        LabelValueRow(row.label.text(), row.value.text(), row.detail?.text())
+    }
+}

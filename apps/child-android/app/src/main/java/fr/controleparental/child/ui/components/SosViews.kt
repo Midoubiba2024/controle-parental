@@ -1,0 +1,186 @@
+package fr.controleparental.child.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.controleparental.child.Config
+import fr.controleparental.child.R
+import fr.controleparental.child.location.SosCard
+import fr.controleparental.child.ui.ChildActions
+import fr.controleparental.child.ui.model.SosUi
+import fr.controleparental.child.ui.theme.ChildIcons
+import fr.controleparental.child.ui.theme.ChildThemeColors
+
+/**
+ * LOT 16 — Bloc SOS de l'accueil (préado / ado, ou [young] pour le jeune enfant) : le
+ * gros bouton SOS, l'appel d'urgence (112) JUSTE dessous — jamais masqué, quel que soit
+ * l'état du réseau —, puis l'état VRAI de l'alerte (LOT 14) et les conseils d'appel.
+ */
+@Composable
+fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modifier = Modifier) {
+    val c = ChildThemeColors.current
+    val sosTitle = stringResource(R.string.sos_title)
+    ChildCard(modifier = modifier.semantics { contentDescription = sosTitle }, radius = if (young) 28.dp else 22.dp) {
+        Button(
+            onClick = { actions.sos() },
+            enabled = !sos.busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (young) 150.dp else 76.dp).testTag("sos-bouton"),
+            shape = RoundedCornerShape(if (young) 28.dp else 18.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = c.sos, contentColor = c.onSos,
+                disabledContainerColor = c.sos.copy(alpha = 0.75f), disabledContentColor = c.onSos,
+            ),
+        ) {
+            Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(if (young) 56.dp else 34.dp))
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(
+                    stringResource(R.string.sos_button_big),
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = if (young) 40.sp else 28.sp, lineHeight = if (young) 44.sp else 30.sp,
+                    ),
+                )
+                Text(
+                    stringResource(if (sos.busy) R.string.sos_sending else R.string.sos_button),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = if (young) 20.sp else 16.sp),
+                )
+            }
+        }
+        EmergencyButton(actions, Modifier.fillMaxWidth())
+        SosStatus(sos, actions)
+    }
+}
+
+/** Bouton d'appel d'urgence (112) : bordure rouge, texte rouge foncé (contraste AA). */
+@Composable
+fun EmergencyButton(actions: ChildActions, modifier: Modifier = Modifier, compact: Boolean = false) {
+    val c = ChildThemeColors.current
+    OutlinedButton(
+        onClick = { actions.dial(Config.EMERGENCY_NUMBER) },
+        modifier = modifier.heightIn(min = if (compact) 52.dp else 48.dp).testTag("urgence-bouton"),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(2.dp, c.sos),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = c.sosText),
+    ) {
+        Icon(ChildIcons.Phone, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            stringResource(R.string.sos_call_emergency, Config.EMERGENCY_NUMBER),
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 17.sp),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** État de l'alerte, conseils et appareils sans téléphonie (textes du LOT 14, inchangés). */
+@Composable
+private fun SosStatus(sos: SosUi, actions: ChildActions) {
+    val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    if (sos.failed) {
+        Text(
+            stringResource(R.string.sos_failed, Config.EMERGENCY_NUMBER),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = live,
+        )
+    } else if (sos.stage != null) {
+        Text(stringResource(sos.stage), style = MaterialTheme.typography.bodyMedium, modifier = live)
+        if (sos.advice != null) {
+            Text(
+                stringResource(sos.advice, Config.EMERGENCY_NUMBER),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+    if (sos.showCallSomeone) {
+        OutlinedButton(
+            onClick = { actions.dial(null) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Icon(ChildIcons.Phone, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.sos_call_someone), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+    when (sos.noPhone) {
+        SosCard.NoPhone.CANNOT -> Text(
+            stringResource(R.string.sos_no_phone, Config.EMERGENCY_NUMBER),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+        SosCard.NoPhone.MAYBE -> Text(
+            stringResource(R.string.sos_no_phone_device, Config.EMERGENCY_NUMBER),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        SosCard.NoPhone.NONE -> Unit
+    }
+}
+
+/**
+ * Barre SOS + 112 épinglée en haut des onglets (et de l'accueil quand sa carte SOS est
+ * sortie de l'écran) : le SOS et l'appel d'urgence restent à UN appui, jamais masqués
+ * ni recouverts. Après un SOS lancé d'ici, l'accueil s'affiche avec l'état de l'alerte.
+ */
+@Composable
+fun SosBar(busy: Boolean, actions: ChildActions, modifier: Modifier = Modifier) {
+    val c = ChildThemeColors.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = ScreenPadding, vertical = 8.dp)
+            .testTag("barre-sos"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val sosLabel = stringResource(R.string.sos_bar_description)
+        Button(
+            onClick = { actions.sos() },
+            enabled = !busy,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 52.dp)
+                .semantics { contentDescription = sosLabel }
+                .testTag("barre-sos-bouton"),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = c.sos, contentColor = c.onSos,
+                disabledContainerColor = c.sos.copy(alpha = 0.75f), disabledContentColor = c.onSos,
+            ),
+        ) {
+            Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (busy) R.string.sos_sending else R.string.sos_button_big), style = MaterialTheme.typography.titleMedium)
+        }
+        EmergencyButton(actions, Modifier.weight(1.6f), compact = true)
+    }
+}

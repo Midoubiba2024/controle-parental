@@ -12,35 +12,44 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import android.net.Uri
-import android.content.res.Resources
-import android.os.Build
+import androidx.lifecycle.withStarted
+import fr.controleparental.child.BuildConfig
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.data.AppMeta
+import fr.controleparental.child.data.ChildProfileStore
 import fr.controleparental.child.data.DeviceStatusCollector
+import fr.controleparental.child.data.LastUpload
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
-import fr.controleparental.child.enforce.RuleSet
+import fr.controleparental.child.enforce.RequestState
+import fr.controleparental.child.enforce.TodayStatus
 import fr.controleparental.child.filter.FilterCache
 import fr.controleparental.child.filter.FilterClient
 import fr.controleparental.child.filter.FilterDisclosure
@@ -62,29 +71,64 @@ import fr.controleparental.child.safety.SafetyNotificationListener
 import fr.controleparental.child.service.AdminReceiver
 import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.withStarted
+import fr.controleparental.child.ui.model.AgeProfile
+import fr.controleparental.child.ui.model.ChildTab
+import fr.controleparental.child.ui.model.ChildUiState
+import fr.controleparental.child.ui.model.ExtraTimeUi
+import fr.controleparental.child.ui.model.FilterUi
+import fr.controleparental.child.ui.model.ParentMessageUi
+import fr.controleparental.child.ui.model.PermissionKind
+import fr.controleparental.child.ui.model.PermissionUi
+import fr.controleparental.child.ui.model.RestrictedSettings
+import fr.controleparental.child.ui.model.RulesSummary
+import fr.controleparental.child.ui.model.SafetyUi
+import fr.controleparental.child.ui.model.SettingsUi
+import fr.controleparental.child.ui.model.SharedItems
+import fr.controleparental.child.ui.model.SharedUi
+import fr.controleparental.child.ui.model.SignalUi
+import fr.controleparental.child.ui.model.SosTexts
+import fr.controleparental.child.ui.model.SosUi
+import fr.controleparental.child.ui.model.TodaySummary
+import fr.controleparental.child.ui.model.UiText
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.util.UUID
 
 /** LOT 14 — cadence de relecture de l'état du SOS affiché sur la carte. */
 private const val SOS_STATE_POLL_MS = 4_000L
 
+/** LOT 16 — rafraîchissement des données de l'accueil (temps restant, dernier envoi). */
+private const val HOME_REFRESH_MS = 20_000L
+
 /**
- * Écran de TRANSPARENCE côté enfant (« mes données »).
+ * Interface de l'enfant (« mes données ») — CONTRÔLEUR.
  *
- * Brique de légalité (RGPD art. 12-13, CNIL) : l'enfant voit, en langage clair,
- * que la supervision est active, EXACTEMENT ce qui est partagé (métadonnées /
- * agrégats, jamais le contenu), et peut activer lui-même les accès nécessaires.
+ * Brique de légalité (RGPD art. 12-13, CNIL) : l'enfant voit, en langage clair, que la
+ * supervision est active, EXACTEMENT ce qui est partagé (métadonnées / agrégats, jamais
+ * le contenu), et peut activer lui-même les accès nécessaires.
+ *
+ * LOT 16 : ce fichier garde TOUS les états et mécanismes de l'écran d'origine (SOS et son
+ * suivi, autorisations, filtre, bien-être, messages…) ; l'affichage passe à l'interface
+ * en 4 onglets ([ChildApp], ui/tabs), qui ne fait que lire [ChildUiState] et appeler
+ * [ChildActions]. [topBanner] : bandeau « notifications coupées » de MainActivity.
  */
 @Composable
-fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
+fun MyDataScreen(
+    enrollment: SupervisionStore.Enrollment,
+    resumeTick: Int = 0,
+    topBanner: @Composable () -> Unit = {},
+) {
     val context = LocalContext.current
+    // LOT 16 — onglet affiché (gardé à la rotation) ; l'accueil par défaut.
+    var tab by rememberSaveable { mutableStateOf(ChildTab.HOME) }
+    // LOT 16 — profil d'âge et prénom (synchro des réglages ci-dessous) : accueil adapté.
+    val profileStore = remember { ChildProfileStore(context) }
+    var profile by remember { mutableStateOf(profileStore.read(enrollment.deviceId)) }
     val usage = remember { UsageStatsCollector(context) }
     var usageGranted by remember { mutableStateOf(usage.hasUsageAccess()) }
 
@@ -120,7 +164,7 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
     // App installée depuis un fichier (navigateur, gestionnaire de fichiers,
     // Android 13+) : certains réglages peuvent être grisés (« Paramètre restreint »).
     val fromFile = remember { installedFromFile(context) }
-    fun openAppInfo() {
+    fun openAppDetails() {
         runCatching {
             context.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
@@ -128,8 +172,9 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
         }
     }
 
-    // Règles actives (lues depuis le cache chiffré, synchronisé par le service).
-    val rules = remember {
+    // Règles actives (lues depuis le cache chiffré, synchronisé par le service), relues à
+    // chaque retour sur l'écran (LOT 16 : « Mes règles » et l'accueil restent à jour).
+    val rules = remember(resumeTick) {
         val json = PolicyCache(context).rulesJson
         if (json != null) runCatching { PolicyClient.parseRuleSet(JSONObject(json)) }.getOrNull() else null
     }
@@ -244,9 +289,13 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
         onPauseOrDispose { }
     }
     LaunchedEffect(safetyResumes) {
-        if (safetyResumes > 0 && Config.featureSafetySignals) {
+        if (safetyResumes <= 0) return@LaunchedEffect
+        // LOT 16 : la même synchro relit le profil d'âge et le prénom (accueil jeune enfant
+        // ou préado / ado), rattachés à l'appairage courant.
+        safetyClient.syncSettings(safetyCache) { device, age, name -> profileStore.save(device, age, name) }
+        profile = profileStore.read(enrollment.deviceId)
+        if (Config.featureSafetySignals) {
             listenerEnabled = SafetyNotificationListener.isEnabled(context)
-            safetyClient.syncSettings(safetyCache)
             teenProfile = safetyCache.teenProfile
             analysisEnabled = safetyCache.analysisEnabled
             mutualVisibility = safetyCache.mutualVisibility
@@ -315,6 +364,7 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
         if (helpTapHandled) return@LaunchedEffect
         helpTapHandled = true
         val tapped = SosNotifier.tappedHelpSosId(context.findActivity()?.intent) ?: return@LaunchedEffect
+        tab = ChildTab.HOME     // LOT 16 : l'état du SOS se lit sur l'accueil
         sosFollow.markSeen(tapped, System.currentTimeMillis())
         sosFollow.removeWaiting(tapped)
         SosNotifier.markShown(tapped, SosDelivery.Stage.HELP_COMING)
@@ -334,8 +384,9 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
     var sosSnapshot by remember { mutableStateOf<SosDelivery.Snapshot?>(null) }
     var sosView by remember { mutableStateOf<SosDelivery.View?>(null) }
     val lifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
-    // La carte SOS est-elle réellement visible (pas sortie de l'écran par le défilement) ?
-    var sosCardOnScreen by remember { mutableStateOf(false) }
+    // La carte SOS est-elle réellement visible (onglet Accueil affiché, carte pas sortie de
+    // l'écran par le défilement) ? null = pas encore mesurée (LOT 16 : barre SOS épinglée).
+    var sosCardVisibility by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(sosActive?.id, lifecycle) {
         val active = sosActive ?: run { sosSnapshot = null; sosView = null; return@LaunchedEffect }
         val startElapsed = elapsedSince(active)
@@ -402,7 +453,7 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
                 // et écran réellement allumé sans appel en cours (le capteur de proximité
                 // peut éteindre l'écran pendant que l'app reste au premier plan) : sinon
                 // la notification du service prend le relais.
-                if (sosCardOnScreen && sosFailedId == null && !sosBusy && sosScreen.cardCanBeSeen()) {
+                if (sosCardVisibility == true && sosFailedId == null && !sosBusy && sosScreen.cardCanBeSeen()) {
                     SosNotifier.markShown(active.id, view.stage)
                     if (view.stage == SosDelivery.Stage.HELP_COMING) {
                         if (last?.ackShown == true) {
@@ -428,524 +479,368 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
             delay(SOS_STATE_POLL_MS)
         }
     }
-    fun dial(number: String?) {
-        // ACTION_DIAL : ouvre le téléphone (aucune permission, jamais d'appel automatique).
-        val intent = if (number != null) Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")) else Intent(Intent.ACTION_DIAL)
-        // Aucune appli de téléphone (tablette Wi-Fi) ou ouverture refusée : on le DIT à
-        // l'enfant (aller voir un adulte) au lieu d'un bouton qui ne fait rien.
-        try {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
-            dialFailed = true
-        } catch (_: RuntimeException) {
-            // Toute autre erreur d'ouverture (SecurityException, refus du fabricant…) :
-            // jamais d'appui sans effet ni de plantage.
-            dialFailed = true
+
+    // --- LOT 16 — Données de l'accueil et de « Partagé » -------------------------
+    // Horloge de l'écran : temps restant (calculé par le moteur de règles), « dernier
+    // envoi », état de la demande de temps — relus régulièrement et à chaque retour.
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(resumeTick) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(HOME_REFRESH_MS)
+        }
+    }
+    val todaySnapshot by TodayStatus.state.collectAsState()
+    val lastUploadAt = remember(nowMs) { LastUpload.read(context, enrollment.deviceId) }
+
+    // « Demander du temps en plus » : la demande « pour tout » du moteur de règles (même
+    // registre que l'écran de pause : une seule à la fois, statut relu par le service).
+    var extraState by remember { mutableStateOf(RequestState.NONE) }
+    var extraSending by remember { mutableStateOf(false) }
+    var extraFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(nowMs) {
+        extraState = withContext(Dispatchers.Default) {
+            runCatching { SupervisionService.enforcement?.globalExtraTimeState() }.getOrNull() ?: RequestState.NONE
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-    ) {
-        Text(stringResource(R.string.mydata_title), style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.mydata_intro),
-            style = MaterialTheme.typography.bodyMedium,
+    // --- Construction de l'état affiché -------------------------------------------
+    val loc = locSettings
+    val sosMinutes = (LocationCoordinator.MAX_SOS_LIVE_MS / 60_000L).toInt()
+    val locationFacts = loc?.let {
+        SharedItems.LocationFacts(
+            off = !it.enabled || it.mode == "off",
+            periodicMinutes = if (it.mode == "periodic") LocationCoordinator.periodicIntervalMinutes(it.periodicIntervalSec) else null,
+            geofenceAlertsEnabled = it.geofenceAlertsEnabled,
         )
-        Spacer(Modifier.height(20.dp))
+    }
+    // Alertes de zones : réglage SÉPARÉ du partage de position (inconnu → inactives).
+    val zonesActive = zoneCount > 0 && GeofencePolicy.shouldRegister(
+        hasFineLocation = fineGranted,
+        hasBackgroundLocation = bgGranted,
+        geofenceAlertsEnabled = loc?.geofenceAlertsEnabled ?: false,
+    )
+    val sharedItems = SharedItems.compute(
+        SharedItems.Facts(
+            location = locationFacts,
+            sosLiveMinutes = sosMinutes,
+            zoneCount = zoneCount,
+            zonesActive = zonesActive,
+            callLogFeature = Config.featureCallLog,
+            callLogGranted = callLogGranted,
+            filterFeature = Config.featureNetworkFilter,
+            filterOn = filterOn,
+            filterLogsAllSites = filterConfig?.policy?.logAllowed == true,
+            showSafety = showSafety,
+            analysisEnabled = analysisEnabled,
+            listenerEnabled = listenerEnabled,
+            pauseActive = pauseActive,
+        ),
+    )
 
-        // --- Bouton SOS (déclenché par l'enfant → transparent, E1/E2) --------
-        Card(
-            Modifier.fillMaxWidth().onGloballyPositioned { c ->
-                // boundsInWindow est rognée par la zone de défilement.
-                sosCardOnScreen = c.size.height > 0 && c.boundsInWindow().height >= c.size.height * 0.6f
-            },
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text(stringResource(R.string.sos_title), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.sos_intro, Config.EMERGENCY_NUMBER),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    enabled = !sosBusy,
-                    onClick = {
-                        scope.launch {
-                            sosBusy = true; sosFailedId = null
-                            val attempted = UUID.randomUUID().toString()
-                            val ok = locationRepo.startSos(context, null, id = attempted)
-                            // Suivi de l'état vrai du SOS local (le précédent si celui-ci a été refusé).
-                            sosActive = store.localSos
-                            // L'échec reste lié au SOS TENTÉ, même si l'ancien est suivi de nouveau.
-                            sosFailedId = SosCard.failedAfterAttempt(ok, attempted)
-                            sosBusy = false
-                            if (ok) {
-                                val loc = locationClient.currentFix(highAccuracy = true)
-                                if (loc != null) locationRepo.insertFix(loc, source = "sos", batteryLevel = null)
-                            }
-                        }
-                    },
-                ) { Text(stringResource(if (sosBusy) R.string.sos_sending else R.string.sos_button)) }
+    // Filtrage : phrases indépendantes (chacune traduite entière), jointes par une espace.
+    val filterPolicy = filterConfig?.policy
+    val filterDetails = listOfNotNull(
+        when {
+            filterPolicy == null -> null
+            filterPolicy.whitelistOnly -> UiText.Res(R.string.permission_filter_whitelist)
+            // LOT 13b : une catégorie sans liste de sites (armes, haine) ne bloque rien.
+            FilterDisclosure.effectiveBlockedCategories(filterPolicy) > 0 -> FilterDisclosure.effectiveBlockedCategories(filterPolicy)
+                .let { UiText.Plural(R.plurals.permission_filter_blocked_categories, it) }
+            else -> null
+        },
+        if (filterPolicy?.safeSearch == true) UiText.Res(R.string.permission_filter_safe_search) else null,
+    )
+    val filterUi = if (Config.featureNetworkFilter) FilterUi(on = filterOn, hint = filterDetails) else null
 
-                val view = sosView
-                val advice = view?.advice ?: SosDelivery.Advice.NONE
-                if (sosFailedId != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        stringResource(R.string.sos_failed, Config.EMERGENCY_NUMBER),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                } else if (sosActive != null && view != null && !sosBusy && sosConfirmed) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        stringResource(
-                            when (view.stage) {
-                                SosDelivery.Stage.UNCONFIRMED -> R.string.sos_stage_checking
-                                SosDelivery.Stage.RECORDED ->
-                                    if (sosSnapshot?.canNotify == true && advice == SosDelivery.Advice.NONE) R.string.sos_stage_recorded_sending
-                                    else R.string.sos_stage_recorded
-                                SosDelivery.Stage.NOTIFIED -> R.string.sos_stage_notified
-                                SosDelivery.Stage.SEEN -> R.string.sos_stage_seen
-                                SosDelivery.Stage.HELP_COMING -> R.string.sos_stage_help
-                                SosDelivery.Stage.RESOLVED -> R.string.sos_stage_resolved
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (advice != SosDelivery.Advice.NONE) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            stringResource(
-                                if (advice == SosDelivery.Advice.NO_PARENT_DEVICE) R.string.sos_advice_no_device
-                                else R.string.sos_advice_call,
-                                Config.EMERGENCY_NUMBER,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-                // Appel d'urgence : TOUJOURS affiché dans la carte SOS — avant, pendant et
-                // après l'envoi, quel que soit l'état du réseau (jamais masqué, jamais
-                // retardé ; ACTION_DIAL ouvre le téléphone, aucun appel automatique).
-                // « Appeler quelqu'un » s'ajoute quand rien n'est confirmé.
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = { dial(Config.EMERGENCY_NUMBER) }) {
-                    Text(stringResource(R.string.sos_call_emergency, Config.EMERGENCY_NUMBER))
-                }
-                if (sosFailedId != null || (sosConfirmed && advice != SosDelivery.Advice.NONE)) {
-                    OutlinedButton(onClick = { dial(null) }) {
-                        Text(stringResource(R.string.sos_call_someone))
-                    }
-                }
-                // Appareil sans téléphone : le bouton reste, et l'enfant sait quoi faire.
-                when (SosCard.noPhone(hasTelephony, dialFailed)) {
-                    SosCard.NoPhone.CANNOT -> {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            stringResource(R.string.sos_no_phone, Config.EMERGENCY_NUMBER),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    SosCard.NoPhone.MAYBE -> {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            stringResource(R.string.sos_no_phone_device, Config.EMERGENCY_NUMBER),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    SosCard.NoPhone.NONE -> Unit
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
+    val pm = context.packageManager
+    val rulesUi = remember(rules, filterUi) {
+        RulesSummary.of(rules, appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi)
+    }
+    val today = TodaySummary.of(rules, todaySnapshot, nowMs, ZoneId.systemDefault())
 
-        InfoCard(stringResource(R.string.supervision_level_label)) {
-            Text(
-                stringResource(
-                    if (enrollment.mode == "reinforced") R.string.supervision_level_reinforced
-                    else R.string.supervision_level_standard,
+    val permissions = buildList {
+        add(
+            PermissionUi(
+                PermissionKind.USAGE, usageGranted, required = true,
+                title = UiText.Res(R.string.permission_usage_title),
+                explanation = UiText.Res(R.string.permission_usage_explanation),
+                actionLabel = UiText.Res(if (usageGranted) R.string.permission_enabled else R.string.permission_enable_in_settings),
+            ),
+        )
+        add(
+            PermissionUi(
+                PermissionKind.OVERLAY, overlayGranted, required = true,
+                title = UiText.Res(R.string.permission_overlay_title),
+                explanation = UiText.Res(R.string.permission_overlay_explanation),
+                actionLabel = UiText.Res(if (overlayGranted) R.string.permission_enabled else R.string.permission_enable_in_settings),
+            ),
+        )
+        add(
+            PermissionUi(
+                PermissionKind.DEVICE_ADMIN, adminGranted, required = true,
+                title = UiText.Res(R.string.permission_device_admin_title),
+                explanation = UiText.Res(R.string.permission_device_admin_explanation),
+                actionLabel = UiText.Res(if (adminGranted) R.string.permission_enabled else R.string.permission_device_admin_action),
+            ),
+        )
+        add(
+            PermissionUi(
+                PermissionKind.BATTERY, batteryGranted && !bgRestricted, required = true,
+                title = UiText.Res(R.string.permission_battery_title),
+                // « Restreinte » prime : Android empêche alors toute relance automatique.
+                statusLabel = if (bgRestricted) UiText.Res(R.string.permission_battery_restricted_status) else null,
+                explanation = UiText.Res(
+                    if (bgRestricted) R.string.permission_battery_restricted_explanation else R.string.permission_battery_explanation,
                 ),
-                style = MaterialTheme.typography.bodyLarge,
+                actionLabel = UiText.Res(
+                    when {
+                        bgRestricted -> R.string.open_app_info
+                        batteryGranted -> R.string.permission_enabled
+                        else -> R.string.permission_battery_action
+                    },
+                ),
+            ),
+        )
+        add(
+            PermissionUi(
+                PermissionKind.LOCATION, fineGranted, required = true,
+                title = UiText.Res(R.string.permission_location_title),
+                explanation = UiText.Res(R.string.permission_location_explanation),
+                actionLabel = UiText.Res(if (fineGranted) R.string.permission_enabled else R.string.permission_location_action),
+            ),
+        )
+        if (Config.featureBackgroundLocation && fineGranted) {
+            add(
+                PermissionUi(
+                    PermissionKind.BACKGROUND_LOCATION, bgGranted, required = false,
+                    title = UiText.Res(R.string.permission_bg_location_title),
+                    explanation = UiText.Res(R.string.permission_bg_location_explanation),
+                    actionLabel = UiText.Res(if (bgGranted) R.string.permission_enabled else R.string.permission_bg_location_action),
+                ),
             )
         }
-        Spacer(Modifier.height(16.dp))
-
-        Text(stringResource(R.string.shared_title), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        // Chaque donnée visible dans la console parent est annoncée ici, avec ses
-        // conditions réelles (inventaire : PR LOT 10b). Rien n'est minimisé.
-        val res = context.resources
-        val loc = locSettings
-        val locationOff = loc != null && (!loc.enabled || loc.mode == "off")
-        val sosMinutes = (LocationCoordinator.MAX_SOS_LIVE_MS / 60_000L).toInt()
-        // Alertes de zones : réglage SÉPARÉ du partage de position (inconnu → inactives).
-        val zonesActive = zoneCount > 0 && GeofencePolicy.shouldRegister(
-            hasFineLocation = fineGranted,
-            hasBackgroundLocation = bgGranted,
-            geofenceAlertsEnabled = loc?.geofenceAlertsEnabled ?: false,
-        )
-        listOfNotNull(
-            stringResource(R.string.shared_usage),
-            stringResource(R.string.shared_inventory),
-            stringResource(R.string.shared_device),
-            when {
-                loc == null -> stringResource(R.string.shared_location_unknown)
-                locationOff && zonesActive -> stringResource(R.string.shared_location_off_with_zones)
-                locationOff -> stringResource(R.string.shared_location_off)
-                loc.mode == "periodic" -> {
-                    val minutes = LocationCoordinator.periodicIntervalMinutes(loc.periodicIntervalSec)
-                    res.getQuantityString(R.plurals.shared_location_periodic, minutes, minutes)
-                }
-                else -> stringResource(R.string.shared_location_on_demand)
-            },
-            if (locationOff) null else stringResource(R.string.shared_location_details),
-            res.getQuantityString(R.plurals.shared_sos, sosMinutes, sosMinutes),
-            when {
-                loc?.geofenceAlertsEnabled == false -> stringResource(R.string.shared_zones_disabled)
-                zoneCount == 0 -> null
-                !zonesActive -> stringResource(R.string.shared_zones_inactive)
-                locationOff -> stringResource(R.string.shared_zones_location_off)
-                else -> stringResource(R.string.shared_zones)
-            },
-            when {
-                !Config.featureCallLog -> null
-                callLogGranted -> stringResource(R.string.shared_call_log)
-                else -> stringResource(R.string.shared_call_log_pending)
-            },
-            if (Config.featureNetworkFilter) stringResource(R.string.shared_filter) else null,
-            // Journal de TOUS les sites : seulement quand le filtrage tourne vraiment.
-            if (Config.featureNetworkFilter && filterOn && filterConfig?.policy?.logAllowed == true)
-                stringResource(R.string.shared_filter_log_allowed)
-            else null,
-            if (showSafety && analysisEnabled && listenerEnabled && !pauseActive)
-                stringResource(R.string.shared_safety_active)
-            else if (showSafety && analysisEnabled)
-                stringResource(R.string.shared_safety_pending)
-            else null,
-            stringResource(R.string.shared_requests),
-            stringResource(R.string.shared_messages),
-            stringResource(R.string.shared_export),
-            stringResource(R.string.shared_history_retention),
-        ).forEach {
-            Text(stringResource(R.string.mydata_list_item, it), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(6.dp))
+        if (Config.featureNetworkFilter) {
+            add(
+                PermissionUi(
+                    PermissionKind.FILTER, filterOn, required = true,
+                    title = UiText.Res(R.string.permission_filter_title),
+                    explanation = UiText.Joined(
+                        listOf(UiText.Res(R.string.permission_filter_explanation)) + filterDetails,
+                        separator = R.string.sentence_separator,
+                    ),
+                    actionLabel = UiText.Res(if (filterOn) R.string.permission_enabled else R.string.permission_filter_action),
+                ),
+            )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            stringResource(R.string.never_shared),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Spacer(Modifier.height(20.dp))
+        if (Config.featureCallLog) {
+            add(
+                PermissionUi(
+                    PermissionKind.CALL_LOG, callLogGranted, required = false,
+                    title = UiText.Res(R.string.permission_call_log_title),
+                    explanation = UiText.Res(R.string.permission_call_log_explanation),
+                    actionLabel = UiText.Res(if (callLogGranted) R.string.permission_enabled else R.string.permission_call_log_action),
+                ),
+            )
+        }
+    }
 
-        Text(stringResource(R.string.rules_title), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        val ruleLines = summarizeRules(rules, context.resources)
-        InfoCard(stringResource(R.string.rules_card_label)) {
-            if (ruleLines.isEmpty()) {
-                Text(stringResource(R.string.rules_none), style = MaterialTheme.typography.bodyMedium)
-            } else {
-                ruleLines.forEach {
-                    Text(stringResource(R.string.mydata_list_item, it), style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(4.dp))
+    val sosViewNow = sosView
+    val sosAdvice = sosViewNow?.advice ?: SosDelivery.Advice.NONE
+    val sosShowsStage = sosFailedId == null && sosActive != null && sosViewNow != null && !sosBusy && sosConfirmed
+    val sosUi = SosUi(
+        busy = sosBusy,
+        failed = sosFailedId != null,
+        stage = if (sosShowsStage) SosTexts.stageRes(sosViewNow!!.stage, sosSnapshot?.canNotify == true, sosAdvice) else null,
+        advice = if (sosShowsStage) SosTexts.adviceRes(sosAdvice) else null,
+        // « Appeler quelqu'un » s'ajoute quand rien n'est confirmé.
+        showCallSomeone = sosFailedId != null || (sosConfirmed && sosAdvice != SosDelivery.Advice.NONE),
+        noPhone = SosCard.noPhone(hasTelephony, dialFailed),
+    )
+
+    val state = ChildUiState(
+        profile = AgeProfile.fromWire(profile.ageProfile),
+        childName = profile.displayName,
+        reinforced = enrollment.mode == "reinforced",
+        sos = sosUi,
+        today = today,
+        messages = parentMessages.takeLast(20).map { ParentMessageUi(it.id, it.body, minuteOfDay(it.createdAt)) },
+        extraTime = if (today.limitMinutes != null) ExtraTimeUi(extraState, extraSending, extraFailed) else null,
+        rules = rulesUi,
+        shared = SharedUi(
+            items = sharedItems,
+            lastUploadAtMs = lastUploadAt,
+            nowMs = nowMs,
+            safety = if (showSafety) {
+                SafetyUi(
+                    analysisEnabled = analysisEnabled,
+                    listenerEnabled = listenerEnabled,
+                    pauseActive = pauseActive,
+                    busy = safetyBusy,
+                    // Visibilité mutuelle (K6) : SES propres signaux (catégorie, gravité, date).
+                    signals = if (mutualVisibility) {
+                        mySignals.take(20).map {
+                            SignalUi(safetyCategoryLabelRes(it.category), safetySeverityLabelRes(it.severity), it.occurredAtIso.take(10))
+                        }
+                    } else emptyList(),
+                )
+            } else null,
+        ),
+        settings = SettingsUi(
+            permissions = permissions,
+            showRestrictedSettings = RestrictedSettings.shouldShow(
+                installedFromFile = fromFile,
+                usageGranted = usageGranted,
+                overlayGranted = overlayGranted,
+                adminGranted = adminGranted,
+                notificationAccessNeeded = showSafety && analysisEnabled,
+                notificationAccessGranted = listenerEnabled,
+            ),
+            versionName = BuildConfig.VERSION_NAME,
+        ),
+    )
+
+    // --- Gestes de l'enfant -------------------------------------------------------
+    val actions = object : ChildActions {
+        override fun sos() {
+            // L'état de l'alerte se lit sur l'accueil : on y revient tout de suite.
+            tab = ChildTab.HOME
+            if (sosBusy) return
+            scope.launch {
+                sosBusy = true; sosFailedId = null
+                val attempted = UUID.randomUUID().toString()
+                val ok = locationRepo.startSos(context, null, id = attempted)
+                // Suivi de l'état vrai du SOS local (le précédent si celui-ci a été refusé).
+                sosActive = store.localSos
+                // L'échec reste lié au SOS TENTÉ, même si l'ancien est suivi de nouveau.
+                sosFailedId = SosCard.failedAfterAttempt(ok, attempted)
+                sosBusy = false
+                if (ok) {
+                    val fix = locationClient.currentFix(highAccuracy = true)
+                    if (fix != null) locationRepo.insertFix(fix, source = "sos", batteryLevel = null)
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            stringResource(R.string.rules_footer, Config.EMERGENCY_NUMBER),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Spacer(Modifier.height(20.dp))
 
-        if (parentMessages.isNotEmpty()) {
-            Text(stringResource(R.string.parent_messages_title), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            parentMessages.takeLast(20).forEach { m ->
-                Card(Modifier.fillMaxWidth()) {
-                    Text(m.body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+        override fun dial(number: String?) {
+            // Échec d'ouverture du composeur : l'explication se lit sur la carte SOS.
+            if (!openDialer(context, number)) { dialFailed = true; tab = ChildTab.HOME }
+        }
+
+        override fun requestExtraTime() {
+            if (extraSending) return
+            scope.launch {
+                extraSending = true; extraFailed = false
+                val manager = SupervisionService.enforcement
+                val ok = manager != null && withContext(Dispatchers.Default) {
+                    runCatching { manager.requestGlobalExtraTime(messageClient) }.getOrDefault(false)
                 }
-                Spacer(Modifier.height(8.dp))
+                extraState = withContext(Dispatchers.Default) {
+                    runCatching { manager?.globalExtraTimeState() }.getOrNull() ?: RequestState.NONE
+                }
+                extraFailed = !ok
+                extraSending = false
             }
-            Spacer(Modifier.height(12.dp))
         }
 
-        Text(stringResource(R.string.permissions_title), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-
-        if (fromFile) {
-            RestrictedSettingsCard(onOpenAppInfo = { openAppInfo() })
-            Spacer(Modifier.height(12.dp))
-        }
-
-        PermissionCard(
-            title = stringResource(R.string.permission_usage_title),
-            granted = usageGranted,
-            explanation = stringResource(R.string.permission_usage_explanation),
-            actionLabel = stringResource(
-                if (usageGranted) R.string.permission_enabled else R.string.permission_enable_in_settings,
-            ),
-            onAction = { usageSettings.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
-        )
-
-        Spacer(Modifier.height(12.dp))
-        PermissionCard(
-            title = stringResource(R.string.permission_overlay_title),
-            granted = overlayGranted,
-            explanation = stringResource(R.string.permission_overlay_explanation),
-            actionLabel = stringResource(
-                if (overlayGranted) R.string.permission_enabled else R.string.permission_enable_in_settings,
-            ),
-            onAction = {
-                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
-                } else {
-                    Intent(Settings.ACTION_SETTINGS)
+        override fun permissionAction(kind: PermissionKind) {
+            when (kind) {
+                PermissionKind.USAGE -> runCatching { usageSettings.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                PermissionKind.OVERLAY -> {
+                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
+                    runCatching { overlaySettings.launch(intent) }
                 }
-                overlaySettings.launch(intent)
-            },
-        )
-
-        Spacer(Modifier.height(12.dp))
-        PermissionCard(
-            title = stringResource(R.string.permission_device_admin_title),
-            granted = adminGranted,
-            explanation = stringResource(R.string.permission_device_admin_explanation),
-            actionLabel = stringResource(
-                if (adminGranted) R.string.permission_enabled else R.string.permission_device_admin_action,
-            ),
-            onAction = {
-                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(context, AdminReceiver::class.java))
-                    .putExtra(
-                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        context.getString(R.string.permission_device_admin_system_explanation),
-                    )
-                runCatching { adminRequest.launch(intent) }
-            },
-        )
-
-        Spacer(Modifier.height(12.dp))
-        PermissionCard(
-            title = stringResource(R.string.permission_battery_title),
-            granted = batteryGranted && !bgRestricted,
-            // « Restreinte » prime : Android empêche alors toute relance automatique.
-            statusLabel = if (bgRestricted) stringResource(R.string.permission_battery_restricted_status) else null,
-            explanation = stringResource(
-                if (bgRestricted) R.string.permission_battery_restricted_explanation
-                else R.string.permission_battery_explanation,
-            ),
-            actionLabel = stringResource(
-                when {
-                    bgRestricted -> R.string.open_app_info
-                    batteryGranted -> R.string.permission_enabled
-                    else -> R.string.permission_battery_action
-                },
-            ),
-            onAction = {
-                if (bgRestricted) {
-                    // « Restreinte » se retire dans les infos de l'application (Batterie).
-                    openAppInfo()
-                } else {
-                    // Écran système de confirmation ; repli sur la liste des apps si absent.
-                    @SuppressLint("BatteryLife")
-                    val direct = Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName),
-                    )
-                    runCatching { batteryRequest.launch(direct) }.onFailure {
-                        runCatching { batteryRequest.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                PermissionKind.DEVICE_ADMIN -> {
+                    val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                        .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(context, AdminReceiver::class.java))
+                        .putExtra(
+                            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                            context.getString(R.string.permission_device_admin_system_explanation),
+                        )
+                    runCatching { adminRequest.launch(intent) }
+                }
+                PermissionKind.BATTERY ->
+                    if (bgRestricted) {
+                        // « Restreinte » se retire dans les infos de l'application (Batterie).
+                        openAppDetails()
+                    } else {
+                        // Écran système de confirmation ; repli sur la liste des apps si absent.
+                        @SuppressLint("BatteryLife")
+                        val direct = Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName),
+                        )
+                        runCatching { batteryRequest.launch(direct) }.onFailure {
+                            runCatching { batteryRequest.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                        }
                     }
-                }
-            },
-        )
-
-        Spacer(Modifier.height(12.dp))
-        PermissionCard(
-            title = stringResource(R.string.permission_location_title),
-            granted = fineGranted,
-            explanation = stringResource(R.string.permission_location_explanation),
-            actionLabel = stringResource(
-                if (fineGranted) R.string.permission_enabled else R.string.permission_location_action,
-            ),
-            onAction = {
-                finePermission.launch(
+                PermissionKind.LOCATION -> finePermission.launch(
                     arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
                 )
-            },
-        )
-
-        if (Config.featureBackgroundLocation && fineGranted) {
-            Spacer(Modifier.height(12.dp))
-            PermissionCard(
-                title = stringResource(R.string.permission_bg_location_title),
-                granted = bgGranted,
-                explanation = stringResource(R.string.permission_bg_location_explanation),
-                actionLabel = stringResource(
-                    if (bgGranted) R.string.permission_enabled else R.string.permission_bg_location_action,
-                ),
-                onAction = {
+                PermissionKind.BACKGROUND_LOCATION ->
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         bgPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                     }
-                },
-            )
+                PermissionKind.FILTER -> enableFilter()
+                PermissionKind.CALL_LOG -> callLogPermission.launch(Manifest.permission.READ_CALL_LOG)
+            }
         }
 
-        if (Config.featureNetworkFilter) {
-            Spacer(Modifier.height(12.dp))
-            // Phrases indépendantes, jointes par une espace (chacune traduite entière).
-            val policy = filterConfig?.policy
-            val filterHint = listOfNotNull(
-                stringResource(R.string.permission_filter_explanation),
-                when {
-                    policy == null -> null
-                    policy.whitelistOnly -> stringResource(R.string.permission_filter_whitelist)
-                    // LOT 13b : une catégorie sans liste de sites (armes, haine) ne bloque rien.
-                    FilterDisclosure.effectiveBlockedCategories(policy) > 0 -> context.resources.getQuantityString(
-                        R.plurals.permission_filter_blocked_categories,
-                        FilterDisclosure.effectiveBlockedCategories(policy), FilterDisclosure.effectiveBlockedCategories(policy),
-                    )
-                    else -> null
-                },
-                if (policy?.safeSearch == true) stringResource(R.string.permission_filter_safe_search) else null,
-            ).joinToString(" ")
-            PermissionCard(
-                title = stringResource(R.string.permission_filter_title),
-                granted = filterOn,
-                explanation = filterHint,
-                actionLabel = stringResource(
-                    if (filterOn) R.string.permission_enabled else R.string.permission_filter_action,
-                ),
-                onAction = { enableFilter() },
-            )
+        override fun openAppInfo() = openAppDetails()
+
+        override fun openFilterScreen() {
             // LOT 13b : écran dédié (état réel, « Réactiver », sites bloqués, demandes d'accès).
-            TextButton(onClick = { runCatching { context.startActivity(FilterActivity.intent(context, null)) } }) {
-                Text(stringResource(R.string.filter_screen_open))
-            }
+            runCatching { context.startActivity(FilterActivity.intent(context, null)) }
         }
 
-        if (Config.featureCallLog) {
-            Spacer(Modifier.height(12.dp))
-            PermissionCard(
-                title = stringResource(R.string.permission_call_log_title),
-                granted = callLogGranted,
-                explanation = stringResource(R.string.permission_call_log_explanation),
-                actionLabel = stringResource(
-                    if (callLogGranted) R.string.permission_enabled else R.string.permission_call_log_action,
-                ),
-                onAction = { callLogPermission.launch(Manifest.permission.READ_CALL_LOG) },
-            )
+        override fun openNotificationAccess() {
+            runCatching { listenerSettings.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
 
-        if (showSafety) {
-            Spacer(Modifier.height(12.dp))
-            // Analyse de bien-être : carte DÉDIÉE (pas la PermissionCard réutilisable,
-            // car son bouton se désactive une fois accordé) → l'ado peut TOUJOURS
-            // ouvrir les réglages pour ACCORDER *ou RETIRER* l'accès (contrôle réel).
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.safety_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        AssistChip(
-                            onClick = {},
-                            enabled = false,
-                            label = {
-                                Text(
-                                    stringResource(
-                                        when {
-                                            !analysisEnabled -> R.string.safety_status_not_enabled
-                                            pauseActive -> R.string.safety_status_paused
-                                            listenerEnabled -> R.string.safety_status_active
-                                            else -> R.string.safety_status_needs_access
-                                        },
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        stringResource(
-                            if (analysisEnabled && listenerEnabled && !pauseActive) R.string.safety_explanation_active
-                            else R.string.safety_explanation_inactive,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = {
-                        listenerSettings.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    }) {
-                        Text(
-                            stringResource(
-                                if (listenerEnabled) R.string.safety_manage_access
-                                else R.string.permission_enable_in_settings,
-                            ),
-                        )
-                    }
-
-                    if (analysisEnabled) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            stringResource(if (pauseActive) R.string.safety_pause_active else R.string.safety_pause_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            enabled = !safetyBusy,
-                            onClick = {
-                                scope.launch {
-                                    safetyBusy = true
-                                    val ok = if (pauseActive) safetyClient.endPause(safetyCache)
-                                             else safetyClient.startPause(safetyCache)
-                                    if (ok) pauseActive = safetyCache.pauseActive
-                                    safetyBusy = false
-                                }
-                            },
-                        ) { Text(stringResource(if (pauseActive) R.string.safety_resume else R.string.safety_pause)) }
-                    }
-                }
-            }
-
-            // Visibilité mutuelle (K6) : l'ado voit SES propres signaux (métadonnées :
-            // catégorie + gravité + date). Jamais de contenu (il n'existe pas en base).
-            if (mutualVisibility && mySignals.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                InfoCard(stringResource(R.string.safety_mutual_title)) {
-                    Spacer(Modifier.height(4.dp))
-                    mySignals.take(20).forEach { s ->
-                        val category = stringResource(safetyCategoryLabelRes(s.category))
-                        val severity = stringResource(safetySeverityLabelRes(s.severity))
-                        val day = s.occurredAtIso.take(10)
-                        Text(
-                            if (day.isNotBlank()) stringResource(R.string.safety_signal_line_dated, category, severity, day)
-                            else stringResource(R.string.safety_signal_line, category, severity),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    Text(
-                        stringResource(R.string.safety_mutual_footer),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+        override fun toggleSafetyPause() {
+            if (safetyBusy) return
+            scope.launch {
+                safetyBusy = true
+                val ok = if (pauseActive) safetyClient.endPause(safetyCache) else safetyClient.startPause(safetyCache)
+                if (ok) pauseActive = safetyCache.pauseActive
+                safetyBusy = false
             }
         }
+    }
 
-        Spacer(Modifier.height(20.dp))
-        Text(
-            stringResource(R.string.rights_footer),
-            style = MaterialTheme.typography.bodySmall,
-        )
+    ChildApp(
+        state = state,
+        actions = actions,
+        tab = tab,
+        onTab = { tab = it },
+        sosCardOnScreen = sosCardVisibility,
+        onSosCardVisible = { sosCardVisibility = it },
+        topBanner = topBanner,
+    )
+}
+
+/**
+ * Ouvre le composeur (ACTION_DIAL : aucune permission, JAMAIS d'appel automatique).
+ * false si rien n'a pu s'ouvrir (tablette sans téléphone, refus du fabricant…) : on le
+ * DIT alors à l'enfant (aller voir un adulte) au lieu d'un bouton qui ne fait rien.
+ */
+private fun openDialer(context: Context, number: String?): Boolean {
+    val intent = if (number != null) Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")) else Intent(Intent.ACTION_DIAL)
+    return try {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: RuntimeException) {
+        // Toute autre erreur d'ouverture (SecurityException, refus du fabricant…).
+        false
     }
 }
+
+/** Heure locale (minutes depuis minuit) d'un horodatage ISO du serveur, ou null. */
+private fun minuteOfDay(iso: String): Int? = runCatching {
+    val local = OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
+    local.hour * 60 + local.minute
+}.getOrNull()
 
 /** Activité qui affiche cet écran (le contexte Compose peut l'envelopper). */
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -969,46 +864,6 @@ private fun safetySeverityLabelRes(wire: String): Int = when (wire) {
     "high" -> R.string.safety_severity_high
     "medium" -> R.string.safety_severity_medium
     else -> R.string.safety_severity_low
-}
-
-/** Résume le jeu de règles en phrases claires et non culpabilisantes (K2). */
-private fun summarizeRules(rules: RuleSet?, res: Resources): List<String> {
-    if (rules == null) return emptyList()
-    val lines = mutableListOf<String>()
-    val p = rules.policy
-
-    p?.dailyLimitMinutes?.let { lines += res.getString(R.string.rule_daily_limit, it) }
-    if (rules.weekdayLimits.isNotEmpty()) lines += res.getString(R.string.rule_weekday_limits)
-
-    val blocked = rules.appRules.count { it.action == "block" }
-    val limited = rules.appRules.count { it.action == "limit" }
-    val always = rules.appRules.count { it.action == "always_allow" }
-    if (blocked > 0) lines += res.getQuantityString(R.plurals.rule_blocked_count, blocked, blocked)
-    if (limited > 0) lines += res.getQuantityString(R.plurals.rule_limited_count, limited, limited)
-    if (always > 0) lines += res.getQuantityString(R.plurals.rule_always_allowed_count, always, always)
-
-    val kinds = rules.schedules.map { it.kind }.toSet()
-    if ("downtime" in kinds) lines += res.getString(R.string.rule_downtime)
-    if ("blocked" in kinds) lines += res.getString(R.string.rule_blocked_slots)
-    if ("allowed" in kinds) lines += res.getString(R.string.rule_allowed_slots)
-    if ("school" in kinds) lines += res.getString(R.string.rule_school_mode)
-
-    if (p?.vacationFrom != null && p.vacationUntil != null)
-        lines += res.getString(R.string.rule_vacation, p.vacationFrom, p.vacationUntil)
-    if (p?.blockNewApps == true) lines += res.getString(R.string.rule_block_new_apps)
-    if (p?.lockSystemSettings == true) lines += res.getString(R.string.rule_lock_settings)
-
-    return lines
-}
-
-@Composable
-private fun InfoCard(label: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium)
-            content()
-        }
-    }
 }
 
 /**
@@ -1036,51 +891,4 @@ private fun installedFromFile(context: Context): Boolean {
     }
     return source == PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE ||
         source == PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE
-}
-
-/** Explique comment débloquer un réglage grisé (« Paramètre restreint »). */
-@Composable
-private fun RestrictedSettingsCard(onOpenAppInfo: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(stringResource(R.string.restricted_settings_title), style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.restricted_settings_explanation), style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(10.dp))
-            Button(onClick = onOpenAppInfo) { Text(stringResource(R.string.open_app_info)) }
-        }
-    }
-}
-
-@Composable
-private fun PermissionCard(
-    title: String,
-    granted: Boolean,
-    explanation: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-    /** État affiché à la place de « accordé / non accordé » (ex. « Restreinte »). */
-    statusLabel: String? = null,
-) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                AssistChip(
-                    onClick = {},
-                    enabled = false,
-                    label = {
-                        Text(
-                            statusLabel
-                                ?: stringResource(if (granted) R.string.permission_granted else R.string.permission_not_granted),
-                        )
-                    },
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(explanation, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(10.dp))
-            Button(onClick = onAction, enabled = !granted) { Text(actionLabel) }
-        }
-    }
 }

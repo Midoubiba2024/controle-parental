@@ -1,0 +1,231 @@
+package fr.controleparental.child.ui.tabs
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import fr.controleparental.child.R
+import fr.controleparental.child.enforce.RequestState
+import fr.controleparental.child.ui.ChildActions
+import fr.controleparental.child.ui.components.AppLogo
+import fr.controleparental.child.ui.components.BlockGap
+import fr.controleparental.child.ui.components.CardTitle
+import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.components.PrimaryButton
+import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.SosSection
+import fr.controleparental.child.ui.model.ChildUiState
+import fr.controleparental.child.ui.model.ExtraTimeUi
+import fr.controleparental.child.ui.model.ParentMessageUi
+import fr.controleparental.child.ui.model.TodaySummary
+import fr.controleparental.child.ui.model.TodayUi
+import fr.controleparental.child.ui.model.UiText
+import fr.controleparental.child.ui.model.durationText
+import fr.controleparental.child.ui.model.text
+import fr.controleparental.child.ui.theme.ChildIcons
+import fr.controleparental.child.ui.theme.ChildThemeColors
+
+/**
+ * Suivi de la visibilité RÉELLE de la carte SOS (au moins 60 % à l'écran, pas sortie par
+ * le défilement) : « Aide en route » n'est confirmée au serveur que si l'enfant peut la
+ * lire, et la barre SOS épinglée apparaît dès que la carte quitte l'écran.
+ */
+@Composable
+fun Modifier.trackSosCard(onVisible: (Boolean?) -> Unit): Modifier {
+    val callback = rememberUpdatedState(onVisible)
+    // Onglet quitté : la carte n'est plus à l'écran (null = « pas mesurée »).
+    DisposableEffect(Unit) { onDispose { callback.value(null) } }
+    return this.onGloballyPositioned { c ->
+        // boundsInWindow est rognée par la zone de défilement.
+        callback.value(c.size.height > 0 && c.boundsInWindow().height >= c.size.height * 0.6f)
+    }
+}
+
+/** Onglet « Accueil » (préado / ado, et profil pas encore connu) — maquette Main.dc.html. */
+@Composable
+fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Boolean?) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        verticalArrangement = Arrangement.spacedBy(BlockGap),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppLogo(44.dp)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    state.childName?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Text(
+                    stringResource(
+                        R.string.home_status,
+                        stringResource(if (state.reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
+                    ),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = ChildThemeColors.current.inkSecondary,
+                )
+            }
+        }
+        SosSection(state.sos, actions, young = false, modifier = Modifier.trackSosCard(onSosCardVisible))
+        TodayCard(state.today, state.rules.known)
+        state.messages.lastOrNull()?.let { LastMessageCard(it) }
+        state.extraTime?.let { ExtraTimeBlock(it, actions) }
+        if (state.messages.size > 1) OlderMessages(state.messages.dropLast(1))
+    }
+}
+
+@Composable
+private fun TodayCard(today: TodayUi, rulesKnown: Boolean) {
+    val limit = today.limitMinutes
+    val pause = today.nextPauseMinuteOfDay
+    if (limit == null && pause == null && !rulesKnown) return
+    ChildCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val fraction = TodaySummary.ringFraction(today)
+            if (fraction != null && limit != null && today.remainingMinutes != null) {
+                TimeRing(fraction, today.remainingMinutes, limit)
+                Spacer(Modifier.width(16.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CardTitle(stringResource(R.string.home_today_title))
+                if (limit != null) {
+                    Text(stringResource(R.string.home_limit, durationText(limit).text()), style = MaterialTheme.typography.bodyMedium)
+                    if (today.remainingMinutes == null) {
+                        Text(
+                            stringResource(R.string.home_usage_unknown),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ChildThemeColors.current.inkSecondary,
+                        )
+                    }
+                } else if (rulesKnown) {
+                    Text(stringResource(R.string.home_no_limit), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (pause != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(ChildIcons.Moon, contentDescription = null, tint = ChildThemeColors.current.inkSecondary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(R.string.home_next_pause, UiText.TimeOfDay(pause).text()),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Anneau du temps restant (sarcelle sur fond doux), d'après le moteur de règles. */
+@Composable
+fun TimeRing(fraction: Float, remainingMinutes: Int, limitMinutes: Int, sizeDp: Int = 116, labelRes: Int = R.string.home_remaining) {
+    val c = ChildThemeColors.current
+    val remaining = durationText(remainingMinutes).text()
+    val description = stringResource(R.string.home_remaining_a11y, remaining, durationText(limitMinutes).text())
+    Box(
+        Modifier.size(sizeDp.dp).clearAndSetSemantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 12.dp.toPx()
+            val inset = stroke / 2
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(c.tealSoft, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+            if (fraction > 0f) {
+                drawArc(c.teal, -90f, 360f * fraction, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(remaining, style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, color = c.inkSecondary)
+        }
+    }
+}
+
+@Composable
+private fun LastMessageCard(message: ParentMessageUi) {
+    val c = ChildThemeColors.current
+    ChildCard(color = c.messageBg, borderColor = c.messageBorder) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(ChildIcons.Message, contentDescription = null, tint = c.messageTitle, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                message.minuteOfDay?.let { stringResource(R.string.home_message_header_time, UiText.TimeOfDay(it).text()) }
+                    ?: stringResource(R.string.parent_message_title),
+                style = MaterialTheme.typography.labelMedium,
+                color = c.messageTitle,
+            )
+        }
+        Text(message.body, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun OlderMessages(messages: List<ParentMessageUi>) {
+    ChildCard {
+        CardTitle(stringResource(R.string.parent_messages_title), ChildIcons.Message)
+        messages.asReversed().forEach { m ->
+            Text(m.body, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** « Demander du temps en plus » : même demande que l'écran de pause (une seule à la fois). */
+@Composable
+fun ExtraTimeBlock(extra: ExtraTimeUi, actions: ChildActions) {
+    val c = ChildThemeColors.current
+    val status = when {
+        extra.sending -> null
+        extra.failed && extra.state == RequestState.NONE -> R.string.extra_time_request_failed
+        extra.state == RequestState.PENDING -> R.string.block_request_pending
+        extra.state == RequestState.APPROVED -> R.string.block_request_approved
+        extra.state == RequestState.DENIED -> R.string.block_request_denied
+        else -> null
+    }
+    if (extra.canRequest || extra.sending) {
+        PrimaryButton(
+            text = stringResource(if (extra.sending) R.string.sos_sending else R.string.home_request_more_time),
+            onClick = { actions.requestExtraTime() },
+            icon = ChildIcons.PlusCircle,
+            container = c.teal,
+            content = c.onTeal,
+            enabled = extra.canRequest,
+        )
+    }
+    if (status != null) {
+        Text(
+            stringResource(status),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+}

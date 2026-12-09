@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import fr.controleparental.child.data.LastUpload
 import fr.controleparental.child.data.MetricsCollector
 import fr.controleparental.child.data.SupervisionStore
 import java.util.concurrent.TimeUnit
@@ -39,6 +40,10 @@ class MetricsWorker(
         SupervisionStore(applicationContext).observeSupervision(visible)
         if (!visible) return Result.success()
         val report = MetricsCollector(applicationContext).collectAndUpload()
+        // LOT 16 — « Dernier envoi : il y a … » (onglet « Partagé ») : relevé complet réussi.
+        if (report.errors.isEmpty() && report.statusWritten) {
+            SupervisionStore.current.value?.deviceId?.let { LastUpload.record(applicationContext, it) }
+        }
         // Les remontées sont idempotentes (upsert on_conflict pour usage_daily/
         // app_inventory/comm_events/device_status), donc un rejeu ne crée pas de
         // doublon. MAIS on ne rejoue que sur erreurs TRANSITOIRES (réseau, 5xx,
