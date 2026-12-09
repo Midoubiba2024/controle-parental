@@ -1536,6 +1536,7 @@ const fr = {
           child_notices: "Notes sur l’âge",
           data_requests: "Demandes sur ses données",
           parent_alerts: "Alertes envoyées aux parents",
+          command_receipts: "Accusés du téléphone (message lu, fin de sonnerie)",
           device_push_tokens: "Jetons de notification des appareils",
           schedules: "Plannings horaires",
           schedule_windows: "Créneaux des plannings",

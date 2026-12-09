@@ -217,6 +217,14 @@ select t.ok((select string_agg(ring_end_reason, ',' order by ring_end_reason) = 
             'M4 le parent lit l''état final de chaque sonnerie');
 reset role;
 
+-- Droit d'accès (0067) : l'export des données de Léa comprend les accusés de son téléphone.
+select t.act(:'PD', false); set role authenticated;
+select public.export_child_data(:'lea') as export_lea \gset
+reset role;
+select t.ok(jsonb_array_length(:'export_lea'::jsonb -> 'command_receipts') = 5
+            and (:'export_lea'::jsonb -> 'command_receipts') @> jsonb_build_array(jsonb_build_object('command_id', :'r2', 'ring_end_reason', 'parent')),
+            'M4 export RGPD : les 5 accusés de Léa (lectures, fins de sonnerie) y figurent');
+
 -- Contrainte : raison et heure vont ensemble ; raisons connues seulement (défense en profondeur).
 select t.noact();
 select t.errstate(format($q$update public.command_receipts set ring_end_reason = 'oubli' where command_id = %L$q$, :'r1'),
