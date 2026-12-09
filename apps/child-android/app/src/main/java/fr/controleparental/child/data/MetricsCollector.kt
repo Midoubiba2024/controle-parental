@@ -124,6 +124,8 @@ class MetricsCollector(private val context: Context) {
                     put("storage_free_bytes", status.storageFreeBytes ?: JSONObject.NULL)
                     // Protections + état de la supervision (LOT 13d).
                     StatusRows.putProtections(this, status.protections())
+                    // LOT 21 — heure du téléphone fortement décalée depuis l'appairage (sans contenu).
+                    StatusRows.putClockShift(this, store.clockShiftMinutes())
                     put("captured_at", iso(capturedAt))
                 },
             )
@@ -131,12 +133,19 @@ class MetricsCollector(private val context: Context) {
                 "device_status", statusArr,
                 onConflict = "device_id,captured_at", ignoreDuplicates = true,
             )
+            // Serveur sans la migration 0080 (LOT 21) : même relevé sans le décalage d'heure.
+            val clockFree = StatusRows.withoutClockShift(statusArr.getJSONObject(0))
+            if (res is SupabaseClient.Result.Error && StatusRows.shouldRetryWithoutLot13dColumns(res.code) &&
+                statusArr.getJSONObject(0).has(StatusRows.CLOCK_SHIFT_COLUMN)
+            ) {
+                res = client.upsert("device_status", JSONArray().put(clockFree), onConflict = "device_id,captured_at", ignoreDuplicates = true)
+            }
             // Serveur sans la migration 0034 (colonne inconnue, `http_400:PGRST204`
             // seulement) : même relevé sans les nouvelles colonnes.
             if (res is SupabaseClient.Result.Error && StatusRows.shouldRetryWithoutLot13dColumns(res.code)) {
                 res = client.upsert(
                     "device_status",
-                    JSONArray().put(StatusRows.withoutLot13dColumns(statusArr.getJSONObject(0))),
+                    JSONArray().put(StatusRows.withoutLot13dColumns(clockFree)),
                     onConflict = "device_id,captured_at", ignoreDuplicates = true,
                 )
             }

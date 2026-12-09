@@ -88,6 +88,7 @@ class SupervisionService : Service() {
     // Receiver dynamique batterie faible (ACTION_BATTERY_LOW ne peut pas être
     // déclaré en manifeste pour un broadcast implicite depuis Android 8).
     private var batteryReceiver: BroadcastReceiver? = null
+    private var shutdownReceiver: android.content.BroadcastReceiver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -100,6 +101,8 @@ class SupervisionService : Service() {
         reinforced = ReinforcedEnforcer(this)
         location = LocationCoordinator(this)
         executor = CommandExecutor(this, PolicyCache(this), reinforced, location)
+        // LOT 21 (S19.1) — extinction propre : décalage de l'heure mesuré jusqu'au bout.
+        shutdownReceiver = ClockChangeReceiver.registerShutdown(this)
         policyClient = PolicyClient(SupervisionStore(this))
         registerBatteryReceiver()
         // Filet LOT 12b : relancé par le système (START_STICKY) après un processus
@@ -207,6 +210,7 @@ class SupervisionService : Service() {
         scope.cancel()
         runCatching { overlay.hide() }
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+        shutdownReceiver?.let { runCatching { unregisterReceiver(it) } }
         // Arrêt non voulu (tué par le système…) d'un appareil toujours enrôlé : la
         // surveillance tente une relance et, à défaut, prévient l'enfant et le parent.
         // Seulement si ce service a réellement tourné au premier plan : après un

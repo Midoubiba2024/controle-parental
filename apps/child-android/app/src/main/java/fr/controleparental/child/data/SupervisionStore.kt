@@ -88,7 +88,10 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_CLOCK_ANCHOR_WALL, now)
             .putLong(KEY_CLOCK_ANCHOR_ELAPSED, BootClock.elapsedMs())
             .putInt(KEY_CLOCK_ANCHOR_BOOT, BootClock.bootCount(appContext))
+            .putString(KEY_CLOCK_ANCHOR_PROCESS, PROCESS_TOKEN)
             .remove(KEY_CLOCK_CHANGES)
+            .remove(KEY_CLOCK_CLOSED)
+            .remove(KEY_CLOCK_WORST_FLOOR)
             .putLong(KEY_CALL_WM, now)
             // Rien d'un appairage précédent (écriture tardive d'un client en vol).
             .remove(KEY_LOC_SETTINGS)
@@ -308,8 +311,14 @@ class SupervisionStore(context: Context) {
         nowElapsed: Long = BootClock.elapsedMs(),
     ) {
         if (!isEnrolled) return
-        // LOT 21 (S19.1) — heure changée depuis le dernier constat : notée avant tout.
+        // LOT 21 (S19.1) — heure changée depuis le dernier constat : notée avant tout ; puis
+        // constat de visibilité sous le verrou commun (jamais deux constats mêlés).
         runCatching { rebaseClock(now, nowElapsed) }
+        synchronized(OBSERVE_LOCK) { observeVisibilityLocked(visible, now, nowElapsed) }
+    }
+
+    private fun observeVisibilityLocked(visible: Boolean, now: Long, nowElapsed: Long) {
+        if (!isEnrolled) return
         val step = VisibilityGaps.observe(
             visibilityState(), visible, now, nowElapsed, PROCESS_TOKEN, BootClock.bootCount(appContext),
         )
@@ -342,29 +351,50 @@ class SupervisionStore(context: Context) {
         anchorWall = prefs.getLong(KEY_CLOCK_ANCHOR_WALL, 0L),
         anchorElapsed = prefs.getLong(KEY_CLOCK_ANCHOR_ELAPSED, 0L),
         anchorBoot = prefs.getInt(KEY_CLOCK_ANCHOR_BOOT, -1),
+        anchorProcess = prefs.getString(KEY_CLOCK_ANCHOR_PROCESS, null),
         changes = ClockRebase.changesFromJson(prefs.getString(KEY_CLOCK_CHANGES, null)),
+        closed = prefs.getBoolean(KEY_CLOCK_CLOSED, false),
+        worstFloor = prefs.getLong(KEY_CLOCK_WORST_FLOOR, 0L),
     )
 
-    /**
-     * Mesure un changement d'heure depuis l'ancrage (même démarrage) et l'enregistre
-     * (ClockRebase). Appelé à chaque constat de supervision, sur ACTION_TIME_CHANGED
-     * (ClockChangeReceiver) et juste avant de lire l'usage.
-     */
-    @Synchronized
-    fun rebaseClock(now: Long = System.currentTimeMillis(), nowElapsed: Long = BootClock.elapsedMs()): ClockRebase.State {
-        val current = clockState()
-        if (!isEnrolled) return current
-        val step = ClockRebase.observe(current, now, nowElapsed, BootClock.bootCount(appContext))
-        if (step.changed) {
-            prefs.edit()
-                .putLong(KEY_CLOCK_ANCHOR_WALL, step.state.anchorWall)
-                .putLong(KEY_CLOCK_ANCHOR_ELAPSED, step.state.anchorElapsed)
-                .putInt(KEY_CLOCK_ANCHOR_BOOT, step.state.anchorBoot)
-                .putString(KEY_CLOCK_CHANGES, ClockRebase.changesToJson(step.state.changes))
-                .commit()
-        }
-        return step.state
+    private fun saveClock(st: ClockRebase.State) {
+        prefs.edit()
+            .putLong(KEY_CLOCK_ANCHOR_WALL, st.anchorWall)
+            .putLong(KEY_CLOCK_ANCHOR_ELAPSED, st.anchorElapsed)
+            .putInt(KEY_CLOCK_ANCHOR_BOOT, st.anchorBoot)
+            .putString(KEY_CLOCK_ANCHOR_PROCESS, st.anchorProcess)
+            .putString(KEY_CLOCK_CHANGES, ClockRebase.changesToJson(st.changes))
+            .putBoolean(KEY_CLOCK_CLOSED, st.closed)
+            .putLong(KEY_CLOCK_WORST_FLOOR, st.worstFloor)
+            .commit()
     }
+
+    /**
+     * Mesure un changement d'heure depuis l'ancrage et l'enregistre (ClockRebase). Appelé à
+     * chaque constat de supervision, sur ACTION_TIME_CHANGED (ClockChangeReceiver) et juste
+     * avant de lire l'usage. Sous le verrou commun des constats (boucle, tâche de fond, écran).
+     */
+    fun rebaseClock(now: Long = System.currentTimeMillis(), nowElapsed: Long = BootClock.elapsedMs()): ClockRebase.State =
+        synchronized(OBSERVE_LOCK) {
+            val current = clockState()
+            if (!isEnrolled) return@synchronized current
+            val step = ClockRebase.observe(current, now, nowElapsed, BootClock.bootCount(appContext), PROCESS_TOKEN)
+            if (step.changed) saveClock(step.state)
+            step.state
+        }
+
+    /** Extinction du téléphone (ACTION_SHUTDOWN) : dernier constat, démarrage clos proprement. */
+    fun closeClock() = synchronized(OBSERVE_LOCK) {
+        if (!isEnrolled) return@synchronized
+        saveClock(
+            ClockRebase.close(
+                clockState(), System.currentTimeMillis(), BootClock.elapsedMs(), BootClock.bootCount(appContext), PROCESS_TOKEN,
+            ),
+        )
+    }
+
+    /** Décalage net de l'heure depuis l'appairage, à signaler au parent (minutes) ; null s'il est faible. */
+    fun clockShiftMinutes(): Int? = ClockRebase.reportMinutes(clockState())
 
     /** Borne basse de l'USAGE, dans le repère re-daté par Android (appairage + changements d'heure). */
     fun usageFloor(clock: ClockRebase.State = rebaseClock()): Long {
@@ -592,6 +622,16 @@ class SupervisionStore(context: Context) {
         private const val KEY_CLOCK_ANCHOR_ELAPSED = "clock_anchor_elapsed"
         private const val KEY_CLOCK_ANCHOR_BOOT = "clock_anchor_boot"
         private const val KEY_CLOCK_CHANGES = "clock_changes"
+        private const val KEY_CLOCK_ANCHOR_PROCESS = "clock_anchor_process"
+        private const val KEY_CLOCK_CLOSED = "clock_closed"
+        private const val KEY_CLOCK_WORST_FLOOR = "clock_worst_floor"
+
+        /**
+         * Verrou COMMUN des constats (VisibilityGaps, ClockRebase) : boucle du service, tâche
+         * de fond, relevés et récepteurs créent chacun leur SupervisionStore ; sans lui, deux
+         * constats simultanés liraient le même état et l'un effacerait l'autre.
+         */
+        private val OBSERVE_LOCK = Any()
         private const val KEY_TEARDOWN_PENDING = "unenroll_teardown_pending"
         private const val KEY_TEARDOWN_REASON = "unenroll_teardown_reason"
     }
