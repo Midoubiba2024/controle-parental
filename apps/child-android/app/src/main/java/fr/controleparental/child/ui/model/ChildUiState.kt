@@ -96,7 +96,7 @@ data class FilterUi(val on: Boolean, val hint: List<UiText>)
 
 // --- Partagé ------------------------------------------------------------------
 
-enum class SharedIcon { USAGE, APPS, DEVICE, LOCATION, MAP, SOS, ZONES, CALLS, FILTER, WEB_LOG, SAFETY, REQUESTS, MESSAGES, EXPORT, RETENTION }
+enum class SharedIcon { USAGE, APPS, DEVICE, LOCATION, MAP, SOS, ZONES, CALLS, FILTER, WEB_LOG, SAFETY, REQUESTS, MESSAGES, ALERTS, EXPORT, RETENTION }
 
 data class SharedItemUi(val icon: SharedIcon, val title: UiText, val summary: UiText, val detail: UiText)
 

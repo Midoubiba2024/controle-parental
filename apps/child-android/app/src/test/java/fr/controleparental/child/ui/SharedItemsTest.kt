@@ -31,7 +31,7 @@ class SharedItemsTest {
     @Test fun lesDonneesToujoursPartageesSontAnnoncees() {
         val d = details(base)
         for (id in listOf(R.string.shared_usage, R.string.shared_inventory, R.string.shared_device, R.string.shared_requests,
-            R.string.shared_messages, R.string.shared_export, R.string.shared_history_retention)) {
+            R.string.shared_messages, R.string.shared_alerts, R.string.shared_export, R.string.shared_history_retention)) {
             assertTrue("texte $id absent", res(id) in d)
         }
         assertTrue("le SOS est toujours annoncé", UiText.Plural(R.plurals.shared_sos, 60) in d)

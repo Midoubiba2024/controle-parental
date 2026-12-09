@@ -103,6 +103,8 @@ object SharedItems {
         }
         out += item(SharedIcon.REQUESTS, R.string.shared_item_requests, R.string.shared_item_requests_summary, R.string.shared_requests)
         out += item(SharedIcon.MESSAGES, R.string.shared_item_messages, R.string.shared_item_messages_summary, R.string.shared_messages)
+        // Ligne jumelle de la console (views.overview.transparency.see.alerts), après les messages.
+        out += item(SharedIcon.ALERTS, R.string.shared_item_alerts, R.string.shared_item_alerts_summary, R.string.shared_alerts)
         out += item(SharedIcon.EXPORT, R.string.shared_item_export, R.string.shared_item_export_summary, R.string.shared_export)
         out += item(SharedIcon.RETENTION, R.string.shared_item_retention, R.string.shared_item_retention_summary, R.string.shared_history_retention)
         return out

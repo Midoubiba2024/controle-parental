@@ -124,6 +124,7 @@ private fun iconFor(icon: SharedIcon): ImageVector = when (icon) {
     SharedIcon.SAFETY -> ChildIcons.Heart
     SharedIcon.REQUESTS -> ChildIcons.PlusCircle
     SharedIcon.MESSAGES -> ChildIcons.Message
+    SharedIcon.ALERTS -> ChildIcons.Bell
     SharedIcon.EXPORT -> ChildIcons.File
     SharedIcon.RETENTION -> ChildIcons.Calendar
 }
