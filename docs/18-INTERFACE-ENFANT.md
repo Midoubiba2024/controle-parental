@@ -60,3 +60,18 @@ MainActivity ─ ChildTheme ─ MyDataScreen (contrôleur : états réels, lance
   « captures-app-enfant-N » du workflow « Build APK & console ».
 - Téléphone virtuel : parcours adaptés aux onglets, nouveau parcours **S20** (SOS et 112 depuis
   chaque onglet, composeur ouvert avec le 112 pré-rempli — jamais composé).
+
+## 5. Aperçu (captures de référence, données fictives)
+
+Clair, texte 100 % — accueil préado, accueil jeune enfant, Mes règles, Partagé, Réglages (tout
+fonctionne / à corriger), écran de pause :
+
+![Captures en clair](captures/app-enfant/planche-clair.jpg)
+
+Sombre :
+
+![Captures en sombre](captures/app-enfant/planche-sombre.jpg)
+
+Texte du téléphone à 200 %, puis SOS envoyé (état vrai et conseil d'appel) :
+
+![Captures à 200 % et SOS](captures/app-enfant/planche-texte-200-et-sos.jpg)
