@@ -46,7 +46,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 fun YoungHomeTab(
     state: ChildUiState,
     actions: ChildActions,
-    onSosCardVisible: (Boolean?) -> Unit,
+    onSosCardVisible: (Float?) -> Unit,
     onOpenShared: () -> Unit,
 ) {
     val c = ChildThemeColors.current
@@ -57,7 +57,14 @@ fun YoungHomeTab(
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppLogo(52.dp)
             Spacer(Modifier.width(14.dp))
-            Text(stringResource(R.string.home_young_greeting), style = MaterialTheme.typography.displaySmall)
+            Column {
+                Text(stringResource(R.string.home_young_greeting), style = MaterialTheme.typography.displaySmall)
+                Text(
+                    stringResource(R.string.home_young_status),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.inkSecondary,
+                )
+            }
         }
         SosSection(state.sos, actions, young = true, modifier = Modifier.trackSosCard(onSosCardVisible))
 

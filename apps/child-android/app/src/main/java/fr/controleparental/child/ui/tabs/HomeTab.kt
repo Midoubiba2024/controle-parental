@@ -62,19 +62,19 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
  * lire, et la barre SOS épinglée apparaît dès que la carte quitte l'écran.
  */
 @Composable
-fun Modifier.trackSosCard(onVisible: (Boolean?) -> Unit): Modifier {
+fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
     val callback = rememberUpdatedState(onVisible)
     // Onglet quitté : la carte n'est plus à l'écran (null = « pas mesurée »).
     DisposableEffect(Unit) { onDispose { callback.value(null) } }
     return this.onGloballyPositioned { c ->
-        // boundsInWindow est rognée par la zone de défilement.
-        callback.value(c.size.height > 0 && c.boundsInWindow().height >= c.size.height * 0.6f)
+        // Part de la carte réellement à l'écran (boundsInWindow est rognée par la zone de défilement).
+        callback.value(if (c.size.height > 0) (c.boundsInWindow().height / c.size.height).coerceIn(0f, 1f) else 0f)
     }
 }
 
 /** Onglet « Accueil » (préado / ado, et profil pas encore connu) — maquette Main.dc.html. */
 @Composable
-fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Boolean?) -> Unit) {
+fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Float?) -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),

@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +22,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +32,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.ui.components.SosBar
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
+import fr.controleparental.child.ui.model.PermissionGroups
 import fr.controleparental.child.ui.tabs.HomeTab
 import fr.controleparental.child.ui.tabs.RulesTab
 import fr.controleparental.child.ui.tabs.SettingsTab
@@ -36,12 +41,16 @@ import fr.controleparental.child.ui.tabs.YoungHomeTab
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 
+/** Au-delà, le bloc SOS est considéré entier à l'écran (arrondis de mesure). */
+private const val SOS_CARD_WHOLE = 0.98f
+
 private data class TabSpec(val tab: ChildTab, val label: Int, val icon: ImageVector, val tag: String)
 
 private val TABS = listOf(
     TabSpec(ChildTab.HOME, R.string.nav_home, ChildIcons.Home, "onglet-accueil"),
     TabSpec(ChildTab.RULES, R.string.nav_rules, ChildIcons.Rules, "onglet-regles"),
-    TabSpec(ChildTab.SHARED, R.string.nav_shared, ChildIcons.Eye, "onglet-partage"),
+    // « Mes données » : le nom donné à cet écran par les notices légales et par la console.
+    TabSpec(ChildTab.SHARED, R.string.mydata_title, ChildIcons.Eye, "onglet-partage"),
     TabSpec(ChildTab.SETTINGS, R.string.nav_settings, ChildIcons.Settings, "onglet-reglages"),
 )
 
@@ -61,9 +70,9 @@ fun ChildApp(
     actions: ChildActions,
     tab: ChildTab,
     onTab: (ChildTab) -> Unit,
-    /** Bloc SOS de l'accueil à l'écran (null = pas encore mesuré). */
-    sosCardOnScreen: Boolean?,
-    onSosCardVisible: (Boolean?) -> Unit,
+    /** Part du bloc SOS de l'accueil à l'écran (null = pas encore mesurée). */
+    sosCardFraction: Float?,
+    onSosCardVisible: (Float?) -> Unit,
     topBanner: @Composable () -> Unit = {},
 ) {
     val c = ChildThemeColors.current
@@ -71,6 +80,9 @@ fun ChildApp(
     // téléphone (quatre onglets sur la largeur d'un téléphone), comme la barre d'Android.
     val fontScale = LocalDensity.current.fontScale
     val labelSize = (14f * minOf(fontScale, 1.2f) / fontScale).sp
+    // Pastille sur « Réglages » : nombre d'autorisations nécessaires à corriger.
+    val toFix = PermissionGroups.of(state.settings.permissions).toFix.size
+    val badgeDescription = pluralStringResource(R.plurals.settings_badge_description, toFix, toFix)
     Scaffold(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         containerColor = MaterialTheme.colorScheme.background,
@@ -82,7 +94,17 @@ fun ChildApp(
                         NavigationBarItem(
                             selected = tab == spec.tab,
                             onClick = { onTab(spec.tab) },
-                            icon = { Icon(spec.icon, contentDescription = null) },
+                            icon = {
+                                if (spec.tab == ChildTab.SETTINGS && toFix > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(Modifier.semantics { contentDescription = badgeDescription }) { Text(toFix.toString()) }
+                                        },
+                                    ) { Icon(spec.icon, contentDescription = null) }
+                                } else {
+                                    Icon(spec.icon, contentDescription = null)
+                                }
+                            },
                             label = {
                                 Text(
                                     stringResource(spec.label),
@@ -122,9 +144,10 @@ fun ChildApp(
                     ChildTab.SHARED -> SharedTab(state.shared, actions)
                     ChildTab.SETTINGS -> SettingsTab(state.settings, state.reinforced, actions)
                 }
-                // Accueil défilé : le bloc SOS n'est plus visible → la barre se pose
-                // par-dessus le haut du contenu (sans décaler la page).
-                if (tab == ChildTab.HOME && sosCardOnScreen == false) {
+                // Accueil défilé (ou écran trop bas) : dès que le bloc SOS n'est plus ENTIER à
+                // l'écran, la barre se pose par-dessus le haut du contenu (sans décaler la page) :
+                // le SOS et le 112 restent toujours visibles en entier.
+                if (tab == ChildTab.HOME && sosCardFraction != null && sosCardFraction < SOS_CARD_WHOLE) {
                     SosBar(state.sos.busy, actions, Modifier.align(Alignment.TopCenter))
                 }
             }

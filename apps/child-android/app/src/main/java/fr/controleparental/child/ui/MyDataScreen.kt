@@ -102,6 +102,9 @@ import org.json.JSONObject
 /** LOT 14 — cadence de relecture de l'état du SOS affiché sur la carte. */
 private const val SOS_STATE_POLL_MS = 4_000L
 
+/** Part de la carte SOS à l'écran pour que l'enfant soit réputé avoir lu son état (LOT 14). */
+private const val SOS_CARD_SEEN_FRACTION = 0.6f
+
 /** LOT 16 — rafraîchissement des données de l'accueil (temps restant, dernier envoi). */
 private const val HOME_REFRESH_MS = 20_000L
 
@@ -384,9 +387,10 @@ fun MyDataScreen(
     var sosSnapshot by remember { mutableStateOf<SosDelivery.Snapshot?>(null) }
     var sosView by remember { mutableStateOf<SosDelivery.View?>(null) }
     val lifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
-    // La carte SOS est-elle réellement visible (onglet Accueil affiché, carte pas sortie de
-    // l'écran par le défilement) ? null = pas encore mesurée (LOT 16 : barre SOS épinglée).
-    var sosCardVisibility by remember { mutableStateOf<Boolean?>(null) }
+    // Part de la carte SOS réellement à l'écran (onglet Accueil affiché, carte pas sortie par
+    // le défilement) ; null = pas encore mesurée. LOT 16 : la barre SOS épinglée apparaît dès
+    // que la carte n'est plus entière à l'écran.
+    var sosCardFraction by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(sosActive?.id, lifecycle) {
         val active = sosActive ?: run { sosSnapshot = null; sosView = null; return@LaunchedEffect }
         val startElapsed = elapsedSince(active)
@@ -453,7 +457,7 @@ fun MyDataScreen(
                 // et écran réellement allumé sans appel en cours (le capteur de proximité
                 // peut éteindre l'écran pendant que l'app reste au premier plan) : sinon
                 // la notification du service prend le relais.
-                if (sosCardVisibility == true && sosFailedId == null && !sosBusy && sosScreen.cardCanBeSeen()) {
+                if ((sosCardFraction ?: 0f) >= SOS_CARD_SEEN_FRACTION && sosFailedId == null && !sosBusy && sosScreen.cardCanBeSeen()) {
                     SosNotifier.markShown(active.id, view.stage)
                     if (view.stage == SosDelivery.Stage.HELP_COMING) {
                         if (last?.ackShown == true) {
@@ -812,8 +816,8 @@ fun MyDataScreen(
         actions = actions,
         tab = tab,
         onTab = { tab = it },
-        sosCardOnScreen = sosCardVisibility,
-        onSosCardVisible = { sosCardVisibility = it },
+        sosCardFraction = sosCardFraction,
+        onSosCardVisible = { sosCardFraction = it },
         topBanner = topBanner,
     )
 }

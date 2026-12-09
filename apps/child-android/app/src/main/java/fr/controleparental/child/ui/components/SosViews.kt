@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,11 +60,15 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
                 disabledContainerColor = c.sos.copy(alpha = 0.75f), disabledContentColor = c.onSos,
             ),
         ) {
-            Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(if (young) 56.dp else 34.dp))
-            Spacer(Modifier.width(14.dp))
+            // Texte du téléphone très agrandi : le mot « SOS » garde toute la largeur (jamais coupé).
+            if (LocalDensity.current.fontScale < LARGE_FONT_SCALE) {
+                Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(if (young) 56.dp else 34.dp))
+                Spacer(Modifier.width(14.dp))
+            }
             Column {
                 Text(
                     stringResource(R.string.sos_button_big),
+                    modifier = Modifier.testTag(TAG_SOS_TEXT),
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontSize = if (young) 40.sp else 28.sp, lineHeight = if (young) 44.sp else 30.sp,
                     ),
@@ -94,6 +99,7 @@ fun EmergencyButton(actions: ChildActions, modifier: Modifier = Modifier, compac
         Spacer(Modifier.width(8.dp))
         Text(
             stringResource(R.string.sos_call_emergency, Config.EMERGENCY_NUMBER),
+            modifier = Modifier.testTag(TAG_EMERGENCY_TEXT),
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 17.sp),
             textAlign = TextAlign.Center,
         )
@@ -164,11 +170,13 @@ fun SosBar(busy: Boolean, actions: ChildActions, modifier: Modifier = Modifier) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val sosLabel = stringResource(R.string.sos_bar_description)
+        // « SOS » garde la largeur de son mot (jamais coupé ni rogné) ; l'appel d'urgence
+        // prend le reste et passe à la ligne si le texte du téléphone est très grand.
         Button(
             onClick = { actions.sos() },
             enabled = !busy,
             modifier = Modifier
-                .weight(1f)
+                .widthIn(min = 96.dp)
                 .heightIn(min = 52.dp)
                 .semantics { contentDescription = sosLabel }
                 .testTag("barre-sos-bouton"),
@@ -179,17 +187,23 @@ fun SosBar(busy: Boolean, actions: ChildActions, modifier: Modifier = Modifier) 
             ),
         ) {
             // Grand texte (taille du téléphone augmentée) : le mot reste entier, sans pictogramme.
-            if (LocalDensity.current.fontScale < 1.3f) {
+            if (LocalDensity.current.fontScale < LARGE_FONT_SCALE) {
                 Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.width(8.dp))
             }
             Text(
                 stringResource(if (busy) R.string.sos_sending else R.string.sos_button_big),
+                modifier = Modifier.testTag(TAG_SOS_TEXT),
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                softWrap = false,
             )
         }
-        EmergencyButton(actions, Modifier.weight(1.6f), compact = true)
+        EmergencyButton(actions, Modifier.weight(1f), compact = true)
     }
 }
+
+/** Repères de test (et d'UI Automator) des textes « SOS » et « Appel d'urgence 112 ». */
+const val TAG_SOS_TEXT = "texte-sos"
+const val TAG_EMERGENCY_TEXT = "texte-urgence"
+
+/** Au-delà de cette taille de texte du téléphone, les pictogrammes cèdent la place au mot « SOS ». */
+private const val LARGE_FONT_SCALE = 1.3f

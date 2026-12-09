@@ -34,6 +34,7 @@ import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.RuleRow
 import fr.controleparental.child.ui.model.RulesUi
+import fr.controleparental.child.ui.model.UiText
 import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
@@ -97,7 +98,7 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
                     )
                 }
                 if (filter.hint.isNotEmpty()) {
-                    Text(filter.hint.map { it.text() }.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+                    Text(UiText.Joined(filter.hint, R.string.sentence_separator).text(), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
                 }
                 TextButton(onClick = { actions.openFilterScreen() }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.filter_screen_open), style = MaterialTheme.typography.labelMedium)
