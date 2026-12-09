@@ -54,6 +54,8 @@ select t.ok(:'dev_a' is not null and :'dev_x' is not null, 'MAJ mise en place : 
 -- =============================================================================
 -- U1 — Premier compte rendu : version installée, date d'installation d'Android
 -- =============================================================================
+-- Appairage daté d'il y a 3 jours : une installation d'il y a 2 jours est APRÈS lui.
+update public.devices set enrolled_at = now() - interval '3 days' where id = :'dev_a';
 select t.act(:'DA', true); set role authenticated;
 select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'unknown', null, null, null,
                                 now() - interval '2 days') ->> 'ok' as ok1 \gset
@@ -64,10 +66,19 @@ select t.ok(:'ok1' = 'true' and (select version_code = 100 and state = 'unknown'
                                    from public.app_update_status where device_id = :'dev_a'),
             'U1 premier compte rendu : version 100 enregistrée, date d''installation donnée par Android');
 
+-- Invariant (c) : une date d'installation d'AVANT l'appairage n'est jamais gardée.
+delete from public.app_update_status where device_id = :'dev_a';
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'unknown', null, null, null, now() - interval '4 days') \gset
+reset role;
+select t.ok((select installed_at is null from public.app_update_status where device_id = :'dev_a'),
+            'U1 date d''installation antérieure à l''appairage : inconnue (rien d''avant l''appairage)');
+
+delete from public.app_update_status where device_id = :'dev_a';
 select t.act(:'DA', true); set role authenticated;
 select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'unknown', null, null, null, now() + interval '3 days') \gset
 reset role;
-select t.ok((select installed_at <= now() from public.app_update_status where device_id = :'dev_a'),
+select t.ok((select installed_at between now() - interval '5 seconds' and now() from public.app_update_status where device_id = :'dev_a'),
             'U1 une date d''installation dans le futur n''est jamais retenue telle quelle');
 
 -- =============================================================================
@@ -77,10 +88,15 @@ select t.act(:'DA', true); set role authenticated;
 select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'update_available', 'deferred_call', 101, '0.1.0 (build 101)') \gset
 reset role;
 select available_since as since1 from public.app_update_status where device_id = :'dev_a' \gset
-select t.ok((select state = 'update_available' and detail = 'deferred_call' and available_version_code = 101
+select t.ok((select state = 'update_available' and detail = 'deferred_busy' and available_version_code = 101
                     and available_since between now() - interval '5 seconds' and now()
              from public.app_update_status where device_id = :'dev_a'),
-            'U2 nouvelle version vue : état, raison du report et début du retard (heure serveur)');
+            'U2 nouvelle version vue : état, raison du report (ramenée à « deferred_busy » : jamais appel / SOS) et début du retard (heure serveur)');
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'update_available', 'deferred_sos', 101, null) \gset
+reset role;
+select t.ok((select detail = 'deferred_busy' and available_since = :'since1'::timestamptz from public.app_update_status where device_id = :'dev_a'),
+            'U2 invariant (b) : aucune raison ne dit qu''un appel ou un SOS est en cours');
 select t.act(:'DA', true); set role authenticated;
 select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'downloading', null, 101, '0.1.0 (build 101)') \gset
 select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'failed', 'network', null, null) \gset
@@ -97,7 +113,7 @@ select t.ok((select count(*) = 0 from public.parent_alerts where family_id = :'f
 update public.app_update_status set available_since = now() - interval '61 minutes' where device_id = :'dev_a';
 select t.act(:'DA', true); set role authenticated;
 select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'pending_user_action', null, 101, '0.1.0 (build 101)') ->> 'alert' as alert1 \gset
-select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'pending_user_action', null, 101, '0.1.0 (build 101)') \gset
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'pending_user_action', null, 101, '0.1.0 (build 101)') ->> 'alert' as alert2 \gset
 reset role;
 select t.ok(:'alert1' = 'true'
             and (select count(*) = 1 from public.parent_alerts
@@ -105,8 +121,28 @@ select t.ok(:'alert1' = 'true'
                     and detail -> 'protections' = '["app_update"]'::jsonb
                     and (detail ->> 'available_version_code')::int = 101 and severity = 'warning'),
             'U3 en retard depuis plus d''une heure : alerte « protection désactivée : mises à jour automatiques »');
-select t.ok((select repeat_count = 2 from public.parent_alerts where family_id = :'fd' and type = 'protection_off' and device_id = :'dev_a'),
-            'U3 comptes rendus suivants : la même alerte est répétée, pas dupliquée');
+select t.ok(:'alert2' = 'false'
+            and (select repeat_count = 1 from public.parent_alerts where family_id = :'fd' and type = 'protection_off' and device_id = :'dev_a'),
+            'U3 comptes rendus suivants (toutes les 15 min) : l''alerte n''est PAS relancée');
+-- Même retard, 25 h plus tard : toujours pas (une alerte par franchissement du seuil).
+update public.app_update_status set alerted_at = now() - interval '25 hours' where device_id = :'dev_a';
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'pending_user_action', null, 101, null) ->> 'alert' as alert3 \gset
+reset role;
+select t.ok(:'alert3' = 'false', 'U3 même retard, un jour plus tard : pas de nouvelle alerte');
+-- Nouveau retard (autre début) moins de 24 h après la précédente alerte : pas d'alerte.
+update public.app_update_status set available_since = now() - interval '2 hours', alerted_at = now() - interval '23 hours' where device_id = :'dev_a';
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'pending_user_action', null, 101, null) ->> 'alert' as alert4 \gset
+reset role;
+select t.ok(:'alert4' = 'false', 'U3 au plus une alerte par 24 h et par appareil');
+-- Nouveau retard, plus de 24 h après : nouvelle alerte.
+update public.app_update_status set alerted_at = now() - interval '25 hours' where device_id = :'dev_a';
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'pending_user_action', null, 101, null) ->> 'alert' as alert5 \gset
+reset role;
+select t.ok(:'alert5' = 'true' and (select alerted_at > now() - interval '1 minute' from public.app_update_status where device_id = :'dev_a'),
+            'U3 nouveau franchissement du seuil, plus de 24 h après : nouvelle alerte');
 select t.ok((select count(*) = 0 from public.parent_alerts where family_id = :'fx'),
             'U3 aucune alerte dans une autre famille');
 

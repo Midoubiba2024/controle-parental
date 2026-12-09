@@ -43,9 +43,15 @@ create table if not exists public.app_update_status (
   -- Dernière installation OBSERVÉE (passage à une version plus récente), heure serveur.
   installed_at            timestamptz,
   previous_version_code   integer,
+  -- Alerte « en retard » : début du retard pour lequel elle a été levée, et quand
+  -- (une alerte par franchissement du seuil d'une heure, au plus une par 24 h).
+  alerted_since           timestamptz,
+  alerted_at              timestamptz,
   reported_at             timestamptz not null default now(),
   created_at              timestamptz not null default now()
 );
+alter table public.app_update_status add column if not exists alerted_since timestamptz;
+alter table public.app_update_status add column if not exists alerted_at timestamptz;
 comment on table public.app_update_status is
   'LOT18 : état des mises à jour automatiques de l''app enfant, une ligne par appareil. Écrite uniquement par public.app_update_report (appareil). Lecture : parents de la famille et l''enfant.';
 comment on column public.app_update_status.state is

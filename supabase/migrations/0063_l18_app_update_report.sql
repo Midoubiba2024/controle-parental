@@ -15,8 +15,12 @@
 --       (centre d'alertes du LOT 14, type protection_off, sans nouvelle valeur de
 --       liste fermée) quand l'appareil est en retard depuis plus d'une heure, ou
 --       porte une version signée par une autre clé (version DEBUG) depuis plus
---       d'une heure. Dédoublonnage : une alerte par appareil et par fenêtre de 6 h
---       (comme les autres protections).
+--       d'une heure. UNE alerte par franchissement du seuil (début de retard
+--       mémorisé dans alerted_since), et au plus une par 24 h et par appareil ;
+--     * ne garde aucune date d'avant l'appairage (invariant c : installed_at
+--       antérieure à devices.enrolled_at → inconnue) ;
+--     * invariant (b) : un report pendant une activité du téléphone n'a qu'UN code,
+--       « deferred_busy » (tout « deferred_* » y est ramené : jamais appel / SOS).
 --
 --   Export RGPD : partie app.export_app_update_status inscrite au registre
 --   app.rgpd_export_parts (LOT 17). Règles du LOT 15 (mfa_required, garde de
@@ -68,6 +72,10 @@ begin
   if p_detail is not null and p_detail !~ '^[a-z][a-z0-9_]{0,63}$' then
     raise exception 'mise à jour : raison invalide (code court attendu)' using errcode = '22023';
   end if;
+  -- Invariant (b) : aucune raison ne doit dire « appel » ou « SOS ».
+  if p_detail like 'deferred%' then
+    p_detail := 'deferred_busy';
+  end if;
 
   -- Un appareil à la fois (rapports concurrents d'un même téléphone).
   select * into v_prev from public.app_update_status s where s.device_id = p_device for update;
@@ -98,6 +106,10 @@ begin
     v_installed := least(p_installed_at, now());
     v_prev_code := null;
   end if;
+  -- Invariant (c) : rien d'avant l'appairage de CET appareil (date alors inconnue).
+  if v_installed is not null and (v_dev.enrolled_at is null or v_installed < v_dev.enrolled_at) then
+    v_installed := null;
+  end if;
 
   insert into public.app_update_status as s (
     device_id, family_id, child_id, version_code, version_name, available_version_code, available_version_name,
@@ -121,8 +133,13 @@ begin
     previous_version_code = excluded.previous_version_code,
     reported_at = excluded.reported_at;
 
-  -- Alerte : en retard depuis plus d'une heure (jamais pour un appareil « à jour »).
-  if v_behind and p_state <> 'up_to_date' and v_since <= now() - interval '1 hour' then
+  -- Alerte : en retard depuis plus d'une heure (jamais pour un appareil « à jour »),
+  -- une seule fois pour ce retard (alerted_since) et au plus une fois par 24 h —
+  -- les comptes rendus suivants (toutes les 15 min) ne la relancent pas.
+  if v_behind and p_state <> 'up_to_date' and v_since <= now() - interval '1 hour'
+     and (not v_found or v_prev.alerted_since is distinct from v_since)
+     and (not v_found or v_prev.alerted_at is null or v_prev.alerted_at <= now() - interval '24 hours') then
+    update public.app_update_status s set alerted_since = v_since, alerted_at = now() where s.device_id = p_device;
     begin
       perform app.alert_raise(v_dev.family_id, v_dev.child_id, p_device, 'protection_off', 'warning',
                               'app_update_status', p_device,
