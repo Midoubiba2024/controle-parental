@@ -176,19 +176,24 @@ export function receiptOf(c: Pick<Command, "command_receipts">): CommandReceipt 
   return Array.isArray(r) ? (r[0] ?? null) : r;
 }
 
+/** Comptes rendus d'une appli enfant qui sait afficher un message Important en grand (LOT 19). */
+const IMPORTANT_MESSAGE_CODES: readonly string[] = ["message_fullscreen", "message_waiting", "message_priority_notification"];
+
 /**
  * « Lu à … » / « Pas encore lu » d'un message IMPORTANT affiché sur le téléphone
- * (le message Normal, une notification, n'a pas de bouton « J'ai lu »). null :
- * rien à dire (pas un message Important, ou pas encore affiché).
+ * (le message Normal, une notification, n'a pas de bouton « J'ai lu »).
+ * `legacy` : appli enfant d'avant le LOT 19 — le message est parti en simple
+ * notification, il n'y aura jamais d'accusé de lecture (et on ne l'attend pas).
+ * null : rien à dire (pas un message Important, ou pas encore affiché).
  */
 export function messageReadView(
   c: Pick<Command, "type" | "payload" | "status" | "result_code" | "command_receipts">,
-): { read: true; at: string } | { read: false } | null {
+): { state: "read"; at: string } | { state: "unread" } | { state: "legacy" } | null {
   if (messageLevelOf(c) !== "important") return null;
   const readAt = receiptOf(c)?.read_at;
-  if (readAt) return { read: true, at: readAt };
+  if (readAt) return { state: "read", at: readAt };
   if (c.status !== "acked") return null;
-  return { read: false };
+  return IMPORTANT_MESSAGE_CODES.includes(c.result_code ?? "") ? { state: "unread" } : { state: "legacy" };
 }
 
 /** Durée maximale d'une sonnerie (RingPolicy.MAX_MS côté appareil). */
@@ -225,21 +230,31 @@ export function ringView(
 const RING_OPEN_FOR_MS = 2 * 60_000;
 
 /**
- * Le bouton « Arrêter la sonnerie » a-t-il un sens ? Oui si le téléphone sonne, ou
- * si une sonnerie vient d'être demandée et n'a pas encore de compte rendu. Non si
- * un arrêt est déjà en route.
+ * Téléphone dont il faut arrêter la sonnerie (bouton « Arrêter la sonnerie »), ou
+ * null. Par appareil : sa dernière commande sonnerie / arrêt ; s'il sonne, ou si une
+ * sonnerie vient de lui être demandée sans compte rendu, et qu'aucun arrêt n'est déjà
+ * en route pour LUI. Plusieurs : le plus récent. L'arrêt part vers CE téléphone,
+ * quel que soit celui sélectionné dans la carte.
  */
-export function canStopRing(
-  cmds: readonly Pick<Command, "type" | "status" | "result_code" | "acked_at" | "created_at" | "expires_at" | "command_receipts">[],
+export function ringToStop(
+  cmds: readonly Pick<Command, "type" | "device_id" | "status" | "result_code" | "acked_at" | "created_at" | "expires_at" | "command_receipts">[],
   nowMs: number, fetchedAtMs: number = nowMs,
-): boolean {
-  const newest = cmds.filter((c) => c.type === "ring" || c.type === "ring_stop")
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
-  if (!newest || newest.type !== "ring") return false;
-  if (ringView(newest, nowMs)?.state === "ringing") return true;
-  const created = Date.parse(newest.created_at);
-  return isOpenCommand(commandView(newest, nowMs, fetchedAtMs).status)
-    && !Number.isNaN(created) && nowMs - created < RING_OPEN_FOR_MS;
+): string | null {
+  const newestByDevice = new Map<string, (typeof cmds)[number]>();
+  for (const c of cmds) {
+    if (c.type !== "ring" && c.type !== "ring_stop") continue;
+    const prev = newestByDevice.get(c.device_id);
+    if (!prev || Date.parse(c.created_at) > Date.parse(prev.created_at)) newestByDevice.set(c.device_id, c);
+  }
+  let best: { device: string; at: number } | null = null;
+  for (const [device, c] of newestByDevice) {
+    if (c.type !== "ring") continue;
+    const created = Date.parse(c.created_at);
+    const active = ringView(c, nowMs)?.state === "ringing"
+      || (isOpenCommand(commandView(c, nowMs, fetchedAtMs).status) && !Number.isNaN(created) && nowMs - created < RING_OPEN_FOR_MS);
+    if (active && (!best || created > best.at)) best = { device, at: created };
+  }
+  return best?.device ?? null;
 }
 
 /** Relecture pendant une sonnerie (fin attendue sous une minute). */
@@ -262,7 +277,7 @@ export function receiptPollDelay(
     if (ringView(c, nowMs)?.state === "ringing") delay = Math.min(delay ?? RING_POLL_MS, RING_POLL_MS);
     const read = messageReadView(c);
     const acked = c.acked_at ? Date.parse(c.acked_at) : NaN;
-    if (read && !read.read && !Number.isNaN(acked) && nowMs - acked < READ_POLL_FOR_MS) {
+    if (read?.state === "unread" && !Number.isNaN(acked) && nowMs - acked < READ_POLL_FOR_MS) {
       delay = Math.min(delay ?? READ_POLL_MS, READ_POLL_MS);
     }
   }

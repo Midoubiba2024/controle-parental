@@ -8,8 +8,8 @@ import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtAgo, fmtDateTime, fmtDuration, shiftDay } from "../../lib/format";
 import { fmt } from "../../i18n/format";
 import { COMMAND_RESULT_CODES, DEFAULT_MESSAGE_LEVEL, DEVICES_REFRESH_MS, MESSAGE_LEVELS, MESSAGE_MAX, PAUSE_DURATIONS,
-  canStopRing, commandPollDelay, commandView, deviceSignal, messageLevelOf, messagePayload, messageReadView, pausePayload,
-  receiptPollDelay, ringView, signalAgeMs, type CommandDisplayStatus, type MessageLevel } from "../../lib/commands";
+  commandPollDelay, commandView, deviceSignal, messageLevelOf, messagePayload, messageReadView, pausePayload,
+  receiptPollDelay, ringToStop, ringView, signalAgeMs, type CommandDisplayStatus, type MessageLevel } from "../../lib/commands";
 import type { CSSProperties } from "react";
 import { BellOff, BellRing, CalendarDays, Check, Lock, Pause, Play, Plus, Send, Smartphone, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
@@ -345,9 +345,15 @@ function InstantControlCard({
   // pause — et rien du tout si la supervision est arrêtée (lock_supervision_stopped).
   const lockIsPauseOnly = targetStatus?.perm_device_admin === false;
 
-  function send(type: "resume" | "ring" | "ring_stop", payload?: Record<string, unknown>) {
+  function send(type: "resume" | "ring", payload?: Record<string, unknown>) {
     if (!deviceId) return;
     run(() => sendCommand({ familyId, childId, deviceId, type, payload }), "commands");
+  }
+  /** LOT 19 : arrêt envoyé au téléphone QUI SONNE (pas forcément celui sélectionné). */
+  const ringingDevice = ringToStop(commands, now, commandsFetchedAt ?? now);
+  function stopRing() {
+    if (!ringingDevice) return;
+    run(() => sendCommand({ familyId, childId, deviceId: ringingDevice, type: "ring_stop" }), "commands");
   }
   /** Message seul (bouton « Envoyer ») : champ vidé une fois la commande partie. */
   function sendMessage() {
@@ -414,8 +420,8 @@ function InstantControlCard({
             <button className="ghost" disabled={busy} onClick={() => send("ring")}><BellRing {...ic} size={18} />{t("views.rules.instantControl.ring")}</button>
           </div>
           {/* LOT 19 : arrêter depuis la console la sonnerie en cours (ou tout juste demandée). */}
-          {canStopRing(commands, now, commandsFetchedAt ?? now) && (
-            <button style={{ marginTop: 10, width: "100%" }} disabled={busy} onClick={() => send("ring_stop")}>
+          {ringingDevice && (
+            <button style={{ marginTop: 10, width: "100%" }} disabled={busy} onClick={stopRing}>
               <BellOff {...ic} size={18} />{t("views.rules.instantControl.ringStop")}
             </button>
           )}
@@ -497,10 +503,10 @@ function InstantControlCard({
                     </div>
                   )}
                   {read && (
-                    <div className={read.read ? "small" : "muted small"} role="status">
-                      {read.read
-                        ? t("views.rules.instantControl.readAt", { time: fmt.time(read.at) })
-                        : t("views.rules.instantControl.notReadYet")}
+                    <div className={read.state === "read" ? "small" : "muted small"} role="status">
+                      {read.state === "read" ? t("views.rules.instantControl.readAt", { time: fmt.time(read.at) })
+                        : read.state === "unread" ? t("views.rules.instantControl.notReadYet")
+                        : t("views.rules.instantControl.readLegacy")}
                     </div>
                   )}
                   {v.status === "awaiting_report" && (

@@ -20,6 +20,8 @@ export function roleLabel(r: string | null | undefined): string {
 const AUDIT_ACTIONS = [
   "family_created", "pairing_code_created", "device_enrolled", "device_revoked",
   "rgpd_export", "rgpd_delete_child", "rgpd_delete_family",
+  // LOT 19 : « Arrêter la sonnerie » (préparé pour le journal des commandes du LOT 15).
+  "command_ring_stop",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
