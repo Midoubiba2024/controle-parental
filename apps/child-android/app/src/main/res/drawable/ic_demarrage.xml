@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- LOT 16 — Logo de l'écran de démarrage : carré arrondi terracotta (150 dp) et trait
      crème, centré dans le cercle de 192 dp prévu par Android (zone de 288 dp). -->
+<!-- Tracé du bouclier repris de Feather (MIT) : apps/child-android/licences/. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="288dp"
     android:height="288dp"

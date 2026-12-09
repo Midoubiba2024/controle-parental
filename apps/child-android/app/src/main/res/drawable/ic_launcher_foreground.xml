@@ -3,6 +3,7 @@
      premier plan de l'icône adaptative, aussi utilisé comme couche monochrome (icônes à
      thème d'Android 13+). Le dessin (boîte 24 × 24) est agrandi 2,25 fois et centré dans
      la zone sûre de 66 dp. -->
+<!-- Tracé du bouclier repris de Feather (MIT) : apps/child-android/licences/. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"

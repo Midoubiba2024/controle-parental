@@ -9,9 +9,11 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
- * LOT 16 — Pictogrammes au trait arrondi des maquettes (docs/maquettes/app-enfant),
- * dessinés en vectoriel dans l'APK (pas de bibliothèque d'icônes externe). Chaque
- * pictogramme est décoratif : le texte voisin ou la description portent le sens.
+ * LOT 16 — Pictogrammes au trait arrondi des maquettes (docs/maquettes/app-enfant).
+ * Tracés repris des jeux d'icônes libres Feather (licence MIT) et Lucide (licence ISC),
+ * y compris le bouclier du logo, et redessinés en vectoriel dans l'APK (aucune
+ * dépendance ajoutée) ; leurs licences sont jointes dans apps/child-android/licences/.
+ * Chaque pictogramme est décoratif : le texte voisin ou la description portent le sens.
  */
 object ChildIcons {
 
