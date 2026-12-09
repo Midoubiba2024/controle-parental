@@ -1,0 +1,55 @@
+package fr.controleparental.child.data
+
+import fr.controleparental.child.enforce.NetworkCadence
+import org.json.JSONObject
+
+/**
+ * LOT 17 — Signal léger relu à CHAQUE relève des commandes (~15 s, écran allumé ou
+ * non) : version des règles de l'enfant (incrémentée par le serveur à chaque
+ * modification par le parent) et fréquence des relevés. Une version qui change
+ * déclenche aussitôt une synchro des règles et des réglages de position : règles
+ * appliquées en moins de 15 s. Aucun contenu.
+ */
+object SyncHint {
+
+    data class Hint(val rulesVersion: Long, val reportIntervalMin: Int)
+
+    /** Réponse de la RPC `device_sync_hint` ; null si illisible. Fréquence bornée 1..240. */
+    fun parse(body: String): Hint? {
+        val o = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        if (!o.has("rules_version") || !o.has("report_interval_min")) return null
+        val version = o.optLong("rules_version", -1L).takeIf { it >= 0 } ?: return null
+        val minutes = o.optInt("report_interval_min", NetworkCadence.REPORT_DEFAULT_MINUTES)
+            .coerceIn(NetworkCadence.REPORT_MIN_MINUTES, NetworkCadence.REPORT_MAX_MINUTES)
+        return Hint(version, minutes)
+    }
+
+    /** Resynchroniser ? Jamais à la première lecture (le démarrage synchronise déjà tout). */
+    fun rulesChanged(previous: Long?, current: Long): Boolean = previous != null && previous != current
+
+    /** Serveur sans la migration 0058 (RPC absente) : on ne redemande qu'après ce délai. */
+    const val MISSING_RPC_BACKOFF_MS = 10 * 60_000L
+
+    fun rpcMissing(errorCode: String): Boolean = errorCode == "http_404" || errorCode.startsWith("http_404:")
+}
+
+/** Lecture du signal sous la session de l'appareil (délai court : boucle réseau). */
+class SyncHintClient(private val store: SupervisionStore) {
+    private val client = SupabaseClient(store, Http.syncClient)
+
+    suspend fun fetch(nowElapsedMs: Long): SyncHint.Hint? {
+        if (nowElapsedMs < missingUntil) return null
+        val e = store.load() ?: return null
+        return when (val res = client.rpc("device_sync_hint", JSONObject().put("p_device", e.deviceId))) {
+            is SupabaseClient.GetResult.Ok -> SyncHint.parse(res.body)
+            is SupabaseClient.GetResult.Error -> {
+                if (SyncHint.rpcMissing(res.code)) missingUntil = nowElapsedMs + SyncHint.MISSING_RPC_BACKOFF_MS
+                null
+            }
+        }
+    }
+
+    private companion object {
+        @Volatile var missingUntil = 0L
+    }
+}

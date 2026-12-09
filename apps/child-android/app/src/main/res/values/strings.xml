@@ -253,6 +253,24 @@
     <string name="supervision_level_reinforced">Renforcé</string>
     <string name="supervision_level_standard">Standard</string>
     <string name="shared_title">Ce qui est partagé avec tes parents</string>
+    <!-- LOT 17 : fréquence des relevés et dernier envoi (transparence) -->
+    <string name="report_cadence_title">Quand tes parents reçoivent ces informations</string>
+    <plurals name="report_cadence_every_minutes">
+        <item quantity="one">Tes parents reçoivent un relevé (temps d\'écran, applications, état de l\'appareil) environ toutes les %1$d minute.</item>
+        <item quantity="many">Tes parents reçoivent un relevé (temps d\'écran, applications, état de l\'appareil) environ toutes les %1$d minutes.</item>
+        <item quantity="other">Tes parents reçoivent un relevé (temps d\'écran, applications, état de l\'appareil) environ toutes les %1$d minutes.</item>
+    </plurals>
+    <plurals name="report_cadence_every_hours">
+        <item quantity="one">Tes parents reçoivent un relevé (temps d\'écran, applications, état de l\'appareil) environ toutes les %1$d heure.</item>
+        <item quantity="many">Tes parents reçoivent un relevé (temps d\'écran, applications, état de l\'appareil) environ toutes les %1$d heures.</item>
+        <item quantity="other">Tes parents reçoivent un relevé (temps d\'écran, applications, état de l\'appareil) environ toutes les %1$d heures.</item>
+    </plurals>
+    <string name="report_cadence_every_minute">Tes parents reçoivent un relevé (temps d\'écran, applications, état de l\'appareil) environ chaque minute.</string>
+    <string name="report_cadence_every_hour">Tes parents reçoivent un relevé (temps d\'écran, applications, état de l\'appareil) environ toutes les heures.</string>
+    <string name="report_cadence_last_today">Dernier envoi : aujourd\'hui à %1$s.</string>
+    <string name="report_cadence_last_day">Dernier envoi : le %1$s à %2$s.</string>
+    <string name="report_cadence_never">Pas encore d\'envoi depuis l\'association de cet appareil.</string>
+    <string name="report_cadence_exceptions">Un relevé part aussi tout de suite quand tes parents appuient sur « Actualiser », quand une autorisation de cette application change, ou quand le téléphone redémarre. Ton SOS, lui, part toujours immédiatement.</string>
     <!-- Chaque ligne : une phrase courte d'abord, les détails ensuite (lisible dès 6 ans). -->
     <string name="shared_usage">Le temps passé sur tes applications. Pour chaque application et chaque jour : combien de temps, combien de fois tu l\'as ouverte, à quelle heure tu l\'as utilisée pour la dernière fois, et son type (jeu, vidéo, réseau social…). Jamais ce que tu fais dedans.</string>
     <string name="shared_inventory">La liste de tes applications. Leur nom, leur type, leur date d\'installation, et quand une application apparaît ou disparaît.</string>

@@ -10,6 +10,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
+import fr.controleparental.child.data.ReportRunner
+import fr.controleparental.child.data.ReportTrigger
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.SupervisionService
 import fr.controleparental.child.data.SupervisionSignal
@@ -37,6 +39,8 @@ import kotlinx.coroutines.sync.withLock
  *                         pendant un appel ni depuis la tâche de fond (RingPolicy) ;
  *   * message           → notification visible avec le message du parent ;
  *   * locate            → check-in de position ponctuel (LOT 3, D2), jamais sans
+ *                         notification de supervision visible ;
+ *   * refresh_report    → relevé complet immédiat (LOT 17), jamais sans
  *                         notification de supervision visible.
  *
  * Une commande dont la DATE LIMITE est passée n'est jamais exécutée : elle est
@@ -218,6 +222,15 @@ class CommandExecutor(
                     SupervisionSignal.reportNotificationsOff(context, store)
                 }
                 CommandPolicy.locateOutcome(result, SupervisionService.foregroundActive, notificationsAllowed)
+            }
+            // LOT 17 — « Actualiser maintenant » : relevé COMPLET immédiat (usage,
+            // inventaire, appels — métadonnées —, état de l'appareil), jamais sans
+            // notification de supervision visible (ReportRunner).
+            "refresh_report" -> {
+                val result = ReportRunner.run(context, ReportTrigger.Reason.REFRESH_COMMAND)
+                CommandPolicy.refreshOutcome(
+                    result.outcome, SupervisionService.foregroundActive, SupervisionService.notificationsAllowed(context),
+                )
             }
             else -> CommandPolicy.Outcome.failed(CommandPolicy.UNSUPPORTED_COMMAND)
         }

@@ -9,6 +9,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -21,7 +23,14 @@ import fr.controleparental.child.location.LocationClient
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
 import fr.controleparental.child.data.AppInventoryCollector
+import fr.controleparental.child.data.DeviceStatusCollector
+import fr.controleparental.child.data.ReportPrefs
+import fr.controleparental.child.data.ReportRunner
+import fr.controleparental.child.data.ReportTrigger
+import fr.controleparental.child.data.StatusRows
 import fr.controleparental.child.data.SupervisionSignal
+import fr.controleparental.child.data.SyncHint
+import fr.controleparental.child.data.SyncHintClient
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.filter.FilterWatchdog
@@ -45,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Service de premier plan affichant une notification PERSISTANTE de supervision,
@@ -58,10 +68,15 @@ import kotlinx.coroutines.withContext
  *   * ~1 s  : évalue l'app au premier plan → affiche/masque l'écran de pause
  *             (boucle LOCALE : aucun appel réseau, LOT 13a)
  *   * ~15 s : récupère et applique les commandes parent (pause/verrouillage/…)
- *             et les réponses aux demandes — coroutine réseau séparée
+ *             et les réponses aux demandes — coroutine réseau séparée ; lit le
+ *             signal « règles modifiées » (LOT 17) et resynchronise aussitôt
  *   * ~5 min: resynchronise les règles + applique les suspensions (Renforcé)
- * Repli fiable sous Doze pour la collecte via WorkManager (MetricsWorker) ;
- * accélération par push FCM prévue au LOT 5 (le modèle ne dépend pas de FCM).
+ *   * RELEVÉ (LOT 17) : à la fréquence choisie par le parent (1 à 240 min), dans
+ *             sa propre coroutine, et tout de suite sur événement (autorisation
+ *             accordée ou retirée, démarrage, retour du réseau, ouverture de
+ *             l'appli, « Actualiser maintenant ») ; le SOS et les commandes n'y
+ *             sont jamais soumis
+ * Filet de secours sous Doze / service arrêté : WorkManager horaire (MetricsWorker).
  *
  * LOT 13d — tenue du service : type `specialUse` (+ `location`, essayé en premier
  * dès que la permission est accordée), relance après redémarrage / mise à jour
@@ -101,6 +116,7 @@ class SupervisionService : Service() {
         executor = CommandExecutor(this, PolicyCache(this), reinforced, location)
         policyClient = PolicyClient(SupervisionStore(this))
         registerBatteryReceiver()
+        registerNetworkCallback()
         // Filet LOT 12b : relancé par le système (START_STICKY) après un processus
         // tué en plein démontage → le rejouer, même si startForeground échoue ensuite.
         Unenrollment.resumeIfPending(this)
@@ -169,8 +185,14 @@ class SupervisionService : Service() {
         // collecte à chaque ouverture.
         if (!loopStarted) {
             loopStarted = true
+            // LOT 17 — relevé au démarrage (redémarrage du téléphone, appairage,
+            // relance) par la boucle ; la tâche horaire reste en filet de secours.
+            requestReport(applicationContext, ReportTrigger.Reason.START)
             MetricsWorker.schedule(this)
             scope.launch { loop() }
+        } else if (origin == FgsPolicy.Origin.APP) {
+            // L'enfant rouvre l'appli : relevé si le dernier a plus de 2 min (#40).
+            requestReport(applicationContext, ReportTrigger.Reason.APP_OPENED)
         }
         return START_STICKY
     }
@@ -205,6 +227,9 @@ class SupervisionService : Service() {
         scope.cancel()
         runCatching { overlay.hide() }
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+        networkCallback?.let { cb ->
+            runCatching { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(cb) }
+        }
         // Arrêt non voulu (tué par le système…) d'un appareil toujours enrôlé : la
         // surveillance tente une relance et, à défaut, prévient l'enfant et le parent.
         // Seulement si ce service a réellement tourné au premier plan : après un
@@ -230,6 +255,19 @@ class SupervisionService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         batteryReceiver = receiver
+    }
+
+    // LOT 17 — retour du réseau : relevé si le dernier a échoué ou date (ReportTrigger).
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun registerNetworkCallback() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                requestReport(applicationContext, ReportTrigger.Reason.NETWORK_BACK)
+            }
+        }
+        if (runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess) networkCallback = cb
     }
 
     private suspend fun loop() {
@@ -268,7 +306,10 @@ class SupervisionService : Service() {
             // Localisation : relevé périodique (si activé) + diffusion SOS live.
             // Le coordinateur borne lui-même ses cadences.
             if (plan.launchLocation) locationJob = scope.launch { runCatching { location.onTick() } }
-            if (plan.localSlowWork) localSlowWork(store)
+            if (plan.localSlowWork) {
+                localSlowWork(store)
+                planReport(store)
+            }
 
             // LOT 13a — boucle LOCALE (aucun réseau), chaque seconde : l'appli au
             // premier plan est réévaluée (lecture incrémentale, rien écran éteint).
@@ -309,6 +350,51 @@ class SupervisionService : Service() {
         // le parent en est informé (perm_notifications=false, au plus 1×/h),
         // hors du chemin critique de l'overlay.
         if (!allowed) SupervisionSignal.reportNotificationsOffAsync(this, store)
+        // LOT 17 (#37) — une autorisation accordée ou retirée (accès à l'utilisation,
+        // superposition, notifications, position, administrateur, batterie) part
+        // TOUT DE SUITE chez le parent : relevé complet (usage compris quand l'accès
+        // à l'utilisation vient d'être accordé), ou état des protections seul si la
+        // supervision n'est plus visible. Lectures locales, sans réseau.
+        val protections = runCatching { statusCollector.collectProtections() }.getOrNull()
+        if (protections != null) {
+            ReportTrigger.permissionChange(lastProtections, protections)?.let { requestReport(applicationContext, it) }
+            lastProtections = protections
+        }
+    }
+
+    private val statusCollector by lazy { DeviceStatusCollector(this) }
+    private var lastProtections: StatusRows.Protections? = null
+    private var reportJob: Job? = null
+    private val reportPrefs by lazy { ReportPrefs(this) }
+
+    /**
+     * LOT 17 — Relevé : demande en attente (événement) d'abord, sinon fréquence
+     * choisie par le parent. Coroutine À PART, jamais deux à la fois : un relevé
+     * lent (inventaire, réseau) ne retarde ni l'écran de pause, ni les commandes,
+     * ni la localisation (SOS en direct).
+     */
+    private fun planReport(store: SupervisionStore) {
+        if (reportJob?.isActive == true || ReportRunner.running) return
+        val deviceId = SupervisionStore.current.value?.deviceId ?: return
+        val now = SystemClock.elapsedRealtime()
+        val lastSuccess = ReportRunner.lastSuccessElapsed
+        val lastAttempt = ReportRunner.lastAttemptElapsed
+        var reason: ReportTrigger.Reason? = null
+        val pending = pendingReport.get()
+        if (pending != null) {
+            when (ReportTrigger.decide(pending, now, lastSuccess, lastAttempt)) {
+                ReportTrigger.Decision.RUN -> { pendingReport.compareAndSet(pending, null); reason = pending }
+                ReportTrigger.Decision.SKIP, ReportTrigger.Decision.REUSE -> pendingReport.compareAndSet(pending, null)
+                ReportTrigger.Decision.DEFER -> Unit   // trop tôt après le précédent : il attend
+            }
+        }
+        if (reason == null) {
+            val intervalMs = NetworkCadence.reportIntervalMs(reportPrefs.intervalMin(deviceId))
+            if (NetworkCadence.reportDue(now, lastSuccess, lastAttempt, intervalMs)) reason = ReportTrigger.Reason.CADENCE
+        }
+        val chosen = reason ?: return
+        if (!store.isEnrolled) return
+        reportJob = scope.launch { runCatching { ReportRunner.run(this@SupervisionService, chosen) } }
     }
 
     // Cadences du réseau (horloge monotone ; null = jamais fait → tout de suite).
@@ -328,7 +414,7 @@ class SupervisionService : Service() {
      */
     private suspend fun networkCycle() {
         val now = SystemClock.elapsedRealtime()
-        val due = NetworkCadence.due(now, lastFullSyncAt, lastCommandsAt, SYNC_MS, COMMANDS_MS)
+        val due = NetworkCadence.due(now, lastFullSyncAt, lastCommandsAt, NetworkCadence.FULL_SYNC_MS, NetworkCadence.COMMANDS_MS)
         if (due.fullSync) {
             lastFullSyncAt = now
             runCatching { syncRules(full = true) }
@@ -344,8 +430,26 @@ class SupervisionService : Service() {
             runCatching { executor.processPending() }
             runCatching { executor.processMessages() }  // messages parent (LOT 5)
             val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)
-            if (approved || manager.syncDue()) runCatching { syncRules(full = false) }
+            // LOT 17 — règles modifiées par le parent : appliquées en moins de 15 s,
+            // écran allumé ou non (signal léger, une petite requête sans contenu).
+            val rulesChanged = runCatching { checkSyncHint(now) }.getOrDefault(false)
+            if (approved || rulesChanged || manager.syncDue()) runCatching { syncRules(full = false) }
+            if (rulesChanged) runCatching { location.onSync() }   // réglages de position, zones
         }
+    }
+
+    // Dernière version des règles vue (null : pas encore lue depuis le démarrage).
+    private var lastRulesVersion: Long? = null
+    private val syncHintClient by lazy { SyncHintClient(SupervisionStore(this)) }
+
+    /** Lit le signal ; mémorise la fréquence des relevés. Vrai si les règles ont changé. */
+    private suspend fun checkSyncHint(now: Long): Boolean {
+        val hint = syncHintClient.fetch(now) ?: return false
+        val deviceId = SupervisionStore.current.value?.deviceId ?: return false
+        Unenrollment.ifStillEnrolled(deviceId) { reportPrefs.setInterval(deviceId, hint.reportIntervalMin) }
+        val changed = SyncHint.rulesChanged(lastRulesVersion, hint.rulesVersion)
+        lastRulesVersion = hint.rulesVersion
+        return changed
     }
 
     /** Dernier inventaire RÉUSSI (synchro complète), réutilisé par la synchro légère. */
@@ -444,8 +548,8 @@ class SupervisionService : Service() {
         private const val NOTIF_ID = NotificationIds.SUPERVISION
         private const val EVAL_MS = 1_000L        // écran de pause : évaluation locale ~1 s
         private const val SLOW_EVERY = 3L         // travaux lents (notification, réseau) ~3 s
-        private const val COMMANDS_MS = 15_000L   // commandes, messages, demandes
-        private const val SYNC_MS = 300_000L      // synchro complète des règles ~5 min
+        // Commandes ~15 s et synchro complète ~5 min : NetworkCadence (jamais soumises
+        // à la fréquence des relevés).
         const val EXTRA_ORIGIN = "origin"
 
         /**
@@ -477,6 +581,22 @@ class SupervisionService : Service() {
         @Volatile
         var locationAccessEffective: Boolean = false
             private set
+
+        /** LOT 17 — relevé demandé sur événement, pris par la boucle (~3 s). */
+        private val pendingReport = AtomicReference<ReportTrigger.Reason?>(null)
+
+        /**
+         * Demande un relevé immédiat (événement). Service en marche : la boucle le
+         * prend au prochain passage (~3 s), bornes de ReportTrigger. Sinon : tâche
+         * ponctuelle (rien n'est collecté sans notification visible).
+         */
+        fun requestReport(context: Context, reason: ReportTrigger.Reason) {
+            if (foregroundActive) {
+                pendingReport.updateAndGet { ReportTrigger.merge(it, reason) }
+            } else {
+                runCatching { MetricsWorker.runNow(context.applicationContext ?: context, reason) }
+            }
+        }
 
         @Volatile private var visibleCheckedAt = 0L
         @Volatile private var visibleCached = false

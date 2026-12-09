@@ -577,6 +577,7 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
 
         Text(stringResource(R.string.shared_title), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
+        ReportCadenceInfo(enrollment.deviceId)   // LOT 17 : fréquence et dernier envoi
         // Chaque donnée visible dans la console parent est annoncée ici, avec ses
         // conditions réelles (inventaire : PR LOT 10b). Rien n'est minimisé.
         val res = context.resources

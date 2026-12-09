@@ -558,7 +558,7 @@ class LocationCoordinator(context: Context) {
         // Lues aussi par l'écran « mes données » : le texte affiché à l'enfant suit
         // le comportement réel.
         const val MAX_SOS_LIVE_MS = 15 * 60_000L  // diffusion bornée à 15 min
-        const val MIN_PERIODIC_INTERVAL_SEC = 300 // plancher du relevé périodique
+        const val MIN_PERIODIC_INTERVAL_SEC = 60  // plancher du relevé périodique (LOT 17 : 1 min, migration 0057)
 
         /** Intervalle réellement appliqué au relevé périodique, en minutes (arrondi). */
         fun periodicIntervalMinutes(intervalSec: Int): Int =

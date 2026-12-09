@@ -1,0 +1,70 @@
+package fr.controleparental.child.data
+
+import android.content.Context
+import fr.controleparental.child.location.BootClock
+import fr.controleparental.child.service.SupervisionService
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * LOT 17 — Exécute UN relevé complet (usage, inventaire, appels — métadonnées —,
+ * état de l'appareil : MetricsCollector), quelle qu'en soit l'origine : fréquence
+ * choisie par le parent (service de supervision), filet de secours (tâche
+ * WorkManager horaire), événement (autorisation, démarrage, réseau…) ou commande
+ * « Actualiser maintenant ». Un seul relevé à la fois dans le processus.
+ *
+ * Invariant de transparence (LOT 12b) : AUCUNE collecte sans notification de
+ * supervision visible ; la période est enregistrée comme coupure et exclue de
+ * toute collecte (VisibilityGaps), rien n'est rattrapé. Pour un événement qui le
+ * demande ([ReportTrigger.Reason.sendsProtectionsWhenHidden]), seul l'état des
+ * protections part alors (ligne réduite, SupervisionSignal), pour que le parent
+ * sache pourquoi rien n'arrive.
+ */
+object ReportRunner {
+
+    enum class Outcome { SENT, REUSED, FAILED, NOT_VISIBLE, NOT_ENROLLED }
+
+    data class Result(val outcome: Outcome, val errors: List<String> = emptyList())
+
+    private val lock = Mutex()
+
+    /** Dernier relevé réussi / dernière tentative (horloge monotone, ce processus). */
+    @Volatile var lastSuccessElapsed: Long? = null
+        private set
+    @Volatile var lastAttemptElapsed: Long? = null
+        private set
+
+    val running: Boolean get() = lock.isLocked
+
+    suspend fun run(context: Context, reason: ReportTrigger.Reason): Result = lock.withLock {
+        val app = context.applicationContext ?: context
+        val store = SupervisionStore(app)
+        if (!store.isEnrolled) return@withLock Result(Outcome.NOT_ENROLLED)
+        val deviceId = store.load()?.deviceId ?: return@withLock Result(Outcome.NOT_ENROLLED)
+        val now = BootClock.elapsedMs()
+        // Deux « Actualiser maintenant » coup sur coup : le relevé qui vient de partir suffit.
+        if (ReportTrigger.decide(reason, now, lastSuccessElapsed, lastAttemptElapsed) == ReportTrigger.Decision.REUSE) {
+            return@withLock Result(Outcome.REUSED)
+        }
+        lastAttemptElapsed = now
+        val visible = SupervisionService.supervisionVisible(app)
+        // Coupure OBSERVÉE (ou retour) : enregistrée, puis exclue de la collecte.
+        runCatching { store.observeSupervision(visible) }
+        if (!visible) {
+            if (reason.sendsProtectionsWhenHidden) runCatching { SupervisionSignal.reportProtections(app, store) }
+            return@withLock Result(Outcome.NOT_VISIBLE)
+        }
+        val report = runCatching { MetricsCollector(app).collectAndUpload() }
+            .getOrElse { MetricsCollector.Report(errors = listOf("exception:${it.javaClass.simpleName}")) }
+        if (report.errors.isEmpty()) {
+            lastSuccessElapsed = now
+            // Désenrôlé pendant l'envoi : rien n'est noté pour l'ancien appairage.
+            if (SupervisionStore.current.value?.deviceId == deviceId) {
+                runCatching { ReportPrefs(app).recordSent(deviceId, System.currentTimeMillis()) }
+            }
+            Result(Outcome.SENT)
+        } else {
+            Result(Outcome.FAILED, report.errors)
+        }
+    }
+}
