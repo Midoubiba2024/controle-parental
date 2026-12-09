@@ -34,7 +34,7 @@ export const UPDATE_REASONS = [
 ] as const;
 export type UpdateReason = (typeof UPDATE_REASONS)[number];
 
-/** Retard qui déclenche l'alerte (même seuil que le serveur, 0063 : 24 h — un appel ne peut pas le franchir). */
+/** Retard qui déclenche l'alerte (même seuil que le serveur, 0063 : 24 h — moins bruyant, et hors de portée d'un appel ordinaire). */
 export const UPDATE_LATE_AFTER_MS = 24 * 60 * 60_000;
 
 export type UpdateTone = "ok" | "wait" | "warn" | "muted";

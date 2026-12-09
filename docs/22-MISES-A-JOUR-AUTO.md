@@ -157,14 +157,19 @@ demi-heure environ ».
 
 ## 4. Essais
 
-- JVM : `UpdatePolicyTest` (décision, report SOS / appel, attente croissante, SHA-256,
-  manifeste, `STATUS_PENDING_USER_ACTION` et autres codes de PackageInstaller).
+- JVM : `UpdatePolicyTest` (décision ; « ce qui part » identique appel ou non pour les 10
+  états × âge du dernier compte rendu × forcé ou non × « pas avant » ; délai aléatoire,
+  retrait du « pas avant » après tout blocage, forçage après échec ; attente croissante,
+  SHA-256, manifeste, `STATUS_PENDING_USER_ACTION` et autres codes de PackageInstaller) ;
+  `UpdateBuildConfigTest` (3 à 30 min dans les APK livrés).
 - Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 24 h une seule fois, échec d'alerte non perdu, rien d'avant l'appairage, aucune raison de report, commande).
 - Console : `scripts/check-updates.mjs` (conditions de rechargement) et
   `e2e/mise-a-jour.mjs` (Playwright : rechargement ≤ 70 s ; aucune perte de saisie).
 - Téléphone virtuel : **S22** — version N installée, N+1 publiée sur un serveur local
   (même clé, même exécution de CI) → N+1 installée **sans aucun appui** en ≤ 2 min,
-  supervision relancée, appairage conservé, version remontée.
+  supervision relancée, appairage conservé, version remontée. **Point d'essai** : la
+  variante `e2e` (jamais livrée) réduit le délai aléatoire de démarrage à 0–10 s
+  (`UPDATE_START_MIN_MS` / `UPDATE_START_JITTER_MS`) ; les APK livrés gardent 3 à 30 min.
 
 ## 5. Risque résiduel et garde proposé
 
@@ -173,12 +178,21 @@ demi-heure environ ».
   qu'elle ne pourrait recevoir que si sa propre boucle de mise à jour tourne encore.
 - Le téléphone virtuel ne teste que **Android 14 et 15** : un plantage propre à Android
   8–13 passerait la CI et serait installé partout.
-- **Ce qui reste, honnêtement** : un appel (ou un SOS) de **plus de ~30 min** retarde
-  visiblement l'installation au-delà du délai aléatoire habituel — c'est inévitable, la
-  règle n° 3 interdit d'installer pendant un appel. Rien d'autre : **aucune raison ni
-  horodatage d'appel ne sort du téléphone**, l'état remonté et sa cadence sont les mêmes
-  appel ou non, et un démarrage qui tarde peut avoir bien d'autres causes (délai
-  aléatoire, réseau, téléphone éteint ou en veille, notification de supervision coupée).
+- **Ce qui reste, exactement** (règle du produit : aucune collecte PASSIVE liée aux
+  appels — ni raison, ni horodatage, ni alerte, ni cadence ; une action du parent qui ne
+  peut pas s'exécuter pendant un appel peut le laisser deviner) :
+  - **(A)** un appel, même court, qui tombe dans la fenêtre avant le démarrage repousse
+    l'installation (règle n° 3) ; sur de nombreuses mises à jour, l'écart entre
+    `available_since` et `installed_at` peut donc se lire **statistiquement** ;
+  - **(C)** un appel qui commence pendant le téléchargement prolonge l'état
+    « en cours (téléchargement) » ;
+  - **sondes actives** : comme « Faire sonner » (`ring_in_call`) ou « Verrouiller »
+    (`lock_in_call`), une action du parent qui attend la fin d'un appel peut le laisser
+    deviner ; l'enfant en est informé dans sa notice (confié au LOT 21).
+  - Rien d'autre : aucune raison ni horodatage d'appel ne sort du téléphone, l'état
+    remonté et sa cadence sont les mêmes appel ou non, et un démarrage qui tarde a bien
+    d'autres causes possibles (délai aléatoire, réseau, téléphone éteint ou en veille,
+    notification de supervision coupée).
 - La décision initiale du parent (#41 : « installée en 1 à 2 minutes ») devient « dans
   la demi-heure » : c'est le prix de l'invariant (b). À valider par le parent.
 - **Garde proposé (lot suivant)** : l'app enfant remonte un « démarrage réussi » (service
