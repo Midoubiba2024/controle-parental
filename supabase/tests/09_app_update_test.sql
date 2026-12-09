@@ -1,0 +1,235 @@
+-- =============================================================================
+-- Tests LOT 18 — mises à jour automatiques de l'app enfant (0062–0063) :
+-- compte rendu de l'appareil (public.app_update_report), cloisonnement, dates
+-- calculées par le serveur, alerte « mises à jour automatiques » après une heure
+-- de retard, commande « Mettre à jour maintenant » (update_app).
+-- Exécuté par run.sh après les autres fichiers (outils t.* de 01 déjà créés).
+--
+-- Identifiants (convention du banc, cf. en-tête de run.sh) : UUID
+-- 18000000-0000-0000-0000-00000000009N (9 = ce fichier), familles
+-- « DURAND 18-09 » (enfant Léa) et « LEROY 18-09 », e-mails *-1809@exemple.fr
+-- (fictifs). Tout ce que ce fichier crée est supprimé à la fin, et vérifié.
+-- =============================================================================
+\set ON_ERROR_STOP 1
+\pset tuples_only on
+\pset format unaligned
+set client_min_messages = notice;
+
+create or replace function t.noact()
+returns void language sql as $$
+  select set_config('request.jwt.claims', '', false);
+$$;
+grant execute on function t.noact() to public;
+
+\set PD  '18000000-0000-0000-0000-000000000091'
+\set PX  '18000000-0000-0000-0000-000000000092'
+\set DA  '18000000-0000-0000-0000-000000000093'
+\set DX  '18000000-0000-0000-0000-000000000094'
+
+select t.noact();
+insert into auth.users (id, email, is_anonymous) values
+  (:'PD', 'parent-1809@exemple.fr', false),
+  (:'PX', 'autre-parent-1809@exemple.fr', false);
+insert into auth.users (id, is_anonymous) values (:'DA', true), (:'DX', true);
+
+select t.act(:'PD', false); set role authenticated;
+select (public.create_family('DURAND 18-09'))->>'id' as fd \gset
+insert into public.children (family_id, display_name) values (:'fd', 'Léa') returning id as lea \gset
+select (public.pairing_start(:'fd', :'lea', 'standard'))->>'code' as code_a \gset
+reset role;
+select t.act(:'DA', true); set role authenticated;
+select public.pairing_complete(:'code_a', '{"platform":"android","model":"Téléphone de Léa"}'::jsonb) ->> 'device_id' as dev_a \gset
+reset role;
+
+select t.act(:'PX', false); set role authenticated;
+select (public.create_family('LEROY 18-09'))->>'id' as fx \gset
+insert into public.children (family_id, display_name) values (:'fx', 'Enfant voisin') returning id as cx \gset
+select (public.pairing_start(:'fx', :'cx', 'standard'))->>'code' as code_x \gset
+reset role;
+select t.act(:'DX', true); set role authenticated;
+select public.pairing_complete(:'code_x', '{"platform":"android","model":"Téléphone voisin"}'::jsonb) ->> 'device_id' as dev_x \gset
+reset role;
+select t.ok(:'dev_a' is not null and :'dev_x' is not null, 'MAJ mise en place : deux appareils appairés dans deux familles');
+
+-- =============================================================================
+-- U1 — Premier compte rendu : version installée, date d'installation d'Android
+-- =============================================================================
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'unknown', null, null, null,
+                                now() - interval '2 days') ->> 'ok' as ok1 \gset
+reset role;
+select t.ok(:'ok1' = 'true' and (select version_code = 100 and state = 'unknown' and available_version_code is null
+                                        and available_since is null and previous_version_code is null
+                                        and installed_at between now() - interval '2 days 1 minute' and now() - interval '47 hours'
+                                   from public.app_update_status where device_id = :'dev_a'),
+            'U1 premier compte rendu : version 100 enregistrée, date d''installation donnée par Android');
+
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'unknown', null, null, null, now() + interval '3 days') \gset
+reset role;
+select t.ok((select installed_at <= now() from public.app_update_status where device_id = :'dev_a'),
+            'U1 une date d''installation dans le futur n''est jamais retenue telle quelle');
+
+-- =============================================================================
+-- U2 — Version plus récente vue : début du retard daté par le SERVEUR et conservé
+-- =============================================================================
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'update_available', 'deferred_call', 101, '0.1.0 (build 101)') \gset
+reset role;
+select available_since as since1 from public.app_update_status where device_id = :'dev_a' \gset
+select t.ok((select state = 'update_available' and detail = 'deferred_call' and available_version_code = 101
+                    and available_since between now() - interval '5 seconds' and now()
+             from public.app_update_status where device_id = :'dev_a'),
+            'U2 nouvelle version vue : état, raison du report et début du retard (heure serveur)');
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'downloading', null, 101, '0.1.0 (build 101)') \gset
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'failed', 'network', null, null) \gset
+reset role;
+select t.ok((select available_since = :'since1'::timestamptz and available_version_code = 101 and state = 'failed' and detail = 'network'
+             from public.app_update_status where device_id = :'dev_a'),
+            'U2 le début du retard est conservé ; un compte rendu sans manifeste garde la dernière version connue');
+select t.ok((select count(*) = 0 from public.parent_alerts where family_id = :'fd' and type = 'protection_off'),
+            'U2 moins d''une heure de retard : aucune alerte');
+
+-- =============================================================================
+-- U3 — Retard de plus d'une heure : alerte « mises à jour automatiques » (une seule)
+-- =============================================================================
+update public.app_update_status set available_since = now() - interval '61 minutes' where device_id = :'dev_a';
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'pending_user_action', null, 101, '0.1.0 (build 101)') ->> 'alert' as alert1 \gset
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'pending_user_action', null, 101, '0.1.0 (build 101)') \gset
+reset role;
+select t.ok(:'alert1' = 'true'
+            and (select count(*) = 1 from public.parent_alerts
+                  where family_id = :'fd' and type = 'protection_off' and device_id = :'dev_a'
+                    and detail -> 'protections' = '["app_update"]'::jsonb
+                    and (detail ->> 'available_version_code')::int = 101 and severity = 'warning'),
+            'U3 en retard depuis plus d''une heure : alerte « protection désactivée : mises à jour automatiques »');
+select t.ok((select repeat_count = 2 from public.parent_alerts where family_id = :'fd' and type = 'protection_off' and device_id = :'dev_a'),
+            'U3 comptes rendus suivants : la même alerte est répétée, pas dupliquée');
+select t.ok((select count(*) = 0 from public.parent_alerts where family_id = :'fx'),
+            'U3 aucune alerte dans une autre famille');
+
+-- =============================================================================
+-- U4 — Installation observée : date serveur, version précédente, retard effacé
+-- =============================================================================
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 101, '0.1.0 (build 101)', 'up_to_date', null, 101, '0.1.0 (build 101)', now() - interval '9 days') \gset
+reset role;
+select t.ok((select version_code = 101 and previous_version_code = 100 and state = 'up_to_date' and available_since is null
+                    and installed_at between now() - interval '5 seconds' and now()
+             from public.app_update_status where device_id = :'dev_a'),
+            'U4 mise à jour installée : date de l''installation par le serveur, version précédente gardée, plus de retard');
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 101, '0.1.0 (build 101)', 'up_to_date', null, 101, null) \gset
+reset role;
+select t.ok((select previous_version_code = 100 and installed_at > now() - interval '1 minute' from public.app_update_status where device_id = :'dev_a'),
+            'U4 un compte rendu suivant ne change ni la date d''installation ni la version précédente');
+
+-- Version DEBUG (signée par une autre clé) : retard même sans version plus récente.
+update public.app_update_status set available_since = null where device_id = :'dev_a';
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 101, '0.1.0 (build 101)', 'incompatible', 'signature_mismatch', 99, null) \gset
+reset role;
+select t.ok((select available_since is not null and state = 'incompatible' from public.app_update_status where device_id = :'dev_a'),
+            'U4 version signée par une autre clé : comptée en retard (le parent doit réinstaller la version release)');
+
+-- =============================================================================
+-- U5 — Cloisonnement, validation, droits
+-- =============================================================================
+select t.act(:'DX', true); set role authenticated;
+select t.errstate(format($q$select public.app_update_report(%L, 1, null, 'unknown')$q$, :'dev_a'), '42501',
+                  'U5 un autre appareil ne peut pas rendre compte pour le téléphone de Léa');
+select t.ok((select count(*) = 0 from public.app_update_status where device_id = :'dev_a'),
+            'U5 un enfant d''une autre famille ne lit pas l''état de mise à jour de Léa');
+reset role;
+select t.act(:'PD', false); set role authenticated;
+select t.errstate(format($q$select public.app_update_report(%L, 1, null, 'unknown')$q$, :'dev_a'), '42501',
+                  'U5 un parent ne peut pas écrire un compte rendu à la place du téléphone');
+select t.ok((select count(*) = 1 from public.app_update_status where device_id = :'dev_a'),
+            'U5 le parent lit l''état de mise à jour du téléphone de sa famille');
+select t.errstate(format($q$update public.app_update_status set version_code = 999 where device_id = %L$q$, :'dev_a'), '42501',
+                  'U5 aucune écriture directe dans la table (parent)');
+reset role;
+select t.act(:'PX', false); set role authenticated;
+select t.ok((select count(*) = 0 from public.app_update_status where device_id = :'dev_a'),
+            'U5 le parent d''une autre famille ne voit rien');
+reset role;
+select t.act(:'DA', true); set role authenticated;
+select t.ok((select count(*) = 1 from public.app_update_status where device_id = :'dev_a'),
+            'U5 l''enfant lit l''état de son propre téléphone (transparence)');
+select t.errstate(format($q$insert into public.app_update_status (device_id, family_id, child_id, version_code, state) values (%L, %L, %L, 5, 'up_to_date')$q$,
+                         :'dev_a', :'fd', :'lea'), '42501', 'U5 aucune écriture directe dans la table (appareil)');
+select t.errstate(format($q$select public.app_update_report(%L, 0, null, 'unknown')$q$, :'dev_a'), '22023', 'U5 numéro de version 0 refusé');
+select t.errstate(format($q$select public.app_update_report(%L, 5, null, 'tout_va_bien')$q$, :'dev_a'), '22023', 'U5 état inconnu refusé');
+select t.errstate(format($q$select public.app_update_report(%L, 5, null, 'failed', 'Texte libre !')$q$, :'dev_a'), '22023',
+                  'U5 raison en texte libre refusée (codes courts uniquement)');
+reset role;
+select t.ok(not has_function_privilege('anon', 'public.app_update_report(uuid, integer, text, text, text, integer, text, timestamptz)', 'execute'),
+            'U5 la RPC n''est pas accessible sans session');
+
+-- Appareil retiré : plus aucun compte rendu.
+select t.noact();
+update public.devices set revoked_at = now() where id = :'dev_x';
+select t.act(:'DX', true); set role authenticated;
+select t.errstate(format($q$select public.app_update_report(%L, 5, null, 'unknown')$q$, :'dev_x'), '42501',
+                  'U5 appareil retiré : compte rendu refusé');
+reset role;
+
+-- =============================================================================
+-- U6 — Commande « Mettre à jour maintenant » (update_app)
+-- =============================================================================
+select t.act(:'PD', false); set role authenticated;
+insert into public.commands (family_id, child_id, device_id, type) values (:'fd', :'lea', :'dev_a', 'update_app') returning id as c_upd \gset
+reset role;
+select t.ok((select status::text = 'pending' and expires_at between now() + interval '9 minutes' and now() + interval '11 minutes'
+             from public.commands where id = :'c_upd'),
+            'U6 « Mettre à jour maintenant » : commande update_app envoyée, valable 10 minutes');
+select t.act(:'DA', true); set role authenticated;
+select (public.commands_pull(:'dev_a') -> 0 ->> 'type') as pulled_type \gset
+update public.commands set status = 'acked', result_code = 'update_check_started' where id = :'c_upd';
+reset role;
+select t.ok(:'pulled_type' = 'update_app'
+            and (select status::text = 'acked' and result_code = 'update_check_started' from public.commands where id = :'c_upd'),
+            'U6 le téléphone relève la commande et rend compte (nouvel essai lancé)');
+
+-- =============================================================================
+-- Nettoyage : tout ce que ce fichier a créé (convention de run.sh).
+-- =============================================================================
+create or replace function t.leftovers(p_tables text[], p_ids uuid[])
+returns table (tbl text, col text, n bigint) language plpgsql as $$
+declare r record; v_tbl text;
+begin
+  foreach v_tbl in array p_tables loop
+    if to_regclass(v_tbl) is null then
+      raise exception 'ECHEC t.leftovers : table % introuvable (liste des tables écrites à mettre à jour)', v_tbl;
+    end if;
+  end loop;
+  for r in
+    select format('%I.%I', s.nspname, c.relname) as rel, a.attname
+      from pg_attribute a
+      join pg_class c     on c.oid = a.attrelid
+      join pg_namespace s on s.oid = c.relnamespace
+     where c.oid in (select to_regclass(x) from unnest(p_tables) x)
+       and a.atttypid = 'uuid'::regtype and a.attnum > 0 and not a.attisdropped
+     order by 1, 2
+  loop
+    execute format('select count(*) from %s where %I = any($1)', r.rel, r.attname) into n using p_ids;
+    if n > 0 then
+      tbl := r.rel; col := r.attname;
+      return next;
+    end if;
+  end loop;
+end $$;
+
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.commands,public.app_update_status,public.parent_alerts,app.push_outbox,app.device_endings}'
+select t.noact();
+delete from public.families where id in (:'fd', :'fx');
+delete from app.device_endings where device_id in (:'dev_a', :'dev_x');
+delete from auth.users where id in (:'PD', :'PX', :'DA', :'DX');
+select coalesce(string_agg(format('%s.%s=%s', tbl, col, n), ', '), '') as restes
+  from t.leftovers(:'TABLES_ECRITES'::text[],
+                   array[:'PD', :'PX', :'DA', :'DX', :'fd', :'fx', :'lea', :'cx', :'dev_a', :'dev_x']::uuid[]) \gset
+select t.ok(:'restes' = '',
+            'L18 nettoyage : plus aucune ligne des tables écrites par le fichier ne référence ses familles, enfants, appareils et comptes'
+            || coalesce(' — restes : ' || nullif(:'restes', ''), ''));
