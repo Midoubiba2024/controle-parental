@@ -1,5 +1,15 @@
 package fr.controleparental.child.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextAlign
+import fr.controleparental.child.ui.components.AppLogo
+import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.theme.ChildThemeColors
 import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
@@ -113,11 +123,18 @@ fun PairingScreen(
     // Annonce des erreurs par TalkBack sans voler le focus.
     val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
 
+    // LOT 16 : style de la charte (logo, titres Nunito, gros bouton), bord à bord.
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        AppLogo(72.dp)
+        Spacer(Modifier.height(20.dp))
         notice?.let {
             val noticeRes = remember(it, teardownsDone) { Unenrollment.messageRes(context, it) }
             Text(
@@ -128,7 +145,7 @@ fun PairingScreen(
             )
             Spacer(Modifier.height(16.dp))
         }
-        Text(stringResource(R.string.pairing_title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.pairing_title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
             stringResource(R.string.pairing_intro),
@@ -160,6 +177,8 @@ fun PairingScreen(
             isError = rejectedChar || pasteRejected || shownError != null,
             singleLine = true,
             enabled = !busy,
+            textStyle = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.fillMaxWidth(),
             visualTransformation = GroupedCodeTransformation,
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Characters,
@@ -170,8 +189,13 @@ fun PairingScreen(
             keyboardActions = KeyboardActions(onDone = { submit() }),
         )
         Spacer(Modifier.height(16.dp))
-        Button(enabled = canSubmit, onClick = { submit() }) {
-            Text(stringResource(if (busy) R.string.pairing_submitting else R.string.pairing_submit))
+        Button(
+            enabled = canSubmit,
+            onClick = { submit() },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Text(stringResource(if (busy) R.string.pairing_submitting else R.string.pairing_submit), style = MaterialTheme.typography.labelLarge)
         }
 
         shownError?.let {
@@ -180,10 +204,9 @@ fun PairingScreen(
         }
 
         Spacer(Modifier.height(32.dp))
-        Text(
-            stringResource(R.string.pairing_transparency),
-            style = MaterialTheme.typography.bodySmall,
-        )
+        ChildCard(color = ChildThemeColors.current.successSoft, contentColor = ChildThemeColors.current.successInk, borderColor = null, radius = 18.dp) {
+            Text(stringResource(R.string.pairing_transparency), style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
