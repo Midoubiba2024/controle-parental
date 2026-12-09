@@ -384,6 +384,7 @@ declare
   v_name text;
   v_link text;
   v_code text;
+  v_photos integer := 0;
 begin
   select * into o from app.sos_relay_outbox where id = p_outbox;
   select * into cfg from app.relay_config where id;
@@ -398,6 +399,10 @@ begin
   end if;
   select * into s from public.sos_events where id = o.sos_id;
   select c.display_name into v_name from public.children c where c.id = s.child_id;
+  -- Nombre de photos jointes (0073) : le message dit seulement « à voir dans la console ».
+  if to_regprocedure('app.relay_payload_photos(uuid)') is not null then
+    execute 'select app.relay_payload_photos($1)' into v_photos using p_outbox;
+  end if;
   v_link := case when cfg.console_url is null then '' else
               cfg.console_url || case when position('?' in cfg.console_url) > 0 then '&' else '?' end
               || 'alert=sos&family=' || s.family_id::text || '&child=' || s.child_id::text || '&sos=' || s.id::text end;
@@ -407,6 +412,7 @@ begin
     'time', to_char(s.started_at at time zone cfg.time_zone, 'HH24:MI'),
     'ended_time', case when s.ended_at is not null then to_char(s.ended_at at time zone cfg.time_zone, 'HH24:MI') end,
     'link', v_link,
+    'photos', coalesce(v_photos, 0),
     -- Les 3 derniers messages de l'enfant (rapides : code ; libres : texte).
     'notes', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('q', x.quick_code, 't', x.body)) order by x.created_at)
                          from (select n.quick_code, n.body, n.created_at from public.sos_notes n

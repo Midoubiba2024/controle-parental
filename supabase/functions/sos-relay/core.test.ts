@@ -128,6 +128,13 @@ test("message de l'enfant : messages rapides traduits, texte libre nettoyé, ent
   assert.equal(compose({ ...p, notes: [{ q: "inconnu" }] }, "112").vars[1], "-");
 });
 
+test("photos : seulement leur nombre, jamais la photo", () => {
+  const c = compose({ ...SOS, kind: "update", notes: [{ q: "lost" }], photos: 2 }, "112");
+  assert.match(c.text, /« Je suis perdu\(e\) » 2 photos jointes, à voir dans la console\./);
+  assert.equal(compose({ ...SOS, kind: "update", notes: [], photos: 1 }, "112").vars[1], "1 photo jointe, à voir dans la console.");
+  assert.doesNotMatch(c.text, /https?:\/\/[^\s]*\.jpg|storage/);
+});
+
 test("SOS terminé, essai, code de vérification", () => {
   assert.match(compose({ ...SOS, kind: "ended", ended_time: "15:01" }, "112").text, /^SOS de Léa terminé : Le SOS de 14:32 est terminé à 15:01\./);
   assert.match(compose({ v: 1, kind: "test", link: "" }, "112").text, /^Essai réussi : /);

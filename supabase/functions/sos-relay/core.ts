@@ -51,6 +51,9 @@ export const TEXT_CATALOG = {
       battery_low: "Ma batterie est faible",
     },
     noteSeparator: " / ",
+    // Jamais la photo elle-même dans un SMS / WhatsApp : seulement leur nombre.
+    photosOne: "1 photo jointe, à voir dans la console.",
+    photosMany: "{count} photos jointes, à voir dans la console.",
   },
 } as const;
 export type Lang = keyof typeof TEXT_CATALOG;
@@ -214,6 +217,7 @@ export interface Payload {
   v: 1; lang?: string; kind: Kind;
   child?: string; time?: string; ended_time?: string | null; link?: string;
   notes?: { q?: string; t?: string }[];
+  photos?: number;
   code?: string;
 }
 
@@ -252,7 +256,13 @@ export function compose(p: Payload, emergency: string): Composed {
   let detail: string;
   switch (p.kind) {
     case "sos": title = fill(t.sosTitle, vars); detail = fill(t.sosDetail, vars); break;
-    case "update": title = fill(t.updateTitle, vars); detail = notes ? fill(t.updateDetail, vars) : ""; break;
+    case "update": {
+      title = fill(t.updateTitle, vars);
+      const n = typeof p.photos === "number" && Number.isInteger(p.photos) && p.photos > 0 ? Math.min(p.photos, 3) : 0;
+      const photos = n === 0 ? "" : n === 1 ? t.photosOne : fill(t.photosMany, { count: String(n) });
+      detail = [notes ? fill(t.updateDetail, vars) : "", photos].filter(Boolean).join(" ");
+      break;
+    }
     case "ended":
       title = fill(t.endedTitle, vars);
       detail = fill(t.endedDetail, { ...vars, endAt: vars.end ? fill(t.endedAt, vars) : "" });

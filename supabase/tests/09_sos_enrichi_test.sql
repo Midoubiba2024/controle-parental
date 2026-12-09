@@ -272,7 +272,7 @@ select t.ok((:'sos_body'::jsonb ->> 'payload')::jsonb ->> 'child' = 'Léa'
             and (:'sos_body'::jsonb ->> 'payload')::jsonb ->> 'time' ~ '^[0-9]{2}:[0-9]{2}$'
             and (:'sos_body'::jsonb ->> 'payload')::jsonb ->> 'link' like 'https://exemple.github.io/console/?alert=sos&%sos=' || :'sos2',
             'D4 contenu : prénom, heure, lien vers la fiche du SOS');
-select t.ok(:'sos_body' !~* '(latitude|longitude|"lat"|"lng"|photo)', 'D5 jamais de position ni de photo dans la requête de relais');
+select t.ok(:'sos_body' !~* '(latitude|longitude|"lat"|"lng"|\.jpg|storage)', 'D5 jamais de position ni de photo (fichier) dans la requête de relais');
 select t.ok((select sms_ready from app.relay_config) and not exists (
               select 1 from net.http_request_queue q where q.id > :'q_before' and q.url !~ '/sos-relay$'),
             'D6 aucune autre adresse appelée que la fonction de relais');
@@ -370,6 +370,78 @@ select t.ok(exists (select 1 from public.sos_events where id = :'sos5')
 update app.relay_config set episode_cap = 10, daily_cap = 30, sos_reserve = 10;
 
 -- =============================================================================
+-- G — Photos jointes au SOS (règle n° 1, exception §2 bis) : bucket privé, RLS,
+--     3 au plus, 30 jours, RGPD. Le SOS ne les attend jamais (envoi séparé).
+-- =============================================================================
+select t.ok((select not public and allowed_mime_types = array['image/jpeg'] and file_size_limit = 2097152
+               from storage.buckets where id = 'sos-photos'),
+            'G0 bucket sos-photos PRIVÉ, JPEG seulement, 2 Mo au plus');
+select gen_random_uuid() as sos7 \gset
+select gen_random_uuid() as ph_a \gset
+select gen_random_uuid() as ph_b \gset
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (id, family_id, child_id, device_id, status) values (:'sos7', :'fd', :'lea', :'dl', 'active');
+select public.sos_photo_register(:'ph_a', :'sos7', 120000, 1600, 1200) ->> 'path' as path_a \gset
+select t.ok(:'path_a' = :'fd' || '/' || :'sos7' || '/' || :'ph_a' || '.jpg', 'G1 photo enregistrée par l''appareil de l''enfant, chemin {famille}/{sos}/{photo}.jpg');
+select t.ok((public.sos_photo_register(:'ph_a', :'sos7', 120000) ->> 'path') = :'path_a', 'G1 rejeu (file hors ligne) : même photo, aucun doublon');
+select t.ok((public.sos_photo_uploaded(:'ph_a') ->> 'error') = 'not_uploaded', 'G2 pas visible tant que le fichier n''est pas déposé');
+-- Dépôt : seulement à son chemin enregistré, une seule fois.
+insert into storage.objects (bucket_id, name) values ('sos-photos', :'path_a');
+select t.err($$insert into storage.objects (bucket_id, name) values ('sos-photos', '$$ || :'fd' || $$/$$ || :'sos7' || $$/autre.jpg')$$,
+             'row-level security', 'G3 aucun dépôt hors d''une photo enregistrée');
+select t.ok((public.sos_photo_uploaded(:'ph_a') ->> 'state') = 'ready', 'G4 fichier déposé : photo prête');
+select t.err($$insert into storage.objects (bucket_id, name) values ('sos-photos', '$$ || :'path_a' || $$')$$,
+             'row-level security|duplicate', 'G4 aucun second dépôt au même chemin');
+select t.ok((select count(*) from storage.objects where bucket_id = 'sos-photos') = 0, 'G5 l''enfant ne relit pas les photos (lecture réservée aux parents)');
+select t.ok((select count(*) from public.sos_photos) = 0, 'G5 ni leurs métadonnées');
+select public.sos_photo_register(:'ph_b', :'sos7', 90000) \g /dev/null
+select public.sos_photo_register(gen_random_uuid(), :'sos7', 90000) \g /dev/null
+select t.ok((public.sos_photo_register(gen_random_uuid(), :'sos7', 90000) ->> 'error') = 'too_many', 'G6 trois photos au plus par SOS');
+select t.ok((public.sos_photo_register(gen_random_uuid(), :'sos7', 3000000) ->> 'error') in ('invalid', 'too_many'), 'G6 photo trop lourde refusée');
+reset role;
+select t.act(:'ATM', true); set role authenticated;
+select t.ok((public.sos_photo_register(gen_random_uuid(), :'sos7', 1000) ->> 'error') = 'not_allowed', 'G7 un autre enfant n''ajoute pas de photo au SOS de Léa');
+select t.err($$insert into storage.objects (bucket_id, name) values ('sos-photos', '$$ || :'fd' || $$/$$ || :'sos7' || $$/$$ || :'ph_b' || $$.jpg')$$,
+             'row-level security', 'G7 ni ne dépose le fichier d''une photo de Léa');
+reset role;
+select t.act(:'PA', false); set role authenticated;
+select t.ok((select count(*) from storage.objects where bucket_id = 'sos-photos' and name = :'path_a') = 1
+            and (select count(*) from public.sos_photos where sos_id = :'sos7' and state = 'ready') = 1,
+            'G8 le parent de la famille lit la photo prête');
+reset role;
+select t.act(:'PB', false); set role authenticated;
+select t.ok((select count(*) from storage.objects where bucket_id = 'sos-photos') = 0 and (select count(*) from public.sos_photos) = 0,
+            'G8 un parent d''une autre famille ne lit rien');
+update storage.objects set name = 'x' where bucket_id = 'sos-photos';   -- aucune règle de modification : sans effet
+delete from storage.objects where bucket_id = 'sos-photos';             -- suppression réservée aux parents de la famille
+reset role;
+select t.ok((select name from storage.objects where bucket_id = 'sos-photos' and name = :'path_a') is not null, 'G8 photo intacte : ni modifiée ni supprimée par un parent d''une autre famille');
+select t.ok((select (detail ->> 'photos')::int from public.parent_alerts where source_id = :'sos7' and type = 'sos') = 1,
+            'G9 alerte « sos » : compteur de photos, jamais de nouvelle alerte');
+select t.ok((select count(*) from app.sos_relay_outbox where sos_id = :'sos7' and kind = 'update') >= 1,
+            'G10 photo prête : un message de relais l''annonce (à voir dans la console)');
+update app.sos_relay_outbox set next_attempt_at = now() where sos_id = :'sos7' and kind = 'update' and status = 'pending';
+select app.relay_dispatch(null, :'sos7', 10) \g /dev/null
+select o.request_id as ph_req from app.sos_relay_outbox o where o.sos_id = :'sos7' and o.kind = 'update' and o.status = 'sending' limit 1 \gset
+select t.ok(((t.relay_body(:'ph_req') ->> 'payload')::jsonb ->> 'photos')::int = 1
+            and t.relay_body(:'ph_req')::text !~ '\.jpg',
+            'G10 le relais porte le NOMBRE de photos, jamais la photo ni son chemin');
+-- 30 jours : la photo et son fichier disparaissent ; la console reçoit le chemin à retirer.
+update public.sos_photos set created_at = now() - interval '31 days' where id = :'ph_a';
+select (app.run_sos_photo_retention() ->> 'sos_photos')::int as purged_ph \gset
+select t.ok(:'purged_ph' >= 1 and not exists (select 1 from public.sos_photos where id = :'ph_a')
+            and not exists (select 1 from storage.objects where name = :'path_a'),
+            'G11 effacement automatique à 30 jours (ligne et fiche du fichier)');
+select t.act(:'PA', false); set role authenticated;
+select t.ok(public.sos_photos_purge_due() -> 'paths' ? :'path_a', 'G12 la console d''un parent reçoit le fichier à retirer par l''API Storage');
+select t.ok(public.sos_photos_purged(array[:'path_a']) = 1, 'G12 puis la trace est oubliée');
+reset role;
+select t.act(:'PB', false); set role authenticated;
+select t.ok(jsonb_array_length(public.sos_photos_purge_due() -> 'paths') = 0, 'G12 jamais les chemins d''une autre famille');
+reset role;
+select t.ok(jsonb_array_length(app.sos_photos_export_child(:'lea')) >= 1, 'G13 export RGPD : métadonnées des photos de l''enfant');
+
+-- =============================================================================
 -- F — Essai, configuration retirée, retrait du parent, rétention, RGPD
 -- =============================================================================
 select t.act(:'PA', false); set role authenticated;
@@ -405,8 +477,10 @@ select public.rgpd_delete_child(:'lea') \g /dev/null
 reset role;
 select t.ok(not exists (select 1 from public.sos_notes where child_id = :'lea')
             and not exists (select 1 from app.sos_relay_outbox where sos_id in (:'sos1', :'sos2', :'sos3', :'sos4', :'sos5', :'sos6'))
-            and not exists (select 1 from public.child_phones where child_id = :'lea'),
-            'F5 effacement RGPD de l''enfant : messages, relais de ses SOS et son numéro disparaissent');
+            and not exists (select 1 from public.child_phones where child_id = :'lea')
+            and not exists (select 1 from public.sos_photos where child_id = :'lea')
+            and exists (select 1 from app.sos_photo_tombstones where path like :'fd' || '/' || :'sos7' || '/%'),
+            'F5 effacement RGPD de l''enfant : messages, photos (fichiers à retirer tracés), relais de ses SOS et son numéro disparaissent');
 delete from auth.users where id = :'PA2';
 select t.ok(not exists (select 1 from public.parent_phones where user_id = :'PA2'), 'F6 compte parent supprimé : ses numéros disparaissent');
 select t.ok(not exists (select 1 from information_schema.role_table_grants
@@ -415,10 +489,12 @@ select t.ok(not exists (select 1 from information_schema.role_table_grants
             'F7 tables privées du relais : aucun droit client');
 
 -- --- Nettoyage ------------------------------------------------------------------------
-\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,public.parent_phones,public.child_phones,app.phone_verifications,app.sos_relay_outbox}'
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,public.parent_phones,public.child_phones,app.phone_verifications,app.sos_relay_outbox,public.sos_photos}'
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id in (:'fd', :'fm');
 delete from auth.users where id in (:'PA', :'PA2', :'PB', :'AL', :'ATM', :'AZ');
+delete from app.sos_photo_tombstones where path like :'fd' || '/%';
+delete from storage.objects where bucket_id = 'sos-photos' and name like :'fd' || '/%';
 update app.relay_config set function_url = null, sms_ready = false, whatsapp_ready = false, probe_request_id = null,
        probed_at = null, console_url = null;
 select coalesce(string_agg(format('%s.%s=%s', tbl, col, n), ', '), '') as restes
