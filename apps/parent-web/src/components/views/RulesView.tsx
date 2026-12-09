@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
+import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
   isNotCountedToday, isVacationActive, minutesToHHMM, sendCommand, validateNewApp } from "../../lib/rules";
@@ -22,7 +23,7 @@ const CATEGORIES = ["social", "game", "video", "audio", "productivity", "maps", 
 
 const COMMAND_STATUSES: readonly CommandDisplayStatus[] = [
   "pending", "delivered", "acked", "failed", "expired", "cancelled", "awaiting_report"];
-const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate", "refresh_report"];
+const COMMAND_TYPES: readonly CommandType[] = ["lock_now", "pause", "resume", "ring", "message", "locate", "refresh_report", "update_app"];
 
 /** Erreur Supabase → message traduit (jamais le message brut). */
 function toResult(error: unknown): { error: string | null } {
@@ -781,12 +782,16 @@ function ScheduleRow({ schedule, windows, assigned, busy, run, onToggle }: {
   const [start, setStart] = useState("21:00");
   const [end, setEnd] = useState("07:00");
   const [mask, setMask] = useState(127);
+  // LOT 18 : jours choisis (boutons, invisibles pour la garde de saisie) → pas de
+  // mise à jour automatique de la console tant qu'ils diffèrent du réglage de départ.
+  useReloadHold(mask !== 127);
 
   async function addWindow() {
     const { error } = await supabase.from("schedule_windows").insert({
       schedule_id: schedule.id, dow_mask: mask,
       start_minute: hhmmToMinutes(start), end_minute: hhmmToMinutes(end),
     });
+    if (!error) setMask(127);   // plage ajoutée : jours remis par défaut (retenue levée)
     return toResult(error);
   }
   async function delWindow(id: string) {

@@ -49,11 +49,15 @@ export function pushSupport(): PushSupport {
 
 let registration: Promise<ServiceWorkerRegistration | null> | null = null;
 
-/** Enregistre le service worker (une fois). Chemin RELATIF : GitHub Pages sert sous /controle-parental/. */
+/**
+ * Enregistre le service worker (une fois). Chemin RELATIF : GitHub Pages sert sous
+ * /controle-parental/. LOT 18 : `updateViaCache: "none"` — la nouvelle version de
+ * sw.js est toujours relue sur le réseau (jamais dans le cache HTTP de 10 min).
+ */
 export function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!("serviceWorker" in navigator)) return Promise.resolve(null);
   registration ??= navigator.serviceWorker
-    .register(new URL("./sw.js", document.baseURI), { scope: "./" })
+    .register(new URL("./sw.js", document.baseURI), { scope: "./", updateViaCache: "none" })
     .then((reg) => { void sendLocaleToWorker(); return reg; })
     .catch((e: unknown) => { console.error("Service worker non enregistré", e); registration = null; return null; });
   return registration;

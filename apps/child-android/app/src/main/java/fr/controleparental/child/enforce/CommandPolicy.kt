@@ -55,6 +55,8 @@ object CommandPolicy {
     const val REPORT_SENT = "report_sent"
     /** LOT 17 — « Actualiser maintenant » : l'envoi du relevé a échoué (réseau, serveur). */
     const val REPORT_FAILED = "report_failed"
+    /** LOT 18 — « Mettre à jour maintenant » : nouvelle vérification lancée. */
+    const val UPDATE_CHECK_STARTED = "update_check_started"
 
     data class Outcome(val status: String, val code: String) {
         companion object {

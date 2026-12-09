@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useReloadHold } from "../../lib/reloadHold";
 import {
   useLocation, saveGeofence, deleteGeofence, saveLocationSettings, saveGeofenceAlerts,
   ackSos, resolveSos, acknowledgeAlert, GEOFENCE_TYPE_LABEL, geofenceColor,
@@ -368,6 +369,12 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
   const [notifyExit, setNotifyExit] = useState(zone?.notify_exit ?? false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // LOT 18 : zone modifiée (y compris le centre choisi sur la carte, que la garde de
+  // saisie ne voit pas) → aucune mise à jour automatique de la console avant
+  // « Enregistrer » ou « Annuler ».
+  const [initial] = useState(() => ({ name, type, lat, lng, radius, notifyEnter, notifyExit }));
+  useReloadHold(zone === null || name !== initial.name || type !== initial.type || lat !== initial.lat
+    || lng !== initial.lng || radius !== initial.radius || notifyEnter !== initial.notifyEnter || notifyExit !== initial.notifyExit);
 
   const circles: MapCircle[] = [{ id: "edit", lat, lng, radiusM: radius, color: geofenceColor(type) }];
   const markers: MapMarker[] = [{ id: "center", lat, lng, color: geofenceColor(type), kind: "position", label: t("views.security.zoneForm.centerMarker") }];

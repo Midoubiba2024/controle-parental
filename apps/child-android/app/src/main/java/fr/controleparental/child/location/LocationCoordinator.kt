@@ -169,6 +169,7 @@ class LocationCoordinator(context: Context) {
         // Lus ici ; suivis par followOutsideWindow une fois sortis de la fenêtre.
         inWindowIds = setOfNotNull(current?.id, previous?.id)
         liveOpen = inWindowIds.any { SosFollow.liveKeepsAwake(lastRow[it]) }
+        sosLiveOpen = liveOpen
         if (current == null && previous == null) { sosId = null; updateSosNotice(null, null); return }
         // État de CES SOS (clos ? jamais créé ?), à cadence modérée. Erreur réseau :
         // on garde le choix courant ; ligne courante absente : relais du précédent (V2).
@@ -188,6 +189,7 @@ class LocationCoordinator(context: Context) {
             if (previous != null && pr is SosDelivery.Read.Ok) notifySosProgress(previous.id, pr.snapshot)
             // SOS lu clos ou inconnu du serveur à l'instant : wake lock relâché dès ce passage.
             liveOpen = inWindowIds.any { SosFollow.liveKeepsAwake(lastRow[it]) }
+            sosLiveOpen = liveOpen
         }
         val active = sosId
         // Toujours un SOS LOCAL encore dans sa fenêtre.
@@ -557,6 +559,14 @@ class LocationCoordinator(context: Context) {
         // Lues aussi par l'écran « mes données » : le texte affiché à l'enfant suit
         // le comportement réel.
         const val MAX_SOS_LIVE_MS = 15 * 60_000L  // diffusion bornée à 15 min
+        /**
+         * LOT 18 — Un SOS de cet appareil est-il EN COURS (dans sa fenêtre de diffusion
+         * et non lu clos par le serveur) ? null = pas encore évalué dans ce processus.
+         * Lu par AppUpdater : jamais de mise à jour pendant un SOS ; mais un SOS clos
+         * par le parent ne la retarde plus.
+         */
+        @Volatile var sosLiveOpen: Boolean? = null
+            private set
         const val MIN_PERIODIC_INTERVAL_SEC = 60  // plancher du relevé périodique (LOT 17 : 1 min, migration 0057)
 
         /** Intervalle réellement appliqué au relevé périodique, en minutes (arrondi). */

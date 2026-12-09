@@ -64,6 +64,17 @@
          parents arrive. Permission normale (aucune demande à l'utilisateur). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- LOT 18 — Mises à jour AUTOMATIQUES de l'app par elle-même (docs/22-MISES-A-JOUR-AUTO.md) :
+         * REQUEST_INSTALL_PACKAGES : installer la nouvelle version de CETTE app (PackageInstaller).
+           Le parent l'accorde une fois (« Installer des applis inconnues ») ; sans elle, une
+           notification le demande. L'app n'installe jamais d'autre application : paquet,
+           version et certificat de signature de l'APK sont vérifiés avant l'installation.
+         * UPDATE_PACKAGES_WITHOUT_USER_ACTION (Android 12+) : la mise à jour de l'app par
+           elle-même s'installe sans demander d'appui. Permission normale. Une notification
+           dit ensuite à l'enfant que l'app a été mise à jour. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <!-- Inventaire des apps : on évite QUERY_ALL_PACKAGES. LauncherApps liste les
          apps LANÇABLES sans permission large ; <queries> ci-dessous couvre la
          résolution de libellés/catégories des apps à interface de lancement. -->
@@ -187,6 +198,12 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- LOT 18 — compte rendu d'Android sur l'installation d'une mise à jour (interne :
+             déclenché uniquement par l'intention en attente donnée à PackageInstaller). -->
+        <receiver
+            android:name=".update.UpdateStatusReceiver"
+            android:exported="false" />
 
         <!-- LOT 13d — bouton « Arrêter la sonnerie » de la notification (interne). -->
         <receiver

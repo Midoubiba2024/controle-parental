@@ -76,11 +76,37 @@ function serviceWorker(): Plugin {
   };
 }
 
+/**
+ * LOT 18 (#42) — Version de la console : identifiant du commit (GITHUB_SHA en CI,
+ * VITE_APP_VERSION pour forcer, « dev » sinon). Injectée dans le code
+ * (__APP_VERSION__) ET publiée dans `version.json` à côté de la console : une console
+ * déjà ouverte compare les deux chaque minute et se met à jour seule
+ * (src/lib/appUpdate.ts). « dev » : jamais de rechargement automatique.
+ */
+const APP_VERSION = (process.env.VITE_APP_VERSION || process.env.GITHUB_SHA || "dev").trim().slice(0, 64);
+const APP_BUILT_AT = new Date().toISOString();
+function versionFile(): Plugin {
+  return {
+    name: "cp-version-file",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({
+        type: "asset", fileName: "version.json",
+        source: JSON.stringify({ version: APP_VERSION, builtAt: APP_BUILT_AT }) + "\n",
+      });
+    },
+  };
+}
+
 export default defineConfig({
   // Chemins d'actifs RELATIFS : le build fonctionne aussi bien à la racine d'un
   // domaine qu'à un sous-chemin (ex. GitHub Pages projet : /controle-parental/).
   base: "./",
-  plugins: [react(), preloadTextFont(), serviceWorker()],
+  plugins: [react(), preloadTextFont(), serviceWorker(), versionFile()],
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __APP_BUILT_AT__: JSON.stringify(APP_VERSION === "dev" ? "" : APP_BUILT_AT),
+  },
   server: { port: 5173 },
   build: {
     rollupOptions: {

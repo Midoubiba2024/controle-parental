@@ -72,6 +72,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter |
 | S20 | SOS et appel d'urgence à un appui depuis **chaque onglet** de l'appli enfant (Accueil, Mes règles, Mes données, Réglages) ; composeur ouvert avec le 112 pré-rempli (**sans jamais appeler**) ; SOS lancé depuis « Mes règles » ; accueil défilé |
 | S21 | Relevés (LOT 17, joué juste après S06) : fréquence d'une minute (relevé en ≤ 90 s, puis chaque minute), fréquence et dernier envoi visibles par l'enfant, « Actualiser maintenant » (≤ 30 s), autorisation retirée puis remise (≤ 30 s), relevé complet dès l'accès au temps d'écran redonné, commandes toujours rapides à 60 min, règle appliquée écran éteint en < 15 s, notifications coupées : « Actualiser » échoue sans aucun relevé complet |
+| S22 | Mise à jour automatique (LOT 18) : version N installée, N+1 publiée sur un serveur local (même clé, même exécution de CI, manifeste du script de production) → sans l'autorisation « Installer des applis inconnues » rien ne s'installe (notification + état chez le parent) ; autorisation accordée → N+1 installée **sans aucun appui en ≤ 2 min** (point d'essai : la variante e2e réduit le délai aléatoire de démarrage à 0–10 s ; l'APK livré garde 3–30 min, couvert par `UpdatePolicyTest`), supervision relancée, appairage conservé, version remontée, enfant prévenu |
 
 ## 4. Comment c'est fait (pour les développeurs)
 
