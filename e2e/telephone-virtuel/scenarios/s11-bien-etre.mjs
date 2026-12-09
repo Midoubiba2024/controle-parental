@@ -25,7 +25,7 @@ export default {
   id: "S11",
   titre: "Analyse de bien-être (profils préado et ado uniquement)",
   fonctions: {
-    "S11.1": "Profil jeune enfant (Léa, 6 ans) : aucune analyse des notifications, même si le réglage était activé par erreur",
+    "S11.1": "Profil jeune enfant (Léa, 6 ans) : le serveur refuse d'activer l'analyse, et le téléphone n'analyse aucune notification",
     "S11.2": "Profil préado (Hugo, 12 ans) : une notification inquiétante produit un signal chez le parent (catégorie et gravité)",
     "S11.3": "Le texte de la notification ne quitte jamais le téléphone (ni dans la base, ni dans les échanges avec le serveur)",
     "S11.4": "L'ado voit dans son appli que l'analyse est active et peut la mettre en pause",
@@ -41,8 +41,14 @@ export default {
     if (phase === "jeune enfant") {
       await verifier("S11.1", async () => {
         const lea = etat.lea;
-        // La console interdit ce réglage pour un jeune enfant ; on le force par l'API pour éprouver le téléphone.
-        await parent.bienEtre(lea, { analysis_enabled: true });
+        // LOT 15 (0047) : le SERVEUR refuse l'analyse pour un jeune enfant (même par l'API) :
+        // elle ne peut plus être « activée par erreur ». On vérifie le refus, puis le téléphone.
+        const refus = await parent.rest("safety_settings?on_conflict=child_id", {
+          methode: "POST", brut: true, prefer: "resolution=merge-duplicates",
+          corps: { family_id: lea.familleId, child_id: lea.enfantId, analysis_enabled: true },
+        });
+        exiger(refus.statut >= 400 && refus.donnees?.message === "wellbeing_not_allowed_for_profile",
+          `Le serveur accepte l'analyse de bien-être pour une enfant de 6 ans (HTTP ${refus.statut} ${JSON.stringify(refus.donnees)}).`);
         await accorderAccesNotifications(tel);
         await tel.lancerAppli();
         await dormir(4_000);
@@ -58,7 +64,7 @@ export default {
         await parent.bienEtre(lea, { analysis_enabled: false });
         exiger(rien, "Un signal de bien-être a été émis pour un profil jeune enfant.");
         exiger(!carte, "L’onglet « Partagé » d’un jeune enfant affiche la carte d'analyse de bien-être.");
-        return "Réglage forcé côté serveur et accès aux notifications accordé : le téléphone de Léa n'analyse rien et n'envoie aucun signal.";
+        return "Activation refusée par le serveur (jeune enfant) ; accès aux notifications accordé : le téléphone de Léa n'analyse rien et n'envoie aucun signal.";
       });
       return;
     }

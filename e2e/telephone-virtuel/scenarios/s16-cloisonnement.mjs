@@ -90,6 +90,9 @@ export default {
       // Nettoyage : la tablette fictive ne reste pas reliée à Hugo.
       await parent.retirerAppareil(tablette.resultat.device_id).catch(() => {});
       await parent.supprimer("app_rules", `child_id=eq.${hugo.enfantId}`).catch(() => {});
+      // LOT 15 (0052) : un appareil ne lit plus que le profil et les appareils de SON enfant.
+      exiger(!fratrie.donnees?.length && !appareils.donnees?.length,
+        `La tablette de Hugo lit ${fratrie.donnees?.length ?? 0} profil(s) et ${appareils.donnees?.length ?? 0} appareil(s) de Léa (LOT 15 : un appareil ne lit que son enfant).`);
       return `La tablette de Hugo lit sa propre règle (témoin) mais aucune règle, aucun temps d'écran, aucune position, aucun message, aucun réglage ni signal de Léa.${vu ? ` À savoir : elle voit ${vu} (membres de la même famille).` : ""}`;
     });
 

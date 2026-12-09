@@ -107,7 +107,7 @@ const browser = await chromium.launch({ executablePath, args: ["--lang=fr-FR"] }
 function session(user = USER) {
   const exp = Math.floor(Date.now() / 1000) + 3600;
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-  const jwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: user.id, role: "authenticated", exp, email: user.email })}.signature`;
+  const jwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: user.id, role: "authenticated", exp, email: user.email })}.c2lnbmF0dXJl`  /* « signature » en base64url (le client valide le format) */;
   return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user };
 }
 // 2ᵉ compte fictif (scénario « appareil partagé »).
@@ -165,7 +165,9 @@ async function mockNetwork(context, account = { metadata: {} }) {
         acc.metadata = { ...acc.metadata, ...(body.data ?? {}) };
         acc.puts = (acc.puts ?? 0) + 1;
       }
-      return json({ ...who, user_metadata: acc.metadata });
+      // Métadonnées du compte fictif (LOT 15 : proposition de double authentification
+      // déjà vue) complétées par celles que le test fait évoluer.
+      return json({ ...who, user_metadata: { ...who.user_metadata, ...acc.metadata } });
     }
     if (path.startsWith("/auth/v1/token")) return json(session());
     if (path.startsWith("/auth/v1/logout")) return json({}, 204);

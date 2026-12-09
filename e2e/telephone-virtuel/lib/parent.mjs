@@ -87,8 +87,22 @@ export class Parent {
     return famille;
   }
 
-  async creerEnfant(familleId, prenom, dateNaissance, profil) {
-    const [enfant] = await this.inserer("children", { family_id: familleId, display_name: prenom, birth_date: dateNaissance, age_profile: profil });
+  /**
+   * LOT 15 : création par la RPC child_create (comme l'assistant de la console), attestation
+   * comprise — sans elle, pairing_start refuse tout code (attestation_required). La tranche
+   * d'âge est calculée par le serveur depuis la date de naissance. `reglages` (p_setup) : par
+   * défaut, ce que l'appli appliquait sans ligne de réglage avant le LOT 15 (position à la
+   * demande, alertes de zones, filtrage).
+   */
+  async creerEnfant(familleId, prenom, dateNaissance, profil, reglages = { location: "on_demand", geofence_alerts: true, filtering: true }) {
+    const enfant = await this.rpc("child_create", {
+      p_family_id: familleId, p_display_name: prenom, p_birth_date: dateNaissance,
+      p_attestation: { parental_authority: true, child_informed: true, version: "2026-12-01" },
+      p_setup: reglages,
+    });
+    if (profil && enfant?.age_profile !== profil) {
+      throw new Error(`Tranche d'âge calculée par le serveur pour ${prenom} : ${enfant?.age_profile} (attendu : ${profil}).`);
+    }
     return enfant;
   }
 

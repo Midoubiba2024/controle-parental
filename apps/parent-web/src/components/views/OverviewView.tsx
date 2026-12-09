@@ -196,7 +196,7 @@ function TransparencyCard({ name, active, onPrivacy }: { name: string; active: b
   const { t } = useI18n();
   const see = [
     "usage", "inventory", "device", "location", "sos", "zones", "calls", "filter", "safety",
-    "requests", "messages", "export", "retention",
+    "requests", "messages", "alerts", "export", "retention",
   ] as const;
   const never = ["content", "contacts", "notifications", "pages", "passwords", "media"] as const;
   return (
