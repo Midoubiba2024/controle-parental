@@ -97,7 +97,7 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
                     )
                 }
                 if (filter.hint.isNotEmpty()) {
-                    Text(filter.hint.joinToString(" ") { it.text() }, style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+                    Text(filter.hint.map { it.text() }.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
                 }
                 TextButton(onClick = { actions.openFilterScreen() }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.filter_screen_open), style = MaterialTheme.typography.labelMedium)
