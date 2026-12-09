@@ -91,5 +91,9 @@ object JournalLabels {
         "rights_cancelled" to R.string.journal_action_rights_cancelled,
         "account_mfa_recovery_codes_generated" to R.string.journal_action_account_mfa_recovery_codes_generated,
         "account_mfa_recovery_used" to R.string.journal_action_account_mfa_recovery_used,
+        "report_settings_insert" to R.string.journal_action_report_settings_insert,
+        "report_settings_update" to R.string.journal_action_report_settings_update,
+        "report_settings_delete" to R.string.journal_action_report_settings_delete,
+        "command_refresh_report" to R.string.journal_action_command_refresh_report,
     )
 }

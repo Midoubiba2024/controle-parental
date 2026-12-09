@@ -136,6 +136,10 @@
     <string name="journal_action_rights_cancelled">Tu as retiré ta demande sur tes données</string>
     <string name="journal_action_account_mfa_recovery_codes_generated">Un adulte a créé des codes de secours pour son compte</string>
     <string name="journal_action_account_mfa_recovery_used">Un adulte a utilisé un code de secours pour son compte</string>
+    <string name="journal_action_report_settings_insert">La fréquence des relevés a été choisie</string>
+    <string name="journal_action_report_settings_update">La fréquence des relevés a été changée</string>
+    <string name="journal_action_report_settings_delete">Le réglage de la fréquence des relevés a été supprimé</string>
+    <string name="journal_action_command_refresh_report">Tes parents ont demandé un relevé tout de suite</string>
 
     <!-- Mes demandes (§2.3) -->
     <string name="requests_title">Mes demandes</string>
