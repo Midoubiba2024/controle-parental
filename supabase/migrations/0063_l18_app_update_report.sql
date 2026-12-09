@@ -51,6 +51,7 @@ declare
   v_installed  timestamptz;
   v_prev_code  integer;
   v_alert      boolean := false;
+  v_alert_id   uuid;
   v_avail      integer;
 begin
   if p_device is null or not app.device_belongs_to_current_child(p_device) then
@@ -141,16 +142,19 @@ begin
      and (not v_found or v_prev.alerted_since is distinct from v_since)
      and (not v_found or v_prev.alerted_at is null or v_prev.alerted_at <= now() - interval '24 hours') then
     begin
-      perform app.alert_raise(v_dev.family_id, v_dev.child_id, p_device, 'protection_off', 'warning',
+      v_alert_id := app.alert_raise(v_dev.family_id, v_dev.child_id, p_device, 'protection_off', 'warning',
                               'app_update_status', p_device,
                               jsonb_build_object('protections', jsonb_build_array('app_update'),
                                                  'version_code', p_version_code,
                                                  'available_version_code', v_avail,
                                                  'state', p_state, 'reason', p_detail),
                               'prot:' || p_device::text || ':app_update', interval '6 hours', now());
-      -- Mémorisé SEULEMENT après une alerte levée : un échec ne la perd pas pour ce retard.
-      update public.app_update_status s set alerted_since = v_since, alerted_at = now() where s.device_id = p_device;
-      v_alert := true;
+      -- Mémorisé SEULEMENT si l'alerte a vraiment été créée (alert_raise rend null en cas
+      -- de rafale, ou échoue) : sinon elle sera relancée au compte rendu suivant.
+      if v_alert_id is not null then
+        update public.app_update_status s set alerted_since = v_since, alerted_at = now() where s.device_id = p_device;
+        v_alert := true;
+      end if;
     exception when others then
       perform app.alert_log_error('app_update_report', sqlstate, sqlerrm);
     end;

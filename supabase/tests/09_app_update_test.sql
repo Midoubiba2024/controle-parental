@@ -155,6 +155,19 @@ select t.ok(:'alert_ko' = 'false'
             and (select alerted_at < now() - interval '24 hours' and alerted_since is distinct from available_since
                    from public.app_update_status where device_id = :'dev_a'),
             'U3 échec de l''alerte : le franchissement n''est pas noté comme signalé (alerte relancée ensuite)');
+-- Alerte refusée sans erreur (rafale : alert_raise rend null) : rien n'est mémorisé non plus.
+alter function app.alert_raise(uuid, uuid, uuid, text, text, text, uuid, jsonb, text, interval, timestamptz) rename to alert_raise_vraie;
+create function app.alert_raise(uuid, uuid, uuid, text, text, text, uuid, jsonb default '{}'::jsonb, text default null,
+                                interval default null, timestamptz default null)
+returns uuid language sql as $$ select null::uuid $$;
+select t.act(:'DA', true); set role authenticated;
+select public.app_update_report(:'dev_a', 100, '0.1.0 (build 100)', 'pending_user_action', null, 101, null) ->> 'alert' as alert_null \gset
+reset role;
+drop function app.alert_raise(uuid, uuid, uuid, text, text, text, uuid, jsonb, text, interval, timestamptz);
+alter function app.alert_raise_vraie(uuid, uuid, uuid, text, text, text, uuid, jsonb, text, interval, timestamptz) rename to alert_raise;
+select t.ok(:'alert_null' = 'false'
+            and (select alerted_at < now() - interval '24 hours' from public.app_update_status where device_id = :'dev_a'),
+            'U3 alerte non créée (rafale) : le franchissement n''est pas noté comme signalé');
 -- Nouveau retard, plus de 24 h après : nouvelle alerte.
 update public.app_update_status set alerted_at = now() - interval '25 hours' where device_id = :'dev_a';
 select t.act(:'DA', true); set role authenticated;
