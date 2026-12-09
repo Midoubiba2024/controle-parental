@@ -346,7 +346,7 @@ object AttentionCoordinator {
                 BootClock.bootCount(app), SystemClock.elapsedRealtime()),
             screenOn = screenOn,
             keyguardLocked = locked,
-            canOverlay = runCatching { Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(app) }.getOrDefault(false),
+            canOverlay = runCatching { Settings.canDrawOverlays(app) }.getOrDefault(false),
             canFullScreen = canUseFullScreen(app),
             notificationsAllowed = notificationsAllowed(app),
         )
@@ -371,10 +371,8 @@ object AttentionCoordinator {
 
     private fun notificationsAllowed(app: Context): Boolean {
         if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = notificationManager(app).getNotificationChannel(CHANNEL_IMPORTANT)
-            if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) return false
-        }
+        val ch = notificationManager(app).getNotificationChannel(CHANNEL_IMPORTANT)
+        if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) return false
         return true
     }
 
@@ -382,7 +380,7 @@ object AttentionCoordinator {
 
     private fun notifyMessage(app: Context, p: AttentionPolicy.Pending, fullScreen: Boolean): Boolean = runCatching {
         val nm = notificationManager(app)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        run {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_IMPORTANT, app.getString(R.string.attention_channel_important), NotificationManager.IMPORTANCE_HIGH)
                     .apply {

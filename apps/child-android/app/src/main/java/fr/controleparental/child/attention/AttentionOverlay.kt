@@ -2,7 +2,6 @@ package fr.controleparental.child.attention
 
 import android.content.Context
 import android.graphics.PixelFormat
-import android.os.Build
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
@@ -39,7 +38,7 @@ class AttentionOverlay(private val context: Context) {
 
     val isShowing: Boolean get() = root != null
 
-    fun canDraw(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+    fun canDraw(): Boolean = Settings.canDrawOverlays(context)
 
     /** Affiche le message [p] (sans effet s'il est déjà affiché). Vrai si affiché. */
     fun showMessage(p: AttentionPolicy.Pending, onRead: () -> Unit, onEmergency: () -> Unit): Boolean {
@@ -80,11 +79,7 @@ class AttentionOverlay(private val context: Context) {
             }
         }
         host.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
-        }
+        val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY   // minSdk 26
         var flags = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         if (!focusable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         val params = WindowManager.LayoutParams(
