@@ -7,6 +7,7 @@ import {
 } from "../../lib/theme";
 import { LanguageSwitcher } from "../LanguageSwitcher";
 import { NotificationSettings } from "../NotificationSettings";
+import { SosRelaySettings } from "../SosRelaySettings";
 import { ic } from "../icons";
 
 /* =============================================================================
@@ -33,6 +34,8 @@ export function SettingsView({ userId }: { userId: string }) {
   return (
     <div className="stack settings" style={{ gap: 20 }}>
       <NotificationSettings userId={userId} />
+
+      <SosRelaySettings />
 
       <section className="card" aria-labelledby="settings-appearance">
         <div className="card-head">

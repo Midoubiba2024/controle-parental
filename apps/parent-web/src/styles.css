@@ -1347,3 +1347,7 @@ label.pref-row { flex-direction: row; align-items: flex-start; gap: 12px; font-w
 label.pref-row input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; flex: none; margin: 1px 0 0; accent-color: var(--c-accent); }
 .pref-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 15px; font-weight: 600; color: var(--c-ink); }
 .pref-hint { display: block; margin-top: 2px; font-size: var(--fs-small); color: var(--c-muted); }
+
+/* LOT 20 — fiche du SOS : messages de l'enfant, envois SMS / WhatsApp. */
+.sos-details .settings-h3 { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
+.sos-notes, .sos-relay { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }

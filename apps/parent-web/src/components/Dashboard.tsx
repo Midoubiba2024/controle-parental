@@ -118,6 +118,7 @@ export function Dashboard({ session }: { session: Session }) {
     } catch { return "overview"; }
   });
   const [loading, setLoading] = useState(true);
+  const [focusSos, setFocusSos] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [theme, cycleTheme] = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -193,6 +194,8 @@ export function Dashboard({ session }: { session: Session }) {
     // Console ouverte PAR la notification : cible passée dans l'adresse, puis retirée.
     const params = new URLSearchParams(window.location.search);
     if (params.has("alert")) {
+      // LOT 20 — lien d'un SMS / WhatsApp de SOS : la fiche de CE SOS s'ouvre.
+      if (params.get("sos")) setFocusSos(params.get("sos"));
       open(params.get("alert"), params.get("family"), params.get("child"));
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     }
@@ -523,7 +526,7 @@ export function Dashboard({ session }: { session: Session }) {
           ) : view === "location" ? (
             <LocationView familyId={familyId!} child={currentChild} />
           ) : view === "security" ? (
-            <SecurityView familyId={familyId!} child={currentChild} />
+            <SecurityView familyId={familyId!} child={currentChild} focusSos={focusSos} />
           ) : view === "wellbeing" ? (
             <SafetyView familyId={familyId!} child={currentChild} onNavigate={go} />
           ) : view === "privacy" ? (
