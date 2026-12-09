@@ -5,8 +5,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationManager
 import android.os.Build
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
+import fr.controleparental.child.BuildConfig
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.Granularity
 import com.google.android.gms.location.LocationServices
@@ -31,6 +35,7 @@ import kotlinx.coroutines.withContext
 class LocationClient(private val context: Context) {
 
     private val fused = LocationServices.getFusedLocationProviderClient(context)
+    private val platform = context.getSystemService(LocationManager::class.java)
 
     fun hasAnyLocationPermission(): Boolean =
         hasFine() || ContextCompat.checkSelfPermission(
@@ -51,37 +56,125 @@ class LocationClient(private val context: Context) {
     /**
      * Un relevé ponctuel. [highAccuracy] = GPS précis (plus de batterie) sinon
      * compromis batterie/précision. Retourne null si permission absente, timeout,
-     * ou erreur. S'exécute hors du thread principal.
+     * erreur, ou si aucun relevé n'est FRAIS pour la demande. S'exécute hors du
+     * thread principal.
+     *
+     * LOT 17b : le relevé rendu (y compris le repli sur la dernière position connue
+     * du système) est capté au plus 30 s avant la demande, en temps monotone, avec un
+     * horodatage cohérent (FixPolicy.pick) — jamais une position périmée d'un autre lieu.
      */
     @SuppressLint("MissingPermission")  // garde-fou runtime : hasAnyLocationPermission()
     suspend fun currentFix(highAccuracy: Boolean): Location? = withContext(Dispatchers.IO) {
         if (!hasAnyLocationPermission()) return@withContext null
+        val requestedAtNs = SystemClock.elapsedRealtimeNanos()
+        fun now() = SystemClock.elapsedRealtimeNanos()
+        var live = acquire(highAccuracy, maxAgeMs = FixPolicy.REQUEST_TOLERANCE_NS / 1_000_000L)
+        var retried = false
+        if (live != null && !FixPolicy.usable(live.fix(), platformFixes(), requestedAtNs, now())) {
+            // Relevé périmé ou ré-horodaté (souvent tiré du cache) : une seule nouvelle
+            // acquisition, sans cache, avant de conclure.
+            retried = true
+            live = acquire(highAccuracy, maxAgeMs = 0L)
+        }
+        val platform = platformFixes()
+        val cached = if (live != null && FixPolicy.usable(live.fix(), platform, requestedAtNs, now())) null
+        else runCatching { Tasks.await(fused.lastLocation) }.getOrNull()
+        val pick = FixPolicy.pick(live?.fix(), cached?.fix(), platform, requestedAtNs, now())
+        var chosen = when (pick) {
+            FixPolicy.Pick.LIVE -> live
+            FixPolicy.Pick.CACHE -> cached
+            FixPolicy.Pick.NONE -> null
+        }
+        // Un relevé GPS frais du système qui contredit le relevé retenu le remplace
+        // (position précise autorisée seulement).
+        val gps = if (hasFine()) platformLast(LocationManager.GPS_PROVIDER) else null
+        val replaced = chosen != null && FixPolicy.gpsContradicts(chosen.fix(), gps?.fix(), requestedAtNs, now())
+        if (replaced) chosen = gps
+        trace(highAccuracy, requestedAtNs, live, cached, platform.size, retried, pick, replaced)
+        chosen
+    }
+
+    @SuppressLint("MissingPermission")  // garde-fou runtime : hasAnyLocationPermission()
+    private fun acquire(highAccuracy: Boolean, maxAgeMs: Long): Location? {
         val priority = if (highAccuracy) Priority.PRIORITY_HIGH_ACCURACY
         else Priority.PRIORITY_BALANCED_POWER_ACCURACY
         val req = CurrentLocationRequest.Builder()
             .setPriority(priority)
             .setGranularity(Granularity.GRANULARITY_PERMISSION_LEVEL)
-            .setMaxUpdateAgeMillis(30_000L)        // accepte un relevé récent du cache
+            .setMaxUpdateAgeMillis(maxAgeMs)       // cache récent admis (0 : nouvelle acquisition)
             .setDurationMillis(20_000L)            // borne le temps d'acquisition
             .build()
         val cts = CancellationTokenSource()
-        try {
+        return try {
             Tasks.await(fused.getCurrentLocation(req, cts.token))
-                ?: runCatching { Tasks.await(fused.lastLocation) }.getOrNull()
         } catch (_: Exception) {
             cts.cancel()
-            runCatching { Tasks.await(fused.lastLocation) }.getOrNull()
+            null
         }
     }
 
-    /** Dernière position connue (cache système), sans nouvelle acquisition. */
+    /** Dernières positions connues des fournisseurs du système (GPS, réseau), pour juger la provenance. */
+    private fun platformFixes(): List<FixPolicy.Fix> =
+        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).mapNotNull { platformLast(it)?.fix() }
+
     @SuppressLint("MissingPermission")  // garde-fou runtime : hasAnyLocationPermission()
-    suspend fun lastKnown(): Location? = withContext(Dispatchers.IO) {
-        if (!hasAnyLocationPermission()) return@withContext null
-        try {
-            Tasks.await(fused.lastLocation)
-        } catch (_: Exception) {
-            null
+    private fun platformLast(provider: String): Location? = runCatching {
+        if (!hasAnyLocationPermission()) return@runCatching null
+        platform?.getLastKnownLocation(provider)
+    }.getOrNull()
+
+    private fun Location.fix() = FixPolicy.Fix(
+        elapsedNs = elapsedRealtimeNanos, latitude = latitude, longitude = longitude,
+        accuracyM = if (hasAccuracy()) accuracy.toDouble() else 0.0,
+    )
+
+    /**
+     * Trace de diagnostic, versions d'essai SEULEMENT (debug / e2e, jamais la version
+     * livrée) : origine, âge, précision et décision — JAMAIS les coordonnées.
+     */
+    private fun trace(
+        highAccuracy: Boolean, requestedAtNs: Long, live: Location?, cached: Location?,
+        platformCount: Int, retried: Boolean, pick: FixPolicy.Pick, replaced: Boolean,
+    ) {
+        if (!BuildConfig.DEBUG) return
+        val now = SystemClock.elapsedRealtimeNanos()
+        fun d(l: Location?): String = if (l == null) "aucun" else
+            "fournisseur=${l.provider} age_depuis_demande_ms=${(requestedAtNs - l.elapsedRealtimeNanos) / 1_000_000L} " +
+                "age_ms=${(now - l.elapsedRealtimeNanos) / 1_000_000L} precision_m=${if (l.hasAccuracy()) l.accuracy.toInt() else -1}"
+        Log.i(
+            TRACE_TAG,
+            "releve precision_elevee=$highAccuracy direct[${d(live)}] cache[${d(cached)}] systeme=$platformCount " +
+                "nouvelle_acquisition=$retried retenu=$pick remplace_par_gps=$replaced",
+        )
+    }
+
+    private companion object {
+        const val TRACE_TAG = "CP-Position"
+    }
+
+    /** Relevé d'un SOS : position et instant de relevé à transmettre. */
+    class SosFix(val location: Location, val capturedAtMs: Long)
+
+    /**
+     * LOT 17b — Position d'un SOS : relevé frais (currentFix) ; sinon repli HONNÊTE sur
+     * la dernière position d'un fournisseur du système (GPS puis réseau), datée de son
+     * VRAI instant de relevé, seulement si captée après l'appairage [enrolledAt]
+     * (FixPolicy.sosChoice). Réservé au SOS déclenché par l'enfant.
+     */
+    suspend fun sosFix(enrolledAt: Long): SosFix? = withContext(Dispatchers.IO) {
+        val fresh = currentFix(highAccuracy = true)
+        val gps = if (hasFine()) platformLast(LocationManager.GPS_PROVIDER) else null
+        val network = platformLast(LocationManager.NETWORK_PROVIDER)
+        val choice = FixPolicy.sosChoice(
+            freshAvailable = fresh != null, gps = gps?.fix(), network = network?.fix(),
+            nowElapsedNs = SystemClock.elapsedRealtimeNanos(), nowWallMs = System.currentTimeMillis(), enrolledAt = enrolledAt,
+        )
+        if (BuildConfig.DEBUG) Log.i(TRACE_TAG, "sos retenu=${choice.pick}")
+        when (choice.pick) {
+            FixPolicy.SosPick.FRESH -> fresh?.let { SosFix(it, it.time.takeIf { t -> t > 0 } ?: System.currentTimeMillis()) }
+            FixPolicy.SosPick.SYSTEM_GPS -> gps?.let { SosFix(it, choice.capturedAtMs ?: return@withContext null) }
+            FixPolicy.SosPick.SYSTEM_NETWORK -> network?.let { SosFix(it, choice.capturedAtMs ?: return@withContext null) }
+            FixPolicy.SosPick.NONE -> null
         }
     }
 }
