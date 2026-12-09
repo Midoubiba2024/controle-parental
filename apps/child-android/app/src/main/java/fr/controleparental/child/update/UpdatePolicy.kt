@@ -18,11 +18,14 @@ import org.json.JSONObject
  * l'installation remplace l'app et coupe un instant la supervision : elle est
  * REPORTÉE pendant un SOS, un appel, et quelques minutes après.
  *
- * Invariant (b) : ce report ne doit RIEN dire de l'activité de l'enfant. Une seule
- * raison générique ([DEFERRED_BUSY], jamais « appel » ni « SOS »), testée en DERNIER
- * (seulement quand l'installation allait vraiment commencer), et jamais remontée sur
- * le moment (cadence de 15 min, [shouldReport]). Sans notification de supervision
- * visible, ni vérification, ni installation, ni compte rendu ([Action.SUSPENDED]).
+ * Invariant (b) : les appels ne sont PAS supervisés — rien qui en dérive ne sort du
+ * téléphone. Le report ([Action.DEFER]) reste purement LOCAL : aucun état, aucune
+ * raison, aucun compte rendu. Il n'est testé qu'en DERNIER (quand l'installation
+ * allait vraiment commencer), et l'attente après la fin d'un SOS ou d'un appel est
+ * tirée au hasard une fois par épisode ([quietAfterBusyMs] : 3 à 30 min) pour que
+ * l'heure de la mise à jour ne date pas la fin d'un appel. Sans notification de
+ * supervision visible, ni vérification, ni installation, ni compte rendu
+ * ([Action.SUSPENDED]).
  */
 object UpdatePolicy {
 
@@ -39,8 +42,6 @@ object UpdatePolicy {
     const val STATE_CHECK_FAILED = "check_failed"
 
     // --- Raisons (codes courts, format vérifié par le serveur) -----------------
-    /** Report (SOS, appel ou juste après) : code UNIQUE, sans dire lequel. */
-    const val DEFERRED_BUSY = "deferred_busy"
     /** Notifications de l'app ou canal « Mises à jour » coupés : pas d'installation silencieuse. */
     const val UPDATE_NOTICE_OFF = "update_notifications_off"
     const val SIGNATURE_MISMATCH = "signature_mismatch"
@@ -60,8 +61,12 @@ object UpdatePolicy {
     // --- Cadences ----------------------------------------------------------------
     /** Lecture du manifeste : chaque minute (quelques centaines d'octets). */
     const val CHECK_INTERVAL_MS = 60_000L
-    /** Après un SOS ou un appel, on attend encore ce délai (l'enfant peut rappeler). */
+    /**
+     * Après un SOS ou un appel, on attend encore au moins ce délai (l'enfant peut
+     * rappeler), plus un tirage de 0 à [QUIET_JITTER_MS] fixé une fois par épisode.
+     */
     const val QUIET_AFTER_BUSY_MS = 3 * 60_000L
+    const val QUIET_JITTER_MS = 27 * 60_000L
     /** Attente croissante après un échec : 1, 2, 4, 8, 16 puis 30 min au plus. */
     const val RETRY_BASE_MS = 60_000L
     const val RETRY_MAX_MS = 30 * 60_000L
@@ -155,7 +160,7 @@ object UpdatePolicy {
         INCOMPATIBLE,
         /** Notification de supervision invisible : rien (ni réseau, ni compte rendu). */
         SUSPENDED,
-        /** SOS, appel, ou juste après : on attend (vérification suivante). */
+        /** SOS, appel, ou juste après : on attend, SANS rien remonter (invariant b). */
         DEFER,
         /** Notifications de l'app / canal « Mises à jour » coupés : l'enfant ne serait pas prévenu. */
         NOTICE_OFF,
@@ -177,7 +182,17 @@ object UpdatePolicy {
         val callActive: Boolean,
         /** Fin du dernier SOS / appel observé (temps écoulé depuis le démarrage), ou null. */
         val lastBusyEndedElapsedMs: Long?,
+        /** Attente après cette fin, tirée une fois par épisode ([quietAfterBusyMs]). */
+        val quietAfterMs: Long = QUIET_AFTER_BUSY_MS,
     )
+
+    /**
+     * Attente après la fin d'un SOS / appel : 3 min + [random01] × 27 min. Le tirage
+     * ([random01] dans [0, 1[) est fait UNE fois par épisode par l'appelant (injecté
+     * dans les tests).
+     */
+    fun quietAfterBusyMs(random01: Double): Long =
+        QUIET_AFTER_BUSY_MS + (random01.coerceIn(0.0, 1.0) * QUIET_JITTER_MS).toLong().coerceAtMost(QUIET_JITTER_MS)
 
     /** Mémoire des essais précédents (préférences de l'app). */
     data class Attempts(
@@ -259,16 +274,16 @@ object UpdatePolicy {
             return Decision(Action.WAIT_RETRY, null, null)
         }
         // Règle n° 3 : ni pendant un SOS, ni pendant un appel, ni juste après — même
-        // si le parent force. Raison générique (invariant b).
-        if (isBusy(busy, nowElapsedMs)) return Decision(Action.DEFER, STATE_UPDATE_AVAILABLE, DEFERRED_BUSY)
+        // si le parent force. Rien n'est remonté (invariant b).
+        if (isBusy(busy, nowElapsedMs)) return Decision(Action.DEFER, null, null)
         return Decision(Action.DOWNLOAD_AND_INSTALL, STATE_DOWNLOADING, null)
     }
 
-    /** SOS, appel, ou fin de l'un d'eux il y a moins de [QUIET_AFTER_BUSY_MS]. */
+    /** SOS, appel, ou fin de l'un d'eux il y a moins de [Busy.quietAfterMs]. */
     fun isBusy(busy: Busy, nowElapsedMs: Long): Boolean {
         if (busy.sosLive || busy.callActive) return true
         val ended = busy.lastBusyEndedElapsedMs ?: return false
-        return nowElapsedMs - ended in 0 until QUIET_AFTER_BUSY_MS
+        return nowElapsedMs - ended in 0 until maxOf(busy.quietAfterMs, QUIET_AFTER_BUSY_MS)
     }
 
     /** Attente avant l'essai sans appui n° [prompts] + 1 (prompts ≥ 1) : 30 min, 1 h, 2 h… 8 h. */
@@ -276,6 +291,13 @@ object UpdatePolicy {
         val shift = (prompts - 1).coerceIn(0, 10)
         return (USER_ACTION_RETRY_MS shl shift).coerceAtMost(USER_ACTION_RETRY_MAX_MS)
     }
+
+    /**
+     * Cette décision peut-elle donner lieu à un compte rendu au serveur ? Jamais pour un
+     * report (SOS / appel, invariant b) ni sans supervision visible — quel que soit
+     * l'âge du dernier compte rendu ou l'état précédent.
+     */
+    fun mayReport(action: Action): Boolean = action != Action.DEFER && action != Action.SUSPENDED
 
     /** Attente avant l'essai n° [failures] + 1 (failures ≥ 1). */
     fun backoffMs(failures: Int): Long {
@@ -403,11 +425,7 @@ object UpdatePolicy {
         if (previous == null || lastReportWallMs == null) return true
         val every = if (next.state == STATE_UP_TO_DATE) REPORT_EVERY_UP_TO_DATE_MS else REPORT_EVERY_MS
         val since = nowWallMs - lastReportWallMs
-        val periodic = since < 0 || since >= every
-        // Invariant (b) : entrer dans un report ou en sortir n'est JAMAIS remonté sur le
-        // moment (cela daterait un appel ou un SOS) : seulement à la cadence de 15 min.
-        if (previous.detail == DEFERRED_BUSY || next.detail == DEFERRED_BUSY) return periodic
-        return previous != next || periodic
+        return previous != next || since < 0 || since >= every
     }
 
     /**

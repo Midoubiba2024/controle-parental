@@ -60,8 +60,9 @@ import org.json.JSONObject
  * notification le dit. Aucune installation si l'enfant ne peut pas être prévenu
  * (notifications ou canal « Mises à jour » coupés). Rien du tout — ni lecture du
  * manifeste, ni installation, ni compte rendu — sans notification de supervision
- * visible (invariant b). Le report pendant un SOS ou un appel ne dit pas lequel et
- * n'est pas remonté sur le moment (UpdatePolicy.shouldReport).
+ * visible (invariant b). Le report pendant un SOS ou un appel reste LOCAL : aucun
+ * compte rendu (les appels ne sont pas supervisés), et l'attente qui suit est tirée
+ * au hasard (UpdatePolicy.quietAfterBusyMs).
  */
 object AppUpdater {
     private const val TAG = "MiseAJour"
@@ -80,6 +81,8 @@ object AppUpdater {
     // Suivi SOS / appel (temps écoulé), mis à jour à chaque passage (~15 s).
     @Volatile private var wasBusy = false
     @Volatile private var lastBusyEndedElapsed: Long? = null
+    /** Attente tirée pour l'épisode en cours (une fois, à la fin du SOS / de l'appel). */
+    @Volatile private var quietAfterMs: Long = UpdatePolicy.QUIET_AFTER_BUSY_MS
 
     /** Une seule instance par processus (préférences chiffrées coûteuses à ouvrir). */
     @Volatile private var storeCache: SupervisionStore? = null
@@ -157,6 +160,11 @@ object AppUpdater {
             supervisionVisible = SupervisionService.supervisionVisible(context),
             updateNoticeAllowed = updateNoticeAllowed(context),
         )
+        // Report (SOS / appel) : journal de débogage sans détail, et rien d'autre.
+        if (!UpdatePolicy.mayReport(decision.action)) {
+            Log.d(TAG, "vérification sans suite pour l'instant")
+            return
+        }
         Log.i(TAG, "décision : ${decision.action} ${decision.detail ?: ""}")
         when (decision.action) {
             UpdatePolicy.Action.SUSPENDED -> Unit
@@ -166,7 +174,9 @@ object AppUpdater {
                 deleteDownloads(context)
                 report(context, store, enrollment.deviceId, UpdatePolicy.STATE_UP_TO_DATE, null, manifest)
             }
-            UpdatePolicy.Action.INCOMPATIBLE, UpdatePolicy.Action.DEFER, UpdatePolicy.Action.NOTICE_OFF ->
+            // Invariant (b) : report purement local, rien n'est remonté.
+            UpdatePolicy.Action.DEFER -> Unit
+            UpdatePolicy.Action.INCOMPATIBLE, UpdatePolicy.Action.NOTICE_OFF ->
                 report(context, store, enrollment.deviceId, decision.state!!, decision.detail, manifest)
             UpdatePolicy.Action.ASK_PERMISSION -> {
                 notifyPermissionNeeded(context)
@@ -225,10 +235,7 @@ object AppUpdater {
         // coupée → on attend (raison générique, invariant b).
         val nowElapsed = SystemClock.elapsedRealtime()
         if (!SupervisionService.supervisionVisible(context)) return
-        if (UpdatePolicy.isBusy(observeBusy(context, nowElapsed), nowElapsed)) {
-            report(context, store, deviceId, UpdatePolicy.STATE_UPDATE_AVAILABLE, UpdatePolicy.DEFERRED_BUSY, manifest)
-            return
-        }
+        if (UpdatePolicy.isBusy(observeBusy(context, nowElapsed), nowElapsed)) return   // local, rien remonté
         if (!updateNoticeAllowed(context)) {
             report(context, store, deviceId, UpdatePolicy.STATE_NEEDS_PERMISSION, UpdatePolicy.UPDATE_NOTICE_OFF, manifest)
             return
@@ -449,10 +456,7 @@ object AppUpdater {
         manifest?.versionName?.let { e.putString(K_LAST_AVAILABLE_NAME, it) }
         e.apply()
         val now = System.currentTimeMillis()
-        // Premier compte rendu du processus : toujours envoyé (nouvelle version), sauf un
-        // report (SOS / appel) qui suit la cadence de 15 min dans tous les cas.
-        val firstOfProcess = !reportedThisProcess && next.detail != UpdatePolicy.DEFERRED_BUSY
-        if (!firstOfProcess && previous != null && !UpdatePolicy.shouldReport(previous, lastAt, next, now)) return
+        if (reportedThisProcess && previous != null && !UpdatePolicy.shouldReport(previous, lastAt, next, now)) return
         val args = JSONObject()
             .put("p_device", deviceId)
             .put("p_version_code", BuildConfig.VERSION_CODE)
@@ -498,10 +502,13 @@ object AppUpdater {
         val mode = runCatching { (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode }.getOrNull()
         val call = UpdatePolicy.callActive(mode)
         val busyNow = sos || call
-        if (wasBusy && !busyNow) lastBusyEndedElapsed = nowElapsed
+        if (wasBusy && !busyNow) {
+            lastBusyEndedElapsed = nowElapsed
+            quietAfterMs = UpdatePolicy.quietAfterBusyMs(java.security.SecureRandom().nextDouble())   // une fois par épisode
+        }
         if (busyNow) lastBusyEndedElapsed = null
         wasBusy = busyNow
-        return UpdatePolicy.Busy(sos, call, lastBusyEndedElapsed)
+        return UpdatePolicy.Busy(sos, call, lastBusyEndedElapsed, quietAfterMs)
     }
 
     /**
@@ -578,8 +585,11 @@ object AppUpdater {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             ensureChannels(nm, context)
-            val ch = nm.getNotificationChannel(CHANNEL_INFO)
-            if (ch == null || ch.importance == NotificationManager.IMPORTANCE_NONE) return@runCatching false
+            // « Mises à jour » (après l'installation) ET « Mise à jour à confirmer » (appui demandé).
+            for (id in listOf(CHANNEL_INFO, CHANNEL_ACTION)) {
+                val ch = nm.getNotificationChannel(id)
+                if (ch == null || ch.importance == NotificationManager.IMPORTANCE_NONE) return@runCatching false
+            }
         }
         true
     }.getOrDefault(false)

@@ -79,6 +79,13 @@ export default {
     const resteProprietaire = Boolean(etat.resteProprietaire) || /fr\.controleparental\.child/.test(proprietaires);
     journal(`      propriétaires de l'appareil avant S22 : ${proprietaires.replace(/\s+/g, " ") || "(aucun)"}`);
 
+    // Téléphone « au calme » : les appels simulés (S07) et le SOS (S12) joués plus tôt
+    // imposeraient l'attente aléatoire de 3 à 30 min qui suit un appel (l'heure de mise à
+    // jour ne doit pas dater la fin d'un appel) ; elle est propre au processus, que l'on
+    // relance ici comme le ferait un redémarrage. UpdatePolicyTest couvre cette attente.
+    etape("téléphone au calme : appli relancée (aucun appel ni SOS récent dans ce processus)");
+    await tel.relancerAppli();
+
     await verifier("S22.1", async () => {
       exiger(N != null, "Version de l'appli illisible (dumpsys package).");
       exiger(!resteProprietaire, `L'appli est encore propriétaire de l'appareil après S18 (${proprietaires.replace(/\s+/g, " ")}) : S22 ne prouverait pas le mode Standard.`);

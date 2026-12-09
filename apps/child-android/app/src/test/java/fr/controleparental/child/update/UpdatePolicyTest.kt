@@ -55,16 +55,49 @@ class UpdatePolicyTest {
         assertEquals(UpdatePolicy.STATE_UP_TO_DATE, decide(installed = 101).state)
     }
 
-    @Test fun sosAndCallDeferTheUpdateWithOneGenericReason() {
-        // Invariant (b) : le parent ne sait pas SI c'est un appel ou un SOS.
+    @Test fun sosAndCallDeferTheUpdateWithoutAnythingLeavingThePhone() {
+        // Invariant (b) : les appels ne sont pas supervisés — le report reste LOCAL.
         val sos = decide(busy = calm.copy(sosLive = true))
         val call = decide(busy = calm.copy(callActive = true))
         val recent = decide(busy = calm.copy(lastBusyEndedElapsedMs = now - 60_000L))
         for (d in listOf(sos, call, recent)) {
             assertEquals(Action.DEFER, d.action)
-            assertEquals(UpdatePolicy.STATE_UPDATE_AVAILABLE, d.state)
-            assertEquals(UpdatePolicy.DEFERRED_BUSY, d.detail)
+            assertNull("aucun état", d.state)
+            assertNull("aucune raison", d.detail)
+            assertFalse("aucun compte rendu", UpdatePolicy.mayReport(d.action))
         }
+    }
+
+    @Test fun aDeferralIsNeverReportedWhateverTheLastReport() {
+        // Quel que soit l'âge du dernier compte rendu (1 min, 51 min, 6 h, jamais) et
+        // l'état précédent : un report n'envoie rien.
+        val inCall = calm.copy(callActive = true)
+        for (forced in listOf(false, true)) for (attempts in listOf(noAttempts, noAttempts.copy(retryAtWallMs = wall - 1))) {
+            val d = decide(busy = inCall, forced = forced, attempts = attempts)
+            assertEquals(Action.DEFER, d.action)
+            assertFalse(UpdatePolicy.mayReport(d.action))
+        }
+        assertFalse(UpdatePolicy.mayReport(Action.SUSPENDED))
+        // Les autres décisions, elles, peuvent être remontées.
+        for (a in Action.values().filter { it != Action.DEFER && it != Action.SUSPENDED }) assertTrue(a.name, UpdatePolicy.mayReport(a))
+        // Entrer dans un report ou en sortir ne change pas ce qui est remonté : la
+        // décision d'après (installation) est la même qu'au calme.
+        assertEquals(decide(), decide(busy = calm.copy(lastBusyEndedElapsedMs = now - 31 * 60_000L, quietAfterMs = 30 * 60_000L)))
+    }
+
+    @Test fun quietTimeAfterACallIsRandomPerEpisode() {
+        // 3 min + tirage 0–27 min (injecté ici) : l'heure de mise à jour ne date pas la fin d'un appel.
+        assertEquals(3 * 60_000L, UpdatePolicy.quietAfterBusyMs(0.0))
+        assertEquals(3 * 60_000L + 27 * 60_000L / 2, UpdatePolicy.quietAfterBusyMs(0.5))
+        assertEquals(30 * 60_000L, UpdatePolicy.quietAfterBusyMs(1.0))
+        assertEquals(30 * 60_000L, UpdatePolicy.quietAfterBusyMs(7.0))
+        val ended = now - 20 * 60_000L
+        val long = calm.copy(lastBusyEndedElapsedMs = ended, quietAfterMs = UpdatePolicy.quietAfterBusyMs(0.9))
+        val short = calm.copy(lastBusyEndedElapsedMs = ended, quietAfterMs = UpdatePolicy.quietAfterBusyMs(0.1))
+        assertEquals(Action.DEFER, decide(busy = long).action)
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(busy = short).action)
+        // Jamais moins de 3 min, même avec une valeur incohérente.
+        assertEquals(Action.DEFER, decide(busy = calm.copy(lastBusyEndedElapsedMs = now - 60_000L, quietAfterMs = 0L)).action)
     }
 
     @Test fun aWaitingUpdateNeverRevealsCalls() {
@@ -107,7 +140,7 @@ class UpdatePolicyTest {
 
     @Test fun waitsAFewMinutesAfterACallOrSos() {
         val justEnded = calm.copy(lastBusyEndedElapsedMs = now - 60_000L)
-        assertEquals(UpdatePolicy.DEFERRED_BUSY, decide(busy = justEnded).detail)
+        assertEquals(Action.DEFER, decide(busy = justEnded).action)
         val longAgo = calm.copy(lastBusyEndedElapsedMs = now - UpdatePolicy.QUIET_AFTER_BUSY_MS)
         assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(busy = longAgo).action)
     }
@@ -319,16 +352,6 @@ class UpdatePolicyTest {
     }
 
     // --- Comptes rendus ----------------------------------------------------------------
-
-    @Test fun deferralsAreNeverReportedOnTheSpot() {
-        // Invariant (b) : entrer dans un report ou en sortir ne date pas un appel / SOS.
-        val waiting = UpdatePolicy.Report(UpdatePolicy.STATE_PENDING_USER_ACTION, UpdatePolicy.USER_ACTION_REQUIRED, 101)
-        val deferred = UpdatePolicy.Report(UpdatePolicy.STATE_UPDATE_AVAILABLE, UpdatePolicy.DEFERRED_BUSY, 101)
-        val downloading = UpdatePolicy.Report(UpdatePolicy.STATE_DOWNLOADING, null, 101)
-        assertFalse(UpdatePolicy.shouldReport(waiting, wall - 60_000L, deferred, wall))
-        assertFalse(UpdatePolicy.shouldReport(deferred, wall - 60_000L, downloading, wall))
-        assertTrue("cadence de 15 min seulement", UpdatePolicy.shouldReport(waiting, wall - UpdatePolicy.REPORT_EVERY_MS, deferred, wall))
-    }
 
     @Test fun reportsOnChangeAndPeriodically() {
         val r = UpdatePolicy.Report(UpdatePolicy.STATE_FAILED, UpdatePolicy.NETWORK, 101)
