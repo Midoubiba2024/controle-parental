@@ -44,17 +44,62 @@ object FixPolicy {
     /** Origine du relevé retenu pour répondre à une demande. */
     enum class Pick { LIVE, CACHE, NONE }
 
+    /** Un relevé réduit à ce qui sert à le juger (pur, testable sur JVM). */
+    data class Fix(val elapsedNs: Long, val latitude: Double, val longitude: Double, val accuracyM: Double)
+
+    /** Deux relevés à moins de 1 m l'un de l'autre sont « le même point ». */
+    const val SAME_POINT_M = 1.0
+
     /**
-     * LOT 17b — Choix PUR entre le relevé de la demande ([liveNs], résultat de
-     * `getCurrentLocation`) et le repli sur la dernière position connue du système
-     * ([cachedNs], `lastLocation`) : chacun n'est retenu que s'il est frais pour la
-     * demande ([freshForRequest]). null = pas de relevé. Avant le LOT 17b, le repli
-     * `lastLocation` n'avait AUCUNE borne d'âge : une position d'un autre lieu, captée
-     * avant la demande, pouvait répondre à « Où es-tu ? ».
+     * LOT 17b — Position RÉ-HORODATÉE : le fournisseur fusionné peut rendre, avec un
+     * horodatage « frais », une position qui n'est que la reprise d'un relevé ANCIEN d'un
+     * fournisseur du système (GPS ou réseau). Cas trouvé sur le téléphone virtuel : le GPS
+     * s'est allumé quelques minutes avant la demande, AILLEURS ; en précision équilibrée
+     * (GPS éteint), le fournisseur fusionné a rendu exactement ce point (précision dégradée
+     * à 100 m) daté de l'instant de la demande. Le relevé est jugé ré-horodaté s'il tombe
+     * sur le point d'un relevé du système PÉRIMÉ pour la demande, et qu'aucun relevé FRAIS
+     * du système ne le confirme. [platform] : dernières positions connues des fournisseurs
+     * du système (GPS, réseau), quel que soit leur âge.
      */
-    fun pick(liveNs: Long?, cachedNs: Long?, requestedAtNs: Long, nowElapsedNs: Long): Pick = when {
-        liveNs != null && freshForRequest(liveNs, requestedAtNs, nowElapsedNs) -> Pick.LIVE
-        cachedNs != null && freshForRequest(cachedNs, requestedAtNs, nowElapsedNs) -> Pick.CACHE
+    fun restamped(fix: Fix, platform: List<Fix>, requestedAtNs: Long, nowElapsedNs: Long): Boolean {
+        val (fresh, stale) = platform.partition { freshForRequest(it.elapsedNs, requestedAtNs, nowElapsedNs) }
+        if (fresh.any { distanceM(fix, it) <= maxOf(fix.accuracyM, it.accuracyM, SAME_POINT_M) }) return false
+        return stale.any { distanceM(fix, it) <= SAME_POINT_M }
+    }
+
+    /** Relevé utilisable pour répondre à la demande : frais, horodatage cohérent, pas ré-horodaté. */
+    fun usable(fix: Fix, platform: List<Fix>, requestedAtNs: Long, nowElapsedNs: Long): Boolean =
+        freshForRequest(fix.elapsedNs, requestedAtNs, nowElapsedNs) && !restamped(fix, platform, requestedAtNs, nowElapsedNs)
+
+    /**
+     * LOT 17b — Choix PUR entre le relevé de la demande ([live], résultat de
+     * `getCurrentLocation`) et le repli sur la dernière position connue ([cached],
+     * `lastLocation`) : chacun n'est retenu que s'il est [usable]. Avant le LOT 17b, le
+     * repli n'avait AUCUNE borne d'âge, et aucune provenance n'était vérifiée.
+     */
+    fun pick(live: Fix?, cached: Fix?, platform: List<Fix>, requestedAtNs: Long, nowElapsedNs: Long): Pick = when {
+        live != null && usable(live, platform, requestedAtNs, nowElapsedNs) -> Pick.LIVE
+        cached != null && usable(cached, platform, requestedAtNs, nowElapsedNs) -> Pick.CACHE
         else -> Pick.NONE
+    }
+
+    /**
+     * LOT 17b — Un relevé GPS FRAIS du système (mesure directe) qui CONTREDIT le relevé
+     * retenu (distance supérieure à la somme des deux précisions) le remplace : le parent
+     * reçoit la position mesurée, pas une estimation démentie. Réservé à la position
+     * précise autorisée par l'enfant (l'appelant vérifie la permission).
+     */
+    fun gpsContradicts(chosen: Fix, gps: Fix?, requestedAtNs: Long, nowElapsedNs: Long): Boolean =
+        gps != null && freshForRequest(gps.elapsedNs, requestedAtNs, nowElapsedNs) &&
+            distanceM(chosen, gps) > chosen.accuracyM + gps.accuracyM
+
+    /** Distance orthodromique (haversine), en mètres. */
+    fun distanceM(a: Fix, b: Fix): Double {
+        val r = 6_371_008.8
+        val dLat = Math.toRadians(b.latitude - a.latitude)
+        val dLon = Math.toRadians(b.longitude - a.longitude)
+        val h = Math.sin(dLat / 2).let { it * it } +
+            Math.cos(Math.toRadians(a.latitude)) * Math.cos(Math.toRadians(b.latitude)) * Math.sin(dLon / 2).let { it * it }
+        return 2 * r * Math.asin(Math.min(1.0, Math.sqrt(h)))
     }
 }

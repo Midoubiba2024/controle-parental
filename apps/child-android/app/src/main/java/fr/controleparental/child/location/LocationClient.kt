@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -34,6 +35,7 @@ import kotlinx.coroutines.withContext
 class LocationClient(private val context: Context) {
 
     private val fused = LocationServices.getFusedLocationProviderClient(context)
+    private val platform = context.getSystemService(LocationManager::class.java)
 
     fun hasAnyLocationPermission(): Boolean =
         hasFine() || ContextCompat.checkSelfPermission(
@@ -65,49 +67,85 @@ class LocationClient(private val context: Context) {
     suspend fun currentFix(highAccuracy: Boolean): Location? = withContext(Dispatchers.IO) {
         if (!hasAnyLocationPermission()) return@withContext null
         val requestedAtNs = SystemClock.elapsedRealtimeNanos()
+        fun now() = SystemClock.elapsedRealtimeNanos()
+        var live = acquire(highAccuracy, maxAgeMs = FixPolicy.REQUEST_TOLERANCE_NS / 1_000_000L)
+        var retried = false
+        if (live != null && !FixPolicy.usable(live.fix(), platformFixes(), requestedAtNs, now())) {
+            // Relevé périmé ou ré-horodaté (souvent tiré du cache) : une seule nouvelle
+            // acquisition, sans cache, avant de conclure.
+            retried = true
+            live = acquire(highAccuracy, maxAgeMs = 0L)
+        }
+        val platform = platformFixes()
+        val cached = if (live != null && FixPolicy.usable(live.fix(), platform, requestedAtNs, now())) null
+        else runCatching { Tasks.await(fused.lastLocation) }.getOrNull()
+        val pick = FixPolicy.pick(live?.fix(), cached?.fix(), platform, requestedAtNs, now())
+        var chosen = when (pick) {
+            FixPolicy.Pick.LIVE -> live
+            FixPolicy.Pick.CACHE -> cached
+            FixPolicy.Pick.NONE -> null
+        }
+        // Un relevé GPS frais du système qui contredit le relevé retenu le remplace
+        // (position précise autorisée seulement).
+        val gps = if (hasFine()) platformLast(LocationManager.GPS_PROVIDER) else null
+        val replaced = chosen != null && FixPolicy.gpsContradicts(chosen.fix(), gps?.fix(), requestedAtNs, now())
+        if (replaced) chosen = gps
+        trace(highAccuracy, requestedAtNs, live, cached, platform.size, retried, pick, replaced)
+        chosen
+    }
+
+    @SuppressLint("MissingPermission")  // garde-fou runtime : hasAnyLocationPermission()
+    private fun acquire(highAccuracy: Boolean, maxAgeMs: Long): Location? {
         val priority = if (highAccuracy) Priority.PRIORITY_HIGH_ACCURACY
         else Priority.PRIORITY_BALANCED_POWER_ACCURACY
         val req = CurrentLocationRequest.Builder()
             .setPriority(priority)
             .setGranularity(Granularity.GRANULARITY_PERMISSION_LEVEL)
-            .setMaxUpdateAgeMillis(FixPolicy.REQUEST_TOLERANCE_NS / 1_000_000L)  // cache récent admis
+            .setMaxUpdateAgeMillis(maxAgeMs)       // cache récent admis (0 : nouvelle acquisition)
             .setDurationMillis(20_000L)            // borne le temps d'acquisition
             .build()
         val cts = CancellationTokenSource()
-        val live = try {
+        return try {
             Tasks.await(fused.getCurrentLocation(req, cts.token))
         } catch (_: Exception) {
             cts.cancel()
             null
         }
-        val liveNs = live?.elapsedRealtimeNanos
-        // Repli sur la dernière position connue : seulement si le relevé de la demande
-        // manque ou est refusé, et lui aussi soumis à la borne de fraîcheur.
-        val cached = if (live != null && FixPolicy.freshForRequest(liveNs ?: 0L, requestedAtNs, SystemClock.elapsedRealtimeNanos())) {
-            null
-        } else {
-            runCatching { Tasks.await(fused.lastLocation) }.getOrNull()
-        }
-        val pick = FixPolicy.pick(liveNs, cached?.elapsedRealtimeNanos, requestedAtNs, SystemClock.elapsedRealtimeNanos())
-        trace(highAccuracy, requestedAtNs, live, cached, pick)
-        when (pick) {
-            FixPolicy.Pick.LIVE -> live
-            FixPolicy.Pick.CACHE -> cached
-            FixPolicy.Pick.NONE -> null
-        }
     }
+
+    /** Dernières positions connues des fournisseurs du système (GPS, réseau), pour juger la provenance. */
+    private fun platformFixes(): List<FixPolicy.Fix> =
+        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).mapNotNull { platformLast(it)?.fix() }
+
+    @SuppressLint("MissingPermission")  // garde-fou runtime : hasAnyLocationPermission()
+    private fun platformLast(provider: String): Location? = runCatching {
+        if (!hasAnyLocationPermission()) return@runCatching null
+        platform?.getLastKnownLocation(provider)
+    }.getOrNull()
+
+    private fun Location.fix() = FixPolicy.Fix(
+        elapsedNs = elapsedRealtimeNanos, latitude = latitude, longitude = longitude,
+        accuracyM = if (hasAccuracy()) accuracy.toDouble() else 0.0,
+    )
 
     /**
      * Trace de diagnostic, versions d'essai SEULEMENT (debug / e2e, jamais la version
      * livrée) : origine, âge, précision et décision — JAMAIS les coordonnées.
      */
-    private fun trace(highAccuracy: Boolean, requestedAtNs: Long, live: Location?, cached: Location?, pick: FixPolicy.Pick) {
+    private fun trace(
+        highAccuracy: Boolean, requestedAtNs: Long, live: Location?, cached: Location?,
+        platformCount: Int, retried: Boolean, pick: FixPolicy.Pick, replaced: Boolean,
+    ) {
         if (!BuildConfig.DEBUG) return
         val now = SystemClock.elapsedRealtimeNanos()
         fun d(l: Location?): String = if (l == null) "aucun" else
             "fournisseur=${l.provider} age_depuis_demande_ms=${(requestedAtNs - l.elapsedRealtimeNanos) / 1_000_000L} " +
                 "age_ms=${(now - l.elapsedRealtimeNanos) / 1_000_000L} precision_m=${if (l.hasAccuracy()) l.accuracy.toInt() else -1}"
-        Log.i(TRACE_TAG, "releve precision_elevee=$highAccuracy direct[${d(live)}] cache[${d(cached)}] retenu=$pick")
+        Log.i(
+            TRACE_TAG,
+            "releve precision_elevee=$highAccuracy direct[${d(live)}] cache[${d(cached)}] systeme=$platformCount " +
+                "nouvelle_acquisition=$retried retenu=$pick remplace_par_gps=$replaced",
+        )
     }
 
     private companion object {

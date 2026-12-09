@@ -30,24 +30,66 @@ class FixPolicyTest {
         assertTrue(FixPolicy.accept("sos", enrolledAt + 1, enrolledAt, ageNs = null))
     }
 
-    // ---- LOT 17b : « Où es-tu ? » ne répond jamais par une position périmée ou incohérente ----
-    // Cas trouvé sur le téléphone virtuel (S09.2) : demande faite à t = 600 s depuis le
-    // démarrage, le relevé direct manque, la dernière position connue du système date d'un
-    // autre lieu, captée bien avant la demande : elle ne doit PAS répondre.
+    // ---- LOT 17b : « Où es-tu ? » ne répond jamais par une position périmée ou étrangère ----
+    // Cas trouvé sur le téléphone virtuel (S09.2, Android 14 et 15) : le GPS s'est allumé
+    // ~3 min 30 avant la demande, quand l'émulateur était encore à sa position par défaut
+    // (Californie) ; le téléphone est ensuite placé place de la Concorde, GPS éteint. En
+    // précision équilibrée, le fournisseur fusionné rend le point californien, précision
+    // dégradée à 100 m, daté de l'instant de la demande (âge 2 ms).
 
     private val s = 1_000_000_000L
-    private val demande = 600 * s
+    private val demande = 1_331 * s                       // et = +22 min 11 s
+    private val californie = 39.237255 to -123.150032
+    private val concorde = 48.8656 to 2.3212
+    private fun fix(et: Long, p: Pair<Double, Double>, acc: Double) = FixPolicy.Fix(et, p.first, p.second, acc)
+
+    private val gpsAncien = fix(1_117 * s, californie, 5.0)      // et = +18 min 37 s, GPS éteint depuis
+    private val fusionneReHorodate = fix(demande + 10 * s, californie, 100.0)
+
+    @Test fun restampedFusedFixFromAnOldGpsFixIsNotAnAnswer() {
+        val maintenant = demande + 10 * s
+        assertTrue(FixPolicy.restamped(fusionneReHorodate, listOf(gpsAncien), demande, maintenant))
+        assertFalse(FixPolicy.usable(fusionneReHorodate, listOf(gpsAncien), demande, maintenant))
+        // … ni en relevé direct, ni en repli sur la dernière position connue (le même point).
+        assertEquals(FixPolicy.Pick.NONE, FixPolicy.pick(fusionneReHorodate, fusionneReHorodate, listOf(gpsAncien), demande, maintenant))
+    }
+
+    @Test fun freshGpsAtConcordeAnswersAndContradictsTheRestampedPoint() {
+        val maintenant = demande + 15 * s
+        val gpsFrais = fix(demande + 14 * s, concorde, 5.0)
+        assertEquals(FixPolicy.Pick.LIVE, FixPolicy.pick(gpsFrais, null, listOf(gpsFrais), demande, maintenant))
+        // Si un relevé démenti était retenu, le GPS frais le remplace.
+        assertTrue(FixPolicy.gpsContradicts(fusionneReHorodate, gpsFrais, demande, maintenant))
+        assertFalse(FixPolicy.gpsContradicts(gpsFrais, gpsFrais, demande, maintenant))
+        // Un GPS ancien ne contredit rien.
+        assertFalse(FixPolicy.gpsContradicts(fix(demande + 1 * s, concorde, 30.0), gpsAncien, demande, maintenant))
+    }
+
+    @Test fun samePlaceConfirmedByAFreshSystemFixIsAccepted() {
+        // L'enfant n'a pas bougé : le relevé fusionné tombe sur un ancien point GPS, mais un
+        // relevé réseau FRAIS le confirme : c'est une vraie position actuelle.
+        val maintenant = demande + 5 * s
+        val reseauFrais = fix(demande + 3 * s, 39.2373, -123.1501, 40.0)
+        assertFalse(FixPolicy.restamped(fusionneReHorodate.copy(elapsedNs = demande + 4 * s), listOf(gpsAncien, reseauFrais), demande, maintenant))
+    }
+
+    @Test fun genuineFusedFixElsewhereThanOldSystemFixesIsAccepted() {
+        val maintenant = demande + 5 * s
+        val wifi = fix(demande + 4 * s, concorde, 30.0)
+        assertEquals(FixPolicy.Pick.LIVE, FixPolicy.pick(wifi, null, listOf(gpsAncien), demande, maintenant))
+        assertEquals(FixPolicy.Pick.LIVE, FixPolicy.pick(wifi, null, emptyList(), demande, maintenant))
+    }
 
     @Test fun lastKnownFromBeforeTheRequestIsNeverAnAnswer() {
         val maintenant = demande + 3 * s
-        val autreLieu = demande - 5 * 60 * s      // dernière position connue, 5 min avant la demande
-        assertEquals(FixPolicy.Pick.NONE, FixPolicy.pick(liveNs = null, cachedNs = autreLieu, demande, maintenant))
-        assertFalse(FixPolicy.freshForRequest(autreLieu, demande, maintenant))
+        val autreLieu = fix(demande - 5 * 60 * s, californie, 5.0)   // 5 min avant la demande
+        assertEquals(FixPolicy.Pick.NONE, FixPolicy.pick(null, autreLieu, emptyList(), demande, maintenant))
+        assertFalse(FixPolicy.freshForRequest(autreLieu.elapsedNs, demande, maintenant))
     }
 
     @Test fun staleLiveFixIsRefusedEvenWhenTheProviderReturnsIt() {
         val maintenant = demande + 2 * s
-        assertEquals(FixPolicy.Pick.NONE, FixPolicy.pick(liveNs = demande - 31 * s, cachedNs = null, demande, maintenant))
+        assertEquals(FixPolicy.Pick.NONE, FixPolicy.pick(fix(demande - 31 * s, concorde, 5.0), null, emptyList(), demande, maintenant))
     }
 
     @Test fun documentedToleranceIsThirtySecondsBeforeTheRequest() {
@@ -63,13 +105,22 @@ class FixPolicyTest {
         assertFalse("horodatage négatif", FixPolicy.freshForRequest(-1L, demande, maintenant))
         assertFalse("horodaté dans le futur", FixPolicy.freshForRequest(maintenant + 1, demande, maintenant))
         assertFalse("horloge monotone qui recule", FixPolicy.freshForRequest(demande, demande, demande - 1))
-        assertEquals(FixPolicy.Pick.NONE, FixPolicy.pick(liveNs = maintenant + 10 * s, cachedNs = 0L, demande, maintenant))
+        assertEquals(FixPolicy.Pick.NONE, FixPolicy.pick(fix(maintenant + 10 * s, concorde, 5.0), fix(0L, concorde, 5.0), emptyList(), demande, maintenant))
     }
 
     @Test fun freshLiveFixWinsAndFreshCacheIsAFallback() {
         val maintenant = demande + 4 * s
-        assertEquals(FixPolicy.Pick.LIVE, FixPolicy.pick(liveNs = demande + 3 * s, cachedNs = demande - 1 * s, demande, maintenant))
-        assertEquals(FixPolicy.Pick.CACHE, FixPolicy.pick(liveNs = null, cachedNs = demande - 10 * s, demande, maintenant))
-        assertEquals(FixPolicy.Pick.CACHE, FixPolicy.pick(liveNs = demande - 2 * 60 * s, cachedNs = demande + 1 * s, demande, maintenant))
+        val direct = fix(demande + 3 * s, concorde, 5.0)
+        val cache = fix(demande - 10 * s, concorde, 5.0)
+        assertEquals(FixPolicy.Pick.LIVE, FixPolicy.pick(direct, cache, emptyList(), demande, maintenant))
+        assertEquals(FixPolicy.Pick.CACHE, FixPolicy.pick(null, cache, emptyList(), demande, maintenant))
+        assertEquals(FixPolicy.Pick.CACHE, FixPolicy.pick(fix(demande - 2 * 60 * s, californie, 5.0), direct, emptyList(), demande, maintenant))
+    }
+
+    @Test fun distanceIsInMetres() {
+        // Concorde → École (~1,7 km au nord) : ordre de grandeur vérifié.
+        val d = FixPolicy.distanceM(fix(1, concorde, 0.0), fix(1, 48.8806 to 2.3212, 0.0))
+        assertTrue("distance $d", d in 1_600.0..1_750.0)
+        assertEquals(0.0, FixPolicy.distanceM(gpsAncien, fusionneReHorodate), 0.01)
     }
 }
