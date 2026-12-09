@@ -283,7 +283,7 @@
     <string name="shared_filter_log_allowed">En ce moment, TOUS les sites que tu visites sont notés. Seulement leur nom et l\'heure (pas le contenu), et pas seulement les sites bloqués. Tes parents ont activé ce réglage ; tu peux leur demander de le désactiver.</string>
     <string name="shared_safety_active">L\'analyse de bien-être est active. Le texte de tes notifications EST analysé SUR CET APPAREIL pour repérer un danger (harcèlement, mal-être, contact suspect…). Tes parents reçoivent seulement une ALERTE : la catégorie (ex. « harcèlement »), sa gravité, l\'application concernée, le nombre de fois et l\'heure — JAMAIS tes messages, jamais le texte. Ils voient aussi si l\'analyse est active ou coupée, et quand tu mets une pause (pas ce qu\'elle cache). Tu peux l\'arrêter ou mettre une pause.</string>
     <string name="shared_safety_pending">L\'analyse de bien-être attend ton accord. Le texte de tes notifications SERA analysé sur cet appareil (pour repérer un danger) UNIQUEMENT quand tu auras accordé l\'accès aux notifications et hors pause. Même alors, tes parents ne reçoivent qu\'une alerte (catégorie, gravité, application concernée, nombre de fois, heure) — jamais tes messages. Ils voient dès maintenant si l\'analyse est active ou non, et quand une pause est en cours.</string>
-    <string name="shared_requests">Tes demandes de temps. Quand tu demandes plus de temps depuis l\'écran de pause, tes parents voient l\'application, le nombre de minutes et l\'heure.</string>
+    <string name="shared_requests">Tes demandes de temps. Quand tu demandes plus de temps (depuis l\'accueil ou depuis l\'écran de pause), tes parents voient le nombre de minutes, l\'heure et, s\'il y en a une, l\'application concernée.</string>
     <string name="shared_messages">Les messages de tes parents. Ils voient quand leur message s\'est affiché sur ton appareil (il est alors marqué « lu »). Quand ils envoient une action (pause, faire sonner, demander où tu es…), ils voient si l\'appareil l\'a bien reçue.</string>
     <string name="shared_export">Un fichier avec tout ça. Tes parents peuvent télécharger toutes ces informations dans un fichier.</string>
     <!-- LOT 16 : aligné sur la carte jumelle de la console (views.overview.transparency.see.retention, LOT 15 / 0050). -->
@@ -295,7 +295,7 @@
     <string name="rules_card_label">Règles d\'accès définies par mes parents</string>
     <string name="rules_none">Aucune règle particulière pour l\'instant.</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
-    <string name="rules_footer">Tu peux demander plus de temps directement sur l\'écran de pause. Les appels d\'urgence (%1$s) restent toujours possibles.</string>
+    <string name="rules_footer">Tu peux demander plus de temps sur l\'écran de pause, ou depuis l\'accueil quand une limite de temps existe. Les appels d\'urgence (%1$s) restent toujours possibles.</string>
     <string name="parent_messages_title">Messages de mes parents</string>
     <string name="permissions_title">Autorisations</string>
     <string name="permission_granted">✓ accordé</string>
@@ -436,7 +436,6 @@
     <!-- Barre d'onglets -->
     <string name="nav_home">Accueil</string>
     <string name="nav_rules">Mes règles</string>
-    <string name="nav_shared">Partagé</string>
     <string name="nav_settings">Réglages</string>
 
     <!-- SOS (gros bouton et barre épinglée) -->
@@ -462,6 +461,7 @@
     <string name="home_message_header_time">Message de tes parents · %1$s</string>
     <string name="home_request_more_time">Demander du temps en plus</string>
     <string name="home_young_greeting">Coucou !</string>
+    <string name="home_young_status">Supervision active</string>
     <string name="home_young_still">Encore</string>
     <!-- %1$s = heure de la pause du soir. -->
     <string name="home_young_bedtime">Dodo à %1$s</string>
@@ -545,6 +545,18 @@
     <string name="shared_item_messages_summary">quand ils s\'affichent sur ton téléphone</string>
     <string name="shared_item_alerts">Alertes à tes parents</string>
     <string name="shared_item_alerts_summary">ton prénom et le type d\'alerte seulement</string>
+    <string name="shared_item_journal">Journal des actions</string>
+    <string name="shared_item_journal_summary">gardé 2 ans</string>
+    <string name="shared_journal">Le journal des actions. Ce que tes parents font avec cette application pour toi (une règle changée, une demande acceptée, ta position demandée…) est noté avec la date et le nom de l\'adulte. Ce journal est gardé 2 ans.</string>
+    <string name="shared_item_majority">À tes 18 ans</string>
+    <string name="shared_item_majority_summary">la supervision s\'arrête</string>
+    <string name="shared_majority">À 18 ans, tout s\'arrête. Le jour de tes 18 ans (d\'après la date de naissance donnée par tes parents), la supervision se termine : ce téléphone n\'est plus relié et plus rien n\'est partagé.</string>
+    <!-- Lecteur d'écran : pastille de l'onglet Réglages. -->
+    <plurals name="settings_badge_description">
+        <item quantity="one">%1$d réglage à corriger</item>
+        <item quantity="many">%1$d réglages à corriger</item>
+        <item quantity="other">%1$d réglages à corriger</item>
+    </plurals>
     <string name="shared_item_export">Un fichier avec tout ça</string>
     <string name="shared_item_export_summary">tes parents peuvent le télécharger</string>
     <string name="shared_item_retention">Combien de temps c\'est gardé</string>

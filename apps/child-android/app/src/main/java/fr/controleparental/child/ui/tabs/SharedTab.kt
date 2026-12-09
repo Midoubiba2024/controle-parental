@@ -66,7 +66,8 @@ fun SharedTab(shared: SharedUi, actions: ChildActions) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
-        ScreenHeader(stringResource(R.string.shared_screen_title), small = true)
+        // « Mes données » : le nom que donnent les notices légales et la console à cet écran.
+        ScreenHeader(stringResource(R.string.mydata_title), stringResource(R.string.shared_screen_title))
         Text(stringResource(R.string.mydata_intro), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
 
         ChildCard(color = c.successSoft, contentColor = c.successInk, borderColor = null, radius = 18.dp) {
@@ -127,6 +128,8 @@ private fun iconFor(icon: SharedIcon): ImageVector = when (icon) {
     SharedIcon.ALERTS -> ChildIcons.Bell
     SharedIcon.EXPORT -> ChildIcons.File
     SharedIcon.RETENTION -> ChildIcons.Calendar
+    SharedIcon.JOURNAL -> ChildIcons.Rules
+    SharedIcon.MAJORITY -> ChildIcons.Info
 }
 
 /** Ligne « titre + résumé » ; un appui déplie le texte détaillé (cible ≥ 48 dp). */

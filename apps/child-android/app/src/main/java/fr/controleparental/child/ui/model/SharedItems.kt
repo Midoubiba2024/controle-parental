@@ -107,6 +107,9 @@ object SharedItems {
         out += item(SharedIcon.ALERTS, R.string.shared_item_alerts, R.string.shared_item_alerts_summary, R.string.shared_alerts)
         out += item(SharedIcon.EXPORT, R.string.shared_item_export, R.string.shared_item_export_summary, R.string.shared_export)
         out += item(SharedIcon.RETENTION, R.string.shared_item_retention, R.string.shared_item_retention_summary, R.string.shared_history_retention)
+        // Contrat du LOT 15 (docs/18-COMPTE-CONFORMITE.md §2.5) : journal gardé 2 ans, fin à 18 ans.
+        out += item(SharedIcon.JOURNAL, R.string.shared_item_journal, R.string.shared_item_journal_summary, R.string.shared_journal)
+        out += item(SharedIcon.MAJORITY, R.string.shared_item_majority, R.string.shared_item_majority_summary, R.string.shared_majority)
         return out
     }
 
