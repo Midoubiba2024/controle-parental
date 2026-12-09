@@ -168,6 +168,32 @@ export interface DeviceStatus {
   signal_at?: string;
   reduced?: boolean;
   device_admin_removed?: boolean;
+  /** LOT 17 (#37) — autorisations vues ACCORDÉES au moins une fois (lignes lues). */
+  perm_ever_granted?: string[];
+}
+
+/** LOT 17 — état des relevés d'un appareil, tenu par le serveur (0060). */
+export interface DeviceReportState {
+  device_id: string;
+  child_id: string;
+  applied_interval_min: number | null;
+  applied_at: string | null;
+  /** Revue N5 (0061) : cadence de position accusée par l'appareil (s) ; null = appli plus ancienne. */
+  applied_location_interval_sec?: number | null;
+  applied_location_at?: string | null;
+  last_report_at: string | null;
+  granted_usage_access: boolean;
+  granted_overlay: boolean;
+  granted_notifications: boolean;
+  granted_location: boolean;
+}
+
+/** LOT 17 — fréquence des relevés d'un enfant (0057). Sans ligne : 15 min. */
+export interface ReportSettings {
+  child_id: string;
+  family_id: string;
+  interval_min: number;
+  updated_at: string;
 }
 
 export type CommDirection = "incoming" | "outgoing" | "missed" | "rejected" | "blocked";
@@ -249,7 +275,8 @@ export interface ChildSchedule {
   enabled: boolean;
 }
 
-export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate";
+// LOT 17 : refresh_report = « Actualiser maintenant » (relevé complet immédiat).
+export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate" | "refresh_report";
 export type CommandStatus = "pending" | "delivered" | "acked" | "failed" | "expired" | "cancelled";
 
 export interface Command {

@@ -263,6 +263,8 @@ export const TABLES = {
   ],
   child_notices: [], data_requests: [], family_invitations: [],
   parent_alerts, alert_preferences: [],
+  // LOT 17 : fréquence des relevés de l'enfant (15 min).
+  report_settings: [{ child_id: CHILD, family_id: FAM, interval_min: 15, updated_at: ago(2 * 24 * H) }],
 };
 
 export const RPC = {
