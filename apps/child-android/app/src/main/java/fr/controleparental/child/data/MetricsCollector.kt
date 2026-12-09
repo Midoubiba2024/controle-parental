@@ -56,8 +56,9 @@ class MetricsCollector(private val context: Context) {
         }
 
         // 2) Inventaire des apps installées.
-        // … dates d'installation jamais antérieures à l'appairage (LOT 21, invariant c).
-        val inventory = AppInventoryCollector(context).collect(notBefore = store.enrolledAt)
+        // … date d'installation inconnue si elle précède l'appairage ou tombe dans une coupure
+        // (LOT 21, invariant c) — heure brute : Android ne re-date pas cette date.
+        val inventory = AppInventoryCollector(context).collect(notBefore = store.enrolledAt, gaps = store.excludedGaps())
         val seenAt = System.currentTimeMillis()
         var inventoryOk = true
         for (group in BatchRows.groupByKeys(inventory.map { BatchRows.inventory(ids, it, seenAt) })) {

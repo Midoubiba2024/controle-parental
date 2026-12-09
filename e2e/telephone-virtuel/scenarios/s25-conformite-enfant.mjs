@@ -54,7 +54,7 @@ export default {
     "S25.4": "Une demande de position du parent est notifiée à l'enfant (« Tes parents ont demandé où tu es »)",
     "S25.5": "« Mon journal » montre la demande de position, avec son auteur, reformulée pour l'enfant",
     "S25.6": "Une demande d'effacement est déposée depuis le téléphone, puis retirée tant qu'elle est en attente",
-    "S25.7": "L'inventaire des applications n'envoie aucune date d'installation antérieure à l'appairage",
+    "S25.7": "L'inventaire des applications n'envoie aucune date d'installation antérieure à l'appairage (elle part inconnue, jamais remplacée par l'appairage)",
     "S25.8": "Le jour des 18 ans (app.end_supervision), le téléphone dit que la supervision est terminée et qu'on peut désinstaller l'application",
   },
 
@@ -196,12 +196,20 @@ async function droits(ctx) {
 
   await verifier("S25.7", async () => {
     const hugo = etat.hugo;
-    const [n] = await base.lignes(`select count(*)::int as total, count(*) filter (where i.installed_at < d.enrolled_at - interval '2 minutes')::int as avant
+    // Relecture du LOT 21 (constat 4) : une installation d'avant l'appairage part INCONNUE
+    // (null), jamais datée de l'appairage. Les applis du système de l'émulateur précèdent
+    // toutes l'appairage de Hugo : elles doivent arriver sans date.
+    const [n] = await base.lignes(`select count(*)::int as total,
+        count(*) filter (where i.installed_at is null)::int as inconnues,
+        count(*) filter (where i.installed_at < d.enrolled_at - interval '2 minutes')::int as avant,
+        count(*) filter (where i.installed_at between d.enrolled_at - interval '2 minutes' and d.enrolled_at + interval '2 minutes')::int as appairage
       from public.app_inventory i join public.devices d on d.id = i.device_id
-      where i.device_id = '${hugo.appareilId}' and i.installed_at is not null`);
-    if (n.total === 0) throw new NonVerifiable("Aucune date d'installation remontée pour l'appareil de Hugo.");
+      where i.device_id = '${hugo.appareilId}'`);
+    if (n.total === 0) throw new NonVerifiable("Aucune application inventoriée pour l'appareil de Hugo.");
     exiger(n.avant === 0, `${n.avant} application(s) sur ${n.total} envoyées avec une date d'installation antérieure à l'appairage.`);
-    return `${n.total} applications inventoriées, aucune datée d'avant l'appairage de Hugo.`;
+    exiger(n.inconnues > 0, `Aucune application sans date sur ${n.total} : les applis installées avant l'appairage ont reçu une date.`);
+    exiger(n.appairage <= 1, `${n.appairage} applications « installées » à l'instant de l'appairage : la date d'appairage remplace la vraie date.`);
+    return `${n.total} applications inventoriées : ${n.inconnues} sans date (installées avant l'appairage), aucune datée d'avant ni de l'appairage.`;
   });
 }
 

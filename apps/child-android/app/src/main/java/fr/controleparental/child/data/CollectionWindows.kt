@@ -26,14 +26,16 @@ object CollectionWindows {
     fun quotaCountFrom(dayStart: Long, enrolledAt: Long, now: Long): Long = maxOf(dayStart, quotaFloor(enrolledAt, now))
 
     /**
-     * LOT 21 (invariant c) — date d'installation envoyée pour l'inventaire : une
-     * application installée AVANT l'appairage est datée de l'appairage (rien d'avant
-     * lui ne part, pas même cette date). [enrolledAt] = 0 : inchangée. La date
-     * d'installation d'Android n'est pas re-datée quand l'heure change : heure murale
-     * brute de l'appairage.
+     * LOT 21 (invariant c) — date d'installation envoyée pour l'inventaire : rien d'avant
+     * l'appairage ni d'une coupure observée ne part, pas même cette date. Une installation
+     * ANTÉRIEURE à l'appairage, ou tombée dans une coupure ([gaps]), est envoyée INCONNUE
+     * (null) — jamais remplacée par l'appairage (relecture, constat 4 : 40 applis
+     * « installées le jour de l'appairage » et une « dernière installée » arbitraire).
+     * [enrolledAt] = 0 : pas de borne. Android ne re-date pas cette date quand l'heure
+     * change : bornes en heure murale BRUTE (appairage, coupures telles que notées).
      */
-    fun installedAtSince(installedAt: Long?, enrolledAt: Long): Long? =
-        installedAt?.let { if (enrolledAt > 0L) maxOf(it, enrolledAt) else it }
+    fun installedAtSince(installedAt: Long?, enrolledAt: Long, gaps: List<VisibilityGaps.Gap> = emptyList()): Long? =
+        installedAt?.takeIf { (enrolledAt <= 0L || it >= enrolledAt) && !inGap(it, gaps) }
 
     /** Début de lecture du journal d'appels (epoch ms). */
     fun callsSince(watermark: Long, enrolledAt: Long): Long = maxOf(watermark, enrolledAt)
