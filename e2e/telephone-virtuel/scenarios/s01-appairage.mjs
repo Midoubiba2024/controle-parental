@@ -161,7 +161,7 @@ export default {
       etat.appairageTel = await tel.secondes();   // heure du TÉLÉPHONE à l'appairage
       await saisirCode(tel, code.code);
       await attendreEcranPrincipal(tel, { delai: 40_000 });
-      await tel.capture("mes-donnees", "Appairage réussi : l'accueil de l'appli enfant (SOS, appel d'urgence, onglets « Mes règles », « Partagé », « Réglages »)");
+      await tel.capture("mes-donnees", "Appairage réussi : l'accueil de l'appli enfant (SOS, appel d'urgence, onglets « Mes règles », « Mes données », « Réglages »)");
       return `Code ${code.affiche.replace(/[0-9A-Z]/g, "•")} lu dans la console et saisi sur le téléphone : l'appli enfant s'affiche (onglets, SOS).`;
     });
     if (!relie) throw new Error("L'appairage a échoué : les vérifications suivantes n'ont pas de sens.");

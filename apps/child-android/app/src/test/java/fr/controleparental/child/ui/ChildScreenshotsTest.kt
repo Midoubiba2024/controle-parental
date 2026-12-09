@@ -1,7 +1,6 @@
 package fr.controleparental.child.ui
 
 import android.content.res.Configuration
-import android.widget.ScrollView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,8 +64,8 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
 
     companion object {
 
-        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab, sosVisible: Boolean? = true): @Composable () -> Unit = {
-            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, sosCardOnScreen = sosVisible, onSosCardVisible = {})
+        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab, sosVisible: Float? = 1f): @Composable () -> Unit = {
+            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, sosCardFraction = sosVisible, onSosCardVisible = {})
         }
 
         /** Écran de pause (vues classiques), avec la configuration voulue (sombre, taille du texte). */
@@ -79,7 +78,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 }
                 val themed = ctx.createConfigurationContext(conf)
                 val view = PauseScreenView(themed)
-                val root: ScrollView = view.newRoot()
+                val root = view.newRoot()
                 view.populate(
                     root,
                     PauseScreenModel(
@@ -129,7 +128,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 "accueil-jeune-enfant-sos-envoye-clair-100", false, 1f,
                 app(ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD, sos = ScreenFixtures.sosEnvoye), ChildTab.HOME),
             )
-            out += Scenario("accueil-defile-barre-sos-clair-100", false, 1f, app(preado, ChildTab.HOME, sosVisible = false))
+            out += Scenario("accueil-defile-barre-sos-clair-100", false, 1f, app(preado, ChildTab.HOME, sosVisible = 0.3f))
             return out.map { arrayOf<Any>(it) }
         }
     }

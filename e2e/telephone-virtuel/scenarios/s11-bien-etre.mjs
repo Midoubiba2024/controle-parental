@@ -30,7 +30,7 @@ export default {
     "S11.3": "Le texte de la notification ne quitte jamais le téléphone (ni dans la base, ni dans les échanges avec le serveur)",
     "S11.4": "L'ado voit dans son appli que l'analyse est active et peut la mettre en pause",
     "S11.5": "Pendant la pause de confidentialité, rien n'est analysé ; le parent voit seulement qu'une pause est en cours",
-    "S11.6": "Quand l'ado revient sur l'onglet « Partagé » sans fermer l'appli, l'état de l'analyse affiché est à jour",
+    "S11.6": "Quand l'ado revient sur l'onglet « Mes données » sans fermer l'appli, l'état de l'analyse affiché est à jour",
   },
 
   async executer({ tel, base, verifier, etat, journal }, phase) {
@@ -52,9 +52,9 @@ export default {
         await accorderAccesNotifications(tel);
         await tel.lancerAppli();
         await dormir(4_000);
-        // LOT 16 : la carte vivrait dans l'onglet « Partagé » — on le parcourt en entier.
+        // LOT 16 : la carte vivrait dans l'onglet « Mes données » — on le parcourt en entier.
         await attendreEcranPrincipal(tel);
-        await ouvrirOnglet(tel, "nav_shared");
+        await ouvrirOnglet(tel, "mydata_title");
         const carte = await tel.defilerJusqua(T("safety_title"), { paquet: APPLI, tentatives: 10 }).then(() => true).catch(() => false);
         await tel.accueil();
         const t0 = await base.maintenant();
@@ -63,7 +63,7 @@ export default {
         const rien = await resteAbsent(async () => (await signaux(lea.appareilId, t0)).length > 0, { duree: 30_000, pas: 3_000 });
         await parent.bienEtre(lea, { analysis_enabled: false });
         exiger(rien, "Un signal de bien-être a été émis pour un profil jeune enfant.");
-        exiger(!carte, "L’onglet « Partagé » d’un jeune enfant affiche la carte d'analyse de bien-être.");
+        exiger(!carte, "L’onglet « Mes données » d’un jeune enfant affiche la carte d'analyse de bien-être.");
         return "Activation refusée par le serveur (jeune enfant) ; accès aux notifications accordé : le téléphone de Léa n'analyse rien et n'envoie aucun signal.";
       });
       return;
@@ -72,12 +72,12 @@ export default {
     // ----- Phase « préado » : le téléphone est maintenant celui de Hugo (12 ans) -----
     const hugo = etat.hugo;
     exiger(hugo?.appareilId, "Le téléphone n'est pas relié au profil de Hugo (voir S15).");
-    // S11.6 : l’onglet « Partagé » est ouvert AVANT que le parent active l'analyse, puis
+    // S11.6 : l’onglet « Mes données » est ouvert AVANT que le parent active l'analyse, puis
     // l'ado y revient (sans fermer l'appli) : l'écran doit montrer l'état à jour.
     await tel.relancerAppli();
     await attendreEcranPrincipal(tel, { delai: 20_000 });
-    // LOT 16 : la transparence (dont la carte bien-être) est dans l'onglet « Partagé ».
-    await ouvrirOnglet(tel, "nav_shared");
+    // LOT 16 : la transparence (dont la carte bien-être) est dans l'onglet « Mes données ».
+    await ouvrirOnglet(tel, "mydata_title");
     await tel.accueil();
     await parent.bienEtre(hugo, { analysis_enabled: true, mutual_visibility: true });
     // Journal des requêtes de la base activé le temps de l'essai, pour inspecter ce que le téléphone envoie.
@@ -87,12 +87,12 @@ export default {
     await verifier("S11.6", async () => {
       await tel.lancerAppli();          // retour sur l'écran déjà ouvert, comme l'ado depuis l'accueil
       await dormir(5_000);
-      // Onglet « Partagé » resté ouvert : on le parcourt depuis son haut (sans fermer l'appli).
-      await ouvrirOnglet(tel, "nav_shared");
+      // Onglet « Mes données » resté ouvert : on le parcourt depuis son haut (sans fermer l'appli).
+      await ouvrirOnglet(tel, "mydata_title");
       await tel.defilerJusqua(T("safety_title"), { paquet: APPLI });
       const puce = lirePuce(tel);
-      exiger(puce && egal(puce.texte, "safety_status_active"), `De retour sur l’onglet « Partagé », l'ado lit « ${puce?.texte ?? "(état introuvable)"} » alors que ses parents ont activé l'analyse et qu'il a accordé l'accès : l'écran n'est pas mis à jour.`);
-      return "De retour sur l’onglet « Partagé » sans fermer l'appli, l'ado voit tout de suite que l'analyse est active.";
+      exiger(puce && egal(puce.texte, "safety_status_active"), `De retour sur l’onglet « Mes données », l'ado lit « ${puce?.texte ?? "(état introuvable)"} » alors que ses parents ont activé l'analyse et qu'il a accordé l'accès : l'écran n'est pas mis à jour.`);
+      return "De retour sur l’onglet « Mes données » sans fermer l'appli, l'ado voit tout de suite que l'analyse est active.";
     });
     await tel.accueil();
 
@@ -141,7 +141,7 @@ export default {
     await verifier("S11.4", async () => {
       await tel.relancerAppli();
       await dormir(4_000);   // l'écran relit les réglages de bien-être à son ouverture
-      await ouvrirOnglet(tel, "nav_shared");
+      await ouvrirOnglet(tel, "mydata_title");
       await tel.defilerJusqua(T("safety_title"), { paquet: APPLI });
       await tel.capture("bien-etre-actif", "L'ado voit que l'analyse de bien-être est active, ce qu'elle fait, et peut la mettre en pause");
       const etatCarte = lirePuce(tel);
@@ -172,7 +172,7 @@ export default {
       } finally {
         // L'ado reprend l'analyse : aucune pause laissée aux scénarios suivants.
         await tel.lancerAppli();
-        await ouvrirOnglet(tel, "nav_shared").catch(() => null);
+        await ouvrirOnglet(tel, "mydata_title").catch(() => null);
         const reprendre = await tel.defilerJusqua(T("safety_resume"), { paquet: APPLI }).catch(() => null);
         if (reprendre) await tel.toucherPoint(reprendre.x, reprendre.y);
         await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 0, { delai: 20_000 })

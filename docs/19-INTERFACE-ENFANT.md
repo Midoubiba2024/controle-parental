@@ -9,7 +9,7 @@ le 9 décembre 2026 ([`maquettes/app-enfant/`](maquettes/app-enfant/)) — ticke
 |---|---|
 | **Accueil** | Gros bouton **SOS** et **appel d'urgence 112** juste dessous ; état VRAI de l'alerte (LOT 14) ; « Aujourd'hui » (anneau du temps restant **seulement si une limite existe**, prochaine pause du soir) ; dernier message des parents ; « Demander du temps en plus » |
 | **Mes règles** | Temps d'écran (par jour), horaires, applications et catégories, toujours permis, autres règles, filtrage du web (avec l'écran dédié) |
-| **Partagé** | « Ce que voient tes parents » : chaque donnée partagée (titre, résumé vrai, détail complet dépliable), la liste « Jamais », le **dernier envoi**, l'analyse de bien-être (préado / ado seulement) |
+| **Mes données** | « Ce que voient tes parents » (nom repris des notices légales et de la console) : chaque donnée partagée (titre, résumé vrai, détail complet dépliable), la liste « Jamais », le **dernier envoi**, l'analyse de bien-être (préado / ado seulement) |
 | **Réglages** | Autorisations **regroupées** (carte verte « Tout fonctionne » ou, d'abord, les seules cartes à corriger), « Un réglage est grisé ? » seulement s'il sert (#36), mode, version, affichage, aide |
 
 Profil **jeune enfant** (`young_child`) : accueil simplifié (maquette `Petite.dc.html`) — peu
@@ -21,9 +21,12 @@ tant qu'ils ne sont pas connus, l'accueil complet s'affiche.
 
 - **SOS et 112 à un appui depuis chaque onglet, jamais masqués ni recouverts** : bloc SOS en
   tête de l'accueil (le 112 juste dessous, même pour le jeune enfant), barre SOS + 112
-  épinglée en haut des autres onglets, et sur l'accueil dès que le bloc SOS sort de l'écran.
+  épinglée en haut des autres onglets, et sur l'accueil dès que le bloc SOS n'est plus
+  entier à l'écran. Sur l'écran de pause, l'appel d'urgence est fixé en haut, hors de la
+  zone qui défile. Vérifié par assertions (`SosToujoursVisibleTest`) : texte à 200 %,
+  téléphone de 320 dp, paysage.
   Un SOS lancé d'un autre onglet ramène sur l'accueil, où se lit l'état de l'alerte.
-- **L'interface ne promet jamais ce que le code ne fait pas** : l'onglet « Partagé » est
+- **L'interface ne promet jamais ce que le code ne fait pas** : l’onglet « Mes données » est
   calculé d'après les réglages réels (`SharedItems`, mêmes conditions que l'ancien écran
   « Mes données ») ; l'anneau du temps restant vient du moteur de règles (`TodayStatus`,
   publié par `EnforcementManager`) et n'apparaît pas s'il n'est pas connu ; aucune
@@ -63,7 +66,7 @@ MainActivity ─ ChildTheme ─ MyDataScreen (contrôleur : états réels, lance
 
 ## 5. Aperçu (captures de référence, données fictives)
 
-Clair, texte 100 % — accueil préado, accueil jeune enfant, Mes règles, Partagé, Réglages (tout
+Clair, texte 100 % — accueil préado, accueil jeune enfant, Mes règles, Mes données, Réglages (tout
 fonctionne / à corriger), écran de pause :
 
 ![Captures en clair](captures/app-enfant/planche-clair.jpg)

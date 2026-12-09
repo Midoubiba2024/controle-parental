@@ -149,10 +149,10 @@ export async function ecouteurRelie(tel) {
   return /SafetyNotificationListener/.test(zone);
 }
 
-// --- LOT 16 : interface en onglets (Accueil, Mes règles, Partagé, Réglages) -----------
+// --- LOT 16 : interface en onglets (Accueil, Mes règles, Mes données, Réglages) -----------
 
 /** Noms (strings.xml) des quatre onglets de l'appli enfant. */
-export const ONGLETS = ["nav_home", "nav_rules", "nav_shared", "nav_settings"];
+export const ONGLETS = ["nav_home", "nav_rules", "mydata_title", "nav_settings"];
 
 /** L'écran principal de l'appli (après l'appairage) est affiché : sa barre d'onglets est là. */
 export function attendreEcranPrincipal(tel, { delai = 30_000 } = {}) {
@@ -166,7 +166,7 @@ async function onglet(tel, nom) {
 }
 
 /**
- * Ouvre l'onglet `nom` (« nav_home », « nav_rules », « nav_shared », « nav_settings »), affiché
+ * Ouvre l'onglet `nom` (« nav_home », « nav_rules », « mydata_title », « nav_settings »), affiché
  * depuis son HAUT : on passe d'abord par un autre onglet (chaque onglet repart en haut quand
  * on y revient), pour que la recherche en faisant défiler voie tout son contenu.
  */

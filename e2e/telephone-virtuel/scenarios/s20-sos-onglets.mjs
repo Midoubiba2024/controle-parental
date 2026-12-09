@@ -1,5 +1,5 @@
 // LOT 16 — Le SOS et l'appel d'urgence (112) restent à UN appui depuis chaque onglet de la
-// nouvelle interface (Accueil, Mes règles, Partagé, Réglages), jamais masqués ni recouverts.
+// nouvelle interface (Accueil, Mes règles, Mes données, Réglages), jamais masqués ni recouverts.
 // L'essai ne compose JAMAIS le 112 : il vérifie seulement que le composeur s'ouvre avec le
 // numéro pré-rempli, puis le referme.
 import { APPLI } from "../lib/telephone.mjs";
@@ -15,7 +15,7 @@ async function boutonsDUrgence(tel) {
   const { hauteur } = await tel.taille();
   const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI && e.y > hauteur * 0.03 && e.y < hauteur * 0.9);
   // Gros bouton de l'accueil (« Alerter mes parents ») ou barre épinglée (« SOS ») : le plus
-  // haut à l'écran (l'onglet « Partagé » contient aussi une ligne intitulée « SOS »).
+  // haut à l'écran (l'onglet « Mes données » contient aussi une ligne intitulée « SOS »).
   const premier = (liste) => liste.sort((a, b) => a.y - b.y)[0];
   const sos = premier(ecran.filter((e) => e.cliquable && (estTexte(e.texte, "sos_button") || egal(e.texte, "sos_button_big"))));
   const urgence = premier(ecran.filter((e) => e.cliquable && estTexte(e.texte, "sos_call_emergency") && /112/.test(e.texte)));
@@ -26,7 +26,7 @@ export default {
   id: "S20",
   titre: "SOS et appel d'urgence à un appui depuis chaque onglet",
   fonctions: {
-    "S20.1": "Sur chaque onglet (Accueil, Mes règles, Partagé, Réglages), le bouton SOS et l'appel d'urgence (112) sont à l'écran sans faire défiler, utilisables, et rien ne les recouvre",
+    "S20.1": "Sur chaque onglet (Accueil, Mes règles, Mes données, Réglages), le bouton SOS et l'appel d'urgence (112) sont à l'écran sans faire défiler, utilisables, et rien ne les recouvre",
     "S20.2": "Depuis un autre onglet que l'accueil, l'appel d'urgence ouvre le composeur avec le 112 pré-rempli, sans appeler",
     "S20.3": "Depuis un autre onglet que l'accueil, un seul appui sur SOS envoie l'alerte, et l'accueil montre aussitôt où elle en est",
     "S20.4": "Accueil défilé jusqu'en bas : le SOS et l'appel d'urgence restent à l'écran (barre épinglée)",
@@ -43,12 +43,18 @@ export default {
       for (const nom of ONGLETS) {
         await ouvrirOnglet(tel, nom);
         const { sos, urgence } = await boutonsDUrgence(tel);
-        await tel.capture(`sos-onglet-${nom.replace("nav_", "")}`, `Onglet « ${T(nom)} » : le SOS et l'appel d'urgence ${T("sos_call_emergency", "112")} sont à l'écran`);
+        await tel.capture(`sos-onglet-${nom.replace("nav_", "").replace("mydata_title", "mes-donnees")}`, `Onglet « ${T(nom)} » : le SOS et l'appel d'urgence ${T("sos_call_emergency", "112")} sont à l'écran`);
         exiger(sos, `Onglet « ${T(nom)} » : aucun bouton SOS à l'écran sans défiler. Textes : ${tel.textesAffiches(APPLI).slice(0, 20).join(" | ")}`);
         exiger(urgence, `Onglet « ${T(nom)} » : l'appel d'urgence (112) n'est pas à l'écran sans défiler.`);
         exiger(sos.cliquable && sos.actif, `Onglet « ${T(nom)} » : le bouton SOS n'est pas utilisable.`);
         exiger(urgence.cliquable && urgence.actif, `Onglet « ${T(nom)} » : l'appel d'urgence n'est pas utilisable.`);
         exiger(!(await tel.ecranPause()), `Onglet « ${T(nom)} » : l'écran de pause recouvre l'appli.`);
+        // « Mes données » (nom des notices légales et de la console) : l'écran de transparence.
+        if (nom === "mydata_title") {
+          exiger(await tel.visible(T("shared_screen_title"), { paquet: APPLI }), `L'onglet « ${T(nom)} » n'affiche pas « ${T("shared_screen_title")} ».`);
+          const ligne = await tel.defilerJusqua(T("shared_item_usage"), { paquet: APPLI, tentatives: 4 }).catch(() => null);
+          exiger(ligne, `L'onglet « ${T(nom)} » n'annonce pas « ${T("shared_item_usage")} ».`);
+        }
         lus.push(`${T(nom)} (« ${sos.texte} » à ${sos.y} px, « ${urgence.texte} » à ${urgence.y} px)`);
       }
       return `SOS et 112 à l'écran, utilisables, sur les 4 onglets : ${lus.join(" ; ")}.`;
