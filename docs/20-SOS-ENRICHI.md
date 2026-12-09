@@ -80,6 +80,16 @@ registre `app.rgpd_export_parts` du LOT 17, que parcourt `public.export_child_da
 libellées en français dans l'export lisible de la console. Journal : `child_phone_set` /
 `child_phone_removed` (jamais le numéro). RPC adultes : `app.assert_adult()` en tête.
 
+### Textes en vigueur (attestation versionnée)
+
+Les textes changent avec ce lot (photos, SMS / WhatsApp, Twilio / Meta, transfert hors UE) :
+`0074` passe `app.legal_version()` au 2026-12-09 et `app.has_parental_attestation` exige les
+deux accords du parent **sur cette version**. Tant que le parent n'a pas ré-attesté (encadré
+réaffiché dans Famille) : pas de nouvel appairage, pas de SMS / WhatsApp pour un SOS de cet
+enfant, activation des canaux refusée (`terms_required`, message dans Réglages). Les appareils
+déjà appairés, la notification et la console continuent de fonctionner. Numéros acceptés :
+France métropolitaine, régions d'outre-mer et autres pays de l'UE (pas +269, +687, +689).
+
 ## 6. Tests
 
 - **Banc SQL** `supabase/tests/09_sos_enrichi_test.sql` : RLS des messages et des numéros,

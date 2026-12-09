@@ -313,14 +313,19 @@ durées dans `app.retention_rules` — purge par la tâche quotidienne commune, 
 planifiée propre — et `0074` inscrit ses parties d'export (`sos_notes`, `sos_photos`,
 `child_phones`, `sos_relay`) au registre `app.rgpd_export_parts` sans redéfinir
 `public.export_child_data`). `0074` passe aussi `app.legal_version()` au **2026-12-09**
-(même date que `LEGAL_VERSION` de la console) : chaque parent reverra et acceptera les
-textes mis à jour (Twilio / WhatsApp, numéros, photos). Les photos sont gardées **dans la
+(même date que `LEGAL_VERSION` de la console) et redéfinit `app.has_parental_attestation` :
+l'attestation du parent n'est plus valable que sur les textes EN VIGUEUR. Effets : la
+console réaffiche l'encadré d'attestation pour chaque enfant (page Famille) ; tant que le
+parent n'a pas ré-attesté, aucun NOUVEL appairage et aucun SMS / WhatsApp de SOS pour cet
+enfant (la notification, la console et les appareils déjà appairés continuent de
+fonctionner). Les photos sont gardées **dans la
 base** (table `app.sos_photo_blobs`) : aucun bucket Storage à créer. Vérifier :
 - tâche d'envoi : `select jobname, schedule from cron.job where jobname = 'sos-relay-tick';`
   (sans `pg_cron` : planifier `select app.relay_tick();` toutes les 15 s ou chaque minute) ;
 - durées : `select name, keep from app.retention_rules where name like 'sos_%' or name in ('phone_verifications', 'parent_phones_unverified', 'relay_attempts');` ;
 - export : `select key from app.rgpd_export_parts where key in ('sos_notes', 'sos_photos', 'child_phones', 'sos_relay');` (4 lignes) ;
-- textes : `select app.legal_version();` → `2026-12-09`.
+- textes : `select app.legal_version();` → `2026-12-09` ;
+  `select app.has_parental_attestation('<id d''un enfant>');` → `false` jusqu'à la ré-attestation du parent.
 
 ### b) Notification sur le téléphone du parent (Web Push, LOT 14 — `push_ready=false` aujourd'hui)
 
@@ -367,7 +372,7 @@ base** (table `app.sos_photo_blobs`) : aucun bucket Storage à créer. Vérifier
    `episode_cap` (10), `daily_cap` (30), `sos_reserve` (10), `sms_cost_cents`,
    `whatsapp_cost_cents` ; envois de codes : `codes_daily_cap` (30 / 24 h pour tout le
    service ; en plus 5 par compte, 10 par famille, 3 par numéro, non contournables en
-   supprimant puis rajoutant le numéro) ; pays autorisés : `allowed_prefixes` (France,
+   supprimant puis rajoutant le numéro) ; pays autorisés : `allowed_prefixes` (France métropolitaine et régions d'outre-mer, sans les pays tiers +269 / +687 / +689 ;
    DOM et UE par défaut), `denied_prefixes` (`+338`, numéros surtaxés).
 7. Rotation du secret partagé : `select app.relay_rotate_secret();` puis reporter aussitôt
    la nouvelle valeur dans `RELAY_HMAC_SECRET` (les envois sont repris entre-temps).
