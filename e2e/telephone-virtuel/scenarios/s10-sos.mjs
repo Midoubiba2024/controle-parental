@@ -1,6 +1,6 @@
 import { APPLI } from "../lib/telephone.mjs";
 import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
-import { exiger, refuserSiDemande, relireLesRegles } from "./commun.mjs";
+import { exiger, refuserSiDemande, relireLesRegles, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, estTexte } from "../lib/textes.mjs";
 
 /**
@@ -9,13 +9,15 @@ import { texteAppli as T, motifAppli as M, motifParmi, estTexte } from "../lib/t
  * supposent un parent prévenu sont acceptés ici et jugés en S10.2 (sur le banc, aucun
  * téléphone de parent ne peut recevoir l'alerte : les afficher serait mentir).
  */
-const SOS_PARTI = ["sos_stage_checking", "sos_stage_recorded", "sos_stage_recorded_sending", "sos_stage_notified", "sos_stage_seen", "sos_stage_help"];
+export const SOS_PARTI = ["sos_stage_checking", "sos_stage_recorded", "sos_stage_recorded_sending", "sos_stage_notified", "sos_stage_seen", "sos_stage_help"];
 
 /** L'enfant ouvre l'appli et appuie sur « Envoyer un SOS » (aucune confirmation n'est demandée). Rend le texte affiché. */
 export async function declencherSos(tel) {
   await tel.lancerAppli();
   await refuserSiDemande(tel);
-  await tel.attendreTexte(M("mydata_title"), { paquet: APPLI, delai: 20_000 });
+  await attendreEcranPrincipal(tel, { delai: 20_000 });
+  // LOT 16 : le gros bouton SOS est en tête de l'accueil (premier onglet).
+  await ouvrirOnglet(tel, "nav_home");
   const bouton = await tel.defilerJusqua(M("sos_button"), { paquet: APPLI });
   // LOT 14 : l'appel d'urgence est proposé en permanence à côté du SOS, jamais masqué
   // (vérifié avant ET après l'envoi ; aucun appel n'est passé ici).

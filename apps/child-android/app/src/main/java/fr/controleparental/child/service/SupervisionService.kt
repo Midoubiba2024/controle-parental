@@ -97,6 +97,7 @@ class SupervisionService : Service() {
         // Objets touchant WindowManager créés sur le thread principal.
         overlay = BlockOverlay(this)
         manager = EnforcementManager(this).apply { loadFromCache() }
+        enforcement = manager
         reinforced = ReinforcedEnforcer(this)
         location = LocationCoordinator(this)
         executor = CommandExecutor(this, PolicyCache(this), reinforced, location)
@@ -202,6 +203,7 @@ class SupervisionService : Service() {
 
     override fun onDestroy() {
         foregroundActive = false
+        if (enforcement === manager) enforcement = null
         locationAccessEffective = false
         scope.cancel()
         runCatching { overlay.hide() }
@@ -433,7 +435,7 @@ class SupervisionService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.supervision_notification_title))
             .setContentText(getString(R.string.supervision_notification_text))
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)            // non balayable
             .setContentIntent(openApp)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -444,6 +446,14 @@ class SupervisionService : Service() {
     }
 
     companion object {
+        /**
+         * LOT 16 — Moteur de règles du service en cours (même processus que l'interface) :
+         * l'accueil y envoie « Demander du temps en plus » et lit l'état de la demande.
+         * null quand le service ne tourne pas (la demande est alors dite impossible).
+         */
+        @Volatile
+        var enforcement: EnforcementManager? = null
+
         private const val CHANNEL_ID = "supervision"
         private const val NOTIF_ID = NotificationIds.SUPERVISION
         private const val EVAL_MS = 1_000L        // écran de pause : évaluation locale ~1 s

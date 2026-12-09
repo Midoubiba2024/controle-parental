@@ -1,0 +1,210 @@
+package fr.controleparental.child.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import fr.controleparental.child.R
+import fr.controleparental.child.ui.model.PillStyle
+import fr.controleparental.child.ui.theme.ChildThemeColors
+
+/** Marges de la charte : 20 dp sur les côtés, 14 dp entre les blocs. */
+val ScreenPadding = 20.dp
+val BlockGap = 14.dp
+
+/** Carte de la charte : fond carte, bordure fine, coins arrondis (22 dp). */
+@Composable
+fun ChildCard(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color? = ChildThemeColors.current.border,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    radius: Dp = 22.dp,
+    padding: Dp = 16.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(radius),
+        color = color,
+        contentColor = contentColor,
+        border = borderColor?.let { BorderStroke(1.dp, it) },
+    ) {
+        Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+/** Titre d'écran (28 sp) et sous-titre éventuel. */
+@Composable
+fun ScreenHeader(title: String, subtitle: String? = null, small: Boolean = false) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            title,
+            style = if (small) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (subtitle != null) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = ChildThemeColors.current.inkSecondary,
+            )
+        }
+    }
+}
+
+/** Titre de carte (20 sp) précédé de son pictogramme. */
+@Composable
+fun CardTitle(text: String, icon: ImageVector? = null, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium, color = color, modifier = Modifier.semantics { heading() })
+    }
+}
+
+/** Ligne « libellé … valeur » d'une carte (17 sp). */
+@Composable
+fun LabelValueRow(label: String, value: String, detail: String? = null, valueBold: Boolean = true) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = ChildThemeColors.current.inkSecondary)
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = ChildThemeColors.current.inkSecondary)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (valueBold) FontWeight.ExtraBold else FontWeight.Normal),
+        )
+    }
+}
+
+/** Pastille arrondie (état, limite, « Toujours permis »…). */
+@Composable
+fun Pill(text: String, style: PillStyle, modifier: Modifier = Modifier) {
+    val c = ChildThemeColors.current
+    val (bg, fg) = when (style) {
+        PillStyle.TEAL -> c.tealSoft to c.tealInk
+        PillStyle.WARNING -> c.warningBg to c.warningInk
+        PillStyle.SUCCESS -> c.successSoft to c.successInk
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize), color = fg)
+    }
+}
+
+/** Pastille neutre (liste « Jamais »). */
+@Composable
+fun NeutralChip(text: String) {
+    val c = ChildThemeColors.current
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(c.neutralBg)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize), color = c.neutralInk)
+    }
+}
+
+/** Logo de l'application (carré arrondi terracotta, bouclier + cœur). */
+@Composable
+fun AppLogo(size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(size)
+            .clip(RoundedCornerShape(size / 4))
+            .background(colorResource(R.color.ic_launcher_background)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            // Le dessin occupe la moitié du premier plan (108) : agrandi pour 56 % du carré, comme le logo.
+            modifier = Modifier.requiredSize(size * 1.125f),
+        )
+    }
+}
+
+/** Bouton plein de la charte (≥ 56 dp, texte 18 sp). */
+@Composable
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    container: Color = MaterialTheme.colorScheme.primary,
+    content: Color = MaterialTheme.colorScheme.onPrimary,
+    enabled: Boolean = true,
+    minHeight: Dp = 56.dp,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth().heightIn(min = minHeight),
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Petit bouton d'action d'une carte (≥ 48 dp). */
+@Composable
+fun CardButton(text: String, onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(12.dp),
+    ) { Text(text, style = MaterialTheme.typography.labelMedium) }
+}
+
+/** Espace vertical de la charte. */
+@Composable
+fun Gap(height: Dp = BlockGap) = Spacer(Modifier.height(height))

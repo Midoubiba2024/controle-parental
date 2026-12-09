@@ -1,0 +1,148 @@
+package fr.controleparental.child.ui.tabs
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import fr.controleparental.child.Config
+import fr.controleparental.child.R
+import fr.controleparental.child.ui.ChildActions
+import fr.controleparental.child.ui.components.AllGoodCard
+import fr.controleparental.child.ui.components.BlockGap
+import fr.controleparental.child.ui.components.CardTitle
+import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.components.GroupTitle
+import fr.controleparental.child.ui.components.LabelValueRow
+import fr.controleparental.child.ui.components.PermissionCard
+import fr.controleparental.child.ui.components.RestrictedSettingsCard
+import fr.controleparental.child.ui.components.ScreenHeader
+import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.model.PermissionGroups
+import fr.controleparental.child.ui.model.SettingsUi
+import fr.controleparental.child.ui.theme.ChildIcons
+import fr.controleparental.child.ui.theme.ChildThemeColors
+
+/**
+ * Onglet « Réglages » — maquette Reglages.dc.html. Autorisations REGROUPÉES
+ * ([PermissionGroups]) : une carte verte « Tout fonctionne » quand tout le nécessaire
+ * est accordé, sinon d'abord les seules cartes à corriger ; rien n'est caché, le détail
+ * se déplie. Puis le téléphone (mode, version), l'affichage et l'aide.
+ */
+@Composable
+fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions) {
+    val c = ChildThemeColors.current
+    val groups = PermissionGroups.of(settings.permissions)
+    var detail by rememberSaveable { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        verticalArrangement = Arrangement.spacedBy(BlockGap),
+    ) {
+        ScreenHeader(stringResource(R.string.nav_settings))
+
+        if (groups.allRequiredGranted) {
+            AllGoodCard(groups.requiredCount, detail) { detail = !detail }
+        } else {
+            GroupTitle(pluralStringResource(R.plurals.settings_to_fix_title, groups.toFix.size, groups.toFix.size))
+        }
+        if (settings.showRestrictedSettings) RestrictedSettingsCard(actions)
+        groups.toFix.forEach { PermissionCard(it, actions) }
+
+        if (groups.optionalMissing.isNotEmpty()) {
+            GroupTitle(stringResource(R.string.settings_optional_title))
+            groups.optionalMissing.forEach { PermissionCard(it, actions) }
+        }
+
+        if (groups.granted.isNotEmpty()) {
+            if (!groups.allRequiredGranted) {
+                OutlinedButton(
+                    onClick = { detail = !detail },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisations-detail"),
+                ) {
+                    Text(
+                        pluralStringResource(
+                            if (detail) R.plurals.settings_granted_hide else R.plurals.settings_granted_show,
+                            groups.granted.size, groups.granted.size,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+            if (detail) {
+                GroupTitle(stringResource(R.string.settings_granted_title))
+                groups.granted.forEach { PermissionCard(it, actions) }
+            }
+        }
+
+        ChildCard {
+            CardTitle(stringResource(R.string.settings_phone_title), ChildIcons.Smartphone)
+            LabelValueRow(
+                stringResource(R.string.supervision_level_label),
+                stringResource(if (reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
+            )
+            LabelValueRow(stringResource(R.string.settings_version), settings.versionName)
+        }
+
+        ChildCard {
+            CardTitle(stringResource(R.string.settings_display_title), ChildIcons.Text)
+            LabelValueRow(stringResource(R.string.settings_text_size), stringResource(R.string.settings_text_size_value))
+        }
+
+        HelpCard()
+    }
+}
+
+/** « Comment ça marche ? » : un appui déplie l'aide (SOS, pause, partage, réglages). */
+@Composable
+private fun HelpCard() {
+    val c = ChildThemeColors.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    ChildCard {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(ChildIcons.Help, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                stringResource(R.string.settings_help_how),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                modifier = Modifier.weight(1f),
+            )
+            Icon(if (open) ChildIcons.ChevronUp else ChildIcons.ChevronDown, contentDescription = null, tint = c.inkSecondary)
+        }
+        if (open) {
+            listOf(
+                stringResource(R.string.sos_intro, Config.EMERGENCY_NUMBER),
+                stringResource(R.string.settings_help_pause),
+                stringResource(R.string.settings_help_shared),
+                stringResource(R.string.settings_help_settings),
+            ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
