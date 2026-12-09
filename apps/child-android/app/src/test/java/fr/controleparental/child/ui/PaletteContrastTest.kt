@@ -1,0 +1,51 @@
+package fr.controleparental.child.ui
+
+import fr.controleparental.child.ui.theme.Palette
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** LOT 16 — Charte : contraste AA (4,5:1) de chaque couple texte / fond, en clair et en sombre. */
+class PaletteContrastTest {
+
+    @Test fun clairAA() = verifier("clair", Palette.Clair)
+
+    @Test fun sombreAA() = verifier("sombre", Palette.Sombre)
+
+    private fun verifier(nom: String, p: Palette) {
+        for ((texte, fond) in p.textPairs()) {
+            val r = Palette.contrast(texte, fond)
+            assertTrue(
+                "Thème $nom : contraste %.2f:1 < 4,5:1 pour #%06X sur #%06X".format(r, texte and 0xFFFFFFL, fond and 0xFFFFFFL),
+                r >= 4.5,
+            )
+        }
+    }
+
+    /** Les couleurs des vues classiques (écran de pause) sont celles de la charte. */
+    @Test fun couleursXmlIdentiquesALaCharte() {
+        fun couleurs(dossier: String): Map<String, Long> {
+            val f = listOf("src/main/res/$dossier/colors.xml", "app/src/main/res/$dossier/colors.xml").map(::File).first { it.isFile }
+            return Regex("""<color name="([a-z_]+)">#([0-9A-Fa-f]{6})</color>""").findAll(f.readText())
+                .associate { it.groupValues[1] to (0xFF000000L or it.groupValues[2].toLong(16)) }
+        }
+        for ((dossier, p) in listOf("values" to Palette.Clair, "values-night" to Palette.Sombre)) {
+            val c = couleurs(dossier)
+            val attendu = mapOf(
+                "charte_fond" to p.fond, "charte_carte" to p.carte, "charte_encre" to p.encre,
+                "charte_secondaire" to p.secondaire, "charte_marque" to p.marque, "charte_sur_marque" to p.surMarque,
+                "charte_sarcelle" to p.sarcelle, "charte_sur_sarcelle" to p.surSarcelle,
+                "charte_sos" to p.sos, "charte_sos_texte" to p.sosTexte,
+            )
+            for ((nom, valeur) in attendu) {
+                assertTrue("$dossier/colors.xml : $nom = ${c[nom]?.toString(16)} au lieu de ${valeur.toString(16)}", c[nom] == valeur)
+            }
+            // Couples de l'écran de pause (vues classiques).
+            for ((t, f) in listOf("charte_encre" to "charte_fond", "charte_secondaire" to "charte_fond",
+                "charte_sur_marque" to "charte_marque", "charte_sur_sarcelle" to "charte_sarcelle",
+                "charte_sos_texte" to "charte_carte", "charte_encre" to "charte_carte")) {
+                assertTrue("$dossier : $t sur $f", Palette.contrast(c.getValue(t), c.getValue(f)) >= 4.5)
+            }
+        }
+    }
+}

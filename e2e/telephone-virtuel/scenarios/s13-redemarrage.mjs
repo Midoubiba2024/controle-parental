@@ -1,6 +1,6 @@
 import { APPLI } from "../lib/telephone.mjs";
 import { jusqua, dormir } from "../lib/outils.mjs";
-import { notificationSupervision , cibleActive } from "./commun.mjs";
+import { notificationSupervision, cibleActive, attendreEcranPrincipal } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 /** Ce que le journal système dit du démarrage de la supervision après le redémarrage. */
@@ -55,7 +55,7 @@ export default {
     await verifier("S13.3", async () => {
       const t1 = await base.maintenant();
       await tel.lancerAppli();
-      await tel.attendreTexte(M("mydata_title"), { paquet: APPLI, delai: 30_000 });
+      await attendreEcranPrincipal(tel, { delai: 30_000 });
       const n = await jusqua(() => notificationSupervision(tel), { delai: 30_000, quoi: "la notification de supervision après ouverture de l'appli" });
       await jusqua(async () => (await collecteDepuis(seule ? t0 : t1)) > 0, { delai: 120_000, pas: 5_000, quoi: "une collecte après ouverture de l'appli" });
       await tel.accueil();

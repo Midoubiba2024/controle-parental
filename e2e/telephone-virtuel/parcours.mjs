@@ -21,6 +21,7 @@ import s16 from "./scenarios/s16-cloisonnement.mjs";
 import s17 from "./scenarios/s17-garde-fous.mjs";
 import s18 from "./scenarios/s18-renforce.mjs";
 import s19 from "./scenarios/s19-changement-heure.mjs";
+import s20 from "./scenarios/s20-sos-onglets.mjs";
 import s23 from "./scenarios/s23-messages-sonnerie.mjs";
 
 export const PARCOURS = [
@@ -32,6 +33,7 @@ export const PARCOURS = [
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
   s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
   [s11, "préado"],                     // bien-être : profil préado
+  s20,                                 // LOT 16 : SOS et 112 à un appui depuis chaque onglet (profil préado)
   s12, s13, s14,                       // transparence, redémarrage, limite Android 15
   s18,                                 // mode Renforcé (modifie l'administration de l'appareil)
   s19,                                 // changement d'heure (rétablit la correction d'historique d'Android)

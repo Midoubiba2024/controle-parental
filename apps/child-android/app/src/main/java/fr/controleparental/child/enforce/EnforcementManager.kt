@@ -94,6 +94,7 @@ class EnforcementManager(private val context: Context) {
     private val blocked = BlockedIntervals.parse(cache.blockedIntervals)
     private var ledger = RequestLedger.parse(cache.requestLedger)
     private val warned = HashMap<String, UpcomingWarning>()
+    private var lastTodayPublish = 0L
 
     // Métadonnées d'applis (catégorie, nom, « peut être une nouvelle appli ») et
     // base des applis connues : gardées en mémoire jusqu'à la prochaine synchro
@@ -183,6 +184,7 @@ class EnforcementManager(private val context: Context) {
         pump(now)
         tracker.setScreenOn(true, now)
         persistSignOfLife(now)
+        publishToday(now)
         // LOT 19 : premier plan connu AVANT les sorties anticipées (écran verrouillé,
         // appel) : le composeur d'urgence ouvert depuis l'écran verrouillé compte.
         lastForegroundPkg = tracker.foregroundPackage(now)
@@ -261,6 +263,53 @@ class EnforcementManager(private val context: Context) {
         lastHeartbeatPersist = now
         if (store.isEnrolled) cache.blockedIntervals = blocked.serialize()
     }
+
+    /**
+     * LOT 16 — Temps d'écran du jour pour l'anneau de l'accueil : MÊME calcul que la
+     * limite globale de l'écran de pause (QuotaUsage, limite du jour bonus compris),
+     * au plus toutes les [TODAY_PUBLISH_MS]. Sous [lock] (appelé par la boucle).
+     */
+    private fun publishToday(now: Long) {
+        if (now - lastTodayPublish in 0 until TODAY_PUBLISH_MS) return
+        lastTodayPublish = now
+        runCatching {
+            val rules = this.rules.forDay(dayStart)
+            val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
+            val exemptions = systemPackages.exemptions()
+            val totals = QuotaUsage.compute(tracker.usageSnapshot(now), ::categoryOf, rules, exemptions::isExempt)
+            TodayStatus.publish(
+                TodayStatus.Snapshot(
+                    usedMs = totals.totalMs,
+                    limitMinutes = PolicyEngine.effectiveGlobalLimitMinutes(rules, local.dayOfWeek.value % 7),
+                    atWallMs = now,
+                    dayStartMs = local.toLocalDate().atStartOfDay(local.zone).toInstant().toEpochMilli(),
+                ),
+            )
+        }
+    }
+
+    /**
+     * LOT 16 — « Demander du temps en plus » depuis l'accueil : la MÊME demande « pour
+     * tout » que l'écran de pause (registre partagé : une seule à la fois, statut relu
+     * par [pollRequests], affiché aussi sur l'écran de pause). Hors du fil principal.
+     */
+    suspend fun requestGlobalExtraTime(client: PolicyClient): Boolean = sendRequest(
+        client,
+        PauseScreenModel(
+            pkg = context.packageName,
+            reason = BlockReason.LIMIT_GLOBAL,
+            appLabel = null,
+            untilMinuteOfDay = null,
+            limitMinutes = null,
+            request = RequestAction.EXTRA_TIME_GLOBAL,
+            requestState = RequestState.NONE,
+            graceMinutes = null,
+        ),
+    )
+
+    /** État de la demande « pour tout » (accueil). Hors du fil principal (verrou de la boucle). */
+    fun globalExtraTimeState(now: Long = System.currentTimeMillis()): RequestState =
+        synchronized(lock) { ledger.state(RequestAction.EXTRA_TIME_GLOBAL, null, now) }
 
     /**
      * Appui sur « Appel d'urgence » ou « Retour à l'accueil » au-dessus de
@@ -535,5 +584,7 @@ class EnforcementManager(private val context: Context) {
         const val HEARTBEAT_MS = 30_000L
         const val SYNC_WHILE_PAUSED_MS = 15_000L
         const val SYNC_WHILE_ACTIVE_MS = 60_000L
+        /** LOT 16 : cadence de publication du temps du jour (anneau de l'accueil). */
+        const val TODAY_PUBLISH_MS = 15_000L
     }
 }

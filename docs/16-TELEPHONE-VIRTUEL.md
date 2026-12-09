@@ -70,6 +70,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
 | S18 | Mode Renforcé (téléphone dédié) : appli bloquée suspendue par Android, message qui nomme les parents, levée de la règle |
 | S19 | Changement d'heure après l'appairage : rien d'avant l'appairage ne doit remonter |
+| S20 | SOS et appel d'urgence à un appui depuis **chaque onglet** de l'appli enfant (Accueil, Mes règles, Mes données, Réglages) ; composeur ouvert avec le 112 pré-rempli (**sans jamais appeler**) ; SOS lancé depuis « Mes règles » ; accueil défilé |
 | S23 | LOT 19 : message des parents en grand (écran allumé ; écran éteint, texte caché tant que verrouillé ; pendant un appel fictif ; bouton 112 de la carte sans rien par-dessus pendant 2 min), « J’ai lu » → « Lu à … » en console ; « Arrêter la sonnerie » sans déverrouiller, depuis la console, par la touche volume ; volume d’alarme rétabli (joué après S07) |
 
 ## 4. Comment c'est fait (pour les développeurs)

@@ -1,6 +1,6 @@
 import { APPLI } from "../lib/telephone.mjs";
 import { jusqua, dormir, normaliser, contient, NonVerifiable } from "../lib/outils.mjs";
-import { exiger } from "./commun.mjs";
+import { exiger, ouvrirOnglet, carteAutorisation } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 const SITE_INTERDIT = "example.org";      // mis en liste noire par le parent pour l'essai
@@ -18,7 +18,7 @@ export default {
   titre: "Filtrage du web",
   fonctions: {
     "S08.1": "Le filtre web s'active sur le téléphone et le parent le voit actif",
-    "S08.2": "L'enfant voit que le filtrage est actif (notification permanente et écran « Mes données »)",
+    "S08.2": "L'enfant voit que le filtrage est actif (notification permanente et onglet « Réglages » de l’appli)",
     "S08.3": "Un site mis en liste noire par le parent ne s'ouvre pas, et le blocage est signalé au parent",
     "S08.4": "Un site d'une catégorie interdite (jeux d'argent) ne s'ouvre pas",
     "S08.5": "google.com, bing.com et youtube.com restent toujours joignables, recherche sécurisée comprise",
@@ -70,6 +70,8 @@ export default {
         etape("consentement VPN accordé (comme en acceptant la demande de connexion d'Android), puis « Activer le filtrage »");
         await tel.shell(`appops set ${APPLI} ACTIVATE_VPN allow`);
         await tel.lancerAppli();
+        // LOT 16 : les autorisations sont dans l'onglet « Réglages » (à corriger en premier).
+        await ouvrirOnglet(tel, "nav_settings");
         const bouton = await tel.defilerJusqua(T("permission_filter_action"), { paquet: APPLI });
         await tel.toucherPoint(bouton.x, bouton.y);
         await dormir(1_500);
@@ -87,8 +89,9 @@ export default {
         const n = await jusqua(async () => (await tel.notifications(APPLI)).find((x) => x.numero === 1002), { delai: 10_000, quoi: "la notification du filtre" });
         exiger(egal(n.titre, "filter_notification_title"), `Titre inattendu : « ${n.titre} »`);
         await tel.lancerAppli();
-        await tel.defilerJusqua(T("permission_filter_title"), { paquet: APPLI });
-        await tel.capture("filtre-actif", "« Mes données » : le filtrage du web est indiqué comme activé, avec son explication");
+        // LOT 16 : une autorisation accordée est rangée sous « Tout fonctionne » / « déjà activés ».
+        await carteAutorisation(tel, "permission_filter_title");
+        await tel.capture("filtre-actif", "« Réglages » : le filtrage du web est indiqué comme activé, avec son explication");
         // L'état se lit sur la carte « Filtrage du web » elle-même (pastille sur la même ligne que
         // son titre, relus ensemble) : les autres cartes affichent aussi « Activé ».
         const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
@@ -98,7 +101,7 @@ export default {
         exiger(pastille, `La carte « ${T("permission_filter_title")} » n'indique pas que le filtrage est actif (pastille « ${T("permission_granted")} » absente).`);
         exiger(!ecran.some((e) => egal(e.texte, "permission_filter_action")), `Le bouton « ${T("permission_filter_action")} » est encore proposé alors que le filtre tourne.`);
         await tel.accueil();
-        return `Notification permanente « ${n.titre} » ; carte « ${T("permission_filter_title")} » marquée « ${pastille.texte} » dans « Mes données ».`;
+        return `Notification permanente « ${n.titre} » ; carte « ${T("permission_filter_title")} » marquée « ${pastille.texte} » dans l’onglet « Réglages ».`;
       });
 
       await verifier("S08.3", async () => {

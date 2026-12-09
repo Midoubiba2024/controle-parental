@@ -1,4 +1,16 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Thème Material3 ; l'UI est en Compose, ce thème sert d'hôte. -->
-    <style name="Theme.ControleParental" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Thème hôte (l'interface est en Compose : ui/theme/ChildTheme.kt). Fond de la
+         charte dès l'ouverture de la fenêtre (pas d'éclair blanc en mode sombre). -->
+    <style name="Theme.ControleParental" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/charte_fond</item>
+        <item name="android:colorAccent">@color/charte_marque</item>
+    </style>
+
+    <!-- LOT 16 — Écran de démarrage (API SplashScreen, rétroportée jusqu'à Android 8) :
+         le logo sur le fond de la charte, puis le thème normal. -->
+    <style name="Theme.ControleParental.Demarrage" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/charte_fond</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_demarrage</item>
+        <item name="postSplashScreenTheme">@style/Theme.ControleParental</item>
+    </style>
 </resources>

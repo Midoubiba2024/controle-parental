@@ -126,7 +126,7 @@ const fr = {
     },
     protection: {
       title: "Une protection est désactivée",
-      body: "Sur l’appareil : <b>{labels}</b>. Une autorisation nécessaire a été retirée. Demandez à l’enfant de la réactiver depuis son écran « Mes données » (rien n’est caché — l’app reste visible et transparente).",
+      body: "Sur l’appareil : <b>{labels}</b>. Une autorisation nécessaire a été retirée. Demandez à l’enfant de la réactiver depuis l’onglet « Réglages » de son appli (rien n’est caché — l’app reste visible et transparente).",
       separator: " · ",
     },
     createFamily: {
@@ -641,7 +641,7 @@ const fr = {
           ring_blocked_dnd: "Le téléphone n’a pas sonné : le mode « Ne pas déranger » coupe les alarmes.",
           ring_failed: "Le téléphone n’a pas pu sonner.",
           message_shown: "Message affiché dans une notification.",
-          notifications_off: "Message non affiché : les notifications sont coupées sur le téléphone. Utilisez l’onglet Messages : l’enfant y retrouve vos messages dans son écran « Mes données ».",
+          notifications_off: "Message non affiché : les notifications sont coupées sur le téléphone. Utilisez l’onglet Messages : l’enfant retrouve vos messages sur l’accueil de son appli.",
           position_sent: "Position envoyée.",
           location_sharing_off: "Aucune position : le partage de position est désactivé pour cet enfant (onglet Sécurité / SOS, « Partage de position »).",
           location_permission_denied: "Aucune position : l’autorisation de localisation est refusée sur le téléphone.",
