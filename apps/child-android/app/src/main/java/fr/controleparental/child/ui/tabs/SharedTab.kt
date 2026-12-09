@@ -116,10 +116,11 @@ fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi 
             Text(stringResource(R.string.report_cadence_sleep), style = MaterialTheme.typography.bodySmall)
         }
 
-        shared.safety?.let { SafetySection(it, actions) }
-
-        // LOT 21 — ton avis, « Mon journal », « Mes demandes », notes sur l'âge.
+        // LOT 21 — ton avis, « Mon journal », « Mes demandes », notes sur l'âge. Avant la carte
+        // bien-être, qui reste la dernière de l'onglet (comme avant ce lot).
         RightsSection(compliance, actions)
+
+        shared.safety?.let { SafetySection(it, actions) }
 
         Text(stringResource(R.string.rights_footer), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
     }
