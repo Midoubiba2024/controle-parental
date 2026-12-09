@@ -15,6 +15,7 @@ import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
 import { receivingHere, registerServiceWorker, syncSubscription, unsubscribeThisDevice, usePushReminder } from "../lib/push";
 import { SosAlarm } from "./SosAlarm";
+import { purgeSosPhotos } from "../lib/sosRelay";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
 import { clearChunkReloadFlag } from "../lib/chunkReload";
@@ -203,6 +204,8 @@ export function Dashboard({ session }: { session: Session }) {
   }, [openTarget, offerPushHint]);
 
   useEffect(() => { void loadFamilies(); }, [loadFamilies]);
+  // LOT 20 — fichiers de photos de SOS effacées (30 jours, RGPD) retirés du stockage.
+  useEffect(() => { void purgeSosPhotos().catch(() => 0); }, []);
   useEffect(() => { void loadChildren(); }, [loadChildren]);
   useEffect(() => { try { localStorage.setItem("cp.view", view); } catch { /* ignore */ } }, [view]);
   // Changer de vue relance aussi les vues paresseuses en échec (nouvel import).

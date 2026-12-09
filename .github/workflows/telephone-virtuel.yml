@@ -115,7 +115,8 @@ jobs:
           # la limite d'inscriptions anonymes par heure et par adresse (10 en production)
           # est relevée, car l'essai appaire plusieurs appareils depuis une même machine.
           sed -i 's/^anonymous_users = .*/anonymous_users = 300/' supabase/config.toml
-          supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,postgres-meta,supavisor
+          # LOT 20 : storage-api démarré (photos jointes au SOS, bucket privé sos-photos).
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,postgres-meta,supavisor
           supabase status -o env > "$RUNNER_TEMP/supabase.env"
           # Clés PUBLIQUES par défaut du Supabase local (aucune clé du projet hébergé).
           . "$RUNNER_TEMP/supabase.env"

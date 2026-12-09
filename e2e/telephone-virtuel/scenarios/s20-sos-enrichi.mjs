@@ -1,6 +1,8 @@
 // LOT 20 — SOS enrichi : relais SMS / WhatsApp vers le parent (prestataire SIMULÉ local),
 // message de l'enfant ajouté APRÈS le SOS, bouton « Appeler papa / maman ».
 import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
 import { dormir, jusqua } from "../lib/outils.mjs";
 import { motifAppli as M, texteAppli as T } from "../lib/textes.mjs";
@@ -20,6 +22,7 @@ export default {
     "S20.3": "SOS de l'enfant : enregistré tout de suite, puis SMS et WhatsApp reçus (prénom, heure, lien) sans position ; 112 toujours proposé",
     "S20.4": "L'enfant ajoute un message rapide et un texte libre APRÈS le SOS : visibles sur la fiche du SOS dans la console, et relayés par SMS",
     "S20.5": "« Appeler Papa » ouvre le composeur avec le numéro pré-rempli, sans lancer d'appel",
+    "S20.6": "L'enfant joint une photo (sélecteur du système) : elle arrive SANS métadonnées EXIF dans le stockage privé, visible du parent sur la fiche du SOS",
   },
 
   async executer({ tel, base, verifier, etat, journal, console: consoleParent }) {
@@ -162,7 +165,54 @@ export default {
         await tel.shell(`am force-stop ${devant}`, { tolere: true });
         return `Composeur (${devant}) ouvert avec le numéro de Papa ; aucun appel lancé.`;
       });
+
+      await verifier("S20.6", async () => {
+        exiger(sos, "Pas de SOS (S20.3).");
+        // Photo FICTIVE avec une EXIF portant une « position » : elle ne doit jamais sortir du téléphone.
+        const jpeg = avecExif(await page.screenshot({ type: "jpeg", quality: 80 }), "POSITION-FICTIVE 48.8566 2.3522");
+        const local = join(process.env.DOSSIER_SORTIE || tmpdir(), "photo-fictive-exif.jpg");
+        writeFileSync(local, jpeg);
+        await tel.adb(["push", local, "/sdcard/Pictures/sos-photo-fictive.jpg"]);
+        await tel.shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/sos-photo-fictive.jpg", { tolere: true });
+        await tel.shell("content call --uri content://media --method scan_volume --arg external_primary", { tolere: true });
+        await dormir(3_000);
+        const t0 = Date.now();
+        await tel.lancerAppli();
+        await tel.defilerJusqua(M("sos_photos_choose"), { paquet: APPLI });
+        await tel.toucher(M("sos_photos_choose"), { paquet: APPLI });
+        // Sélecteur de photos DU SYSTÈME : l'enfant touche la photo, puis « Ajouter ».
+        const estSelecteur = (e) => /providers\.media|photopicker|documentsui/.test(e.paquet);
+        const vignette = await jusqua(async () => (await tel.lireEcran()).find((e) => estSelecteur(e) &&
+          (/icon_thumbnail|thumbnail/.test(e.identifiant) || /^(Photo|Image)\b/i.test(e.description))), { delai: 30_000, quoi: "une vignette dans le sélecteur de photos du système" });
+        await tel.capture("selecteur-photos", "Sélecteur de photos du système (aucune autorisation demandée à l'appli)");
+        await tel.toucherPoint(vignette.x, vignette.y);
+        const ajouter = await jusqua(async () => (await tel.lireEcran()).find((e) => estSelecteur(e) &&
+          (/button_add/.test(e.identifiant) || /^(Add|Ajouter)\b/i.test(e.texte))), { delai: 8_000, quoi: "le bouton « Ajouter » du sélecteur" }).catch(() => null);
+        if (ajouter) await tel.toucherPoint(ajouter.x, ajouter.y);
+        const photo = await jusqua(async () => (await base.lignes(`select path, width, height from public.sos_photos
+            where sos_id = '${sos.id}' and state = 'ready'`))[0], { delai: 60_000, pas: 2_000, quoi: "la photo prête dans la base" });
+        const r = await fetch(`${etat.parent.url}/storage/v1/object/authenticated/sos-photos/${photo.path}`,
+          { headers: { apikey: etat.parent.cle, Authorization: `Bearer ${await etat.parent.jeton()}` } });
+        exiger(r.ok, `Le parent ne peut pas lire la photo (HTTP ${r.status}).`);
+        const recu = Buffer.from(await r.arrayBuffer());
+        exiger(recu[0] === 0xff && recu[1] === 0xd8, "Le fichier reçu n'est pas un JPEG.");
+        const brut = recu.toString("latin1");
+        exiger(!brut.includes("Exif") && !brut.includes("POSITION-FICTIVE"), "Des métadonnées EXIF sont encore dans la photo envoyée.");
+        exiger(Math.max(photo.width, photo.height) <= 1600, `Photo non réduite : ${photo.width}×${photo.height}.`);
+        const sms = await jusqua(async () => {
+          await tick();
+          return relais.recus({ canal: "sms", a: NUMERO, depuis: t0 }).find((m) => /photo/.test(m.texte ?? ""));
+        }, { delai: 75_000, pas: 2_000, quoi: "le SMS annonçant la photo" });
+        exiger(!/\.jpg|storage/.test(sms.texte), `Le SMS contient un lien vers la photo : ${sms.texte}`);
+        await tel.capture("sos-photo-envoyee", "Photo jointe au SOS : l'enfant voit qu'elle est envoyée");
+        await vue("security");
+        await page.getByTestId("sos-photos").first().locator("img").first().waitFor({ timeout: 30_000 });
+        await page.getByTestId("sos-photos").first().scrollIntoViewIfNeeded();
+        await consoleParent.capture("fiche-sos-photo", "Fiche du SOS : photo jointe par l'enfant (lien signé de courte durée)", "S20");
+        return `Photo choisie dans le sélecteur du système, reçue en ${photo.width}×${photo.height} sans EXIF (${recu.length} octets) ; visible sur la fiche du SOS ; SMS : « ${sms.texte.split("\n")[0]} ».`;
+      });
     } finally {
+      await tel.shell("rm -f /sdcard/Pictures/sos-photo-fictive.jpg", { tolere: true }).catch(() => {});
       if (sos) await cloreSos(etat, base, cible.appareilId).catch((e) => journal(`      ⚠ ${e.message}`));
       await etat.parent?.rpc("parent_phone_delete", { p_id: (await base.lignes(`select id from public.parent_phones where phone = '${NUMERO}'`))[0]?.id ?? null }).catch(() => {});
       await base.executer("update app.relay_config set function_url = null, sms_ready = false, whatsapp_ready = false, probe_request_id = null").catch(() => {});
@@ -171,3 +221,18 @@ export default {
     }
   },
 };
+
+/** Insère après SOI un segment APP1 « Exif » valide (TIFF, une description ASCII). */
+function avecExif(jpeg, texte) {
+  const chaine = Buffer.from(texte + "\0", "latin1");
+  const tiff = Buffer.alloc(26 + chaine.length);
+  tiff.write("II*\0", 0, "latin1"); tiff.writeUInt32LE(8, 4);
+  tiff.writeUInt16LE(1, 8);                                    // une entrée
+  tiff.writeUInt16LE(0x010e, 10); tiff.writeUInt16LE(2, 12);   // ImageDescription, ASCII
+  tiff.writeUInt32LE(chaine.length, 14); tiff.writeUInt32LE(26, 18);
+  tiff.writeUInt32LE(0, 22);                                   // pas d'IFD suivant
+  chaine.copy(tiff, 26);
+  const contenu = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const entete = Buffer.from([0xff, 0xe1, (contenu.length + 2) >> 8, (contenu.length + 2) & 0xff]);
+  return Buffer.concat([jpeg.subarray(0, 2), entete, contenu, jpeg.subarray(2)]);
+}

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { MessageSquareText, Phone, Send } from "lucide-react";
+import { Image as ImageIcon, MessageSquareText, Phone, Send } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
 import {
-  formatPhone, loadChildPhone, loadRelayStatus, loadSosNotes, normalizePhone, saveChildPhone,
-  type RelayItem, type SosNote,
+  formatPhone, loadChildPhone, loadRelayStatus, loadSosNotes, loadSosPhotos, normalizePhone, saveChildPhone,
+  type RelayItem, type SosNote, type SosPhotoView,
 } from "../lib/sosRelay";
 import { ic } from "./icons";
 
@@ -21,11 +21,13 @@ export function SosDetails({ sosId, open, childId, familyId, childName }: {
   const { t, fmt } = useI18n();
   const [notes, setNotes] = useState<SosNote[]>([]);
   const [relay, setRelay] = useState<RelayItem[]>([]);
+  const [photos, setPhotos] = useState<SosPhotoView[]>([]);
 
   const reload = useCallback(async () => {
-    const [n, r] = await Promise.all([loadSosNotes(sosId), loadRelayStatus(sosId)]);
+    const [n, r, p] = await Promise.all([loadSosNotes(sosId), loadRelayStatus(sosId), loadSosPhotos(sosId)]);
     setNotes(n);
     setRelay(r.data?.items ?? []);
+    setPhotos(p);
   }, [sosId]);
 
   useEffect(() => {
@@ -51,6 +53,23 @@ export function SosDetails({ sosId, open, childId, familyId, childName }: {
             </li>
           ))}
         </ul>
+      )}
+
+      <h3 className="settings-h3"><ImageIcon {...ic} size={18} /> {t("views.security.extras.photosTitle", { name: childName })}</h3>
+      {photos.length === 0 ? (
+        <p className="muted small" style={{ marginTop: 0 }}>{t("views.security.extras.photosEmpty", { name: childName })}</p>
+      ) : (
+        <>
+          <div className="sos-photos" data-testid="sos-photos">
+            {photos.map((p, i) => p.url && (
+              <a key={p.id} href={p.url} target="_blank" rel="noopener noreferrer">
+                <img src={p.url} alt={t("views.security.extras.photoAlt", { n: i + 1, name: childName, time: fmt.time(p.created_at) })}
+                  loading="lazy" referrerPolicy="no-referrer" />
+              </a>
+            ))}
+          </div>
+          <p className="muted small">{t("views.security.extras.photosRetention")}</p>
+        </>
       )}
 
       <h3 className="settings-h3"><Send {...ic} size={18} /> {t("views.security.extras.relayTitle")}</h3>

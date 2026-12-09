@@ -90,11 +90,19 @@ Export : `app.sos_notes_export_child(child)` à brancher dans `public.export_chi
   par Node devant une fausse API Twilio), vérification du numéro dans la console, SOS relayé,
   message de l'enfant visible sur la fiche du SOS, « Appeler Papa ».
 
-## 7. Photos jointes au SOS — en attente
+## 7. Photos jointes au SOS (règle n° 1, exception encadrée — docs/02-CONFORMITE.md §2 bis)
 
-La décision du parent prévoit 1 à 3 photos choisies ou prises par l'enfant (sans autorisation
-`CAMERA`). Cela amende la règle n° 1 de `CLAUDE.md` ; cet amendement n'a pas été écrit par la
-session de développement (une règle non négociable ne se modifie qu'avec l'accord explicite
-du responsable du dépôt). Rien de ce qui touche aux photos n'est codé dans ce lot tant que cet
-accord n'est pas donné ; la conception prévue (sélecteur du système, appareil photo du système,
-EXIF supprimées, bucket privé, RLS famille, conservation du SOS) est décrite dans la PR.
+| Garde-fou | Mise en œuvre | Vérifié par |
+|---|---|---|
+| Aucune autorisation caméra ni galerie | sélecteur du système (`PickMultipleVisualMedia` / `PickVisualMedia`, images seulement) ; appareil photo du système (`TakePicture`) vers un `FileProvider` qui ne prête que `cache/sos-capture/` | garde-fou APK (CAMERA interdite), `SosExtrasTest`, `SosPhotosTest` |
+| Geste de l'enfant obligatoire | chaque lancement est dans un `onClick` de la carte du SOS ; aucune API caméra ni capture | `SosPhotosTest` (lecture des sources) |
+| Le SOS part immédiatement | photos envoyées après, seulement pour un SOS connu du serveur ; file hors ligne (WorkManager) ; un échec ne bloque rien | `SosPhotosTest`, téléphone virtuel S20.3 / S20.6 |
+| Minimisation | 1600 px au plus, JPEG 80 %, **EXIF / XMP / IPTC / commentaires supprimés** (`JpegMetadata`), 2 Mo au plus | `SosPhotosTest`, S20.6 (photo fictive avec EXIF → reçue sans) |
+| Stockage privé | bucket `sos-photos` privé ; dépôt par le seul appareil de l'enfant, au chemin enregistré (`sos_photo_register`) ; lecture par les adultes de la famille ; liens signés de 2 min | banc SQL G0–G8 |
+| Effacement à 30 jours | `app.run_sos_photo_retention` (chaque nuit) ; fichier retiré par la console via l'API Storage (`sos_photos_purge_due`), fiche du fichier retirée par la base en repli | banc SQL G11–G12 |
+| RGPD | cascade (SOS, enfant, famille) + trace du fichier à retirer ; export `app.sos_photos_export_child` | banc SQL F5, G13 |
+| Jamais dans un SMS / WhatsApp | le relais annonce seulement « N photo(s) jointe(s), à voir dans la console » | banc SQL G10, tests de la fonction |
+
+Limite connue : sur le projet hébergé, si aucun parent n'ouvre la console après un
+effacement, le fichier reste dans le stockage (illisible : sa fiche et sa ligne sont
+supprimées) jusqu'à la prochaine ouverture de la console par un adulte de la famille.

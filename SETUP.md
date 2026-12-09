@@ -154,10 +154,14 @@ Aucune valeur secrète n'est jamais écrite dans le dépôt, un journal ou une P
 ### a) Migrations
 
 Appliquer, dans l'ordre : `0070_l20_sos_notes.sql`, `0071_l20_sos_relay.sql`,
-`0072_l20_relay_schedules_sos_state.sql`. Vérifier les tâches planifiées :
-`select jobname, schedule from cron.job where jobname like 'sos-relay%';` (deux lignes).
-Sans `pg_cron` : planifier `select app.relay_tick();` (15 s ou 1 min) et
-`select app.run_relay_retention();` (chaque nuit).
+`0072_l20_relay_schedules_sos_state.sql`, `0073_l20_sos_photos.sql`. Vérifier :
+- tâches planifiées : `select jobname, schedule from cron.job where jobname like 'sos-%';`
+  (`sos-relay-tick`, `sos-relay-retention`, `sos-photos-retention`) ; sans `pg_cron` :
+  planifier `select app.relay_tick();` (15 s ou 1 min), `select app.run_relay_retention();`
+  et `select app.run_sos_photo_retention();` (chaque nuit) ;
+- bucket des photos : `select id, public, file_size_limit, allowed_mime_types from storage.buckets where id = 'sos-photos';`
+  → privé (`public = false`), 2 Mo, `image/jpeg` ; règles d'accès :
+  `select policyname from pg_policies where schemaname = 'storage' and policyname like 'sos_photos_%';` (3 lignes).
 
 ### b) Notification sur le téléphone du parent (Web Push, LOT 14 — `push_ready=false` aujourd'hui)
 

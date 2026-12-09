@@ -934,6 +934,11 @@ const fr = {
           call_me: "Appelle-moi",
           battery_low: "Ma batterie est faible",
         },
+        photosTitle: "Photos jointes par {name}",
+        photosEmpty: "{name} n’a pas joint de photo à ce SOS.",
+        // {n} rang de la photo, {name} prénom, {time} heure.
+        photoAlt: "Photo {n} jointe par {name} à {time}",
+        photosRetention: "Photos choisies ou prises par l’enfant lui-même, sans métadonnées. Effacées automatiquement 30 jours après le SOS.",
         relayTitle: "Prévenus par SMS / WhatsApp",
         relayEmpty: "Aucun SMS ni message WhatsApp pour ce SOS (aucun numéro vérifié, ou relais pas encore configuré — Réglages → « Être prévenu d’un SOS »).",
         status: {
