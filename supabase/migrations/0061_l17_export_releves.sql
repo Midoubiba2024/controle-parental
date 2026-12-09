@@ -21,11 +21,65 @@
 -- ADDITIF, IDEMPOTENT. Dépend de 0051, 0057 et 0060.
 -- =============================================================================
 
+-- fn : nom QUALIFIÉ « schéma.fonction » en TEXTE (jamais un type reg* : pg_upgrade
+-- refuse toute table utilisateur qui en contient, et une fonction supprimée y
+-- laisserait un identifiant orphelin). Résolu à chaque export (to_regprocedure).
 create table if not exists app.rgpd_export_parts (
   key  text primary key check (key ~ '^[a-z][a-z0-9_]{0,59}$'),
-  fn   regproc not null,
+  fn   text not null,
   note text
 );
+-- Version de travail de ce lot (jamais installée en production) : colonne reg* → texte.
+do $$ begin
+  if (select a.atttypid from pg_attribute a
+       where a.attrelid = 'app.rgpd_export_parts'::regclass and a.attname = 'fn') = 'regproc'::regtype then
+    alter table app.rgpd_export_parts alter column fn type text using fn::text;
+  end if;
+end $$;
+
+-- Rubriques de base de l'export (corps de 0051) : jamais reprises par une partie.
+create or replace function app.rgpd_export_base_keys()
+returns text[]
+language sql immutable set search_path = ''
+as $$
+  select array['export_metadata', 'child', 'family', 'devices', 'consents', 'usage_daily', 'app_inventory', 'device_status', 'comm_events', 'access_policies', 'screen_time_limits', 'app_rules', 'child_schedules', 'commands', 'requests', 'time_grants', 'messages', 'location_settings', 'location_fixes', 'geofences', 'geofence_events', 'sos_events', 'safety_alerts', 'filter_policy', 'filter_rules', 'domain_events', 'filter_status', 'safety_signals', 'safety_settings', 'safety_status', 'privacy_pauses', 'audit_log', 'child_notices', 'device_push_tokens', 'schedules', 'schedule_windows', 'data_requests', 'parent_alerts']::text[];
+$$;
+revoke execute on function app.rgpd_export_base_keys() from public, anon, authenticated;
+
+-- Contrôle À L'INSCRIPTION (une partie fautive ne doit jamais couper l'export de
+-- toutes les familles à l'exécution) : clé hors rubriques de base ; fonction
+-- existante « schéma.fonction(uuid) », renvoyant jsonb, STABLE, SECURITY INVOKER.
+-- Le nom est enregistré sous sa forme qualifiée canonique.
+create or replace function app.rgpd_export_parts_check()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+declare
+  v_proc regprocedure;
+  v_def  record;
+begin
+  if new.key = any (app.rgpd_export_base_keys()) then
+    raise exception 'rgpd_export_parts : la clé % est une rubrique de base de l''export', new.key
+      using errcode = '23514';
+  end if;
+  v_proc := to_regprocedure(new.fn || '(uuid)');
+  if v_proc is null then
+    raise exception 'rgpd_export_parts : fonction %(uuid) introuvable', new.fn using errcode = '42883';
+  end if;
+  select p.prosecdef, p.provolatile, p.prorettype, p.pronargs into v_def
+    from pg_catalog.pg_proc p where p.oid = v_proc;
+  if v_def.prosecdef or v_def.provolatile <> 's' or v_def.prorettype <> 'jsonb'::regtype or v_def.pronargs <> 1 then
+    raise exception 'rgpd_export_parts : % doit être STABLE, SECURITY INVOKER, (uuid) → jsonb', new.fn
+      using errcode = '23514';
+  end if;
+  new.fn := v_proc::regproc::text;
+  return new;
+end;
+$$;
+revoke execute on function app.rgpd_export_parts_check() from public, anon, authenticated;
+create or replace trigger trg_rgpd_export_parts_check
+  before insert or update on app.rgpd_export_parts
+  for each row execute function app.rgpd_export_parts_check();
 alter table app.rgpd_export_parts enable row level security;
 revoke all on table app.rgpd_export_parts from public, anon, authenticated;
 comment on table app.rgpd_export_parts is
@@ -37,7 +91,7 @@ create or replace function app.rgpd_export_part_list()
 returns table (key text, fn text)
 language sql stable security definer set search_path = ''
 as $$
-  select r.key, r.fn::text from app.rgpd_export_parts r order by r.key;
+  select r.key, r.fn from app.rgpd_export_parts r order by r.key;
 $$;
 revoke execute on function app.rgpd_export_part_list() from public, anon;
 grant  execute on function app.rgpd_export_part_list() to authenticated;
@@ -66,6 +120,48 @@ insert into app.rgpd_export_parts (key, fn, note) values
   ('device_report_state', 'app.export_device_report_state', 'LOT 17 : état des relevés par appareil (fréquence appliquée, dernier relevé, autorisations déjà accordées)')
 on conflict (key) do update set fn = excluded.fn, note = excluded.note;
 
+-- --- Index des clés étrangères des tables du lot (revue N3) ---------------------------
+create index if not exists idx_report_settings_updated_by on public.report_settings (updated_by);
+create index if not exists idx_device_report_state_family on public.device_report_state (family_id);
+
+-- --- Position périodique : cadence APPLIQUÉE accusée par l'appareil (revue N5) -------
+-- Une appli d'avant le LOT 17 applique au moins 300 s et n'accuse rien : la console
+-- affiche « en attente d'application » tant que l'accusé ne correspond pas au réglage.
+alter table public.device_report_state add column if not exists applied_location_interval_sec integer;
+alter table public.device_report_state add column if not exists applied_location_at timestamptz;
+do $$ begin
+  alter table public.device_report_state
+    add constraint device_report_state_location_bounds
+    check (applied_location_interval_sec is null or applied_location_interval_sec between 60 and 21600);
+exception when duplicate_object then null; end $$;
+
+create or replace function public.device_location_ack(p_device uuid, p_interval_sec integer)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_dev public.devices;
+begin
+  if p_device is null or not app.device_belongs_to_current_child(p_device) then
+    raise exception 'position : appareil inconnu ou retiré' using errcode = '42501';
+  end if;
+  if p_interval_sec is null or p_interval_sec not between 60 and 21600 then
+    raise exception 'position : cadence invalide (60 à 21600 s)' using errcode = '22023';
+  end if;
+  select * into v_dev from public.devices d where d.id = p_device;
+  insert into public.device_report_state as s (device_id, family_id, child_id, applied_location_interval_sec, applied_location_at)
+  values (p_device, v_dev.family_id, v_dev.child_id, p_interval_sec, now())
+  on conflict (device_id) do update set
+    applied_location_at = case when s.applied_location_interval_sec is distinct from excluded.applied_location_interval_sec
+                               then now() else coalesce(s.applied_location_at, now()) end,
+    applied_location_interval_sec = excluded.applied_location_interval_sec,
+    updated_at = now();
+  return jsonb_build_object('applied_location_interval_sec', p_interval_sec);
+end;
+$$;
+revoke execute on function public.device_location_ack(uuid, integer) from public, anon;
+grant  execute on function public.device_location_ack(uuid, integer) to authenticated;
+
 -- --- Export : corps de 0051 + registre ---------------------------------------------
 create or replace function public.export_child_data(p_child_id uuid)
 returns jsonb
@@ -77,6 +173,7 @@ declare
   v_family uuid;
   v_out    jsonb;
   v_part   jsonb;
+  v_proc   regprocedure;
   p        record;
 begin
   select c.family_id into v_family from public.children c where c.id = p_child_id;
@@ -148,7 +245,11 @@ begin
     if v_out ? p.key then
       raise exception 'rgpd_export_parts : clé % déjà présente', p.key;
     end if;
-    execute format('select %s($1)', p.fn) using p_child_id into v_part;
+    v_proc := to_regprocedure(p.fn || '(uuid)');
+    if v_proc is null then
+      raise exception 'rgpd_export_parts : fonction %(uuid) introuvable pour la clé %', p.fn, p.key;
+    end if;
+    execute format('select %s($1)', v_proc::regproc::text) using p_child_id into v_part;
     v_out := v_out || jsonb_build_object(p.key, coalesce(v_part, '[]'::jsonb));
   end loop;
 

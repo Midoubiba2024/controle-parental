@@ -264,6 +264,10 @@ select t.ok((select applied_interval_min = 5 and applied_at is not null and last
 select t.errstate(format('select public.device_report_ack(%L, 0)', :'dev_l'), '22023', 'L17 R6 accusé hors bornes (0) refusé');
 select t.errstate(format('select public.device_report_ack(%L, 241)', :'dev_l'), '22023', 'L17 R6 accusé hors bornes (241) refusé');
 select t.errstate(format('select public.device_report_ack(%L, 5)', :'dev_h'), '42501', 'L17 R6 le téléphone de Léa n''accuse pas pour celui de Hugo');
+select public.device_location_ack(:'dev_l', 60) \g /dev/null
+select t.ok((select applied_location_interval_sec = 60 and applied_location_at is not null from public.device_report_state where device_id = :'dev_l'),
+            'L17 R6 l''appareil accuse la cadence de position appliquée (60 s)');
+select t.errstate(format('select public.device_location_ack(%L, 59)', :'dev_l'), '22023', 'L17 R6 accusé de position hors bornes refusé');
 select t.errstate(format($q$update public.device_report_state set granted_overlay = true where device_id = %L$q$, :'dev_l'), '42501',
                   'L17 R6 l''appareil ne réécrit pas son état (écriture directe refusée)');
 reset role;
@@ -287,13 +291,40 @@ select t.ok((select count(*) from jsonb_object_keys(:'export'::jsonb)) = 38 + (s
             and (select bool_and(:'export'::jsonb ? r.key) from app.rgpd_export_parts r)
             and :'export'::jsonb ? 'parent_alerts' and :'export'::jsonb ? 'usage_daily',
             'L17 R7 export : les 38 rubriques de 0051 + une par partie du registre');
--- Une partie qui reprendrait une clé existante fait échouer l'export (jamais d'écrasement).
-insert into app.rgpd_export_parts (key, fn, note) values ('usage_daily', 'app.export_report_settings', 'essai du banc');
+-- Inscription contrôlée (revue N2) : une partie fautive est refusée À L'INSCRIPTION,
+-- jamais découverte à l'exécution (qui couperait l'export de toutes les familles).
+select t.errstate($q$insert into app.rgpd_export_parts (key, fn) values ('usage_daily', 'app.export_report_settings')$q$, '23514',
+                  'L17 R7 registre : une rubrique de base de l''export est refusée à l''inscription');
+select t.errstate($q$insert into app.rgpd_export_parts (key, fn) values ('essai_absente', 'app.export_inexistante')$q$, '42883',
+                  'L17 R7 registre : fonction introuvable refusée à l''inscription');
+create function app.export_essai_definer(p uuid) returns jsonb language sql stable security definer set search_path = '' as $f$ select '[]'::jsonb $f$;
+create function app.export_essai_volatile(p uuid) returns jsonb language sql volatile set search_path = '' as $f$ select '[]'::jsonb $f$;
+create function app.export_essai_texte(p uuid) returns text language sql stable set search_path = '' as $f$ select '' $f$;
+select t.errstate($q$insert into app.rgpd_export_parts (key, fn) values ('essai_a', 'app.export_essai_definer')$q$, '23514',
+                  'L17 R7 registre : partie SECURITY DEFINER refusée');
+select t.errstate($q$insert into app.rgpd_export_parts (key, fn) values ('essai_b', 'app.export_essai_volatile')$q$, '23514',
+                  'L17 R7 registre : partie non STABLE refusée');
+select t.errstate($q$insert into app.rgpd_export_parts (key, fn) values ('essai_c', 'app.export_essai_texte')$q$, '23514',
+                  'L17 R7 registre : partie qui ne renvoie pas du jsonb refusée');
+drop function app.export_essai_definer(uuid); drop function app.export_essai_volatile(uuid); drop function app.export_essai_texte(uuid);
+-- Contrat de CHAQUE partie inscrite (pas SECURITY DEFINER, (uuid) → jsonb, STABLE), nom en texte.
+select t.ok((select bool_and(not p.prosecdef and p.provolatile = 's' and p.prorettype = 'jsonb'::regtype and p.pronargs = 1)
+               from app.rgpd_export_parts r join pg_proc p on p.oid = to_regprocedure(r.fn || '(uuid)'))
+            and (select count(*) from app.rgpd_export_parts r where to_regprocedure(r.fn || '(uuid)') is null) = 0
+            and (select format_type(a.atttypid, null) from pg_attribute a
+                  where a.attrelid = 'app.rgpd_export_parts'::regclass and a.attname = 'fn') = 'text',
+            'L17 R7 registre : chaque partie respecte le contrat ; nom en texte (aucun type reg*, compatible pg_upgrade)');
+-- Fonction supprimée après inscription : erreur explicite, jamais un OID orphelin.
+create function app.export_essai_temp(p uuid) returns jsonb language sql stable set search_path = '' as $f$ select '[]'::jsonb $f$;
+insert into app.rgpd_export_parts (key, fn) values ('essai_temp', 'app.export_essai_temp');
+drop function app.export_essai_temp(uuid);
 select t.act(:'PD', false); set role authenticated;
-select t.err(format('select public.export_child_data(%L)', :'lea'), 'rgpd_export_parts : clé usage_daily déjà présente',
-             'L17 R7 export : une clé en double fait échouer l''export');
+select t.err(format('select public.export_child_data(%L)', :'lea'), 'fonction app.export_essai_temp\(uuid\) introuvable pour la clé essai_temp',
+             'L17 R7 export : partie dont la fonction a disparu → erreur explicite');
 reset role;
-delete from app.rgpd_export_parts where key = 'usage_daily';
+delete from app.rgpd_export_parts where key = 'essai_temp';
+select t.ok((select count(*) from pg_indexes where indexname in ('idx_report_settings_updated_by', 'idx_device_report_state_family')) = 2,
+            'L17 R7 index des clés étrangères (updated_by, family_id)');
 select t.ok(not has_table_privilege('authenticated', 'app.rgpd_export_parts', 'select'), 'L17 R7 registre illisible des clients');
 select t.act(:'PD', false); set role authenticated;
 reset role;
