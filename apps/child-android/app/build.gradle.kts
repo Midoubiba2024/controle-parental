@@ -178,6 +178,8 @@ dependencies {
     // « Mes données » relit l'état de l'analyse à chaque retour sur l'écran (LifecycleResumeEffect).
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.activity:activity-compose:1.9.2")
+    // LOT 16 — écran de démarrage (API SplashScreen, rétroportée jusqu'à Android 8).
+    implementation("androidx.core:core-splashscreen:1.0.1")
     // play-services-location tire transitivement androidx.fragment 1.0 : avant 1.3,
     // FragmentActivity casse le retour des demandes de permission (ActivityResult).
     // Version explicite récente (lint InvalidFragmentVersionForActivityResult).

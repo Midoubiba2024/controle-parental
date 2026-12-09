@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LOT 16 — Logo de l'écran de démarrage : carré arrondi terracotta (150 dp) et trait
+     crème, centré dans le cercle de 192 dp prévu par Android (zone de 288 dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <path
+        android:fillColor="@color/ic_launcher_background"
+        android:pathData="M106.5,69 H181.5 A37.5,37.5 0 0 1 219,106.5 V181.5 A37.5,37.5 0 0 1 181.5,219 H106.5 A37.5,37.5 0 0 1 69,181.5 V106.5 A37.5,37.5 0 0 1 106.5,69 Z" />
+    <group
+        android:scaleX="3.515625"
+        android:scaleY="3.515625"
+        android:translateX="101.8125"
+        android:translateY="101.8125">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+            android:strokeColor="@color/ic_launcher_trait"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.9" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M12 15.5s-3.2-1.9-3.2-4.1a1.8 1.8 0 0 1 3.2-1.1 1.8 1.8 0 0 1 3.2 1.1c0 2.2-3.2 4.1-3.2 4.1z"
+            android:strokeColor="@color/ic_launcher_trait"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.9" />
+    </group>
+</vector>
