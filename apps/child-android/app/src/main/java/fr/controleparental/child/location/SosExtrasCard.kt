@@ -61,6 +61,7 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
     val sender = remember { SosExtrasSender(context) }
     var notes by remember { mutableStateOf(store.notes(System.currentTimeMillis()).filter { it.sosId == sosId }) }
     var contacts by remember { mutableStateOf(store.contacts()) }
+    var channels by remember { mutableStateOf(store.channels()) }
     var text by rememberSaveable(sosId) { mutableStateOf("") }
     var open by rememberSaveable(sosId) { mutableStateOf(false) }
     var dialFailed by remember { mutableStateOf(false) }
@@ -86,6 +87,7 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
     LaunchedEffect(sosId, serverKnows) {
         if (serverKnows) store.markConfirmed(sosId)
         contacts = runCatching { sender.refreshContacts() }.getOrDefault(contacts)
+        channels = store.channels()
         flushNow()
     }
     // État affiché à jour pendant que la file se vide (réseau qui revient).
@@ -133,6 +135,19 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
         Spacer(Modifier.height(10.dp))
         Text(stringResource(R.string.sos_extras_title), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.sos_extras_intro), style = MaterialTheme.typography.bodySmall)
+        // Transparence : par quels moyens ce SOS prévient tes parents (en plus de leur console).
+        channels?.let { c ->
+            val names = listOfNotNull(
+                stringResource(R.string.sos_channel_push).takeIf { c.push },
+                stringResource(R.string.sos_channel_sms).takeIf { c.sms },
+                stringResource(R.string.sos_channel_whatsapp).takeIf { c.whatsapp },
+            )
+            Text(
+                if (names.isEmpty()) stringResource(R.string.sos_channels_console_only)
+                else stringResource(R.string.sos_channels_active, names.joinToString(stringResource(R.string.sos_channels_separator))),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         Spacer(Modifier.height(8.dp))
 
         // --- Appeler papa / maman (composeur pré-rempli, jamais d'appel automatique) ---

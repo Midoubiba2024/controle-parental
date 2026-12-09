@@ -129,6 +129,9 @@ object Unenrollment {
         // LOT 13b : plus aucune alerte de filtrage (« Réactiver », « site bloqué »).
         runCatching { FilterRuntime.reset(); FilterNotifications.clearAll(context) }
         runCatching { SafetyCache(context).clear() }
+        // LOT 20 — compléments du SOS : file des messages et des photos, contacts
+        // « Appeler » de l'ancienne famille (invariant c : rien d'un autre appairage).
+        runCatching { fr.controleparental.child.location.SosExtrasStore(context).clear() }
         // 4 bis. Plus aucune collecte planifiée (périodique et ponctuelle).
         runCatching { MetricsWorker.cancel(context) }
         // 4 ter. Surveillance du service, notification « supervision arrêtée » et

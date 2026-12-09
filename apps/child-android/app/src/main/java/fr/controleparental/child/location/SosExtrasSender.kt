@@ -74,49 +74,36 @@ class SosExtrasSender(context: Context) {
     /** Une photo : rend vrai si elle est traitée (envoyée ou refusée), faux s'il faut reprendre. */
     private suspend fun sendPhoto(client: SupabaseClient, p: SosPhotos.Photo, now: Long): Boolean {
         val bytes = store.photoBytes(p.id) ?: run { store.setPhotoState(p.id, SosPhotos.State.REFUSED, now); return true }
-        val reg = JSONObject().put("p_id", p.id).put("p_sos", p.sosId).put("p_bytes", bytes.size)
+        // Photo gardée EN BASE (RPC), jamais dans un stockage de fichiers : son effacement
+        // (30 jours, SOS, enfant, famille) est réel et garanti par la base.
+        val args = JSONObject().put("p_id", p.id).put("p_sos", p.sosId)
+            .put("p_jpeg_base64", java.util.Base64.getEncoder().encodeToString(bytes))
             .put("p_width", p.width).put("p_height", p.height)
-        val registered = when (val r = client.rpc("sos_photo_register", reg)) {
-            is SupabaseClient.GetResult.Ok -> SosPhotos.registered(r.body, null)
-            is SupabaseClient.GetResult.Error -> SosPhotos.registered(null, r.code)
+        val outcome = when (val r = client.rpc("sos_photo_upload", args)) {
+            is SupabaseClient.GetResult.Ok -> SosPhotos.uploaded(r.body, null)
+            is SupabaseClient.GetResult.Error -> SosPhotos.uploaded(null, r.code)
         }
-        val path = when (registered) {
-            SosPhotos.Registered.Refused -> { store.setPhotoState(p.id, SosPhotos.State.REFUSED, now); return true }
-            SosPhotos.Registered.Retry -> return false
-            is SosPhotos.Registered.Path -> {
-                if (registered.ready) { store.setPhotoState(p.id, SosPhotos.State.SENT, now); return true }
-                registered.path
-            }
-        }
-        // Un dépôt déjà fait (reprise après une réponse perdue) est refusé par le stockage :
-        // la confirmation ci-dessous tranche, le serveur vérifie que le fichier existe.
-        client.uploadObject(BUCKET, path, bytes, "image/jpeg")
-        return when (val r = client.rpc("sos_photo_uploaded", JSONObject().put("p_id", p.id))) {
-            is SupabaseClient.GetResult.Ok -> {
-                val o = runCatching { JSONObject(r.body) }.getOrNull()
-                when {
-                    o?.optString("state") == "ready" -> { store.setPhotoState(p.id, SosPhotos.State.SENT, now); true }
-                    o?.optString("error") == "not_allowed" -> { store.setPhotoState(p.id, SosPhotos.State.REFUSED, now); true }
-                    else -> false
-                }
-            }
-            is SupabaseClient.GetResult.Error -> false
+        return when (outcome) {
+            SosExtras.Outcome.Sent -> { store.setPhotoState(p.id, SosPhotos.State.SENT, now); true }
+            SosExtras.Outcome.Refused -> { store.setPhotoState(p.id, SosPhotos.State.REFUSED, now); true }
+            SosExtras.Outcome.Retry -> false
         }
     }
 
-    /** Contacts « Appeler » relus sur le serveur (gardés pour marcher hors ligne). */
+    /** Contacts « Appeler » et moyens d'alerte actifs, relus sur le serveur (gardés hors ligne). */
     suspend fun refreshContacts(): List<SosCall.Contact> {
         if (!supervision.isEnrolled) return store.contacts()
         val r = SupabaseClient(supervision).rpc("sos_call_contacts", JSONObject())
-        val parsed = (r as? SupabaseClient.GetResult.Ok)?.let { SosCall.parse(it.body) }
+        val body = (r as? SupabaseClient.GetResult.Ok)?.body
+        val parsed = body?.let { SosCall.parse(it) }
         if (parsed != null) store.saveContacts(parsed)
+        body?.let { SosCall.channels(it) }?.let { store.saveChannels(it) }
         return parsed ?: store.contacts()
     }
 
     companion object {
         private val lock = Mutex()
         private const val WORK = "sos_extras_flush"
-        const val BUCKET = "sos-photos"
 
         /** Reprise dès le retour du réseau (une seule tâche à la fois). */
         fun schedule(context: Context) {

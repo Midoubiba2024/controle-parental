@@ -143,6 +143,17 @@ object SosCall {
         }.distinctBy { it.phone }.take(6)
     }
 
+    /** Moyens par lesquels un SOS de l'enfant prévient ses parents aujourd'hui (transparence). */
+    data class Channels(val push: Boolean, val sms: Boolean, val whatsapp: Boolean)
+
+    fun channels(body: String?): Channels? {
+        val o = runCatching { JSONObject(body.orEmpty()) }.getOrNull()?.optJSONObject("channels") ?: return null
+        return Channels(o.optBoolean("push"), o.optBoolean("sms"), o.optBoolean("whatsapp"))
+    }
+
+    fun encodeChannels(c: Channels): String =
+        JSONObject().put("channels", JSONObject().put("push", c.push).put("sms", c.sms).put("whatsapp", c.whatsapp)).toString()
+
     fun encode(contacts: List<Contact>): String =
         JSONObject().put("contacts", JSONArray().apply { contacts.forEach { put(JSONObject().put("label", it.label).put("phone", it.phone)) } }).toString()
 }

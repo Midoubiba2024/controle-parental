@@ -40,16 +40,22 @@ object SosPhotoSanitizer {
                 }
             }
         }.getOrNull() ?: 0f
-        val (w, h) = SosPhotos.scaledSize(decoded.width, decoded.height)
-        val matrix = Matrix().apply {
-            postScale(w.toFloat() / decoded.width, h.toFloat() / decoded.height)
-            if (rotation != 0f) postRotate(rotation)
+        // 1600 px puis, si la photo dépasse 600 Ko, qualité plus basse puis côté plus court.
+        for (side in listOf(SosPhotos.MAX_SIDE) + SosPhotos.FALLBACK_SIDES) {
+            val (w, h) = SosPhotos.scaledSize(decoded.width, decoded.height, side)
+            val matrix = Matrix().apply {
+                postScale(w.toFloat() / decoded.width, h.toFloat() / decoded.height)
+                if (rotation != 0f) postRotate(rotation)
+            }
+            val ready = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            for (quality in SosPhotos.QUALITIES) {
+                val out = ByteArrayOutputStream()
+                ready.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                val clean = JpegMetadata.strip(out.toByteArray()) ?: return null
+                if (JpegMetadata.hasMetadata(clean)) return null
+                if (clean.size <= SosPhotos.MAX_BYTES) return Ready(clean, ready.width, ready.height)
+            }
         }
-        val ready = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-        val out = ByteArrayOutputStream()
-        ready.compress(Bitmap.CompressFormat.JPEG, SosPhotos.JPEG_QUALITY, out)
-        val clean = JpegMetadata.strip(out.toByteArray()) ?: return null
-        if (JpegMetadata.hasMetadata(clean) || clean.size > SosPhotos.MAX_BYTES) return null
-        Ready(clean, ready.width, ready.height)
+        null
     }.getOrNull()
 }

@@ -110,4 +110,24 @@ class SosExtrasTest {
         val approved = File("../autorisations-attendues.txt").readLines().map { it.substringBefore("#").trim() }
         assertFalse(approved.any { it.endsWith(".CAMERA") || it.endsWith(".CALL_PHONE") || it.endsWith(".SEND_SMS") })
     }
+
+    @Test
+    fun `fin d'appairage - messages, photos et contacts de l'ancienne famille effacés`() {
+        // Invariant (c) : ré-appairé ailleurs, l'enfant ne doit jamais « Appeler Maman »
+        // vers un parent de l'ancien appairage, ni renvoyer d'anciens compléments.
+        val release = File("src/main/java/fr/controleparental/child/service/Unenrollment.kt").readText()
+            .substringAfter("suspend fun release(")
+        assertTrue(release.contains("SosExtrasStore(context).clear()"))
+        val store = File("src/main/java/fr/controleparental/child/location/SosExtrasStore.kt").readText()
+        val clear = store.substringAfter("fun clear()").substringBefore("\n")
+        assertTrue("clear() doit vider les préférences ET le dossier des photos", clear.contains("prefs.edit().clear()") && clear.contains("photoDir"))
+    }
+
+    @Test
+    fun `transparence - moyens d'alerte actifs annoncés à l'enfant`() {
+        val c = SosCall.channels("""{"contacts":[],"channels":{"push":false,"sms":true,"whatsapp":false}}""")!!
+        assertEquals(SosCall.Channels(push = false, sms = true, whatsapp = false), c)
+        assertEquals(c, SosCall.channels(SosCall.encodeChannels(c)))
+        assertNull(SosCall.channels("""{"contacts":[]}"""))
+    }
 }

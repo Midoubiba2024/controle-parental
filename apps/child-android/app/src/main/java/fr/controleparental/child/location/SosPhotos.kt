@@ -20,8 +20,12 @@ object SosPhotos {
     const val MAX_SIDE = 1600
     const val JPEG_QUALITY = 80
 
-    /** Taille maximale d'un fichier (même borne que le bucket, 2 Mo). */
-    const val MAX_BYTES = 2 * 1024 * 1024
+    /** Taille maximale d'une photo envoyée (même borne que le serveur, 600 Ko). */
+    const val MAX_BYTES = 600 * 1024
+
+    /** Qualités JPEG essayées, puis réduction du côté le plus long, pour tenir sous [MAX_BYTES]. */
+    val QUALITIES = listOf(JPEG_QUALITY, 70, 60, 50)
+    val FALLBACK_SIDES = listOf(1280, 1024, 800)
 
     enum class State { PENDING, SENT, REFUSED }
 
@@ -63,24 +67,17 @@ object SosPhotos {
     fun prune(photos: List<Photo>, nowWallMs: Long): List<Photo> =
         photos.filter { nowWallMs - it.createdWallMs <= SosExtras.MAX_AGE_MS }
 
-    /** Réponse de `sos_photo_register` → chemin du fichier, refus définitif, ou reprise. */
-    sealed interface Registered {
-        data class Path(val path: String, val ready: Boolean) : Registered
-        data object Refused : Registered
-        data object Retry : Registered
-    }
-
-    fun registered(body: String?, errorCode: String?): Registered {
-        if (errorCode != null) return when (SosExtras.outcome(null, errorCode)) {
-            SosExtras.Outcome.Refused -> Registered.Refused
-            else -> Registered.Retry
-        }
-        val o = runCatching { JSONObject(body.orEmpty()) }.getOrNull() ?: return Registered.Retry
-        val path = o.optString("path")
+    /**
+     * Réponse de `sos_photo_upload` (photo gardée EN BASE, jamais dans un stockage de
+     * fichiers) → envoyée, refus définitif, ou reprise (réseau, débit).
+     */
+    fun uploaded(body: String?, errorCode: String?): SosExtras.Outcome {
+        if (errorCode != null) return SosExtras.outcome(null, errorCode)
+        val o = runCatching { JSONObject(body.orEmpty()) }.getOrNull() ?: return SosExtras.Outcome.Retry
         return when {
-            path.isNotEmpty() -> Registered.Path(path, o.optString("state") == "ready")
-            o.optString("error") in setOf("not_allowed", "invalid", "too_many") -> Registered.Refused
-            else -> Registered.Retry
+            o.has("id") -> SosExtras.Outcome.Sent
+            o.optString("error") in setOf("not_allowed", "invalid", "too_large", "too_many") -> SosExtras.Outcome.Refused
+            else -> SosExtras.Outcome.Retry          // rate_limited, réponse illisible
         }
     }
 

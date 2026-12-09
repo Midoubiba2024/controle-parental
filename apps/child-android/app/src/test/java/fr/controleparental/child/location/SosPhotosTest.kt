@@ -90,12 +90,23 @@ class SosPhotosTest {
     }
 
     @Test
-    fun `réponses du serveur - chemin, refus définitif ou reprise`() {
-        assertEquals(SosPhotos.Registered.Path("f/s/p.jpg", false), SosPhotos.registered("""{"path":"f/s/p.jpg","state":"pending"}""", null))
-        assertEquals(SosPhotos.Registered.Path("f/s/p.jpg", true), SosPhotos.registered("""{"path":"f/s/p.jpg","state":"ready"}""", null))
-        assertEquals(SosPhotos.Registered.Refused, SosPhotos.registered("""{"error":"too_many"}""", null))
-        assertEquals(SosPhotos.Registered.Retry, SosPhotos.registered(null, "http_0"))
-        assertEquals(SosPhotos.Registered.Refused, SosPhotos.registered(null, "http_403"))
+    fun `réponses du serveur - envoyée, refus définitif ou reprise`() {
+        assertEquals(SosExtras.Outcome.Sent, SosPhotos.uploaded("""{"id":"p1"}""", null))
+        for (e in listOf("not_allowed", "invalid", "too_large", "too_many")) {
+            assertEquals(e, SosExtras.Outcome.Refused, SosPhotos.uploaded("""{"error":"$e"}""", null))
+        }
+        assertEquals(SosExtras.Outcome.Retry, SosPhotos.uploaded("""{"error":"rate_limited"}""", null))
+        assertEquals(SosExtras.Outcome.Retry, SosPhotos.uploaded(null, "http_0"))
+        assertEquals(SosExtras.Outcome.Refused, SosPhotos.uploaded(null, "http_403"))
+        // Plafond identique à celui du serveur (0073 : 600 Ko décodés).
+        assertEquals(614400, SosPhotos.MAX_BYTES)
+    }
+
+    @Test
+    fun `photos gardées en base par RPC, jamais dans un stockage de fichiers`() {
+        val main = File("src/main/java").walkTopDown().filter { it.extension == "kt" }.map { it.readText() }.joinToString("\n")
+        assertFalse(main.contains("/storage/v1/"))
+        assertTrue(File("src/main/java/fr/controleparental/child/location/SosExtrasSender.kt").readText().contains("\"sos_photo_upload\""))
     }
 
     @Test

@@ -70,6 +70,10 @@ class SosExtrasStore(context: Context) {
 
     fun contacts(): List<SosCall.Contact> = SosCall.parse(prefs.getString(CONTACTS, null)).orEmpty()
 
+    fun channels(): SosCall.Channels? = SosCall.channels(prefs.getString(CHANNELS, null))
+
+    fun saveChannels(c: SosCall.Channels) { prefs.edit().putString(CHANNELS, SosCall.encodeChannels(c)).apply() }
+
     fun saveContacts(contacts: List<SosCall.Contact>) {
         prefs.edit().putString(CONTACTS, SosCall.encode(contacts)).apply()
     }
@@ -82,6 +86,7 @@ class SosExtrasStore(context: Context) {
         const val CONFIRMED = "confirmed"
         const val CONTACTS = "contacts"
         const val PHOTOS = "photos"
+        const val CHANNELS = "channels"
         const val MAX_NOTES = 60
         const val MAX_CONFIRMED = 20
     }

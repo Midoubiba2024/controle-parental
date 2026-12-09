@@ -266,6 +266,12 @@
     <string name="sos_extras_state_sent">envoyé</string>
     <string name="sos_extras_state_pending">en attente : partira dès que le réseau revient</string>
     <string name="sos_extras_state_refused">pas envoyé : ce SOS est terminé depuis trop longtemps</string>
+    <string name="sos_channels_active">Ton SOS et tes messages arrivent aussi à tes parents par : %1$s.</string>
+    <string name="sos_channels_console_only">Pour l\'instant, tes parents voient ton SOS et tes messages dans leur console.</string>
+    <string name="sos_channels_separator">, </string>
+    <string name="sos_channel_push">une notification sur leur téléphone</string>
+    <string name="sos_channel_sms">SMS</string>
+    <string name="sos_channel_whatsapp">WhatsApp</string>
     <string name="sos_photos_choose">Ajouter des photos</string>
     <string name="sos_photos_take">Prendre une photo</string>
     <string name="sos_photos_hint">Tu peux encore en ajouter %1$d. C\'est toi qui choisis : elles sont envoyées à tes parents seulement.</string>

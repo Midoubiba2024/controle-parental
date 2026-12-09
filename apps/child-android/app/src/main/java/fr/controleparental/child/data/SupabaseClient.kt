@@ -280,38 +280,6 @@ class SupabaseClient(
         return execute(req, wantBody = false)
     }
 
-    /**
-     * LOT 20 — Dépôt d'un fichier dans Supabase Storage (`POST /storage/v1/object/<bucket>/<chemin>`)
-     * sous la session de l'appareil : seules les photos de SOS que l'enfant a jointes
-     * (bucket privé, règle d'accès : chemin enregistré par `sos_photo_register`). Jamais
-     * d'écrasement (`x-upsert: false`) ; même rafraîchissement de session que [get].
-     */
-    suspend fun uploadObject(bucket: String, path: String, bytes: ByteArray, contentType: String): Result = withContext(Dispatchers.IO) {
-        var token = when (val t = accessToken()) {
-            is Token.Ok -> t.value
-            is Token.Error -> return@withContext Result.Error(t.code)
-        }
-        for (attempt in 1..2) {
-            val req = Request.Builder()
-                .url("${Config.supabaseUrl}/storage/v1/object/$bucket/$path")
-                .addHeader("apikey", Config.supabaseAnonKey)
-                .addHeader("Authorization", "Bearer $token")
-                .addHeader("x-upsert", "false")
-                .post(bytes.toRequestBody(contentType.toMediaType()))
-                .build()
-            val resp = execute(req, wantBody = false)
-            when {
-                resp.code == 401 && attempt == 1 -> when (val r = refreshAfter(token)) {
-                    is Token.Ok -> token = r.value
-                    is Token.Error -> return@withContext Result.Error("refresh_${r.code}")
-                }
-                resp.ok -> return@withContext Result.Ok
-                else -> return@withContext Result.Error(resp.error())
-            }
-        }
-        Result.Error("http_401")
-    }
-
     // --- Session de l'appareil (§4) ------------------------------------------
 
     private sealed interface Token {
