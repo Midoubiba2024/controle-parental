@@ -69,7 +69,7 @@ class FixPolicyTest {
         // L'enfant n'a pas bougé : le relevé fusionné tombe sur un ancien point GPS, mais un
         // relevé réseau FRAIS le confirme : c'est une vraie position actuelle.
         val maintenant = demande + 5 * s
-        val reseauFrais = fix(demande + 3 * s, 39.2373, -123.1501, 40.0)
+        val reseauFrais = fix(demande + 3 * s, 39.2373 to -123.1501, 40.0)
         assertFalse(FixPolicy.restamped(fusionneReHorodate.copy(elapsedNs = demande + 4 * s), listOf(gpsAncien, reseauFrais), demande, maintenant))
     }
 
