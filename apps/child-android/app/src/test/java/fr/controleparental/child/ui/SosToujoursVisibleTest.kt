@@ -94,9 +94,15 @@ class SosToujoursVisibleTest {
             // Texte lisible : aucune ligne tronquée, rien qui dépasse en largeur (le léger
             // dépassement VERTICAL d'interligne, sans effet visible, n'est pas un texte rogné),
             // et le mot « SOS » sur une seule ligne.
-            val lisible = layout != null && !layout.multiParagraph.didExceedMaxLines && !layout.didOverflowWidth &&
-                (!uneSeuleLigne || layout.lineCount == 1)
-            Triple(entier && lisible, b, "taille=${n.size} lignes=${layout?.lineCount} entier=$entier lisible=$lisible")
+            // Largeur RÉELLE des lignes écrites (et non le drapeau didOverflowWidth, qui se
+            // déclenche sur un simple arrondi sous Robolectric).
+            val largeurEcrite = layout?.let { l -> (0 until l.lineCount).maxOfOrNull { l.getLineRight(it) - l.getLineLeft(it) } } ?: 0f
+            val lisible = layout != null && !layout.multiParagraph.didExceedMaxLines &&
+                largeurEcrite <= layout.size.width + 1f && (!uneSeuleLigne || layout.lineCount == 1)
+            Triple(
+                entier && lisible, b,
+                "taille=${n.size} texte=${layout?.size} écrit=$largeurEcrite lignes=${layout?.lineCount} entier=$entier lisible=$lisible",
+            )
         }
         assertTrue("$quoi : aucun exemplaire entièrement visible et lisible ($details, écran $ecran)", details.any { it.first })
     }
