@@ -45,6 +45,8 @@ object NotificationIds {
      * LOT 14). Une notification par SOS : étiquette = id du SOS, même numéro.
      */
     const val SOS_FOLLOW = 2021
+    /** « Tes parents ont demandé où tu es » (LocateNotice, LOT 21). */
+    const val LOCATE_REQUESTED = 2040
     /** Avertissement avant une pause, « encore 5 / 1 minute(s) » (PauseScreenController, LOT 13a). */
     const val PAUSE_WARNING = 2101
 
