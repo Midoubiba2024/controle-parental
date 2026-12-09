@@ -94,18 +94,19 @@ async function nettoyer(ctx) {
 }
 
 export default {
-  id: "S20",
+  id: "S23",
   titre: "Message des parents en grand et arrêt de la sonnerie (LOT 19)",
   fonctions: {
-    "S20.1": "Message « Important », écran allumé : affiché en grand au milieu de l'écran, avec « J'ai lu » et « Appel d'urgence 112 »",
-    "S20.2": "« J'ai lu » ferme la carte ; le parent voit « Lu à … » dans la console",
-    "S20.3": "Message « Normal » : notification ordinaire, comme avant (aucun plein écran)",
-    "S20.4": "Écran verrouillé : le message « Important » s'affiche en plein écran par-dessus l'écran verrouillé ; « J'ai lu » sans déverrouiller",
-    "S20.5": "Pendant un appel (numéro fictif), le message « Important » n'est jamais posé par-dessus : il s'affiche après l'appel",
-    "S20.6": "« Faire sonner », écran verrouillé : grand bouton « Arrêter la sonnerie » visible sans déverrouiller, avec le compte à rebours, et il arrête la sonnerie",
-    "S20.7": "« Faire sonner » : le parent arrête la sonnerie depuis la console ; état « arrêtée par vous »",
-    "S20.8": "« Faire sonner » : un bouton de volume arrête la sonnerie",
-    "S20.9": "Le volume d'alarme est rétabli après chaque sonnerie arrêtée",
+    "S23.1": "Message « Important », écran allumé : affiché en grand au milieu de l'écran, avec « J'ai lu » et « Appel d'urgence 112 »",
+    "S23.2": "« J'ai lu » ferme la carte ; le parent voit « Lu à … » dans la console",
+    "S23.3": "Message « Normal » : notification ordinaire, comme avant (aucun plein écran)",
+    "S23.4": "Écran éteint : le message « Important » s'affiche en plein écran par-dessus l'écran verrouillé, SANS son texte tant que le téléphone est verrouillé ; « Lire le message » puis « J'ai lu »",
+    "S23.5": "Pendant un appel (numéro fictif), le message « Important » n'est jamais posé par-dessus : il s'affiche après l'appel",
+    "S23.6": "« Faire sonner », écran verrouillé : grand bouton « Arrêter la sonnerie » visible sans déverrouiller, avec le compte à rebours, et il arrête la sonnerie",
+    "S23.7": "« Faire sonner » : le parent arrête la sonnerie depuis la console ; état « arrêtée par vous »",
+    "S23.8": "« Faire sonner » : un bouton de volume arrête la sonnerie",
+    "S23.9": "Le volume d'alarme est rétabli après chaque sonnerie arrêtée",
+    "S23.10": "Bouton « Appel d'urgence 112 » de la carte : le composeur s'ouvre avec 112 pré-rempli (sans appeler) et rien n'est reposé par-dessus pendant 2 minutes",
   },
 
   async executer(ctx) {
@@ -125,8 +126,8 @@ export default {
     try {
       // --- Message Important, écran allumé ------------------------------------------------
       let premier = null;
-      await verifier("S20.1", async () => {
-        const texte = "Viens diner, c est pret (essai S20)";
+      await verifier("S23.1", async () => {
+        const texte = "Viens diner, c est pret (essai S23)";
         premier = await envoyer(ctx, cible, "message", { message: texte, level: "important" });
         exiger(premier.statut === "acked", `Message Important : ${premier.statut}${premier.resultat ? ` (${premier.resultat})` : ""}.`);
         const vue = await jusqua(() => carte(tel, texte), { delai: 15_000, pas: 1_000, quoi: "la carte du message en grand" });
@@ -137,12 +138,12 @@ export default {
         return `Carte affichée en grand (« ${texte} », « ${T("attention_message_read")} », « ${T("attention_emergency_call", "112")} ») ; compte rendu « affiché en grand ».`;
       });
 
-      await verifier("S20.2", async () => {
-        exiger(premier?.id, "Pas de message Important affiché (S20.1).");
-        const vue = await carte(tel, "essai S20");
+      await verifier("S23.2", async () => {
+        exiger(premier?.id, "Pas de message Important affiché (S23.1).");
+        const vue = await carte(tel, "essai S23");
         exiger(vue, "La carte n'est plus à l'écran avant « J'ai lu ».");
         await tel.toucherPoint(vue.lu.x, vue.lu.y);
-        await jusqua(async () => !(await carte(tel, "essai S20")), { delai: 10_000, quoi: "la fermeture de la carte" });
+        await jusqua(async () => !(await carte(tel, "essai S23")), { delai: 10_000, quoi: "la fermeture de la carte" });
         const lu = await jusqua(async () => (await accuse(base, premier.id))?.read_at, { delai: 30_000, quoi: "l'accusé de lecture côté serveur" });
         let console = "console non ouverte dans cet essai : accusé vérifié en base seulement";
         if (ctx.console) {
@@ -150,14 +151,14 @@ export default {
           await p.reload();
           await p.locator("nav button, nav a, aside button, aside a").filter({ hasText: /Règles d’accès|Règles d'accès/ }).first().click();
           await p.getByText(/Lu à \d/).first().waitFor({ timeout: 40_000 });
-          await ctx.console.capture("message-lu", "Console : le message Important est « Lu à … »", "S20");
+          await ctx.console.capture("message-lu", "Console : le message Important est « Lu à … »", "S23");
           console = `console : « ${(await p.getByText(/Lu à \d/).first().innerText()).trim()} »`;
         }
         return `Carte fermée ; lecture enregistrée à ${new Date(lu).toISOString().slice(11, 19)} (UTC) ; ${console}.`;
       });
 
-      await verifier("S20.3", async () => {
-        const texte = "Message normal essai S20";
+      await verifier("S23.3", async () => {
+        const texte = "Message normal essai S23";
         const r = await envoyer(ctx, cible, "message", { message: texte, level: "normal" });
         exiger(r.statut === "acked" && r.resultat === "message_shown", `Message Normal : ${r.statut} (${r.resultat}).`);
         const notif = await jusqua(async () => (await tel.notifications(APPLI)).find((n) => n.texte.includes(texte)), { delai: 15_000, quoi: "la notification du message Normal" });
@@ -167,30 +168,39 @@ export default {
       });
 
       // --- Écran verrouillé ------------------------------------------------------------------
-      await verifier("S20.4", async () => {
-        const texte = "Message ecran verrouille essai S20";
+      await verifier("S23.4", async () => {
+        const texte = "Message ecran verrouille essai S23";
         try {
           await verrouiller(tel);
           const r = await envoyer(ctx, cible, "message", { message: texte, level: "important" });
-          exiger(r.statut === "acked", `Message Important écran verrouillé : ${r.statut} (${r.resultat}).`);
-          const vue = await jusqua(() => carte(tel, texte), { delai: 20_000, pas: 1_000, quoi: "la carte par-dessus l'écran verrouillé" });
+          exiger(r.statut === "acked", `Message Important écran éteint : ${r.statut} (${r.resultat}).`);
+          exiger(r.resultat === "message_fullscreen", `Compte rendu inattendu écran éteint : ${r.resultat}`);
+          // Écran rallumé sur la carte VERROUILLÉE : le texte du parent n'y est pas.
+          const ouvrir = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI &&
+            normaliser(e.texte) === normaliser(T("attention_locked_open"))), { delai: 20_000, pas: 1_000, quoi: "la carte « Lire le message » par-dessus l'écran verrouillé" });
           const allume = await veille(tel);
           const verrou = await verrouAffiche(tel);
-          await tel.capture("message-verrouille", "Écran verrouillé : le message Important s'affiche en plein écran, sans déverrouiller");
+          const consigne = tel.textesAffiches(APPLI).some((t) => t === normaliser(T("attention_locked_hint")));
+          const fuite = tel.textesAffiches().some((t) => t.includes(texte));
+          await tel.capture("message-verrouille", "Écran éteint : la carte s'affiche par-dessus l'écran verrouillé, sans le texte (« Déverrouille ton téléphone pour le lire »)");
           exiger(allume === "Awake", `L'écran ne s'est pas allumé pour le message (${allume}).`);
-          await tel.toucherPoint(vue.lu.x, vue.lu.y);
-          const lu = await jusqua(async () => (await accuse(base, r.id))?.read_at, { delai: 30_000, quoi: "l'accusé de lecture (écran verrouillé)" });
-          const verrouApres = await verrouAffiche(tel);
+          exiger(consigne, `Consigne « ${T("attention_locked_hint")} » absente : ${tel.textesComplets()}`);
+          exiger(!fuite, "Le texte du message est lisible sur l'écran verrouillé (confidentialité).");
           if (verrou !== null) exiger(verrou, "Le téléphone n'était pas verrouillé pendant l'affichage : essai non probant.");
-          return `Écran rallumé, carte affichée par-dessus l'écran verrouillé (${verrou === null ? "état du verrou illisible" : "verrou affiché"}) ; « J'ai lu » enregistré (${new Date(lu).toISOString().slice(11, 19)} UTC)${verrouApres ? ", le téléphone est resté verrouillé" : ""} ; compte rendu « ${r.resultat} ».`;
+          // « Lire le message » : déverrouillage demandé (écran de verrouillage sans code ici), puis la carte.
+          await tel.toucherPoint(ouvrir.x, ouvrir.y);
+          const vue = await jusqua(() => carte(tel, texte), { delai: 20_000, pas: 1_000, quoi: "la carte complète après le déverrouillage" });
+          await tel.toucherPoint(vue.lu.x, vue.lu.y);
+          const lu = await jusqua(async () => (await accuse(base, r.id))?.read_at, { delai: 30_000, quoi: "l'accusé de lecture" });
+          return `Écran rallumé, carte par-dessus l'écran verrouillé${verrou === null ? " (état du verrou illisible)" : ""} sans le texte ; « Lire le message » → déverrouillage → texte → « J'ai lu » enregistré (${new Date(lu).toISOString().slice(11, 19)} UTC).`;
         } finally {
           await deverrouiller(tel);
         }
       });
 
       // --- Pendant un appel -------------------------------------------------------------------
-      await verifier("S20.5", async () => {
-        const texte = "Message pendant appel essai S20";
+      await verifier("S23.5", async () => {
+        const texte = "Message pendant appel essai S23";
         await tel.accueil();
         await tel.shell(`am start -a android.intent.action.CALL -d tel:${NUMERO_FICTIF}`);
         let r;
@@ -213,8 +223,43 @@ export default {
         return `Pendant l'appel vers ${NUMERO_FICTIF} : rien par-dessus (compte rendu « en attente ») ; affiché juste après, puis lu.`;
       });
 
+      // --- Bouton 112 de la carte (règle n° 3) -------------------------------------------------
+      await verifier("S23.10", async () => {
+        const texte = "Message bouton urgence essai S23";
+        const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paquet);
+        await tel.accueil();
+        const r = await envoyer(ctx, cible, "message", { message: texte, level: "important" });
+        exiger(r.statut === "acked", `Message Important : ${r.statut} (${r.resultat}).`);
+        const vue = await jusqua(() => carte(tel, texte), { delai: 15_000, pas: 1_000, quoi: "la carte du message" });
+        exiger(vue.urgence, "Bouton « Appel d'urgence 112 » absent de la carte.");
+        await tel.toucherPoint(vue.urgence.x, vue.urgence.y);
+        const appui = Date.now();
+        let composeur = null;
+        try {
+          composeur = await jusqua(async () => { const p = await tel.premierPlan(); return estComposeur(p) ? p : null; }, { delai: 15_000, quoi: "l'ouverture du composeur" });
+          const numero = await jusqua(async () => (await tel.lireEcran()).find((e) => estComposeur(e.paquet) && e.texte.replace(/\D/g, "") === "112"),
+            { delai: 12_000, pas: 1_000, quoi: "le numéro 112 dans le composeur" }).catch(() => null);
+          await tel.capture("message-bouton-112", "Bouton 112 de la carte : composeur ouvert, 112 pré-rempli (l'essai n'appelle jamais)");
+          exiger(numero, `Le 112 n'est pas pré-rempli dans le composeur : ${tel.textesAffiches().slice(0, 12).join(" | ")}`);
+          exiger(!(await tel.appelEnCours()), "Un appel a été lancé automatiquement : l'appli ne doit qu'ouvrir le composeur.");
+          // 2 min 10 s depuis l'appui : la carte ne revient jamais par-dessus le composeur.
+          const duree = Math.max(10_000, appui + 130_000 - Date.now());
+          const libre = await resteAbsent(async () => (await carte(tel, texte)) || (await tel.fenetrePausePosee()), { duree, pas: 5_000 });
+          exiger(libre, "La carte du message est revenue par-dessus le composeur d'urgence.");
+          exiger(estComposeur(await tel.premierPlan()), "Le composeur n'est plus au premier plan.");
+        } finally {
+          if (composeur) await tel.shell(`am force-stop ${composeur}`, { tolere: true });   // on ne laisse pas « 112 » saisi
+          await tel.accueil();
+        }
+        // Composeur fermé, retenue écoulée : le message revient, l'enfant le lit.
+        const apres = await jusqua(() => carte(tel, texte), { delai: 40_000, pas: 2_000, quoi: "le retour de la carte une fois le composeur fermé" });
+        await tel.toucherPoint(apres.lu.x, apres.lu.y);
+        await jusqua(async () => (await accuse(base, r.id))?.read_at, { delai: 30_000, quoi: "l'accusé de lecture" });
+        return `Composeur (${composeur}) ouvert avec « 112 » saisi, aucun appel ; rien par-dessus pendant ${Math.round((Date.now() - appui) / 1000)} s ; le message revient après, puis est lu.`;
+      });
+
       // --- Sonnerie, écran verrouillé -----------------------------------------------------------
-      await verifier("S20.6", async () => {
+      await verifier("S23.6", async () => {
         const avant = await volumeAlarme(tel);
         let r;
         try {
@@ -238,7 +283,7 @@ export default {
       });
 
       // --- Sonnerie arrêtée depuis la console -----------------------------------------------------
-      await verifier("S20.7", async () => {
+      await verifier("S23.7", async () => {
         await tel.accueil();
         const avant = await volumeAlarme(tel);
         try {
@@ -265,7 +310,7 @@ export default {
           exiger(arret?.statut === "acked" && arret?.result_code === "ring_stopped", `Commande « Arrêter » : ${arret?.statut} (${arret?.result_code}).`);
           if (ctx.console) {
             await ctx.console.page.getByText("Sonnerie arrêtée par vous.").first().waitFor({ timeout: 30_000 });
-            await ctx.console.capture("sonnerie-arretee", "Console : « Sonnerie arrêtée par vous. »", "S20");
+            await ctx.console.capture("sonnerie-arretee", "Console : « Sonnerie arrêtée par vous. »", "S23");
           }
           await jusqua(async () => !(await boutonArreter(tel)), { delai: 10_000, quoi: "le retrait de l'écran « Arrêter la sonnerie »" });
           return `Arrêt par le ${comment} : sonnerie arrêtée, écran retiré, la console affiche « arrêtée par vous ».`;
@@ -275,7 +320,7 @@ export default {
       });
 
       // --- Touche de volume --------------------------------------------------------------------
-      await verifier("S20.8", async () => {
+      await verifier("S23.8", async () => {
         await tel.accueil();
         const avant = await volumeAlarme(tel);
         try {
@@ -291,7 +336,7 @@ export default {
         }
       });
 
-      await verifier("S20.9", async () => {
+      await verifier("S23.9", async () => {
         const lisibles = volumes.filter(([a, b]) => a != null && b != null);
         if (!lisibles.length) throw new NonVerifiable(`Volume d'alarme illisible sur ce téléphone virtuel (${JSON.stringify(volumes)}).`);
         const ecarts = lisibles.filter(([a, b]) => a !== b);

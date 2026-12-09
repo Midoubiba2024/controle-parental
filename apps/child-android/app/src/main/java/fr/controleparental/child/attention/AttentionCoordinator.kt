@@ -8,7 +8,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -17,9 +16,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.Display
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -47,15 +46,20 @@ import org.json.JSONObject
  * sonnerie » (#39). Décisions pures : [AttentionPolicy].
  *
  * Message Important : mis en FILE (survit à la mort du processus, 24 h, 5 au plus),
- * affiché un à la fois, le plus ancien d'abord, jusqu'à « J'ai lu » :
- *   * écran allumé et déverrouillé → superposition ([AttentionOverlay]) ;
- *   * écran éteint ou verrouillé → notification plein écran ([AttentionActivity]
- *     par-dessus l'écran verrouillé, « J'ai lu » sans déverrouiller) — seulement
- *     pour un message encore jamais affiché : appuyer sur marche/arrêt après l'avoir
- *     vu ne rallume pas l'écran ;
- *   * repli : notification prioritaire qui ouvre la carte ;
- *   * appel en cours, composeur / écran d'urgence, écran SOS → RIEN n'est posé ; la
- *     boucle du service ([tick], chaque seconde) l'affiche dès que c'est fini.
+ * affiché un à la fois, le plus ancien d'abord, jusqu'à « J'ai lu ». Décision
+ * PRUDENTE ([AttentionPolicy.decide]) :
+ *   * écran allumé et déverrouillé, premier plan CONNU et récent, service au
+ *     premier plan → superposition ([AttentionOverlay]) ;
+ *   * écran ÉTEINT → notification plein écran ([AttentionActivity] par-dessus
+ *     l'écran verrouillé, texte caché tant que le téléphone est verrouillé) —
+ *     seulement pour un message jamais affiché : appuyer sur marche/arrêt après
+ *     l'avoir vu ne rallume pas l'écran ;
+ *   * sinon (écran allumé verrouillé, premier plan inconnu, supervision arrêtée) :
+ *     notification prioritaire qui ouvre la carte ;
+ *   * appel en cours, composeur / écran d'urgence, écran SOS, bouton 112 touché il
+ *     y a moins de 2 minutes → RIEN n'est posé ; la boucle du service ([tick],
+ *     chaque seconde) l'affiche quand c'est fini, et RETIRE la carte dès que la
+ *     situation l'exige.
  * Son court sur le flux alarme au premier affichage (au plus un toutes les 5 min,
  * jamais pendant un appel, « Ne pas déranger » respecté, volume non modifié).
  *
@@ -64,8 +68,10 @@ import org.json.JSONObject
  * plein écran de la sonnerie qui l'ouvre), avec le compte à rebours.
  *
  * Accusés (« J'ai lu », fin de sonnerie et sa raison) : mis en file puis envoyés par
- * la RPC command_receipt, réessayés au cycle réseau suivant ([flushReceipts]).
- * Tout est lié à l'appairage courant : un autre appairage efface file et accusés.
+ * la RPC command_receipt, réessayés au cycle réseau suivant ([flushReceipts]) —
+ * seulement si la supervision est VISIBLE (invariant (b)) : un accusé né pendant une
+ * coupure est jeté. Tout est lié à l'appairage courant : un autre appairage ou le
+ * désenrôlement efface file, accusés et notification ([reset]).
  */
 object AttentionCoordinator {
 
@@ -83,36 +89,46 @@ object AttentionCoordinator {
     private var overlay: AttentionOverlay? = null
     /** Fil principal : comment chaque message a déjà été affiché (premier affichage = son). */
     private val displayed = HashMap<String, AttentionPolicy.Display>()
-    /** Fil principal : rien n'est posé avant cette heure (appui sur « Appel d'urgence »). */
-    private var holdUntilElapsed = 0L
+    /** Fil principal : appui sur « Appel d'urgence 112 » (null : aucun) et dernier appel vu depuis. */
+    @Volatile private var emergencyPressedElapsed: Long? = null
+    @Volatile private var lastCallSeenElapsed: Long? = null
     @Volatile private var lastChimeElapsed: Long? = null
 
     /** Écran plein écran au premier plan : "ring" ou l'id du message (AttentionActivity). */
     @Volatile var activityShowing: String? = null
 
     /**
-     * Écran d'urgence du système au premier plan ? Fourni par le service de
-     * supervision (EnforcementManager.emergencyScreenInFront) ; faux sans lui.
+     * Premier plan (connu ? écran d'urgence ?), fourni par le service de supervision
+     * (EnforcementManager.foregroundProbe) tant qu'il tourne ; retiré à son arrêt.
+     * Absent : premier plan INCONNU (jamais de superposition).
      */
-    @Volatile var emergencyProbe: (() -> Boolean)? = null
+    @Volatile var foregroundProbe: (() -> AttentionPolicy.ForegroundProbe)? = null
 
     const val ACTIVITY_RING = "ring"
-    private const val HOLD_AFTER_EMERGENCY_MS = 5_000L
     private const val CHANNEL_IMPORTANT = "parent_messages_important"
     private const val NOTIF_ID = NotificationIds.PARENT_MESSAGE_IMPORTANT
 
     // --- Messages ------------------------------------------------------------------
 
+    /** Issue de la remise d'un message Important. */
+    sealed interface Delivery {
+        /** Pris en charge (affiché, en attente ou en notification) : code pour le parent. */
+        data class Accepted(val code: String) : Delivery
+        /** Rien d'affichable (notifications coupées, ni superposition ni plein écran). */
+        data object NotDisplayable : Delivery
+        /** Stockage chiffré indisponible : repli sur la notification normale. */
+        data object StorageUnavailable : Delivery
+    }
+
     /**
      * Nouveau message Important (commande `message`, n'importe quel fil). Mis en file,
-     * affiché aussitôt si possible ; renvoie le code de résultat pour le parent, ou
-     * null si rien n'est affichable (le message n'est alors pas gardé).
+     * affiché aussitôt si possible. Rien d'affichable : le message n'est pas gardé.
      */
-    fun deliverImportant(context: Context, id: String, text: String): String? {
+    fun deliverImportant(context: Context, id: String, text: String): Delivery {
         val app = context.applicationContext ?: context
         val now = System.currentTimeMillis()
         synchronized(lock) {
-            val prefs = prefs(app) ?: return null
+            val prefs = prefs(app) ?: return Delivery.StorageUnavailable
             checkPairing(app, prefs)
             val json = AttentionPolicy.enqueue(prefs.getString(KEY_QUEUE, null), AttentionPolicy.Pending(id, text, now), now)
             prefs.edit().putString(KEY_QUEUE, json).commit()
@@ -121,10 +137,10 @@ object AttentionCoordinator {
         val code = AttentionPolicy.messageResultCode(AttentionPolicy.decide(readScreen(app)))
         if (code == null) {
             remove(app, id)
-        } else {
-            main.post { tick(app) }
+            return Delivery.NotDisplayable
         }
-        return code
+        main.post { tick(app) }
+        return Delivery.Accepted(code)
     }
 
     /** Messages en attente (le plus ancien d'abord). */
@@ -167,10 +183,17 @@ object AttentionCoordinator {
         main.post { tick(app) }
     }
 
+    /**
+     * La notification de sonnerie peut-elle ouvrir l'écran « Arrêter » par-dessus
+     * l'écran verrouillé ? (écran éteint, service au premier plan, rien d'urgent)
+     */
+    fun ringFullScreenAllowed(context: Context): Boolean =
+        AttentionPolicy.ringFullScreen(readScreen(context.applicationContext ?: context))
+
     /** La sonnerie s'est arrêtée (n'importe quel fil) : écran retiré, raison rapportée au parent. */
-    fun onRingStopped(context: Context, commandId: String?, reason: AttentionPolicy.RingStop) {
+    fun onRingStopped(context: Context, plan: AttentionPolicy.StopPlan) {
         val app = context.applicationContext ?: context
-        val plan = AttentionPolicy.ringStopPlan(reason, commandId)
+        val commandId = plan.commandId
         if (plan.receipt != null && commandId != null) {
             addReceipt(app, AttentionPolicy.Receipt(commandId, AttentionPolicy.EVENT_RING_END, plan.receipt,
                 SystemClock.elapsedRealtime(), BootClock.bootCount(app), System.currentTimeMillis()))
@@ -191,15 +214,13 @@ object AttentionCoordinator {
         val ring = RingController.session.value
         if (ring == null && pendingCount == 0 && overlay?.isShowing != true) return
         val ov = overlay ?: AttentionOverlay(app).also { overlay = it }
-        val now = SystemClock.elapsedRealtime()
-        val held = now < holdUntilElapsed
         val screen = readScreen(app)
 
         // 1) Sonnerie : passe avant le message.
         if (ring != null) {
-            if (!held && activityShowing != ACTIVITY_RING && AttentionPolicy.ringOverlay(screen)) {
+            if (activityShowing != ACTIVITY_RING && AttentionPolicy.ringOverlay(screen)) {
                 ov.showRing(
-                    AttentionPolicy.ringRemainingMs(ring.startedElapsed, now),
+                    AttentionPolicy.ringRemainingMs(ring.startedElapsed, SystemClock.elapsedRealtime()),
                     onStop = { RingController.stop(app, AttentionPolicy.RingStop.CHILD_BUTTON) },
                     onStopKey = { RingController.stop(app, AttentionPolicy.RingStop.CHILD_KEY) },
                     onEmergency = { openEmergency(app, locked = false) },
@@ -219,7 +240,7 @@ object AttentionCoordinator {
             if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
             return
         }
-        val display = if (held) AttentionPolicy.Display.DEFER else AttentionPolicy.decide(screen)
+        val display = AttentionPolicy.decide(screen)
         val first = head.id !in displayed
         when (display) {
             AttentionPolicy.Display.DEFER, AttentionPolicy.Display.NONE -> {
@@ -250,17 +271,44 @@ object AttentionCoordinator {
         }
     }
 
+    /** Le service de supervision s'arrête : plus de boucle pour surveiller la carte → retirée. */
+    fun onServiceStopped() {
+        foregroundProbe = null
+        main.post { overlay?.hide() }
+    }
+
+    /**
+     * Désenrôlement : plus rien de cet appairage (file, accusés, notification, carte).
+     * Invariant (c).
+     */
+    fun reset(context: Context) {
+        val app = context.applicationContext ?: context
+        synchronized(lock) {
+            runCatching { prefs(app)?.edit()?.clear()?.commit() }
+            pendingCount = 0
+        }
+        runCatching { notificationManager(app).cancel(NOTIF_ID) }
+        main.post {
+            overlay?.hide()
+            displayed.clear()
+            emergencyPressedElapsed = null
+            lastCallSeenElapsed = null
+        }
+    }
+
     // --- Urgence ---------------------------------------------------------------------
 
     /**
-     * « Appel d'urgence 112 » : rien n'est reposé pendant quelques secondes (la boucle
-     * voit ensuite le composeur au premier plan), puis le composeur s'ouvre, numéro
-     * pré-rempli — JAMAIS composé automatiquement. Écran verrouillé : composeur
-     * d'urgence du système (utilisable sans déverrouiller), sinon composeur classique.
+     * « Appel d'urgence 112 » : plus RIEN n'est posé (carte, plein écran, écran de
+     * sonnerie) tant qu'un appel dure et pendant 2 minutes ensuite
+     * ([AttentionPolicy.emergencyHold]) ; puis le composeur s'ouvre, numéro pré-rempli
+     * — JAMAIS composé automatiquement. Écran verrouillé : composeur d'urgence du
+     * système (utilisable sans déverrouiller), sinon composeur classique.
      */
     fun openEmergency(context: Context, locked: Boolean): Boolean {
         val app = context.applicationContext ?: context
-        holdUntilElapsed = SystemClock.elapsedRealtime() + HOLD_AFTER_EMERGENCY_MS
+        emergencyPressedElapsed = SystemClock.elapsedRealtime()
+        lastCallSeenElapsed = null
         overlay?.hide()
         val tel = Uri.parse("tel:${Config.EMERGENCY_NUMBER}")
         val candidates = buildList {
@@ -275,7 +323,7 @@ object AttentionCoordinator {
             } catch (_: SecurityException) {
             }
         }
-        holdUntilElapsed = 0L
+        emergencyPressedElapsed = null
         runCatching {
             Toast.makeText(app, app.getString(R.string.attention_emergency_not_opened, Config.EMERGENCY_NUMBER), Toast.LENGTH_LONG).show()
         }
@@ -288,6 +336,8 @@ object AttentionCoordinator {
     // --- Accusés ---------------------------------------------------------------------
 
     private fun addReceipt(app: Context, r: AttentionPolicy.Receipt) {
+        // Invariant (b) : rien ne part sans supervision visible ; né pendant une coupure → jeté.
+        if (!AttentionPolicy.receiptAllowed(SupervisionService.supervisionVisible(app))) return
         synchronized(lock) {
             val prefs = prefs(app) ?: return
             checkPairing(app, prefs)
@@ -305,6 +355,7 @@ object AttentionCoordinator {
             AttentionPolicy.outbox(prefs.getString(KEY_OUTBOX, null))
         }
         if (list.isEmpty()) return@withLock
+        if (!AttentionPolicy.receiptAllowed(SupervisionService.supervisionVisible(app))) return@withLock
         val store = store(app) ?: return@withLock
         if (!store.isEnrolled) return@withLock
         val client = SupabaseClient(store)
@@ -328,23 +379,39 @@ object AttentionCoordinator {
 
     // --- État de l'appareil ----------------------------------------------------------
 
+    /**
+     * État de l'appareil. Tout ce qui est illisible penche vers la prudence : mode
+     * audio illisible = en appel ; écran illisible = allumé ; verrou illisible =
+     * verrouillé ; premier plan inconnu = pas de superposition.
+     */
     private fun readScreen(app: Context): AttentionPolicy.Screen {
+        val now = SystemClock.elapsedRealtime()
         val audioMode = runCatching { (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode }
-            .getOrDefault(RingPolicy.MODE_IN_CALL)   // illisible : « en appel » (on ne recouvre jamais un appel)
-        val screenOn = runCatching {
-            val dm = app.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-            dm.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_ON
-        }.getOrDefault(true)
+            .getOrDefault(RingPolicy.MODE_IN_CALL)
+        val inCall = RingPolicy.callInProgress(audioMode)
+        // Retenue après le bouton 112 : prolongée tant qu'un appel est vu (fil quelconque :
+        // simples affectations, lues au passage suivant).
+        if (emergencyPressedElapsed != null && inCall) lastCallSeenElapsed = now
+        val interactive = runCatching { (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }
+            .getOrDefault(true)
         val locked = runCatching { (app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked }
-            .getOrDefault(false)
+            .getOrDefault(true)
+        val serviceForeground = SupervisionService.foregroundActive
+        val probe = if (serviceForeground) {
+            runCatching { foregroundProbe?.invoke() }.getOrNull() ?: AttentionPolicy.ForegroundProbe.UNKNOWN
+        } else {
+            AttentionPolicy.ForegroundProbe.UNKNOWN
+        }
         val appOnScreen = SupervisionService.appOnScreen(app)
         val sos = if (appOnScreen) runCatching { store(app)?.localSos }.getOrNull() else null
         return AttentionPolicy.Screen(
-            inCall = RingPolicy.callInProgress(audioMode),
-            emergencyInFront = runCatching { emergencyProbe?.invoke() }.getOrNull() == true,
-            sosInFront = AttentionPolicy.sosInFront(appOnScreen, sos?.startedElapsedMs, sos?.boot,
-                BootClock.bootCount(app), SystemClock.elapsedRealtime()),
-            screenOn = screenOn,
+            serviceForeground = serviceForeground,
+            foregroundKnown = probe.known,
+            inCall = inCall,
+            emergencyInFront = probe.emergency,
+            sosInFront = AttentionPolicy.sosInFront(appOnScreen, sos?.startedElapsedMs, sos?.boot, BootClock.bootCount(app), now),
+            emergencyHold = AttentionPolicy.emergencyHold(emergencyPressedElapsed, lastCallSeenElapsed, now),
+            interactive = interactive,
             keyguardLocked = locked,
             canOverlay = runCatching { Settings.canDrawOverlays(app) }.getOrDefault(false),
             canFullScreen = canUseFullScreen(app),

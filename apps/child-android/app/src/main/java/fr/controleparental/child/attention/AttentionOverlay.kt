@@ -15,8 +15,9 @@ import fr.controleparental.child.R
  * pause (« Affichage par-dessus les autres applications »), déjà accordée.
  *
  * * Une seule fenêtre à la fois ; la sonnerie passe avant le message.
- * * L'écran reste allumé tant qu'elle est affichée (FLAG_KEEP_SCREEN_ON) : sinon la
- *   mise en veille automatique passerait pour un appui sur marche/arrêt.
+ * * Écran « Arrêter la sonnerie » seulement : l'écran reste allumé (FLAG_KEEP_SCREEN_ON),
+ *   sinon la mise en veille automatique passerait pour un appui sur marche/arrêt. La
+ *   carte du message laisse l'écran se mettre en veille normalement.
  * * Sonnerie : la fenêtre prend le focus pour recevoir les touches de volume, qui
  *   arrêtent la sonnerie ([onStopKey]). Le message ne prend pas le focus clavier.
  * * Elle ne recouvre jamais un appel, le composeur d'urgence ou l'écran SOS : c'est
@@ -80,7 +81,8 @@ class AttentionOverlay(private val context: Context) {
         }
         host.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY   // minSdk 26
-        var flags = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        if (newKind == Kind.RING) flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (!focusable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,

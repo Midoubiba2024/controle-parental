@@ -18,10 +18,13 @@ import org.junit.Test
  */
 class AttentionPolicyTest {
 
+    /** Écran allumé, déverrouillé, premier plan connu, service au premier plan, rien d'urgent. */
     private val free = AttentionPolicy.Screen(
-        inCall = false, emergencyInFront = false, sosInFront = false,
-        screenOn = true, keyguardLocked = false, canOverlay = true, canFullScreen = true, notificationsAllowed = true,
+        serviceForeground = true, foregroundKnown = true,
+        inCall = false, emergencyInFront = false, sosInFront = false, emergencyHold = false,
+        interactive = true, keyguardLocked = false, canOverlay = true, canFullScreen = true, notificationsAllowed = true,
     )
+    private val off = free.copy(interactive = false, keyguardLocked = true, foregroundKnown = false)
 
     // --- Niveau -------------------------------------------------------------------
 
@@ -40,33 +43,76 @@ class AttentionPolicyTest {
         assertEquals(AttentionPolicy.Display.OVERLAY, AttentionPolicy.decide(free))
     }
 
-    @Test fun screenOffOrLockedUsesFullScreenNotification() {
-        assertEquals(AttentionPolicy.Display.FULL_SCREEN, AttentionPolicy.decide(free.copy(screenOn = false)))
-        assertEquals(AttentionPolicy.Display.FULL_SCREEN, AttentionPolicy.decide(free.copy(keyguardLocked = true)))
-        assertEquals(AttentionPolicy.Display.FULL_SCREEN, AttentionPolicy.decide(free.copy(screenOn = false, keyguardLocked = true)))
+    @Test fun fullScreenOnlyWhenTheScreenIsOff() {
+        assertEquals(AttentionPolicy.Display.FULL_SCREEN, AttentionPolicy.decide(off))
+        // Écran ALLUMÉ et verrouillé : jamais d'écran lancé par-dessus (le composeur
+        // d'urgence du verrou pourrait être ouvert) → notification prioritaire.
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(keyguardLocked = true)))
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(keyguardLocked = true, foregroundKnown = false)))
+        // Supervision arrêtée (tâche de fond) : rien ne surveillerait l'écran → notification.
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(off.copy(serviceForeground = false)))
+    }
+
+    @Test fun unknownForegroundNeverGetsAnOverlay() {
+        // Règle n° 3 (prudence) : sans premier plan connu et récent, la carte pourrait
+        // recouvrir le composeur d'urgence → notification seule.
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(foregroundKnown = false)))
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(serviceForeground = false)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(foregroundKnown = false)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(serviceForeground = false)))
     }
 
     @Test fun callInProgressDefersEverything() {
         // Règle n° 3 : rien par-dessus un appel (112 compris), écran allumé ou non.
-        for (s in listOf(free, free.copy(screenOn = false), free.copy(keyguardLocked = true), free.copy(canOverlay = false))) {
+        for (s in listOf(free, off, free.copy(keyguardLocked = true), free.copy(canOverlay = false), free.copy(foregroundKnown = false))) {
             assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(s.copy(inCall = true)))
+            assertFalse(AttentionPolicy.ringOverlay(s.copy(inCall = true)))
+            assertFalse(AttentionPolicy.ringFullScreen(s.copy(inCall = true)))
         }
+    }
+
+    @Test fun nothingAfterThe112ButtonForTwoMinutesAndDuringTheCall() {
+        assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(free.copy(emergencyHold = true)))
+        assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(off.copy(emergencyHold = true)))
+        assertFalse(AttentionPolicy.ringOverlay(free.copy(emergencyHold = true)))
+        assertFalse(AttentionPolicy.ringFullScreen(off.copy(emergencyHold = true)))
+        val pressed = 10_000L
+        assertTrue(AttentionPolicy.emergencyHold(pressed, null, pressed + 5_000L))
+        assertTrue("1 min 59 après l'appui", AttentionPolicy.emergencyHold(pressed, null, pressed + AttentionPolicy.EMERGENCY_HOLD_MS - 1_000L))
+        assertFalse("2 min après l'appui, sans appel", AttentionPolicy.emergencyHold(pressed, null, pressed + AttentionPolicy.EMERGENCY_HOLD_MS))
+        // Appel de 10 minutes : retenue pendant tout l'appel, puis 2 minutes encore.
+        val callEnd = pressed + 10 * 60_000L
+        assertTrue(AttentionPolicy.emergencyHold(pressed, callEnd, callEnd + 60_000L))
+        assertFalse(AttentionPolicy.emergencyHold(pressed, callEnd, callEnd + AttentionPolicy.EMERGENCY_HOLD_MS))
+        assertFalse("jamais appuyé", AttentionPolicy.emergencyHold(null, null, pressed))
+        assertEquals(2 * 60_000L, AttentionPolicy.EMERGENCY_HOLD_MS)
+    }
+
+    @Test fun lockedFullScreenHidesTheText() {
+        assertTrue(AttentionPolicy.hideTextWhenLocked(keyguardLocked = true))
+        assertFalse(AttentionPolicy.hideTextWhenLocked(keyguardLocked = false))
+    }
+
+    @Test fun receiptsOnlyWithVisibleSupervision() {
+        // Invariant (b) : un accusé né pendant une coupure est jeté, rien ne part.
+        assertFalse(AttentionPolicy.receiptAllowed(supervisionVisible = false))
+        assertTrue(AttentionPolicy.receiptAllowed(supervisionVisible = true))
     }
 
     @Test fun emergencyDialerAndSosScreenDefer() {
         assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(free.copy(emergencyInFront = true)))
-        // Composeur d'urgence ouvert depuis l'écran verrouillé : pas de plein écran par-dessus.
+        // Composeur d'urgence ouvert depuis l'écran verrouillé : rien par-dessus.
         assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(free.copy(keyguardLocked = true, emergencyInFront = true)))
         assertEquals(AttentionPolicy.Display.DEFER, AttentionPolicy.decide(free.copy(sosInFront = true)))
     }
 
     @Test fun fallbacksWhenAccessIsMissing() {
         // Android 14+ : plein écran refusé → notification prioritaire.
-        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(keyguardLocked = true, canFullScreen = false)))
+        assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(off.copy(canFullScreen = false)))
         // Superposition retirée, écran déverrouillé → notification prioritaire.
         assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(canOverlay = false)))
-        // Notifications coupées, écran verrouillé : rien d'affichable (le parent le sait).
-        assertEquals(AttentionPolicy.Display.NONE, AttentionPolicy.decide(free.copy(keyguardLocked = true, notificationsAllowed = false)))
+        // Notifications coupées, écran éteint : rien d'affichable (le parent le sait).
+        assertEquals(AttentionPolicy.Display.NONE, AttentionPolicy.decide(off.copy(notificationsAllowed = false)))
         // Notifications coupées mais superposition possible : la carte s'affiche quand même.
         assertEquals(AttentionPolicy.Display.OVERLAY, AttentionPolicy.decide(free.copy(notificationsAllowed = false)))
         assertEquals(AttentionPolicy.Display.NONE, AttentionPolicy.decide(free.copy(canOverlay = false, notificationsAllowed = false)))
@@ -85,7 +131,11 @@ class AttentionPolicyTest {
     @Test fun ringOverlayOnlyOnUnlockedScreenAndNeverOverEmergency() {
         assertTrue(AttentionPolicy.ringOverlay(free))
         assertFalse("écran verrouillé : la notification plein écran s'en charge", AttentionPolicy.ringOverlay(free.copy(keyguardLocked = true)))
-        assertFalse(AttentionPolicy.ringOverlay(free.copy(screenOn = false)))
+        assertFalse(AttentionPolicy.ringOverlay(off))
+        assertTrue("écran éteint : plein écran par-dessus le verrou", AttentionPolicy.ringFullScreen(off))
+        assertFalse("écran allumé verrouillé : pas de plein écran", AttentionPolicy.ringFullScreen(free.copy(keyguardLocked = true)))
+        assertFalse(AttentionPolicy.ringFullScreen(off.copy(serviceForeground = false)))
+        assertFalse(AttentionPolicy.ringFullScreen(off.copy(canFullScreen = false)))
         assertFalse(AttentionPolicy.ringOverlay(free.copy(inCall = true)))
         assertFalse(AttentionPolicy.ringOverlay(free.copy(emergencyInFront = true)))
         assertFalse(AttentionPolicy.ringOverlay(free.copy(sosInFront = true)))

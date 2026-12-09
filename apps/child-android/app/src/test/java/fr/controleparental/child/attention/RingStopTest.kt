@@ -16,18 +16,51 @@ import org.junit.Test
  */
 class RingStopTest {
 
-    @Test fun everyStopRestoresTheAlarmVolumeAndRemovesTheScreens() {
+    /** Le suivi utilisé TEL QUEL par RingController.start / stop. */
+    @Test fun everyStopRestoresTheAlarmVolumeAndReportsItsReason() {
         for (reason in AttentionPolicy.RingStop.values()) {
-            val plan = AttentionPolicy.ringStopPlan(reason, "cmd-1")
+            val t = AttentionPolicy.RingTracker()
+            assertNull(t.begin("cmd-1", 1_000L))
+            assertEquals("cmd-1", t.session?.commandId)
+            val plan = t.end(reason)
+            assertTrue("$reason : le téléphone sonnait", plan.wasRinging)
             assertTrue("$reason : volume rétabli", plan.restoreVolume)
             assertTrue("$reason : vibration coupée", plan.cancelVibration)
             assertTrue("$reason : écran « Arrêter » retiré", plan.removeScreens)
             assertEquals("$reason : raison rapportée au parent", reason.wire, plan.receipt)
+            assertEquals("cmd-1", plan.commandId)
+            assertNull("$reason : plus de sonnerie en cours", t.session)
         }
-        // Sonnerie sans commande connue (ancienne version) : rien à rapporter, mais volume rétabli.
-        val unknown = AttentionPolicy.ringStopPlan(AttentionPolicy.RingStop.TIMEOUT, null)
-        assertTrue(unknown.restoreVolume)
-        assertNull(unknown.receipt)
+    }
+
+    @Test fun stopIsIdempotentAndStillRestoresTheVolume() {
+        val t = AttentionPolicy.RingTracker()
+        t.begin("cmd-1", 0L)
+        assertTrue(t.end(AttentionPolicy.RingStop.CHILD_BUTTON).wasRinging)
+        // Deuxième arrêt (bouton + échéance) : rien à rapporter, volume quand même rétabli.
+        val again = t.end(AttentionPolicy.RingStop.TIMEOUT)
+        assertFalse(again.wasRinging)
+        assertNull(again.receipt)
+        assertTrue(again.restoreVolume)
+    }
+
+    @Test fun aNewRingReportsTheReplacedOne() {
+        val t = AttentionPolicy.RingTracker()
+        t.begin("cmd-1", 0L)
+        val replaced = t.begin("cmd-2", 5_000L)
+        assertEquals("cmd-1", replaced?.commandId)
+        assertEquals("other", replaced?.receipt)
+        assertEquals("cmd-2", t.session?.commandId)
+        assertEquals(5_000L, t.session?.startedElapsed)
+    }
+
+    @Test fun unknownCommandStillRestoresTheVolume() {
+        val t = AttentionPolicy.RingTracker()
+        t.begin(null, 0L)
+        val plan = t.end(AttentionPolicy.RingStop.TIMEOUT)
+        assertTrue(plan.wasRinging)
+        assertTrue(plan.restoreVolume)
+        assertNull("sonnerie sans commande connue : rien à rapporter", plan.receipt)
     }
 
     @Test fun reasonsMatchTheServer() {

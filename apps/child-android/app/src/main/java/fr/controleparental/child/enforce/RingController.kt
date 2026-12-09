@@ -61,12 +61,11 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 object RingController {
 
-    /** Sonnerie en cours : commande d'origine (null : inconnue) et début (horloge monotone). */
-    data class Session(val commandId: String?, val startedElapsed: Long)
-
-    private val _session = MutableStateFlow<Session?>(null)
+    /** Suivi PUR de la sonnerie (testé : RingStopTest) ; modifié sous [lock]. */
+    private val tracker = AttentionPolicy.RingTracker()
+    private val _session = MutableStateFlow<AttentionPolicy.RingTracker.Session?>(null)
     /** Sonnerie en cours (null : silence). Lu par les écrans « Arrêter la sonnerie ». */
-    val session: StateFlow<Session?> = _session.asStateFlow()
+    val session: StateFlow<AttentionPolicy.RingTracker.Session?> = _session.asStateFlow()
 
 
     private val lock = Any()
@@ -93,8 +92,8 @@ object RingController {
     /**
      * Démarre la sonnerie ; retourne le code de résultat à rapporter au parent.
      * [commandId] : commande d'origine, pour rapporter comment la sonnerie s'arrête.
-     * [fullScreenAllowed] : faux quand le composeur d'urgence ou l'écran SOS est au
-     * premier plan (la notification ne doit pas ouvrir d'écran par-dessus).
+     * [fullScreenAllowed] : la notification peut ouvrir l'écran « Arrêter » par-dessus
+     * l'écran verrouillé (AttentionPolicy.ringFullScreen : écran éteint, rien d'urgent).
      */
     fun start(context: Context, serviceForeground: Boolean, commandId: String? = null, fullScreenAllowed: Boolean = true): String {
         val app = context.applicationContext ?: context
@@ -104,10 +103,12 @@ object RingController {
         val filter = runCatching { nm.currentInterruptionFilter }.getOrDefault(RingPolicy.FILTER_ALL)
         RingPolicy.refusal(audioMode(app), serviceForeground, filter, priorityCategories(nm))?.let { return it }
 
-        var replaced: Session? = null
+        // Une sonnerie déjà en cours est remplacée par la nouvelle : « autre arrêt »,
+        // rapporté dans TOUS les cas (même si la nouvelle ne peut pas sonner).
+        var replaced: AttentionPolicy.StopPlan? = null
+        try {
         val started = synchronized(lock) {
-            // Une sonnerie déjà en cours est remplacée par la nouvelle : « autre arrêt ».
-            replaced = _session.value.takeIf { player != null }
+            replaced = tracker.end(AttentionPolicy.RingStop.OTHER).takeIf { it.wasRinging }
             stopLocked(app)
             // Volume d'alarme au maximum le temps de la sonnerie, rétabli ensuite.
             // Mémorisé AVANT d'être changé : rétabli même si le processus meurt.
@@ -136,7 +137,8 @@ object RingController {
                 handler.postDelayed(stopRunnable, RingPolicy.MAX_MS)
                 handler.removeCallbacks(callWatch)
                 handler.postDelayed(callWatch, CALL_CHECK_MS)
-                _session.value = Session(commandId, SystemClock.elapsedRealtime())
+                tracker.begin(commandId, SystemClock.elapsedRealtime())
+                _session.value = tracker.session
                 registerKeys(app)
                 runCatching { showNotification(app, nm, fullScreenAllowed) }
             } else {
@@ -144,28 +146,28 @@ object RingController {
             }
             ok
         }
-        replaced?.let { AttentionCoordinator.onRingStopped(app, it.commandId, AttentionPolicy.RingStop.OTHER) }
         if (started) AttentionCoordinator.onRingStarted(app)
         return RingPolicy.resultCode(started)
+        } finally {
+            replaced?.let { AttentionCoordinator.onRingStopped(app, it) }
+        }
     }
 
     /**
      * Arrête la sonnerie : bouton à l'écran ou de la notification, touche physique,
      * commande du parent, durée écoulée, appel. Le volume d'alarme est rétabli dans
-     * tous les cas ([AttentionPolicy.ringStopPlan]) et la raison rapportée au parent.
-     * Idempotent ; vrai si le téléphone sonnait.
+     * tous les cas et la raison rapportée au parent, selon le plan du suivi pur
+     * ([AttentionPolicy.RingTracker.end]). Idempotent ; vrai si le téléphone sonnait.
      */
     fun stop(context: Context, reason: AttentionPolicy.RingStop = AttentionPolicy.RingStop.OTHER): Boolean {
         val app = context.applicationContext ?: context
-        var ended: Session? = null
-        val wasRinging = synchronized(lock) {
-            val was = player != null
-            ended = _session.value
-            stopLocked(app)
-            was
+        val plan = synchronized(lock) {
+            val p = tracker.end(reason)
+            stopLocked(app, p)
+            p
         }
-        if (wasRinging || ended != null) AttentionCoordinator.onRingStopped(app, ended?.commandId, reason)
-        return wasRinging
+        if (plan.wasRinging) AttentionCoordinator.onRingStopped(app, plan)
+        return plan.wasRinging
     }
 
     /**
@@ -181,7 +183,7 @@ object RingController {
         }
     }
 
-    private fun stopLocked(app: Context) {
+    private fun stopLocked(app: Context, plan: AttentionPolicy.StopPlan = AttentionPolicy.ringStopPlan(AttentionPolicy.RingStop.OTHER, null)) {
         handler.removeCallbacks(stopRunnable)
         handler.removeCallbacks(callWatch)
         // Touches libérées AVANT de rétablir le volume (ce réglage n'est pas un appui).
@@ -192,8 +194,8 @@ object RingController {
             runCatching { mp.release() }
         }
         player = null
-        runCatching { vibrator(app)?.cancel() }
-        restoreVolumeLocked(app)
+        if (plan.cancelVibration) runCatching { vibrator(app)?.cancel() }
+        if (plan.restoreVolume) restoreVolumeLocked(app)
         runCatching { (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID) }
     }
 

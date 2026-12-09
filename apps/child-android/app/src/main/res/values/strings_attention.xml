@@ -16,6 +16,9 @@
     <string name="attention_emergency_not_opened">Le composeur ne s\'est pas ouvert : compose le %1$s.</string>
     <string name="attention_fullscreen_needed">Pour voir les messages de tes parents en grand, même écran verrouillé, autorise les « notifications plein écran ».</string>
     <string name="attention_fullscreen_allow">Autoriser</string>
+    <!-- Écran verrouillé : le texte du message n'est pas montré (confidentialité). -->
+    <string name="attention_locked_hint">Déverrouille ton téléphone pour le lire.</string>
+    <string name="attention_locked_open">Lire le message</string>
 
     <!-- Notification d'un message Important (plein écran, ou repli) -->
     <string name="attention_channel_important">Messages importants de tes parents</string>

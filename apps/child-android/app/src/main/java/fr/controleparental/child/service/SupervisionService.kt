@@ -104,7 +104,7 @@ class SupervisionService : Service() {
         registerBatteryReceiver()
         // LOT 19 : le message des parents et l'écran « Arrêter la sonnerie » ne se
         // posent jamais par-dessus un écran d'urgence du système.
-        AttentionCoordinator.emergencyProbe = { manager.emergencyScreenInFront() }
+        AttentionCoordinator.foregroundProbe = { manager.foregroundProbe() }
         // Filet LOT 12b : relancé par le système (START_STICKY) après un processus
         // tué en plein démontage → le rejouer, même si startForeground échoue ensuite.
         Unenrollment.resumeIfPending(this)
@@ -208,6 +208,9 @@ class SupervisionService : Service() {
         locationAccessEffective = false
         scope.cancel()
         runCatching { overlay.hide() }
+        // LOT 19 : plus de boucle pour surveiller la carte du message / l'écran de
+        // sonnerie : ils sont retirés, et le premier plan devient inconnu.
+        runCatching { AttentionCoordinator.onServiceStopped() }
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
         // Arrêt non voulu (tué par le système…) d'un appareil toujours enrôlé : la
         // surveillance tente une relance et, à défaut, prévient l'enfant et le parent.

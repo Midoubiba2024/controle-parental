@@ -20,7 +20,7 @@ android.permission.FOREGROUND_SERVICE_SPECIAL_USE       # filtre DNS local (VPN 
 android.permission.ACCESS_FINE_LOCATION
 android.permission.ACCESS_COARSE_LOCATION
 android.permission.ACCESS_BACKGROUND_LOCATION           # zones « bien arrivé » appli fermée
-android.permission.SYSTEM_ALERT_WINDOW                  # écran de pause visible
+android.permission.SYSTEM_ALERT_WINDOW                  # écran de pause visible ; LOT 19 : carte du message Important des parents et écran « Arrêter la sonnerie » (écran déverrouillé)
 android.permission.VIBRATE                              # commande « faire sonner »
 android.permission.USE_FULL_SCREEN_INTENT               # LOT 19 (approuvée par l'orchestrateur) : message Important des parents et « Arrêter la sonnerie » en grand par-dessus l'écran verrouillé, utilisables sans déverrouiller (#38, #39)
 android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS   # LOT 13d : demander à Android de ne pas endormir la supervision (l'enfant voit la demande)

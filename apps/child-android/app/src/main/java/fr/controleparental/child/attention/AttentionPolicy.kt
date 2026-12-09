@@ -15,6 +15,12 @@ import org.json.JSONObject
  *   * rien n'est posé par-dessus un appel en cours (112 compris), le composeur ou
  *     l'écran d'urgence du système, ni l'écran SOS de l'appli : le message attend
  *     et s'affiche juste après ([decide] → [Display.DEFER]) ;
+ *   * PRUDENCE (règle n° 3) : la carte en superposition n'est posée que si le
+ *     premier plan est CONNU et RÉCENT (service de supervision au premier plan,
+ *     accès aux données d'usage) ; sinon, notification seule. Le plein écran par-
+ *     dessus l'écran verrouillé n'est lancé que si l'écran est ÉTEINT au moment
+ *     de la remise ; après le bouton « 112 » de la carte, plus rien n'est posé
+ *     tant qu'un appel dure et pendant [EMERGENCY_HOLD_MS] ensuite ;
  *   * l'enfant peut toujours fermer la carte (« J'ai lu ») et appeler le 112 ;
  *   * un message Important ne sonne qu'une fois toutes les 5 minutes au plus
  *     ([chimeAllowed]) : pas de harcèlement par sonneries ;
@@ -47,39 +53,102 @@ object AttentionPolicy {
         NONE,
     }
 
+    /**
+     * Premier plan vu par la boucle du service : [known] seulement s'il est récent
+     * (lu il y a moins de quelques secondes, service au premier plan, accès aux
+     * données d'usage) ; [emergency] : c'est un écran d'urgence du système.
+     */
+    data class ForegroundProbe(val known: Boolean, val emergency: Boolean) {
+        companion object {
+            val UNKNOWN = ForegroundProbe(known = false, emergency = false)
+        }
+    }
+
+    /** Âge maximal d'une lecture du premier plan pour la croire. */
+    const val FOREGROUND_FRESH_MS = 3_000L
+
     /** État de l'appareil au moment de décider (lu par AttentionCoordinator). */
     data class Screen(
+        /** Service de supervision au premier plan (sa boucle surveille et retire la carte). */
+        val serviceForeground: Boolean,
+        /** Premier plan connu et récent ([ForegroundProbe.known]). */
+        val foregroundKnown: Boolean,
+        /** Appel en cours ou qui sonne (mode audio ; illisible = en appel). */
         val inCall: Boolean,
         val emergencyInFront: Boolean,
         val sosInFront: Boolean,
-        val screenOn: Boolean,
+        /** Bouton « 112 » touché récemment ([emergencyHold]). */
+        val emergencyHold: Boolean,
+        /** PowerManager.isInteractive : écran allumé. */
+        val interactive: Boolean,
         val keyguardLocked: Boolean,
         val canOverlay: Boolean,
         val canFullScreen: Boolean,
         val notificationsAllowed: Boolean,
-    )
+    ) {
+        /** Rien ne doit être posé : appel, écran d'urgence, écran SOS, ou bouton 112 récent. */
+        val mustDefer: Boolean get() = inCall || emergencyInFront || sosInFront || emergencyHold
+    }
 
     /**
-     * Affichage d'un message Important. L'appel, l'écran d'urgence et l'écran SOS
-     * passent avant TOUT : même une notification plein écran pourrait recouvrir le
-     * composeur d'urgence ouvert depuis l'écran verrouillé.
+     * Affichage d'un message Important (prudent : dans le doute, notification seule).
+     *   * appel, écran d'urgence, écran SOS, bouton 112 récent → rien (affiché après) ;
+     *   * écran ÉTEINT, service au premier plan → notification plein écran (l'écran
+     *     s'allume sur la carte) ;
+     *   * écran allumé et déverrouillé, premier plan connu, service au premier plan
+     *     → superposition (la boucle la retire si la situation change) ;
+     *   * tout le reste (écran allumé verrouillé, premier plan inconnu, supervision
+     *     arrêtée, autorisation manquante) → notification prioritaire ;
+     *   * notifications coupées → rien d'affichable.
      */
     fun decide(s: Screen): Display = when {
-        s.inCall || s.emergencyInFront || s.sosInFront -> Display.DEFER
-        s.screenOn && !s.keyguardLocked && s.canOverlay -> Display.OVERLAY
-        (!s.screenOn || s.keyguardLocked) && s.canFullScreen && s.notificationsAllowed -> Display.FULL_SCREEN
+        s.mustDefer -> Display.DEFER
+        !s.interactive && s.serviceForeground && s.canFullScreen && s.notificationsAllowed -> Display.FULL_SCREEN
+        s.interactive && !s.keyguardLocked && s.canOverlay && s.serviceForeground && s.foregroundKnown -> Display.OVERLAY
         s.notificationsAllowed -> Display.PRIORITY_NOTIFICATION
         else -> Display.NONE
     }
 
     /**
-     * Écran « Arrêter la sonnerie » : superposition si l'écran est allumé et
-     * déverrouillé ; sinon c'est la notification plein écran de la sonnerie qui
-     * l'affiche (null = rien à poser soi-même). Jamais par-dessus un appel (la
-     * sonnerie s'arrête de toute façon), l'écran d'urgence ou l'écran SOS.
+     * Écran « Arrêter la sonnerie » en superposition : mêmes conditions que la carte
+     * ([decide] → OVERLAY). Sinon la notification « Arrêter la sonnerie » reste.
      */
     fun ringOverlay(s: Screen): Boolean =
-        !s.inCall && !s.emergencyInFront && !s.sosInFront && s.screenOn && !s.keyguardLocked && s.canOverlay
+        !s.mustDefer && s.interactive && !s.keyguardLocked && s.canOverlay && s.serviceForeground && s.foregroundKnown
+
+    /**
+     * La notification de sonnerie peut-elle ouvrir l'écran « Arrêter » par-dessus
+     * l'écran verrouillé ? Seulement écran ÉTEINT au lancement (rien n'est alors
+     * visible dessous), service au premier plan, rien d'urgent en cours.
+     */
+    fun ringFullScreen(s: Screen): Boolean =
+        !s.mustDefer && !s.interactive && s.serviceForeground && s.canFullScreen
+
+    /** Après le bouton « 112 » : plus rien n'est posé pendant cette durée (prolongée par un appel). */
+    const val EMERGENCY_HOLD_MS = 2 * 60_000L
+
+    /**
+     * Retenue après le bouton « 112 » de la carte ou de l'écran « Arrêter » : active
+     * pendant [EMERGENCY_HOLD_MS] après l'appui, et tant qu'un appel dure, puis
+     * [EMERGENCY_HOLD_MS] après le dernier instant où un appel était vu.
+     */
+    fun emergencyHold(pressedElapsed: Long?, lastCallSeenElapsed: Long?, nowElapsed: Long): Boolean {
+        if (pressedElapsed == null) return false
+        val since = maxOf(pressedElapsed, lastCallSeenElapsed ?: pressedElapsed)
+        return nowElapsed - since in 0 until EMERGENCY_HOLD_MS
+    }
+
+    /**
+     * L'écran plein écran d'un message est affiché SUR l'écran verrouillé : le texte
+     * n'y est pas montré (confidentialité) ; « Déverrouille pour le lire ».
+     */
+    fun hideTextWhenLocked(keyguardLocked: Boolean): Boolean = keyguardLocked
+
+    /**
+     * Accusé né pendant une coupure de la supervision visible (invariant (b)) : jeté,
+     * jamais mis en file ; et rien n'est envoyé tant qu'elle n'est pas visible.
+     */
+    fun receiptAllowed(supervisionVisible: Boolean): Boolean = supervisionVisible
 
     /** Code de résultat rapporté au parent pour un message Important (null = non affichable). */
     fun messageResultCode(d: Display): String? = when (d) {
@@ -254,8 +323,46 @@ object AttentionPolicy {
         OTHER("other"),
     }
 
+    /**
+     * Suivi PUR de la sonnerie en cours, utilisé tel quel par RingController : qui
+     * sonne (commande d'origine), et ce que fait chaque arrêt.
+     */
+    class RingTracker {
+        data class Session(val commandId: String?, val startedElapsed: Long)
+
+        var session: Session? = null
+            private set
+
+        /** Nouvelle sonnerie ; rend le plan d'arrêt de celle qu'elle remplace (raison « autre »), ou null. */
+        fun begin(commandId: String?, nowElapsed: Long): StopPlan? {
+            val replaced = session?.let { ringStopPlan(RingStop.OTHER, it.commandId) }
+            session = Session(commandId, nowElapsed)
+            return replaced
+        }
+
+        /**
+         * Arrêt pour [reason]. Rend TOUJOURS un plan (volume rétabli même sans session :
+         * volume mémorisé d'un processus précédent) ; [StopPlan.receipt] et
+         * [StopPlan.wasRinging] seulement si une sonnerie était en cours. Idempotent.
+         */
+        fun end(reason: RingStop): StopPlan {
+            val s = session
+            session = null
+            return if (s == null) StopPlan(restoreVolume = true, cancelVibration = true, removeScreens = true, receipt = null, commandId = null, wasRinging = false)
+            else ringStopPlan(reason, s.commandId)
+        }
+    }
+
     /** Ce que fait l'arrêt d'une sonnerie, quelle qu'en soit la raison. */
-    data class StopPlan(val restoreVolume: Boolean, val cancelVibration: Boolean, val removeScreens: Boolean, val receipt: String?)
+    data class StopPlan(
+        val restoreVolume: Boolean,
+        val cancelVibration: Boolean,
+        val removeScreens: Boolean,
+        /** Raison rapportée au parent (null : rien à rapporter). */
+        val receipt: String?,
+        val commandId: String? = null,
+        val wasRinging: Boolean = true,
+    )
 
     /**
      * Plan d'arrêt : le volume d'alarme est TOUJOURS rétabli, la vibration coupée et
@@ -263,7 +370,7 @@ object AttentionPolicy {
      * sonnerie venait d'une commande connue.
      */
     fun ringStopPlan(reason: RingStop, commandId: String?): StopPlan =
-        StopPlan(restoreVolume = true, cancelVibration = true, removeScreens = true, receipt = commandId?.let { reason.wire })
+        StopPlan(restoreVolume = true, cancelVibration = true, removeScreens = true, receipt = commandId?.let { reason.wire }, commandId = commandId)
 
     /** Compte rendu de la commande « Arrêter la sonnerie ». */
     fun ringStopResultCode(wasRinging: Boolean): String = if (wasRinging) RING_STOPPED else RING_NOT_RINGING

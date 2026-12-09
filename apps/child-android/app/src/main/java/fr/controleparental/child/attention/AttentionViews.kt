@@ -43,6 +43,8 @@ object AttentionViews {
     /**
      * Carte du message. [onRead] : « J'ai lu » ; [onEmergency] : appel d'urgence.
      * [guide] : ligne facultative « Autoriser les notifications plein écran ».
+     * [onUnlock] non null : téléphone VERROUILLÉ — le texte n'est pas montré
+     * (confidentialité), seulement « Déverrouille pour le lire » et « Lire le message ».
      */
     fun message(
         context: Context,
@@ -51,6 +53,7 @@ object AttentionViews {
         onRead: () -> Unit,
         onEmergency: () -> Unit,
         guide: (() -> Unit)? = null,
+        onUnlock: (() -> Unit)? = null,
     ): View {
         val column = column(context, MESSAGE_BG, top = 28, bottom = 28)
 
@@ -87,15 +90,23 @@ object AttentionViews {
         }, matchWrap())
         card.addView(label(context, context.getString(R.string.attention_message_time,
             DateFormat.getTimeFormat(context).format(Date(receivedWallMs))), 15f, INK_SOFT), matchWrap())
-        card.addView(label(context, text, 27f, INK, bold = true).apply {
-            setPadding(0, dp(context, 16), 0, dp(context, 20))
-            setLineSpacing(0f, 1.1f)
-        }, matchWrap())
-        card.addView(filledButton(context, context.getString(R.string.attention_message_read), BRAND, Color.WHITE, 20f, 60) { onRead() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 60)))
-        card.addView(label(context, context.getString(R.string.attention_message_read_hint), 15f, INK_SOFT).apply {
-            setPadding(0, dp(context, 12), 0, 0)
-        }, matchWrap())
+        if (onUnlock != null) {
+            card.addView(label(context, context.getString(R.string.attention_locked_hint), 20f, INK, bold = true).apply {
+                setPadding(0, dp(context, 16), 0, dp(context, 20))
+            }, matchWrap())
+            card.addView(filledButton(context, context.getString(R.string.attention_locked_open), BRAND, Color.WHITE, 20f, 60, disableOnClick = false) { onUnlock() },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 60)))
+        } else {
+            card.addView(label(context, text, 27f, INK, bold = true).apply {
+                setPadding(0, dp(context, 16), 0, dp(context, 20))
+                setLineSpacing(0f, 1.1f)
+            }, matchWrap())
+            card.addView(filledButton(context, context.getString(R.string.attention_message_read), BRAND, Color.WHITE, 20f, 60) { onRead() },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 60)))
+            card.addView(label(context, context.getString(R.string.attention_message_read_hint), 15f, INK_SOFT).apply {
+                setPadding(0, dp(context, 12), 0, 0)
+            }, matchWrap())
+        }
         column.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             val side = dp(context, 0)
             setMargins(side, 0, side, 0)
@@ -204,14 +215,14 @@ object AttentionViews {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    private fun filledButton(context: Context, text: String, bg: Int, fg: Int, sizeSp: Float, heightDp: Int, onClick: () -> Unit) =
+    private fun filledButton(context: Context, text: String, bg: Int, fg: Int, sizeSp: Float, heightDp: Int, disableOnClick: Boolean = true, onClick: () -> Unit) =
         label(context, text, sizeSp, fg, bold = true).apply {
             background = rounded(bg, dp(context, 16).toFloat())
             minHeight = dp(context, heightDp)
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                isEnabled = false          // un double appui ne compte qu'une fois
+                if (disableOnClick) isEnabled = false   // un double appui ne compte qu'une fois
                 onClick()
             }
         }

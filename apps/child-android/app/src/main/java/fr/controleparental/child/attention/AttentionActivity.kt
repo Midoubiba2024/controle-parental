@@ -16,8 +16,11 @@ import fr.controleparental.child.enforce.RingController
 /**
  * LOT 19 — Écran plein écran PAR-DESSUS L'ÉCRAN VERROUILLÉ : message des parents
  * (« J'ai lu ») ou « Arrêter la sonnerie ». Ouvert par une notification plein écran
- * (écran éteint ou verrouillé), ou en touchant la notification. Utilisable SANS
- * déverrouiller ; l'écran reste allumé pendant qu'il est affiché.
+ * (lancée seulement écran ÉTEINT), ou en touchant la notification.
+ *   * Sonnerie : utilisable SANS déverrouiller ; l'écran reste allumé.
+ *   * Message : téléphone verrouillé, le TEXTE n'est pas montré (confidentialité) —
+ *     « Déverrouille ton téléphone pour le lire » et « Lire le message », qui demande
+ *     le déverrouillage puis affiche la carte et « J'ai lu ».
  *
  * Transparence : rien de caché, tout est dit à l'écran ; le bouton « Appel d'urgence
  * 112 » ouvre le composeur d'urgence (numéro pré-rempli, jamais composé
@@ -29,6 +32,8 @@ class AttentionActivity : Activity() {
     private var ringHandle: AttentionViews.RingHandle? = null
     private var mode: String? = null
     private var messageId: String? = null
+    /** Carte affichée en version « verrouillée » (texte caché). */
+    private var shownLocked = false
 
     private val ringTicker = object : Runnable {
         override fun run() {
@@ -51,7 +56,6 @@ class AttentionActivity : Activity() {
             @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         render(intent)
     }
 
@@ -63,6 +67,8 @@ class AttentionActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Déverrouillé entre-temps : la carte complète (texte, « J'ai lu »).
+        if (mode == MODE_MESSAGE && shownLocked && !keyguardLocked()) render(intent)
         AttentionCoordinator.activityShowing = if (mode == MODE_RING) AttentionCoordinator.ACTIVITY_RING else messageId
         if (mode == MODE_RING) {
             handler.removeCallbacks(ringTicker)
@@ -97,6 +103,8 @@ class AttentionActivity : Activity() {
     private fun renderRing() {
         val session = RingController.session.value ?: run { finish(); return }
         messageId = null
+        shownLocked = false
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val handle = AttentionViews.ring(
             this,
             AttentionPolicy.ringRemainingMs(session.startedElapsed, SystemClock.elapsedRealtime()),
@@ -115,6 +123,16 @@ class AttentionActivity : Activity() {
         val p = AttentionCoordinator.pending(this).firstOrNull { it.id == id } ?: run { finish(); return }
         messageId = p.id
         ringHandle = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        shownLocked = AttentionPolicy.hideTextWhenLocked(keyguardLocked())
+        val unlock: (() -> Unit)? = if (shownLocked) {
+            {
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() { render(intent) }
+                })
+            }
+        } else null
         val guide = if (!AttentionCoordinator.canUseFullScreen(this)) {
             AttentionCoordinator.fullScreenSettingsIntent(this)?.let { settings -> { runCatching { startActivity(settings) }; Unit } }
         } else null
@@ -127,14 +145,16 @@ class AttentionActivity : Activity() {
                 },
                 onEmergency = { emergency() },
                 guide = guide,
+                onUnlock = unlock,
             ),
         )
     }
 
+    private fun keyguardLocked(): Boolean =
+        runCatching { (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked }.getOrDefault(true)
+
     private fun emergency() {
-        val locked = runCatching { (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked }
-            .getOrDefault(false)
-        AttentionCoordinator.openEmergency(this, locked)
+        AttentionCoordinator.openEmergency(this, keyguardLocked())
     }
 
     companion object {

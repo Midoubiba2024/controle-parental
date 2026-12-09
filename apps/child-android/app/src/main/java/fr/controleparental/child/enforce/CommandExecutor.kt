@@ -199,10 +199,10 @@ class CommandExecutor(
                 }
             }
             "ring" -> Unenrollment.ifStillEnrolled(deviceId) {
-                // LOT 19 : la notification n'ouvre pas d'écran par-dessus le composeur
-                // d'urgence ou l'écran SOS (la notification reste, et l'arrêt aussi).
-                val emergency = runCatching { AttentionCoordinator.emergencyProbe?.invoke() }.getOrNull() == true
-                val code = RingController.start(context, serviceRunning, commandId = c.id, fullScreenAllowed = !emergency)
+                // LOT 19 : la notification n'ouvre l'écran « Arrêter » par-dessus l'écran
+                // verrouillé que si l'écran est éteint et que rien d'urgent n'est en cours.
+                val fullScreen = runCatching { AttentionCoordinator.ringFullScreenAllowed(context) }.getOrDefault(false)
+                val code = RingController.start(context, serviceRunning, commandId = c.id, fullScreenAllowed = fullScreen)
                 if (code == CommandPolicy.RINGING) CommandPolicy.Outcome.done(code) else CommandPolicy.Outcome.failed(code)
             }
             // LOT 19 : le parent arrête la sonnerie depuis la console (rien de risqué : toujours permis).
@@ -214,12 +214,15 @@ class CommandExecutor(
                 val text = message ?: context.getString(R.string.parent_message_default)
                 // Disponible pour l'écran de pause si une pause est en cours (LOT 13a).
                 cache.setPauseMessage(text)
-                if (AttentionPolicy.levelOf(c.payload) == AttentionPolicy.Level.IMPORTANT) {
-                    // En grand (superposition / plein écran), différé pendant un appel ou
-                    // l'écran d'urgence ; null = rien d'affichable.
+                // En grand (superposition / plein écran), différé pendant un appel ou
+                // l'écran d'urgence. Stockage chiffré indisponible : notification normale.
+                val important = if (AttentionPolicy.levelOf(c.payload) == AttentionPolicy.Level.IMPORTANT) {
                     AttentionCoordinator.deliverImportant(context, c.id, text)
-                        ?.let { CommandPolicy.Outcome.done(it) }
-                        ?: CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
+                } else null
+                if (important is AttentionCoordinator.Delivery.Accepted) {
+                    CommandPolicy.Outcome.done(important.code)
+                } else if (important is AttentionCoordinator.Delivery.NotDisplayable) {
+                    CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
                 } else if (canNotify()) {
                     notifyMessage(text, CMD_MSG_NOTIF_ID)
                     CommandPolicy.Outcome.done(CommandPolicy.MESSAGE_SHOWN)

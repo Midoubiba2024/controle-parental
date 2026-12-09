@@ -18,32 +18,39 @@ Maquettes validées : `docs/maquettes/app-enfant/Message.dc.html` et `Sonnerie.d
 
 Une commande sans niveau (console ancienne, essais existants) reste **Normale**.
 
-Affichage d'un message Important (décision pure : `attention/AttentionPolicy.decide`) :
+Affichage d'un message Important (décision pure et **prudente** : `attention/AttentionPolicy.decide`).
+Règle n° 3 : dans le doute, notification seule — jamais une carte qui pourrait recouvrir le
+composeur d'urgence.
 
 | Situation | Affichage |
 |---|---|
-| Appel en cours ou qui sonne (112 compris), composeur / écran d'urgence du système au premier plan, écran SOS de l'appli ouvert | **Différé** : rien n'est posé par-dessus ; affiché dès que la situation cesse |
-| Écran allumé et déverrouillé, superposition accordée (déjà demandée pour l'écran de pause) | **Superposition** plein écran |
-| Écran éteint ou verrouillé, notifications plein écran permises | **Notification plein écran** : l'écran s'allume, la carte s'affiche par-dessus l'écran verrouillé, « J'ai lu » sans déverrouiller |
-| Sinon (accès plein écran refusé sous Android 14+, superposition refusée) | **Notification prioritaire** (heads-up) ; la toucher ouvre la carte |
-| Notifications coupées et rien d'affichable | Le message attend ; le parent lit « notifications coupées » |
+| Appel en cours ou qui sonne (112 compris ; mode audio illisible = en appel), composeur / écran d'urgence du système au premier plan, écran SOS de l'appli ouvert, bouton « 112 » de la carte touché il y a moins de 2 min (prolongé pendant tout appel) | **Différé** : rien n'est posé par-dessus ; affiché quand la situation cesse |
+| Écran allumé et déverrouillé, premier plan **connu et récent** (boucle du service, accès aux données d'usage), service au premier plan, superposition accordée | **Superposition** plein écran ; la boucle la retire dès que la situation change |
+| Écran **éteint**, service au premier plan, notifications plein écran permises | **Notification plein écran** : l'écran s'allume sur la carte, par-dessus l'écran verrouillé ; tant que le téléphone est verrouillé, le **texte n'est pas montré** (« Déverrouille ton téléphone pour le lire », « Lire le message ») |
+| Sinon (écran allumé mais verrouillé, premier plan inconnu, supervision arrêtée, accès plein écran refusé sous Android 14+, superposition refusée) | **Notification prioritaire** (heads-up) ; la toucher ouvre la carte ; affiché en grand dès que possible |
+| Notifications coupées et rien d'affichable | Le message n'est **pas** gardé ; le parent lit « notifications coupées » |
+| Stockage chiffré du téléphone indisponible | Repli sur la notification normale (« affiché dans une notification ») |
 
 * **Son** : flux ALARME (s'entend en silencieux), jamais pendant un appel, respecte
   « Ne pas déranger » qui coupe les alarmes (réglage jamais modifié), volume du
   téléphone non modifié. **Au plus un son toutes les 5 minutes** (pas de harcèlement
   par sonneries : la carte s'affiche quand même, sans son).
-* **Accusé de lecture** : « J'ai lu » → la console affiche « Lu à 18 h 45 » ; avant,
-  « Pas encore lu ». L'heure est celle du geste (temps écoulé mesuré sur le téléphone,
-  recalé par le serveur), même si le réseau revient plus tard.
+* **Accusé de lecture** : « J'ai lu » → la console affiche « Lu à 18:45 » ; avant,
+  « Pas encore lu » (appli enfant d'avant ce lot : « affiché en notification, appli à
+  mettre à jour »). L'heure est celle du geste (temps écoulé mesuré sur le téléphone,
+  recalé par le serveur), même si le réseau revient plus tard. Les accusés ne partent
+  que si la supervision est visible (invariant (b)) ; un accusé né pendant une coupure
+  est jeté.
 * Les messages Importants non lus attendent sur le téléphone (24 h, 5 au plus), un à la
   fois, les plus anciens d'abord ; ils survivent à un redémarrage du processus.
 
 ### « Faire sonner »
 
-* Pendant la sonnerie : **grand écran « Arrêter la sonnerie »** (superposition si
-  l'écran est allumé et déverrouillé, sinon notification plein écran par-dessus l'écran
-  verrouillé : utilisable **sans déverrouiller**), compte à rebours de l'arrêt
-  automatique (60 s, inchangé), bouton 112.
+* Pendant la sonnerie : **grand écran « Arrêter la sonnerie »** — superposition si
+  l'écran est allumé et déverrouillé (mêmes conditions prudentes que la carte), écran
+  plein par-dessus l'écran verrouillé si l'écran était **éteint** au lancement
+  (utilisable **sans déverrouiller**), sinon la notification « Arrêter la sonnerie » ;
+  compte à rebours de l'arrêt automatique (60 s, inchangé), bouton 112.
 * **Boutons physiques** : volume (+ ou −) ou marche/arrêt arrêtent la sonnerie.
 * **Console** : bouton **« Arrêter la sonnerie »** tant que le téléphone sonne (nouvelle
   commande `ring_stop`, relevée par le canal existant ~15 s) et état de la sonnerie :
@@ -63,35 +70,43 @@ Affichage d'un message Important (décision pure : `attention/AttentionPolicy.de
   * table `public.command_receipts` (une ligne par commande) : `read_at` (message lu),
     `ring_ended_at` + `ring_end_reason` (`child_button`, `child_key`, `parent`, `timeout`,
     `call`, `other`). **Aucune écriture directe** pour les comptes clients ; lecture :
-    parents de la famille et l'appareil concerné ;
+    parents de la famille et l'appareil concerné ; garde-fous génériques du LOT 15
+    (MFA, cohérence de famille) appliqués s'ils existent ;
   * RPC `public.command_receipt(p_command, p_event, p_age_ms, p_reason)` (SECURITY
     DEFINER) : seul **l'appareil destinataire** (non retiré) peut marquer lu SON message
-    Important exécuté, ou dire comment SA sonnerie s'est arrêtée ; premier accusé
+    **Important** exécuté (un message Normal n'a pas de « J'ai lu »), ou dire comment SA
+    sonnerie s'est arrêtée ; premier accusé
     conservé (idempotent) ; heure recalée et bornée par le serveur.
 
 ## 3. Application enfant (nouveau paquet `attention/`)
 
 Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principale) :
 
-* `AttentionPolicy` (pur, testé) : niveau, décision d'affichage, report, limite de son,
-  file des messages et accusés en attente (JSON), raisons d'arrêt, compte à rebours.
-* `AttentionCoordinator` : file des messages Importants, affichage (superposition,
-  notification plein écran, repli), passage chaque seconde depuis la boucle du service
-  (report / reprise), envoi des accusés (réessayés au cycle réseau suivant).
+* `AttentionPolicy` (pur, testé) : niveau, décision d'affichage prudente, retenue après
+  le 112, limite de son, file des messages et accusés en attente (JSON), suivi de la
+  sonnerie (`RingTracker`, utilisé tel quel par `RingController`), compte à rebours.
+* `AttentionCoordinator` : file chiffrée des messages Importants, affichage
+  (superposition, notification plein écran, repli), passage chaque seconde depuis la
+  boucle du service (report / reprise / retrait), son court, envoi des accusés
+  (réessayés au cycle réseau suivant), remise à zéro au désenrôlement.
 * `AttentionOverlay`, `AttentionActivity` (`showWhenLocked`, `turnScreenOn`),
-  `AttentionViews` (écrans fidèles aux maquettes, textes dans `strings.xml`),
-  `MessageChime`.
-* `RingController` : session (commande, début), raison d'arrêt, notification plein écran,
+  `AttentionViews` (écrans fidèles aux maquettes, textes dans `strings_attention.xml`).
+* `EnforcementManager.foregroundProbe` : premier plan connu seulement s'il a été lu il y a
+  moins de 3 s par la boucle du service ; retiré à l'arrêt du service.
+* `RingController` : session, raison d'arrêt, notification plein écran (écran éteint),
   écoute des touches volume / marche-arrêt pendant la sonnerie, accusé de fin.
 * Autorisation **`USE_FULL_SCREEN_INTENT`** (approuvée par l'orchestrateur) ajoutée à
-  `autorisations-attendues.txt`. Android 14+ : si l'accès spécial n'est pas accordé,
-  repli sur la notification prioritaire et guide dans l'appli (carte « Messages en grand
-  écran » → Réglages).
+  `autorisations-attendues.txt`. Android 14+ : accès **refusé par défaut** pour une appli
+  installée hors magasin (constaté sur l'émulateur) ; repli sur la notification
+  prioritaire, qui porte un bouton « Autoriser » vers le réglage ; la carte ouverte
+  depuis la notification rappelle aussi ce réglage.
 
 ## 4. Tests
 
 * JVM : `AttentionPolicyTest`, `RingStopTest`.
 * Banc SQL : `supabase/tests/09_l19_messages_sonnerie_test.sql`.
-* Téléphone virtuel : scénario `S20` (message Important écran allumé / verrouillé, « J'ai
-  lu » → « Lu à » en console, report pendant un appel fictif, écran « Arrêter la
-  sonnerie » sans déverrouiller, arrêt depuis la console, touche volume).
+* Téléphone virtuel : scénario `S23` (message Important écran allumé / éteint — texte
+  caché tant que verrouillé —, « J'ai lu » → « Lu à » en console, report pendant un appel
+  fictif, bouton 112 de la carte : composeur ouvert avec 112 pré-rempli SANS appeler et
+  rien par-dessus pendant 2 min, écran « Arrêter la sonnerie » sans déverrouiller, arrêt
+  depuis la console, touche volume, volume d'alarme rétabli).

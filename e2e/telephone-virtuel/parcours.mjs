@@ -21,12 +21,12 @@ import s16 from "./scenarios/s16-cloisonnement.mjs";
 import s17 from "./scenarios/s17-garde-fous.mjs";
 import s18 from "./scenarios/s18-renforce.mjs";
 import s19 from "./scenarios/s19-changement-heure.mjs";
-import s20 from "./scenarios/s20-messages-sonnerie.mjs";
+import s23 from "./scenarios/s23-messages-sonnerie.mjs";
 
 export const PARCOURS = [
   s00, s01, s17,                       // mise en place, appairage, garde-fous de l'APK
   s02, s03, s04, s05, s06, s07,        // téléphone de Léa (6 ans) : collecte, règles, commandes, appels
-  s20,                                 // message des parents en grand, arrêt de la sonnerie (LOT 19)
+  s23,                                 // message des parents en grand, arrêt de la sonnerie (LOT 19)
   s16,                                 // cloisonnement (par l'API)
   s09, s10, s08,                       // localisation, SOS, filtrage web
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
