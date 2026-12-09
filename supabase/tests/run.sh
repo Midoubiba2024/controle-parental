@@ -14,7 +14,8 @@
 #      les trois migrations du LOT 13d (003[456]_l13d_*.sql) sont ensuite
 #      rejouées chacune deux fois de suite (idempotence) ; puis LOT 14
 #      (rejeu de 0040–0044 APRÈS celui de 0036 : la garde des SOS unifiée de 0043
-#      doit être la dernière installée ; 04_alerts_test.sql) ;
+#      doit être la dernière installée ; 04_alerts_test.sql) ; puis LOT 19
+#      (0065–0066 rejouées deux fois ; 09_l19_messages_sonnerie_test.sql) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -196,6 +197,18 @@ done
 echo "OK  L14 migrations 0040–0044 rejouées sans erreur (idempotentes)" >>"$OUT"
 "${PSQL[@]}" -d postgres -f "$HERE/04_alerts_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests d'alertes (LOT 14)"; exit 1; }
+
+# --- 4c octies) LOT 19 : idempotence de 0065–0066 (deux passes), puis niveau du message,
+#     commande ring_stop et accusés de l'appareil (lecture, fin de sonnerie) ----------
+for f in "$MIGRATIONS"/006[56]_l19_*.sql; do
+  for pass in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$f") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+  echo "OK  L19 $(basename "$f") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+done
+"${PSQL[@]}" -d postgres -f "$HERE/09_l19_messages_sonnerie_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests LOT 19 (messages, sonnerie)"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
