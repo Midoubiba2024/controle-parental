@@ -36,6 +36,11 @@ import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
 
+// Version en vigueur des textes légaux, lue dans la source de la console
+// (src/lib/legal.ts) pour ne pas la recopier ici à chaque mise à jour.
+const LEGAL_VERSION = readFileSync(new URL("../src/lib/legal.ts", import.meta.url), "utf8")
+  .match(/LEGAL_VERSION = "(\d{4}-\d{2}-\d{2})"/)?.[1];
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-lot15.supabase.co";
 const STORAGE_KEY = "sb-demo-lot15-auth-token";
@@ -678,7 +683,7 @@ try {
     await confirm.click();
     await settle(page);
     const at = calls(st, "child_attest")[0]?.body;
-    expect(at?.p_child_id === "child-old" && at?.p_attestation?.version === "2026-12-01" && /^[0-9a-f]{64}$/.test(at?.p_attestation?.text_hash ?? ""), "attestation versionnée et empreinte des textes envoyées");
+    expect(at?.p_child_id === "child-old" && LEGAL_VERSION && at?.p_attestation?.version === LEGAL_VERSION && /^[0-9a-f]{64}$/.test(at?.p_attestation?.text_hash ?? ""), "attestation versionnée et empreinte des textes envoyées");
     expect(await hugoCard.getByText("Générer un code d’appairage").count() === 1, "après l'attestation : appairage proposé pour cet enfant");
 
     // Modification du profil.
