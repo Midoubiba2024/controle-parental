@@ -56,12 +56,15 @@ object ReportRunner {
         lastAttemptElapsed = now
         if (reason.isEvent) synchronized(eventRuns) { eventRuns += reason to now }
         val visible = SupervisionService.supervisionVisible(app)
-        // Coupure OBSERVÉE (ou retour) : enregistrée, puis exclue de la collecte.
-        runCatching { store.observeSupervision(visible) }
+        // Coupure OBSERVÉE (ou retour), changement d'heure : enregistrés, puis exclus de
+        // la collecte. Constat en échec : AUCUNE collecte (échec FERMÉ) — sans lui, une
+        // coupure ou un changement d'heure pourraient laisser passer de l'usage indu.
+        val observed = runCatching { store.observeSupervision(visible) }.isSuccess
         if (!visible) {
             if (reason.sendsProtectionsWhenHidden) runCatching { SupervisionSignal.reportProtections(app, store) }
             return@withLock Result(Outcome.NOT_VISIBLE)
         }
+        if (!observed) return@withLock Result(Outcome.FAILED, listOf("observe_failed"))
         val report = runCatching { MetricsCollector(app).collectAndUpload(forceStatusRow = reason.forcesStatusRow) }
             .getOrElse { MetricsCollector.Report(errors = listOf("exception:${it.javaClass.simpleName}")) }
         if (report.errors.isEmpty()) {
