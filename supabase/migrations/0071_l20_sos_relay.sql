@@ -64,10 +64,12 @@ create table if not exists app.relay_config (
   probe_request_id     bigint,
   probe_requested_at   timestamptz,
   probe_error          text,
-  -- Indicatifs autorisés pour un numéro de parent (France et outre-mer, autres pays de
-  -- l'UE ; réglable par le propriétaire) — évite les numéros internationaux surtaxés.
+  -- Indicatifs autorisés pour un numéro de parent : France métropolitaine et régions
+  -- d'outre-mer (+262 Réunion / Mayotte, +590, +594, +596), autres pays de l'UE ;
+  -- jamais un pays tiers (+269 Comores, +687 Nouvelle-Calédonie, +689 Polynésie : hors
+  -- UE). Réglable par le propriétaire — évite aussi les numéros internationaux surtaxés.
   allowed_prefixes     text[] not null default array[
-    '+33', '+262', '+590', '+594', '+596', '+269', '+687', '+689',
+    '+33', '+262', '+590', '+594', '+596',
     '+30', '+31', '+32', '+34', '+351', '+352', '+353', '+356', '+357', '+358', '+359',
     '+36', '+370', '+371', '+372', '+385', '+386', '+39', '+40', '+420', '+421',
     '+43', '+45', '+46', '+48', '+49'],
@@ -84,10 +86,14 @@ create table if not exists app.relay_config (
   updated_at           timestamptz not null default now()
 );
 alter table app.relay_config add column if not exists allowed_prefixes text[] not null default array[
-    '+33', '+262', '+590', '+594', '+596', '+269', '+687', '+689',
+    '+33', '+262', '+590', '+594', '+596',
     '+30', '+31', '+32', '+34', '+351', '+352', '+353', '+356', '+357', '+358', '+359',
     '+36', '+370', '+371', '+372', '+385', '+386', '+39', '+40', '+420', '+421',
     '+43', '+45', '+46', '+48', '+49'];
+-- Version de travail antérieure (jamais en production) : indicatifs hors UE retirés.
+update app.relay_config
+   set allowed_prefixes = array(select x from unnest(allowed_prefixes) x where x not in ('+269', '+687', '+689'))
+ where allowed_prefixes && array['+269', '+687', '+689'];
 alter table app.relay_config add column if not exists denied_prefixes text[] not null default array['+338'];
 alter table app.relay_config add column if not exists codes_daily_cap integer not null default 30;
 alter table app.relay_config enable row level security;
@@ -321,6 +327,20 @@ revoke execute on function app.relay_counted(uuid, text, uuid, timestamptz) from
 --    la famille, sur chaque canal activé et configuré. Jamais d'exception vers
 --    l'appelant (un SOS doit toujours s'enregistrer).
 -- =============================================================================
+-- Tous les enfants des familles où ce compte est adulte ont-ils l'attestation du
+-- parent sur les textes en vigueur ? (activation des canaux SMS / WhatsApp)
+create or replace function app.relay_terms_ok(p_user uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select not exists (
+    select 1 from public.memberships m
+      join public.children c on c.family_id = m.family_id
+     where m.user_id = p_user and m.role in ('owner', 'parent', 'guardian')
+       and not app.has_parental_attestation(c.id));
+$$;
+revoke execute on function app.relay_terms_ok(uuid) from public, anon, authenticated;
+
 create or replace function app.relay_enqueue(p_sos uuid, p_kind text)
 returns integer
 language plpgsql security definer set search_path = ''
@@ -337,6 +357,10 @@ begin
   if not found then return 0; end if;
   select * into cfg from app.relay_config where id;
   if not found then return 0; end if;
+  -- SMS / WhatsApp seulement si le parent a accepté les textes EN VIGUEUR pour cet
+  -- enfant (ils décrivent ces envois, le prestataire et le transfert hors UE). La
+  -- notification et la console ne dépendent pas de cette condition.
+  if not app.has_parental_attestation(s.child_id) then return 0; end if;
   -- Sérialise les mises en file d'un même SOS (plafonds exacts).
   perform pg_advisory_xact_lock(hashtextextended('cp.relay:' || s.family_id::text, 0));
 
@@ -985,6 +1009,10 @@ declare v_label text := nullif(btrim(left(regexp_replace(coalesce(p_label, ''), 
 begin
   perform app.assert_adult();             -- compte adulte (double authentification si activée)
   if not app.is_adult_account() then return jsonb_build_object('error', 'forbidden'); end if;
+  -- Activer un canal payant exige les textes en vigueur acceptés (Famille → attestation).
+  if (p_sms is true or p_whatsapp is true) and not app.relay_terms_ok((select auth.uid())) then
+    return jsonb_build_object('error', 'terms_required');
+  end if;
   update public.parent_phones
      set label = coalesce(v_label, label),
          sms_enabled = coalesce(p_sms, sms_enabled),
@@ -1085,6 +1113,8 @@ begin
     'sms_ready', app.relay_channel_ready('sms'),
     'whatsapp_ready', app.relay_channel_ready('whatsapp'),
     'function_configured', cfg.function_url is not null and cfg.enabled,
+    -- Textes en vigueur acceptés pour tous ses enfants : sinon aucun SMS / WhatsApp.
+    'terms_ok', app.relay_terms_ok(v_uid),
     'probed_at', cfg.probed_at,
     'episode_cap', cfg.episode_cap, 'daily_cap', cfg.daily_cap,
     'sms_cost_cents', cfg.sms_cost_cents, 'whatsapp_cost_cents', cfg.whatsapp_cost_cents,

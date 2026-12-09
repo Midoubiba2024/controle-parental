@@ -92,8 +92,9 @@ returns trigger language plpgsql security definer as $$
 begin
   if coalesce(current_setting('t.auto_helpers', true), '') = 'off' then return new; end if;
   insert into public.consents (family_id, child_id, purpose, basis, granted, version, source)
-  values (new.family_id, new.id, 'parental_authority', 'parental_authority', true, 'test', 'legacy'),
-         (new.family_id, new.id, 'child_informed',     'parental_authority', true, 'test', 'legacy');
+  -- Version EN VIGUEUR (LOT 20 : l'attestation n'est valable que sur les textes courants).
+  values (new.family_id, new.id, 'parental_authority', 'parental_authority', true, app.legal_version(), 'legacy'),
+         (new.family_id, new.id, 'child_informed',     'parental_authority', true, app.legal_version(), 'legacy');
   return new;
 end $$;
 create trigger trg_t_auto_attest after insert on public.children

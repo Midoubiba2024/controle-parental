@@ -120,6 +120,30 @@ as $$ select '2026-12-09'::text; $$;
 revoke execute on function app.legal_version() from public, anon;
 grant  execute on function app.legal_version() to authenticated;
 
+-- Attestation du parent : exigée sur les textes EN VIGUEUR (LOT 15, 0048, ne
+-- regardait pas la version : une famille attestée sur une version antérieure
+-- n'était jamais invitée à relire les nouveaux textes). Effets :
+--   - nouveaux codes d'appairage refusés tant que le parent n'a pas ré-attesté
+--     (déclencheur de 0048) ; les appareils DÉJÀ appairés continuent de fonctionner ;
+--   - SMS / WhatsApp d'un SOS seulement pour un enfant attesté en version courante
+--     (app.relay_enqueue) ; activation des canaux refusée sinon (terms_required) ;
+--   - la console réaffiche l'encadré d'attestation (attestedChildIds filtre la version).
+create or replace function app.has_parental_attestation(p_child uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from public.consents c
+                 where c.child_id = p_child and c.purpose = 'parental_authority'
+                   and c.basis = 'parental_authority' and c.granted
+                   and c.version = app.legal_version())
+     and exists (select 1 from public.consents c
+                 where c.child_id = p_child and c.purpose = 'child_informed'
+                   and c.basis = 'parental_authority' and c.granted
+                   and c.version = app.legal_version());
+$$;
+revoke execute on function app.has_parental_attestation(uuid) from public, anon;
+grant  execute on function app.has_parental_attestation(uuid) to authenticated;
+
 -- --- Compatibilité LOT 15 : règles posées sur toutes les tables publiques ---------
 do $$
 begin

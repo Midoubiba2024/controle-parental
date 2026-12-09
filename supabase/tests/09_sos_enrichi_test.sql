@@ -586,6 +586,77 @@ select t.ok((select count(*) from public.audit_log where action = 'child_phone.s
 select t.ok(not exists (select 1 from public.audit_log where action like 'child_phone.%' and detail::text ~ '\+33'),
             'H3 … le journal ne contient jamais le numéro');
 
+-- =============================================================================
+-- I — Textes en vigueur exigés (attestation versionnée), pays tiers refusés,
+--     « prévenus » seulement par un canal encore prêt
+-- =============================================================================
+select t.act(:'PA', false); set role authenticated;
+select t.ok((public.parent_phone_add('+2693212345', 'Comores') ->> 'error') = 'country_not_allowed', 'I1 +269 (Comores, pays tiers) refusé');
+select t.ok((public.parent_phone_add('+687751234', 'Nouméa') ->> 'error') = 'country_not_allowed', 'I1 +687 (Nouvelle-Calédonie, hors UE) refusé');
+select t.ok((public.parent_phone_add('+689871234', 'Papeete') ->> 'error') = 'country_not_allowed', 'I1 +689 (Polynésie, hors UE) refusé');
+reset role;
+select t.ok(app.relay_phone_allowed('+262639123456') and app.relay_phone_allowed('+596696123456'),
+            'I1 régions d''outre-mer (+262 Réunion / Mayotte, +596 Martinique) acceptées');
+
+-- Attestation d'une version ANTÉRIEURE des textes : plus valable.
+update app.relay_config set function_url = 'https://relais.exemple.fr/sos-relay', enabled = true,
+       sms_ready = true, whatsapp_ready = false, episode_cap = 10, daily_cap = 500, sos_reserve = 10;
+update public.parent_phones set sms_enabled = true where id = :'ph1';
+update public.sos_events set status = 'resolved', ended_at = now() where device_id = :'dt' and status::text <> 'resolved';
+delete from public.consents where child_id = :'tom';
+insert into public.consents (family_id, child_id, purpose, basis, granted, version, source) values
+  (:'fd', :'tom', 'parental_authority', 'parental_authority', true, '2026-12-01', 'rpc'),
+  (:'fd', :'tom', 'child_informed',     'parental_authority', true, '2026-12-01', 'rpc');
+select t.ok(not app.has_parental_attestation(:'tom'), 'I2 attestation sur une version antérieure des textes : plus valable');
+select t.act(:'PA', false); set role authenticated;
+do $$ begin
+  perform public.pairing_start((select family_id from public.children where display_name = 'Tom' and family_id in
+                                  (select family_id from public.memberships where user_id = (select auth.uid())) limit 1),
+                               (select id from public.children where display_name = 'Tom' and family_id in
+                                  (select family_id from public.memberships where user_id = (select auth.uid())) limit 1));
+  raise exception 'pas_refuse';
+exception when others then
+  if sqlerrm <> 'attestation_required' then raise; end if;
+end $$;
+select t.ok(true, 'I2 nouvel appairage refusé tant que les textes en vigueur ne sont pas attestés (attestation_required)');
+select t.ok((public.parent_phone_update(:'ph1', p_sms => true) ->> 'error') = 'terms_required',
+            'I2 activer le SMS exige les textes en vigueur (terms_required)');
+select t.ok((public.sos_relay_overview() ->> 'terms_ok')::boolean is false, 'I2 la console sait que les textes sont à accepter');
+reset role;
+select gen_random_uuid() as sos3 \gset
+select t.act(:'ATM', true); set role authenticated;
+insert into public.sos_events (id, family_id, child_id, device_id, status) values (:'sos3', :'fd', :'tom', :'dt', 'active');
+reset role;
+select t.ok(not exists (select 1 from app.sos_relay_outbox where sos_id = :'sos3'),
+            'I2 SOS d''un enfant non attesté en version courante : aucun SMS / WhatsApp (la notification et la console restent)');
+select t.ok(exists (select 1 from public.devices where id = :'dt' and revoked_at is null),
+            'I2 l''appareil déjà appairé continue de fonctionner (son SOS est enregistré)');
+
+-- Ré-attestation sur les textes en vigueur : tout revient.
+select t.act(:'PA', false); set role authenticated;
+select public.child_attest(:'tom', jsonb_build_object('parental_authority', true, 'child_informed', true,
+                                                      'version', app.legal_version())) \g /dev/null
+select t.ok(app.has_parental_attestation(:'tom'), 'I3 ré-attestation sur les textes en vigueur : valable');
+select t.ok((public.sos_relay_overview() ->> 'terms_ok')::boolean,
+            'I3 la console n''affiche plus « textes à accepter » pour Tom');
+reset role;
+select t.ok(app.relay_enqueue(:'sos3', 'sos') >= 1, 'I3 SOS relayé de nouveau une fois les textes acceptés');
+
+-- « Prévenus » : un envoi en attente sur un canal qui n'est PLUS prêt ne compte pas.
+update app.sos_relay_outbox set status = 'pending', request_id = null where sos_id = :'sos3';
+update app.relay_config set sms_ready = false, whatsapp_ready = false;
+select t.act(:'ATM', true); set role authenticated;
+select (public.sos_delivery_state(:'sos3') ->> 'can_notify') as can3 \gset
+reset role;
+select t.ok(:'can3' is distinct from 'true', 'I4 canal coupé : l''enfant n''est pas dit « prévenu » par un SMS qui ne partira pas');
+update app.relay_config set sms_ready = true;
+select t.act(:'ATM', true); set role authenticated;
+select (public.sos_delivery_state(:'sos3') ->> 'can_notify') as can4 \gset
+reset role;
+select t.ok(:'can4' = 'true', 'I4 canal prêt : un SMS en cours compte');
+update app.sos_relay_outbox set status = 'failed' where sos_id = :'sos3' and status in ('pending', 'sending');
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos3';
+
 -- --- Nettoyage ------------------------------------------------------------------------
 \set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,public.parent_phones,public.child_phones,app.phone_verifications,app.sos_relay_outbox,public.sos_photos,app.sos_photo_blobs,app.relay_attempts}'
 select set_config('request.jwt.claims', '', false) \g /dev/null

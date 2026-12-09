@@ -142,9 +142,12 @@ begin
                          and ps.disabled_at is null);
     v_can := case when not v_subs then false when v_reason = 'deferred' then true else null end;
   end if;
-  -- SMS / WhatsApp du SOS en cours ou accepté vers au moins un parent.
+  -- SMS / WhatsApp du SOS accepté par le prestataire, ou en cours sur un canal ENCORE
+  -- prêt (un canal coupé entre-temps ne fera jamais partir l'envoi en attente).
   v_relay := exists (select 1 from app.sos_relay_outbox r
-                      where r.sos_id = p_sos and r.kind = 'sos' and r.status in ('pending', 'sending', 'sent'));
+                      where r.sos_id = p_sos and r.kind = 'sos'
+                        and (r.status = 'sent'
+                             or (r.status in ('pending', 'sending') and app.relay_channel_ready(r.channel))));
   if v_relay then v_can := true; end if;
 
   return jsonb_build_object(
