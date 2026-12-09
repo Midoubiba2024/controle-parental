@@ -1,0 +1,113 @@
+package fr.controleparental.child.location
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * LOT 20 — Compléments du SOS : le SOS part toujours d'abord, les messages ne sont
+ * jamais un préalable ; file hors ligne ; bouton « Appeler » = composeur pré-rempli,
+ * jamais d'appel passé à la place de l'enfant ; aucune autorisation caméra, appel ou SMS.
+ */
+class SosExtrasTest {
+
+    private val now = 1_800_000_000_000L
+    private fun note(id: String, sos: String, at: Long = now, state: SosExtras.State = SosExtras.State.PENDING) =
+        SosExtras.Note(id, sos, "lost", null, at, state)
+
+    @Test
+    fun `aucun message ne part avant que le serveur connaisse le SOS`() {
+        val notes = listOf(note("n1", "sosA"), note("n2", "sosB"))
+        assertTrue("SOS inconnu du serveur : rien ne part", SosExtras.toSend(notes, emptySet(), now).isEmpty())
+        assertEquals(listOf("n1"), SosExtras.toSend(notes, setOf("sosA"), now).map { it.id })
+    }
+
+    @Test
+    fun `l'envoi du SOS ne dépend pas des compléments`() {
+        // LocationRepository.startSos ne prend AUCUN complément en paramètre obligatoire et
+        // n'attend rien : le SOS reste une seule écriture, au premier appui.
+        val src = File("src/main/java/fr/controleparental/child/location/LocationRepository.kt").readText()
+        val startSos = src.substringAfter("suspend fun startSos(").substringBefore("\n    }\n")
+        assertFalse("startSos ne doit pas toucher aux compléments", startSos.contains("SosExtras"))
+        // L'écran : la carte des compléments n'est affichée qu'une fois l'envoi terminé
+        // (pas pendant « Envoi… »), et SOUS le bouton d'appel d'urgence.
+        val screen = File("src/main/java/fr/controleparental/child/ui/MyDataScreen.kt").readText()
+        val call112 = screen.indexOf("R.string.sos_call_emergency")
+        val extras = screen.indexOf("SosExtrasCard(")
+        assertTrue("carte des compléments absente de l'écran", extras > 0)
+        assertTrue("les compléments doivent venir APRÈS le bouton 112", call112 in 1 until extras)
+        assertTrue(screen.substring(extras - 200, extras).contains("!sosBusy"))
+    }
+
+    @Test
+    fun `file hors ligne - ordre conservé, rejeu sans doublon, messages trop vieux abandonnés`() {
+        val notes = listOf(note("n2", "s", now - 1_000), note("n1", "s", now - 5_000), note("old", "s", now - SosExtras.MAX_AGE_MS - 1))
+        assertEquals(listOf("n1", "n2"), SosExtras.toSend(notes, setOf("s"), now).map { it.id })
+        val decoded = SosExtras.decode(SosExtras.encode(notes))
+        assertEquals(notes, decoded)
+        assertEquals(2, SosExtras.prune(notes, now).size)
+        // Déjà envoyé ou refusé : jamais renvoyé.
+        assertTrue(SosExtras.toSend(listOf(note("x", "s", state = SosExtras.State.SENT), note("y", "s", state = SosExtras.State.REFUSED)), setOf("s"), now).isEmpty())
+        assertTrue(SosExtras.decode("pas du json").isEmpty())
+    }
+
+    @Test
+    fun `résultat d'envoi - réseau et session repris, refus définitif retenu`() {
+        assertEquals(SosExtras.Outcome.Sent, SosExtras.outcome("""{"id":"n1","created_at":"2026-12-09T10:00:00Z"}""", null))
+        assertEquals(SosExtras.Outcome.Refused, SosExtras.outcome("""{"error":"not_allowed"}""", null))
+        assertEquals(SosExtras.Outcome.Refused, SosExtras.outcome("""{"error":"too_many"}""", null))
+        assertEquals(SosExtras.Outcome.Retry, SosExtras.outcome(null, "http_0"))
+        assertEquals(SosExtras.Outcome.Retry, SosExtras.outcome(null, "http_503"))
+        assertEquals(SosExtras.Outcome.Retry, SosExtras.outcome(null, "refresh_http_0"))
+        assertEquals(SosExtras.Outcome.Retry, SosExtras.outcome(null, "http_429"))
+        assertEquals(SosExtras.Outcome.Refused, SosExtras.outcome(null, "http_400:22023"))
+        assertEquals(SosExtras.Outcome.Retry, SosExtras.outcome("illisible", null))
+    }
+
+    @Test
+    fun `messages - rapides connus, texte libre de 200 caractères au plus`() {
+        assertTrue(SosExtras.valid("lost", null))
+        assertFalse(SosExtras.valid("inconnu", null))
+        assertTrue(SosExtras.valid(null, "Je suis près de la gare"))
+        assertFalse(SosExtras.valid(null, "   "))
+        assertFalse(SosExtras.valid(null, "a".repeat(201)))
+        assertEquals("Près de la gare", SosExtras.cleanText(" Près de\nla   gare "))
+        // Codes identiques à ceux du serveur (0070) et du catalogue de la fonction de relais.
+        assertEquals(listOf("lost", "danger", "call_me", "battery_low"), SosExtras.Quick.entries.map { it.code })
+    }
+
+    @Test
+    fun `bouton Appeler - composeur pré-rempli, jamais d'appel automatique`() {
+        assertEquals("android.intent.action.DIAL", SosCall.ACTION)
+        assertEquals("tel:+33639980001", SosCall.dialUri("+33639980001"))
+        assertNull("numéro invalide : rien n'est composé", SosCall.dialUri("06 39 98 00 01"))
+        assertNull(SosCall.dialUri("+33639980001;appel"))
+        val main = File("src/main/java")
+        val sources = main.walkTopDown().filter { it.extension == "kt" }.map { it.readText() }.joinToString("\n")
+        assertFalse(Regex("""Intent\.ACTION_CALL\b""").containsMatchIn(sources))
+        assertFalse(Regex(""""android\.intent\.action\.CALL"""").containsMatchIn(sources))
+    }
+
+    @Test
+    fun `contacts synchronisés - numéros valides seulement, gardés hors ligne`() {
+        val body = """{"contacts":[{"label":"Papa","phone":"+33639980001"},{"label":"Maman","phone":"+33639980002"},
+            |{"label":"","phone":"+33639980003"},{"label":"Faux","phone":"0639980004"},{"label":"Papa bis","phone":"+33639980001"}]}""".trimMargin()
+        val c = SosCall.parse(body)!!
+        assertEquals(listOf("Papa", "Maman"), c.map { it.label })
+        assertEquals(c, SosCall.parse(SosCall.encode(c)))
+        assertNull(SosCall.parse("""{"error":"forbidden"}"""))
+    }
+
+    @Test
+    fun `aucune autorisation caméra, appel, SMS ni accès aux médias dans le manifeste`() {
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        for (p in listOf("CAMERA", "CALL_PHONE", "SEND_SMS", "READ_MEDIA_IMAGES", "READ_EXTERNAL_STORAGE", "RECORD_AUDIO")) {
+            assertFalse("autorisation interdite : $p", manifest.contains("android.permission.$p\""))
+        }
+        val approved = File("../autorisations-attendues.txt").readLines().map { it.substringBefore("#").trim() }
+        assertFalse(approved.any { it.endsWith(".CAMERA") || it.endsWith(".CALL_PHONE") || it.endsWith(".SEND_SMS") })
+    }
+}

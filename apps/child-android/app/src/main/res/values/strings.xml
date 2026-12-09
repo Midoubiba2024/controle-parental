@@ -249,6 +249,26 @@
     <string name="sos_notif_help_text">Tes parents ont vu ton SOS et t\'ont répondu « Aide en route ».</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="sos_failed">Impossible d\'envoyer le SOS (pas de réseau ?). Réessaie ou appelle le %1$s.</string>
+    <!-- LOT 20 — Compléments du SOS (après l'envoi) : message, « Appeler papa / maman ». -->
+    <string name="sos_extras_title">Ajouter à ton SOS</string>
+    <string name="sos_extras_intro">Ton SOS est déjà parti. Ce que tu ajoutes ici est envoyé à tes parents, avec ton SOS.</string>
+    <string name="sos_extras_add_message">Ajouter un message</string>
+    <string name="sos_extras_quick_label">Un message en un appui :</string>
+    <string name="sos_quick_lost">Je suis perdu(e)</string>
+    <string name="sos_quick_danger">Je me sens en danger</string>
+    <string name="sos_quick_call_me">Appelle-moi</string>
+    <string name="sos_quick_battery_low">Ma batterie est faible</string>
+    <string name="sos_extras_text_label">Ou écris un message à tes parents</string>
+    <string name="sos_extras_text_count">%1$d / %2$d caractères</string>
+    <string name="sos_extras_send">Envoyer à mes parents</string>
+    <string name="sos_extras_sent_title">Tes messages :</string>
+    <string name="sos_extras_note_line">« %1$s » — %2$s</string>
+    <string name="sos_extras_state_sent">envoyé</string>
+    <string name="sos_extras_state_pending">en attente : partira dès que le réseau revient</string>
+    <string name="sos_extras_state_refused">pas envoyé : ce SOS est terminé depuis trop longtemps</string>
+    <string name="sos_extras_call_parent">Appeler %1$s</string>
+    <string name="sos_extras_call_hint">Le téléphone s\'ouvre avec le numéro déjà écrit : c\'est toi qui appuies sur « Appeler ».</string>
+    <string name="sos_extras_dial_failed">Le téléphone n\'a pas pu s\'ouvrir. Va voir un adulte, ou demande-lui son téléphone.</string>
     <string name="supervision_level_label">Niveau de supervision</string>
     <string name="supervision_level_reinforced">Renforcé</string>
     <string name="supervision_level_standard">Standard</string>

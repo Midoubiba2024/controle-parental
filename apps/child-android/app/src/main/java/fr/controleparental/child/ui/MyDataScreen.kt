@@ -53,6 +53,7 @@ import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.location.LocationRepository
 import fr.controleparental.child.location.SosCard
 import fr.controleparental.child.location.SosDelivery
+import fr.controleparental.child.location.SosExtrasCard
 import fr.controleparental.child.location.SosFollowStore
 import fr.controleparental.child.location.SosNotifier
 import fr.controleparental.child.location.SosScreen
@@ -559,6 +560,11 @@ fun MyDataScreen(enrollment: SupervisionStore.Enrollment, resumeTick: Int = 0) {
                         )
                     }
                     SosCard.NoPhone.NONE -> Unit
+                }
+                // LOT 20 — compléments du SOS (message, « Appeler papa / maman ») : SOUS
+                // le bouton 112, seulement une fois le SOS parti (fichier séparé).
+                if (sosFailedId == null && !sosBusy) {
+                    SosExtrasCard(sosId = sosActive?.id, serverKnows = sosSnapshot != null)
                 }
             }
         }
