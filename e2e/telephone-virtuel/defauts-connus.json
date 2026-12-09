@@ -6,10 +6,5 @@
     "le socle et tout retour en arrière fera échouer la CI. Rien n'est désactivé : tout tourne, tout est rapporté.",
     "Champ facultatif \"api\" : niveaux d'API Android concernés (ex. [35] = Android 15 seulement)."
   ],
-  "defauts": {
-    "S09.2": {
-      "lot": "LOT 17b",
-      "resume": "« Où es-tu ? » : le parent reçoit parfois une position inattendue (ex. 39.23725, -123.15003, position par défaut de l'émulateur) au lieu de la position simulée (place de la Concorde). Défaut connu de l'orchestrateur, corrigé par une session LOT 17b ; observé sur la PR #48 (LOT 20, Android 15, relance du 9 décembre) sans lien avec le SOS enrichi."
-    }
-  }
+  "defauts": {}
 }
