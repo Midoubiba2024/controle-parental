@@ -97,6 +97,18 @@ assert.deepEqual(r.grantedEver(["perm_location"], serveur), ["perm_location", "p
 assert.deepEqual(r.cadenceApplication(5, 5), { state: "applied", effective: 5 });
 assert.deepEqual(r.cadenceApplication(5, 15), { state: "pending", effective: 15 }, "pas encore pris en compte : ancienne fréquence");
 assert.deepEqual(r.cadenceApplication(5, null), { state: "pending", effective: 60 }, "appli d'avant le LOT 17 : horaire");
+
+// --- Revue N5 : fréquence de POSITION « appliquée » seulement sur accusé ---------------
+const A = "00000000-0000-4000-8000-0000000000a1", B = "00000000-0000-4000-8000-0000000000b2";
+assert.equal(r.locationCadenceApplication(60, [A], [{ device_id: A, applied_location_interval_sec: 60 }]), "applied");
+assert.equal(r.locationCadenceApplication(60, [A], [{ device_id: A, applied_location_interval_sec: null }]), "pending",
+  "appli plus ancienne (applique au moins 5 min, sans accusé) : jamais « 1 min » appliqué");
+assert.equal(r.locationCadenceApplication(60, [A], [{ device_id: A, applied_location_interval_sec: 300 }]), "pending");
+assert.equal(r.locationCadenceApplication(60, [A], []), "pending", "aucun état : en attente");
+assert.equal(r.locationCadenceApplication(60, [A, B], [{ device_id: A, applied_location_interval_sec: 60 }]), "pending",
+  "chaque appareil actif doit avoir accusé");
+assert.equal(r.locationCadenceApplication(60, [], []), null, "aucun appareil actif : rien à afficher");
+assert.equal(r.locationCadenceApplication(60, [A], null), null, "états illisibles : rien à affirmer");
 // Relevé sans changement (pas de nouvelle ligne) : l'accusé fait foi.
 assert.equal(r.lastReportAt("2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z"), "2026-12-01T10:05:00Z");
 assert.equal(r.lastReportAt("2026-12-01T10:06:00Z", "2026-12-01T10:05:00Z"), "2026-12-01T10:06:00Z");

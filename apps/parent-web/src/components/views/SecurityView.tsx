@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   useLocation, saveGeofence, deleteGeofence, saveLocationSettings, saveGeofenceAlerts,
   ackSos, resolveSos, acknowledgeAlert, GEOFENCE_TYPE_LABEL, geofenceColor,
@@ -14,7 +14,8 @@ import { Trans, useI18n, t as tr } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
 import type { Child, Geofence, GeofenceType, LocationMode, SosEvent } from "../../lib/types";
 import { CadencePicker } from "../CadencePicker";
-import { LOCATION_BATTERY_WARN_SEC, LOCATION_DEFAULT_SEC, LOCATION_MAX_SEC, LOCATION_MIN_SEC, minutesToSec, secToMinutes } from "../../lib/reports";
+import { LOCATION_BATTERY_WARN_SEC, LOCATION_DEFAULT_SEC, LOCATION_MAX_SEC, LOCATION_MIN_SEC, locationCadenceApplication, minutesToSec, secToMinutes } from "../../lib/reports";
+import { useDeviceReportState } from "../../lib/refreshReport";
 
 /* =============================================================================
    LOT 3 — Vue « Sécurité / SOS » : épisodes SOS (position live, accusé « aide en
@@ -182,6 +183,19 @@ function SettingsCard({ familyId, child, loc, run }: {
   // Repère par âge : jeune enfant → périodique OK ; (pré)ado → privilégier le
   // check-in à la demande (CNIL : autonomie croissante, moins intrusif).
   const suggestPeriodic = child.age_profile === "young_child";
+  // Revue N5 : « appliqué » seulement sur accusé de chaque téléphone actif (0061).
+  const requestedSec = s?.periodic_interval_sec ?? LOCATION_DEFAULT_SEC;
+  const [tick, setTick] = useState(0);
+  const states = useDeviceReportState(mode === "periodic" ? child.id : null, `${tick}:${requestedSec}`);
+  const application = mode !== "periodic" ? null
+    : locationCadenceApplication(requestedSec, loc.devices.filter((d) => !d.revoked_at).map((d) => d.id), states);
+  // En attente : relecture toutes les 5 s pendant une minute.
+  useEffect(() => {
+    if (application !== "pending") return;
+    let n = 0;
+    const id = window.setInterval(() => { n += 1; setTick((x) => x + 1); if (n >= 12) window.clearInterval(id); }, 5_000);
+    return () => window.clearInterval(id);
+  }, [application, requestedSec]);
 
   return (
     <div className="card">
@@ -210,6 +224,12 @@ function SettingsCard({ familyId, child, loc, run }: {
             min={secToMinutes(LOCATION_MIN_SEC)} max={secToMinutes(LOCATION_MAX_SEC)}
             batteryWarnBelow={secToMinutes(LOCATION_BATTERY_WARN_SEC)}
             onSave={(m) => run(() => saveLocationSettings(familyId, child.id, { periodic_interval_sec: minutesToSec(m) }))} />
+        )}
+        {application === "applied" && (
+          <p className="msg ok" style={{ margin: 0, alignSelf: "center" }}>{t("views.security.settings.frequencyApplied")}</p>
+        )}
+        {application === "pending" && (
+          <p className="muted small" role="status" style={{ margin: 0, alignSelf: "center" }}>{t("views.security.settings.frequencyPending")}</p>
         )}
 
         <label className="fld">

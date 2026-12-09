@@ -1127,6 +1127,8 @@ const fr = {
         modePeriodic: "Périodique",
         modePeriodicRecommended: "Périodique — conseillé",
         frequencyLabel: "Fréquence",
+        frequencyApplied: "Appliquée sur le téléphone.",
+        frequencyPending: "En attente d’application sur le téléphone. Si cela dure, le téléphone est éteint ou sans réseau, ou son application doit être mise à jour (elle partage alors la position au plus toutes les 5 minutes).",
         retentionLabel: "Conservation",
         retentionDays: "{days} jours",
         accuracyLabel: "Précision",
@@ -1793,7 +1795,7 @@ const fr = {
       // LOT 17 — fréquence des relevés de cet enfant (0057). {name} = prénom.
       reports: {
         title: "Fréquence des relevés",
-        hint: "Temps d’écran, applications, appels (jamais leur contenu) et état du téléphone. Jusqu’à chaque minute quand le téléphone est actif ; en veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données ».",
+        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Jusqu’à chaque minute quand le téléphone est actif ; en veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données ».",
         label: "Envoyer un relevé",
         saved: "Enregistré. Le téléphone le confirme en général en moins de 15 secondes.",
         // Revue N2 : « appliqué » seulement sur accusé de l'appareil.

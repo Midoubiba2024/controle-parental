@@ -1,3 +1,4 @@
+import type { DeviceReportState } from "./types";
 // LOT 17 (#40, #37) — Fréquence des relevés, position périodique, fraîcheur de
 // l'état affiché. Logique PURE (aucune dépendance : testée par
 // scripts/check-reports.mjs).
@@ -146,4 +147,21 @@ export function cadenceApplication(requested: number, applied: number | null | u
 } {
   if (applied != null && applied === requested) return { state: "applied", effective: applied };
   return { state: "pending", effective: applied ?? LEGACY_INTERVAL_MINUTES };
+}
+
+/**
+ * Revue N5 — la fréquence de POSITION demandée est-elle appliquée par CHAQUE
+ * appareil actif ? Uniquement sur accusé (device_location_ack, 0061) : une appli
+ * plus ancienne applique au moins 5 min sans accuser → « en attente ».
+ * null : rien à juger (pas d'appareil actif, ou états illisibles).
+ */
+export function locationCadenceApplication(
+  requestedSec: number,
+  activeDeviceIds: readonly string[],
+  states: readonly Pick<DeviceReportState, "device_id" | "applied_location_interval_sec">[] | null,
+): "applied" | "pending" | null {
+  if (states == null || activeDeviceIds.length === 0) return null;
+  return activeDeviceIds.every((id) =>
+    states.find((r) => r.device_id === id)?.applied_location_interval_sec === requestedSec)
+    ? "applied" : "pending";
 }

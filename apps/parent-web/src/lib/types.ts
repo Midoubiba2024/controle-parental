@@ -178,6 +178,9 @@ export interface DeviceReportState {
   child_id: string;
   applied_interval_min: number | null;
   applied_at: string | null;
+  /** Revue N5 (0061) : cadence de position accusée par l'appareil (s) ; null = appli plus ancienne. */
+  applied_location_interval_sec?: number | null;
+  applied_location_at?: string | null;
   last_report_at: string | null;
   granted_usage_access: boolean;
   granted_overlay: boolean;
