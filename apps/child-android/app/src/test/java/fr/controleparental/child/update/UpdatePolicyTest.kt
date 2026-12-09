@@ -76,6 +76,15 @@ class UpdatePolicyTest {
         assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(busy = longAgo).action)
     }
 
+    @Test fun sosStateFollowsTheServerOnceKnown() {
+        // SOS clos par le parent (lu « absent » par la localisation) : la mise à jour n'attend plus.
+        assertFalse(UpdatePolicy.sosActive(coordinatorLiveOpen = false, inLocalWindow = true))
+        assertTrue(UpdatePolicy.sosActive(coordinatorLiveOpen = true, inLocalWindow = false))
+        // Pas encore évalué (juste après un redémarrage) : la fenêtre locale de 15 min, par prudence.
+        assertTrue(UpdatePolicy.sosActive(coordinatorLiveOpen = null, inLocalWindow = true))
+        assertFalse(UpdatePolicy.sosActive(coordinatorLiveOpen = null, inLocalWindow = false))
+    }
+
     @Test fun everyCallModeCounts() {
         assertTrue(UpdatePolicy.callActive(UpdatePolicy.MODE_RINGTONE))
         assertTrue(UpdatePolicy.callActive(UpdatePolicy.MODE_IN_CALL))

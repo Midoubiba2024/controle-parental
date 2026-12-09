@@ -165,6 +165,15 @@ object UpdatePolicy {
             audioMode == MODE_IN_COMMUNICATION || audioMode == MODE_CALL_SCREENING
 
     /**
+     * SOS en cours ? L'état suivi par la localisation ([coordinatorLiveOpen] : dans la
+     * fenêtre de diffusion ET non lu clos par le serveur) fait foi ; tant qu'il n'est
+     * pas encore connu dans ce processus (juste après un redémarrage), la seule
+     * fenêtre locale de 15 min compte (prudence).
+     */
+    fun sosActive(coordinatorLiveOpen: Boolean?, inLocalWindow: Boolean): Boolean =
+        coordinatorLiveOpen ?: inLocalWindow
+
+    /**
      * @param installedVersion BuildConfig.VERSION_CODE
      * @param ownCertSha256 empreinte du certificat de l'app installée (null = illisible)
      * @param canInstall « Installer des applis inconnues » accordé (canRequestPackageInstalls)

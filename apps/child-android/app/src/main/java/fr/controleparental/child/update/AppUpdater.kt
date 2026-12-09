@@ -431,13 +431,19 @@ object AppUpdater {
         return UpdatePolicy.Busy(sos, call, lastBusyEndedElapsed)
     }
 
-    /** SOS déclenché sur CET appareil, encore dans sa fenêtre de diffusion (15 min). */
+    /**
+     * SOS en cours : déclenché sur CET appareil, dans sa fenêtre de diffusion (15 min) et
+     * non clos par le parent (UpdatePolicy.sosActive).
+     */
     private fun sosLive(context: Context, nowElapsed: Long): Boolean {
+        val known = LocationCoordinator.sosLiveOpen
+        if (known != null) return UpdatePolicy.sosActive(known, inLocalWindow = true)
         val store = store(context)
         val boot = BootClock.bootCount(context)
-        return listOfNotNull(store.localSos, store.localSosPrevious).any { s ->
+        val inWindow = listOfNotNull(store.localSos, store.localSosPrevious).any { s ->
             SosWindow.isLive(s.id, s.id, s.boot, boot, s.startedElapsedMs, nowElapsed, LocationCoordinator.MAX_SOS_LIVE_MS)
         }
+        return UpdatePolicy.sosActive(null, inWindow)
     }
 
     // --- Autorisations, certificats --------------------------------------------------
