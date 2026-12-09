@@ -170,6 +170,19 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // LOT 16 — Captures d'écran de référence sur JVM (Robolectric + Roborazzi, rendu
+    // natif) : ressources Android disponibles dans les tests, images écrites dans
+    // app/build/outputs/roborazzi/ (publiées en artefact par la CI).
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("roborazzi.test.record", "true")
+                it.maxHeapSize = "3g"
+            }
+        }
+    }
 }
 
 dependencies {
@@ -192,6 +205,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // LOT 16 — activité d'accueil des tests Compose (variante debug seulement, jamais en release).
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
@@ -214,4 +229,11 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // Vecteurs dorés DNS : nos réponses fabriquées relues par une implémentation indépendante (DnsGoldenTest).
     testImplementation("dnsjava:dnsjava:3.6.3")
+    // LOT 16 — captures d'écran de référence de l'interface enfant (JVM, sans émulateur).
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.40.1")
 }

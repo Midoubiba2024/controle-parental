@@ -46,8 +46,24 @@ jobs:
       # Valide aussi le gradle-wrapper.jar commité (somme de contrôle officielle).
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
-      - name: Tests unitaires JVM
+      - name: Tests unitaires JVM (et captures d'écran de référence, LOT 16)
         run: ./gradlew :app:testWithBgLocationDebugUnitTest $GRADLE_ARGS
+
+      # LOT 16 — Captures d'écran de référence de l'app enfant (Robolectric + Roborazzi,
+      # données fictives) : chaque écran et état, clair / sombre, texte 100 % / 200 %.
+      - name: Liste des captures d'écran de référence
+        if: always()
+        run: |
+          ls -1 app/build/outputs/roborazzi/ 2>/dev/null | sed 's/^/   /' || true
+          echo "$(ls app/build/outputs/roborazzi/*.png 2>/dev/null | wc -l) capture(s)."
+
+      - name: Publier les captures d'écran de référence (artefact)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: captures-app-enfant-${{ github.run_number }}
+          path: apps/child-android/app/build/outputs/roborazzi/
+          if-no-files-found: warn
 
       # Android Lint : détecte notamment les API trop récentes non gardées pour
       # minSdk 26 (NewApi), que la compilation Kotlin ne signale pas.
