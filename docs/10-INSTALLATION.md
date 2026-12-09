@@ -220,7 +220,7 @@ développement). L'app reste visible.
 >   release (autre clé) imposerait une réinitialisation d'usine. Utilisez uniquement
 >   l'APK **release signé**.
 > - Quand « verrouiller les réglages » est actif, le **débogage USB est bloqué** : `adb`
->   ne fonctionne plus (mises à jour à faire en ouvrant l'APK sur le téléphone, §7).
+>   ne fonctionne plus (les mises à jour restent automatiques, §7).
 
 **Conditions** : le téléphone doit être **réinitialisé** et **sans aucun compte**
 (*Paramètres → Comptes* doit être vide, tous types confondus : Google, Samsung, Xiaomi…),
@@ -254,23 +254,63 @@ terminal dans le dossier).
 
 ---
 
-## 7. Mettre à jour l'app
+## 7. Mises à jour : automatiques (LOT 18)
 
-1. Téléchargez le **nouvel APK release** (§1) : son numéro `vN` doit être **plus grand**
-   que celui installé (Android refuse une version plus ancienne). La version installée
-   s'affiche dans **Paramètres → Applications → Supervision familiale** (en bas :
-   « version 0.1.0 (build N) »).
-2. Ouvrez-le sur le téléphone → **Mettre à jour**. Les données, l'appairage et les
-   autorisations sont **conservés**.
-3. **Rouvrez l'app** une fois et vérifiez l'**icône clé** du filtrage dans la barre
-   d'état (inutile si le **VPN permanent** est activé, §5).
-4. Si Android répond « **Application non installée** » / « conflit de package » : comparez
-   d'abord le `vN` (un numéro plus petit est refusé). Si le numéro est bien plus grand,
-   l'APK n'est pas signé avec la même clé (ex. passage DEBUG → release, ou clé perdue) :
-   il faut alors désinstaller l'ancienne version puis réinstaller (et refaire
-   l'appairage). Si l'app est **propriétaire de l'appareil** (mode Renforcé), elle ne peut
-   pas être désinstallée : passer de DEBUG à release impose une **réinitialisation
-   d'usine**.
+Une fois les étapes ci-dessous faites **une seule fois**, chaque nouvelle version
+**validée** (fusion sur `main`, tous les tests verts, téléphone virtuel compris) arrive
+**toute seule** sur le téléphone de l'enfant en **1 à 2 minutes**, sans action de
+personne. Détails : [`18-MISES-A-JOUR-AUTO.md`](18-MISES-A-JOUR-AUTO.md).
+
+### Une seule fois
+
+1. **Créer la clé de signature** et la ranger dans les secrets GitHub (§0). Sans elle,
+   aucune version n'est publiée pour les téléphones (le workflow « Publier l'app enfant »
+   le dit dans son résumé ; rien n'est cassé).
+2. **Dernière installation à la main** : sur le téléphone, désinstallez l'app d'essai
+   (DEBUG) si elle est installée, puis installez l'**APK release** (§1, §2 : fichier
+   `controle-parental-enfant-release-vN.apk`, ou `controle-parental-enfant-vN.apk` dans la
+   Release **« App enfant — dernière version validée »**) et refaites l'**appairage** (§4).
+   Tant qu'une version DEBUG est installée, la console l'indique sur la fiche de
+   l'appareil (« impossibles avec la version installée ») : elle ne peut pas recevoir les
+   mises à jour (clé de signature différente).
+3. **Autoriser « Installer des applis inconnues » pour Supervision familiale** : à la
+   première nouvelle version, une notification « Autoriser les mises à jour » apparaît sur
+   le téléphone ; touchez-la, puis activez **Autoriser cette source**. (Ou dès maintenant :
+   Paramètres → Applications → Accès spécial → **Installer des applis inconnues** →
+   Supervision familiale → Autoriser.) **Laissez cette autorisation activée** : elle ne
+   permet à l'app que de se mettre à jour elle-même (elle vérifie le nom, la version et la
+   signature de chaque fichier avant de l'installer).
+
+### Ensuite, tout est automatique
+
+- Le téléphone vérifie **chaque minute** s'il existe une nouvelle version, la télécharge,
+  la vérifie, l'installe **sans demander d'appui** (Android 12 et plus), puis la
+  supervision **repart seule** ; l'appairage, les réglages et les autorisations sont
+  **conservés**. L'enfant voit une notification « Supervision familiale a été mise à jour
+  (version …) » et la version dans « Mes données ».
+- **Jamais pendant un SOS, un appel ou un appel d'urgence** : la mise à jour attend la fin,
+  plus quelques minutes.
+- **Console → Famille → fiche de l'appareil** : « Version installée · mise à jour installée
+  le … », et l'état (à jour / en cours / en attente d'un appui / échec). Si le téléphone
+  reste **en retard plus d'une heure**, une alerte « protection désactivée : mises à jour
+  automatiques » arrive dans le centre d'alertes. Le bouton **« Mettre à jour
+  maintenant »** ne sert qu'à **forcer un nouvel essai** après un échec.
+- **Android 8 à 11** (et quelques cas sur Android 12+) : Android exige une confirmation.
+  Une notification « Touche pour installer la mise à jour » apparaît ; touchez-la puis
+  **Mettre à jour**.
+- **Pas de retour arrière possible** : Android n'installe jamais une version plus ancienne
+  par-dessus. Une version défaillante se corrige par une **version suivante**, installée
+  automatiquement de la même façon.
+
+### En cas de problème
+
+- « **Application non installée** » / « conflit de package » lors d'une installation à la
+  main : l'APK n'est pas signé avec la même clé (ex. passage DEBUG → release, ou clé
+  perdue) : désinstaller l'ancienne version puis réinstaller (et refaire l'appairage). Si
+  l'app est **propriétaire de l'appareil** (mode Renforcé), elle ne peut pas être
+  désinstallée : passer de DEBUG à release impose une **réinitialisation d'usine**.
+- Après une mise à jour, si l'**icône clé** du filtrage n'est pas revenue, rouvrez l'app
+  (inutile si le **VPN permanent** est activé, §5).
 
 ---
 

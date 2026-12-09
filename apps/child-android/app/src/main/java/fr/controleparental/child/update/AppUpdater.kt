@@ -370,14 +370,16 @@ object AppUpdater {
         val p = prefs(context)
         val available = manifest?.versionCode ?: availableOverride
         val next = UpdatePolicy.Report(state, detail, available ?: p.getInt(K_LAST_AVAILABLE, 0).takeIf { it > 0 })
-        val previous = p.getString(K_REPORTED, null)?.let { decodeReport(it) }
+        // Compte rendu précédent pour CET appareil seulement (un nouvel appairage = nouvel
+        // identifiant : il est informé tout de suite).
+        val previous = p.getString(K_REPORTED, null)?.takeIf { p.getString(K_REPORTED_DEVICE, null) == deviceId }?.let { decodeReport(it) }
         val lastAt = p.getLong(K_REPORTED_AT, 0L).takeIf { it > 0L }
         val e = p.edit().putString(K_STATE, state).putString(K_DETAIL, detail)
         if (available != null) e.putInt(K_LAST_AVAILABLE, available)
         manifest?.versionName?.let { e.putString(K_LAST_AVAILABLE_NAME, it) }
         e.apply()
         val now = System.currentTimeMillis()
-        if (reportedThisProcess && !UpdatePolicy.shouldReport(previous, lastAt, next, now)) return
+        if (reportedThisProcess && previous != null && !UpdatePolicy.shouldReport(previous, lastAt, next, now)) return
         val args = JSONObject()
             .put("p_device", deviceId)
             .put("p_version_code", BuildConfig.VERSION_CODE)
@@ -390,7 +392,7 @@ object AppUpdater {
         when (val res = SupabaseClient(store, Http.syncClient).rpc("app_update_report", args)) {
             is SupabaseClient.GetResult.Ok -> {
                 reportedThisProcess = true
-                p.edit().putString(K_REPORTED, encodeReport(next)).putLong(K_REPORTED_AT, now).apply()
+                p.edit().putString(K_REPORTED, encodeReport(next)).putString(K_REPORTED_DEVICE, deviceId).putLong(K_REPORTED_AT, now).apply()
                 Log.i(TAG, "compte rendu envoyé : $state ${detail ?: ""} (installée ${BuildConfig.VERSION_CODE}, disponible ${next.availableVersion ?: "?"})")
             }
             // Serveur sans la migration 0063 (http_404) ou hors ligne : nouvel essai au passage suivant.
@@ -591,4 +593,5 @@ object AppUpdater {
     private const val K_UPDATED_AT = "updated_at"
     private const val K_REPORTED = "reported"
     private const val K_REPORTED_AT = "reported_at"
+    private const val K_REPORTED_DEVICE = "reported_device"
 }
