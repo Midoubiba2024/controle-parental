@@ -165,6 +165,8 @@ export interface DeviceStatus {
   // (minutes, signé), présent seulement s'il atteint 5 minutes.
   clock_shift_minutes?: number | null;
   captured_at: string;
+  /** Heure d'ARRIVÉE sur le serveur (défaut now(), migration 0004) : ordre fiable des relevés. */
+  created_at?: string;
   // Calculés par latestStatusPerDevice (lib/commands.ts) : date de la ligne la plus
   // récente (même réduite), « aucun relevé complet connu » et administrateur de
   // l'appareil RETIRÉ (passé de oui à non).

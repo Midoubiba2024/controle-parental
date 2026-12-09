@@ -98,8 +98,11 @@ export function useObservation(childId: string | null): ObservationData {
           .eq("child_id", childId).gte("day", since).order("day", { ascending: false }),
         supabase.from("app_inventory").select("*")
           .eq("child_id", childId).order("last_seen_at", { ascending: false }),
+        // Ordre d'ARRIVÉE (created_at, heure du serveur) : une heure du téléphone reculée
+        // daterait le dernier relevé avant les anciens (captured_at) et masquerait son état
+        // (bandeau « heure changée » compris — relecture du LOT 21, constat 16).
         supabase.from("device_status").select("*")
-          .eq("child_id", childId).order("captured_at", { ascending: false }).limit(200),
+          .eq("child_id", childId).order("created_at", { ascending: false }).limit(200),
         supabase.from("comm_events").select("*")
           .eq("child_id", childId).order("occurred_at", { ascending: false }).limit(500),
         supabase.from("devices").select("*").eq("child_id", childId).order("created_at"),

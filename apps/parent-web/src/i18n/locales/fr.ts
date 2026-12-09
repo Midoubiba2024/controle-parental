@@ -159,8 +159,10 @@ const fr = {
     clockShift: {
       title: "L’heure du téléphone a été changée",
       // {duration} = durée déjà formatée (« 3 heures »).
-      ahead: "Elle est en avance de {duration} sur l’heure réelle depuis l’appairage. Par prudence, le temps d’écran qui pourrait dater d’avant l’appairage ou d’une coupure n’est pas compté : il peut paraître plus faible. Remettre l’heure automatique sur le téléphone fait disparaître ce message.",
-      behind: "Elle est en retard de {duration} sur l’heure réelle depuis l’appairage. Par prudence, le temps d’écran qui pourrait dater d’avant l’appairage ou d’une coupure n’est pas compté : il peut paraître plus faible. Remettre l’heure automatique sur le téléphone fait disparaître ce message.",
+      // Décalage NET mesuré par le téléphone depuis l'heure qu'il affichait À L'APPAIRAGE : ce
+      // n'est pas une comparaison avec l'heure exacte (relecture du LOT 21, constat 6).
+      ahead: "Depuis l’appairage, elle a été avancée de {duration} au total, par rapport à l’heure qu’affichait le téléphone à l’appairage (pas forcément l’heure exacte). Android a décalé d’autant l’historique d’utilisation : par prudence, le temps d’écran qui pourrait dater d’avant l’appairage ou d’une coupure n’est pas compté, il peut paraître plus faible.",
+      behind: "Depuis l’appairage, elle a été reculée de {duration} au total, par rapport à l’heure qu’affichait le téléphone à l’appairage (pas forcément l’heure exacte). Android a décalé d’autant l’historique d’utilisation : par prudence, le temps d’écran qui pourrait dater d’avant l’appairage ou d’une coupure n’est pas compté, il peut paraître plus faible.",
       minutes: { one: "{count} minute", other: "{count} minutes" },
       hours: { one: "{count} heure", other: "{count} heures" },
       days: { one: "{count} jour", other: "{count} jours" },

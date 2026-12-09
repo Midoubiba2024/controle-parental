@@ -302,6 +302,19 @@ test("LOT 21 — version des notices enfant : jamais antérieure à celle des te
   assert.ok(childNoticeVersion() >= legalVersion(), `CHILD_NOTICE_VERSION ${childNoticeVersion()} < LEGAL_VERSION ${legalVersion()}`);
 });
 
+test("LOT 21 — bandeau « heure changée » : un décalage depuis l'appairage, jamais « l'heure réelle »", () => {
+  // Relecture (constats 6 et 15) : la valeur est un décalage NET depuis l'heure affichée à
+  // l'appairage ; remettre l'heure automatique ne la fait pas forcément disparaître.
+  for (const k of ["ahead", "behind"]) {
+    const texte = fr.dashboard.clockShift[k];
+    assert.match(texte, /[Dd]epuis l’appairage/, k);
+    assert.doesNotMatch(texte, /heure réelle|heure automatique|fait disparaître/, k);
+  }
+  // Constat 16 : relevés lus dans l'ordre d'arrivée (heure du serveur), pas celui du téléphone.
+  const obs = readFileSync(new URL("../src/lib/observation.ts", import.meta.url), "utf8");
+  assert.match(obs, /from\("device_status"\)[\s\S]{0,120}\.order\("created_at"/);
+});
+
 test("LOT 21 — ce qu'une action du parent laisse deviner pendant un appel est dit à l'enfant", () => {
   // Sonnerie ou verrouillage pendant un appel : le parent voit « occupé » (ring_in_call,
   // lock_in_call) ; l'enfant le sait, et sait que ni l'interlocuteur ni le contenu ne sont vus.
