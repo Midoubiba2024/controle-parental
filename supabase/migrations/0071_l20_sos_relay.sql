@@ -113,13 +113,17 @@ create table if not exists public.parent_phones (
   -- Nom affiché sur le bouton de l'enfant (« Papa », « Maman »…).
   label             text not null check (char_length(label) between 1 and 30),
   verified_at       timestamptz,
-  sms_enabled       boolean not null default true,
+  -- Rien d'activé par défaut : parent_phone_add active le SMS seulement si les textes en
+  -- vigueur sont acceptés (app.relay_terms_ok).
+  sms_enabled       boolean not null default false,
   whatsapp_enabled  boolean not null default false,
   show_to_child     boolean not null default true,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
   unique (user_id, phone)
 );
+-- Version de travail antérieure : SMS activé par défaut ; plus maintenant.
+alter table public.parent_phones alter column sms_enabled set default false;
 create index if not exists idx_parent_phones_user on public.parent_phones (user_id);
 create or replace trigger trg_parent_phones_touch before update on public.parent_phones
   for each row execute function app.touch_updated_at();
@@ -337,9 +341,24 @@ as $$
     select 1 from public.memberships m
       join public.children c on c.family_id = m.family_id
      where m.user_id = p_user and m.role in ('owner', 'parent', 'guardian')
+       -- Enfants encore supervisés seulement (la console ne propose plus l'attestation
+       -- après la fin de la supervision, à 18 ans) ; aucun enfant actif : rien ne bloque.
+       and c.supervision_ended_at is null
        and not app.has_parental_attestation(c.id));
 $$;
 revoke execute on function app.relay_terms_ok(uuid) from public, anon, authenticated;
+
+-- UNE seule vérité : un SMS / WhatsApp partirait-il pour un SOS de cet enfant sur ce
+-- canal ? (textes en vigueur attestés pour l'enfant + canal configuré et prêt). Utilisé
+-- par relay_enqueue (envoi), sos_call_contacts (ce que lit l'enfant) et
+-- sos_delivery_state (« prévenus »).
+create or replace function app.relay_child_channel_ok(p_child uuid, p_channel text)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select app.relay_channel_ready(p_channel) and app.has_parental_attestation(p_child);
+$$;
+revoke execute on function app.relay_child_channel_ok(uuid, text) from public, anon, authenticated;
 
 create or replace function app.relay_enqueue(p_sos uuid, p_kind text)
 returns integer
@@ -358,9 +377,9 @@ begin
   select * into cfg from app.relay_config where id;
   if not found then return 0; end if;
   -- SMS / WhatsApp seulement si le parent a accepté les textes EN VIGUEUR pour cet
-  -- enfant (ils décrivent ces envois, le prestataire et le transfert hors UE). La
-  -- notification et la console ne dépendent pas de cette condition.
-  if not app.has_parental_attestation(s.child_id) then return 0; end if;
+  -- enfant (ils décrivent ces envois, le prestataire et le transfert hors UE) — vérifié
+  -- par canal avec app.relay_child_channel_ok ci-dessous. La notification et la console
+  -- ne dépendent pas de cette condition.
   -- Sérialise les mises en file d'un même SOS (plafonds exacts).
   perform pg_advisory_xact_lock(hashtextextended('cp.relay:' || s.family_id::text, 0));
 
@@ -374,7 +393,7 @@ begin
        and ((ch.channel = 'sms' and p.sms_enabled) or (ch.channel = 'whatsapp' and p.whatsapp_enabled))
      order by p.created_at
   loop
-    continue when not app.relay_channel_ready(r.channel);
+    continue when not app.relay_child_channel_ok(s.child_id, r.channel);
     if p_kind = 'update' then
       -- Message ajouté : un envoi encore en attente vers ce numéro portera aussi ce
       -- texte (le contenu est composé au moment de l'envoi) — regroupement.
@@ -621,6 +640,12 @@ begin
            and not ((r.channel = 'sms' and r.sms_enabled) or (r.channel = 'whatsapp' and r.whatsapp_enabled) or r.kind = 'test'))
        or (r.family_id is not null and not app.is_family_adult(r.family_id, r.user_id)) then
       update app.sos_relay_outbox set status = 'skipped', last_error = 'recipient_changed' where id = r.id;
+      continue;
+    end if;
+    -- Textes en vigueur toujours attestés pour l'enfant de ce SOS (même prédicat que la mise en file).
+    if r.kind in ('sos', 'update', 'ended') and not exists (
+         select 1 from public.sos_events s where s.id = r.sos_id and app.has_parental_attestation(s.child_id)) then
+      update app.sos_relay_outbox set status = 'skipped', last_error = 'terms_required' where id = r.id;
       continue;
     end if;
     -- Un message ajouté à un SOS clos depuis plus de 30 min n'a plus d'objet.
@@ -892,6 +917,8 @@ begin
   select * into cfg from app.relay_config where id;
   if v_ch is null then return jsonb_build_object('error', 'not_configured'); end if;
   if not app.relay_phone_allowed(p.phone) then return jsonb_build_object('error', 'country_not_allowed'); end if;
+  -- Aucun appel au prestataire avant l'acceptation des textes en vigueur.
+  if not app.relay_terms_ok(p.user_id) then return jsonb_build_object('error', 'terms_required'); end if;
   v_hash := encode(extensions.digest(p.phone, 'sha256'), 'hex');
   select coalesce(array_agg(m.family_id), '{}') into v_fams
     from public.memberships m where m.user_id = p.user_id and m.role in ('owner', 'parent', 'guardian');
@@ -942,8 +969,8 @@ begin
   if (select count(*) from public.parent_phones x where x.user_id = v_uid) >= 3 then
     return jsonb_build_object('error', 'too_many');
   end if;
-  insert into public.parent_phones (user_id, phone, label)
-  values (v_uid, v_phone, v_label)
+  insert into public.parent_phones (user_id, phone, label, sms_enabled)
+  values (v_uid, v_phone, v_label, app.relay_terms_ok(v_uid))
   on conflict (user_id, phone) do nothing
   returning id into v_id;
   if v_id is null then return jsonb_build_object('error', 'duplicate'); end if;
@@ -1058,6 +1085,7 @@ begin
     return jsonb_build_object('error', 'not_verified');
   end if;
   if not app.relay_channel_ready(p_channel) then return jsonb_build_object('error', 'not_configured'); end if;
+  if not app.relay_terms_ok(v_uid) then return jsonb_build_object('error', 'terms_required'); end if;
   perform pg_advisory_xact_lock(hashtextextended('cp.relay_attempts', 0));
   if (select count(*) from app.relay_attempts a
        where a.kind = 'test' and a.user_id = v_uid and a.attempted_at > now() - interval '1 hour') >= 5 then
@@ -1203,11 +1231,12 @@ begin
     'channels', jsonb_build_object(
       'push', exists (select 1 from public.memberships m join app.push_subscriptions s on s.user_id = m.user_id
                        where m.family_id = v_family and m.role in ('owner', 'parent', 'guardian') and s.disabled_at is null),
-      'sms', app.relay_channel_ready('sms') and exists (
+      -- Même prédicat que l'envoi (relay_enqueue) : jamais un canal annoncé qui ne servira pas.
+      'sms', app.relay_child_channel_ok(v_child, 'sms') and exists (
                select 1 from public.memberships m join public.parent_phones p on p.user_id = m.user_id
                 where m.family_id = v_family and m.role in ('owner', 'parent', 'guardian')
                   and p.verified_at is not null and p.sms_enabled),
-      'whatsapp', app.relay_channel_ready('whatsapp') and exists (
+      'whatsapp', app.relay_child_channel_ok(v_child, 'whatsapp') and exists (
                select 1 from public.memberships m join public.parent_phones p on p.user_id = m.user_id
                 where m.family_id = v_family and m.role in ('owner', 'parent', 'guardian')
                   and p.verified_at is not null and p.whatsapp_enabled)));
