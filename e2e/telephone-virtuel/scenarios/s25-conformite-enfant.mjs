@@ -1,0 +1,224 @@
+// LOT 21 — Conformité côté enfant (docs/24-CONFORMITE-ENFANT.md) : l'enfant voit et exerce
+// ses droits depuis son téléphone. Trois temps dans le parcours :
+//  - « accord » : juste après l'appairage de Léa (6 ans), l'écran d'accord s'affiche avec la
+//    notice 6-10 ans ; un refus puis un accord sont enregistrés tels quels par le serveur ;
+//  - « droits » : juste après l'appairage de Hugo (12 ans) — notice 11 ans et plus, demande de
+//    position du parent (notification vue, entrée de « Mon journal »), demande d'effacement
+//    créée puis retirée, inventaire sans aucune date antérieure à l'appairage ;
+//  - « majorite » : en tout dernier, fin de la supervision à 18 ans (app.end_supervision sur la
+//    pile locale) : le téléphone dit « Tu as 18 ans : la supervision est terminée ».
+// Captures à chaque étape. Le 112 n'est jamais composé.
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { APPLI } from "../lib/telephone.mjs";
+import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
+import { exiger, commander, refuserSiDemande, attendreEcranPrincipal, ouvrirOnglet, cibleActive } from "./commun.mjs";
+import { texteAppli as T, motifAppli as M } from "../lib/textes.mjs";
+
+const ICI = dirname(fileURLToPath(import.meta.url));
+/** Version des textes embarquée dans l'appli (res/values/notices_enfant.xml, = docs/legal). */
+function versionEmbarquee() {
+  const xml = readFileSync(resolve(ICI, "../../../apps/child-android/app/src/main/res/values/notices_enfant.xml"), "utf8");
+  return /<string name="notice_version"[^>]*>([^<]+)<\/string>/.exec(xml)[1];
+}
+/** Titre d'une notice embarquée (child6 / child11). */
+function titreNotice(doc) {
+  const xml = readFileSync(resolve(ICI, "../../../apps/child-android/app/src/main/res/values/notices_enfant.xml"), "utf8");
+  return new RegExp(`<string name="notice_${doc}_title">([^<]+)</string>`).exec(xml)[1].replace(/\\'/g, "'");
+}
+
+const NOTIF_POSITION = 2040;   // NotificationIds.LOCATE_REQUESTED
+
+/** Touche un élément de l'appli trouvé par son identifiant (testTag), en faisant défiler au besoin. */
+async function toucherIdentifiant(tel, identifiant, texteRepere) {
+  if (texteRepere) await tel.defilerJusqua(texteRepere, { paquet: APPLI, tentatives: 8 }).catch(() => null);
+  const el = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.identifiant.endsWith(identifiant)),
+    { delai: 15_000, quoi: `l'élément « ${identifiant} »` });
+  await tel.toucherPoint(el.x, el.y);
+  return el;
+}
+
+/** Réponses de l'enfant à l'écran d'accord, telles que le serveur les a enregistrées. */
+async function reponses(base, enfantId) {
+  return base.lignes(`select granted, basis, version from public.consents where child_id = '${enfantId}' and basis in ('child_assent', 'child_consent') order by created_at`);
+}
+
+export default {
+  id: "S25",
+  titre: "Conformité côté enfant : accord, journal, demandes, 18 ans",
+  fonctions: {
+    "S25.1": "Juste après l'appairage, l'écran d'accord s'affiche avec la notice adaptée à l'âge (6-10 ans), sans masquer le SOS ni le 112",
+    "S25.2": "Un refus puis un accord de l'enfant sont enregistrés tels quels par le serveur (même version que les notices), et l'écran n'est plus reproposé",
+    "S25.3": "Après l'appairage d'un préado, l'écran d'accord montre la notice « 11 ans et plus » ; son accord est enregistré",
+    "S25.4": "Une demande de position du parent est notifiée à l'enfant (« Tes parents ont demandé où tu es »)",
+    "S25.5": "« Mon journal » montre la demande de position, avec son auteur, reformulée pour l'enfant",
+    "S25.6": "Une demande d'effacement est déposée depuis le téléphone, puis retirée tant qu'elle est en attente",
+    "S25.7": "L'inventaire des applications n'envoie aucune date d'installation antérieure à l'appairage",
+    "S25.8": "Le jour des 18 ans (app.end_supervision), le téléphone dit que la supervision est terminée et qu'on peut désinstaller l'application",
+  },
+
+  async executer(ctx, phase) {
+    if (phase === "accord") return accord(ctx);
+    if (phase === "droits") return droits(ctx);
+    if (phase === "majorite") return majorite(ctx);
+    throw new Error(`Phase inconnue : ${phase}`);
+  },
+};
+
+async function accord({ tel, base, verifier, etat, etape }) {
+  const version = versionEmbarquee();
+  await verifier("S25.1", async () => {
+    if (!etat.lea?.enfantId) throw new NonVerifiable("Léa n'a pas été reliée (S01) : pas d'écran d'accord à éprouver.");
+    await tel.lancerAppli();
+    await refuserSiDemande(tel);
+    await attendreEcranPrincipal(tel);
+    await tel.attendreTexte(T("assent_title"), { paquet: APPLI, delai: 30_000 });
+    await tel.attendreTexte(titreNotice("child6"), { paquet: APPLI, delai: 10_000 });
+    await tel.capture("accord-apres-appairage", "Après l'appairage : l'écran d'accord (notice 6-10 ans), SOS et 112 restent en haut");
+    exiger(await tel.visible(M("sos_call_emergency"), { paquet: APPLI }), "L'appel d'urgence (112) n'est pas à l'écran au-dessus de l'écran d'accord.");
+    return `Écran « ${T("assent_title")} » affiché avec « ${titreNotice("child6")} » ; l'appel d'urgence reste à l'écran.`;
+  });
+
+  await verifier("S25.2", async () => {
+    if (!etat.lea?.enfantId) throw new NonVerifiable("Léa n'a pas été reliée (S01).");
+    const avant = (await reponses(base, etat.lea.enfantId)).length;
+    etape("Léa répond d'abord « Je ne suis pas d'accord »");
+    await tel.toucher(T("assent_refuse"), { paquet: APPLI }).catch(async () => {
+      const el = await tel.defilerJusqua(T("assent_refuse"), { paquet: APPLI, tentatives: 10 });
+      await tel.toucherPoint(el.x, el.y);
+    });
+    const refus = await jusqua(async () => { const r = await reponses(base, etat.lea.enfantId); return r.length > avant ? r[r.length - 1] : null; },
+      { delai: 30_000, pas: 2_000, quoi: "le refus de Léa dans la base" });
+    await tel.capture("accord-refus", "Le refus est enregistré tel quel (rien ne s'arrête)");
+    exiger(refus.granted === false && refus.basis === "child_assent" && refus.version === version,
+      `Refus mal enregistré : ${JSON.stringify(refus)} (attendu : refus, child_assent, version ${version}).`);
+    etape("puis elle change d'avis : « J'ai compris, d'accord »");
+    const el = await tel.defilerJusqua(T("assent_accept"), { paquet: APPLI, tentatives: 10 });
+    await tel.toucherPoint(el.x, el.y);
+    const ok = await jusqua(async () => { const r = await reponses(base, etat.lea.enfantId); return r.length > avant + 1 ? r[r.length - 1] : null; },
+      { delai: 30_000, pas: 2_000, quoi: "l'accord de Léa dans la base" });
+    await tel.capture("accord-accepte", "L'accord est enregistré");
+    exiger(ok.granted === true && ok.version === version, `Accord mal enregistré : ${JSON.stringify(ok)}`);
+    const journal = await base.compter("public.audit_log", `subject_child_id = '${etat.lea.enfantId}' and action = 'consent.child_recorded'`);
+    exiger(journal >= 2, `Journal : ${journal} entrée(s) « consent.child_recorded » au lieu de 2 au moins.`);
+    // L'écran n'est plus reproposé à l'ouverture suivante.
+    await tel.relancerAppli();
+    await refuserSiDemande(tel);
+    await attendreEcranPrincipal(tel);
+    await dormir(6_000);
+    exiger(!(await tel.visible(T("assent_title"), { paquet: APPLI })), "L'écran d'accord est reproposé alors que Léa a répondu.");
+    await tel.capture("accord-plus-reproposé", "Réponse donnée : l'accueil s'ouvre normalement");
+    await tel.accueil();
+    return `Refus puis accord enregistrés (version ${version}, base child_assent), visibles dans le journal ; l'écran n'est plus reproposé.`;
+  });
+}
+
+async function droits(ctx) {
+  const { tel, base, verifier, etat, etape } = ctx;
+  const version = versionEmbarquee();
+
+  await verifier("S25.3", async () => {
+    if (!etat.hugo?.enfantId) throw new NonVerifiable("Hugo n'a pas été relié (S15).");
+    await tel.lancerAppli();
+    await refuserSiDemande(tel);
+    await attendreEcranPrincipal(tel);
+    await tel.attendreTexte(T("assent_title"), { paquet: APPLI, delai: 30_000 });
+    await tel.attendreTexte(titreNotice("child11"), { paquet: APPLI, delai: 10_000 });
+    await tel.capture("accord-preado", "Après l'appairage de Hugo (12 ans) : notice « 11 ans et plus »");
+    const el = await tel.defilerJusqua(T("assent_accept"), { paquet: APPLI, tentatives: 14 });
+    await tel.toucherPoint(el.x, el.y);
+    const ok = await jusqua(async () => (await reponses(base, etat.hugo.enfantId)).at(-1) ?? null,
+      { delai: 30_000, pas: 2_000, quoi: "l'accord de Hugo dans la base" });
+    exiger(ok.granted === true && ok.version === version, `Accord de Hugo mal enregistré : ${JSON.stringify(ok)}`);
+    await tel.capture("accord-preado-accepte", "Accord de Hugo enregistré");
+    return `Notice « ${titreNotice("child11")} » affichée ; accord enregistré (${ok.basis}, version ${ok.version}).`;
+  });
+
+  await verifier("S25.4", async () => {
+    const cible = cibleActive(etat);
+    await tel.accueil();
+    await tel.shell(`cmd notification cancel ${APPLI} ${NOTIF_POSITION}`, { tolere: true });
+    const commande = await commander(ctx, cible, "locate", {}, {
+      delai: 80_000,
+      issuesAttendues: ["location_sharing_off", "location_permission_denied", "location_unavailable", "location_needs_app_open", "position_upload_failed"],
+    });
+    const notif = await jusqua(async () => (await tel.notifications(APPLI)).find((n) => n.numero === NOTIF_POSITION) ?? null,
+      { delai: 20_000, quoi: "la notification « Tes parents ont demandé où tu es »" });
+    await tel.ouvrirVolet();
+    await tel.capture("position-demandee", "La demande de position du parent est notifiée à l'enfant");
+    await tel.fermerVolet();
+    exiger(notif.titre === T("locate_notice_title"), `Titre inattendu : « ${notif.titre} »`);
+    exiger(notif.canal === "locate_requests", `Canal inattendu : ${notif.canal}`);
+    etat.locateS25 = commande.id;
+    return `Commande « locate » (${commande.statut}${commande.resultat ? `, ${commande.resultat}` : ""}) : notification « ${notif.titre} — ${notif.texte} ».`;
+  });
+
+  await verifier("S25.5", async () => {
+    await tel.lancerAppli();
+    await attendreEcranPrincipal(tel);
+    await ouvrirOnglet(tel, "mydata_title");
+    const entree = await tel.defilerJusqua(T("rights_journal_title"), { paquet: APPLI, tentatives: 14 });
+    await tel.toucherPoint(entree.x, entree.y);
+    await tel.attendreTexte(T("journal_title"), { paquet: APPLI, delai: 15_000 });
+    const ligne = await tel.attendreTexte(T("journal_action_command_locate"), { paquet: APPLI, delai: 30_000 });
+    await tel.capture("mon-journal", "« Mon journal » : la demande de position, qui l'a faite et quand");
+    exiger(await tel.visible(M("journal_by"), { paquet: APPLI }), "L'auteur de l'action n'est pas affiché.");
+    exiger(!tel.textesAffiches(APPLI).some((t) => /command\.|command_locate/.test(t)), "Un code brut d'action est affiché à l'enfant.");
+    return `« ${ligne.texte} » affiché dans « ${T("journal_title")} », avec son auteur.`;
+  });
+
+  await verifier("S25.6", async () => {
+    const hugo = etat.hugo;
+    await tel.retour();
+    await tel.attendreTexte(T("shared_screen_title"), { paquet: APPLI, delai: 10_000 }).catch(() => ouvrirOnglet(tel, "mydata_title"));
+    const entree = await tel.defilerJusqua(T("rights_requests_title"), { paquet: APPLI, tentatives: 14 });
+    await tel.toucherPoint(entree.x, entree.y);
+    await tel.attendreTexte(T("requests_title"), { paquet: APPLI, delai: 15_000 });
+    await tel.capture("mes-demandes", "« Mes demandes » : voir ou effacer ses données");
+    etape("Hugo demande l'effacement de ses données");
+    await toucherIdentifiant(tel, "demande-envoyer-erasure", T("requests_kind_erasure_hint"));
+    const demande = await jusqua(async () => (await base.lignes(`select id, status from public.data_requests where child_id = '${hugo.enfantId}' and kind = 'erasure' order by created_at desc limit 1`))[0] ?? null,
+      { delai: 30_000, pas: 2_000, quoi: "la demande d'effacement dans la base" });
+    exiger(demande.status === "pending", `Demande créée avec le statut « ${demande.status} ».`);
+    await tel.attendreTexte(T("requests_sent_ok"), { paquet: APPLI, delai: 15_000 }).catch(() => null);
+    await tel.capture("demande-envoyee", "Demande d'effacement envoyée, en attente");
+    etape("puis la retire tant qu'elle est en attente");
+    await toucherIdentifiant(tel, "demande-retirer", T("requests_cancel"));
+    const apres = await jusqua(async () => { const [l] = await base.lignes(`select status from public.data_requests where id = '${demande.id}'`); return l?.status === "cancelled" ? l : null; },
+      { delai: 30_000, pas: 2_000, quoi: "la demande retirée dans la base" });
+    await tel.capture("demande-retiree", "La demande est retirée (statut « Retirée »)");
+    const trace = await base.compter("public.audit_log", `subject_child_id = '${hugo.enfantId}' and action in ('rights.requested', 'rights.cancelled')`);
+    exiger(trace >= 2, `Journal : ${trace} entrée(s) pour la demande et son retrait.`);
+    await tel.accueil();
+    return `Demande d'effacement ${demande.id.slice(0, 8)}… créée (pending) puis retirée (${apres.status}) ; journal : ${trace} entrées.`;
+  });
+
+  await verifier("S25.7", async () => {
+    const hugo = etat.hugo;
+    const [n] = await base.lignes(`select count(*)::int as total, count(*) filter (where i.installed_at < d.enrolled_at - interval '2 minutes')::int as avant
+      from public.app_inventory i join public.devices d on d.id = i.device_id
+      where i.device_id = '${hugo.appareilId}' and i.installed_at is not null`);
+    if (n.total === 0) throw new NonVerifiable("Aucune date d'installation remontée pour l'appareil de Hugo.");
+    exiger(n.avant === 0, `${n.avant} application(s) sur ${n.total} envoyées avec une date d'installation antérieure à l'appairage.`);
+    return `${n.total} applications inventoriées, aucune datée d'avant l'appairage de Hugo.`;
+  });
+}
+
+async function majorite({ tel, base, verifier, etat, etape }) {
+  await verifier("S25.8", async () => {
+    const hugo = etat.hugo;
+    if (!hugo?.appareilId) throw new NonVerifiable("Hugo n'est pas relié : pas de fin de supervision à éprouver.");
+    etape("le serveur arrête la supervision de Hugo comme le jour de ses 18 ans (app.end_supervision)");
+    await base.executer(`select app.end_supervision('${hugo.enfantId}')`);
+    const [fin] = await base.lignes(`select reason from app.device_endings where device_id = '${hugo.appareilId}'`);
+    exiger(fin?.reason === "majority", `Fin d'appareil inattendue : ${JSON.stringify(fin)}`);
+    await tel.relancerAppli();
+    await refuserSiDemande(tel);
+    const message = await tel.attendreTexte(M("pairing_majority_ended"), { paquet: APPLI, delai: 60_000 });
+    await tel.capture("fin-18-ans", "18 ans : « la supervision est terminée, tu peux désinstaller l'application »");
+    exiger(!(await tel.visible(M("pairing_device_revoked"), { paquet: APPLI })), "Le message générique de retrait (« demande un nouveau code ») est affiché.");
+    etat.hugo = null;
+    return `Le téléphone affiche « ${message.texte} ».`;
+  });
+}

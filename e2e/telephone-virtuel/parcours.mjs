@@ -22,17 +22,22 @@ import s17 from "./scenarios/s17-garde-fous.mjs";
 import s18 from "./scenarios/s18-renforce.mjs";
 import s19 from "./scenarios/s19-changement-heure.mjs";
 import s20 from "./scenarios/s20-sos-onglets.mjs";
+import s25 from "./scenarios/s25-conformite-enfant.mjs";
 
 export const PARCOURS = [
-  s00, s01, s17,                       // mise en place, appairage, garde-fous de l'APK
+  s00, s01,                            // mise en place, appairage
+  [s25, "accord"],                     // LOT 21 : écran d'accord juste après l'appairage (refus puis accord)
+  s17,                                 // garde-fous de l'APK
   s02, s03, s04, s05, s06, s07,        // téléphone de Léa (6 ans) : collecte, règles, commandes, appels
   s16,                                 // cloisonnement (par l'API)
   s09, s10, s08,                       // localisation, SOS, filtrage web
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
   s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
+  [s25, "droits"],                     // LOT 21 : accord préado, demande de position notifiée, journal, demandes, inventaire
   [s11, "préado"],                     // bien-être : profil préado
   s20,                                 // LOT 16 : SOS et 112 à un appui depuis chaque onglet (profil préado)
   s12, s13, s14,                       // transparence, redémarrage, limite Android 15
   s18,                                 // mode Renforcé (modifie l'administration de l'appareil)
   s19,                                 // changement d'heure (rétablit la correction d'historique d'Android)
+  [s25, "majorite"],                   // LOT 21 : fin de la supervision à 18 ans (EN DERNIER : l'appareil est retiré)
 ];
