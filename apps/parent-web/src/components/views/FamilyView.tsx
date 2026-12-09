@@ -6,6 +6,9 @@ import { pairingDisplay, pairingGroups, type PairingStartResult } from "../../li
 import { ageProfileFromBirth, type AuditEntry, type Child, type Device, type DeviceMode } from "../../lib/types";
 import { fmtDateTime } from "../../lib/format";
 import { deviceModeState } from "../../lib/commands";
+import { deviceUpdateView, type AppUpdateStatus } from "../../lib/deviceUpdate";
+import { sendCommand } from "../../lib/rules";
+import { fmtAgo } from "../../lib/format";
 import { ageProfileLabel, auditActionLabel, roleLabel } from "../../lib/labels";
 import { CardHead, EmptyState, useShowMore } from "../Ui";
 import { auditIcon, ic, icSm } from "../icons";
@@ -42,10 +45,12 @@ export function FamilyView({ familyId, onChildrenChanged }: {
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   // Dernière valeur CONNUE de device_status.is_device_owner par appareil.
   const [owners, setOwners] = useState<ReadonlyMap<string, boolean>>(new Map());
+  // LOT 18 — état des mises à jour automatiques, une ligne par appareil.
+  const [updates, setUpdates] = useState<ReadonlyMap<string, AppUpdateStatus>>(new Map());
   const [err, setErr] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [c, d, a, o] = await Promise.all([
+    const [c, d, a, o, u] = await Promise.all([
       supabase.from("children").select("*").eq("family_id", familyId).order("created_at"),
       supabase.from("devices").select("*").eq("family_id", familyId).order("created_at"),
       supabase.from("audit_log").select("*").eq("family_id", familyId)
@@ -55,7 +60,10 @@ export function FamilyView({ familyId, onChildrenChanged }: {
       supabase.from("device_status").select("device_id,is_device_owner,captured_at")
         .eq("family_id", familyId).not("is_device_owner", "is", null)
         .order("captured_at", { ascending: false }).limit(200),
+      // Table de la migration 0062 : absente (serveur pas encore à jour) → ignorée.
+      supabase.from("app_update_status").select("*").eq("family_id", familyId),
     ]);
+    if (!u.error) setUpdates(new Map((u.data as AppUpdateStatus[]).map((r) => [r.device_id, r])));
     if (c.error) setErr(errorMessage(c.error)); else { setChildren(c.data as Child[]); onChildrenChanged?.(); }
     if (!d.error) setDevices(d.data as Device[]);
     if (!a.error) setAudit(a.data as AuditEntry[]);
@@ -88,7 +96,7 @@ export function FamilyView({ familyId, onChildrenChanged }: {
           hint={t("views.family.noChildHint")} />}
         {children.map((ch) => (
           <ChildCard key={ch.id} child={ch} devices={devices.filter((d) => d.child_id === ch.id)}
-            owners={owners} onChanged={refresh} />
+            owners={owners} updates={updates} onChanged={refresh} />
         ))}
       </section>
 
@@ -169,8 +177,9 @@ function AddChild({ familyId, onAdded }: { familyId: string; onAdded: () => void
   );
 }
 
-function ChildCard({ child, devices, owners, onChanged }: {
-  child: Child; devices: Device[]; owners: ReadonlyMap<string, boolean>; onChanged: () => void;
+function ChildCard({ child, devices, owners, updates, onChanged }: {
+  child: Child; devices: Device[]; owners: ReadonlyMap<string, boolean>;
+  updates: ReadonlyMap<string, AppUpdateStatus>; onChanged: () => void;
 }) {
   // « Standard » par défaut : le mode Renforcé exige que l'app soit propriétaire de
   // l'appareil (device owner, via adb après réinitialisation) — docs/10-INSTALLATION.md §6.
@@ -245,7 +254,7 @@ function ChildCard({ child, devices, owners, onChanged }: {
           <h4 className="sub-title">{t("views.family.devicesTitle")}</h4>
           {devices.map((d) => (
             <DeviceItem key={d.id} device={d} childName={child.display_name}
-              isDeviceOwner={owners.get(d.id) ?? null} onRevoked={onChanged} />
+              isDeviceOwner={owners.get(d.id) ?? null} update={updates.get(d.id) ?? null} onRevoked={onChanged} />
           ))}
         </div>
       )}
@@ -260,8 +269,8 @@ function ChildCard({ child, devices, owners, onChanged }: {
  * elle est définitive. Sans cette action, un téléphone réinitialisé puis
  * ré-appairé laissait un appareil fantôme actif, impossible à purger.
  */
-function DeviceItem({ device: d, childName, isDeviceOwner, onRevoked }: {
-  device: Device; childName: string; isDeviceOwner: boolean | null; onRevoked: () => void;
+function DeviceItem({ device: d, childName, isDeviceOwner, update, onRevoked }: {
+  device: Device; childName: string; isDeviceOwner: boolean | null; update: AppUpdateStatus | null; onRevoked: () => void;
 }) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
@@ -301,6 +310,7 @@ function DeviceItem({ device: d, childName, isDeviceOwner, onRevoked }: {
           </button>
         )}
       </div>
+      {!d.revoked_at && <DeviceUpdateInfo device={d} name={name} update={update} onSent={onRevoked} />}
       {confirming && !d.revoked_at && (
         <div className="confirm-box" role="group" aria-describedby={promptId}>
           <p id={promptId} style={{ margin: 0, unicodeBidi: "isolate" }}>
@@ -317,6 +327,63 @@ function DeviceItem({ device: d, childName, isDeviceOwner, onRevoked }: {
           </div>
         </div>
       )}
+      {err && <p className="msg error">{err}</p>}
+    </div>
+  );
+}
+
+/**
+ * LOT 18 (#41) — Mises à jour automatiques de l'application de l'enfant : version
+ * installée (et date de la dernière mise à jour), état, raison, retard. Le bouton
+ * « Mettre à jour maintenant » ne sert qu'à FORCER un nouvel essai : le téléphone
+ * vérifie de lui-même chaque minute et installe sans action de personne.
+ */
+function DeviceUpdateInfo({ device: d, name, update, onSent }: {
+  device: Device; name: string; update: AppUpdateStatus | null; onSent: () => void;
+}) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!update) return <div className="update-info"><p>{t("views.family.update.unknownVersion")}</p></div>;
+  const v = deviceUpdateView(update, Date.now());
+  const version = update.version_name ?? String(update.version_code);
+
+  async function retry() {
+    setBusy(true); setErr(null); setSent(false);
+    const res = await sendCommand({ familyId: d.family_id, childId: d.child_id, deviceId: d.id, type: "update_app" });
+    setBusy(false);
+    if (res.error) { setErr(res.error); return; }
+    setSent(true);
+    window.setTimeout(onSent, 20_000);
+  }
+
+  return (
+    <div className="update-info">
+      <p>{update.installed_at
+        ? t("views.family.update.installedOn", { version, date: fmtDateTime(update.installed_at) })
+        : t("views.family.update.installed", { version })}</p>
+      {v.behind && update.available_version_code != null && (
+        <p>{t("views.family.update.latest", { version: update.available_version_name ?? String(update.available_version_code) })}</p>
+      )}
+      <p className={`tone-${v.tone}`}>
+        {t("views.family.update.stateLabel", { state: t(`views.family.update.state.${v.state}`) })}
+      </p>
+      {v.reason && <p>{t(`views.family.update.reason.${v.reason}`)}</p>}
+      {v.state === "needs_permission" && <p>{t("views.family.update.needsPermissionHelp")}</p>}
+      {v.late && update.available_since && (
+        <p className="tone-warn">{t("views.family.update.late", { since: fmtAgo(update.available_since) })}</p>
+      )}
+      <p className="muted">{t("views.family.update.reportedAt", { when: fmtAgo(update.reported_at) })}</p>
+      {v.canRetry && (
+        <div className="row" style={{ gap: 8, marginTop: 4 }}>
+          <button type="button" className="ghost" disabled={busy} aria-label={t("views.family.update.retryLabel", { name })}
+            onClick={() => { void retry(); }}>
+            {busy ? t("common.busy") : t("views.family.update.retry")}
+          </button>
+        </div>
+      )}
+      {sent && <p className="msg ok">{t("views.family.update.retrySent")}</p>}
       {err && <p className="msg error">{err}</p>}
     </div>
   );

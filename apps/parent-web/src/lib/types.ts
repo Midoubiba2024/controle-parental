@@ -178,7 +178,7 @@ export interface ChildSchedule {
   enabled: boolean;
 }
 
-export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate";
+export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate" | "update_app";
 export type CommandStatus = "pending" | "delivered" | "acked" | "failed" | "expired" | "cancelled";
 
 export interface Command {

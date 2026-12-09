@@ -8,6 +8,8 @@ import {
 import { LanguageSwitcher } from "../LanguageSwitcher";
 import { NotificationSettings } from "../NotificationSettings";
 import { ic } from "../icons";
+import { APP_BUILT_AT, APP_VERSION, shortVersion } from "../../lib/appUpdate";
+import { fmtDateTime } from "../../lib/format";
 
 /* =============================================================================
    LOT 11 — Réglages de la console : préférences d'affichage, et (LOT 14)
@@ -100,6 +102,16 @@ export function SettingsView({ userId }: { userId: string }) {
           <LanguageSwitcher />
         </section>
       )}
+
+      <section className="card" aria-labelledby="settings-version">
+        <h2 id="settings-version">{t("views.settings.version.title")}</h2>
+        <p className="card-sub" style={{ marginBottom: 8 }}>
+          {APP_VERSION === "dev" ? t("views.settings.version.dev")
+            : APP_BUILT_AT ? t("views.settings.version.built", { version: shortVersion(APP_VERSION), date: fmtDateTime(APP_BUILT_AT) })
+            : t("views.settings.version.value", { version: shortVersion(APP_VERSION) })}
+        </p>
+        <p className="msg">{t("views.settings.version.auto")}</p>
+      </section>
 
       <p className="note settings-note">{t("views.settings.note")}</p>
     </div>

@@ -24,6 +24,8 @@ export const COMMAND_RESULT_CODES = [
   "location_needs_app_open", "lock_supervision_stopped", "ring_in_call", "ring_supervision_stopped",
   // Tour 3 : « Verrouiller » pendant un appel téléphonique, plus le temps d'attendre.
   "lock_in_call",
+  // LOT 18 : « Mettre à jour maintenant » (nouvelle vérification lancée sur le téléphone).
+  "update_check_started",
 ] as const;
 export type CommandResultCode = (typeof COMMAND_RESULT_CODES)[number];
 
