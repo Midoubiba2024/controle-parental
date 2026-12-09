@@ -197,6 +197,18 @@ echo "OK  L14 migrations 0040–0044 rejouées sans erreur (idempotentes)" >>"$O
 "${PSQL[@]}" -d postgres -f "$HERE/04_alerts_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests d'alertes (LOT 14)"; exit 1; }
 
+# --- 4c octies) LOT 20 : rejeu de 0070–0072 APRÈS celui de 0040–0044 (sos_delivery_state
+# relais compris doit être la dernière installée), deux fois (idempotence), puis tests --
+for f in "$MIGRATIONS"/007[0-2]_l20_*.sql; do
+  for pass in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$f") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+done
+echo "OK  L20 migrations 0070–0072 rejouées deux fois sans erreur (idempotentes)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/09_sos_enrichi_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests du SOS enrichi (LOT 20)"; exit 1; }
+
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
 for fn in pairing-complete pairing-start create-family; do
