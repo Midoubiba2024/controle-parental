@@ -26,6 +26,8 @@ export const COMMAND_RESULT_CODES = [
   "lock_in_call",
   // LOT 17 : « Actualiser maintenant » (refresh_report).
   "report_sent", "report_failed",
+  // LOT 18 : « Mettre à jour maintenant » (nouvelle vérification lancée sur le téléphone).
+  "update_check_started",
   // LOT 19 : message Important (plein écran, différé, repli) et « Arrêter la sonnerie ».
   "message_fullscreen", "message_waiting", "message_priority_notification",
   "message_notification_fallback",

@@ -7,3 +7,7 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** LOT 18 — version de la console (commit), injectée à la construction (vite.config.ts). */
+declare const __APP_VERSION__: string;
+declare const __APP_BUILT_AT__: string;

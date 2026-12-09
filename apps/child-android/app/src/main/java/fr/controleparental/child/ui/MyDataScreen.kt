@@ -99,6 +99,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import fr.controleparental.child.update.AppUpdater
 
 /** LOT 14 — cadence de relecture de l'état du SOS affiché sur la carte. */
 private const val SOS_STATE_POLL_MS = 4_000L
@@ -709,7 +710,13 @@ fun MyDataScreen(
                 notificationAccessNeeded = showSafety && analysisEnabled,
                 notificationAccessGranted = listenerEnabled,
             ),
-            versionName = BuildConfig.VERSION_NAME,
+            // LOT 18 — version, et date de la dernière mise à jour automatique observée.
+            versionName = AppUpdater.lastUpdatedAt(context)?.let { at ->
+                context.getString(
+                    R.string.app_version_updated_value, BuildConfig.VERSION_NAME,
+                    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(at)),
+                )
+            } ?: BuildConfig.VERSION_NAME,
         ),
     )
 

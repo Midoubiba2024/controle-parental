@@ -1,0 +1,101 @@
+# LOT 18 — Publication de l'app enfant pour la MISE À JOUR AUTOMATIQUE des téléphones
+# (docs/22-MISES-A-JOUR-AUTO.md, ticket #41).
+#
+# Une version n'est publiée que lorsqu'elle est VALIDÉE : fusion sur main ET les deux
+# workflows verts pour ce même commit — « Build APK & console » (tests JVM, lint, banc
+# SQL, console, APK release signé) et « Téléphone virtuel (E2E) ». Ce workflow est
+# lancé à la fin de chacun des deux ; il ne publie qu'une fois les deux terminés et verts.
+#
+# Où : Release GitHub à étiquette FIXE « app-enfant » (APK release signé + latest.json),
+# lue chaque minute par les téléphones (adresse publique, sans secret, sans limite de
+# débit de l'API). Aucun secret ici : l'APK est déjà signé par le job « App enfant —
+# release signé » (environnement `release`). Sans les secrets ANDROID_KEYSTORE_*, il n'y
+# a pas d'APK release signé : la publication est sautée proprement, et le résumé le dit.
+#
+# Actions épinglées par SHA (version en commentaire) ; Dependabot les met à jour.
+name: Publier l'app enfant (mise à jour automatique)
+
+on:
+  workflow_run:
+    workflows: ["Build APK & console", "Téléphone virtuel (E2E)"]
+    types: [completed]
+    branches: [main]
+  # Republier à la main le dernier commit validé de main (ex. après création des secrets).
+  workflow_dispatch:
+
+permissions:
+  contents: write   # Release « app-enfant »
+  actions: read     # état des deux workflows, artefact de l'APK release
+
+# Une publication à la fois, dans l'ordre (jamais d'annulation : pas de retour arrière).
+concurrency:
+  group: publier-app-enfant
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    name: Publier la version validée (Release « app-enfant »)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Version validée ? (les deux workflows verts pour ce commit)
+        id: verif
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=push&per_page=100")"
+          resume() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          for wf in "Build APK & console" "Téléphone virtuel (E2E)"; do
+            ligne="$(jq -r --arg n "$wf" '[.workflow_runs[] | select(.name == $n)] | sort_by(.run_number, .run_attempt) | last
+                     | if . == null then "absent" else "\(.status) \(.conclusion) \(.id) \(.run_number)" end' <<<"$runs")"
+            echo "$wf : $ligne"
+            set -- $ligne
+            if [ "$1" = "absent" ] || [ "$1" != "completed" ]; then
+              resume "⏳ « $wf » n'est pas encore terminé pour ${SHA:0:7} : la publication se fera à sa fin."
+              echo "publier=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            if [ "$2" != "success" ]; then
+              resume "⛔ « $wf » n'est pas vert ($2) pour ${SHA:0:7} : version NON validée, rien n'est publié."
+              echo "publier=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            if [ "$wf" = "Build APK & console" ]; then
+              echo "run_build=$3" >> "$GITHUB_OUTPUT"
+              echo "numero=$4" >> "$GITHUB_OUTPUT"
+            fi
+          done
+          echo "publier=true" >> "$GITHUB_OUTPUT"
+
+      - name: APK release signé de ce commit
+        id: apk
+        if: steps.verif.outputs.publier == 'true'
+        run: |
+          set -euo pipefail
+          nom="apk-enfant-release-${{ steps.verif.outputs.numero }}"
+          id="$(gh api "repos/$REPO/actions/runs/${{ steps.verif.outputs.run_build }}/artifacts?per_page=100" \
+                --jq ".artifacts[] | select(.name == \"$nom\" and .expired == false) | .id" | head -1 || true)"
+          if [ -z "$id" ]; then
+            msg="Publication sautée : aucun APK release SIGNÉ pour ce commit (les 4 secrets ANDROID_KEYSTORE_* de l'environnement « release » ne sont pas encore créés — docs/10-INSTALLATION.md §0). Les téléphones gardent leur version ; rien n'est cassé."
+            echo "::notice title=Mise à jour automatique non publiée::$msg"
+            echo "ℹ️ $msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "present=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/apk"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/apk.zip"
+          unzip -o -q "$RUNNER_TEMP/apk.zip" -d "$RUNNER_TEMP/apk"
+          apk="$(ls "$RUNNER_TEMP"/apk/*-release-*.apk | head -1)"
+          echo "chemin=$apk" >> "$GITHUB_OUTPUT"
+          echo "present=true" >> "$GITHUB_OUTPUT"
+          ls -l "$RUNNER_TEMP/apk"
+
+      - name: Publier (APK puis latest.json, jamais de retour arrière)
+        if: steps.verif.outputs.publier == 'true' && steps.apk.outputs.present == 'true'
+        run: bash .github/scripts/publier-app-enfant.sh publier "${{ steps.apk.outputs.chemin }}" "$REPO" "$SHA"

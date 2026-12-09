@@ -275,8 +275,8 @@ export interface ChildSchedule {
   enabled: boolean;
 }
 
-// LOT 17 : refresh_report = « Actualiser maintenant » (relevé complet immédiat) ; LOT 19 : ring_stop.
-export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate" | "refresh_report" | "ring_stop";
+// LOT 17 : refresh_report = « Actualiser maintenant » (relevé complet immédiat) ; LOT 18 : update_app = « Mettre à jour maintenant » ; LOT 19 : ring_stop.
+export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate" | "refresh_report" | "update_app" | "ring_stop";
 
 /** LOT 19 — Accusé de l'appareil (public.command_receipts, écrit par la RPC command_receipt). */
 export interface CommandReceipt {

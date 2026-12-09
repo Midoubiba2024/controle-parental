@@ -1,0 +1,172 @@
+// LOT 18 (#41) — Mise à jour AUTOMATIQUE de l'app enfant, sans aucun appui.
+//
+// Le téléphone porte la version N (APK d'essai, versionCode 100). La CI a construit,
+// dans la MÊME exécution et donc avec la MÊME clé de signature, la version N+1
+// (versionCode 101) et son manifeste latest.json, produit par le script de
+// publication de production (.github/scripts/publier-app-enfant.sh). Ce scénario les
+// sert sur la machine hôte (vue par l'émulateur en http://10.0.2.2:8099), comme la
+// Release « app-enfant » de GitHub en production. Personne ne touche le téléphone.
+import { createServer } from "node:http";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+import { APPLI } from "../lib/telephone.mjs";
+import { dormir, jusqua } from "../lib/outils.mjs";
+import { exiger, notificationSupervision, cibleActive } from "./commun.mjs";
+import { motifAppli as M } from "../lib/textes.mjs";
+
+const PORT = 8099;
+const NOTIF_MISE_A_JOUR = 2030;     // NotificationIds.APP_UPDATED
+const NOTIF_ACTION = 2031;          // NotificationIds.APP_UPDATE_ACTION
+// 2 min dans la variante e2e, dont le délai aléatoire de démarrage est réduit à 0–10 s
+// (point d'essai, build.gradle.kts) ; l'APK livré attend 3 à 30 min (UpdatePolicyTest).
+const LIMITE_MS = 120_000;
+
+/** Serveur de mise à jour local : latest.json + APK N+1 ; journalise chaque requête. */
+function servir(dossier, journal) {
+  const requetes = [];
+  const serveur = createServer((req, res) => {
+    const chemin = (req.url ?? "/").split("?")[0];
+    requetes.push(`${new Date().toISOString().slice(11, 19)} ${req.method} ${chemin}`);
+    const fichier = join(dossier, basename(chemin));
+    if (!chemin.startsWith("/") || !existsSync(fichier) || !statSync(fichier).isFile()) { res.writeHead(404).end(); return; }
+    res.writeHead(200, {
+      "content-type": fichier.endsWith(".json") ? "application/json" : "application/vnd.android.package-archive",
+      "content-length": statSync(fichier).size,
+      "cache-control": "no-store",
+    });
+    createReadStream(fichier).pipe(res);
+  });
+  return new Promise((ok, ko) => {
+    serveur.once("error", ko);
+    serveur.listen(PORT, "0.0.0.0", () => { journal(`      serveur de mise à jour local à l'écoute (port ${PORT})`); ok({ serveur, requetes }); });
+  });
+}
+
+async function versionInstallee(tel) {
+  const brut = await tel.shell(`dumpsys package ${APPLI} | grep -m1 -E 'versionCode='`, { tolere: true });
+  const m = /versionCode=(\d+)/.exec(brut);
+  return m ? Number(m[1]) : null;
+}
+
+async function tracesMiseAJour(tel) {
+  return (await tel.shell("logcat -d -v time -s MiseAJour:* | tail -12", { tolere: true })).trim().replace(/\s+/g, " ").slice(0, 1500) || "(aucune trace MiseAJour)";
+}
+
+export default {
+  id: "S22",
+  titre: "Mise à jour automatique de l'application, sans aucun appui",
+  fonctions: {
+    "S22.1": "La version installée sur le téléphone est remontée au parent",
+    "S22.2": "Sans l'autorisation « Installer des applis inconnues », rien ne s'installe : l'enfant voit une notification et le parent l'état « en attente d'une autorisation »",
+    "S22.3": "Une nouvelle version validée s'installe toute seule, sans aucun appui, en 2 minutes au plus",
+    "S22.4": "Après la mise à jour, la supervision repart seule et l'appairage est conservé",
+    "S22.5": "La nouvelle version est remontée au parent, et l'enfant est prévenu par une notification",
+  },
+
+  async executer(ctx) {
+    const { tel, base, verifier, etat, etape, journal } = ctx;
+    const cible = cibleActive(etat);
+    const dossier = process.env.MAJ_DOSSIER || "";
+    const manifeste = dossier && existsSync(join(dossier, "latest.json")) ? JSON.parse(readFileSync(join(dossier, "latest.json"), "utf8")) : null;
+    const etatServeur = async () => (await base.lignes(
+      `select version_code, version_name, state, detail, available_version_code, installed_at, previous_version_code, reported_at
+         from public.app_update_status where device_id = '${cible.appareilId}'`))[0] ?? null;
+    const N = await versionInstallee(tel);
+    journal(`      version installée : ${N} ; manifeste publié : ${manifeste ? `${manifeste.versionCode} (${manifeste.apkUrl})` : "ABSENT"}`);
+
+    // Le mode Standard doit être celui qu'on éprouve : S18 (mode Renforcé, joué avant) doit
+    // avoir rendu le statut de propriétaire de l'appareil, sinon l'installation pourrait
+    // passer par un autre chemin (propriétaire de l'appareil) et S22 ne prouverait rien.
+    const proprietaires = (await tel.shell("dpm list-owners", { tolere: true })).trim();
+    const resteProprietaire = Boolean(etat.resteProprietaire) || /fr\.controleparental\.child/.test(proprietaires);
+    journal(`      propriétaires de l'appareil avant S22 : ${proprietaires.replace(/\s+/g, " ") || "(aucun)"}`);
+
+    // Téléphone « au calme » : les appels simulés (S07) et le SOS (S12) joués plus tôt
+    // imposeraient l'attente aléatoire de 3 à 30 min qui suit un appel (l'heure de mise à
+    // jour ne doit pas dater la fin d'un appel) ; elle est propre au processus, que l'on
+    // relance ici comme le ferait un redémarrage. UpdatePolicyTest couvre cette attente.
+    etape("téléphone au calme : appli relancée (aucun appel ni SOS récent dans ce processus)");
+    await tel.relancerAppli();
+
+    await verifier("S22.1", async () => {
+      exiger(N != null, "Version de l'appli illisible (dumpsys package).");
+      exiger(!resteProprietaire, `L'appli est encore propriétaire de l'appareil après S18 (${proprietaires.replace(/\s+/g, " ")}) : S22 ne prouverait pas le mode Standard.`);
+      const ligne = await jusqua(async () => {
+        const r = await etatServeur();
+        return r && r.version_code === N ? r : null;
+      }, { delai: 120_000, pas: 5_000, quoi: `le compte rendu de version ${N} chez le parent` })
+        .catch(async (e) => { throw new Error(`${e.message} — traces : ${await tracesMiseAJour(tel)}`); });
+      return `Version ${ligne.version_name ?? ligne.version_code} remontée (état « ${ligne.state} »), sans action de personne.`;
+    });
+
+    exiger(manifeste && manifeste.versionCode > N, `Aucune version N+1 à publier (MAJ_DOSSIER=${dossier || "vide"}) : la suite du scénario ne prouverait rien.`);
+    // « Installer des applis inconnues » refusé d'abord (cas d'un téléphone où le parent ne l'a pas encore accordé).
+    await tel.shell(`appops set ${APPLI} REQUEST_INSTALL_PACKAGES deny`, { tolere: true });
+    const { serveur, requetes } = await servir(dossier, journal);
+    try {
+      await verifier("S22.2", async () => {
+        etape(`version ${manifeste.versionCode} publiée sur le serveur local ; autorisation d'installer refusée`);
+        const ligne = await jusqua(async () => {
+          const r = await etatServeur();
+          return r && r.state === "needs_permission" ? r : null;
+        }, { delai: 150_000, pas: 5_000, quoi: "l'état « en attente d'une autorisation » chez le parent" })
+          .catch(async (e) => { throw new Error(`${e.message} — requêtes : ${requetes.slice(-4).join(" | ") || "aucune"} — traces : ${await tracesMiseAJour(tel)}`); });
+        const n = await jusqua(async () => (await tel.notifications(APPLI)).find((x) => x.numero === NOTIF_ACTION) ?? null,
+          { delai: 30_000, pas: 3_000, quoi: "la notification « Autoriser les mises à jour »" });
+        exiger(M("update_permission_title").test(n.titre), `Notification inattendue : « ${n.titre} »`);
+        exiger((await versionInstallee(tel)) === N, "Une version a été installée SANS l'autorisation : impossible attendu.");
+        await tel.capture("maj-autorisation", "Mise à jour prête : l'enfant voit « Autoriser les mises à jour »");
+        return `Rien d'installé ; l'enfant voit « ${n.titre} » ; le parent voit l'état « ${ligne.state} » (version disponible ${ligne.available_version_code}).`;
+      });
+
+      let installeeEnMs = null;
+      let pidAvant = await tel.pidAppli();
+      await verifier("S22.3", async () => {
+        etape("autorisation « Installer des applis inconnues » accordée (une seule fois, comme le parent) — plus aucun geste ensuite");
+        await tel.shell(`appops set ${APPLI} REQUEST_INSTALL_PACKAGES allow`);
+        const debut = Date.now();
+        await jusqua(async () => (await versionInstallee(tel)) === manifeste.versionCode, { delai: LIMITE_MS + 30_000, pas: 3_000, quoi: `la version ${manifeste.versionCode} installée` })
+          .catch(async (e) => { throw new Error(`${e.message} — requêtes : ${requetes.slice(-5).join(" | ") || "aucune"} — traces : ${await tracesMiseAJour(tel)}`); });
+        installeeEnMs = Date.now() - debut;
+        journal(`      requêtes au serveur de mise à jour : ${requetes.join(" | ")}`);
+        const devant = await tel.premierPlan().catch(() => "?");
+        exiger(!/packageinstaller/i.test(devant), `L'écran de confirmation d'Android est au premier plan (${devant}) : un appui serait demandé.`);
+        exiger(installeeEnMs <= LIMITE_MS, `Installée, mais en ${Math.round(installeeEnMs / 1000)} s (limite : 2 minutes).`);
+        return `Version ${N} → ${manifeste.versionCode} installée en ${Math.round(installeeEnMs / 1000)} s, sans aucun appui ni écran de confirmation.`;
+      });
+
+      await verifier("S22.4", async () => {
+        const n = await jusqua(() => notificationSupervision(tel), { delai: 90_000, pas: 3_000, quoi: "la notification de supervision après la mise à jour" });
+        const pidApres = await tel.pidAppli();
+        exiger(pidApres && pidApres !== pidAvant, `Le processus de l'appli n'a pas changé (${pidAvant} → ${pidApres}) : la mise à jour n'a pas remplacé l'appli.`);
+        // Appairage conservé : l'appli ouverte montre « Mes données », pas l'écran d'appairage.
+        await tel.lancerAppli();
+        await tel.attendreTexte(M("mydata_title"), { paquet: APPLI, delai: 30_000 });
+        exiger(!(await tel.visible(M("pairing_title"), { paquet: APPLI })), "L'appli demande un nouvel appairage après la mise à jour.");
+        await tel.capture("maj-mes-donnees", "Après la mise à jour : « Mes données » (appairage conservé)");
+        await tel.accueil();
+        return `« ${n.titre} » visible sans rien toucher ; nouveau processus (${pidAvant} → ${pidApres}) ; appairage conservé (« Mes données »).`;
+      });
+
+      await verifier("S22.5", async () => {
+        const ligne = await jusqua(async () => {
+          const r = await etatServeur();
+          return r && r.version_code === manifeste.versionCode && r.state === "up_to_date" ? r : null;
+        }, { delai: 120_000, pas: 5_000, quoi: `le compte rendu de la version ${manifeste.versionCode} chez le parent` })
+          .catch(async (e) => { throw new Error(`${e.message} — dernier état : ${JSON.stringify(await etatServeur())} — traces : ${await tracesMiseAJour(tel)}`); });
+        exiger(ligne.previous_version_code === N && ligne.installed_at, `Installation non datée ou version précédente perdue : ${JSON.stringify(ligne)}`);
+        const n = (await tel.notifications(APPLI)).find((x) => x.numero === NOTIF_MISE_A_JOUR);
+        exiger(n, "L'enfant n'est pas prévenu : aucune notification « Supervision familiale a été mise à jour ».");
+        exiger(M("update_installed_title").test(n.titre), `Notification inattendue : « ${n.titre} »`);
+        await tel.ouvrirVolet();
+        await tel.capture("maj-notification", "L'enfant est prévenu : « Supervision familiale a été mise à jour »");
+        await tel.fermerVolet();
+        return `Parent : version ${ligne.version_name} « à jour », installée à ${String(ligne.installed_at).slice(11, 19)} (précédente : ${ligne.previous_version_code}). Enfant : « ${n.titre} » — « ${n.texte.slice(0, 90)} ».`;
+      });
+      if (installeeEnMs != null) journal(`      durée totale publication → installation : ${Math.round(installeeEnMs / 1000)} s`);
+    } finally {
+      await new Promise((r) => serveur.close(() => r()));
+      await dormir(500);
+    }
+  },
+};

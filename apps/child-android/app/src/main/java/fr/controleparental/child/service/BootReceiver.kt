@@ -6,6 +6,7 @@ import android.content.Intent
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.location.LocationCoordinator
+import fr.controleparental.child.update.AppUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,6 +31,9 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
             intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
+        // LOT 18 — mise à jour installée (automatique ou non) : notification de
+        // transparence pour l'enfant ; la version est remontée au premier passage du service.
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) runCatching { AppUpdater.onPackageReplaced(context) }
         // Fail-safe : la construction de SupervisionStore (EncryptedSharedPreferences)
         // peut lever si le keyset est corrompu (changement de credential, migration
         // OEM, restauration). Dans un BroadcastReceiver lancé au boot / à chaque MAJ,

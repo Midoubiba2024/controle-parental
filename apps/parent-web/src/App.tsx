@@ -13,6 +13,7 @@ import { MfaOffer } from "./components/auth/MfaOffer";
 import { ResetPassword } from "./components/auth/ResetPassword";
 import { useI18n } from "./i18n";
 import { useAccountAppearanceSync } from "./lib/appearanceSync";
+import { UpdateNotice } from "./components/UpdateNotice";
 import { loadMfaState, markMfaOfferSeen, mfaOfferSeen, recordMfaChange, type MfaState } from "./lib/account";
 
 /* =============================================================================
@@ -125,7 +126,7 @@ export function App() {
   }, [userId, mfa, metadata, offer]);
 
   if (!ready) return <div className="center muted">{t("app.loading")}</div>;
-  if (!session) return <div className="app"><Login notice={linkError ? t("login.linkExpired") : null} /></div>;
+  if (!session) return <div className="app"><Login notice={linkError ? t("login.linkExpired") : null} /><UpdateNotice /></div>;
   if (mfa === undefined || (mfa && offer?.userId !== userId)) return <div className="center muted">{t("app.loading")}</div>;
   if (mfa === null) {
     return (
@@ -173,5 +174,6 @@ export function App() {
       </ErrorBoundary>
     );
   }
-  return <div className="app">{screen}</div>;
+  // LOT 18 : « Console mise à jour » / nouvelle version en attente.
+  return <div className="app">{screen}<UpdateNotice /></div>;
 }

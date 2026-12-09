@@ -236,6 +236,13 @@ jobs:
       - run: npm run build
       # LOT 11 : polices Clarté/Jardin hors du chargement initial (chargées à la demande).
       - run: npm run check:fonts
+      # LOT 18 (#42) : console déjà ouverte → passage automatique à la nouvelle version
+      # (version.json changé → rechargement ≤ 70 s ; jamais pendant une saisie en cours).
+      # Chromium réel (Chrome du runner), Supabase simulé : rien ne sort.
+      - name: Mise à jour automatique de la console (Playwright)
+        run: npm run e2e:mise-a-jour
+        env:
+          PW_CHROMIUM: /usr/bin/google-chrome
       - name: Publier la console (artefact dist/)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
