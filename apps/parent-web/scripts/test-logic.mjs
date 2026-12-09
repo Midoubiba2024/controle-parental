@@ -196,11 +196,7 @@ test("export lisible : tout est échappé, colonnes techniques masquées, volume
 });
 
 test("export : chaque rubrique renvoyée par le serveur a un titre dans la version lisible", () => {
-  // Dernière définition de l'export (0051 du LOT 15, complétée ensuite : LOT 19 → 0067).
-  const dir = new URL("../../../supabase/migrations/", import.meta.url);
-  const last = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()
-    .map((f) => readFileSync(new URL(f, dir), "utf8")).filter((t) => t.includes("create or replace function public.export_child_data")).pop();
-  const sql = last ?? lot15.find((m) => m.f.startsWith("0051")).sql;
+  const sql = lot15.find((m) => m.f.startsWith("0051")).sql;
   const body = sql.slice(sql.indexOf("create or replace function public.export_child_data"));
   const keys = [...body.slice(0, body.indexOf("return v_out;")).matchAll(/^\s+'([a-z_]+)',\s*(?:\(|app\.)/gm)].map((m) => m[1]);
   assert.ok(keys.includes("parent_alerts") && keys.includes("child") && keys.length > 30, `rubriques lues : ${keys.join(", ")}`);

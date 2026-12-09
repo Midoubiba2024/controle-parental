@@ -60,7 +60,7 @@ composeur d'urgence.
   pendant un appel, l'écran géant n'est jamais posé par-dessus le composeur d'urgence ou
   l'écran SOS (la notification « Arrêter la sonnerie » reste disponible).
 
-## 2. Serveur (migrations 0065–0066)
+## 2. Serveur (migrations 0065–0067)
 
 * `0065` : valeur `ring_stop` ajoutée au type `app.command_type` (migration séparée : une
   valeur d'énumération ne peut pas servir dans la transaction qui l'ajoute).
@@ -77,6 +77,11 @@ composeur d'urgence.
     **Important** exécuté (un message Normal n'a pas de « J'ai lu »), ou dire comment SA
     sonnerie s'est arrêtée ; premier accusé
     conservé (idempotent) ; heure recalée et bornée par le serveur.
+
+* `0067` : `app.export_command_receipts(enfant)` inscrite au registre d'export du LOT 17
+  (`app.rgpd_export_parts`) : les accusés figurent dans l'export RGPD des données de
+  l'enfant (titre lisible : « Accusés du téléphone ») ; conservation 30 jours dans
+  `app.retention_rules` (LOT 15), comme les commandes.
 
 ## 3. Application enfant (nouveau paquet `attention/`)
 
