@@ -166,8 +166,11 @@ export default {
         const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paquet);
         await tel.lancerAppli();
         await versLeHaut();
-        await tel.defilerJusqua(M("sos_extras_call_parent"), { paquet: APPLI });
-        await tel.toucher(M("sos_extras_call_parent"), { paquet: APPLI });
+        // Texte EXACT « Appeler Papa » : le motif générique « Appeler … » reconnaîtrait aussi
+        // « Appeler le 112 », placé au-dessus (et l'essai ne doit jamais toucher ce bouton-là).
+        const appelerPapa = new RegExp(`^${T("sos_extras_call_parent", "Papa").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+        await tel.defilerJusqua(appelerPapa, { paquet: APPLI });
+        await tel.toucher(appelerPapa, { paquet: APPLI });
         const devant = await jusqua(async () => { const p = await tel.premierPlan(); return estComposeur(p) ? p : null; },
           { delai: 15_000, quoi: "l'ouverture du composeur" });
         const numero = await jusqua(async () => (await tel.lireEcran()).find((e) => estComposeur(e.paquet) && e.texte.replace(/\D/g, "").endsWith("639980001")),
