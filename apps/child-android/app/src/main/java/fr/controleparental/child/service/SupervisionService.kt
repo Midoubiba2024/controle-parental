@@ -127,6 +127,8 @@ class SupervisionService : Service() {
         AttentionCoordinator.foregroundProbe = { manager.foregroundProbe() }
         // LOT 19 × LOT 16 : jamais par-dessus l'écran de pause (son 112 fixé en haut).
         AttentionCoordinator.pauseScreenProbe = { overlay.isShowing }
+        // Stockage chiffré et état d'enrôlement préparés hors du fil principal.
+        AttentionCoordinator.warmUp(this)
         // Filet LOT 12b : relancé par le système (START_STICKY) après un processus
         // tué en plein démontage → le rejouer, même si startForeground échoue ensuite.
         Unenrollment.resumeIfPending(this)

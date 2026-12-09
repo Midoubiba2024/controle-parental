@@ -153,6 +153,8 @@ class EnforcementManager(private val context: Context) {
     /** Dernier paquet vu au premier plan (LOT 19) et quand (horloge monotone) ; null : inconnu. */
     @Volatile private var lastForegroundPkg: String? = null
     @Volatile private var lastForegroundAt = 0L
+    /** Ce premier plan est-il un écran d'urgence ? Calculé par la boucle (hors du fil principal). */
+    @Volatile private var lastForegroundEmergency = false
 
     /**
      * LOT 19 — Premier plan pour le message des parents et l'écran « Arrêter la
@@ -166,10 +168,9 @@ class EnforcementManager(private val context: Context) {
         if (!power.isInteractive || pkg == null || age !in 0..AttentionPolicy.FOREGROUND_FRESH_MS) {
             return AttentionPolicy.ForegroundProbe.UNKNOWN
         }
-        return AttentionPolicy.ForegroundProbe(
-            known = true,
-            emergency = AttentionPolicy.isEmergencyScreen(pkg, systemPackages.exemptions().emergency, systemPackages.notScreenTime()),
-        )
+        // Lecture seule de valeurs déjà calculées : appelé du fil principal, aucune
+        // requête au gestionnaire de paquets ici.
+        return AttentionPolicy.ForegroundProbe(known = true, emergency = lastForegroundEmergency)
     }
 
     /** Décision pour l'app actuellement au premier plan (null = rien à recouvrir). */
@@ -187,7 +188,9 @@ class EnforcementManager(private val context: Context) {
         publishToday(now)
         // LOT 19 : premier plan connu AVANT les sorties anticipées (écran verrouillé,
         // appel) : le composeur d'urgence ouvert depuis l'écran verrouillé compte.
-        lastForegroundPkg = tracker.foregroundPackage(now)
+        val front = tracker.foregroundPackage(now)
+        lastForegroundEmergency = AttentionPolicy.isEmergencyScreen(front, systemPackages.exemptions().emergency, systemPackages.notScreenTime())
+        lastForegroundPkg = front
         lastForegroundAt = android.os.SystemClock.elapsedRealtime()
         if (keyguard.isKeyguardLocked) return null     // écran verrouillé (appel d'urgence du verrou)
         if (callInProgress()) return null              // ne jamais gêner un appel

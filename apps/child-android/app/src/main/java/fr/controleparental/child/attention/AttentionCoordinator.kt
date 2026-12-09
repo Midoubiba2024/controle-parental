@@ -146,6 +146,29 @@ object AttentionCoordinator {
         return Delivery.Accepted(code)
     }
 
+    /**
+     * Prépare, HORS du fil principal, le stockage chiffré (Keystore) et l'état
+     * d'enrôlement, puis compte les messages en attente. Le passage de la boucle
+     * ([tick]) ne fait jamais lui-même ces opérations potentiellement lentes.
+     */
+    fun warmUp(context: Context) {
+        val app = context.applicationContext ?: context
+        if (warming) return
+        warming = true
+        scope.launch {
+            try {
+                runCatching { store(app) }
+                val n = runCatching { pending(app).size }.getOrNull()
+                if (n != null) pendingCount = n
+            } finally {
+                warming = false
+                main.post { tick(app) }
+            }
+        }
+    }
+
+    @Volatile private var warming = false
+
     /** Messages en attente (le plus ancien d'abord). */
     fun pending(context: Context): List<AttentionPolicy.Pending> {
         val app = context.applicationContext ?: context
@@ -173,7 +196,7 @@ object AttentionCoordinator {
             val prefs = prefs(app) ?: return
             val now = System.currentTimeMillis()
             val json = AttentionPolicy.dequeue(prefs.getString(KEY_QUEUE, null), id, now)
-            prefs.edit().putString(KEY_QUEUE, json).commit()
+            prefs.edit().putString(KEY_QUEUE, json).apply()   // appelé du fil principal : écriture différée
             pendingCount = AttentionPolicy.queue(json, now).size
         }
     }
@@ -216,6 +239,9 @@ object AttentionCoordinator {
         val app = context.applicationContext ?: context
         val ring = RingController.session.value
         if (ring == null && pendingCount == 0 && overlay?.isShowing != true) return
+        // Stockage chiffré pas encore ouvert (Keystore, lent) : préparé hors du fil
+        // principal, la boucle repasse ensuite. La sonnerie, elle, n'en a pas besoin.
+        if (ring == null && (prefsRef == null || pendingCount < 0)) { warmUp(app); return }
         val ov = overlay ?: AttentionOverlay(app).also { overlay = it }
         val screen = readScreen(app)
 
@@ -342,10 +368,15 @@ object AttentionCoordinator {
     private fun addReceipt(app: Context, r: AttentionPolicy.Receipt) {
         // Invariant (b) : rien ne part sans supervision visible ; né pendant une coupure → jeté.
         if (!AttentionPolicy.receiptAllowed(SupervisionService.supervisionVisible(app))) return
+        // Stockage chiffré pas encore ouvert : ouverture hors du fil principal.
+        if (prefsRef == null && Looper.myLooper() == Looper.getMainLooper()) {
+            scope.launch { addReceipt(app, r) }
+            return
+        }
         synchronized(lock) {
             val prefs = prefs(app) ?: return
             checkPairing(app, prefs)
-            prefs.edit().putString(KEY_OUTBOX, AttentionPolicy.outboxAdd(prefs.getString(KEY_OUTBOX, null), r)).commit()
+            prefs.edit().putString(KEY_OUTBOX, AttentionPolicy.outboxAdd(prefs.getString(KEY_OUTBOX, null), r)).apply()
         }
         scope.launch { runCatching { flushReceipts(app) } }
     }
@@ -407,13 +438,18 @@ object AttentionCoordinator {
             AttentionPolicy.ForegroundProbe.UNKNOWN
         }
         val appOnScreen = SupervisionService.appOnScreen(app)
-        val sos = if (appOnScreen) runCatching { store(app)?.localSos }.getOrNull() else null
+        // Jamais d'ouverture du stockage ici (fil principal) : s'il n'est pas prêt,
+        // l'écran SOS est supposé ouvert (prudence) et la préparation est lancée.
+        val storeReady = storeRef
+        if (appOnScreen && storeReady == null) warmUp(app)
+        val sos = if (appOnScreen) runCatching { storeReady?.localSos }.getOrNull() else null
+        val sosUnknown = appOnScreen && storeReady == null
         return AttentionPolicy.Screen(
             serviceForeground = serviceForeground,
             foregroundKnown = probe.known,
             inCall = inCall,
             emergencyInFront = probe.emergency,
-            sosInFront = AttentionPolicy.sosInFront(appOnScreen, sos?.startedElapsedMs, sos?.boot, BootClock.bootCount(app), now),
+            sosInFront = sosUnknown || AttentionPolicy.sosInFront(appOnScreen, sos?.startedElapsedMs, sos?.boot, BootClock.bootCount(app), now),
             emergencyHold = AttentionPolicy.emergencyHold(emergencyPressedElapsed, lastCallSeenElapsed, now),
             interactive = interactive,
             keyguardLocked = locked,
