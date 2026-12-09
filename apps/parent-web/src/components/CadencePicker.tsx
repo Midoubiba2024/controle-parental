@@ -62,9 +62,11 @@ export function CadencePicker({ label, minutes, min, max, disabled, onSave, batt
         </div>
       )}
       {custom && parsed == null && <span className="msg error">{t("cadence.invalid", { min, max })}</span>}
-      <p className="muted small" style={{ margin: 0 }}>
-        {t("cadence.summary", { every: everyLabel(shown), level: t(`cadence.consumption.${level}`) })}
-      </p>
+      {custom && parsed != null && (
+        <p className="muted small" style={{ margin: 0 }}>
+          {t("cadence.summary", { every: everyLabel(shown), level: t(`cadence.consumption.${level}`) })}
+        </p>
+      )}
       {batteryWarnBelow != null && shown < batteryWarnBelow && (
         <p className="msg error" role="note" style={{ margin: 0 }}>{t("cadence.batteryWarning")}</p>
       )}

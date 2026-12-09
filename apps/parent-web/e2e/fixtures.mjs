@@ -253,6 +253,8 @@ export const TABLES = {
   geofence_events, sos_events, safety_alerts, filter_policy, filter_rules, filter_status, domain_events,
   safety_settings: [], safety_signals: [], safety_status: [], privacy_pauses: [],
   parent_alerts, alert_preferences: [],
+  // LOT 17 : fréquence des relevés de l'enfant (15 min).
+  report_settings: [{ child_id: CHILD, family_id: FAM, interval_min: 15, updated_at: ago(2 * 24 * H) }],
 };
 
 export const RPC = {
