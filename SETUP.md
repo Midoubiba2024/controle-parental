@@ -316,6 +316,9 @@ projet. Depuis le LOT 22, une fonction de la base (hook « Before User Created �
   **cette adresse** (créée par le propriétaire dans la page Famille, valable 24 h, ni utilisée
   ni annulée ; majuscules et espaces indifférents), **ou** pendant une **fenêtre d'ouverture**
   que le propriétaire ouvre lui-même (porte de secours, ci-dessous) ;
+- **session anonyme qui se donne une adresse e-mail** (autre porte vers un compte adulte,
+  `PUT /auth/v1/user`) : même règle — invitation en cours pour cette adresse ou fenêtre
+  ouverte, sinon refus ; garde posée sur `auth.users` par la migration elle-même ;
 - sinon : refus (`signup_closed`), et la console affiche « Les inscriptions sont réservées aux
   adultes invités par un parent de la famille… ». La réponse est la même dans tous les cas :
   elle ne révèle jamais si une autre adresse est invitée.
@@ -324,8 +327,9 @@ Les comptes **déjà créés** ne sont pas concernés (connexion, mot de passe o
 authentification inchangés). Faites les étapes **dans cet ordre** :
 
 **a) Appliquer la migration `0075_l22_inscriptions_sur_invitation.sql`** (`supabase db push`,
-   ou le fichier dans le SQL Editor). Rejouable sans risque. Seule, elle ne change rien : le
-   hook n'est pas encore branché.
+   ou le fichier dans le SQL Editor). Rejouable sans risque. Seule, elle ne change rien aux
+   inscriptions (le hook n'est pas encore branché) ; seule la garde « session anonyme → compte
+   e-mail » est active aussitôt (aucun appareil ne fait cette conversion).
 
 **b) Brancher le hook** — **après** `a` (un hook qui pointe vers une fonction absente fait
    échouer TOUTES les créations de compte, appairages compris) :
@@ -333,6 +337,12 @@ authentification inchangés). Faites les étapes **dans cet ordre** :
    schéma **public** → fonction **hook_before_user_created** → enregistrer et activer.
 
 **c) Vérifier** :
+   - SQL Editor :
+     ```sql
+     select signup_open_until from app.security_settings;              -- vide (NULL) : fenêtre fermée
+     select count(*) from pg_trigger where tgname = 'zz_l22_anonymous_conversion';  -- 1
+     select has_function_privilege('supabase_auth_admin', 'public.hook_before_user_created(jsonb)', 'execute');  -- true
+     ```
    - `Authentication` → `Sign In / Providers` : **Allow new users to sign up** et **Allow
      anonymous sign-ins** restent **activés** ;
    - appairer un appareil (ou, à défaut, constater que l'écran d'appairage de l'appli enfant
