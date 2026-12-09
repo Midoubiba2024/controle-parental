@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
 import fr.controleparental.child.location.SosCard
+import fr.controleparental.child.location.SosExtrasCard
 import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.theme.ChildIcons
@@ -81,6 +82,9 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
         }
         EmergencyButton(actions, Modifier.fillMaxWidth())
         SosStatus(sos, actions)
+        // LOT 20 — message, photos, « Appeler papa / maman » : APRÈS le SOS et le 112,
+        // jamais au-dessus d'eux (carte dans son propre fichier, location/SosExtrasCard.kt).
+        SosExtrasCard(sosId = sos.extrasSosId, serverKnows = sos.extrasServerKnows)
     }
 }
 

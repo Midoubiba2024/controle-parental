@@ -1,6 +1,7 @@
 // LOT 15 — Famille : adultes, invitations, notes d'âge, accords, demandes de
 // l'enfant, journal. Toutes les écritures passent par des RPC (0046–0051).
 import { supabase } from "./supabase";
+import { LEGAL_VERSION } from "./legal";
 import { errorMessage, t } from "../i18n";
 import { sensitiveViewFor } from "./accountLogic";
 import type {
@@ -126,10 +127,16 @@ export async function listConsents(childId: string): Promise<Result<Consent[]>> 
   return error ? { error: errorMessage(error) } : { data: data as Consent[] };
 }
 
-/** Enfants de la famille dont l'attestation du parent est enregistrée. */
+/**
+ * Enfants de la famille dont l'attestation du parent est enregistrée SUR LES TEXTES EN
+ * VIGUEUR (LEGAL_VERSION = app.legal_version()) : une attestation d'une version
+ * antérieure ne compte plus, l'encadré d'attestation réapparaît (même règle que
+ * app.has_parental_attestation côté serveur).
+ */
 export async function attestedChildIds(familyId: string): Promise<Set<string> | null> {
   const { data, error } = await supabase.from("consents").select("child_id,purpose,granted")
     .eq("family_id", familyId).eq("basis", "parental_authority").eq("granted", true)
+    .eq("version", LEGAL_VERSION)
     .in("purpose", ["parental_authority", "child_informed"]);
   if (error) return null;
   const seen = new Map<string, Set<string>>();

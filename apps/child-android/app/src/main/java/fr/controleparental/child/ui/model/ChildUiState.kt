@@ -50,6 +50,10 @@ data class SosUi(
     @StringRes val advice: Int? = null,
     val showCallSomeone: Boolean = false,
     val noPhone: SosCard.NoPhone = SosCard.NoPhone.NONE,
+    /** LOT 20 — SOS auquel l'enfant peut ajouter message, photos, « Appeler papa » (null : aucun). */
+    val extrasSosId: String? = null,
+    /** LOT 20 — le serveur connaît ce SOS : les compléments peuvent partir. */
+    val extrasServerKnows: Boolean = false,
 )
 
 /**

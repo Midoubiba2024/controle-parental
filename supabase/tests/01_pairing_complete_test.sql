@@ -92,8 +92,9 @@ returns trigger language plpgsql security definer as $$
 begin
   if coalesce(current_setting('t.auto_helpers', true), '') = 'off' then return new; end if;
   insert into public.consents (family_id, child_id, purpose, basis, granted, version, source)
-  values (new.family_id, new.id, 'parental_authority', 'parental_authority', true, 'test', 'legacy'),
-         (new.family_id, new.id, 'child_informed',     'parental_authority', true, 'test', 'legacy');
+  -- Version EN VIGUEUR (LOT 20 : l'attestation n'est valable que sur les textes courants).
+  values (new.family_id, new.id, 'parental_authority', 'parental_authority', true, app.legal_version(), 'legacy'),
+         (new.family_id, new.id, 'child_informed',     'parental_authority', true, app.legal_version(), 'legacy');
   return new;
 end $$;
 create trigger trg_t_auto_attest after insert on public.children
@@ -134,9 +135,11 @@ begin
      where id = p_child;
   end if;
   insert into public.consents (family_id, child_id, purpose, basis, granted, version, source)
-  select c.family_id, c.id, p.purpose, 'parental_authority', true, 'test', 'legacy'
+  select c.family_id, c.id, p.purpose, 'parental_authority', true, app.legal_version(), 'legacy'
   from (values ('parental_authority'), ('child_informed')) p(purpose)
-  where not exists (select 1 from public.consents k where k.child_id = c.id and k.purpose = p.purpose and k.granted);
+  -- Version EN VIGUEUR (LOT 20) : une attestation plus ancienne ne compte plus.
+  where not exists (select 1 from public.consents k where k.child_id = c.id and k.purpose = p.purpose and k.granted
+                      and k.version = app.legal_version());
 end $$;
 
 grant execute on all functions in schema t to public;

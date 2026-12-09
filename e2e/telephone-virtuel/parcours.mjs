@@ -25,6 +25,7 @@ import s20 from "./scenarios/s20-sos-onglets.mjs";
 import s21 from "./scenarios/s21-releves.mjs";
 import s22 from "./scenarios/s22-mise-a-jour.mjs";
 import s23 from "./scenarios/s23-messages-sonnerie.mjs";
+import s24 from "./scenarios/s24-sos-enrichi.mjs";
 
 export const PARCOURS = [
   s00, s01, s17,                       // mise en place, appairage, garde-fous de l'APK
@@ -32,7 +33,7 @@ export const PARCOURS = [
   s21,                                 // relevés : fréquence, « Actualiser maintenant », envois immédiats (LOT 17)
   s07,                                 // appels
   s16,                                 // cloisonnement (par l'API)
-  s09, s10, s08,                       // localisation, SOS, filtrage web
+  s09, s10, s24, s08,                  // localisation, SOS, SOS enrichi (LOT 20), filtrage web
   s23,                                 // message des parents en grand, arrêt de la sonnerie (LOT 19) — après S09 :
                                        // joué avant, S09.2 recevait une position réseau en précision « équilibrée »
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
