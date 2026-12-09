@@ -22,7 +22,10 @@ object SosPhotoSanitizer {
     fun prepare(context: Context, uri: Uri): Ready? = runCatching {
         val cr = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        // Lecture des seules dimensions : decodeStream rend TOUJOURS null dans ce mode
+        // (inJustDecodeBounds) ; seuls outWidth / outHeight disent si l'image est lisible.
+        val stream = cr.openInputStream(uri) ?: return null
+        stream.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val opts = BitmapFactory.Options().apply { inSampleSize = SosPhotos.sampleSize(bounds.outWidth, bounds.outHeight) }
         val decoded = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
