@@ -128,6 +128,9 @@ export default {
         for (const d of TOUJOURS_JOIGNABLES) resultats.push([d, await tel.resoudreCommeAppli(d)]);
         const injoignables = resultats.filter(([, r]) => !r.resolu).map(([d]) => d);
         if (injoignables.length) {
+          // Diagnostic pour la prochaine fois (le verdict ne change pas) : réponse exacte du
+          // résolveur, second essai, état du DNS privé et du VPN, journal Android filtré.
+          await diagnosticDns(tel, journal, resultats.filter(([, r]) => !r.resolu));
           const temoin = await resolu(SITE_TEMOIN).catch(() => null);
           throw new Error(`Avec le filtre actif (recherche sécurisée par défaut), ne se résolvent plus : ${injoignables.join(", ")}. Le témoin ${SITE_TEMOIN} ${temoin === null ? "est illisible" : temoin ? "reste joignable" : "ne répond plus non plus"}.`);
         }
@@ -212,3 +215,32 @@ export default {
     await tel.accueil();
   },
 };
+
+/** Diagnostic d'un nom non résolu alors qu'il devrait l'être (S08.5) : écrit dans journaux/. */
+async function diagnosticDns(tel, journal, echecs) {
+  const lignes = [];
+  for (const [d, r] of echecs) {
+    lignes.push(`${d} : ${r.message}`);
+    await dormir(2_000);
+    const encore = await tel.resoudreCommeAppli(d).catch((e) => ({ resolu: false, message: e.message }));
+    lignes.push(`${d} (second essai, 2 s après) : ${encore.resolu ? `RÉSOLU ${encore.adresse}` : encore.message}`);
+  }
+  const sh = (c) => tel.shell(c, { tolere: true }).catch((e) => `(échec : ${e.message})`);
+  const blocs = {
+    "DNS privé (mode, nom)": await sh("settings get global private_dns_mode; settings get global private_dns_specifier"),
+    "propriétés DNS": await sh("getprop | grep -iE 'dns|net\\.' | head -20"),
+    "connectivité (VPN, DNS)": await sh("dumpsys connectivity | grep -iE 'VPN|DnsAddresses|PrivateDns|dns' | head -40"),
+    "journal Android (filtre, DNS)": await sh("logcat -d -t 600 | grep -iE 'LocalDns|Vpn|dns|controleparental' | tail -80"),
+  };
+  const texte = [...lignes, "", ...Object.entries(blocs).map(([t, v]) => `== ${t}\n${String(v).trim()}`)].join("\n");
+  try {
+    const { writeFileSync, mkdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    if (tel.dossier) {
+      mkdirSync(join(tel.dossier, "journaux"), { recursive: true });
+      writeFileSync(join(tel.dossier, "journaux", "s08-5-dns.txt"), texte);
+    }
+  } catch { /* le résumé ci-dessous suffit */ }
+  for (const l of lignes) journal(`      diagnostic DNS : ${l}`);
+  journal(`      diagnostic DNS privé : ${String(blocs["DNS privé (mode, nom)"]).replace(/\s+/g, " ").trim()}`);
+}
