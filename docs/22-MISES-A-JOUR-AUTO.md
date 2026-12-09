@@ -72,22 +72,29 @@ Décision pure et testée (`UpdatePolicy.decide`, `UpdatePolicyTest`) :
 |---|---|
 | Notification de supervision **non visible** (service arrêté, notifications ou canal « supervision » coupés, notification balayée) | **rien** : ni lecture du manifeste, ni installation, ni compte rendu (invariant b) |
 | « Installer des applis inconnues » non accordé | notification « Autoriser les mises à jour » (`needs_permission`) |
-| Notifications de l'app ou canal « Mises à jour » coupés | **pas d'installation** (l'enfant ne serait pas prévenu, invariant a) ; parent : `needs_permission` / `update_notifications_off` |
+| Notifications de l'app ou canaux « Mises à jour » / « Mise à jour à confirmer » coupés | **pas d'installation** (l'enfant ne serait pas prévenu, invariant a) ; parent : `needs_permission` / `update_notifications_off` |
 | Installation lancée il y a moins de 10 min, ou attente après un échec / un appui demandé | on attend ; état inchangé |
-| SOS en cours, appel en cours (sonnerie, appel téléphonique, filtrage, appel par Internet — 112 compris), ou l'un d'eux fini depuis moins de 3 min | report, raison **unique** `deferred_busy` |
+| SOS en cours, appel en cours (sonnerie, appel téléphonique, filtrage, appel par Internet — 112 compris), ou l'un d'eux fini depuis moins de 3 min + un délai tiré au hasard (0 à 27 min, une fois par épisode) | report **purement local** : aucun état, aucune raison, aucun compte rendu |
 | Échec réseau / place / installation | nouvel essai avec attente croissante (1, 2, 4… 30 min) ; état remonté |
 | Android demande une confirmation (`STATUS_PENDING_USER_ACTION`, et toujours sous Android 8–11) | notification « Touche pour installer la mise à jour » (`pending_user_action`) ; nouvel essai après 30 min, 1 h, 2 h, 4 h puis 8 h au plus, avec l'APK **déjà vérifié** (pas de nouveau téléchargement) ; les sessions d'installation précédentes sont abandonnées |
 
-**Invariant (b) — rien sur les appels ni les SOS.** L'activité de l'enfant n'est regardée
-qu'en **dernier**, quand l'installation allait vraiment commencer : une mise à jour en
-attente (autorisation, appui, échec récent) ne remonte donc jamais rien qui dépende d'un
-appel. Le report n'a qu'une raison générique (`deferred_busy`, le serveur y ramène tout
-`deferred_*`), et entrer dans un report ou en sortir n'est **jamais remonté sur le
-moment** : seulement à la cadence de 15 min des comptes rendus. Console : « Reportée de
-quelques minutes : le téléphone était occupé ».
+**Invariant (b) — rien sur les appels.** Les appels ne sont pas supervisés
+(docs/02) : rien qui en dérive ne sort du téléphone.
 
-Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour maintenant »**
-(commande `update_app`, ~15 s) ; il n'est utile qu'après un échec.
+- Le report pendant un SOS ou un appel reste **local** : aucun compte rendu, quel que
+  soit l'âge du dernier ou l'état précédent (`UpdatePolicy.mayReport`) ; le serveur
+  efface toute raison `deferred…` qu'un téléphone enverrait.
+- L'activité n'est regardée qu'en **dernier**, quand l'installation allait vraiment
+  commencer : une mise à jour en attente (autorisation, appui, échec récent) ne dépend
+  jamais d'un appel.
+- Après la fin d'un SOS ou d'un appel, l'attente est de 3 min **plus un tirage aléatoire
+  de 0 à 27 min** fixé une fois par épisode : l'heure de la mise à jour (visible du
+  parent) ne date pas la fin d'un appel.
+- Seuil de l'alerte « en retard » : **24 h** — aucun appel ne le franchit.
+
+Le parent peut forcer un nouvel essai : bouton **« Mettre à jour maintenant »**
+(commande `update_app`, ~15 s), proposé **seulement après un échec** (`failed`,
+`check_failed`).
 
 ### Transparence
 
@@ -97,7 +104,7 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
   l'appli et l'état de ses mises à jour.
 - Côté console : fiche de l'appareil « Version installée · mise à jour installée le … »,
   état (à jour / en cours / en attente d'un appui / échec), alerte « protection
-  désactivée : mises à jour automatiques » si l'appareil reste en retard plus d'une heure.
+  désactivée : mises à jour automatiques » si l'appareil reste en retard plus de 24 h.
 
 ## 2. Serveur (migrations 0062–0064)
 
@@ -106,11 +113,12 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
   Lecture : parents de la famille et l'enfant lui-même. Écriture : uniquement par la RPC
   `public.app_update_report` (appareil de l'enfant, `security definer`).
 - Alerte `protection_off` / `app_update` (centre d'alertes du LOT 14) si une version plus
-  récente est connue du téléphone depuis plus d'une heure sans être installée — **une
+  récente est connue du téléphone depuis plus de **24 h** sans être installée — **une
   seule fois par franchissement du seuil** (`alerted_since`) et au plus une fois par 24 h
-  et par appareil (`alerted_at`) : les comptes rendus suivants ne la relancent pas.
+  et par appareil (`alerted_at`, notés seulement après une alerte réellement levée) : les
+  comptes rendus suivants ne la relancent pas.
 - Date d'installation : jamais antérieure à l'appairage de l'appareil (sinon inconnue,
-  invariant c) ; raisons de report ramenées à `deferred_busy` (invariant b).
+  invariant c) ; aucune raison de report enregistrée (`deferred…` → vide, invariant b).
 - Commande `update_app` (0062 pour la valeur d'énumération, exécutée par l'appareil).
 - Export RGPD : la partie `app_update_status` est inscrite au registre
   `app.rgpd_export_parts` du LOT 17 (fonction `app.export_app_update_status`, 0063) ;
@@ -144,7 +152,7 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
 
 - JVM : `UpdatePolicyTest` (décision, report SOS / appel, attente croissante, SHA-256,
   manifeste, `STATUS_PENDING_USER_ACTION` et autres codes de PackageInstaller).
-- Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 1 h, commande).
+- Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 24 h une seule fois, échec d'alerte non perdu, rien d'avant l'appairage, aucune raison de report, commande).
 - Console : `scripts/check-updates.mjs` (conditions de rechargement) et
   `e2e/mise-a-jour.mjs` (Playwright : rechargement ≤ 70 s ; aucune perte de saisie).
 - Téléphone virtuel : **S22** — version N installée, N+1 publiée sur un serveur local
@@ -158,6 +166,12 @@ Le parent peut forcer un nouvel essai immédiat : bouton **« Mettre à jour mai
   qu'elle ne pourrait recevoir que si sa propre boucle de mise à jour tourne encore.
 - Le téléphone virtuel ne teste que **Android 14 et 15** : un plantage propre à Android
   8–13 passerait la CI et serait installé partout.
+- **Ce qui reste visible pour le parent** : l'état des mises à jour (à jour, en cours,
+  autorisation ou appui attendu, échec et sa raison technique). Un essai forcé
+  (« Mettre à jour maintenant ») qui ne démarre pas tout de suite peut avoir de
+  nombreuses causes (réseau, téléphone éteint ou en veille, notification de supervision
+  coupée, attente après un échec, SOS ou appel…) : la console n'en dit pas davantage, et
+  **aucune raison ni horodatage d'appel ne sort du téléphone**.
 - **Garde proposé (lot suivant)** : l'app enfant remonte un « démarrage réussi » (service
   de supervision au premier plan, premier compte rendu envoyé) après chaque mise à jour ;
   le workflow de publication lit, avant de publier N+2, la part des appareils passés à
