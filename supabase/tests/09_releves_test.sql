@@ -117,8 +117,10 @@ reset role;
 -- R3 — Position périodique : bornes 60..21600 s (plancher abaissé à 1 min)
 -- =============================================================================
 select t.act(:'PD', false); set role authenticated;
+-- (Avec le LOT 15, chaque enfant reçoit déjà un réglage : écriture idempotente.)
 insert into public.location_settings (family_id, child_id, mode, periodic_interval_sec)
-  values (:'fd', :'lea', 'periodic', 60);
+  values (:'fd', :'lea', 'periodic', 60)
+  on conflict (child_id) do update set mode = excluded.mode, periodic_interval_sec = excluded.periodic_interval_sec;
 select t.ok((select periodic_interval_sec = 60 from public.location_settings where child_id = :'lea'), 'L17 R3 position toutes les 60 s acceptée (nouveau plancher)');
 update public.location_settings set periodic_interval_sec = 21600 where child_id = :'lea';
 select t.ok((select periodic_interval_sec = 21600 from public.location_settings where child_id = :'lea'), 'L17 R3 position toutes les 6 h acceptée (plafond inchangé)');
