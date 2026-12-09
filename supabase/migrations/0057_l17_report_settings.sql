@@ -37,6 +37,19 @@ do $$ begin
     add constraint report_settings_interval_bounds check (interval_min between 1 and 240);
 exception when duplicate_object then null; end $$;
 
+-- Identifiant de ligne : le journal des règles (app.log_rule_change, 0007/0049) en a
+-- besoin (cible de l'entrée).
+alter table public.report_settings add column if not exists id uuid not null default gen_random_uuid();
+do $$ begin
+  alter table public.report_settings add constraint report_settings_id_key unique (id);
+exception when duplicate_object or duplicate_table then null; end $$;
+
+-- Journal : chaque changement de fréquence (report_settings.insert / update / delete,
+-- champs et valeurs modifiés), comme les autres règles.
+create or replace trigger trg_report_settings_audit
+  after insert or update or delete on public.report_settings
+  for each row execute function app.log_rule_change();
+
 comment on table public.report_settings is
   'LOT17 : fréquence des relevés (usage, inventaire, appels — métadonnées —, état de l''appareil) par enfant, 1 à 240 min. Sans ligne : 15 min. Ni le SOS ni les commandes n''y sont soumis. Un relevé sans changement ne crée pas de nouvelle ligne d''état (0060 : device_report_state.last_report_at).';
 

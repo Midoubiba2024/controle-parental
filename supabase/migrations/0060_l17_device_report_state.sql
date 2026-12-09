@@ -14,8 +14,8 @@
 -- Aucun contenu. Lecture : parents de la famille + l'appareil de l'enfant concerné.
 -- Écriture : uniquement par déclencheur et RPC (SECURITY DEFINER).
 --
--- Journal : chaque changement de fréquence des relevés est tracé
--- (report_settings.insert / update / delete), avec la nouvelle valeur.
+-- Conservation : une ligne par appareil, supprimée avec lui (aucune règle de
+-- conservation propre, pas de série datée).
 --
 -- ADDITIF, IDEMPOTENT.
 -- =============================================================================
@@ -140,44 +140,10 @@ grant  execute on function public.device_report_ack(uuid, integer, boolean) to a
 comment on function public.device_report_ack(uuid, integer, boolean) is
   'LOT17 : l''appareil accuse la fréquence des relevés qu''il applique, et chaque relevé complet réussi.';
 
--- --- Journal : changements de fréquence des relevés --------------------------------
--- report_settings n'a pas de colonne id (clé : child_id) : déclencheur dédié.
--- Enfant ou famille en cours de suppression (cascade, RGPD) : rien n'est écrit.
-create or replace function app.log_report_settings_change()
-returns trigger
-language plpgsql security definer set search_path = ''
-as $$
-declare
-  v_row    public.report_settings;
-  v_uid    uuid := (select u.id from auth.users u where u.id = (select auth.uid()));
-  v_role   text;
-begin
-  if tg_op = 'DELETE' then v_row := old; else v_row := new; end if;
-  if tg_op = 'UPDATE' and new.interval_min is not distinct from old.interval_min then
-    return null;
-  end if;
-  if not exists (select 1 from public.children c where c.id = v_row.child_id) then
-    return null;
-  end if;
-  select m.role::text into v_role
-    from public.memberships m
-   where m.family_id = v_row.family_id and m.user_id = v_uid
-   limit 1;
-  insert into public.audit_log (family_id, actor_id, actor_role, action,
-                                subject_child_id, target_table, target_id, detail)
-  values (v_row.family_id, v_uid, v_role, 'report_settings.' || lower(tg_op),
-          v_row.child_id, 'report_settings', v_row.child_id,
-          case when tg_op = 'DELETE' then '{}'::jsonb
-               else jsonb_build_object('fields', jsonb_build_array('interval_min'),
-                                       'values', jsonb_build_object('interval_min', v_row.interval_min)) end);
-  return null;
-end;
-$$;
-revoke execute on function app.log_report_settings_change() from public, anon, authenticated;
-
-create or replace trigger trg_l17_report_settings_audit
-  after insert or update or delete on public.report_settings
-  for each row execute function app.log_report_settings_change();
+-- --- Journal : les changements de fréquence passent par app.log_rule_change (0057).
+-- Retrait d'un déclencheur dédié d'une version de travail de ce lot (jamais en production).
+drop trigger if exists trg_l17_report_settings_audit on public.report_settings;
+drop function if exists app.log_report_settings_change();
 
 -- --- LOT 15 (s'il est déployé) : nouvelles tables soumises aux mêmes règles -------
 do $$ begin

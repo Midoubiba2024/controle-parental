@@ -91,3 +91,10 @@ $$;
 
 revoke execute on function public.export_child_data(uuid) from public, anon;
 grant execute on function public.export_child_data(uuid) to authenticated;
+
+-- --- LOT 15 : nouvelles tables du LOT 17 soumises aux mêmes règles (double
+-- authentification, cohérence famille ↔ enfant) — dernière migration du lot.
+do $$ begin
+  if to_regprocedure('app.apply_mfa_policies()') is not null then perform app.apply_mfa_policies(); end if;
+  if to_regprocedure('app.apply_family_guards()') is not null then perform app.apply_family_guards(); end if;
+end $$;

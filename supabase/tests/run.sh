@@ -246,9 +246,13 @@ done
 "${PSQL[@]}" -d postgres -At >>"$OUT" 2>&1 <<'SQL' || { cat "$OUT"; echo "!! ÉCHEC après rejeu LOT 17"; exit 1; }
 select t.ok((select count(*) from pg_trigger where tgname = 'trg_l17_sync_bump') = 10
             and (select count(*) from pg_policy where polrelid = 'public.report_settings'::regclass and polname like 'report_settings_%') = 4
-            and (select count(*) from pg_trigger where tgname in ('trg_l17_track_granted', 'trg_l17_report_settings_audit')) = 2
+            and (select count(*) from pg_trigger where tgname in ('trg_l17_track_granted', 'trg_report_settings_audit')) = 2
+            and (select count(*) from pg_policy where polname = 'mfa_required'
+                   and polrelid in ('public.report_settings'::regclass, 'public.device_report_state'::regclass)) = 2
+            and (select count(*) from pg_trigger where tgname = 'zz_family_consistency'
+                   and tgrelid in ('public.report_settings'::regclass, 'public.device_report_state'::regclass)) = 2
             and (select count(*) from pg_enum where enumtypid = 'app.command_type'::regtype and enumlabel = 'refresh_report') = 1,
-            'L17 après rejeu : déclencheurs, règles RLS propres au lot (LOT 15 éventuel en plus), un seul type refresh_report');
+            'L17 après rejeu : déclencheurs, règles RLS, double authentification et cohérence de famille (LOT 15) sur les tables du lot, un seul type refresh_report');
 SQL
 "${PSQL[@]}" -d postgres -f "$HERE/09_releves_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests des relevés (LOT 17)"; exit 1; }

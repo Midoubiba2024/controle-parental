@@ -271,8 +271,10 @@ select t.act(:'PD', false); set role authenticated;
 select t.ok((select count(*) = 1 from public.device_report_state where device_id = :'dev_l'), 'L17 R6 le parent lit l''état de l''appareil');
 select t.errstate(format($q$delete from public.device_report_state where device_id = %L$q$, :'dev_l'), '42501',
                   'L17 R6 le parent ne réécrit pas l''état (tenu par le serveur)');
-select t.ok((select count(*) >= 4 from public.audit_log where family_id = :'fd' and action in ('report_settings.insert', 'report_settings.update')
-               and target_table = 'report_settings' and detail -> 'values' ? 'interval_min'),
+select t.ok((select count(*) >= 5 from public.audit_log where family_id = :'fd' and action in ('report_settings.insert', 'report_settings.update')
+               and target_table = 'report_settings')
+            and exists (select 1 from public.audit_log where family_id = :'fd' and action = 'report_settings.update'
+                          and (detail -> 'values' ->> 'interval_min')::int = 30),
             'L17 R6 chaque changement de fréquence est journalisé, avec sa valeur');
 select public.export_child_data(:'lea') as export \gset
 select t.ok(jsonb_array_length(:'export'::jsonb -> 'report_settings') = 1

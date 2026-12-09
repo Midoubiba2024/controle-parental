@@ -80,12 +80,13 @@ peut espacer les envois » — aucun verrou de veille permanent n'est pris.
 | 0057 | `report_settings` (1..240 min), RPC `set_report_interval`, RLS ; plancher de `location_settings.periodic_interval_sec` abaissé à 60 s |
 | 0058 | `app.child_sync_state` + déclencheurs, RPC `device_sync_hint` |
 | 0059 | type de commande `refresh_report` |
-| 0060 | `device_report_state` (fréquence appliquée, dernier relevé, autorisations déjà accordées), RPC `device_report_ack`, journal des changements de fréquence |
+| 0060 | `device_report_state` (fréquence appliquée, dernier relevé, autorisations déjà accordées), RPC `device_report_ack` |
+| 0061 | export RGPD (`export_child_data`, corps de 0051) complété : `report_settings`, `device_report_state` ; politiques du LOT 15 appliquées aux tables du lot |
 
-Compatibilité LOT 15 : 0057 et 0060 appellent `app.apply_mfa_policies()` et
-`app.apply_family_guards()` s'ils existent ; `set_report_interval` passe par
-`app.assert_adult()` s'il existe. À la fusion après le LOT 15 : ajouter `report_settings`
-et `device_report_state` à `export_child_data` (0051).
+LOT 15 : `set_report_interval` passe par `app.assert_adult()` ; les changements de
+fréquence sont journalisés par `app.log_rule_change()` (`report_settings.*`) ; les
+tables du lot reçoivent `mfa_required` et `zz_family_consistency`. Conservation : aucune
+série datée nouvelle (une ligne par enfant / par appareil, supprimée avec lui).
 
 Tests : banc SQL `supabase/tests/09_releves_test.sql` ; JVM `ReportCadenceTest`,
 `ReportTriggerTest`, `SyncHintTest`, `RefreshCommandTest` ; console
