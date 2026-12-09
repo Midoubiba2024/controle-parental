@@ -1319,7 +1319,7 @@ const fr = {
       protections: {
         filter_vpn: "Filtre Internet",
         wellbeing_analysis: "Analyse de bien-être",
-        // LOT 18 — le téléphone n'a pas installé la dernière version depuis plus d'une heure.
+        // LOT 18 — le téléphone n'a pas installé la dernière version depuis plus de 24 heures.
         app_update: "Mises à jour automatiques (en retard depuis plus de 24 heures)",
       },
       listSeparator: ", ",
@@ -1875,7 +1875,7 @@ const fr = {
         late: "En retard depuis {since}.",
         retry: "Mettre à jour maintenant",
         retryLabel: "Mettre à jour maintenant l’application du téléphone {name}",
-        retrySent: "Demande envoyée : le téléphone réessaie dans les 15 secondes.",
+        retrySent: "Demande envoyée : la mise à jour démarrera dans la demi-heure environ.",
         reportedAt: "Dernier compte rendu : {when}",
       },
       deviceRevokeCancel: "Annuler",

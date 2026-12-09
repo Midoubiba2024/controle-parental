@@ -44,7 +44,7 @@ export interface DeviceUpdateView {
   state: UpdateState;
   reason: UpdateReason | null;
   tone: UpdateTone;
-  /** En retard depuis plus d'une heure (alerte côté serveur). */
+  /** En retard depuis plus de 24 h (alerte côté serveur). */
   late: boolean;
   /** « Mettre à jour maintenant » utile (forcer un nouvel essai) ? */
   canRetry: boolean;

@@ -310,8 +310,9 @@ function DeviceItem({ device: d, childName, isDeviceOwner, update, onRevoked }: 
 /**
  * LOT 18 (#41) — Mises à jour automatiques de l'application de l'enfant : version
  * installée (et date de la dernière mise à jour), état, raison, retard. Le bouton
- * « Mettre à jour maintenant » ne sert qu'à FORCER un nouvel essai : le téléphone
- * vérifie de lui-même chaque minute et installe sans action de personne.
+ * « Mettre à jour maintenant », proposé seulement après un échec, lève l'attente qui
+ * suit cet échec ; le téléphone démarre ensuite dans la demi-heure (délai aléatoire,
+ * docs/22) et installe sans action de personne.
  */
 function DeviceUpdateInfo({ device: d, name, update, onSent }: {
   device: Device; name: string; update: AppUpdateStatus | null; onSent: () => void;
@@ -330,7 +331,9 @@ function DeviceUpdateInfo({ device: d, name, update, onSent }: {
     setBusy(false);
     if (res.error) { setErr(res.error); return; }
     setSent(true);
-    window.setTimeout(onSent, 20_000);
+    // Pas de relecture rapprochée : le téléphone démarre après un délai aléatoire (≤ 30 min)
+    // et l'état se met à jour de lui-même (comptes rendus réguliers).
+    onSent();
   }
 
   return (

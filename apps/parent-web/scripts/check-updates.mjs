@@ -137,5 +137,8 @@ console.log("check-updates : OK (rechargement automatique de la console, état d
   assert.match(acct, /const release = holdReload\(\);\s*const r = await generateRecoveryCodes\(\)/, "nouveaux codes de secours : retenue pendant leur création");
   const rules = readFileSync(new URL("../src/components/views/RulesView.tsx", import.meta.url), "utf8");
   assert.match(rules, /useReloadHold\(mask !== 127\)/, "jours d'une plage horaire choisis : retenue");
+  assert.match(rules, /if \(!error\) setMask\(127\)/, "plage ajoutée : jours remis par défaut, retenue levée");
+  const fr = readFileSync(new URL("../src/i18n/locales/fr.ts", import.meta.url), "utf8");
+  assert.match(fr, /retrySent: "[^"]*demi-heure/, "« Mettre à jour maintenant » : pas de promesse de 15 secondes");
 }
 console.log("check-updates : retenues explicites OK");

@@ -791,6 +791,7 @@ function ScheduleRow({ schedule, windows, assigned, busy, run, onToggle }: {
       schedule_id: schedule.id, dow_mask: mask,
       start_minute: hhmmToMinutes(start), end_minute: hhmmToMinutes(end),
     });
+    if (!error) setMask(127);   // plage ajoutée : jours remis par défaut (retenue levée)
     return toResult(error);
   }
   async function delWindow(id: string) {
