@@ -58,7 +58,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
 | S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
-| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8) |
+| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : un échec isolé (google.com non résolu, Android 15, 9 décembre 2026), **cause non établie** ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier (téléphone déplacé), partage désactivé, zones (GPS gardé allumé par le « Jeu fictif ») |
 | S10 | SOS : alerte (le 112 reste proposé avant et après ; l'appli ne prétend jamais les parents prévenus quand aucun de leurs téléphones ne peut recevoir l'alerte), position en direct même partage désactivé, clôture par le parent |
 | S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité |

@@ -86,8 +86,12 @@ Les textes changent avec ce lot (photos, SMS / WhatsApp, Twilio / Meta, transfer
 `0074` passe `app.legal_version()` au 2026-12-09 et `app.has_parental_attestation` exige les
 deux accords du parent **sur cette version**. Tant que le parent n'a pas ré-attesté (encadré
 réaffiché dans Famille) : pas de nouvel appairage, pas de SMS / WhatsApp pour un SOS de cet
-enfant, activation des canaux refusée (`terms_required`, message dans Réglages). Les appareils
-déjà appairés, la notification et la console continuent de fonctionner. Numéros acceptés :
+enfant, activation des canaux refusée (`terms_required`, message dans Réglages), ni code de
+vérification ni essai (aucun appel au prestataire), aucun canal activé à l'ajout d'un numéro,
+et l'enfant ne lit pas « SMS / WhatsApp » (même prédicat que l'envoi :
+`app.relay_child_channel_ok`, utilisé par la mise en file, l'envoi, `sos_call_contacts` et
+`sos_delivery_state`). Les enfants dont la supervision est terminée ne bloquent rien. Les
+appareils déjà appairés, la notification et la console continuent de fonctionner. Numéros acceptés :
 France métropolitaine, régions d'outre-mer et autres pays de l'UE (pas +269, +687, +689).
 
 ## 6. Tests

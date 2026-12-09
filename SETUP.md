@@ -316,9 +316,11 @@ planifiée propre — et `0074` inscrit ses parties d'export (`sos_notes`, `sos_
 (même date que `LEGAL_VERSION` de la console) et redéfinit `app.has_parental_attestation` :
 l'attestation du parent n'est plus valable que sur les textes EN VIGUEUR. Effets : la
 console réaffiche l'encadré d'attestation pour chaque enfant (page Famille) ; tant que le
-parent n'a pas ré-attesté, aucun NOUVEL appairage et aucun SMS / WhatsApp de SOS pour cet
-enfant (la notification, la console et les appareils déjà appairés continuent de
-fonctionner). Les photos sont gardées **dans la
+parent n'a pas ré-attesté, aucun NOUVEL appairage, aucun SMS / WhatsApp de SOS pour cet
+enfant, aucun code de vérification ni message d'essai (aucun appel à Twilio), et un numéro
+ajouté reste sans canal activé (`terms_required`) ; l'enfant ne voit pas « SMS » annoncé
+(la notification, la console et les appareils déjà appairés continuent de fonctionner).
+Les enfants dont la supervision est terminée (18 ans) ne bloquent rien. Les photos sont gardées **dans la
 base** (table `app.sos_photo_blobs`) : aucun bucket Storage à créer. Vérifier :
 - tâche d'envoi : `select jobname, schedule from cron.job where jobname = 'sos-relay-tick';`
   (sans `pg_cron` : planifier `select app.relay_tick();` toutes les 15 s ou chaque minute) ;
