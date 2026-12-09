@@ -37,10 +37,10 @@ object ReportRunner {
     val running: Boolean get() = lock.isLocked
 
     /** Envois sur événement récents (horloge monotone) : plafond de ReportTrigger. */
-    private val eventRuns = ArrayList<Long>()
-    fun eventsInWindow(now: Long): Int = synchronized(eventRuns) {
-        eventRuns.removeAll { now - it >= ReportTrigger.EVENT_WINDOW_MS || now < it }
-        ReportTrigger.eventsInWindow(eventRuns, now)
+    private val eventRuns = ArrayList<Pair<ReportTrigger.Reason, Long>>()
+    fun eventsInWindow(now: Long, reason: ReportTrigger.Reason): Int = synchronized(eventRuns) {
+        eventRuns.removeAll { now - it.second >= ReportTrigger.EVENT_WINDOW_MS || now < it.second }
+        ReportTrigger.eventsInWindow(eventRuns, reason, now)
     }
 
     suspend fun run(context: Context, reason: ReportTrigger.Reason): Result = lock.withLock {
@@ -54,7 +54,7 @@ object ReportRunner {
             return@withLock Result(Outcome.REUSED)
         }
         lastAttemptElapsed = now
-        if (reason.isEvent) synchronized(eventRuns) { eventRuns += now }
+        if (reason.isEvent) synchronized(eventRuns) { eventRuns += reason to now }
         val visible = SupervisionService.supervisionVisible(app)
         // Coupure OBSERVÉE (ou retour) : enregistrée, puis exclue de la collecte.
         runCatching { store.observeSupervision(visible) }

@@ -32,8 +32,26 @@ object ReportTrigger {
         USAGE_ACCESS_GRANTED("usage_access_granted", 6, true),
         REFRESH_COMMAND("refresh_command", 7, true);
 
-        /** Envoi sur événement (soumis au plafond [EVENT_BUDGET] par [EVENT_WINDOW_MS]). */
+        /** Envoi sur événement (compté dans les plafonds par [EVENT_WINDOW_MS]). */
         val isEvent: Boolean get() = this != CADENCE && this != FALLBACK && this != REFRESH_COMMAND
+
+        /**
+         * Plafond propre à cet événement par [EVENT_WINDOW_MS] (null = aucun) :
+         *  - démarrage, appairage : rares par nature, jamais retenus ;
+         *  - accès au temps d'écran accordé (cœur du #40) : son PROPRE plafond
+         *    ([USAGE_GRANT_BUDGET]) — d'autres événements (autorisations qui changent,
+         *    réouvertures) ne le retardent jamais ;
+         *  - autres événements : [EVENT_BUDGET] ensemble.
+         */
+        val budget: Int? get() = when (this) {
+            START, PAIRED, CADENCE, FALLBACK, REFRESH_COMMAND -> null
+            USAGE_ACCESS_GRANTED -> USAGE_GRANT_BUDGET
+            else -> EVENT_BUDGET
+        }
+
+        /** Ces deux événements partagent-ils le même compteur de plafond ? */
+        fun sharesBudgetWith(other: Reason): Boolean =
+            budget != null && other.budget != null && ((this == USAGE_ACCESS_GRANTED) == (other == USAGE_ACCESS_GRANTED))
 
         /** La ligne d'état est-elle ajoutée même inchangée (StatusDedup) ? Oui pour tout sauf la cadence. */
         val forcesStatusRow: Boolean get() = this != CADENCE && this != FALLBACK
@@ -51,6 +69,8 @@ object ReportTrigger {
      * avec lui, [merge]) jusqu'à ce que la fenêtre se libère.
      */
     const val EVENT_BUDGET = 6
+    /** Accès au temps d'écran accordé : au plus 2 relevés immédiats par fenêtre (bascule répétée). */
+    const val USAGE_GRANT_BUDGET = 2
     const val EVENT_WINDOW_MS = 10 * 60_000L
 
     /** Ouverture de l'appli : relevé si le dernier réussi a plus de 2 min. */
@@ -69,11 +89,16 @@ object ReportTrigger {
      */
     fun decide(reason: Reason, now: Long, lastSuccess: Long?, lastAttempt: Long?, eventsInWindow: Int = 0): Decision {
         val decision = decideIgnoringBudget(reason, now, lastSuccess, lastAttempt)
-        return if (decision == Decision.RUN && reason.isEvent && eventsInWindow >= EVENT_BUDGET) Decision.DEFER else decision
+        val budget = reason.budget ?: return decision
+        return if (decision == Decision.RUN && eventsInWindow >= budget) Decision.DEFER else decision
     }
 
     /** Envois sur événement encore dans la fenêtre du plafond (horloge monotone). */
     fun eventsInWindow(eventRuns: List<Long>, now: Long): Int = eventRuns.count { now - it in 0 until EVENT_WINDOW_MS }
+
+    /** Envois récents qui comptent dans le plafond de [reason] (même compteur). */
+    fun eventsInWindow(eventRuns: List<Pair<Reason, Long>>, reason: Reason, now: Long): Int =
+        eventsInWindow(eventRuns.filter { it.first.sharesBudgetWith(reason) }.map { it.second }, now)
 
     private fun decideIgnoringBudget(reason: Reason, now: Long, lastSuccess: Long?, lastAttempt: Long?): Decision {
         val sinceSuccess = lastSuccess?.let { now - it }

@@ -383,7 +383,7 @@ class SupervisionService : Service() {
         var reason: ReportTrigger.Reason? = null
         val pending = pendingReport.get()
         if (pending != null) {
-            when (ReportTrigger.decide(pending, now, lastSuccess, lastAttempt, ReportRunner.eventsInWindow(now))) {
+            when (ReportTrigger.decide(pending, now, lastSuccess, lastAttempt, ReportRunner.eventsInWindow(now, pending))) {
                 ReportTrigger.Decision.RUN -> { pendingReport.compareAndSet(pending, null); reason = pending }
                 ReportTrigger.Decision.SKIP, ReportTrigger.Decision.REUSE -> pendingReport.compareAndSet(pending, null)
                 ReportTrigger.Decision.DEFER -> Unit   // trop tôt après le précédent : il attend

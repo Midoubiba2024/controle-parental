@@ -30,7 +30,8 @@ messages, pause, verrouillage, réponses aux demandes).
   (lecture locale toutes les ~3 s ; accès au temps d'écran accordé → relevé COMPLET, usage
   compris), démarrage de la supervision (redémarrage, appairage), fin de l'appairage, retour
   du réseau, ouverture de l'appli (si le dernier relevé a plus de 2 min). Jamais deux envois
-  sur événement à moins de 10 s, et au plus 6 par 10 min (l'événement attend, regroupé
+  sur événement à moins de 10 s, et au plus 6 par 10 min — l'octroi de l'accès au temps
+  d'écran a son propre plafond (2 par 10 min), démarrage et appairage aucun — (l'événement attend, regroupé
   avec les suivants ; il n'est jamais perdu).
 - **« Actualiser maintenant »** : commande `refresh_report` (0059) relevée en ~15 s →
   relevé complet lancé HORS du verrou des commandes (`RefreshTracker` : « Faire sonner »,

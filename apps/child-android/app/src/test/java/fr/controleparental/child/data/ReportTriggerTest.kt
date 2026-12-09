@@ -122,4 +122,22 @@ class ReportTriggerTest {
         assertTrue(Reason.START.forcesStatusRow && Reason.REFRESH_COMMAND.forcesStatusRow)
         assertFalse(Reason.CADENCE.forcesStatusRow || Reason.FALLBACK.forcesStatusRow)
     }
+
+    @Test fun lOctroiDuTempsDEcranNEstJamaisRetenuParLesAutresEvenements() {
+        val now = 1_000_000L
+        // Six changements d'autorisation (administrateur, superposition…) dans la fenêtre :
+        val runs = (1..6).map { Reason.PERMISSION_CHANGED to now - it * 60_000L }
+        assertEquals(6, ReportTrigger.eventsInWindow(runs, Reason.PERMISSION_CHANGED, now))
+        // … l'accès au temps d'écran accordé part quand même (compteur propre, vide).
+        assertEquals(0, ReportTrigger.eventsInWindow(runs, Reason.USAGE_ACCESS_GRANTED, now))
+        assertEquals(Decision.RUN, ReportTrigger.decide(Reason.USAGE_ACCESS_GRANTED, now, now - 60_000L, now - 60_000L,
+            ReportTrigger.eventsInWindow(runs, Reason.USAGE_ACCESS_GRANTED, now)))
+        // Bascule répétée de l'accès : au plus 2 relevés immédiats par 10 min.
+        val grants = listOf(Reason.USAGE_ACCESS_GRANTED to now - 120_000L, Reason.USAGE_ACCESS_GRANTED to now - 60_000L)
+        assertEquals(Decision.DEFER, ReportTrigger.decide(Reason.USAGE_ACCESS_GRANTED, now, now - 60_000L, now - 60_000L,
+            ReportTrigger.eventsInWindow(grants, Reason.USAGE_ACCESS_GRANTED, now)))
+        // Démarrage et appairage : jamais retenus.
+        assertEquals(Decision.RUN, ReportTrigger.decide(Reason.START, now, null, null, eventsInWindow = 99))
+        assertEquals(Decision.RUN, ReportTrigger.decide(Reason.PAIRED, now, null, null, eventsInWindow = 99))
+    }
 }
