@@ -202,6 +202,85 @@ select t.ok((select count(distinct reponse) from refus) = 1
                    (select count(*) from refus), (select min(reponse::text) from refus)));
 
 -- =============================================================================
+-- H8 — Autre porte : une session ANONYME qui se donne une adresse e-mail
+-- (PUT /auth/v1/user). GoTrue passe is_anonymous à false PUIS écrit email dans
+-- la même transaction : contrôle DIFFÉRÉ à la fin de la transaction.
+-- =============================================================================
+\set A1 '22000000-0000-0000-0000-000000000021'
+\set A2 '22000000-0000-0000-0000-000000000022'
+\set A3 '22000000-0000-0000-0000-000000000023'
+\set A4 '22000000-0000-0000-0000-000000000024'
+\set A5 '22000000-0000-0000-0000-000000000025'
+\set A6 '22000000-0000-0000-0000-000000000026'
+\set PN '22000000-0000-0000-0000-000000000027'
+
+-- Conversion jouée comme GoTrue ; rend 'ok' ou le message de l'erreur (rien n'est
+-- gardé en cas d'erreur : sous-transaction annulée).
+create or replace function t.convertir(p_id uuid, p_email text, p_mode text)
+returns text language plpgsql as $f$
+begin
+  begin
+    if p_mode = 'gotrue' then          -- ordre de GoTrue : bascule, puis adresse
+      update auth.users set is_anonymous = false where id = p_id;
+      update auth.users set email = p_email, email_change = '' where id = p_id;
+    elsif p_mode = 'attente' then      -- adresse en attente de confirmation (confirmation exigée)
+      update auth.users set email_change = p_email where id = p_id;
+    elsif p_mode = 'sans_adresse' then -- bascule seule (liaison d'une autre identité…)
+      update auth.users set is_anonymous = false where id = p_id;
+    else                               -- tout en une fois
+      update auth.users set is_anonymous = false, email = p_email where id = p_id;
+    end if;
+    set constraints all immediate;     -- vérification différée jouée ICI
+    return 'ok';
+  exception when others then
+    return sqlerrm;
+  end;
+end $f$;
+
+select t.noact();
+insert into auth.users (id, is_anonymous, email) values
+  (:'A1', true, null), (:'A2', true, null), (:'A3', true, null),
+  (:'A4', true, null), (:'A5', true, null), (:'A6', true, null);
+insert into auth.users (id, email, is_anonymous) values (:'PN', 'parent-norm-2201@exemple.fr', false);
+
+select t.ok((select tgdeferrable and tginitdeferred from pg_trigger
+              where tgrelid = 'auth.users'::regclass and tgname = 'zz_l22_anonymous_conversion'),
+            'L22 H8 garde de conversion posée sur auth.users, différée à la fin de la transaction');
+select t.ok(t.convertir(:'A1', 'pirate-2201@exemple.fr', 'gotrue') = 'signup_closed'
+            and (select is_anonymous and email is null from auth.users where id = :'A1'),
+            'L22 H8 anonyme → e-mail SANS invitation (ordre de GoTrue) : refusé, le compte reste anonyme sans adresse');
+select t.ok(t.convertir(:'A2', 'pirate-2201@exemple.fr', 'direct') = 'signup_closed',
+            'L22 H8 anonyme → e-mail sans invitation, en une seule écriture : refusé');
+select t.ok(t.convertir(:'A3', null, 'sans_adresse') = 'signup_closed',
+            'L22 H8 anonyme → compte permanent SANS adresse : refusé');
+select t.ok(t.convertir(:'A4', 'pirate-2201@exemple.fr', 'attente') = 'signup_closed',
+            'L22 H8 adresse sans invitation mise en attente de confirmation : refusé dès la demande');
+-- Avec une invitation vivante pour l'adresse : la conversion passe (casse indifférente),
+-- y compris sous le rôle de GoTrue (supabase_auth_admin, sans droit sur le schéma app).
+insert into public.family_invitations (family_id, email, role, code_hash, expires_at, created_by)
+values (:'fam', 'convertie-2201@exemple.fr', 'parent', 'empreinte-fictive-4', now() + interval '1 day', :'PO');
+grant select, update on auth.users to supabase_auth_admin;   -- en production, GoTrue est propriétaire de auth.users
+set role supabase_auth_admin;
+select t.convertir(:'A5', 'Convertie-2201@Exemple.FR', 'gotrue') as conv_a5 \gset
+reset role;
+revoke select, update on auth.users from supabase_auth_admin;
+select t.ok(:'conv_a5' = 'ok' and (select not is_anonymous and email = 'Convertie-2201@Exemple.FR' from auth.users where id = :'A5'),
+            'L22 H8 anonyme → adresse INVITÉE (casse différente, rôle de GoTrue) : acceptée — ' || :'conv_a5');
+update app.security_settings set signup_open_until = now() + interval '30 minutes' where id = 1;
+select t.ok(t.convertir(:'A6', 'proprietaire-2201@exemple.fr', 'gotrue') = 'ok',
+            'L22 H8 anonyme → e-mail pendant la fenêtre d''ouverture : accepté');
+update app.security_settings set signup_open_until = null where id = 1;
+-- Le reste n'est pas vu : mises à jour ordinaires d'un anonyme, changement d'adresse d'un adulte.
+select t.ok((select t.convertir(null, null, 'rien')) = 'ok', 'L22 H8 (témoin) aucune ligne visée : rien à contrôler');
+update auth.users set email_confirmed_at = now() where id = :'A1';
+select t.ok(true, 'L22 H8 un compte anonyme peut toujours être mis à jour sans changer d''adresse (session, métadonnées)');
+update auth.users set email = 'parent-norm-2201-bis@exemple.fr' where id = :'PN';
+select t.ok((select email = 'parent-norm-2201-bis@exemple.fr' from auth.users where id = :'PN'),
+            'L22 H8 un adulte existant change d''adresse sans invitation (non concerné)');
+delete from auth.users where id in (:'A1', :'A2', :'A3', :'A4', :'A5', :'A6', :'PN');
+drop function t.convertir(uuid, text, text);
+
+-- =============================================================================
 -- Nettoyage : tout ce que ce fichier a créé (convention de run.sh).
 -- =============================================================================
 create or replace function t.leftovers(p_tables text[], p_ids uuid[])
@@ -236,7 +315,7 @@ update app.security_settings set signup_open_until = null, updated_at = now() wh
 delete from public.families where id = :'fam';
 delete from auth.users where id = :'PO';
 select coalesce(string_agg(format('%s.%s=%s', tbl, col, n), ', '), '') as restes
-  from t.leftovers(:'TABLES_ECRITES'::text[], array[:'PO', :'fam', :'inv_vivante']::uuid[]) \gset
+  from t.leftovers(:'TABLES_ECRITES'::text[], array[:'PO', :'fam', :'inv_vivante', :'A1', :'A2', :'A3', :'A4', :'A5', :'A6', :'PN']::uuid[]) \gset
 select t.ok(:'restes' = '' and (select signup_open_until is null from app.security_settings where id = 1),
             'L22 nettoyage : plus aucune ligne ne référence la famille, le compte et les invitations du fichier ; fenêtre refermée'
             || coalesce(' — restes : ' || nullif(:'restes', ''), ''));

@@ -26,6 +26,14 @@
 --     `signup_closed` (lu par la console), IDENTIQUE dans tous les cas : la
 --     réponse ne dit jamais si une invitation existe pour une autre adresse.
 --
+-- AUTRE PORTE, MÊME RÈGLE : une session anonyme peut se donner une adresse e-mail
+-- (PUT /auth/v1/user) et devenir un compte adulte SANS passer par ce hook
+-- (constaté sur GoTrue v2.197.0). Un déclencheur de contrainte DIFFÉRÉ sur
+-- auth.users (vérifié à la fin de la transaction de GoTrue) applique donc la
+-- même règle à cette conversion : invitation vivante pour la nouvelle adresse ou
+-- fenêtre ouverte, sinon la transaction échoue (« signup_closed »). Les appareils
+-- ne se convertissent jamais ; les comptes adultes existants ne sont pas vus.
+--
 -- Ouvrir la fenêtre 30 minutes, puis la refermer :
 --   update app.security_settings set signup_open_until = now() + interval '30 minutes', updated_at = now();
 --   update app.security_settings set signup_open_until = null, updated_at = now();
@@ -46,7 +54,37 @@ alter table app.security_settings
 comment on column app.security_settings.signup_open_until is
   'LOT22 : inscriptions par e-mail ouvertes à TOUS jusqu''à cette date (porte de secours du propriétaire ; null = fermée). Ouvrir : update app.security_settings set signup_open_until = now() + interval ''30 minutes'', updated_at = now(); fermer : … set signup_open_until = null …';
 
--- 2) Hook « Before User Created ».
+-- 2) Règle commune : une adresse e-mail peut-elle créer un compte maintenant ?
+--    (a) invitation VIVANTE pour cette adresse, ou (b) fenêtre d'ouverture active.
+create or replace function app.signup_email_allowed(p_email text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select nullif(lower(btrim(p_email)), '') is not null
+     and (
+       exists (
+         select 1
+           from public.family_invitations i
+          where lower(btrim(i.email)) = lower(btrim(p_email))
+            and i.consumed_at is null
+            and i.revoked_at is null
+            and i.expires_at > now()
+       )
+       or exists (
+         select 1
+           from app.security_settings s
+          where s.id = 1
+            and s.signup_open_until is not null
+            and s.signup_open_until > now()
+       )
+     );
+$$;
+revoke execute on function app.signup_email_allowed(text) from public, anon, authenticated;
+
+-- 3) Hook « Before User Created ».
 create or replace function public.hook_before_user_created(event jsonb)
 returns jsonb
 language plpgsql
@@ -84,26 +122,7 @@ begin
     return v_refus;
   end if;
 
-  -- (a) Invitation vivante pour CETTE adresse.
-  if exists (
-    select 1
-      from public.family_invitations i
-     where lower(btrim(i.email)) = v_email
-       and i.consumed_at is null
-       and i.revoked_at is null
-       and i.expires_at > now()
-  ) then
-    return '{}'::jsonb;
-  end if;
-
-  -- (b) Fenêtre d'ouverture du propriétaire.
-  if exists (
-    select 1
-      from app.security_settings s
-     where s.id = 1
-       and s.signup_open_until is not null
-       and s.signup_open_until > now()
-  ) then
+  if app.signup_email_allowed(v_email) then
     return '{}'::jsonb;
   end if;
 
@@ -117,3 +136,52 @@ comment on function public.hook_before_user_created(jsonb) is
 revoke execute on function public.hook_before_user_created(jsonb) from public, anon, authenticated;
 grant usage on schema public to supabase_auth_admin;
 grant execute on function public.hook_before_user_created(jsonb) to supabase_auth_admin;
+
+-- 4) Conversion d'une session anonyme en compte e-mail : même règle.
+--    GoTrue passe is_anonymous à false PUIS écrit email, dans la même
+--    transaction (verify.go, emailChangeVerify ; en confirmation automatique,
+--    l'adresse visée n'est même pas encore en base lors de la bascule). Le
+--    contrôle est donc DIFFÉRÉ à la fin de la transaction et relit la ligne
+--    FINALE : adresse (email, sinon email_change) avec invitation vivante ou
+--    fenêtre ouverte, sinon la transaction échoue (« signup_closed »). Une
+--    conversion sans aucune adresse (liaison d'une autre identité…) est refusée.
+create or replace function app.guard_anonymous_conversion()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_anonyme boolean;
+  v_adresse text;
+begin
+  select u.is_anonymous,
+         coalesce(nullif(btrim(u.email), ''), nullif(btrim(u.email_change), ''))
+    into v_anonyme, v_adresse
+    from auth.users u
+   where u.id = new.id;
+  if not found then
+    return null;                      -- compte supprimé dans la même transaction
+  end if;
+  if v_anonyme is true and v_adresse is null then
+    return null;                      -- toujours un simple appareil anonyme
+  end if;
+  if not app.signup_email_allowed(v_adresse) then
+    raise exception 'signup_closed' using errcode = '42501',
+      hint = 'LOT22 : un compte anonyme (appareil) ne devient pas un compte adulte sans invitation pour cette adresse.';
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function app.guard_anonymous_conversion() from public, anon, authenticated;
+
+drop trigger if exists zz_l22_anonymous_conversion on auth.users;
+create constraint trigger zz_l22_anonymous_conversion
+  after update of is_anonymous, email, email_change on auth.users
+  deferrable initially deferred
+  for each row
+  when (old.is_anonymous is true)
+  execute function app.guard_anonymous_conversion();
+
+comment on function app.guard_anonymous_conversion() is
+  'LOT22 : à la fin de la transaction, refuse (signup_closed) qu''un compte anonyme soit devenu un compte e-mail sans invitation vivante pour cette adresse ni fenêtre d''ouverture (même règle que public.hook_before_user_created).';
