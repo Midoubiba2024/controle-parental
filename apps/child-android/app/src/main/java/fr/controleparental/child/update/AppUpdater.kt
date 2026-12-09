@@ -58,11 +58,11 @@ import org.json.JSONObject
  * Transparence : notification « mise à jour installée » après chaque mise à jour
  * ([onPackageReplaced]) ; si Android exige un appui ou une autorisation, une
  * notification le dit. Aucune installation si l'enfant ne peut pas être prévenu
- * (notifications ou canal « Mises à jour » coupés). Rien du tout — ni lecture du
+ * (notifications ou canaux « Mises à jour » coupés). Rien du tout — ni lecture du
  * manifeste, ni installation, ni compte rendu — sans notification de supervision
- * visible (invariant b). Le report pendant un SOS ou un appel reste LOCAL : aucun
- * compte rendu (les appels ne sont pas supervisés), et l'attente qui suit est tirée
- * au hasard (UpdatePolicy.quietAfterBusyMs).
+ * visible. Invariant (b) : tout démarrage attend un délai tiré au hasard (3 à 30 min) ;
+ * un SOS ou un appel ne fait que l'allonger, et ce qui part au serveur est le même
+ * qu'au calme (UpdatePolicy.outgoing, même cadence).
  */
 object AppUpdater {
     private const val TAG = "MiseAJour"
@@ -111,7 +111,10 @@ object AppUpdater {
         val busy = runCatching { observeBusy(app, now) }.getOrNull()
         // Invariant (b) : sans notification de supervision visible, rien (ni réseau, ni
         // installation, ni compte rendu). La commande du parent attend le retour de la notification.
-        if (!SupervisionService.supervisionVisible(app)) return
+        if (!SupervisionService.supervisionVisible(app)) {
+            runCatching { prefs(app).edit().remove(K_NOT_BEFORE).apply() }   // blocage : « pas avant » retiré
+            return
+        }
         val startDue = startDueElapsed != 0L && now >= startDueElapsed
         if (!forceNext && !startDue && lastCheckElapsed != 0L && now - lastCheckElapsed < UpdatePolicy.CHECK_INTERVAL_MS) return
         if (!running.compareAndSet(false, true)) return
@@ -141,7 +144,7 @@ object AppUpdater {
         val manifest = fetchManifest()
         if (manifest == null) {
             val failures = prefs.getInt(K_MANIFEST_FAILURES, 0) + 1
-            prefs.edit().putInt(K_MANIFEST_FAILURES, failures).apply()
+            prefs.edit().putInt(K_MANIFEST_FAILURES, failures).remove(K_NOT_BEFORE).apply()
             val state = UpdatePolicy.stateWhenManifestMissing(failures, prefs.getString(K_STATE, null))
             val detail = if (state == UpdatePolicy.STATE_CHECK_FAILED) UpdatePolicy.MANIFEST_UNREACHABLE else prefs.getString(K_DETAIL, null)
             report(context, store, enrollment.deviceId, state, detail.takeIf { state != UpdatePolicy.STATE_UNKNOWN }, null)
@@ -151,6 +154,8 @@ object AppUpdater {
         Log.i(TAG, "manifeste lu : version publiée ${manifest.versionCode}, installée $installed")
 
         val busy = observedBusy ?: UpdatePolicy.Busy(sosLive = false, callActive = false, lastBusyEndedElapsedMs = null)
+        val honoured = forced && UpdatePolicy.forceHonoured(prefs.getString(K_STATE, null))
+        if (honoured) prefs.edit().remove(K_RETRY_AT).apply()        // UpdatePolicy.afterForce
         val decision = UpdatePolicy.decide(
             installedVersion = installed,
             manifest = manifest,
@@ -160,13 +165,15 @@ object AppUpdater {
             attempts = attempts(prefs),
             nowElapsedMs = SystemClock.elapsedRealtime(),
             nowWallMs = nowWall,
-            // « Mettre à jour maintenant » : lève l'attente après un ÉCHEC seulement.
-            forced = forced && UpdatePolicy.forceHonoured(prefs.getString(K_STATE, null)),
+            // « Mettre à jour maintenant » : lève l'attente après un ÉCHEC seulement — et pour de
+            // bon (afterForce : la date de nouvel essai est effacée des préférences).
+            forced = honoured,
             supervisionVisible = SupervisionService.supervisionVisible(context),
             updateNoticeAllowed = updateNoticeAllowed(context),
         )
         // Pas de journal de la décision (elle pourrait refléter un appel) : seulement ce qui part.
         val local = prefs.getString(K_STATE, null)?.let { UpdatePolicy.Report(it, prefs.getString(K_DETAIL, null), null) }
+        if (UpdatePolicy.clearsNotBefore(decision.action)) prefs.edit().remove(K_NOT_BEFORE).apply()
         val out = UpdatePolicy.outgoing(decision, local, manifest.versionCode) ?: return   // supervision non visible
         when (decision.action) {
             UpdatePolicy.Action.UP_TO_DATE -> {
@@ -237,13 +244,20 @@ object AppUpdater {
         // Le téléchargement a pu durer : SOS ou appel commencé entre-temps, notification
         // coupée → on attend ; l'état « downloading » continue d'être remonté à la cadence
         // normale (prochaine vérification : nouvel instant « pas avant », APK réutilisé).
+        // Blocages indépendants de l'enfant testés AVANT l'appel : « needs_permission » part au
+        // même moment, appel ou non.
         val nowElapsed = SystemClock.elapsedRealtime()
         if (!SupervisionService.supervisionVisible(context)) return
-        if (UpdatePolicy.isBusy(observeBusy(context, nowElapsed), nowElapsed)) return
         if (!updateNoticeAllowed(context)) {
             report(context, store, deviceId, UpdatePolicy.STATE_NEEDS_PERMISSION, UpdatePolicy.UPDATE_NOTICE_OFF, manifest)
             return
         }
+        if (!canInstall(context)) {
+            notifyPermissionNeeded(context)
+            report(context, store, deviceId, UpdatePolicy.STATE_NEEDS_PERMISSION, null, manifest)
+            return
+        }
+        if (UpdatePolicy.isBusy(observeBusy(context, nowElapsed), nowElapsed)) return
         report(context, store, deviceId, UpdatePolicy.STATE_INSTALLING, null, manifest)
         prefs(context).edit()
             .putInt(K_INSTALLING_VERSION, manifest.versionCode)

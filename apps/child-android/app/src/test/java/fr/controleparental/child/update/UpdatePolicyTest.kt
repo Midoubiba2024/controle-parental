@@ -86,13 +86,12 @@ class UpdatePolicyTest {
     @Test fun whatLeavesThePhoneIsTheSameDuringACall() {
         // Fonction PURE « ce qui part » : même rapport et même décision d'envoi, appel en
         // cours ou non, pour chaque état local × âge du dernier compte rendu × forcé ou non.
-        val states = listOf(UpdatePolicy.STATE_UP_TO_DATE, UpdatePolicy.STATE_UPDATE_AVAILABLE, UpdatePolicy.STATE_DOWNLOADING,
-            UpdatePolicy.STATE_PENDING_USER_ACTION, UpdatePolicy.STATE_FAILED, UpdatePolicy.STATE_CHECK_FAILED)
+        val states = allStates
         val ages = listOf(60_000L, 51 * 60_000L, 6 * 60 * 60_000L, null)
         val busies = listOf(calm.copy(callActive = true), calm.copy(sosLive = true), calm.copy(lastBusyEndedElapsedMs = now - 60_000L),
             calm.copy(lastBusyEndedElapsedMs = now + 60_000L))
         for (state in states) for (age in ages) for (forcedAsked in listOf(false, true)) for (retry in listOf(null, wall + 20 * 60_000L)) {
-            for (notBefore in listOf(null, wall + 60_000L)) {
+            for (notBefore in listOf(null, wall + 60_000L, wall - 60_000L)) {
                 val local = UpdatePolicy.Report(state, if (state == UpdatePolicy.STATE_FAILED) UpdatePolicy.NETWORK else null, 101)
                 val attempts = UpdatePolicy.Attempts(retryAtWallMs = retry, notBeforeWallMs = notBefore)
                 val forced = forcedAsked && UpdatePolicy.forceHonoured(state)
@@ -103,9 +102,54 @@ class UpdatePolicyTest {
                     return out to sent
                 }
                 val calmOut = leaves(calm)
-                for (b in busies) assertEquals("état $state, âge $age, forcé $forcedAsked, essai $retry, pas avant $notBefore", calmOut, leaves(b))
+                val calmAction = decide(attempts = attempts, forced = forced).action
+                for (b in busies) {
+                    val what = "état $state, âge $age, forcé $forcedAsked, essai $retry, pas avant $notBefore"
+                    if (calmAction == Action.DOWNLOAD_AND_INSTALL) {
+                        // Seul cas où l'appel change quelque chose : le démarrage est repoussé, et
+                        // ce qui part reste l'état précédent (risque résiduel A, docs/22 §5).
+                        assertEquals(what, UpdatePolicy.outgoing(UpdatePolicy.Decision(Action.WAIT_START, null, null), local, 101), leaves(b).first)
+                    } else assertEquals(what, calmOut, leaves(b))
+                }
             }
         }
+    }
+
+    private val allStates = listOf(UpdatePolicy.STATE_UNKNOWN, UpdatePolicy.STATE_UP_TO_DATE, UpdatePolicy.STATE_UPDATE_AVAILABLE,
+        UpdatePolicy.STATE_DOWNLOADING, UpdatePolicy.STATE_INSTALLING, UpdatePolicy.STATE_NEEDS_PERMISSION,
+        UpdatePolicy.STATE_PENDING_USER_ACTION, UpdatePolicy.STATE_FAILED, UpdatePolicy.STATE_INCOMPATIBLE, UpdatePolicy.STATE_CHECK_FAILED)
+
+    @Test fun aStaleNotBeforeNeverSurvivesABlock() {
+        // Chaque blocage autre que le « pas avant » lui-même le retire : le prochain essai tire neuf.
+        val passed = noAttempts.copy(notBeforeWallMs = wall - 60 * 60_000L)
+        val blocks = listOf(
+            decide(installed = 101, attempts = passed),
+            decide(own = "d".repeat(64), attempts = passed),
+            decide(canInstall = false, attempts = passed),
+            decide(notice = false, attempts = passed),
+            decide(visible = false, attempts = passed),
+            decide(attempts = passed.copy(retryAtWallMs = wall + 60_000L)),
+            decide(attempts = passed.copy(installingVersion = 101, installStartedWallMs = wall - 60_000L)),
+        )
+        for (d in blocks) assertTrue("${d.action}", UpdatePolicy.clearsNotBefore(d.action))
+        assertTrue("manifeste injoignable", UpdatePolicy.clearsNotBefore(null))
+        for (a in listOf(Action.SCHEDULE_START, Action.WAIT_START, Action.DOWNLOAD_AND_INSTALL)) assertFalse("$a", UpdatePolicy.clearsNotBefore(a))
+        // Après le blocage (« pas avant » retiré), un nouvel essai tire un nouveau délai.
+        assertEquals(Action.SCHEDULE_START, decide(attempts = passed.copy(notBeforeWallMs = null)).action)
+    }
+
+    @Test fun forcingAfterAFailureReallyLiftsTheWait() {
+        // failed, nouvel essai dans 20 min : le parent force → seul reste le tirage de démarrage.
+        val failed = UpdatePolicy.Attempts(retryAtWallMs = wall + 20 * 60_000L)
+        assertEquals(Action.WAIT_RETRY, decide(attempts = failed).action)
+        assertTrue(UpdatePolicy.forceHonoured(UpdatePolicy.STATE_FAILED))
+        val forced = UpdatePolicy.afterForce(failed)
+        assertNull("attente après échec effacée pour de bon", forced.retryAtWallMs)
+        assertEquals(Action.SCHEDULE_START, decide(attempts = forced, forced = true).action)
+        // Vérifications suivantes, NON forcées : plus d'attente après échec, seulement le tirage.
+        val drawn = forced.copy(notBeforeWallMs = wall + 5 * 60_000L)
+        assertEquals(Action.WAIT_START, decide(attempts = drawn).action)
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = drawn.copy(notBeforeWallMs = wall - 1)).action)
     }
 
     @Test fun waitingKeepsThePreviousState() {

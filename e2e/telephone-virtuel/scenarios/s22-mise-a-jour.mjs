@@ -17,7 +17,9 @@ import { motifAppli as M } from "../lib/textes.mjs";
 const PORT = 8099;
 const NOTIF_MISE_A_JOUR = 2030;     // NotificationIds.APP_UPDATED
 const NOTIF_ACTION = 2031;          // NotificationIds.APP_UPDATE_ACTION
-const LIMITE_MS = 120_000;          // décision du parent : 1 à 2 minutes
+// 2 min dans la variante e2e, dont le délai aléatoire de démarrage est réduit à 0–10 s
+// (point d'essai, build.gradle.kts) ; l'APK livré attend 3 à 30 min (UpdatePolicyTest).
+const LIMITE_MS = 120_000;
 
 /** Serveur de mise à jour local : latest.json + APK N+1 ; journalise chaque requête. */
 function servir(dossier, journal) {

@@ -16,10 +16,10 @@ import org.json.JSONObject
  *
  * Règle n° 3 du projet : rien ne doit gêner un SOS ni un appel (112 compris) —
  * l'installation remplace l'app et coupe un instant la supervision : elle est
- * REPORTÉE pendant un SOS, un appel, et quelques minutes après.
+ * REPORTÉE pendant un SOS, un appel, et 3 à 30 min après (tirage au hasard).
  *
- * Invariant (b) : les appels ne sont PAS supervisés — rien qui en dérive ne sort du
- * téléphone, ni dans ce qui part, ni dans QUAND cela part :
+ * Invariant (b) : AUCUNE collecte PASSIVE liée aux appels (ni raison, ni horodatage,
+ * ni alerte, ni cadence de comptes rendus) :
  *  - TOUT démarrage d'installation (nouvelle version, essai dû, commande du parent)
  *    attend un délai tiré au hasard, 3 à 30 min ([startDelayMs], instant « pas
  *    avant » gardé dans les préférences) ; un SOS ou un appel ne fait qu'allonger
@@ -234,6 +234,23 @@ object UpdatePolicy {
     fun forceHonoured(localState: String?): Boolean =
         localState == STATE_FAILED || localState == STATE_CHECK_FAILED
 
+    /**
+     * Commande du parent honorée : l'attente après l'échec est VRAIMENT levée (gardée
+     * ainsi pour les vérifications suivantes) ; reste le seul tirage de démarrage.
+     */
+    fun afterForce(attempts: Attempts): Attempts = attempts.copy(retryAtWallMs = null)
+
+    /**
+     * Un « pas avant » ne survit jamais à un blocage : dès qu'un démarrage est empêché
+     * par autre chose que lui (à jour, incompatible, autorisation ou notifications
+     * manquantes, attente après un échec, installation en cours, supervision non
+     * visible, manifeste injoignable), il est retiré — le prochain essai en tirera un neuf.
+     */
+    fun clearsNotBefore(action: Action?): Boolean = when (action) {
+        Action.SCHEDULE_START, Action.WAIT_START, Action.DOWNLOAD_AND_INSTALL -> false
+        else -> true   // null : manifeste injoignable
+    }
+
     // Valeurs de android.media.AudioManager (recopiées pour rester pur JVM).
     const val MODE_RINGTONE = 1
     const val MODE_IN_CALL = 2
@@ -268,7 +285,9 @@ object UpdatePolicy {
      *               l'enfant sera prévenu de la mise à jour (invariant a)
      *
      * Ordre : l'activité de l'enfant (SOS, appel) n'est regardée qu'en DERNIER, et ne
-     * fait qu'allonger une attente qui existe de toute façon ([Action.WAIT_START]).
+     * fait qu'allonger une attente qui existe de toute façon ([Action.WAIT_START]) ;
+     * l'écart entre l'annonce d'une version et son installation peut donc s'allonger
+     * (risque résiduel décrit dans docs/22 §5).
      */
     fun decide(
         installedVersion: Int,
