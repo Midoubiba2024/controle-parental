@@ -232,6 +232,17 @@ do $$ begin
   alter publication supabase_realtime add table public.command_receipts;
 exception when duplicate_object then null; when undefined_object then null; end $$;
 
+-- Conservation (LOT 15, registre app.retention_rules, sans nouvelle tâche planifiée) :
+-- 30 jours, comme les commandes (les accusés partent aussi en cascade avec elles).
+do $$ begin
+  if to_regclass('app.retention_rules') is not null then
+    insert into app.retention_rules (name, relation, ts_expr, keep, condition, note)
+    values ('command_receipts', 'public.command_receipts', 'created_at', interval '30 days', null,
+            'Accusés du téléphone (message lu, fin de sonnerie) : 30 jours, comme les commandes.')
+    on conflict (name) do nothing;
+  end if;
+end $$;
+
 -- Compatibilité LOT 15 (migrations 0045–0054, appliquées AVANT celle-ci en production) :
 -- ses garde-fous génériques (MFA des parents, cohérence de famille) s'appliquent aussi à
 -- la nouvelle table. Sans le LOT 15 (banc d'un autre lot), rien n'est fait.

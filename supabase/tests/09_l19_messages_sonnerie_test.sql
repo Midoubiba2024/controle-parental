@@ -262,6 +262,16 @@ select t.ok(not has_table_privilege('anon', 'public.command_receipts', 'select')
             'M5 droits : rien pour anon, lecture seule pour les comptes connectés');
 
 -- =============================================================================
+-- M6 — Garde-fous génériques du LOT 15 appliqués à la nouvelle table
+-- =============================================================================
+select t.ok(exists (select 1 from pg_policy where polrelid = 'public.command_receipts'::regclass and polname = 'mfa_required' and not polpermissive),
+            'M6 LOT 15 : politique restrictive mfa_required sur command_receipts');
+select t.ok(exists (select 1 from pg_trigger where tgrelid = 'public.command_receipts'::regclass and tgname = 'zz_family_consistency'),
+            'M6 LOT 15 : déclencheur zz_family_consistency sur command_receipts');
+select t.ok(exists (select 1 from app.retention_rules where name = 'command_receipts' and relation = 'public.command_receipts' and keep = interval '30 days'),
+            'M6 LOT 15 : conservation 30 jours inscrite au registre app.retention_rules');
+
+-- =============================================================================
 -- Nettoyage : tout ce que ce fichier a créé (convention de run.sh).
 -- =============================================================================
 \set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.commands,public.command_receipts,app.device_endings}'
