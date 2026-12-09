@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { APPLI } from "../lib/telephone.mjs";
 import { NonVerifiable } from "../lib/outils.mjs";
-import { exiger, repondreDemandeNotifications } from "./commun.mjs";
+import { exiger, repondreDemandeNotifications, attendreEnAutorisantNotifications } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 const migrations = resolve(dirname(fileURLToPath(import.meta.url)), "../../../supabase/migrations");
@@ -56,8 +56,11 @@ export default {
       await tel.installer(reglages.apkAppli, { remplacer: false });
       await tel.accueil();
       await tel.lancerAppli();
-      const demande = await repondreDemandeNotifications(tel, true);
-      await tel.attendreTexte(M("pairing_title"), { paquet: APPLI, delai: 30_000 });
+      const demandeImmediate = await repondreDemandeNotifications(tel, true);
+      // La question peut aussi arriver APRÈS ces 8 s (émulateur lent) : on y répond pendant
+      // toute l'attente de l'écran d'appairage (même délai, réponse écrite au journal).
+      const { repondu } = await attendreEnAutorisantNotifications(tel, M("pairing_title"), { delai: 30_000 });
+      const demande = demandeImmediate || repondu;
       await tel.capture("ecran-appairage", "Première ouverture : l'écran d'appairage, qui annonce que rien n'est caché");
       const bouton = (await tel.lireEcran()).find((e) => e.paquet === APPLI && egal(e.texte, "pairing_submit"));
       journal(`      bouton « Associer » sans code saisi : ${bouton ? (bouton.actif ? "actif" : "grisé") : "absent"}`);

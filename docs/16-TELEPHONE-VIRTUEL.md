@@ -58,7 +58,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
 | S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
-| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8) |
+| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : un échec isolé (google.com non résolu, Android 15, 9 décembre 2026), **cause non établie** ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier (téléphone déplacé), partage désactivé, zones (GPS gardé allumé par le « Jeu fictif ») |
 | S10 | SOS : alerte (le 112 reste proposé avant et après ; l'appli ne prétend jamais les parents prévenus quand aucun de leurs téléphones ne peut recevoir l'alerte), position en direct même partage désactivé, clôture par le parent |
 | S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité |
@@ -74,6 +74,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S20 | SOS et appel d'urgence à un appui depuis **chaque onglet** de l'appli enfant (Accueil, Mes règles, Mes données, Réglages) ; composeur ouvert avec le 112 pré-rempli (**sans jamais appeler**) ; SOS lancé depuis « Mes règles » ; accueil défilé |
 | S21 | Relevés (LOT 17, joué juste après S06) : fréquence d'une minute (relevé en ≤ 90 s, puis chaque minute), fréquence et dernier envoi visibles par l'enfant, « Actualiser maintenant » (≤ 30 s), autorisation retirée puis remise (≤ 30 s), relevé complet dès l'accès au temps d'écran redonné, commandes toujours rapides à 60 min, règle appliquée écran éteint en < 15 s, notifications coupées : « Actualiser » échoue sans aucun relevé complet |
 | S22 | Mise à jour automatique (LOT 18) : version N installée, N+1 publiée sur un serveur local (même clé, même exécution de CI, manifeste du script de production) → sans l'autorisation « Installer des applis inconnues » rien ne s'installe (notification + état chez le parent) ; autorisation accordée → N+1 installée **sans aucun appui en ≤ 2 min** (point d'essai : la variante e2e réduit le délai aléatoire de démarrage à 0–10 s ; l'APK livré garde 3–30 min, couvert par `UpdatePolicyTest`), supervision relancée, appairage conservé, version remontée, enfant prévenu |
+| S24 | SOS enrichi (LOT 20) : relais SMS / WhatsApp vers un **prestataire simulé local** (aucun message ne sort du banc), numéro du parent vérifié dans la console, SOS jamais retardé, message de l'enfant et photo fictive (reçue **sans EXIF**) sur la fiche du SOS, « Appeler Papa » (composeur pré-rempli, aucun appel) |
 
 ## 4. Comment c'est fait (pour les développeurs)
 

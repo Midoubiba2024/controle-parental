@@ -37,6 +37,30 @@ non consentant** (le correspondant) ou viole la vie privée de l'enfant lui-mêm
 11. **Surveillance après 18 ans** sans consentement propre (autorité parentale cessée).
 12. **Collecte biométrique** sans régime renforcé (RGPD art. 9, COPPA 2025).
 
+## 2 bis. Exception encadrée : photos jointes par l'enfant à son propre SOS
+
+Approuvée par le parent. **Règle** : dans un SOS qu'il déclenche lui-même, l'enfant peut joindre
+1 à 3 photos qu'il choisit (sélecteur de photos du système) ou qu'il prend lui-même avec
+l'appareil photo du système. L'application ne demande jamais l'autorisation CAMERA, ne prend
+jamais de photo elle-même, jamais automatiquement ni en arrière-plan.
+
+Ce n'est pas une « caméra cachée » (§2, point 3) : l'initiative, le choix et la prise de vue
+appartiennent à l'enfant, à visage découvert, dans le seul but d'alerter ses parents.
+Garde-fous exigés (à vérifier par des tests) :
+
+- **Aucune autorisation** caméra ni lecture de la galerie : sélecteur de photos du système
+  (`PickMultipleVisualMedia`) et appareil photo du système par intention (`TakePicture` vers un
+  `FileProvider` de l'application) ; le manifeste livré ne déclare pas `CAMERA` (garde-fou APK).
+- **Geste de l'enfant obligatoire** pour chaque photo ; jamais de photo hors d'un SOS qu'il a
+  lui-même déclenché.
+- **Le SOS part immédiatement**, sans attendre les photos ; elles suivent ensuite (file d'attente,
+  reprise sans réseau) ; l'échec d'une photo ne bloque jamais l'alerte.
+- **Minimisation** : photos redimensionnées et **métadonnées EXIF supprimées** avant l'envoi.
+- **Stockage privé, en base** : lisible par les seuls parents de la famille (règles d'accès
+  testées, chaque consultation journalisée), écrit par le seul appareil appairé, 600 Ko et
+  3 photos au plus par SOS, jamais de lien public, **effacement automatique**
+  à durée bornée (30 jours), inclus dans l'export et l'effacement RGPD.
+
 ## 3. Contraintes réglementaires structurantes
 
 ### France / UE (RGPD, CNIL)

@@ -673,6 +673,9 @@ fun MyDataScreen(
         // « Appeler quelqu'un » s'ajoute quand rien n'est confirmé.
         showCallSomeone = sosFailedId != null || (sosConfirmed && sosAdvice != SosDelivery.Advice.NONE),
         noPhone = SosCard.noPhone(hasTelephony, dialFailed),
+        // LOT 20 — compléments (après l'envoi seulement, jamais à la place du 112).
+        extrasSosId = if (sosFailedId == null && !sosBusy) sosActive?.id else null,
+        extrasServerKnows = sosSnapshot != null,
     )
 
     val state = ChildUiState(

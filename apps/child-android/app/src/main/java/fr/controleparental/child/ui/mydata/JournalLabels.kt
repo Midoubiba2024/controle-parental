@@ -96,5 +96,8 @@ object JournalLabels {
         "report_settings_delete" to R.string.journal_action_report_settings_delete,
         "command_refresh_report" to R.string.journal_action_command_refresh_report,
         "command_update_app" to R.string.journal_action_command_update_app,
+        "child_phone_set" to R.string.journal_action_child_phone_set,
+        "child_phone_removed" to R.string.journal_action_child_phone_removed,
+        "view_sos_photo" to R.string.journal_action_view_sos_photo,
     )
 }

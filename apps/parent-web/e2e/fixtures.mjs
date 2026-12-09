@@ -10,6 +10,13 @@
    journal d'audit, règles, zones… Les dates sont relatives à « maintenant ».
    ============================================================================= */
 
+import { readFileSync } from "node:fs";
+
+// Version en vigueur des textes légaux (src/lib/legal.ts) : la famille fictive les a
+// acceptés (une attestation d'une version antérieure réafficherait l'encadré).
+const LEGAL_VERSION = readFileSync(new URL("../src/lib/legal.ts", import.meta.url), "utf8")
+  .match(/LEGAL_VERSION = "(\d{4}-\d{2}-\d{2})"/)[1];
+
 const MIN = 60_000;
 const H = 60 * MIN;
 const now = Date.now();
@@ -257,9 +264,9 @@ export const TABLES = {
   // LOT 15 : attestation du parent enregistrée et réponse de Léa (sinon la console
   // demande l'attestation avant tout appairage), sans note d'âge ni demande en cours.
   consents: [
-    { id: "cs-1", family_id: FAM, child_id: CHILD, purpose: "parental_authority", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: ago(39 * 24 * H) },
-    { id: "cs-2", family_id: FAM, child_id: CHILD, purpose: "child_informed", basis: "parental_authority", granted: true, granted_by: USER.id, version: "2026-12-01", source: "rpc", created_at: ago(39 * 24 * H) },
-    { id: "cs-3", family_id: FAM, child_id: CHILD, purpose: "supervision", basis: "child_assent", granted: true, granted_by: null, version: "2026-12-01", source: "rpc", created_at: ago(38 * 24 * H) },
+    { id: "cs-1", family_id: FAM, child_id: CHILD, purpose: "parental_authority", basis: "parental_authority", granted: true, granted_by: USER.id, version: LEGAL_VERSION, source: "rpc", created_at: ago(39 * 24 * H) },
+    { id: "cs-2", family_id: FAM, child_id: CHILD, purpose: "child_informed", basis: "parental_authority", granted: true, granted_by: USER.id, version: LEGAL_VERSION, source: "rpc", created_at: ago(39 * 24 * H) },
+    { id: "cs-3", family_id: FAM, child_id: CHILD, purpose: "supervision", basis: "child_assent", granted: true, granted_by: null, version: LEGAL_VERSION, source: "rpc", created_at: ago(38 * 24 * H) },
   ],
   child_notices: [], data_requests: [], family_invitations: [],
   parent_alerts, alert_preferences: [],
