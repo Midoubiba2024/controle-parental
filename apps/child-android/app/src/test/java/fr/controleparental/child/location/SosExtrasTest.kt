@@ -124,9 +124,38 @@ class SosExtrasTest {
         val release = File("src/main/java/fr/controleparental/child/service/Unenrollment.kt").readText()
             .substringAfter("suspend fun release(")
         assertTrue(release.contains("SosExtrasStore(context).clear()"))
+        // … ni envoi encore planifié, ni photo en cours de prise (son EXIF porte la position).
+        assertTrue("tâche d'envoi non annulée", release.contains("SosExtrasSender.cancel(context)"))
+        assertTrue("dossier de prise de vue non vidé", release.contains("SosExtrasSender.captureDir(context).deleteRecursively()"))
+        val card = File("src/main/java/fr/controleparental/child/location/SosExtrasCard.kt").readText()
+        assertFalse("la carte doit utiliser le même dossier que l'effacement", card.contains("\"sos-capture\""))
         val store = File("src/main/java/fr/controleparental/child/location/SosExtrasStore.kt").readText()
         val clear = store.substringAfter("fun clear()").substringBefore("\n")
         assertTrue("clear() doit vider les préférences ET le dossier des photos", clear.contains("prefs.edit().clear()") && clear.contains("photoDir"))
+    }
+
+    @Test
+    fun `invariant b - seule exception, les compléments d'un SOS de l'enfant partent sans supervision visible`() {
+        // Invariant (b) : aucune collecte sans notification de supervision VISIBLE — seul le SOS
+        // déclenché par l'enfant passe toujours. Son message et ses photos lui sont ASSIMILÉS
+        // (même geste, même SOS) : ils partent même si la notification est masquée. Ce test
+        // documente cette exception et la borne : l'envoyeur des compléments n'appelle QUE les
+        // RPC liées à un SOS (le serveur exige un SOS de cet enfant, de moins de 24 h).
+        val sender = File("src/main/java/fr/controleparental/child/location/SosExtrasSender.kt").readText()
+        val rpcs = Regex("""rpc\("([a-z_]+)"""").findAll(sender).map { it.groupValues[1] }.toSet()
+        assertEquals(setOf("sos_add_note", "sos_photo_upload", "sos_call_contacts"), rpcs)
+        // Chaque envoi porte l'identifiant du SOS (p_sos) ; la lecture des contacts n'envoie rien.
+        for (name in listOf("sos_add_note", "sos_photo_upload")) {
+            val call = sender.substringBefore("rpc(\"$name\"").takeLast(600)
+            assertTrue("$name doit être lié à un SOS (p_sos)", call.contains("\"p_sos\""))
+        }
+        assertFalse("l'exception ne doit pas passer par la vérification de supervision", sender.contains("supervisionVisible"))
+        // Aucune autre collecte n'a cette exception : elles restent soumises à la supervision visible.
+        for (f in listOf("LocationCoordinator.kt", "GeofenceBroadcastReceiver.kt")) {
+            val src = File("src/main/java/fr/controleparental/child/location/$f").readText()
+            assertTrue("$f doit rester soumis à la supervision visible", src.contains("supervisionVisible"))
+        }
+        assertTrue(File("src/main/java/fr/controleparental/child/data/ReportRunner.kt").readText().contains("supervisionVisible"))
     }
 
     @Test

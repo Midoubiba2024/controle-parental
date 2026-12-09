@@ -341,7 +341,7 @@
     <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : en général entre 1 mois et 1 an selon le type (tes positions et les sites visités : la durée choisie par tes parents, jusqu\'à 1 an). La liste de tes applications reste tant que ton profil existe ; une application désinstallée est effacée 90 jours après, une demande traitée 180 jours après (tes parents peuvent tout effacer en supprimant ton profil).</string>
     <!-- LOT 16 : ligne jumelle de views.overview.transparency.see.alerts (console, LOT 14 / 15). -->
     <string name="shared_alerts">Les alertes envoyées à tes parents. Tes parents reçoivent une alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d\'alerte.</string>
-    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
+    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro (seule exception : les photos que tu choisis toi-même de joindre à ton SOS). Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
     <string name="rules_title">Mes règles en ce moment</string>
     <string name="rules_card_label">Règles d\'accès définies par mes parents</string>
     <string name="rules_none">Aucune règle particulière pour l\'instant.</string>
@@ -614,7 +614,8 @@
     <string name="shared_item_retention_summary">puis effacé automatiquement</string>
     <string name="shared_never_title">Jamais</string>
     <string name="shared_never_messages">Messages</string>
-    <string name="shared_never_photos">Photos</string>
+    <!-- LOT 20 : seule exception, les photos que l'enfant joint lui-même à son SOS (règle n° 1, §2 bis). -->
+    <string name="shared_never_photos">Photos (sauf celles jointes à ton SOS)</string>
     <string name="shared_never_camera">Caméra</string>
     <string name="shared_never_micro">Micro</string>
     <string name="shared_never_screen">Écran</string>

@@ -196,7 +196,7 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
                 if (left >= 2) pickMany.launch(request) else pickOne.launch(request)
             }) { Text(stringResource(R.string.sos_photos_choose)) }
             OutlinedButton(enabled = !preparing, onClick = {
-                val dir = File(context.cacheDir, "sos-capture").apply { mkdirs() }
+                val dir = SosExtrasSender.captureDir(context).apply { mkdirs() }
                 val f = File(dir, "${UUID.randomUUID()}.jpg")
                 captureFile = f.absolutePath
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", f)

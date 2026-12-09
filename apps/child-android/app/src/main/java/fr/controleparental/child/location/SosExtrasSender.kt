@@ -106,6 +106,15 @@ class SosExtrasSender(context: Context) {
         private val lock = Mutex()
         private const val WORK = "sos_extras_flush"
 
+        /** Désappairage : plus aucun envoi en attente vers l'ancienne famille. */
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK)
+        }
+
+        /** Dossier PRIVÉ (cache) de la photo en cours de prise par l'appareil photo du système. */
+        fun captureDir(context: Context): java.io.File = java.io.File(context.cacheDir, CAPTURE_DIR)
+        const val CAPTURE_DIR = "sos-capture"
+
         /** Reprise dès le retour du réseau (une seule tâche à la fois). */
         fun schedule(context: Context) {
             val req = OneTimeWorkRequestBuilder<SosExtrasWorker>()
