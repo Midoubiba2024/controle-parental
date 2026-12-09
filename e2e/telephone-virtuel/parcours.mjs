@@ -30,9 +30,10 @@ export const PARCOURS = [
   s02, s03, s04, s05, s06,             // téléphone de Léa (6 ans) : collecte, règles, commandes
   s21,                                 // relevés : fréquence, « Actualiser maintenant », envois immédiats (LOT 17)
   s07,                                 // appels
-  s23,                                 // message des parents en grand, arrêt de la sonnerie (LOT 19)
   s16,                                 // cloisonnement (par l'API)
   s09, s10, s08,                       // localisation, SOS, filtrage web
+  s23,                                 // message des parents en grand, arrêt de la sonnerie (LOT 19) — après S09 :
+                                       // joué avant, S09.2 recevait une position réseau en précision « équilibrée »
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
   s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
   [s11, "préado"],                     // bien-être : profil préado
