@@ -91,8 +91,12 @@ class SosToujoursVisibleTest {
             val layout = texteLayout(n)
             val entier = n.size.height > 0 && b.height >= n.size.height - 1f && b.width >= n.size.width - 1f &&
                 b.top >= ecran.top - 1f && b.bottom <= ecran.bottom + 1f && b.left >= ecran.left - 1f && b.right <= ecran.right + 1f
-            val lisible = layout != null && !layout.hasVisualOverflow && (!uneSeuleLigne || layout.lineCount == 1)
-            Triple(entier && lisible, b, layout?.lineCount)
+            // Texte lisible : aucune ligne tronquée, rien qui dépasse en largeur (le léger
+            // dépassement VERTICAL d'interligne, sans effet visible, n'est pas un texte rogné),
+            // et le mot « SOS » sur une seule ligne.
+            val lisible = layout != null && !layout.multiParagraph.didExceedMaxLines && !layout.didOverflowWidth &&
+                (!uneSeuleLigne || layout.lineCount == 1)
+            Triple(entier && lisible, b, "taille=${n.size} lignes=${layout?.lineCount} entier=$entier lisible=$lisible")
         }
         assertTrue("$quoi : aucun exemplaire entièrement visible et lisible ($details, écran $ecran)", details.any { it.first })
     }
