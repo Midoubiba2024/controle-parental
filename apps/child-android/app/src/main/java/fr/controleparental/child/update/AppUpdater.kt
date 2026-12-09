@@ -76,6 +76,8 @@ object AppUpdater {
     private val running = AtomicBoolean(false)
     @Volatile private var lastCheckElapsed = 0L
     @Volatile private var forceNext = false
+    /** Instant (temps écoulé) où l'essai programmé devient possible : vérification dès lors. */
+    @Volatile private var startDueElapsed = 0L
     /** Premier compte rendu de ce processus : toujours envoyé (version après une mise à jour). */
     @Volatile private var reportedThisProcess = false
     // Suivi SOS / appel (temps écoulé), mis à jour à chaque passage (~15 s).
@@ -110,10 +112,12 @@ object AppUpdater {
         // Invariant (b) : sans notification de supervision visible, rien (ni réseau, ni
         // installation, ni compte rendu). La commande du parent attend le retour de la notification.
         if (!SupervisionService.supervisionVisible(app)) return
-        if (!forceNext && lastCheckElapsed != 0L && now - lastCheckElapsed < UpdatePolicy.CHECK_INTERVAL_MS) return
+        val startDue = startDueElapsed != 0L && now >= startDueElapsed
+        if (!forceNext && !startDue && lastCheckElapsed != 0L && now - lastCheckElapsed < UpdatePolicy.CHECK_INTERVAL_MS) return
         if (!running.compareAndSet(false, true)) return
         try {
             lastCheckElapsed = now
+            if (startDue) startDueElapsed = 0L
             val forced = forceNext
             forceNext = false
             withContext(Dispatchers.IO) { check(app, forced, busy) }
@@ -156,41 +160,40 @@ object AppUpdater {
             attempts = attempts(prefs),
             nowElapsedMs = SystemClock.elapsedRealtime(),
             nowWallMs = nowWall,
-            forced = forced,
+            // « Mettre à jour maintenant » : lève l'attente après un ÉCHEC seulement.
+            forced = forced && UpdatePolicy.forceHonoured(prefs.getString(K_STATE, null)),
             supervisionVisible = SupervisionService.supervisionVisible(context),
             updateNoticeAllowed = updateNoticeAllowed(context),
         )
-        // Report (SOS / appel) : journal de débogage sans détail, et rien d'autre.
-        if (!UpdatePolicy.mayReport(decision.action)) {
-            Log.d(TAG, "vérification sans suite pour l'instant")
-            return
-        }
-        Log.i(TAG, "décision : ${decision.action} ${decision.detail ?: ""}")
+        // Pas de journal de la décision (elle pourrait refléter un appel) : seulement ce qui part.
+        val local = prefs.getString(K_STATE, null)?.let { UpdatePolicy.Report(it, prefs.getString(K_DETAIL, null), null) }
+        val out = UpdatePolicy.outgoing(decision, local, manifest.versionCode) ?: return   // supervision non visible
         when (decision.action) {
-            UpdatePolicy.Action.SUSPENDED -> Unit
             UpdatePolicy.Action.UP_TO_DATE -> {
                 clearAttempts(prefs)
                 cancelActionNotification(context)
                 deleteDownloads(context)
-                report(context, store, enrollment.deviceId, UpdatePolicy.STATE_UP_TO_DATE, null, manifest)
             }
-            // Invariant (b) : report purement local, rien n'est remonté.
-            UpdatePolicy.Action.DEFER -> Unit
-            UpdatePolicy.Action.INCOMPATIBLE, UpdatePolicy.Action.NOTICE_OFF ->
-                report(context, store, enrollment.deviceId, decision.state!!, decision.detail, manifest)
-            UpdatePolicy.Action.ASK_PERMISSION -> {
-                notifyPermissionNeeded(context)
-                report(context, store, enrollment.deviceId, UpdatePolicy.STATE_NEEDS_PERMISSION, null, manifest)
-            }
-            UpdatePolicy.Action.WAIT_RETRY, UpdatePolicy.Action.WAIT_INSTALL -> {
-                val state = prefs.getString(K_STATE, null) ?: UpdatePolicy.STATE_UPDATE_AVAILABLE
-                report(context, store, enrollment.deviceId, state, prefs.getString(K_DETAIL, null), manifest)
+            UpdatePolicy.Action.ASK_PERMISSION -> notifyPermissionNeeded(context)
+            // Essai dû : instant « pas avant » tiré au hasard (3 à 30 min), gardé.
+            UpdatePolicy.Action.SCHEDULE_START -> {
+                val delay = UpdatePolicy.startDelayMs(
+                    java.security.SecureRandom().nextDouble(), BuildConfig.UPDATE_START_MIN_MS, BuildConfig.UPDATE_START_JITTER_MS,
+                )
+                prefs.edit().putLong(K_NOT_BEFORE, nowWall + delay).apply()
+                // Vérification dès l'instant atteint (sinon à la cadence d'une minute).
+                if (delay < UpdatePolicy.CHECK_INTERVAL_MS) startDueElapsed = SystemClock.elapsedRealtime() + delay + 1_000L
             }
             UpdatePolicy.Action.DOWNLOAD_AND_INSTALL -> {
+                prefs.edit().remove(K_NOT_BEFORE).apply()      // un nouvel essai retirera son délai
                 cancelActionNotification(context)
-                report(context, store, enrollment.deviceId, UpdatePolicy.STATE_DOWNLOADING, null, manifest)
-                downloadAndInstall(context, store, enrollment.deviceId, manifest)
             }
+            else -> Unit
+        }
+        report(context, store, enrollment.deviceId, out.state, out.detail, manifest)
+        if (decision.action == UpdatePolicy.Action.DOWNLOAD_AND_INSTALL) {
+            Log.i(TAG, "téléchargement de la version ${manifest.versionCode}")
+            downloadAndInstall(context, store, enrollment.deviceId, manifest)
         }
     }
 
@@ -232,10 +235,11 @@ object AppUpdater {
             return
         }
         // Le téléchargement a pu durer : SOS ou appel commencé entre-temps, notification
-        // coupée → on attend (raison générique, invariant b).
+        // coupée → on attend ; l'état « downloading » continue d'être remonté à la cadence
+        // normale (prochaine vérification : nouvel instant « pas avant », APK réutilisé).
         val nowElapsed = SystemClock.elapsedRealtime()
         if (!SupervisionService.supervisionVisible(context)) return
-        if (UpdatePolicy.isBusy(observeBusy(context, nowElapsed), nowElapsed)) return   // local, rien remonté
+        if (UpdatePolicy.isBusy(observeBusy(context, nowElapsed), nowElapsed)) return
         if (!updateNoticeAllowed(context)) {
             report(context, store, deviceId, UpdatePolicy.STATE_NEEDS_PERMISSION, UpdatePolicy.UPDATE_NOTICE_OFF, manifest)
             return
@@ -417,7 +421,7 @@ object AppUpdater {
             .putInt(K_LAST_RUNNING_VERSION, current)
             .putLong(K_UPDATED_AT, System.currentTimeMillis())
             .remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).remove(K_RETRY_AT).remove(K_FAILURES)
-            .remove(K_USER_ACTION_PROMPTS).remove(K_STATE).remove(K_DETAIL)
+            .remove(K_USER_ACTION_PROMPTS).remove(K_NOT_BEFORE).remove(K_STATE).remove(K_DETAIL)
             .commit()
         deleteDownloads(app)
         cancelActionNotification(app)
@@ -505,6 +509,14 @@ object AppUpdater {
         if (wasBusy && !busyNow) {
             lastBusyEndedElapsed = nowElapsed
             quietAfterMs = UpdatePolicy.quietAfterBusyMs(java.security.SecureRandom().nextDouble())   // une fois par épisode
+            // Essai en attente : son instant « pas avant » (gardé, survit à un redémarrage du
+            // processus) est repoussé d'autant.
+            runCatching {
+                val p = prefs(context)
+                val nowWall = System.currentTimeMillis()
+                val nb = UpdatePolicy.validNotBefore(p.getLong(K_NOT_BEFORE, 0L).takeIf { it > 0L }, nowWall)
+                if (nb != null) p.edit().putLong(K_NOT_BEFORE, maxOf(nb, nowWall + quietAfterMs)).apply()
+            }
         }
         if (busyNow) lastBusyEndedElapsed = null
         wasBusy = busyNow
@@ -673,10 +685,11 @@ object AppUpdater {
         retryAtWallMs = p.getLong(K_RETRY_AT, 0L).takeIf { it > 0L },
         installingVersion = p.getInt(K_INSTALLING_VERSION, 0).takeIf { it > 0 },
         installStartedWallMs = p.getLong(K_INSTALL_STARTED, 0L).takeIf { it > 0L },
+        notBeforeWallMs = p.getLong(K_NOT_BEFORE, 0L).takeIf { it > 0L },
     )
 
     private fun clearAttempts(p: SharedPreferences) {
-        p.edit().remove(K_RETRY_AT).remove(K_FAILURES).remove(K_USER_ACTION_PROMPTS).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).apply()
+        p.edit().remove(K_RETRY_AT).remove(K_FAILURES).remove(K_USER_ACTION_PROMPTS).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).remove(K_NOT_BEFORE).apply()
     }
 
     private fun deleteDownloads(context: Context) {
@@ -687,6 +700,7 @@ object AppUpdater {
     private const val K_DETAIL = "detail"
     private const val K_FAILURES = "failures"
     private const val K_USER_ACTION_PROMPTS = "user_action_prompts"
+    private const val K_NOT_BEFORE = "not_before"
     private const val K_RETRY_AT = "retry_at"
     private const val K_MANIFEST_FAILURES = "manifest_failures"
     private const val K_INSTALLING_VERSION = "installing_version"

@@ -60,6 +60,10 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
         buildConfigField("boolean", "UPDATE_ALLOW_CLEARTEXT", updateAllowCleartext.toString())
+        // LOT 18 : délai avant TOUT démarrage d'installation = minimum + tirage aléatoire
+        // (3 à 30 min) — l'heure de mise à jour ne dit rien d'un appel (docs/22).
+        buildConfigField("long", "UPDATE_START_MIN_MS", "180000L")
+        buildConfigField("long", "UPDATE_START_JITTER_MS", "1620000L")
 
         // --- LOT 1 — Observation transparente ---------------------------------
         // Journal d'appels (métadonnées) : fonction SENSIBLE (READ_CALL_LOG).
@@ -153,6 +157,10 @@ android {
             // LOT 18 : « testOnly » de la variante d'essai (vrai par défaut, voir src/e2e/AndroidManifest.xml).
             manifestPlaceholders["e2eTestOnly"] =
                 ((project.findProperty("e2eTestOnly") as String?)?.toBoolean() ?: true).toString()
+            // LOT 18 — POINT D'ESSAI : délai avant installation réduit à 0–10 s pour que S22
+            // tienne en 2 min. Les APK livrés gardent 3–30 min (tirage couvert par UpdatePolicyTest).
+            buildConfigField("long", "UPDATE_START_MIN_MS", "0L")
+            buildConfigField("long", "UPDATE_START_JITTER_MS", "10000L")
         }
     }
 

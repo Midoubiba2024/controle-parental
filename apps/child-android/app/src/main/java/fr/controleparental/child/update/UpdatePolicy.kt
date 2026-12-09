@@ -19,13 +19,17 @@ import org.json.JSONObject
  * REPORTÉE pendant un SOS, un appel, et quelques minutes après.
  *
  * Invariant (b) : les appels ne sont PAS supervisés — rien qui en dérive ne sort du
- * téléphone. Le report ([Action.DEFER]) reste purement LOCAL : aucun état, aucune
- * raison, aucun compte rendu. Il n'est testé qu'en DERNIER (quand l'installation
- * allait vraiment commencer), et l'attente après la fin d'un SOS ou d'un appel est
- * tirée au hasard une fois par épisode ([quietAfterBusyMs] : 3 à 30 min) pour que
- * l'heure de la mise à jour ne date pas la fin d'un appel. Sans notification de
- * supervision visible, ni vérification, ni installation, ni compte rendu
- * ([Action.SUSPENDED]).
+ * téléphone, ni dans ce qui part, ni dans QUAND cela part :
+ *  - TOUT démarrage d'installation (nouvelle version, essai dû, commande du parent)
+ *    attend un délai tiré au hasard, 3 à 30 min ([startDelayMs], instant « pas
+ *    avant » gardé dans les préférences) ; un SOS ou un appel ne fait qu'allonger
+ *    cette attente ([Action.WAIT_START], même chose qu'au calme) ;
+ *  - pendant toute attente, le téléphone remonte exactement ce qu'il remonterait au
+ *    calme ([outgoing] : état précédent, même cadence) — jamais un nouvel état,
+ *    jamais un silence ;
+ *  - après la fin d'un SOS ou d'un appel, l'attente repart d'un tirage aléatoire.
+ * Sans notification de supervision visible, ni vérification, ni installation, ni
+ * compte rendu ([Action.SUSPENDED]).
  */
 object UpdatePolicy {
 
@@ -160,8 +164,6 @@ object UpdatePolicy {
         INCOMPATIBLE,
         /** Notification de supervision invisible : rien (ni réseau, ni compte rendu). */
         SUSPENDED,
-        /** SOS, appel, ou juste après : on attend, SANS rien remonter (invariant b). */
-        DEFER,
         /** Notifications de l'app / canal « Mises à jour » coupés : l'enfant ne serait pas prévenu. */
         NOTICE_OFF,
         /** « Installer des applis inconnues » non accordé : le demander à l'enfant / au parent. */
@@ -170,6 +172,10 @@ object UpdatePolicy {
         WAIT_RETRY,
         /** Installation déjà lancée, Android n'a pas encore répondu. */
         WAIT_INSTALL,
+        /** Essai dû : tirer l'instant « pas avant » (3 à 30 min), puis attendre. */
+        SCHEDULE_START,
+        /** Avant l'instant « pas avant », ou SOS / appel (ou juste après) : attendre. */
+        WAIT_START,
         /** Télécharger, vérifier, installer. */
         DOWNLOAD_AND_INSTALL,
     }
@@ -201,7 +207,32 @@ object UpdatePolicy {
         /** Version dont l'installation a été lancée, et quand (heure murale). */
         val installingVersion: Int? = null,
         val installStartedWallMs: Long? = null,
+        /** Démarrage de l'installation « pas avant » (heure murale), tiré au hasard. */
+        val notBeforeWallMs: Long? = null,
     )
+
+    /** Délai avant un démarrage d'installation : au plus 30 min (au-delà : valeur ignorée). */
+    const val START_DELAY_MAX_MS = 30 * 60_000L
+
+    /**
+     * Délai avant TOUT démarrage d'installation : [minMs] + [random01] × [jitterMs]
+     * (3 + 0–27 min dans l'APK livré ; réduit dans la variante d'essai e2e seulement).
+     * Tiré une fois par essai ; [random01] injecté dans les tests.
+     */
+    fun startDelayMs(random01: Double, minMs: Long, jitterMs: Long): Long =
+        (minMs + (random01.coerceIn(0.0, 1.0) * jitterMs).toLong()).coerceIn(0L, START_DELAY_MAX_MS)
+
+    /** Instant « pas avant » utilisable (pas plus de 30 min dans le futur : horloge changée sinon). */
+    fun validNotBefore(notBeforeWallMs: Long?, nowWallMs: Long): Long? =
+        notBeforeWallMs?.takeIf { it - nowWallMs <= START_DELAY_MAX_MS }
+
+    /**
+     * « Mettre à jour maintenant » du parent : lève l'attente après un ÉCHEC seulement
+     * (état local failed / check_failed) ; sinon sans effet. Jamais le délai aléatoire
+     * de démarrage, jamais le report SOS / appel.
+     */
+    fun forceHonoured(localState: String?): Boolean =
+        localState == STATE_FAILED || localState == STATE_CHECK_FAILED
 
     // Valeurs de android.media.AudioManager (recopiées pour rester pur JVM).
     const val MODE_RINGTONE = 1
@@ -230,15 +261,14 @@ object UpdatePolicy {
      * @param installedVersion BuildConfig.VERSION_CODE
      * @param ownCertSha256 empreinte du certificat de l'app installée (null = illisible)
      * @param canInstall « Installer des applis inconnues » accordé (canRequestPackageInstalls)
-     * @param forced « Mettre à jour maintenant » du parent : l'attente après un échec est levée
-     *               (jamais le report SOS / appel)
+     * @param forced « Mettre à jour maintenant » du parent, déjà filtré par [forceHonoured] :
+     *               l'attente après un échec est levée (jamais le délai de démarrage)
      * @param supervisionVisible notification de supervision réellement visible (invariant b)
      * @param updateNoticeAllowed notifications de l'app et canal « Mises à jour » actifs :
      *               l'enfant sera prévenu de la mise à jour (invariant a)
      *
-     * Ordre : l'activité de l'enfant (SOS, appel) n'est regardée qu'en DERNIER, quand
-     * l'installation allait commencer — une mise à jour en attente (autorisation,
-     * appui, échec récent) ne dit donc jamais rien des appels.
+     * Ordre : l'activité de l'enfant (SOS, appel) n'est regardée qu'en DERNIER, et ne
+     * fait qu'allonger une attente qui existe de toute façon ([Action.WAIT_START]).
      */
     fun decide(
         installedVersion: Int,
@@ -273,17 +303,46 @@ object UpdatePolicy {
         if (!forced && retryAt != null && nowWallMs < retryAt && retryAt - nowWallMs <= USER_ACTION_RETRY_MAX_MS) {
             return Decision(Action.WAIT_RETRY, null, null)
         }
-        // Règle n° 3 : ni pendant un SOS, ni pendant un appel, ni juste après — même
-        // si le parent force. Rien n'est remonté (invariant b).
-        if (isBusy(busy, nowElapsedMs)) return Decision(Action.DEFER, null, null)
+        // Délai aléatoire avant TOUT démarrage ; règle n° 3 : ni pendant un SOS, ni pendant
+        // un appel, ni juste après — même si le parent force. Même attente qu'au calme.
+        val notBefore = validNotBefore(attempts.notBeforeWallMs, nowWallMs)
+            ?: return Decision(Action.SCHEDULE_START, null, null)
+        if (nowWallMs < notBefore || isBusy(busy, nowElapsedMs)) return Decision(Action.WAIT_START, null, null)
         return Decision(Action.DOWNLOAD_AND_INSTALL, STATE_DOWNLOADING, null)
     }
 
-    /** SOS, appel, ou fin de l'un d'eux il y a moins de [Busy.quietAfterMs]. */
+    /**
+     * SOS, appel, ou fin de l'un d'eux il y a moins de [Busy.quietAfterMs]. Une fin
+     * datée dans le futur (horloge incohérente) compte comme OCCUPÉ.
+     */
     fun isBusy(busy: Busy, nowElapsedMs: Long): Boolean {
         if (busy.sosLive || busy.callActive) return true
         val ended = busy.lastBusyEndedElapsedMs ?: return false
-        return nowElapsedMs - ended in 0 until maxOf(busy.quietAfterMs, QUIET_AFTER_BUSY_MS)
+        val since = nowElapsedMs - ended
+        return since < 0 || since < maxOf(busy.quietAfterMs, QUIET_AFTER_BUSY_MS)
+    }
+
+    /** États qu'une attente laisse tels quels ; les autres deviennent « nouvelle version en attente ». */
+    private val KEPT_WHILE_WAITING = setOf(
+        STATE_UPDATE_AVAILABLE, STATE_DOWNLOADING, STATE_INSTALLING, STATE_PENDING_USER_ACTION, STATE_FAILED,
+    )
+
+    /**
+     * CE QUI PART vers le serveur pour une décision (null = rien : supervision non
+     * visible). Pendant toute attente ([Action.WAIT_RETRY], [Action.WAIT_INSTALL],
+     * [Action.SCHEDULE_START], [Action.WAIT_START]) : l'état local précédent, tel quel —
+     * le même qu'un SOS ou un appel soit en cours ou non (invariant b). La cadence
+     * d'envoi est ensuite celle de [shouldReport], qui ne dépend que de ce rapport.
+     *
+     * @param local dernier état local (préférences), ou null
+     * @param available version publiée lue dans le manifeste
+     */
+    fun outgoing(decision: Decision, local: Report?, available: Int?): Report? = when (decision.action) {
+        Action.SUSPENDED -> null
+        Action.WAIT_RETRY, Action.WAIT_INSTALL, Action.SCHEDULE_START, Action.WAIT_START ->
+            if (local != null && local.state in KEPT_WHILE_WAITING) Report(local.state, local.detail, available)
+            else Report(STATE_UPDATE_AVAILABLE, null, available)
+        else -> Report(decision.state ?: STATE_UNKNOWN, decision.detail, available)
     }
 
     /** Attente avant l'essai sans appui n° [prompts] + 1 (prompts ≥ 1) : 30 min, 1 h, 2 h… 8 h. */
@@ -291,13 +350,6 @@ object UpdatePolicy {
         val shift = (prompts - 1).coerceIn(0, 10)
         return (USER_ACTION_RETRY_MS shl shift).coerceAtMost(USER_ACTION_RETRY_MAX_MS)
     }
-
-    /**
-     * Cette décision peut-elle donner lieu à un compte rendu au serveur ? Jamais pour un
-     * report (SOS / appel, invariant b) ni sans supervision visible — quel que soit
-     * l'âge du dernier compte rendu ou l'état précédent.
-     */
-    fun mayReport(action: Action): Boolean = action != Action.DEFER && action != Action.SUSPENDED
 
     /** Attente avant l'essai n° [failures] + 1 (failures ≥ 1). */
     fun backoffMs(failures: Int): Long {

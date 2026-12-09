@@ -246,8 +246,9 @@ class CommandExecutor(
                     if (outcome != null) runCatching { processPending() }
                 }
             }
-            // LOT 18 — « Mettre à jour maintenant » : nouvel essai immédiat (au prochain
-            // passage du service, ~15 s), sans lever le report pendant un SOS ou un appel.
+            // LOT 18 — « Mettre à jour maintenant » : lève l'attente après un ÉCHEC seulement
+            // (UpdatePolicy.forceHonoured) ; le démarrage garde son délai aléatoire (3 à 30 min)
+            // et attend toujours la fin d'un SOS ou d'un appel. Accusé normal dans tous les cas.
             "update_app" -> {
                 AppUpdater.requestCheckNow()
                 CommandPolicy.Outcome.done(CommandPolicy.UPDATE_CHECK_STARTED)

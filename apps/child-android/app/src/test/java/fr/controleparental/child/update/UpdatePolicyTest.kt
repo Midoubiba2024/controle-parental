@@ -24,9 +24,10 @@ class UpdatePolicyTest {
     private val prefix = "https://github.com/exemple/controle-parental/releases/download/app-enfant/"
 
     private val calm = UpdatePolicy.Busy(sosLive = false, callActive = false, lastBusyEndedElapsedMs = null)
-    private val noAttempts = UpdatePolicy.Attempts()
-    private val now = 10_000_000L
     private val wall = 1_800_000_000_000L
+    /** Essai dont l'instant « pas avant » est passé (prêt à démarrer). */
+    private val noAttempts = UpdatePolicy.Attempts(notBeforeWallMs = wall - 1)
+    private val now = 10_000_000L
 
     private fun decide(
         installed: Int = 100,
@@ -55,34 +56,78 @@ class UpdatePolicyTest {
         assertEquals(UpdatePolicy.STATE_UP_TO_DATE, decide(installed = 101).state)
     }
 
-    @Test fun sosAndCallDeferTheUpdateWithoutAnythingLeavingThePhone() {
-        // Invariant (b) : les appels ne sont pas supervisés — le report reste LOCAL.
+    @Test fun sosAndCallOnlyLengthenTheUsualWait() {
+        // Règle n° 3 et invariant (b) : pendant un SOS, un appel ou juste après, on attend —
+        // exactement comme avant l'instant « pas avant » au calme.
         val sos = decide(busy = calm.copy(sosLive = true))
         val call = decide(busy = calm.copy(callActive = true))
         val recent = decide(busy = calm.copy(lastBusyEndedElapsedMs = now - 60_000L))
-        for (d in listOf(sos, call, recent)) {
-            assertEquals(Action.DEFER, d.action)
-            assertNull("aucun état", d.state)
-            assertNull("aucune raison", d.detail)
-            assertFalse("aucun compte rendu", UpdatePolicy.mayReport(d.action))
+        val notYet = decide(attempts = noAttempts.copy(notBeforeWallMs = wall + 60_000L))
+        for (d in listOf(sos, call, recent)) assertEquals(notYet, d)
+        assertEquals(Action.WAIT_START, notYet.action)
+        assertNull(notYet.state)
+    }
+
+    @Test fun everyInstallationStartWaitsARandomDelay() {
+        // Nouvelle version, essai dû ou commande forcée : d'abord un instant « pas avant ».
+        val fresh = noAttempts.copy(notBeforeWallMs = null)
+        assertEquals(Action.SCHEDULE_START, decide(attempts = fresh).action)
+        assertEquals(Action.SCHEDULE_START, decide(attempts = fresh, forced = true).action)
+        // 3 min + 0–27 min dans l'APK livré.
+        assertEquals(3 * 60_000L, UpdatePolicy.startDelayMs(0.0, 180_000L, 1_620_000L))
+        assertEquals(30 * 60_000L, UpdatePolicy.startDelayMs(1.0, 180_000L, 1_620_000L))
+        assertEquals(3 * 60_000L + 810_000L, UpdatePolicy.startDelayMs(0.5, 180_000L, 1_620_000L))
+        assertEquals(UpdatePolicy.START_DELAY_MAX_MS, UpdatePolicy.startDelayMs(9.0, 180_000L, 1_620_000L * 10))
+        // Instant gardé trop loin dans le futur (horloge changée) : ignoré, nouveau tirage.
+        assertEquals(Action.SCHEDULE_START, decide(attempts = noAttempts.copy(notBeforeWallMs = wall + 31 * 60_000L)).action)
+        assertEquals(Action.WAIT_START, decide(attempts = noAttempts.copy(notBeforeWallMs = wall + 29 * 60_000L)).action)
+    }
+
+    @Test fun whatLeavesThePhoneIsTheSameDuringACall() {
+        // Fonction PURE « ce qui part » : même rapport et même décision d'envoi, appel en
+        // cours ou non, pour chaque état local × âge du dernier compte rendu × forcé ou non.
+        val states = listOf(UpdatePolicy.STATE_UP_TO_DATE, UpdatePolicy.STATE_UPDATE_AVAILABLE, UpdatePolicy.STATE_DOWNLOADING,
+            UpdatePolicy.STATE_PENDING_USER_ACTION, UpdatePolicy.STATE_FAILED, UpdatePolicy.STATE_CHECK_FAILED)
+        val ages = listOf(60_000L, 51 * 60_000L, 6 * 60 * 60_000L, null)
+        val busies = listOf(calm.copy(callActive = true), calm.copy(sosLive = true), calm.copy(lastBusyEndedElapsedMs = now - 60_000L),
+            calm.copy(lastBusyEndedElapsedMs = now + 60_000L))
+        for (state in states) for (age in ages) for (forcedAsked in listOf(false, true)) for (retry in listOf(null, wall + 20 * 60_000L)) {
+            for (notBefore in listOf(null, wall + 60_000L)) {
+                val local = UpdatePolicy.Report(state, if (state == UpdatePolicy.STATE_FAILED) UpdatePolicy.NETWORK else null, 101)
+                val attempts = UpdatePolicy.Attempts(retryAtWallMs = retry, notBeforeWallMs = notBefore)
+                val forced = forcedAsked && UpdatePolicy.forceHonoured(state)
+                fun leaves(busy: UpdatePolicy.Busy): Pair<UpdatePolicy.Report?, Boolean> {
+                    val d = decide(busy = busy, attempts = attempts, forced = forced)
+                    val out = UpdatePolicy.outgoing(d, local, 101)
+                    val sent = out != null && UpdatePolicy.shouldReport(local, age?.let { wall - it }, out, wall)
+                    return out to sent
+                }
+                val calmOut = leaves(calm)
+                for (b in busies) assertEquals("état $state, âge $age, forcé $forcedAsked, essai $retry, pas avant $notBefore", calmOut, leaves(b))
+            }
         }
     }
 
-    @Test fun aDeferralIsNeverReportedWhateverTheLastReport() {
-        // Quel que soit l'âge du dernier compte rendu (1 min, 51 min, 6 h, jamais) et
-        // l'état précédent : un report n'envoie rien.
-        val inCall = calm.copy(callActive = true)
-        for (forced in listOf(false, true)) for (attempts in listOf(noAttempts, noAttempts.copy(retryAtWallMs = wall - 1))) {
-            val d = decide(busy = inCall, forced = forced, attempts = attempts)
-            assertEquals(Action.DEFER, d.action)
-            assertFalse(UpdatePolicy.mayReport(d.action))
+    @Test fun waitingKeepsThePreviousState() {
+        val wait = UpdatePolicy.Decision(Action.WAIT_START, null, null)
+        fun r(s: String, d: String? = null) = UpdatePolicy.Report(s, d, 101)
+        assertEquals(r(UpdatePolicy.STATE_FAILED, UpdatePolicy.NETWORK), UpdatePolicy.outgoing(wait, r(UpdatePolicy.STATE_FAILED, UpdatePolicy.NETWORK), 101))
+        assertEquals(r(UpdatePolicy.STATE_PENDING_USER_ACTION, UpdatePolicy.USER_ACTION_REQUIRED),
+            UpdatePolicy.outgoing(wait, r(UpdatePolicy.STATE_PENDING_USER_ACTION, UpdatePolicy.USER_ACTION_REQUIRED), 101))
+        assertEquals(r(UpdatePolicy.STATE_DOWNLOADING), UpdatePolicy.outgoing(wait, r(UpdatePolicy.STATE_DOWNLOADING), 101))
+        // À jour, inconnu, vérification impossible : « nouvelle version en attente ».
+        for (s in listOf(UpdatePolicy.STATE_UP_TO_DATE, UpdatePolicy.STATE_UNKNOWN, UpdatePolicy.STATE_CHECK_FAILED)) {
+            assertEquals(r(UpdatePolicy.STATE_UPDATE_AVAILABLE), UpdatePolicy.outgoing(wait, r(s), 101))
         }
-        assertFalse(UpdatePolicy.mayReport(Action.SUSPENDED))
-        // Les autres décisions, elles, peuvent être remontées.
-        for (a in Action.values().filter { it != Action.DEFER && it != Action.SUSPENDED }) assertTrue(a.name, UpdatePolicy.mayReport(a))
-        // Entrer dans un report ou en sortir ne change pas ce qui est remonté : la
-        // décision d'après (installation) est la même qu'au calme.
-        assertEquals(decide(), decide(busy = calm.copy(lastBusyEndedElapsedMs = now - 31 * 60_000L, quietAfterMs = 30 * 60_000L)))
+        assertEquals(r(UpdatePolicy.STATE_UPDATE_AVAILABLE), UpdatePolicy.outgoing(wait, null, 101))
+        assertNull("supervision non visible : rien", UpdatePolicy.outgoing(UpdatePolicy.Decision(Action.SUSPENDED, null, null), r(UpdatePolicy.STATE_FAILED), 101))
+    }
+
+    @Test fun parentsForcedRetryOnlyAfterAFailure() {
+        assertTrue(UpdatePolicy.forceHonoured(UpdatePolicy.STATE_FAILED))
+        assertTrue(UpdatePolicy.forceHonoured(UpdatePolicy.STATE_CHECK_FAILED))
+        for (s in listOf(UpdatePolicy.STATE_PENDING_USER_ACTION, UpdatePolicy.STATE_UPDATE_AVAILABLE, UpdatePolicy.STATE_DOWNLOADING,
+            UpdatePolicy.STATE_UP_TO_DATE, UpdatePolicy.STATE_NEEDS_PERMISSION, null)) assertFalse("$s", UpdatePolicy.forceHonoured(s))
     }
 
     @Test fun quietTimeAfterACallIsRandomPerEpisode() {
@@ -94,10 +139,11 @@ class UpdatePolicyTest {
         val ended = now - 20 * 60_000L
         val long = calm.copy(lastBusyEndedElapsedMs = ended, quietAfterMs = UpdatePolicy.quietAfterBusyMs(0.9))
         val short = calm.copy(lastBusyEndedElapsedMs = ended, quietAfterMs = UpdatePolicy.quietAfterBusyMs(0.1))
-        assertEquals(Action.DEFER, decide(busy = long).action)
+        assertEquals(Action.WAIT_START, decide(busy = long).action)
         assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(busy = short).action)
-        // Jamais moins de 3 min, même avec une valeur incohérente.
-        assertEquals(Action.DEFER, decide(busy = calm.copy(lastBusyEndedElapsedMs = now - 60_000L, quietAfterMs = 0L)).action)
+        // Jamais moins de 3 min, même avec une valeur incohérente ; fin datée dans le futur = occupé.
+        assertEquals(Action.WAIT_START, decide(busy = calm.copy(lastBusyEndedElapsedMs = now - 60_000L, quietAfterMs = 0L)).action)
+        assertTrue(UpdatePolicy.isBusy(calm.copy(lastBusyEndedElapsedMs = now + 5_000L), now))
     }
 
     @Test fun aWaitingUpdateNeverRevealsCalls() {
@@ -134,13 +180,13 @@ class UpdatePolicyTest {
     }
 
     @Test fun forcedRetryNeverOverridesSosOrCall() {
-        assertEquals(Action.DEFER, decide(busy = calm.copy(sosLive = true), forced = true).action)
-        assertEquals(Action.DEFER, decide(busy = calm.copy(callActive = true), forced = true).action)
+        assertEquals(Action.WAIT_START, decide(busy = calm.copy(sosLive = true), forced = true).action)
+        assertEquals(Action.WAIT_START, decide(busy = calm.copy(callActive = true), forced = true).action)
     }
 
     @Test fun waitsAFewMinutesAfterACallOrSos() {
         val justEnded = calm.copy(lastBusyEndedElapsedMs = now - 60_000L)
-        assertEquals(Action.DEFER, decide(busy = justEnded).action)
+        assertEquals(Action.WAIT_START, decide(busy = justEnded).action)
         val longAgo = calm.copy(lastBusyEndedElapsedMs = now - UpdatePolicy.QUIET_AFTER_BUSY_MS)
         assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(busy = longAgo).action)
     }
