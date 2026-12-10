@@ -222,6 +222,12 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 
 .sidebar-foot { margin-top: auto; padding: 16px 12px 4px; border-top: 1px solid var(--c-side-line); }
 .sidebar-email { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--c-side-email); overflow-wrap: anywhere; }
+.sidebar-signout {
+  display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 0; min-height: 40px; padding: 0 12px;
+  border: 1px solid var(--c-side-line); border-radius: var(--r-md); background: transparent;
+  color: var(--c-side-strong); font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer;
+}
+.sidebar-signout:hover { background: var(--c-side-hover); }
 .sidebar-note { margin: 6px 0 0; font-size: var(--fs-caption); line-height: 1.5; color: var(--c-side-foot); }
 /* Sélecteur de langue (page Réglages). */
 label.lang-switch { display: flex; flex-direction: row; align-items: center; gap: 12px; color: var(--c-ink-2); font-size: var(--fs-small); font-weight: 600; }
@@ -1086,8 +1092,8 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   .header-ctl .picker { flex: 1 1 100%; min-width: 0; }
   .header-ctl .picker select { flex: 1; max-width: none; }
   .status-pill { flex: 1 1 100%; justify-content: flex-start; }
-  .header-actions .ghost { width: 44px; padding: 0; border-color: var(--c-control); border-radius: var(--r-lg); }
-  .signout-label { display: none; }
+  /* Déconnexion : libellé VISIBLE aussi sur téléphone (une icône seule n'était pas reconnue). */
+  .header-actions .ghost { min-width: 44px; padding: 0 12px; gap: 6px; border-color: var(--c-control); border-radius: var(--r-lg); white-space: nowrap; }
   h1 { font-size: 28px; }
   .family-tag { min-height: 40px; padding-inline: 5px 14px; gap: 10px; }
   .family-tag .ic { width: 30px; height: 30px; }
@@ -1142,9 +1148,18 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 @media (max-height: 500px) and (min-width: 700px) {
   .grid.dash-wide { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 }
-/* Petits écrans : la date seule (le profil est déjà dans le sélecteur d'enfant). */
+/* Petits écrans : la date seule (le profil est déjà dans le sélecteur d'enfant), et
+   sur sa propre ligne sous le menu et les boutons : la place va au libellé
+   « Déconnexion » plutôt que de le masquer. */
 @media (max-width: 480px) {
   .header-date .profile { display: none; }
+  .header-date { order: 1; flex: 1 1 100%; }
+  .header-actions { margin-inline-start: auto; }
+  .header-ctl > * { order: 2; }
+}
+@media (max-width: 340px) {
+  .header-actions { gap: 6px; }
+  .header-actions .ghost { padding: 0 10px; }
 }
 @media (min-width: 901px) and (min-height: 501px) {
   /* Bureau : commandes à droite, thème / déconnexion en dernier. */

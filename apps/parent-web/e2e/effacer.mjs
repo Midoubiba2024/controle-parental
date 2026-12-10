@@ -289,6 +289,46 @@ try {
     await context.close();
   }
 
+  // --- 7. Ajout au LOT 25 : « Déconnexion » visible sur la page d'accueil ---------
+  for (const [width, rtl] of [[320, false], [360, false], [375, false], [390, false], [360, true]]) {
+    const state = serverState();
+    const { context, page, errors } = await openConsole(state, "overview", { width, height: 800 });
+    if (rtl) await page.evaluate(() => { document.documentElement.dir = "rtl"; });
+    const btn = page.getByTestId("signout-header");
+    await btn.waitFor();
+    assert.ok(await btn.isVisible(), `${width}px : bouton de déconnexion invisible`);
+    const label = btn.locator(".signout-label");
+    assert.ok(await label.isVisible(), `${width}px : libellé « Déconnexion » masqué`);
+    assert.equal((await label.innerText()).trim(), "Déconnexion");
+    const b = await btn.boundingBox();
+    const bell = await page.locator(".bell-btn").boundingBox();
+    assert.ok(b.x >= 0 && b.x + b.width <= width, `${width}px : bouton hors de l'écran (${JSON.stringify(b)})`);
+    assert.ok(b.x >= bell.x + bell.width || b.x + b.width <= bell.x, `${width}px : bouton par-dessus la cloche`);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(over <= 0, `${width}px${rtl ? " (rtl)" : ""} : défilement horizontal de ${over}px`);
+    if (width === 360 && !rtl) await page.screenshot({ path: join(shots, "deconnexion-360.png") });
+    ok(`accueil ${width}px${rtl ? " en RTL" : ""} : « Déconnexion » visible avec son libellé, sans débordement`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    const state = serverState();
+    const { context, page, errors } = await openConsole(state, "overview");
+    const side = page.getByTestId("signout-sidebar");
+    assert.ok(await side.isVisible());
+    assert.equal((await side.innerText()).trim(), "Se déconnecter");
+    // Même logique que l'en-tête (signOutHere) : cet appareil ne reçoit pas les alertes
+    // (aucun abonnement) → pas de confirmation, fin de session, écran de connexion.
+    let asked = 0;
+    page.on("dialog", (d) => { asked++; void d.dismiss(); });
+    await side.click();
+    await page.locator('input[type="email"]').first().waitFor({ timeout: 15_000 });
+    assert.equal(asked, 0);
+    ok("menu latéral : « Se déconnecter » sous l'adresse, même déconnexion que l'en-tête (retour à l'écran de connexion)");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
   // --- 6. Ajout au LOT 25 : adresse e-mail en cours (Réglages → Compte) ----------
   {
     const userOver = { new_email: "nouvelle-adresse@exemple.fr" };

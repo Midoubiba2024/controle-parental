@@ -421,6 +421,19 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
   const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
 
+  /**
+   * Déconnexion volontaire (en-tête ET menu latéral : une seule logique). Cet appareil
+   * reçoit les alertes de ce compte (ou on ne sait pas) : confirmation ; apparence
+   * enregistrée ; cet appareil ne reçoit plus les alertes ; puis fin de session.
+   */
+  async function signOutHere() {
+    if ((await receivingHere()) !== false
+      && !window.confirm(t("views.settings.notifications.signOutConfirm"))) return;
+    await flushAppearance();
+    await unsubscribeThisDevice(session.user.id).catch(() => undefined);
+    await supabase.auth.signOut();
+  }
+
   function go(v: View, forChild?: string) {
     if (forChild) setChildId(forChild);
     setView(v);
@@ -489,6 +502,10 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
 
         <div className="sidebar-foot">
           <p className="sidebar-email">{session.user.email}</p>
+          {/* Même déconnexion que l'en-tête (une seule fonction). */}
+          <button type="button" className="sidebar-signout" data-testid="signout-sidebar" onClick={() => { void signOutHere(); }}>
+            <LogOut {...ic} size={16} className="flip-rtl" />{t("auth.signOut")}
+          </button>
           <p className="sidebar-note">{t("dashboard.footerNote")}</p>
         </div>
       </aside>
@@ -522,16 +539,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 <Bell {...ic} />
                 {alerts.unread > 0 && <span className="menu-count" aria-hidden="true">{fmt.number(alerts.unread)}</span>}
               </button>
-              <button type="button" className="ghost"
-                onClick={async () => {
-                  // Cet appareil reçoit les alertes de ce compte (ou on ne sait pas) : confirmation.
-                  if ((await receivingHere()) !== false
-                    && !window.confirm(t("views.settings.notifications.signOutConfirm"))) return;
-                  await flushAppearance();
-                  // Déconnexion volontaire : cet appareil ne doit plus recevoir les alertes.
-                  await unsubscribeThisDevice(session.user.id).catch(() => undefined);
-                  await supabase.auth.signOut();
-                }}
+              <button type="button" className="ghost signout-btn" data-testid="signout-header"
+                onClick={() => { void signOutHere(); }}
                 aria-label={t("dashboard.signOut")}>
                 <LogOut {...ic} size={18} className="flip-rtl" />
                 <span className="signout-label">{t("dashboard.signOut")}</span>
