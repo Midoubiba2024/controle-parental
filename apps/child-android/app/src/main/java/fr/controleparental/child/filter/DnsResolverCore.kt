@@ -32,6 +32,12 @@ class DnsResolverCore(
     private val upstream: Upstream,
     private val clock: () -> Long = System::currentTimeMillis,
     private val maxPayload: Int = MAX_UDP_PAYLOAD,
+    /**
+     * LOT 23 — Cache des réponses AUTORISÉES (null : aucun). Consulté APRÈS la décision
+     * de filtrage, jamais à sa place ; resservi aussi, expiré depuis peu, quand l'amont
+     * ne répond pas.
+     */
+    private val answers: DnsAnswerCache? = null,
 ) {
 
     /** Échange avec le résolveur amont : renvoie la réponse brute, ou null (échec/délai). */
@@ -70,12 +76,24 @@ class DnsResolverCore(
     }
 
     private fun forward(query: ByteArray, q: DnsPacket.Question): Outcome {
-        val resp = upstream.exchange(query) ?: return Outcome(null, null)
+        val event = Event(q.name, Action.ALLOWED)
+        answers?.get(query, q)?.let { return Outcome(fit(it, query, q), event) }
+        val resp = upstream.exchange(query)
         // Réponse d'une autre requête, usurpée, ou pas une réponse : on ne la relaie pas.
-        if (!answers(query, resp)) return Outcome(null, null)
-        val fitted = if (resp.size > maxPayload) DnsPacket.buildTruncated(query, q) else resp
-        return Outcome(fitted, Event(q.name, Action.ALLOWED))
+        if (resp == null || !matches(query, resp)) {
+            // Amont muet : une réponse expirée depuis peu plutôt qu'un site injoignable.
+            answers?.stale(query, q)?.let { return Outcome(fit(it, query, q), event) }
+            return Outcome(null, null)
+        }
+        answers?.put(q, resp)
+        // Durée de vie plafonnée (Android garde la réponse aussi longtemps qu'elle le dit) :
+        // un site que le parent vient de bloquer cesse vite de s'ouvrir.
+        val capped = DnsPacket.rewriteTtls(resp) { minOf(it, MAX_TTL_S) } ?: resp
+        return Outcome(fit(capped, query, q), event)
     }
+
+    private fun fit(resp: ByteArray, query: ByteArray, q: DnsPacket.Question): ByteArray =
+        if (resp.size > maxPayload) DnsPacket.buildTruncated(query, q) else resp
 
     private fun rewrite(query: ByteArray, q: DnsPacket.Question, target: String): Outcome {
         if (q.qtype != DnsPacket.TYPE_A && q.qtype != DnsPacket.TYPE_AAAA) {
@@ -96,7 +114,7 @@ class DnsResolverCore(
         if (hit != null && now - hit.storedAt in 0 until hit.ttlS * 1000) return hit
 
         val fresh = DnsPacket.buildQuery(nextId.incrementAndGet(), target, qtype)?.let { tq ->
-            upstream.exchange(tq)?.takeIf { answers(tq, it) }?.let { DnsPacket.extractAddresses(it, qtype) }
+            upstream.exchange(tq)?.takeIf { matches(tq, it) }?.let { DnsPacket.extractAddresses(it, qtype) }
         }
         if (fresh != null) {
             val entry = Cached(fresh.rdatas, fresh.ttlSeconds.coerceIn(MIN_TTL_S, MAX_TTL_S), now)
@@ -107,12 +125,12 @@ class DnsResolverCore(
         return hit?.takeIf { now - it.storedAt in 0 until STALE_MS }
     }
 
-    /** [resp] est bien LA réponse à [query] : même identifiant, même question. */
-    private fun answers(query: ByteArray, resp: ByteArray): Boolean =
-        DnsPacket.isResponse(resp) && DnsPacket.id(resp) == DnsPacket.id(query) && DnsPacket.sameQuestion(query, resp)
-
     companion object {
-        /** Durée de vie maximale annoncée pour une réécriture (5 min). */
+        /** [resp] est bien LA réponse à [query] : même identifiant, même question. */
+        fun matches(query: ByteArray, resp: ByteArray): Boolean =
+            DnsPacket.isResponse(resp) && DnsPacket.id(resp) == DnsPacket.id(query) && DnsPacket.sameQuestion(query, resp)
+
+        /** Durée de vie maximale annoncée pour une réécriture ou une réponse relayée (5 min). */
         const val MAX_TTL_S = 300L
         const val MIN_TTL_S = 30L
         private const val STALE_MS = 60 * 60_000L

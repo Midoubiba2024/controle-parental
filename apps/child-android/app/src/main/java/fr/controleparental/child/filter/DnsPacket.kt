@@ -14,11 +14,14 @@ package fr.controleparental.child.filter
 object DnsPacket {
 
     const val TYPE_A = 1
+    const val TYPE_NS = 2
     const val TYPE_CNAME = 5
     const val TYPE_AAAA = 28
     const val TYPE_SVCB = 64
     const val TYPE_HTTPS = 65
     const val TYPE_ANY = 255
+    /** Pseudo-enregistrement EDNS : son champ « durée de vie » porte des drapeaux, jamais une durée. */
+    const val TYPE_OPT = 41
     const val CLASS_IN = 1
 
     const val RCODE_OK = 0
@@ -241,6 +244,50 @@ object DnsPacket {
             setU16(out, i + 10, rd.size)
             System.arraycopy(rd, 0, out, i + 12, rd.size)
             i += 12 + rd.size
+        }
+        return out
+    }
+
+    /**
+     * LOT 23 — Plus petite durée de vie (secondes) des enregistrements de la section
+     * « réponse ». Null si le message est illisible, incomplet ou sans réponse.
+     */
+    fun minAnswerTtl(response: ByteArray): Long? {
+        val answers = parseAnswers(response) ?: return null
+        if (!answers.complete) return null
+        return answers.records.filter { it.type != TYPE_OPT }.minOfOrNull { it.ttl }
+    }
+
+    /**
+     * LOT 23 — Copie de [response] où la durée de vie de CHAQUE enregistrement (réponse,
+     * autorité, additionnel ; sauf le pseudo-enregistrement EDNS) est remplacée par
+     * [ttl] appliqué à l'ancienne valeur. Sert à resservir une réponse mise en cache
+     * avec la durée qui lui RESTE. Null si le message est illisible ou incomplet : il
+     * ne doit alors pas être resservi.
+     */
+    fun rewriteTtls(response: ByteArray, ttl: (Long) -> Long): ByteArray? {
+        if (response.size < HEADER) return null
+        val out = response.copyOf()
+        var i = HEADER
+        repeat(u16(out, 4)) {
+            val n = readName(out, i) ?: return null
+            i = n.second + 4
+            if (i > out.size) return null
+        }
+        val records = u16(out, 6) + u16(out, 8) + u16(out, 10)
+        repeat(records) {
+            val n = readName(out, i) ?: return null
+            val h = n.second
+            if (h + 10 > out.size) return null
+            val end = h + 10 + u16(out, h + 8)
+            if (end > out.size) return null
+            if (u16(out, h) != TYPE_OPT) {
+                val old = ((u16(out, h + 4).toLong() shl 16) or u16(out, h + 6).toLong()) and 0xFFFFFFFFL
+                val v = ttl(old).coerceIn(0L, 0x7FFFFFFFL)
+                setU16(out, h + 4, (v ushr 16).toInt() and 0xFFFF)
+                setU16(out, h + 6, v.toInt() and 0xFFFF)
+            }
+            i = end
         }
         return out
     }
