@@ -35,6 +35,16 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.R
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.ui.ChildActions
@@ -99,9 +109,12 @@ fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Float
         }
         SosSection(state.sos, actions, young = false, modifier = Modifier.trackSosCard(onSosCardVisible))
         TodayCard(state.today, state.rules.known)
-        state.messages.lastOrNull()?.let { LastMessageCard(it) }
+        // LOT 24 — seul le dernier message, de moins de 24 h, est mis en avant ; les autres
+        // (de cet appairage) restent consultables, repliés.
+        state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it) }
         state.extraTime?.let { ExtraTimeBlock(it, actions) }
-        if (state.messages.size > 1) OlderMessages(state.messages.dropLast(1))
+        val older = state.messages.filter { it.id != state.highlightedMessageId }
+        if (older.isNotEmpty()) OlderMessages(older)
     }
 }
 
@@ -199,8 +212,7 @@ private fun LastMessageCard(message: ParentMessageUi) {
             Icon(ChildIcons.Message, contentDescription = null, tint = c.messageTitle, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                message.minuteOfDay?.let { stringResource(R.string.home_message_header_time, UiText.TimeOfDay(it).text()) }
-                    ?: stringResource(R.string.parent_message_title),
+                messageHeader(message),
                 style = MaterialTheme.typography.labelMedium,
                 color = c.messageTitle,
             )
@@ -209,12 +221,43 @@ private fun LastMessageCard(message: ParentMessageUi) {
     }
 }
 
+/** LOT 24 — titre d'un message : l'heure seule le jour même, sinon « hier à … » / « le 09/12 à … ». */
+@Composable
+fun messageHeader(message: ParentMessageUi): String {
+    val w = message.sentWhen
+    return when {
+        w != null -> {
+            val time = UiText.TimeOfDay(w.minuteOfDay).text()
+            when (w.day) {
+                ParentMessages.Day.TODAY -> stringResource(R.string.home_message_header_time, time)
+                ParentMessages.Day.YESTERDAY -> stringResource(R.string.home_message_header_yesterday, time)
+                ParentMessages.Day.OTHER -> stringResource(
+                    R.string.home_message_header_date,
+                    stringResource(R.string.home_message_day_month, w.dayOfMonth, w.month), time,
+                )
+            }
+        }
+        message.minuteOfDay != null -> stringResource(R.string.home_message_header_time, UiText.TimeOfDay(message.minuteOfDay).text())
+        else -> stringResource(R.string.parent_message_title)
+    }
+}
+
+/** Messages de cet appairage qui ne sont plus mis en avant : repliés, consultables d'un appui. */
 @Composable
 private fun OlderMessages(messages: List<ParentMessageUi>) {
-    ChildCard {
-        CardTitle(stringResource(R.string.parent_messages_title), ChildIcons.Message)
-        messages.asReversed().forEach { m ->
-            Text(m.body, style = MaterialTheme.typography.bodyMedium)
+    var open by rememberSaveable { mutableStateOf(false) }
+    ChildCard(modifier = Modifier.testTag("messages-precedents")) {
+        TextButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(
+                pluralStringResource(R.plurals.home_older_messages, messages.size, messages.size),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        if (open) {
+            messages.asReversed().forEach { m ->
+                Text(messageHeader(m), style = MaterialTheme.typography.labelSmall)
+                Text(m.body, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

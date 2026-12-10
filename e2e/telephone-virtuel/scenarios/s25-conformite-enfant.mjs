@@ -56,6 +56,7 @@ export default {
     "S25.6": "Une demande d'effacement est déposée depuis le téléphone, puis retirée tant qu'elle est en attente",
     "S25.7": "L'inventaire des applications n'envoie aucune date d'installation antérieure à l'appairage (elle part inconnue, jamais remplacée par l'appairage)",
     "S25.8": "Le jour des 18 ans (app.end_supervision), le téléphone dit que la supervision est terminée et qu'on peut désinstaller l'application",
+    "S25.10": "LOT 24 — Un message des parents envoyé AVANT l'appairage courant (ancien appairage) n'apparaît ni sur l'accueil ni en notification ; un message du jour s'affiche, daté",
     "S25.9": "LOT 24 — Réponse enregistrée : la confirmation et un bouton « Retour à l'accueil », sans les deux gros boutons (aucune 2e réponse par erreur) ; « Changer ma réponse » les ré-affiche ; « Retour à l'accueil » ramène à l'accueil",
   },
 
@@ -269,6 +270,34 @@ async function droits(ctx) {
     exiger(n.inconnues > 0, `Aucune application sans date sur ${n.total} : les applis installées avant l'appairage ont reçu une date.`);
     exiger(n.appairage <= 1, `${n.appairage} applications « installées » à l'instant de l'appairage : la date d'appairage remplace la vraie date.`);
     return `${n.total} applications inventoriées : ${n.inconnues} sans date (installées avant l'appairage), aucune datée d'avant ni de l'appairage.`;
+  });
+
+  await verifier("S25.10", async () => {
+    const hugo = etat.hugo;
+    if (!hugo?.appareilId) throw new NonVerifiable("Hugo n'a pas été relié (S15).");
+    // Constat PROD du 10/12/2026 : « couc salut », envoyé pendant un ANCIEN appairage, restait
+    // sur l'accueil après un retrait et un nouvel appairage. Message daté d'avant l'appairage
+    // courant (posé par le banc, base locale), puis un message du jour.
+    const ancien = "ANCIEN-APPAIRAGE couc salut";
+    const nouveau = "Message du jour pour Hugo";
+    await base.executer(`insert into public.messages (family_id, child_id, sender, body, created_at)
+      select d.family_id, d.child_id, 'parent', '${ancien}', d.enrolled_at - interval '1 day'
+        from public.devices d where d.id = '${hugo.appareilId}'`);
+    await etat.parent.message(hugo, nouveau);
+    await tel.relancerAppli();
+    await attendreEcranPrincipal(tel, { delai: 30_000 });
+    await ouvrirOnglet(tel, "nav_home");
+    const vu = await tel.defilerJusqua(nouveau, { paquet: APPLI, tentatives: 8 }).catch(() => null);
+    const titre = vu ? (await tel.chercher(/Message de tes parents ·/, { paquet: APPLI }))[0] : null;
+    await tel.capture("message-du-jour-seul", "Accueil après un nouvel appairage : seul le message du jour, daté ; rien de l'ancien appairage");
+    const ancienVu = await tel.visible(ancien, { paquet: APPLI });
+    const precedents = (await tel.lireEcran()).some((e) => e.paquet === APPLI && e.identifiant.endsWith("messages-precedents"));
+    const notifs = await tel.notifications(APPLI);
+    exiger(vu, `Le message du jour n'est pas affiché sur l'accueil. Textes : ${tel.textesAffiches(APPLI).slice(0, 20).join(" | ")}`);
+    exiger(!ancienVu && !precedents, "Un message d'avant l'appairage courant est encore proposé sur l'accueil.");
+    exiger(!notifs.some((n) => `${n.titre} ${n.texte}`.includes("ANCIEN-APPAIRAGE")), "Un message d'avant l'appairage courant a été notifié.");
+    await tel.accueil();
+    return `Accueil : « ${titre?.texte ?? "?"} — ${nouveau} » ; le message d'avant l'appairage n'apparaît ni sur l'accueil ni en notification.`;
   });
 }
 

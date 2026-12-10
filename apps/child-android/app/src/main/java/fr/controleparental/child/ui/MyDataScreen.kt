@@ -81,6 +81,7 @@ import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.ExtraTimeUi
 import fr.controleparental.child.ui.model.FilterUi
 import fr.controleparental.child.ui.model.ParentMessageUi
+import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.ui.model.PermissionKind
 import fr.controleparental.child.ui.model.PermissionUi
 import fr.controleparental.child.ui.model.RestrictedSettings
@@ -679,6 +680,12 @@ fun MyDataScreen(
     val sosViewNow = sosView
     val sosAdvice = sosViewNow?.advice ?: SosDelivery.Advice.NONE
     val sosShowsStage = sosFailedId == null && sosActive != null && sosViewNow != null && !sosBusy && sosConfirmed
+    // LOT 24 — messages de l'appairage courant (PolicyClient), avec jour et heure d'envoi.
+    val parentMessageUi = parentMessages.takeLast(20).map {
+        val sent = ParentMessages.epochMs(it.createdAt)
+        ParentMessageUi(it.id, it.body, minuteOfDay(it.createdAt), sent,
+            sent?.let { ms -> ParentMessages.whenOf(ms, nowMs, ZoneId.systemDefault()) })
+    }
     val sosUi = SosUi(
         busy = sosBusy,
         failed = sosFailedId != null,
@@ -701,7 +708,8 @@ fun MyDataScreen(
         reinforced = enrollment.mode == "reinforced",
         sos = sosUi,
         today = today,
-        messages = parentMessages.takeLast(20).map { ParentMessageUi(it.id, it.body, minuteOfDay(it.createdAt)) },
+        messages = parentMessageUi,
+        highlightedMessageId = ParentMessages.highlightedId(parentMessageUi, nowMs),
         extraTime = if (today.limitMinutes != null) ExtraTimeUi(extraState, extraSending, extraFailed) else null,
         rules = rulesUi,
         shared = SharedUi(

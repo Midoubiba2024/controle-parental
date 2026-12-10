@@ -106,7 +106,8 @@ fun YoungHomeTab(
                 }
             }
         }
-        state.messages.lastOrNull()?.let { m ->
+        // LOT 24 — seulement le dernier message, de moins de 24 h, de l'appairage courant.
+        state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { m ->
             ChildCard(color = c.messageBg, borderColor = c.messageBorder, radius = 28.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(ChildIcons.Message, contentDescription = null, tint = c.messageTitle, modifier = Modifier.size(28.dp))

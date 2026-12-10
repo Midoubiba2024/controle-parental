@@ -131,7 +131,10 @@ object ScreenFixtures {
             reinforced = false,
             sos = sos,
             today = if (young) TodayUi(60, 30, 20 * 60) else TodayUi(120, 75, 21 * 60),
-            messages = listOf(ParentMessageUi("m1", "Pense à finir tes devoirs avant de jouer.", 18 * 60 + 42)),
+            messages = listOf(ParentMessageUi("m1", "Pense à finir tes devoirs avant de jouer.", 18 * 60 + 42,
+                sentAtMs = 1L, sentWhen = fr.controleparental.child.ui.model.ParentMessages.When(
+                    fr.controleparental.child.ui.model.ParentMessages.Day.TODAY, 10, 12, 18 * 60 + 42))),
+            highlightedMessageId = "m1",
             extraTime = ExtraTimeUi(RequestState.NONE),
             rules = RulesSummary.of(rules, appLabel = { labels[it] }, filter = filter),
             shared = shared(teen = !young),
