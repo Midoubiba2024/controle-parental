@@ -27,7 +27,9 @@ create table if not exists auth.users (
   is_anonymous  boolean not null default false,
   created_at    timestamptz not null default now(),
   -- LOT 15 : e-mail confirmé (invitation d'un second parent).
-  email_confirmed_at timestamptz default now()
+  email_confirmed_at timestamptz default now(),
+  -- LOT 22 : adresse en attente de confirmation (conversion d'un compte anonyme).
+  email_change  text default ''
 );
 
 -- LOT 15 : facteurs de double authentification (Supabase Auth). Minimal : seules

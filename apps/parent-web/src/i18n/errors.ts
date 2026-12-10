@@ -40,6 +40,8 @@ const CODE_KEYS = new Map<string, ErrorKey>(Object.entries({
   email_address_invalid: "errors.emailInvalid",
   email_address_not_authorized: "errors.emailNotAuthorized",
   signup_disabled: "errors.signupDisabled",
+  // LOT 22 : hook « Before User Created » (0075) — message stable renvoyé par Supabase Auth.
+  signup_closed: "errors.signupClosed",
   email_provider_disabled: "errors.signupDisabled",
   validation_failed: "errors.invalidInput",
   captcha_failed: "errors.captchaFailed",

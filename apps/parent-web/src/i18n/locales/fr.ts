@@ -216,6 +216,8 @@ const fr = {
     },
     signInSubtitle: "Connectez-vous à votre espace parent.",
     signUpSubtitle: "Créez votre compte parent.",
+    // LOT 22 : inscriptions sur invitation (hook serveur « Before User Created », 0075).
+    signUpInviteOnly: "La création de compte est réservée aux adultes invités par un parent de la famille : utilisez l’adresse e-mail indiquée dans l’invitation.",
     showPassword: "Afficher le mot de passe",
     hidePassword: "Masquer le mot de passe",
     // Mot de passe oublié (LOT 15).
@@ -390,6 +392,8 @@ const fr = {
     emailInvalid: "Adresse e-mail invalide.",
     emailNotAuthorized: "L’envoi d’e-mail vers cette adresse est refusé par le service (configuration de l’envoi d’e-mails).",
     signupDisabled: "Les inscriptions sont actuellement fermées.",
+    // LOT 22 : refus du hook serveur (aucune invitation vivante pour cette adresse).
+    signupClosed: "Les inscriptions sont réservées aux adultes invités par un parent de la famille. Demandez une invitation, puis créez votre compte avec l’adresse e-mail indiquée.",
     captchaFailed: "Vérification anti-robot échouée : réessayez.",
     userBanned: "Ce compte est bloqué.",
     // LOT 15 — compte, famille, consentements.

@@ -67,3 +67,16 @@ export function motifParmi(...noms) {
 
 /** Le texte affiché est-il EXACTEMENT ce texte de l'appli ? */
 export function egal(texte, nom, ...args) { return normaliser(texte) === normaliser(texteAppli(nom, ...args)); }
+
+// --- Textes de la CONSOLE parent (apps/parent-web, catalogue fr.ts) -----------------
+// Même principe : le scénario demande un texte par son nom de clé, jamais recopié.
+const CATALOGUE_CONSOLE = resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/parent-web/src/i18n/locales/fr.ts");
+
+/** Texte de la console pour une clé FEUILLE de nom unique dans le catalogue (ex. « signupClosed »). */
+export function texteConsole(nom) {
+  if (!existsSync(CATALOGUE_CONSOLE)) throw new Error(`Catalogue de la console introuvable : ${CATALOGUE_CONSOLE}`);
+  const source = readFileSync(CATALOGUE_CONSOLE, "utf8");
+  const trouves = [...source.matchAll(new RegExp(`^\\s*${nom}:\\s*"((?:[^"\\\\]|\\\\.)*)",?\\s*$`, "gm"))];
+  if (trouves.length !== 1) throw new Error(`Clé « ${nom} » ${trouves.length ? "ambiguë" : "introuvable"} dans le catalogue de la console.`);
+  return trouves[0][1].replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+}

@@ -20,6 +20,8 @@
 #      relevés, signal « règles modifiées », commande refresh_report) ; puis LOT 18
 #      (rejeu de 0062–0064, 09_app_update_test.sql : mises à jour automatiques) ; puis LOT 19
 #      (0065–0067 rejouées deux fois ; 09_l19_messages_sonnerie_test.sql) ;
+#      puis LOT 22 (0075 rejouée deux fois ; 22_inscriptions_invitation_test.sql :
+#      hook « Before User Created », inscriptions sur invitation) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -306,6 +308,20 @@ for f in "$MIGRATIONS"/006[5-7]_l19_*.sql; do
 done
 "${PSQL[@]}" -d postgres -f "$HERE/09_l19_messages_sonnerie_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests LOT 19 (messages, sonnerie)"; exit 1; }
+
+# --- 4c nonies) LOT 22 : inscriptions sur invitation (hook « Before User Created ») ---
+# 0075 rejouée DEUX FOIS DE SUITE (idempotence), puis le hook est appelé directement.
+L22=("$MIGRATIONS"/0075_l22_*.sql)
+if [ "${#L22[@]}" -ne 1 ] || [ ! -f "${L22[0]}" ]; then
+  echo "!! migration LOT 22 attendue : 1 fichier 0075_l22_*.sql (trouvé : ${L22[*]})"; exit 1
+fi
+for pass in 1 2; do
+  "${PSQL[@]}" -d postgres -f "${L22[0]}" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "${L22[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L22 $(basename "${L22[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/22_inscriptions_invitation_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des inscriptions sur invitation (LOT 22)"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"

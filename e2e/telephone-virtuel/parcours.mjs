@@ -27,10 +27,12 @@ import s25 from "./scenarios/s25-conformite-enfant.mjs";
 import s22 from "./scenarios/s22-mise-a-jour.mjs";
 import s23 from "./scenarios/s23-messages-sonnerie.mjs";
 import s24 from "./scenarios/s24-sos-enrichi.mjs";
+import s26 from "./scenarios/s26-inscriptions.mjs";
 
 export const PARCOURS = [
   s00, s01,                            // mise en place, appairage
   [s25, "accord"],                     // LOT 21 : écran d'accord juste après l'appairage (refus puis accord)
+  s26,                                 // LOT 22 : inscriptions sur invitation (fenêtre fermée depuis S01)
   s17,                                 // garde-fous de l'APK
   s02, s03, s04, s05, s06,             // téléphone de Léa (6 ans) : collecte, règles, commandes
   s21,                                 // relevés : fréquence, « Actualiser maintenant », envois immédiats (LOT 17)

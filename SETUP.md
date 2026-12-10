@@ -52,6 +52,11 @@ Certaines opérations ne passent pas par les migrations SQL :
    Chrome, utilisé avec les clés VAPID. La clé **privée** VAPID ne va que dans le secret
    de la fonction, jamais dans le dépôt.
 
+5. **Inscriptions sur invitation (LOT 22)** : brancher le hook **Before User Created**
+   (`Authentication` → `Hooks`, type Postgres, `public.hook_before_user_created`) **après** la
+   migration `0075` — voir [« Déploiement du LOT 22 »](#déploiement-du-lot-22--inscriptions-sur-invitation).
+   Les inscriptions (e-mail et anonymes) restent **activées**.
+
 ## Déploiement du LOT 12 — appairage par session anonyme
 
 L'appareil enfant n'utilise plus d'Edge Function : il ouvre une **session anonyme**
@@ -272,13 +277,13 @@ Faites les étapes **dans cet ordre** :
    ```
    puis `get_advisors(security)` : aucun nouvel avertissement attendu.
 
-**h) Inscriptions** : `enable_signup = true` (supabase/config.toml) laisse quiconque créer un
-   compte parent sur ce projet depuis la console publique. Pour un hébergement réservé à une
-   famille, désactiver les inscriptions (Authentication → Providers → Email → « Allow new
-   users to sign up ») une fois les comptes des parents créés : les seconds parents
-   rejoignent par invitation après avoir créé leur compte, à rouvrir le temps de leur
-   inscription. La politique de confidentialité nomme le parent propriétaire comme
-   responsable : la personne qui administre l'hébergement doit pouvoir être contactée.
+**h) Inscriptions : sur invitation (LOT 22).** Voir la section
+   [« Déploiement du LOT 22 »](#déploiement-du-lot-22--inscriptions-sur-invitation). Ne **jamais**
+   couper « Allow new users to sign up » ni « Allow anonymous sign-ins » : l'appareil de l'enfant
+   s'appaire en ouvrant une session anonyme, que Supabase refuse aussi quand les inscriptions
+   sont coupées — plus aucun téléphone ne pourrait être appairé. La politique de
+   confidentialité nomme le parent propriétaire comme responsable : la personne qui administre
+   l'hébergement doit pouvoir être contactée.
 
 **i) Console** : la fusion sur `main` la publie (GitHub Pages). À la connexion suivante,
    chaque parent se voit proposer la double authentification (reportable).
@@ -378,6 +383,82 @@ base** (table `app.sos_photo_blobs`) : aucun bucket Storage à créer. Vérifier
    DOM et UE par défaut), `denied_prefixes` (`+338`, numéros surtaxés).
 7. Rotation du secret partagé : `select app.relay_rotate_secret();` puis reporter aussitôt
    la nouvelle valeur dans `RELAY_HMAC_SECRET` (les envois sont repris entre-temps).
+
+## Déploiement du LOT 22 — inscriptions sur invitation
+
+La console est publique : sans garde, n'importe qui pourrait y créer un compte parent sur ce
+projet. Depuis le LOT 22, une fonction de la base (hook « Before User Created ») décide de
+**chaque** création de compte :
+
+- **appareil de l'enfant** (session anonyme) : **toujours accepté** — l'appairage ne casse
+  jamais ; la limite de 10 sessions anonymes par heure et par adresse IP (LOT 12, étape b)
+  reste la protection contre les abus ;
+- **adulte (adresse e-mail)** : accepté seulement si une **invitation en cours** existe pour
+  **cette adresse** (créée par le propriétaire dans la page Famille, valable 24 h, ni utilisée
+  ni annulée ; majuscules et espaces indifférents), **ou** pendant une **fenêtre d'ouverture**
+  que le propriétaire ouvre lui-même (porte de secours, ci-dessous) ;
+- **session anonyme qui se donne une adresse e-mail** (autre porte vers un compte adulte,
+  `PUT /auth/v1/user`) : même règle — invitation en cours pour cette adresse ou fenêtre
+  ouverte, sinon refus ; garde posée sur `auth.users` par la migration elle-même ;
+- sinon : refus (`signup_closed`), et la console affiche « Les inscriptions sont réservées aux
+  adultes invités par un parent de la famille… ». La réponse est la même dans tous les cas :
+  elle ne révèle jamais si une autre adresse est invitée.
+
+Les comptes **déjà créés** ne sont pas concernés (connexion, mot de passe oublié, double
+authentification inchangés). Faites les étapes **dans cet ordre** :
+
+**a) Appliquer la migration `0075_l22_inscriptions_sur_invitation.sql`** (`supabase db push`,
+   ou le fichier dans le SQL Editor). Rejouable sans risque. Seule, elle ne change rien aux
+   inscriptions (le hook n'est pas encore branché) ; seule la garde « session anonyme → compte
+   e-mail » est active aussitôt (aucun appareil ne fait cette conversion).
+
+**b) Brancher le hook** — **après** `a` (un hook qui pointe vers une fonction absente fait
+   échouer TOUTES les créations de compte, appairages compris) :
+   `Authentication` → `Hooks` → **Before User Created** → *Add hook* → type **Postgres** →
+   schéma **public** → fonction **hook_before_user_created** → enregistrer et activer.
+
+**c) Vérifier** :
+   - SQL Editor :
+     ```sql
+     select signup_open_until from app.security_settings;              -- vide (NULL) : fenêtre fermée
+     select count(*) from pg_trigger where tgname = 'zz_l22_anonymous_conversion';  -- 1
+     select has_function_privilege('supabase_auth_admin', 'public.hook_before_user_created(jsonb)', 'execute');  -- true
+     ```
+   - `Authentication` → `Sign In / Providers` : **Allow new users to sign up** et **Allow
+     anonymous sign-ins** restent **activés** ;
+   - appairer un appareil (ou, à défaut, constater que l'écran d'appairage de l'appli enfant
+     accepte un code) : rien ne change pour l'enfant ;
+   - dans une fenêtre de navigation privée, tenter de créer un compte dans la console avec une
+     adresse non invitée : le message « Les inscriptions sont réservées aux adultes invités… »
+     s'affiche, et aucun compte n'apparaît dans `Authentication` → `Users`.
+
+**d) Porte de secours du propriétaire** (recréer son propre compte, ou créer le tout premier
+   compte d'une nouvelle installation — il n'existe alors aucune famille pour inviter) : dans le
+   SQL Editor, ouvrir la fenêtre **30 minutes** au plus,
+   ```sql
+   update app.security_settings set signup_open_until = now() + interval '30 minutes', updated_at = now();
+   ```
+   créer le compte dans la console, puis **refermer aussitôt** (sans attendre l'échéance) :
+   ```sql
+   update app.security_settings set signup_open_until = null, updated_at = now();
+   select signup_open_until from app.security_settings;   -- doit être vide (NULL)
+   ```
+   Pendant la fenêtre, **n'importe qui** connaissant l'adresse de la console peut créer un
+   compte : la garder la plus courte possible.
+
+**e) Parcours du second parent** (ou d'un tuteur) :
+   1. le **propriétaire**, connecté, ouvre la page **Famille** → « Inviter un adulte », saisit
+      l'adresse e-mail de la personne et crée l'invitation ; la console affiche un **code** (une
+      seule fois), à lui transmettre ;
+   2. la personne ouvre la console → « Créer un compte parent » avec **cette adresse-là**, dans
+      les **24 h** (une autre adresse est refusée) ;
+   3. elle **confirme son adresse** en cliquant le lien reçu par e-mail, puis se connecte ;
+   4. elle saisit le code dans « J'ai reçu un code d'invitation » : elle rejoint la famille.
+   Si l'invitation a expiré ou a été annulée avant l'étape 2, le propriétaire en crée une
+   nouvelle. Une personne qui a **déjà** un compte saute l'étape 2.
+
+**Retour arrière** : désactiver le hook (`Authentication` → `Hooks` → Before User Created) ;
+les inscriptions redeviennent libres, la migration peut rester en place.
 
 ## Edge Functions déployées
 

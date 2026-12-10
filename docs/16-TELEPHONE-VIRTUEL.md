@@ -76,6 +76,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S22 | Mise à jour automatique (LOT 18) : version N installée, N+1 publiée sur un serveur local (même clé, même exécution de CI, manifeste du script de production) → sans l'autorisation « Installer des applis inconnues » rien ne s'installe (notification + état chez le parent) ; autorisation accordée → N+1 installée **sans aucun appui en ≤ 2 min** (point d'essai : la variante e2e réduit le délai aléatoire de démarrage à 0–10 s ; l'APK livré garde 3–30 min, couvert par `UpdatePolicyTest`), supervision relancée, appairage conservé, version remontée, enfant prévenu |
 | S23 | LOT 19 : message des parents en grand (écran allumé ; écran éteint, texte caché tant que verrouillé ; pendant un appel fictif ; bouton 112 de la carte sans rien par-dessus pendant 2 min ; message de 500 caractères à 200 % sur 360 × 640 dp, 112 visible sans défiler), « J’ai lu » → « Lu à … » en console ; « Arrêter la sonnerie » sans déverrouiller, depuis la console, par la touche volume, par le bouton 112 (son coupé avant le composeur) ; volume d’alarme rétabli (joué après S08) |
 | S24 | SOS enrichi (LOT 20) : relais SMS / WhatsApp vers un **prestataire simulé local** (aucun message ne sort du banc), numéro du parent vérifié dans la console, SOS jamais retardé, message de l'enfant et photo fictive (reçue **sans EXIF**) sur la fiche du SOS, « Appeler Papa » (composeur pré-rempli, aucun appel) |
+| S26 | Inscriptions sur invitation (LOT 22, joué juste après S01 et l'accord de S25) : fenêtre d'inscription fermée → la création de compte d'un adulte sans invitation est refusée par le serveur (403 « signup_closed », aucun compte) ; l'appairage (session anonyme) marche toujours — le téléphone de Léa s'est appairé **après** la fermeture de la fenêtre ; une invitation créée par le parent permet à l'adresse invitée (casse différente) de créer son compte ; une session anonyme ne peut pas devenir un compte adulte en se donnant une adresse sans invitation ; la console affiche le refus traduit et annonce, sous le bouton, que la création de compte est réservée aux invités |
 
 ## 4. Comment c'est fait (pour les développeurs)
 
@@ -103,6 +104,16 @@ la limite d'inscriptions anonymes par heure (10 en production) est relevée, par
 l'essai appaire plusieurs appareils depuis une seule machine ; et si le résolveur DNS
 public de l'appli (Quad9) n'est pas joignable depuis la machine d'essai, la variante
 d'essai utilise celui de l'émulateur.
+
+**Inscriptions sur invitation (LOT 22).** La pile locale applique le même hook
+« Before User Created » que la production : un compte e-mail sans invitation est refusé.
+Les parents fictifs (`parent@exemple.fr` en S01, `autre.parent@exemple.fr` en S16) n'ont
+pas d'invitation : le banc ouvre donc la **fenêtre d'inscription** du propriétaire
+(`app.security_settings.signup_open_until`, accès superutilisateur à la base **locale**
+seulement, refusé pour toute autre adresse) le temps de créer chacun d'eux, et la
+referme aussitôt. Chaque ouverture et chaque fermeture sont écrites dans
+`journaux/deroulement.txt` (lignes « 🔓 FENÊTRE D'INSCRIPTION OUVERTE » et
+« 🔒 … REFERMÉE »). Tout le reste de l'essai, appairages compris, se joue fenêtre fermée.
 
 **Textes de l'appli.** Les scénarios ne recopient jamais un texte de l'appli : ils le
 lisent par son nom dans `apps/child-android/app/src/main/res/values/strings.xml`

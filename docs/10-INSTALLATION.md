@@ -369,3 +369,11 @@ npm ci && npm run build && npm run preview   # → http://localhost:4173
 
 Après mise en ligne, ajoutez l'URL du site dans Supabase → **Authentication → URL
 Configuration** (*Site URL* / *Redirect URLs*) pour que la connexion par e-mail fonctionne.
+
+**Création des comptes parents (LOT 22)** : les inscriptions se font **sur invitation**
+(hook « Before User Created » de la base). Le tout premier compte, celui du propriétaire, se
+crée pendant une courte **fenêtre d'ouverture** que vous ouvrez puis refermez depuis le SQL
+Editor ; les autres adultes sont ensuite invités depuis la page **Famille**. Les appareils des
+enfants ne sont jamais concernés (session anonyme toujours acceptée) : ne coupez **pas**
+« Allow new users to sign up » ni « Allow anonymous sign-ins ». Étapes exactes :
+`SETUP.md`, section « Déploiement du LOT 22 ».

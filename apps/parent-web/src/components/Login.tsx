@@ -117,6 +117,7 @@ export function Login({ notice }: { notice?: string | null }) {
               {mode === "signin" ? <LogIn {...ic} size={18} className="flip-rtl" /> : mode === "signup" ? <UserPlus {...ic} size={18} /> : <Mail {...ic} size={18} />}
               {busy ? t("common.busy") : mode === "signin" ? t("login.signIn") : mode === "signup" ? t("login.signUp") : t("login.forgotSubmit")}
             </button>
+            {mode === "signup" && <p id="login-invite-only" data-testid="signup-invite-only" className="card-sub" style={{ margin: 0, fontWeight: 400 }}>{t("login.signUpInviteOnly")}</p>}
             {mode === "signin" && (
               <button type="button" className="link" style={{ alignSelf: "center" }}
                 onClick={() => { setMode("forgot"); setMsg(null); }}>{t("login.forgotLink")}</button>
