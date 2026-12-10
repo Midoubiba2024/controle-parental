@@ -44,6 +44,10 @@
     <string name="filter_suspended_title">Filtrage suspendu : DNS privé</string>
     <string name="filter_suspended_text">Le réglage « DNS privé » de ton téléphone ne marche pas avec le filtrage : en le gardant, Internet ne fonctionnerait plus. Le filtrage est donc suspendu : aucun site n\'est filtré en ce moment, et tes parents le voient. Pour le rétablir : Réglages &gt; Réseau et Internet &gt; DNS privé, puis choisis « Automatique » ou « Désactivé ». Le filtrage repart alors (Android peut te demander de toucher « Réactiver »).</string>
     <string name="filter_other_vpn_notice">Un autre VPN tourne sur ce téléphone : « Réactiver » l\'arrêtera, après ton accord.</string>
+    <!-- LOT 23 : plus aucun résolveur ne répond alors qu'Internet marche : le filtrage se suspend tout seul, visiblement, et repart tout seul. -->
+    <string name="filter_suspended_upstream_title">Filtrage suspendu pour un moment</string>
+    <string name="filter_suspended_upstream_short">Aucun site n\'est filtré pour l\'instant. Il repartira tout seul. Touche pour en savoir plus.</string>
+    <string name="filter_suspended_upstream_text">Le filtrage n\'arrive plus à joindre le service qui trouve l\'adresse des sites, alors qu\'Internet marche. Pour ne pas bloquer Internet, il est suspendu : aucun site n\'est filtré en ce moment, et tes parents le voient. Il repartira tout seul dès que ce service répondra ; tu n\'as rien à faire.</string>
     <string name="filter_bypassed_host">DNS privé réglé sur : %1$s</string>
     <string name="filter_bypassed_open_settings">Ouvrir les réglages réseau</string>
     <string name="filter_blocked_channel">Sites bloqués</string>
@@ -65,6 +69,7 @@
     <string name="filter_state_off_text">En ce moment, aucun site n\'est filtré sur ce téléphone. Tes parents le voient.</string>
     <string name="filter_state_active_whitelist_text">Seuls les sites que tes parents ont autorisés s\'ouvrent. Les services du téléphone (notifications, Play Store, heure) continuent de marcher.</string>
     <string name="filter_state_suspended_title">Le filtrage est suspendu</string>
+    <string name="filter_state_suspended_upstream_title">Le filtrage est suspendu pour un moment</string>
     <string name="filter_state_other_vpn_title">Un autre VPN est actif</string>
     <string name="filter_state_other_vpn_text">Un autre VPN tourne sur ce téléphone. Android n\'en permet qu\'un à la fois : le filtrage ne peut pas fonctionner, et tes parents le voient. « Réactiver » arrête l\'autre VPN, après ton accord.</string>
     <string name="filter_state_off_consent">Android peut te demander ton accord pour le « VPN » : c\'est normal, le filtrage fonctionne grâce à lui, sur ce téléphone seulement.</string>

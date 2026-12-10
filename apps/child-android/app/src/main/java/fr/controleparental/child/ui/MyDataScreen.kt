@@ -261,7 +261,8 @@ fun MyDataScreen(
     val filterCache = remember { FilterCache(context) }
     val filterConfig = remember { FilterClient(store).fromCache(filterCache) }
     // État initial = état réel du tunnel (plus de « false » figé à chaque ouverture).
-    var filterOn by remember { mutableStateOf(LocalDnsVpnService.isRunning) }
+    // LOT 23 : filtrage ACTIVÉ (tunnel en service, ou suspendu un moment faute d'amont et qui repartira seul).
+    var filterOn by remember { mutableStateOf(LocalDnsVpnService.isActive) }
     val vpnConsent = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { res ->
