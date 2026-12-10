@@ -89,4 +89,26 @@ class PermissionGroupsTest {
         assertFalse(restreint())
         assertTrue("autorisation retirée ensuite : la carte revient", restreint(admin = false))
     }
+
+    // --- LOT 24 — forme de l'aide « Un réglage est grisé ? » ---------------------------
+
+    @Test fun tousNecessairesAccordesPasDeCarteOrangeSousToutFonctionne() {
+        // Constat du 10/12/2026 : les 6 nécessaires accordées, une facultative restreinte
+        // (administrateur de l'appareil) manquante → la carte orange restait affichée.
+        val groups = PermissionGroups.of(tout)
+        assertTrue(groups.allRequiredGranted)
+        val montre = restreint(admin = false)
+        assertEquals(RestrictedSettings.Display.LINK, RestrictedSettings.display(montre, groups.allRequiredGranted))
+    }
+
+    @Test fun carteOrangeSeulementSiUneAutorisationNecessaireManque() {
+        val items = tout.map { if (it.kind == PermissionKind.USAGE) it.copy(granted = false) else it }
+        val groups = PermissionGroups.of(items)
+        assertEquals(RestrictedSettings.Display.CARD, RestrictedSettings.display(restreint(usage = false), groups.allRequiredGranted))
+    }
+
+    @Test fun rienQuandToutEstAccordeOuHorsFichier() {
+        assertEquals(RestrictedSettings.Display.NONE, RestrictedSettings.display(restreint(), allRequiredGranted = true))
+        assertEquals(RestrictedSettings.Display.NONE, RestrictedSettings.display(restreint(fichier = false, usage = false), allRequiredGranted = false))
+    }
 }

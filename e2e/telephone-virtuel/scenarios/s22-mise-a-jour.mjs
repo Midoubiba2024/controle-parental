@@ -10,9 +10,9 @@ import { createServer } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
-import { dormir, jusqua } from "../lib/outils.mjs";
+import { dormir, jusqua, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, notificationSupervision, cibleActive, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
-import { motifAppli as M, texteAppli as T } from "../lib/textes.mjs";
+import { motifAppli as M, texteAppli as T, estTexte } from "../lib/textes.mjs";
 
 const PORT = 8099;
 const NOTIF_MISE_A_JOUR = 2030;     // NotificationIds.APP_UPDATED
@@ -62,6 +62,7 @@ export default {
     "S22.4": "Après la mise à jour, la supervision repart seule et l'appairage est conservé",
     "S22.5": "La nouvelle version est remontée au parent, et l'enfant est prévenu par une notification",
     "S22.6": "LOT 24 — Un seul numéro de version : la console affiche « Appli enfant : vN · à jour » avec le MÊME numéro que l'APK installé, que l'enfant lit aussi (« Version N », bas de Réglages) ; le numéro de la console est en pied du menu",
+    "S22.7": "LOT 24 — Toutes les autorisations nécessaires accordées : sous « Tout fonctionne », aucune carte orange « Un réglage est grisé ? » (au plus un lien discret replié)",
   },
 
   async executer(ctx) {
@@ -189,8 +190,27 @@ export default {
         await ouvrirOnglet(tel, "nav_settings");
         const v = await tel.defilerJusqua(T("app_version_number", installee), { paquet: APPLI, tentatives: 16 });
         await tel.capture("version-reglages", `Réglages : « ${v.texte} » (même numéro que la console)`);
-        await tel.accueil();
         return `APK installé : ${installee} ; console : « ${lu} » ; enfant : « ${v.texte} » ; pied du menu : « ${pied} ».`;
+      });
+
+      await verifier("S22.7", async () => {
+        // Onglet Réglages rouvert depuis son haut.
+        await tel.lancerAppli();
+        await attendreEcranPrincipal(tel, { delai: 30_000 });
+        await ouvrirOnglet(tel, "nav_settings");
+        const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
+        const toutVa = ecran.some((e) => estTexte(e.texte, "settings_all_ok_title"));
+        if (!toutVa) {
+          await tel.capture("reglages-autorisations", "Réglages : une autorisation nécessaire manque encore sur ce téléphone virtuel");
+          throw new NonVerifiable(`Une autorisation nécessaire manque sur le téléphone virtuel à ce stade : « ${T("settings_all_ok_title")} » n'est pas affiché. Textes : ${tel.textesAffiches(APPLI).slice(0, 15).join(" | ")}`);
+        }
+        const carte = ecran.some((e) => e.identifiant.endsWith("reglage-grise-carte"));
+        const lien = (await tel.lireEcran()).some((e) => e.paquet === APPLI && e.identifiant.endsWith("reglage-grise-lien"))
+          || await tel.defilerJusqua(T("restricted_settings_title"), { paquet: APPLI, tentatives: 8 }).then(() => true).catch(() => false);
+        await tel.capture("reglages-tout-fonctionne", "Réglages : « Tout fonctionne », sans carte orange « Un réglage est grisé ? »");
+        await tel.accueil();
+        exiger(!carte, "La carte orange « Un réglage est grisé ? » est affichée sous « Tout fonctionne » alors que toutes les autorisations nécessaires sont accordées.");
+        return `« ${T("settings_all_ok_title")} » affiché, aucune carte orange ; aide sur les paramètres restreints : ${lien ? "lien discret replié" : "absente (rien à régler)"}.`;
       });
       if (installeeEnMs != null) journal(`      durée totale publication → installation : ${Math.round(installeeEnMs / 1000)} s`);
     } finally {

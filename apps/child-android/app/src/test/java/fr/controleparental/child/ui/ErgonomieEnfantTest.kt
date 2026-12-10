@@ -159,4 +159,14 @@ class ErgonomieEnfantTest {
         org.junit.Assert.assertTrue(report.contains(".put(\"p_version_code\", BuildConfig.VERSION_CODE)"))
         org.junit.Assert.assertTrue(report.contains("app_update_report"))
     }
+
+    @Test
+    fun `réglage grisé - lien discret replié sous « Tout fonctionne », carte orange seulement s'il manque une autorisation nécessaire`() {
+        afficher(ScreenFixtures.state(allPermissionsOk = true, restricted = true), Gestes(), ChildTab.SETTINGS)
+        assertEquals("pas de carte orange sous la carte verte", 0, combien("reglage-grise-carte"))
+        assertEquals("au plus un lien discret", 1, combien("reglage-grise-lien"))
+        afficher(ScreenFixtures.state(allPermissionsOk = false, restricted = true), Gestes(), ChildTab.SETTINGS)
+        assertEquals("autorisation nécessaire manquante : la carte orange", 1, combien("reglage-grise-carte"))
+        assertEquals(0, combien("reglage-grise-lien"))
+    }
 }

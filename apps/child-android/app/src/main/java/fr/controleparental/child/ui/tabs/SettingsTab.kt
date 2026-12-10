@@ -42,6 +42,8 @@ import fr.controleparental.child.ui.components.GroupTitle
 import fr.controleparental.child.ui.components.LabelValueRow
 import fr.controleparental.child.ui.components.PermissionCard
 import fr.controleparental.child.ui.components.RestrictedSettingsCard
+import fr.controleparental.child.ui.components.RestrictedSettingsLink
+import fr.controleparental.child.ui.model.RestrictedSettings
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.model.PermissionGroups
@@ -71,7 +73,8 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         } else {
             GroupTitle(pluralStringResource(R.plurals.settings_to_fix_title, groups.toFix.size, groups.toFix.size))
         }
-        if (settings.showRestrictedSettings) RestrictedSettingsCard(actions)
+        val restricted = RestrictedSettings.display(settings.showRestrictedSettings, groups.allRequiredGranted)
+        if (restricted == RestrictedSettings.Display.CARD) RestrictedSettingsCard(actions)
         groups.toFix.forEach { PermissionCard(it, actions) }
 
         if (groups.optionalMissing.isNotEmpty()) {
@@ -99,6 +102,9 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
                 groups.granted.forEach { PermissionCard(it, actions) }
             }
         }
+
+        // LOT 24 — tout le nécessaire est accordé : l'aide n'est plus qu'un lien discret replié.
+        if (restricted == RestrictedSettings.Display.LINK) RestrictedSettingsLink(actions)
 
         ChildCard {
             CardTitle(stringResource(R.string.settings_phone_title), ChildIcons.Smartphone)
