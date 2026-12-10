@@ -357,3 +357,41 @@ test("LOT 21 — ce qu'une action du parent laisse deviner pendant un appel est 
     assert.match(texte, /jamais avec qui/, `${ou} : « jamais avec qui » absent`);
   }
 });
+
+// --- LOT 24 — appareils d'un enfant distinguables (incident du 10/12/2026) ---------------
+const DL = await load("src/lib/deviceList.ts");
+test("LOT 24 — deux « SM-A176B » : dernier signe, présence, homonymes, ordre", () => {
+  const now = Date.parse("2026-12-10T21:42:00Z");
+  const dev = (id, enrolled, seen, revoked = null) => ({ id, family_id: "f", child_id: "c", platform: "android", mode: "standard",
+    label: null, model: "SM-A176B", enrolled_at: enrolled, last_seen_at: seen, revoked_at: revoked });
+  const ancien = dev("ancien", "2026-12-08T19:00:00Z", "2026-12-08T18:12:00Z");
+  const nouveau = dev("nouveau", "2026-12-10T20:24:00Z", "2026-12-10T21:41:00Z");
+  const rows = DL.deviceRows([ancien, nouveau], new Map(), now, (d) => d.label ?? d.model ?? d.platform);
+  assert.deepEqual(rows.map((r) => r.device.id), ["nouveau", "ancien"], "l'appareil actif d'abord, le muet en bas");
+  assert.deepEqual(rows.map((r) => r.presence), ["active", "silent"]);
+  assert.ok(rows.every((r) => r.sameName), "même nom : suffixe « appairé le … » sur les deux");
+  assert.equal(rows[0].lastSign, "2026-12-10T21:41:00Z");
+  assert.equal(rows[1].lastSign, "2026-12-08T19:00:00Z", "dernier signe : le plus récent de l'appairage et des relèves");
+  assert.equal(rows[1].suggestRemoval, true, "muet depuis plus de 24 h : retrait proposé");
+  assert.equal(rows[0].suggestRemoval, false);
+  // Retirer le téléphone en service : avertissement, l'autre est proposé à la place.
+  assert.equal(DL.revokeWarning(rows[0], rows, now)?.device.id, "ancien");
+  assert.equal(DL.revokeWarning(rows[1], rows, now), null, "retirer le muet : aucun avertissement");
+});
+
+test("LOT 24 — compte rendu récent, appareils retirés, seuils", () => {
+  const now = Date.parse("2026-12-10T21:42:00Z");
+  const d = { id: "a", family_id: "f", child_id: "c", platform: "android", mode: "standard", label: "Tablette", model: null,
+    enrolled_at: "2026-12-01T10:00:00Z", last_seen_at: "2026-12-10T19:00:00Z", revoked_at: null };
+  const r = DL.deviceRows([d], new Map([["a", "2026-12-10T21:30:00Z"]]), now, (x) => x.label ?? x.model ?? x.platform)[0];
+  assert.equal(r.presence, "active", "un compte rendu de mise à jour récent compte comme signe de vie");
+  assert.equal(r.sameName, false);
+  const rev = DL.deviceRows([{ ...d, revoked_at: "2026-12-09T10:00:00Z" }, { ...d, id: "b" }], new Map(), now, () => "X");
+  assert.equal(rev.at(-1).presence, "revoked", "les appareils retirés en dernier");
+  assert.equal(DL.ACTIVE_WITHIN_MS, 30 * 60_000);
+  assert.equal(DL.SILENT_SUGGEST_AFTER_MS, 24 * 3_600_000, "même seuil que l'alerte « appareil silencieux » (24 h)");
+  assert.equal(DL.IN_SERVICE_WITHIN_MS, 10 * 60_000);
+  // Aucun autre appareil muet : pas d'avertissement.
+  const seul = DL.deviceRows([{ ...d, last_seen_at: "2026-12-10T21:40:00Z" }], new Map(), now, () => "X");
+  assert.equal(DL.revokeWarning(seul[0], seul, now), null);
+});

@@ -2024,6 +2024,24 @@ const fr = {
       // sortir DÉFINITIVEMENT de ce mode.
       deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra refaire toute son installation (réinitialisation du téléphone comprise). Pour recevoir ce retrait, le téléphone doit être allumé et connecté à Internet dans les 30 jours ; au-delà, il reste dans ce mode et l’application ne pourra être retirée qu’en réinitialisant le téléphone.",
       deviceRevokeConfirmButton: "Retirer l’appareil",
+      // LOT 24 — appareils distinguables (incident du 10/12/2026 : deux « SM-A176B », le
+      // mauvais retiré). {date} = date et heure d'appairage ; {ago} = « il y a 3 min ».
+      device: {
+        dateAt: "{date} à {time}",
+        nameWithDate: "{name} · appairé le {date}",
+        enrolledOn: "Appairé le {date}",
+        lastSign: "Dernières nouvelles : {ago}",
+        badgeActive: "actif",
+        badgeSilent: "muet — dernier signe {ago}",
+        seenActive: "actif {ago}",
+        seenSilent: "sans nouvelles {ago}",
+        silentSuggest: "Ce téléphone ne donne plus de nouvelles ({ago}). Le retirer ?",
+        silentSuggestButton: "Retirer ce téléphone",
+        revokeConfirm: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Pour le réutiliser, il faudra l’appairer à nouveau avec un nouveau code.",
+        revokeConfirmReinforced: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait ; un nouvel appairage ne le rétablit pas (il faudra refaire toute l’installation, réinitialisation comprise). Il doit être allumé et connecté dans les 30 jours pour recevoir ce retrait.",
+        revokeWarnInService: "Attention : ce téléphone semble être celui en service. L’autre ({other}, appairé le {date}) ne donne plus de nouvelles ({ago}).",
+        revokeOtherInstead: "Retirer plutôt l’autre",
+      },
       // LOT 18 — Mises à jour automatiques de l'application de l'enfant.
       update: {
         // LOT 24 — un seul numéro lisible (celui du fichier controle-parental-enfant-v295.apk).
