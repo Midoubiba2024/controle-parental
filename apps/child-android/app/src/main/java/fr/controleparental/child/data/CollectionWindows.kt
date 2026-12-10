@@ -34,6 +34,13 @@ object CollectionWindows {
      * [enrolledAt] = 0 : pas de borne. Android ne re-date pas cette date quand l'heure
      * change : bornes en heure murale BRUTE (appairage, coupures telles que notées).
      */
+    /**
+     * Borne basse de l'inventaire (relecture N3) : appairage ET fin des coupures PURGÉES —
+     * une installation faite dans une coupure déjà purgée ne peut plus être exclue par
+     * [inGap] : elle part inconnue. Heure murale brute (date non re-datée par Android).
+     */
+    fun inventoryFloor(enrolledAt: Long, purgedThrough: Long): Long = maxOf(enrolledAt, purgedThrough)
+
     fun installedAtSince(installedAt: Long?, enrolledAt: Long, gaps: List<VisibilityGaps.Gap> = emptyList()): Long? =
         installedAt?.takeIf { (enrolledAt <= 0L || it >= enrolledAt) && !inGap(it, gaps) }
 

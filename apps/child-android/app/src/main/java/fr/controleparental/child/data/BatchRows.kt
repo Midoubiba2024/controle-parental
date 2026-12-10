@@ -12,10 +12,14 @@ import org.json.JSONObject
  * données manquent côté parent). Deux cas :
  *  - colonne qui DOIT valoir NULL (appel masqué, removed_at « ressuscité »,
  *    catégorie inconnue en insertion simple) : clé présente avec null ;
- *  - colonne FACULTATIVE d'un upsert en fusion (app_label, category,
- *    installed_at de usage_daily / app_inventory) : clé RETIRÉE quand la valeur
- *    est inconnue, pour ne pas écraser une valeur connue par NULL. Les lignes
- *    sont alors envoyées en un upsert PAR JEU DE CLÉS ([groupByKeys]).
+ *  - colonne FACULTATIVE d'un upsert en fusion (app_label, category) : clé
+ *    RETIRÉE quand la valeur est inconnue, pour ne pas écraser une valeur connue
+ *    par NULL. Les lignes sont alors envoyées en un upsert PAR JEU DE CLÉS
+ *    ([groupByKeys]).
+ *  - LOT 21 (relecture N12) : `installed_at` de l'inventaire est TOUJOURS envoyé,
+ *    null compris. Une date inconnue veut dire « antérieure à l'appairage ou dans
+ *    une coupure » (invariant c) : elle EFFACE une date envoyée par une version
+ *    précédente de l'appli.
  *
  * Les lignes sont des Map ordonnées ; [toJsonArray] les convertit au dernier
  * moment (null → JSONObject.NULL) et refuse un lot hétérogène.
@@ -50,12 +54,11 @@ object BatchRows {
             "app_label" to r.appLabel,
             "category" to r.category,
             "is_system" to r.isSystem,
-            "installed_at" to r.installedAt?.let { iso(it) },
             "last_seen_at" to iso(seenAtMs),
             // App présente : on « ressuscite » une entrée éventuellement marquée
             // désinstallée (removed_at remis à null au merge). JAMAIS retirée.
             "removed_at" to null,
-        ))
+        )) + ("installed_at" to r.installedAt?.let { iso(it) })
 
     /** Journal d'appels : counterparty_hash null = appel anonyme (« Numéro masqué »). */
     fun call(base: Map<String, Any?>, r: CallLogCollector.CallRow): Map<String, Any?> = base + linkedMapOf(

@@ -31,6 +31,17 @@ class InventoryDatesTest {
         assertEquals(appairage + 5 * min, CollectionWindows.installedAtSince(appairage + 5 * min, appairage, coupure))
     }
 
+    @Test fun installeeDansUneCoupureDejaPurgeeDateInconnue() {
+        // Relecture N3 : la coupure a été purgée (elle n'est plus dans la liste) ; sa fin
+        // (purgedThrough) borne l'inventaire comme l'usage.
+        val purgee = appairage + 3 * 86_400_000L
+        val plancher = CollectionWindows.inventoryFloor(appairage, purgee)
+        assertEquals(purgee, plancher)
+        assertNull(CollectionWindows.installedAtSince(appairage + 86_400_000L, plancher))
+        assertEquals(purgee + min, CollectionWindows.installedAtSince(purgee + min, plancher))
+        assertEquals(appairage, CollectionWindows.inventoryFloor(appairage, 0L))
+    }
+
     @Test fun dateInconnueOuAppairageAncien() {
         assertNull(CollectionWindows.installedAtSince(null, appairage))
         assertEquals(42L, CollectionWindows.installedAtSince(42L, 0L))

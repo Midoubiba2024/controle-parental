@@ -466,6 +466,9 @@ class SupervisionStore(context: Context) {
     fun usageExcludedGaps(clock: ClockRebase.State = rebaseClock(), now: Long = System.currentTimeMillis()): List<VisibilityGaps.Gap> =
         ClockRebase.usageGaps(visibilityState(), clock, now)
 
+    /** Borne basse de l'inventaire : appairage et coupures purgées (heure brute, relecture N3). */
+    fun inventoryFloor(): Long = CollectionWindows.inventoryFloor(enrolledAt, visibilityState().purgedThrough)
+
     /** Borne basse de lecture des appels : appairage, coupures purgées (V4), plancher propre aux appels (T2). */
     fun callsFloor(): Long = VisibilityGaps.callsFloor(enrolledAt, visibilityState())
 
