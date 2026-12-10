@@ -263,6 +263,15 @@ fun MyDataScreen(
     // État initial = état réel du tunnel (plus de « false » figé à chaque ouverture).
     // LOT 23 : filtrage ACTIVÉ (tunnel en service, ou suspendu un moment faute d'amont et qui repartira seul).
     var filterOn by remember { mutableStateOf(LocalDnsVpnService.isActive) }
+    // LOT 23 : l'état suit la RÉALITÉ tant que l'écran est ouvert (relu toutes les 2 s) : une
+    // coupure par l'enfant, une suspension ou une reprise s'y voient sans rouvrir l'appli
+    // (avant, la carte restait « accordé » après une coupure, jusqu'à la réouverture).
+    LaunchedEffect(Unit) {
+        while (true) {
+            filterOn = LocalDnsVpnService.isActive
+            delay(2_000)
+        }
+    }
     val vpnConsent = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { res ->
