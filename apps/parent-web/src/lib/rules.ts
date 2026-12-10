@@ -34,10 +34,18 @@ export interface RulesData {
   refreshCommands: () => Promise<void>;
 }
 
-/** Les 20 dernières commandes de l'enfant (statut + compte rendu). */
-function commandsQuery(childId: string) {
-  return supabase.from("commands").select("*").eq("child_id", childId)
+/**
+ * Les 20 dernières commandes de l'enfant (statut + compte rendu), avec l'accusé de
+ * l'appareil (LOT 19 : « Lu à … », fin de la sonnerie). Repli sans accusé si la
+ * base n'a pas encore la migration 0066 (console publiée avant la migration) :
+ * la liste des commandes ne doit jamais disparaître pour autant.
+ */
+async function commandsQuery(childId: string) {
+  const query = (select: string) => supabase.from("commands").select(select).eq("child_id", childId)
     .order("created_at", { ascending: false }).limit(20);
+  const withReceipts = await query("*, command_receipts(read_at, ring_ended_at, ring_end_reason)");
+  if (!withReceipts.error) return withReceipts;
+  return query("*");
 }
 
 export function useRules(familyId: string | null, childId: string | null): RulesData {
@@ -86,7 +94,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     if (!cs.error) setChildSchedules(cs.data as ChildSchedule[]);
     if (!gr.error) setGrantsToday(gr.data as TimeGrant[]);
     if (!cmd.error && seq === commandsSeq.current && childRef.current === childId) {
-      setCommands(cmd.data as Command[]);
+      setCommands(cmd.data as unknown as Command[]);
       setCommandsFetchedAt(startedAt);
     }
     if (!val.error && childRef.current === childId) {
@@ -116,7 +124,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     const startedAt = Date.now();
     const { data, error: e } = await commandsQuery(childId);
     if (e || seq !== commandsSeq.current || childRef.current !== childId) return;
-    setCommands(data as Command[]);
+    setCommands(data as unknown as Command[]);
     setCommandsFetchedAt(startedAt);
   }, [childId]);
 

@@ -99,7 +99,9 @@ assert.deepEqual(pausePayload(null), {}, "jusqu'à reprise");
 assert.deepEqual(pausePayload(30), { duration_minutes: 30 });
 // S3 : le message ne voyage plus dans la pause / le verrouillage (rien ne l'y affichait).
 assert.deepEqual(pausePayload(30, "À table !"), { duration_minutes: 30 }, "aucun message joint à la pause");
-assert.deepEqual(messagePayload("  À table !  "), { message: "À table !" }, "message séparé, nettoyé");
+// LOT 19 : le niveau voyage avec le message ; Important par défaut.
+assert.deepEqual(messagePayload("  À table !  "), { message: "À table !", level: "important" }, "message séparé, nettoyé, Important par défaut");
+assert.deepEqual(messagePayload("À table !", "normal"), { message: "À table !", level: "normal" }, "message Normal (notification)");
 assert.equal(messagePayload("   "), null, "message vide : pas de commande message");
 assert.equal(messagePayload("a".repeat(900)).message.length, 500, "message borné à 500 caractères");
 
@@ -206,6 +208,78 @@ assert.equal(sosPositionState(sos, [fix(new Date(endAt - 5_000).toISOString().sl
   "window_over", "diffusion arrivée au bout de ses 15 minutes : pas d'avertissement trompeur");
 assert.equal(sosPositionState(sos, [fix("10:03:00")], endAt + 60_000).state, "silent", "arrêtée bien avant la fin : avertissement");
 assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).state, "unknown");
+
+// --- LOT 19 : niveau du message, « Lu à … », état de la sonnerie, arrêt -------------
+{
+  const { messageLevelOf, messageReadView, receiptOf, ringView, ringToStop, receiptPollDelay,
+    MESSAGE_LEVELS, DEFAULT_MESSAGE_LEVEL, RING_MAX_MS, RING_POLL_MS, READ_POLL_MS } = m;
+  assert.deepEqual(MESSAGE_LEVELS, ["important", "normal"]);
+  assert.equal(DEFAULT_MESSAGE_LEVEL, "important", "Important par défaut");
+  const msg = (o = {}) => ({ type: "message", payload: { message: "Viens dîner", level: "important" }, status: "acked",
+    result_code: "message_fullscreen", acked_at: "2026-12-01T09:59:00Z", command_receipts: null, ...o });
+  assert.equal(messageLevelOf(msg({ payload: { message: "x" } })), "normal", "sans niveau : Normal (console d'avant)");
+  assert.equal(messageLevelOf(msg()), "important");
+  assert.equal(messageLevelOf({ type: "ring", payload: {} }), null, "pas un message");
+  assert.deepEqual(messageReadView(msg()), { state: "unread" }, "Important affiché, pas encore lu");
+  assert.deepEqual(messageReadView(msg({ result_code: "message_waiting" })), { state: "unread" }, "en attente (appel) : pas encore lu");
+  assert.deepEqual(messageReadView(msg({ command_receipts: { read_at: "2026-12-01T09:59:30Z", ring_ended_at: null, ring_end_reason: null } })),
+    { state: "read", at: "2026-12-01T09:59:30Z" }, "Lu à …");
+  assert.deepEqual(messageReadView(msg({ command_receipts: [{ read_at: "2026-12-01T09:59:30Z" }] })),
+    { state: "read", at: "2026-12-01T09:59:30Z" }, "accusé rendu en tableau par PostgREST");
+  // Appli enfant d'avant le LOT 19 : simple notification, jamais d'accusé — pas « Pas encore lu » sans fin.
+  assert.deepEqual(messageReadView(msg({ result_code: "message_shown" })), { state: "legacy" }, "appli à mettre à jour");
+  assert.deepEqual(messageReadView(msg({ result_code: "message_notification_fallback" })), { state: "fallback" },
+    "stockage sécurisé indisponible : jamais « appli à mettre à jour », jamais « Pas encore lu »");
+  assert.equal(receiptPollDelay([msg({ result_code: "message_shown" })], now), null, "appli d'avant le LOT 19 : on ne relit pas");
+  assert.equal(messageReadView(msg({ status: "delivered" })), null, "pas encore affiché : rien sur la lecture");
+  assert.equal(messageReadView(msg({ payload: { message: "x", level: "normal" } })), null, "Normal : pas de « J'ai lu »");
+  assert.equal(receiptOf({ command_receipts: [] }), null);
+  assert.equal(receiptOf({}), null, "console publiée avant la migration 0066 : aucun accusé");
+
+  const ring = (o = {}) => ({ type: "ring", device_id: "TEL-A", status: "acked", result_code: "ringing", acked_at: "2026-12-01T09:59:40Z",
+    created_at: "2026-12-01T09:59:30Z", expires_at: "2026-12-01T10:09:30Z", command_receipts: null, ...o });
+  const end = (reason) => ({ command_receipts: { read_at: null, ring_ended_at: "2026-12-01T09:59:50Z", ring_end_reason: reason } });
+  assert.deepEqual(ringView(ring(), now), { state: "ringing" }, "sonne (lancée il y a 20 s)");
+  for (const reason of ["child_button", "child_key", "parent", "timeout", "other"]) {
+    assert.deepEqual(ringView(ring(end(reason)), now), { state: "stopped", reason }, `arrêtée : ${reason}`);
+  }
+  assert.ok(!m.RING_END_REASONS.includes("call"), "aucune raison de fin ne nomme un appel (confidentialité)");
+  assert.deepEqual(ringView(ring(end("call")), now), { state: "stopped", reason: "other" },
+    "une ancienne valeur « call » s'affiche de façon neutre (« arrêtée »)");
+  assert.deepEqual(ringView(ring(end("raison_future")), now), { state: "stopped", reason: "other" }, "raison inconnue : « arrêtée »");
+  assert.deepEqual(ringView(ring({ acked_at: "2026-12-01T09:58:00Z" }), now), { state: "ended" },
+    "plus d'une minute sans accusé : terminée (elle s'arrête toujours seule)");
+  assert.equal(ringView(ring({ status: "failed", result_code: "ring_in_call" }), now), null, "refusée : pas d'état de sonnerie");
+  assert.equal(ringView(ring({ status: "delivered", result_code: null }), now), null, "pas encore lancée");
+  assert.equal(RING_MAX_MS, 60_000);
+
+  assert.equal(ringToStop([ring()], now), "TEL-A", "le téléphone sonne : bouton « Arrêter »");
+  assert.equal(ringToStop([ring({ status: "pending", result_code: null, acked_at: null })], now), "TEL-A", "sonnerie tout juste demandée");
+  assert.equal(ringToStop([ring(end("child_button"))], now), null, "déjà arrêtée par l'enfant");
+  assert.equal(ringToStop([{ ...ring(), type: "ring_stop", created_at: "2026-12-01T09:59:50Z", status: "pending" }, ring()], now), null,
+    "arrêt déjà en route : pas de second bouton");
+  assert.equal(ringToStop([ring({ status: "pending", result_code: null, acked_at: null, created_at: "2026-12-01T09:50:00Z" })], now), null,
+    "sonnerie demandée il y a 10 min sans réponse : plus de bouton");
+  assert.equal(ringToStop([], now), null);
+  // Deux téléphones : l'arrêt vise celui QUI SONNE, même si l'autre a reçu un arrêt plus récent.
+  assert.equal(ringToStop([
+    ring({ device_id: "TEL-B", created_at: "2026-12-01T09:59:35Z" }),
+    { ...ring(), type: "ring_stop", device_id: "TEL-A", created_at: "2026-12-01T09:59:50Z", status: "acked" },
+    ring({ device_id: "TEL-A" }),
+  ], now), "TEL-B", "arrêt envoyé au téléphone qui sonne, pas à celui sélectionné");
+
+  assert.equal(receiptPollDelay([ring()], now), RING_POLL_MS, "relecture rapide pendant la sonnerie");
+  assert.equal(receiptPollDelay([msg()], now), READ_POLL_MS, "relecture tant que le message Important n'est pas lu");
+  assert.equal(receiptPollDelay([msg({ acked_at: "2026-12-01T08:00:00Z" })], now), null, "message ancien : on n'attend plus activement");
+  assert.equal(receiptPollDelay([ring(end("timeout")), msg({ command_receipts: { read_at: "2026-12-01T09:59:59Z" } })], now), null,
+    "tout est arrivé : aucune relecture");
+  // Nouveaux codes de résultat connus (traduits).
+  for (const code of ["message_fullscreen", "message_waiting", "message_priority_notification", "ring_stopped", "ring_not_ringing"]) {
+    assert.ok(COMMAND_RESULT_CODES.includes(code), `code ${code} connu`);
+  }
+  assert.equal(commandView({ status: "acked", expires_at: "2026-12-01T10:10:00Z", result_code: "message_priority_notification" }, now).tone,
+    "warn", "message rabattu en notification : signalé au parent");
+}
 
 console.log("check-commands : OK");
 

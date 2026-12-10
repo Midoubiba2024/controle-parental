@@ -11,7 +11,7 @@
 // dernière lecture ; si elle est passée DEPUIS, la console ne sait pas encore ce
 // qui s'est passé (le téléphone a peut-être exécuté en quelques secondes) : elle
 // affiche « en attente de confirmation du téléphone » et relit la liste.
-import type { Command, CommandStatus, DeviceMode, DeviceStatus, LocationSettings } from "./types";
+import type { Command, CommandReceipt, CommandStatus, DeviceMode, DeviceStatus, LocationSettings } from "./types";
 
 /** Codes de résultat connus (CommandPolicy côté appareil, 0035 côté serveur). */
 export const COMMAND_RESULT_CODES = [
@@ -28,11 +28,17 @@ export const COMMAND_RESULT_CODES = [
   "report_sent", "report_failed",
   // LOT 18 : « Mettre à jour maintenant » (nouvelle vérification lancée sur le téléphone).
   "update_check_started",
+  // LOT 19 : message Important (plein écran, différé, repli) et « Arrêter la sonnerie ».
+  "message_fullscreen", "message_waiting", "message_priority_notification",
+  "message_notification_fallback",
+  "ring_stopped", "ring_not_ringing",
 ] as const;
 export type CommandResultCode = (typeof COMMAND_RESULT_CODES)[number];
 
 /** Résultats « exécutée, mais pas comme demandé » : à signaler au parent. */
-const DEGRADED: readonly CommandResultCode[] = ["paused_no_device_admin", "paused_supervision_stopped"];
+const DEGRADED: readonly CommandResultCode[] = [
+  "paused_no_device_admin", "paused_supervision_stopped", "message_priority_notification",
+  "message_notification_fallback"];
 
 /**
  * Statut AFFICHÉ : celui de la base, ou `awaiting_report` = date limite passée
@@ -143,10 +149,150 @@ export function pausePayload(minutes: number | null): Record<string, unknown> {
 /** Longueur maximale d'un message (PauseTimer.MAX_MESSAGE côté appareil). */
 export const MESSAGE_MAX = 500;
 
+/**
+ * LOT 19 — Niveau d'un message : « important » = en grand au milieu de l'écran du
+ * téléphone, avec un son court et « J'ai lu » ; « normal » = notification, comme
+ * avant. Important par défaut (le parent veut être vu).
+ */
+export const MESSAGE_LEVELS = ["important", "normal"] as const;
+export type MessageLevel = (typeof MESSAGE_LEVELS)[number];
+export const DEFAULT_MESSAGE_LEVEL: MessageLevel = "important";
+
 /** Charge utile d'une commande `message`, ou null si le texte est vide. */
-export function messagePayload(text: string): { message: string } | null {
+export function messagePayload(
+  text: string, level: MessageLevel = DEFAULT_MESSAGE_LEVEL,
+): { message: string; level: MessageLevel } | null {
   const clean = text.trim();
-  return clean ? { message: clean.slice(0, MESSAGE_MAX) } : null;
+  return clean ? { message: clean.slice(0, MESSAGE_MAX), level } : null;
+}
+
+/** Niveau d'une commande `message` envoyée (sans niveau : « normal », consoles d'avant le LOT 19). */
+export function messageLevelOf(c: Pick<Command, "type" | "payload">): MessageLevel | null {
+  if (c.type !== "message") return null;
+  return c.payload?.level === "important" ? "important" : "normal";
+}
+
+/**
+ * Accusé de l'appareil joint à la commande (PostgREST rend un objet pour une
+ * relation un-à-un, un tableau sinon ; absent avant la migration 0066).
+ */
+export function receiptOf(c: Pick<Command, "command_receipts">): CommandReceipt | null {
+  const r = c.command_receipts;
+  if (!r) return null;
+  return Array.isArray(r) ? (r[0] ?? null) : r;
+}
+
+/** Comptes rendus d'une appli enfant qui sait afficher un message Important en grand (LOT 19). */
+const IMPORTANT_MESSAGE_CODES: readonly string[] = ["message_fullscreen", "message_waiting", "message_priority_notification"];
+
+/**
+ * « Lu à … » / « Pas encore lu » d'un message IMPORTANT affiché sur le téléphone
+ * (le message Normal, une notification, n'a pas de bouton « J'ai lu »).
+ * `legacy` : appli enfant d'avant le LOT 19 — le message est parti en simple
+ * notification, il n'y aura jamais d'accusé de lecture (et on ne l'attend pas).
+ * `fallback` : appli à jour, mais l'affichage en grand n'a pas pu être préparé
+ * (stockage sécurisé indisponible) : simple notification, pas d'accusé non plus.
+ * null : rien à dire (pas un message Important, ou pas encore affiché).
+ */
+export function messageReadView(
+  c: Pick<Command, "type" | "payload" | "status" | "result_code" | "command_receipts">,
+): { state: "read"; at: string } | { state: "unread" } | { state: "legacy" } | { state: "fallback" } | null {
+  if (messageLevelOf(c) !== "important") return null;
+  const readAt = receiptOf(c)?.read_at;
+  if (readAt) return { state: "read", at: readAt };
+  if (c.status !== "acked") return null;
+  if (c.result_code === "message_notification_fallback") return { state: "fallback" };
+  return IMPORTANT_MESSAGE_CODES.includes(c.result_code ?? "") ? { state: "unread" } : { state: "legacy" };
+}
+
+/** Durée maximale d'une sonnerie (RingPolicy.MAX_MS côté appareil). */
+export const RING_MAX_MS = 60_000;
+/** Marge (relève, horloges) avant de dire « terminée » sans accusé de fin. */
+const RING_END_SLACK_MS = 20_000;
+
+/** Raisons de fin rapportées par le téléphone. Aucune ne nomme un appel (confidentialité) :
+ *  un appel ou le composeur au premier plan arrête la sonnerie en « other ». */
+export const RING_END_REASONS = ["child_button", "child_key", "parent", "timeout", "other"] as const;
+export type RingEndReason = (typeof RING_END_REASONS)[number];
+
+/**
+ * État d'une commande « Faire sonner » (LOT 19) :
+ *   - ringing : le téléphone sonne (lancée, pas encore d'accusé de fin, moins d'une minute) ;
+ *   - stopped : arrêtée, avec la raison rapportée par le téléphone ;
+ *   - ended   : plus d'une minute sans accusé (la sonnerie s'arrête toujours seule) ;
+ *   - null    : pas une sonnerie lancée (en attente, refusée, expirée…).
+ */
+export function ringView(
+  c: Pick<Command, "type" | "status" | "result_code" | "acked_at" | "command_receipts">, nowMs: number,
+): { state: "ringing" } | { state: "stopped"; reason: RingEndReason } | { state: "ended" } | null {
+  if (c.type !== "ring" || c.status !== "acked" || c.result_code !== "ringing") return null;
+  const r = receiptOf(c);
+  if (r?.ring_end_reason) {
+    const reason = (RING_END_REASONS as readonly string[]).includes(r.ring_end_reason)
+      ? (r.ring_end_reason as RingEndReason) : "other";
+    return { state: "stopped", reason };
+  }
+  const acked = c.acked_at ? Date.parse(c.acked_at) : NaN;
+  if (Number.isNaN(acked) || nowMs - acked > RING_MAX_MS + RING_END_SLACK_MS) return { state: "ended" };
+  return { state: "ringing" };
+}
+
+/** Une sonnerie demandée il y a moins de 2 min peut encore partir (relève ~15 s). */
+const RING_OPEN_FOR_MS = 2 * 60_000;
+
+/**
+ * Téléphone dont il faut arrêter la sonnerie (bouton « Arrêter la sonnerie »), ou
+ * null. Par appareil : sa dernière commande sonnerie / arrêt ; s'il sonne, ou si une
+ * sonnerie vient de lui être demandée sans compte rendu, et qu'aucun arrêt n'est déjà
+ * en route pour LUI. Plusieurs : le plus récent. L'arrêt part vers CE téléphone,
+ * quel que soit celui sélectionné dans la carte.
+ */
+export function ringToStop(
+  cmds: readonly Pick<Command, "type" | "device_id" | "status" | "result_code" | "acked_at" | "created_at" | "expires_at" | "command_receipts">[],
+  nowMs: number, fetchedAtMs: number = nowMs,
+): string | null {
+  const newestByDevice = new Map<string, (typeof cmds)[number]>();
+  for (const c of cmds) {
+    if (c.type !== "ring" && c.type !== "ring_stop") continue;
+    const prev = newestByDevice.get(c.device_id);
+    if (!prev || Date.parse(c.created_at) > Date.parse(prev.created_at)) newestByDevice.set(c.device_id, c);
+  }
+  let best: { device: string; at: number } | null = null;
+  for (const [device, c] of newestByDevice) {
+    if (c.type !== "ring") continue;
+    const created = Date.parse(c.created_at);
+    const active = ringView(c, nowMs)?.state === "ringing"
+      || (isOpenCommand(commandView(c, nowMs, fetchedAtMs).status) && !Number.isNaN(created) && nowMs - created < RING_OPEN_FOR_MS);
+    if (active && (!best || created > best.at)) best = { device, at: created };
+  }
+  return best?.device ?? null;
+}
+
+/** Relecture pendant une sonnerie (fin attendue sous une minute). */
+export const RING_POLL_MS = 5_000;
+/** Relecture tant qu'un message Important récent n'est pas lu (« Lu à … »). */
+export const READ_POLL_MS = 15_000;
+/** Au-delà, on n'attend plus activement la lecture (la page relit au retour). */
+export const READ_POLL_FOR_MS = 30 * 60_000;
+
+/**
+ * Délai avant de relire les accusés (sonnerie en cours, message Important pas
+ * encore lu), ou null. Combiné avec commandPollDelay par la console.
+ */
+export function receiptPollDelay(
+  cmds: readonly Pick<Command, "type" | "payload" | "status" | "result_code" | "acked_at" | "command_receipts">[],
+  nowMs: number,
+): number | null {
+  let delay: number | null = null;
+  for (const c of cmds) {
+    if (ringView(c, nowMs)?.state === "ringing") delay = Math.min(delay ?? RING_POLL_MS, RING_POLL_MS);
+    const read = messageReadView(c);
+    const acked = c.acked_at ? Date.parse(c.acked_at) : NaN;
+    if (read?.state === "unread" && !Number.isNaN(acked) && nowMs - acked < READ_POLL_FOR_MS) {
+      delay = Math.min(delay ?? READ_POLL_MS, READ_POLL_MS);
+    }
+  }
+  return delay;
 }
 
 /** Au-delà, un appareil qui relève ses commandes toutes les 15 s est « silencieux ». */
