@@ -44,4 +44,24 @@ class AssentQueueTest {
         assertTrue(AssentQueue.fromJson("n'importe quoi").isEmpty())
         assertTrue(AssentQueue.fromJson(null).isEmpty())
     }
+
+    @Test fun uneReponseDonneePendantLEnvoiNEstJamaisPerdue() {
+        // Relecture N11 : l'envoi de l'accord est en cours ; l'enfant change d'avis (refus).
+        val accord = p(true, at = 1L)
+        val pendantLEnvoi = AssentQueue.add(listOf(accord), p(false, at = 2L))
+        val apres = AssentQueue.afterItem(pendantLEnvoi, accord, AssentQueue.Outcome.RECORDED, now = 3L)
+        assertEquals(listOf(p(false, at = 2L)), apres)
+        // Limite de débit : seule la réponse envoyée attend ; l'ajout reste derrière.
+        val limite = AssentQueue.afterItem(pendantLEnvoi, accord, AssentQueue.Outcome.RATE_LIMITED, now = 3L)
+        assertEquals(3L + AssentQueue.RATE_LIMIT_BACKOFF_MS, limite.first().notBefore)
+        assertEquals(2, limite.size)
+        // Réponse déjà retirée de la file : rien ne change.
+        assertEquals(listOf(p(false, at = 2L)), AssentQueue.afterItem(listOf(p(false, at = 2L)), accord, AssentQueue.Outcome.RECORDED, 3L))
+    }
+
+    @Test fun reponseDe15AnsGardeSonIntentionDeConsentement() {
+        val q = AssentQueue.add(listOf(p(true)), AssentQueue.Pending(true, v, null, 5L, asConsent = true))
+        assertEquals("même réponse, mais cette fois comme consentement : gardée", 2, q.size)
+        assertEquals(q, AssentQueue.fromJson(AssentQueue.toJson(q)))
+    }
 }

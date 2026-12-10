@@ -148,7 +148,7 @@ class ComplianceController(
         val (title, lines) = noticeText(doc)
         // Mémorisée et confiée à WorkManager AVANT l'envoi, hors coroutine : une rotation ou
         // une fermeture pendant l'envoi ne perd jamais la réponse (constat 10).
-        if (!client.record(granted, version, ComplianceModels.textHash(title, lines))) return
+        if (!client.record(granted, version, ComplianceModels.textHash(title, lines), asConsent = consentSince != null)) return
         pending = client.pendingAnswers()
         localVersion = client.localAnsweredVersion()
         scope.launch {

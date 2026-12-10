@@ -37,6 +37,17 @@ class ComplianceModelsTest {
         assertTrue(ComplianceModels.assentNeeded("2027-03-01", listOf(row("child_assent", true, v, "2026-12-02T10:00:00+00:00")), v))
     }
 
+    @Test fun reponseRedemandeeA15AnsJamaisJeteeCommeDejaEnregistree() {
+        // Relecture N2 : l'enfant redonne la MÊME réponse à 15 ans ; tant qu'aucun consentement
+        // n'est enregistré, ce n'est pas un doublon.
+        val v = "2026-12-10"
+        val assentiment = listOf(row("child_assent", true, v, "2027-01-10T10:00:00+00:00"))
+        assertTrue(ComplianceModels.alreadyRecorded(assentiment, true, v))
+        assertFalse(ComplianceModels.alreadyRecorded(assentiment, true, v, asConsent = true))
+        val consentement = listOf(row("child_consent", true, v, "2027-02-02T10:00:00+00:00")) + assentiment
+        assertTrue(ComplianceModels.alreadyRecorded(consentement, true, v, asConsent = true))
+    }
+
     @Test fun ouvertureAutomatiqueSeulementApresLectureDuServeur() {
         // Constat 11 : hors ligne (lecture null), l'écran ne s'ouvre pas de lui-même…
         assertFalse(ComplianceModels.shouldAutoOpen(null, needed = true, alreadyShown = false))

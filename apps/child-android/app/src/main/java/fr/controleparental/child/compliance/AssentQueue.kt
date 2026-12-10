@@ -25,6 +25,8 @@ object AssentQueue {
         val answeredAt: Long,
         /** Pas de nouvel essai avant cette heure (0 = tout de suite). */
         val notBefore: Long = 0L,
+        /** Réponse redemandée à 15 ans : le serveur doit l'enregistrer comme CONSENTEMENT (relecture N2). */
+        val asConsent: Boolean = false,
     )
 
     /** Attente après `too_many_requests` (la limite du serveur court sur 24 h). */
@@ -33,7 +35,7 @@ object AssentQueue {
     /** Ajoute une réponse ; identique à la dernière en attente → rien de plus. */
     fun add(queue: List<Pending>, answer: Pending): List<Pending> {
         val last = queue.lastOrNull()
-        return if (last != null && last.granted == answer.granted && last.version == answer.version) queue else queue + answer
+        return if (last != null && last.granted == answer.granted && last.version == answer.version && last.asConsent == answer.asConsent) queue else queue + answer
     }
 
     /** Résultat d'un envoi, vu par la file. */
@@ -57,6 +59,20 @@ object AssentQueue {
         }
     }
 
+    /**
+     * Résultat de l'envoi de [item] appliqué à la file COURANTE (relecture N11) : une réponse
+     * ajoutée pendant l'envoi n'est jamais écrasée. [item] n'est plus dans la file : inchangée.
+     */
+    fun afterItem(current: List<Pending>, item: Pending, outcome: Outcome, now: Long): List<Pending> {
+        val i = current.indexOf(item)
+        if (i < 0) return current
+        return when (outcome) {
+            Outcome.RECORDED, Outcome.ALREADY_RECORDED, Outcome.REJECTED -> current.filterIndexed { j, _ -> j != i }
+            Outcome.RATE_LIMITED -> current.mapIndexed { j, p -> if (j == i) p.copy(notBefore = now + RATE_LIMIT_BACKOFF_MS) else p }
+            Outcome.RETRY -> current
+        }
+    }
+
     /** La première réponse peut-elle partir maintenant ? */
     fun ready(queue: List<Pending>, now: Long): Boolean = queue.firstOrNull()?.let { now >= it.notBefore } == true
 
@@ -64,7 +80,8 @@ object AssentQueue {
         queue.forEach {
             put(
                 JSONObject().put("granted", it.granted).put("version", it.version)
-                    .put("hash", it.textHash ?: JSONObject.NULL).put("at", it.answeredAt).put("notBefore", it.notBefore),
+                    .put("hash", it.textHash ?: JSONObject.NULL).put("at", it.answeredAt).put("notBefore", it.notBefore)
+                    .put("consent", it.asConsent),
             )
         }
     }.toString()
@@ -80,6 +97,7 @@ object AssentQueue {
                 textHash = if (o.isNull("hash")) null else o.optString("hash"),
                 answeredAt = o.optLong("at"),
                 notBefore = o.optLong("notBefore"),
+                asConsent = o.optBoolean("consent", false),
             )
         }
     }

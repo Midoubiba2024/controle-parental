@@ -99,6 +99,7 @@ object ComplianceModels {
     }
 
     const val BASIS_ASSENT = "child_assent"
+    const val BASIS_CONSENT = "child_consent"
 
     /**
      * Ouvrir l'écran d'accord de soi-même ? Seulement si la lecture SERVEUR des réponses a
@@ -119,8 +120,11 @@ object ComplianceModels {
      * après l'écriture). Vrai si la DERNIÈRE réponse de l'enfant connue du serveur porte la
      * même décision et la même version : la renvoyer créerait un doublon.
      */
-    fun alreadyRecorded(rows: List<ConsentRow>, granted: Boolean, version: String): Boolean =
-        latestChildAnswer(rows)?.let { it.granted == granted && it.version == version } == true
+    fun alreadyRecorded(rows: List<ConsentRow>, granted: Boolean, version: String, asConsent: Boolean = false): Boolean =
+        latestChildAnswer(rows)?.let {
+            // Relecture N2 : réponse redemandée à 15 ans — seul un CONSENTEMENT enregistré compte.
+            it.granted == granted && it.version == version && (!asConsent || it.basis == BASIS_CONSENT)
+        } == true
 
     /**
      * Empreinte SHA-256 (hexadécimal minuscule) du texte affiché : lignes de la notice

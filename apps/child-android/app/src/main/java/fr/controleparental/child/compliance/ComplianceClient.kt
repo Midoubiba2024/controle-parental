@@ -55,9 +55,9 @@ class ComplianceClient(context: Context) {
      * l'écran pendant l'envoi ne la perd jamais. Sans suspension : appelé directement depuis
      * l'écran, qui tente aussitôt l'envoi ([flushAssents]). Faux si l'appareil n'est plus appairé.
      */
-    fun record(granted: Boolean, version: String, textHash: String?): Boolean {
+    fun record(granted: Boolean, version: String, textHash: String?, asConsent: Boolean = false): Boolean {
         val device = store.load()?.deviceId ?: return false
-        local.addAnswer(device, AssentQueue.Pending(granted, version, textHash, System.currentTimeMillis()))
+        local.addAnswer(device, AssentQueue.Pending(granted, version, textHash, System.currentTimeMillis(), asConsent = asConsent))
         AssentSyncWorker.schedule(app, keepRunning = true)
         return true
     }
@@ -87,7 +87,7 @@ class ComplianceClient(context: Context) {
             val first = queue.first()
             // Jamais de doublon : réponse déjà écrite par le serveur (réponse perdue) ?
             if (serverRows == null) serverRows = consents() ?: return@withLock false
-            val outcome = if (ComplianceModels.alreadyRecorded(serverRows!!, first.granted, first.version)) {
+            val outcome = if (ComplianceModels.alreadyRecorded(serverRows!!, first.granted, first.version, first.asConsent)) {
                 AssentQueue.Outcome.ALREADY_RECORDED
             } else {
                 val args = JSONObject().put("p_granted", first.granted).put("p_version", first.version)
@@ -96,9 +96,10 @@ class ComplianceClient(context: Context) {
                 serverRows = null   // relire avant l'envoi suivant
                 AssentQueue.outcome(reply.ok, if (reply.ok) null else ComplianceModels.errorCode(reply.body))
             }
-            queue = AssentQueue.after(queue, outcome, now)
+            // Appliqué à la file RELUE (relecture N11) : une réponse donnée pendant l'envoi reste.
             // Jamais réécrit après un démontage ou pour un autre appairage.
-            Unenrollment.ifStillEnrolled(device) { local.saveQueue(device, queue) }
+            Unenrollment.ifStillEnrolled(device) { local.applyOutcome(device, first, outcome, now) } ?: return@withLock false
+            queue = local.queue(device)
             if (outcome == AssentQueue.Outcome.RETRY || outcome == AssentQueue.Outcome.RATE_LIMITED) return@withLock false
         }
         true
@@ -163,20 +164,28 @@ class ComplianceStore(context: Context) {
     fun answeredVersion(device: String): String? =
         if (prefs.getString(KEY_DEVICE, null) == device) prefs.getString(KEY_ANSWERED, null) else null
 
-    @Synchronized
-    fun addAnswer(device: String, answer: AssentQueue.Pending) {
+    // Verrou COMMUN à toutes les instances (écran, tâche de fond) : lire-modifier-écrire atomique.
+    fun addAnswer(device: String, answer: AssentQueue.Pending) = synchronized(STORE_LOCK) {
         val queue = AssentQueue.add(queue(device), answer)
         prefs.edit().putString(KEY_DEVICE, device).putString(KEY_QUEUE, AssentQueue.toJson(queue))
             .putString(KEY_ANSWERED, answer.version).commit()
+        Unit
     }
 
-    @Synchronized
-    fun saveQueue(device: String, queue: List<AssentQueue.Pending>) {
+    fun saveQueue(device: String, queue: List<AssentQueue.Pending>): Unit = synchronized(STORE_LOCK) {
         if (prefs.getString(KEY_DEVICE, null) != device) return
         prefs.edit().putString(KEY_QUEUE, AssentQueue.toJson(queue)).commit()
+        Unit
+    }
+
+    /** Résultat d'un envoi appliqué à la file relue SOUS VERROU (jamais d'écrasement). */
+    fun applyOutcome(device: String, item: AssentQueue.Pending, outcome: AssentQueue.Outcome, now: Long): Unit = synchronized(STORE_LOCK) {
+        if (prefs.getString(KEY_DEVICE, null) != device) return
+        saveQueue(device, AssentQueue.afterItem(queue(device), item, outcome, now))
     }
 
     private companion object {
+        val STORE_LOCK = Any()
         const val KEY_DEVICE = "device_id"
         const val KEY_QUEUE = "assent_queue"
         const val KEY_ANSWERED = "assent_answered_version"
