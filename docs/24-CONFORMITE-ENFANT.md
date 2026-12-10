@@ -231,6 +231,11 @@ Sur émulateur : S19.1 et S19.2 sur Android 14 et 15 ; la ligne S19.1 est retir�
   exclut donc AUSSI sa position d'origine (plancher jamais sous l'appairage brut ; coupure
   exclue à son heure notée et de `début + S(fromSeq)` à `fin + S(toSeq)`). S19.1 exige en plus
   que le décalage signalé au parent vaille l'avance faite, et cite la trace « Horloge ».
+  **Cause confirmée** (CI de 13a4137, Android 15, 145/145) : l'appli mesure bien les
+  changements (« changement d'heure mesuré : +1559 s », puis « −180 s ») et le parent voit
+  25 min ; c'est Android qui ne re-date pas tout l'historique. Les traces « Horloge » restent
+  dans l'APK, durables et sans contenu (écarts d'heure, ancrage, extinction) : S19.1 s'en
+  sert comme preuve positive d'un redémarrage clos.
 - *Seconde relecture (N1, N4–N6).* Une coupure qui part du dernier battement visible reprend
   le repère de ce battement (`lastVisibleSeq`), jamais 0 ni l'actuel ; chaque coupure purgée
   garde SES repères (la dernière dans le temps réel domine une fois re-datée), le maximum brut
