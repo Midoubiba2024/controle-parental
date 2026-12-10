@@ -283,6 +283,8 @@ jobs:
       - name: Chromium pour Playwright
         run: npx playwright-core install --with-deps chromium
       - run: npm run e2e:lot15
+      # LOT 26 : SMS par opérateur (Free gratuit) — clé en écriture seule, numéro sur une ligne.
+      - run: npm run e2e:sms-operateurs
 
   # Sur un tag v* (ex. v0.1.0) : Release GitHub avec l'APK release SIGNÉ (jamais
   # l'APK DEBUG) et la console zippée. Échoue s'il n'y a pas d'APK signé.
