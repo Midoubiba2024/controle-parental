@@ -321,14 +321,85 @@ revient à l'UDP sans attendre de délai. Le tunnel accepte des réponses DNS
 jusqu'à 4 096 octets (MTU relevée : seul le DNS local y passe) ; au-delà, la
 réponse est tronquée.
 
-**Résolveurs amont.** Quad9 (`9.9.9.9`), puis son second serveur
-(`149.112.112.112`), puis, en dernier recours, les serveurs DNS du réseau
-d'origine (portail captif, réseau qui bloque les DNS publics), chacun avec un
-délai de 2 s. La décision de filtrage est prise AVANT : le repli ne laisse rien
-passer de plus, mais il perd le blocage des sites malveillants propre à Quad9
-(non signalé à la console : limite connue). Une réponse dont l'identifiant ou la
-question ne correspond pas à la requête est ignorée. Au plus 48 requêtes sont
-traitées en même temps ; au-delà, SERVFAIL immédiat (le client réessaie).
+**Résolveurs amont (LOT 23).** Course **échelonnée** (`UpstreamRace`) : le
+dernier serveur qui a répondu (au plus 10 min, puis retour à Quad9), Quad9
+(`9.9.9.9`), son second serveur (`149.112.112.112`), puis, en dernier recours, les
+serveurs DNS du réseau d'origine (portail captif, réseau qui bloque les DNS publics).
+Le premier est interrogé tout de suite ; toutes les 300 ms sans réponse (ou dès qu'un
+serveur échoue), le suivant l'est aussi ; la première réponse valable l'emporte, au plus
+2,5 s en tout (1,5 s par serveur) — bien en deçà de l'abandon du résolveur d'Android
+(~5 s). Avant le LOT 23, les serveurs étaient essayés **en série** (2 s chacun) : quand
+Quad9 était filtré ou lent (box, réseau scolaire), il fallait plus de 4 s pour atteindre
+le DNS du réseau. Quand Quad9 répond vite, la requête ne part nulle part ailleurs. Les
+DNS du réseau sont suivis en direct (`NetworkCallback`, `UnderlyingNetworks`) : au
+passage Wi-Fi ↔ données mobiles, le « dernier bon serveur » et les réponses gardées sont
+oubliés. La décision de filtrage est prise AVANT : le repli ne laisse rien passer de plus,
+mais il perd le blocage des sites malveillants propre à Quad9 (non signalé à la console :
+limite connue). Une réponse dont l'identifiant ou la question ne correspond pas à la
+requête est ignorée ; une réponse SERVFAIL ou REFUSED n'est gardée que faute de mieux. Au
+plus 48 requêtes sont traitées en même temps ; au-delà, SERVFAIL immédiat (le client
+réessaie).
+
+**Réponses gardées (LOT 23, `DnsAnswerCache`).** Les réponses AUTORISÉES (NOERROR,
+complètes) sont gardées en mémoire, au plus 5 min (moins si leur durée de vie est plus
+courte), et resservies avec la durée qui reste. La décision de filtrage est toujours prise
+AVANT, à chaque requête : un site que le parent vient de bloquer ne sort jamais du cache.
+Toute réponse relayée annonce au plus 5 min de durée de vie (Android la garde aussi
+longtemps qu'elle le dit : une durée d'une journée laissait un site tout juste bloqué
+s'ouvrir encore des heures). Amont muet : une réponse expirée depuis moins d'une heure
+est resservie avec 30 s de durée de vie (RFC 8767) plutôt que rien. Rien n'est écrit ni
+envoyé ; tout est oublié au changement de réseau et à la suspension.
+
+**Fiabilité du tunnel (LOT 23).** Incident du 10/12/2026 (téléphone réel, Android 16) :
+le tunnel restait établi (icône clé), mais plus AUCUNE résolution DNS n'aboutissait pour
+tout le téléphone — y compris pour notre appli (plus de synchro ni de rapport au parent ;
+un SOS aurait pu ne pas partir) — jusqu'au redémarrage. Causes : une seule erreur de
+lecture du tunnel terminait la boucle à jamais (tunnel toujours établi), rien ne
+surveillait que le tunnel SERVAIT encore, amont en série, et toutes les requêtes passaient
+par le réservoir de fils partagé du reste de l'appli. Désormais :
+
+- **notre appli est hors du tunnel** (`addDisallowedApplication`) : la synchro, les
+  rapports au parent et le SOS ne dépendent plus jamais du filtre. Ce n'est **pas** un
+  contournement : ce trafic va à notre serveur de supervision, et l'appli enfant n'ouvre
+  aucun site (les liens s'ouvrent dans le navigateur, qui reste filtré). Si Android
+  refusait l'exclusion, le tunnel serait établi sans (journalisé) ;
+- **boucle de lecture indestructible** : lecture non bloquante attendue par `poll()`
+  (1 s), une erreur est journalisée et la lecture reprend après une courte pause
+  croissante (`ReadLoopPolicy`) ; seule une série de 20 erreurs d'affilée fait sortir la
+  boucle, ce que la veille voit aussitôt. `isRunning` dit la réalité : tunnel en service
+  ET boucle vivante qui « bat » (et non plus « `establish()` a réussi ») ;
+- **veille de vivacité** dans le service, toutes les 15 s (`TunnelHealthPolicy`) :
+  boucle morte ou figée → tunnel **reconstruit** (fermer + rétablir, le consentement
+  existe ; au plus 3 fois en 10 min) ; amont muet (≥ 3 échecs complets, aucune réponse
+  depuis 30 s) **alors que le réseau d'origine a un Internet validé par Android** →
+  reconstruction, puis, si rien ne revient 20 s après, **SUSPENSION VISIBLE** du filtrage
+  (ci-dessous) plutôt qu'un trou noir. Des échecs isolés déclenchent une sonde technique
+  (« NS de la racine », aucun nom de site). Hors ligne (Internet non validé), rien n'est
+  suspendu : le filtre n'y est pour rien. Avec « Bloquer les connexions sans VPN »,
+  suspendre couperait tout : le tunnel est seulement reconstruit (au plus toutes les
+  2 min). `FilterWatchdog` vérifie de son côté que cette veille passe encore et la relance
+  sinon (au plus une fois par minute) ;
+- **suspension faute d'amont** : le tunnel est fermé (Internet refonctionne avec le DNS
+  du réseau), l'enfant reçoit une alerte (« Filtrage suspendu pour un moment » : aucun
+  site n'est filtré, ses parents le voient, il repartira seul), la notification
+  permanente le dit, et le parent voit « suspendu (service DNS injoignable) »
+  (`vpn_active = false`, `bypass_reason = 'upstream_unreachable'` ; le passage à
+  `vpn_active = false` déclenche l'alerte « Filtre Internet » de la console). Le service
+  reste en vie et réessaie toutes les 30 s pendant 10 min, puis toutes les 2 min, et tout
+  de suite à un changement de réseau ; dès que l'amont répond, le tunnel est rétabli sans
+  geste et l'état « actif » remonte. Aucune migration : `bypass_reason` est un texte libre
+  validé par 0037. Jamais de suspension silencieuse (invariants a/b) ;
+- **fils dédiés** : lecture du tunnel (1 fil), requêtes (au plus 48), échanges amont (au
+  plus 64), veille (1 fil). Plus rien ne dépend de `Dispatchers.IO`, partagé avec le reste
+  de l'appli (dont les coroutines attendaient elles-mêmes une résolution DNS servie par ce
+  tunnel : risque d'auto-famine).
+
+Le défaut S08.5 (google.com non résolu une fois sur Android 15, cause non établie) est
+très probablement de la même famille : google.com est une réécriture « recherche
+sécurisée » dont la cible (`forcesafesearch.google.com`) était résolue par la chaîne en
+série ; une perte de paquet vers Quad9 suffisait à dépasser le délai et à renvoyer
+SERVFAIL. Course échelonnée et réponses gardées le couvrent ; S08.5 reste au socle et
+garde son diagnostic (`journaux/s08-5-dns.txt`).
 
 **Ce qui reste impossible ou non couvert** (à dire, pas à cacher) :
 
@@ -344,6 +415,9 @@ traitées en même temps ; au-delà, SERVFAIL immédiat (le client réessaie).
   état « autre VPN ») ;
 - le DNS privé strict ne peut pas être empêché en mode Standard : il suspend le
   filtrage, visiblement (a) ;
+- un réseau qui bloque À LA FOIS Quad9 et ses propres serveurs DNS pour notre appli,
+  tout en laissant Internet « validé » : le filtrage se suspend (visiblement, parent
+  prévenu) au lieu de couper Internet ; c'est un choix assumé (LOT 23) ;
 - les listes de catégories sont encore des exemples (lot suivant).
 
 ### 7.4 États, coupure, réactivation, « VPN permanent »
@@ -357,6 +431,7 @@ notification permanente et l'écran « Filtrage du web », et au parent) :
 | en pause (choix du parent, `enabled = false`) | oui | `true` / `null` (la console le déduit de la politique) | « Filtrage du web en pause » |
 | contourné | oui | `true` / `private_dns` | alerte DNS privé + Internet en danger |
 | suspendu (DNS privé) | non | `false` / `private_dns` | alerte : pourquoi, comment rétablir |
+| suspendu (service DNS injoignable, LOT 23) | non | `false` / `upstream_unreachable` | alerte : aucun site filtré, reprise automatique |
 | autre VPN | non | `false` / `other_vpn` | écran : un seul VPN à la fois, « Réactiver » |
 | coupé | non | `false` / `null` | notification « Réactiver » |
 

@@ -58,7 +58,8 @@ rappelés en avertissement, sans rendre le job rouge.
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
 | S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
-| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : un échec isolé (google.com non résolu, Android 15, 9 décembre 2026), **cause non établie** ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
+| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : un échec isolé (google.com non résolu, Android 15, 9 décembre 2026), rattaché au LOT 23 (même famille que l'incident du 10 décembre : amont interrogé en série, voir docs/09 §7.3) ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
+| S27 | LOT 23 — fiabilité du filtre DNS (juste après S08) : amont du filtre rendu muet → notre appli résout encore (hors du tunnel), puis filtrage SUSPENDU visiblement (alerte de l'enfant, « suspendu » chez le parent, Internet qui marche) et reprise toute seule quand l'amont revient ; erreurs de lecture du tunnel → la boucle continue ; boucle figée → tunnel reconstruit par la veille ; jamais de redémarrage. Journaux du filtre : `journaux/s27-*.txt` |
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier (téléphone déplacé), partage désactivé, zones (GPS gardé allumé par le « Jeu fictif ») |
 | S10 | SOS : alerte (le 112 reste proposé avant et après ; l'appli ne prétend jamais les parents prévenus quand aucun de leurs téléphones ne peut recevoir l'alerte), position en direct même partage désactivé, clôture par le parent |
 | S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité |
@@ -93,11 +94,16 @@ Tout est dans `e2e/telephone-virtuel/` et dans le workflow
 | Juge | Lecture directe de la base : lignes attendues, et surtout lignes **absentes** quand rien ne doit être collecté |
 
 **Variante de build « e2e ».** L'application essayée est exactement le code livré, plus
-une seule différence : elle a le droit de parler en HTTP simple à `10.0.2.2`, l'adresse
-de l'ordinateur hôte vue depuis l'émulateur, où tourne le serveur local
-(`app/src/e2e/`). Elle n'est jamais publiée. Le contrôle `garde-fous-apk.mjs` vérifie à
-chaque exécution que les APK **livrés** (debug et release) n'ont ni cette permission ni
-aucun trafic en clair.
+deux différences (`app/src/e2e/`) : elle a le droit de parler en HTTP simple à `10.0.2.2`,
+l'adresse de l'ordinateur hôte vue depuis l'émulateur, où tourne le serveur local ; et
+(LOT 23) elle porte les **crochets d'essai du filtre** (paquet `fr.controleparental.child.e2e` :
+amont rendu muet vers `192.0.2.1`, adresse réservée qui ne répond jamais ; erreurs ou gel
+de la lecture du tunnel ; résolution d'un nom depuis l'appli), pilotés par
+`adb shell am broadcast` (récepteur réservé au shell : permission DUMP). Dans le code
+livré, `FilterTestHooks` n'est qu'une interface aux méthodes vides. Elle n'est jamais
+publiée. Le contrôle `garde-fous-apk.mjs` vérifie à chaque exécution que les APK
+**livrés** (debug et release) n'ont ni cette permission, ni aucun trafic en clair, ni les
+crochets d'essai — et, témoin positif, que l'APK d'essai les a bien.
 
 **Deux écarts assumés avec la production**, sur la copie jetable de la CI uniquement :
 la limite d'inscriptions anonymes par heure (10 en production) est relevée, parce que
