@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -114,6 +115,14 @@ fun EmergencyButton(actions: ChildActions, modifier: Modifier = Modifier, compac
 @Composable
 private fun SosStatus(sos: SosUi, actions: ChildActions) {
     val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    if (sos.alreadySent) {
+        // LOT 24 — appui répété : aucun deuxième SOS, et l'enfant le lit (lecteur d'écran compris).
+        Text(
+            stringResource(R.string.sos_already_sent),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            modifier = live.testTag("sos-deja-lance"),
+        )
+    }
     if (sos.failed) {
         Text(
             stringResource(R.string.sos_failed, Config.EMERGENCY_NUMBER),

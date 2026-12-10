@@ -208,6 +208,34 @@ class LocationRepository(private val store: SupervisionStore) {
     }
 
     /**
+     * LOT 24 — Renvoie le SOS local [id] TEL QUEL (même identifiant), sans en créer un
+     * nouveau : nouvel appui sur « SOS » pendant un SOS en cours (SosRepeat). Idempotent
+     * (upsert « ignorer les doublons » sur l'identifiant) : sans effet si le serveur le
+     * connaît déjà, et c'est la reprise de l'envoi si le premier n'est pas arrivé (hors
+     * ligne). La mémoire locale du SOS (courant, précédent) n'est pas touchée. Un refus
+     * CERTAIN est mémorisé comme pour startSos (le prochain appui crée un nouveau SOS).
+     */
+    suspend fun resendSos(context: Context, id: String): Boolean {
+        val e = store.load() ?: return false
+        if (store.localSos?.id != id) return false
+        val row = JSONObject()
+            .put("id", id)
+            .put("family_id", e.familyId)
+            .put("child_id", e.childId)
+            .put("device_id", e.deviceId)
+            .put("status", "active")
+        return withContext(NonCancellable) {
+            val res = client.upsert("sos_events", JSONArray().put(row), onConflict = "id", ignoreDuplicates = true)
+            if (res is SupabaseClient.Result.Error && SosCard.certainRefusal(res.code)) {
+                Unenrollment.ifStillEnrolled(e.deviceId) {
+                    runCatching { SosFollowStore(context).recordFailure(id, System.currentTimeMillis()) }
+                }
+            }
+            res is SupabaseClient.Result.Ok
+        }
+    }
+
+    /**
      * LOT 14 — État VRAI de la prise en charge d'UN SOS (RPC `sos_delivery_state`,
      * qui fait aussi avancer l'envoi côté serveur). Serveur pas encore à jour
      * (RPC absente, HTTP 404) : repli sur la lecture directe de la ligne — on sait

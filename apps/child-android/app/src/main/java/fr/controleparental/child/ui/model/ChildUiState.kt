@@ -57,6 +57,8 @@ data class SosUi(
     val extrasSosId: String? = null,
     /** LOT 20 — le serveur connaît ce SOS : les compléments peuvent partir. */
     val extrasServerKnows: Boolean = false,
+    /** LOT 24 — appui répété sur SOS : « Ton SOS est déjà lancé » (le même SOS continue). */
+    val alreadySent: Boolean = false,
 )
 
 /**

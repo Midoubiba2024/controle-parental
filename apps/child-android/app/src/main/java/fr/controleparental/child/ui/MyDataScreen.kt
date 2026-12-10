@@ -65,7 +65,9 @@ import fr.controleparental.child.location.SosCard
 import fr.controleparental.child.location.SosDelivery
 import fr.controleparental.child.location.SosFollowStore
 import fr.controleparental.child.location.SosNotifier
+import fr.controleparental.child.location.SosRepeat
 import fr.controleparental.child.location.SosScreen
+import fr.controleparental.child.location.SosWindow
 import fr.controleparental.child.safety.SafetyCache
 import fr.controleparental.child.safety.SafetyClient
 import fr.controleparental.child.safety.SafetyNotificationListener
@@ -343,6 +345,15 @@ fun MyDataScreen(
     }
 
     var sosBusy by remember { mutableStateOf(false) }
+    // LOT 24 — appui répété pendant un SOS en cours : renvoi du même SOS en cours, et
+    // instant (temps écoulé) du dernier appui répété (« Ton SOS est déjà lancé »).
+    var sosRepeatBusy by remember { mutableStateOf(false) }
+    var sosRepeatShownAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(sosRepeatShownAt) {
+        val at = sosRepeatShownAt ?: return@LaunchedEffect
+        delay(SosRepeat.NOTICE_MS)
+        if (sosRepeatShownAt == at) sosRepeatShownAt = null
+    }
     // Échec d'envoi, lié au SOS TENTÉ (son id) : la lecture d'un AUTRE SOS (l'ancien,
     // suivi de nouveau après un refus) ne l'efface pas. Gardé à la rotation de l'écran ;
     // un refus CERTAIN (4xx) est aussi mémorisé sur le téléphone par startSos et relu
@@ -676,6 +687,8 @@ fun MyDataScreen(
         // LOT 20 — compléments (après l'envoi seulement, jamais à la place du 112).
         extrasSosId = if (sosFailedId == null && !sosBusy) sosActive?.id else null,
         extrasServerKnows = sosSnapshot != null,
+        // LOT 24 — appui répété : le même SOS continue, et l'enfant le lit.
+        alreadySent = sosFailedId == null && SosRepeat.noticeVisible(sosRepeatShownAt, BootClock.elapsedMs()),
     )
 
     val state = ChildUiState(
@@ -731,24 +744,87 @@ fun MyDataScreen(
     )
 
     // --- Gestes de l'enfant -------------------------------------------------------
+    /** Nouvel épisode SOS (identifiant généré ici, lié à l'échec éventuel). */
+    suspend fun sendNewSos() {
+        sosBusy = true; sosFailedId = null
+        val attempted = UUID.randomUUID().toString()
+        val ok = locationRepo.startSos(context, null, id = attempted)
+        // Suivi de l'état vrai du SOS local (le précédent si celui-ci a été refusé).
+        sosActive = store.localSos
+        // L'échec reste lié au SOS TENTÉ, même si l'ancien est suivi de nouveau.
+        sosFailedId = SosCard.failedAfterAttempt(ok, attempted)
+        sosBusy = false
+        if (ok) sendSosFix()
+    }
+
+    /**
+     * LOT 24 — Après le renvoi RÉUSSI d'un SOS en cours (même identifiant) : s'il était clos
+     * côté serveur sans que l'écran le sache, un NOUVEAU SOS part aussitôt ; sinon sa position.
+     */
+    suspend fun afterResend(id: String) {
+        val read = runCatching { locationRepo.sosDeliveryState(id) }.getOrDefault(SosDelivery.Read.Error)
+        if (SosRepeat.newAfterReuse(read)) {
+            sosRepeatShownAt = null
+            sendNewSos()
+        } else {
+            sendSosFix()
+        }
+    }
+
+    /** Position du SOS (même chemin qu'avant le LOT 24). */
+    suspend fun sendSosFix() {
+        val fix = locationClient.sosFix(store.enrolledAt)
+        if (fix != null) locationRepo.insertFix(fix.location, source = "sos", batteryLevel = null, capturedAtMs = fix.capturedAtMs)
+    }
+
     val actions = object : ChildActions {
         override fun sos() {
             // L'état de l'alerte se lit sur l'accueil : on y revient tout de suite.
             tab = ChildTab.HOME
             compliance.close()
-            if (sosBusy) return
-            scope.launch {
-                sosBusy = true; sosFailedId = null
-                val attempted = UUID.randomUUID().toString()
-                val ok = locationRepo.startSos(context, null, id = attempted)
-                // Suivi de l'état vrai du SOS local (le précédent si celui-ci a été refusé).
-                sosActive = store.localSos
-                // L'échec reste lié au SOS TENTÉ, même si l'ancien est suivi de nouveau.
-                sosFailedId = SosCard.failedAfterAttempt(ok, attempted)
-                sosBusy = false
-                if (ok) {
-                    val fix = locationClient.sosFix(store.enrolledAt)
-                    if (fix != null) locationRepo.insertFix(fix.location, source = "sos", batteryLevel = null, capturedAtMs = fix.capturedAtMs)
+            if (sosBusy || sosRepeatBusy) return
+            // LOT 24 — SOS déjà lancé sur CET appareil : le MÊME SOS continue (renvoyé sous
+            // son identifiant, sans attendre) ; jamais un deuxième épisode pour un appui répété.
+            val local = store.localSos
+            val nowElapsed = BootClock.elapsedMs()
+            val decision = SosRepeat.decide(
+                localId = local?.id,
+                inWindow = local != null && SosWindow.isLive(
+                    local.id, local.id, local.boot, BootClock.bootCount(context),
+                    local.startedElapsedMs, nowElapsed, LocationCoordinator.MAX_SOS_LIVE_MS,
+                ),
+                knownResolved = local != null && sosActive?.id == local.id && sosView?.stage == SosDelivery.Stage.RESOLVED,
+                failedId = sosFailedId,
+                certainFailures = runCatching { sosFollow.failures(System.currentTimeMillis()).keys }.getOrDefault(emptySet()),
+            )
+            when (decision) {
+                SosRepeat.Decision.New -> scope.launch { sendNewSos() }
+                is SosRepeat.Decision.Retry -> scope.launch {
+                    sosBusy = true; sosFailedId = null
+                    val ok = locationRepo.resendSos(context, decision.id)
+                    sosActive = store.localSos
+                    sosFailedId = SosCard.failedAfterAttempt(ok, decision.id)
+                    sosBusy = false
+                    if (ok) afterResend(decision.id)
+                }
+                is SosRepeat.Decision.Reuse -> {
+                    sosRepeatShownAt = nowElapsed
+                    sosRepeatBusy = true
+                    scope.launch {
+                        try {
+                            val ok = locationRepo.resendSos(context, decision.id)
+                            if (ok) {
+                                afterResend(decision.id)
+                            } else {
+                                // Renvoi impossible (réseau) : on ne prétend rien, l'échec est
+                                // affiché avec les boutons d'appel ; le prochain appui le renvoie.
+                                sosRepeatShownAt = null
+                                sosFailedId = decision.id
+                            }
+                        } finally {
+                            sosRepeatBusy = false
+                        }
+                    }
                 }
             }
         }
