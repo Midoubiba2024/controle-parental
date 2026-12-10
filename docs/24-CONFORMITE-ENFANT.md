@@ -44,6 +44,10 @@ l'application.
   est un simple assentiment antérieur, l'écran d'accord est **reproposé une fois** : la
   nouvelle réponse est enregistrée comme consentement. Les textes ne promettent rien de plus
   (« Si tu as 15 ans ou plus… », « elle te sera donc redemandée »).
+- **Réponse redemandée à 15 ans** : marquée « consentement » dans la file ; l'anti-doublon ne
+  la prend pour déjà enregistrée que si un `child_consent` existe (seconde relecture, N2). Le
+  résultat d'un envoi s'applique à la file RELUE sous un verrou commun : une réponse donnée
+  pendant l'envoi n'est jamais perdue (N11).
 - **Jamais d'ouverture automatique sans lecture du serveur** (constat 11) : hors ligne,
   « pas de réponse lue » ne veut pas dire « jamais répondu » (`ComplianceModels.shouldAutoOpen`).
 - **Réponse jamais perdue** (constat 10) : mémorisée et confiée à WorkManager *avant* l'envoi,
@@ -125,7 +129,9 @@ version pour ses propres changements ; l'app suivra par `npm run legal:export`.
   (`device_status.clock_shift_minutes`, au-delà de 5 min) est dit à l'enfant — deux notices,
   « Mes données » (`shared_device`) et la carte jumelle (`see.device`). `DeviceStatusTransparencyTest`
   relie chaque colonne écrite dans `device_status` à un texte : une colonne ajoutée sans texte
-  fait échouer le test. Le bandeau du parent parle d'un décalage **depuis l'heure affichée à
+  fait échouer le test (constantes comprises, N9). La politique de confidentialité le dit aussi
+  (N10) — **sans** monter `LEGAL_VERSION` : aucune migration, et aucun parent n'a encore attesté
+  la version 2026-12-09 en production ; l'empreinte envoyée à l'attestation suit le texte. Le bandeau du parent parle d'un décalage **depuis l'heure affichée à
   l'appairage** (pas de « l'heure réelle ») et les relevés sont lus dans l'ordre d'arrivée
   (`created_at`, heure du serveur) : une heure reculée ne masque plus le dernier état.
 - **Mise à jour automatique (LOT 18, vérifié à sa fusion)** : elle attend aussi la fin d'un
@@ -144,7 +150,9 @@ version pour ses propres changements ; l'app suivra par `npm run legal:export`.
   date envoyée **inconnue** (`null`), jamais remplacée par l'appairage (relecture, constat 4 :
   sinon 40 applis « installées le jour de l'appairage » et une « dernière installée »
   arbitraire). Heure murale brute (`CollectionWindows.installedAtSince`, `store.excludedGaps()`) ;
-  la console ignore déjà les dates nulles (Vue d'ensemble, Applications).
+  la console ignore déjà les dates nulles (Vue d'ensemble, Applications). Borne : appairage ET
+  fin des coupures purgées (`inventoryFloor`, N3). La date inconnue est envoyée `null`
+  explicitement : elle efface une date envoyée par une version précédente (N12).
 
 ### 2.8 Défaut connu S19.1
 
@@ -223,6 +231,13 @@ Sur émulateur : S19.1 et S19.2 sur Android 14 et 15 ; la ligne S19.1 est retir�
   exclut donc AUSSI sa position d'origine (plancher jamais sous l'appairage brut ; coupure
   exclue à son heure notée et de `début + S(fromSeq)` à `fin + S(toSeq)`). S19.1 exige en plus
   que le décalage signalé au parent vaille l'avance faite, et cite la trace « Horloge ».
+- *Seconde relecture (N1, N4–N6).* Une coupure qui part du dernier battement visible reprend
+  le repère de ce battement (`lastVisibleSeq`), jamais 0 ni l'actuel ; chaque coupure purgée
+  garde SES repères (la dernière dans le temps réel domine une fois re-datée), le maximum brut
+  restant pour les appels. Au-delà de `MAX_CHANGES`, le bloc fusionné garde le min et le max
+  de ses sommes partielles : une borne notée dedans est exclue sur toute l'enveloppe.
+  `worstSeq` suit chaque nouvel ancrage. L'amorce du LOT 17 borne l'usage mais n'est jamais
+  signalée au parent (`legacyShift` hors de `reportMinutes`). 14 mutations tuées.
 - *Émulateur (20).* `adb reboot` ne diffuse pas `ACTION_SHUTDOWN` : l'appli supposait le pire
   et ce plancher masquait la borne d'appairage de S19.1. `Telephone.redemarrer` redémarre
   désormais **proprement** (`svc power reboot`, comme le menu marche/arrêt ; repli sur
