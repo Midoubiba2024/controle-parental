@@ -745,6 +745,12 @@ fun MyDataScreen(
     )
 
     // --- Gestes de l'enfant -------------------------------------------------------
+    /** Position du SOS (même chemin qu'avant le LOT 24). */
+    suspend fun sendSosFix() {
+        val fix = locationClient.sosFix(store.enrolledAt)
+        if (fix != null) locationRepo.insertFix(fix.location, source = "sos", batteryLevel = null, capturedAtMs = fix.capturedAtMs)
+    }
+
     /** Nouvel épisode SOS (identifiant généré ici, lié à l'échec éventuel). */
     suspend fun sendNewSos() {
         sosBusy = true; sosFailedId = null
@@ -770,12 +776,6 @@ fun MyDataScreen(
         } else {
             sendSosFix()
         }
-    }
-
-    /** Position du SOS (même chemin qu'avant le LOT 24). */
-    suspend fun sendSosFix() {
-        val fix = locationClient.sosFix(store.enrolledAt)
-        if (fix != null) locationRepo.insertFix(fix.location, source = "sos", batteryLevel = null, capturedAtMs = fix.capturedAtMs)
     }
 
     val actions = object : ChildActions {
