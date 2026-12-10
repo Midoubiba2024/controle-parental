@@ -53,6 +53,13 @@ enum class FilterState {
     BYPASSED,
     /** Tunnel arrêté exprès : un « DNS privé » strict ferait échouer toute résolution. */
     SUSPENDED_PRIVATE_DNS,
+    /**
+     * LOT 23 — Tunnel arrêté exprès : plus aucun résolveur amont ne répond (ou le tunnel
+     * ne peut plus être maintenu) alors qu'Internet marche ; le garder ferait un trou
+     * noir DNS pour tout le téléphone. Le service réessaie de lui-même et le filtrage
+     * repart dès que l'amont répond.
+     */
+    SUSPENDED_UPSTREAM,
     /** Tunnel coupé par un autre VPN (un seul VPN à la fois sur Android). */
     OTHER_VPN,
     /** Le tunnel ne tourne pas. */
@@ -63,17 +70,21 @@ enum class FilterState {
 
     /**
      * Valeur de filter_status.bypass_reason : BYPASSED et SUSPENDED_PRIVATE_DNS →
-     * « private_dns » ; OTHER_VPN → « other_vpn » ; sinon null.
+     * « private_dns » ; OTHER_VPN → « other_vpn » ; SUSPENDED_UPSTREAM →
+     * « upstream_unreachable » (LOT 23) ; sinon null.
      */
     val serverBypassReason: String?
         get() = when (this) {
             BYPASSED, SUSPENDED_PRIVATE_DNS -> BypassDetector.REASON_PRIVATE_DNS
             OTHER_VPN -> REASON_OTHER_VPN
+            SUSPENDED_UPSTREAM -> REASON_UPSTREAM_UNREACHABLE
             ACTIVE, PAUSED, OFF -> null
         }
 
     companion object {
         private const val REASON_OTHER_VPN = "other_vpn"
+        /** LOT 23 — contrat partagé avec la console (lib/filterJournal.ts) ; aucune migration : texte libre validé par 0037. */
+        const val REASON_UPSTREAM_UNREACHABLE = "upstream_unreachable"
 
         /**
          * [running] : tunnel établi. [desired] : le filtrage a été activé sur ce
@@ -81,7 +92,9 @@ enum class FilterState {
          * OFF, sans autre détail. [paused] : le parent a désactivé le filtrage
          * (policy.enabled = false). Si [running] : [paused] → PAUSED (prime),
          * [bypass] non nul → BYPASSED, sinon ACTIVE. Sinon : [suspendedForPrivateDns]
-         * → SUSPENDED_PRIVATE_DNS, [otherVpn] → OTHER_VPN, sinon OFF.
+         * → SUSPENDED_PRIVATE_DNS, [suspendedForUpstream] (LOT 23 : le service a suspendu
+         * le filtrage faute d'amont, il réessaie seul) → SUSPENDED_UPSTREAM, [otherVpn] →
+         * OTHER_VPN, sinon OFF.
          */
         fun of(
             running: Boolean,
@@ -90,6 +103,7 @@ enum class FilterState {
             suspendedForPrivateDns: Boolean,
             otherVpn: Boolean,
             desired: Boolean,
+            suspendedForUpstream: Boolean = false,
         ): FilterState = when {
             // Filtrage jamais voulu sur ce téléphone : rien à signaler (pas « autre VPN »).
             !running && !desired -> OFF
@@ -97,6 +111,7 @@ enum class FilterState {
             running && bypass != null -> BYPASSED
             running -> ACTIVE
             suspendedForPrivateDns -> SUSPENDED_PRIVATE_DNS
+            suspendedForUpstream -> SUSPENDED_UPSTREAM
             otherVpn -> OTHER_VPN
             else -> OFF
         }
@@ -293,6 +308,19 @@ object WatchdogPolicy {
         attempts < MAX_SILENT_ATTEMPTS -> Resume.TRY_SILENT
         else -> Resume.ASK_CHILD
     }
+
+    /** LOT 23 — Veille du tunnel réputée arrêtée au-delà de ce silence (3 passages manqués + marge). */
+    const val MONITOR_STALE_MS = 60_000L
+    /** LOT 23 — Au plus une relance de la veille du tunnel par minute. */
+    const val HEAL_EVERY_MS = 60_000L
+
+    /**
+     * LOT 23 — Le service de filtrage est en vie, mais sa veille de vivacité ne passe
+     * plus depuis [MONITOR_STALE_MS] ([lastTick], horloge depuis le démarrage) : la
+     * relancer, au plus une fois par [HEAL_EVERY_MS] ([lastHeal] = 0 : jamais).
+     */
+    fun shouldHealMonitor(now: Long, lastTick: Long, lastHeal: Long): Boolean =
+        now - lastTick >= MONITOR_STALE_MS && (lastHeal == 0L || now - lastHeal >= HEAL_EVERY_MS)
 
     /** Vrai seulement quand une relance sans geste est permise (jamais avec un autre VPN actif). */
     fun canResumeSilently(suspended: Boolean, filterDesired: Boolean, bypass: BypassDetector.Bypass?, otherVpn: Boolean, attempts: Int): Boolean =
