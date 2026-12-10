@@ -38,6 +38,12 @@ class DnsResolverCore(
      * ne répond pas.
      */
     private val answers: DnsAnswerCache? = null,
+    /**
+     * LOT 23 — Journal technique (logcat) des échecs de résolution d'une CIBLE de
+     * réécriture : nom fixe et technique (forcesafesearch.google.com…), jamais le nom
+     * demandé par l'enfant.
+     */
+    private val trace: (String) -> Unit = {},
 ) {
 
     /** Échange avec le résolveur amont : renvoie la réponse brute, ou null (échec/délai). */
@@ -100,7 +106,15 @@ class DnsResolverCore(
             return Outcome(DnsPacket.buildNoData(query, q), null)
         }
         val addrs = resolveTarget(target, q.qtype)
-            ?: return Outcome(DnsPacket.buildServFail(query, q), null)
+        if (addrs == null) {
+            trace("cible de réécriture $target (type ${q.qtype}) introuvable en amont")
+            // LOT 23 (S08.5, Android 15) : le résolveur d'Android interroge A et AAAA en
+            // parallèle et peut abandonner TOUT le nom dès que l'une échoue. Faute d'adresse
+            // IPv6 de la version sécurisée, « pas d'adresse IPv6 » (jamais l'adresse non
+            // filtrée) : l'IPv4 sécurisée suffit. Pour A, SERVFAIL : le client réessaiera.
+            return if (q.qtype == DnsPacket.TYPE_AAAA) Outcome(DnsPacket.buildNoData(query, q), null)
+            else Outcome(DnsPacket.buildServFail(query, q), null)
+        }
         val event = Event(q.name, Action.REWRITTEN)
         if (addrs.rdatas.isEmpty()) return Outcome(DnsPacket.buildNoData(query, q), event)
         return Outcome(DnsPacket.buildAddressAnswer(query, q, addrs.rdatas, addrs.ttlS), event)

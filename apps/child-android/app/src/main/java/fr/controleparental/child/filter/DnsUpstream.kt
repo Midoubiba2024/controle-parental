@@ -54,6 +54,8 @@ class UpstreamRace(
         servers: List<InetAddress>,
         valid: (ByteArray) -> Boolean,
         conclusive: (ByteArray) -> Boolean = ::isConclusive,
+        /** Issue de chaque serveur interrogé (diagnostic, sans contenu de requête). */
+        report: ((InetAddress, String) -> Unit)? = null,
     ): Win? {
         if (servers.isEmpty()) return null
         val done = LinkedBlockingQueue<Pair<Int, ByteArray?>>()
@@ -89,6 +91,11 @@ class UpstreamRace(
             }
             finished++
             val resp = r.second
+            report?.invoke(servers[r.first], when {
+                resp == null -> "aucune réponse"
+                !valid(resp) -> "réponse étrangère ignorée"
+                else -> "rcode ${DnsPacket.rcode(resp)}"
+            })
             if (resp != null && valid(resp)) {
                 val win = Win(resp, servers[r.first], conclusive(resp))
                 if (win.conclusive) return win

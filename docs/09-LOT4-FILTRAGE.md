@@ -399,7 +399,12 @@ très probablement de la même famille : google.com est une réécriture « rech
 sécurisée » dont la cible (`forcesafesearch.google.com`) était résolue par la chaîne en
 série ; une perte de paquet vers Quad9 suffisait à dépasser le délai et à renvoyer
 SERVFAIL. Course échelonnée et réponses gardées le couvrent ; S08.5 reste au socle et
-garde son diagnostic (`journaux/s08-5-dns.txt`).
+garde son diagnostic (`journaux/s08-5-dns.txt`). Revu sur Android 15 pendant le LOT 23
+(refus immédiat, résolu 2 s après) : le résolveur d'Android interroge A et AAAA en
+parallèle et peut abandonner tout le nom si l'une échoue. Une cible de réécriture sans
+adresse IPv6 joignable reçoit donc « pas d'adresse IPv6 » (jamais l'adresse non filtrée ;
+l'IPv4 sécurisée suffit), et chaque échec d'amont est journalisé serveur par serveur, sans
+aucun nom demandé (tag `FiltreDns`, recopié dans le journal du job à l'échec de S08.5).
 
 **Ce qui reste impossible ou non couvert** (à dire, pas à cacher) :
 

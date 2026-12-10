@@ -438,4 +438,20 @@ class DnsResolverCoreTest {
         val short = core(up).handle(query("exemple.fr", DnsPacket.TYPE_A)).response!!
         assertEquals("une durée courte est gardée telle quelle", 60L, DnsPacket.parseAnswers(short)!!.records.single().ttl)
     }
+
+    @Test
+    fun anUnreachableIpv6TargetGivesNoDataSoTheSafeIpv4StillWorks() {
+        // S08.5 (Android 15) : google.com refusé d'un coup quand seule la requête AAAA de la
+        // cible sécurisée échouait — le résolveur d'Android abandonnait alors aussi l'IPv4.
+        val up = upstream()
+        val traces = ArrayList<String>()
+        val flaky = DnsResolverCore.Upstream { q -> if (DnsPacket.parseQuestion(q)!!.qtype == DnsPacket.TYPE_AAAA) null else up.exchange(q) }
+        val c = DnsResolverCore(DnsFilterEngine(FilterConfig.EMPTY), flaky, clock = { now }, trace = { traces.add(it) })
+        val v6 = c.handle(query("www.google.com", DnsPacket.TYPE_AAAA)).response!!
+        assertEquals(DnsPacket.RCODE_OK, DnsPacket.rcode(v6))
+        assertEquals("aucune adresse, et surtout pas l'adresse non filtrée", 0, DnsPacket.parseAnswers(v6)!!.records.size)
+        assertArrayEquals(safeGoogle, addresses(c.handle(query("www.google.com", DnsPacket.TYPE_A)).response).single())
+        assertEquals(listOf("cible de réécriture forcesafesearch.google.com (type 28) introuvable en amont"), traces)
+        assertTrue("jamais le nom demandé dans le journal", traces.none { it.contains("www.google.com") })
+    }
 }

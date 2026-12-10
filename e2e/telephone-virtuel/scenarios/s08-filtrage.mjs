@@ -242,5 +242,9 @@ async function diagnosticDns(tel, journal, echecs) {
     }
   } catch { /* le résumé ci-dessous suffit */ }
   for (const l of lignes) journal(`      diagnostic DNS : ${l}`);
+  // LOT 23 : journal technique du filtre (issues amont serveur par serveur, cibles de réécriture
+  // introuvables — jamais un nom demandé par l'enfant) recopié dans le journal du job.
+  const filtre = String(await sh("logcat -d -v time -s FiltreDns:W | tail -25")).trim();
+  for (const l of filtre.split("\n").filter(Boolean)) journal(`      journal du filtre : ${l.slice(0, 300)}`);
   journal(`      diagnostic DNS privé : ${String(blocs["DNS privé (mode, nom)"]).replace(/\s+/g, " ").trim()}`);
 }

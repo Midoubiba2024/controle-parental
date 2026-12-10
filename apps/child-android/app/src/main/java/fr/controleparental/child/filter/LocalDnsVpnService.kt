@@ -118,7 +118,10 @@ class LocalDnsVpnService : VpnService() {
     private val race = UpstreamRace({ query, server -> exchangeOne(query, server) }, racers)
     // Réponses jusqu'à MAX_DNS octets renvoyées entières (MTU du tunnel relevé en
     // conséquence) : pas de « réponse tronquée » qui forcerait un repli TCP non servi.
-    private val core = DnsResolverCore(engine, { query -> exchangeUpstream(query) }, maxPayload = MAX_DNS, answers = answerCache)
+    private val core = DnsResolverCore(
+        engine, { query -> exchangeUpstream(query) }, maxPayload = MAX_DNS, answers = answerCache,
+        trace = { Log.w(TAG, it) },
+    )
     private val networks = UnderlyingNetworks()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val hooks = FilterTestHooks.current
@@ -486,7 +489,17 @@ class LocalDnsVpnService : VpnService() {
      * laisse rien passer de plus. Chaque issue nourrit la veille de vivacité.
      */
     private fun exchangeUpstream(query: ByteArray): ByteArray? {
-        val win = race.exchange(query, upstreamServers(), valid = { DnsResolverCore.matches(query, it) })
+        val servers = upstreamServers()
+        val outcomes = ArrayList<String>(servers.size)
+        val win = race.exchange(
+            query, servers, valid = { DnsResolverCore.matches(query, it) },
+            report = { server, what -> synchronized(outcomes) { outcomes.add("${server.hostAddress} : $what") } },
+        )
+        // Diagnostic technique (aucun nom demandé) : seulement quand l'amont n'a pas tranché.
+        if (win == null || !win.conclusive) {
+            val qtype = DnsPacket.parseQuestion(query)?.qtype
+            Log.w(TAG, "amont ${if (win == null) "sans réponse" else "non concluant"} (type $qtype, ${servers.size} serveur(s)) : ${synchronized(outcomes) { outcomes.joinToString(" ; ") }}")
+        }
         if (win == null) {
             upstreamHealth.onFailure()
             return null
