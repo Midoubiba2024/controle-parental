@@ -380,7 +380,8 @@ class ClockRebaseTest {
         assertEquals(null, ClockRebase.shiftFrom(st, 2))
         assertEquals(st.shift, ClockRebase.shiftFrom(st, 0))
         assertEquals(60_000L, ClockRebase.shiftFrom(st, st.seq - 1))
-        assertTrue(ClockRebase.shiftsBetween(st, 2, 2).contains(st.shift))
+        val p = ClockRebase.shiftsBetween(st, 2, 2)
+        assertTrue("vrai décalage (33 min) dans l'enveloppe ${p.min()}..${p.max()}", 33 * 60_000L in p.min()..p.max())
     }
 
     @Test fun coupureAChevalPuisChangementSuivant() {
@@ -402,6 +403,97 @@ class ClockRebaseTest {
         s.t.passer(min)
         assertEquals(0L, envoye(s.t, jeu, s.pairing, vis, s.clock))
         assertEquals("vidéo légitime", 5 * min, envoye(s.t, video, s.pairing, vis, s.clock))
+    }
+
+    @Test fun reculPuisRemiseRelancePuisPurgeLUsageResteCompte() {
+        // Relecture N1 : heure reculée de 7 jours puis remise, appli relancée (nouveau processus),
+        // puis la coupure de la relance est purgée. Sa fin ne doit être décalée que des
+        // changements postérieurs au dernier battement visible : aucun. Sinon le plancher
+        // part à « maintenant + 2 jours » et plus aucun temps d'écran ne remonte.
+        val jour = 24 * 60 * min
+        val s = scene(); constat(s)
+        var vis = visibilite(s.gaps, s.t, visible = true, seq = s.clock.seq)
+        s.t.passer(min); s.t.changerHeure(-7 * jour); constat(s)
+        s.t.passer(min); s.t.changerHeure(7 * jour); constat(s)
+        assertEquals(2, s.clock.seq)
+        s.t.passer(2 * min); vis = visibilite(vis, s.t, visible = true, seq = s.clock.seq)
+        assertEquals(2, vis.lastVisibleSeq)
+        s.t.process = "p-relance"; s.t.passer(5 * min); constat(s)
+        vis = visibilite(vis, s.t, visible = true, seq = s.clock.seq)
+        assertEquals("la coupure de la relance part du repère du dernier battement", 2, vis.gaps.last().fromSeq)
+        repeat(5) { s.t.passer(jour); constat(s); vis = visibilite(vis, s.t, visible = true, seq = s.clock.seq) }
+        assertTrue("coupure purgée", vis.purgedThrough > 0L)
+        val floor = ClockRebase.usageFloor(s.pairing, vis, s.clock)
+        assertTrue("plancher ($floor) jamais après maintenant (${s.t.wall})", floor <= s.t.wall)
+        s.t.jouer(video, 4 * min)
+        s.t.passer(min)
+        assertEquals("l'usage légitime remonte", 4 * min, envoye(s.t, video, s.pairing, vis, s.clock))
+    }
+
+    @Test fun coupureConstateeApresUnChangementPartDuRepereDuBattement() {
+        // Relecture N1 (effet inverse) : heure reculée APRÈS le dernier battement visible, puis
+        // la coupure est constatée ; elle part de ce battement, noté AVANT le recul.
+        val s = scene(); constat(s)
+        var vis = visibilite(s.gaps, s.t, visible = true, seq = s.clock.seq)
+        s.t.jouer(jeu, 2 * min)                      // supervision déjà coupée, pas encore constaté
+        s.t.changerHeure(-10 * min); constat(s)
+        vis = visibilite(vis, s.t, visible = false, seq = s.clock.seq)
+        assertEquals(0, vis.invisibleFromSeq)
+        s.t.passer(min); vis = visibilite(vis, s.t, visible = true, seq = s.clock.seq)
+        assertEquals(0L, envoye(s.t, jeu, s.pairing, vis, s.clock))
+    }
+
+    @Test fun fusionGardeLEnveloppeDesDecalagesPossibles() {
+        // Relecture N4 : au-delà de MAX_CHANGES, les plus anciens changements sont fusionnés.
+        // Une borne notée au milieu du bloc fusionné a subi un décalage compris entre les
+        // sommes partielles extrêmes du bloc (+ ce qui suit) : l'enveloppe le couvre.
+        var st = ClockRebase.atEnrollment(1_000_000L, 10_000L, 1, "p")
+        var wall = 1_000_000L; var el = 10_000L
+        val deltas = (1..ClockRebase.MAX_CHANGES + 3).map { if (it % 2 == 0) 5 * min else -3 * min }
+        for (d in deltas) { wall += 10 * min + d; el += 10 * min; st = ClockRebase.observe(st, wall, el, 1, "p").state }
+        assertTrue(st.seq - st.changes.size > 0)
+        for (k in 1 until st.seq - st.changes.size + 1) {
+            val vrai = deltas.drop(k).sum()
+            val possibles = ClockRebase.shiftsBetween(st, k, k)
+            assertTrue("repère $k : $vrai dans ${possibles.min()}..${possibles.max()}", vrai in possibles.min()..possibles.max())
+        }
+        assertEquals(deltas.sum(), st.shift)
+    }
+
+    @Test fun deuxRedemarragesNonClosSeparesParUnChangement() {
+        // Relecture N5 : redémarrage non clos (le pire), heure avancée de 30 min, nouveau
+        // redémarrage non clos. Le second plancher est noté APRÈS le changement : il ne doit
+        // pas en être décalé (sinon 30 min d'usage légitime perdues).
+        val s = scene(); constat(s)
+        s.t.redemarrer(1_000L); constat(s)
+        s.t.passer(min); s.t.changerHeure(30 * min); constat(s)
+        s.t.redemarrer(1_000L); constat(s)
+        assertEquals(1, s.clock.worstSeq)
+        assertEquals("jeu d'avant l'appairage", 0L, envoye(s.t, jeu, s.pairing, s.gaps, s.clock))
+        s.t.passer(min)
+        s.t.jouer(video, 4 * min)
+        assertEquals("usage d'après le second redémarrage", 4 * min, envoye(s.t, video, s.pairing, s.gaps, s.clock))
+    }
+
+    @Test fun reculPuisRedemarrageNonClosGardeLUsageLegitime() {
+        val s = scene(); constat(s)
+        s.t.changerHeure(-30 * min); constat(s)
+        s.t.redemarrer(1_000L); constat(s)
+        s.t.passer(min)
+        s.t.jouer(video, 3 * min)
+        assertEquals(0L, envoye(s.t, jeu, s.pairing, s.gaps, s.clock))
+        assertEquals(3 * min, envoye(s.t, video, s.pairing, s.gaps, s.clock))
+    }
+
+    @Test fun amorceDuLot17JamaisSignaleeAuParent() {
+        // Relecture N6 : le clockShift du LOT 17 (cumul des seules avances) borne l'usage mais
+        // n'est pas un décalage mesuré depuis la mise à jour : pas de bandeau permanent.
+        var c = ClockRebase.legacy(3 * 60 * min)
+        assertEquals(null, ClockRebase.reportMinutes(c))
+        c = ClockRebase.observe(c, 10_000_000L, 50_000L, 1, "p").state
+        c = ClockRebase.observe(c, 10_000_000L + min + 20 * min, 50_000L + min, 1, "p").state
+        assertEquals(20, ClockRebase.reportMinutes(c))
+        assertEquals(3 * 60 * min + 20 * min, c.shift)
     }
 
     @Test fun androidNeReDatePasToutLHistorique() {

@@ -76,6 +76,15 @@ object ClockRebase {
         val worstSeq: Int = 0,
         /** Repère des bornes notées avant le LOT 21 (VisibilityGaps.LEGACY_SEQ) : celui de l'amorce. */
         val legacySeq: Int = 0,
+        /**
+         * Changements fusionnés (au-delà de [MAX_CHANGES]) : plus petite et plus grande somme
+         * partielle du bloc fusionné ([changes] [0]) — une borne notée au milieu du bloc a été
+         * décalée d'une valeur comprise entre les deux (relecture N4).
+         */
+        val blockMin: Long = 0L,
+        val blockMax: Long = 0L,
+        /** Amorce du LOT 17 : décalage déjà appliqué aux bornes héritées, jamais signalé au parent (N6). */
+        val legacyShift: Long = 0L,
     ) {
         /** Décalage NET depuis l'appairage. */
         val shift: Long get() = changes.sum()
@@ -116,8 +125,22 @@ object ClockRebase {
         val delta = (now - s.anchorWall) - (nowElapsed - s.anchorElapsed)
         if (abs(delta) <= THRESHOLD_MS) return Step(base, changed = base !== s)
         var changes = s.changes + delta
-        while (changes.size > MAX_CHANGES) changes = listOf(changes[0] + changes[1]) + changes.drop(2)
-        return Step(base.copy(anchorWall = now, anchorElapsed = nowElapsed, changes = changes, seq = s.seq + 1), changed = true)
+        var merged = s.seq - s.changes.size > 0
+        var bMin = s.blockMin
+        var bMax = s.blockMax
+        while (changes.size > MAX_CHANGES) {
+            val c0 = changes[0]
+            val c1 = changes[1]
+            if (!merged) { bMin = c0; bMax = c0; merged = true }
+            // Sommes partielles du bloc : celles d'avant, prolongées de c1, et c1 seul.
+            bMin = minOf(bMin + c1, c1)
+            bMax = maxOf(bMax + c1, c1)
+            changes = listOf(c0 + c1) + changes.drop(2)
+        }
+        return Step(
+            base.copy(anchorWall = now, anchorElapsed = nowElapsed, changes = changes, seq = s.seq + 1, blockMin = bMin, blockMax = bMax),
+            changed = true,
+        )
     }
 
     /** Extinction propre : dernier constat, puis démarrage marqué clos (pas de doute au suivant). */
@@ -127,7 +150,7 @@ object ClockRebase {
     /** Amorce d'un appareil appairé avant le LOT 21 : le décalage du LOT 17, déjà appliqué à ses bornes. */
     fun legacy(lot17Shift: Long): State {
         val changes = if (lot17Shift != 0L) listOf(lot17Shift) else emptyList()
-        return State(changes = changes, seq = changes.size, legacySeq = changes.size)
+        return State(changes = changes, seq = changes.size, legacySeq = changes.size, legacyShift = lot17Shift)
     }
 
     /** Repère réel d'une borne ([VisibilityGaps.LEGACY_SEQ] → celui de l'amorce). */
@@ -145,12 +168,14 @@ object ClockRebase {
         return if (i >= 1) s.changes.subList(i, s.changes.size).sum() else null
     }
 
-    /** Toutes les sommes de suffixes (repli quand le repère est inconnu) : on exclut plus, jamais moins. */
-    private fun allShifts(s: State): Set<Long> {
-        val out = linkedSetOf(0L)
-        var suffix = 0L
-        for (d in s.changes.asReversed()) { suffix += d; out += suffix }
-        return out
+    /**
+     * Repère tombé dans le bloc fusionné : décalage compris entre `reste + blockMin` et
+     * `reste + blockMax` (reste = changements d'après le bloc). Les deux bornes de cet
+     * intervalle sont rendues : planchers au plus grand, coupures sur toute l'enveloppe.
+     */
+    private fun mergedShifts(s: State): Set<Long> {
+        val rest = s.changes.drop(1).sum()
+        return linkedSetOf(rest + s.blockMin, rest + s.blockMax)
     }
 
     /** Décalages possibles d'une borne notée entre [lo] et [hi] changements connus. */
@@ -160,7 +185,7 @@ object ClockRebase {
         val out = linkedSetOf<Long>()
         for (k in from..to) {
             val d = shiftFrom(s, k)
-            if (d == null) out += allShifts(s) else out += d
+            if (d == null) out += mergedShifts(s) else out += d
         }
         return out
     }
@@ -177,7 +202,9 @@ object ClockRebase {
         // ne re-date pas forcément TOUT l'historique (constaté sur émulateur Android 15,
         // S19.1/S19.2) ; un événement resté à son heure d'origine reste donc exclu.
         val floor = if (enrolledAt > 0L) enrolledAt + maxOf(0L, s.shift) else 0L
-        val purged = if (v.purgedThrough > 0L) v.purgedThrough + maxOf(0L, maxShift(s, v.purgedFromSeq, v.purgedToSeq)) else 0L
+        // Fin des coupures purgées : maximum brut, et dernière coupure purgée re-datée de ses propres repères.
+        val last = if (v.purgedLastTo > 0L) v.purgedLastTo else v.purgedThrough
+        val purged = maxOf(v.purgedThrough, if (last > 0L) last + maxOf(0L, maxShift(s, v.purgedFromSeq, v.purgedToSeq)) else 0L)
         val worst = if (s.worstFloor > 0L) s.worstFloor + maxOf(0L, maxShift(s, s.worstSeq, s.worstSeq)) else 0L
         return maxOf(floor, purged, worst)
     }
@@ -206,7 +233,7 @@ object ClockRebase {
      * contenu, seulement « l'heure du téléphone a été changée de … ».
      */
     fun reportMinutes(s: State): Int? =
-        s.shift.takeIf { abs(it) >= REPORT_MIN_SHIFT_MS }?.let { (it / 60_000L).toInt() }
+        (s.shift - s.legacyShift).takeIf { abs(it) >= REPORT_MIN_SHIFT_MS }?.let { (it / 60_000L).toInt() }
 
     fun changesToJson(changes: List<Long>): String = JSONArray().apply { changes.forEach { put(it) } }.toString()
 

@@ -499,8 +499,10 @@ class VisibilityGapsTest {
     @Test fun gapsKeepTheirClockEpochAndOldStatesReadAsLegacy() {
         // Une coupure garde le nombre de changements connus à son début et à sa fin…
         var s = visible(VisibilityGaps.State(), d0 + 9 * h, )
-        s = VisibilityGaps.observe(s, false, d0 + 9 * h + m, el(d0 + 9 * h + m), p, boot, seq = 1).state
+        s = VisibilityGaps.observe(s, true, d0 + 9 * h + m, el(d0 + 9 * h + m), p, boot, seq = 1).state
+        s = VisibilityGaps.observe(s, false, d0 + 9 * h + 2 * m, el(d0 + 9 * h + 2 * m), p, boot, seq = 2).state
         s = VisibilityGaps.observe(s, true, d0 + 9 * h + 5 * m, el(d0 + 9 * h + 5 * m), p, boot, seq = 3).state
+        // La coupure part du dernier battement visible : de SON repère (1), pas de l'actuel (2).
         assertEquals(1, s.gaps.single().fromSeq)
         assertEquals(3, s.gaps.single().toSeq)
         assertEquals(s.gaps, VisibilityGaps.gapsFromJson(VisibilityGaps.gapsToJson(s.gaps)))

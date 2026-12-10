@@ -110,19 +110,31 @@ object VisibilityGaps {
         val clockShift: Long = 0L,
         /** LOT 21 — changements d'heure connus au début de la coupure en cours. */
         val invisibleFromSeq: Int = 0,
-        /** LOT 21 — changements d'heure connus quand [purgedThrough] a été relevé (plus petit, plus grand). */
+        /**
+         * LOT 21 (relecture N1) — changements d'heure connus au dernier battement visible : une
+         * coupure qui part de [lastVisibleAt] part aussi de ce repère (jamais 0, jamais l'actuel).
+         */
+        val lastVisibleSeq: Int = 0,
+        /**
+         * LOT 21 — fin de la DERNIÈRE coupure purgée (dans le temps réel : repère le plus récent)
+         * et ses repères de début et de fin. Une fois re-datées, les fins de coupure gardent
+         * l'ordre du temps réel : la dernière domine, sans mêler les repères de plusieurs
+         * coupures (relecture N1). [purgedThrough] reste le maximum BRUT (appels).
+         */
+        val purgedLastTo: Long = 0L,
         val purgedFromSeq: Int = 0,
         val purgedToSeq: Int = 0,
     )
 
     /** Relève [State.purgedThrough] à [value], noté entre [loSeq] et [hiSeq] changements d'heure. */
     private fun raisePurged(s: State, value: Long, loSeq: Int, hiSeq: Int): State {
-        if (value <= s.purgedThrough) return s
-        val had = s.purgedThrough > 0L
+        if (value <= 0L) return s
+        val later = s.purgedLastTo <= 0L || hiSeq > s.purgedToSeq || (hiSeq == s.purgedToSeq && value >= s.purgedLastTo)
         return s.copy(
-            purgedThrough = value,
-            purgedFromSeq = if (had) minOf(s.purgedFromSeq, loSeq) else loSeq,
-            purgedToSeq = if (had) maxOf(s.purgedToSeq, hiSeq) else hiSeq,
+            purgedThrough = maxOf(s.purgedThrough, value),
+            purgedLastTo = if (later) value else s.purgedLastTo,
+            purgedFromSeq = if (later) loSeq else s.purgedFromSeq,
+            purgedToSeq = if (later) hiSeq else s.purgedToSeq,
         )
     }
 
@@ -166,7 +178,7 @@ object VisibilityGaps {
         // le dernier battement persisté (le service et sa notification ont disparu).
         if (st.processToken != processToken || st.boot != boot) {
             if (st.invisibleFrom == 0L && st.lastVisibleAt > 0L) {
-                st = st.copy(invisibleFrom = st.lastVisibleAt, invisibleHigh = st.lastVisibleAt)
+                st = st.copy(invisibleFrom = st.lastVisibleAt, invisibleHigh = st.lastVisibleAt, invisibleFromSeq = st.lastVisibleSeq)
             }
             // Heure modifiée pendant que rien ne tournait : la coupure couvre toutes
             // les heures qu'elle a pu porter, et rien d'antérieur à sa fin n'est plus
@@ -197,7 +209,8 @@ object VisibilityGaps {
         if (!visible) {
             if (st.invisibleFrom == 0L) {
                 val from = if (st.lastVisibleAt > 0L) st.lastVisibleAt else now
-                st = st.copy(invisibleFrom = from, invisibleHigh = maxOf(from, now), invisibleFromSeq = seq)
+                val fromSeq = if (st.lastVisibleAt > 0L) st.lastVisibleSeq else seq
+                st = st.copy(invisibleFrom = from, invisibleHigh = maxOf(from, now), invisibleFromSeq = fromSeq)
                 persist = true
             } else {
                 // Horloge reculée pendant la coupure : le début recule avec elle.
@@ -224,7 +237,7 @@ object VisibilityGaps {
                 persist = true
             }
             if (persist || now - st.lastVisibleAt >= HEARTBEAT_MS || now < st.lastVisibleAt) {
-                st = st.copy(lastVisibleAt = now)
+                st = st.copy(lastVisibleAt = now, lastVisibleSeq = seq)
                 persist = true
             }
         }
@@ -232,8 +245,9 @@ object VisibilityGaps {
         val kept = st.gaps.filter { it.to > it.from && it.to >= now - RETENTION_MS }
         if (kept.size != st.gaps.size) {
             val gone = st.gaps.filter { it !in kept && it.to > it.from }
-            val purged = gone.maxOfOrNull { it.to } ?: 0L
-            st = raisePurged(st.copy(gaps = kept), purged, gone.minOfOrNull { it.fromSeq } ?: seq, gone.maxOfOrNull { it.toSeq } ?: seq)
+            st = st.copy(gaps = kept)
+            // Chaque coupure purgée avec SES repères (jamais de mélange entre coupures).
+            for (g in gone.sortedWith(compareBy({ it.toSeq }, { it.to }))) st = raisePurged(st, g.to, g.fromSeq, g.toSeq)
             persist = true
         }
         // Référence du prochain processus : écrite avec chaque constat enregistré.

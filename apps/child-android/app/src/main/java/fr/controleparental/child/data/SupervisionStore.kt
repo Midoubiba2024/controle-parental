@@ -96,8 +96,13 @@ class SupervisionStore(context: Context) {
             .remove(KEY_CLOCK_SEQ)
             .remove(KEY_CLOCK_WORST_SEQ)
             .remove(KEY_CLOCK_LEGACY_SEQ)
+            .remove(KEY_CLOCK_BLOCK_MIN)
+            .remove(KEY_CLOCK_BLOCK_MAX)
+            .remove(KEY_CLOCK_LEGACY_SHIFT)
             .putInt(KEY_INVISIBLE_FROM_SEQ, 0)
+            .putInt(KEY_LAST_VISIBLE_SEQ, 0)
             .putInt(KEY_PURGED_FROM_SEQ, 0)
+            .remove(KEY_PURGED_LAST_TO)
             .putInt(KEY_PURGED_TO_SEQ, 0)
             .putLong(KEY_CALL_WM, now)
             // Rien d'un appairage précédent (écriture tardive d'un client en vol).
@@ -307,6 +312,8 @@ class SupervisionStore(context: Context) {
         clockShift = prefs.getLong(KEY_CLOCK_SHIFT, 0L),
         // Absents (état d'avant le LOT 21) : repère de l'amorce (ClockRebase.legacy).
         invisibleFromSeq = prefs.getInt(KEY_INVISIBLE_FROM_SEQ, VisibilityGaps.LEGACY_SEQ),
+        lastVisibleSeq = prefs.getInt(KEY_LAST_VISIBLE_SEQ, VisibilityGaps.LEGACY_SEQ),
+        purgedLastTo = prefs.getLong(KEY_PURGED_LAST_TO, 0L),
         purgedFromSeq = prefs.getInt(KEY_PURGED_FROM_SEQ, VisibilityGaps.LEGACY_SEQ),
         purgedToSeq = prefs.getInt(KEY_PURGED_TO_SEQ, VisibilityGaps.LEGACY_SEQ),
     )
@@ -358,6 +365,8 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_CALLS_FLOOR_AT, st.callsFloorAt)
             .putLong(KEY_CLOCK_SHIFT, st.clockShift)
             .putInt(KEY_INVISIBLE_FROM_SEQ, st.invisibleFromSeq)
+            .putInt(KEY_LAST_VISIBLE_SEQ, st.lastVisibleSeq)
+            .putLong(KEY_PURGED_LAST_TO, st.purgedLastTo)
             .putInt(KEY_PURGED_FROM_SEQ, st.purgedFromSeq)
             .putInt(KEY_PURGED_TO_SEQ, st.purgedToSeq)
             .apply()
@@ -382,6 +391,9 @@ class SupervisionStore(context: Context) {
             seq = prefs.getInt(KEY_CLOCK_SEQ, ClockRebase.changesFromJson(prefs.getString(KEY_CLOCK_CHANGES, null)).size),
             worstSeq = prefs.getInt(KEY_CLOCK_WORST_SEQ, 0),
             legacySeq = prefs.getInt(KEY_CLOCK_LEGACY_SEQ, 0),
+            blockMin = prefs.getLong(KEY_CLOCK_BLOCK_MIN, 0L),
+            blockMax = prefs.getLong(KEY_CLOCK_BLOCK_MAX, 0L),
+            legacyShift = prefs.getLong(KEY_CLOCK_LEGACY_SHIFT, 0L),
         )
     }
 
@@ -397,6 +409,9 @@ class SupervisionStore(context: Context) {
             .putInt(KEY_CLOCK_SEQ, st.seq)
             .putInt(KEY_CLOCK_WORST_SEQ, st.worstSeq)
             .putInt(KEY_CLOCK_LEGACY_SEQ, st.legacySeq)
+            .putLong(KEY_CLOCK_BLOCK_MIN, st.blockMin)
+            .putLong(KEY_CLOCK_BLOCK_MAX, st.blockMax)
+            .putLong(KEY_CLOCK_LEGACY_SHIFT, st.legacyShift)
             .commit()
     }
 
@@ -675,8 +690,13 @@ class SupervisionStore(context: Context) {
         private const val CLOCK_TAG = "Horloge"
         private const val KEY_CLOCK_WORST_SEQ = "clock_worst_seq"
         private const val KEY_CLOCK_LEGACY_SEQ = "clock_legacy_seq"
+        private const val KEY_CLOCK_BLOCK_MIN = "clock_block_min"
+        private const val KEY_CLOCK_BLOCK_MAX = "clock_block_max"
+        private const val KEY_CLOCK_LEGACY_SHIFT = "clock_legacy_shift"
         private const val KEY_INVISIBLE_FROM_SEQ = "supervision_invisible_from_seq"
+        private const val KEY_LAST_VISIBLE_SEQ = "supervision_last_visible_seq"
         private const val KEY_PURGED_FROM_SEQ = "supervision_purged_from_seq"
+        private const val KEY_PURGED_LAST_TO = "supervision_purged_last_to"
         private const val KEY_PURGED_TO_SEQ = "supervision_purged_to_seq"
 
         /**
