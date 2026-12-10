@@ -56,6 +56,7 @@ export default {
     "S25.6": "Une demande d'effacement est déposée depuis le téléphone, puis retirée tant qu'elle est en attente",
     "S25.7": "L'inventaire des applications n'envoie aucune date d'installation antérieure à l'appairage (elle part inconnue, jamais remplacée par l'appairage)",
     "S25.8": "Le jour des 18 ans (app.end_supervision), le téléphone dit que la supervision est terminée et qu'on peut désinstaller l'application",
+    "S25.9": "LOT 24 — Réponse enregistrée : la confirmation et un bouton « Retour à l'accueil », sans les deux gros boutons (aucune 2e réponse par erreur) ; « Changer ma réponse » les ré-affiche ; « Retour à l'accueil » ramène à l'accueil",
   },
 
   async executer(ctx, phase) {
@@ -66,8 +67,28 @@ export default {
   },
 };
 
+/** LOT 24 — Ce que montre l'écran d'accord (repères testTag de CompliancePages). */
+async function ecranAccord(tel) {
+  const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
+  const a = (id) => ecran.some((e) => e.identifiant.endsWith(id));
+  return { oui: a("accord-oui"), non: a("accord-non"), resultat: a("accord-resultat"), retour: a("accord-retour-accueil"), changer: a("accord-changer") };
+}
+
+/**
+ * LOT 24 — Attend la fin de l'envoi de la réponse : le bouton « Retour à l'accueil » à l'écran
+ * (la base peut avoir la réponse avant que l'appli n'ait lu la sienne). Sans lui au bout de
+ * 20 s, on fait défiler ; s'il n'existe pas, S25.9 le dira.
+ */
+async function attendreConfirmation(tel) {
+  const vu = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.identifiant.endsWith("accord-retour-accueil")) ?? null,
+    { delai: 20_000, pas: 1_000, quoi: "« Retour à l'accueil »" }).catch(() => null);
+  if (!vu) await tel.defilerJusqua(T("assent_back_home"), { paquet: APPLI, tentatives: 6 }).catch(() => null);
+}
+
 async function accord({ tel, base, verifier, etat, etape }) {
   const version = versionEmbarquee();
+  /** LOT 24 — observations de l'écran d'accord pendant S25.2, jugées par S25.9. */
+  const ergonomie = {};
   await verifier("S25.1", async () => {
     if (!etat.lea?.enfantId) throw new NonVerifiable("Léa n'a pas été reliée (S01) : pas d'écran d'accord à éprouver.");
     await tel.lancerAppli();
@@ -90,16 +111,38 @@ async function accord({ tel, base, verifier, etat, etape }) {
     });
     const refus = await jusqua(async () => { const r = await reponses(base, etat.lea.enfantId); return r.length > avant ? r[r.length - 1] : null; },
       { delai: 30_000, pas: 2_000, quoi: "le refus de Léa dans la base" });
-    await tel.capture("accord-refus", "Le refus est enregistré tel quel (rien ne s'arrête)");
     exiger(refus.granted === false && refus.basis === "child_assent" && refus.version === version,
       `Refus mal enregistré : ${JSON.stringify(refus)} (attendu : refus, child_assent, version ${version}).`);
-    etape("puis elle change d'avis : « J'ai compris, d'accord »");
+    // LOT 24 — après la réponse : confirmation + « Retour à l'accueil », plus les deux gros boutons.
+    await attendreConfirmation(tel);
+    ergonomie.apresRefus = await ecranAccord(tel);
+    await tel.capture("accord-refus", "Le refus est enregistré tel quel (rien ne s'arrête) : confirmation et « Retour à l'accueil », plus les deux gros boutons");
+    etape("puis elle change d'avis : « Changer ma réponse », puis « J'ai compris, d'accord »");
+    await toucherIdentifiant(tel, "accord-changer", T("assent_change"));
+    await tel.defilerJusqua(T("assent_accept"), { paquet: APPLI, tentatives: 10 }).catch(() => null);
+    ergonomie.changer = await ecranAccord(tel);
+    await tel.capture("accord-changer-reponse", "« Changer ma réponse » : les deux choix reviennent");
+    const reponsesAvantAccord = (await reponses(base, etat.lea.enfantId)).length;
+    ergonomie.aucuneReponseEnPlus = reponsesAvantAccord === avant + 1;
     const el = await tel.defilerJusqua(T("assent_accept"), { paquet: APPLI, tentatives: 10 });
     await tel.toucherPoint(el.x, el.y);
     const ok = await jusqua(async () => { const r = await reponses(base, etat.lea.enfantId); return r.length > avant + 1 ? r[r.length - 1] : null; },
       { delai: 30_000, pas: 2_000, quoi: "l'accord de Léa dans la base" });
-    await tel.capture("accord-accepte", "L'accord est enregistré");
+    await attendreConfirmation(tel);
+    ergonomie.apresAccord = await ecranAccord(tel);
+    await tel.capture("accord-accepte", "L'accord est enregistré : confirmation et « Retour à l'accueil »");
     exiger(ok.granted === true && ok.version === version, `Accord mal enregistré : ${JSON.stringify(ok)}`);
+    // LOT 24 — « Retour à l'accueil » referme l'écran d'accord et montre l'accueil.
+    if (ergonomie.apresAccord.retour) {
+      await toucherIdentifiant(tel, "accord-retour-accueil", T("assent_back_home"));
+      await dormir(1_500);
+      const ecran = await tel.lireEcran();
+      ergonomie.accueil = {
+        accordFerme: !ecran.some((e) => e.paquet === APPLI && /accord-(oui|non|resultat|retour-accueil)$/.test(e.identifiant)),
+        boutonSos: ecran.some((e) => e.paquet === APPLI && e.identifiant.endsWith("sos-bouton")),
+      };
+      await tel.capture("accord-retour-accueil", "« Retour à l'accueil » : l'écran d'accord est refermé, l'accueil s'affiche");
+    }
     const journal = await base.compter("public.audit_log", `subject_child_id = '${etat.lea.enfantId}' and action = 'consent.child_recorded'`);
     exiger(journal >= 2, `Journal : ${journal} entrée(s) « consent.child_recorded » au lieu de 2 au moins.`);
     // L'écran n'est plus reproposé à l'ouverture suivante.
@@ -111,6 +154,22 @@ async function accord({ tel, base, verifier, etat, etape }) {
     await tel.capture("accord-plus-reproposé", "Réponse donnée : l'accueil s'ouvre normalement");
     await tel.accueil();
     return `Refus puis accord enregistrés (version ${version}, base child_assent), visibles dans le journal ; l'écran n'est plus reproposé.`;
+  });
+
+  await verifier("S25.9", async () => {
+    if (!etat.lea?.enfantId) throw new NonVerifiable("Léa n'a pas été reliée (S01).");
+    const { apresRefus, changer, apresAccord, accueil, aucuneReponseEnPlus } = ergonomie;
+    exiger(apresRefus && apresAccord, "L'écran d'après la réponse n'a pas pu être observé (S25.2 interrompu).");
+    for (const [quand, vu] of [["après le refus", apresRefus], ["après l'accord", apresAccord]]) {
+      exiger(vu.resultat, `${quand} : la confirmation « réponse enregistrée » n'est pas affichée.`);
+      exiger(vu.retour, `${quand} : aucun bouton « ${T("assent_back_home")} ».`);
+      exiger(vu.changer, `${quand} : aucune action « ${T("assent_change")} ».`);
+      exiger(!vu.oui && !vu.non, `${quand} : les deux gros boutons sont encore là (une 2e réponse par erreur reste possible).`);
+    }
+    exiger(changer?.oui && changer?.non, "« Changer ma réponse » ne ré-affiche pas les deux choix.");
+    exiger(aucuneReponseEnPlus, "« Changer ma réponse » a envoyé une réponse au serveur à lui seul.");
+    exiger(accueil?.accordFerme && accueil?.boutonSos, `« ${T("assent_back_home")} » ne ramène pas à l'accueil : ${JSON.stringify(accueil)}`);
+    return `Après chaque réponse : confirmation, « ${T("assent_back_home")} » et « ${T("assent_change")} », sans les deux gros boutons ; « ${T("assent_change")} » les ré-affiche sans rien envoyer ; « ${T("assent_back_home")} » ramène à l'accueil.`;
   });
 }
 
