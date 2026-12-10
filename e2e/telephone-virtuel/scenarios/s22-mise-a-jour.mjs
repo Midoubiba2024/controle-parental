@@ -11,8 +11,8 @@ import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
 import { dormir, jusqua } from "../lib/outils.mjs";
-import { exiger, notificationSupervision, cibleActive } from "./commun.mjs";
-import { motifAppli as M } from "../lib/textes.mjs";
+import { exiger, notificationSupervision, cibleActive, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
+import { motifAppli as M, texteAppli as T } from "../lib/textes.mjs";
 
 const PORT = 8099;
 const NOTIF_MISE_A_JOUR = 2030;     // NotificationIds.APP_UPDATED
@@ -61,6 +61,7 @@ export default {
     "S22.3": "Une nouvelle version validée s'installe toute seule, sans aucun appui, en 2 minutes au plus",
     "S22.4": "Après la mise à jour, la supervision repart seule et l'appairage est conservé",
     "S22.5": "La nouvelle version est remontée au parent, et l'enfant est prévenu par une notification",
+    "S22.6": "LOT 24 — Un seul numéro de version : la console affiche « Appli enfant : vN · à jour » avec le MÊME numéro que l'APK installé, que l'enfant lit aussi (« Version N », bas de Réglages) ; le numéro de la console est en pied du menu",
   },
 
   async executer(ctx) {
@@ -162,6 +163,34 @@ export default {
         await tel.capture("maj-notification", "L'enfant est prévenu : « Supervision familiale a été mise à jour »");
         await tel.fermerVolet();
         return `Parent : version ${ligne.version_name} « à jour », installée à ${String(ligne.installed_at).slice(11, 19)} (précédente : ${ligne.previous_version_code}). Enfant : « ${n.titre} » — « ${n.texte.slice(0, 90)} ».`;
+      });
+      await verifier("S22.6", async () => {
+        const installee = await versionInstallee(tel);
+        exiger(installee != null, "Version de l'appli illisible (dumpsys package).");
+        // Côté parent : la fiche de l'appareil, relue après le compte rendu de S22.5.
+        const consoleParent = ctx.console;
+        exiger(consoleParent?.page, "Console parent non ouverte (S01).");
+        const page = consoleParent.page;
+        await page.reload();
+        await consoleParent.allerFamille();
+        const lu = await jusqua(async () => {
+          const textes = await page.locator('[data-testid="device-app-version"]').allInnerTexts().catch(() => []);
+          return textes.find((x) => new RegExp(`v${installee}\\b`).test(x)) ?? null;
+        }, { delai: 30_000, pas: 2_000, quoi: `« Appli enfant : v${installee} » dans la fiche de l'appareil` })
+          .catch(async (e) => { throw new Error(`${e.message} — lu : ${JSON.stringify(await page.locator('[data-testid="device-app-version"]').allInnerTexts().catch(() => []))}`); });
+        await page.locator('[data-testid="device-app-version"]').filter({ hasText: `v${installee}` }).first().scrollIntoViewIfNeeded().catch(() => {});
+        await consoleParent.capture("version-appareil", `Famille : « ${lu} » — même numéro que l'APK installé`, "S22");
+        exiger(/à jour/.test(lu), `La console ne dit pas « à jour » alors que la dernière version publiée est installée : « ${lu} »`);
+        const pied = (await page.locator('[data-testid="console-version"]').first().innerText().catch(() => "")).trim();
+        exiger(/^Console (v\d+|: version de développement)$/.test(pied), `Numéro de la console absent du pied du menu : « ${pied} »`);
+        // Côté enfant : « Version N » en bas de Réglages.
+        await tel.lancerAppli();
+        await attendreEcranPrincipal(tel, { delai: 30_000 });
+        await ouvrirOnglet(tel, "nav_settings");
+        const v = await tel.defilerJusqua(T("app_version_number", installee), { paquet: APPLI, tentatives: 16 });
+        await tel.capture("version-reglages", `Réglages : « ${v.texte} » (même numéro que la console)`);
+        await tel.accueil();
+        return `APK installé : ${installee} ; console : « ${lu} » ; enfant : « ${v.texte} » ; pied du menu : « ${pied} ».`;
       });
       if (installeeEnMs != null) journal(`      durée totale publication → installation : ${Math.round(installeeEnMs / 1000)} s`);
     } finally {
