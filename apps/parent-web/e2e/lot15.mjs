@@ -886,6 +886,9 @@ try {
     await legal.getByLabel("Texte à afficher").selectOption("child11");
     expect(await legal.getByText("L’analyse de bien-être", { exact: true }).isVisible(), "notice 11 ans et plus affichée");
     const consents = page.getByTestId("consents-card");
+    // Liste des accords chargée à part (lecture asynchrone) : on l'attend avant de juger
+    // (constaté en CI le 10/12/2026 : lue trop tôt, alors que les lignes suivantes passaient).
+    await consents.getByText("Supervision (réponse de l’enfant)").waitFor({ timeout: 10_000 }).catch(() => {});
     expect(await consents.getByText("Supervision (réponse de l’enfant)").isVisible(), "accord de l'enfant affiché");
     expect(await consents.getByText(`Enfant (assentiment) · réponse depuis son appareil · texte du ${LEGAL_DATE}`).isVisible(), "auteur, origine et version affichés");
     expect(await consents.getByText(`Parent · attestation · texte du ${LEGAL_DATE}`).first().isVisible(), "attestation du parent : origine affichée");
