@@ -787,7 +787,18 @@ fun MyDataScreen(
             // L'état de l'alerte se lit sur l'accueil : on y revient tout de suite.
             tab = ChildTab.HOME
             compliance.close()
-            if (sosBusy || sosRepeatBusy) return
+            if (sosBusy) return      // boutons SOS inactifs pendant l'envoi d'un NOUVEAU SOS
+            // LOT 24 — appui pendant qu'un appui répété part encore : il est compté lui aussi
+            // (jamais perdu), sans second renvoi ni second nouvel épisode.
+            if (sosRepeatBusy) {
+                val id = store.localSos?.id ?: return
+                sosRepeatShownAt = BootClock.elapsedMs()
+                scope.launch {
+                    val r = runCatching { locationRepo.sosRepress(id) }.getOrDefault(SosRealert.Result.Unknown)
+                    if (r is SosRealert.Result.Counted) sosRepeatNotice = SosRealert.notice(r, sosSnapshot?.canNotify)
+                }
+                return
+            }
             // LOT 24 — SOS déjà lancé sur CET appareil : le MÊME SOS continue (renvoyé sous
             // son identifiant, sans attendre) ; jamais un deuxième épisode pour un appui répété.
             val local = store.localSos
