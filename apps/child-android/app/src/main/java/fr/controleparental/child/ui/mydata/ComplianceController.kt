@@ -48,6 +48,8 @@ class ComplianceController(
     private var pending by mutableStateOf(client.pendingAnswers())
     private var assentBusy by mutableStateOf(false)
     private var assentResult by mutableStateOf<AssentResult?>(null)
+    /** LOT 24 — « Changer ma réponse » touché : les deux choix sont de nouveau proposés. */
+    private var assentChanging by mutableStateOf(false)
 
     private var journal by mutableStateOf(JournalUi())
     private var journalEntries: List<ComplianceModels.JournalEntry> = emptyList()
@@ -99,6 +101,7 @@ class ComplianceController(
                     pending = pending.isNotEmpty(),
                     busy = assentBusy,
                     result = assentResult,
+                    changing = assentChanging,
                 )
             },
             journal = journal,
@@ -129,7 +132,7 @@ class ComplianceController(
         when (target) {
             MyDataPage.JOURNAL -> if (!journal.loaded && !journal.loading) reloadJournal()
             MyDataPage.REQUESTS -> loadRequests(quiet = false)
-            MyDataPage.ASSENT -> assentResult = null
+            MyDataPage.ASSENT -> { assentResult = null; assentChanging = false }
             MyDataPage.NONE -> Unit
         }
     }
@@ -142,17 +145,32 @@ class ComplianceController(
 
     // --- Accord ----------------------------------------------------------------------
 
+    /** LOT 24 — « Changer ma réponse » : les deux choix reviennent (rien n'est envoyé). */
+    fun changeAssent() {
+        if (assentBusy) return
+        assentChanging = true
+    }
+
+    /** LOT 24 — « Garder ma réponse » : retour à la confirmation, sans rien envoyer. */
+    fun keepAssent() {
+        assentChanging = false
+    }
+
     fun answer(granted: Boolean, doc: NoticeDoc) {
         if (assentBusy) return
+        // LOT 24 : occupé AVANT tout (deux appuis dans la même image ne donnent qu'une réponse).
+        assentBusy = true
         markAssentShown()
         val (title, lines) = noticeText(doc)
         // Mémorisée et confiée à WorkManager AVANT l'envoi, hors coroutine : une rotation ou
         // une fermeture pendant l'envoi ne perd jamais la réponse (constat 10).
-        if (!client.record(granted, version, ComplianceModels.textHash(title, lines), asConsent = consentSince != null)) return
+        if (!client.record(granted, version, ComplianceModels.textHash(title, lines), asConsent = consentSince != null)) {
+            assentBusy = false
+            return
+        }
         pending = client.pendingAnswers()
         localVersion = client.localAnsweredVersion()
         scope.launch {
-            assentBusy = true
             val sent = runCatching { client.flushAssents() }.getOrDefault(false)
             pending = client.pendingAnswers()
             localVersion = client.localAnsweredVersion()
@@ -162,6 +180,7 @@ class ComplianceController(
                 granted -> AssentResult.GRANTED
                 else -> AssentResult.REFUSED
             }
+            assentChanging = false
             assentBusy = false
         }
     }

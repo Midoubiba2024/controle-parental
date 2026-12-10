@@ -830,6 +830,9 @@ fun MyDataScreen(
         // LOT 21 — tes droits.
         override fun openPage(page: MyDataPage) = compliance.open(page)
         override fun closePage() = compliance.close()
+        override fun closePageToHome() { compliance.close(); tab = ChildTab.HOME }
+        override fun changeAssent() = compliance.changeAssent()
+        override fun keepAssent() = compliance.keepAssent()
         override fun answerAssent(granted: Boolean) {
             ComplianceTexts.docFor(AgeProfile.fromWire(profile.ageProfile))?.let { compliance.answer(granted, it) }
         }
