@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, notificationSupervision, refuserSiDemande } from "./commun.mjs";
@@ -35,9 +37,18 @@ export default {
       // Relecture du LOT 21 (constat 20) : après un redémarrage NON clos, l'appli suppose le
       // pire (plancher au premier constat du démarrage) — ce plancher, postérieur à
       // l'appairage, masquerait la borne d'appairage éprouvée ici. Les redémarrages du
-      // parcours sont propres (Telephone.redemarrer) : on le vérifie, sinon S19.1 ne prouverait rien.
-      const horloge = (await tel.shell("logcat -d -b main -s Horloge:I | tail -4", { tolere: true })).trim().replace(/\s+/g, " ");
-      exiger(!/non clos/.test(horloge), `Le dernier redémarrage n'a pas été clos proprement (l'appli suppose le pire) : la borne d'appairage ne peut pas être éprouvée. Journal : « ${horloge.slice(-200)} ».`);
+      // parcours sont propres (Telephone.redemarrer) : on le vérifie par une trace POSITIVE,
+      // lue dans le journal système enregistré en continu sur l'hôte (le logcat du téléphone
+      // est vidé par S14). Sans trace : rien n'est prouvé (non vérifiable, jamais un succès).
+      if (tel.redemarragesBrutaux > 0) throw new NonVerifiable(`${tel.redemarragesBrutaux} redémarrage(s) du parcours ont dû passer par « adb reboot » (aucune extinction propre) : la borne d'appairage ne peut pas être éprouvée.`);
+      const fichier = join(tel.dossier, "journaux", "logcat.txt");
+      const ancrages = existsSync(fichier)
+        ? readFileSync(fichier, "utf8").split("\n").filter((l) => /Horloge/.test(l) && /nouvel ancrage/.test(l))
+        : [];
+      const horloge = ancrages.at(-1)?.replace(/\s+/g, " ") ?? "";
+      if (!horloge) throw new NonVerifiable("Aucune trace « Horloge » de redémarrage dans le journal système : impossible de prouver que le dernier redémarrage a été clos proprement.");
+      exiger(/clos proprement/.test(horloge), `Le dernier redémarrage n'a pas été clos proprement (l'appli suppose le pire) : la borne d'appairage ne peut pas être éprouvée. Journal : « ${horloge.slice(-200)} ».`);
+      journal(`      dernier redémarrage : « ${horloge.slice(-120)} »`);
 
       // Collecte de référence, sans changement d'heure.
       const collecter = async () => {

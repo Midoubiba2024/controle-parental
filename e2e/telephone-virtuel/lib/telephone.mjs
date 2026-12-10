@@ -55,6 +55,7 @@ export class Telephone {
     this.dossier = dossier;
     this.journal = journal;
     this.captures = [];
+    this.redemarragesBrutaux = 0;
     this.numeroCapture = 0;
     mkdirSync(join(dossier, "captures"), { recursive: true });
     mkdirSync(join(dossier, "journaux"), { recursive: true });
@@ -479,6 +480,8 @@ export class Telephone {
     const parti = await lancer("adb", ["wait-for-disconnect"], { tolere: true, delai: 90_000 });
     if (parti.code !== 0) {
       console.log("(redémarrage propre sans effet : repli sur « adb reboot »)");
+      // Mémorisé : un redémarrage brutal empêche S19.1 de prouver la borne d'appairage.
+      this.redemarragesBrutaux = (this.redemarragesBrutaux ?? 0) + 1;
       await this.adb(["reboot"], { tolere: true });
       await lancer("adb", ["wait-for-disconnect"], { tolere: true, delai: 60_000 });
     }
