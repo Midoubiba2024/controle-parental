@@ -1,3 +1,5 @@
+import { EraseBar, RowCheck } from "../EraseBar";
+import { useEraseSelection, type EraseSelection } from "../../lib/historyErase";
 import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import {
@@ -98,7 +100,7 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
       </div>
       <ListsCard f={f} familyId={familyId} childId={childId} busy={busy} run={run} allowSite={allowSite} />
       {/* key : recherche et vue repartent de zéro quand on change d'enfant. */}
-      <JournalCard key={childId} f={f} familyId={familyId} childId={childId} busy={busy} run={run} allowSite={allowSite} />
+      <JournalCard key={childId} f={f} familyId={familyId} child={child} childId={childId} busy={busy} run={run} allowSite={allowSite} />
     </div>
   );
 }
@@ -683,8 +685,8 @@ function DomainList({ title, icon, rules, busy, onRemove, empty }: {
 }
 
 /* ------------------------- Journal des sites (F4-F6) ---------------------- */
-function JournalCard({ f, familyId, childId, busy, run, allowSite }: {
-  f: ReturnType<typeof useFilter>; familyId: string; childId: string; busy: boolean; run: RunFn; allowSite: AllowSiteFn;
+function JournalCard({ f, familyId, child, childId, busy, run, allowSite }: {
+  f: ReturnType<typeof useFilter>; familyId: string; child: Child; childId: string; busy: boolean; run: RunFn; allowSite: AllowSiteFn;
 }) {
   const { t } = useI18n();
   const [view, setView] = useState<JournalView>("sites");
@@ -704,6 +706,14 @@ function JournalCard({ f, familyId, childId, busy, run, allowSite }: {
   const ctx = useMemo(() => ({ rules: f.rules, whitelistOnly: p.whitelist_only }), [f.rules, p.whitelist_only]);
   const days = useMemo(() => groupJournal(f.events, { ...ctx, query: journalSearch.query, filter: journalSearch.filter }),
     [f.events, ctx, journalSearch.query, journalSearch.filter]);
+  // LOT 25 — une ligne = un site un jour donné (ses événements chargés) ;
+  // « Tout sélectionner (sur ce filtre) » : les lignes de la recherche en cours.
+  const groupIds = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const d of days) for (const g of d.sites) m.set(`${d.day}|${g.site}`, g.ids);
+    return m;
+  }, [days]);
+  const webSel = useEraseSelection(useMemo(() => [...groupIds.keys()], [groupIds]));
   const engines = useMemo(() => searchEnginesUsed(f.events), [f.events]);
   const videos = useMemo(() => videoServicesUsed(f.events), [f.events]);
   const anyProtected = useMemo(() => days.some((d) => d.sites.some((s) => touchesProtected(s.site))), [days]);
@@ -783,10 +793,13 @@ function JournalCard({ f, familyId, childId, busy, run, allowSite }: {
                       <span>{t("views.filtering.journal.protectedNote")}</span>
                     </div>
                   )}
+                  <EraseBar kind="web" familyId={familyId} child={child} sel={webSel}
+                    toScope={(keys) => ({ ids: keys.flatMap((k) => groupIds.get(k) ?? []) })}
+                    onErased={f.reload} />
                   {days.length === 0 ? (
                     <p className="muted small" role="status">{t("views.filtering.journal.noMatch")}</p>
                   ) : days.map((d) => (
-                    <JournalDay key={d.day} day={d.day} sites={d.sites} rules={f.rules} busy={busy}
+                    <JournalDay key={d.day} day={d.day} sites={d.sites} rules={f.rules} busy={busy} sel={webSel}
                       onAllow={(site, blockers) => run(() => allowSite(site, blockers))}
                       onBlock={(site) => run(() => addBlock(site))} />
                   ))}
@@ -850,8 +863,8 @@ function ReasonBadge({ reason }: { reason: EventReason }) {
   );
 }
 
-function JournalDay({ day, sites, rules, busy, onAllow, onBlock }: {
-  day: string; sites: SiteGroup[]; rules: FilterRule[]; busy: boolean;
+function JournalDay({ day, sites, rules, busy, sel, onAllow, onBlock }: {
+  day: string; sites: SiteGroup[]; rules: FilterRule[]; busy: boolean; sel: EraseSelection;
   onAllow: (site: string, blockers: FilterRule[]) => void; onBlock: (site: string) => void;
 }) {
   const { t } = useI18n();
@@ -863,6 +876,7 @@ function JournalDay({ day, sites, rules, busy, onAllow, onBlock }: {
       <h3>{fmtDayLabel(day)} <span className="muted small">{t("views.filtering.journal.daySites", { count: sites.length })}</span></h3>
       <div className={`tbl-wrap${truncated ? " truncated" : ""}`}><table className="tbl compact">
         <thead><tr>
+          <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
           <th>{t("views.filtering.journal.colSite")}</th><th>{t("views.filtering.journal.colReason")}</th>
           <th>{t("views.filtering.journal.colCount")}</th><th>{t("views.filtering.journal.colWhen")}</th>
           <th><span className="visually-hidden">{t("views.filtering.journal.colAction")}</span></th>
@@ -882,6 +896,7 @@ function JournalDay({ day, sites, rules, busy, onAllow, onBlock }: {
             return (
               <Fragment key={s.site}>
                 <tr>
+                  <td className="col-check"><RowCheck sel={sel} id={`${day}|${s.site}`} label={`${s.site} — ${fmtDayLabel(day)}`} /></td>
                   <td>
                     {/* Un seul bloc : sur mobile, la cellule est une ligne flexible (nom, adresses
                         et conflit s'empileraient côte à côte). Les adresses vont à la ligne. */}
@@ -929,7 +944,7 @@ function JournalDay({ day, sites, rules, busy, onAllow, onBlock }: {
                 </tr>
                 {confirming === s.site && blockers.length > 0 && (
                   <tr>
-                    <td colSpan={5} style={{ whiteSpace: "normal", fontWeight: 400 }}>
+                    <td colSpan={6} style={{ whiteSpace: "normal", fontWeight: 400 }}>
                       <ConflictBox site={s.site} blockers={blockers} busy={busy}
                         onConfirm={() => { setConfirming(null); onAllow(s.site, blockers); }}
                         onCancel={() => setConfirming(null)} />

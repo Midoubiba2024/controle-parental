@@ -133,9 +133,34 @@ object ComplianceTexts {
         id = e.id,
         title = UiText.Res(titleRes(ComplianceModels.actionKey(e.action))),
         actor = actor(e),
-        detail = e.detailLabel?.let { UiText.Res(R.string.journal_detail_label, listOf(it)) },
+        detail = erasedDetail(e) ?: e.detailLabel?.let { UiText.Res(R.string.journal_detail_label, listOf(it)) },
         atMs = epochMs(e.createdAt),
     )
+
+    /**
+     * LOT 25 — « Ton parent a effacé N éléments de l'historique (SOS / positions / …) » :
+     * le nombre et le type, jamais le contenu. Type inconnu (lot plus récent) : générique.
+     */
+    val ERASED_KINDS: Map<String, Int> = mapOf(
+        "alerts" to R.string.journal_erased_kind_alerts,
+        "sos" to R.string.journal_erased_kind_sos,
+        "battery" to R.string.journal_erased_kind_battery,
+        "locations" to R.string.journal_erased_kind_locations,
+        "zones" to R.string.journal_erased_kind_zones,
+        "web" to R.string.journal_erased_kind_web,
+        "requests" to R.string.journal_erased_kind_requests,
+        "messages" to R.string.journal_erased_kind_messages,
+        "calls" to R.string.journal_erased_kind_calls,
+        "wellbeing" to R.string.journal_erased_kind_wellbeing,
+        "commands" to R.string.journal_erased_kind_commands,
+    )
+
+    fun erasedDetail(e: ComplianceModels.JournalEntry): UiText? {
+        if (ComplianceModels.actionKey(e.action) != "history_erased") return null
+        val count = e.detailCount ?: return null
+        val kind = UiText.Res(ERASED_KINDS[e.detailKind] ?: R.string.journal_erased_kind_other)
+        return UiText.Plural(R.plurals.journal_detail_erased, count, listOf(count, kind))
+    }
 
     fun requestRow(r: ComplianceModels.DataRequest): RequestRowUi = RequestRowUi(
         id = r.id,

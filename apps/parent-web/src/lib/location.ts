@@ -69,6 +69,7 @@ export function useLocation(childId: string | null): LocationData {
   const [reloadToken, setReloadToken] = useState(0);
   // Évite d'empiler les réponses périmées quand l'enfant sélectionné change.
   const childRef = useRef<string | null>(childId);
+  const loadedFor = useRef<string | null>(null);
 
   const reload = useCallback(() => setReloadToken((t) => t + 1), []);
 
@@ -76,7 +77,9 @@ export function useLocation(childId: string | null): LocationData {
     let active = true;
     childRef.current = childId;
     if (!childId) { setLoading(false); return; }
-    setLoading(true);
+    // Squelette seulement au premier chargement d'un enfant : une relecture (après
+    // un effacement, LOT 25) garde la page et ses messages affichés.
+    if (loadedFor.current !== childId) setLoading(true);
     setError(null);
 
     void (async () => {
@@ -104,6 +107,7 @@ export function useLocation(childId: string | null): LocationData {
       if (!so.error) setSos(so.data as SosEvent[]);
       if (!al.error) setAlerts(al.data as SafetyAlert[]);
       if (!dv.error) setDevices(dv.data as Device[]);
+      loadedFor.current = childId;
       setLoading(false);
     })();
 

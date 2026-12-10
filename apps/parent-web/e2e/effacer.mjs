@@ -1,0 +1,297 @@
+#!/usr/bin/env node
+/* =============================================================================
+   LOT 25 — Parcours de la console : effacer tout ou partie d'un historique.
+                                                   npm run e2e:effacer
+   Famille fictive DURAND, enfant Léa : 8 SOS de test clos + 1 SOS « Aide en
+   route », et des alertes.
+     1. Historique SOS : la case du SOS en cours est désactivée (raison donnée) ;
+        sélection partielle → confirmation (nombre, « définitif », ce qui part
+        avec, export proposé) → seuls les SOS choisis sont envoyés au serveur.
+     2. « Tout effacer » (« Tout ») : l'aperçu annonce le SOS en cours conservé ;
+        après confirmation il ne reste que lui.
+     3. Refus pour un SOS en cours : le serveur refuse (sos_open), la console le
+        dit et n'efface rien ; « Annuler » ne déclenche aucun effacement.
+     4. Alertes : « Tout sélectionner (sur ce filtre) » ne prend que les alertes
+        du filtre en cours.
+   Réseau : Supabase est servi par des fixtures (e2e/fixtures.mjs) et par un
+   serveur simulé de history_erase ; rien ne sort.
+   ============================================================================= */
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+import { build, preview } from "vite";
+import { chromium } from "playwright-core";
+import { TABLES, RPC, USER } from "./fixtures.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const SUPABASE_URL = "https://demo-cocon.supabase.co";
+const STORAGE_KEY = "sb-demo-cocon-auth-token";
+const FAM = TABLES.families[0].id;
+const CHILD = TABLES.children[0].id;
+const DEV = TABLES.devices[0].id;
+const H = 3600_000;
+const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
+
+const outDir = mkdtempSync(join(tmpdir(), "cocon-effacer-"));
+// Captures gardées si E2E_CAPTURES désigne un dossier (CI : artefact) ; sinon jetées avec le build.
+const shots = process.env.E2E_CAPTURES || outDir;
+mkdirSync(shots, { recursive: true });
+process.env.VITE_SUPABASE_URL = SUPABASE_URL;
+process.env.VITE_SUPABASE_ANON_KEY = "cle-publique-factice";
+console.log("→ build (dossier temporaire)…");
+await build({ root, logLevel: "warn", build: { outDir, emptyOutDir: true } });
+const server = await preview({ root, logLevel: "warn", build: { outDir }, preview: { port: 4185, strictPort: false, open: false } });
+const base = server.resolvedUrls.local[0];
+const executablePath = process.env.PW_CHROMIUM || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const browser = await chromium.launch({ executablePath, args: ["--lang=fr-FR"] });
+
+let passed = 0;
+const ok = (msg) => { passed++; console.log(`  ✓ ${msg}`); };
+
+function session() {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const jwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", aud: "authenticated", exp, email: USER.email, aal: "aal1", amr: [{ method: "password", timestamp: exp - 60 }] })}.c2lnbmF0dXJl`;
+  return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user: USER };
+}
+
+function alertRow(id, type, sosId, hoursAgo) {
+  return {
+    id, family_id: FAM, child_id: CHILD, device_id: DEV, type, severity: type === "sos" ? "critical" : "info",
+    source_table: sosId ? "sos_events" : "requests", source_id: sosId ?? `rq-${id}`, detail: {}, repeat_count: 1,
+    occurred_at: iso(hoursAgo * H), last_occurred_at: iso(hoursAgo * H), created_at: iso(hoursAgo * H),
+    push_state: "sent", push_skip_reason: null, push_targets: 1, push_sent: 1, first_notified_at: iso(hoursAgo * H),
+    parent_alert_reads: [{ read_at: iso(0) }],
+  };
+}
+
+/** Serveur simulé : mêmes règles que public.history_erase (0081) pour ce qui est essayé ici. */
+function serverState() {
+  const sos = [];
+  for (let i = 1; i <= 8; i++) {
+    sos.push({ id: `sos-test-${i}`, family_id: FAM, child_id: CHILD, device_id: DEV, status: "resolved", message: null,
+      started_at: iso((24 * i + 2) * H), acked_by: null, acked_at: null, ended_at: iso((24 * i + 1) * H) });
+  }
+  sos.unshift({ id: "sos-en-cours", family_id: FAM, child_id: CHILD, device_id: DEV, status: "acked", message: null,
+    started_at: iso(0.1 * H), acked_by: USER.id, acked_at: iso(0.05 * H), ended_at: null });
+  const alerts = [
+    alertRow("al-sos", "sos", "sos-en-cours", 0.1),
+    alertRow("al-fin-1", "sos_ended", "sos-test-1", 25),
+    alertRow("al-fin-2", "sos_ended", "sos-test-2", 49),
+    alertRow("al-dem-1", "request", null, 3),
+    alertRow("al-dem-2", "request", null, 5),
+  ];
+  return { sos, alerts, erase: [] };
+}
+
+function erase(state, args) {
+  const open = (s) => s.status !== "resolved";
+  const isAlerts = args.p_kind === "alerts";
+  const rows = isAlerts ? state.alerts : state.sos;
+  const prot = isAlerts ? (a) => a.source_table === "sos_events" && state.sos.some((s) => s.id === a.source_id && open(s)) : open;
+  let target;
+  if (args.p_ids) target = rows.filter((r) => args.p_ids.includes(r.id));
+  else if (args.p_all) target = rows;
+  else target = rows.filter((r) => Date.parse(r.started_at ?? r.created_at) < Date.now() - args.p_older_than_days * 24 * H);
+  const kept = target.filter(prot).length;
+  if (args.p_ids && kept > 0) return { error: "sos_open", kind: args.p_kind, kept };
+  const ids = target.filter((r) => !prot(r)).map((r) => r.id);
+  const linked = isAlerts ? {} : { positions: 3 * ids.length, photos: ids.length ? 1 : 0, notes: 2 * ids.length,
+    alerts: state.alerts.filter((a) => ids.includes(a.source_id)).length };
+  if (!args.p_dry_run) {
+    if (isAlerts) state.alerts = state.alerts.filter((a) => !ids.includes(a.id));
+    else { state.sos = state.sos.filter((s) => !ids.includes(s.id)); state.alerts = state.alerts.filter((a) => !ids.includes(a.source_id)); }
+  }
+  return { kind: args.p_kind, scope: args.p_ids ? "selection" : args.p_all ? "all" : "older_than", count: ids.length, kept,
+    linked, dry_run: !!args.p_dry_run, deleted: args.p_dry_run ? 0 : ids.length };
+}
+
+async function mockNetwork(context, state) {
+  await context.route("**/*", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin === new URL(base).origin) return route.continue();
+    if (url.origin !== SUPABASE_URL) return route.abort();
+    const json = (body, status = 200) => route.fulfill({
+      status, contentType: "application/json", body: JSON.stringify(body),
+      headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" },
+    });
+    if (req.method() === "OPTIONS") return json({}, 200);
+    const path = url.pathname;
+    const body = () => { try { return JSON.parse(req.postData() || "{}"); } catch { return {}; } };
+    if (path.startsWith("/auth/v1/user")) return json({ ...USER, user_metadata: { mfa_offer_seen_at: USER.user_metadata?.mfa_offer_seen_at } });
+    if (path.startsWith("/auth/v1/token")) return json(session());
+    if (path.startsWith("/rest/v1/rpc/")) {
+      const fn = path.split("/").pop();
+      const args = body();
+      if (fn === "history_erase") { state.erase.push(args); return json(erase(state, args)); }
+      if (fn === "alerts_unread_count") return json(0);
+      return json(RPC[fn] ? RPC[fn]() : null);
+    }
+    if (path.startsWith("/rest/v1/")) {
+      const table = path.slice("/rest/v1/".length);
+      if (req.method() !== "GET" && req.method() !== "HEAD") return json([], 201);
+      let rows = TABLES[table] ?? [];
+      if (table === "sos_events") {
+        rows = state.sos;
+        const statuses = url.searchParams.get("status");
+        if (statuses?.startsWith("in.")) rows = rows.filter((r) => statuses.includes(r.status));
+      }
+      if (table === "parent_alerts") rows = state.alerts;
+      for (const [k, v] of url.searchParams) {
+        if (v.startsWith("eq.") && !["select", "order", "limit"].includes(k)) rows = rows.filter((r) => r[k] === undefined || String(r[k]) === v.slice(3));
+      }
+      const range = `${rows.length ? `0-${rows.length - 1}` : "*"}/${rows.length}`;
+      if (req.method() === "HEAD") {
+        return route.fulfill({ status: 200, headers: { "content-range": range, "access-control-allow-origin": "*", "access-control-expose-headers": "Content-Range" }, body: "" });
+      }
+      const single = (req.headers()["accept"] || "").includes("vnd.pgrst.object");
+      if (single) return rows[0] ? json(rows[0]) : json({ code: "PGRST116", message: "0 rows" }, 406);
+      return json(rows);
+    }
+    return json({});
+  });
+  await context.routeWebSocket(/\/realtime\/v1\//, () => {});
+}
+
+async function openConsole(state, view, viewport = { width: 1280, height: 900 }) {
+  const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport });
+  await mockNetwork(context, state);
+  await context.addInitScript(([k, s, v]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", v); },
+    [STORAGE_KEY, JSON.stringify(session()), view]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(base);
+  await page.waitForSelector("header.header h1");
+  await page.waitForLoadState("networkidle").catch(() => {});
+  return { context, page, errors };
+}
+
+try {
+  // --- 1. Historique SOS : sélection partielle -----------------------------------
+  {
+    const state = serverState();
+    const { context, page, errors } = await openConsole(state, "security");
+    const card = page.locator("#sos-history");
+    await card.waitFor();
+    const checks = card.locator("tbody input.row-check");
+    assert.equal(await checks.count(), 9);
+    assert.equal(await card.locator("tbody input.row-check:disabled").count(), 1);
+    const reason = await card.locator("tbody input.row-check:disabled").getAttribute("aria-label");
+    assert.match(reason, /SOS en cours : clôturez-le d’abord/);
+    ok("9 SOS listés ; la case du SOS « Aide en route » est désactivée, avec sa raison");
+    assert.match(await card.innerText(), /Un SOS en cours \(actif ou « Aide en route »\) ne s’efface pas/);
+    ok("la phrase « ce qui ne s'efface pas » est affichée sous la barre");
+
+    const enabled = card.locator("tbody input.row-check:not(:disabled)");
+    await enabled.nth(0).check();
+    await enabled.nth(1).check();
+    assert.match(await card.locator(".erase-tools").innerText(), /2 éléments sélectionnés/);
+    await card.getByRole("button", { name: "Supprimer la sélection" }).click();
+    const box = card.locator(".confirm-box");
+    await box.getByText("Effacer définitivement ?").waitFor();
+    await box.getByText(/2 éléments seront effacés \(SOS\)/).waitFor();
+    const text = await box.innerText();
+    assert.match(text, /C’est définitif : rien ne pourra être récupéré/);
+    assert.match(text, /6 positions du SOS/);
+    assert.match(text, /4 messages de l’enfant/);
+    assert.match(text, /1 photo/);
+    assert.match(text, /Léa verra dans « Mon journal »/);
+    assert.ok(await box.getByRole("button", { name: /Exporter avant d’effacer/ }).isVisible());
+    await card.screenshot({ path: join(shots, "effacer-sos-confirmation.png") });
+    ok("confirmation : nombre, « définitif », ce qui part avec (positions, messages, photo), journal de Léa, export proposé");
+    const dry = state.erase.at(-1);
+    assert.equal(dry.p_dry_run, true);
+    assert.deepEqual([...dry.p_ids].sort(), ["sos-test-1", "sos-test-2"]);
+    assert.equal(state.sos.length, 9);
+    ok("l'aperçu n'efface rien (p_dry_run) et ne porte que les 2 SOS choisis");
+
+    await box.getByRole("button", { name: "Effacer définitivement 2 éléments" }).click();
+    await card.getByText("2 éléments effacés.").waitFor();
+    const real = state.erase.at(-1);
+    assert.equal(real.p_dry_run, false);
+    assert.equal(real.p_kind, "sos");
+    assert.equal(real.p_child_id, CHILD);
+    await page.waitForFunction(() => document.querySelectorAll("#sos-history tbody input.row-check").length === 7);
+    ok("après confirmation : 2 SOS effacés côté serveur, la liste en montre 7");
+    await page.screenshot({ path: join(shots, "effacer-sos-selection.png"), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // --- 2. « Tout effacer » : le SOS en cours est conservé ------------------------
+  {
+    const state = serverState();
+    const { context, page, errors } = await openConsole(state, "security");
+    const card = page.locator("#sos-history");
+    await card.waitFor();
+    await card.getByLabel("Période à effacer").selectOption("all");
+    await card.getByRole("button", { name: "Tout effacer…" }).click();
+    const box = card.locator(".confirm-box");
+    await box.getByText(/8 éléments seront effacés \(SOS\)/).waitFor();
+    assert.match(await box.innerText(), /1 élément protégé est conservé/);
+    ok("« Tout » : 8 SOS clos annoncés, le SOS en cours annoncé conservé");
+    await box.getByRole("button", { name: "Annuler" }).click();
+    assert.equal(state.erase.filter((a) => !a.p_dry_run).length, 0);
+    assert.equal(state.sos.length, 9);
+    ok("« Annuler » : aucun effacement envoyé");
+    await card.getByRole("button", { name: "Tout effacer…" }).click();
+    await box.getByRole("button", { name: "Effacer définitivement 8 éléments" }).click();
+    await card.getByText("8 éléments effacés.").waitFor();
+    await page.waitForFunction(() => document.querySelectorAll("#sos-history tbody input.row-check").length === 1);
+    assert.deepEqual(state.sos.map((s) => s.id), ["sos-en-cours"]);
+    assert.equal(state.erase.at(-1).p_all, true);
+    ok("après « Tout effacer » il ne reste que le SOS en cours");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // --- 3 et 4. Alertes : filtre, et refus pour le SOS en cours -------------------
+  {
+    const state = serverState();
+    const { context, page, errors } = await openConsole(state, "alerts");
+    await page.locator(".alert-list").waitFor();
+    await page.getByLabel("Type").selectOption("request");
+    await page.getByLabel("Tout sélectionner (sur ce filtre)").check();
+    await page.getByRole("button", { name: "Supprimer la sélection" }).click();
+    await page.locator(".confirm-box").getByText(/2 éléments seront effacés \(alertes\)/).waitFor();
+    assert.deepEqual([...state.erase.at(-1).p_ids].sort(), ["al-dem-1", "al-dem-2"]);
+    ok("Alertes : « Tout sélectionner (sur ce filtre) » ne prend que les 2 demandes du filtre");
+    await page.locator(".confirm-box").getByRole("button", { name: "Annuler" }).click();
+
+    await page.getByLabel("Type").selectOption("sos");
+    await page.getByLabel("Tout sélectionner (sur ce filtre)").check();
+    await page.getByRole("button", { name: "Supprimer la sélection" }).click();
+    const box = page.locator(".confirm-box");
+    await box.getByText(/touche un SOS en cours : clôturez-le d’abord\. Rien n’a été effacé\./).waitFor();
+    assert.ok(await box.getByRole("button", { name: /Effacer définitivement/ }).isDisabled());
+    assert.ok(state.alerts.some((a) => a.id === "al-sos"));
+    assert.equal(state.erase.filter((a) => !a.p_dry_run).length, 0);
+    ok("Refus pour un SOS en cours : message clair, bouton d'effacement désactivé, rien d'effacé");
+    await page.screenshot({ path: join(shots, "effacer-alertes-refus.png"), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // --- 5. Petit écran : la barre tient sans défilement horizontal ----------------
+  for (const view of ["security", "alerts"]) {
+    const state = serverState();
+    const { context, page, errors } = await openConsole(state, view, { width: 375, height: 800 });
+    await page.getByText("Tout sélectionner (sur ce filtre)").first().waitFor();
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(over <= 0, `${view} : défilement horizontal de ${over}px à 375 px`);
+    await page.screenshot({ path: join(shots, `effacer-${view}-375.png`), fullPage: true });
+    ok(`${view} : aucun défilement horizontal à 375 px`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  console.log(`\n✓ effacement des historiques : ${passed} contrôles réussis`);
+} finally {
+  await browser.close();
+  await new Promise((r) => server.httpServer.close(r));
+  rmSync(outDir, { recursive: true, force: true });
+}

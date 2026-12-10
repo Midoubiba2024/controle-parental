@@ -8,6 +8,8 @@ import { fmtAgo, fmtAt, fmtDateTime } from "../../lib/format";
 import type { CSSProperties } from "react";
 import { CalendarClock, CirclePause, CloudSun, ExternalLink, FolderOpen, Funnel, HeartHandshake, MapPin, TriangleAlert, UserRoundCheck } from "lucide-react";
 import { EmptyState, ViewSkeleton } from "../Ui";
+import { EraseBar, RowCheck } from "../EraseBar";
+import { useEraseSelection } from "../../lib/historyErase";
 import type { View } from "../Dashboard";
 import { ic, icSm, safetyCategoryIcon } from "../icons";
 import { Trans, errorMessage, useI18n } from "../../i18n";
@@ -68,7 +70,7 @@ export function SafetyView({ familyId, child, onNavigate }: {
 
       <SettingsCard s={s} child={child} busy={busy} run={run} saveSettings={saveSettings} />
       <CategoriesCard s={s} />
-      <SignalsCard s={s} busy={busy} run={run} acknowledge={acknowledge} />
+      <SignalsCard s={s} busy={busy} run={run} acknowledge={acknowledge} familyId={familyId} child={child} />
       <ResourcesCard />
     </div>
   );
@@ -242,10 +244,12 @@ function CategoriesCard({ s }: { s: SafetyHook }) {
 }
 
 /* ------------------------- Journal des signaux (sans contenu) ------------ */
-function SignalsCard({ s, busy, run, acknowledge }: {
+function SignalsCard({ s, busy, run, acknowledge, familyId, child }: {
   s: SafetyHook; busy: boolean; run: RunFn; acknowledge: (id: string) => Promise<{ error: string | null }>;
+  familyId: string; child: Child;
 }) {
   const { t } = useI18n();
+  const sel = useEraseSelection(s.signals.map((x) => x.id));
   return (
     <div className="card" style={{ gridColumn: "1 / -1" }}>
       <h2>{t("views.wellbeing.signals.title")} <span className="muted small">{t("views.wellbeing.signals.subtitle")}</span></h2>
@@ -255,8 +259,11 @@ function SignalsCard({ s, busy, run, acknowledge }: {
       {s.signals.length === 0 ? (
         <EmptyState icon={FolderOpen} title={t("views.wellbeing.signals.emptyTitle")} hint={t("views.wellbeing.signals.emptyHint")} />
       ) : (
+        <>
+        <EraseBar kind="wellbeing" familyId={familyId} child={child} sel={sel} onErased={s.reload} />
         <div className="tbl-wrap"><table className="tbl compact">
           <thead><tr>
+            <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
             <th>{t("views.wellbeing.signals.colCategory")}</th><th>{t("views.wellbeing.signals.colSeverity")}</th>
             <th>{t("views.wellbeing.signals.colApp")}</th><th>{t("views.wellbeing.signals.colOccurrences")}</th>
             <th>{t("views.wellbeing.signals.colWhen")}</th><th></th>
@@ -264,6 +271,7 @@ function SignalsCard({ s, busy, run, acknowledge }: {
           <tbody>
             {s.signals.map((sig) => (
               <tr key={sig.id} style={{ opacity: sig.acknowledged_at ? 0.55 : 1 }}>
+                <td className="col-check"><RowCheck sel={sel} id={sig.id} label={`${safetyCategoryLabel(sig.category)} — ${fmtDateTime(sig.occurred_at)}`} /></td>
                 <td className="wrap">
                   <span className="badge">
                     <span className="sw" style={{ background: safetyCategoryColor(sig.category) }} />{safetyCategoryLabel(sig.category)}
@@ -284,6 +292,7 @@ function SignalsCard({ s, busy, run, acknowledge }: {
             ))}
           </tbody>
         </table></div>
+        </>
       )}
     </div>
   );

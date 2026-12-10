@@ -1,6 +1,7 @@
 // Libellés traduits pour les valeurs techniques (enums, codes d'action) affichées
 // dans la console. Objectif : jamais de code brut côté interface. Les textes
 // vivent dans le catalogue i18n (enums.* / audit.*).
+import { HISTORY_KINDS, type HistoryKind } from "./historyKinds";
 import { t } from "../i18n";
 import { auditActionKey } from "./accountLogic";
 import type { AgeProfile, AuditEntry, Role } from "./types";
@@ -55,6 +56,8 @@ export const AUDIT_ACTIONS = [
   "command_update_app",
   // LOT 20 — numéro du téléphone de l'enfant (bouton « Appeler <prénom> »).
   "child_phone_set", "child_phone_removed", "view_sos_photo",
+  // LOT 25 — effacement d'un historique.
+  "history_erased",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -94,6 +97,9 @@ export function auditDetailLabel(a: AuditEntry): string | null {
   if (key.startsWith("member_") && a.target_name) return t("audit.detail.about", { name: a.target_name });
   if (key === "child_age_profile_changed" && str(d.from) && str(d.to)) {
     return t("audit.detail.profileChange", { from: ageProfileLabel(str(d.from)!), to: ageProfileLabel(str(d.to)!) });
+  }
+  if (key === "history_erased" && str(d.kind) && (HISTORY_KINDS as readonly string[]).includes(str(d.kind)!)) {
+    return t("audit.detail.erasedHistory", { count: Number(d.count ?? 0) || 0, kind: t(`erase.kinds.${str(d.kind) as HistoryKind}`) });
   }
   if (str(d.label)) return t("audit.detail.label", { label: str(d.label)! });
   return null;

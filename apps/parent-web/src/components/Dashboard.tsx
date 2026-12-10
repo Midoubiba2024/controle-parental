@@ -649,7 +649,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           ) : view === "settings" ? (
             <SettingsView userId={session.user.id} />
           ) : view === "alerts" ? (
-            <AlertsView data={alerts} children={children}
+            <AlertsView data={alerts} children={children} familyId={familyId!}
               onNavigate={(v, c) => openTarget(v, null, c)} />
           ) : view === "requests" ? (
             <RequestsView familyId={familyId!} children={children} onChanged={onRequestsChanged} />
@@ -675,7 +675,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} onNavigate={go} />
             : view === "screen" ? <ScreenTimeView obs={obs} />
             : view === "apps" ? <ApplicationsView obs={obs} />
-            : <CallsView obs={obs} />}
+            : <CallsView obs={obs} familyId={familyId!} child={currentChild} />}
         </Suspense>
         </ViewErrorBoundary>
       </main>

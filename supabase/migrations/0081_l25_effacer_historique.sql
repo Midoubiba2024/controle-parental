@@ -264,8 +264,8 @@ begin
   if p_child_id is not null then
     select c.family_id into v_family from public.children c where c.id = p_child_id;
     if p_family_id is not null and p_family_id is distinct from v_family then v_family := null; end if;
-  elsif p_kind = 'alerts' then
-    v_family := p_family_id;   -- alertes : toute la famille (filtre « tous les enfants »)
+  elsif p_kind in ('alerts', 'requests') then
+    v_family := p_family_id;   -- alertes, demandes : pages de toute la famille (« tous les enfants »)
   else
     raise exception 'invalid_scope' using errcode = '22023';
   end if;

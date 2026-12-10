@@ -100,5 +100,7 @@ object JournalLabels {
         "child_phone_set" to R.string.journal_action_child_phone_set,
         "child_phone_removed" to R.string.journal_action_child_phone_removed,
         "view_sos_photo" to R.string.journal_action_view_sos_photo,
+        // LOT 25 — un parent a effacé des éléments d'un historique.
+        "history_erased" to R.string.journal_action_history_erased,
     )
 }

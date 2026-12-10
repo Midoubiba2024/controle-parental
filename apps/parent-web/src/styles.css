@@ -1374,3 +1374,20 @@ label.pref-row input[type="checkbox"] { width: 22px; height: 22px; min-height: 0
 .sos-notes, .sos-relay { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
 .sos-photos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
 .sos-photos img { width: 140px; height: 140px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--c-border); }
+
+/* LOT 25 — effacement des historiques (components/EraseBar.tsx). */
+.erase-bar { margin: 4px 0 12px; }
+.erase-tools { gap: 10px 14px; flex-wrap: wrap; align-items: center; outline: none; }
+.erase-bar label.erase-all { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-size: 14px; margin: 0; width: auto; }
+.erase-clear { gap: 8px; margin-inline-start: auto; flex-wrap: wrap; }
+.erase-keep { margin: 6px 0 0; }
+.erase-linked { margin: 4px 0 0; padding-inline-start: 20px; }
+.erase-tools button, .erase-clear button { min-height: 40px; }
+th.col-check, td.col-check { width: 36px; padding-inline-end: 0; }
+input.row-check { width: 18px; height: 18px; margin: 0; accent-color: var(--c-danger); cursor: pointer; flex: none; }
+input.row-check:disabled { cursor: not-allowed; opacity: .45; }
+.alert-item > input.row-check { align-self: center; }
+.bubble-meta input.row-check { width: 16px; height: 16px; vertical-align: middle; }
+@media (max-width: 640px) {
+  .erase-clear { margin-inline-start: 0; }
+}

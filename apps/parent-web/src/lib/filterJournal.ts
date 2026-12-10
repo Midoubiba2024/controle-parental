@@ -440,6 +440,7 @@ export interface SiteGroup {
   allowed: number;            // autorisé + réécrit (l'adresse a été jointe)
   lastAt: string;
   reasons: EventReason[];     // motifs distincts
+  ids: string[];              // LOT 25 : événements (chargés) du groupe, pour l'effacement
 }
 export interface DayGroup { day: string; sites: SiteGroup[]; count: number }
 
@@ -454,7 +455,7 @@ function localDay(iso: string): string {
  * et filtre. Jours et sites du plus récent au plus ancien.
  */
 export function groupJournal(
-  events: Pick<DomainEvent, "domain" | "category" | "action" | "occurred_at">[],
+  events: (Pick<DomainEvent, "domain" | "category" | "action" | "occurred_at"> & { id?: string })[],
   opts: { query?: string; filter?: JournalFilter } & ReasonContext,
 ): DayGroup[] {
   const query = (opts.query ?? "").trim().toLowerCase();
@@ -474,11 +475,12 @@ export function groupJournal(
     if (!sites) { sites = new Map(); days.set(day, sites); }
     let g = sites.get(site);
     if (!g) {
-      g = { site, hosts: [], count: 0, blocked: 0, allowed: 0, lastAt: ev.occurred_at, reasons: [], _hosts: new Set(), _reasons: new Map() };
+      g = { site, hosts: [], count: 0, blocked: 0, allowed: 0, lastAt: ev.occurred_at, reasons: [], ids: [], _hosts: new Set(), _reasons: new Map() };
       sites.set(site, g);
     }
     g.count++;
     if (blocked) g.blocked++; else g.allowed++;
+    if (ev.id) g.ids.push(ev.id);
     if (ev.occurred_at > g.lastAt) g.lastAt = ev.occurred_at;
     g._hosts.add(host);
     const reason = eventReason(ev, opts);
