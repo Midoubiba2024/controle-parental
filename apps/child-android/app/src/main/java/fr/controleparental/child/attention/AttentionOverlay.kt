@@ -31,7 +31,7 @@ class AttentionOverlay(private val context: Context) {
 
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var root: FrameLayout? = null
-    var kind: Kind? = null
+    @Volatile var kind: Kind? = null
         private set
     var messageId: String? = null
         private set

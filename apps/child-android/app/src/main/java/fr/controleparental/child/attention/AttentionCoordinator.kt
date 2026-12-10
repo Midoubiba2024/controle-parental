@@ -85,8 +85,8 @@ object AttentionCoordinator {
     /** Nombre de messages en file (-1 : inconnu, à relire). Évite toute lecture quand il n'y a rien. */
     @Volatile private var pendingCount = -1
 
-    /** Fil principal seulement. */
-    private var overlay: AttentionOverlay? = null
+    /** Créée et modifiée sur le fil principal ; lue ailleurs par [importantCardShown]. */
+    @Volatile private var overlay: AttentionOverlay? = null
     /** Fil principal : comment chaque message a déjà été affiché (premier affichage = son). */
     private val displayed = HashMap<String, AttentionPolicy.Display>()
     /** Fil principal : appui sur « Appel d'urgence 112 » (null : aucun) et dernier appel vu depuis. */
@@ -332,6 +332,13 @@ object AttentionCoordinator {
             lastCallSeenElapsed = null
         }
     }
+
+    /**
+     * Carte « message Important » à l'écran (superposition ou écran plein écran) ?
+     * Lecture légère, de n'importe quel fil (mise à jour automatique, LOT 19b).
+     */
+    fun importantCardShown(): Boolean =
+        AttentionPolicy.importantCardShown(overlay?.kind == AttentionOverlay.Kind.MESSAGE, activityShowing, ACTIVITY_RING)
 
     // --- Urgence ---------------------------------------------------------------------
 
