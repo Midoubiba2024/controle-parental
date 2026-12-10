@@ -4,7 +4,7 @@ import { errorMessage, t as tr, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import { pairingDisplay, pairingGroups, type PairingStartResult } from "../../lib/pairing";
 import { deviceModeState } from "../../lib/commands";
-import { deviceUpdateView, type AppUpdateStatus } from "../../lib/deviceUpdate";
+import { appVersionSummary, deviceUpdateView, type AppUpdateStatus } from "../../lib/deviceUpdate";
 import { sendCommand } from "../../lib/rules";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
 import type { Child, ChildNotice, Device, DeviceMode, FamilyMember } from "../../lib/types";
@@ -324,6 +324,7 @@ function DeviceUpdateInfo({ device: d, name, update, onSent }: {
   if (!update) return <div className="update-info"><p>{t("views.family.update.unknownVersion")}</p></div>;
   const v = deviceUpdateView(update, Date.now());
   const version = update.version_name ?? String(update.version_code);
+  const summary = appVersionSummary(update);
 
   async function retry() {
     setBusy(true); setErr(null); setSent(false);
@@ -338,12 +339,19 @@ function DeviceUpdateInfo({ device: d, name, update, onSent }: {
 
   return (
     <div className="update-info">
-      <p>{update.installed_at
+      {/* LOT 24 — un seul numéro lisible, comparé à la dernière version publiée. */}
+      <p data-testid="device-app-version">
+        <strong>{t("views.family.update.appVersion", { code: summary.installed })}</strong>
+        {" · "}
+        <span className={summary.status === "behind" ? "tone-warn" : undefined}>
+          {summary.status === "up_to_date" ? t("views.family.update.appUpToDate")
+            : summary.status === "behind" ? t("views.family.update.appBehind", { code: summary.available ?? 0 })
+            : t("views.family.update.appLatestUnknown")}
+        </span>
+      </p>
+      <p className="muted">{update.installed_at
         ? t("views.family.update.installedOn", { version, date: fmtDateTime(update.installed_at) })
         : t("views.family.update.installed", { version })}</p>
-      {v.behind && update.available_version_code != null && (
-        <p>{t("views.family.update.latest", { version: update.available_version_name ?? String(update.available_version_code) })}</p>
-      )}
       <p className={`tone-${v.tone}`}>
         {t("views.family.update.stateLabel", { state: t(`views.family.update.state.${v.state}`) })}
       </p>

@@ -73,3 +73,23 @@ export function deviceUpdateView(s: Pick<AppUpdateStatus, "state" | "detail" | "
   }
   return { state, reason, tone, late, canRetry: RETRYABLE.includes(state), behind };
 }
+
+/**
+ * LOT 24 — Version de l'appli enfant, en UN numéro lisible par un non-technicien : le
+ * numéro de build (versionCode = numéro d'exécution de la CI, celui de
+ * `controle-parental-enfant-v295.apk`), affiché « v295 ». Comparée à la dernière version
+ * publiée telle que le téléphone l'a lue (latest.json de la Release, lu chaque minute) :
+ * « à jour », « mise à jour en attente (v301 disponible) », ou inconnue (jamais lue).
+ */
+export interface AppVersionSummary {
+  installed: number;
+  available: number | null;
+  status: "up_to_date" | "behind" | "unknown";
+}
+
+export function appVersionSummary(s: Pick<AppUpdateStatus, "version_code" | "available_version_code">): AppVersionSummary {
+  const installed = s.version_code;
+  const available = s.available_version_code ?? null;
+  const status = available == null ? "unknown" : available > installed ? "behind" : "up_to_date";
+  return { installed, available, status };
+}

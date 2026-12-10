@@ -85,6 +85,13 @@ function serviceWorker(): Plugin {
  */
 const APP_VERSION = (process.env.VITE_APP_VERSION || process.env.GITHUB_SHA || "dev").trim().slice(0, 64);
 const APP_BUILT_AT = new Date().toISOString();
+/**
+ * LOT 24 — Numéro de version LISIBLE de la console : numéro d'exécution du workflow de
+ * publication (GITHUB_RUN_NUMBER, VITE_APP_BUILD pour forcer), affiché « Console v312 »,
+ * comme l'appli enfant (« v295 », versionCode = numéro d'exécution). Vide hors CI.
+ */
+const APP_BUILD = (process.env.VITE_APP_BUILD || process.env.GITHUB_RUN_NUMBER || "").trim();
+const APP_BUILD_SAFE = /^[0-9]{1,9}$/.test(APP_BUILD) ? APP_BUILD : "";
 function versionFile(): Plugin {
   return {
     name: "cp-version-file",
@@ -92,7 +99,7 @@ function versionFile(): Plugin {
     generateBundle() {
       this.emitFile({
         type: "asset", fileName: "version.json",
-        source: JSON.stringify({ version: APP_VERSION, builtAt: APP_BUILT_AT }) + "\n",
+        source: JSON.stringify({ version: APP_VERSION, build: APP_BUILD_SAFE || null, builtAt: APP_BUILT_AT }) + "\n",
       });
     },
   };
@@ -106,6 +113,7 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __APP_BUILT_AT__: JSON.stringify(APP_VERSION === "dev" ? "" : APP_BUILT_AT),
+    __APP_BUILD__: JSON.stringify(APP_BUILD_SAFE),
   },
   server: { port: 5173 },
   build: {

@@ -9,7 +9,7 @@ import { LanguageSwitcher } from "../LanguageSwitcher";
 import { NotificationSettings } from "../NotificationSettings";
 import { SosRelaySettings } from "../SosRelaySettings";
 import { ic } from "../icons";
-import { APP_BUILT_AT, APP_VERSION, shortVersion } from "../../lib/appUpdate";
+import { APP_BUILD, APP_BUILT_AT, APP_VERSION, shortVersion } from "../../lib/appUpdate";
 import { fmtDateTime } from "../../lib/format";
 import { AccountSection } from "../settings/AccountSection";
 
@@ -109,11 +109,16 @@ export function SettingsView({ userId }: { userId: string }) {
 
       <section className="card" aria-labelledby="settings-version">
         <h2 id="settings-version">{t("views.settings.version.title")}</h2>
-        <p className="card-sub" style={{ marginBottom: 8 }}>
-          {APP_VERSION === "dev" ? t("views.settings.version.dev")
+        <p className="card-sub" style={{ marginBottom: 8 }} data-testid="settings-console-version">
+          {APP_BUILD ? (APP_BUILT_AT ? t("views.settings.version.buildOn", { build: APP_BUILD, date: fmtDateTime(APP_BUILT_AT) })
+            : t("views.settings.version.build", { build: APP_BUILD }))
+            : APP_VERSION === "dev" ? t("views.settings.version.dev")
             : APP_BUILT_AT ? t("views.settings.version.built", { version: shortVersion(APP_VERSION), date: fmtDateTime(APP_BUILT_AT) })
             : t("views.settings.version.value", { version: shortVersion(APP_VERSION) })}
         </p>
+        {APP_BUILD && APP_VERSION !== "dev" && (
+          <p className="muted" style={{ marginTop: 0 }}>{t("views.settings.version.commit", { commit: shortVersion(APP_VERSION) })}</p>
+        )}
         <p className="msg">{t("views.settings.version.auto")}</p>
       </section>
 

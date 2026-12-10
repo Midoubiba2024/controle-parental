@@ -106,6 +106,20 @@ for (const r of UPDATE_REASONS) {
   assert.match(r, /^[a-z][a-z0-9_]{0,63}$/);
 }
 
+// --- LOT 24 — numéro de version lisible ------------------------------------------
+{
+  const { appVersionSummary } = await load("deviceUpdate.ts");
+  assert.deepEqual(appVersionSummary({ version_code: 295, available_version_code: 295 }), { installed: 295, available: 295, status: "up_to_date" }, "v295 publiée et installée → à jour");
+  assert.deepEqual(appVersionSummary({ version_code: 295, available_version_code: 301 }), { installed: 295, available: 301, status: "behind" }, "v301 publiée → mise à jour en attente");
+  assert.deepEqual(appVersionSummary({ version_code: 302, available_version_code: 301 }).status, "up_to_date", "version d'essai plus récente que la publiée : jamais « en attente »");
+  assert.deepEqual(appVersionSummary({ version_code: 295, available_version_code: null }).status, "unknown", "dernière version jamais lue par le téléphone");
+  const avec = await load("appUpdate.ts", 'const __APP_VERSION__ = "abc1234def5678"; const __APP_BUILT_AT__ = ""; const __APP_BUILD__ = "312";\n');
+  assert.equal(avec.APP_BUILD, "312", "numéro lisible de la console injecté à la construction");
+  const piege = await load("appUpdate.ts", 'const __APP_VERSION__ = "dev"; const __APP_BUILT_AT__ = ""; const __APP_BUILD__ = "<b>1</b>";\n');
+  assert.equal(piege.APP_BUILD, null, "numéro au format inattendu refusé");
+  assert.equal(u.APP_BUILD, null, "hors CI : pas de numéro");
+}
+
 console.log("check-updates : OK (rechargement automatique de la console, état des mises à jour de l'appareil)");
 
 // --- Retenues explicites (codes de secours, inscription MFA, zone en édition) ------

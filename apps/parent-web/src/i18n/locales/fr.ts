@@ -55,6 +55,9 @@ const fr = {
     footerPrivacy: "Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
     // Pied de barre latérale et de l'écran de connexion (phrase de transparence).
     footerNote: "Contrôle parental transparent. Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
+    // LOT 24 — numéro de version de la console, en pied du menu (même numérotation que l'appli enfant).
+    consoleVersion: "Console v{build}",
+    consoleVersionDev: "Console : version de développement",
     viewTitle: {
       overview: "Vue d’ensemble",
       screen: "Temps d’écran",
@@ -1608,6 +1611,10 @@ const fr = {
         value: "Version {version}",
         built: "Version {version}, publiée le {date}",
         dev: "Version de développement (pas de mise à jour automatique)",
+        // LOT 24 — numéro lisible (numéro de publication), le commit en détail secondaire.
+        build: "Console v{build}",
+        buildOn: "Console v{build}, publiée le {date}",
+        commit: "Détail technique : commit {commit}",
         auto: "La console passe toute seule à la nouvelle version dès sa publication, même ouverte. Elle attend la fin d’une saisie en cours et ne se recharge jamais pendant un SOS affiché.",
       },
       // Rappel : ces réglages ne changent RIEN à ce qui est observé chez l'enfant.
@@ -2014,6 +2021,11 @@ const fr = {
       deviceRevokeConfirmButton: "Retirer l’appareil",
       // LOT 18 — Mises à jour automatiques de l'application de l'enfant.
       update: {
+        // LOT 24 — un seul numéro lisible (celui du fichier controle-parental-enfant-v295.apk).
+        appVersion: "Appli enfant : v{code}",
+        appUpToDate: "à jour",
+        appBehind: "mise à jour en attente (v{code} disponible)",
+        appLatestUnknown: "dernière version publiée pas encore lue par le téléphone",
         installed: "Version installée : {version}",
         installedOn: "Version installée : {version} · mise à jour installée le {date}",
         latest: "Dernière version publiée : {version}",

@@ -27,6 +27,7 @@ import { clearChunkReloadFlag } from "../lib/chunkReload";
 import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
+import { APP_BUILD } from "../lib/appUpdate";
 import { ic, Logo } from "./icons";
 import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../lib/types";
 
@@ -490,6 +491,10 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
         <div className="sidebar-foot">
           <p className="sidebar-email">{session.user.email}</p>
           <p className="sidebar-note">{t("dashboard.footerNote")}</p>
+          {/* LOT 24 — numéro de la console, visible en permanence (dépannage). */}
+          <p className="sidebar-version" data-testid="console-version">
+            {APP_BUILD ? t("dashboard.consoleVersion", { build: APP_BUILD }) : t("dashboard.consoleVersionDev")}
+          </p>
         </div>
       </aside>
       <div className="scrim" aria-hidden="true" onClick={closeDrawer} />
