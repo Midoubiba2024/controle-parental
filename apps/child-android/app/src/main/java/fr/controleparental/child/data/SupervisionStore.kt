@@ -414,6 +414,12 @@ class SupervisionStore(context: Context) {
                 saveClock(step.state)
                 // Trace sans contenu (vérifiée par le téléphone virtuel, S19.1) : nouvel ancrage
                 // après un démarrage, clos proprement ou non (on suppose alors le pire).
+                if (step.state.seq != current.seq) {
+                    val sec = (step.state.changes.lastOrNull() ?: 0L) / 1000
+                    runCatching { Log.i(CLOCK_TAG, "changement d'heure mesuré : ${if (sec >= 0) "+" else ""}$sec s (n° ${step.state.seq}, décalage net ${step.state.shift / 1000} s)") }
+                } else if (current.anchorWall <= 0L) {
+                    runCatching { Log.i(CLOCK_TAG, "ancrage initial (appareil appairé avant le LOT 21 : amorce ${current.shift / 1000} s)") }
+                }
                 if (current.anchorWall > 0L && step.state.anchorWall == now && step.state.seq == current.seq) {
                     val pire = step.state.worstFloor != current.worstFloor
                     runCatching { Log.i(CLOCK_TAG, if (pire) "nouvel ancrage : démarrage précédent non clos, on suppose le pire" else "nouvel ancrage : démarrage précédent clos proprement") }

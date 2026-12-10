@@ -218,6 +218,11 @@ Sur émulateur : S19.1 et S19.2 sur Android 14 et 15 ; la ligne S19.1 est retir�
   changements vidés au redémarrage, plancher « le pire » non décalé, amorce absente,
   `appairage + décalage → appairage`, double décalage de `purgedThrough`, coupure en cours
   limitée à son repère de début.
+- *Position d'origine (CI de 9ae6443).* Avec le redémarrage propre, S19.1 et S19.2 sont
+  devenus rouges (Android 14 et 15) quand seule la position re-datée était exclue : une borne
+  exclut donc AUSSI sa position d'origine (plancher jamais sous l'appairage brut ; coupure
+  exclue à son heure notée et de `début + S(fromSeq)` à `fin + S(toSeq)`). S19.1 exige en plus
+  que le décalage signalé au parent vaille l'avance faite, et cite la trace « Horloge ».
 - *Émulateur (20).* `adb reboot` ne diffuse pas `ACTION_SHUTDOWN` : l'appli supposait le pire
   et ce plancher masquait la borne d'appairage de S19.1. `Telephone.redemarrer` redémarre
   désormais **proprement** (`svc power reboot`, comme le menu marche/arrêt ; repli sur

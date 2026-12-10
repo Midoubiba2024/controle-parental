@@ -29,6 +29,10 @@ import org.json.JSONArray
  *    possibles (de son début à sa fin) — on exclut plus, jamais moins ;
  *  - l'appairage (noté avant tout changement) devient `appairage + décalage net` : une
  *    heure avancée puis remise revient à zéro, rien n'est exclu pour rien ;
+ *  - Android ne re-date pas forcément TOUT l'historique (constaté sur émulateur Android 15 :
+ *    S19.1 et S19.2 rouges quand seule la position re-datée était exclue) : chaque borne
+ *    exclut aussi sa position d'ORIGINE — plancher jamais sous l'appairage brut, coupures
+ *    exclues aussi à leur heure notée ;
  *  - compteur de démarrages illisible : la mesure reste possible dans le MÊME processus ;
  *  - autre démarrage : Android ne re-date rien d'un démarrage à l'autre (son ancrage repart).
  *    Si le démarrage précédent n'a pas été CLOS proprement ([close], à l'extinction), un
@@ -169,18 +173,30 @@ object ClockRebase {
      * 0 = aucune.
      */
     fun usageFloor(enrolledAt: Long, v: VisibilityGaps.State, s: State): Long {
-        val floor = if (enrolledAt > 0L) enrolledAt + s.shift else 0L
-        val purged = if (v.purgedThrough > 0L) v.purgedThrough + maxShift(s, v.purgedFromSeq, v.purgedToSeq) else 0L
-        val worst = if (s.worstFloor > 0L) s.worstFloor + maxShift(s, s.worstSeq, s.worstSeq) else 0L
+        // Position d'origine ET position re-datée (« on exclut plus, jamais moins ») : Android
+        // ne re-date pas forcément TOUT l'historique (constaté sur émulateur Android 15,
+        // S19.1/S19.2) ; un événement resté à son heure d'origine reste donc exclu.
+        val floor = if (enrolledAt > 0L) enrolledAt + maxOf(0L, s.shift) else 0L
+        val purged = if (v.purgedThrough > 0L) v.purgedThrough + maxOf(0L, maxShift(s, v.purgedFromSeq, v.purgedToSeq)) else 0L
+        val worst = if (s.worstFloor > 0L) s.worstFloor + maxOf(0L, maxShift(s, s.worstSeq, s.worstSeq)) else 0L
         return maxOf(floor, purged, worst)
     }
 
-    /** Coupures à exclure de l'USAGE : chacune à ses positions possibles après re-datage (fusionnées). */
+    /**
+     * Coupures à exclure de l'USAGE (fusionnées). Le début d'une coupure est noté dans le
+     * repère de [VisibilityGaps.Gap.fromSeq], sa fin dans celui de [VisibilityGaps.Gap.toSeq] :
+     * re-datée, elle va de `début + S(fromSeq)` à `fin + S(toSeq)`. Pour une coupure à
+     * cheval sur des changements, l'enveloppe de toutes ses positions possibles est exclue ;
+     * la position d'ORIGINE aussi (voir usageFloor).
+     */
     fun usageGaps(v: VisibilityGaps.State, s: State, now: Long): List<VisibilityGaps.Gap> {
         val raw = VisibilityGaps.excluded(v, now, s.seq)
         if (s.changes.isEmpty()) return raw
         return VisibilityGaps.normalize(
-            raw.flatMap { g -> shiftsBetween(s, g.fromSeq, g.toSeq).map { d -> VisibilityGaps.Gap(g.from + d, g.to + d) } },
+            raw.flatMap { g ->
+                val shifts = shiftsBetween(s, g.fromSeq, g.toSeq)
+                listOf(VisibilityGaps.Gap(g.from, g.to), VisibilityGaps.Gap(g.from + shifts.min(), g.to + shifts.max()))
+            },
             cap = Int.MAX_VALUE,
         )
     }

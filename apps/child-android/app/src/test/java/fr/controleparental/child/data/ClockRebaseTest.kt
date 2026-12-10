@@ -26,10 +26,14 @@ class ClockRebaseTest {
             passer(ms)
             events += UsageAggregation.Event(pkg, UsageAggregation.Type.PAUSED, wall)
         }
-        /** L'enfant change l'heure : Android re-date TOUT l'historique du même écart. */
-        fun changerHeure(delta: Long) {
+        /**
+         * L'enfant change l'heure : Android re-date l'historique du même écart. [sauf] : nombre
+         * d'événements les plus ANCIENS laissés à leur heure d'origine (constaté sur émulateur :
+         * Android ne re-date pas forcément tout).
+         */
+        fun changerHeure(delta: Long, sauf: Int = 0) {
             wall += delta
-            for (i in events.indices) events[i] = events[i].copy(ts = events[i].ts + delta)
+            for (i in events.indices) if (i >= sauf) events[i] = events[i].copy(ts = events[i].ts + delta)
         }
         fun redemarrer(ms: Long) { boot++; elapsed = 5_000L; wall += ms; process = "p$boot" }
     }
@@ -249,7 +253,7 @@ class ClockRebaseTest {
         // laisserait passer le jeu.
         val s = scene(); constat(s)
         s.t.changerHeure(60 * min); constat(s)
-        s.t.passer(5 * min)
+        s.t.passer(20 * min)
         var vis = s.gaps
         vis = visibilite(vis, s.t, visible = true, seq = s.clock.seq)
         vis = visibilite(vis, s.t, visible = false, seq = s.clock.seq)
@@ -334,11 +338,13 @@ class ClockRebaseTest {
         val sansAmorce = ClockRebase.observe(ClockRebase.State(), t.wall, t.elapsed, t.boot, t.process).state
         assertTrue(envoye(t, jeu, pairing, vis, sansAmorce) > 0L)
         // Les coupures héritées (déjà décalées par le LOT 17) ne le sont pas une 2e fois…
-        assertEquals(listOf(VisibilityGaps.Gap(pairing + 10 * min, pairing + 15 * min)), ClockRebase.usageGaps(vis, clock, t.wall))
-        // … mais un changement APRÈS la mise à jour les décale, une fois.
+        val brute = VisibilityGaps.Gap(pairing + 10 * min, pairing + 15 * min)
+        assertEquals(listOf(brute), ClockRebase.usageGaps(vis, clock, t.wall).map { VisibilityGaps.Gap(it.from, it.to) })
+        // … mais un changement APRÈS la mise à jour les décale, une fois (position d'origine gardée).
         t.passer(min); t.changerHeure(30 * min)
         clock = ClockRebase.observe(clock, t.wall, t.elapsed, t.boot, t.process).state
-        assertEquals(listOf(VisibilityGaps.Gap(pairing + 40 * min, pairing + 45 * min)), ClockRebase.usageGaps(vis, clock, t.wall))
+        assertEquals(listOf(brute, VisibilityGaps.Gap(pairing + 40 * min, pairing + 45 * min)),
+            ClockRebase.usageGaps(vis, clock, t.wall).map { VisibilityGaps.Gap(it.from, it.to) })
     }
 
     @Test fun purgedThroughDecaleUneSeuleFoisEtRedescend() {
@@ -375,6 +381,40 @@ class ClockRebaseTest {
         assertEquals(st.shift, ClockRebase.shiftFrom(st, 0))
         assertEquals(60_000L, ClockRebase.shiftFrom(st, st.seq - 1))
         assertTrue(ClockRebase.shiftsBetween(st, 2, 2).contains(st.shift))
+    }
+
+    @Test fun coupureAChevalPuisChangementSuivant() {
+        // Coupure pendant laquelle l'heure recule de 5 min (jeu joué APRÈS ce recul, coupure
+        // encore en cours), puis, coupure finie, l'heure avance d'une heure. Le jeu est re-daté
+        // de +60 min seulement ; la fin de la coupure aussi. Une coupure décalée seulement du
+        // repère de son début (−5 + 60) s'arrêterait 5 min trop tôt : le jeu passerait.
+        val s = scene(); constat(s)
+        var vis = visibilite(s.gaps, s.t, visible = true, seq = s.clock.seq)
+        s.t.passer(min); vis = visibilite(vis, s.t, visible = false, seq = s.clock.seq)
+        s.t.passer(min)
+        s.t.changerHeure(-5 * min); constat(s)
+        vis = visibilite(vis, s.t, visible = false, seq = s.clock.seq)
+        s.t.passer(30_000)
+        s.t.jouer(jeu, 2 * min)
+        s.t.passer(30_000); vis = visibilite(vis, s.t, visible = true, seq = s.clock.seq)
+        s.t.passer(2 * min)
+        s.t.changerHeure(60 * min); constat(s)
+        s.t.passer(min)
+        assertEquals(0L, envoye(s.t, jeu, s.pairing, vis, s.clock))
+        assertEquals("vidéo légitime", 5 * min, envoye(s.t, video, s.pairing, vis, s.clock))
+    }
+
+    @Test fun androidNeReDatePasToutLHistorique() {
+        // Constaté sur émulateur Android 15 (S19.1, S19.2) : des événements restent à leur heure
+        // d'origine. La position d'origine ET la position re-datée sont exclues.
+        for (delta in listOf(-3 * min, 24 * min)) {
+            for (sauf in listOf(0, 2, 6)) {
+                val s = scene(); constat(s)
+                s.t.changerHeure(delta, sauf = sauf); constat(s)
+                s.t.passer(min)
+                assertEquals("delta=$delta sauf=$sauf : jeu d'avant l'appairage ou de la coupure", 0L, envoye(s.t, jeu, s.pairing, s.gaps, s.clock))
+            }
+        }
     }
 
     @Test fun leJournalDAppelsNeSuitPasLeDecalage() {

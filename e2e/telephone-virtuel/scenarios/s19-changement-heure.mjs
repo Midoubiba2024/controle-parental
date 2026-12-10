@@ -18,7 +18,7 @@ export default {
   },
 
   async executer(ctx) {
-    const { tel, base, verifier, etat, etape } = ctx;
+    const { tel, base, verifier, etat, etape, journal } = ctx;
     await verifier("S19.1", async () => {
       const hugo = etat.hugo;
       if (!hugo?.appareilId || !etat.appairageHugoTel) throw new NonVerifiable("Le téléphone n'a pas été relié au profil de Hugo (S15) : pas d'appairage récent à éprouver.");
@@ -70,7 +70,14 @@ export default {
       if ((await tel.jour()) !== jourAvant) throw new NonVerifiable("L'avance d'heure a changé de jour : mesure non comparable.");
       const apres = await tempsJeu();
       const gain = Math.round((apres - avant) / 1000);
-      exiger(gain <= 3, `Après une avance de ${minutes} min de l'heure, ${gain} s de jeu qui n'auraient jamais dû remonter (avant l'appairage de Hugo ou pendant une coupure de la supervision) arrivent chez le parent ; le jeu n'a pas été ouvert entre-temps.${trace ? ` Android : « ${trace.replace(/\s+/g, " ").slice(-90)} ».` : ""}`);
+      // Ce que l'appli a mesuré (ClockRebase) : le décalage signalé au parent, et sa trace sans contenu.
+      const [etatHeure] = await base.lignes(`select clock_shift_minutes as m from public.device_status where device_id = '${hugo.appareilId}' order by created_at desc limit 1`);
+      const mesure = etatHeure?.m ?? null;
+      const traceAppli = (await tel.shell("logcat -d -b main -s Horloge:I | tail -6", { tolere: true })).trim().replace(/\s+/g, " ").slice(-500);
+      journal(`      décalage signalé au parent : ${mesure ?? "aucun"} min ; trace « Horloge » : ${traceAppli || "(aucune)"}`);
+      exiger(gain <= 3, `Après une avance de ${minutes} min de l'heure, ${gain} s de jeu qui n'auraient jamais dû remonter (avant l'appairage de Hugo ou pendant une coupure de la supervision) arrivent chez le parent ; le jeu n'a pas été ouvert entre-temps. Décalage mesuré par l'appli : ${mesure ?? "aucun"} min ; trace : ${traceAppli || "(aucune)"}.${trace ? ` Android : « ${trace.replace(/\s+/g, " ").slice(-90)} ».` : ""}`);
+      // LOT 21 : le parent voit le décalage (bandeau « heure changée »), mesuré par l'appli.
+      exiger(mesure !== null && Math.abs(mesure - minutes) <= 2, `Le décalage d'heure signalé au parent vaut ${mesure ?? "rien"} au lieu d'environ ${minutes} min. Trace : ${traceAppli || "(aucune)"}.`);
       return `Heure avancée de ${minutes} min : le temps de jeu remonté reste ${Math.round(apres / 1000)} s (aucun usage d'avant l'appairage ; redémarrages clos : ${/clos proprement/.test(horloge) ? "oui" : "aucune trace"}).`;
     });
 
@@ -119,7 +126,9 @@ export default {
       if ((await tel.jour()) !== jourAvant) throw new NonVerifiable("Le recul d'heure a changé de jour : mesure non comparable.");
       const apres = await tempsJeu();
       const gain = Math.round((apres - avant) / 1000);
-      exiger(gain <= 3, `Heure reculée de 3 min pendant une coupure : ${gain} s de jeu joué PENDANT la coupure arrivent chez le parent.`);
+      const traceAppli = (await tel.shell("logcat -d -b main -s Horloge:I | tail -6", { tolere: true })).trim().replace(/\s+/g, " ").slice(-500);
+      journal(`      trace « Horloge » : ${traceAppli || "(aucune)"}`);
+      exiger(gain <= 3, `Heure reculée de 3 min pendant une coupure : ${gain} s de jeu joué PENDANT la coupure arrivent chez le parent. Trace de l'appli : ${traceAppli || "(aucune)"}.`);
       return `Jeu joué pendant la coupure, heure reculée de 3 min : aucun temps de jeu remonté (${Math.round(apres / 1000)} s au total, inchangé).`;
     });
   },

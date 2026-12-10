@@ -438,8 +438,10 @@ class VisibilityGapsTest {
         assertEquals(listOf(gap(d0 + 9 * h, d0 + 9 * h + 20 * m)), s.gaps.map { gap(it.from, it.to) })
         // Usage (re-daté par Android de +30 min) : le plancher d'appairage le suit…
         assertEquals(enrolledAt + delta, ClockRebase.usageFloor(enrolledAt, s, c))
-        // … et la coupure aussi, UNE fois (pas de double décalage).
-        assertEquals(listOf(gap(d0 + 9 * h + delta, d0 + 9 * h + 20 * m + delta)), ClockRebase.usageGaps(s, c, now))
+        // … et la coupure aussi, UNE fois (pas de double décalage), en plus de sa position
+        // d'origine (Android ne re-date pas forcément tout l'historique).
+        assertEquals(listOf(gap(d0 + 9 * h, d0 + 9 * h + 20 * m), gap(d0 + 9 * h + delta, d0 + 9 * h + 20 * m + delta)),
+            ClockRebase.usageGaps(s, c, now).map { gap(it.from, it.to) })
         // L'usage légitime (après l'appairage, hors coupure), re-daté, reste compté :
         // le plancher n'est PAS relevé à « maintenant » (pas de journée écrasée à la baisse).
         assertTrue(ClockRebase.usageFloor(enrolledAt, s, c) < now - 30 * m)
@@ -481,9 +483,11 @@ class VisibilityGapsTest {
         assertEquals(enrolledAt, VisibilityGaps.collectionFloor(enrolledAt, s))
         assertEquals(enrolledAt, VisibilityGaps.callsFloor(enrolledAt, s))
         assertTrue(s.gaps.contains(gap(d0 + 9 * h, d0 + 9 * h + 20 * m)))
-        // Usage : coupure re-datée plus tôt, exclue là ; plancher d'appairage re-daté (décalage net).
-        assertEquals(listOf(gap(d0 + 9 * h - 30 * m, d0 + 9 * h - 10 * m)), ClockRebase.usageGaps(s, c, now))
-        assertEquals(enrolledAt - 30 * m, ClockRebase.usageFloor(enrolledAt, s, c))
+        // Usage : coupure exclue re-datée plus tôt ET à son heure notée ; plancher jamais sous
+        // l'appairage brut (un événement resté à son heure d'origine reste exclu).
+        assertEquals(listOf(gap(d0 + 9 * h - 30 * m, d0 + 9 * h - 10 * m), gap(d0 + 9 * h, d0 + 9 * h + 20 * m)),
+            ClockRebase.usageGaps(s, c, now).map { gap(it.from, it.to) })
+        assertEquals(enrolledAt, ClockRebase.usageFloor(enrolledAt, s, c))
     }
 
     @Test fun observedChangeComputesTheSignedDelta() {
