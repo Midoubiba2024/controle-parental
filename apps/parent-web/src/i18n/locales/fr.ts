@@ -1156,6 +1156,8 @@ const fr = {
         // État RÉEL de la prise en charge (LOT 14). {time} = heure ; {name} = prénom.
         notifiedAt: "Notification envoyée aux parents à {time}.",
         notNotified: "Aucune notification n’est encore partie pour ce SOS.",
+        // LOT 24 — appuis répétés pendant ce SOS (compteur et heure posés par le serveur).
+        repressed: "{name} a appuyé de nouveau sur SOS (×{count}, dernier à {time}).",
         // L'app de l'enfant ne confirme « Aide en route » que s'il est apparu sur l'écran ALLUMÉ.
         ackPending: "« Aide en route » n’est pas encore confirmé sur l’écran allumé de {name}. Si vous le pouvez, appelez aussi {name}.",
         ackShown: "« Aide en route » est apparu sur l’écran allumé du téléphone de {name} à {time}.",
@@ -1394,6 +1396,9 @@ const fr = {
       // Phrase de chaque alerte. {name} = prénom de l'enfant.
       text: {
         sos: "{name} a appuyé sur le bouton SOS.",
+        // LOT 24 — appui répété pendant le même SOS (nouvelle alerte au plus une fois par 2 min).
+        sos_repress: "Relance : {name} a appuyé de nouveau sur SOS (×{count}).",
+        sos_repress_after_help: "Relance après « Aide en route » : {name} a appuyé de nouveau sur SOS (×{count}).",
         sos_ended: "Le SOS de {name} est terminé.",
         message: "{name} vous a envoyé un message.",
         zone_enter: "{name} est dans la zone « {zone} ».",
