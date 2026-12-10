@@ -206,6 +206,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- LOT 21 (défaut S19.1) — heure ou fuseau changé : décalage mesuré aussitôt, pour
+             borner l'usage qu'Android re-date (ClockRebase). Diffusions système protégées. -->
+        <receiver
+            android:name=".service.ClockChangeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- LOT 20 — Photo PRISE PAR L'ENFANT avec l'appareil photo DU SYSTÈME pour son SOS
              (règle n° 1, exception §2 bis) : l'appli ne fait que prêter un fichier de son
              cache (sos-capture/) à l'appareil photo, le temps de la prise. AUCUNE autorisation

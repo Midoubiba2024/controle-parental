@@ -254,6 +254,8 @@ class CommandExecutor(
                     SupervisionSignal.reportNotificationsOff(context, store)
                 }
                 CommandPolicy.locateOutcome(result, SupervisionService.foregroundActive, notificationsAllowed)
+                    // LOT 21 — l'enfant voit chaque demande de position exécutée.
+                    ?.also { runCatching { LocateNotice.show(context, it.code) } }
             }
             // LOT 17 — « Actualiser maintenant » : relevé COMPLET immédiat (usage,
             // inventaire, appels — métadonnées —, état de l'appareil), jamais sans

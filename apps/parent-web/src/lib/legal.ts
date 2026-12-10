@@ -10,6 +10,24 @@ import { t } from "../i18n";
  */
 export const LEGAL_VERSION = "2026-12-09";
 
+/**
+ * LOT 21 — Version des NOTICES ENFANT (legal.child6 / legal.child11), propre à elles :
+ * l'application enfant les embarque (res/values/notices_enfant.xml) et redemande l'avis
+ * de l'enfant (child_record_assent) quand elle monte. Jamais antérieure à LEGAL_VERSION
+ * (test:logic). Monter LEGAL_VERSION ne la change pas d'office ; changer le fond d'une
+ * notice enfant impose de la monter (NoticeEnfantVersionTest, app enfant).
+ * 2026-12-09 : ce qu'une action du parent laisse deviner pendant un appel (sonnerie,
+ * verrouillage) est dit à l'enfant.
+ * 2026-12-10 : l'écart d'heure signalé au parent (device_status.clock_shift_minutes) est dit
+ * à l'enfant (relecture du LOT 21, constats 2 et 14).
+ */
+export const CHILD_NOTICE_VERSION = "2026-12-10";
+
+/** Version d'un document légal (les notices enfant ont la leur). */
+export function legalVersionOf(doc: LegalDocId): string {
+  return doc === "policy" ? LEGAL_VERSION : CHILD_NOTICE_VERSION;
+}
+
 export type LegalDocId = "policy" | "child6" | "child11";
 
 /** Sections de chaque document, dans l'ordre d'affichage. */
@@ -56,6 +74,11 @@ export async function sha256Hex(text: string): Promise<string | null> {
 /**
  * Attestation du parent envoyée à public.child_create / child_attest : version
  * des textes + empreinte de ce qui a été affiché (politique + les deux notices).
+ * `version` reste LEGAL_VERSION : le serveur range parental_authority ET child_informed
+ * sous cette seule version, et exige depuis le LOT 20 qu'elle égale app.legal_version()
+ * (0074, has_parental_attestation). Dater child_informed de CHILD_NOTICE_VERSION demande
+ * une migration (point ouvert du LOT 21) ; d'ici là, l'empreinte couvre le texte exact des
+ * notices affichées, et l'écran montre les deux dates.
  */
 export async function parentalAttestation(): Promise<Record<string, unknown>> {
   const hash = await sha256Hex((["policy", "child6", "child11"] as const).map(legalPlainText).join("\n\n---\n\n"));

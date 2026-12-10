@@ -129,6 +129,19 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 app(ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD, sos = ScreenFixtures.sosEnvoye), ChildTab.HOME),
             )
             out += Scenario("accueil-defile-barre-sos-clair-100", false, 1f, app(preado, ChildTab.HOME, sosVisible = 0.3f))
+            // LOT 21 — Tes droits : écran d'accord (jeune enfant / préado, réponse enregistrée),
+            // « Mon journal », « Mes demandes », carte « Tes droits » de « Mes données ».
+            val c = ComplianceFixtures
+            out += Scenario("accord-jeune-enfant-clair-100", false, 1f, app(c.with(petite, c.assent(young = true)), ChildTab.HOME))
+            out += Scenario("accord-preado-clair-200", false, 2f, app(c.with(preado, c.assent(young = false)), ChildTab.SHARED))
+            out += Scenario(
+                "accord-enregistre-sombre-100", true, 1f,
+                app(c.with(preado, c.assent(young = false, result = fr.controleparental.child.ui.mydata.AssentResult.REFUSED)), ChildTab.SHARED),
+            )
+            out += Scenario("mon-journal-clair-100", false, 1f, app(c.with(preado, c.journalPage), ChildTab.SHARED))
+            out += Scenario("mon-journal-sombre-200", true, 2f, app(c.with(preado, c.journalPage), ChildTab.SHARED))
+            out += Scenario("mes-demandes-clair-100", false, 1f, app(c.with(preado, c.requestsPage), ChildTab.SHARED))
+            out += Scenario("partage-tes-droits-clair-100", false, 1f, app(c.with(preado, c.rights), ChildTab.SHARED))
             return out.map { arrayOf<Any>(it) }
         }
     }

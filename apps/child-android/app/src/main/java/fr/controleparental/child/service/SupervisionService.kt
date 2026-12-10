@@ -44,6 +44,7 @@ import fr.controleparental.child.enforce.NetworkCadence
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
+import fr.controleparental.child.location.LocationAckMemo
 import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.location.LocationRepository
 import fr.controleparental.child.update.AppUpdater
@@ -108,6 +109,7 @@ class SupervisionService : Service() {
     // Receiver dynamique batterie faible (ACTION_BATTERY_LOW ne peut pas être
     // déclaré en manifeste pour un broadcast implicite depuis Android 8).
     private var batteryReceiver: BroadcastReceiver? = null
+    private var shutdownReceiver: android.content.BroadcastReceiver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -120,6 +122,8 @@ class SupervisionService : Service() {
         reinforced = ReinforcedEnforcer(this)
         location = LocationCoordinator(this)
         executor = CommandExecutor(this, PolicyCache(this), reinforced, location)
+        // LOT 21 (S19.1) — extinction propre : décalage de l'heure mesuré jusqu'au bout.
+        shutdownReceiver = ClockChangeReceiver.registerShutdown(this)
         policyClient = PolicyClient(SupervisionStore(this))
         registerBatteryReceiver()
         registerNetworkCallback()
@@ -244,6 +248,7 @@ class SupervisionService : Service() {
         // sonnerie : ils sont retirés, et le premier plan devient inconnu.
         runCatching { AttentionCoordinator.onServiceStopped() }
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+        shutdownReceiver?.let { runCatching { unregisterReceiver(it) } }
         networkCallback?.let { cb ->
             runCatching { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(cb) }
         }
@@ -471,14 +476,16 @@ class SupervisionService : Service() {
     }
 
     // LOT 17 (revue N5) — cadence de position appliquée, accusée une fois par changement.
-    private var lastLocationAck: Int? = null
+    // LOT 21 (relecture du LOT 17) : mémoire rattachée à l'appareil (ré-appairage dans le même service).
+    private var lastLocationAck: LocationAckMemo? = null
     private val locationAckClient by lazy { LocationAckClient(SupervisionStore(this)) }
 
     private suspend fun ackLocationCadence() {
+        val deviceId = SupervisionStore.current.value?.deviceId ?: return
         val s = LocationRepository(SupervisionStore(this)).cachedSettings() ?: return
         val applied = s.periodicIntervalSec.coerceIn(LocationCoordinator.MIN_PERIODIC_INTERVAL_SEC, 21_600)
-        if (applied == lastLocationAck) return
-        if (locationAckClient.ack(applied)) lastLocationAck = applied
+        if (!LocationAckMemo.needsAck(lastLocationAck, deviceId, applied)) return
+        if (locationAckClient.ack(applied)) lastLocationAck = LocationAckMemo(deviceId, applied)
     }
 
     // Dernière version des règles vue (null : pas encore lue depuis le démarrage).

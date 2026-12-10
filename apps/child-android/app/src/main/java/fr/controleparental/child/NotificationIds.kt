@@ -51,6 +51,8 @@ object NotificationIds {
     const val APP_UPDATED = 2030
     /** « Autoriser les mises à jour » / « Touche pour installer la mise à jour » (AppUpdater, LOT 18). */
     const val APP_UPDATE_ACTION = 2031
+    /** « Tes parents ont demandé où tu es » (LocateNotice, LOT 21). */
+    const val LOCATE_REQUESTED = 2040
     /** Avertissement avant une pause, « encore 5 / 1 minute(s) » (PauseScreenController, LOT 13a). */
     const val PAUSE_WARNING = 2101
 

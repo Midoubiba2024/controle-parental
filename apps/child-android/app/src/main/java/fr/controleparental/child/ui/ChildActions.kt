@@ -1,6 +1,8 @@
 package fr.controleparental.child.ui
 
+import fr.controleparental.child.compliance.ComplianceModels
 import fr.controleparental.child.ui.model.PermissionKind
+import fr.controleparental.child.ui.mydata.MyDataPage
 
 /**
  * LOT 16 — Gestes de l'enfant dans l'interface à onglets. Les écrans (ui/tabs) ne font
@@ -28,6 +30,25 @@ interface ChildActions {
     fun openNotificationAccess() {}
 
     fun toggleSafetyPause() {}
+
+    // --- LOT 21 — Tes droits (« Mes données ») -----------------------------------------
+
+    /** Ouvre l'écran d'accord, « Mon journal » ou « Mes demandes ». */
+    fun openPage(page: MyDataPage) {}
+
+    /** Referme la page ouverte (« Retour », geste retour, onglet touché). */
+    fun closePage() {}
+
+    /** Réponse à l'écran d'accord : enregistrée telle quelle (un refus ne coupe rien). */
+    fun answerAssent(granted: Boolean) {}
+
+    fun reloadJournal() {}
+
+    fun loadMoreJournal() {}
+
+    fun submitDataRequest(kind: ComplianceModels.RequestKind, note: String?) {}
+
+    fun cancelDataRequest(id: String) {}
 
     companion object {
         val NONE: ChildActions = object : ChildActions {}

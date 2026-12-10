@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (11 ans et plus)
 
-Version du 2026-12-09. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-10. Texte affiché dans la console parent, page Confidentialité.
 
 ## L’idée
 
@@ -12,7 +12,7 @@ Tes parents utilisent cette application pour t’accompagner, pas pour t’espio
 ## Ce qui est partagé avec tes parents
 
 - Ton temps d’écran, application par application, et la liste de tes applications.
-- L’état de ton appareil (batterie, espace libre).
+- L’état de ton appareil (batterie, espace libre), et de combien son heure a été changée si c’est de plus de 5 minutes (seulement l’écart).
 - Tes appels, seulement si tu donnes l’accès : date, heure, durée. Le numéro est remplacé par un code (un numéro que tes parents connaissent déjà peut être reconnu). Jamais ce qui est dit.
 - Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».
 - Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.
@@ -32,11 +32,11 @@ Le contenu de tes SMS, de tes appels et de tes messages sur les autres applicati
 
 ## Ce que tes parents peuvent faire
 
-Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Une demande de position ne s’affiche pas sur le moment : « Mes données » te dit si tes parents peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal. L’appel d’urgence (112) n’est jamais bloqué.
+Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Si tu es en appel quand tes parents font sonner ou verrouillent ton téléphone, il ne sonne pas ou il attend la fin de l’appel, et ils voient que ton téléphone était occupé ; ils ne voient jamais avec qui tu parles ni ce que tu dis. Quand tes parents demandent ta position, une notification te le dit ; « Mes données » te dit s’ils peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal, que tu peux lire dans « Mes données ». L’appel d’urgence (112) n’est jamais bloqué.
 
 ## Tes droits
 
 - Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.
-- Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Bientôt, tu pourras aussi le demander directement depuis ton appareil.
-- Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Bientôt, ton appareil te demandera aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.
+- Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Tu peux aussi le demander directement depuis ton appareil, dans « Mes données ».
+- Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Après l’appairage, ton appareil te demande aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.
 - À 18 ans, la supervision s’arrête automatiquement : plus rien n’est recueilli, et les règles sont levées dès que ton appareil se connecte.

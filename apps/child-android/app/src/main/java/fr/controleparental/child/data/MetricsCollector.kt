@@ -38,9 +38,13 @@ class MetricsCollector(private val context: Context) {
         // … ni des coupures OBSERVÉES de la supervision visible (VisibilityGaps) :
         // elles sont exclues, rien n'est rattrapé ni écrasé à tort.
         // … ni d'avant la fin d'une coupure PURGÉE (heure avancée puis remise, LOT 13d).
-        val enrolledAt = store.collectionFloor()
+        // … ni, l'heure du téléphone ayant changé, ce qu'Android a re-daté d'autant : bornes
+        // ramenées dans son repère (ClockRebase, LOT 21 — défaut S19.1).
         val gaps = store.excludedGaps()
-        val usage = UsageStatsCollector(context).collect(daysBack = 3, notBefore = enrolledAt, gaps = gaps)
+        val clock = store.rebaseClock()
+        val usage = UsageStatsCollector(context).collect(
+            daysBack = 3, notBefore = store.usageFloor(clock), gaps = store.usageExcludedGaps(clock),
+        )
         val ids = BatchRows.base(e.familyId, e.childId, e.deviceId)
         // Un upsert PAR JEU DE CLÉS : une colonne facultative inconnue est retirée
         // (pas d'écrasement par NULL) sans casser l'homogénéité du lot (PGRST102).
@@ -52,7 +56,9 @@ class MetricsCollector(private val context: Context) {
         }
 
         // 2) Inventaire des apps installées.
-        val inventory = AppInventoryCollector(context).collect()
+        // … date d'installation inconnue si elle précède l'appairage ou tombe dans une coupure
+        // (LOT 21, invariant c) — heure brute : Android ne re-date pas cette date.
+        val inventory = AppInventoryCollector(context).collect(notBefore = store.inventoryFloor(), gaps = store.excludedGaps())
         val seenAt = System.currentTimeMillis()
         var inventoryOk = true
         for (group in BatchRows.groupByKeys(inventory.map { BatchRows.inventory(ids, it, seenAt) })) {
@@ -116,7 +122,10 @@ class MetricsCollector(private val context: Context) {
         val prefs = ReportPrefs(context)
         if (errors.isEmpty()) {
             val status = DeviceStatusCollector(context).collect()
-            val print = StatusDedup.fingerprint(status.batteryLevel, status.isCharging, status.storageFreeBytes, status.protections())
+            // LOT 21 : un changement du décalage d'heure signalé au parent est un changement d'état.
+            val clockShift = store.clockShiftMinutes()
+            val print = StatusDedup.fingerprint(status.batteryLevel, status.isCharging, status.storageFreeBytes, status.protections()) +
+                "|clock=" + (clockShift ?: 0)
             val (lastPrint, lastAt) = prefs.lastStatusRow(e.deviceId)
             if (store.pendingStatusCapturedAt == 0L &&
                 !StatusDedup.shouldInsert(forceStatusRow, print, lastPrint, lastAt, System.currentTimeMillis())
@@ -135,6 +144,8 @@ class MetricsCollector(private val context: Context) {
                     put("storage_free_bytes", status.storageFreeBytes ?: JSONObject.NULL)
                     // Protections + état de la supervision (LOT 13d).
                     StatusRows.putProtections(this, status.protections())
+                    // LOT 21 — heure du téléphone fortement décalée depuis l'appairage (sans contenu).
+                    StatusRows.putClockShift(this, clockShift)
                     put("captured_at", iso(capturedAt))
                 },
             )
@@ -142,12 +153,19 @@ class MetricsCollector(private val context: Context) {
                 "device_status", statusArr,
                 onConflict = "device_id,captured_at", ignoreDuplicates = true,
             )
+            // Serveur sans la migration 0080 (LOT 21) : même relevé sans le décalage d'heure.
+            val clockFree = StatusRows.withoutClockShift(statusArr.getJSONObject(0))
+            if (res is SupabaseClient.Result.Error && StatusRows.shouldRetryWithoutLot13dColumns(res.code) &&
+                statusArr.getJSONObject(0).has(StatusRows.CLOCK_SHIFT_COLUMN)
+            ) {
+                res = client.upsert("device_status", JSONArray().put(clockFree), onConflict = "device_id,captured_at", ignoreDuplicates = true)
+            }
             // Serveur sans la migration 0034 (colonne inconnue, `http_400:PGRST204`
             // seulement) : même relevé sans les nouvelles colonnes.
             if (res is SupabaseClient.Result.Error && StatusRows.shouldRetryWithoutLot13dColumns(res.code)) {
                 res = client.upsert(
                     "device_status",
-                    JSONArray().put(StatusRows.withoutLot13dColumns(statusArr.getJSONObject(0))),
+                    JSONArray().put(StatusRows.withoutLot13dColumns(clockFree)),
                     onConflict = "device_id,captured_at", ignoreDuplicates = true,
                 )
             }

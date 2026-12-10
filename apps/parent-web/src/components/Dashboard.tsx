@@ -20,6 +20,7 @@ import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
 import { receivingHere, registerServiceWorker, syncSubscription, unsubscribeThisDevice, usePushReminder } from "../lib/push";
 import { SosAlarm } from "./SosAlarm";
+import { ClockShiftNotice } from "./ClockShiftNotice";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
 import { clearChunkReloadFlag } from "../lib/chunkReload";
@@ -614,6 +615,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
         {showChildPicker && <RefreshReportStatus state={refresh.state} />}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices}
           readAtMs={obs.fetchedAt} refresh={refreshTarget ? refresh : null} serverStates={reportStates} />
+        <ClockShiftNotice status={obs.status} devices={obs.devices} />
         {view === "overview" && urgentNotices.length > 0 && (
           <div className="banner info" role="note" data-testid="notices-banner">
             <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>

@@ -36,12 +36,15 @@ class BatchRowsTest {
         assertTrue(groups.all { BatchRows.haveSameKeys(it) })
     }
 
-    @Test fun inventoryNeverDropsRemovedAtAndDropsUnknownInstallDate() {
+    @Test fun inventoryNeverDropsRemovedAtAndSendsUnknownInstallDateAsNull() {
         val rows = listOf(
             AppInventoryCollector.AppRow("org.exemple.dessin", "Dessin", "image", false, 1_700_000_000_000L),
             AppInventoryCollector.AppRow("org.exemple.systeme", null, null, true, null),
         ).map { BatchRows.inventory(ids, it, seenAtMs = 1_700_000_100_000L) }
-        assertFalse(rows[1].containsKey("installed_at"))
+        // LOT 21 (relecture N12) : date inconnue (avant l'appairage, dans une coupure) envoyée
+        // NULL — elle efface une date envoyée par une version précédente de l'appli.
+        assertTrue(rows[1].containsKey("installed_at"))
+        assertNull(rows[1]["installed_at"])
         assertTrue(rows.all { it.containsKey("removed_at") && it["removed_at"] == null })
         assertTrue(BatchRows.groupByKeys(rows).all { BatchRows.haveSameKeys(it) })
     }

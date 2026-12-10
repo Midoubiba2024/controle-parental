@@ -35,6 +35,19 @@ object StatusRows {
     /** Colonnes ajoutées par la migration 0034. */
     val LOT13D_COLUMNS = listOf("supervision_state", "perm_device_admin", "battery_unrestricted", "is_device_owner")
 
+    /**
+     * LOT 21 (migration 0080) — décalage NET de l'heure du téléphone depuis l'appairage, en
+     * minutes, présent seulement s'il est important (ClockRebase.reportMinutes) : le parent
+     * sait que le temps d'écran d'une période a été exclu par prudence. Sans contenu.
+     */
+    const val CLOCK_SHIFT_COLUMN = "clock_shift_minutes"
+
+    fun putClockShift(row: JSONObject, minutes: Int?): JSONObject =
+        if (minutes != null) row.put(CLOCK_SHIFT_COLUMN, minutes) else row
+
+    /** Même ligne sans la colonne du LOT 21 (serveur sans la migration 0080). */
+    fun withoutClockShift(row: JSONObject): JSONObject = JSONObject(row.toString()).apply { remove(CLOCK_SHIFT_COLUMN) }
+
     /** Erreur PostgREST « colonne inconnue » (contrat : `http_<statut>:<code>`). */
     const val UNKNOWN_COLUMN_ERROR = "http_400:PGRST204"
 

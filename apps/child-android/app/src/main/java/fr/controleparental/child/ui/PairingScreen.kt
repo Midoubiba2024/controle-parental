@@ -136,7 +136,13 @@ fun PairingScreen(
         AppLogo(72.dp)
         Spacer(Modifier.height(20.dp))
         notice?.let {
-            val noticeRes = remember(it, teardownsDone) { Unenrollment.messageRes(context, it) }
+            // LOT 21 — fin à 18 ans (`cause` = `majority`) : le vrai message, pas « demande un
+            // nouveau code » (tout nouvel appairage serait refusé). Le démontage, lui, est le
+            // même que pour un retrait par le parent.
+            val noticeRes = remember(it, teardownsDone) {
+                if (it == SupervisionStore.UnenrollReason.DEVICE_REMOVED && store.unenrolledForMajority) R.string.pairing_majority_ended
+                else Unenrollment.messageRes(context, it)
+            }
             Text(
                 stringResource(noticeRes),
                 modifier = announce,
