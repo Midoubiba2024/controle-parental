@@ -36,6 +36,7 @@ async function load(rel) {
 }
 
 const L = await load("src/lib/accountLogic.ts");
+const PS = await load("src/lib/pushSupport.ts");
 const X = await load("src/lib/exportHtml.ts");
 const P = await load("src/lib/legalParse.ts");
 const fr = (await load("src/i18n/locales/fr.ts")).default;
@@ -360,4 +361,31 @@ test("LOT 21 — ce qu'une action du parent laisse deviner pendant un appel est 
     assert.match(texte, /occupé/, `${ou} : « occupé » absent`);
     assert.match(texte, /jamais avec qui/, `${ou} : « jamais avec qui » absent`);
   }
+});
+
+test("notifications : Mode Isolement de l'iPhone reconnu (LOT 25)", () => {
+  const ios17 = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+  const ios18 = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+  const ios16_3 = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.3 Mobile/15E148 Safari/604.1";
+  const ipad = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+  const env = (userAgent, o = {}) => ({ userAgent, maxTouchPoints: 5, standalone: false, hasServiceWorker: true, hasPushManager: true, hasNotification: true, ...o });
+  for (const ua of [ios17, ios18]) {
+    // Service workers absents : Mode Isolement, console installée ou non.
+    assert.equal(PS.detectPushSupport(env(ua, { hasServiceWorker: false, standalone: true, hasPushManager: false, hasNotification: false })), "lockdown_suspected");
+    assert.equal(PS.detectPushSupport(env(ua, { hasServiceWorker: false, standalone: false })), "lockdown_suspected");
+    // Service workers présents : les cas habituels.
+    assert.equal(PS.detectPushSupport(env(ua, { standalone: true })), "ok");
+    assert.equal(PS.detectPushSupport(env(ua, { standalone: false })), "ios-needs-install");
+  }
+  assert.deepEqual(PS.iosVersion(ios17), [17, 5]);
+  assert.deepEqual(PS.iosVersion(ios18), [18, 1]);
+  // iPadOS (agent de Mac, écran tactile) : même règle.
+  assert.equal(PS.detectPushSupport(env(ipad, { hasServiceWorker: false })), "lockdown_suspected");
+  // iOS ancien, dans Safari : pas de conclusion hâtive (il faut d'abord installer la console).
+  assert.equal(PS.detectPushSupport(env(ios16_3, { hasServiceWorker: false })), "ios-needs-install");
+  // Autres navigateurs : message « unsupported » inchangé ; un Mac sans écran tactile n'est pas un iPad.
+  assert.equal(PS.detectPushSupport(env(chrome, { maxTouchPoints: 0, hasServiceWorker: false })), "unsupported");
+  assert.equal(PS.detectPushSupport(env(ipad, { maxTouchPoints: 0, hasServiceWorker: false })), "unsupported");
+  assert.equal(PS.detectPushSupport(env(chrome, { maxTouchPoints: 0 })), "ok");
 });

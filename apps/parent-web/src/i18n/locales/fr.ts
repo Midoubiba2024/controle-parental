@@ -1449,6 +1449,9 @@ const fr = {
         explain: "Une notification s’affiche même quand la console est fermée. Elle ne contient ni position ni détail : par exemple « SOS de Léa ». Le détail se lit dans la console.",
         serverNotReady: "Les notifications ne sont pas encore activées sur le serveur. En attendant, les alertes s’affichent dans la console ouverte.",
         unsupported: "Ce navigateur ne sait pas recevoir de notifications. Les alertes s’affichent dans la console ouverte.",
+        // LOT 25 — Mode Isolement de l'iPhone / iPad : service workers coupés par Safari.
+        lockdownTitle: "Le Mode Isolement de l’iPhone bloque les notifications de la console",
+        lockdown: "Pour les recevoir : Réglages de l’iPhone → Confidentialité et sécurité → Mode Isolement → Configurer la navigation web, puis désactivez-le pour la console (ou, dans Safari : bouton aA → Réglages du site web → Mode Isolement désactivé).\nExcluez seulement les sites de confiance. En attendant, les alertes s’affichent dans la console ouverte.",
         iosInstallTitle: "Sur iPhone ou iPad, installez d’abord la console",
         iosInstall: "1. Dans Safari, touchez Partager.\n2. Choisissez « Sur l’écran d’accueil ».\n3. Ouvrez la console depuis sa nouvelle icône.\n4. Revenez dans Réglages et activez les alertes.",
         denied: "Les notifications sont bloquées pour la console dans ce navigateur. Autorisez-les dans les réglages du navigateur (ou du téléphone), puis revenez ici.",

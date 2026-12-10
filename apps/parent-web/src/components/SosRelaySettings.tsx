@@ -199,12 +199,19 @@ function PhoneRow({ p, o, busy, setBusy, setNotice, refresh, codeNotice }: {
   const enabled = (ch: RelayChannel) => (ch === "sms" ? p.sms_enabled : p.whatsapp_enabled);
 
   return (
-    <li data-testid="relay-phone">
-      <div style={{ flex: 1 }}>
-        <strong><Phone {...ic} size={16} /> {p.label}</strong> <span className="muted">{formatPhone(p.phone)}</span>{" "}
-        {p.verified
-          ? <span className="badge good"><ShieldCheck {...ic} size={14} /> {t("views.settings.sosRelay.verifiedBadge")}</span>
-          : <span className="badge warn">{t("views.settings.sosRelay.unverifiedBadge")}</span>}
+    <li data-testid="relay-phone" className="relay-phone">
+      <div className="relay-phone-body">
+        {/* Nom, puis « numéro + pastille » : le numéro n'est JAMAIS coupé (seule la
+            pastille peut passer à la ligne) ; isolé et de gauche à droite en RTL. */}
+        <div className="relay-phone-head">
+          <strong className="relay-phone-name"><Phone {...ic} size={16} /> {p.label}</strong>
+          <span className="relay-phone-line">
+            <bdi dir="ltr" className="relay-phone-number muted" data-testid="relay-phone-number">{formatPhone(p.phone)}</bdi>
+            {p.verified
+              ? <span className="badge good"><ShieldCheck {...ic} size={14} /> {t("views.settings.sosRelay.verifiedBadge")}</span>
+              : <span className="badge warn">{t("views.settings.sosRelay.unverifiedBadge")}</span>}
+          </span>
+        </div>
 
         {!p.verified && (
           <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "flex-end", margin: "8px 0" }}>
@@ -264,7 +271,7 @@ function PhoneRow({ p, o, busy, setBusy, setNotice, refresh, codeNotice }: {
           </li>
         </ul>
       </div>
-      <button type="button" className="ghost" aria-label={t("views.settings.sosRelay.removeLabel", { label: p.label })}
+      <button type="button" className="ghost relay-remove" aria-label={t("views.settings.sosRelay.removeLabel", { label: p.label })}
         onClick={() => { void (async () => { await deletePhone(p.id); await refresh(); })(); }}>
         <Trash2 {...ic} size={18} />{t("views.settings.sosRelay.remove")}
       </button>

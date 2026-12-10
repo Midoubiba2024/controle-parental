@@ -21,19 +21,15 @@ import { getLocale, t } from "../i18n";
    (empreinte de l'adresse → compte), pour décider hors ligne à la déconnexion.
    ============================================================================= */
 
-export type PushSupport =
-  | "ok"                 // peut s'abonner
-  | "ios-needs-install"  // iPhone / iPad : ajouter d'abord la console à l'écran d'accueil
-  | "unsupported";       // navigateur sans Web Push
+import { detectPushSupport, isIosUa, type PushSupport } from "./pushSupport";
+export type { PushSupport } from "./pushSupport";
 
 const hasPushApis = (): boolean =>
   typeof navigator !== "undefined" && "serviceWorker" in navigator
   && typeof window !== "undefined" && "PushManager" in window && "Notification" in window;
 
 export function isIos(): boolean {
-  const ua = navigator.userAgent;
-  // iPadOS se présente comme un Mac : on le reconnaît à son écran tactile.
-  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  return isIosUa(navigator.userAgent, navigator.maxTouchPoints);
 }
 
 export function isStandalone(): boolean {
@@ -42,9 +38,11 @@ export function isStandalone(): boolean {
 }
 
 export function pushSupport(): PushSupport {
-  // Sur iOS, Web Push n'existe QUE pour une console installée sur l'écran d'accueil.
-  if (isIos() && !isStandalone()) return "ios-needs-install";
-  return hasPushApis() ? "ok" : "unsupported";
+  return detectPushSupport({
+    userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints, standalone: isStandalone(),
+    hasServiceWorker: "serviceWorker" in navigator,
+    hasPushManager: "PushManager" in window, hasNotification: "Notification" in window,
+  });
 }
 
 let registration: Promise<ServiceWorkerRegistration | null> | null = null;

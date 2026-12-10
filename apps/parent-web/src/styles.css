@@ -1361,6 +1361,20 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .device-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--c-divider); }
 .device-list li:last-child { border-bottom: 0; }
 .device-list strong { margin-inline-end: 8px; }
+/* LOT 25 — numéros des parents (Réglages → « Être prévenu d'un SOS »). */
+.device-list > li.relay-phone { align-items: flex-start; }
+.relay-phone-body { flex: 1 1 260px; min-width: 0; }
+.relay-phone-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.relay-phone-head strong { margin-inline-end: 0; }
+.relay-phone-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.relay-phone-number { white-space: nowrap; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  /* Téléphone : le nom sur sa ligne, « numéro + pastille » dessous, « Retirer » SOUS
+     le bloc (plus de colonne à droite qui écrase le numéro). */
+  .device-list > li.relay-phone { flex-direction: column; align-items: stretch; }
+  .relay-phone-head { flex-direction: column; align-items: flex-start; }
+  .relay-remove { align-self: flex-start; }
+}
 .pref-list li { padding: 10px 0; border-bottom: 1px solid var(--c-divider); }
 .pref-list li:last-child { border-bottom: 0; }
 label.pref-row { flex-direction: row; align-items: flex-start; gap: 12px; font-weight: 400; cursor: pointer; }

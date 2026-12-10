@@ -128,6 +128,7 @@ async function mockNetwork(context, state) {
       const args = body();
       if (fn === "history_erase") { state.erase.push(args); return json(erase(state, args)); }
       if (fn === "alerts_unread_count") return json(0);
+      if (state.rpc?.[fn]) return json(state.rpc[fn](args));
       return json(RPC[fn] ? RPC[fn]() : null);
     }
     if (path.startsWith("/rest/v1/")) {
@@ -287,6 +288,38 @@ try {
     ok(`${view} : aucun défilement horizontal à 375 px`);
     assert.deepEqual(errors, []);
     await context.close();
+  }
+
+  // --- 9. Ajout au LOT 25 : numéros de portable sur UNE ligne (Réglages → SOS) -----
+  {
+    const phone = (id, label, num, verified) => ({ id, label, phone: num, verified, sms_enabled: true, whatsapp_enabled: false,
+      show_to_child: true, channels: {} });
+    const overview = {
+      sms_ready: true, whatsapp_ready: true, function_configured: true, probed_at: null, terms_ok: true,
+      episode_cap: 10, daily_cap: 30, sms_cost_cents: 8, whatsapp_cost_cents: 6, month_sms: 0, month_whatsapp: 0,
+      phones: [phone("ph-1", "Papa Perso", "+33651475782", false), phone("ph-2", "Maman travail", "+33639980001", true)],
+    };
+    for (const width of [320, 360, 375, 390]) {
+      const state = { ...serverState(), rpc: { sos_relay_overview: () => overview } };
+      const { context, page, errors } = await openConsole(state, "settings", { width, height: 900 });
+      const nums = page.getByTestId("relay-phone-number");
+      await nums.first().waitFor();
+      await page.getByTestId("relay-phone").first().scrollIntoViewIfNeeded();
+      await page.getByTestId("relay-phone").first().screenshot({ path: join(shots, `numeros-${width}.png`) });
+      for (let i = 0; i < await nums.count(); i++) {
+        const n = nums.nth(i);
+        const text = (await n.innerText()).trim();
+        assert.match(text, /^\+33 6 \d{2} \d{2} \d{2} \d{2}$/, `${width}px : format du numéro changé (${text})`);
+        const box = await n.boundingBox();
+        const lh = await n.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.5);
+        assert.ok(box.height <= lh * 1.3, `${width}px : numéro « ${text} » sur plusieurs lignes (${box.height}px pour une ligne de ${lh}px)`);
+      }
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(over <= 0, `${width}px : défilement horizontal de ${over}px`);
+      ok(`Réglages → SOS à ${width}px : chaque numéro tient sur une ligne, format inchangé, sans débordement`);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
   }
 
   // --- 8. Ajout au LOT 25 : « Déconnexion » au MÊME endroit sur toutes les pages ----
