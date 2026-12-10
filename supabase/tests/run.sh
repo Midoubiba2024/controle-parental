@@ -21,7 +21,8 @@
 #      (rejeu de 0062–0064, 09_app_update_test.sql : mises à jour automatiques) ; puis LOT 19
 #      (0065–0067 rejouées deux fois ; 09_l19_messages_sonnerie_test.sql) ;
 #      puis LOT 22 (0075 rejouée deux fois ; 22_inscriptions_invitation_test.sql :
-#      hook « Before User Created », inscriptions sur invitation) ;
+#      hook « Before User Created », inscriptions sur invitation) ; puis LOT 25
+#      (0081 rejouée deux fois ; 25_effacer_historique_test.sql : effacement des historiques) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -322,6 +323,21 @@ done
 echo "OK  L22 $(basename "${L22[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
 "${PSQL[@]}" -d postgres -f "$HERE/22_inscriptions_invitation_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des inscriptions sur invitation (LOT 22)"; exit 1; }
+
+# --- 4c nonies) LOT 25 : effacer tout ou partie des historiques ----------------------
+# 0081 rejouée DEUX FOIS DE SUITE (idempotence), puis droits, cascade, SOS en cours,
+# journal de l'enfant, et rien qui revienne par l'appareil.
+L25=("$MIGRATIONS"/0081_l25_*.sql)
+if [ "${#L25[@]}" -ne 1 ] || [ ! -f "${L25[0]}" ]; then
+  echo "!! migration LOT 25 attendue : 1 fichier 0081_l25_*.sql (trouvé : ${L25[*]})"; exit 1
+fi
+for pass in 1 2; do
+  "${PSQL[@]}" -d postgres -f "${L25[0]}" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "${L25[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L25 $(basename "${L25[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/25_effacer_historique_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests de l'effacement des historiques (LOT 25)"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
