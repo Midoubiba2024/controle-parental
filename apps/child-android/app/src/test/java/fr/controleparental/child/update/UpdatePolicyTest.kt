@@ -89,7 +89,9 @@ class UpdatePolicyTest {
         val states = allStates
         val ages = listOf(60_000L, 51 * 60_000L, 6 * 60 * 60_000L, null)
         val busies = listOf(calm.copy(callActive = true), calm.copy(sosLive = true), calm.copy(lastBusyEndedElapsedMs = now - 60_000L),
-            calm.copy(lastBusyEndedElapsedMs = now + 60_000L))
+            calm.copy(lastBusyEndedElapsedMs = now + 60_000L),
+            // LOT 19b : la retenue « urgence » dérive du 112 et des appels ; sonnerie, carte Important.
+            calm.copy(emergencyHold = true), calm.copy(ringing = true), calm.copy(importantCard = true))
         for (state in states) for (age in ages) for (forcedAsked in listOf(false, true)) for (retry in listOf(null, wall + 20 * 60_000L)) {
             for (notBefore in listOf(null, wall + 60_000L, wall - 60_000L)) {
                 val local = UpdatePolicy.Report(state, if (state == UpdatePolicy.STATE_FAILED) UpdatePolicy.NETWORK else null, 101)

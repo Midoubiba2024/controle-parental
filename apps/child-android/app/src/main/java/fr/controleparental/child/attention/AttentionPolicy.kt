@@ -208,6 +208,14 @@ object AttentionPolicy {
         Display.NONE -> null
     }
 
+    /**
+     * Carte « message Important » à l'écran : superposition de type message, ou écran plein
+     * écran ouvert sur un message ([activityShowing] = son id ; [ringMarker] = écran de sonnerie).
+     * Lue par la mise à jour automatique (LOT 19b), qui n'installe pas pendant ce temps.
+     */
+    fun importantCardShown(overlayMessage: Boolean, activityShowing: String?, ringMarker: String): Boolean =
+        overlayMessage || (activityShowing != null && activityShowing != ringMarker)
+
     const val MESSAGE_FULLSCREEN = "message_fullscreen"
     const val MESSAGE_WAITING = "message_waiting"
     const val MESSAGE_PRIORITY_NOTIFICATION = "message_priority_notification"

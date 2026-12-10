@@ -182,15 +182,93 @@ object UpdatePolicy {
 
     data class Decision(val action: Action, val state: String?, val detail: String?)
 
-    /** Activité qui interdit de remplacer l'app maintenant (mesurée en temps écoulé). */
+    /**
+     * Activité qui interdit de remplacer l'app maintenant (mesurée en temps écoulé).
+     * Installer tue le processus : ni pendant un SOS ou un appel (LOT 18), ni pendant
+     * que le téléphone sonne, la retenue « urgence » (112 touché ou composeur vu il y a
+     * moins de 2 min) ou une carte « message Important » à l'écran (LOT 19b).
+     */
     data class Busy(
         val sosLive: Boolean,
         val callActive: Boolean,
-        /** Fin du dernier SOS / appel observé (temps écoulé depuis le démarrage), ou null. */
+        /** Fin du dernier épisode « occupé » observé (temps écoulé depuis le démarrage), ou null. */
         val lastBusyEndedElapsedMs: Long?,
         /** Attente après cette fin, tirée une fois par épisode ([quietAfterBusyMs]). */
         val quietAfterMs: Long = QUIET_AFTER_BUSY_MS,
+        /** « Faire sonner » en cours (RingController.session). */
+        val ringing: Boolean = false,
+        /** Retenue « urgence » (AttentionCoordinator.emergencyBusy) : 112, composeur, 2 min ensuite. */
+        val emergencyHold: Boolean = false,
+        /** Carte « message Important » affichée, et pas depuis plus de [IMPORTANT_CARD_MAX_DEFER_MS]. */
+        val importantCard: Boolean = false,
     )
+
+    /**
+     * Carte Important laissée à l'écran : elle ne retient la mise à jour que
+     * [IMPORTANT_CARD_MAX_DEFER_MS] d'affilée. Au-delà, l'installation reprend au prochain
+     * moment libre (après l'attente habituelle) ; le message reste en file (il survit au
+     * redémarrage de l'app) et réapparaît ensuite. Sonnerie (1 min au plus), SOS (15 min),
+     * retenue « urgence » (2 min après le dernier appel vu) et appel se terminent d'eux-mêmes.
+     */
+    const val IMPORTANT_CARD_MAX_DEFER_MS = 2 * 60 * 60_000L
+
+    /** Signaux bruts lus à chaque passage (~15 s). */
+    data class Signals(
+        val sosLive: Boolean = false,
+        val callActive: Boolean = false,
+        val ringing: Boolean = false,
+        val emergencyHold: Boolean = false,
+        val importantCardShown: Boolean = false,
+    )
+
+    /** Résultat d'un passage de [BusyTracker.observe]. */
+    data class Observation(
+        val busy: Busy,
+        /** Un épisode « occupé » vient de finir : l'instant « pas avant » gardé est repoussé de [Busy.quietAfterMs]. */
+        val episodeEnded: Boolean,
+    )
+
+    /**
+     * Suivi des épisodes « occupé » (pur, testé). Un épisode est un intervalle où au moins
+     * une cause tient ; à sa fin, attente tirée UNE fois ([quietAfterBusyMs]). Jamais
+     * d'abandon : la mise à jour reste due et reprend d'elle-même dès que tout est libre.
+     */
+    class BusyTracker {
+        private var wasBusy = false
+        private var lastEndedElapsed: Long? = null
+        private var quietAfterMs: Long = QUIET_AFTER_BUSY_MS
+        /** Début de l'affichage continu de la carte Important (null : pas affichée). */
+        private var cardSinceElapsed: Long? = null
+
+        @Synchronized
+        fun observe(s: Signals, nowElapsedMs: Long, random01: () -> Double): Observation {
+            cardSinceElapsed = if (s.importantCardShown) (cardSinceElapsed ?: nowElapsedMs) else null
+            val card = importantCardBlocks(cardSinceElapsed, nowElapsedMs)
+            val busyNow = s.sosLive || s.callActive || s.ringing || s.emergencyHold || card
+            var ended = false
+            if (wasBusy && !busyNow) {
+                lastEndedElapsed = nowElapsedMs
+                quietAfterMs = quietAfterBusyMs(random01())   // une fois par épisode
+                ended = true
+            }
+            if (busyNow) lastEndedElapsed = null
+            wasBusy = busyNow
+            return Observation(
+                Busy(s.sosLive, s.callActive, lastEndedElapsed, quietAfterMs, s.ringing, s.emergencyHold, card),
+                ended,
+            )
+        }
+    }
+
+    /**
+     * La carte Important (affichée sans interruption depuis [shownSinceElapsedMs]) retient-elle
+     * encore la mise à jour ? Oui pendant [IMPORTANT_CARD_MAX_DEFER_MS] ; une date incohérente
+     * (dans le futur) compte comme « vient d'apparaître ».
+     */
+    fun importantCardBlocks(shownSinceElapsedMs: Long?, nowElapsedMs: Long): Boolean {
+        val since = shownSinceElapsedMs ?: return false
+        return nowElapsedMs - since < IMPORTANT_CARD_MAX_DEFER_MS
+    }
 
     /**
      * Attente après la fin d'un SOS / appel : 3 min + [random01] × 27 min. Le tirage
@@ -331,11 +409,12 @@ object UpdatePolicy {
     }
 
     /**
-     * SOS, appel, ou fin de l'un d'eux il y a moins de [Busy.quietAfterMs]. Une fin
+     * SOS, appel, sonnerie, retenue « urgence », carte Important (voir [Busy]), ou fin
+     * de l'un d'eux il y a moins de [Busy.quietAfterMs]. Une fin
      * datée dans le futur (horloge incohérente) compte comme OCCUPÉ.
      */
     fun isBusy(busy: Busy, nowElapsedMs: Long): Boolean {
-        if (busy.sosLive || busy.callActive) return true
+        if (busy.sosLive || busy.callActive || busy.ringing || busy.emergencyHold || busy.importantCard) return true
         val ended = busy.lastBusyEndedElapsedMs ?: return false
         val since = nowElapsedMs - ended
         return since < 0 || since < maxOf(busy.quietAfterMs, QUIET_AFTER_BUSY_MS)

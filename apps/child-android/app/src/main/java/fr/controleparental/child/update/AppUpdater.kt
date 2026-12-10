@@ -24,9 +24,11 @@ import fr.controleparental.child.BuildConfig
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
+import fr.controleparental.child.attention.AttentionCoordinator
 import fr.controleparental.child.data.Http
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.location.BootClock
 import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.location.SosWindow
@@ -80,11 +82,8 @@ object AppUpdater {
     @Volatile private var startDueElapsed = 0L
     /** Premier compte rendu de ce processus : toujours envoyé (version après une mise à jour). */
     @Volatile private var reportedThisProcess = false
-    // Suivi SOS / appel (temps écoulé), mis à jour à chaque passage (~15 s).
-    @Volatile private var wasBusy = false
-    @Volatile private var lastBusyEndedElapsed: Long? = null
-    /** Attente tirée pour l'épisode en cours (une fois, à la fin du SOS / de l'appel). */
-    @Volatile private var quietAfterMs: Long = UpdatePolicy.QUIET_AFTER_BUSY_MS
+    /** Suivi des épisodes « occupé » (SOS, appel, sonnerie, urgence, carte Important) : UpdatePolicy.BusyTracker. */
+    private val busyTracker = UpdatePolicy.BusyTracker()
 
     /** Une seule instance par processus (préférences chiffrées coûteuses à ouvrir). */
     @Volatile private var storeCache: SupervisionStore? = null
@@ -513,28 +512,37 @@ object AppUpdater {
         if (t > 0) Instant.ofEpochMilli(t).toString() else null
     }.getOrNull()
 
-    // --- SOS, appel ------------------------------------------------------------------
+    // --- Occupé : SOS, appel, sonnerie, urgence, carte Important ----------------------
 
+    /**
+     * Installer tue le processus : rien pendant un SOS, un appel, une sonnerie, la retenue
+     * « urgence » (112, composeur, 2 min ensuite) ou une carte Important à l'écran (plafond :
+     * UpdatePolicy.IMPORTANT_CARD_MAX_DEFER_MS). Report seulement : la mise à jour reprend
+     * d'elle-même au prochain moment libre.
+     */
     private fun observeBusy(context: Context, nowElapsed: Long): UpdatePolicy.Busy {
-        val sos = runCatching { sosLive(context, nowElapsed) }.getOrDefault(false)
         val mode = runCatching { (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode }.getOrNull()
-        val call = UpdatePolicy.callActive(mode)
-        val busyNow = sos || call
-        if (wasBusy && !busyNow) {
-            lastBusyEndedElapsed = nowElapsed
-            quietAfterMs = UpdatePolicy.quietAfterBusyMs(java.security.SecureRandom().nextDouble())   // une fois par épisode
+        val signals = UpdatePolicy.Signals(
+            sosLive = runCatching { sosLive(context, nowElapsed) }.getOrDefault(false),
+            callActive = UpdatePolicy.callActive(mode),
+            ringing = RingController.session.value != null,
+            // Lecture déjà prudente en interne (audio illisible = appel) ; une exception
+            // permanente ne doit pas bloquer les mises à jour pour toujours.
+            emergencyHold = runCatching { AttentionCoordinator.emergencyBusy(context) }.getOrDefault(false),
+            importantCardShown = AttentionCoordinator.importantCardShown(),
+        )
+        val obs = busyTracker.observe(signals, nowElapsed) { java.security.SecureRandom().nextDouble() }
+        if (obs.episodeEnded) {
             // Essai en attente : son instant « pas avant » (gardé, survit à un redémarrage du
             // processus) est repoussé d'autant.
             runCatching {
                 val p = prefs(context)
                 val nowWall = System.currentTimeMillis()
                 val nb = UpdatePolicy.validNotBefore(p.getLong(K_NOT_BEFORE, 0L).takeIf { it > 0L }, nowWall)
-                if (nb != null) p.edit().putLong(K_NOT_BEFORE, maxOf(nb, nowWall + quietAfterMs)).apply()
+                if (nb != null) p.edit().putLong(K_NOT_BEFORE, maxOf(nb, nowWall + obs.busy.quietAfterMs)).apply()
             }
         }
-        if (busyNow) lastBusyEndedElapsed = null
-        wasBusy = busyNow
-        return UpdatePolicy.Busy(sos, call, lastBusyEndedElapsed, quietAfterMs)
+        return obs.busy
     }
 
     /**
