@@ -20,7 +20,7 @@ Surtout des informations générales et des totaux. Seule exception : les messag
 - Le profil : prénom, date de naissance, tranche d’âge.
 - Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.
 - La liste des applications installées, avec leur date d’installation.
-- L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives.
+- L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (l’écart seulement).
 - Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code, qui ne l’affiche pas (un numéro déjà connu peut toutefois être reconnu) ; ni nom de contact, ni contenu.
 - La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant cette version du service, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.
 - Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.

@@ -333,6 +333,17 @@ test("LOT 21 — bandeau « heure changée » : un décalage depuis l'appairage,
   assert.match(obs, /from\("device_status"\)[\s\S]{0,120}\.order\("created_at"/);
 });
 
+test("LOT 21 — phrases de transparence figées (une fusion ne doit pas les perdre)", () => {
+  const child6 = Object.values(fr.legal.child6).map((x) => x.body ?? "").join(" ");
+  const child11 = Object.values(fr.legal.child11).map((x) => x.body ?? "").join(" ");
+  const policy = Object.values(fr.legal.policy).map((x) => x.body ?? "").join(" ");
+  assert.match(child6, /Quand ils demandent où tu es, ton appareil te le dit/, "notice 6-10 ans : demande de position notifiée");
+  assert.match(child11, /une notification te le dit/, "notice 11 ans et plus : demande de position notifiée");
+  assert.match(child6, /heure de ton appareil a été changée/, "notice 6-10 ans : écart d'heure");
+  assert.match(child11, /son heure a été changée/, "notice 11 ans et plus : écart d'heure");
+  assert.match(policy, /heure du téléphone a été changée/, "politique : écart d'heure enregistré");
+});
+
 test("LOT 21 — ce qu'une action du parent laisse deviner pendant un appel est dit à l'enfant", () => {
   // Sonnerie ou verrouillage pendant un appel : le parent voit « occupé » (ring_in_call,
   // lock_in_call) ; l'enfant le sait, et sait que ni l'interlocuteur ni le contenu ne sont vus.

@@ -39,14 +39,22 @@ class DeviceStatusTransparencyTest {
         "clock_shift_minutes" to Said(Regex("heure (du téléphone|de ton appareil).{0,40}changée|son heure a été changée"), notices = true),
     )
 
-    /** Colonnes écrites dans `device_status` : lignes réduites (StatusRows) et relevé complet (MetricsCollector). */
+    /**
+     * Colonnes écrites dans `device_status` : lignes réduites (StatusRows) et relevé complet
+     * (MetricsCollector). Les `put(CONSTANTE, …)` sont résolus d'après les `const val` des deux
+     * fichiers (relecture N9 : `clock_shift_minutes` passe par une constante).
+     */
     private fun sentColumns(): Set<String> {
-        val put = Regex("""put\("([a-z_]+)"""")
         val rows = RepoFiles.text("$data/StatusRows.kt")
         val metrics = RepoFiles.text("$data/MetricsCollector.kt")
         val block = metrics.substring(metrics.indexOf("val statusArr"), metrics.indexOf("\"device_status\", statusArr"))
-        val clock = Regex("""CLOCK_SHIFT_COLUMN = "([a-z_]+)"""").find(rows)!!.groupValues[1]
-        return (put.findAll(rows) + put.findAll(block)).map { it.groupValues[1] }.toSet() + clock
+        val consts = Regex("""const val ([A-Z_]+) = "([a-z_]+)"""").findAll(rows + metrics).associate { it.groupValues[1] to it.groupValues[2] }
+        val literal = Regex("""put\("([a-z_]+)"""")
+        val constant = Regex("""put\(([A-Z_]+)\s*,""")
+        val sources = listOf(rows, block)
+        val out = sources.flatMap { src -> literal.findAll(src).map { it.groupValues[1] }.toList() } +
+            sources.flatMap { src -> constant.findAll(src).map { consts[it.groupValues[1]] ?: "constante inconnue ${it.groupValues[1]}" }.toList() }
+        return out.toSet()
     }
 
     @Test fun chaqueColonneEnvoyeeADitALEnfantEtAuParent() {

@@ -17,7 +17,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Si l’heure de ton appareil a été changée de plus de 5 minutes : seulement de combien.
 - Les sites qui ont été bloqués.
 - Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.
-- Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide.
+- Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.
 - Si tu appuies sur SOS, ils voient où tu es.
 - Avec ton SOS, si tu le choisis, tu peux écrire un message et joindre des photos que tu choisis ou que tu prends toi-même. Ton message part aussi par SMS ou WhatsApp sur le téléphone de tes parents, s’ils l’ont choisi. Tes photos, seulement dans leur console, et elles sont effacées après 30 jours.
 - Le bouton « Appeler » de ton SOS ouvre le téléphone avec le numéro de papa ou maman : c’est toi qui appuies pour appeler.
