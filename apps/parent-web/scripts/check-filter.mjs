@@ -481,11 +481,13 @@ test("M1 : nouveaux états de la protection", () => {
   assert.equal(m.deviceFilterState(status({ vpn_active: false }), now, false), "paused");
   assert.equal(m.deviceFilterState(status({ vpn_active: false, bypass_reason: "private_dns" }), now), "suspended");
   assert.equal(m.deviceFilterState(status({ vpn_active: false, bypass_reason: "other_vpn" }), now), "otherVpn");
+  assert.equal(m.deviceFilterState(status({ vpn_active: false, bypass_reason: "upstream_unreachable" }), now), "suspendedUpstream", "LOT 23");
+  assert.equal(m.deviceFilterState(status({ vpn_active: false, bypass_reason: "upstream_unreachable" }), now, false), "paused");
   assert.equal(m.deviceFilterState(status({ bypass_reason: "private_dns" }), now), "bypassed");
   assert.equal(m.deviceFilterState(status({ vpn_active: false }), now), "off");
 });
 test("M1 : « Demander la réactivation » jamais en pause ni pendant une suspension pour DNS privé", () => {
-  assert.deepEqual(["paused", "off", "suspended", "otherVpn", "bypassed", "stale", "quiet", "active"].filter(m.canAskReactivation),
+  assert.deepEqual(["paused", "off", "suspended", "suspendedUpstream", "otherVpn", "bypassed", "stale", "quiet", "active"].filter(m.canAskReactivation),
     ["off", "otherVpn"]);
 });
 

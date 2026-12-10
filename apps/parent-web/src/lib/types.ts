@@ -500,7 +500,9 @@ export interface FilterStatus {
   last_revoked_at: string | null;
   // LOT 13b (migration 0037) — absents tant que le serveur n'est pas migré.
   // bypass_reason : "private_dns" + vpn_active → CONTOURNÉ ; "private_dns" sans
-  // vpn_active → SUSPENDU par le téléphone ; "other_vpn" → un autre VPN occupe la place.
+  // vpn_active → SUSPENDU par le téléphone ; "other_vpn" → un autre VPN occupe la place ;
+  // LOT 23 : "upstream_unreachable" sans vpn_active → SUSPENDU par le téléphone, plus aucun
+  // service DNS ne répondait (reprise automatique). Texte libre validé par 0037 : sans migration.
   bypass_reason?: string | null;
   reactivation_requested_at?: string | null;     // demande du parent (horloge serveur)
   reactivation_notified_at?: string | null;      // notification VRAIMENT affichée (horloge serveur)
