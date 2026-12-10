@@ -1162,9 +1162,14 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   .header-actions .ghost { padding: 0 10px; }
 }
 @media (min-width: 901px) and (min-height: 501px) {
-  /* Bureau : commandes à droite, thème / déconnexion en dernier. */
-  .header-ctl { order: 1; }
-  .header-actions { order: 2; display: flex; gap: 10px; }
+  /* Bureau : grille à trois zones. Thème / cloche / déconnexion TOUJOURS sur la
+     1re ligne, en haut à droite (à gauche en RTL), quelle que soit la largeur des
+     sélecteurs et de la pastille d'état : ce sont eux qui passent à la ligne,
+     dans leur propre colonne. */
+  .header-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "date ctl actions"; align-items: start; }
+  .header-date { grid-area: date; align-self: start; min-height: 44px; display: flex; align-items: center; }
+  .header-ctl { grid-area: ctl; justify-content: flex-end; margin-inline-start: 0; min-width: 0; }
+  .header-actions { grid-area: actions; display: flex; gap: 10px; }
   .mobile-only { display: none !important; }
 }
 @media (max-width: 420px) {

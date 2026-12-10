@@ -289,6 +289,51 @@ try {
     await context.close();
   }
 
+  // --- 8. Ajout au LOT 25 : « Déconnexion » au MÊME endroit sur toutes les pages ----
+  for (const vp of [{ width: 1440, height: 900 }, { width: 375, height: 812 }, { width: 900, height: 800 }]) {
+    let ref = null;
+    for (const view of ["overview", "alerts", "settings", "requests", "security", "location"]) {
+      const state = serverState();
+      const { context, page, errors } = await openConsole(state, view, vp);
+      const btn = page.getByTestId("signout-header");
+      await btn.waitFor();
+      const b = await btn.boundingBox();
+      const top = await page.locator(".header-top").boundingBox();
+      const pos = { top: Math.round(b.y - top.y), right: Math.round(top.x + top.width - (b.x + b.width)) };
+      await page.screenshot({ path: join(shots, `entete-${vp.width}-${view}.png`), clip: { x: 0, y: 0, width: vp.width, height: Math.min(260, vp.height) } });
+      if (process.env.MESURE) console.log(vp.width, view, JSON.stringify(pos));
+      assert.ok(pos.top <= 2, `${vp.width}px ${view} : bouton pas sur la 1re ligne de l'en-tête (${pos.top}px)`);
+      ref ??= pos;
+      assert.ok(Math.abs(pos.top - ref.top) <= 2 && Math.abs(pos.right - ref.right) <= 2,
+        `${vp.width}px ${view} : bouton déplacé ${JSON.stringify(pos)} au lieu de ${JSON.stringify(ref)}`);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    ok(`${vp.width}×${vp.height} : « Déconnexion » en haut à droite, au même endroit sur les 6 pages`);
+  }
+  // Même chose en RTL : en haut à GAUCHE.
+  for (const view of ["overview", "alerts"]) {
+    const state = serverState();
+    const { context, page } = await openConsole(state, view, { width: 1440, height: 900 });
+    await page.getByTestId("signout-header").waitFor();
+    await page.locator(view === "alerts" ? ".alert-list" : "h1").first().waitFor();
+    await page.evaluate(() => { document.documentElement.dir = "rtl"; });
+    // Mesure STABLE : deux lectures identiques à 300 ms d'écart (mise en page terminée).
+    const measure = async () => ({ b: await page.getByTestId("signout-header").boundingBox(), top: await page.locator(".header-top").boundingBox() });
+    let m = await measure();
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(300);
+      const n = await measure();
+      if (JSON.stringify(n) === JSON.stringify(m)) break;
+      m = n;
+    }
+    const { b, top } = m;
+    await page.screenshot({ path: join(shots, `entete-rtl-${view}.png`), clip: { x: 0, y: 0, width: 1440, height: 260 } });
+    assert.ok(Math.abs(b.x - top.x) <= 2 && b.y - top.y <= 2, `RTL ${view} : bouton pas en haut à gauche (${JSON.stringify(b)} / ${JSON.stringify(top)})`);
+    await context.close();
+  }
+  ok("RTL : « Déconnexion » en haut à gauche (overview, alerts)");
+
   // --- 7. Ajout au LOT 25 : « Déconnexion » visible sur la page d'accueil ---------
   for (const [width, rtl] of [[320, false], [360, false], [375, false], [390, false], [360, true]]) {
     const state = serverState();
