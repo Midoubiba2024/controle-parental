@@ -78,6 +78,7 @@ Décision pure et testée (`UpdatePolicy.decide`, `UpdatePolicyTest`) :
 | Installation lancée il y a moins de 10 min, ou attente après un échec / un appui demandé | on attend ; état inchangé |
 | Essai dû (nouvelle version, essai après échec, commande du parent) | instant « pas avant » tiré au hasard : **3 à 30 min** (gardé, survit à un redémarrage) ; état précédent remonté, à la même cadence |
 | Avant cet instant, ou SOS en cours, appel en cours (sonnerie, appel téléphonique, filtrage, appel par Internet — 112 compris), ou l'un d'eux fini depuis moins de 3 à 30 min (tirage par épisode) | attente — **exactement la même chose remontée qu'au calme** (état précédent, même cadence) |
+| **LOT 19b** — le téléphone **sonne** (« Faire sonner »), **retenue « urgence »** (bouton 112 touché, composeur ou écran d'appel vu au premier plan : tant qu'un appel dure et **2 min** ensuite), ou **carte « message Important » à l'écran** (superposition ou plein écran) — ou l'un d'eux fini depuis moins de 3 à 30 min | attente — même règle que ci-dessus : **report seulement**, même chose remontée qu'au calme |
 | Échec réseau / place / installation | nouvel essai avec attente croissante (1, 2, 4… 30 min) ; état remonté |
 | Android demande une confirmation (`STATUS_PENDING_USER_ACTION`, et toujours sous Android 8–11) | notification « Touche pour installer la mise à jour » (`pending_user_action`) ; nouvel essai après 30 min, 1 h, 2 h, 4 h puis 8 h au plus, avec l'APK **déjà vérifié** (pas de nouveau téléchargement) ; les sessions d'installation précédentes sont abandonnées |
 
@@ -96,6 +97,27 @@ Décision pure et testée (`UpdatePolicy.decide`, `UpdatePolicyTest`) :
   l'instant « pas avant » est gardé dans les préférences (un redémarrage ne l'annule pas).
 - Aucune raison de report n'existe (le serveur efface toute raison `deferred…`), et
   l'alerte « en retard » ne part qu'après **24 h**.
+
+**Report, jamais abandon (LOT 19b).** Installer remplace l'app et **tue son processus** :
+une sonnerie s'arrêterait net, une carte Important disparaîtrait sans « J'ai lu », et
+l'écran d'urgence pourrait être recouvert au redémarrage. Ces situations ne font donc que
+**repousser** le démarrage, comme un SOS ou un appel (`UpdatePolicy.BusyTracker`, pur et
+testé) :
+
+- Toutes les causes qui se suivent ou se chevauchent forment **un seul épisode** ; à sa
+  fin, une seule attente tirée au hasard (3 à 30 min), puis la mise à jour **reprend
+  d'elle-même** au prochain passage du service (~15 s) — l'essai reste dû, son instant
+  « pas avant » est seulement repoussé.
+- Chaque cause finit d'elle-même : sonnerie (1 min au plus), retenue « urgence » (2 min
+  après le dernier appel vu), SOS (15 min), appel. **Seule exception bornée** : une carte
+  Important laissée à l'écran sans « J'ai lu » ne retient la mise à jour que **2 h**
+  d'affichage continu (`IMPORTANT_CARD_MAX_DEFER_MS`). Au-delà, l'installation part au
+  prochain moment libre (aucune sonnerie, aucune retenue « urgence », aucun SOS ni appel,
+  après l'attente habituelle) ; le message reste dans sa file (il survit au redémarrage)
+  et la carte réapparaît aussitôt l'app relancée.
+- Ni la sonnerie ni la carte ne sont des appels : elles n'ajoutent rien à ce qui part.
+  La retenue « urgence », qui dérive du 112 et des appels, est traitée exactement comme
+  un appel (même état remonté, même cadence — `whatLeavesThePhoneIsTheSameDuringACall`).
 
 Le parent peut forcer un nouvel essai : bouton **« Mettre à jour maintenant »**
 (commande `update_app`), proposé **seulement après un échec** (`failed`,
@@ -161,7 +183,10 @@ demi-heure environ ».
   états × âge du dernier compte rendu × forcé ou non × « pas avant » ; délai aléatoire,
   retrait du « pas avant » après tout blocage, forçage après échec ; attente croissante,
   SHA-256, manifeste, `STATUS_PENDING_USER_ACTION` et autres codes de PackageInstaller) ;
-  `UpdateBuildConfigTest` (3 à 30 min dans les APK livrés).
+  `UpdateBuildConfigTest` (3 à 30 min dans les APK livrés) ;
+  `UpdateWaitsForAttentionTest` (LOT 19b : sonnerie, carte Important, retenue de 2 min
+  après le 112 → attente puis reprise d'elle-même une fois libre ; un seul épisode pour
+  des causes enchaînées ; plafond de 2 h pour une carte oubliée).
 - Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 24 h une seule fois, échec d'alerte non perdu, rien d'avant l'appairage, aucune raison de report, commande).
 - Console : `scripts/check-updates.mjs` (conditions de rechargement) et
   `e2e/mise-a-jour.mjs` (Playwright : rechargement ≤ 70 s ; aucune perte de saisie).
