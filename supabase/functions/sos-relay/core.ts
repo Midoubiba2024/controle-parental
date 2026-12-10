@@ -1,6 +1,8 @@
 // =============================================================================
 // LOT 20 — cœur de l'Edge Function `sos-relay` : relais du SOS vers le téléphone
 // du parent, par SMS et par WhatsApp officiel (voir docs/20-SOS-ENRICHI.md).
+// LOT 26 — route « free » : SMS gratuits par l'option « Notifications par SMS » de
+// Free Mobile, avec les identifiants du PARENT reçus dans la requête signée (v2).
 //
 // Code PUR (API Web standard : crypto.subtle, fetch, Request, Response) : il tourne
 // tel quel sous Deno (Edge Functions) et sous Node (tests : node --test). Aucun
@@ -11,12 +13,14 @@
 //   2. compose le texte (catalogue ci-dessous) à partir des VARIABLES envoyées par
 //      la base : prénom, heure, lien vers la console, messages de l'enfant —
 //      jamais de position, jamais de photo (le message s'affiche écran verrouillé) ;
-//   3. l'envoie par le prestataire (interface RelayProvider : Twilio aujourd'hui,
-//      un autre demain sans toucher au reste) ;
+//   3. l'envoie par le prestataire (interface RelayProvider : Twilio par défaut ;
+//      Free Mobile quand la base choisit la route « free » pour ce numéro) ;
 //   4. répond 200 {"outcome": "sent" | "retry" | "rejected" | "not_configured"} ;
-//      une sonde (channel "status") reçoit {"outcome": "status", "sms", "whatsapp"}.
+//      une sonde (channel "status") reçoit {"outcome": "status", "sms", "whatsapp",
+//      "free", "routes"} : disponibilité par route.
 //
-// Rien n'est journalisé du message, du numéro ni des secrets.
+// Rien n'est journalisé du message, du numéro ni des secrets ; les identifiants Free
+// ne sont jamais renvoyés dans une réponse.
 // =============================================================================
 
 // --- Textes (catalogue) -----------------------------------------------------------
@@ -64,6 +68,10 @@ const MAX_BODY_BYTES = 8 * 1024;
 export const OUTBOUND_TIMEOUT_MS = 5000;
 /** Longueur maximale d'un SMS composé (au-delà : tronqué, coût borné). */
 export const MAX_SMS_CHARS = 480;
+/** Route Free : gratuite, limite de l'API ≈ 999 caractères (au-delà : tronqué proprement). */
+export const FREE_MAX_SMS_CHARS = 999;
+/** Délai court vers Free : la base reprend l'envoi (« retry ») s'il est dépassé. */
+export const FREE_TIMEOUT_MS = 4000;
 
 export interface Env {
   hmacSecret?: string;            // RELAY_HMAC_SECRET (= app.relay_config.hmac_secret)
@@ -161,6 +169,60 @@ export function twilioProvider(env: Env, doFetch: Fetch): RelayProvider {
   };
 }
 
+// --- Free Mobile, option « Notifications par SMS » (gratuite, ligne du titulaire) ----
+// POST JSON {user, pass, msg}. L'API n'envoie QU'À la ligne Free titulaire des
+// identifiants (le champ `to` signé n'est pas transmis) : aucun inconnu ne peut
+// recevoir le message, même sur une erreur de saisie du numéro.
+//   200 envoyé · 400 paramètre manquant · 402 trop de SMS · 403 service non activé
+//   ou identifiants faux · 500 erreur serveur.
+export const FREE_API = "https://smsapi.free-mobile.fr/sendmsg";
+export interface FreeCredentials { user: string; pass: string }
+
+/** Identifiants reçus (JSON signé) → validés, ou null. */
+export function parseFreeCredentials(raw: string): FreeCredentials | null {
+  let c: Partial<FreeCredentials>;
+  try { c = JSON.parse(raw) as Partial<FreeCredentials>; } catch { return null; }
+  if (!c || typeof c !== "object") return null;
+  if (typeof c.user !== "string" || !/^[0-9]{6,12}$/.test(c.user)) return null;
+  if (typeof c.pass !== "string" || !/^[!-~]{6,128}$/.test(c.pass)) return null;
+  return { user: c.user, pass: c.pass };
+}
+
+export function freeMobileProvider(creds: FreeCredentials, doFetch: Fetch): RelayProvider {
+  return {
+    name: "freemobile",
+    ready: (c) => c === "sms",
+    readyForCode: (c) => c === "sms",
+    async send(m) {
+      if (m.channel !== "sms") return { outcome: "rejected", status: null, error: "route_channel" };
+      let res: Response;
+      try {
+        res = await doFetch(FREE_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user: creds.user, pass: creds.pass, msg: m.text }),
+          redirect: "error",
+          signal: AbortSignal.timeout(FREE_TIMEOUT_MS),
+        });
+      } catch {
+        return { outcome: "retry", status: null, error: "network" };
+      }
+      // Corps jamais lu ni renvoyé (il pourrait refléter la requête).
+      try { await res.body?.cancel(); } catch { /* rien */ }
+      switch (res.status) {
+        case 200: return { outcome: "sent", status: 200 };
+        case 400: return { outcome: "rejected", status: 400, error: "free_bad_request" };
+        case 402: return { outcome: "retry", status: 402, error: "free_too_many" };
+        case 403: return { outcome: "rejected", status: 403, error: "free_auth" };
+        case 500: return { outcome: "retry", status: 500, error: "free_server" };
+        default:
+          if (res.status === 429 || res.status >= 500) return { outcome: "retry", status: res.status, error: `free_http_${res.status}` };
+          return { outcome: "rejected", status: res.status, error: `free_http_${res.status}` };
+      }
+    },
+  };
+}
+
 export function providerFromEnv(env: Env, doFetch: Fetch): RelayProvider | null {
   if ((env.provider ?? "twilio") === "twilio") return twilioProvider(env, doFetch);
   return null;
@@ -178,10 +240,13 @@ function hexDecode(s: string): Uint8Array | null {
 
 export interface SignedRequest {
   v: number; ts: number; id: string; channel: string; to: string; kind: string; payload: string; sig: string;
+  /** v2 (LOT 26) : route choisie par la base pour ce numéro, et ses identifiants (JSON). */
+  route?: string; cred?: string;
 }
 
-/** Chaîne signée — identique à celle construite par app.relay_post (0071). */
-export function canonical(r: Omit<SignedRequest, "sig" | "v">): string {
+/** Chaîne signée — identique à celle construite par app.relay_post (0071 ; v2 : 0085). */
+export function canonical(r: Omit<SignedRequest, "sig" | "v"> & { v?: number }): string {
+  if (r.v === 2) return ["v2", String(r.ts), r.id, r.channel, r.to, r.kind, r.route ?? "", r.cred ?? "", r.payload].join("\n");
   return ["v1", String(r.ts), r.id, r.channel, r.to, r.kind, r.payload].join("\n");
 }
 
@@ -206,6 +271,14 @@ function fill(template: string, vars: Record<string, string>): string {
 function clean(v: unknown, max: number): string {
   if (typeof v !== "string") return "";
   return v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, max);
+}
+
+/** Coupe proprement un texte trop long : à un espace si possible, puis « … ». */
+export function truncate(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return (space >= Math.max(1, cut.length - 30) ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/u, "") + "…";
 }
 
 export function emergencyNumber(configured: string | undefined): string {
@@ -237,7 +310,7 @@ export function parsePayload(raw: string, kind: string): Payload | null {
 export interface Composed { text: string; vars: string[] }
 
 /** Texte du SMS et variables du modèle WhatsApp (titre, détail, lien). */
-export function compose(p: Payload, emergency: string): Composed {
+export function compose(p: Payload, emergency: string, maxChars: number = MAX_SMS_CHARS): Composed {
   const t = TEXT_CATALOG[(p.lang && p.lang in TEXT_CATALOG ? p.lang : "fr") as Lang];
   if (p.kind === "code") {
     const text = fill(t.code, { code: p.code! });
@@ -271,7 +344,7 @@ export function compose(p: Payload, emergency: string): Composed {
   }
   const open = link ? fill(t.openConsole, { link }) : "";
   let text = [title + (detail ? ` : ${detail}` : "."), open].filter(Boolean).join("\n");
-  if (text.length > MAX_SMS_CHARS) text = text.slice(0, MAX_SMS_CHARS - 1) + "…";
+  text = truncate(text, maxChars);
   return { text, vars: [title, detail || "-", link || "-"] };
 }
 
@@ -293,9 +366,10 @@ export async function handle(
   if (te.encode(raw).length > MAX_BODY_BYTES) return json({ error: "too_large" }, 413);
   let b: Partial<SignedRequest>;
   try { b = JSON.parse(raw) as Partial<SignedRequest>; } catch { return json({ error: "bad_request" }, 400); }
-  if (!b || typeof b !== "object" || b.v !== 1 || typeof b.ts !== "number" || !Number.isFinite(b.ts) ||
+  if (!b || typeof b !== "object" || (b.v !== 1 && b.v !== 2) || typeof b.ts !== "number" || !Number.isFinite(b.ts) ||
       !str(b.id, 64) || !str(b.channel, 16) || !str(b.to, 20) || !str(b.kind, 16) ||
-      !str(b.payload, MAX_BODY_BYTES) || !str(b.sig, 64)) {
+      !str(b.payload, MAX_BODY_BYTES) || !str(b.sig, 64) ||
+      (b.v === 2 && (!str(b.route, 16) || !str(b.cred, 512)))) {
     return json({ error: "bad_request" }, 400);
   }
   const r = b as SignedRequest;
@@ -304,10 +378,16 @@ export async function handle(
   if (Math.abs(Math.floor(now() / 1000) - r.ts) > MAX_SKEW_SECONDS) return json({ error: "stale_request" }, 401);
 
   if (r.channel === "status") {
+    const sms = provider?.ready("sms") ?? false;
+    const whatsapp = provider?.ready("whatsapp") ?? false;
     return json({
       outcome: "status", provider: provider?.name ?? null,
-      sms: provider?.ready("sms") ?? false, whatsapp: provider?.ready("whatsapp") ?? false,
+      sms, whatsapp,
       sms_code: provider?.readyForCode("sms") ?? false, whatsapp_code: provider?.readyForCode("whatsapp") ?? false,
+      // LOT 26 : la route Free ne demande AUCUN secret serveur (identifiants du parent,
+      // envoyés par la base avec chaque message) : toujours disponible ici.
+      free: true,
+      routes: { twilio: { sms, whatsapp }, free: { sms: true, whatsapp: false } },
     });
   }
   if (r.channel !== "sms" && r.channel !== "whatsapp") return json({ error: "bad_request" }, 400);
@@ -315,19 +395,30 @@ export async function handle(
   if (!/^\+[1-9][0-9]{7,14}$/.test(r.to)) return json({ outcome: "rejected", provider_status: null, error: "invalid_number" });
   const p = parsePayload(r.payload, r.kind);
   if (!p) return json({ outcome: "rejected", provider_status: null, error: "invalid_payload" });
-  if (!provider || !provider.ready(channel)) return json({ outcome: "not_configured", provider_status: null });
+  // Route choisie par la base (signée) : Free → identifiants du parent ; sinon défaut.
+  let route = provider;
+  let maxChars = MAX_SMS_CHARS;
+  if (r.v === 2) {
+    if (r.route !== "free") return json({ outcome: "rejected", provider_status: null, error: "unknown_route" });
+    if (channel !== "sms") return json({ outcome: "rejected", provider_status: null, error: "route_channel" });
+    const creds = parseFreeCredentials(r.cred ?? "");
+    if (!creds) return json({ outcome: "rejected", provider_status: null, error: "invalid_credentials" });
+    route = freeMobileProvider(creds, doFetch);
+    maxChars = FREE_MAX_SMS_CHARS;
+  }
+  if (!route || !route.ready(channel)) return json({ outcome: "not_configured", provider_status: null });
   // Canal prêt pour les alertes mais sans modèle de code (WhatsApp) : refus de CE
   // message seulement — le canal reste « configuré » pour les SOS.
-  if (p.kind === "code" && !provider.readyForCode(channel)) {
+  if (p.kind === "code" && !route.readyForCode(channel)) {
     return json({ outcome: "rejected", provider_status: null, error: "code_not_configured" });
   }
-  const c = compose(p, emergencyNumber(env.emergencyNumber));
-  const res = await provider.send({
+  const c = compose(p, emergencyNumber(env.emergencyNumber), maxChars);
+  const res = await route.send({
     channel, to: r.to, text: c.text, idempotencyKey: r.id,
     template: channel === "whatsapp" ? { kind: p.kind === "code" ? "code" : "alert", vars: c.vars } : undefined,
   });
   return json({
-    outcome: res.outcome, provider_status: res.status,
+    outcome: res.outcome, provider_status: res.status, ...(r.v === 2 ? { route: "free" } : {}),
     ...(res.ref ? { provider_ref: res.ref } : {}), ...(res.error ? { error: res.error } : {}),
   });
 }
