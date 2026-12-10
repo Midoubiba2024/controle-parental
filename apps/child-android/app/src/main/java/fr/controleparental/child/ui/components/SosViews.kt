@@ -118,7 +118,7 @@ private fun SosStatus(sos: SosUi, actions: ChildActions) {
     if (sos.alreadySent) {
         // LOT 24 — appui répété : aucun deuxième SOS, et l'enfant le lit (lecteur d'écran compris).
         Text(
-            stringResource(R.string.sos_already_sent),
+            stringResource(sos.alreadySentText),
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
             modifier = live.testTag("sos-deja-lance"),
         )

@@ -236,6 +236,17 @@ class LocationRepository(private val store: SupervisionStore) {
     }
 
     /**
+     * LOT 24 — Appui répété sur le SOS en cours [id] (RPC `sos_repress`, 0084) : compté sur
+     * l'épisode ; le serveur alerte de nouveau les parents au plus une fois par 2 min.
+     * Serveur sans la RPC, réseau : [SosRealert.Result.Unknown] (rien de bloqué).
+     */
+    suspend fun sosRepress(id: String): SosRealert.Result =
+        when (val res = sosRpc("sos_repress", id)) {
+            is SupabaseClient.GetResult.Ok -> SosRealert.parse(res.body)
+            is SupabaseClient.GetResult.Error -> SosRealert.Result.Unknown
+        }
+
+    /**
      * LOT 14 — État VRAI de la prise en charge d'UN SOS (RPC `sos_delivery_state`,
      * qui fait aussi avancer l'envoi côté serveur). Serveur pas encore à jour
      * (RPC absente, HTTP 404) : repli sur la lecture directe de la ligne — on sait

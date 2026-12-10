@@ -65,6 +65,7 @@ import fr.controleparental.child.location.SosCard
 import fr.controleparental.child.location.SosDelivery
 import fr.controleparental.child.location.SosFollowStore
 import fr.controleparental.child.location.SosNotifier
+import fr.controleparental.child.location.SosRealert
 import fr.controleparental.child.location.SosRepeat
 import fr.controleparental.child.location.SosScreen
 import fr.controleparental.child.location.SosWindow
@@ -349,6 +350,8 @@ fun MyDataScreen(
     // instant (temps écoulé) du dernier appui répété (« Ton SOS est déjà lancé »).
     var sosRepeatBusy by remember { mutableStateOf(false) }
     var sosRepeatShownAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    // LOT 24 — ce que l'enfant lit après un appui répété (prévenus à nouveau, déjà prévenus…).
+    var sosRepeatNotice by remember { mutableStateOf<SosRealert.Notice?>(null) }
     LaunchedEffect(sosRepeatShownAt) {
         val at = sosRepeatShownAt ?: return@LaunchedEffect
         delay(SosRepeat.NOTICE_MS)
@@ -689,6 +692,7 @@ fun MyDataScreen(
         extrasServerKnows = sosSnapshot != null,
         // LOT 24 — appui répété : le même SOS continue, et l'enfant le lit.
         alreadySent = sosFailedId == null && SosRepeat.noticeVisible(sosRepeatShownAt, BootClock.elapsedMs()),
+        alreadySentText = SosTexts.repeatRes(sosRepeatNotice ?: SosRealert.Notice.UNKNOWN),
     )
 
     val state = ChildUiState(
@@ -810,12 +814,28 @@ fun MyDataScreen(
                 }
                 is SosRepeat.Decision.Reuse -> {
                     sosRepeatShownAt = nowElapsed
+                    sosRepeatNotice = SosRealert.Notice.UNKNOWN
                     sosRepeatBusy = true
                     scope.launch {
                         try {
                             val ok = locationRepo.resendSos(context, decision.id)
                             if (ok) {
-                                afterResend(decision.id)
+                                // L'appui est compté sur l'épisode ; le serveur alerte de nouveau
+                                // les parents au plus une fois par 2 min (SosRealert, 0084).
+                                when (val r = runCatching { locationRepo.sosRepress(decision.id) }.getOrDefault(SosRealert.Result.Unknown)) {
+                                    SosRealert.Result.Resolved -> {
+                                        // Clos côté serveur sans que l'écran le sache : NOUVEAU SOS, aussitôt.
+                                        sosRepeatShownAt = null
+                                        sosRepeatNotice = null
+                                        sendNewSos()
+                                    }
+                                    is SosRealert.Result.Counted -> {
+                                        sosRepeatNotice = SosRealert.notice(r, sosSnapshot?.canNotify)
+                                        sendSosFix()
+                                    }
+                                    // Serveur sans la RPC, réseau : repli sur la lecture de l'état.
+                                    SosRealert.Result.Unknown -> afterResend(decision.id)
+                                }
                             } else {
                                 // Renvoi impossible (réseau) : on ne prétend rien, l'échec est
                                 // affiché avec les boutons d'appel ; le prochain appui le renvoie.

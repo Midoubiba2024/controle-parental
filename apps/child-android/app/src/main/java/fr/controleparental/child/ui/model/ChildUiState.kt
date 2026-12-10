@@ -1,5 +1,7 @@
 package fr.controleparental.child.ui.model
 
+import fr.controleparental.child.R
+
 import androidx.annotation.StringRes
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.location.SosCard
@@ -59,6 +61,8 @@ data class SosUi(
     val extrasServerKnows: Boolean = false,
     /** LOT 24 — appui répété sur SOS : « Ton SOS est déjà lancé » (le même SOS continue). */
     val alreadySent: Boolean = false,
+    /** LOT 24 — phrase de l'appui répété (prévenus à nouveau / déjà prévenus / compté). */
+    @StringRes val alreadySentText: Int = R.string.sos_already_sent,
 )
 
 /**

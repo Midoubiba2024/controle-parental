@@ -19,6 +19,11 @@
     <!-- Nouvel appui sur SOS pendant un SOS déjà lancé : le même SOS continue -->
     <string name="sos_already_sent">Ton SOS est déjà lancé : un nouvel appui n\'en crée pas un deuxième. Tu vois juste en dessous où il en est.</string>
 
+    <!-- Appui répété, réponse du serveur : nouvelle alerte partie (au plus une par 2 min), ou appui seulement compté -->
+    <string name="sos_repress_alerted">Ton SOS est déjà parti. Tes parents sont prévenus à nouveau.</string>
+    <string name="sos_repress_already">Ton SOS est déjà parti. Tes parents viennent d\'être prévenus : ton nouvel appui est compté.</string>
+    <string name="sos_repress_counted">Ton SOS est déjà parti et ton nouvel appui est compté : pas besoin d\'un deuxième SOS.</string>
+
     <!-- Numéro de version (Réglages, écran d'appairage) : celui de controle-parental-enfant-v295.apk -->
     <string name="app_version_number">Version %1$d</string>
 </resources>
