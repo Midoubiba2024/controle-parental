@@ -240,6 +240,12 @@ const fr = {
   // Écrans de sécurité du compte (LOT 15) : double authentification, nouveau mot de passe.
   auth: {
     signOut: "Se déconnecter",
+    // Retour d'un lien reçu par e-mail (changement d'adresse, lien périmé).
+    callback: {
+      linkInvalid: "Ce lien n’est plus valable : refaites le changement d’adresse (Réglages → Compte).",
+      emailChangePartial: "Lien accepté. Ouvrez maintenant le lien reçu à l’autre adresse pour terminer le changement d’adresse.",
+      emailChanged: "Adresse e-mail changée : vous êtes maintenant connecté avec {email}.",
+    },
     // Confirmation d'identité juste avant une suppression (compte, enfant, famille).
     reauth: {
       introPassword: "Par sécurité, confirmez votre identité avec votre mot de passe juste avant la suppression.",
@@ -1654,6 +1660,8 @@ const fr = {
           newLabel: "Nouvelle adresse e-mail",
           submit: "Changer l’adresse",
           sent: "Un e-mail de confirmation a été envoyé à {email}. L’adresse ne changera qu’après ouverture du lien qu’il contient.",
+          current: "Adresse actuelle : <b>{email}</b>",
+          pending: "Changement en attente vers <b>{email}</b> : cliquez sur le lien reçu à CHACUNE des deux adresses (l’ancienne et la nouvelle), dans l’heure.",
         },
         delete: {
           title: "Supprimer mon compte",

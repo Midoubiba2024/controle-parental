@@ -50,11 +50,11 @@ const browser = await chromium.launch({ executablePath, args: ["--lang=fr-FR"] }
 let passed = 0;
 const ok = (msg) => { passed++; console.log(`  ✓ ${msg}`); };
 
-function session() {
+function session(userOver = {}) {
   const exp = Math.floor(Date.now() / 1000) + 3600;
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const jwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", aud: "authenticated", exp, email: USER.email, aal: "aal1", amr: [{ method: "password", timestamp: exp - 60 }] })}.c2lnbmF0dXJl`;
-  return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user: USER };
+  return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user: { ...USER, ...userOver } };
 }
 
 function alertRow(id, type, sosId, hoursAgo) {
@@ -121,7 +121,7 @@ async function mockNetwork(context, state) {
     if (req.method() === "OPTIONS") return json({}, 200);
     const path = url.pathname;
     const body = () => { try { return JSON.parse(req.postData() || "{}"); } catch { return {}; } };
-    if (path.startsWith("/auth/v1/user")) return json({ ...USER, user_metadata: { mfa_offer_seen_at: USER.user_metadata?.mfa_offer_seen_at } });
+    if (path.startsWith("/auth/v1/user")) return json({ ...USER, ...(state.userOver ?? {}), user_metadata: { mfa_offer_seen_at: USER.user_metadata?.mfa_offer_seen_at } });
     if (path.startsWith("/auth/v1/token")) return json(session());
     if (path.startsWith("/rest/v1/rpc/")) {
       const fn = path.split("/").pop();
@@ -156,15 +156,15 @@ async function mockNetwork(context, state) {
   await context.routeWebSocket(/\/realtime\/v1\//, () => {});
 }
 
-async function openConsole(state, view, viewport = { width: 1280, height: 900 }) {
+async function openConsole(state, view, viewport = { width: 1280, height: 900 }, { userOver = {}, hash = "" } = {}) {
   const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport });
   await mockNetwork(context, state);
   await context.addInitScript(([k, s, v]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", v); },
-    [STORAGE_KEY, JSON.stringify(session()), view]);
+    [STORAGE_KEY, JSON.stringify(session(userOver)), view]);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(base);
+  await page.goto(base + hash);
   await page.waitForSelector("header.header h1");
   await page.waitForLoadState("networkidle").catch(() => {});
   return { context, page, errors };
@@ -285,6 +285,36 @@ try {
     assert.ok(over <= 0, `${view} : défilement horizontal de ${over}px à 375 px`);
     await page.screenshot({ path: join(shots, `effacer-${view}-375.png`), fullPage: true });
     ok(`${view} : aucun défilement horizontal à 375 px`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // --- 6. Ajout au LOT 25 : adresse e-mail en cours (Réglages → Compte) ----------
+  {
+    const userOver = { new_email: "nouvelle-adresse@exemple.fr" };
+    const state = { ...serverState(), userOver };
+    const { context, page, errors } = await openConsole(state, "settings", undefined,
+      { userOver, hash: "#message=Confirmation+link+accepted.+Please+proceed+to+confirm+link+sent+to+the+other+email" });
+    await page.getByText("Lien accepté. Ouvrez maintenant le lien reçu à l’autre adresse").waitFor();
+    ok("retour du premier lien de changement d'adresse : message clair (et adresse nettoyée)");
+    assert.ok(!page.url().includes("message="));
+    const current = page.getByTestId("account-email-current");
+    await current.waitFor();
+    assert.match(await current.innerText(), new RegExp(`Adresse actuelle : ${USER.email.replace(".", "\\.")}`));
+    const pending = page.getByTestId("account-email-pending");
+    assert.match(await pending.innerText(), /Changement en attente vers nouvelle-adresse@exemple\.fr : cliquez sur le lien reçu à CHACUNE des deux adresses/);
+    ok("Réglages → Compte : adresse actuelle affichée, et le changement en attente avec la marche à suivre");
+    await page.screenshot({ path: join(shots, "compte-adresse-en-attente.png"), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    const state = serverState();
+    const { context, page, errors } = await openConsole(state, "overview", undefined,
+      { hash: "#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired" });
+    await page.getByText("Ce lien n’est plus valable : refaites le changement d’adresse").waitFor();
+    assert.ok(!page.url().includes("error="));
+    ok("lien de changement d'adresse expiré, console connectée : message compréhensible au lieu de rien");
     assert.deepEqual(errors, []);
     await context.close();
   }

@@ -56,7 +56,7 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (INITIAL_AUTH_CALLBACK.kind === "error") clearAuthCallbackFromUrl();
+    if (INITIAL_AUTH_CALLBACK.kind === "error" || INITIAL_AUTH_CALLBACK.kind === "email_change_partial") clearAuthCallbackFromUrl();
     if (INITIAL_AUTH_CALLBACK.kind === "recovery") setRecoveryPending(true);
     let active = true;
     void (async () => {
@@ -67,6 +67,14 @@ export function App() {
       // refusé, déjà utilisé) : retour à la connexion, avec l'explication.
       if (INITIAL_AUTH_CALLBACK.kind === "recovery" && (!ok || !data.session)) {
         setRecoveryPending(false); setRecovery(false); setLinkError(true);
+      }
+      // Retour d'un lien reçu par e-mail, console déjà connectée : un retour clair
+      // plutôt que rien (changement d'adresse terminé, à moitié fait, lien périmé).
+      if (data.session) {
+        const cb = INITIAL_AUTH_CALLBACK;
+        if (cb.kind === "error") setNotice(t("auth.callback.linkInvalid"));
+        else if (cb.kind === "email_change_partial") setNotice(t("auth.callback.emailChangePartial"));
+        else if (cb.kind === "email_change") setNotice(t("auth.callback.emailChanged", { email: data.session.user.email ?? "" }));
       }
       setSession(data.session);
       setReady(true);
@@ -126,7 +134,8 @@ export function App() {
   }, [userId, mfa, metadata, offer]);
 
   if (!ready) return <div className="center muted">{t("app.loading")}</div>;
-  if (!session) return <div className="app"><Login notice={linkError ? t("login.linkExpired") : null} /><UpdateNotice /></div>;
+  if (!session) return <div className="app"><Login notice={linkError ? t("login.linkExpired")
+    : INITIAL_AUTH_CALLBACK.kind === "email_change_partial" ? t("auth.callback.emailChangePartial") : null} /><UpdateNotice /></div>;
   if (mfa === undefined || (mfa && offer?.userId !== userId)) return <div className="center muted">{t("app.loading")}</div>;
   if (mfa === null) {
     return (

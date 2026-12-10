@@ -84,6 +84,10 @@ test("retour d'un lien reçu par e-mail", () => {
   assert.deepEqual(L.parseAuthCallback("", "?code=abc&type=recovery"), { kind: "recovery" });
   assert.deepEqual(L.parseAuthCallback("#access_token=x&type=signup"), { kind: "none" });
   assert.deepEqual(L.parseAuthCallback(""), { kind: "none" });
+  // Changement d'adresse e-mail : un lien à chaque adresse.
+  assert.deepEqual(L.parseAuthCallback("#message=Confirmation+link+accepted.+Please+proceed+to+confirm+link+sent+to+the+other+email"), { kind: "email_change_partial" });
+  assert.deepEqual(L.parseAuthCallback("#access_token=x&refresh_token=y&type=email_change"), { kind: "email_change" });
+  assert.deepEqual(L.parseAuthCallback("#error=access_denied&error_code=otp_expired&message=x"), { kind: "error", code: "otp_expired" });
 });
 
 test("adresse de retour : chemin relatif de GitHub Pages conservé, sans fragment", () => {
