@@ -55,6 +55,7 @@ import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.SosSection
+import fr.controleparental.child.ui.components.VersionLine
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.ExtraTimeUi
 import fr.controleparental.child.ui.model.ParentMessageUi
@@ -107,6 +108,8 @@ fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Float
                 )
             }
         }
+        // LOT 24 — version et date d'édition, discrètes, sous l'en-tête.
+        VersionLine(state.settings.versionCode, state.settings.buildTime)
         SosSection(state.sos, actions, young = false, modifier = Modifier.trackSosCard(onSosCardVisible))
         TodayCard(state.today, state.rules.known)
         // LOT 24 — seul le dernier message, de moins de 24 h, est mis en avant ; les autres

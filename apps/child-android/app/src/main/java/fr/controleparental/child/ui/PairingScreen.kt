@@ -43,6 +43,7 @@ import fr.controleparental.child.pairing.PairingMessages
 import fr.controleparental.child.pairing.PairingProtocol
 import fr.controleparental.child.service.Unenrollment
 import fr.controleparental.child.BuildConfig
+import fr.controleparental.child.ui.components.VersionLine
 import kotlinx.coroutines.delay
 
 /**
@@ -217,12 +218,7 @@ fun PairingScreen(
         }
         // LOT 24 — numéro de version, pour le dépannage (même numéro que la console et l'APK).
         Spacer(Modifier.height(16.dp))
-        Text(
-            stringResource(R.string.app_version_number, BuildConfig.VERSION_CODE),
-            style = MaterialTheme.typography.bodySmall,
-            color = ChildThemeColors.current.inkSecondary,
-            modifier = Modifier.testTag("version-appli"),
-        )
+        VersionLine(BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME.takeIf { it.isNotEmpty() })
     }
 }
 

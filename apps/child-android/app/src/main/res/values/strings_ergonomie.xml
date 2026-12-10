@@ -26,6 +26,7 @@
 
     <!-- Numéro de version (Réglages, écran d'appairage) : celui de controle-parental-enfant-v295.apk -->
     <string name="app_version_number">Version %1$d</string>
+    <string name="app_version_dated">Version %1$d · éditée le %2$s à %3$s</string>
 
     <!-- Messages des parents sur l'accueil : jamais l'heure seule pour un autre jour -->
     <string name="home_message_header_yesterday">Message de tes parents · hier à %1$s</string>

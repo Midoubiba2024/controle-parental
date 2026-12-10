@@ -752,6 +752,7 @@ fun MyDataScreen(
                 )
             } ?: BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
+            buildTime = BuildConfig.BUILD_TIME.takeIf { it.isNotEmpty() },
         ),
         compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile)),
     )

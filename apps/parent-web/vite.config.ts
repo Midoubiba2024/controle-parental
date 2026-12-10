@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { build as esbuildBuild, transform as esbuildTransform } from "esbuild";
 import { readdirSync, readFileSync } from "node:fs";
+import { execSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -84,7 +85,19 @@ function serviceWorker(): Plugin {
  * (src/lib/appUpdate.ts). « dev » : jamais de rechargement automatique.
  */
 const APP_VERSION = (process.env.VITE_APP_VERSION || process.env.GITHUB_SHA || "dev").trim().slice(0, 64);
-const APP_BUILT_AT = new Date().toISOString();
+/**
+ * LOT 24 — Date d'édition REPRODUCTIBLE : VITE_APP_BUILT_AT pour forcer, sinon en CI
+ * (GitHub Actions) l'heure du commit construit ; jamais l'horloge locale au hasard.
+ * En local : vide (« version de développement »).
+ */
+function commitTime(): string {
+  if (process.env.GITHUB_ACTIONS !== "true") return "";
+  try {
+    const iso = execSync("git log -1 --format=%cI", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return Number.isNaN(Date.parse(iso)) ? "" : new Date(iso).toISOString();
+  } catch { return ""; }
+}
+const APP_BUILT_AT = (process.env.VITE_APP_BUILT_AT || commitTime()).trim();
 /**
  * LOT 24 — Numéro de version LISIBLE de la console : numéro d'exécution du workflow de
  * publication (GITHUB_RUN_NUMBER, VITE_APP_BUILD pour forcer), affiché « Console v312 »,
@@ -99,7 +112,7 @@ function versionFile(): Plugin {
     generateBundle() {
       this.emitFile({
         type: "asset", fileName: "version.json",
-        source: JSON.stringify({ version: APP_VERSION, build: APP_BUILD_SAFE || null, builtAt: APP_BUILT_AT }) + "\n",
+        source: JSON.stringify({ version: APP_VERSION, build: APP_BUILD_SAFE || null, builtAt: APP_BUILT_AT || null }) + "\n",
       });
     },
   };
@@ -112,7 +125,7 @@ export default defineConfig({
   plugins: [react(), preloadTextFont(), serviceWorker(), versionFile()],
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
-    __APP_BUILT_AT__: JSON.stringify(APP_VERSION === "dev" ? "" : APP_BUILT_AT),
+    __APP_BUILT_AT__: JSON.stringify(APP_BUILT_AT),
     __APP_BUILD__: JSON.stringify(APP_BUILD_SAFE),
   },
   server: { port: 5173 },

@@ -10,6 +10,7 @@ import { NotificationSettings } from "../NotificationSettings";
 import { SosRelaySettings } from "../SosRelaySettings";
 import { ic } from "../icons";
 import { APP_BUILD, APP_BUILT_AT, APP_VERSION, shortVersion } from "../../lib/appUpdate";
+import { useConsoleVersionLabel } from "../ConsoleVersion";
 import { fmtDateTime } from "../../lib/format";
 import { AccountSection } from "../settings/AccountSection";
 
@@ -29,6 +30,7 @@ const MODE_ICONS: Record<Theme, LucideIcon> = { light: Sun, dark: Moon, system: 
 
 export function SettingsView({ userId }: { userId: string }) {
   const { t } = useI18n();
+  const consoleVersion = useConsoleVersionLabel();
   const { palette, theme, setPalette, setTheme } = useAppearance();
 
   // Vignettes : la police de TITRE de chaque identité (seule utilisée par « Aa »).
@@ -110,8 +112,7 @@ export function SettingsView({ userId }: { userId: string }) {
       <section className="card" aria-labelledby="settings-version">
         <h2 id="settings-version">{t("views.settings.version.title")}</h2>
         <p className="card-sub" style={{ marginBottom: 8 }} data-testid="settings-console-version">
-          {APP_BUILD ? (APP_BUILT_AT ? t("views.settings.version.buildOn", { build: APP_BUILD, date: fmtDateTime(APP_BUILT_AT) })
-            : t("views.settings.version.build", { build: APP_BUILD }))
+          {APP_BUILD ? consoleVersion
             : APP_VERSION === "dev" ? t("views.settings.version.dev")
             : APP_BUILT_AT ? t("views.settings.version.built", { version: shortVersion(APP_VERSION), date: fmtDateTime(APP_BUILT_AT) })
             : t("views.settings.version.value", { version: shortVersion(APP_VERSION) })}

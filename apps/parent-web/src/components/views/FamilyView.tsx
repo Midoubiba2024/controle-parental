@@ -366,7 +366,7 @@ function DeviceItem({ row, rows, now, childName, isDeviceOwner, update, confirmi
 function DeviceUpdateInfo({ device: d, name, update, onSent }: {
   device: Device; name: string; update: AppUpdateStatus | null; onSent: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -390,7 +390,10 @@ function DeviceUpdateInfo({ device: d, name, update, onSent }: {
     <div className="update-info">
       {/* LOT 24 — un seul numéro lisible, comparé à la dernière version publiée. */}
       <p data-testid="device-app-version">
-        <strong>{t("views.family.update.appVersion", { code: summary.installed })}</strong>
+        <strong>{summary.installedDate
+          ? t("views.family.update.appVersionDated", { code: summary.installed,
+            date: fmt.date(summary.installedDate + "T12:00:00Z", { day: "2-digit", month: "2-digit", year: "numeric" }) })
+          : t("views.family.update.appVersion", { code: summary.installed })}</strong>
         {" · "}
         <span className={summary.status === "behind" ? "tone-warn" : undefined}>
           {summary.status === "up_to_date" ? t("views.family.update.appUpToDate")

@@ -27,7 +27,7 @@ import { clearChunkReloadFlag } from "../lib/chunkReload";
 import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
-import { APP_BUILD } from "../lib/appUpdate";
+import { useConsoleVersionLabel } from "./ConsoleVersion";
 import { ic, Logo } from "./icons";
 import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../lib/types";
 
@@ -420,6 +420,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const youngChild = currentChild?.age_profile === "young_child";
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
+  // LOT 24 — numéro et date d'édition de la console (pied du menu, haut de la Vue d'ensemble).
+  const consoleVersion = useConsoleVersionLabel();
   const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
 
   function go(v: View, forChild?: string) {
@@ -492,9 +494,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           <p className="sidebar-email">{session.user.email}</p>
           <p className="sidebar-note">{t("dashboard.footerNote")}</p>
           {/* LOT 24 — numéro de la console, visible en permanence (dépannage). */}
-          <p className="sidebar-version" data-testid="console-version">
-            {APP_BUILD ? t("dashboard.consoleVersion", { build: APP_BUILD }) : t("dashboard.consoleVersionDev")}
-          </p>
+          <p className="sidebar-version" data-testid="console-version">{consoleVersion}</p>
         </div>
       </aside>
       <div className="scrim" aria-hidden="true" onClick={closeDrawer} />
@@ -511,6 +511,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             </button>
             <p className="header-date">
               <span className="nowrap-date">{t("dashboard.headerDate", { date: todayCap })}</span>
+              {view === "overview" && <span className="profile" data-testid="header-console-version">{consoleVersion}</span>}
               {currentChild && !familyWide && (
                 <span className="profile" aria-hidden="true">{t("dashboard.headerProfileInline", { profile: ageProfileLabel(currentChild.age_profile) })}</span>
               )}

@@ -29,6 +29,7 @@ import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.SosSection
+import fr.controleparental.child.ui.components.VersionLine
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.model.UiText
@@ -66,6 +67,8 @@ fun YoungHomeTab(
                 )
             }
         }
+        // LOT 24 — version et date d'édition, discrètes (même ligne que l'accueil préado / ado).
+        VersionLine(state.settings.versionCode, state.settings.buildTime)
         SosSection(state.sos, actions, young = true, modifier = Modifier.trackSosCard(onSosCardVisible))
 
         val today = state.today

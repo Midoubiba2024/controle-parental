@@ -169,4 +169,6 @@ data class SettingsUi(
     val versionName: String,
     /** LOT 24 — numéro de build (versionCode), affiché « Version 295 » en bas de Réglages. */
     val versionCode: Int = 0,
+    /** LOT 24 — date d'édition (BuildConfig.BUILD_TIME, ISO UTC) ; null = version de développement. */
+    val buildTime: String? = null,
 )

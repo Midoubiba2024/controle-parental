@@ -43,6 +43,7 @@ import fr.controleparental.child.ui.components.LabelValueRow
 import fr.controleparental.child.ui.components.PermissionCard
 import fr.controleparental.child.ui.components.RestrictedSettingsCard
 import fr.controleparental.child.ui.components.RestrictedSettingsLink
+import fr.controleparental.child.ui.components.VersionLine
 import fr.controleparental.child.ui.model.RestrictedSettings
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
@@ -122,14 +123,7 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
 
         HelpCard()
         // LOT 24 — numéro de version tout en bas (même numéro que la console et l'APK).
-        if (settings.versionCode > 0) {
-            Text(
-                stringResource(R.string.app_version_number, settings.versionCode),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("version-appli"),
-                textAlign = TextAlign.Center,
-            )
-        }
+        VersionLine(settings.versionCode, settings.buildTime, Modifier.fillMaxWidth().padding(top = 4.dp), TextAlign.Center)
     }
 }
 

@@ -57,6 +57,7 @@ const fr = {
     footerNote: "Contrôle parental transparent. Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
     // LOT 24 — numéro de version de la console, en pied du menu (même numérotation que l'appli enfant).
     consoleVersion: "Console v{build}",
+    consoleVersionDated: "Console v{build} · {date} {time}",
     consoleVersionDev: "Console : version de développement",
     viewTitle: {
       overview: "Vue d’ensemble",
@@ -2046,6 +2047,7 @@ const fr = {
       update: {
         // LOT 24 — un seul numéro lisible (celui du fichier controle-parental-enfant-v295.apk).
         appVersion: "Appli enfant : v{code}",
+        appVersionDated: "Appli enfant : v{code} ({date})",
         appUpToDate: "à jour",
         appBehind: "mise à jour en attente (v{code} disponible)",
         appLatestUnknown: "dernière version publiée pas encore lue par le téléphone",

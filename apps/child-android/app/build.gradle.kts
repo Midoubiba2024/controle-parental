@@ -44,6 +44,20 @@ val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIn
 // versionName visible dans Réglages → Applications : « 0.1.0 (build N) ». Sur un
 // tag v*, le CI passe -PversionName=<tag sans le v>.
 val appVersionName: String = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() } ?: "0.1.0"
+// LOT 24 — date d'édition, FIGÉE à la compilation et reproductible : -PbuildTime=<ISO>, sinon
+// en CI (GitHub Actions) l'heure du commit construit, convertie en UTC ; en local : vide
+// (« version de développement », pas de date). Affichée « Version 301 · éditée le … »
+// et portée par versionName (« 0.1.0 (build 301, 2026-12-10) ») : la console la lit dans
+// app_update_status.version_name, sans migration.
+val appBuildTime: String = run {
+    val explicit = (project.findProperty("buildTime") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+    val fromCommit = if (explicit == null && System.getenv("GITHUB_ACTIONS") == "true") {
+        runCatching {
+            providers.exec { commandLine("git", "log", "-1", "--format=%cI") }.standardOutput.asText.get().trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    } else null
+    (explicit ?: fromCommit)?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toString() }.getOrNull() } ?: ""
+}
 
 android {
     namespace = "fr.controleparental.child"
@@ -54,7 +68,9 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode
-        versionName = "$appVersionName (build $appVersionCode)"
+        versionName = if (appBuildTime.isNotEmpty()) "$appVersionName (build $appVersionCode, ${appBuildTime.take(10)})"
+            else "$appVersionName (build $appVersionCode)"
+        buildConfigField("String", "BUILD_TIME", "\"$appBuildTime\"")
 
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")

@@ -183,14 +183,20 @@ export default {
         await consoleParent.capture("version-appareil", `Famille : « ${lu} » — même numéro que l'APK installé`, "S22");
         exiger(/à jour/.test(lu), `La console ne dit pas « à jour » alors que la dernière version publiée est installée : « ${lu} »`);
         const pied = (await page.locator('[data-testid="console-version"]').first().innerText().catch(() => "")).trim();
-        exiger(/^Console (v\d+|: version de développement)$/.test(pied), `Numéro de la console absent du pied du menu : « ${pied} »`);
+        exiger(/^Console (v\d+( · \d{2}\/\d{2}\/\d{4} \d{2}:\d{2})?|: version de développement)$/.test(pied), `Numéro de la console absent du pied du menu : « ${pied} »`);
+        // LOT 24 — la date d'édition de l'APK installé (posée par la CI dans versionName) est affichée.
+        const [vn] = await base.lignes(`select version_name from public.app_update_status where device_id = '${cibleActive(etat).appareilId}'`);
+        const jour = /\(build \d+, (\d{4})-(\d{2})-(\d{2})\)$/.exec(vn?.version_name ?? "");
+        if (jour) exiger(lu.includes(`(${jour[3]}/${jour[2]}/${jour[1]})`), `La fiche ne montre pas la date d'édition ${jour[3]}/${jour[2]}/${jour[1]} : « ${lu} »`);
         // Côté enfant : « Version N » en bas de Réglages.
         await tel.lancerAppli();
         await attendreEcranPrincipal(tel, { delai: 30_000 });
         await ouvrirOnglet(tel, "nav_settings");
-        const v = await tel.defilerJusqua(T("app_version_number", installee), { paquet: APPLI, tentatives: 16 });
+        // « Version N · éditée le JJ/MM/AAAA à HH:MM » (date de la CI), ou « Version N » sans date.
+        const v = await tel.defilerJusqua(new RegExp(`^Version ${installee}( · éditée le \\d{2}/\\d{2}/\\d{4} à \\d{2}:\\d{2})?$`), { paquet: APPLI, tentatives: 16 });
+        exiger(!jour || /éditée le /.test(v.texte), `L'enfant ne voit pas la date d'édition : « ${v.texte} »`);
         await tel.capture("version-reglages", `Réglages : « ${v.texte} » (même numéro que la console)`);
-        return `APK installé : ${installee} ; console : « ${lu} » ; enfant : « ${v.texte} » ; pied du menu : « ${pied} ».`;
+        return `APK installé : ${installee} (${vn?.version_name ?? "?"}) ; console : « ${lu} » ; enfant : « ${v.texte} » ; pied du menu : « ${pied} ».`;
       });
 
       await verifier("S22.7", async () => {

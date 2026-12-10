@@ -85,11 +85,21 @@ export interface AppVersionSummary {
   installed: number;
   available: number | null;
   status: "up_to_date" | "behind" | "unknown";
+  /** LOT 24 — date d'édition de la version installée (AAAA-MM-JJ), lue dans version_name ; null sinon. */
+  installedDate: string | null;
 }
 
-export function appVersionSummary(s: Pick<AppUpdateStatus, "version_code" | "available_version_code">): AppVersionSummary {
+/** « 0.1.0 (build 301, 2026-12-10) » → « 2026-12-10 » (date posée par la CI à la compilation). */
+export function buildDateOf(versionName: string | null | undefined): string | null {
+  const m = /\(build \d+, (\d{4}-\d{2}-\d{2})\)\s*$/.exec(versionName ?? "");
+  return m && !Number.isNaN(Date.parse(m[1] + "T00:00:00Z")) ? m[1] : null;
+}
+
+export function appVersionSummary(
+  s: Pick<AppUpdateStatus, "version_code" | "available_version_code"> & { version_name?: string | null },
+): AppVersionSummary {
   const installed = s.version_code;
   const available = s.available_version_code ?? null;
   const status = available == null ? "unknown" : available > installed ? "behind" : "up_to_date";
-  return { installed, available, status };
+  return { installed, available, status, installedDate: buildDateOf(s.version_name) };
 }
