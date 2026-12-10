@@ -200,8 +200,15 @@ export default {
       });
 
       await verifier("S22.7", async () => {
-        // Onglet Réglages rouvert depuis son haut.
-        await tel.lancerAppli();
+        // Toutes les autorisations nécessaires accordées, comme le ferait le parent à
+        // l'installation (le parcours en a retiré certaines plus tôt) ; puis Réglages.
+        for (const cmd of [
+          `appops set ${APPLI} GET_USAGE_STATS allow`, `appops set ${APPLI} SYSTEM_ALERT_WINDOW allow`,
+          `pm grant ${APPLI} android.permission.POST_NOTIFICATIONS`, `pm grant ${APPLI} android.permission.ACCESS_FINE_LOCATION`,
+          `pm grant ${APPLI} android.permission.ACCESS_BACKGROUND_LOCATION`, `dumpsys deviceidle whitelist +${APPLI}`,
+          `cmd appops set ${APPLI} RUN_ANY_IN_BACKGROUND allow`,
+        ]) await tel.shell(cmd, { tolere: true });
+        await tel.relancerAppli();
         await attendreEcranPrincipal(tel, { delai: 30_000 });
         await ouvrirOnglet(tel, "nav_settings");
         const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);

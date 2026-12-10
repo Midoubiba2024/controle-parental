@@ -108,11 +108,12 @@ export default {
         const t0 = Date.now();
         await tel.shell(Array.from({ length: 5 }, () => `input tap ${rapide.x} ${rapide.y}`).join("; sleep 0.4; "));
         // Retour SUR le bouton : « ✓ … » (pris en compte, puis envoyé), sans défiler.
-        const retour = await jusqua(async () => {
-          const b = await parIdentifiant(tel, "sos-rapide-lost");
-          return b && (estTexte(b.texte, "sos_quick_feedback_sent") || estTexte(b.texte, "sos_quick_feedback_pending") ||
-            estTexte(b.description, "sos_quick_feedback_sent") || estTexte(b.description, "sos_quick_feedback_pending")) ? b : null;
-        }, { delai: 8_000, pas: 500, quoi: "le retour « ✓ » sur le bouton « Je suis perdu(e) »" }).catch(() => null);
+        // Le texte du bouton porte le retour : on le cherche parmi les éléments de l'appli (le
+        // repère testTag peut être posé sur un nœud parent sans texte).
+        const retour = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI &&
+            [e.texte, e.description].some((x) => (estTexte(x, "sos_quick_feedback_sent") || estTexte(x, "sos_quick_feedback_pending"))
+              && estTexte(x, "sos_quick_lost"))) ?? null,
+          { delai: 8_000, pas: 500, quoi: "le retour « ✓ » sur le bouton « Je suis perdu(e) »" }).catch(() => null);
         const delaiRetour = (Date.now() - t0) / 1000;
         await tel.capture("sos-message-rapide-retour", "Appuis répétés sur « Je suis perdu(e) » : retour « ✓ » sur le bouton, « Tes messages » à l'écran, clavier refermé");
         const clavierApres = await tel.clavierOuvert();
