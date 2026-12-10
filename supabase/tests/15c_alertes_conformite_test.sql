@@ -16,7 +16,9 @@ select set_config('t.auto_helpers', 'off', false) \g /dev/null
 \set M2  '15c00000-0000-0000-0000-000000000002'
 \set D1  '15c00000-0000-0000-0000-000000000003'
 \set D2  '15c00000-0000-0000-0000-000000000004'
-\set ATT '{"parental_authority": true, "child_informed": true, "version": "2026-12-01"}'
+-- Version EN VIGUEUR des textes (depuis le LOT 20, seule une attestation sur la version
+-- courante permet d'appairer) : lue sur le serveur, jamais recopiée.
+select jsonb_build_object('parental_authority', true, 'child_informed', true, 'version', app.legal_version())::text as "ATT" \gset
 \set EPM 'https://fcm.googleapis.com/fcm/send/bernard-15c-parent'
 \set EPA 'https://fcm.googleapis.com/fcm/send/tiers-15c'
 \set EPN 'https://updates.push.services.mozilla.com/wpush/v2/martin-15c'

@@ -20,6 +20,7 @@ import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
 import { receivingHere, registerServiceWorker, syncSubscription, unsubscribeThisDevice, usePushReminder } from "../lib/push";
 import { SosAlarm } from "./SosAlarm";
+import { ClockShiftNotice } from "./ClockShiftNotice";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
 import { clearChunkReloadFlag } from "../lib/chunkReload";
@@ -130,6 +131,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     } catch { return "overview"; }
   });
   const [loading, setLoading] = useState(true);
+  const [focusSos, setFocusSos] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [theme, cycleTheme] = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -226,6 +228,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     // Console ouverte PAR la notification : cible passée dans l'adresse, puis retirée.
     const params = new URLSearchParams(window.location.search);
     if (params.has("alert")) {
+      // LOT 20 — lien d'un SMS / WhatsApp de SOS : la fiche de CE SOS s'ouvre.
+      if (params.get("sos")) setFocusSos(params.get("sos"));
       open(params.get("alert"), params.get("family"), params.get("child"));
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     }
@@ -611,6 +615,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
         {showChildPicker && <RefreshReportStatus state={refresh.state} />}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices}
           readAtMs={obs.fetchedAt} refresh={refreshTarget ? refresh : null} serverStates={reportStates} />
+        <ClockShiftNotice status={obs.status} devices={obs.devices} />
         {view === "overview" && urgentNotices.length > 0 && (
           <div className="banner info" role="note" data-testid="notices-banner">
             <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
@@ -659,7 +664,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           ) : view === "location" ? (
             <LocationView familyId={familyId!} child={currentChild} />
           ) : view === "security" ? (
-            <SecurityView familyId={familyId!} child={currentChild} />
+            <SecurityView familyId={familyId!} child={currentChild} focusSos={focusSos} />
           ) : view === "wellbeing" ? (
             <SafetyView familyId={familyId!} child={currentChild} onNavigate={go} />
           ) : view === "privacy" ? (

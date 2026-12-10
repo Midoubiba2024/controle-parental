@@ -1,5 +1,5 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
-import { jusqua, resteAbsent, dormir, lancer, normaliser } from "../lib/outils.mjs";
+import { jusqua, resteAbsent, dormir, lancer, normaliser, contient } from "../lib/outils.mjs";
 import { exiger, ecouteurRelie, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
@@ -11,6 +11,33 @@ const TEMOIN = "ZEBRE";
 function lirePuce(tel) {
   const ETATS = ["safety_status_active", "safety_status_not_enabled", "safety_status_paused", "safety_status_needs_access"];
   return (tel.dernierEcran || []).find((e) => e.paquet === APPLI && ETATS.some((n) => egal(e.texte, n))) ?? null;
+}
+
+/**
+ * Fait défiler « Mes données » jusqu'à la carte « Analyse de bien-être » ET sa puce d'état.
+ * defilerJusqua s'arrête dès que le CENTRE du titre est à l'écran ; or le titre tient sur deux
+ * lignes et la puce est centrée sur la rangée : selon l'endroit où s'arrête le défilement, le
+ * titre est lisible alors que la puce est encore sous le bord de la zone visible. On avance alors
+ * par petits pas jusqu'à voir la puce. Rend la puce (ou null) ; journalise les positions.
+ */
+async function carteBienEtre(tel, journal) {
+  const titre = await tel.defilerJusqua(T("safety_title"), { paquet: APPLI });
+  const { largeur, hauteur } = await tel.taille();
+  const positions = [`titre [${titre.haut}–${titre.bas}] sur ${hauteur} px`];
+  for (let pas = 0; pas < 4; pas++) {
+    await tel.lireEcran();
+    const puce = lirePuce(tel);
+    if (puce && puce.y > hauteur * 0.12 && puce.y < hauteur * 0.9) {
+      journal(`      carte bien-être : ${positions.join(" ; ")} ; puce « ${puce.texte} » [${puce.haut}–${puce.bas}] après ${pas} petit(s) défilement(s)`);
+      return puce;
+    }
+    const t = (tel.dernierEcran || []).find((e) => e.paquet === APPLI && contient(e.texte, T("safety_title")));
+    positions.push(`pas ${pas} : titre ${t ? `[${t.haut}–${t.bas}]` : "hors écran"}, puce ${puce ? `[${puce.haut}–${puce.bas}]` : "absente"}`);
+    await tel.shell(`input swipe ${Math.round(largeur / 2)} ${Math.round(hauteur * 0.6)} ${Math.round(largeur / 2)} ${Math.round(hauteur * 0.45)} 400`);
+    await dormir(800);
+  }
+  journal(`      carte bien-être : puce d'état introuvable après défilement — ${positions.join(" ; ")} ; textes : ${tel.textesComplets()}`);
+  return null;
 }
 
 /** L'ado (ou le parent) accorde « Accès aux notifications » dans les réglages d'Android. */
@@ -89,9 +116,8 @@ export default {
       await dormir(5_000);
       // Onglet « Mes données » resté ouvert : on le parcourt depuis son haut (sans fermer l'appli).
       await ouvrirOnglet(tel, "mydata_title");
-      await tel.defilerJusqua(T("safety_title"), { paquet: APPLI });
-      const puce = lirePuce(tel);
-      exiger(puce && egal(puce.texte, "safety_status_active"), `De retour sur l’onglet « Mes données », l'ado lit « ${puce?.texte ?? "(état introuvable)"} » alors que ses parents ont activé l'analyse et qu'il a accordé l'accès : l'écran n'est pas mis à jour.`);
+      const puce = await carteBienEtre(tel, journal);
+      exiger(puce && egal(puce.texte, "safety_status_active"), `De retour sur l’onglet « Mes données », l'ado lit « ${puce?.texte ?? "(puce d'état introuvable, même après avoir fait défiler jusqu'à elle)"} » alors que ses parents ont activé l'analyse et qu'il a accordé l'accès : l'écran n'est pas mis à jour.`);
       return "De retour sur l’onglet « Mes données » sans fermer l'appli, l'ado voit tout de suite que l'analyse est active.";
     });
     await tel.accueil();
@@ -142,13 +168,13 @@ export default {
       await tel.relancerAppli();
       await dormir(4_000);   // l'écran relit les réglages de bien-être à son ouverture
       await ouvrirOnglet(tel, "mydata_title");
-      await tel.defilerJusqua(T("safety_title"), { paquet: APPLI });
+      const puceVue = await carteBienEtre(tel, journal);
       await tel.capture("bien-etre-actif", "L'ado voit que l'analyse de bien-être est active, ce qu'elle fait, et peut la mettre en pause");
-      const etatCarte = lirePuce(tel);
+      const etatCarte = puceVue;
       if (!etatCarte || !egal(etatCarte.texte, "safety_status_active")) {
         journal(`      carte bien-être — textes de l'appli : ${tel.textesComplets()}`);
         const [reglage] = await base.lignes(`select analysis_enabled from public.safety_settings where child_id = '${hugo.enfantId}'`);
-        throw new Error(`La carte « Analyse de bien-être » indique « ${etatCarte?.texte ?? "(état introuvable)"} » alors que l'analyse est activée par le parent (analysis_enabled=${reglage?.analysis_enabled}), que l'accès aux notifications est accordé et qu'un signal vient d'être émis.`);
+        throw new Error(`La carte « Analyse de bien-être » indique « ${etatCarte?.texte ?? "(puce d'état introuvable, même après avoir fait défiler jusqu'à elle)"} » alors que l'analyse est activée par le parent (analysis_enabled=${reglage?.analysis_enabled}), que l'accès aux notifications est accordé et qu'un signal vient d'être émis.`);
       }
       await tel.defilerJusqua(T("safety_pause"), { paquet: APPLI });
       return "Carte « Analyse de bien-être (sur l'appareil) — ✓ active » avec son explication et le bouton « Mettre en pause ».";

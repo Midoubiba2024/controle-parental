@@ -275,22 +275,25 @@ Erreurs levées : corps PostgREST `{ "code": "<SQLSTATE>", "message": "<code>" }
 
 ### 2.5 À mettre à jour dans l'application enfant
 
-- Écran d'accord après l'appairage (§2.1) et page « Mon journal » (§2.2), « Mes
-  demandes » (§2.3).
-- « Mes données » (`res/values/strings.xml`) : `shared_history_retention` dit que
+> **Fait par le LOT 21** ([`24-CONFORMITE-ENFANT.md`](24-CONFORMITE-ENFANT.md)) : chaque point
+> ci-dessous est marqué **[fait]** avec l'endroit du code qui le réalise.
+
+- **[fait]** Écran d'accord après l'appairage (§2.1) et page « Mon journal » (§2.2), « Mes
+  demandes » (§2.3) — `ui/mydata/`, `compliance/`.
+- **[fait]** « Mes données » (`res/values/strings.xml`) : `shared_history_retention` dit que
   « tes demandes restent tant que ton profil existe » — désormais les demandes
   **traitées** sont effacées après 180 jours (0050) ; le journal est conservé
   2 ans ; à 18 ans tout s'arrête. Ne rien promettre de plus que ce que fait le
   serveur.
-- Position : sans réglage, le serveur fournit maintenant toujours une ligne
+- **[fait]** Position : sans réglage, le serveur fournit maintenant toujours une ligne
   `location_settings` explicite ; les valeurs par défaut de l'appli
   (`Settings.DEFAULT`, position à la demande active) ne servent plus que hors ligne
   avant toute lecture réussie. Les aligner sur « désactivé » est recommandé.
-- **Demande de position** (`locate`) : aucune trace à l'écran aujourd'hui. Les textes
+- **[fait]** (`enforce/LocateNotice.kt`) **Demande de position** (`locate`) : aucune trace à l'écran aujourd'hui. Les textes
   disent donc seulement que l'enfant SAIT que c'est possible (« Mes données »). Une
   notification brève « Tes parents ont demandé où tu es » rendrait la promesse plus forte ;
   les textes de la console et des notices seraient alors à mettre à jour.
-- **18 ans** : l'appareil révoqué par `app.end_supervision` affiche aujourd'hui le message
+- **[fait]** (`SupabaseClient.verifyDeviceActive`, `PairingScreen`) **18 ans** : l'appareil révoqué par `app.end_supervision` affiche aujourd'hui le message
   générique de retrait (« demande un nouveau code »), faux puisque tout nouvel appairage
   est refusé. Le serveur transmet la vraie raison à part (§1.9) :
   `device_supervision_state` → `{"state":"removed","reason":"parent_removed","cause":"majority"}`
@@ -300,15 +303,15 @@ Erreurs levées : corps PostgREST `{ "code": "<SQLSTATE>", "message": "<code>" }
   dépendre le retrait du statut de `cause` : `reason` reste la seule clé du verdict).
   Plus tard seulement, quand toutes les applications installées connaîtront `majority`,
   le serveur pourra renvoyer `reason: "majority"` directement.
-- **Inventaire** : `firstInstallTime` d'applications installées avant l'appairage est
+- **[fait]** (`CollectionWindows.installedAtSince`) **Inventaire** : `firstInstallTime` d'applications installées avant l'appairage est
   envoyé ; le ramener à la date d'appairage (rien d'avant l'appairage).
-- **« Mes données »** (`shared_retention`) dit encore que « la liste des applis et les
+- **[fait]** (`SharedListsTwinTest`) **« Mes données »** (`shared_retention`) dit encore que « la liste des applis et les
   demandes restent tant que son profil existe » : depuis 0050, une application
   désinstallée est effacée après 90 jours et une demande traitée après 180 jours. La
   carte jumelle de la console (`views.overview.transparency.see.retention`) est corrigée
   par ce lot ; le texte Android est à aligner par le lot Android (les deux listes doivent
   rester identiques).
-- **Alertes envoyées aux parents (LOT 14)** : la carte de transparence de la console a une ligne
+- **[fait]** **Alertes envoyées aux parents (LOT 14)** : la carte de transparence de la console a une ligne
   `views.overview.transparency.see.alerts` (après `messages`) ; « Mes données » doit avoir la
   ligne jumelle (`shared_alerts`), même texte adapté à l'enfant : « Tes parents reçoivent une
   alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur
@@ -317,7 +320,7 @@ Erreurs levées : corps PostgREST `{ "code": "<SQLSTATE>", "message": "<code>" }
   notification montre seulement ton prénom et le type d'alerte. » Le serveur permet aussi à
   l'appareil de lire les alertes le concernant (`parent_alerts_select_child`) : ne rien promettre
   à l'enfant tant que l'application ne les affiche pas.
-- **Profils et appareils** : l'appareil ne lit plus que SON profil et SES appareils
+- **[fait]** (rien à changer) **Profils et appareils** : l'appareil ne lit plus que SON profil et SES appareils
   (`children_select` / `devices_select`, 0052) ; l'application ne lisait déjà que sa ligne.
 
 ---

@@ -155,6 +155,18 @@ const fr = {
       // LOT 17 : état affiché ancien ; {age} = « 47 min », « 2 h ».
       stale: "État relevé il y a {age} : il a peut-être changé depuis.",
     },
+    // LOT 21 — heure du téléphone de l'enfant fortement changée depuis l'appairage.
+    clockShift: {
+      title: "L’heure du téléphone a été changée",
+      // {duration} = durée déjà formatée (« 3 heures »).
+      // Décalage NET mesuré par le téléphone depuis l'heure qu'il affichait À L'APPAIRAGE : ce
+      // n'est pas une comparaison avec l'heure exacte (relecture du LOT 21, constat 6).
+      ahead: "Depuis l’appairage, elle a été avancée de {duration} au total, par rapport à l’heure qu’affichait le téléphone à l’appairage (pas forcément l’heure exacte). Android a décalé d’autant l’historique d’utilisation : par prudence, le temps d’écran qui pourrait dater d’avant l’appairage ou d’une coupure n’est pas compté, il peut paraître plus faible.",
+      behind: "Depuis l’appairage, elle a été reculée de {duration} au total, par rapport à l’heure qu’affichait le téléphone à l’appairage (pas forcément l’heure exacte). Android a décalé d’autant l’historique d’utilisation : par prudence, le temps d’écran qui pourrait dater d’avant l’appairage ou d’une coupure n’est pas compté, il peut paraître plus faible.",
+      minutes: { one: "{count} minute", other: "{count} minutes" },
+      hours: { one: "{count} heure", other: "{count} heures" },
+      days: { one: "{count} jour", other: "{count} jours" },
+    },
     createFamily: {
       title: "Créer une famille",
       namePlaceholder: "Nom du foyer",
@@ -584,6 +596,7 @@ const fr = {
         locate: "Demande de position",
         refresh_report: "Actualisation du relevé",
         update_app: "Mise à jour de l’application",
+        ring_stop: "Arrêt de la sonnerie",
       },
       ruleAction: {
         free: "Libre",
@@ -626,13 +639,36 @@ const fr = {
         lock: "Verrouiller",
         ring: "Faire sonner",
         messagePlaceholder: "Message à afficher",
-        messageHint: "Par exemple : « À table ! » — affiché dans une notification sur le téléphone de l’enfant (pas sur l’écran de pause). Écrit avant « Pause » ou « Verrouiller », il part juste après, dans un message séparé qui a son propre compte rendu.",
+        messageHint: "Par exemple : « À table ! ». Écrit avant « Pause » ou « Verrouiller », il part juste après, dans un message séparé qui a son propre compte rendu.",
+        messageLevel: "Comment l’afficher sur le téléphone",
+        messageLevels: {
+          important: "Important",
+          normal: "Normal",
+        },
+        messageLevelHints: {
+          important: "En grand au milieu de l’écran, avec un son court (même en silencieux), et un bouton « J’ai lu » : vous voyez quand l’enfant l’a lu. Écran éteint, il s’affiche par-dessus l’écran verrouillé si l’autorisation « Notifications plein écran » est accordée sur le téléphone (sur Android 14 et plus, l’enfant l’accorde avec le bouton « Autoriser » de la carte ou de la notification du message ; sinon, une notification prioritaire), sans le texte tant que le téléphone n’est pas déverrouillé. Il n’est jamais posé par-dessus certains écrans du téléphone (urgence, SOS) : il s’affiche alors plus tard, jusqu’à 2 minutes après. Au plus un son toutes les 5 minutes.",
+          normal: "Dans une notification, comme les autres applications (son habituel, discret en silencieux).",
+        },
+        readAt: "Lu à {time}",
+        notReadYet: "Pas encore lu",
+        readLegacy: "Affiché en notification : l’application de l’enfant est à mettre à jour pour l’affichage en grand et « J’ai lu ».",
+        readFallback: "Affiché en simple notification : l’affichage en grand n’a pas pu être préparé sur le téléphone (stockage sécurisé indisponible). Pas de « J’ai lu » pour ce message.",
+        ringStop: "Arrêter la sonnerie",
+        ringState: {
+          ringing: "Le téléphone sonne…",
+          child_button: "Sonnerie arrêtée par l’enfant.",
+          child_key: "Sonnerie arrêtée par l’enfant (bouton du téléphone).",
+          parent: "Sonnerie arrêtée par vous.",
+          timeout: "Sonnerie arrêtée seule après 1 minute.",
+          other: "Sonnerie arrêtée.",
+          ended: "Sonnerie terminée (elle s’arrête toute seule au bout d’une minute).",
+        },
         send: "Envoyer",
         pauseDuration: "Durée de la pause",
         pauseUntilResume: "Jusqu’à « Reprendre »",
         pauseMinutes: { one: "{count} minute", other: "{count} minutes" },
         pauseDurationHint: "La pause se termine toute seule à la fin de la durée, même si le téléphone n’a plus de réseau.",
-        ringHint: "« Faire sonner » : le téléphone sonne jusqu’à une minute, même en silencieux ou en vibreur. Il ne sonne pas pendant un appel, quand la supervision est arrêtée, ni quand « Ne pas déranger » coupe les alarmes. L’enfant peut arrêter la sonnerie.",
+        ringHint: "« Faire sonner » : le téléphone sonne jusqu’à une minute, même en silencieux ou en vibreur. Il ne sonne pas quand le téléphone est occupé (appel ou écran d’urgence, et jusqu’à 2 minutes après), quand la supervision est arrêtée, ni quand « Ne pas déranger » coupe les alarmes. Un grand bouton « Arrêter la sonnerie » s’affiche sur le téléphone (par-dessus l’écran verrouillé si l’écran était éteint et que l’autorisation « Notifications plein écran » est accordée sur le téléphone ; sinon la notification « Arrêter la sonnerie ») ; un bouton de volume l’arrête aussi, et vous pouvez l’arrêter d’ici.",
         lockHint: "« Verrouiller » verrouille l’écran comme le bouton marche-arrêt : l’enfant le déverrouille comme d’habitude et aucune pause n’est posée. Pour empêcher l’usage du téléphone, choisissez « Pause ».",
         lockNeedsAdmin: "Sur ce téléphone, « Verrouiller » affichera seulement l’écran de pause : l’autorisation « Verrouillage de l’écran à distance » n’est pas activée dans l’application de l’enfant.",
         lockNothingNow: "Sur ce téléphone, « Verrouiller » ne fera rien pour l’instant : la supervision est arrêtée et l’autorisation « Verrouillage de l’écran à distance » n’est pas activée.",
@@ -678,8 +714,14 @@ const fr = {
           unsupported_command: "Cette version de l’application de l’enfant ne connaît pas cette commande : mettez-la à jour.",
           location_needs_app_open: "Aucune position : l’enfant doit ouvrir l’application — la position n’est autorisée que pendant son utilisation.",
           lock_supervision_stopped: "Écran non verrouillé : la supervision est arrêtée sur le téléphone et l’administrateur de l’appareil (« Verrouillage de l’écran à distance ») n’est pas activé ; rien n’a été posé.",
-          ring_in_call: "Le téléphone n’a pas sonné : un appel est en cours.",
+          ring_in_call: "Le téléphone n’a pas sonné : il était occupé (appel en cours ou tout juste terminé). Réessayez dans quelques minutes.",
           ring_supervision_stopped: "Le téléphone n’a pas sonné : la supervision est arrêtée sur le téléphone (l’enfant doit rouvrir l’application).",
+          message_fullscreen: "Message affiché en grand sur l’écran du téléphone.",
+          message_waiting: "Pas encore affiché en grand : il le sera dès que possible sur le téléphone (parfois jusqu’à 2 minutes plus tard).",
+          message_priority_notification: "Message affiché en notification prioritaire : l’affichage en grand n’était pas possible à ce moment (écran allumé mais verrouillé, écran de pause ou application de l’enfant ouverts, supervision arrêtée…). Il passera en grand dès que possible si le téléphone le permet ; pour cela, autorisez sur le téléphone « Affichage par-dessus les autres applications », « Accès aux données d’usage » et, sur Android 14 et plus, « Notifications plein écran ».",
+          message_notification_fallback: "Message affiché en simple notification : l’affichage en grand n’a pas pu être préparé sur le téléphone (stockage sécurisé indisponible). Pas de « J’ai lu » pour ce message.",
+          ring_stopped: "Sonnerie arrêtée.",
+          ring_not_ringing: "Le téléphone ne sonnait plus.",
           lock_in_call: "Écran non verrouillé : un appel téléphonique était en cours (peut-être le 112) et le téléphone n’a pas pu attendre sa fin — date limite de la commande trop proche, ou supervision arrêtée. Réessayez après l’appel.",
           // LOT 18 — « Mettre à jour maintenant ».
           update_check_started: "Le téléphone vérifie et installe la dernière version (jamais pendant un SOS ou un appel).",
@@ -1088,6 +1130,9 @@ const fr = {
         emptyHint: "Le bouton SOS est déclenché par l’enfant depuis son application. Un épisode apparaît ici avec sa position en direct.",
         colStatus: "Statut",
         colPeriod: "Période",
+        colDetails: "Détails",
+        showDetails: "Messages et SMS",
+        hideDetails: "Masquer",
         // {start} = date et heure de début, {end} = heure de fin (ou date si autre jour).
         range: "{start}\u202F→\u202F{end}",
         ongoing: "depuis {start}",
@@ -1121,6 +1166,48 @@ const fr = {
         liveCaptionStreaming: "Dernière position SOS {ago} · ±{accuracy} m · diffusion en direct",
         noSosPositionCaption: "Pas encore de position SOS — dernière position connue {ago} · ±{accuracy} m",
         waitingFirstPosition: "En attente de la première position de l’appareil…",
+      },
+      // LOT 20 — Fiche du SOS : messages de l'enfant, relais SMS / WhatsApp, « Appeler <prénom> ».
+      extras: {
+        notesTitle: "Messages de {name}",
+        notesEmpty: "{name} n’a pas ajouté de message à ce SOS.",
+        // Messages rapides de l'enfant (codes envoyés par l'application).
+        quick: {
+          lost: "Je suis perdu(e)",
+          danger: "Je me sens en danger",
+          call_me: "Appelle-moi",
+          battery_low: "Ma batterie est faible",
+        },
+        photosTitle: "Photos jointes par {name}",
+        photosEmpty: "{name} n’a pas joint de photo à ce SOS.",
+        // {n} rang de la photo, {name} prénom, {time} heure.
+        photoAlt: "Photo {n} jointe par {name} à {time}",
+        photosRetention: "Photos choisies ou prises par l’enfant lui-même, sans métadonnées. Effacées automatiquement 30 jours après le SOS. Chaque consultation est inscrite au journal.",
+        relayTitle: "Prévenus par SMS / WhatsApp",
+        relayEmpty: "Aucun SMS ni message WhatsApp pour ce SOS (aucun numéro vérifié, ou relais pas encore configuré — Réglages → « Être prévenu d’un SOS »).",
+        status: {
+          pending: "En attente",
+          sending: "Envoi…",
+          sent: "Envoyé",
+          failed: "Échec",
+          expired: "Abandonné",
+          capped: "Plafond atteint",
+          skipped: "Non envoyé",
+        },
+        // {kind} type de message, {channel} SMS / WhatsApp, {label} nom du numéro, {time} heure.
+        relayLine: "{kind} par {channel} à « {label} » — {time}",
+        kind: {
+          sos: "SOS",
+          update: "Message de l’enfant",
+          ended: "SOS terminé",
+        },
+        capped: "plafond de coût atteint, rien n’est parti (le SOS reste visible ici).",
+        callChild: "Appeler {name}",
+        childPhoneLabel: "Numéro du téléphone de {name}",
+        childPhoneAdd: "Ajouter le numéro de {name} pour l’appeler en un geste",
+        childPhoneEdit: "Modifier",
+        childPhoneSave: "Enregistrer",
+        cancel: "Annuler",
       },
       settings: {
         title: "Partage de position",
@@ -1437,6 +1524,80 @@ const fr = {
         systemHint: "Suit le réglage de l’appareil.",
         shortcut: "Le bouton soleil / lune de l’en-tête fait la même chose.",
       },
+      // LOT 20 — Être prévenu d'un SOS : SMS, WhatsApp, appel, notification.
+      sosRelay: {
+        title: "Être prévenu d’un SOS",
+        sub: "Tous les moyens à la fois, chacun réglable : notification sur ce téléphone, SMS et WhatsApp sur vos numéros, bouton « Appeler » chez l’enfant. Le SOS part toujours tout de suite, quoi que vous choisissiez.",
+        forbidden: "Réglage réservé aux comptes parents.",
+        channelsTitle: "Moyens d’être prévenu",
+        termsRequired: "Les textes ont changé (photos du SOS, SMS et WhatsApp, prestataire Twilio). Tant que vous ne les avez pas acceptés pour chaque enfant (page Famille), aucun SMS ni WhatsApp n’est envoyé ; la notification et la console continuent de fonctionner.",
+        channel: {
+          push: "Notification",
+          sms: "SMS",
+          whatsapp: "WhatsApp",
+          call: "Bouton « Appeler »",
+        },
+        pushHint: "sur cet appareil : voir « Alertes et notifications » ci-dessus.",
+        callHint: "l’enfant voit vos numéros cochés « montrer à l’enfant » ; son téléphone s’ouvre avec le numéro, c’est lui qui appelle.",
+        configured: "Configuré",
+        notConfigured: "Pas encore configuré",
+        notConfiguredLong: "{channel} : pas encore configuré sur le serveur. Rien n’est envoyé tant que ce n’est pas fait.",
+        caps: "Plafonds anti-dérapage : {episode} messages par SOS et {daily} par jour, pour chaque canal.",
+        cost: "Coût indicatif : {sms} par SMS, {whatsapp} par message WhatsApp.",
+        month: "Ce mois-ci : {sms} SMS et {whatsapp} WhatsApp vers vos numéros (environ {total}).",
+        phonesTitle: "Mes numéros",
+        phonesEmpty: "Aucun numéro. Ajoutez le vôtre pour recevoir les SOS par SMS ou WhatsApp.",
+        phoneLabel: "Numéro (format international)",
+        phonePlaceholder: "+33 6 12 34 56 78",
+        nameLabel: "Nom vu par l’enfant",
+        namePlaceholder: "Papa, Maman…",
+        add: "Ajouter",
+        contentHint: "Un SMS ou un WhatsApp de SOS contient seulement le prénom, l’heure, le message de l’enfant et un lien vers la console (connexion requise) — jamais sa position ni de photo, car il s’affiche sur un écran verrouillé.",
+        invalidPhone: "Numéro invalide : indiquez-le au format international (+33…), ou un numéro français à 10 chiffres.",
+        addedNotVerifiable: "Numéro enregistré. Il pourra être vérifié (code reçu par SMS) dès que le relais sera configuré ; il apparaît déjà sur le bouton « Appeler » de l’enfant si vous l’avez choisi.",
+        codeSent: "Code envoyé par {channel}. Saisissez-le ci-dessous (valable 10 minutes).",
+        errors: {
+          failed: "Échec, réessayez.",
+          invalid_phone: "Numéro invalide.",
+          invalid_label: "Indiquez le nom que verra l’enfant (« Papa », « Maman »…).",
+          too_many: "Trois numéros au plus.",
+          duplicate: "Ce numéro est déjà enregistré.",
+          not_configured: "Le relais SMS / WhatsApp n’est pas encore configuré sur le serveur : le code ne peut pas être envoyé.",
+          rate_limited: "Trop de demandes : réessayez dans une heure.",
+          already_verified: "Ce numéro est déjà vérifié.",
+          not_found: "Numéro introuvable.",
+          expired: "Code expiré : demandez-en un nouveau.",
+          too_many_attempts: "Trop d’essais : demandez un nouveau code.",
+          wrong_code: "Code incorrect.",
+          not_verified: "Vérifiez d’abord ce numéro.",
+          forbidden: "Réglage réservé aux comptes parents.",
+          country_not_allowed: "Numéro non accepté. Sont possibles : la France métropolitaine ; la Guadeloupe, Saint-Martin et Saint-Barthélemy (+590) ; la Martinique (+596) ; la Guyane (+594) ; La Réunion et Mayotte (+262) ; les autres pays de l’Union européenne. Pas la Nouvelle-Calédonie, la Polynésie française, Saint-Pierre-et-Miquelon, Wallis-et-Futuna ni les pays hors UE.",
+          terms_required: "Acceptez d’abord les textes mis à jour (page Famille, pour chaque enfant) : ils décrivent les SMS et WhatsApp envoyés.",
+        },
+        verified: "Numéro vérifié : il recevra les SOS sur les canaux cochés.",
+        verifiedBadge: "Vérifié",
+        unverifiedBadge: "À vérifier",
+        codeLabel: "Code reçu",
+        verify: "Vérifier",
+        resend: "Renvoyer un code",
+        test: "Envoyer un test",
+        testSending: "Envoi…",
+        testSent: "Test {channel} envoyé : vérifiez votre téléphone.",
+        testPending: "Test {channel} en cours d’envoi… revenez dans un instant.",
+        testFailed: "Le test {channel} n’a pas pu partir.",
+        testNotVerified: "Vérifiez d’abord ce numéro.",
+        testRateLimited: "Trop d’essais : réessayez dans une heure.",
+        needsVerification: "à vérifier avant le premier envoi",
+        off: "désactivé pour ce numéro",
+        active: "actif — aucun envoi pour l’instant",
+        lastSent: "actif — dernière livraison {ago}",
+        lastFailed: "échec {ago} ({error})",
+        showToChild: "Montrer à l’enfant (bouton « Appeler »)",
+        showToChildHint: "Le téléphone de l’enfant affiche « Appeler {label} » sous son SOS.",
+        saveFailed: "Réglage non enregistré, réessayez.",
+        remove: "Retirer",
+        removeLabel: "Retirer le numéro {label}",
+      },
       language: {
         title: "Langue",
         sub: "Langue de la console sur cet appareil.",
@@ -1575,10 +1736,16 @@ const fr = {
           // LOT 17 — parties du registre app.rgpd_export_parts (0061).
           report_settings: "Fréquence des relevés",
           device_report_state: "État des relevés de l’appareil",
+          command_receipts: "Accusés du téléphone (message lu, fin de sonnerie)",
           device_push_tokens: "Jetons de notification des appareils",
           schedules: "Plannings horaires",
           schedule_windows: "Créneaux des plannings",
           app_update_status: "Mises à jour de l’application",
+          // LOT 20 — SOS enrichi.
+          sos_notes: "Messages joints à ses SOS",
+          sos_photos: "Photos jointes à ses SOS (effacées après 30 jours)",
+          child_phones: "Numéro de son téléphone",
+          sos_relay: "SMS et WhatsApp envoyés aux parents pour ses SOS",
         },
         // Colonnes affichées (toute colonne absente d'ici est masquée : identifiant technique).
         columns: {
@@ -1622,6 +1789,9 @@ const fr = {
           target_type: "Cible", target_value: "Valeur",
           actor_role: "Auteur", detail: "Détail", dismissed_at: "Lue le", response_note: "Réponse", handled_at: "Traitée le",
           repeat_count: "Nombre de fois", last_occurred_at: "Dernière fois le", push_state: "Notification", first_notified_at: "Notifiée le",
+          // LOT 20 — SOS enrichi.
+          quick_code: "Message rapide", width: "Largeur (px)", height: "Hauteur (px)", uploaded_at: "Envoyée le",
+          phone: "Numéro", channel: "Canal", sent_at: "Envoyé le",
         },
         // « Clé : valeur » dans une cellule détaillée.
         pair: "{key} : {value}",
@@ -1638,8 +1808,13 @@ const fr = {
           status: {
             pending: "En attente", delivered: "Reçue", acked: "Confirmée", expired: "Expirée", cancelled: "Annulée",
             approved: "Acceptée", denied: "Refusée", done: "Traitée", declined: "Refusée",
+            // LOT 20 — photos et SMS / WhatsApp des SOS.
+            ready: "Envoyée", sending: "Envoi en cours", sent: "Envoyé", failed: "Échec", capped: "Plafond atteint", skipped: "Non envoyé",
           },
           statusSos: { active: "En cours", acked: "Vue par un parent", resolved: "Terminée" },
+          // LOT 20 — SOS enrichi (messages rapides, canal des relais).
+          quick_code: { lost: "Je suis perdu(e)", danger: "Je me sens en danger", call_me: "Appelle-moi", battery_low: "Ma batterie est faible" },
+          channel: { sms: "SMS", whatsapp: "WhatsApp" },
           // Alertes du LOT 14 (export) : gravité et état de la notification.
           alertSeverity: { info: "Information", warning: "Attention", critical: "Urgent" },
           pushState: { none: "Aucune", pending: "En attente", sent: "Envoyée", failed: "Échec de l’envoi", skipped: "Non envoyée" },
@@ -1655,6 +1830,8 @@ const fr = {
           kind: {
             call: "Appel", low_battery: "Batterie faible", access: "Copie des données", erasure: "Effacement des données",
             profile_changed: "Changement de tranche d’âge", age_15: "15 ans", majority_soon: "18 ans bientôt", majority_reached: "18 ans",
+            // LOT 20 — type d'un SMS / WhatsApp de SOS.
+            sos: "SOS", update: "Message de l’enfant", ended: "SOS terminé",
           },
           supervision_end_reason: { majority: "Majorité (18 ans)" },
           dow: { 0: "Dimanche", 1: "Lundi", 2: "Mardi", 3: "Mercredi", 4: "Jeudi", 5: "Vendredi", 6: "Samedi" },
@@ -1977,7 +2154,9 @@ const fr = {
         theChild: "l’enfant",
         informed: "J’ai expliqué à l’enfant ce que fait cette application, avec la notice qui lui est destinée.",
         readTexts: "La notice destinée à l’enfant et la politique de confidentialité sont dans la page Confidentialité.",
-        version: "Textes en vigueur : version du {version}.",
+        // {version} : politique de confidentialité (LEGAL_VERSION) ; {childVersion} : notices
+        // de l'enfant (CHILD_NOTICE_VERSION, LOT 21), datées séparément.
+        version: "Textes en vigueur : politique de confidentialité du {version}, notices de l’enfant du {childVersion}.",
         submit: "Confirmer",
       },
       wizard: {
@@ -1998,7 +2177,7 @@ const fr = {
         filteringLabel: "Filtrer les sites inadaptés",
         filteringHint: "Bloque les sites pour adultes. Vous voyez le nom des sites bloqués, jamais les pages consultées.",
         locationLabel: "Pouvoir demander sa position",
-        locationHint: "Vous pourrez demander « où es-tu ? ». Votre enfant sait que c’est possible : son écran « Mes données » l’indique (la demande elle-même ne s’affiche pas sur le moment). Désactivé si vous ne cochez pas.",
+        locationHint: "Vous pourrez demander « où es-tu ? ». Votre enfant sait que c’est possible (son écran « Mes données » l’indique) et une notification sur son téléphone lui dit à chaque fois que vous avez demandé où il ou elle est. Désactivé si vous ne cochez pas.",
         zonesLabel: "Être prévenu des arrivées dans une zone",
         zonesHint: "Par exemple « bien arrivé à l’école ». Les zones se créent ensuite dans la page Sécurité / SOS.",
         // Jeune enfant : le journal complet des sites et le bien-être ne sont pas proposés.
@@ -2139,7 +2318,7 @@ const fr = {
         see: {
           usage: "Le temps passé et le nombre d’ouvertures par application et par jour, avec l’heure de dernière utilisation et le type d’application",
           inventory: "La liste des applications installées : leur nom, leur type, leur date d’installation, et quand une application apparaît ou disparaît",
-          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli, ainsi que la version de l’appli et l’état de ses mises à jour (faite, en attente ou bloquée)",
+          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli, ainsi que la version de l’appli et l’état de ses mises à jour (faite, en attente ou bloquée) ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (seulement l’écart)",
           location: "La position selon le mode choisi (périodique, quand vous demandez où il ou elle est, et quand la batterie est presque vide) : sur une carte, avec la date, l’heure, la précision et la batterie à ce moment-là, le trajet d’une journée, et une alerte de batterie faible",
           sos: "La position en direct pendant un SOS déclenché par l’enfant, même si le partage de position est désactivé",
           zones: "Les arrivées dans les zones (et les départs si vous les avez choisis), si les alertes de zones sont activées — même quand le partage de position est désactivé",
@@ -2147,10 +2326,10 @@ const fr = {
           filter: "Le filtrage web : nom, catégorie et heure des sites bloqués et des recherches rendues plus sûres — et de chaque site visité si vous activez ce journal — et si le filtrage est actif ou coupé, et depuis quand ; jamais les pages ni leur contenu",
           safety: "Les alertes de sécurité (préado et ado) : catégorie, gravité, appli concernée, nombre et heure, calculées sur l’appareil — jamais le texte ; ainsi que l’état de l’analyse et les pauses",
           requests: "Ses demandes de temps supplémentaire",
-          messages: "La lecture de vos messages et la bonne réception de vos actions (pause, sonnerie, demande de position…)",
+          messages: "La lecture de vos messages et la bonne réception de vos actions (pause, sonnerie, demande de position…) ; si vous faites sonner ou verrouillez le téléphone pendant un appel, il ne sonne pas ou il attend la fin de l’appel, et vous voyez qu’il était occupé — jamais avec qui l’enfant parle ni ce qu’il dit",
           alerts: "Une alerte sur vos appareils abonnés et dans la page « Alertes » : SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré — la notification ne montre que le prénom et le type d’alerte",
           export: "Un export de toutes ces informations dans un fichier",
-          retention: "Ces informations pendant une durée limitée, puis effacement automatique : en général de 1 mois à 1 an selon le type ; positions et sites visités : la durée que vous choisissez, jusqu’à 1 an. La liste des applis installées reste tant que son profil existe ; une appli désinstallée est effacée 90 jours après, une demande traitée 180 jours après (vous pouvez tout effacer en supprimant son profil)",
+          retention: "Ces informations pendant une durée limitée, puis effacement automatique : en général de 1 mois à 1 an selon le type ; positions et sites visités : la durée que vous choisissez, jusqu’à 1 an. La liste des applis installées reste tant que son profil existe ; une appli désinstallée est effacée 90 jours après, une demande de temps traitée 180 jours après, une demande sur ses données 1 an après la réponse ; le journal des actions est gardé 2 ans (vous pouvez tout effacer en supprimant son profil). À ses 18 ans, plus rien n’est recueilli et son profil est effacé 90 jours plus tard",
         },
         never: {
           content: "Le contenu de ses messages et de ses appels (hors messagerie de l’appli)",
@@ -2158,7 +2337,7 @@ const fr = {
           notifications: "Le texte des notifications",
           pages: "Les pages web consultées",
           passwords: "Les mots de passe",
-          media: "L’image de l’écran, de la caméra ou du micro",
+          media: "L’image de l’écran, de la caméra ou du micro (sauf les photos que l’enfant joint lui-même à son SOS)",
         },
         sameList: "{name} voit cette même liste dans « Mes données » sur son appareil, ajustée à vos réglages et à ses autorisations.",
         link: "Voir la page Confidentialité",
@@ -2399,6 +2578,7 @@ const fr = {
       command_refresh_report: "Relevé demandé (« Actualiser maintenant »)",
       // LOT 18 — « Mettre à jour maintenant ».
       command_update_app: "Mise à jour de l’application de l’enfant demandée",
+      command_ring_stop: "Arrêt de la sonnerie demandé",
       // Consultations sensibles.
       view_location_map: "Carte et positions consultées",
       view_web_history: "Historique des sites consulté",
@@ -2432,6 +2612,10 @@ const fr = {
       // Compte.
       account_mfa_recovery_codes_generated: "Codes de secours créés",
       account_mfa_recovery_used: "Code de secours utilisé (double authentification retirée)",
+      // LOT 20 — numéro du téléphone de l'enfant (jamais le numéro lui-même).
+      child_phone_set: "Numéro du téléphone de l’enfant enregistré",
+      child_phone_removed: "Numéro du téléphone de l’enfant retiré",
+      view_sos_photo: "Photo jointe à un SOS consultée",
     },
   },
 
@@ -2449,15 +2633,15 @@ const fr = {
       },
       s2: {
         title: "2. Ce que le service enregistre sur l’enfant",
-        body: "Surtout des informations générales et des totaux. Seule exception : les messages écrits dans l’application entre les parents et l’enfant sont gardés en entier, pour que chacun puisse les relire.\n\n• Le profil : prénom, date de naissance, tranche d’âge.\n• Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.\n• La liste des applications installées, avec leur date d’installation.\n• L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives.\n• Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code, qui ne l’affiche pas (un numéro déjà connu peut toutefois être reconnu) ; ni nom de contact, ni contenu.\n• La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant cette version du service, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.\n• Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.\n• Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).\n• L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.\n• Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.\n• Les alertes envoyées aux parents à partir de ces informations (SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message de l’enfant, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré, alerte de bien-être) : type, heure et court détail (nom de la zone ou de l’application, niveau de batterie, catégorie et gravité) ; jamais le texte d’un message. Pour chaque alerte, l’état de la notification et, pour chaque parent, s’il l’a lue.\n• Les règles choisies par les parents, les accords enregistrés et le journal des actions.",
+        body: "Surtout des informations générales et des totaux. Seule exception : les messages écrits dans l’application entre les parents et l’enfant sont gardés en entier, pour que chacun puisse les relire.\n\n• Le profil : prénom, date de naissance, tranche d’âge.\n• Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.\n• La liste des applications installées, avec leur date d’installation.\n• L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (l’écart seulement).\n• Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code, qui ne l’affiche pas (un numéro déjà connu peut toutefois être reconnu) ; ni nom de contact, ni contenu.\n• La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant cette version du service, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.\n• Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.\n• Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).\n• L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.\n• Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.\n• Avec un SOS qu’il déclenche lui-même, et seulement s’il le choisit : un court message (message tout prêt ou texte de 200 caractères au plus) et jusqu’à 3 photos qu’il choisit dans sa galerie ou qu’il prend lui-même avec l’appareil photo du téléphone. L’application n’a pas accès à la caméra et ne prend jamais de photo elle-même. Les photos sont réduites et débarrassées de leurs informations cachées (position, date, modèle du téléphone) avant d’être envoyées.\n• Le numéro du téléphone de l’enfant, si un parent l’enregistre (pour l’appeler en un geste depuis la console).\n• Les alertes envoyées aux parents à partir de ces informations (SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message de l’enfant, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré, alerte de bien-être) : type, heure et court détail (nom de la zone ou de l’application, niveau de batterie, catégorie et gravité) ; jamais le texte d’un message, sauf le message que l’enfant joint lui-même à son SOS. Pour chaque alerte, l’état de la notification et, pour chaque parent, s’il l’a lue.\n• Les règles choisies par les parents, les accords enregistrés et le journal des actions.",
       },
       s3: {
         title: "3. Ce que le service n’enregistre jamais",
-        body: "• Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.\n• Les pages web consultées et leur contenu.\n• Le nom des contacts.\n• Les mots de passe et ce qui est tapé au clavier.\n• L’image de l’écran, de la caméra ou le son du micro.\n\nL’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.",
+        body: "• Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.\n• Les pages web consultées et leur contenu.\n• Le nom des contacts.\n• Les mots de passe et ce qui est tapé au clavier.\n• L’image de l’écran, de la caméra ou le son du micro. Seule exception : les photos que l’enfant choisit lui-même de joindre à son SOS (voir plus haut).\n\nL’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.",
       },
       s4: {
         title: "4. Ce que le service enregistre sur les parents",
-        body: "• L’adresse e-mail et le mot de passe du compte (le mot de passe est conservé par Supabase sous une forme brouillée qui ne permet pas de le relire), et, si vous l’activez, la double authentification.\n• Le nom affiché que vous choisissez et votre rôle dans la famille.\n• Vos préférences d’affichage.\n• Le journal de vos actions : réglages modifiés, commandes envoyées à l’appareil, exports, et ouverture des pages sensibles depuis la console (carte, historique des sites, alertes de sécurité ado, journal des appels).\n• L’adresse e-mail d’une personne que vous invitez, jusqu’à 30 jours après la fin de l’invitation.\n• Si vous recevez les alertes sur un appareil : l’adresse d’abonnement fournie par son navigateur, les clés qui servent à chiffrer les notifications, un nom d’appareil (par exemple « iPhone · Safari ») et les dates d’abonnement, du dernier envoi réussi et du dernier échec. Vos choix de notification par type d’alerte, les alertes que vous avez lues et quand ; pour un SOS, le parent qui l’a vu en premier.",
+        body: "• L’adresse e-mail et le mot de passe du compte (le mot de passe est conservé par Supabase sous une forme brouillée qui ne permet pas de le relire), et, si vous l’activez, la double authentification.\n• Le nom affiché que vous choisissez et votre rôle dans la famille.\n• Vos préférences d’affichage.\n• Le journal de vos actions : réglages modifiés, commandes envoyées à l’appareil, exports, et ouverture des pages sensibles depuis la console (carte, historique des sites, alertes de sécurité ado, journal des appels).\n• L’adresse e-mail d’une personne que vous invitez, jusqu’à 30 jours après la fin de l’invitation.\n• Si vous recevez les alertes sur un appareil : l’adresse d’abonnement fournie par son navigateur, les clés qui servent à chiffrer les notifications, un nom d’appareil (par exemple « iPhone · Safari ») et les dates d’abonnement, du dernier envoi réussi et du dernier échec. Vos choix de notification par type d’alerte, les alertes que vous avez lues et quand ; pour un SOS, le parent qui l’a vu en premier.\n• Si vous voulez être prévenu d’un SOS par SMS ou WhatsApp : vos numéros de téléphone, le nom vu par l’enfant (« Papa », « Maman »…), vos choix (SMS, WhatsApp, montrer le numéro à l’enfant pour son bouton « Appeler »), la date de vérification du numéro et, pour chaque envoi, son type, son canal, son état et son heure. Le code de vérification n’est jamais gardé en clair. Les numéros ne sont montrés à l’enfant qu’une fois vérifiés.",
       },
       s5: {
         title: "5. Pourquoi, et sur quelle base",
@@ -2465,11 +2649,11 @@ const fr = {
       },
       s6: {
         title: "6. Qui peut voir ces données",
-        body: "• Les adultes de la famille (propriétaire, parent, tuteur) invités par le propriétaire.\n• L’enfant, pour ses propres données, depuis son appareil.\n• La personne qui administre l’hébergement du service pour la famille a un accès technique à la base de données.\n• Supabase (hébergement) et GitHub (publication de la console) agissent comme prestataires techniques. Supabase garde des journaux techniques (dont l’adresse internet des appareils et des navigateurs), selon ses propres durées.\n• Quand le filtrage web est actif, le téléphone de l’enfant demande l’adresse des sites autorisés au service Quad9 (fondation suisse) : Quad9 voit le nom de ces sites et l’adresse internet du téléphone, jamais le nom de l’enfant.\n• Sur Android, la position est calculée par les services de localisation de Google présents sur le téléphone.\n• Le fond de carte vient d’OpenStreetMap : pour l’afficher, le navigateur du parent demande les images de la zone regardée aux serveurs d’OpenStreetMap, qui voient donc cette zone et l’adresse internet du parent, jamais l’identité de l’enfant.\n• Si un parent active les notifications sur un appareil, chaque notification passe par le service de notification de son navigateur (Google, Mozilla, Apple ou Microsoft, selon le navigateur). Le message est chiffré pour ce seul appareil : ce service ne peut pas le lire ; il voit l’adresse d’abonnement de l’appareil, l’heure de l’envoi, un identifiant technique de l’alerte et si l’envoi est urgent (c’est le cas d’un SOS). Sur l’appareil du parent, la notification affiche le prénom de l’enfant et le type d’alerte (par exemple « SOS de Léa »), sans position ni détail, y compris sur l’écran verrouillé selon les réglages du téléphone.\n\nPersonne d’autre que ces prestataires. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe, ni abonner un appareil à ses alertes.",
+        body: "• Les adultes de la famille (propriétaire, parent, tuteur) invités par le propriétaire.\n• L’enfant, pour ses propres données, depuis son appareil.\n• La personne qui administre l’hébergement du service pour la famille a un accès technique à la base de données.\n• Supabase (hébergement) et GitHub (publication de la console) agissent comme prestataires techniques. Supabase garde des journaux techniques (dont l’adresse internet des appareils et des navigateurs), selon ses propres durées.\n• Quand le filtrage web est actif, le téléphone de l’enfant demande l’adresse des sites autorisés au service Quad9 (fondation suisse) : Quad9 voit le nom de ces sites et l’adresse internet du téléphone, jamais le nom de l’enfant.\n• Sur Android, la position est calculée par les services de localisation de Google présents sur le téléphone.\n• Le fond de carte vient d’OpenStreetMap : pour l’afficher, le navigateur du parent demande les images de la zone regardée aux serveurs d’OpenStreetMap, qui voient donc cette zone et l’adresse internet du parent, jamais l’identité de l’enfant.\n• Si un parent active les notifications sur un appareil, chaque notification passe par le service de notification de son navigateur (Google, Mozilla, Apple ou Microsoft, selon le navigateur). Le message est chiffré pour ce seul appareil : ce service ne peut pas le lire ; il voit l’adresse d’abonnement de l’appareil, l’heure de l’envoi, un identifiant technique de l’alerte et si l’envoi est urgent (c’est le cas d’un SOS). Sur l’appareil du parent, la notification affiche le prénom de l’enfant et le type d’alerte (par exemple « SOS de Léa »), sans position ni détail, y compris sur l’écran verrouillé selon les réglages du téléphone.\n• Si un parent choisit d’être prévenu d’un SOS par SMS ou par WhatsApp : ces messages passent par Twilio (société américaine, prestataire d’envoi), et, pour WhatsApp, par Meta (WhatsApp). Ils contiennent le prénom de l’enfant, l’heure du SOS, un lien vers la console (connexion requise), le texte des derniers messages que l’enfant a joints à son SOS et le nombre de photos jointes ; jamais sa position, jamais les photos elles-mêmes. Ils s’affichent sur l’écran du téléphone du parent, y compris verrouillé. Ces données peuvent être traitées hors de l’Union européenne : le transfert repose sur les garanties prévues par le RGPD (clauses contractuelles types de la Commission européenne, ou cadre de protection des données UE–États-Unis quand le prestataire y adhère). Le numéro du parent est aussi connu de ces prestataires.\n\nPersonne d’autre que ces prestataires. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe, ni abonner un appareil à ses alertes.",
       },
       s7: {
         title: "7. Combien de temps",
-        body: "Les données anciennes sont effacées automatiquement par une tâche quotidienne du serveur (la page Confidentialité de la console indique son dernier passage) :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes (dont celles de la page « Alertes » des parents, avec leur état lu ou non lu) : 90 jours.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS et leurs alertes, demandes sur les données une fois traitées : un an.\n• Notifications envoyées aux appareils des parents (file d’envoi) : 7 jours. Appareil abonné aux notifications : jusqu’à son retrait, ou 30 jours après l’expiration de son abonnement. Choix de notification : tant que le compte du parent existe.\n• Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).\n• Applications désinstallées : 90 jours après la désinstallation.\n• Pauses de l’analyse de bien-être : 90 jours après leur fin.\n• Notes sur l’âge : 90 jours après lecture, un an au plus.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.\n• Profil, liste des applications installées, règles, état du filtrage et de l’analyse, accords et demandes en attente : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
+        body: "Les données anciennes sont effacées automatiquement par une tâche quotidienne du serveur (la page Confidentialité de la console indique son dernier passage) :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes (dont celles de la page « Alertes » des parents, avec leur état lu ou non lu) : 90 jours.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS et leurs alertes, demandes sur les données une fois traitées : un an. Les messages joints par l’enfant à son SOS et la trace des SMS / WhatsApp envoyés pour ce SOS suivent le SOS : un an.\n• Photos jointes par l’enfant à un SOS : 30 jours.\n• Numéros de téléphone des parents : tant que le parent les garde (un numéro jamais vérifié : 30 jours). Numéro de l’enfant : tant que le profil existe. SMS d’essai et codes de vérification envoyés : 30 jours ; trace des demandes de code (pour limiter les envois) : 24 heures.\n• Notifications envoyées aux appareils des parents (file d’envoi) : 7 jours. Appareil abonné aux notifications : jusqu’à son retrait, ou 30 jours après l’expiration de son abonnement. Choix de notification : tant que le compte du parent existe.\n• Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).\n• Applications désinstallées : 90 jours après la désinstallation.\n• Pauses de l’analyse de bien-être : 90 jours après leur fin.\n• Notes sur l’âge : 90 jours après lecture, un an au plus.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.\n• Profil, liste des applications installées, règles, état du filtrage et de l’analyse, accords et demandes en attente : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
       },
       s8: {
         title: "8. La fin de la supervision à 18 ans",
@@ -2492,15 +2676,15 @@ const fr = {
       },
       s2: {
         title: "Ce que tes parents voient",
-        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Les sites qui ont été bloqués.\n• Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.\n• Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide.\n• Si tu appuies sur SOS, ils voient où tu es.\n• Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.\n• Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.\n• Tes parents reçoivent une alerte sur leur téléphone quand tu appuies sur SOS, quand tu arrives dans un endroit qu’ils ont choisi (ou que tu en pars, s’ils l’ont demandé), quand tu fais une demande, quand ta batterie est presque vide, quand une nouvelle application est installée, quand une protection de l’application est coupée, ou si ton appareil ne donne plus de nouvelles pendant une journée.",
+        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Si l’heure de ton appareil a été changée de plus de 5 minutes : seulement de combien.\n• Les sites qui ont été bloqués.\n• Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.\n• Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.\n• Si tu appuies sur SOS, ils voient où tu es.\n• Avec ton SOS, si tu le choisis, tu peux écrire un message et joindre des photos que tu choisis ou que tu prends toi-même. Ton message part aussi par SMS ou WhatsApp sur le téléphone de tes parents, s’ils l’ont choisi. Tes photos, seulement dans leur console, et elles sont effacées après 30 jours.\n• Le bouton « Appeler » de ton SOS ouvre le téléphone avec le numéro de papa ou maman : c’est toi qui appuies pour appeler.\n• Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.\n• Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.\n• Tes parents reçoivent une alerte sur leur téléphone quand tu appuies sur SOS, quand tu arrives dans un endroit qu’ils ont choisi (ou que tu en pars, s’ils l’ont demandé), quand tu fais une demande, quand ta batterie est presque vide, quand une nouvelle application est installée, quand une protection de l’application est coupée, ou si ton appareil ne donne plus de nouvelles pendant une journée.",
       },
       s3: {
         title: "Ce que tes parents ne voient jamais",
-        body: "• Ce que tu écris à tes amis et ce qu’ils t’écrivent.\n• Ce que tu dis au téléphone.\n• Tes photos.\n• Ton écran, ta caméra, ton micro.",
+        body: "• Ce que tu écris à tes amis et ce qu’ils t’écrivent.\n• Ce que tu dis au téléphone.\n• Tes photos (sauf celles que tu choisis toi-même de joindre à ton SOS).\n• Ton écran, ta caméra, ton micro.",
       },
       s4: {
         title: "Ce que tes parents peuvent faire",
-        body: "• Choisir combien de temps tu peux utiliser l’appareil.\n• Bloquer des applications ou des sites qui ne sont pas pour ton âge.\n• Mettre l’appareil en pause. Tu le vois à l’écran.\n\nTu peux toujours demander plus de temps. Tu peux toujours appeler les secours (le 112).",
+        body: "• Choisir combien de temps tu peux utiliser l’appareil.\n• Bloquer des applications ou des sites qui ne sont pas pour ton âge.\n• Mettre l’appareil en pause. Tu le vois à l’écran.\n• Faire sonner l’appareil ou le verrouiller. Si tu es au téléphone à ce moment-là, il ne sonne pas ou il attend la fin de l’appel, et tes parents voient que ton téléphone était occupé. Ils ne voient jamais avec qui tu parles ni ce que tu dis.\n\nTu peux toujours demander plus de temps. Tu peux toujours appeler les secours (le 112).",
       },
       s5: {
         title: "Si quelque chose t’inquiète",
@@ -2515,7 +2699,7 @@ const fr = {
       },
       s2: {
         title: "Ce qui est partagé avec tes parents",
-        body: "• Ton temps d’écran, application par application, et la liste de tes applications.\n• L’état de ton appareil (batterie, espace libre).\n• Tes appels, seulement si tu donnes l’accès : date, heure, durée. Le numéro est remplacé par un code (un numéro que tes parents connaissent déjà peut être reconnu). Jamais ce qui est dit.\n• Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».\n• Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.\n• Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.\n• Pour le filtrage, le nom des sites passe par un service extérieur (Quad9), qui ne sait pas qui tu es.\n• Des alertes sur le téléphone de tes parents : quand tu déclenches un SOS (et quand il se termine), quand tu arrives dans une zone ou en pars (selon leurs réglages), quand tu leur fais une demande ou leur envoies un message (jamais le texte), quand ta batterie est presque vide, quand une autorisation de l’application ou l’analyse de bien-être est coupée, quand le filtrage est coupé ou contourné, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d’alerte ; le détail se lit dans leur console. Ces alertes sont effacées après 90 jours (un an pour un SOS).",
+        body: "• Ton temps d’écran, application par application, et la liste de tes applications.\n• L’état de ton appareil (batterie, espace libre), et de combien son heure a été changée si c’est de plus de 5 minutes (seulement l’écart).\n• Tes appels, seulement si tu donnes l’accès : date, heure, durée. Le numéro est remplacé par un code (un numéro que tes parents connaissent déjà peut être reconnu). Jamais ce qui est dit.\n• Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».\n• Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.\n• Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.\n• Pour le filtrage, le nom des sites passe par un service extérieur (Quad9), qui ne sait pas qui tu es.\n• Des alertes sur le téléphone de tes parents : quand tu déclenches un SOS (et quand il se termine), quand tu arrives dans une zone ou en pars (selon leurs réglages), quand tu leur fais une demande ou leur envoies un message (jamais le texte), quand ta batterie est presque vide, quand une autorisation de l’application ou l’analyse de bien-être est coupée, quand le filtrage est coupé ou contourné, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d’alerte ; le détail se lit dans leur console. Ces alertes sont effacées après 90 jours (un an pour un SOS).\n• Avec un SOS que tu déclenches, si tu le choisis : un message (tout prêt ou écrit par toi) et jusqu’à 3 photos que tu choisis ou que tu prends toi-même (l’application n’a pas accès à ta caméra). Les photos sont réduites et perdent leurs informations cachées (position, date) avant de partir ; tes parents les voient dans leur console, et elles sont effacées après 30 jours. Si tes parents l’ont choisi, ton SOS et ton message leur arrivent aussi par SMS ou WhatsApp (via le prestataire Twilio, et Meta pour WhatsApp) : ton prénom, l’heure, ton message et un lien, jamais ta position ni tes photos. L’écran de ton SOS te dit par quels moyens tes parents sont prévenus.\n• Le numéro de ton téléphone, si un parent l’enregistre pour pouvoir t’appeler en un geste.",
       },
       s3: {
         title: "L’analyse de bien-être",
@@ -2523,15 +2707,15 @@ const fr = {
       },
       s4: {
         title: "Ce qui n’est jamais partagé",
-        body: "Le contenu de tes SMS, de tes appels et de tes messages sur les autres applications, le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro.",
+        body: "Le contenu de tes SMS, de tes appels et de tes messages sur les autres applications, le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro. Tes photos non plus, sauf celles que tu choisis toi-même de joindre à ton SOS.",
       },
       s5: {
         title: "Ce que tes parents peuvent faire",
-        body: "Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Une demande de position ne s’affiche pas sur le moment : « Mes données » te dit si tes parents peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal. L’appel d’urgence (112) n’est jamais bloqué.",
+        body: "Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Si tu es en appel quand tes parents font sonner ou verrouillent ton téléphone, il ne sonne pas ou il attend la fin de l’appel, et ils voient que ton téléphone était occupé ; ils ne voient jamais avec qui tu parles ni ce que tu dis. Quand tes parents demandent ta position, une notification te le dit ; « Mes données » te dit s’ils peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal, que tu peux lire dans « Mes données ». L’appel d’urgence (112) n’est jamais bloqué.",
       },
       s6: {
         title: "Tes droits",
-        body: "• Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.\n• Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Bientôt, tu pourras aussi le demander directement depuis ton appareil.\n• Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Bientôt, ton appareil te demandera aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.\n• À 18 ans, la supervision s’arrête automatiquement : plus rien n’est recueilli, et les règles sont levées dès que ton appareil se connecte.",
+        body: "• Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.\n• Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Tu peux aussi le demander directement depuis ton appareil, dans « Mes données ».\n• Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Après l’appairage, ton appareil te demande aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.\n• À 18 ans, la supervision s’arrête automatiquement : plus rien n’est recueilli, et les règles sont levées dès que ton appareil se connecte.",
       },
     },
   },

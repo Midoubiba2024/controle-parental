@@ -38,6 +38,8 @@ import fr.controleparental.child.ui.tabs.RulesTab
 import fr.controleparental.child.ui.tabs.SettingsTab
 import fr.controleparental.child.ui.tabs.SharedTab
 import fr.controleparental.child.ui.tabs.YoungHomeTab
+import fr.controleparental.child.ui.mydata.CompliancePage
+import fr.controleparental.child.ui.mydata.MyDataPage
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 
@@ -83,6 +85,7 @@ fun ChildApp(
     // Pastille sur « Réglages » : nombre d'autorisations nécessaires à corriger.
     val toFix = PermissionGroups.of(state.settings.permissions).toFix.size
     val badgeDescription = pluralStringResource(R.plurals.settings_badge_description, toFix, toFix)
+    val assentBadge = stringResource(R.string.rights_assent_none)
     Scaffold(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         containerColor = MaterialTheme.colorScheme.background,
@@ -95,7 +98,12 @@ fun ChildApp(
                             selected = tab == spec.tab,
                             onClick = { onTab(spec.tab) },
                             icon = {
-                                if (spec.tab == ChildTab.SETTINGS && toFix > 0) {
+                                if (spec.tab == ChildTab.SHARED && state.compliance.badge) {
+                                    // LOT 21 — réponse attendue à l'écran d'accord.
+                                    BadgedBox(badge = { Badge(Modifier.semantics { contentDescription = assentBadge }) }) {
+                                        Icon(spec.icon, contentDescription = null)
+                                    }
+                                } else if (spec.tab == ChildTab.SETTINGS && toFix > 0) {
                                     BadgedBox(
                                         badge = {
                                             Badge(Modifier.semantics { contentDescription = badgeDescription }) { Text(toFix.toString()) }
@@ -130,10 +138,13 @@ fun ChildApp(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             topBanner()
-            // Hors de l'accueil : barre épinglée (dans la mise en page, rien ne la recouvre).
-            if (tab != ChildTab.HOME) SosBar(state.sos.busy, actions)
+            // LOT 21 — page ouverte depuis « Mes données » (accord, journal, demandes).
+            val page = state.compliance.page
+            // Hors de l'accueil (ou page ouverte) : barre épinglée (dans la mise en page,
+            // rien ne la recouvre).
+            if (tab != ChildTab.HOME || page != MyDataPage.NONE) SosBar(state.sos.busy, actions)
             Box(Modifier.weight(1f)) {
-                when (tab) {
+                if (page != MyDataPage.NONE) CompliancePage(state.compliance, actions) else when (tab) {
                     ChildTab.HOME ->
                         if (state.profile.simpleHome) {
                             YoungHomeTab(state, actions, onSosCardVisible, onOpenShared = { onTab(ChildTab.SHARED) })
@@ -141,13 +152,13 @@ fun ChildApp(
                             HomeTab(state, actions, onSosCardVisible)
                         }
                     ChildTab.RULES -> RulesTab(state.rules, actions)
-                    ChildTab.SHARED -> SharedTab(state.shared, actions)
+                    ChildTab.SHARED -> SharedTab(state.shared, actions, state.compliance)
                     ChildTab.SETTINGS -> SettingsTab(state.settings, state.reinforced, actions)
                 }
                 // Accueil défilé (ou écran trop bas) : dès que le bloc SOS n'est plus ENTIER à
                 // l'écran, la barre se pose par-dessus le haut du contenu (sans décaler la page) :
                 // le SOS et le 112 restent toujours visibles en entier.
-                if (tab == ChildTab.HOME && sosCardFraction != null && sosCardFraction < SOS_CARD_WHOLE) {
+                if (page == MyDataPage.NONE && tab == ChildTab.HOME && sosCardFraction != null && sosCardFraction < SOS_CARD_WHOLE) {
                     SosBar(state.sos.busy, actions, Modifier.align(Alignment.TopCenter))
                 }
             }

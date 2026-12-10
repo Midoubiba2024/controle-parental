@@ -161,7 +161,12 @@ export interface DeviceStatus {
   // Tour 1 (migration 0034) — l'app est RÉELLEMENT propriétaire de l'appareil
   // (mode Renforcé actif). null/absent = ancien client : inconnu.
   is_device_owner?: boolean | null;
+  // LOT 21 (migration 0080) — décalage NET de l'heure du téléphone depuis l'appairage
+  // (minutes, signé), présent seulement s'il atteint 5 minutes.
+  clock_shift_minutes?: number | null;
   captured_at: string;
+  /** Heure d'ARRIVÉE sur le serveur (défaut now(), migration 0004) : ordre fiable des relevés. */
+  created_at?: string;
   // Calculés par latestStatusPerDevice (lib/commands.ts) : date de la ligne la plus
   // récente (même réduite), « aucun relevé complet connu » et administrateur de
   // l'appareil RETIRÉ (passé de oui à non).
@@ -275,8 +280,15 @@ export interface ChildSchedule {
   enabled: boolean;
 }
 
-// LOT 17 : refresh_report = « Actualiser maintenant » (relevé complet immédiat) ; LOT 18 : update_app = « Mettre à jour maintenant ».
-export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate" | "refresh_report" | "update_app";
+// LOT 17 : refresh_report = « Actualiser maintenant » (relevé complet immédiat) ; LOT 18 : update_app = « Mettre à jour maintenant » ; LOT 19 : ring_stop.
+export type CommandType = "lock_now" | "pause" | "resume" | "ring" | "message" | "locate" | "refresh_report" | "update_app" | "ring_stop";
+
+/** LOT 19 — Accusé de l'appareil (public.command_receipts, écrit par la RPC command_receipt). */
+export interface CommandReceipt {
+  read_at: string | null;
+  ring_ended_at: string | null;
+  ring_end_reason: string | null;
+}
 export type CommandStatus = "pending" | "delivered" | "acked" | "failed" | "expired" | "cancelled";
 
 export interface Command {
@@ -293,6 +305,8 @@ export interface Command {
   delivered_at: string | null;
   acked_at: string | null;
   created_at: string;
+  /** LOT 19 — accusé joint (objet ou tableau selon PostgREST ; absent avant 0066). */
+  command_receipts?: CommandReceipt | CommandReceipt[] | null;
 }
 
 export type RequestKind = "extra_time" | "unblock_app" | "reward" | "browse";

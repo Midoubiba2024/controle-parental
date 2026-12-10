@@ -1,6 +1,7 @@
 package fr.controleparental.child.data
 
 import fr.controleparental.child.Config
+import fr.controleparental.child.compliance.ComplianceModels
 import fr.controleparental.child.service.Unenrollment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -108,6 +109,41 @@ class SupabaseClient(
      * retiré : on le vérifie (§5).
      */
     suspend fun rpc(name: String, args: JSONObject): GetResult = rpcCall(name, args, verifyOn403 = true)
+
+    /**
+     * LOT 21 — Réponse d'une RPC du contrat « application enfant » (docs/18 §2) : en cas
+     * d'erreur, le corps est GARDÉ, car le code du contrat (`already_pending`,
+     * `too_many_requests`…) est dans son champ `message` (ComplianceModels.errorCode).
+     * [error] : code de [rpc] (`http_<statut>[:<code>]`, `auth_…`, `refresh_…`) ; null = succès.
+     */
+    data class RpcReply(val body: String, val error: String?) {
+        val ok: Boolean get() = error == null
+    }
+
+    suspend fun rpcReply(name: String, args: JSONObject): RpcReply = withContext(Dispatchers.IO) {
+        var token = when (val t = accessToken()) {
+            is Token.Ok -> t.value
+            is Token.Error -> return@withContext RpcReply("", "auth_${t.code}")
+        }
+        for (attempt in 1..2) {
+            val resp = rpcRequest(name, args, token)
+            when {
+                resp.code == 401 && attempt == 1 -> {
+                    when (val r = refreshAfter(token)) {
+                        is Token.Ok -> token = r.value
+                        is Token.Error -> return@withContext RpcReply("", "refresh_${r.code}")
+                    }
+                }
+                resp.ok -> return@withContext RpcReply(resp.body, null)
+                else -> {
+                    // 403 `device_required` : l'appareil a peut-être été retiré (§5).
+                    if (resp.code == 403) verifyDeviceActive()
+                    return@withContext RpcReply(resp.body, resp.error())
+                }
+            }
+        }
+        RpcReply("", "http_401")
+    }
 
     /** [verifyOn403] faux pour la vérification elle-même (pas de récursion). */
     private suspend fun rpcCall(name: String, args: JSONObject, verifyOn403: Boolean): GetResult = withContext(Dispatchers.IO) {
@@ -355,7 +391,12 @@ class SupabaseClient(
         val verdict = Unenrollment.exclusive {
             val v = DeviceCheck.classify(rpc, devices, sameEnrollment = store.load()?.deviceId == e.deviceId)
             when (v) {
-                DeviceCheck.Verdict.REMOVED -> store.unenroll(SupervisionStore.UnenrollReason.DEVICE_REMOVED)
+                // LOT 21 — `cause` = `majority` (18 ans) change seulement le MESSAGE affiché ;
+                // le verdict ci-dessus ne dépend que de `reason`.
+                DeviceCheck.Verdict.REMOVED -> store.unenroll(
+                    SupervisionStore.UnenrollReason.DEVICE_REMOVED,
+                    majority = (rpc as? DeviceCheck.Reply.Ok)?.let { ComplianceModels.majorityCause(it.body) } == true,
+                )
                 DeviceCheck.Verdict.REVOKED -> store.unenroll(SupervisionStore.UnenrollReason.DEVICE_REVOKED)
                 DeviceCheck.Verdict.ACTIVE, DeviceCheck.Verdict.UNKNOWN -> Unit
             }

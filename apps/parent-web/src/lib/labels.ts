@@ -39,7 +39,7 @@ export const AUDIT_ACTIONS = [
   "schedule_windows_insert", "schedule_windows_update", "schedule_windows_delete",
   "request_decided",
   "command_lock_now", "command_pause", "command_resume", "command_ring", "command_message",
-  "command_locate", "command_cancelled",
+  "command_locate", "command_cancelled", "command_ring_stop",
   "view_location_map", "view_web_history", "view_wellbeing_alerts", "view_call_log",
   "member_invited", "member_invitation_revoked", "member_joined", "member_role_changed",
   "member_removed", "member_left", "member_owner_transferred", "member_renamed", "device_deleted",
@@ -53,6 +53,8 @@ export const AUDIT_ACTIONS = [
   "report_settings_insert", "report_settings_update", "report_settings_delete", "command_refresh_report",
   // LOT 18 : « Mettre à jour maintenant » (commande update_app, journal du LOT 15).
   "command_update_app",
+  // LOT 20 — numéro du téléphone de l'enfant (bouton « Appeler <prénom> »).
+  "child_phone_set", "child_phone_removed", "view_sos_photo",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -23,20 +23,27 @@ import s18 from "./scenarios/s18-renforce.mjs";
 import s19 from "./scenarios/s19-changement-heure.mjs";
 import s20 from "./scenarios/s20-sos-onglets.mjs";
 import s21 from "./scenarios/s21-releves.mjs";
+import s25 from "./scenarios/s25-conformite-enfant.mjs";
 import s22 from "./scenarios/s22-mise-a-jour.mjs";
-import s23 from "./scenarios/s23-inscriptions.mjs";
+import s23 from "./scenarios/s23-messages-sonnerie.mjs";
+import s24 from "./scenarios/s24-sos-enrichi.mjs";
+import s26 from "./scenarios/s26-inscriptions.mjs";
 
 export const PARCOURS = [
   s00, s01,                            // mise en place, appairage
-  s23,                                 // LOT 22 : inscriptions sur invitation (fenêtre fermée depuis S01)
+  [s25, "accord"],                     // LOT 21 : écran d'accord juste après l'appairage (refus puis accord)
+  s26,                                 // LOT 22 : inscriptions sur invitation (fenêtre fermée depuis S01)
   s17,                                 // garde-fous de l'APK
   s02, s03, s04, s05, s06,             // téléphone de Léa (6 ans) : collecte, règles, commandes
   s21,                                 // relevés : fréquence, « Actualiser maintenant », envois immédiats (LOT 17)
   s07,                                 // appels
   s16,                                 // cloisonnement (par l'API)
-  s09, s10, s08,                       // localisation, SOS, filtrage web
+  s09, s10, s24, s08,                  // localisation, SOS, SOS enrichi (LOT 20), filtrage web
+  s23,                                 // message des parents en grand, arrêt de la sonnerie (LOT 19) — après S09 :
+                                       // joué avant, S09.2 recevait une position réseau en précision « équilibrée »
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
   s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
+  [s25, "droits"],                     // LOT 21 : accord préado, demande de position notifiée, journal, demandes, inventaire
   [s11, "préado"],                     // bien-être : profil préado
   s20,                                 // LOT 16 : SOS et 112 à un appui depuis chaque onglet (profil préado)
   s12, s13, s14,                       // transparence, redémarrage, limite Android 15
@@ -44,4 +51,5 @@ export const PARCOURS = [
   s19,                                 // changement d'heure (rétablit la correction d'historique d'Android)
   s22,                                 // LOT 18 : mise à jour N → N+1 sans aucun appui — EN DERNIER : la
                                        // version N+1 n'est plus « testOnly » (S06 / S18 en ont besoin)
+  [s25, "majorite"],                   // LOT 21 : fin de la supervision à 18 ans (EN DERNIER : l'appareil est retiré)
 ];

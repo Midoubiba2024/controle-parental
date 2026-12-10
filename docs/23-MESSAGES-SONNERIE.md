@@ -1,0 +1,159 @@
+# LOT 19 — Message des parents en plein écran (#38) et arrêt de la sonnerie (#39)
+
+Constat (essai réel) : un message du parent n'arrivait que comme une notification
+ordinaire (l'enfant pouvait ne pas le voir) ; pendant « Faire sonner », l'arrêt n'était
+possible que depuis la notification, que le parent n'a pas trouvée.
+
+Maquettes validées : `docs/maquettes/app-enfant/Message.dc.html` et `Sonnerie.dc.html`
+(branche du LOT 16).
+
+## 1. Ce que voit et fait chacun
+
+### Message des parents
+
+| Niveau choisi à l'envoi | Sur le téléphone |
+|---|---|
+| **Important** (défaut de la console) | Carte **en grand au milieu de l'écran**, son court (≈ 4 s), bouton **« J'ai lu »**, bouton **« Appel d'urgence 112 »** (en tête du bandeau épinglé) |
+| **Normal** | Notification, comme avant (son de notification, respecte le silencieux) |
+
+Une commande sans niveau (console ancienne, essais existants) reste **Normale**.
+
+Affichage d'un message Important (décision pure et **prudente** : `attention/AttentionPolicy.decide`).
+Règle n° 3 : dans le doute, notification seule — jamais une carte qui pourrait recouvrir le
+composeur d'urgence.
+
+| Situation | Affichage |
+|---|---|
+| Appel en cours ou qui sonne (112 compris ; mode audio illisible = en appel), composeur / écran d'appel ou d'urgence du système au premier plan **ou vu il y a moins de 2 min** (on ne sait pas quel numéro a été composé : un appel ordinaire retarde donc aussi le message de 2 min), écran SOS de l'appli ouvert, bouton « 112 » de la carte ou de l'écran de sonnerie touché il y a moins de 2 min (prolongé pendant tout appel) | **Différé** : rien n'est posé par-dessus ; affiché quand la situation cesse |
+| Écran allumé et déverrouillé, premier plan **connu et récent** (boucle du service, accès aux données d'usage), service au premier plan, superposition accordée | **Superposition** plein écran ; la boucle la retire dès que la situation change |
+| Écran **éteint**, service au premier plan, notifications plein écran permises | **Notification plein écran** : l'écran s'allume sur la carte, par-dessus l'écran verrouillé ; tant que le téléphone est verrouillé, le **texte n'est pas montré** (« Déverrouille ton téléphone pour le lire », « Lire le message ») |
+| Sinon (écran allumé mais verrouillé, premier plan inconnu, supervision arrêtée, accès plein écran refusé sous Android 14+, superposition refusée) | **Notification prioritaire** (heads-up) ; la toucher ouvre la carte ; affiché en grand dès que possible |
+| Notifications coupées et rien d'affichable | Le message n'est **pas** gardé ; le parent lit « notifications coupées » |
+| Stockage chiffré du téléphone indisponible | Repli sur la notification normale ; la console lit « affiché en simple notification : l'affichage en grand n'a pas pu être préparé », jamais « appli à mettre à jour » ni « Pas encore lu » |
+
+* **Son** : flux ALARME (s'entend en silencieux), jamais pendant un appel, respecte
+  « Ne pas déranger » qui coupe les alarmes (réglage jamais modifié), volume du
+  téléphone non modifié. **Au plus un son toutes les 5 minutes** (pas de harcèlement
+  par sonneries : la carte s'affiche quand même, sans son).
+* **Accusé de lecture** : « J'ai lu » → la console affiche « Lu à 18:45 » ; avant,
+  « Pas encore lu » (appli enfant d'avant ce lot : « affiché en notification, appli à
+  mettre à jour »). L'heure est celle du geste (temps écoulé mesuré sur le téléphone,
+  recalé par le serveur), même si le réseau revient plus tard. Les accusés ne partent
+  que si la supervision est visible (invariant (b)) ; un accusé né pendant une coupure
+  est jeté. La ligne sous « J'ai lu » le dit honnêtement : « Tes parents verront que tu
+  l'as lu » seulement si l'accusé partira, sinon « La supervision n'est pas visible en
+  ce moment : tes parents ne verront pas que tu l'as lu ».
+* **Disposition (règle n° 3)** : **« Appel d'urgence 112 » EN TÊTE** puis « J'ai lu »
+  (ou « Lire le message ») sont **épinglés en bas**, hors de la zone qui défile : toujours
+  entiers et cliquables sans défiler, quels que soient la longueur du message
+  (500 caractères), la taille de l'écran, la taille d'affichage et la taille du texte
+  (200 %) ; si la place manque, ce n'est jamais le 112 qui est rogné. Seul le contenu
+  (dont le texte du parent et l'indication sous « J'ai lu ») défile. Les marges suivent les barres du système et l'encoche (bord à bord,
+  targetSdk 35) : rien sous la barre de navigation à trois boutons. Même disposition
+  pour l'écran « Arrêter la sonnerie » (112 épinglé ; rond « Arrêter » borné en taille).
+* Les messages Importants non lus attendent sur le téléphone (24 h, 5 au plus), un à la
+  fois, les plus anciens d'abord ; ils survivent à un redémarrage du processus.
+
+### « Faire sonner »
+
+* Pendant la sonnerie : **grand écran « Arrêter la sonnerie »** — superposition si
+  l'écran est allumé et déverrouillé (mêmes conditions prudentes que la carte), écran
+  plein par-dessus l'écran verrouillé si l'écran était **éteint** au lancement
+  (utilisable **sans déverrouiller**), sinon la notification « Arrêter la sonnerie » ;
+  compte à rebours de l'arrêt automatique (60 s, inchangé), bouton 112 épinglé. Le
+  bouton 112 **coupe la sonnerie immédiatement, AVANT d'ouvrir le composeur** (jamais
+  d'alarme à plein volume pendant un appel d'urgence) ; le parent lit « arrêtée par
+  l'enfant ».
+* **Boutons physiques** : volume (+ ou −) ou marche/arrêt arrêtent la sonnerie.
+* **Console** : bouton **« Arrêter la sonnerie »** tant que le téléphone sonne (nouvelle
+  commande `ring_stop`, relevée par le canal existant ~15 s) et état de la sonnerie :
+  « sonne », « arrêtée par l'enfant », « arrêtée par vous », « arrêtée seule après
+  1 minute », « arrêtée » (autre arrêt, raison neutre).
+* **Téléphone occupé** : pas de sonnerie pendant un appel, quand le composeur ou l'écran
+  d'appel est au premier plan, ni pendant les **2 minutes** qui suivent (retenue
+  « urgence », aussi armée par le bouton 112) — refus avec le code existant
+  `ring_in_call` (« occupé »), qui ne distingue jamais « composeur » ni « 112 ». Une
+  sonnerie en cours s'arrête dès qu'un appel commence ou que le composeur / l'écran
+  d'appel passe au premier plan (raison neutre `other`). **Limite** : sans accès aux
+  données d'usage, le premier plan est inconnu ; seul le mode audio (appel lancé)
+  protège alors — un composeur ouvert sans appel n'est pas vu (le bouton 112 de l'appli,
+  lui, coupe toujours la sonnerie).
+* Inchangé : 60 s au plus, volume d'alarme rétabli dans TOUS les cas d'arrêt, l'écran
+  géant n'est jamais posé par-dessus le composeur d'urgence ou l'écran SOS (la
+  notification « Arrêter la sonnerie » reste disponible).
+
+### Confidentialité des appels
+
+Aucune collecte passive liée aux appels : ni historique, ni horodatage, ni alerte, ni
+rapport dérivé d'un appel. En particulier :
+
+* l'heure et la raison de fin d'une sonnerie ne disent **jamais** qu'un appel a
+  commencé : un appel ou le composeur arrête la sonnerie en `other` (« arrêtée ») ; le
+  serveur **refuse** la valeur `call` (contrainte et RPC, défense en profondeur) ;
+* un message Important différé est rapporté `message_waiting` (« pas encore affiché en
+  grand, il le sera dès que possible ») sans cause : l'appareil ne remonte aucune raison
+  « appel » ;
+* seule l'inférence « occupé » d'une action du parent impossible à exécuter
+  (`ring_in_call`, préexistante) subsiste, divulguée par le LOT 21.
+
+## 2. Serveur (migrations 0065–0067)
+
+* `0065` : valeur `ring_stop` ajoutée au type `app.command_type` (migration séparée : une
+  valeur d'énumération ne peut pas servir dans la transaction qui l'ajoute).
+* `0066` :
+  * `commands.payload.level` ∈ {`normal`, `important`}, seulement pour `message` ;
+    `ring_stop` expire en 2 minutes (inutile au-delà d'une sonnerie de 60 s) ;
+  * table `public.command_receipts` (une ligne par commande) : `read_at` (message lu),
+    `ring_ended_at` + `ring_end_reason` (`child_button`, `child_key`, `parent`, `timeout`,
+    `other` — **pas de `call`**, refusé par la contrainte et la RPC : confidentialité des
+    appels). **Aucune écriture directe** pour les comptes clients ; lecture :
+    parents de la famille et l'appareil concerné ; garde-fous génériques du LOT 15
+    (MFA, cohérence de famille) appliqués s'ils existent ;
+  * RPC `public.command_receipt(p_command, p_event, p_age_ms, p_reason)` (SECURITY
+    DEFINER) : seul **l'appareil destinataire** (non retiré) peut marquer lu SON message
+    **Important** exécuté (un message Normal n'a pas de « J'ai lu »), ou dire comment SA
+    sonnerie s'est arrêtée ; premier accusé
+    conservé (idempotent) ; heure recalée et bornée par le serveur.
+
+* `0067` : `app.export_command_receipts(enfant)` inscrite au registre d'export du LOT 17
+  (`app.rgpd_export_parts`) : les accusés figurent dans l'export RGPD des données de
+  l'enfant (titre lisible : « Accusés du téléphone ») ; conservation 30 jours dans
+  `app.retention_rules` (LOT 15), comme les commandes.
+
+## 3. Application enfant (nouveau paquet `attention/`)
+
+Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principale) :
+
+* `AttentionPolicy` (pur, testé) : niveau, décision d'affichage prudente, retenue après
+  le 112, limite de son, file des messages et accusés en attente (JSON), suivi de la
+  sonnerie (`RingTracker`, utilisé tel quel par `RingController`), compte à rebours.
+* `AttentionCoordinator` : file chiffrée des messages Importants, affichage
+  (superposition, notification plein écran, repli), passage chaque seconde depuis la
+  boucle du service (report / reprise / retrait), son court, envoi des accusés
+  (réessayés au cycle réseau suivant), remise à zéro au désenrôlement.
+* `AttentionOverlay`, `AttentionActivity` (`showWhenLocked`, `turnScreenOn`),
+  `AttentionViews` (écrans fidèles aux maquettes, textes dans `strings_attention.xml`).
+* `EnforcementManager.foregroundProbe` : premier plan connu seulement s'il a été lu il y a
+  moins de 3 s par la boucle du service ; retiré à l'arrêt du service.
+* `RingController` : session, raison d'arrêt, notification plein écran (écran éteint),
+  écoute des touches volume / marche-arrêt pendant la sonnerie, accusé de fin.
+* Autorisation **`USE_FULL_SCREEN_INTENT`** (approuvée par l'orchestrateur) ajoutée à
+  `autorisations-attendues.txt`. Android 14+ : accès **refusé par défaut** pour une appli
+  installée hors magasin (constaté sur l'émulateur) ; repli sur la notification
+  prioritaire, qui porte un bouton « Autoriser » vers le réglage ; la carte ouverte
+  depuis la notification rappelle aussi ce réglage.
+
+## 4. Tests
+
+* JVM : `AttentionPolicyTest` (dont l'ordre « sonnerie coupée avant le composeur » et la
+  retenue armée par le composeur), `RingStopTest`, `AttentionUrgenceVisibleTest`
+  (Robolectric : 112 et « J'ai lu » entiers, cliquables, hors défilement — message de
+  500 caractères, texte à 200 %, 320 / 360 × 640 dp et paysage ; écran de sonnerie).
+* Banc SQL : `supabase/tests/09_l19_messages_sonnerie_test.sql`.
+* Téléphone virtuel : scénario `S23` (message Important écran allumé / éteint — texte
+  caché tant que verrouillé —, « J'ai lu » → « Lu à » en console, report pendant un appel
+  fictif, bouton 112 de la carte : composeur ouvert avec 112 pré-rempli SANS appeler et
+  rien par-dessus pendant 2 min, message de 500 caractères à 200 % sur 360 × 640 dp avec
+  112 et « J'ai lu » visibles sans défiler, écran « Arrêter la sonnerie » sans
+  déverrouiller, arrêt depuis la console, touche volume, bouton 112 de la sonnerie qui
+  coupe le son avant le composeur, volume d'alarme rétabli).

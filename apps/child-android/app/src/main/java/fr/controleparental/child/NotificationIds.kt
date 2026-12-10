@@ -34,6 +34,8 @@ object NotificationIds {
     const val RING = 2005
     /** « Tes parents ont verrouillé l'écran » (CommandExecutor, LOT 13d). */
     const val SCREEN_LOCKED = 2006
+    /** Message IMPORTANT du parent : plein écran ou repli (AttentionCoordinator, LOT 19). */
+    const val PARENT_MESSAGE_IMPORTANT = 2007
     /** Fin de supervision (Unenrollment). */
     const val UNENROLLED = 2010
     /** Administrateur de l'appareil retiré (AdminReceiver). */
@@ -49,6 +51,8 @@ object NotificationIds {
     const val APP_UPDATED = 2030
     /** « Autoriser les mises à jour » / « Touche pour installer la mise à jour » (AppUpdater, LOT 18). */
     const val APP_UPDATE_ACTION = 2031
+    /** « Tes parents ont demandé où tu es » (LocateNotice, LOT 21). */
+    const val LOCATE_REQUESTED = 2040
     /** Avertissement avant une pause, « encore 5 / 1 minute(s) » (PauseScreenController, LOT 13a). */
     const val PAUSE_WARNING = 2101
 

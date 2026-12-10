@@ -61,7 +61,17 @@ object VisibilityGaps {
      */
     const val CLOCK_TOLERANCE_MS = 120_000L
 
-    data class Gap(val from: Long, val to: Long)
+    /**
+     * Coupure [from, to] en heure murale BRUTE (telle que notée). LOT 21 : [fromSeq] et
+     * [toSeq] = nombre de changements d'heure connus de ClockRebase au début et à la fin
+     * de la coupure ([LEGACY_SEQ] = notée avant le LOT 21). Seul l'USAGE (re-daté par
+     * Android) s'en sert, pour ne décaler la coupure que des changements POSTÉRIEURS à
+     * sa prise (ClockRebase.usageGaps) ; appels, positions… restent en heure brute.
+     */
+    data class Gap(val from: Long, val to: Long, val fromSeq: Int = 0, val toSeq: Int = 0)
+
+    /** Coupure ou plancher noté avant le LOT 21 (ClockRebase le situe à l'amorce). */
+    const val LEGACY_SEQ = -1
 
     data class State(
         val lastVisibleAt: Long = 0L,
@@ -93,13 +103,40 @@ object VisibilityGaps {
          */
         val callsFloorAt: Long = 0L,
         /**
-         * LOT 17 — décalage CUMULÉ des heures avancées pendant que la supervision était
-         * visible ([observedClockChange]) : Android re-date alors tout l'historique
-         * d'usage du même écart, le plancher d'appairage le suit
-         * ([collectionFloor] = appairage + décalage). 0 = aucun.
+         * LOT 17 — décalage CUMULÉ des heures avancées, mesuré ici jusqu'au LOT 21. Figé
+         * depuis : il ne sert plus qu'à amorcer ClockRebase sur un appareil appairé avant
+         * le LOT 21 (ClockRebase.legacy) et à [collectionFloor].
          */
         val clockShift: Long = 0L,
+        /** LOT 21 — changements d'heure connus au début de la coupure en cours. */
+        val invisibleFromSeq: Int = 0,
+        /**
+         * LOT 21 (relecture N1) — changements d'heure connus au dernier battement visible : une
+         * coupure qui part de [lastVisibleAt] part aussi de ce repère (jamais 0, jamais l'actuel).
+         */
+        val lastVisibleSeq: Int = 0,
+        /**
+         * LOT 21 — fin de la DERNIÈRE coupure purgée (dans le temps réel : repère le plus récent)
+         * et ses repères de début et de fin. Une fois re-datées, les fins de coupure gardent
+         * l'ordre du temps réel : la dernière domine, sans mêler les repères de plusieurs
+         * coupures (relecture N1). [purgedThrough] reste le maximum BRUT (appels).
+         */
+        val purgedLastTo: Long = 0L,
+        val purgedFromSeq: Int = 0,
+        val purgedToSeq: Int = 0,
     )
+
+    /** Relève [State.purgedThrough] à [value], noté entre [loSeq] et [hiSeq] changements d'heure. */
+    private fun raisePurged(s: State, value: Long, loSeq: Int, hiSeq: Int): State {
+        if (value <= 0L) return s
+        val later = s.purgedLastTo <= 0L || hiSeq > s.purgedToSeq || (hiSeq == s.purgedToSeq && value >= s.purgedLastTo)
+        return s.copy(
+            purgedThrough = maxOf(s.purgedThrough, value),
+            purgedLastTo = if (later) value else s.purgedLastTo,
+            purgedFromSeq = if (later) loSeq else s.purgedFromSeq,
+            purgedToSeq = if (later) hiSeq else s.purgedToSeq,
+        )
+    }
 
     /**
      * [callLogCheckNeeded] : premier constat d'un nouveau processus — l'appelant lit la
@@ -119,31 +156,29 @@ object VisibilityGaps {
      * (SystemClock.elapsedRealtime), lu au même instant ; [boot] : compteur de
      * démarrages (-1 = illisible).
      */
-    fun observe(s: State, visible: Boolean, now: Long, nowElapsed: Long, processToken: String, boot: Int): Step {
+    fun observe(
+        s: State,
+        visible: Boolean,
+        now: Long,
+        nowElapsed: Long,
+        processToken: String,
+        boot: Int,
+        /** LOT 21 — changements d'heure connus de ClockRebase à cet instant. */
+        seq: Int = 0,
+    ): Step {
         var st = s
         var persist = false
         var callLogFloorNeeded = false
         var callLogCheckNeeded = false
-        // LOT 17 (défaut S19.1) — heure changée PENDANT que la supervision tourne,
-        // visible, sur le même processus et le même démarrage (aucune coupure en cours,
-        // qui couvre déjà toutes ses heures) : Android re-date tout l'historique d'usage
-        // du même écart. Le plancher d'appairage, la fin des coupures purgées et les
-        // coupures connues sont décalés d'autant — l'usage d'avant l'appairage ou d'une
-        // coupure, re-daté, reste exclu ; l'usage légitime, re-daté lui aussi, reste
-        // compté (pas de jour écrasé à la baisse).
-        if (st.processToken == processToken && st.boot == boot && st.invisibleFrom == 0L &&
-            measurable(st, nowElapsed, boot)
-        ) {
-            observedClockChange(st, now, nowElapsed)?.let { delta ->
-                st = shiftedByClockChange(st, delta)
-                persist = true
-            }
-        }
+        // LOT 21 — les changements d'heure ne sont plus appliqués ici (LOT 17 le faisait,
+        // cumul des seules avances, sur les coupures ET sur purgedThrough, partagé avec les
+        // appels) : SOURCE UNIQUE = ClockRebase, qui mesure tous les changements et décale
+        // les bornes de l'USAGE seulement. Ici, tout reste en heure murale brute.
         // Nouveau processus / démarrage : la continuité n'est plus garantie depuis
         // le dernier battement persisté (le service et sa notification ont disparu).
         if (st.processToken != processToken || st.boot != boot) {
             if (st.invisibleFrom == 0L && st.lastVisibleAt > 0L) {
-                st = st.copy(invisibleFrom = st.lastVisibleAt, invisibleHigh = st.lastVisibleAt)
+                st = st.copy(invisibleFrom = st.lastVisibleAt, invisibleHigh = st.lastVisibleAt, invisibleFromSeq = st.lastVisibleSeq)
             }
             // Heure modifiée pendant que rien ne tournait : la coupure couvre toutes
             // les heures qu'elle a pu porter, et rien d'antérieur à sa fin n'est plus
@@ -156,15 +191,14 @@ object VisibilityGaps {
                 callLogCheckNeeded = true
                 if (measurable(st, nowElapsed, boot)) {
                     unobservedClockChange(st, now, nowElapsed)?.let { (lo, hi) ->
-                        st = st.copy(
-                            invisibleFrom = minOf(st.invisibleFrom, lo),
-                            invisibleHigh = maxOf(st.invisibleHigh, hi),
-                            purgedThrough = maxOf(st.purgedThrough, hi),
+                        st = raisePurged(
+                            st.copy(invisibleFrom = minOf(st.invisibleFrom, lo), invisibleHigh = maxOf(st.invisibleHigh, hi)),
+                            hi, seq, seq,
                         )
                     }
                 } else {
                     setBackFloor(st, now)?.let {
-                        st = st.copy(purgedThrough = maxOf(st.purgedThrough, it))
+                        st = raisePurged(st, it, seq, seq)
                         callLogFloorNeeded = true
                     }
                 }
@@ -175,7 +209,8 @@ object VisibilityGaps {
         if (!visible) {
             if (st.invisibleFrom == 0L) {
                 val from = if (st.lastVisibleAt > 0L) st.lastVisibleAt else now
-                st = st.copy(invisibleFrom = from, invisibleHigh = maxOf(from, now))
+                val fromSeq = if (st.lastVisibleAt > 0L) st.lastVisibleSeq else seq
+                st = st.copy(invisibleFrom = from, invisibleHigh = maxOf(from, now), invisibleFromSeq = fromSeq)
                 persist = true
             } else {
                 // Horloge reculée pendant la coupure : le début recule avec elle.
@@ -195,19 +230,24 @@ object VisibilityGaps {
                 // l'horloge a été avancée ou reculée entre-temps.
                 val from = minOf(st.invisibleFrom, now)
                 val to = maxOf(st.invisibleFrom, st.invisibleHigh, now)
-                st = st.copy(gaps = normalize(st.gaps + Gap(from, to)), invisibleFrom = 0L, invisibleHigh = 0L)
+                st = st.copy(
+                    gaps = normalize(st.gaps + Gap(from, to, st.invisibleFromSeq, seq)),
+                    invisibleFrom = 0L, invisibleHigh = 0L, invisibleFromSeq = 0,
+                )
                 persist = true
             }
             if (persist || now - st.lastVisibleAt >= HEARTBEAT_MS || now < st.lastVisibleAt) {
-                st = st.copy(lastVisibleAt = now)
+                st = st.copy(lastVisibleAt = now, lastVisibleSeq = seq)
                 persist = true
             }
         }
         // Purge (et intervalles incohérents après un recul d'horloge).
         val kept = st.gaps.filter { it.to > it.from && it.to >= now - RETENTION_MS }
         if (kept.size != st.gaps.size) {
-            val purged = st.gaps.filter { it !in kept && it.to > it.from }.maxOfOrNull { it.to } ?: 0L
-            st = st.copy(gaps = kept, purgedThrough = maxOf(st.purgedThrough, purged))
+            val gone = st.gaps.filter { it !in kept && it.to > it.from }
+            st = st.copy(gaps = kept)
+            // Chaque coupure purgée avec SES repères (jamais de mélange entre coupures).
+            for (g in gone.sortedWith(compareBy({ it.toSeq }, { it.to }))) st = raisePurged(st, g.to, g.fromSeq, g.toSeq)
             persist = true
         }
         // Référence du prochain processus : écrite avec chaque constat enregistré.
@@ -247,38 +287,6 @@ object VisibilityGaps {
     }
 
     /**
-     * LOT 17 — écart (ms, signé) d'un changement d'heure mesuré entre le dernier
-     * constat enregistré et maintenant (même processus, même démarrage), ou null si
-     * l'heure n'a pas bougé au-delà de [CLOCK_TOLERANCE_MS].
-     */
-    fun observedClockChange(s: State, now: Long, nowElapsed: Long): Long? {
-        val delta = (now - s.lastCheckAt) - (nowElapsed - s.lastCheckElapsed)
-        return delta.takeIf { abs(it) > CLOCK_TOLERANCE_MS }
-    }
-
-    /**
-     * Applique un changement d'heure de [delta] à ce qui porte des dates d'usage :
-     *  - coupures : leurs copies décalées s'ajoutent (on exclut plus, jamais moins) ;
-     *  - heure AVANCÉE : plancher d'appairage ([State.clockShift]) et fin des coupures
-     *    purgées décalés d'autant ;
-     *  - heure RECULÉE : planchers inchangés (l'usage re-daté plus tôt tombe au pire
-     *    sous le plancher : échec fermé). Le journal d'appels n'est pas re-daté par
-     *    Android : son plancher propre ([State.callsFloorAt]) ne bouge pas.
-     */
-    fun shiftedByClockChange(s: State, delta: Long): State {
-        val shiftedGaps = normalize(s.gaps + s.gaps.map { Gap(it.from + delta, it.to + delta) })
-        return if (delta > 0) {
-            s.copy(
-                gaps = shiftedGaps,
-                clockShift = s.clockShift + delta,
-                purgedThrough = if (s.purgedThrough > 0L) s.purgedThrough + delta else 0L,
-            )
-        } else {
-            s.copy(gaps = shiftedGaps)
-        }
-    }
-
-    /**
      * Le temps écoulé depuis le dernier constat se mesure-t-il ? Même démarrage
      * (compteur lisible et identique) et temps écoulé qui n'a pas reculé.
      */
@@ -310,7 +318,7 @@ object VisibilityGaps {
         for (g in gaps.filter { it.to > it.from }.sortedWith(compareBy({ it.from }, { it.to }))) {
             val last = merged.lastOrNull()
             if (last != null && g.from < last.to) {
-                merged[merged.size - 1] = Gap(last.from, maxOf(last.to, g.to))
+                merged[merged.size - 1] = Gap(last.from, maxOf(last.to, g.to), minSeq(last.fromSeq, g.fromSeq), maxOf(last.toSeq, g.toSeq))
             } else {
                 merged += g
             }
@@ -320,7 +328,8 @@ object VisibilityGaps {
             for (i in 0 until merged.size - 1) {
                 if (merged[i + 1].from - merged[i].to < merged[best + 1].from - merged[best].to) best = i
             }
-            merged[best] = Gap(merged[best].from, merged[best + 1].to)
+            val a = merged[best]; val b = merged[best + 1]
+            merged[best] = Gap(a.from, b.to, minSeq(a.fromSeq, b.fromSeq), maxOf(a.toSeq, b.toSeq))
             merged.removeAt(best + 1)
         }
         return merged
@@ -328,9 +337,11 @@ object VisibilityGaps {
 
     /**
      * Borne basse de lecture des appels : appairage, coupures purgées (V4) et
-     * plancher propre aux appels (coupure non mesurable, recul prouvé — T2).
+     * plancher propre aux appels (coupure non mesurable, recul prouvé — T2). Jamais le
+     * décalage d'heure [State.clockShift] (LOT 21) : Android ne re-date pas le journal
+     * d'appels, ses dates restent en heure murale.
      */
-    fun callsFloor(enrolledAt: Long, s: State): Long = maxOf(collectionFloor(enrolledAt, s), s.callsFloorAt)
+    fun callsFloor(enrolledAt: Long, s: State): Long = maxOf(enrolledAt, s.purgedThrough, s.callsFloorAt)
 
     /**
      * Tour 3 (T2) — plancher des appels d'après le journal, au premier constat d'un
@@ -356,18 +367,25 @@ object VisibilityGaps {
      * Intervalles à EXCLURE de la collecte : coupures closes + coupure en cours
      * (de la plus petite à la plus grande heure observée, jusqu'à [now]).
      */
-    fun excluded(s: State, now: Long): List<Gap> =
+    fun excluded(s: State, now: Long, seq: Int = 0): List<Gap> =
         if (s.invisibleFrom != 0L) {
-            s.gaps + Gap(minOf(s.invisibleFrom, now), maxOf(s.invisibleFrom, s.invisibleHigh, now))
+            s.gaps + Gap(minOf(s.invisibleFrom, now), maxOf(s.invisibleFrom, s.invisibleHigh, now), s.invisibleFromSeq, seq)
         } else s.gaps
 
+    /** Plus petit numéro de changement ; [LEGACY_SEQ] (avant le LOT 21) l'emporte. */
+    private fun minSeq(a: Int, b: Int): Int = if (a == LEGACY_SEQ || b == LEGACY_SEQ) LEGACY_SEQ else minOf(a, b)
+
     fun gapsToJson(gaps: List<Gap>): String =
-        JSONArray().apply { gaps.forEach { put(JSONObject().put("from", it.from).put("to", it.to)) } }.toString()
+        JSONArray().apply {
+            gaps.forEach { put(JSONObject().put("from", it.from).put("to", it.to).put("fs", it.fromSeq).put("ts", it.toSeq)) }
+        }.toString()
 
     fun gapsFromJson(json: String?): List<Gap> {
         val arr = runCatching { JSONArray(json ?: return emptyList()) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let { Gap(it.optLong("from"), it.optLong("to")) }
+            arr.optJSONObject(i)?.let {
+                Gap(it.optLong("from"), it.optLong("to"), it.optInt("fs", LEGACY_SEQ), it.optInt("ts", LEGACY_SEQ))
+            }
         }
     }
 }

@@ -49,6 +49,8 @@ import fr.controleparental.child.ui.model.SharedItemUi
 import fr.controleparental.child.ui.model.SharedItems
 import fr.controleparental.child.ui.model.SharedUi
 import fr.controleparental.child.ui.model.text
+import fr.controleparental.child.ui.mydata.ComplianceUi
+import fr.controleparental.child.ui.mydata.RightsSection
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 
@@ -60,7 +62,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SharedTab(shared: SharedUi, actions: ChildActions) {
+fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi = ComplianceUi()) {
     val c = ChildThemeColors.current
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
@@ -113,6 +115,10 @@ fun SharedTab(shared: SharedUi, actions: ChildActions) {
             Text(stringResource(R.string.report_cadence_exceptions), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.report_cadence_sleep), style = MaterialTheme.typography.bodySmall)
         }
+
+        // LOT 21 — ton avis, « Mon journal », « Mes demandes », notes sur l'âge. Avant la carte
+        // bien-être, qui reste la dernière de l'onglet (comme avant ce lot).
+        RightsSection(compliance, actions)
 
         shared.safety?.let { SafetySection(it, actions) }
 

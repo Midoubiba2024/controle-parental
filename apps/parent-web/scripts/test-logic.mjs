@@ -6,7 +6,7 @@
    node:test. Compatible Node 20 (pas de « type stripping »).
 
    Contrôles croisés console ↔ serveur (supabase/migrations) :
-     * LEGAL_VERSION (console) = app.legal_version() (migration 0048) ;
+     * LEGAL_VERSION (console) = app.legal_version() (dernière migration qui la définit) ;
      * chaque action écrite au journal par une migration a un libellé français ;
      * chaque code d'erreur des RPC du LOT 15 est traduit (src/i18n/errors.ts) ;
      * normalisation des codes identique à app.pairing_code_normalize.
@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
-import { LEGAL_DIR, LEGAL_FILES, legalVersion, renderMarkdown } from "./export-legal.mjs";
+import { ANDROID_NOTICES, LEGAL_DIR, LEGAL_FILES, childNoticeVersion, legalVersion, renderAndroidNotices, renderMarkdown, versionOf } from "./export-legal.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migrationsDir = join(root, "../../supabase/migrations");
@@ -233,9 +233,27 @@ test("textes légaux : paragraphes et puces", () => {
 test("version des textes : console = serveur", () => {
   const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
   const client = legal.match(/LEGAL_VERSION = "([^"]+)"/)?.[1];
-  const server = lot15.find((m) => m.f.startsWith("0048")).sql.match(/select '([^']+)'::text; \$\$;/)?.[1];
+  // Dernière migration qui (re)définit app.legal_version() : c'est elle qui fait foi.
+  const defs = migrations.filter((m) => /function app\.legal_version\(\)/.test(m.sql));
+  const server = defs.at(-1)?.sql.match(/function app\.legal_version\(\)[\s\S]*?select '([^']+)'::text; \$\$;/)?.[1];
   assert.ok(client && server);
   assert.equal(client, server);
+});
+
+test("attestation : seule la version EN VIGUEUR compte (console = serveur)", () => {
+  // Une montée de version des textes doit réafficher l'encadré d'attestation : la console
+  // filtre sur LEGAL_VERSION, et la DERNIÈRE définition serveur exige app.legal_version().
+  const family = readFileSync(join(root, "src/lib/family.ts"), "utf8");
+  const fn = family.slice(family.indexOf("export async function attestedChildIds"));
+  assert.match(fn.slice(0, fn.indexOf("\n}\n")), /\.eq\("version", LEGAL_VERSION\)/);
+  const defs = migrations.filter((m) => /function app\.has_parental_attestation\(/.test(m.sql));
+  const last = defs.at(-1)?.sql ?? "";
+  const body = last.slice(last.lastIndexOf("create or replace function app.has_parental_attestation("));
+  assert.equal((body.slice(0, body.indexOf("$$;")).match(/c\.version = app\.legal_version\(\)/g) ?? []).length, 2,
+    "app.has_parental_attestation doit exiger la version en vigueur pour les deux accords");
+  // L'attestation envoyée porte bien la version en vigueur.
+  const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
+  assert.match(legal, /version: LEGAL_VERSION/);
 });
 
 test("journal : chaque action écrite par le serveur a un libellé français", () => {
@@ -283,9 +301,59 @@ test("erreurs des RPC du LOT 15 : toutes traduites", () => {
 
 test("docs/legal/ = textes affichés par la console (une seule source)", () => {
   for (const [doc, file] of Object.entries(LEGAL_FILES)) {
-    const expected = renderMarkdown(doc, fr, legalVersion());
+    const expected = renderMarkdown(doc, fr, versionOf(doc));
     let actual = "";
     try { actual = readFileSync(join(LEGAL_DIR, file), "utf8"); } catch { /* absent */ }
     assert.equal(actual, expected, `docs/legal/${file} n'est plus à jour : npm run legal:export`);
+  }
+});
+
+test("LOT 21 — notices embarquées dans l'app enfant = docs/legal (même texte, même version)", () => {
+  let actual = "";
+  try { actual = readFileSync(ANDROID_NOTICES, "utf8"); } catch { /* absent */ }
+  assert.equal(actual, renderAndroidNotices(fr, childNoticeVersion()),
+    "apps/child-android/app/src/main/res/values/notices_enfant.xml n'est plus à jour : npm run legal:export");
+});
+
+test("LOT 21 — version des notices enfant : jamais antérieure à celle des textes du parent", () => {
+  assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(childNoticeVersion()), childNoticeVersion());
+  assert.ok(childNoticeVersion() >= legalVersion(), `CHILD_NOTICE_VERSION ${childNoticeVersion()} < LEGAL_VERSION ${legalVersion()}`);
+});
+
+test("LOT 21 — bandeau « heure changée » : un décalage depuis l'appairage, jamais « l'heure réelle »", () => {
+  // Relecture (constats 6 et 15) : la valeur est un décalage NET depuis l'heure affichée à
+  // l'appairage ; remettre l'heure automatique ne la fait pas forcément disparaître.
+  for (const k of ["ahead", "behind"]) {
+    const texte = fr.dashboard.clockShift[k];
+    assert.match(texte, /[Dd]epuis l’appairage/, k);
+    assert.doesNotMatch(texte, /heure réelle|heure automatique|fait disparaître/, k);
+  }
+  // Constat 16 : relevés lus dans l'ordre d'arrivée (heure du serveur), pas celui du téléphone.
+  const obs = readFileSync(new URL("../src/lib/observation.ts", import.meta.url), "utf8");
+  assert.match(obs, /from\("device_status"\)[\s\S]{0,120}\.order\("created_at"/);
+});
+
+test("LOT 21 — phrases de transparence figées (une fusion ne doit pas les perdre)", () => {
+  const child6 = Object.values(fr.legal.child6).map((x) => x.body ?? "").join(" ");
+  const child11 = Object.values(fr.legal.child11).map((x) => x.body ?? "").join(" ");
+  const policy = Object.values(fr.legal.policy).map((x) => x.body ?? "").join(" ");
+  assert.match(child6, /Quand ils demandent où tu es, ton appareil te le dit/, "notice 6-10 ans : demande de position notifiée");
+  assert.match(child11, /une notification te le dit/, "notice 11 ans et plus : demande de position notifiée");
+  assert.match(child6, /heure de ton appareil a été changée/, "notice 6-10 ans : écart d'heure");
+  assert.match(child11, /son heure a été changée/, "notice 11 ans et plus : écart d'heure");
+  assert.match(policy, /heure du téléphone a été changée/, "politique : écart d'heure enregistré");
+});
+
+test("LOT 21 — ce qu'une action du parent laisse deviner pendant un appel est dit à l'enfant", () => {
+  // Sonnerie ou verrouillage pendant un appel : le parent voit « occupé » (ring_in_call,
+  // lock_in_call) ; l'enfant le sait, et sait que ni l'interlocuteur ni le contenu ne sont vus.
+  const textes = {
+    "notice 6-10 ans": Object.values(fr.legal.child6).map((s) => s.body ?? "").join(" "),
+    "notice 11 ans et plus": Object.values(fr.legal.child11).map((s) => s.body ?? "").join(" "),
+    "carte « Vous voyez » (see.messages)": fr.views.overview.transparency.see.messages,
+  };
+  for (const [ou, texte] of Object.entries(textes)) {
+    assert.match(texte, /occupé/, `${ou} : « occupé » absent`);
+    assert.match(texte, /jamais avec qui/, `${ou} : « jamais avec qui » absent`);
   }
 });

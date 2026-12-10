@@ -1,6 +1,6 @@
 // LOT 22 — Inscriptions sur invitation, prouvées sur la VRAIE pile GoTrue locale (hook
 // « Before User Created » activé par supabase/config.toml, migration 0075). Joué juste
-// après S01 : la famille DURAND existe, le téléphone de Léa et la tablette fictive se
+// après S01 et l'accord de S25 : la famille DURAND existe, le téléphone de Léa et la tablette fictive se
 // sont appairés APRÈS la fermeture de la fenêtre d'inscription ouverte pour le parent.
 // Données fictives uniquement (famille DURAND, adresses en @exemple.fr).
 import { exiger } from "./commun.mjs";
@@ -15,21 +15,21 @@ const MOT_DE_PASSE = "Mot-de-passe-fictif-2026";
 const messageAuth = (d) => (d && typeof d === "object" ? d.msg ?? d.message ?? d.error_description ?? "" : String(d ?? ""));
 
 export default {
-  id: "S23",
+  id: "S26",
   titre: "Inscriptions sur invitation (l'appairage n'est jamais bloqué)",
   fonctions: {
-    "S23.1": "Fenêtre d'inscription fermée : un adulte SANS invitation ne peut pas créer de compte (refus 403 « signup_closed », aucun compte créé)",
-    "S23.2": "Fenêtre fermée : l'appairage d'un appareil (session anonyme) fonctionne toujours",
-    "S23.3": "Une invitation créée par un parent permet à l'adresse invitée de créer son compte (casse indifférente)",
-    "S23.4": "La console explique le refus (message traduit) et annonce sous le bouton que la création de compte est réservée aux invités",
-    "S23.5": "Une session anonyme ne peut pas devenir un compte adulte en se donnant une adresse e-mail sans invitation (autre porte, même règle)",
+    "S26.1": "Fenêtre d'inscription fermée : un adulte SANS invitation ne peut pas créer de compte (refus 403 « signup_closed », aucun compte créé)",
+    "S26.2": "Fenêtre fermée : l'appairage d'un appareil (session anonyme) fonctionne toujours",
+    "S26.3": "Une invitation créée par un parent permet à l'adresse invitée de créer son compte (casse indifférente)",
+    "S26.4": "La console explique le refus (message traduit) et annonce sous le bouton que la création de compte est réservée aux invités",
+    "S26.5": "Une session anonyme ne peut pas devenir un compte adulte en se donnant une adresse e-mail sans invitation (autre porte, même règle)",
   },
 
   async executer(ctx) {
     const { base, reglages, verifier, etape, etat, journal } = ctx;
     const { url, cle } = reglages;
 
-    await verifier("S23.1", async () => {
+    await verifier("S26.1", async () => {
       const fenetre = await etatFenetre(base);
       exiger(!fenetre.ouverte, `La fenêtre d'inscription est encore ouverte (jusqu'à ${fenetre.jusqua}) : le banc ne l'a pas refermée.`);
       const [{ hook }] = await base.lignes("select count(*)::int as hook from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'hook_before_user_created'");
@@ -45,7 +45,7 @@ export default {
       return `Inscription de ${SANS_INVITATION} refusée par le serveur : HTTP 403, message « signup_closed » ; aucun compte créé.`;
     });
 
-    await verifier("S23.2", async () => {
+    await verifier("S26.2", async () => {
       exiger(etat.fenetreFermeeA, "Heure de fermeture de la fenêtre inconnue : S01 n'a pas créé le parent.");
       exiger(etat.lea?.familleId, "La famille DURAND n'existe pas (S01 incomplet).");
       // 1. Les appareils de S01 se sont appairés APRÈS la fermeture (téléphone de Léa : vraie appli).
@@ -66,7 +66,7 @@ export default {
       return `Fenêtre refermée à ${etat.fenetreFermeeA} ; ${appareils.length} appareil(s) appairé(s) ensuite par session anonyme (${appareils.map((a) => a.nom).join(", ")}), dont le téléphone de Léa ; une nouvelle session anonyme s'ouvre toujours (HTTP 200).`;
     });
 
-    await verifier("S23.3", async () => {
+    await verifier("S26.3", async () => {
       exiger(etat.parent && etat.lea?.familleId, "Parent ou famille DURAND absents (S01 incomplet).");
       etape(`le parent invite ${INVITE} (RPC family_invite_create, comme la page Famille)`);
       const invitation = await etat.parent.rpc("family_invite_create", { p_family_id: etat.lea.familleId, p_email: INVITE, p_role: "parent" });
@@ -90,7 +90,7 @@ export default {
       }
     });
 
-    await verifier("S23.5", async () => {
+    await verifier("S26.5", async () => {
       exiger(!(await etatFenetre(base)).ouverte, "La fenêtre d'inscription est ouverte : la preuve ne vaudrait rien.");
       const anonyme = await inscriptionAnonyme(url, cle);
       exiger(anonyme.donnees?.access_token, `Session anonyme refusée : HTTP ${anonyme.statut} ${JSON.stringify(anonyme.donnees)}`);
@@ -116,7 +116,7 @@ export default {
       }
     });
 
-    await verifier("S23.4", async () => {
+    await verifier("S26.4", async () => {
       exiger(ctx.console?.navigateur, "Console parent non ouverte (S01 incomplet).");
       const attendu = texteConsole("signupClosed");
       const explication = texteConsole("signUpInviteOnly");
@@ -142,7 +142,7 @@ export default {
         });
         const fichier = "console-inscription-refusee.png";
         await p.screenshot({ path: `${ctx.console.dossier}/${fichier}`, fullPage: false });
-        ctx.console.captures.push({ fichier, legende: "Console : création de compte refusée sans invitation (message traduit)", scenario: "S23" });
+        ctx.console.captures.push({ fichier, legende: "Console : création de compte refusée sans invitation (message traduit)", scenario: "S26" });
       } finally {
         await contexte.close().catch(() => {});
       }

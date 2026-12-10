@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LOT 21 — Conformité côté enfant (docs/24-CONFORMITE-ENFANT.md) : écran d'accord,
+  « Mon journal », « Mes demandes », notes sur l'âge, 18 ans, demande de position.
+  Fichier séparé de strings.xml (moins de conflits entre lots) ; mêmes règles.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- Pages ouvertes depuis « Mes données » -->
+    <string name="page_back">Retour</string>
+
+    <!-- Accord de l'enfant après l'appairage (§2.1) -->
+    <string name="assent_title">Ton avis sur cette application</string>
+    <string name="assent_intro_young">Ton téléphone vient d\'être relié. Lis (ou demande qu\'on te lise) ce que fait l\'application, puis dis si tu es d\'accord.</string>
+    <string name="assent_intro_older">Ton téléphone vient d\'être relié. Voici ce que fait l\'application et ce que voient tes parents. Ensuite, dis si tu es d\'accord.</string>
+    <string name="assent_teen_consent">Si tu as 15 ans ou plus, ta réponse compte comme ton consentement.</string>
+    <string name="assent_refusal_note">Si tu n\'es pas d\'accord, ta réponse est envoyée telle quelle à tes parents. Rien ne s\'arrête tout seul, mais ils la voient et doivent en parler avec toi. Tu peux changer d\'avis quand tu veux, dans « Mes données ».</string>
+    <string name="assent_accept">J\'ai compris, d\'accord</string>
+    <string name="assent_refuse">Je ne suis pas d\'accord</string>
+    <string name="assent_later">Décider plus tard</string>
+    <string name="assent_version">Version des textes du %1$s</string>
+    <string name="assent_done_granted">Merci ! Ta réponse « d\'accord » est enregistrée.</string>
+    <string name="assent_done_refused">Ta réponse « pas d\'accord » est enregistrée. Tes parents la verront.</string>
+    <string name="assent_queued">Pas de connexion : ta réponse est gardée sur ce téléphone et partira dès que possible.</string>
+
+    <!-- Carte « Tes droits » de « Mes données » -->
+    <string name="rights_card_title">Tes droits</string>
+    <string name="rights_assent_title">Ton avis sur l\'application</string>
+    <string name="rights_assent_none">Tu n\'as pas encore répondu.</string>
+    <string name="rights_assent_yes">Ta réponse : d\'accord.</string>
+    <string name="rights_assent_no">Ta réponse : pas d\'accord.</string>
+    <string name="rights_assent_pending">Ta réponse attend une connexion pour partir.</string>
+    <string name="rights_journal_title">Mon journal</string>
+    <string name="rights_journal_summary">Ce que les adultes font avec l\'application pour toi</string>
+    <string name="rights_requests_title">Mes demandes</string>
+    <string name="rights_requests_summary">Voir tes données, ou demander de les effacer</string>
+    <string name="rights_requests_pending">Une demande attend la réponse de tes parents.</string>
+
+    <!-- Mon journal (§2.2) -->
+    <string name="journal_title">Mon journal</string>
+    <string name="journal_intro">Ici, tu vois ce que les adultes de ta famille font avec l\'application pour toi : qui, quoi et quand. Le journal est gardé 2 ans.</string>
+    <string name="journal_by">Par %1$s</string>
+    <string name="journal_actor_named">%1$s (%2$s)</string>
+    <string name="journal_role_owner">parent responsable</string>
+    <string name="journal_role_parent">parent</string>
+    <string name="journal_role_guardian">tuteur</string>
+    <string name="journal_actor_owner">le parent responsable</string>
+    <string name="journal_actor_parent">un parent</string>
+    <string name="journal_actor_guardian">un tuteur</string>
+    <string name="journal_actor_you">toi</string>
+    <string name="journal_actor_system">l\'application, automatiquement</string>
+    <string name="journal_detail_label">« %1$s »</string>
+    <string name="journal_action_unknown">Une action a été notée</string>
+    <string name="journal_empty">Rien n\'est noté pour l\'instant.</string>
+    <string name="journal_more">Voir plus</string>
+    <string name="journal_end">C\'est tout pour l\'instant.</string>
+    <string name="journal_error">Le journal n\'a pas pu être lu (pas de connexion ?).</string>
+    <string name="journal_retry">Réessayer</string>
+    <!-- Un libellé par action de la console (audit.actions, fr.ts), reformulé pour l'enfant.
+         JournalLabelsTest vérifie qu'aucune action n'en manque. -->
+    <string name="journal_action_family_created">La famille a été créée dans l\'application</string>
+    <string name="journal_action_pairing_code_created">Un code pour relier un téléphone a été créé</string>
+    <string name="journal_action_device_enrolled">Ton téléphone a été relié à l\'application</string>
+    <string name="journal_action_device_revoked">Un téléphone a été retiré de la supervision</string>
+    <string name="journal_action_rgpd_export">Tes données ont été téléchargées dans un fichier</string>
+    <string name="journal_action_rgpd_delete_child">Un profil d\'enfant a été effacé</string>
+    <string name="journal_action_rgpd_delete_family">La famille a été effacée</string>
+    <string name="journal_action_access_policies_insert">Tes règles ont été créées</string>
+    <string name="journal_action_access_policies_update">Tes règles ont été changées</string>
+    <string name="journal_action_access_policies_delete">Tes règles ont été supprimées</string>
+    <string name="journal_action_screen_time_limits_insert">Une limite de temps d\'écran a été ajoutée</string>
+    <string name="journal_action_screen_time_limits_update">Une limite de temps d\'écran a été changée</string>
+    <string name="journal_action_screen_time_limits_delete">Une limite de temps d\'écran a été retirée</string>
+    <string name="journal_action_app_rules_insert">Une règle pour une application a été ajoutée</string>
+    <string name="journal_action_app_rules_update">Une règle pour une application a été changée</string>
+    <string name="journal_action_app_rules_delete">Une règle pour une application a été retirée</string>
+    <string name="journal_action_child_schedules_insert">Des horaires t\'ont été donnés</string>
+    <string name="journal_action_child_schedules_update">Tes horaires ont été changés</string>
+    <string name="journal_action_child_schedules_delete">Des horaires t\'ont été retirés</string>
+    <string name="journal_action_filter_policy_insert">Le filtrage du web a été réglé</string>
+    <string name="journal_action_filter_policy_update">Le filtrage du web a été changé</string>
+    <string name="journal_action_filter_policy_delete">Les réglages du filtrage du web ont été supprimés</string>
+    <string name="journal_action_filter_rules_insert">Un site a été ajouté à une liste du filtrage</string>
+    <string name="journal_action_filter_rules_update">Une règle pour un site a été changée</string>
+    <string name="journal_action_filter_rules_delete">Un site a été retiré d\'une liste du filtrage</string>
+    <string name="journal_action_safety_settings_insert">L\'analyse de bien-être a été réglée</string>
+    <string name="journal_action_safety_settings_update">Les réglages de l\'analyse de bien-être ont été changés</string>
+    <string name="journal_action_safety_settings_delete">Les réglages de l\'analyse de bien-être ont été supprimés</string>
+    <string name="journal_action_location_settings_insert">Le partage de ta position a été réglé</string>
+    <string name="journal_action_location_settings_update">Le partage de ta position a été changé</string>
+    <string name="journal_action_location_settings_delete">Les réglages de ta position ont été supprimés</string>
+    <string name="journal_action_geofences_insert">Une zone (maison, école…) a été créée</string>
+    <string name="journal_action_geofences_update">Une zone (maison, école…) a été changée</string>
+    <string name="journal_action_geofences_delete">Une zone (maison, école…) a été supprimée</string>
+    <string name="journal_action_time_grants_insert">Du temps en plus t\'a été donné</string>
+    <string name="journal_action_time_grants_update">Ton temps en plus a été changé</string>
+    <string name="journal_action_time_grants_delete">Ton temps en plus a été retiré</string>
+    <string name="journal_action_schedules_insert">Un emploi du temps a été créé</string>
+    <string name="journal_action_schedules_update">Un emploi du temps a été changé</string>
+    <string name="journal_action_schedules_delete">Un emploi du temps a été supprimé</string>
+    <string name="journal_action_schedule_windows_insert">Une plage horaire a été ajoutée</string>
+    <string name="journal_action_schedule_windows_update">Une plage horaire a été changée</string>
+    <string name="journal_action_schedule_windows_delete">Une plage horaire a été retirée</string>
+    <string name="journal_action_request_decided">Tes parents ont répondu à ta demande de temps</string>
+    <string name="journal_action_command_lock_now">Tes parents ont verrouillé ton téléphone</string>
+    <string name="journal_action_command_pause">Tes parents ont mis ton téléphone en pause</string>
+    <string name="journal_action_command_resume">Tes parents ont arrêté la pause</string>
+    <string name="journal_action_command_ring">Tes parents ont fait sonner ton téléphone</string>
+    <string name="journal_action_command_ring_stop">Tes parents ont arrêté la sonnerie de ton téléphone</string>
+    <string name="journal_action_command_message">Tes parents t\'ont envoyé un message</string>
+    <string name="journal_action_command_locate">Tes parents ont demandé où tu étais</string>
+    <string name="journal_action_command_cancelled">Tes parents ont annulé une action</string>
+    <string name="journal_action_view_location_map">Tes parents ont regardé tes positions sur la carte</string>
+    <string name="journal_action_view_web_history">Tes parents ont regardé la liste des sites</string>
+    <string name="journal_action_view_wellbeing_alerts">Tes parents ont regardé les alertes de bien-être</string>
+    <string name="journal_action_view_call_log">Tes parents ont regardé la liste de tes appels</string>
+    <string name="journal_action_member_invited">Un adulte a été invité dans la famille</string>
+    <string name="journal_action_member_invitation_revoked">Une invitation d\'adulte a été annulée</string>
+    <string name="journal_action_member_joined">Un adulte a rejoint la famille</string>
+    <string name="journal_action_member_role_changed">Le rôle d\'un adulte a changé</string>
+    <string name="journal_action_member_removed">Un adulte a été retiré de la famille</string>
+    <string name="journal_action_member_left">Un adulte a quitté la famille</string>
+    <string name="journal_action_member_owner_transferred">Un autre adulte est devenu responsable de la famille</string>
+    <string name="journal_action_member_renamed">Un adulte a changé son nom dans l\'application</string>
+    <string name="journal_action_account_mfa_enabled">Un adulte a mieux protégé son compte</string>
+    <string name="journal_action_account_mfa_disabled">Un adulte a retiré une protection de son compte</string>
+    <string name="journal_action_child_sensitive_reconciled">Des réglages qui ne sont pas pour ton âge ont été coupés</string>
+    <string name="journal_action_device_deleted">Un téléphone a été supprimé</string>
+    <string name="journal_action_child_created">Ton profil a été créé</string>
+    <string name="journal_action_child_profile_updated">Ton prénom ou ta date de naissance ont été corrigés</string>
+    <string name="journal_action_child_age_profile_changed">Ta tranche d\'âge a changé</string>
+    <string name="journal_action_child_purged_after_majority">Le profil a été effacé, 90 jours après tes 18 ans</string>
+    <string name="journal_action_supervision_ended">La supervision s\'est arrêtée : tu as 18 ans</string>
+    <string name="journal_action_consent_parent_attested">Tes parents ont dit qu\'ils t\'avaient expliqué l\'application</string>
+    <string name="journal_action_consent_child_recorded">Ta réponse sur l\'application a été enregistrée</string>
+    <string name="journal_action_rights_requested">Tu as fait une demande sur tes données</string>
+    <string name="journal_action_rights_handled">Tes parents ont répondu à ta demande sur tes données</string>
+    <string name="journal_action_rights_cancelled">Tu as retiré ta demande sur tes données</string>
+    <string name="journal_action_account_mfa_recovery_codes_generated">Un adulte a créé des codes de secours pour son compte</string>
+    <string name="journal_action_account_mfa_recovery_used">Un adulte a utilisé un code de secours pour son compte</string>
+    <string name="journal_action_report_settings_insert">La fréquence des relevés a été choisie</string>
+    <string name="journal_action_report_settings_update">La fréquence des relevés a été changée</string>
+    <string name="journal_action_report_settings_delete">Le réglage de la fréquence des relevés a été supprimé</string>
+    <string name="journal_action_command_refresh_report">Tes parents ont demandé un relevé tout de suite</string>
+    <string name="journal_action_command_update_app">Tes parents ont demandé la mise à jour de l\'application</string>
+    <string name="journal_action_child_phone_set">Tes parents ont enregistré le numéro de ton téléphone</string>
+    <string name="journal_action_child_phone_removed">Tes parents ont retiré le numéro de ton téléphone</string>
+    <string name="journal_action_view_sos_photo">Tes parents ont regardé une photo jointe à ton SOS</string>
+
+    <!-- Mes demandes (§2.3) -->
+    <string name="requests_title">Mes demandes</string>
+    <string name="requests_intro">Tu peux demander à tes parents de voir tes données, ou de les effacer. Ils doivent te répondre dans un délai d\'un mois, et t\'expliquer un refus.</string>
+    <string name="requests_kind_access">Voir mes données</string>
+    <string name="requests_kind_access_hint">Tes parents te montrent ce qui est enregistré sur toi.</string>
+    <string name="requests_kind_erasure">Effacer mes données</string>
+    <string name="requests_kind_erasure_hint">Tu demandes que ce qui est enregistré sur toi soit effacé. Tes parents te répondent.</string>
+    <string name="requests_note_label">Un mot pour tes parents (facultatif)</string>
+    <string name="requests_note_counter">%1$d / %2$d</string>
+    <string name="requests_send">Envoyer la demande</string>
+    <string name="requests_sending">Envoi…</string>
+    <string name="requests_list_title">Mes demandes envoyées</string>
+    <string name="requests_none">Aucune demande pour l\'instant.</string>
+    <string name="requests_status_pending">En attente</string>
+    <string name="requests_status_done">Faite</string>
+    <string name="requests_status_declined">Refusée</string>
+    <string name="requests_status_cancelled">Retirée</string>
+    <string name="requests_sent_on">Envoyée le %1$s</string>
+    <string name="requests_answered_on">Réponse le %1$s</string>
+    <string name="requests_your_note">Ton mot : %1$s</string>
+    <string name="requests_parent_answer">Réponse de tes parents : %1$s</string>
+    <string name="requests_cancel">Retirer la demande</string>
+    <string name="requests_sent_ok">Demande envoyée à tes parents.</string>
+    <string name="requests_cancelled_ok">Demande retirée.</string>
+    <string name="requests_already_pending_hint">Une demande de ce type attend déjà la réponse de tes parents.</string>
+    <string name="requests_error_already_pending">Tu as déjà une demande de ce type en attente. Attends la réponse, ou retire-la d\'abord.</string>
+    <string name="requests_error_too_many">Tu as déjà fait beaucoup de demandes ce mois-ci (5 au plus en 30 jours). Parles-en à tes parents, ou réessaie plus tard.</string>
+    <string name="requests_error_already_handled">Tes parents ont déjà répondu à cette demande : elle ne peut plus être retirée.</string>
+    <string name="requests_error_device">Ce téléphone n\'est plus relié : la demande n\'a pas pu partir.</string>
+    <string name="requests_error_offline">La demande n\'a pas pu partir (pas de connexion ?). Réessaie.</string>
+    <string name="requests_error_load">Tes demandes n\'ont pas pu être lues (pas de connexion ?).</string>
+
+    <!-- Notes sur l'âge (§2.4) -->
+    <string name="notices_title">Pour toi</string>
+    <string name="notice_majority_soon">Tes 18 ans approchent : la supervision s\'arrêtera le %1$s. Ce téléphone ne sera alors plus relié, et plus rien ne sera partagé.</string>
+    <string name="notice_majority_soon_nodate">Tes 18 ans approchent : ce jour-là, la supervision s\'arrêtera et plus rien ne sera partagé.</string>
+    <string name="notice_age_15">Tu as 15 ans : ta réponse sur l\'application comptera désormais comme ton consentement, elle te sera donc redemandée. Tes parents peuvent aussi alléger tes règles.</string>
+    <string name="notice_profile_changed">Ta tranche d\'âge a changé : ce que tu vois ici est adapté à ton âge.</string>
+
+    <!-- 18 ans : écran d'appairage après la fin de la supervision (§2.4) -->
+    <string name="pairing_majority_ended">Tu as 18 ans : la supervision est terminée. Tu peux désinstaller l\'application.</string>
+
+    <!-- Demande de position (commande « locate ») -->
+    <string name="locate_channel">Demandes de position</string>
+    <string name="locate_channel_description">Te prévient quand tes parents demandent où tu es.</string>
+    <string name="locate_notice_title">Tes parents ont demandé où tu es</string>
+    <string name="locate_notice_sent">Ta position leur a été envoyée.</string>
+    <string name="locate_notice_sharing_off">Le partage de ta position est désactivé : rien n\'a été envoyé.</string>
+    <string name="locate_notice_not_sent">Ta position n\'a pas pu être envoyée.</string>
+</resources>

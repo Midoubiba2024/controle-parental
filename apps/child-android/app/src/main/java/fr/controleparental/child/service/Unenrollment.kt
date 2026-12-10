@@ -136,12 +136,21 @@ object Unenrollment {
         runCatching { ChildProfileStore(context).clear() }
         runCatching { LastUpload.clear(context) }
         runCatching { TodayStatus.clear() }
+        // LOT 20 — compléments du SOS : file des messages et des photos, contacts
+        // « Appeler » de l'ancienne famille (invariant c : rien d'un autre appairage).
+        runCatching { fr.controleparental.child.location.SosExtrasStore(context).clear() }
+        // … plus aucun envoi en attente, ni photo en cours de prise (avec sa position EXIF).
+        runCatching { fr.controleparental.child.location.SosExtrasSender.cancel(context) }
+        runCatching { fr.controleparental.child.location.SosExtrasSender.captureDir(context).deleteRecursively() }
         // 4 bis. Plus aucune collecte planifiée (périodique et ponctuelle).
         runCatching { MetricsWorker.cancel(context) }
         // 4 ter. Surveillance du service, notification « supervision arrêtée » et
         //        sonnerie en cours (LOT 13d) : rien ne survit au désenrôlement.
         runCatching { SupervisionWatchdog.cancel(context) }
         runCatching { RingController.stop(context) }
+        // LOT 19 : messages Importants en attente, accusés non envoyés, carte et
+        // notification : rien de cet appairage ne survit (invariant (c)).
+        runCatching { fr.controleparental.child.attention.AttentionCoordinator.reset(context) }
         // 5. Information visible, puis arrêt de la supervision (overlay masqué à l'arrêt).
         //    Reprise d'un démontage interrompu : le motif PERSISTÉ avec le drapeau fait
         //    foi (le message de l'écran a pu être lu et effacé entre-temps).

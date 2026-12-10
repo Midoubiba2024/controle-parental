@@ -250,6 +250,40 @@
     <string name="sos_notif_help_text">Tes parents ont vu ton SOS et t\'ont répondu « Aide en route ».</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="sos_failed">Impossible d\'envoyer le SOS (pas de réseau ?). Réessaie ou appelle le %1$s.</string>
+    <!-- LOT 20 — Compléments du SOS (après l'envoi) : message, « Appeler papa / maman ». -->
+    <string name="sos_extras_title">Ajouter à ton SOS</string>
+    <string name="sos_extras_intro">Ton SOS est déjà parti. Ce que tu ajoutes ici est envoyé à tes parents, avec ton SOS.</string>
+    <string name="sos_extras_add_message">Ajouter un message</string>
+    <string name="sos_extras_quick_label">Un message en un appui :</string>
+    <string name="sos_quick_lost">Je suis perdu(e)</string>
+    <string name="sos_quick_danger">Je me sens en danger</string>
+    <string name="sos_quick_call_me">Appelle-moi</string>
+    <string name="sos_quick_battery_low">Ma batterie est faible</string>
+    <string name="sos_extras_text_label">Ou écris un message à tes parents</string>
+    <string name="sos_extras_text_count">%1$d / %2$d caractères</string>
+    <string name="sos_extras_send">Envoyer à mes parents</string>
+    <string name="sos_extras_sent_title">Tes messages :</string>
+    <string name="sos_extras_note_line">« %1$s » — %2$s</string>
+    <string name="sos_extras_state_sent">envoyé</string>
+    <string name="sos_extras_state_pending">en attente : partira dès que le réseau revient</string>
+    <string name="sos_extras_state_refused">pas envoyé : ce SOS est terminé depuis trop longtemps</string>
+    <string name="sos_channels_active">Ton SOS et tes messages arrivent aussi à tes parents par : %1$s.</string>
+    <string name="sos_channels_console_only">Pour l\'instant, tes parents voient ton SOS et tes messages dans leur console.</string>
+    <string name="sos_channels_separator">, </string>
+    <string name="sos_channel_push">une notification sur leur téléphone</string>
+    <string name="sos_channel_sms">SMS</string>
+    <string name="sos_channel_whatsapp">WhatsApp</string>
+    <string name="sos_photos_choose">Ajouter des photos</string>
+    <string name="sos_photos_take">Prendre une photo</string>
+    <string name="sos_photos_hint">Tu peux encore en ajouter %1$d. C\'est toi qui choisis : elles sont envoyées à tes parents seulement.</string>
+    <string name="sos_photos_max">Tu as ajouté 3 photos : c\'est le maximum.</string>
+    <string name="sos_photos_preparing">Préparation de la photo…</string>
+    <string name="sos_photos_unreadable">Cette photo n\'a pas pu être lue. Essaie avec une autre.</string>
+    <string name="sos_photos_no_camera">L\'appareil photo n\'a pas pu s\'ouvrir. Tu peux choisir une photo déjà prise.</string>
+    <string name="sos_photos_line">Photo %1$d — %2$s</string>
+    <string name="sos_extras_call_parent">Appeler %1$s</string>
+    <string name="sos_extras_call_hint">Le téléphone s\'ouvre avec le numéro déjà écrit : c\'est toi qui appuies sur « Appeler ».</string>
+    <string name="sos_extras_dial_failed">Le téléphone n\'a pas pu s\'ouvrir. Va voir un adulte, ou demande-lui son téléphone.</string>
     <string name="supervision_level_label">Niveau de supervision</string>
     <string name="supervision_level_reinforced">Renforcé</string>
     <string name="supervision_level_standard">Standard</string>
@@ -274,15 +308,15 @@
     <!-- Chaque ligne : une phrase courte d'abord, les détails ensuite (lisible dès 6 ans). -->
     <string name="shared_usage">Le temps passé sur tes applications. Pour chaque application et chaque jour : combien de temps, combien de fois tu l\'as ouverte, à quelle heure tu l\'as utilisée pour la dernière fois, et son type (jeu, vidéo, réseau social…). Jamais ce que tu fais dedans.</string>
     <string name="shared_inventory">La liste de tes applications. Leur nom, leur type, leur date d\'installation, et quand une application apparaît ou disparaît.</string>
-    <string name="shared_device">L\'état de l\'appareil. Son modèle, sa batterie (et s\'il est en charge), la place libre, et si les autorisations de cette application (temps d\'écran, écran de pause, notifications, position) sont activées ou coupées. Et la version de cette application : tes parents voient si sa mise à jour est faite, en attente ou bloquée.</string>
+    <string name="shared_device">L\'état de l\'appareil. Son modèle, sa batterie (et s\'il est en charge), la place libre, et si les autorisations de cette application (temps d\'écran, écran de pause, notifications, position) sont activées ou coupées. Et la version de cette application : tes parents voient si sa mise à jour est faite, en attente ou bloquée. Si l\'heure du téléphone a été changée de plus de 5 minutes, tes parents voient de combien (seulement l\'écart) : du temps d\'écran peut alors ne pas être compté.</string>
     <string name="shared_location_off">Ta position n\'est pas partagée en ce moment. Seule exception : si tu déclenches toi-même un SOS.</string>
     <string name="shared_location_off_with_zones">Ta position n\'est pas envoyée en continu en ce moment. Exceptions : si tu déclenches un SOS, et quand tu arrives dans une zone (ou la quittes, si tes parents l\'ont choisi) — tes parents savent alors que tu es à cet endroit.</string>
     <plurals name="shared_location_periodic">
-        <item quantity="one">Ta position, environ toutes les %1$d minute. Et aussi quand tes parents demandent où tu es, et quand ta batterie est presque vide. Jamais en secret.</item>
-        <item quantity="many">Ta position, environ toutes les %1$d minutes. Et aussi quand tes parents demandent où tu es, et quand ta batterie est presque vide. Jamais en secret.</item>
-        <item quantity="other">Ta position, environ toutes les %1$d minutes. Et aussi quand tes parents demandent où tu es, et quand ta batterie est presque vide. Jamais en secret.</item>
+        <item quantity="one">Ta position, environ toutes les %1$d minute. Et aussi quand tes parents demandent où tu es (une notification te le dit), et quand ta batterie est presque vide. Jamais en secret.</item>
+        <item quantity="many">Ta position, environ toutes les %1$d minutes. Et aussi quand tes parents demandent où tu es (une notification te le dit), et quand ta batterie est presque vide. Jamais en secret.</item>
+        <item quantity="other">Ta position, environ toutes les %1$d minutes. Et aussi quand tes parents demandent où tu es (une notification te le dit), et quand ta batterie est presque vide. Jamais en secret.</item>
     </plurals>
-    <string name="shared_location_on_demand">Ta position, seulement à certains moments. Quand tes parents demandent où tu es, et quand ta batterie est presque vide. Jamais en secret.</string>
+    <string name="shared_location_on_demand">Ta position, seulement à certains moments. Quand tes parents demandent où tu es (une notification te le dit à chaque fois), et quand ta batterie est presque vide. Jamais en secret.</string>
     <string name="shared_location_unknown">Ta position peut être partagée de temps en temps. Le réglage n\'a pas pu être vérifié (pas de connexion) : ta position peut être envoyée régulièrement, quand tes parents demandent où tu es, et quand ta batterie est presque vide.</string>
     <string name="shared_location_details">Ce que tes parents voient de ta position. Chaque position sur une carte, avec la date, l\'heure, la précision et la batterie à ce moment-là. Ils peuvent revoir le chemin parcouru dans une journée. Quand ta batterie est presque vide, ils reçoivent aussi une alerte.</string>
     <plurals name="shared_sos">
@@ -301,13 +335,13 @@
     <string name="shared_safety_active">L\'analyse de bien-être est active. Le texte de tes notifications EST analysé SUR CET APPAREIL pour repérer un danger (harcèlement, mal-être, contact suspect…). Tes parents reçoivent seulement une ALERTE : la catégorie (ex. « harcèlement »), sa gravité, l\'application concernée, le nombre de fois et l\'heure — JAMAIS tes messages, jamais le texte. Ils voient aussi si l\'analyse est active ou coupée, et quand tu mets une pause (pas ce qu\'elle cache). Tu peux l\'arrêter ou mettre une pause.</string>
     <string name="shared_safety_pending">L\'analyse de bien-être attend ton accord. Le texte de tes notifications SERA analysé sur cet appareil (pour repérer un danger) UNIQUEMENT quand tu auras accordé l\'accès aux notifications et hors pause. Même alors, tes parents ne reçoivent qu\'une alerte (catégorie, gravité, application concernée, nombre de fois, heure) — jamais tes messages. Ils voient dès maintenant si l\'analyse est active ou non, et quand une pause est en cours.</string>
     <string name="shared_requests">Tes demandes de temps. Quand tu demandes plus de temps (depuis l\'accueil ou depuis l\'écran de pause), tes parents voient le nombre de minutes, l\'heure et, s\'il y en a une, l\'application concernée.</string>
-    <string name="shared_messages">Les messages de tes parents. Ils voient quand leur message s\'est affiché sur ton appareil (il est alors marqué « lu »). Quand ils envoient une action (pause, faire sonner, demander où tu es…), ils voient si l\'appareil l\'a bien reçue.</string>
+    <string name="shared_messages">Les messages de tes parents. Ils voient quand leur message s\'est affiché sur ton appareil (il est alors marqué « lu »). Quand ils envoient une action (pause, faire sonner, demander où tu es…), ils voient si l\'appareil l\'a bien reçue. Si tu es en appel quand ils font sonner ou verrouillent ton téléphone, il ne sonne pas ou il attend la fin de l\'appel, et ils voient que ton téléphone était occupé. Ils ne voient jamais avec qui tu parles ni ce que tu dis.</string>
     <string name="shared_export">Un fichier avec tout ça. Tes parents peuvent télécharger toutes ces informations dans un fichier.</string>
     <!-- LOT 16 : aligné sur la carte jumelle de la console (views.overview.transparency.see.retention, LOT 15 / 0050). -->
-    <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : en général entre 1 mois et 1 an selon le type (tes positions et les sites visités : la durée choisie par tes parents, jusqu\'à 1 an). La liste de tes applications reste tant que ton profil existe ; une application désinstallée est effacée 90 jours après, une demande traitée 180 jours après (tes parents peuvent tout effacer en supprimant ton profil).</string>
+    <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : en général entre 1 mois et 1 an selon le type (tes positions et les sites visités : la durée choisie par tes parents, jusqu\'à 1 an). La liste de tes applications reste tant que ton profil existe ; une application désinstallée est effacée 90 jours après, une demande de temps traitée 180 jours après, une demande sur tes données 1 an après la réponse ; le journal des actions est gardé 2 ans (tes parents peuvent tout effacer en supprimant ton profil). À tes 18 ans, plus rien n\'est recueilli et ton profil est effacé 90 jours plus tard.</string>
     <!-- LOT 16 : ligne jumelle de views.overview.transparency.see.alerts (console, LOT 14 / 15). -->
     <string name="shared_alerts">Les alertes envoyées à tes parents. Tes parents reçoivent une alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d\'alerte.</string>
-    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
+    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro : l\'application ne s\'en sert jamais. Seule exception : jusqu\'à 3 photos que tu choisis toi-même dans ta galerie, ou que tu prends avec l\'appareil photo du téléphone, pour les joindre à ton SOS. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
     <string name="rules_title">Mes règles en ce moment</string>
     <string name="rules_card_label">Règles d\'accès définies par mes parents</string>
     <string name="rules_none">Aucune règle particulière pour l\'instant.</string>
@@ -580,7 +614,8 @@
     <string name="shared_item_retention_summary">puis effacé automatiquement</string>
     <string name="shared_never_title">Jamais</string>
     <string name="shared_never_messages">Messages</string>
-    <string name="shared_never_photos">Photos</string>
+    <!-- LOT 20 : seule exception, les photos que l'enfant joint lui-même à son SOS (règle n° 1, §2 bis). -->
+    <string name="shared_never_photos">Photos (sauf celles jointes à ton SOS)</string>
     <string name="shared_never_camera">Caméra</string>
     <string name="shared_never_micro">Micro</string>
     <string name="shared_never_screen">Écran</string>

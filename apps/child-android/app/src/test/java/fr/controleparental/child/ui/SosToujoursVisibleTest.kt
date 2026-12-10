@@ -126,6 +126,34 @@ class SosToujoursVisibleTest {
     @Test @Config(qualifiers = "w320dp-h640dp")
     fun etroitSosEnvoye() { afficher(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye), ChildTab.HOME); verifierSosEt112() }
 
+    // --- LOT 20 : carte des compléments du SOS (message, photos, « Appeler papa ») ----------
+    // Elle s'ajoute SOUS le 112 : le SOS et l'appel d'urgence restent entiers et lisibles.
+
+    private fun carteDesComplementsPresente() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val titre = ctx.getString(R.string.sos_extras_title)
+        assertTrue("carte des compléments du SOS absente",
+            compose.onAllNodesWithText(titre, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun etroitSosAvecComplements() {
+        afficher(ScreenFixtures.state(sos = ScreenFixtures.sosAvecComplements), ChildTab.HOME)
+        carteDesComplementsPresente(); verifierSosEt112()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun etroitSosAvecComplementsJeuneEnfant() {
+        afficher(ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD, sos = ScreenFixtures.sosAvecComplements), ChildTab.HOME)
+        carteDesComplementsPresente(); verifierSosEt112()
+    }
+
+    @Test @Config(qualifiers = "w720dp-h360dp-land")
+    fun paysageSosAvecComplements() {
+        afficher(ScreenFixtures.state(sos = ScreenFixtures.sosAvecComplements), ChildTab.HOME)
+        carteDesComplementsPresente(); verifierSosEt112()
+    }
+
     // --- Paysage (hauteur 360 dp), texte à 200 % --------------------------------------
 
     @Test @Config(qualifiers = "w720dp-h360dp-land")

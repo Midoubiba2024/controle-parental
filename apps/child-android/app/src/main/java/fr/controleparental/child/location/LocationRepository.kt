@@ -44,7 +44,14 @@ class LocationRepository(private val store: SupervisionStore) {
         val geofenceAlertsEnabled: Boolean = true,
     ) {
         companion object {
-            val DEFAULT = Settings(true, "on_demand", 900, 30, false, true)
+            /**
+             * LOT 21 (docs/18 §2.5) — valeurs HORS LIGNE avant toute lecture réussie : le
+             * serveur fournit toujours une ligne explicite ; sans elle, la position est
+             * DÉSACTIVÉE (jamais plus permissif que le défaut protecteur du serveur).
+             * Les alertes de zones restent à vrai pour une base sans la colonne (0030),
+             * mais aucune zone n'est surveillée sans réglage lu (GeofencePolicy).
+             */
+            val DEFAULT = Settings(false, "off", 900, 30, false, true)
         }
     }
 

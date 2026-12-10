@@ -36,6 +36,7 @@ import fr.controleparental.child.data.SyncHintClient
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.filter.FilterWatchdog
+import fr.controleparental.child.attention.AttentionCoordinator
 import fr.controleparental.child.enforce.CommandExecutor
 import fr.controleparental.child.enforce.PauseScreenController
 import fr.controleparental.child.enforce.EnforcementManager
@@ -43,6 +44,7 @@ import fr.controleparental.child.enforce.NetworkCadence
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
+import fr.controleparental.child.location.LocationAckMemo
 import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.location.LocationRepository
 import fr.controleparental.child.update.AppUpdater
@@ -107,6 +109,7 @@ class SupervisionService : Service() {
     // Receiver dynamique batterie faible (ACTION_BATTERY_LOW ne peut pas être
     // déclaré en manifeste pour un broadcast implicite depuis Android 8).
     private var batteryReceiver: BroadcastReceiver? = null
+    private var shutdownReceiver: android.content.BroadcastReceiver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -119,9 +122,18 @@ class SupervisionService : Service() {
         reinforced = ReinforcedEnforcer(this)
         location = LocationCoordinator(this)
         executor = CommandExecutor(this, PolicyCache(this), reinforced, location)
+        // LOT 21 (S19.1) — extinction propre : décalage de l'heure mesuré jusqu'au bout.
+        shutdownReceiver = ClockChangeReceiver.registerShutdown(this)
         policyClient = PolicyClient(SupervisionStore(this))
         registerBatteryReceiver()
         registerNetworkCallback()
+        // LOT 19 : le message des parents et l'écran « Arrêter la sonnerie » ne se
+        // posent jamais par-dessus un écran d'urgence du système.
+        AttentionCoordinator.foregroundProbe = { manager.foregroundProbe() }
+        // LOT 19 × LOT 16 : jamais par-dessus l'écran de pause (son 112 fixé en haut).
+        AttentionCoordinator.pauseScreenProbe = { overlay.isShowing }
+        // Stockage chiffré et état d'enrôlement préparés hors du fil principal.
+        AttentionCoordinator.warmUp(this)
         // Filet LOT 12b : relancé par le système (START_STICKY) après un processus
         // tué en plein démontage → le rejouer, même si startForeground échoue ensuite.
         Unenrollment.resumeIfPending(this)
@@ -232,7 +244,11 @@ class SupervisionService : Service() {
         locationAccessEffective = false
         scope.cancel()
         runCatching { overlay.hide() }
+        // LOT 19 : plus de boucle pour surveiller la carte du message / l'écran de
+        // sonnerie : ils sont retirés, et le premier plan devient inconnu.
+        runCatching { AttentionCoordinator.onServiceStopped() }
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+        shutdownReceiver?.let { runCatching { unregisterReceiver(it) } }
         networkCallback?.let { cb ->
             runCatching { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(cb) }
         }
@@ -324,7 +340,14 @@ class SupervisionService : Service() {
             // jetée (l'écran de pause ne repasse pas par-dessus le composeur).
             val gen = manager.generation()
             val res = runCatching { manager.evaluateForeground() }.getOrNull()
-            val shown = withContext(Dispatchers.Main) { applyDecision(res, gen) }
+            val shown = withContext(Dispatchers.Main) {
+                // LOT 19 : message Important en attente (différé pendant un appel ou
+                // l'écran d'urgence) et écran « Arrêter la sonnerie » — APRÈS l'écran de
+                // pause : jamais posés par-dessus lui (son bouton 112).
+                val decided = applyDecision(res, gen)
+                runCatching { AttentionCoordinator.tick(this@SupervisionService) }
+                decided
+            }
             if (shown != null) runCatching { manager.onPauseScreenShown(shown, res?.pkg) }
 
             tick++
@@ -439,6 +462,7 @@ class SupervisionService : Service() {
             scope.launch { runCatching { AppUpdater.tick(this@SupervisionService) } }
             runCatching { executor.processPending() }
             runCatching { executor.processMessages() }  // messages parent (LOT 5)
+            runCatching { AttentionCoordinator.flushReceipts(this@SupervisionService) }  // « J'ai lu », fin de sonnerie (LOT 19)
             val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)
             // LOT 17 — règles modifiées par le parent : appliquées en moins de 15 s,
             // écran allumé ou non (signal léger, une petite requête sans contenu).
@@ -452,14 +476,16 @@ class SupervisionService : Service() {
     }
 
     // LOT 17 (revue N5) — cadence de position appliquée, accusée une fois par changement.
-    private var lastLocationAck: Int? = null
+    // LOT 21 (relecture du LOT 17) : mémoire rattachée à l'appareil (ré-appairage dans le même service).
+    private var lastLocationAck: LocationAckMemo? = null
     private val locationAckClient by lazy { LocationAckClient(SupervisionStore(this)) }
 
     private suspend fun ackLocationCadence() {
+        val deviceId = SupervisionStore.current.value?.deviceId ?: return
         val s = LocationRepository(SupervisionStore(this)).cachedSettings() ?: return
         val applied = s.periodicIntervalSec.coerceIn(LocationCoordinator.MIN_PERIODIC_INTERVAL_SEC, 21_600)
-        if (applied == lastLocationAck) return
-        if (locationAckClient.ack(applied)) lastLocationAck = applied
+        if (!LocationAckMemo.needsAck(lastLocationAck, deviceId, applied)) return
+        if (locationAckClient.ack(applied)) lastLocationAck = LocationAckMemo(deviceId, applied)
     }
 
     // Dernière version des règles vue (null : pas encore lue depuis le démarrage).

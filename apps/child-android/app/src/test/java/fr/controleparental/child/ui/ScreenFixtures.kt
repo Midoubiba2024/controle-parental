@@ -140,5 +140,7 @@ object ScreenFixtures {
     }
 
     val sosEnvoye = SosUi(stage = R.string.sos_stage_recorded, advice = R.string.sos_advice_no_device, showCallSomeone = true)
+    /** LOT 20 — SOS envoyé, avec la carte des compléments (message, photos, « Appeler papa »). */
+    val sosAvecComplements = sosEnvoye.copy(extrasSosId = "sos-fictif-lea", extrasServerKnows = true)
     val sosEchoue = SosUi(failed = true, showCallSomeone = true, noPhone = SosCard.NoPhone.NONE)
 }

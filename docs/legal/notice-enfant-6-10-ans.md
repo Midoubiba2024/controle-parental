@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (6-10 ans)
 
-Version du 2026-12-01. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-10. Texte affiché dans la console parent, page Confidentialité.
 
 ## Pourquoi cette application est là
 
@@ -14,10 +14,13 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Combien de temps tu passes sur tes jeux et tes applications.
 - Quelles applications sont installées.
 - Si la batterie de ton appareil est presque vide.
+- Si l’heure de ton appareil a été changée de plus de 5 minutes : seulement de combien.
 - Les sites qui ont été bloqués.
 - Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.
-- Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide.
+- Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.
 - Si tu appuies sur SOS, ils voient où tu es.
+- Avec ton SOS, si tu le choisis, tu peux écrire un message et joindre des photos que tu choisis ou que tu prends toi-même. Ton message part aussi par SMS ou WhatsApp sur le téléphone de tes parents, s’ils l’ont choisi. Tes photos, seulement dans leur console, et elles sont effacées après 30 jours.
+- Le bouton « Appeler » de ton SOS ouvre le téléphone avec le numéro de papa ou maman : c’est toi qui appuies pour appeler.
 - Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.
 - Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.
 - Tes parents reçoivent une alerte sur leur téléphone quand tu appuies sur SOS, quand tu arrives dans un endroit qu’ils ont choisi (ou que tu en pars, s’ils l’ont demandé), quand tu fais une demande, quand ta batterie est presque vide, quand une nouvelle application est installée, quand une protection de l’application est coupée, ou si ton appareil ne donne plus de nouvelles pendant une journée.
@@ -26,7 +29,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 
 - Ce que tu écris à tes amis et ce qu’ils t’écrivent.
 - Ce que tu dis au téléphone.
-- Tes photos.
+- Tes photos (sauf celles que tu choisis toi-même de joindre à ton SOS).
 - Ton écran, ta caméra, ton micro.
 
 ## Ce que tes parents peuvent faire
@@ -34,6 +37,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Choisir combien de temps tu peux utiliser l’appareil.
 - Bloquer des applications ou des sites qui ne sont pas pour ton âge.
 - Mettre l’appareil en pause. Tu le vois à l’écran.
+- Faire sonner l’appareil ou le verrouiller. Si tu es au téléphone à ce moment-là, il ne sonne pas ou il attend la fin de l’appel, et tes parents voient que ton téléphone était occupé. Ils ne voient jamais avec qui tu parles ni ce que tu dis.
 
 Tu peux toujours demander plus de temps. Tu peux toujours appeler les secours (le 112).
 

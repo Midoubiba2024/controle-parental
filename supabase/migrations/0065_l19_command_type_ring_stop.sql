@@ -1,0 +1,11 @@
+-- =============================================================================
+-- LOT 19 (1/2) — Nouvelle commande « Arrêter la sonnerie » (ticket #39).
+--
+-- Le parent peut arrêter depuis la console la sonnerie qu'il a lancée avec
+-- « Faire sonner ». La valeur est ajoutée SEULE dans cette migration : une valeur
+-- d'énumération ne peut pas être utilisée dans la transaction qui l'ajoute
+-- (0066 s'en sert dans app.commands_before_insert).
+--
+-- ADDITIF et IDEMPOTENT (if not exists). Aucune donnée touchée.
+-- =============================================================================
+alter type app.command_type add value if not exists 'ring_stop';
