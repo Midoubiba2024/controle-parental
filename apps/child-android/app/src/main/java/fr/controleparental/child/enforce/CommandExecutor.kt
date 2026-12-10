@@ -10,6 +10,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
+import fr.controleparental.child.attention.AttentionCoordinator
+import fr.controleparental.child.attention.AttentionPolicy
 import fr.controleparental.child.data.ReportRunner
 import fr.controleparental.child.data.ReportTrigger
 import fr.controleparental.child.data.SupervisionStore
@@ -40,9 +42,12 @@ import kotlinx.coroutines.sync.withLock
  *                         attend la fin d'un appel téléphonique (112 compris) ;
  *   * resume            → la pause est levée ;
  *   * ring              → l'appareil sonne sur le flux alarme, 60 s au plus,
- *                         avec une notification « Arrêter la sonnerie » ; jamais
- *                         pendant un appel ni depuis la tâche de fond (RingPolicy) ;
- *   * message           → notification visible avec le message du parent ;
+ *                         avec un grand écran « Arrêter la sonnerie » (LOT 19) ;
+ *                         jamais pendant un appel ni depuis la tâche de fond (RingPolicy) ;
+ *   * ring_stop         → arrête la sonnerie en cours (LOT 19) ;
+ *   * message           → Normal : notification visible avec le message du parent ;
+ *                         Important (LOT 19) : en grand au milieu de l'écran, son
+ *                         court, « J'ai lu » (AttentionCoordinator) ;
  *   * locate            → check-in de position ponctuel (LOT 3, D2), jamais sans
  *                         notification de supervision visible ;
  *   * refresh_report    → relevé complet immédiat (LOT 17), jamais sans
@@ -203,16 +208,38 @@ class CommandExecutor(
                 }
             }
             "ring" -> Unenrollment.ifStillEnrolled(deviceId) {
-                val code = RingController.start(context, serviceRunning)
+                // LOT 19 : la notification n'ouvre l'écran « Arrêter » par-dessus l'écran
+                // verrouillé que si l'écran est éteint et que rien d'urgent n'est en cours.
+                val fullScreen = runCatching { AttentionCoordinator.ringFullScreenAllowed(context) }.getOrDefault(false)
+                val code = RingController.start(context, serviceRunning, commandId = c.id, fullScreenAllowed = fullScreen)
                 if (code == CommandPolicy.RINGING) CommandPolicy.Outcome.done(code) else CommandPolicy.Outcome.failed(code)
+            }
+            // LOT 19 : le parent arrête la sonnerie depuis la console (rien de risqué : toujours permis).
+            "ring_stop" -> {
+                val wasRinging = RingController.stop(context, AttentionPolicy.RingStop.PARENT)
+                CommandPolicy.Outcome.done(AttentionPolicy.ringStopResultCode(wasRinging))
             }
             "message" -> Unenrollment.ifStillEnrolled(deviceId) {
                 val text = message ?: context.getString(R.string.parent_message_default)
                 // Disponible pour l'écran de pause si une pause est en cours (LOT 13a).
                 cache.setPauseMessage(text)
-                if (canNotify()) {
+                // En grand (superposition / plein écran), différé pendant un appel ou
+                // l'écran d'urgence. Stockage chiffré indisponible : notification normale.
+                val important = if (AttentionPolicy.levelOf(c.payload) == AttentionPolicy.Level.IMPORTANT) {
+                    AttentionCoordinator.deliverImportant(context, c.id, text)
+                } else null
+                if (important is AttentionCoordinator.Delivery.Accepted) {
+                    CommandPolicy.Outcome.done(important.code)
+                } else if (important is AttentionCoordinator.Delivery.NotDisplayable) {
+                    CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
+                } else if (canNotify()) {
                     notifyMessage(text, CMD_MSG_NOTIF_ID)
-                    CommandPolicy.Outcome.done(CommandPolicy.MESSAGE_SHOWN)
+                    // Message Important dont la file sécurisée n'a pas pu s'ouvrir : simple
+                    // notification, code propre (le parent ne lit pas « appli à mettre à jour »).
+                    CommandPolicy.Outcome.done(
+                        if (important is AttentionCoordinator.Delivery.StorageUnavailable) AttentionPolicy.MESSAGE_NOTIFICATION_FALLBACK
+                        else CommandPolicy.MESSAGE_SHOWN,
+                    )
                 } else {
                     CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
                 }

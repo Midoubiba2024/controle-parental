@@ -2,8 +2,8 @@
 // construit dans le même job). Les scénarios ne recopient jamais un texte de l'appli : ils
 // le demandent ici par son nom. Un lot qui reformule un message ne casse donc pas l'essai ;
 // un lot qui SUPPRIME un message le fait échouer franchement (nom introuvable).
-import { readFileSync, existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normaliser } from "./outils.mjs";
 
@@ -20,7 +20,11 @@ let cache = null;
 export function chaines(fichier = FICHIER) {
   if (cache && fichier === FICHIER) return cache;
   if (!existsSync(fichier)) throw new Error(`Textes de l'appli introuvables : ${fichier}`);
-  const xml = readFileSync(fichier, "utf8").replace(/<!--[\s\S]*?-->/g, "");
+  // Le fichier principal, plus (LOT 19) les autres values/strings_*.xml de l'appli (un lot = un fichier).
+  const autres = fichier === FICHIER
+    ? readdirSync(dirname(FICHIER)).filter((f) => /^strings_.+\.xml$/.test(f)).map((f) => join(dirname(FICHIER), f))
+    : [];
+  const xml = [fichier, ...autres].map((f) => readFileSync(f, "utf8")).join("\n").replace(/<!--[\s\S]*?-->/g, "");
   const table = new Map();
   for (const m of xml.matchAll(/<string\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/string>/g)) table.set(m[1], desechapper(m[2]));
   for (const m of xml.matchAll(/<plurals\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/plurals>/g)) {

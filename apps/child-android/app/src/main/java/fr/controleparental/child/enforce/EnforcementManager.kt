@@ -1,5 +1,6 @@
 package fr.controleparental.child.enforce
 
+import fr.controleparental.child.attention.AttentionPolicy
 import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -149,11 +150,35 @@ class EnforcementManager(private val context: Context) {
     /** La décision évaluée sous la génération [snapshot] est-elle périmée ? */
     fun isStale(snapshot: Long): Boolean = uiGen.isStale(snapshot)
 
+    /** Dernier paquet vu au premier plan (LOT 19) et quand (horloge monotone) ; null : inconnu. */
+    @Volatile private var lastForegroundPkg: String? = null
+    @Volatile private var lastForegroundAt = 0L
+    /** Ce premier plan est-il un écran d'urgence ? Calculé par la boucle (hors du fil principal). */
+    @Volatile private var lastForegroundEmergency = false
+
+    /**
+     * LOT 19 — Premier plan pour le message des parents et l'écran « Arrêter la
+     * sonnerie » : CONNU seulement s'il a été lu il y a moins de
+     * AttentionPolicy.FOREGROUND_FRESH_MS (boucle du service, accès aux données
+     * d'usage, écran allumé). Inconnu : jamais de superposition (règle n° 3).
+     */
+    fun foregroundProbe(): AttentionPolicy.ForegroundProbe {
+        val pkg = lastForegroundPkg
+        val age = android.os.SystemClock.elapsedRealtime() - lastForegroundAt
+        if (!power.isInteractive || pkg == null || age !in 0..AttentionPolicy.FOREGROUND_FRESH_MS) {
+            return AttentionPolicy.ForegroundProbe.UNKNOWN
+        }
+        // Lecture seule de valeurs déjà calculées : appelé du fil principal, aucune
+        // requête au gestionnaire de paquets ici.
+        return AttentionPolicy.ForegroundProbe(known = true, emergency = lastForegroundEmergency)
+    }
+
     /** Décision pour l'app actuellement au premier plan (null = rien à recouvrir). */
     fun evaluateForeground(now: Long = System.currentTimeMillis()): Evaluation? = synchronized(lock) {
-        if (!usageAccess.hasUsageAccess()) { bootstrapped = false; return null }
+        if (!usageAccess.hasUsageAccess()) { bootstrapped = false; lastForegroundPkg = null; return null }
         // Écran éteint : rien à recouvrir, aucune lecture (batterie), aucun temps compté.
         if (!power.isInteractive) {
+            lastForegroundPkg = null
             if (bootstrapped) tracker.setScreenOn(false, now)
             return null
         }
@@ -161,6 +186,12 @@ class EnforcementManager(private val context: Context) {
         tracker.setScreenOn(true, now)
         persistSignOfLife(now)
         publishToday(now)
+        // LOT 19 : premier plan connu AVANT les sorties anticipées (écran verrouillé,
+        // appel) : le composeur d'urgence ouvert depuis l'écran verrouillé compte.
+        val front = tracker.foregroundPackage(now)
+        lastForegroundEmergency = AttentionPolicy.isEmergencyScreen(front, systemPackages.exemptions().emergency, systemPackages.notScreenTime())
+        lastForegroundPkg = front
+        lastForegroundAt = android.os.SystemClock.elapsedRealtime()
         if (keyguard.isKeyguardLocked) return null     // écran verrouillé (appel d'urgence du verrou)
         if (callInProgress()) return null              // ne jamais gêner un appel
         val pkg = tracker.foregroundPackage(now) ?: return null

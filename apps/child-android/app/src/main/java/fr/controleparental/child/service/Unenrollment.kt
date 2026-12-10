@@ -148,6 +148,9 @@ object Unenrollment {
         //        sonnerie en cours (LOT 13d) : rien ne survit au désenrôlement.
         runCatching { SupervisionWatchdog.cancel(context) }
         runCatching { RingController.stop(context) }
+        // LOT 19 : messages Importants en attente, accusés non envoyés, carte et
+        // notification : rien de cet appairage ne survit (invariant (c)).
+        runCatching { fr.controleparental.child.attention.AttentionCoordinator.reset(context) }
         // 5. Information visible, puis arrêt de la supervision (overlay masqué à l'arrêt).
         //    Reprise d'un démontage interrompu : le motif PERSISTÉ avec le drapeau fait
         //    foi (le message de l'écran a pu être lu et effacé entre-temps).

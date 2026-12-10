@@ -18,7 +18,8 @@
 #      (15_compte_conformite_test.sql, 15b_…) ; puis LOT 17
 #      (0057–0061 rejouées deux fois ; 09_releves_test.sql : fréquence des
 #      relevés, signal « règles modifiées », commande refresh_report) ; puis LOT 18
-#      (rejeu de 0062–0064, 09_app_update_test.sql : mises à jour automatiques) ;
+#      (rejeu de 0062–0064, 09_app_update_test.sql : mises à jour automatiques) ; puis LOT 19
+#      (0065–0067 rejouées deux fois ; 09_l19_messages_sonnerie_test.sql) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -293,6 +294,18 @@ for f in 01_pairing_complete_test.sql 15_compte_conformite_test.sql 15b_compte_c
 done
 "${PSQL[@]}" -d postgres -c "drop database finale" >/dev/null
 echo "OK  L20 parcours 01, 15, 15b, 15c rejoués sur une base neuve au schéma final (attestation versionnée)" >>"$OUT"
+
+# --- 4c nonies) LOT 19 : idempotence de 0065–0067 (deux passes), puis niveau du message,
+#     commande ring_stop et accusés de l'appareil (lecture, fin de sonnerie) ----------
+for f in "$MIGRATIONS"/006[5-7]_l19_*.sql; do
+  for pass in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$f") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+  echo "OK  L19 $(basename "$f") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+done
+"${PSQL[@]}" -d postgres -f "$HERE/09_l19_messages_sonnerie_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT"; echo "!! ÉCHEC des tests LOT 19 (messages, sonnerie)"; exit 1; }
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
