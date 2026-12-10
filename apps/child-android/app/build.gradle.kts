@@ -1,3 +1,5 @@
+import java.time.OffsetDateTime
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -56,7 +58,7 @@ val appBuildTime: String = run {
             providers.exec { commandLine("git", "log", "-1", "--format=%cI") }.standardOutput.asText.get().trim()
         }.getOrNull()?.takeIf { it.isNotEmpty() }
     } else null
-    (explicit ?: fromCommit)?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toString() }.getOrNull() } ?: ""
+    (explicit ?: fromCommit)?.let { runCatching { OffsetDateTime.parse(it).toInstant().toString() }.getOrNull() } ?: ""
 }
 
 android {
