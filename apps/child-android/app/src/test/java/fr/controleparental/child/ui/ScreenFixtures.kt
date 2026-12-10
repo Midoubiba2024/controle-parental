@@ -135,7 +135,7 @@ object ScreenFixtures {
             extraTime = ExtraTimeUi(RequestState.NONE),
             rules = RulesSummary.of(rules, appLabel = { labels[it] }, filter = filter),
             shared = shared(teen = !young),
-            settings = SettingsUi(permissions(allPermissionsOk), showRestrictedSettings = restricted, versionName = "0.1.0 (build 42)"),
+            settings = SettingsUi(permissions(allPermissionsOk), showRestrictedSettings = restricted, versionName = "0.1.0 (build 42)", versionCode = 42),
         )
     }
 

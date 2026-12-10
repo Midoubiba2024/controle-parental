@@ -153,4 +153,6 @@ data class SettingsUi(
     /** #36 — carte « Un réglage est grisé ? » (voir [RestrictedSettings]). */
     val showRestrictedSettings: Boolean,
     val versionName: String,
+    /** LOT 24 — numéro de build (versionCode), affiché « Version 295 » en bas de Réglages. */
+    val versionCode: Int = 0,
 )

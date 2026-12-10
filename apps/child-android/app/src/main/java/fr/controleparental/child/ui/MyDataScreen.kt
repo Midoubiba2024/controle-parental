@@ -739,6 +739,7 @@ fun MyDataScreen(
                     java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(at)),
                 )
             } ?: BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
         ),
         compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile)),
     )

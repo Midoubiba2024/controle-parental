@@ -29,6 +29,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
@@ -114,6 +115,15 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         }
 
         HelpCard()
+        // LOT 24 — numéro de version tout en bas (même numéro que la console et l'APK).
+        if (settings.versionCode > 0) {
+            Text(
+                stringResource(R.string.app_version_number, settings.versionCode),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("version-appli"),
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

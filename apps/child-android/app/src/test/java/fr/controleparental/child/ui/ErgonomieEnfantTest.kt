@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -137,5 +139,24 @@ class ErgonomieEnfantTest {
         assertEquals("le bouton SOS reste actif (jamais bloqué)", listOf("sos"), gestes.faits)
         afficher(ScreenFixtures.state().copy(sos = SosUi()), Gestes(), ChildTab.HOME)
         assertEquals(0, combien("sos-deja-lance"))
+    }
+
+    @Test
+    fun `numéro de version - « Version 295 » en bas de Réglages`() {
+        val base = ScreenFixtures.state()
+        afficher(base.copy(settings = base.settings.copy(versionCode = 295)), Gestes(), ChildTab.SETTINGS)
+        val textes = compose.onAllNodesWithTag("version-appli", useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { t -> t.text } }
+        assertEquals(listOf("Version 295"), textes)
+    }
+
+    @Test
+    fun `numéro de version - remonté au serveur avec chaque compte rendu de mise à jour`() {
+        // La console compare ce numéro (app_update_status.version_code, 0062–0063) à la dernière
+        // version publiée lue par le téléphone : « Appli enfant : v295 · à jour ».
+        val src = java.io.File("src/main/java/fr/controleparental/child/update/AppUpdater.kt").readText()
+        val report = src.substringAfter("private suspend fun report(").substringBefore("\n    }\n")
+        org.junit.Assert.assertTrue(report.contains(".put(\"p_version_code\", BuildConfig.VERSION_CODE)"))
+        org.junit.Assert.assertTrue(report.contains("app_update_report"))
     }
 }

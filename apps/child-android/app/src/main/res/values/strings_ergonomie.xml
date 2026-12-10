@@ -18,4 +18,7 @@
 
     <!-- Nouvel appui sur SOS pendant un SOS déjà lancé : le même SOS continue -->
     <string name="sos_already_sent">Ton SOS est déjà lancé : un nouvel appui n\'en crée pas un deuxième. Tu vois juste en dessous où il en est.</string>
+
+    <!-- Numéro de version (Réglages, écran d'appairage) : celui de controle-parental-enfant-v295.apk -->
+    <string name="app_version_number">Version %1$d</string>
 </resources>

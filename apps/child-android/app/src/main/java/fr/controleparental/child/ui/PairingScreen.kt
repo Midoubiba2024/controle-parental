@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -41,6 +42,7 @@ import fr.controleparental.child.pairing.PairingMessage
 import fr.controleparental.child.pairing.PairingMessages
 import fr.controleparental.child.pairing.PairingProtocol
 import fr.controleparental.child.service.Unenrollment
+import fr.controleparental.child.BuildConfig
 import kotlinx.coroutines.delay
 
 /**
@@ -213,6 +215,14 @@ fun PairingScreen(
         ChildCard(color = ChildThemeColors.current.successSoft, contentColor = ChildThemeColors.current.successInk, borderColor = null, radius = 18.dp) {
             Text(stringResource(R.string.pairing_transparency), style = MaterialTheme.typography.bodySmall)
         }
+        // LOT 24 — numéro de version, pour le dépannage (même numéro que la console et l'APK).
+        Spacer(Modifier.height(16.dp))
+        Text(
+            stringResource(R.string.app_version_number, BuildConfig.VERSION_CODE),
+            style = MaterialTheme.typography.bodySmall,
+            color = ChildThemeColors.current.inkSecondary,
+            modifier = Modifier.testTag("version-appli"),
+        )
     }
 }
 
