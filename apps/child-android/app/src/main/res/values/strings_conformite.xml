@@ -105,6 +105,7 @@
     <string name="journal_action_command_pause">Tes parents ont mis ton téléphone en pause</string>
     <string name="journal_action_command_resume">Tes parents ont arrêté la pause</string>
     <string name="journal_action_command_ring">Tes parents ont fait sonner ton téléphone</string>
+    <string name="journal_action_command_ring_stop">Tes parents ont arrêté la sonnerie de ton téléphone</string>
     <string name="journal_action_command_message">Tes parents t\'ont envoyé un message</string>
     <string name="journal_action_command_locate">Tes parents ont demandé où tu étais</string>
     <string name="journal_action_command_cancelled">Tes parents ont annulé une action</string>

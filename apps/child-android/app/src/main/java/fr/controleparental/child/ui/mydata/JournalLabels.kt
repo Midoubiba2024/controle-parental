@@ -60,6 +60,7 @@ object JournalLabels {
         "command_pause" to R.string.journal_action_command_pause,
         "command_resume" to R.string.journal_action_command_resume,
         "command_ring" to R.string.journal_action_command_ring,
+        "command_ring_stop" to R.string.journal_action_command_ring_stop,
         "command_message" to R.string.journal_action_command_message,
         "command_locate" to R.string.journal_action_command_locate,
         "command_cancelled" to R.string.journal_action_command_cancelled,
