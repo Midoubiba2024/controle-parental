@@ -23,12 +23,18 @@ class ResolutionReceiver : BroadcastReceiver() {
         val nom = intent.getStringExtra("nom")
         val enCours = goAsync()
         thread(name = "essai-resolution") {
+            val debut = System.nanoTime()
+            fun duree() = "${(System.nanoTime() - debut) / 1_000_000} ms"
             val (code, texte) = try {
                 val adresses = InetAddress.getAllByName(requireNotNull(nom)).filterIsInstance<Inet4Address>()
-                if (adresses.isEmpty()) 0 to "ECHEC aucune adresse IPv4"
+                if (adresses.isEmpty()) 0 to "ECHEC aucune adresse IPv4 (${duree()})"
                 else Activity.RESULT_OK to "RESOLU ${adresses.first().hostAddress}"
             } catch (e: Exception) {
-                0 to "ECHEC ${e.javaClass.simpleName}"
+                // Diagnostic (S08.5) : la raison exacte du résolveur d'Android (« No address
+                // associated with hostname » = pas de réponse utilisable ou réseau refusé à l'appli,
+                // « Try again » = SERVFAIL ou délai…) et la durée. Le préfixe reste « ECHEC <classe> ».
+                val raison = generateSequence(e as Throwable?) { it.cause }.mapNotNull { it.message }.joinToString(" / ")
+                0 to "ECHEC ${e.javaClass.simpleName} [${raison.ifEmpty { "sans message" }} ; ${duree()}]"
             }
             enCours.setResult(code, texte, null)
             enCours.finish()

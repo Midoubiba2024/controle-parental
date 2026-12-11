@@ -31,7 +31,7 @@ export default {
     "S28.2": "Amont muet alors qu'Internet marche : le filtrage est SUSPENDU visiblement (notification à l'enfant, « suspendu » chez le parent), Internet continue de marcher",
     "S28.3": "L'amont revient : le filtrage repart tout seul, sans geste ni redémarrage",
     "S28.4": "Erreurs de lecture du tunnel : la boucle continue, le filtre sert toujours, sans redémarrage",
-    "S28.5": "Boucle de lecture figée : la veille reconstruit le tunnel toute seule, sans redémarrage",
+    "S28.5": "Boucle de lecture figée : la veille la relance toute seule, sur le même tunnel, sans redémarrage",
   },
 
   async executer({ tel, base, verifier, etat, etape, journal }) {
@@ -65,8 +65,19 @@ export default {
     };
     const reseau = async () => (await tel.shell("dumpsys connectivity | grep -E 'NetworkAgentInfo' | head -5", { tolere: true })).replace(/\s+/g, " ").slice(0, 600);
 
+    // Un échec recopie le journal technique du filtre (aucun nom demandé par l'enfant) dans
+    // le journal du job : la cause se lit sans télécharger d'artefact.
+    const verifierS28 = async (id, corps) => {
+      const ok = await verifier(id, corps);
+      if (!ok) {
+        const lignes = String(await journalFiltre().catch(() => "")).split("\n").filter((l) => / [WE]\/FiltreDns|relance|reconstruction|SUSPENDU/.test(l)).slice(-25);
+        for (const l of lignes) journal(`      journal du filtre (${id}) : ${l.slice(0, 300)}`);
+        journal(`      filtre (${id}) : ${await etatFiltre().catch((e) => e.message)}`);
+      }
+      return ok;
+    };
     try {
-      await verifier("S28.1", async () => {
+      await verifierS28("S28.1", async () => {
         etape("filtrage réactivé pour l'essai (liste noire : example.org)");
         await parent.filtrage(cible, { enabled: true, blocked_categories: ["adult", "gambling"], safe_search: true, youtube_restriction: "moderate", whitelist_only: false, log_allowed: false });
         await parent.regleSite(cible, SITE_INTERDIT, "block");
@@ -82,8 +93,14 @@ export default {
         await jusqua(() => tel.tunnelVpn(), { delai: 20_000, quoi: "l'ouverture du tunnel local du filtre" });
         await jusqua(async () => (await statut())?.vpn_active, { delai: 45_000, pas: 3_000, quoi: "l'état « filtre actif » dans la base" });
         await tel.accueil();
-        await jusqua(async () => !(await resolu(SITE_INTERDIT)), { delai: 40_000, pas: 4_000, quoi: `le blocage de ${SITE_INTERDIT}` });
-        exiger(await resolu(SITE_TEMOIN), `Le témoin ${SITE_TEMOIN} ne se résout pas avec le filtre actif.`);
+        // Le service repart sur la DERNIÈRE politique en cache (ici celle de S08.6, en liste
+        // blanche, coupée 15 s plus tard en S08.7 : jamais resynchronisée) jusqu'à sa première
+        // synchro. « example.org ne se résout pas » est vrai dans les deux cas : seul le témoin
+        // qui se résout prouve que la politique COURANTE est appliquée (attente bornée, mesurée).
+        const t0 = Date.now();
+        await jusqua(() => resolu(SITE_TEMOIN), { delai: 30_000, pas: 2_000, quoi: `la résolution du témoin ${SITE_TEMOIN} (politique courante appliquée)` });
+        journal(`      témoin ${SITE_TEMOIN} résolu ${Date.now() - t0} ms après la mise en service du filtre`);
+        exiger(!(await resolu(SITE_INTERDIT)), `${SITE_INTERDIT} se résout avec le filtre actif : la liste noire n'est pas appliquée.`);
         journal(`      filtre : ${await etatFiltre()} ; réseaux : ${await reseau()}`);
 
         etape("l'amont du filtre devient muet (crochet d'essai)");
@@ -98,7 +115,7 @@ export default {
       });
 
       let t0 = null;
-      await verifier("S28.2", async () => {
+      await verifierS28("S28.2", async () => {
         exiger(/^OK amont muet/.test(await ordre("amont-muet")), "Les crochets d'essai ne répondent pas.");
         t0 ??= await base.maintenant();
         // Une requête de plus nourrit la veille (sans trafic, elle n'a rien à constater).
@@ -123,7 +140,7 @@ export default {
         return `Suspendu à ${String(s.updated_at).slice(11, 19)} UTC (vpn_active=false, bypass_reason=upstream_unreachable) ; l'enfant lit « ${n.titre} » ; Internet marche (nom neuf résolu).`;
       });
 
-      await verifier("S28.3", async () => {
+      await verifierS28("S28.3", async () => {
         const pid = await tel.pidAppli();
         const t1 = await base.maintenant();
         etape("l'amont répond de nouveau");
@@ -142,7 +159,7 @@ export default {
         return `Tunnel rétabli seul ; le parent voit « actif » (${String(s.updated_at).slice(11, 19)} UTC) ; ${SITE_INTERDIT} de nouveau bloqué, ${SITE_TEMOIN} joignable ; même processus (pid ${pid}).`;
       });
 
-      await verifier("S28.4", async () => {
+      await verifierS28("S28.4", async () => {
         exiger(await tel.tunnelVpn(), "Le filtre ne tourne pas : rien à éprouver.");
         const pid = await tel.pidAppli();
         const avant = compter(await journalFiltre(), /lecture en échec/g);
@@ -160,25 +177,29 @@ export default {
         return `${erreurs} erreurs de lecture journalisées, la boucle a continué : ${nom} résolu, ${SITE_INTERDIT} toujours bloqué, même processus (pid ${pid}).`;
       });
 
-      await verifier("S28.5", async () => {
+      await verifierS28("S28.5", async () => {
         exiger(await tel.tunnelVpn(), "Le filtre ne tourne pas : rien à éprouver.");
         const pid = await tel.pidAppli();
         const t2 = await base.maintenant();
-        const avant = compter(await journalFiltre(), /reconstruction du tunnel : boucle de lecture/g);
+        // LOT 23b : une boucle FIGÉE est relancée sur le MÊME tunnel (réseau VPN inchangé).
+        const REPARATION = /relance de la boucle de lecture \(figée\) sur le même tunnel/g;
+        const avant = compter(await journalFiltre(), REPARATION);
         etape("la boucle de lecture du tunnel se fige (crochet d'essai)");
         await ordre("gel-lecture");
-        await jusqua(async () => compter(await journalFiltre(), /reconstruction du tunnel : boucle de lecture/g) > avant,
-          { delai: 75_000, pas: 5_000, quoi: "la reconstruction du tunnel par la veille" });
+        await jusqua(async () => compter(await journalFiltre(), REPARATION) > avant,
+          { delai: 75_000, pas: 5_000, quoi: "la relance de la boucle de lecture par la veille" });
         await jusqua(async () => /enService=true/.test(await etatFiltre()), { delai: 20_000, pas: 2_000, quoi: "le nouveau tunnel en service" });
         const nom = neuf();
-        exiger(await resolu(nom), `Après la reconstruction, ${nom} ne se résout pas.`);
-        exiger(!(await resolu(SITE_INTERDIT)), `Après la reconstruction, ${SITE_INTERDIT} se résout : le filtre ne filtre plus.`);
-        exiger(await tel.tunnelVpn(), "Plus de tunnel après la reconstruction.");
+        const t1 = Date.now();
+        await jusqua(() => resolu(nom), { delai: 15_000, pas: 1_500, quoi: `la résolution de ${nom} après la réparation` });
+        journal(`      ${nom} résolu ${Date.now() - t1} ms après la réparation de la boucle`);
+        exiger(!(await resolu(SITE_INTERDIT)), `Après la réparation, ${SITE_INTERDIT} se résout : le filtre ne filtre plus.`);
+        exiger(await tel.tunnelVpn(), "Plus de tunnel après la réparation.");
         const s = await statut(t2);
-        exiger(s?.vpn_active, "Le parent voit le filtre coupé après une simple reconstruction.");
+        exiger(s?.vpn_active, "Le parent voit le filtre coupé après une simple réparation de la boucle.");
         exiger((await tel.pidAppli()) === pid, "L'appli a redémarré.");
         await sauverJournal("reconstruction");
-        return `Boucle figée détectée et tunnel reconstruit par la veille, sans redémarrage (pid ${pid}) : ${nom} résolu, ${SITE_INTERDIT} bloqué, le parent voit toujours « actif ».`;
+        return `Boucle figée détectée et relancée par la veille sur le même tunnel, sans redémarrage (pid ${pid}) : ${nom} résolu, ${SITE_INTERDIT} bloqué, le parent voit toujours « actif ».`;
       });
     } finally {
       await ordre("remise-a-zero").catch(() => null);

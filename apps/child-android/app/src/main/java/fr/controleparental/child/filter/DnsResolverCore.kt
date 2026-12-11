@@ -116,7 +116,11 @@ class DnsResolverCore(
             else Outcome(DnsPacket.buildServFail(query, q), null)
         }
         val event = Event(q.name, Action.REWRITTEN)
-        if (addrs.rdatas.isEmpty()) return Outcome(DnsPacket.buildNoData(query, q), event)
+        if (addrs.rdatas.isEmpty()) {
+            // Anormal pour A seulement (une cible sans IPv6 est banale) : on le dit.
+            if (q.qtype == DnsPacket.TYPE_A) trace("cible de réécriture $target (type A) sans adresse en amont : pas de donnée")
+            return Outcome(DnsPacket.buildNoData(query, q), event)
+        }
         return Outcome(DnsPacket.buildAddressAnswer(query, q, addrs.rdatas, addrs.ttlS), event)
     }
 

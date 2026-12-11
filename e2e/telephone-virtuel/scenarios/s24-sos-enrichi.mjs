@@ -262,6 +262,27 @@ export default {
         const ligne = page.getByTestId("relay-phone").filter({ hasText: "Papa Free" });
         await ligne.getByTestId("relay-code").fill(code);
         await ligne.getByTestId("relay-verify").click();
+        // « free-stored » signifie « identifiants enregistrés » (affiché dès l'ajout du numéro),
+        // pas « numéro vérifié » : on attend la fin de la vérification EN BASE avant l'essai,
+        // sinon l'essai et le contrôle de verified_at courent contre verifyPhone (A15, #58).
+        const tv = Date.now();
+        try {
+          await jusqua(async () => (await base.lignes(
+            `select verified_at is not null as ok from public.parent_phones where phone = '${NUMERO_FREE}'`))[0]?.ok,
+            { delai: 30_000, pas: 1_000, quoi: "la vérification du numéro Free en base (verified_at)" });
+        } catch (e) {
+          // Diagnostic (sans changer le verdict) : ce que la console a affiché, les codes reçus
+          // par la fausse API Free et l'état du numéro / du code en base.
+          const avis = await page.getByTestId("relay-notice").textContent({ timeout: 2_000 }).catch(() => "(aucun avis)");
+          const codes = relais.recus({ a: NUMERO_FREE, depuis: t0 }).map((m) => `${m.route}:${/\b(\d{6})\b/.exec(m.texte ?? "")?.[1] ?? "-"}`);
+          const etatNumero = await base.lignes(`select p.verified_at, p.carrier, p.created_at,
+              v.created_at as code_cree, v.expires_at as code_expire, v.attempts as essais_code
+            from public.parent_phones p left join app.phone_verifications v on v.phone_id = p.id
+            where p.phone = '${NUMERO_FREE}'`).catch((x) => [{ erreur: x.message }]);
+          journal(`      S24.7 diagnostic : avis console « ${avis} » ; code saisi ${code} ; SMS reçus ${JSON.stringify(codes)} ; numéro ${JSON.stringify(etatNumero)}`);
+          throw e;
+        }
+        journal(`      numéro Free vérifié en base après ${Date.now() - tv} ms`);
         await ligne.getByTestId("free-stored").waitFor({ timeout: 15_000 });
         const t1 = Date.now();
         await ligne.getByTestId("free-test").click();
