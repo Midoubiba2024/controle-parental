@@ -145,6 +145,11 @@
     <string name="journal_action_child_phone_set">Tes parents ont enregistré le numéro de ton téléphone</string>
     <string name="journal_action_child_phone_removed">Tes parents ont retiré le numéro de ton téléphone</string>
     <string name="journal_action_view_sos_photo">Tes parents ont regardé une photo jointe à ton SOS</string>
+    <!-- LOT 26 : moyens par lesquels un parent reçoit l'alerte d'un SOS (jamais la clé). -->
+    <string name="journal_action_parent_phone_free_credentials_set">Un parent a choisi de recevoir tes SOS par SMS gratuit (Free)</string>
+    <string name="journal_action_parent_phone_free_credentials_cleared">Un parent ne reçoit plus tes SOS par SMS gratuit (Free)</string>
+    <string name="journal_action_parent_phone_callmebot_key_set">Un parent a choisi de recevoir tes SOS par un service WhatsApp non officiel (ton prénom et l’heure seulement)</string>
+    <string name="journal_action_parent_phone_callmebot_key_cleared">Un parent ne reçoit plus tes SOS par le service WhatsApp non officiel</string>
 
     <!-- Mes demandes (§2.3) -->
     <string name="requests_title">Mes demandes</string>

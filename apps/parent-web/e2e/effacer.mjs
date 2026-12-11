@@ -309,7 +309,7 @@ try {
       for (let i = 0; i < await nums.count(); i++) {
         const n = nums.nth(i);
         const text = (await n.innerText()).trim();
-        assert.match(text, /^\+33 6 \d{2} \d{2} \d{2} \d{2}$/, `${width}px : format du numéro changé (${text})`);
+        assert.match(text, /^\+33[ \u00a0]6[ \u00a0]\d{2}[ \u00a0]\d{2}[ \u00a0]\d{2}[ \u00a0]\d{2}$/, `${width}px : format du numéro changé (${text})`);
         const box = await n.boundingBox();
         const lh = await n.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.5);
         assert.ok(box.height <= lh * 1.3, `${width}px : numéro « ${text} » sur plusieurs lignes (${box.height}px pour une ligne de ${lh}px)`);

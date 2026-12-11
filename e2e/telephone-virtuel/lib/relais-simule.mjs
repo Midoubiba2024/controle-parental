@@ -3,6 +3,9 @@
 // servie en HTTP sur la machine hôte pour que pg_net (dans le conteneur de la base locale)
 // l'appelle, devant un PRESTATAIRE SIMULÉ : une fausse API Twilio qui enregistre chaque
 // SMS / WhatsApp au lieu de l'envoyer. Aucune clé réelle, aucun message ne sort du banc.
+// LOT 26 : aussi une FAUSSE API Free Mobile (smsapi.free-mobile.fr/sendmsg) : elle reçoit
+// {user, pass, msg} et, comme la vraie, n'envoie qu'à la ligne titulaire de l'identifiant
+// (table `lignesFree`, posée par le scénario ; identifiants FICTIFS).
 import http from "node:http";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +37,21 @@ export class RelaisSimule {
     const r = new RelaisSimule();
     r.messages = [];
     r.dossier = dossier;
+    r.lignesFree = new Map();            // identifiant Free fictif → { pass, numero }
     const faussesApi = async (url, init) => {
+      if (/^https:\/\/smsapi\.free-mobile\.fr\/sendmsg$/.test(String(url))) {
+        let b = {};
+        try { b = JSON.parse(String(init?.body ?? "{}")); } catch { /* corps illisible */ }
+        const ligne = r.lignesFree.get(String(b.user ?? ""));
+        if (!b.user || !b.pass || !b.msg) return new Response("", { status: 400 });
+        if (!ligne || ligne.pass !== b.pass) return new Response("", { status: 403 });
+        // Jamais la clé dans le journal ni dans le fichier des messages reçus.
+        const m = { canal: "sms", route: "free", a: ligne.numero, texte: String(b.msg), recuLe: new Date().toISOString(), url: String(url) };
+        r.messages.push(m);
+        r.enregistrer();
+        journal(`      ✉ Free simulé : sms vers ${m.a}`);
+        return new Response("", { status: 200 });
+      }
       const f = new URLSearchParams(String(init?.body ?? ""));
       const canal = (f.get("To") ?? "").startsWith("whatsapp:") ? "whatsapp" : "sms";
       const m = {

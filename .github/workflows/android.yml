@@ -283,6 +283,8 @@ jobs:
       - name: Chromium pour Playwright
         run: npx playwright-core install --with-deps chromium
       - run: npm run e2e:lot15
+      # LOT 26 : SMS par opérateur (Free gratuit) — clé en écriture seule, numéro sur une ligne.
+      - run: npm run e2e:sms-operateurs
       # LOT 25 : effacer tout ou partie d'un historique (sélection partielle, tout effacer,
       # refus pour un SOS en cours), famille DURAND fictive.
       - name: Parcours du LOT 25 (effacement des historiques)

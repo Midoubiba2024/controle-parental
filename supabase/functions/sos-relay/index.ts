@@ -11,6 +11,8 @@
 //   TWILIO_SMS_FROM ; WhatsApp : TWILIO_WHATSAPP_FROM, TWILIO_WA_TEMPLATE_ALERT,
 //   TWILIO_WA_TEMPLATE_CODE (facultatif) ; EMERGENCY_NUMBER (112 par défaut).
 // Sans ces secrets, chaque canal se déclare « pas encore configuré » : rien ne part.
+// LOT 26 — route « free » (Free Mobile, SMS gratuits) : AUCUN secret ici ; les
+// identifiants du parent arrivent dans la requête signée (v2) et ne sont jamais journalisés.
 import { handle } from "./core.ts";
 
 Deno.serve((req: Request) =>
