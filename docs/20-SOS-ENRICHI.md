@@ -200,3 +200,93 @@ limitée à CallMeBot). Mise en service :
 SETUP.md, LOT 20 §d. Tests : banc SQL `26_sms_operateurs_test.sql` (+ contrat de signature
 v2 base ↔ fonction), `core.free.test.ts` (fausse API Free), Playwright
 `e2e/sms-operateurs.mjs`, `core.callmebot.test.ts`, téléphone virtuel S24.7 (fausse API Free devant la vraie fonction).
+
+## 9. LOT 28 — Alertes SOS par Telegram (Bot API officielle, gratuite)
+
+Deuxième canal gratuit en plus des SMS Free (WhatsApp CallMeBot étant complet). Telegram est
+officiel, gratuit, sans risque de blocage. Un **bot par famille**, créé par un parent avec
+@BotFather ; **chaque adulte** relie son compte.
+
+### Architecture (aucun webhook public)
+
+```
+console ──telegram_bot_set_token──▶ base : jeton chiffré (coffre du LOT 26) ──job getMe──▶ sos-relay ──▶ api.telegram.org
+console ──telegram_link_start──▶ base : code 128 bits, 10 min, EMPREINTE seule ──▶ lien https://t.me/<bot>?start=<code>
+parent : « Démarrer » dans Telegram  (le bot reçoit « /start <code> »)
+console ──telegram_link_check──▶ base : job « link » (empreinte + curseur) ──▶ sos-relay : getUpdates, compare
+          l'empreinte de chaque « /start <x> » (conversation privée), renvoie le chat_id, envoie la confirmation
+base : chat_id chiffré, code consommé (usage unique), réponse pg_net effacée, journal « telegram.linked »
+SOS ──relay_enqueue──▶ file commune (canal « telegram », cible = compte relié) ──v2 signée──▶ sos-relay : sendMessage
+```
+
+Pourquoi pas un webhook : il faudrait une 2ᵉ fonction publique (`verify_jwt=false`) exposée à
+Internet. `getUpdates` est appelé seulement quand le parent appuie sur « Vérifier », depuis
+`sos-relay`, avec une requête signée par la base. Le curseur (`offset`) ne confirme à Telegram
+que les mises à jour de plus de 15 minutes : un autre adulte en train de relier son compte ne
+perd pas son « /start ».
+
+### Données
+
+| Élément | Mise en œuvre |
+|---|---|
+| Jeton du bot | `app.telegram_bots` (un par famille), `app.secret_seal` → Vault, sinon pgcrypto (`app.secret_keyring`) ; écriture seule par `telegram_bot_set_token` (propriétaire ou parent) ; un jeton d'un **autre** bot retire les liaisons (le nouveau bot ne connaît pas les conversations) |
+| Nom du bot | `getMe` à l'enregistrement (identifiant du bot = partie publique du jeton, vérifiée) ; nouvel essai une fois par minute au plus |
+| Compte relié | `app.telegram_links` (adulte, famille) : chat_id chiffré, jamais rendu ; `blocked_at` (bot bloqué, conversation introuvable), `last_ok_at` |
+| Code de liaison | `app.telegram_link_codes` : empreinte SHA-256 seulement, 10 min, usage unique (consommé à la liaison ; une réponse rejouée est refusée) |
+| Jobs | `app.telegram_jobs` (getMe, liaison), 1 jour |
+| Envois | `app.sos_relay_outbox`, canal `telegram`, route `telegram`, `telegram_link_id` (mis à NULL si la liaison est retirée : la trace reste) |
+
+Aucune de ces tables n'est lisible par un client (RLS + `revoke all`).
+
+### Route « telegram » de sos-relay
+
+- `POST https://api.telegram.org/bot<jeton>/sendMessage` `{chat_id, text, link_preview_options:
+  {is_disabled: true}}` — **texte brut** (pas de `parse_mode` : rien à échapper), délai 3,5 s.
+- Erreurs typées : 200 `ok` → `sent` ; 401 / 404 → `rejected` `telegram_auth` (jeton refusé,
+  signalé au parent) ; 403 → `telegram_blocked` ; 400 « chat not found » → `telegram_chat`
+  (liaison signalée) ; 409 → `telegram_conflict` (webhook actif) ; 429 → `retry`
+  `telegram_rate` + `retry_after` (la base ne reprend pas avant, borné à 1 h) ; 5xx, délai,
+  réseau, `ok:false` → `retry`.
+- **Le jeton n'apparaît jamais** : ni l'URL ni le message d'une erreur réseau (qui contient
+  l'URL) ne sont renvoyés ; la description de Telegram non plus ; filet final qui masque le
+  jeton dans toute réponse.
+- **Contenu minimal** (`composeMinimal`) : prénom, heure, lien — retiré dès la base
+  (`app.relay_post`) et ignoré par la fonction.
+
+### Création du bot, pas à pas (pour un parent)
+
+1. Installez Telegram sur votre téléphone et ouvrez-le.
+2. Dans la recherche, tapez « BotFather » et ouvrez **@BotFather** (coche bleue).
+3. Appuyez sur « Démarrer », puis envoyez `/newbot`.
+4. Donnez un nom, par exemple « Alertes DURAND ».
+5. Donnez un identifiant qui se termine par `bot`, par exemple `alertes_durand_bot`.
+6. BotFather répond avec un jeton (`123456789:AA…`) : collez-le dans la console (Réglages →
+   Telegram → « Jeton du bot »), puis « Enregistrer le jeton ».
+7. Chaque adulte : « Obtenir mon lien » → « Ouvrir Telegram » → « Démarrer » → « Vérifier »,
+   puis « Envoyer un message d'essai ».
+
+Le jeton est un mot de passe : ne le donnez à personne. S'il a fui : `/revoke` dans BotFather,
+puis « Remplacer le jeton ». N'utilisez ce bot pour rien d'autre.
+
+### Textes légaux
+
+Version 2026-12-12, à trois niveaux (docs/02-CONFORMITE.md §2 quater) : la nouvelle attestation
+ne bloque **que** Telegram.
+
+### Tests
+
+- Banc SQL `28_telegram_test.sql` : écriture seule et chiffrement du jeton (pgcrypto et Vault),
+  RLS, rôles (propriétaire / parent / tuteur / autre famille / appareil / anonyme), getMe
+  (bot vérifié), lien t.me, empreinte, code expiré, code déjà utilisé, réponse rejouée,
+  réponse effacée, contenu minimal, signature v2, 429 `retry_after`, jeton refusé, bot bloqué
+  puis débloqué par l'essai, plafonds, autre bot, départ d'un adulte, « Retirer », textes à
+  trois niveaux, sonde, cascade ; puis parcours des LOT 20 et 26 rejoués sur les fonctions de
+  0087 (aucune régression).
+- `core.telegram.test.ts` (faux serveur Telegram) : sendMessage, getMe, getUpdates, 429,
+  401, 403, 409, réseau, jeton jamais présent dans une réponse ; contrats de signature base ↔
+  fonction (SOS et liaison produits par PostgreSQL).
+- Playwright `e2e/telegram.mjs` (réseau simulé).
+
+Limite connue : l'application enfant n'affiche pas encore « Telegram » parmi les moyens par
+lesquels ses parents sont prévenus (`sos_call_contacts.channels.telegram` est déjà fourni par le
+serveur) ; sa notice et « Mon journal » le disent.

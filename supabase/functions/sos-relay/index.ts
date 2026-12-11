@@ -13,6 +13,10 @@
 // Sans ces secrets, chaque canal se déclare « pas encore configuré » : rien ne part.
 // LOT 26 — route « free » (Free Mobile, SMS gratuits) : AUCUN secret ici ; les
 // identifiants du parent arrivent dans la requête signée (v2) et ne sont jamais journalisés.
+// LOT 28 — route « telegram » (Bot API officielle) : AUCUN secret ici non plus ; le jeton
+// du bot de la famille et la conversation du parent arrivent dans la requête signée (v2).
+// Le jeton est dans l'URL de l'API : aucune URL n'est jamais journalisée ni renvoyée.
+// Liaison du compte Telegram SANS webhook (getUpdates) : aucune route publique de plus.
 import { handle } from "./core.ts";
 
 Deno.serve((req: Request) =>

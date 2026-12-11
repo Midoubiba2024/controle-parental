@@ -152,7 +152,8 @@ export async function sendRelayTest(phoneId: string, channel: RelayChannel): Pro
 
 // --- Fiche du SOS ---------------------------------------------------------------
 export interface RelayItem {
-  kind: "sos" | "update" | "ended"; channel: RelayChannel; label: string; mine: boolean;
+  /** LOT 28 : « telegram » (sans numéro : label null). */
+  kind: "sos" | "update" | "ended"; channel: RelayChannel | "telegram"; label: string | null; mine: boolean;
   status: "pending" | "sending" | "sent" | "failed" | "expired" | "capped" | "skipped";
   error: string | null; attempts: number; created_at: string; sent_at: string | null;
 }

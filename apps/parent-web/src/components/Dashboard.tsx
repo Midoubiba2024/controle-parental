@@ -653,7 +653,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}
               onFamiliesChanged={refreshFamilies} onJoined={onJoined} onNavigate={go} onNoticesChanged={onNoticesChanged} />
           ) : view === "settings" ? (
-            <SettingsView userId={session.user.id} />
+            <SettingsView userId={session.user.id} familyId={familyId} familyName={currentFamily?.name ?? null} />
           ) : view === "alerts" ? (
             <AlertsView data={alerts} children={children}
               onNavigate={(v, c) => openTarget(v, null, c)} />

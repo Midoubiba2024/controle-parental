@@ -423,6 +423,47 @@ recopier la clé), enregistre, saisit le code reçu sur WhatsApp, puis « Envoye
 d'essai ». L'activation exige d'avoir accepté les textes du 2026-12-11 (page Famille) pour
 chaque enfant ; rien d'autre n'en dépend. Message minimal : prénom, heure, lien.
 
+### f) Alertes SOS par Telegram (LOT 28 — Bot API officielle, gratuite)
+
+**Une seule fois, côté serveur** : appliquer la migration `0087_l28_telegram.sql`
+(`supabase db push`) et **redéployer** `sos-relay`
+(`supabase functions deploy sos-relay --no-verify-jwt --project-ref xjfuaszukuumqxgzitzq`).
+Aucun nouveau secret, aucune nouvelle fonction, aucun webhook : le jeton du bot est celui de
+la famille, envoyé par la base dans la requête signée. Après la sonde suivante (≤ 10 min, ou
+`select app.relay_probe();` deux fois à ~15 s d'intervalle) :
+`select telegram_ready from app.relay_config;` → `true`. Une fonction plus ancienne ne déclare
+pas la route Telegram : la base ne l'emprunte pas (la console affiche « Pas encore configuré »).
+
+**Ensuite, tout se fait dans la console** (Réglages → carte « Telegram (gratuit) »), en deux
+temps. Il faut d'abord avoir accepté les textes du 2026-12-12 (page Famille, pour chaque
+enfant) ; rien d'autre n'en dépend.
+
+1. **Créer le bot de la famille** (un parent qui gère la famille, une seule fois, ~5 min) :
+   1. installer Telegram sur son téléphone et l'ouvrir ;
+   2. dans la recherche, taper « BotFather » et ouvrir **@BotFather** (coche bleue : c'est le
+      compte officiel de Telegram) ;
+   3. appuyer sur « Démarrer », puis envoyer `/newbot` ;
+   4. donner un nom, par exemple « Alertes DURAND » ;
+   5. donner un identifiant qui se termine par `bot`, par exemple `alertes_durand_bot` ;
+   6. BotFather répond avec un **jeton** (`123456789:AA…`) : le coller dans le champ « Jeton du
+      bot » de la console, puis « Enregistrer le jeton ». Le nom du bot s'affiche quelques
+      secondes plus tard (`getMe`).
+   Le jeton est un mot de passe : il est chiffré au repos (Vault, sinon pgcrypto), jamais
+   réaffiché. S'il a fui : `/revoke` dans BotFather, puis « Remplacer le jeton ».
+   Ne **jamais** brancher ce bot sur un autre service (webhook) : la liaison lit les messages
+   du bot par `getUpdates`, ce que Telegram refuse quand un webhook est actif.
+2. **Relier son compte** (chaque adulte qui veut recevoir les alertes, sur SON compte) :
+   « Obtenir mon lien » → « Ouvrir Telegram » (sur ordinateur, ouvrir le lien sur le
+   téléphone) → « Démarrer » dans la conversation avec le bot → retour dans la console →
+   « Vérifier ». Un message de confirmation arrive dans Telegram. Puis « Envoyer un message
+   d'essai ». Le lien est personnel, à usage unique, valable 10 minutes.
+
+Message envoyé : prénom, heure, lien vers la console — jamais le texte de l'enfant, sa
+position ni ses photos. « Retirer » délie son propre compte ; « Retirer le bot » arrête
+Telegram pour toute la famille. Si Telegram refuse le jeton (bot supprimé, jeton changé) ou ne
+peut plus écrire à un parent (bot bloqué), la console l'affiche ; un message d'essai réussi
+rétablit la liaison.
+
 ## Déploiement du LOT 22 — inscriptions sur invitation
 
 La console est publique : sans garde, n'importe qui pourrait y créer un compte parent sur ce

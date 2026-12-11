@@ -86,12 +86,19 @@ export function SosDetails({ sosId, open, childId, familyId, childName }: {
               <span className={`badge ${r.status === "sent" ? "good" : r.status === "failed" || r.status === "capped" ? "danger" : "warn"}`}>
                 {t(`views.security.extras.status.${r.status}`)}
               </span>{" "}
-              {t("views.security.extras.relayLine", {
-                kind: t(`views.security.extras.kind.${r.kind}`),
-                channel: t(`views.settings.sosRelay.channel.${r.channel}`),
-                label: r.label,
-                time: fmt.time(r.sent_at ?? r.created_at),
-              })}
+              {r.label !== null
+                ? t("views.security.extras.relayLine", {
+                    kind: t(`views.security.extras.kind.${r.kind}`),
+                    channel: t(`views.settings.sosRelay.channel.${r.channel}`),
+                    label: r.label,
+                    time: fmt.time(r.sent_at ?? r.created_at),
+                  })
+                : t("views.security.extras.relayLineAccount", {
+                    kind: t(`views.security.extras.kind.${r.kind}`),
+                    channel: t(`views.settings.sosRelay.channel.${r.channel}`),
+                    who: t(`views.security.extras.relayWho.${r.mine ? "mine" : "other"}`),
+                    time: fmt.time(r.sent_at ?? r.created_at),
+                  })}
               {r.status === "capped" && <span className="muted small"> — {t("views.security.extras.capped")}</span>}
             </li>
           ))}
