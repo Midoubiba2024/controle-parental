@@ -366,10 +366,11 @@ drop schema vault cascade;
 --     parent) ; textes légaux à DEUX NIVEAUX (seul CallMeBot exige la version en vigueur)
 -- =============================================================================
 \set CMB_KEY '7654321'
-select t.ok(app.legal_version() = '2026-12-11' and app.legal_base_version() = '2026-12-09'
+-- (LOT 28 : la version en vigueur monte à 2026-12-12 ; CallMeBot garde 2026-12-11 pour minimum.)
+select t.ok(app.legal_version() >= '2026-12-11' and app.legal_base_version() = '2026-12-09'
             and app.legal_version_ok('2026-12-09') and app.legal_version_ok('2026-12-11')
             and not app.legal_version_ok('2026-12-01') and not app.legal_version_ok('legacy') and not app.legal_version_ok(null),
-            'D1 versions : en vigueur 2026-12-11, base 2026-12-09 (antérieure ou « legacy » : non)');
+            'D1 versions : en vigueur 2026-12-11 ou plus récente, base 2026-12-09 (antérieure ou « legacy » : non)');
 update app.relay_config set function_url = 'https://relais.exemple.fr/functions/v1/sos-relay', enabled = true,
        sms_ready = false, whatsapp_ready = false, free_ready = true, callmebot_ready = true;
 -- Léa attestée sur la version de BASE seulement.
