@@ -76,7 +76,7 @@ export function ChildAgeNote({ child }: { child: Child }) {
 }
 
 /** Attestation du parent pour un enfant créé avant le LOT 15 (exigée avant tout appairage). */
-export function AttestBox({ child, onDone }: { child: Child; onDone: () => void }) {
+export function AttestBox({ child, onDone, refresh = false }: { child: Child; onDone: () => void; refresh?: boolean }) {
   const { t, fmt } = useI18n();
   const [authority, setAuthority] = useState(false);
   const [informed, setInformed] = useState(false);
@@ -92,8 +92,10 @@ export function AttestBox({ child, onDone }: { child: Child; onDone: () => void 
     onDone();
   }
   return (
-    <form onSubmit={submit} className="panel stack" style={{ gap: 10, borderInlineStart: "4px solid var(--c-accent)" }} data-testid="attest-box">
-      <p style={{ margin: 0, fontWeight: 700 }}>{t("views.family.attest.needed", { name: child.display_name })}</p>
+    <form onSubmit={submit} className="panel stack" style={{ gap: 10, borderInlineStart: "4px solid var(--c-accent)" }}
+      data-testid={refresh ? "attest-refresh" : "attest-box"}>
+      <p style={{ margin: 0, fontWeight: 700 }}>{t(refresh ? "views.family.attest.updated" : "views.family.attest.needed", { name: child.display_name })}</p>
+      {refresh && <p className="small" style={{ margin: 0 }}>{t("views.family.attest.updatedHint")}</p>}
       <label className="row" style={{ gap: 10, alignItems: "flex-start", flexWrap: "nowrap", fontWeight: 500 }}>
         <input type="checkbox" checked={authority} style={{ width: "auto", marginTop: 3 }} onChange={(e) => setAuthority(e.target.checked)} />
         <span>{t("views.family.attest.authority")}</span>

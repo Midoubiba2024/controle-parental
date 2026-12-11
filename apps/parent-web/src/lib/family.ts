@@ -1,7 +1,7 @@
 // LOT 15 — Famille : adultes, invitations, notes d'âge, accords, demandes de
 // l'enfant, journal. Toutes les écritures passent par des RPC (0046–0051).
 import { supabase } from "./supabase";
-import { LEGAL_VERSION } from "./legal";
+import { LEGAL_VERSION, legalVersionOk } from "./legal";
 import { errorMessage, t } from "../i18n";
 import { sensitiveViewFor } from "./accountLogic";
 import type {
@@ -127,24 +127,31 @@ export async function listConsents(childId: string): Promise<Result<Consent[]>> 
   return error ? { error: errorMessage(error) } : { data: data as Consent[] };
 }
 
+/** Attestation du parent, par enfant : `valid` (version de base ou plus récente) et `current` (version en vigueur). */
+export interface AttestationStatus { valid: Set<string>; current: Set<string> }
+
 /**
- * Enfants de la famille dont l'attestation du parent est enregistrée SUR LES TEXTES EN
- * VIGUEUR (LEGAL_VERSION = app.legal_version()) : une attestation d'une version
- * antérieure ne compte plus, l'encadré d'attestation réapparaît (même règle que
- * app.has_parental_attestation côté serveur).
+ * Enfants dont l'attestation du parent est enregistrée (LOT 26, version à deux niveaux,
+ * mêmes règles que le serveur) :
+ *   - `valid` : sur la version de base ou plus récente (app.has_parental_attestation) —
+ *     sinon l'encadré d'attestation bloque l'appairage ;
+ *   - `current` : sur la version EN VIGUEUR (app.has_current_attestation) — sinon la
+ *     console propose de relire les textes, sans rien bloquer d'autre que CallMeBot.
  */
-export async function attestedChildIds(familyId: string): Promise<Set<string> | null> {
-  const { data, error } = await supabase.from("consents").select("child_id,purpose,granted")
+export async function attestedChildIds(familyId: string): Promise<AttestationStatus | null> {
+  const { data, error } = await supabase.from("consents").select("child_id,purpose,granted,version")
     .eq("family_id", familyId).eq("basis", "parental_authority").eq("granted", true)
-    .eq("version", LEGAL_VERSION)
     .in("purpose", ["parental_authority", "child_informed"]);
   if (error) return null;
-  const seen = new Map<string, Set<string>>();
-  for (const r of data as { child_id: string; purpose: string }[]) {
-    if (!seen.has(r.child_id)) seen.set(r.child_id, new Set());
-    seen.get(r.child_id)!.add(r.purpose);
+  const valid = new Map<string, Set<string>>();
+  const current = new Map<string, Set<string>>();
+  const add = (m: Map<string, Set<string>>, id: string, p: string) => { if (!m.has(id)) m.set(id, new Set()); m.get(id)!.add(p); };
+  for (const r of data as { child_id: string; purpose: string; version: string }[]) {
+    if (legalVersionOk(r.version)) add(valid, r.child_id, r.purpose);
+    if (r.version === LEGAL_VERSION) add(current, r.child_id, r.purpose);
   }
-  return new Set([...seen].filter(([, p]) => p.size === 2).map(([id]) => id));
+  const both = (m: Map<string, Set<string>>) => new Set([...m].filter(([, p]) => p.size === 2).map(([id]) => id));
+  return { valid: both(valid), current: both(current) };
 }
 
 export async function attestChild(childId: string, attestation: Record<string, unknown>): Promise<string | null> {

@@ -240,19 +240,26 @@ test("version des textes : console = serveur", () => {
   assert.equal(client, server);
 });
 
-test("attestation : seule la version EN VIGUEUR compte (console = serveur)", () => {
-  // Une montée de version des textes doit réafficher l'encadré d'attestation : la console
-  // filtre sur LEGAL_VERSION, et la DERNIÈRE définition serveur exige app.legal_version().
+test("attestation : version à deux niveaux, console = serveur (LOT 26)", () => {
+  // Une montée de version des textes réaffiche l'encadré (relecture), mais seule la version
+  // de BASE conditionne l'existant : la console et la DERNIÈRE définition serveur appliquent
+  // la même règle (app.legal_version_ok), et la base console = la base serveur.
+  const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
   const family = readFileSync(join(root, "src/lib/family.ts"), "utf8");
   const fn = family.slice(family.indexOf("export async function attestedChildIds"));
-  assert.match(fn.slice(0, fn.indexOf("\n}\n")), /\.eq\("version", LEGAL_VERSION\)/);
+  const body0 = fn.slice(0, fn.indexOf("\n}\n"));
+  assert.match(body0, /legalVersionOk\(r\.version\)/, "valid : version de base ou plus récente");
+  assert.match(body0, /r\.version === LEGAL_VERSION/, "current : version en vigueur");
   const defs = migrations.filter((m) => /function app\.has_parental_attestation\(/.test(m.sql));
   const last = defs.at(-1)?.sql ?? "";
   const body = last.slice(last.lastIndexOf("create or replace function app.has_parental_attestation("));
-  assert.equal((body.slice(0, body.indexOf("$$;")).match(/c\.version = app\.legal_version\(\)/g) ?? []).length, 2,
-    "app.has_parental_attestation doit exiger la version en vigueur pour les deux accords");
+  assert.equal((body.slice(0, body.indexOf("$$;")).match(/app\.legal_version_ok\(c\.version\)/g) ?? []).length, 2,
+    "app.has_parental_attestation doit exiger une version valable pour les deux accords");
+  const baseDefs = migrations.filter((m) => /function app\.legal_base_version\(\)/.test(m.sql));
+  const base = baseDefs.at(-1)?.sql.match(/function app\.legal_base_version\(\)[\s\S]*?select '([^']+)'::text; \$\$;/)?.[1];
+  assert.equal(legal.match(/LEGAL_BASE_VERSION = "([^"]+)"/)?.[1], base, "LEGAL_BASE_VERSION = app.legal_base_version()");
+  assert.match(last.slice(last.lastIndexOf("create or replace function app.has_current_attestation(")), /c\.version = app\.legal_version\(\)/);
   // L'attestation envoyée porte bien la version en vigueur.
-  const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
   assert.match(legal, /version: LEGAL_VERSION/);
 });
 

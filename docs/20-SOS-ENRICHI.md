@@ -126,3 +126,77 @@ France métropolitaine, régions d'outre-mer et autres pays de l'UE (pas +269, +
 Limite connue : sur le projet hébergé, si aucun parent n'ouvre la console après un
 effacement, le fichier reste dans le stockage (illisible : sa fiche et sa ligne sont
 supprimées) jusqu'à la prochaine ouverture de la console par un adulte de la famille.
+
+## 8. LOT 26 — SMS par opérateur, Free Mobile gratuit et en libre-service
+
+Constat (décembre 2026) : un prestataire payant vers la France est hors de portée d'un
+particulier (compte d'essai Twilio limité aux modèles, numéro de portable FR interdit en
+A2P, identifiant alphanumérique soumis à un enregistrement AF2M d'entreprise). Free Mobile
+offre gratuitement à ses abonnés l'option « Notifications par SMS » : `POST
+https://smsapi.free-mobile.fr/sendmsg`, corps JSON `{user, pass, msg}`, envoi **uniquement**
+vers la ligne Free titulaire des identifiants. Aucun autre opérateur n'a d'équivalent.
+
+### Routage par numéro
+
+```
+numéro Free + identifiants + route déclarée par la fonction ──▶ route « free » (gratuite, v2)
+sinon, prestataire payant configuré                          ──▶ route « twilio » (v1)
+sinon                                                          ──▶ rien : « pas encore configuré »
+```
+
+- `public.parent_phones.carrier` (`free`, `orange`, `sfr`, `bouygues`, `other`), réglé par le
+  titulaire (`parent_phone_add(p_phone, p_label, p_carrier)`, `parent_phone_set_carrier`).
+- `app.relay_phone_route(numéro, canal, type)` : **seule** vérité, utilisée par la mise en
+  file, l'envoi, le code, l'essai, ce que lit l'enfant (`sos_call_contacts`,
+  `sos_delivery_state`) et la console (`sos_relay_overview` : `free_ready`, `sms_ready`,
+  `sms_route` par numéro, `free_available`, `month_sms_free`).
+- Requête **v2** (route Free) : `v2 \n ts \n id \n channel \n to \n kind \n route \n cred \n
+  payload`, signée HMAC — la route et les identifiants ne sont pas modifiables en chemin. La
+  route par défaut reste en v1 : une fonction plus ancienne continue de servir Twilio et ne
+  déclare pas la route Free (sonde : `free`, `routes`), que la base n'emprunte alors pas.
+- Fonction : fournisseur `freemobile`, délai 4 s ; 200 → `sent`, 400 → `rejected`, 402 →
+  `retry`, 403 → `rejected` (`free_auth`), 500 → `retry`, réseau → `retry`. Texte jusqu'à
+  999 caractères (480 par le prestataire payant), tronqué à un espace avec « … ». Jamais la
+  clé dans une réponse ni un journal ; jamais de position ni de photo.
+- Clé refusée par Free (403) : signalée au parent (« Refusée par Free le … ») ; un message de
+  SOS repart par le prestataire payant s'il est configuré ; le code et l'essai restent sur
+  Free (ils prouvent une clé remplacée).
+- Vérification d'un numéro Free : le code part par Free (preuve que le parent détient la
+  ligne liée aux identifiants — l'aide prévient que la clé doit être celle de CE numéro). Par
+  Free, l'essai est possible avant la vérification (il n'atteint que la ligne du titulaire).
+- Plafonds : inchangés et communs (`episode_cap`, `daily_cap`, codes, essais), comptés sur le
+  canal `sms` quelle que soit la route.
+
+### Identifiants (écriture seule)
+
+| Élément | Mise en œuvre |
+|---|---|
+| Saisie | `parent_phone_set_free_credentials` / `parent_phone_clear_free_credentials`, `parent_phone_set_callmebot_key` / `parent_phone_clear_callmebot_key`, SECURITY DEFINER, titulaire du numéro seulement (ni co-parent, ni appareil) |
+| Stockage | `app.parent_phone_credentials` (un jeu par numéro et par passerelle, aucun accès client) : Supabase Vault (`vault.create_secret`, lecture `vault.decrypted_secrets`) ; sans Vault, pgcrypto AES-256 avec une clé hors table (`app.secret_keyring`) |
+| Relecture | jamais par un client ; `app.phone_credentials_plain` sert seulement à `app.relay_post` |
+| Console | « clé enregistrée le … », « Remplacer la clé », « Retirer la clé » ; champ masqué, vidé après envoi |
+| Journal | `parent_phone.free_credentials_set` / `…_cleared`, `parent_phone.callmebot_key_set` / `…_cleared` dans le journal de la famille, sans la clé ni l'identifiant, invisible pour l'enfant |
+| Effacement | cascade avec le numéro et le compte ; le secret Vault est effacé par déclencheur (remplacement compris) |
+
+### WhatsApp gratuit par CallMeBot (service NON officiel, choix explicite du parent)
+
+- Route `callmebot` du canal `whatsapp` pour un numéro qui a une clé
+  (`parent_phone_set_callmebot_key`, écriture seule, même coffre que Free), sinon WhatsApp
+  officiel (Twilio) s'il est configuré. Activation refusée (`terms_required`) tant que les
+  textes **en vigueur** (2026-12-11) ne sont pas attestés pour tous les enfants du titulaire ;
+  envoi d'un SOS par cette route seulement si l'enfant est attesté en version en vigueur.
+- Appel : `GET https://api.callmebot.com/whatsapp.php?phone=<E.164>&text=…&apikey=…`, délai
+  5 s ; le corps est lu (« Message queued / Sent » → `sent` ; clé invalide, même en 200 →
+  `rejected` `callmebot_auth` ; 5xx / 429 / délai / « wait » → `retry` ; corps inconnu →
+  `retry`, borné). Jamais le corps ni la clé dans la réponse.
+- **Contenu minimal** : prénom, heure, « ouvrez la console », lien — les messages de l'enfant
+  et le nombre de photos sont retirés dès la base (`relay_post`) et ignorés par la fonction.
+- Débit : 20 s au moins entre deux envois CallMeBot vers un même numéro (`relay_dispatch`).
+- Aide : renvoi vers la page officielle callmebot.com (le numéro du bot change, il n'est
+  jamais écrit en dur).
+
+Conformité : docs/02-CONFORMITE.md §2 ter (nouvelle version des textes, ré-attestation
+limitée à CallMeBot). Mise en service :
+SETUP.md, LOT 20 §d. Tests : banc SQL `26_sms_operateurs_test.sql` (+ contrat de signature
+v2 base ↔ fonction), `core.free.test.ts` (fausse API Free), Playwright
+`e2e/sms-operateurs.mjs`, `core.callmebot.test.ts`, téléphone virtuel S24.7 (fausse API Free devant la vraie fonction).

@@ -21,7 +21,8 @@
 #      (rejeu de 0062–0064, 09_app_update_test.sql : mises à jour automatiques) ; puis LOT 19
 #      (0065–0067 rejouées deux fois ; 09_l19_messages_sonnerie_test.sql) ;
 #      puis LOT 22 (0075 rejouée deux fois ; 22_inscriptions_invitation_test.sql :
-#      hook « Before User Created », inscriptions sur invitation) ;
+#      hook « Before User Created », inscriptions sur invitation) ; puis LOT 26
+#      (0085 rejouée deux fois ; 26_sms_operateurs_test.sql : SMS par opérateur, Free) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -338,6 +339,25 @@ echo "OK  L24 $(basename "${L24[0]}") rejouée deux fois de suite sans erreur (i
 "${PSQL[@]}" -d postgres -f "$HERE/24_sos_relance_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du SOS répété (LOT 24)"; exit 1; }
 
+# --- 4c undecies) LOT 26 : SMS par opérateur, Free Mobile (0085). Rejouée DEUX FOIS DE
+#     SUITE (idempotence) APRÈS les rejeux de 0071 et celle de 0084 (LOT 24) : elle redéfinit la mise en
+#     file, l'envoi, la lecture des réponses, la sonde et les RPC du relais), puis tests.
+#     Toujours la DERNIÈRE section de rejeu des fonctions du relais. ----------------------
+L26=("$MIGRATIONS"/0085_l26_*.sql)
+if [ "${#L26[@]}" -ne 1 ] || [ ! -f "${L26[0]}" ]; then
+  echo "!! migration LOT 26 attendue : 1 fichier 0085_l26_*.sql (trouvé : ${L26[*]})"; exit 1
+fi
+for pass in 1 2; do
+  "${PSQL[@]}" -d postgres -f "${L26[0]}" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "${L26[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L26 $(basename "${L26[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/26_sms_operateurs_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des SMS par opérateur (LOT 26)"; exit 1; }
+# Le SOS répété (LOT 24) fonctionne toujours avec les fonctions du relais redéfinies par 0085.
+"${PSQL[@]}" -d postgres -f "$HERE/24_sos_relance_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du SOS répété (LOT 24) après 0085"; exit 1; }
+
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
 for fn in pairing-complete pairing-start create-family; do
@@ -376,12 +396,22 @@ rm -f "$PGDIR/contract.secret"
 "${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
   where convert_from(q.body, 'UTF8')::jsonb ->> 'channel' = 'sms'
     and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'sos'
+    and convert_from(q.body, 'UTF8')::jsonb ->> 'v' = '1'
     and (convert_from(q.body, 'UTF8')::jsonb ->> 'payload') like '%Léa%' order by q.id desc limit 1" >"$PGDIR/relay.body"
+# LOT 26 : une VRAIE requête v2 (route Free, identifiants FICTIFS du banc) signée par la base.
+"${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
+  where convert_from(q.body, 'UTF8')::jsonb ->> 'route' = 'free'
+    and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'sos' order by q.id desc limit 1" >"$PGDIR/relay-free.body"
+"${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
+  where convert_from(q.body, 'UTF8')::jsonb ->> 'route' = 'callmebot'
+    and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'update' order by q.id desc limit 1" >"$PGDIR/relay-cmb.body"
 "${PSQL[@]}" -d postgres -At -c "select hmac_secret from app.relay_config" >"$PGDIR/relay.secret"
 chmod 600 "$PGDIR/relay.secret"
 if command -v node >/dev/null 2>&1; then
   if CP_RELAY_CONTRACT_BODY="$PGDIR/relay.body" CP_RELAY_CONTRACT_SECRET="$PGDIR/relay.secret" \
-     node --test "$FUNCS/sos-relay/core.test.ts" >"$PGDIR/node-relay.out" 2>&1 \
+     CP_RELAY_FREE_CONTRACT_BODY="$PGDIR/relay-free.body" CP_RELAY_FREE_CONTRACT_SECRET="$PGDIR/relay.secret" \
+     CP_RELAY_CMB_CONTRACT_BODY="$PGDIR/relay-cmb.body" \
+     node --test "$FUNCS/sos-relay/core.test.ts" "$FUNCS/sos-relay/core.free.test.ts" "$FUNCS/sos-relay/core.callmebot.test.ts" >"$PGDIR/node-relay.out" 2>&1 \
      && ! grep -q '^# skipped [1-9]' "$PGDIR/node-relay.out"; then
     echo "OK  EDGE sos-relay : $(grep -c '^ok ' "$PGDIR/node-relay.out") tests, dont le contrat de signature base ↔ fonction" >>"$OUT"
   else

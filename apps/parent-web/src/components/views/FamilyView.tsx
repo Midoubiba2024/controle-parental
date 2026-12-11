@@ -10,7 +10,7 @@ import { sendCommand } from "../../lib/rules";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
 import type { Child, ChildNotice, Device, DeviceMode, FamilyMember } from "../../lib/types";
 import { ageProfileLabel } from "../../lib/labels";
-import { attestedChildIds, listNotices } from "../../lib/family";
+import { attestedChildIds, listNotices, type AttestationStatus } from "../../lib/family";
 import { CardHead, EmptyState } from "../Ui";
 import { ic, icSm } from "../icons";
 import { JoinByCode, MembersCard } from "../family/Members";
@@ -60,7 +60,7 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   const [devices, setDevices] = useState<Device[]>([]);
   const [notices, setNotices] = useState<ChildNotice[]>([]);
   // null : inconnu (lecture en échec) → on ne demande pas l'attestation à tort.
-  const [attested, setAttested] = useState<Set<string> | null>(null);
+  const [attested, setAttested] = useState<AttestationStatus | null>(null);
   const [members, setMembers] = useState<FamilyMember[]>([]);
   // Dernière valeur CONNUE de device_status.is_device_owner par appareil (LOT 13d).
   const [owners, setOwners] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -121,7 +121,9 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
             hint={t("views.family.noChildHint")} />}
           {children.map((ch) => (
             <ChildCard key={ch.id} child={ch} devices={devices.filter((d) => d.child_id === ch.id)}
-              needsAttestation={attested !== null && !attested.has(ch.id)} owners={owners} updates={updates} onChanged={refresh} />
+              needsAttestation={attested !== null && !attested.valid.has(ch.id)}
+              textsUpdated={attested !== null && attested.valid.has(ch.id) && !attested.current.has(ch.id)}
+              owners={owners} updates={updates} onChanged={refresh} />
           ))}
         </section>
 
@@ -135,8 +137,8 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   );
 }
 
-function ChildCard({ child, devices, needsAttestation, owners, updates, onChanged }: {
-  child: Child; devices: Device[]; needsAttestation: boolean; owners: ReadonlyMap<string, boolean>;
+function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, updates, onChanged }: {
+  child: Child; devices: Device[]; needsAttestation: boolean; textsUpdated: boolean; owners: ReadonlyMap<string, boolean>;
   updates: ReadonlyMap<string, AppUpdateStatus>; onChanged: () => void;
 }) {
   // « Standard » par défaut : le mode Renforcé exige que l'app soit propriétaire de
@@ -204,6 +206,9 @@ function ChildCard({ child, devices, needsAttestation, owners, updates, onChange
 
       {/* Attestation du parent exigée avant tout appairage (0048). */}
       {!ended && !!child.birth_date && needsAttestation && <AttestBox child={child} onDone={onChanged} />}
+      {/* LOT 26 — textes mis à jour : relecture proposée, RIEN n'est bloqué (seule
+          l'activation du WhatsApp gratuit CallMeBot attend cette attestation). */}
+      {!ended && !!child.birth_date && !needsAttestation && textsUpdated && <AttestBox child={child} onDone={onChanged} refresh />}
 
       {!ended && !!child.birth_date && !needsAttestation && (
         <div className="row between">

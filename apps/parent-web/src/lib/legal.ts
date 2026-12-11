@@ -5,10 +5,24 @@ import { t } from "../i18n";
 
 /**
  * Version en vigueur des textes. DOIT rester égale à app.legal_version() — la
- * dernière migration qui la définit (LOT 20 : 0074) — vérifié par test:logic.
+ * dernière migration qui la définit (LOT 26 : 0085) — vérifié par test:logic.
  * À changer dès qu'un texte change sur le fond.
+ * 2026-12-11 (LOT 26) : SMS par l'opérateur du parent (Free) et WhatsApp gratuit par
+ * CallMeBot (service non officiel, possiblement hors UE).
  */
-export const LEGAL_VERSION = "2026-12-09";
+export const LEGAL_VERSION = "2026-12-11";
+
+/**
+ * LOT 26 — Version de BASE (= app.legal_base_version()) : une attestation sur cette
+ * version ou une plus récente garde tout ce qui existait (appairage, SOS, notification,
+ * SMS Free / service payant). Seule la route CallMeBot exige LEGAL_VERSION.
+ */
+export const LEGAL_BASE_VERSION = "2026-12-09";
+
+/** Version attestée encore valable pour les fonctions de base (même règle que app.legal_version_ok). */
+export function legalVersionOk(v: string | null | undefined): boolean {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= LEGAL_BASE_VERSION && v <= LEGAL_VERSION;
+}
 
 /**
  * LOT 21 — Version des NOTICES ENFANT (legal.child6 / legal.child11), propre à elles :
@@ -20,8 +34,10 @@ export const LEGAL_VERSION = "2026-12-09";
  * verrouillage) est dit à l'enfant.
  * 2026-12-10 : l'écart d'heure signalé au parent (device_status.clock_shift_minutes) est dit
  * à l'enfant (relecture du LOT 21, constats 2 et 14).
+ * 2026-12-11 (LOT 26) : l'alerte peut aussi passer par l'opérateur du téléphone des
+ * parents (SMS) ou par un service WhatsApp non officiel, qui ne reçoit que le prénom et l'heure.
  */
-export const CHILD_NOTICE_VERSION = "2026-12-10";
+export const CHILD_NOTICE_VERSION = "2026-12-11";
 
 /** Version d'un document légal (les notices enfant ont la leur). */
 export function legalVersionOf(doc: LegalDocId): string {

@@ -21,7 +21,8 @@
     "legal:export": "node scripts/export-legal.mjs",
     "e2e:alerts": "node e2e/alerts.mjs",
     "check:updates": "node scripts/check-updates.mjs",
-    "e2e:mise-a-jour": "node e2e/mise-a-jour.mjs"
+    "e2e:mise-a-jour": "node e2e/mise-a-jour.mjs",
+    "e2e:sms-operateurs": "node e2e/sms-operateurs.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.0",
