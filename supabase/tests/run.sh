@@ -384,12 +384,16 @@ rm -f "$PGDIR/contract.secret"
 "${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
   where convert_from(q.body, 'UTF8')::jsonb ->> 'route' = 'free'
     and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'sos' order by q.id desc limit 1" >"$PGDIR/relay-free.body"
+"${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
+  where convert_from(q.body, 'UTF8')::jsonb ->> 'route' = 'callmebot'
+    and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'update' order by q.id desc limit 1" >"$PGDIR/relay-cmb.body"
 "${PSQL[@]}" -d postgres -At -c "select hmac_secret from app.relay_config" >"$PGDIR/relay.secret"
 chmod 600 "$PGDIR/relay.secret"
 if command -v node >/dev/null 2>&1; then
   if CP_RELAY_CONTRACT_BODY="$PGDIR/relay.body" CP_RELAY_CONTRACT_SECRET="$PGDIR/relay.secret" \
      CP_RELAY_FREE_CONTRACT_BODY="$PGDIR/relay-free.body" CP_RELAY_FREE_CONTRACT_SECRET="$PGDIR/relay.secret" \
-     node --test "$FUNCS/sos-relay/core.test.ts" "$FUNCS/sos-relay/core.free.test.ts" >"$PGDIR/node-relay.out" 2>&1 \
+     CP_RELAY_CMB_CONTRACT_BODY="$PGDIR/relay-cmb.body" \
+     node --test "$FUNCS/sos-relay/core.test.ts" "$FUNCS/sos-relay/core.free.test.ts" "$FUNCS/sos-relay/core.callmebot.test.ts" >"$PGDIR/node-relay.out" 2>&1 \
      && ! grep -q '^# skipped [1-9]' "$PGDIR/node-relay.out"; then
     echo "OK  EDGE sos-relay : $(grep -c '^ok ' "$PGDIR/node-relay.out") tests, dont le contrat de signature base ↔ fonction" >>"$OUT"
   else

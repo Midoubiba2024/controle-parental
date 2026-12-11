@@ -103,9 +103,9 @@ select t.ok((:'set1'::jsonb ->> 'ok') = 'true' and (:'set1'::jsonb ->> 'stored_a
             'A4 identifiants enregistrés par le titulaire (espaces de l''identifiant retirés)');
 select t.ok(:'set1' !~ :'FREE_KEY' and :'set1' !~ :'FREE_USER', 'A4 la réponse ne contient ni la clé ni l''identifiant');
 -- Illisible par tout client : table, clé de chiffrement et fonction de lecture.
-select t.err($$select * from app.parent_phone_free_credentials$$, 'permission denied', 'A5 table des identifiants illisible par le parent');
+select t.err($$select * from app.parent_phone_credentials$$, 'permission denied', 'A5 table des identifiants illisible par le parent');
 select t.err($$select * from app.secret_keyring$$, 'permission denied', 'A5 clé de chiffrement illisible');
-select t.err(format('select app.free_credentials_plain(%L)', :'ph_free'), 'permission denied', 'A5 lecture en clair impossible pour un client');
+select t.err(format('select app.phone_credentials_plain(%L, %L)', :'ph_free', 'free'), 'permission denied', 'A5 lecture en clair impossible pour un client');
 select public.sos_relay_overview() as ov1 \gset
 select t.ok(:'ov1' !~ :'FREE_KEY' and :'ov1' !~ :'FREE_USER', 'A6 la vue d''ensemble ne rend jamais la clé ni l''identifiant');
 select t.ok((select (p ->> 'carrier') = 'free' and (p -> 'free' ->> 'stored_at') is not null
@@ -116,16 +116,16 @@ select t.ok((select array_agg(k order by k) from jsonb_object_keys((select p -> 
             = array['auth_failed_at', 'last_ok_at', 'stored_at'], 'A6 état des identifiants : dates seulement');
 reset role;
 select t.act(:'AL', true); set role authenticated;
-select t.err($$select * from app.parent_phone_free_credentials$$, 'permission denied', 'A5 illisible par l''appareil de l''enfant');
+select t.err($$select * from app.parent_phone_credentials$$, 'permission denied', 'A5 illisible par l''appareil de l''enfant');
 reset role;
 -- Chiffré au repos (bouchon sans Vault : pgcrypto, clé HORS de la table).
 select t.ok((select backend = 'pgcrypto' and vault_id is null and position(convert_to(:'FREE_KEY', 'UTF8') in ciphertext) = 0
-               from app.parent_phone_free_credentials where phone_id = :'ph_free'),
+               from app.parent_phone_credentials where provider = 'free' and phone_id = :'ph_free'),
             'A7 sans Vault : chiffré pgcrypto, la clé n''apparaît pas dans le chiffré');
 select t.ok(not exists (select 1 from information_schema.columns
-                         where table_schema = 'app' and table_name = 'parent_phone_free_credentials' and column_name in ('key', 'pass', 'secret')),
+                         where table_schema = 'app' and table_name = 'parent_phone_credentials' and column_name in ('key', 'pass', 'secret')),
             'A7 aucune colonne en clair');
-select t.ok((app.free_credentials_plain(:'ph_free')::jsonb) = jsonb_build_object('user', :'FREE_USER', 'pass', :'FREE_KEY'),
+select t.ok((app.phone_credentials_plain(:'ph_free', 'free')::jsonb) = jsonb_build_object('user', :'FREE_USER', 'pass', :'FREE_KEY'),
             'A7 déchiffrable par le serveur seul (pour la requête signée vers sos-relay)');
 -- Journal : sans la clé, sans l'identifiant, invisible pour l'enfant.
 select t.ok(exists (select 1 from public.audit_log a where a.family_id = :'fam' and a.action = 'parent_phone.free_credentials_set'
@@ -176,7 +176,7 @@ select t.ok((select route from app.sos_relay_outbox where id = :'code_row') = 'f
 select (:'code_body'::jsonb ->> 'payload')::jsonb ->> 'code' as the_code \gset
 select t.relay_respond(:'code_row', 200, '{"outcome":"sent","provider_status":200,"route":"free"}');
 select app.relay_collect(:'code_row', null) \g /dev/null
-select t.ok((select last_ok_at is not null and auth_failed_at is null from app.parent_phone_free_credentials where phone_id = :'ph_free'),
+select t.ok((select last_ok_at is not null and auth_failed_at is null from app.parent_phone_credentials where provider = 'free' and phone_id = :'ph_free'),
             'B5 envoi accepté par Free : identifiants confirmés');
 select t.act(:'P', false); set role authenticated;
 select t.ok((public.parent_phone_verify(:'ph_free', :'the_code') ->> 'verified') = 'true', 'B5 code reçu sur la ligne Free : numéro vérifié');
@@ -246,7 +246,7 @@ reset role;
 select o.id as row2 from app.sos_relay_outbox o where o.sos_id = :'sos2' and o.phone_id = :'ph_free' and o.kind = 'sos' \gset
 select t.relay_respond(:'row2', 200, '{"outcome":"rejected","provider_status":403,"error":"free_auth","route":"free"}');
 select app.relay_collect(:'row2', null) \g /dev/null
-select t.ok((select auth_failed_at is not null from app.parent_phone_free_credentials where phone_id = :'ph_free')
+select t.ok((select auth_failed_at is not null from app.parent_phone_credentials where provider = 'free' and phone_id = :'ph_free')
             and (select status = 'pending' from app.sos_relay_outbox where id = :'row2'),
             'B11 clé refusée par Free : signalée, et le SOS est repris (pas abandonné)');
 select t.ok(app.relay_phone_route(:'ph_free', 'sms', 'sos') = 'twilio' and app.relay_phone_route(:'ph_free', 'sms', 'test') = 'free',
@@ -271,7 +271,7 @@ select t.ok((select status = 'failed' and last_error = 'free_auth' from app.sos_
 select t.act(:'P', false); set role authenticated;
 select public.parent_phone_set_free_credentials(:'ph_free', :'FREE_USER', :'FREE_KEY' || 'B') \g /dev/null
 reset role;
-select t.ok((select auth_failed_at is null and last_ok_at is null from app.parent_phone_free_credentials where phone_id = :'ph_free')
+select t.ok((select auth_failed_at is null and last_ok_at is null from app.parent_phone_credentials where provider = 'free' and phone_id = :'ph_free')
             and app.relay_phone_route(:'ph_free', 'sms', 'sos') = 'free',
             'B12 clé remplacée : plus de refus mémorisé, route Free rétablie');
 select t.ok((select count(*) from public.audit_log where family_id = :'fam' and action = 'parent_phone.free_credentials_set') = 2,
@@ -321,7 +321,7 @@ reset role;
 select t.act(:'P', false); set role authenticated;
 select t.ok((public.parent_phone_set_carrier(:'ph_free2', 'bouygues') ->> 'ok') = 'true', 'C1 opérateur changé (Bouygues Telecom)');
 reset role;
-select t.ok(not exists (select 1 from app.parent_phone_free_credentials where phone_id = :'ph_free2')
+select t.ok(not exists (select 1 from app.parent_phone_credentials where provider = 'free' and phone_id = :'ph_free2')
             and exists (select 1 from public.audit_log where family_id = :'fam' and action = 'parent_phone.free_credentials_cleared'),
             'C1 quitter Free retire les identifiants (journalisé)');
 select t.act(:'P', false); set role authenticated;
@@ -331,7 +331,7 @@ select t.ok((select p -> 'free' from jsonb_array_elements(public.sos_relay_overv
 select public.parent_phone_set_free_credentials(:'ph_free', :'FREE_USER', :'FREE_KEY') \g /dev/null
 select public.parent_phone_delete(:'ph_free') \g /dev/null
 reset role;
-select t.ok(not exists (select 1 from app.parent_phone_free_credentials where phone_id = :'ph_free'),
+select t.ok(not exists (select 1 from app.parent_phone_credentials where provider = 'free' and phone_id = :'ph_free'),
             'C3 numéro supprimé : identifiants supprimés avec lui (cascade)');
 
 -- Coffre Supabase Vault (bouchon minimal de l'extension, le temps du test).
@@ -345,11 +345,11 @@ select t.act(:'P', false); set role authenticated;
 select (public.parent_phone_add('+33600000005', 'Papa', 'free') ->> 'id') as ph_v \gset
 select public.parent_phone_set_free_credentials(:'ph_v', :'FREE_USER', :'FREE_KEY') \g /dev/null
 reset role;
-select vault_id as v1 from app.parent_phone_free_credentials where phone_id = :'ph_v' \gset
-select t.ok((select backend = 'vault' and ciphertext is null from app.parent_phone_free_credentials where phone_id = :'ph_v')
+select vault_id as v1 from app.parent_phone_credentials where provider = 'free' and phone_id = :'ph_v' \gset
+select t.ok((select backend = 'vault' and ciphertext is null from app.parent_phone_credentials where provider = 'free' and phone_id = :'ph_v')
             and exists (select 1 from vault.secrets where id = :'v1'),
             'C4 avec Vault : le secret est confié au coffre, rien dans la table');
-select t.ok((app.free_credentials_plain(:'ph_v')::jsonb ->> 'pass') = :'FREE_KEY', 'C4 relu par le serveur seul via vault.decrypted_secrets');
+select t.ok((app.phone_credentials_plain(:'ph_v', 'free')::jsonb ->> 'pass') = :'FREE_KEY', 'C4 relu par le serveur seul via vault.decrypted_secrets');
 select t.act(:'P', false); set role authenticated;
 select public.parent_phone_set_free_credentials(:'ph_v', :'FREE_USER', :'FREE_KEY' || 'C') \g /dev/null
 reset role;
@@ -361,8 +361,171 @@ reset role;
 select t.ok((select count(*) from vault.secrets) = 0, 'C6 numéro supprimé : secret effacé du coffre (déclencheur)');
 drop schema vault cascade;
 
+-- =============================================================================
+-- D — WhatsApp gratuit par CallMeBot (service NON officiel, choix explicite du
+--     parent) ; textes légaux à DEUX NIVEAUX (seul CallMeBot exige la version en vigueur)
+-- =============================================================================
+\set CMB_KEY '7654321'
+select t.ok(app.legal_version() = '2026-12-11' and app.legal_base_version() = '2026-12-09'
+            and app.legal_version_ok('2026-12-09') and app.legal_version_ok('2026-12-11')
+            and not app.legal_version_ok('2026-12-01') and not app.legal_version_ok('legacy') and not app.legal_version_ok(null),
+            'D1 versions : en vigueur 2026-12-11, base 2026-12-09 (antérieure ou « legacy » : non)');
+update app.relay_config set function_url = 'https://relais.exemple.fr/functions/v1/sos-relay', enabled = true,
+       sms_ready = false, whatsapp_ready = false, free_ready = true, callmebot_ready = true;
+-- Léa attestée sur la version de BASE seulement.
+delete from public.consents where child_id = :'lea' and purpose in ('parental_authority', 'child_informed');
+insert into public.consents (family_id, child_id, purpose, basis, granted, version, source) values
+  (:'fam', :'lea', 'parental_authority', 'parental_authority', true, '2026-12-09', 'rpc'),
+  (:'fam', :'lea', 'child_informed',     'parental_authority', true, '2026-12-09', 'rpc');
+select t.ok(app.has_parental_attestation(:'lea') and not app.has_current_attestation(:'lea')
+            and app.relay_terms_ok(:'P2') and not app.relay_callmebot_terms_ok(:'P2'),
+            'D2 attestation de base : tout l''existant reste permis ; CallMeBot non');
+select t.act(:'P', false); set role authenticated;
+select (public.pairing_start(:'fam', :'lea')) ->> 'code' as code_d \gset
+reset role;
+select t.ok(:'code_d' is not null, 'D2 la nouvelle version ne bloque PAS l''appairage');
+-- Co-parent : numéro Orange passé chez Free (SMS gratuit) — la route Free reste permise.
+select t.act(:'P2', false); set role authenticated;
+select public.parent_phone_set_carrier(:'ph_or', 'free') \g /dev/null
+select public.parent_phone_set_free_credentials(:'ph_or', '11223344', 'CleFictiveCoParent') \g /dev/null
+select t.ok((public.parent_phone_set_callmebot_key(:'ph_or', 'a b') ->> 'error') = 'invalid_callmebot_key', 'D3 clé CallMeBot mal formée refusée');
+select t.ok((public.parent_phone_set_callmebot_key(:'ph_or', :'CMB_KEY') ->> 'error') = 'terms_required',
+            'D3 activation de CallMeBot refusée tant que les textes EN VIGUEUR ne sont pas attestés');
+select t.ok(not (public.sos_relay_overview() ->> 'callmebot_terms_ok')::boolean and (public.sos_relay_overview() ->> 'terms_ok')::boolean,
+            'D3 la console le sait (callmebot_terms_ok faux) sans rien bloquer d''autre (terms_ok vrai)');
+reset role;
+select t.ok(app.relay_child_phone_ok(:'lea', :'ph_or', 'sms') and app.relay_phone_route(:'ph_or', 'sms', 'sos', :'lea') = 'free',
+            'D3 … et le SMS Free d''un SOS de Léa part toujours (ré-attestation non exigée)');
+select t.ok(not exists (select 1 from app.parent_phone_credentials where phone_id = :'ph_or' and provider = 'callmebot'),
+            'D3 aucune clé CallMeBot enregistrée');
+
+-- Ré-attestation sur la version en vigueur : CallMeBot devient possible.
+select t.act(:'P', false); set role authenticated;
+select public.child_attest(:'lea', jsonb_build_object('parental_authority', true, 'child_informed', true,
+                                                      'version', app.legal_version())) \g /dev/null
+reset role;
+select t.ok(app.has_current_attestation(:'lea') and app.relay_callmebot_terms_ok(:'P2'), 'D4 ré-attestation : textes en vigueur acceptés');
+select t.act(:'PX', false); set role authenticated;
+select t.ok((public.parent_phone_set_callmebot_key(:'ph_or', :'CMB_KEY') ->> 'error') = 'not_found', 'D4 un autre parent ne pose pas de clé CallMeBot');
+reset role;
+select t.act(:'P', false); set role authenticated;
+select t.ok((public.parent_phone_set_callmebot_key(:'ph_or', :'CMB_KEY') ->> 'error') = 'not_found', 'D4 … ni le co-parent (titulaire seulement)');
+reset role;
+update public.parent_phones set whatsapp_enabled = false where id = :'ph_or';
+select t.act(:'P2', false); set role authenticated;
+select public.parent_phone_set_callmebot_key(:'ph_or', :'CMB_KEY') as cmb1 \gset
+select t.ok((:'cmb1'::jsonb ->> 'ok') = 'true' and :'cmb1' !~ :'CMB_KEY', 'D4 clé CallMeBot enregistrée, jamais rendue');
+select public.sos_relay_overview() as ov_d \gset
+select t.ok(:'ov_d' !~ :'CMB_KEY'
+            and (select p -> 'callmebot' ->> 'stored_at' is not null and p ->> 'whatsapp_route' = 'callmebot'
+                        and (p ->> 'whatsapp_enabled')::boolean
+                   from jsonb_array_elements(:'ov_d'::jsonb -> 'phones') p where p ->> 'id' = :'ph_or'),
+            'D4 vue d''ensemble : « clé enregistrée le … », route « callmebot », WhatsApp activé ; jamais la clé');
+select t.err($$select * from app.parent_phone_credentials$$, 'permission denied', 'D4 clé illisible par le parent');
+reset role;
+select t.ok((select backend = 'pgcrypto' and position(convert_to(:'CMB_KEY', 'UTF8') in ciphertext) = 0
+               from app.parent_phone_credentials where phone_id = :'ph_or' and provider = 'callmebot')
+            and exists (select 1 from public.audit_log where family_id = :'fam' and action = 'parent_phone.callmebot_key_set'
+                          and detail::text !~ :'CMB_KEY'),
+            'D4 chiffrée au repos ; journalisée sans la clé');
+select t.ok(app.relay_phone_route(:'ph_or', 'whatsapp', 'sos', :'lea') = 'callmebot', 'D5 WhatsApp de ce numéro → route « callmebot »');
+update app.relay_config set callmebot_ready = false;
+select t.ok(app.relay_phone_route(:'ph_or', 'whatsapp', 'sos', :'lea') is null,
+            'D5 fonction sans route CallMeBot (et WhatsApp officiel absent) : rien ne part');
+update app.relay_config set callmebot_ready = true;
+
+-- SOS : WhatsApp par CallMeBot, CONTENU MINIMAL dès la base ; SMS par Free.
+select gen_random_uuid() as sos3 \gset
+select t.act(:'AL', true); set role authenticated;
+insert into public.sos_events (id, family_id, child_id, device_id, status) values (:'sos3', :'fam', :'lea', :'dl', 'active');
+reset role;
+select o.id as cmb_row, o.request_id as cmb_req from app.sos_relay_outbox o
+ where o.sos_id = :'sos3' and o.phone_id = :'ph_or' and o.channel = 'whatsapp' and o.kind = 'sos' \gset
+select t.relay_body(:'cmb_req') as cmb_body \gset
+select t.ok(t.relay_sig_v2_ok(:'cmb_req') and (:'cmb_body'::jsonb ->> 'route') = 'callmebot'
+            and (:'cmb_body'::jsonb ->> 'cred')::jsonb = jsonb_build_object('apikey', :'CMB_KEY')
+            and (select route from app.sos_relay_outbox where id = :'cmb_row') = 'callmebot',
+            'D6 SOS : WhatsApp par CallMeBot (v2 signée, clé couverte par la signature)');
+select t.ok(exists (select 1 from app.sos_relay_outbox where sos_id = :'sos3' and phone_id = :'ph_or' and channel = 'sms' and route = 'free'),
+            'D6 … et SMS par Free, en même temps');
+select t.relay_answer_all('{"outcome":"sent","provider_status":200}');
+select t.ok((select last_ok_at is not null from app.parent_phone_credentials where phone_id = :'ph_or' and provider = 'callmebot'),
+            'D6 envoi accepté : clé CallMeBot confirmée');
+-- Message libre de l'enfant : JAMAIS envoyé à CallMeBot.
+select t.act(:'AL', true); set role authenticated;
+select public.sos_add_note(gen_random_uuid(), :'sos3', null, 'Je suis cachée derrière le gymnase') \g /dev/null
+reset role;
+select o.id as cmb_upd from app.sos_relay_outbox o where o.sos_id = :'sos3' and o.phone_id = :'ph_or' and o.channel = 'whatsapp' and o.kind = 'update' \gset
+update app.sos_relay_outbox set next_attempt_at = now() where id = :'cmb_upd';
+-- Débit limité : un envoi CallMeBot vers ce numéro il y a moins de 20 s → attente.
+update app.sos_relay_outbox set requested_at = clock_timestamp() where id = :'cmb_row';
+select app.relay_dispatch(:'cmb_upd', null, 1) \g /dev/null
+select t.ok((select status from app.sos_relay_outbox where id = :'cmb_upd') = 'pending',
+            'D7 CallMeBot : deux envois vers un même numéro espacés de 20 s au moins (jamais de rafale)');
+update app.sos_relay_outbox set requested_at = clock_timestamp() - interval '30 seconds' where id = :'cmb_row';
+select app.relay_dispatch(:'cmb_upd', null, 1) \g /dev/null
+select request_id as upd_req from app.sos_relay_outbox where id = :'cmb_upd' \gset
+select t.ok((select status from app.sos_relay_outbox where id = :'cmb_upd') = 'sending'
+            and ((t.relay_body(:'upd_req') ->> 'payload')::jsonb ? 'notes') is false
+            and ((t.relay_body(:'upd_req') ->> 'payload')::jsonb ? 'photos') is false
+            and t.relay_body(:'upd_req')::text !~ 'gymnase',
+            'D7 message de l''enfant ajouté : la requête CallMeBot ne contient NI son texte NI le nombre de photos');
+select t.ok(exists (select 1 from app.sos_relay_outbox o where o.sos_id = :'sos3' and o.channel = 'sms' and o.kind = 'update'),
+            'D7 (le SMS Free, lui, portera le message de l''enfant, comme avant)');
+select t.relay_answer_all('{"outcome":"sent","provider_status":200}');
+
+-- Retour à la version de base : seul CallMeBot s'arrête.
+delete from public.consents where child_id = :'lea' and version = app.legal_version();
+insert into public.consents (family_id, child_id, purpose, basis, granted, version, source)
+select :'fam', :'lea', x, 'parental_authority', true, '2026-12-09', 'rpc'
+  from unnest(array['parental_authority', 'child_informed']) x
+ where not exists (select 1 from public.consents c where c.child_id = :'lea' and c.purpose = x and c.version = '2026-12-09');
+select t.ok(not app.relay_child_phone_ok(:'lea', :'ph_or', 'whatsapp') and app.relay_child_phone_ok(:'lea', :'ph_or', 'sms'),
+            'D8 attestation de base seulement : WhatsApp CallMeBot coupé, SMS Free maintenu');
+select t.act(:'AL', true); set role authenticated;
+select public.sos_call_contacts() -> 'channels' as ch_d \gset
+reset role;
+select t.ok((:'ch_d'::jsonb ->> 'sms') = 'true' and (:'ch_d'::jsonb ->> 'whatsapp') = 'false',
+            'D8 l''enfant lit « SMS » mais pas « WhatsApp » (jamais un canal annoncé qui ne servira pas)');
+select t.act(:'P', false); set role authenticated;
+select public.child_attest(:'lea', jsonb_build_object('parental_authority', true, 'child_informed', true,
+                                                      'version', app.legal_version())) \g /dev/null
+reset role;
+select t.ok(app.has_current_attestation(:'lea'), 'D8 ré-attestée');
+
+-- Clé refusée par CallMeBot : signalée ; sans WhatsApp officiel, échec visible.
+update app.sos_relay_outbox set requested_at = clock_timestamp() - interval '30 seconds'
+ where phone_id = :'ph_or' and route = 'callmebot';                 -- débit : 20 s écoulées
+select t.act(:'P2', false); set role authenticated;
+select (public.sos_relay_test(:'ph_or', 'whatsapp') ->> 'id') as cmb_test \gset
+reset role;
+select t.relay_respond(:'cmb_test', 200, '{"outcome":"rejected","provider_status":200,"error":"callmebot_auth","route":"callmebot"}');
+select app.relay_collect(:'cmb_test', null) \g /dev/null
+select t.ok((select auth_failed_at is not null from app.parent_phone_credentials where phone_id = :'ph_or' and provider = 'callmebot')
+            and (select status = 'failed' and last_error = 'callmebot_auth' from app.sos_relay_outbox where id = :'cmb_test'),
+            'D9 clé refusée par CallMeBot : signalée au parent, échec visible');
+
+-- Vérification d'un numéro par un code envoyé par CallMeBot.
+select t.act(:'P', false); set role authenticated;
+select public.parent_phone_set_callmebot_key(:'ph_other', '1234567') \g /dev/null
+select public.parent_phone_send_code(:'ph_other', 'whatsapp') as sc_cmb \gset
+reset role;
+select t.ok((:'sc_cmb'::jsonb ->> 'channel') = 'whatsapp' and (:'sc_cmb'::jsonb ->> 'route') = 'callmebot'
+            and exists (select 1 from app.sos_relay_outbox o where o.phone_id = :'ph_other' and o.kind = 'code'
+                          and o.channel = 'whatsapp' and o.route = 'callmebot'),
+            'D10 code de vérification envoyé par CallMeBot (preuve que la clé est celle de CE numéro)');
+
+-- Retrait de la clé.
+select t.act(:'P2', false); set role authenticated;
+select t.ok((public.parent_phone_clear_callmebot_key(:'ph_or') ->> 'removed') = 'true', 'D11 « retirer la clé » CallMeBot');
+reset role;
+select t.ok(not exists (select 1 from app.parent_phone_credentials where phone_id = :'ph_or' and provider = 'callmebot')
+            and exists (select 1 from app.parent_phone_credentials where phone_id = :'ph_or' and provider = 'free')
+            and exists (select 1 from public.audit_log where family_id = :'fam' and action = 'parent_phone.callmebot_key_cleared'),
+            'D11 clé CallMeBot effacée (journalisé), identifiants Free intacts');
+
 -- --- Nettoyage ------------------------------------------------------------------------
-\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,app.push_outbox,public.parent_phones,app.phone_verifications,app.sos_relay_outbox,app.relay_attempts,public.consents,app.parent_phone_free_credentials}'
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,app.push_outbox,public.parent_phones,app.phone_verifications,app.sos_relay_outbox,app.relay_attempts,public.consents,app.parent_phone_credentials}'
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id in (:'fam', :'famx');
 delete from auth.users where id in (:'P', :'P2', :'PX', :'AL');

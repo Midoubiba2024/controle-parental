@@ -2,7 +2,9 @@
 // LOT 20 — cœur de l'Edge Function `sos-relay` : relais du SOS vers le téléphone
 // du parent, par SMS et par WhatsApp officiel (voir docs/20-SOS-ENRICHI.md).
 // LOT 26 — route « free » : SMS gratuits par l'option « Notifications par SMS » de
-// Free Mobile, avec les identifiants du PARENT reçus dans la requête signée (v2).
+// Free Mobile ; route « callmebot » : WhatsApp gratuit par CallMeBot (service NON
+// officiel, choisi explicitement par le parent), au CONTENU MINIMAL. Identifiants du
+// PARENT reçus dans la requête signée (v2).
 //
 // Code PUR (API Web standard : crypto.subtle, fetch, Request, Response) : il tourne
 // tel quel sous Deno (Edge Functions) et sous Node (tests : node --test). Aucun
@@ -58,6 +60,15 @@ export const TEXT_CATALOG = {
     // Jamais la photo elle-même dans un SMS / WhatsApp : seulement leur nombre.
     photosOne: "1 photo jointe, à voir dans la console.",
     photosMany: "{count} photos jointes, à voir dans la console.",
+    // LOT 26 — CallMeBot (tiers NON officiel) : contenu MINIMAL — prénom, heure, lien.
+    // Jamais le message de l'enfant, sa position, ses photos, ni même leur nombre.
+    minimal: {
+      sos: "SOS de {name} à {time} — ouvrez la console : {link}",
+      update: "SOS de {name} à {time} : nouvelles informations — ouvrez la console : {link}",
+      ended: "SOS de {name} ({time}) terminé — ouvrez la console : {link}",
+      test: "Essai réussi : vous recevrez ici les SOS de vos enfants. Console : {link}",
+      noLink: "la console du contrôle parental",
+    },
   },
 } as const;
 export type Lang = keyof typeof TEXT_CATALOG;
@@ -72,6 +83,9 @@ export const MAX_SMS_CHARS = 480;
 export const FREE_MAX_SMS_CHARS = 999;
 /** Délai court vers Free : la base reprend l'envoi (« retry ») s'il est dépassé. */
 export const FREE_TIMEOUT_MS = 4000;
+/** CallMeBot : délai court (la base attend la fonction 8 s au plus), texte bref. */
+export const CALLMEBOT_TIMEOUT_MS = 5000;
+export const CALLMEBOT_MAX_CHARS = 400;
 
 export interface Env {
   hmacSecret?: string;            // RELAY_HMAC_SECRET (= app.relay_config.hmac_secret)
@@ -221,6 +235,72 @@ export function freeMobileProvider(creds: FreeCredentials, doFetch: Fetch): Rela
       }
     },
   };
+}
+
+// --- CallMeBot, WhatsApp gratuit (service NON officiel, choix explicite du parent) -----
+// GET https://api.callmebot.com/whatsapp.php?phone=<E.164>&text=<texte>&apikey=<clé>.
+// La clé est propre au numéro WhatsApp du parent : l'envoi part uniquement vers lui.
+// Réponse en texte / HTML, parfois 200 même en erreur : on lit le corps.
+export const CALLMEBOT_API = "https://api.callmebot.com/whatsapp.php";
+export interface CallMeBotCredentials { apikey: string }
+
+export function parseCallMeBotCredentials(raw: string): CallMeBotCredentials | null {
+  let c: Partial<CallMeBotCredentials>;
+  try { c = JSON.parse(raw) as Partial<CallMeBotCredentials>; } catch { return null; }
+  if (!c || typeof c !== "object" || typeof c.apikey !== "string" || !/^[!-~]{4,64}$/.test(c.apikey)) return null;
+  return { apikey: c.apikey };
+}
+
+/** Corps de réponse CallMeBot → issue (jamais renvoyé tel quel : il peut refléter la clé). */
+export function callMeBotOutcome(status: number, body: string): SendResult {
+  const b = body.toLowerCase();
+  if (status === 429 || status >= 500) return { outcome: "retry", status, error: `callmebot_http_${status}` };
+  if (/api ?key is invalid|invalid api ?key|apikey invalid|wrong api ?key|not (?:yet )?activated|you need to get the apikey/.test(b)) {
+    return { outcome: "rejected", status, error: "callmebot_auth" };
+  }
+  if (status >= 200 && status < 300 && /message (?:queued|sent)/.test(b)) return { outcome: "sent", status };
+  if (/too many|rate limit|wait/.test(b)) return { outcome: "retry", status, error: "callmebot_busy" };
+  if (status >= 200 && status < 300) return { outcome: "retry", status, error: "callmebot_unknown" };
+  return { outcome: "rejected", status, error: `callmebot_http_${status}` };
+}
+
+export function callMeBotProvider(creds: CallMeBotCredentials, doFetch: Fetch): RelayProvider {
+  return {
+    name: "callmebot",
+    ready: (c) => c === "whatsapp",
+    readyForCode: (c) => c === "whatsapp",
+    async send(m) {
+      if (m.channel !== "whatsapp") return { outcome: "rejected", status: null, error: "route_channel" };
+      const q = new URLSearchParams({ phone: m.to, text: m.text, apikey: creds.apikey });
+      let res: Response;
+      let body = "";
+      try {
+        res = await doFetch(`${CALLMEBOT_API}?${q.toString()}`, {
+          method: "GET", redirect: "error", signal: AbortSignal.timeout(CALLMEBOT_TIMEOUT_MS),
+        });
+        body = (await res.text()).slice(0, 4000);
+      } catch {
+        return { outcome: "retry", status: null, error: "network" };
+      }
+      return callMeBotOutcome(res.status, body);
+    },
+  };
+}
+
+/**
+ * Texte MINIMAL de la route CallMeBot : prénom, heure, lien. Le message de l'enfant,
+ * le nombre de photos et la position ne sont JAMAIS lus, quelles que soient les
+ * variables reçues.
+ */
+export function composeMinimal(p: Payload): string {
+  const t = TEXT_CATALOG[(p.lang && p.lang in TEXT_CATALOG ? p.lang : "fr") as Lang];
+  if (p.kind === "code") return fill(t.code, { code: p.code! });
+  const name = clean(p.child, 40) || t.fallbackName;
+  const time = clean(p.time, 5);
+  const link = clean(p.link, 500) || t.minimal.noLink;
+  const tpl = p.kind === "sos" ? t.minimal.sos : p.kind === "update" ? t.minimal.update
+    : p.kind === "ended" ? t.minimal.ended : p.kind === "test" ? t.minimal.test : t.minimal.sos;
+  return truncate(fill(tpl, { name, time, link }), CALLMEBOT_MAX_CHARS);
 }
 
 export function providerFromEnv(env: Env, doFetch: Fetch): RelayProvider | null {
@@ -386,8 +466,8 @@ export async function handle(
       sms_code: provider?.readyForCode("sms") ?? false, whatsapp_code: provider?.readyForCode("whatsapp") ?? false,
       // LOT 26 : la route Free ne demande AUCUN secret serveur (identifiants du parent,
       // envoyés par la base avec chaque message) : toujours disponible ici.
-      free: true,
-      routes: { twilio: { sms, whatsapp }, free: { sms: true, whatsapp: false } },
+      free: true, callmebot: true,
+      routes: { twilio: { sms, whatsapp }, free: { sms: true, whatsapp: false }, callmebot: { sms: false, whatsapp: true } },
     });
   }
   if (r.channel !== "sms" && r.channel !== "whatsapp") return json({ error: "bad_request" }, 400);
@@ -398,13 +478,23 @@ export async function handle(
   // Route choisie par la base (signée) : Free → identifiants du parent ; sinon défaut.
   let route = provider;
   let maxChars = MAX_SMS_CHARS;
+  let minimal = false;
   if (r.v === 2) {
-    if (r.route !== "free") return json({ outcome: "rejected", provider_status: null, error: "unknown_route" });
-    if (channel !== "sms") return json({ outcome: "rejected", provider_status: null, error: "route_channel" });
-    const creds = parseFreeCredentials(r.cred ?? "");
-    if (!creds) return json({ outcome: "rejected", provider_status: null, error: "invalid_credentials" });
-    route = freeMobileProvider(creds, doFetch);
-    maxChars = FREE_MAX_SMS_CHARS;
+    if (r.route === "free") {
+      if (channel !== "sms") return json({ outcome: "rejected", provider_status: null, error: "route_channel" });
+      const creds = parseFreeCredentials(r.cred ?? "");
+      if (!creds) return json({ outcome: "rejected", provider_status: null, error: "invalid_credentials" });
+      route = freeMobileProvider(creds, doFetch);
+      maxChars = FREE_MAX_SMS_CHARS;
+    } else if (r.route === "callmebot") {
+      if (channel !== "whatsapp") return json({ outcome: "rejected", provider_status: null, error: "route_channel" });
+      const creds = parseCallMeBotCredentials(r.cred ?? "");
+      if (!creds) return json({ outcome: "rejected", provider_status: null, error: "invalid_credentials" });
+      route = callMeBotProvider(creds, doFetch);
+      minimal = true;
+    } else {
+      return json({ outcome: "rejected", provider_status: null, error: "unknown_route" });
+    }
   }
   if (!route || !route.ready(channel)) return json({ outcome: "not_configured", provider_status: null });
   // Canal prêt pour les alertes mais sans modèle de code (WhatsApp) : refus de CE
@@ -412,13 +502,13 @@ export async function handle(
   if (p.kind === "code" && !route.readyForCode(channel)) {
     return json({ outcome: "rejected", provider_status: null, error: "code_not_configured" });
   }
-  const c = compose(p, emergencyNumber(env.emergencyNumber), maxChars);
+  const c = minimal ? { text: composeMinimal(p), vars: [] } : compose(p, emergencyNumber(env.emergencyNumber), maxChars);
   const res = await route.send({
     channel, to: r.to, text: c.text, idempotencyKey: r.id,
-    template: channel === "whatsapp" ? { kind: p.kind === "code" ? "code" : "alert", vars: c.vars } : undefined,
+    template: channel === "whatsapp" && !minimal ? { kind: p.kind === "code" ? "code" : "alert", vars: c.vars } : undefined,
   });
   return json({
-    outcome: res.outcome, provider_status: res.status, ...(r.v === 2 ? { route: "free" } : {}),
+    outcome: res.outcome, provider_status: res.status, ...(r.v === 2 ? { route: r.route } : {}),
     ...(res.ref ? { provider_ref: res.ref } : {}), ...(res.error ? { error: res.error } : {}),
   });
 }
