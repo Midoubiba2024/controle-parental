@@ -8,6 +8,7 @@ import {
 import { LanguageSwitcher } from "../LanguageSwitcher";
 import { NotificationSettings } from "../NotificationSettings";
 import { SosRelaySettings } from "../SosRelaySettings";
+import { TelegramSettings } from "../TelegramSettings";
 import { ic } from "../icons";
 import { APP_BUILD, APP_BUILT_AT, APP_VERSION, shortVersion } from "../../lib/appUpdate";
 import { useConsoleVersionLabel } from "../ConsoleVersion";
@@ -28,7 +29,7 @@ import { AccountSection } from "../settings/AccountSection";
 
 const MODE_ICONS: Record<Theme, LucideIcon> = { light: Sun, dark: Moon, system: Monitor };
 
-export function SettingsView({ userId }: { userId: string }) {
+export function SettingsView({ userId, familyId = null, familyName = null }: { userId: string; familyId?: string | null; familyName?: string | null }) {
   const { t } = useI18n();
   const consoleVersion = useConsoleVersionLabel();
   const { palette, theme, setPalette, setTheme } = useAppearance();
@@ -41,6 +42,9 @@ export function SettingsView({ userId }: { userId: string }) {
       <NotificationSettings userId={userId} />
 
       <SosRelaySettings />
+
+      {/* LOT 28 — Telegram : un bot PAR FAMILLE (famille affichée). */}
+      <TelegramSettings familyId={familyId} familyName={familyName} />
 
       <section className="card" aria-labelledby="settings-appearance">
         <div className="card-head">

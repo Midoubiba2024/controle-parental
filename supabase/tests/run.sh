@@ -23,7 +23,8 @@
 #      puis LOT 22 (0075 rejouée deux fois ; 22_inscriptions_invitation_test.sql :
 #      hook « Before User Created », inscriptions sur invitation) ; puis LOT 26
 #      (0085 rejouée deux fois ; 26_sms_operateurs_test.sql : SMS par opérateur, Free) ; puis LOT 25
-#      (0086 rejouée deux fois ; 25_effacer_historique_test.sql : effacement des historiques) ;
+#      (0086 rejouée deux fois ; 25_effacer_historique_test.sql : effacement des historiques) ; puis
+#      LOT 28 (0087 rejouée deux fois ; 28_telegram_test.sql : alertes SOS par Telegram) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -374,6 +375,30 @@ echo "OK  L25 $(basename "${L25[0]}") rejouée deux fois de suite sans erreur (i
 "${PSQL[@]}" -d postgres -f "$HERE/25_effacer_historique_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests de l'effacement des historiques (LOT 25)"; exit 1; }
 
+# --- 4c duodecies) LOT 28 : alertes SOS par Telegram (0087). Rejouée DEUX FOIS DE SUITE
+#     APRÈS les rejeux de 0085 (elle redéfinit à son tour la mise en file, l'envoi, la
+#     lecture des réponses, la sonde et les RPC du relais), puis tests. Désormais la
+#     DERNIÈRE section de rejeu des fonctions du relais. ---------------------------------
+L28=("$MIGRATIONS"/0087_l28_*.sql)
+if [ "${#L28[@]}" -ne 1 ] || [ ! -f "${L28[0]}" ]; then
+  echo "!! migration LOT 28 attendue : 1 fichier 0087_l28_*.sql (trouvé : ${L28[*]})"; exit 1
+fi
+for pass in 1 2; do
+  "${PSQL[@]}" -d postgres -f "${L28[0]}" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "${L28[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L28 $(basename "${L28[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/28_telegram_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des alertes Telegram (LOT 28)"; exit 1; }
+# Non-régression : les parcours du LOT 20 (SMS / WhatsApp officiels), du LOT 24 (relance) et du LOT 26 (Free,
+# CallMeBot) repassent sur les fonctions du relais REDÉFINIES par 0087 (cible numéro OU
+# compte Telegram, requête v2 commune, textes 2026-12-12 à trois niveaux).
+for f in 09_sos_enrichi_test.sql 24_sos_relance_test.sql 26_sms_operateurs_test.sql; do
+  "${PSQL[@]}" -d postgres -f "$HERE/$f" >>"$OUT" 2>&1 || {
+    cat "$OUT" | tail -40; echo "!! ÉCHEC de $f sur les fonctions du relais du LOT 28"; exit 1; }
+done
+echo "OK  L28 parcours des LOT 20, 24 et 26 rejoués sur les fonctions du relais du LOT 28 (aucune régression)" >>"$OUT"
+
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
 for fn in pairing-complete pairing-start create-family; do
@@ -421,13 +446,23 @@ rm -f "$PGDIR/contract.secret"
 "${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
   where convert_from(q.body, 'UTF8')::jsonb ->> 'route' = 'callmebot'
     and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'update' order by q.id desc limit 1" >"$PGDIR/relay-cmb.body"
+# LOT 28 : VRAIES requêtes Telegram signées par la base (jeton FICTIF du banc) : un message
+# de l'enfant ajouté au SOS (contenu minimal) et une liaison (empreinte du code).
+"${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
+  where convert_from(q.body, 'UTF8')::jsonb ->> 'route' = 'telegram'
+    and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'update' order by q.id desc limit 1" >"$PGDIR/relay-tg.body"
+"${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
+  where convert_from(q.body, 'UTF8')::jsonb ->> 'route' = 'telegram'
+    and convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'link' order by q.id desc limit 1" >"$PGDIR/relay-tg-link.body"
 "${PSQL[@]}" -d postgres -At -c "select hmac_secret from app.relay_config" >"$PGDIR/relay.secret"
 chmod 600 "$PGDIR/relay.secret"
 if command -v node >/dev/null 2>&1; then
   if CP_RELAY_CONTRACT_BODY="$PGDIR/relay.body" CP_RELAY_CONTRACT_SECRET="$PGDIR/relay.secret" \
      CP_RELAY_FREE_CONTRACT_BODY="$PGDIR/relay-free.body" CP_RELAY_FREE_CONTRACT_SECRET="$PGDIR/relay.secret" \
      CP_RELAY_CMB_CONTRACT_BODY="$PGDIR/relay-cmb.body" \
-     node --test "$FUNCS/sos-relay/core.test.ts" "$FUNCS/sos-relay/core.free.test.ts" "$FUNCS/sos-relay/core.callmebot.test.ts" >"$PGDIR/node-relay.out" 2>&1 \
+     CP_RELAY_TG_CONTRACT_BODY="$PGDIR/relay-tg.body" CP_RELAY_TG_LINK_CONTRACT_BODY="$PGDIR/relay-tg-link.body" \
+     node --test "$FUNCS/sos-relay/core.test.ts" "$FUNCS/sos-relay/core.free.test.ts" "$FUNCS/sos-relay/core.callmebot.test.ts" \
+       "$FUNCS/sos-relay/core.telegram.test.ts" >"$PGDIR/node-relay.out" 2>&1 \
      && ! grep -q '^# skipped [1-9]' "$PGDIR/node-relay.out"; then
     echo "OK  EDGE sos-relay : $(grep -c '^ok ' "$PGDIR/node-relay.out") tests, dont le contrat de signature base ↔ fonction" >>"$OUT"
   else

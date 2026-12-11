@@ -119,6 +119,49 @@ pour l'enfant ; la console propose la relecture (encadré « textes mis à jour 
 bloquer. La route Free seule n'aurait pas justifié de nouvelle version (un intermédiaire de
 moins, aucun destinataire nouveau) ; elle est décrite dans la même révision.
 
+## 2 quater. Alertes SOS par Telegram (LOT 28, Bot API officielle)
+
+Deuxième canal gratuit, à la demande du parent : **Telegram**, service officiel (Bot API),
+gratuit, **situé hors de l'UE** (société établie hors de l'Union européenne ; données
+possiblement traitées hors UE). C'est un **nouveau tiers** : il reçoit le prénom de l'enfant et l'heure du SOS, et connaît
+le compte Telegram de l'adulte qui reçoit l'alerte.
+
+Garde-fous (testés : banc SQL `28_telegram_test.sql`, `core.telegram.test.ts`,
+`e2e/telegram.mjs`) :
+
+- **désactivé par défaut** : un parent qui gère la famille crée lui-même le bot (@BotFather) et
+  en saisit le jeton ; **chaque adulte** relie ensuite **son** compte (lien t.me à usage unique,
+  10 min, dont seule l'empreinte est gardée ; « Vérifier ») ; « Retirer » à tout moment ;
+- **contenu minimal**, comme CallMeBot : prénom, heure, lien vers la console (connexion
+  requise). Jamais le message de l'enfant, sa position, ses photos ni leur nombre — retirés
+  **dès la base** et ignorés par la fonction ; texte brut, sans mise en forme ni aperçu de lien ;
+- jeton du bot en **écriture seule**, chiffré au repos dans le même coffre que Free / CallMeBot,
+  jamais relu par la console ni journalisé ; l'URL de l'API (qui contient le jeton) n'est jamais
+  journalisée et aucune réponse de la fonction ne peut contenir le jeton ; numéro de
+  conversation (chat_id) chiffré, jamais rendu à un client, **jamais visible de l'enfant** ;
+- **aucun webhook public** ni nouvelle Edge Function : la liaison passe par `getUpdates` depuis
+  `sos-relay` (requête signée par la base) ; aucun `service_role` ;
+- journal d'audit (bot enregistré / retiré, compte relié / retiré) sans jeton ni conversation,
+  lisible par l'enfant dans « Mon journal » ; effacement en cascade (famille, compte, départ d'un
+  adulte).
+
+### Textes légaux : version 2026-12-12, trois niveaux
+
+La politique de confidentialité et les **deux notices enfant** nomment Telegram (« selon le
+choix de tes parents, l'alerte peut aussi passer par […] Telegram ; ces services ne reçoivent
+que ton prénom et l'heure »). Versions montées au **2026-12-12** (`LEGAL_VERSION`,
+`CHILD_NOTICE_VERSION`, `app.legal_version()`) ; l'application enfant redemande l'avis de
+l'enfant à la mise à jour. Trois niveaux :
+
+| Attestation | Ce qu'elle garde |
+|---|---|
+| 2026-12-09 (base) | tout l'existant : appairage, SOS, notification, SMS Free / payant, WhatsApp officiel, 112 |
+| 2026-12-11 | + CallMeBot (`app.legal_callmebot_version()` — **inchangé** : pas de ré-attestation pour CallMeBot) |
+| 2026-12-12 | + Telegram (`app.has_telegram_attestation`, `app.relay_telegram_terms_ok`) |
+
+La nouvelle attestation ne bloque **que** l'activation et les envois Telegram — jamais le SOS,
+la notification, Free, CallMeBot ni le 112.
+
 ## 3. Contraintes réglementaires structurantes
 
 ### France / UE (RGPD, CNIL)

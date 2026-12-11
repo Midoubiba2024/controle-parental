@@ -180,7 +180,9 @@ select t.ok((select count(*) from public.parent_phones) = 0, 'B8 un appareil enf
 -- Contacts « Appeler » : seulement des numéros VÉRIFIÉS (jamais une faute de frappe).
 select t.ok(jsonb_array_length(public.sos_call_contacts() -> 'contacts') = 0,
             'B9 numéro pas encore vérifié : jamais montré à l''enfant');
-select t.ok((public.sos_call_contacts() -> 'channels') = '{"push": false, "sms": false, "whatsapp": false}'::jsonb,
+-- (LOT 28 : clé « telegram » ajoutée par 0087 ; absente sur les fonctions du LOT 20.)
+select t.ok((public.sos_call_contacts() -> 'channels') - 'telegram' = '{"push": false, "sms": false, "whatsapp": false}'::jsonb
+            and coalesce(public.sos_call_contacts() -> 'channels' ->> 'telegram', 'false') = 'false',
             'B9 l''enfant voit par quels moyens ses parents sont prévenus (aucun pour l''instant)');
 reset role;
 select t.act(:'AZ', true); set role authenticated;

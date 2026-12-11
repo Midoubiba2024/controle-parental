@@ -5,6 +5,11 @@
 // Free Mobile ; route « callmebot » : WhatsApp gratuit par CallMeBot (service NON
 // officiel, choisi explicitement par le parent), au CONTENU MINIMAL. Identifiants du
 // PARENT reçus dans la requête signée (v2).
+// LOT 28 — route « telegram » : Bot API officielle et gratuite, bot créé par le parent
+// (@BotFather). Jeton du bot + conversation du parent reçus dans la requête signée (v2),
+// CONTENU MINIMAL ; liaison du compte du parent SANS webhook (getUpdates + empreinte du
+// code de liaison), nom du bot par getMe. Le jeton est dans l'URL de l'API : l'URL n'est
+// JAMAIS journalisée ni renvoyée, et aucune réponse ne peut contenir le jeton.
 //
 // Code PUR (API Web standard : crypto.subtle, fetch, Request, Response) : il tourne
 // tel quel sous Deno (Edge Functions) et sous Node (tests : node --test). Aucun
@@ -74,6 +79,10 @@ export const TEXT_CATALOG = {
       test: "Essai réussi : vous recevrez ici les SOS de vos enfants. Console : {link}",
       noLink: "la console du contrôle parental",
     },
+    // LOT 28 — Telegram : confirmation envoyée au parent quand son compte est lié.
+    telegram: {
+      linked: "C'est fait : ce compte Telegram recevra les alertes SOS de vos enfants (prénom, heure et lien vers la console, jamais leurs messages ni leur position).",
+    },
   },
 } as const;
 export type Lang = keyof typeof TEXT_CATALOG;
@@ -91,6 +100,13 @@ export const FREE_TIMEOUT_MS = 4000;
 /** CallMeBot : délai court (la base attend la fonction 8 s au plus), texte bref. */
 export const CALLMEBOT_TIMEOUT_MS = 5000;
 export const CALLMEBOT_MAX_CHARS = 400;
+/** Telegram : délai court (la base attend la fonction 8 s au plus ; la liaison fait deux appels). */
+export const TELEGRAM_TIMEOUT_MS = 3500;
+/** Liaison : les mises à jour plus récentes que ce délai restent dans la file de Telegram
+ *  (un autre adulte peut être en train de lier son compte ; un code vit 10 minutes). */
+export const TELEGRAM_KEEP_UPDATES_SECONDS = 15 * 60;
+/** 429 : délai de reprise borné (secondes). */
+export const TELEGRAM_MAX_RETRY_AFTER = 3600;
 
 export interface Env {
   hmacSecret?: string;            // RELAY_HMAC_SECRET (= app.relay_config.hmac_secret)
@@ -104,7 +120,7 @@ export interface Env {
   emergencyNumber?: string;       // EMERGENCY_NUMBER (112 par défaut)
 }
 
-export type Channel = "sms" | "whatsapp";
+export type Channel = "sms" | "whatsapp" | "telegram";
 export type Outcome = "sent" | "retry" | "rejected" | "not_configured";
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -117,7 +133,11 @@ export interface OutboundMessage {
   template?: { kind: "alert" | "code"; vars: string[] };
   idempotencyKey: string;
 }
-export interface SendResult { outcome: Outcome; status: number | null; ref?: string; error?: string }
+export interface SendResult {
+  outcome: Outcome; status: number | null; ref?: string; error?: string;
+  /** Telegram (429) : délai demandé avant de réessayer, en secondes. */
+  retryAfter?: number;
+}
 
 /** Interface REMPLAÇABLE : un autre prestataire = une autre implémentation. */
 export interface RelayProvider {
@@ -139,8 +159,8 @@ export function twilioProvider(env: Env, doFetch: Fetch): RelayProvider {
   const waCode = waReady && !!env.twilioWaTemplateCode && /^HX[0-9a-fA-F]{32}$/.test(env.twilioWaTemplateCode);
   return {
     name: "twilio",
-    ready: (c) => (c === "sms" ? smsReady : waReady),
-    readyForCode: (c) => (c === "sms" ? smsReady : waCode),
+    ready: (c) => (c === "sms" ? smsReady : c === "whatsapp" ? waReady : false),
+    readyForCode: (c) => (c === "sms" ? smsReady : c === "whatsapp" ? waCode : false),
     async send(m) {
       const form = new URLSearchParams();
       if (m.channel === "sms") {
@@ -307,6 +327,204 @@ export function composeMinimal(p: Payload): string {
     : p.kind === "ended" ? t.minimal.ended : p.kind === "test" ? t.minimal.test
     : p.kind === "repress" ? t.minimal.repress : t.minimal.sos;
   return truncate(fill(tpl, { name, time, link }), CALLMEBOT_MAX_CHARS);
+}
+
+// --- Telegram, Bot API officielle et gratuite (LOT 28) ---------------------------------
+// POST https://api.telegram.org/bot<jeton>/<méthode>, corps JSON. Le jeton est dans
+// l'URL : celle-ci n'est JAMAIS journalisée, jamais renvoyée, et une erreur réseau
+// (dont le message peut contenir l'URL) devient le code « network ». Texte BRUT (pas
+// de parse_mode) : rien à échapper, aucune mise en forme injectable par un prénom.
+export const TELEGRAM_API = "https://api.telegram.org";
+export const TELEGRAM_TOKEN_RE = /^[0-9]{5,16}:[A-Za-z0-9_-]{30,64}$/;
+export interface TelegramCredentials { token: string; chat_id?: string }
+
+/** Identifiants reçus (JSON signé) → validés, ou null. `needChat` : envoi d'un message. */
+export function parseTelegramCredentials(raw: string, needChat: boolean): TelegramCredentials | null {
+  let c: Partial<TelegramCredentials>;
+  try { c = JSON.parse(raw) as Partial<TelegramCredentials>; } catch { return null; }
+  if (!c || typeof c !== "object" || typeof c.token !== "string" || !TELEGRAM_TOKEN_RE.test(c.token)) return null;
+  if (needChat && (typeof c.chat_id !== "string" || !/^-?[0-9]{1,20}$/.test(c.chat_id))) return null;
+  return needChat ? { token: c.token, chat_id: c.chat_id } : { token: c.token };
+}
+
+interface TelegramReply { ok?: unknown; result?: unknown; description?: unknown; parameters?: { retry_after?: unknown } }
+
+/**
+ * Réponse de la Bot API → issue. La description de Telegram n'est jamais renvoyée (seuls
+ * nos codes d'erreur le sont) ; elle sert seulement à distinguer « conversation
+ * introuvable » d'une autre requête invalide.
+ *   200 ok → sent · 401 / 404 → jeton refusé · 403 → bot bloqué par le parent ·
+ *   400 « chat not found » → conversation introuvable · 409 → webhook actif ·
+ *   429 → retry après retry_after · 5xx → retry · 200 ok:false → retry (borné par la base).
+ */
+export function telegramOutcome(status: number, body: TelegramReply | null): SendResult {
+  const ok = body?.ok === true;
+  if (status >= 200 && status < 300 && ok) return { outcome: "sent", status };
+  const desc = typeof body?.description === "string" ? body.description.toLowerCase() : "";
+  if (status === 429) {
+    const ra = body?.parameters?.retry_after;
+    const retryAfter = typeof ra === "number" && Number.isFinite(ra) && ra > 0
+      ? Math.min(Math.ceil(ra), TELEGRAM_MAX_RETRY_AFTER) : undefined;
+    return { outcome: "retry", status, error: "telegram_rate", ...(retryAfter ? { retryAfter } : {}) };
+  }
+  if (status === 401 || status === 404) return { outcome: "rejected", status, error: "telegram_auth" };
+  if (status === 403) return { outcome: "rejected", status, error: "telegram_blocked" };
+  if (status === 409) return { outcome: "rejected", status, error: "telegram_conflict" };
+  if (status === 400 && /chat not found|user not found|peer_id_invalid|chat_id is empty/.test(desc)) {
+    return { outcome: "rejected", status, error: "telegram_chat" };
+  }
+  if (status === 400) return { outcome: "rejected", status, error: "telegram_bad_request" };
+  if (status >= 500) return { outcome: "retry", status, error: `telegram_http_${status}` };
+  if (status >= 200 && status < 300) return { outcome: "retry", status, error: "telegram_unknown" };
+  return { outcome: "rejected", status, error: `telegram_http_${status}` };
+}
+
+/** Un appel à la Bot API. Ne lève jamais ; null = réseau / délai (l'URL n'est jamais exposée). */
+export async function telegramCall(
+  token: string, method: string, body: Record<string, unknown>, doFetch: Fetch,
+): Promise<{ status: number; reply: TelegramReply | null } | null> {
+  let res: Response;
+  try {
+    res = await doFetch(`${TELEGRAM_API}/bot${token}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
+    });
+  } catch {
+    return null;
+  }
+  let reply: TelegramReply | null = null;
+  try {
+    const text = (await res.text()).slice(0, 512 * 1024);
+    reply = JSON.parse(text) as TelegramReply;
+  } catch { reply = null; }
+  return { status: res.status, reply };
+}
+
+/** sendMessage en texte brut, sans aperçu de lien (le lien de la console reste un lien). */
+export async function telegramSend(creds: TelegramCredentials, text: string, doFetch: Fetch): Promise<SendResult> {
+  const r = await telegramCall(creds.token, "sendMessage", {
+    chat_id: creds.chat_id, text, link_preview_options: { is_disabled: true },
+  }, doFetch);
+  if (!r) return { outcome: "retry", status: null, error: "network" };
+  const out = telegramOutcome(r.status, r.reply);
+  const id = (r.reply?.result as { message_id?: unknown } | undefined)?.message_id;
+  return out.outcome === "sent" && typeof id === "number" ? { ...out, ref: String(id) } : out;
+}
+
+export function telegramProvider(creds: TelegramCredentials, doFetch: Fetch): RelayProvider {
+  return {
+    name: "telegram",
+    ready: (c) => c === "telegram",
+    readyForCode: () => false,
+    send: (m) => (m.channel === "telegram"
+      ? telegramSend(creds, m.text, doFetch)
+      : Promise.resolve({ outcome: "rejected", status: null, error: "route_channel" })),
+  };
+}
+
+async function sha256Hex(s: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", buf(te.encode(s))));
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+interface TgUpdate { update_id?: unknown; message?: { date?: unknown; text?: unknown; chat?: { id?: unknown; type?: unknown }; from?: { id?: unknown; is_bot?: unknown } } }
+export interface LinkSearch { chatId: string | null; nextOffset: number }
+
+/**
+ * Cherche « /start <code> » dont l'EMPREINTE SHA-256 vaut `codeHash` (le code en clair
+ * n'est jamais envoyé à la fonction), en conversation PRIVÉE, envoyé par une personne.
+ * nextOffset : confirme à Telegram (getUpdates offset) les mises à jour plus anciennes
+ * que TELEGRAM_KEEP_UPDATES_SECONDS seulement — celles d'un autre adulte en train de
+ * lier son compte restent dans la file.
+ */
+export async function findLinkUpdate(updates: unknown, codeHash: string, offset: number, nowSec: number): Promise<LinkSearch> {
+  let next = offset;
+  let chatId: string | null = null;
+  let advancing = true;
+  for (const u of Array.isArray(updates) ? updates as TgUpdate[] : []) {
+    const id = typeof u?.update_id === "number" && Number.isSafeInteger(u.update_id) ? u.update_id : null;
+    if (id === null) continue;
+    const m = u.message;
+    const date = typeof m?.date === "number" ? m.date : 0;
+    if (advancing && date < nowSec - TELEGRAM_KEEP_UPDATES_SECONDS) next = Math.max(next, id + 1);
+    else advancing = false;
+    const text = typeof m?.text === "string" ? m.text.trim() : "";
+    const match = /^\/start(?:@[A-Za-z0-9_]{1,64})?\s+([A-Za-z0-9_-]{1,64})$/.exec(text);
+    if (!match || m?.chat?.type !== "private" || m.from?.is_bot === true) continue;
+    const cid = m.chat.id;
+    if (typeof cid !== "number" || !Number.isSafeInteger(cid)) continue;
+    if (await sha256Hex(match[1]) === codeHash) chatId = String(cid);   // le plus récent l'emporte
+  }
+  return { chatId, nextOffset: next };
+}
+
+/** Réponse JSON qui ne peut JAMAIS contenir l'un des secrets (filet de sécurité). */
+function jsonMasked(body: unknown, secrets: string[], status = 200): Response {
+  let text = JSON.stringify(body);
+  for (const s of secrets) if (s && text.includes(s)) text = text.split(s).join("[masqué]");
+  return new Response(text, { status, headers: { "Content-Type": "application/json" } });
+}
+
+/** Route « telegram » (requête v2 déjà vérifiée : signature, fraîcheur). */
+async function handleTelegram(r: SignedRequest, doFetch: Fetch, now: () => number): Promise<Response> {
+  const rej = (error: string) => json({ outcome: "rejected", provider_status: null, route: "telegram", error });
+  if (r.v !== 2 || r.route !== "telegram") return rej("unknown_route");
+  const isMessage = ["sos", "update", "ended", "repress", "test"].includes(r.kind);
+  if (!isMessage && r.kind !== "getme" && r.kind !== "link") return rej("invalid_payload");
+  const creds = parseTelegramCredentials(r.cred ?? "", isMessage);
+  if (!creds) return rej("invalid_credentials");
+  const out = (res: SendResult, extra: Record<string, unknown> = {}) => jsonMasked({
+    outcome: res.outcome, provider_status: res.status, route: "telegram",
+    ...(res.ref ? { provider_ref: res.ref } : {}), ...(res.error ? { error: res.error } : {}),
+    ...(res.retryAfter ? { retry_after: res.retryAfter } : {}), ...extra,
+  }, [creds.token]);
+
+  if (isMessage) {
+    const p = parsePayload(r.payload, r.kind);
+    if (!p) return rej("invalid_payload");
+    // CONTENU MINIMAL : prénom, heure, lien — quelles que soient les variables reçues.
+    return out(await telegramSend(creds, composeMinimal(p), doFetch));
+  }
+
+  let q: { v?: unknown; kind?: unknown; code_hash?: unknown; offset?: unknown };
+  try { q = JSON.parse(r.payload) as typeof q; } catch { return rej("invalid_payload"); }
+  if (!q || typeof q !== "object" || q.v !== 1 || q.kind !== r.kind) return rej("invalid_payload");
+
+  if (r.kind === "getme") {
+    const g = await telegramCall(creds.token, "getMe", {}, doFetch);
+    if (!g) return out({ outcome: "retry", status: null, error: "network" });
+    const res = telegramOutcome(g.status, g.reply);
+    const bot = g.reply?.result as { id?: unknown; is_bot?: unknown; username?: unknown } | undefined;
+    if (res.outcome !== "sent") return out(res);
+    if (bot?.is_bot !== true || typeof bot.username !== "string" || !/^[A-Za-z0-9_]{5,32}$/.test(bot.username)
+        || typeof bot.id !== "number" || !Number.isSafeInteger(bot.id)) {
+      return out({ outcome: "retry", status: g.status, error: "telegram_unknown" });
+    }
+    return jsonMasked({ outcome: "bot", provider_status: g.status, route: "telegram", username: bot.username, bot_id: String(bot.id) }, [creds.token]);
+  }
+
+  // Liaison : getUpdates (jamais de webhook), puis message de confirmation.
+  const codeHash = typeof q.code_hash === "string" && /^[0-9a-f]{64}$/.test(q.code_hash) ? q.code_hash : null;
+  const offset = typeof q.offset === "number" && Number.isSafeInteger(q.offset) && q.offset >= 0 ? q.offset : null;
+  if (!codeHash || offset === null) return rej("invalid_payload");
+  const u = await telegramCall(creds.token, "getUpdates",
+    { offset, limit: 100, timeout: 0, allowed_updates: ["message"] }, doFetch);
+  if (!u) return out({ outcome: "retry", status: null, error: "network" });
+  const ures = telegramOutcome(u.status, u.reply);
+  if (ures.outcome !== "sent") return out(ures);
+  const found = await findLinkUpdate(u.reply?.result, codeHash, offset, Math.floor(now() / 1000));
+  if (!found.chatId) {
+    return jsonMasked({ outcome: "not_found", provider_status: u.status, route: "telegram", next_offset: found.nextOffset }, [creds.token]);
+  }
+  const t = TEXT_CATALOG.fr.telegram;
+  const confirm = await telegramSend({ token: creds.token, chat_id: found.chatId }, t.linked, doFetch);
+  return jsonMasked({
+    outcome: "linked", provider_status: u.status, route: "telegram", chat_id: found.chatId,
+    next_offset: found.nextOffset, confirm: confirm.outcome === "sent" ? "sent" : "failed",
+  }, [creds.token]);
 }
 
 export function providerFromEnv(env: Env, doFetch: Fetch): RelayProvider | null {
@@ -484,9 +702,15 @@ export async function handle(
       // LOT 26 : la route Free ne demande AUCUN secret serveur (identifiants du parent,
       // envoyés par la base avec chaque message) : toujours disponible ici.
       free: true, callmebot: true,
-      routes: { twilio: { sms, whatsapp }, free: { sms: true, whatsapp: false }, callmebot: { sms: false, whatsapp: true } },
+      // LOT 28 : route Telegram (jeton du bot de la famille envoyé par la base) : aucun secret ici.
+      telegram: true,
+      routes: {
+        twilio: { sms, whatsapp }, free: { sms: true, whatsapp: false }, callmebot: { sms: false, whatsapp: true },
+        telegram: { telegram: true },
+      },
     });
   }
+  if (r.channel === "telegram") return handleTelegram(r, doFetch, now);
   if (r.channel !== "sms" && r.channel !== "whatsapp") return json({ error: "bad_request" }, 400);
   const channel: Channel = r.channel;
   if (!/^\+[1-9][0-9]{7,14}$/.test(r.to)) return json({ outcome: "rejected", provider_status: null, error: "invalid_number" });

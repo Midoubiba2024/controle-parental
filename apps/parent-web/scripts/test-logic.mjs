@@ -263,9 +263,29 @@ test("attestation : version à deux niveaux, console = serveur (LOT 26)", () => 
   const baseDefs = migrations.filter((m) => /function app\.legal_base_version\(\)/.test(m.sql));
   const base = baseDefs.at(-1)?.sql.match(/function app\.legal_base_version\(\)[\s\S]*?select '([^']+)'::text; \$\$;/)?.[1];
   assert.equal(legal.match(/LEGAL_BASE_VERSION = "([^"]+)"/)?.[1], base, "LEGAL_BASE_VERSION = app.legal_base_version()");
-  assert.match(last.slice(last.lastIndexOf("create or replace function app.has_current_attestation(")), /c\.version = app\.legal_version\(\)/);
   // L'attestation envoyée porte bien la version en vigueur.
   assert.match(legal, /version: LEGAL_VERSION/);
+});
+
+test("attestation à trois niveaux : CallMeBot garde sa version, Telegram exige la version en vigueur (LOT 28)", () => {
+  // Monter la version des textes pour Telegram ne doit couper NI l'existant NI CallMeBot :
+  // la DERNIÈRE définition serveur de chaque prédicat porte sa propre version minimale,
+  // et la console connaît les mêmes valeurs.
+  const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
+  const lastDef = (fn) => {
+    const m = migrations.filter((x) => new RegExp(`function ${fn.replace(/\./g, "\\.")}\\(`).test(x.sql)).at(-1)?.sql ?? "";
+    const b = m.slice(m.lastIndexOf(`create or replace function ${fn}(`));
+    return b.slice(0, b.indexOf("$$;"));
+  };
+  const version = (fn) => lastDef(fn).match(/select '([^']+)'::text;/)?.[1];
+  assert.match(lastDef("app.has_current_attestation"), /app\.has_attestation_since\(p_child, app\.legal_callmebot_version\(\)\)/,
+    "CallMeBot : version minimale propre, jamais « la version en vigueur »");
+  assert.match(lastDef("app.has_telegram_attestation"), /app\.has_attestation_since\(p_child, app\.legal_telegram_version\(\)\)/);
+  assert.equal((lastDef("app.has_attestation_since").match(/app\.legal_version_ok\(c\.version\) and c\.version >= p_min/g) ?? []).length, 2);
+  assert.equal(legal.match(/LEGAL_CALLMEBOT_VERSION = "([^"]+)"/)?.[1], version("app.legal_callmebot_version"));
+  assert.equal(legal.match(/LEGAL_VERSION = "([^"]+)"/)?.[1], version("app.legal_telegram_version"),
+    "Telegram exige la version en vigueur des textes");
+  assert.ok(version("app.legal_callmebot_version") < version("app.legal_version"));
 });
 
 test("journal : chaque action écrite par le serveur a un libellé français", () => {
