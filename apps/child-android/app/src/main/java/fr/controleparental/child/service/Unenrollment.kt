@@ -123,7 +123,8 @@ object Unenrollment {
         //    s'il n'y a rien.
         runCatching { ReinforcedEnforcer(context).clearSupportMessages() }
         // 2. Filtrage DNS : arrêt du tunnel (le service vide aussi son journal en attente).
-        if (LocalDnsVpnService.isRunning) runCatching { LocalDnsVpnService.stop(context) }
+        // LOT 23 : aussi quand le filtrage est suspendu faute d'amont (service vivant, tunnel fermé).
+        if (LocalDnsVpnService.isActive) runCatching { LocalDnsVpnService.stop(context) }
         // 3. Géorepères de l'ancien enfant.
         runCatching { GeofenceManager(context).removeAll() }
         // 4. Caches de règles, de filtrage et de bien-être (jamais réutilisés pour un autre enfant).

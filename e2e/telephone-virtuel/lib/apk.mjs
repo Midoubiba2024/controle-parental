@@ -28,6 +28,8 @@ export async function inspecter(apk) {
   const { sortie: manifeste } = await lancer(aapt2, ["dump", "xmltree", "--file", "AndroidManifest.xml", apk]);
   const { sortie: adresseHote } = await lancer("sh", ["-c", `unzip -p "${apk}" 'classes*.dex' | grep -a -c '10\\.0\\.2\\.2' || true`]);
   const { sortie: serveurHeberge } = await lancer("sh", ["-c", `unzip -p "${apk}" 'classes*.dex' | grep -a -c 'xjfuaszukuumqxgzitzq' || true`]);
+  // LOT 23 : classes du paquet d'essai (crochets du filtre) — descripteur de classe dans le dex.
+  const { sortie: crochets } = await lancer("sh", ["-c", `unzip -p "${apk}" 'classes*.dex' | grep -a -c 'Lfr/controleparental/child/e2e/' || true`]);
   const autorisations = [...new Set([...permissions.matchAll(/^uses-permission(?:-sdk-\d+)?: name='([^']+)'/gm)].map((m) => m[1]))].sort();
   return {
     autorisations,
@@ -37,6 +39,7 @@ export async function inspecter(apk) {
     accessibilite: /accessibilityservice|BIND_ACCESSIBILITY_SERVICE/i.test(manifeste),
     mentionneHoteEmulateur: Number(adresseHote.trim() || 0) > 0,
     mentionneServeurHeberge: Number(serveurHeberge.trim() || 0) > 0,
+    crochetsEssai: Number(crochets.trim() || 0) > 0,
   };
 }
 
@@ -58,6 +61,8 @@ export function ecartsLivraison(inspection, approuvees) {
   if (inspection.reseauPersonnalise) ecarts.clair.push("le manifeste porte une configuration réseau personnalisée (networkSecurityConfig)");
   if (inspection.clairAutorise) ecarts.clair.push("le manifeste autorise le trafic en clair (usesCleartextTraffic)");
   if (inspection.mentionneHoteEmulateur) ecarts.clair.push("le code contient l'adresse 10.0.2.2 de l'émulateur");
+  // LOT 23 : crochets d'essai du filtre (amont muet, panne de lecture) : variante e2e SEULEMENT.
+  ecarts.crochets = inspection.crochetsEssai ? ["le code contient les crochets d'essai du filtre (paquet fr.controleparental.child.e2e)"] : [];
   const ajoutees = inspection.autorisations.filter((p) => !approuvees.includes(p));
   const retirees = approuvees.filter((p) => !inspection.autorisations.includes(p));
   if (ajoutees.length) ecarts.liste.push(`autorisation(s) non approuvée(s) : ${ajoutees.join(", ")}`);

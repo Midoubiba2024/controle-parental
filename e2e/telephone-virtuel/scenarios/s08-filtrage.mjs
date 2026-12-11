@@ -132,7 +132,7 @@ export default {
           // résolveur, second essai, état du DNS privé et du VPN, journal Android filtré.
           await diagnosticDns(tel, journal, resultats.filter(([, r]) => !r.resolu));
           const temoin = await resolu(SITE_TEMOIN).catch(() => null);
-          throw new Error(`Avec le filtre actif (recherche sécurisée par défaut), ne se résolvent plus : ${injoignables.join(", ")}. Le témoin ${SITE_TEMOIN} ${temoin === null ? "est illisible" : temoin ? "reste joignable" : "ne répond plus non plus"}. Cause non établie (échec vu une fois sur Android 15, le 9 décembre 2026) : voir journaux/s08-5-dns.txt.`);
+          throw new Error(`Avec le filtre actif (recherche sécurisée par défaut), ne se résolvent plus : ${injoignables.join(", ")}. Le témoin ${SITE_TEMOIN} ${temoin === null ? "est illisible" : temoin ? "reste joignable" : "ne répond plus non plus"}. Échec vu une fois sur Android 15 (9 décembre 2026), rattaché au LOT 23 (amont interrogé en série, docs/09 §7.3) : s'il revient malgré la course échelonnée et les réponses gardées, voir journaux/s08-5-dns.txt et journaux/s28-*.txt.`);
         }
         return `Tous joignables avec le filtre actif : ${resultats.map(([d, r]) => `${d} → ${r.adresse}`).join(", ")}.`;
       });
@@ -242,5 +242,9 @@ async function diagnosticDns(tel, journal, echecs) {
     }
   } catch { /* le résumé ci-dessous suffit */ }
   for (const l of lignes) journal(`      diagnostic DNS : ${l}`);
+  // LOT 23 : journal technique du filtre (issues amont serveur par serveur, cibles de réécriture
+  // introuvables — jamais un nom demandé par l'enfant) recopié dans le journal du job.
+  const filtre = String(await sh("logcat -d -v time -s FiltreDns:W | tail -25")).trim();
+  for (const l of filtre.split("\n").filter(Boolean)) journal(`      journal du filtre : ${l.slice(0, 300)}`);
   journal(`      diagnostic DNS privé : ${String(blocs["DNS privé (mode, nom)"]).replace(/\s+/g, " ").trim()}`);
 }

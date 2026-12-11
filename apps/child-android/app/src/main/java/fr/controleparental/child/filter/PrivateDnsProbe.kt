@@ -13,7 +13,9 @@ import java.net.InetAddress
  *     ([BypassDetector], [PrivateDnsPolicy]) ;
  *   * un AUTRE VPN actif quand le nôtre ne tourne pas ([otherVpnActive]) ;
  *   * les serveurs DNS du réseau d'origine ([underlyingDnsServers]), dernier recours
- *     quand le résolveur public est injoignable (portail captif, réseau scolaire).
+ *     quand le résolveur public est injoignable (portail captif, réseau scolaire) ;
+ *   * LOT 23 : un réseau d'origine a-t-il un Internet VALIDÉ par Android
+ *     ([underlyingValidated]) — la veille du tunnel ne suspend le filtrage que dans ce cas.
  */
 object PrivateDnsProbe {
 
@@ -60,4 +62,16 @@ object PrivateDnsProbe {
         }
         out.toList()
     }.getOrDefault(emptyList())
+
+    /** LOT 23 — Un réseau d'origine (pas un VPN) a un Internet validé par Android. */
+    fun underlyingValidated(context: Context): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        @Suppress("DEPRECATION")
+        cm.allNetworks.any { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@any false
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+    }.getOrDefault(false)
 }

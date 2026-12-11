@@ -94,4 +94,29 @@ class WatchdogPolicyTest {
         assertEquals(BrowseRequestPolicy.Result.NETWORK, BrowseRequestPolicy.resultOf("http_500"))
         assertEquals(BrowseRequestPolicy.Result.NETWORK, BrowseRequestPolicy.resultOf("network"))
     }
+
+    // ------------------------------------------------------------- LOT 23 : veille de la veille
+
+    @Test
+    fun aSilentTunnelMonitorIsRestartedAtMostOncePerMinute() {
+        val stale = WatchdogPolicy.MONITOR_STALE_MS
+        assertFalse(WatchdogPolicy.shouldHealMonitor(now = 100_000, lastTick = 100_000 - stale + 1, lastHeal = 0))
+        assertTrue(WatchdogPolicy.shouldHealMonitor(now = 100_000, lastTick = 100_000 - stale, lastHeal = 0))
+        assertFalse("relancée il y a 30 s", WatchdogPolicy.shouldHealMonitor(now = 200_000, lastTick = 0, lastHeal = 170_000))
+        assertTrue(WatchdogPolicy.shouldHealMonitor(now = 200_000, lastTick = 0, lastHeal = 200_000 - WatchdogPolicy.HEAL_EVERY_MS))
+    }
+
+    @Test
+    fun anUpstreamSuspensionIsReportedAsSuchToTheParent() {
+        val s = FilterState.of(running = false, paused = false, bypass = null, suspendedForPrivateDns = false, otherVpn = false, desired = true, suspendedForUpstream = true)
+        assertEquals(FilterState.SUSPENDED_UPSTREAM, s)
+        assertFalse("vpn_active = false : le parent est alerté (protection coupée)", s.tunnelUp)
+        assertEquals("upstream_unreachable", s.serverBypassReason)
+        // Contrainte de la colonne (migration 0037) : ^[a-z][a-z0-9_]{0,39}$ — aucune migration nécessaire.
+        assertTrue(Regex("^[a-z][a-z0-9_]{0,39}$").matches(s.serverBypassReason!!))
+        assertEquals("tunnel en service : l'état réel prime", FilterState.ACTIVE,
+            FilterState.of(running = true, paused = false, bypass = null, suspendedForPrivateDns = false, otherVpn = false, desired = true, suspendedForUpstream = true))
+        assertEquals("filtrage jamais voulu", FilterState.OFF,
+            FilterState.of(running = false, paused = false, bypass = null, suspendedForPrivateDns = false, otherVpn = false, desired = false, suspendedForUpstream = true))
+    }
 }

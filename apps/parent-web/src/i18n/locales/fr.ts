@@ -869,6 +869,7 @@ const fr = {
         badgePaused: "en pause",
         badgeDisabled: "coupé",
         badgeSuspended: "suspendu (DNS privé)",
+        badgeSuspendedUpstream: "suspendu (service DNS injoignable)",
         badgeOtherVpn: "autre VPN",
         badgeBypassed: "contourné",
         badgeUncertain: "état incertain",
@@ -885,6 +886,8 @@ const fr = {
         bypassOther: "Le filtrage tourne, mais il est contourné sur le téléphone : aucun site n’est filtré en ce moment. L’enfant en est informé.",
         // Filtrage mis en suspens par le téléphone lui-même (DNS privé strict réglé).
         suspendedPrivateDns: "Filtrage suspendu par le téléphone : le réglage Android « DNS privé » y est réglé sur un fournisseur précis, ce qui rendrait Internet inutilisable avec le filtrage. Tant qu’il reste réglé ainsi, aucun site n’est filtré. L’enfant en est prévenu et doit remettre « Automatique » : Réglages > Réseau et Internet > DNS privé.",
+        // LOT 23 : filtrage suspendu par le téléphone lui-même, faute de service DNS qui réponde.
+        suspendedUpstream: "Filtrage suspendu par le téléphone : le service qui trouve l’adresse des sites ne répondait plus au filtrage alors qu’Internet marchait. Pour ne pas couper Internet, le filtrage s’est mis en suspens : aucun site n’est filtré en ce moment. L’enfant en est prévenu. Le téléphone réessaie de lui-même toutes les 30 secondes (puis toutes les 2 minutes) et le filtrage repart seul dès que ce service répond ; rien à faire de votre côté. Si cela dure, le réseau utilisé (box, réseau de l’école) bloque peut-être les services DNS publics.",
         otherVpn: "Un autre VPN est actif sur le téléphone. Android n’en fait tourner qu’un à la fois : le filtrage ne peut pas fonctionner et aucun site n’est filtré. L’enfant en est prévenu. Pour le rétablir, il faut couper l’autre VPN, puis toucher « Réactiver » sur le téléphone.",
         askReactivation: "Demander la réactivation",
         reactivationSent: "Demande envoyée {ago} — pas encore affichée sur le téléphone. Elle le sera quand il sera allumé et connecté, si les alertes du filtrage peuvent s’y afficher (notifications de l’appli et canal « Filtrage désactivé » non coupés).",

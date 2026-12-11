@@ -625,6 +625,7 @@ export type DeviceFilterState =
   | "paused"     // le parent a désactivé le filtrage
   | "off"        // tunnel coupé
   | "suspended"  // suspendu par le téléphone : DNS privé strict réglé
+  | "suspendedUpstream" // LOT 23 : suspendu par le téléphone, plus aucun service DNS ne répond (reprise automatique)
   | "otherVpn"   // un autre VPN occupe la place
   | "bypassed"   // tunnel actif mais contourné (DNS privé avec « Bloquer les connexions sans VPN »)
   | "stale"      // plus de nouvelles depuis STALE_MS
@@ -639,6 +640,7 @@ export function deviceFilterState(
   if (!s.vpn_active) {
     if (s.bypass_reason === "private_dns") return "suspended";
     if (s.bypass_reason === "other_vpn") return "otherVpn";
+    if (s.bypass_reason === "upstream_unreachable") return "suspendedUpstream";
     return "off";
   }
   const silent = nowMs - new Date(s.updated_at).getTime();

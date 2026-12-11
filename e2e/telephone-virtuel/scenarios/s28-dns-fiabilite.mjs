@@ -1,0 +1,195 @@
+// LOT 23 — Fiabilité du filtre DNS (incident du 10/12/2026 : tunnel établi, plus aucune
+// résolution DNS pour tout le téléphone jusqu'au redémarrage). Joué juste après S08.
+//
+// Les pannes sont provoquées par les crochets d'essai de la variante « e2e » (jamais dans
+// l'APK livré : garde-fous-apk.mjs) : amont rendu muet (192.0.2.1, adresse réservée qui ne
+// répond jamais), erreurs de lecture du tunnel, boucle de lecture figée.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { APPLI } from "../lib/telephone.mjs";
+import { jusqua, dormir, lancer } from "../lib/outils.mjs";
+import { exiger, ouvrirOnglet } from "./commun.mjs";
+import { texteAppli as T, egal } from "../lib/textes.mjs";
+
+const RECEPTEUR = `${APPLI}/fr.controleparental.child.e2e.RecepteurEssaiFiltre`;
+const SITE_INTERDIT = "example.org";   // liste noire du parent
+const SITE_TEMOIN = "example.com";     // jamais bloqué
+const ID_ALERTE_FILTRE = 2003;         // NotificationIds.FILTER_ALERT
+const ID_ETAT_FILTRE = 1002;           // NotificationIds.FILTER_STATUS
+// Noms réels jamais demandés auparavant à travers le filtre (Android garde un cache DNS par
+// réseau, et le filtre ses réponses) : chacun ne sert qu'une fois.
+const NOMS_NEUFS = [
+  "iana.org", "www.iana.org", "ietf.org", "www.ietf.org", "www.rfc-editor.org", "rfc-editor.org",
+  "www.w3.org", "w3.org", "www.icann.org", "icann.org", "www.example.net", "www.example.edu",
+];
+
+export default {
+  id: "S28",
+  titre: "Fiabilité du filtre DNS (LOT 23)",
+  fonctions: {
+    "S28.1": "Notre appli est hors du tunnel : elle résout encore les noms quand l'amont du filtre est muet (synchro, rapports et SOS ne dépendent pas du filtre)",
+    "S28.2": "Amont muet alors qu'Internet marche : le filtrage est SUSPENDU visiblement (notification à l'enfant, « suspendu » chez le parent), Internet continue de marcher",
+    "S28.3": "L'amont revient : le filtrage repart tout seul, sans geste ni redémarrage",
+    "S28.4": "Erreurs de lecture du tunnel : la boucle continue, le filtre sert toujours, sans redémarrage",
+    "S28.5": "Boucle de lecture figée : la veille reconstruit le tunnel toute seule, sans redémarrage",
+  },
+
+  async executer({ tel, base, verifier, etat, etape, journal }) {
+    const cible = etat.lea;
+    const parent = etat.parent;
+    const noms = [...NOMS_NEUFS];
+    const neuf = () => {
+      const n = noms.shift();
+      if (!n) throw new Error("Plus de nom neuf disponible pour l'essai.");
+      return n;
+    };
+
+    /** Ordre aux crochets d'essai ; renvoie la réponse (« OK … », « RESOLU … », « ECHEC … »). */
+    const ordre = async (o, extras = "") => {
+      const { sortie, erreur } = await lancer("adb", ["shell", `am broadcast -f 0x20 -n ${RECEPTEUR} --es ordre ${o} ${extras}`], { tolere: true, delai: 45_000 });
+      const m = /Broadcast completed: result=(-?\d+)(?:, data="([^"]*)")?/.exec(sortie);
+      const data = m?.[2] ?? `(illisible : ${(sortie + erreur).trim().slice(-200)})`;
+      journal(`      ordre d'essai « ${o}${extras ? ` ${extras}` : ""} » → ${data}`);
+      return data;
+    };
+    const etatFiltre = async () => (await ordre("etat"));
+    const resolu = async (domaine) => (await tel.resoudreCommeAppli(domaine)).resolu;
+    const statut = async (depuis = "-infinity") => (await base.lignes(
+      `select vpn_active, updated_at, updated_at > '${depuis}' as recent, to_jsonb(f)->>'bypass_reason' as raison from public.filter_status f where device_id = '${cible.appareilId}'`))[0];
+    const journalFiltre = async () => tel.shell("logcat -d -v time -s FiltreDns:* FiltreDnsEssai:*", { tolere: true, delai: 30_000 });
+    const compter = (texte, motif) => (texte.match(motif) ?? []).length;
+    const sauverJournal = async (nom) => {
+      const texte = await journalFiltre();
+      try { if (tel.dossier) writeFileSync(join(tel.dossier, "journaux", `s28-${nom}.txt`), texte); } catch { /* journal du rapport suffisant */ }
+      return texte;
+    };
+    const reseau = async () => (await tel.shell("dumpsys connectivity | grep -E 'NetworkAgentInfo' | head -5", { tolere: true })).replace(/\s+/g, " ").slice(0, 600);
+
+    try {
+      await verifier("S28.1", async () => {
+        etape("filtrage réactivé pour l'essai (liste noire : example.org)");
+        await parent.filtrage(cible, { enabled: true, blocked_categories: ["adult", "gambling"], safe_search: true, youtube_restriction: "moderate", whitelist_only: false, log_allowed: false });
+        await parent.regleSite(cible, SITE_INTERDIT, "block");
+        await ordre("remise-a-zero");
+        await tel.shell(`appops set ${APPLI} ACTIVATE_VPN allow`);
+        await tel.lancerAppli();
+        await ouvrirOnglet(tel, "nav_settings");
+        const bouton = await tel.defilerJusqua(T("permission_filter_action"), { paquet: APPLI });
+        await tel.toucherPoint(bouton.x, bouton.y);
+        await dormir(1_500);
+        const [accepter] = await tel.chercher(null, { identifiant: "android:id/button1", paquet: "com.android.vpndialogs" });
+        if (accepter) await tel.toucherPoint(accepter.x, accepter.y);
+        await jusqua(() => tel.tunnelVpn(), { delai: 20_000, quoi: "l'ouverture du tunnel local du filtre" });
+        await jusqua(async () => (await statut())?.vpn_active, { delai: 45_000, pas: 3_000, quoi: "l'état « filtre actif » dans la base" });
+        await tel.accueil();
+        await jusqua(async () => !(await resolu(SITE_INTERDIT)), { delai: 40_000, pas: 4_000, quoi: `le blocage de ${SITE_INTERDIT}` });
+        exiger(await resolu(SITE_TEMOIN), `Le témoin ${SITE_TEMOIN} ne se résout pas avec le filtre actif.`);
+        journal(`      filtre : ${await etatFiltre()} ; réseaux : ${await reseau()}`);
+
+        etape("l'amont du filtre devient muet (crochet d'essai)");
+        await ordre("amont-muet");
+        const parFiltre = neuf();
+        const viaFiltre = await tel.resoudreCommeAppli(parFiltre);
+        exiger(!viaFiltre.resolu, `Le Jeu fictif résout encore ${parFiltre} (${viaFiltre.adresse}) alors que l'amont est muet : l'essai ne prouverait rien.`);
+        const parAppli = neuf();
+        const viaAppli = await ordre("resoudre", `--es nom ${parAppli}`);
+        exiger(/^RESOLU /.test(viaAppli), `Notre appli ne résout plus ${parAppli} quand l'amont du filtre est muet (${viaAppli}) : elle passe encore par son propre filtre.`);
+        return `Amont du filtre muet : une appli ordinaire ne résout plus ${parFiltre} (${viaFiltre.message}), mais notre appli résout ${parAppli} (${viaAppli.slice(7)}) : elle est hors du tunnel.`;
+      });
+
+      let t0 = null;
+      await verifier("S28.2", async () => {
+        exiger(/^OK amont muet/.test(await ordre("amont-muet")), "Les crochets d'essai ne répondent pas.");
+        t0 ??= await base.maintenant();
+        // Une requête de plus nourrit la veille (sans trafic, elle n'a rien à constater).
+        await tel.resoudreCommeAppli(neuf()).catch(() => null);
+        const s = await jusqua(async () => {
+          const l = await statut(t0);
+          return l && !l.vpn_active && l.raison === "upstream_unreachable" && l.recent ? l : null;
+        }, { delai: 180_000, pas: 5_000, quoi: "l'état « suspendu (amont injoignable) » remonté au parent" });
+        exiger(!(await tel.tunnelVpn()), "Le parent voit « suspendu » mais le tunnel est toujours établi sur le téléphone.");
+        const n = await jusqua(async () => (await tel.notifications(APPLI)).find((x) => x.numero === ID_ALERTE_FILTRE), { delai: 15_000, quoi: "l'alerte « filtrage suspendu » de l'enfant" });
+        exiger(egal(n.titre, "filter_suspended_upstream_title"), `Alerte inattendue : « ${n.titre} »`);
+        const permanente = (await tel.notifications(APPLI)).find((x) => x.numero === ID_ETAT_FILTRE);
+        exiger(!permanente || egal(permanente.titre, "filter_suspended_upstream_title"),
+          `La notification permanente du filtre dit encore « ${permanente?.titre} » pendant la suspension.`);
+        await tel.ouvrirVolet();
+        await tel.capture("filtre-suspendu-amont", "Amont muet : l'enfant lit que le filtrage est suspendu un moment, qu'aucun site n'est filtré et que ses parents le voient");
+        await tel.fermerVolet();
+        const internet = await jusqua(() => resolu(neuf()), { delai: 30_000, pas: 3_000, quoi: "Internet pendant la suspension" }).catch(() => false);
+        exiger(internet, "Filtrage suspendu, mais Internet ne fonctionne plus : un nom neuf ne se résout pas.");
+        journal(`      filtre : ${await etatFiltre()}`);
+        await sauverJournal("suspension");
+        return `Suspendu à ${String(s.updated_at).slice(11, 19)} UTC (vpn_active=false, bypass_reason=upstream_unreachable) ; l'enfant lit « ${n.titre} » ; Internet marche (nom neuf résolu).`;
+      });
+
+      await verifier("S28.3", async () => {
+        const pid = await tel.pidAppli();
+        const t1 = await base.maintenant();
+        etape("l'amont répond de nouveau");
+        await ordre("amont-normal");
+        await jusqua(() => tel.tunnelVpn(), { delai: 120_000, pas: 5_000, quoi: "la reprise du tunnel (essai toutes les 30 s)" });
+        const s = await jusqua(async () => {
+          const l = await statut(t1);
+          return l && l.vpn_active && !l.raison && l.recent ? l : null;
+        }, { delai: 60_000, pas: 4_000, quoi: "l'état « actif » remonté au parent après la reprise" });
+        await jusqua(async () => !(await resolu(SITE_INTERDIT)), { delai: 40_000, pas: 4_000, quoi: `le blocage de ${SITE_INTERDIT} après la reprise` });
+        exiger(await resolu(SITE_TEMOIN), `Le témoin ${SITE_TEMOIN} ne se résout pas après la reprise.`);
+        const alerte = (await tel.notifications(APPLI)).find((x) => x.numero === ID_ALERTE_FILTRE);
+        exiger(!alerte || !egal(alerte.titre, "filter_suspended_upstream_title"), "L'alerte « filtrage suspendu » est restée affichée après la reprise.");
+        exiger((await tel.pidAppli()) === pid, "L'appli a redémarré : la reprise devait se faire sans redémarrage.");
+        await sauverJournal("reprise");
+        return `Tunnel rétabli seul ; le parent voit « actif » (${String(s.updated_at).slice(11, 19)} UTC) ; ${SITE_INTERDIT} de nouveau bloqué, ${SITE_TEMOIN} joignable ; même processus (pid ${pid}).`;
+      });
+
+      await verifier("S28.4", async () => {
+        exiger(await tel.tunnelVpn(), "Le filtre ne tourne pas : rien à éprouver.");
+        const pid = await tel.pidAppli();
+        const avant = compter(await journalFiltre(), /lecture en échec/g);
+        etape("cinq erreurs de lecture du tunnel d'affilée (crochet d'essai)");
+        await ordre("erreur-lecture", "--ei nombre 5");
+        await dormir(3_000);
+        const nom = neuf();
+        exiger(await resolu(nom), `Après des erreurs de lecture, ${nom} ne se résout plus : la boucle de lecture s'est arrêtée.`);
+        exiger(!(await resolu(SITE_INTERDIT)), `Après des erreurs de lecture, ${SITE_INTERDIT} se résout : le filtre ne filtre plus.`);
+        const texte = await sauverJournal("erreurs-lecture");
+        const erreurs = compter(texte, /lecture en échec/g) - avant;
+        exiger(erreurs >= 5, `Les erreurs de lecture simulées n'apparaissent pas au journal (${erreurs} au lieu de 5) : l'essai ne prouverait rien.`);
+        exiger(/OK phase=RUNNING enService=true/.test(await etatFiltre()), "Le filtre ne se dit plus en service après les erreurs de lecture.");
+        exiger((await tel.pidAppli()) === pid, "L'appli a redémarré.");
+        return `${erreurs} erreurs de lecture journalisées, la boucle a continué : ${nom} résolu, ${SITE_INTERDIT} toujours bloqué, même processus (pid ${pid}).`;
+      });
+
+      await verifier("S28.5", async () => {
+        exiger(await tel.tunnelVpn(), "Le filtre ne tourne pas : rien à éprouver.");
+        const pid = await tel.pidAppli();
+        const t2 = await base.maintenant();
+        const avant = compter(await journalFiltre(), /reconstruction du tunnel : boucle de lecture/g);
+        etape("la boucle de lecture du tunnel se fige (crochet d'essai)");
+        await ordre("gel-lecture");
+        await jusqua(async () => compter(await journalFiltre(), /reconstruction du tunnel : boucle de lecture/g) > avant,
+          { delai: 75_000, pas: 5_000, quoi: "la reconstruction du tunnel par la veille" });
+        await jusqua(async () => /enService=true/.test(await etatFiltre()), { delai: 20_000, pas: 2_000, quoi: "le nouveau tunnel en service" });
+        const nom = neuf();
+        exiger(await resolu(nom), `Après la reconstruction, ${nom} ne se résout pas.`);
+        exiger(!(await resolu(SITE_INTERDIT)), `Après la reconstruction, ${SITE_INTERDIT} se résout : le filtre ne filtre plus.`);
+        exiger(await tel.tunnelVpn(), "Plus de tunnel après la reconstruction.");
+        const s = await statut(t2);
+        exiger(s?.vpn_active, "Le parent voit le filtre coupé après une simple reconstruction.");
+        exiger((await tel.pidAppli()) === pid, "L'appli a redémarré.");
+        await sauverJournal("reconstruction");
+        return `Boucle figée détectée et tunnel reconstruit par la veille, sans redémarrage (pid ${pid}) : ${nom} résolu, ${SITE_INTERDIT} bloqué, le parent voit toujours « actif ».`;
+      });
+    } finally {
+      await ordre("remise-a-zero").catch(() => null);
+      await sauverJournal("complet").catch(() => null);
+      await parent.filtrage(cible, { enabled: false, whitelist_only: false }).catch((e) => journal(`      ⚠ remise en état du filtrage : ${e.message}`));
+      await tel.shell(`appops set ${APPLI} ACTIVATE_VPN default`, { tolere: true });
+      if (await tel.tunnelVpn().catch(() => false)) {
+        journal("      tunnel du filtre encore ouvert après S28 : l'appli est relancée pour le fermer");
+        await tel.relancerAppli().catch((e) => journal(`      ⚠ ${e.message}`));
+      }
+    }
+    await tel.accueil();
+  },
+};
