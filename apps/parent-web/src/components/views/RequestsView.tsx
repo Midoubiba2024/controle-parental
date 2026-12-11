@@ -1,3 +1,5 @@
+import { EraseBar, RowCheck } from "../EraseBar";
+import { useEraseSelection } from "../../lib/historyErase";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import {
@@ -162,6 +164,12 @@ export function RequestsView({ familyId, children, onChanged }: {
   const pending = requests.filter((r) => r.status === "pending");
   const history = requests.filter((r) => r.status !== "pending");
   const { visible, button, truncated } = useShowMore(history);
+  // LOT 25 — la validation d'une NOUVELLE appli encore en vigueur ne s'efface pas
+  // (l'appareil la relit ici : l'effacer rebloquerait l'appli en silence).
+  const isLiveApproval = (r: AccessRequest) =>
+    r.kind === "unblock_app" && r.status === "approved" && r.payload?.reason === "new_app";
+  const sel = useEraseSelection(useMemo(() => history.filter((r) => !isLiveApproval(r)).map((r) => r.id), [history]));
+  const eraseChild = children.length === 1 ? children[0] : null;
 
   return (
     <div className="grid dash">
@@ -214,9 +222,14 @@ export function RequestsView({ familyId, children, onChanged }: {
         <div className="card">
           <h2>{t("views.requests.historyTitle")}</h2>
           {history.length === 0 && <EmptyState title={t("views.requests.emptyHistory")} />}
+          {history.length > 0 && (
+            <EraseBar kind="requests" familyId={familyId} child={eraseChild} sel={sel} onErased={() => { void refresh(); }} />
+          )}
           <ul className={`plain${truncated ? " truncated" : ""}`}>
             {visible.map((req) => (
               <li key={req.id} style={{ fontSize: 14 }}>
+                <RowCheck sel={sel} id={req.id} label={`${REQUEST_KIND_LABEL[req.kind]} — ${childName(req.child_id)}`}
+                  protectedReason={isLiveApproval(req) ? t("erase.protectedApproval") : null} />{" "}
                 <span className={`pill ${req.status === "approved" ? "in" : req.status === "denied" ? "blocked" : ""}`} style={{ marginInlineEnd: 8 }}>{statusLabel(req.status)}</span>
                 <Trans k="views.requests.historyLine" tags={{ b: (c) => <b>{c}</b> }}
                   params={{ child: childName(req.child_id), kind: REQUEST_KIND_LABEL[req.kind], detail: describe(req, (pkg) => appName(req.child_id, pkg)) }} />

@@ -138,6 +138,11 @@ export function NotificationSettings({ userId }: { userId: string }) {
             <strong>{t("views.settings.notifications.iosInstallTitle")}</strong>
             <p style={{ whiteSpace: "pre-line", margin: "6px 0 0" }}>{t("views.settings.notifications.iosInstall")}</p>
           </div>
+        ) : support === "lockdown_suspected" ? (
+          <div className="note" style={{ display: "block" }} data-testid="push-lockdown">
+            <strong>{t("views.settings.notifications.lockdownTitle")}</strong>
+            <p style={{ whiteSpace: "pre-line", margin: "6px 0 0" }}>{t("views.settings.notifications.lockdown")}</p>
+          </div>
         ) : support === "unsupported" ? (
           <p className="note">{t("views.settings.notifications.unsupported")}</p>
         ) : !caps.push_ready ? (

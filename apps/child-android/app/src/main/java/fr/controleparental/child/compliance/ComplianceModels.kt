@@ -148,6 +148,8 @@ object ComplianceModels {
         val detailKind: String?,
         /** Libellé d'une règle (nom d'appli, de site, de zone) quand le serveur en donne un. */
         val detailLabel: String?,
+        /** LOT 25 — « history.erased » : nombre d'éléments effacés (jamais leur contenu). */
+        val detailCount: Int? = null,
     )
 
     fun parseJournal(body: String): List<JournalEntry>? {
@@ -164,6 +166,7 @@ object ComplianceModels {
                 createdAt = o.optString("created_at"),
                 detailKind = detail?.optNullableString("kind"),
                 detailLabel = detail?.optNullableString("label"),
+                detailCount = detail?.takeIf { it.has("count") && !it.isNull("count") }?.optInt("count", -1)?.takeIf { it >= 0 },
             )
         }
     }

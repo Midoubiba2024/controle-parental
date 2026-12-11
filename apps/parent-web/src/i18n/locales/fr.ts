@@ -244,6 +244,12 @@ const fr = {
   // Écrans de sécurité du compte (LOT 15) : double authentification, nouveau mot de passe.
   auth: {
     signOut: "Se déconnecter",
+    // Retour d'un lien reçu par e-mail (changement d'adresse, lien périmé).
+    callback: {
+      linkInvalid: "Ce lien n’est plus valable : refaites le changement d’adresse (Réglages → Compte).",
+      emailChangePartial: "Lien accepté. Ouvrez maintenant le lien reçu à l’autre adresse pour terminer le changement d’adresse.",
+      emailChanged: "Adresse e-mail changée : vous êtes maintenant connecté avec {email}.",
+    },
     // Confirmation d'identité juste avant une suppression (compte, enfant, famille).
     reauth: {
       introPassword: "Par sécurité, confirmez votre identité avec votre mot de passe juste avant la suppression.",
@@ -1458,6 +1464,9 @@ const fr = {
         explain: "Une notification s’affiche même quand la console est fermée. Elle ne contient ni position ni détail : par exemple « SOS de Léa ». Le détail se lit dans la console.",
         serverNotReady: "Les notifications ne sont pas encore activées sur le serveur. En attendant, les alertes s’affichent dans la console ouverte.",
         unsupported: "Ce navigateur ne sait pas recevoir de notifications. Les alertes s’affichent dans la console ouverte.",
+        // LOT 25 — Mode Isolement de l'iPhone / iPad : service workers coupés par Safari.
+        lockdownTitle: "Le Mode Isolement de l’iPhone bloque les notifications de la console",
+        lockdown: "Pour les recevoir : Réglages de l’iPhone → Confidentialité et sécurité → Mode Isolement → Configurer la navigation web, puis désactivez-le pour la console (ou, dans Safari : bouton aA → Réglages du site web → Mode Isolement désactivé).\nExcluez seulement les sites de confiance. En attendant, les alertes s’affichent dans la console ouverte.",
         iosInstallTitle: "Sur iPhone ou iPad, installez d’abord la console",
         iosInstall: "1. Dans Safari, touchez Partager.\n2. Choisissez « Sur l’écran d’accueil ».\n3. Ouvrez la console depuis sa nouvelle icône.\n4. Revenez dans Réglages et activez les alertes.",
         denied: "Les notifications sont bloquées pour la console dans ce navigateur. Autorisez-les dans les réglages du navigateur (ou du téléphone), puis revenez ici.",
@@ -1864,6 +1873,8 @@ const fr = {
           newLabel: "Nouvelle adresse e-mail",
           submit: "Changer l’adresse",
           sent: "Un e-mail de confirmation a été envoyé à {email}. L’adresse ne changera qu’après ouverture du lien qu’il contient.",
+          current: "Adresse actuelle : <b>{email}</b>",
+          pending: "Changement en attente vers <b>{email}</b> : cliquez sur le lien reçu à CHACUNE des deux adresses (l’ancienne et la nouvelle), dans l’heure.",
         },
         delete: {
           title: "Supprimer mon compte",
@@ -2732,6 +2743,82 @@ const fr = {
     testBody: "Les alertes arrivent bien sur cet appareil.",
   },
 
+  // LOT 25 — Effacer tout ou partie d'un historique (components/EraseBar.tsx).
+  erase: {
+    kinds: {
+      alerts: "alertes",
+      sos: "SOS",
+      battery: "alertes de batterie",
+      locations: "positions",
+      zones: "entrées et sorties de zones",
+      web: "sites du journal du filtrage",
+      requests: "demandes traitées",
+      messages: "messages",
+      calls: "appels",
+      wellbeing: "signaux de bien-être",
+      commands: "commandes",
+    },
+    selectAll: "Tout sélectionner (sur ce filtre)",
+    selectRow: "Sélectionner : {label}",
+    selected: { one: "{count} élément sélectionné", other: "{count} éléments sélectionnés" },
+    selectedDays: { one: "{count} jour sélectionné", other: "{count} jours sélectionnés" },
+    deleteSelection: "Supprimer la sélection",
+    clearAll: "Tout effacer…",
+    periodLabel: "Période à effacer",
+    period: { older7: "Plus ancien que 7 jours", older30: "Plus ancien que 30 jours", all: "Tout" },
+    // Une phrase : ce qui ne s'efface pas (et ce qui part avec).
+    keep: {
+      alerts: "Les alertes d’un SOS en cours restent jusqu’à sa clôture. Effacer une alerte n’efface pas l’événement qu’elle signale.",
+      sos: "Un SOS en cours (actif ou « Aide en route ») ne s’efface pas : clôturez-le d’abord. Un SOS effacé emporte ses messages, ses photos, ses positions, ses relais SMS / WhatsApp et ses alertes.",
+      battery: "Une alerte de batterie effacée emporte l’alerte correspondante de la page Alertes.",
+      locations: "Les positions d’un SOS en cours restent jusqu’à sa clôture.",
+      zones: "Une entrée ou une sortie effacée emporte l’alerte correspondante ; les zones elles-mêmes restent.",
+      web: "Seul le journal est effacé : les règles de filtrage restent en place.",
+      requests: "Les demandes en attente et les validations d’applis encore en vigueur ne s’effacent pas (sinon l’appli serait de nouveau bloquée).",
+      messages: "Les messages effacés disparaissent aussi de l’écran de l’enfant ; une notification déjà affichée sur son téléphone y reste jusqu’à ce qu’il la ferme.",
+      calls: "Seuls les renseignements sur les appels sont effacés (jamais enregistrés : ni son ni contenu).",
+      wellbeing: "Un signal effacé emporte l’alerte correspondante ; les réglages du bien-être restent.",
+      commands: "Une commande pas encore exécutée par le téléphone ne s’efface pas.",
+    },
+    confirm: {
+      title: "Effacer définitivement ?",
+      loading: "Calcul de ce qui sera effacé…",
+      count: { one: "<b>{count}</b> élément sera effacé ({kind}).", other: "<b>{count}</b> éléments seront effacés ({kind})." },
+      definitive: "C’est définitif : rien ne pourra être récupéré, il n’y a pas d’annulation.",
+      linkedTitle: "Part aussi avec :",
+      kept: { one: "{count} élément protégé est conservé.", other: "{count} éléments protégés sont conservés." },
+      journal: "{name} verra dans « Mon journal » que des éléments ont été effacés (le nombre et le type, jamais leur contenu). Les preuves d’accord et le journal ne s’effacent pas.",
+      journalFamily: "Chaque enfant concerné verra dans « Mon journal » que des éléments ont été effacés (le nombre et le type, jamais leur contenu). Les preuves d’accord et le journal ne s’effacent pas.",
+      nothing: "Rien à effacer pour ce choix.",
+      export: "Exporter avant d’effacer (données de {name})",
+      exportDone: "Export téléchargé.",
+      button: { one: "Effacer définitivement {count} élément", other: "Effacer définitivement {count} éléments" },
+      cancel: "Annuler",
+    },
+    linked: {
+      positions: { one: "{count} position du SOS", other: "{count} positions du SOS" },
+      photos: { one: "{count} photo", other: "{count} photos" },
+      notes: { one: "{count} message de l’enfant", other: "{count} messages de l’enfant" },
+      relays: { one: "{count} relais SMS / WhatsApp", other: "{count} relais SMS / WhatsApp" },
+      alerts: { one: "{count} alerte", other: "{count} alertes" },
+      receipts: { one: "{count} accusé du téléphone", other: "{count} accusés du téléphone" },
+    },
+    refused: {
+      sos_open: "La sélection touche un SOS en cours : clôturez-le d’abord. Rien n’a été effacé.",
+      protected: "La sélection contient un élément qui ne s’efface pas (voir la note sous la liste). Rien n’a été effacé.",
+    },
+    done: { one: "{count} élément effacé.", other: "{count} éléments effacés." },
+    protectedSos: "SOS en cours : clôturez-le d’abord",
+    protectedPending: "En attente : ne s’efface pas",
+    protectedApproval: "Validation d’appli en vigueur : ne s’efface pas",
+    protectedCommand: "Pas encore exécutée : ne s’efface pas",
+    dayRow: { one: "{day} — {count} position", other: "{day} — {count} positions" },
+    positionsTitle: "Historique des positions",
+    positionsSub: "Par jour. Effacer un jour efface toutes ses positions.",
+    colDay: "Jour",
+    colCount: "Positions",
+  },
+
   audit: {
     // Action inconnue de cette version de la console : jamais de code technique à l'écran.
     fallback: "Autre action",
@@ -2746,6 +2833,7 @@ const fr = {
     forChild: "pour {name}",
     // Précisions affichées sous certaines actions.
     detail: {
+      erasedHistory: { one: "{count} élément · {kind}", other: "{count} éléments · {kind}" },
       roleChange: "{from} → {to}",
       profileChange: "{from} → {to}",
       about: "Concerne : {name}",
@@ -2861,6 +2949,8 @@ const fr = {
       telegram_bot_token_cleared: "Bot Telegram de la famille retiré",
       telegram_linked: "Compte Telegram relié pour recevoir les SOS",
       telegram_unlinked: "Compte Telegram retiré des alertes SOS",
+      // LOT 25 — effacement d’un historique par un parent (nombre et type, jamais le contenu).
+      history_erased: "Historique effacé",
     },
   },
 

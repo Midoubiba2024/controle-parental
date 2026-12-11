@@ -1,3 +1,5 @@
+import { EraseBar, RowCheck } from "../EraseBar";
+import { useEraseSelection } from "../../lib/historyErase";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { useReloadHold } from "../../lib/reloadHold";
@@ -104,7 +106,7 @@ export function RulesView({ familyId, child, obs }: {
           <InstantControlCard familyId={familyId} childId={childId} devices={obs.devices}
             status={obs.status} devicesReadAt={obs.fetchedAt} onDeviceAnswered={obs.reload}
             refreshDevices={obs.refreshDevices}
-            busy={busy} run={run} commands={r.commands} commandsFetchedAt={r.commandsFetchedAt}
+            busy={busy} run={run} commands={r.commands} commandsFetchedAt={r.commandsFetchedAt} child={child}
             refreshCommands={r.refreshCommands} />
         </div>
         <div className="rs rs-guards">
@@ -256,8 +258,9 @@ function WeekdayLimit({ label, value, busy, onSave }: {
 /* ------------------------- Pause / verrouillage instantané --------------- */
 function InstantControlCard({
   familyId, childId, devices, status, devicesReadAt, onDeviceAnswered, refreshDevices, busy, run,
-  commands, commandsFetchedAt, refreshCommands,
+  commands, commandsFetchedAt, refreshCommands, child,
 }: {
+  child: Child;
   /** Relecture légère des appareils (dernier signal à jour, tour 3 T1). */
   refreshDevices: () => Promise<void>;
   familyId: string; childId: string; devices: ObservationData["devices"];
@@ -272,6 +275,8 @@ function InstantControlCard({
   refreshCommands: () => Promise<void>;
 }) {
   const { t } = useI18n();
+  // LOT 25 — commandes effaçables : déjà exécutées (ou expirées, annulées).
+  const cmdSel = useEraseSelection(commands.slice(0, 6).filter((c) => c.status !== "pending" && c.status !== "delivered").map((c) => c.id));
   // Appareils actifs, le plus récent d'abord : c'est lui qui est ciblé par défaut.
   const active = activeDevicesNewestFirst(devices);
   const [deviceId, setDeviceId] = useState<string>(active[0]?.id ?? "");
@@ -470,6 +475,7 @@ function InstantControlCard({
       {commands.length > 0 && (
         <>
           <h3 style={{ marginTop: 16 }}>{t("views.rules.instantControl.recentCommands")}</h3>
+          <EraseBar kind="commands" familyId={familyId} child={child} sel={cmdSel} onErased={() => { void refreshCommands(); }} />
           <ul className="plain">
             {commands.slice(0, 6).map((c) => {
               // Statut AFFICHÉ, calculé à l'heure de LECTURE de la liste : « expirée »
@@ -482,6 +488,8 @@ function InstantControlCard({
               return (
                 <li key={c.id} style={{ fontSize: 14, paddingBlock: 4 }}>
                   <div className="row" style={{ gap: 8 }}>
+                    <RowCheck sel={cmdSel} id={c.id} label={`${COMMAND_TYPES.includes(c.type) ? t(`views.rules.commandType.${c.type}`) : c.type} — ${fmtDateTime(c.created_at)}`}
+                      protectedReason={c.status === "pending" || c.status === "delivered" ? t("erase.protectedCommand") : null} />
                     <span style={{ fontWeight: 600 }}>
                       {COMMAND_TYPES.includes(c.type) ? t(`views.rules.commandType.${c.type}`) : c.type}
                       {level === "important" && <> · {t("views.rules.instantControl.messageLevels.important")}</>}

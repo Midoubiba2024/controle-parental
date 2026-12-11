@@ -28,10 +28,28 @@ const B = { b: (c: ReactNode) => <b>{c}</b> };
 
 export function AccountSection() {
   const { t } = useI18n();
-  const [email, setEmail] = useState<string | null>(null);
+  // Adresse EN COURS, tenue à jour : changement confirmé (USER_UPDATED), nouvelle
+  // connexion, jeton renouvelé. Un changement en attente (new_email) se termine
+  // souvent dans un autre onglet (liens reçus par e-mail) : au retour sur la page,
+  // le jeton est renouvelé pour relire le compte.
+  const [user, setUser] = useState<{ email: string | null; newEmail: string | null }>({ email: null, newEmail: null });
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? null));
+    const take = (u: { email?: string | null; new_email?: string | null } | null | undefined) =>
+      setUser({ email: u?.email ?? null, newEmail: u?.new_email ?? null });
+    void supabase.auth.getSession().then(({ data }) => take(data.session?.user));
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === "USER_UPDATED" || event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") take(s?.user);
+    });
+    return () => sub.subscription.unsubscribe();
   }, []);
+  const pending = user.newEmail;
+  useEffect(() => {
+    if (!pending) return;
+    const wake = () => { if (document.visibilityState === "visible") void supabase.auth.refreshSession(); };
+    document.addEventListener("visibilitychange", wake);
+    return () => document.removeEventListener("visibilitychange", wake);
+  }, [pending]);
+  const email = user.email;
 
   return (
     <section className="card stack" style={{ gap: 22 }} aria-labelledby="settings-account">
@@ -44,7 +62,7 @@ export function AccountSection() {
       <hr className="divider" />
       <PasswordBlock email={email} />
       <hr className="divider" />
-      <EmailBlock />
+      <EmailBlock email={email} pending={pending} />
       <hr className="divider" />
       <DeleteBlock email={email} />
     </section>
@@ -220,7 +238,7 @@ function PasswordBlock({ email }: { email: string | null }) {
   );
 }
 
-function EmailBlock() {
+function EmailBlock({ email, pending }: { email: string | null; pending: string | null }) {
   const { t } = useI18n();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -239,6 +257,16 @@ function EmailBlock() {
   return (
     <form onSubmit={submit} className="stack" style={{ gap: 12 }} aria-labelledby="acc-email-title">
       <h3 id="acc-email-title" style={{ margin: 0 }}>{t("views.settings.account.email.title")}</h3>
+      {email && (
+        <p style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="account-email-current">
+          <Trans k="views.settings.account.email.current" params={{ email }} tags={B} />
+        </p>
+      )}
+      {pending && pending !== email && (
+        <p className="msg" role="status" style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="account-email-pending">
+          <Trans k="views.settings.account.email.pending" params={{ email: pending }} tags={B} />
+        </p>
+      )}
       <label htmlFor="acc-email" style={{ maxWidth: 420 }}>{t("views.settings.account.email.newLabel")}
         <input id="acc-email" type="email" value={value} required inputMode="email" autoCapitalize="none"
           autoCorrect="off" spellCheck={false} autoComplete="email" onChange={(e) => setValue(e.target.value)} />

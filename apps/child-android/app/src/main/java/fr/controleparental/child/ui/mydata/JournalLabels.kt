@@ -108,5 +108,7 @@ object JournalLabels {
         "telegram_bot_token_cleared" to R.string.journal_action_telegram_bot_token_cleared,
         "telegram_linked" to R.string.journal_action_telegram_linked,
         "telegram_unlinked" to R.string.journal_action_telegram_unlinked,
+        // LOT 25 — un parent a effacé des éléments d'un historique.
+        "history_erased" to R.string.journal_action_history_erased,
     )
 }

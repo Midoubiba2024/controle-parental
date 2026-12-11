@@ -6,6 +6,8 @@ import { MessageCircle, Send } from "lucide-react";
 import { EmptyState } from "../Ui";
 import { ic } from "../icons";
 import type { Child, Message } from "../../lib/types";
+import { EraseBar, RowCheck } from "../EraseBar";
+import { useEraseSelection } from "../../lib/historyErase";
 
 /* =============================================================================
    LOT 5 — Messagerie INTERNE parent ↔ enfant (H2/H4). Messagerie propriétaire
@@ -24,6 +26,7 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
   const childRef = useRef<string>(childId);
   const [announce, setAnnounce] = useState("");
   const loadedRef = useRef(false);
+  const sel = useEraseSelection(messages.map((m) => m.id));
 
   // Fusionne une ligne (INSERT/UPDATE) dans le fil, dédupliquée par id, triée.
   const mergeRow = useCallback((row: Message) => {
@@ -94,6 +97,11 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
         {t("views.messages.intro")}
       </p>
 
+      {messages.length > 0 && (
+        <EraseBar kind="messages" familyId={familyId} child={child} sel={sel}
+          onErased={() => { setMessages([]); void load(); }} />
+      )}
+
       {/* Seuls les NOUVEAUX messages de l'enfant sont annoncés (pas tout l'historique). */}
       <p className="visually-hidden" aria-live="polite">{announce}</p>
       <div className="scroll thread">
@@ -105,6 +113,7 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
             <div key={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}`}>
               <div className="bubble">{m.body}</div>
               <div className="bubble-meta">
+                <RowCheck sel={sel} id={m.id} label={`${m.body.slice(0, 40)} — ${fmtDateTime(m.created_at)}`} />{" "}
                 {mine && m.read_at
                   ? t("views.messages.sentAtRead", { date: fmtDateTime(m.created_at) })
                   : fmtDateTime(m.created_at)}

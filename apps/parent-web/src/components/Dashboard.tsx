@@ -8,6 +8,7 @@ import {
 import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
+import { FLASH_EVENT } from "../lib/flash";
 import { useObservation } from "../lib/observation";
 import { deviceReportBadge } from "../lib/commands";
 import { latestActiveDevice } from "../lib/devices";
@@ -175,6 +176,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   // Message éphémère en haut de la console (famille rejointe, mot de passe changé…).
   const [flash, setFlash] = useState<string | null>(notice ?? null);
   useEffect(() => { if (notice) { setFlash(notice); onNoticeShown?.(); } }, [notice, onNoticeShown]);
+  useEffect(() => {
+    const on = (e: Event) => { const m = (e as CustomEvent<string>).detail; if (typeof m === "string" && m) setFlash(m); };
+    window.addEventListener(FLASH_EVENT, on);
+    return () => window.removeEventListener(FLASH_EVENT, on);
+  }, []);
   const onJoined = useCallback((id: string, name: string) => {
     setFlash(t("views.family.join.done", { name }));
     void loadFamilies(id);
@@ -424,6 +430,19 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const consoleVersion = useConsoleVersionLabel();
   const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
 
+  /**
+   * Déconnexion volontaire (en-tête ET menu latéral : une seule logique). Cet appareil
+   * reçoit les alertes de ce compte (ou on ne sait pas) : confirmation ; apparence
+   * enregistrée ; cet appareil ne reçoit plus les alertes ; puis fin de session.
+   */
+  async function signOutHere() {
+    if ((await receivingHere()) !== false
+      && !window.confirm(t("views.settings.notifications.signOutConfirm"))) return;
+    await flushAppearance();
+    await unsubscribeThisDevice(session.user.id).catch(() => undefined);
+    await supabase.auth.signOut();
+  }
+
   function go(v: View, forChild?: string) {
     if (forChild) setChildId(forChild);
     setView(v);
@@ -492,6 +511,10 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
 
         <div className="sidebar-foot">
           <p className="sidebar-email">{session.user.email}</p>
+          {/* Même déconnexion que l'en-tête (une seule fonction). */}
+          <button type="button" className="sidebar-signout" data-testid="signout-sidebar" onClick={() => { void signOutHere(); }}>
+            <LogOut {...ic} size={16} className="flip-rtl" />{t("auth.signOut")}
+          </button>
           <p className="sidebar-note">{t("dashboard.footerNote")}</p>
           {/* LOT 24 — numéro de la console, visible en permanence (dépannage). */}
           <p className="sidebar-version" data-testid="console-version">{consoleVersion}</p>
@@ -528,16 +551,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 <Bell {...ic} />
                 {alerts.unread > 0 && <span className="menu-count" aria-hidden="true">{fmt.number(alerts.unread)}</span>}
               </button>
-              <button type="button" className="ghost"
-                onClick={async () => {
-                  // Cet appareil reçoit les alertes de ce compte (ou on ne sait pas) : confirmation.
-                  if ((await receivingHere()) !== false
-                    && !window.confirm(t("views.settings.notifications.signOutConfirm"))) return;
-                  await flushAppearance();
-                  // Déconnexion volontaire : cet appareil ne doit plus recevoir les alertes.
-                  await unsubscribeThisDevice(session.user.id).catch(() => undefined);
-                  await supabase.auth.signOut();
-                }}
+              <button type="button" className="ghost signout-btn" data-testid="signout-header"
+                onClick={() => { void signOutHere(); }}
                 aria-label={t("dashboard.signOut")}>
                 <LogOut {...ic} size={18} className="flip-rtl" />
                 <span className="signout-label">{t("dashboard.signOut")}</span>
@@ -655,7 +670,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           ) : view === "settings" ? (
             <SettingsView userId={session.user.id} familyId={familyId} familyName={currentFamily?.name ?? null} />
           ) : view === "alerts" ? (
-            <AlertsView data={alerts} children={children}
+            <AlertsView data={alerts} children={children} familyId={familyId!}
               onNavigate={(v, c) => openTarget(v, null, c)} />
           ) : view === "requests" ? (
             <RequestsView familyId={familyId!} children={children} onChanged={onRequestsChanged} />
@@ -681,7 +696,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} onNavigate={go} />
             : view === "screen" ? <ScreenTimeView obs={obs} />
             : view === "apps" ? <ApplicationsView obs={obs} />
-            : <CallsView obs={obs} />}
+            : <CallsView obs={obs} familyId={familyId!} child={currentChild} />}
         </Suspense>
         </ViewErrorBoundary>
       </main>
