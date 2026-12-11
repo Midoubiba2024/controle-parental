@@ -493,6 +493,56 @@ select public.child_attest(:'lea', jsonb_build_object('parental_authority', true
 reset role;
 select t.ok(app.has_current_attestation(:'lea'), 'D8 ré-attestée');
 
+-- LOT 24 — SOS RÉPÉTÉ (type « repress ») sur les deux passerelles : même mise en file,
+-- mêmes plafonds, même priorité ; CallMeBot garde un contenu minimal.
+update app.sos_relay_outbox set requested_at = clock_timestamp() - interval '30 seconds'
+ where phone_id = :'ph_or' and route = 'callmebot';                 -- débit : 20 s écoulées
+select t.act(:'AL', true); set role authenticated;
+select public.sos_repress(:'sos3') as rep \gset
+reset role;
+select t.ok((:'rep'::jsonb ->> 'alerted')::boolean is not false and (:'rep'::jsonb ->> 'repress_count')::int >= 1,
+            'D8bis appui répété sur SOS : compté et relayé (LOT 24)');
+select o.request_id as rep_free from app.sos_relay_outbox o
+ where o.sos_id = :'sos3' and o.phone_id = :'ph_or' and o.kind = 'repress' and o.channel = 'sms' \gset
+select o.request_id as rep_cmb from app.sos_relay_outbox o
+ where o.sos_id = :'sos3' and o.phone_id = :'ph_or' and o.kind = 'repress' and o.channel = 'whatsapp' \gset
+select t.ok(t.relay_sig_v2_ok(:'rep_free') and (t.relay_body(:'rep_free') ->> 'route') = 'free'
+            and (t.relay_body(:'rep_free') ->> 'kind') = 'repress'
+            and ((t.relay_body(:'rep_free') ->> 'payload')::jsonb ->> 'repress')::int >= 1,
+            'D8bis relance par la route Free : v2 signée, type « repress », compteur d''appuis');
+select t.ok(t.relay_sig_v2_ok(:'rep_cmb') and (t.relay_body(:'rep_cmb') ->> 'route') = 'callmebot'
+            and (t.relay_body(:'rep_cmb') ->> 'kind') = 'repress'
+            and ((t.relay_body(:'rep_cmb') ->> 'payload')::jsonb ? 'notes') is false
+            and t.relay_body(:'rep_cmb')::text !~ 'gymnase',
+            'D8bis relance par CallMeBot : type « repress », jamais le message de l''enfant');
+select t.ok((select max_attempts from app.sos_relay_outbox where request_id = :'rep_cmb') = 10,
+            'D8bis relance traitée comme un SOS (10 essais, réserve du plafond quotidien)');
+select t.relay_answer_all('{"outcome":"sent","provider_status":200}');
+-- Plafond par SOS appliqué à la relance, sur les deux routes.
+update app.relay_config set episode_cap = 1;
+update public.sos_events set last_realert_at = now() - interval '5 minutes' where id = :'sos3';
+select t.act(:'AL', true); set role authenticated;
+select public.sos_repress(:'sos3') \g /dev/null
+reset role;
+select t.ok((select count(*) from app.sos_relay_outbox where sos_id = :'sos3' and phone_id = :'ph_or'
+               and kind = 'repress' and status = 'capped') = 2,
+            'D8bis relance plafonnée (« plafond atteint ») sur la route Free ET sur CallMeBot');
+update app.relay_config set episode_cap = 10;
+-- Une relance en attente expire à la clôture du SOS (les deux routes).
+update public.sos_events set last_realert_at = now() - interval '5 minutes' where id = :'sos3';
+update app.sos_relay_outbox set requested_at = clock_timestamp() - interval '30 seconds'
+ where phone_id = :'ph_or' and route = 'callmebot';
+insert into app.sos_relay_outbox (kind, channel, family_id, sos_id, user_id, phone_id, next_attempt_at)
+select 'repress', ch, :'fam', :'sos3', :'P2', :'ph_or', now() + interval '1 hour'
+  from unnest(array['sms', 'whatsapp']) ch;
+update public.sos_events set status = 'resolved', ended_at = now() where id = :'sos3';
+update app.sos_relay_outbox set next_attempt_at = now() where sos_id = :'sos3' and kind = 'repress' and status = 'pending';
+select app.relay_dispatch(null, :'sos3', 20) \g /dev/null
+select t.ok(not exists (select 1 from app.sos_relay_outbox where sos_id = :'sos3' and kind = 'repress' and status in ('pending', 'sending'))
+            and (select count(*) from app.sos_relay_outbox where sos_id = :'sos3' and kind = 'repress' and last_error = 'sos_ended') = 2,
+            'D8bis relance en attente : expirée à la clôture du SOS, sur les deux routes');
+select t.relay_answer_all('{"outcome":"sent","provider_status":200}');
+
 -- Clé refusée par CallMeBot : signalée ; sans WhatsApp officiel, échec visible.
 update app.sos_relay_outbox set requested_at = clock_timestamp() - interval '30 seconds'
  where phone_id = :'ph_or' and route = 'callmebot';                 -- débit : 20 s écoulées
