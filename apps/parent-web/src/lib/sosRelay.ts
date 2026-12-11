@@ -35,6 +35,10 @@ export interface ParentPhone {
   /** Un SMS partirait vers ce numéro (Free ou service payant). */
   sms_ready?: boolean;
   sms_route?: "free" | "twilio" | null;
+  /** LOT 26 — WhatsApp gratuit par CallMeBot (service NON officiel) : dates seulement. */
+  callmebot?: FreeCredentialsState | null;
+  whatsapp_ready?: boolean;
+  whatsapp_route?: "callmebot" | "twilio" | null;
 }
 export interface RelayOverview {
   sms_ready: boolean; whatsapp_ready: boolean; function_configured: boolean; probed_at: string | null;
@@ -45,6 +49,10 @@ export interface RelayOverview {
   /** LOT 26 : route Free empruntable (fonction à jour), SMS gratuits partis ce mois-ci. */
   free_available?: boolean;
   month_sms_free?: number;
+  /** LOT 26 : route CallMeBot empruntable ; textes EN VIGUEUR attestés (exigés pour l'activer). */
+  callmebot_available?: boolean;
+  callmebot_terms_ok?: boolean;
+  month_whatsapp_free?: number;
 }
 export type RpcResult<T> = { data: T; error: null } | { data: null; error: string };
 
@@ -63,6 +71,7 @@ export function relayReady(o: RelayOverview | null, ch: RelayChannel): boolean {
 /** Un message partirait-il vers CE numéro sur ce canal ? (SMS : Free ou service payant.) */
 export function phoneChannelReady(o: RelayOverview | null, p: ParentPhone, ch: RelayChannel): boolean {
   if (ch === "sms" && typeof p.sms_ready === "boolean") return p.sms_ready;
+  if (ch === "whatsapp" && typeof p.whatsapp_ready === "boolean") return p.whatsapp_ready;
   return relayReady(o, ch);
 }
 
@@ -101,9 +110,17 @@ export const setPhoneCarrier = (id: string, carrier: Carrier) =>
 /** Identifiants Free en ÉCRITURE SEULE : rien n'est jamais rendu (ni clé ni identifiant). */
 export const setFreeCredentials = (id: string, user: string, key: string) =>
   rpc<{ ok?: boolean; stored_at?: string; error?: string }>("parent_phone_set_free_credentials", { p_id: id, p_user: user, p_key: key });
+/** Clé CallMeBot en ÉCRITURE SEULE (WhatsApp gratuit, service non officiel). */
+export const setCallMeBotKey = (id: string, key: string) =>
+  rpc<{ ok?: boolean; stored_at?: string; error?: string }>("parent_phone_set_callmebot_key", { p_id: id, p_key: key });
+export const clearCallMeBotKey = (id: string) =>
+  rpc<{ ok?: boolean; removed?: boolean; error?: string }>("parent_phone_clear_callmebot_key", { p_id: id });
 export const clearFreeCredentials = (id: string) =>
   rpc<{ ok?: boolean; removed?: boolean; error?: string }>("parent_phone_clear_free_credentials", { p_id: id });
 export const resendCode = (id: string) => rpc<AddPhoneResult>("parent_phone_send_code", { p_id: id });
+/** LOT 26 — code envoyé sur un canal précis (WhatsApp : par CallMeBot si une clé est enregistrée). */
+export const sendCodeVia = (id: string, channel: RelayChannel) =>
+  rpc<AddPhoneResult>("parent_phone_send_code", { p_id: id, p_channel: channel });
 export const verifyPhone = (id: string, code: string) =>
   rpc<{ verified?: boolean; error?: string; attempts_left?: number }>("parent_phone_verify", { p_id: id, p_code: code });
 export const updatePhone = (id: string, patch: { label?: string; sms?: boolean; whatsapp?: boolean; show_to_child?: boolean }) =>

@@ -16,7 +16,10 @@
      C  « Envoyer un SMS d'essai » ; « Retirer » ;
      D  autre opérateur : message clair (service payant s'il est configuré, sinon
         notification et bouton « Appeler ») ;
-     E  numéro TOUJOURS sur une ligne, sans défilement horizontal, à 375 px et 320 px.
+     E  numéro TOUJOURS sur une ligne, sans défilement horizontal, à 375 px et 320 px ;
+     F  WhatsApp gratuit CallMeBot (service non officiel) : activation explicite,
+        avertissement affiché, aide vers la page officielle, clé jamais réaffichée,
+        code par WhatsApp ; textes non attestés → activation impossible, rien d'autre.
 
    Données 100 % fictives (famille DURAND, Léa, parent@exemple.fr, +33 6 00 00 00 0x,
    identifiants Free inventés).
@@ -40,6 +43,7 @@ const NARROW = { viewport: { width: 320, height: 800 }, deviceScaleFactor: 1, is
 // Identifiants FICTIFS (aucun compte Free réel).
 const FREE_USER = "12345678";
 const FREE_KEY = "CleFictiveE2eL26";
+const CMB_KEY = "8642097";
 
 mkdirSync(OUT, { recursive: true });
 const outDir = mkdtempSync(join(tmpdir(), "lot26-build-"));
@@ -69,8 +73,8 @@ const now = () => new Date().toISOString();
 const channels = () => ({ sms: { last_sent_at: null, last_failed_at: null, last_error: null }, whatsapp: { last_sent_at: null, last_failed_at: null, last_error: null } });
 
 /** État du serveur simulé : numéros du parent, identifiants Free (dates seulement exposées). */
-function makeState({ smsPaid = false, phones = [] } = {}) {
-  return { smsPaid, phones, secrets: new Map(), calls: [], seq: 0 };
+function makeState({ smsPaid = false, phones = [], cmbTerms = true } = {}) {
+  return { smsPaid, phones, cmbTerms, secrets: new Map(), cmb: new Map(), calls: [], seq: 0 };
 }
 function phoneView(st, p) {
   const free = st.secrets.get(p.id);
@@ -82,11 +86,14 @@ function phoneView(st, p) {
     // Comme le serveur (0085) : des DATES seulement, jamais la clé ni l'identifiant.
     free: free ? { stored_at: free.stored_at, last_ok_at: null, auth_failed_at: null } : null,
     free_ready: freeReady, sms_ready: route !== null, sms_route: route, channels: channels(),
+    callmebot: st.cmb.has(p.id) ? { stored_at: st.cmb.get(p.id).stored_at, last_ok_at: null, auth_failed_at: null } : null,
+    whatsapp_ready: st.cmb.has(p.id), whatsapp_route: st.cmb.has(p.id) ? "callmebot" : null,
   };
 }
 const RELAY_RPC = {
   sos_relay_overview: (_b, st) => ({
     sms_ready: st.smsPaid, whatsapp_ready: false, free_available: true, function_configured: true, probed_at: now(), terms_ok: true,
+    callmebot_available: true, callmebot_terms_ok: st.cmbTerms,
     episode_cap: 10, daily_cap: 30, sms_cost_cents: 8, whatsapp_cost_cents: 6, month_sms: 0, month_sms_free: 0, month_whatsapp: 0,
     phones: st.phones.map((p) => phoneView(st, p)),
   }),
@@ -111,7 +118,14 @@ const RELAY_RPC = {
     if (b.p_carrier !== "free") st.secrets.delete(b.p_id);
     return { ok: true };
   },
-  parent_phone_send_code: (b, st) => (st.secrets.has(b.p_id) || st.smsPaid ? { code_sent: true, channel: "sms", route: st.secrets.has(b.p_id) ? "free" : "twilio" } : { error: "not_configured" }),
+  parent_phone_set_callmebot_key: (b, st) => {
+    if (!st.cmbTerms) return { error: "terms_required" };
+    st.cmb.set(b.p_id, { stored_at: now() });
+    return { ok: true, stored_at: now() };
+  },
+  parent_phone_clear_callmebot_key: (b, st) => ({ ok: true, removed: st.cmb.delete(b.p_id) }),
+  parent_phone_send_code: (b, st) => b.p_channel === "whatsapp" && st.cmb.has(b.p_id)
+    ? { code_sent: true, channel: "whatsapp", route: "callmebot" } : (st.secrets.has(b.p_id) || st.smsPaid ? { code_sent: true, channel: "sms", route: st.secrets.has(b.p_id) ? "free" : "twilio" } : { error: "not_configured" }),
   parent_phone_verify: (b, st) => { const p = st.phones.find((x) => x.id === b.p_id); if (p) p.verified = true; return { verified: true }; },
   sos_relay_test: () => ({ id: "test-1", route: "free" }),
   sos_relay_test_status: () => ({ status: "sent", error: null, attempts: 1 }),
@@ -187,11 +201,11 @@ async function run(label, fn) {
   }
 }
 /** La clé apparaît-elle quelque part dans la page (texte, attributs, valeurs des champs) ? */
-async function keyVisibleInPage(page) {
+async function keyVisibleInPage(page, k = FREE_KEY) {
   return page.evaluate((key) => {
     if (document.documentElement.outerHTML.includes(key)) return true;
     return [...document.querySelectorAll("input, textarea")].some((i) => i.value.includes(key));
-  }, FREE_KEY);
+  }, k);
 }
 /** Nombre de lignes occupées par le texte d'un numéro affiché (1 = jamais coupé). */
 async function numberLines(page, digits) {
@@ -316,6 +330,55 @@ try {
       await shot(page, `E-numeros-${name}`);
       await context.close();
     }
+  });
+
+  await run("F — WhatsApp gratuit CallMeBot (non officiel) : choix explicite, avertissement, clé en écriture seule", async () => {
+    const st = makeState({ phones: [{ id: "ph-w", phone: "+33600000003", label: "Maman", carrier: "orange", verified: false }] });
+    const { context, page, errors } = await open(st);
+    const block = page.getByTestId("cmb-block");
+    await block.waitFor();
+    expect(await page.getByTestId("relay-channel-callmebot").isVisible(), "ligne « WhatsApp gratuit (CallMeBot, non officiel) » dans les moyens d'être prévenu");
+    expect(await block.getByTestId("cmb-warning").count() === 0 && await block.getByTestId("cmb-save").count() === 0,
+           "rien d'activé ni de saisi tant que le parent ne l'a pas choisi");
+    await block.getByTestId("cmb-toggle").check();
+    const warning = (await block.getByTestId("cmb-warning").textContent()) ?? "";
+    expect(warning.includes("Service gratuit non officiel, sans garantie de délai ni de confidentialité")
+           && warning.includes("jamais le texte de l’enfant, sa position ni ses photos"), "avertissement affiché à l'activation");
+    await block.getByTestId("cmb-help").locator("summary").click();
+    const help = block.getByTestId("cmb-help");
+    const href = await help.locator("a").getAttribute("href");
+    const helpText = (await help.textContent()) ?? "";
+    expect(/^https:\/\/www\.callmebot\.com\//.test(href ?? "") && /I allow callmebot to send me messages/.test(helpText),
+           "aide : page officielle CallMeBot (numéro du bot jamais écrit en dur) et phrase à envoyer");
+    expect(!/\+34|\+1 ?\d{3}/.test(helpText), "aucun numéro de bot codé en dur dans l'aide");
+    const key = page.getByTestId("relay-ph-w-cmb-key");
+    expect(await key.getAttribute("type") === "password", "clé saisie dans un champ masqué");
+    await key.fill(CMB_KEY);
+    await shot(page, "F-callmebot-activation");
+    await block.getByTestId("cmb-save").click();
+    await page.getByTestId("relay-notice").filter({ hasText: "WhatsApp gratuit activé" }).waitFor();
+    const set = calls(st, "parent_phone_set_callmebot_key");
+    expect(set.length === 1 && set[0].body.p_key === CMB_KEY, "clé envoyée une seule fois");
+    expect(calls(st, "parent_phone_send_code").some((c) => c.body.p_channel === "whatsapp"), "code de vérification demandé sur WhatsApp (par CallMeBot)");
+    await block.getByTestId("cmb-stored").waitFor();
+    expect(await block.getByTestId("cmb-warning").isVisible(), "avertissement toujours visible tant que le service est actif");
+    expect(!(await keyVisibleInPage(page, CMB_KEY)), "la clé CallMeBot n'est jamais réaffichée");
+    expect(st.calls.filter((c) => c.raw.includes(CMB_KEY)).every((c) => c.name === "parent_phone_set_callmebot_key"),
+           "aucune autre requête ne transporte la clé");
+    await block.getByTestId("cmb-replace").click();
+    expect(await page.getByTestId("relay-ph-w-cmb-key").inputValue() === "", "« Remplacer la clé » rouvre un champ vide");
+    expect(errors.length === 0, `aucune erreur JavaScript (${errors.join(" | ")})`);
+    await context.close();
+
+    // Textes en vigueur non attestés : l'activation est impossible, le reste ne bouge pas.
+    const st2 = makeState({ cmbTerms: false, phones: [{ id: "ph-w", phone: "+33600000003", label: "Maman", carrier: "orange", verified: true }] });
+    const r2 = await open(st2);
+    await r2.page.getByTestId("cmb-toggle").check();
+    expect(await r2.page.getByTestId("cmb-terms").isVisible(), "textes en vigueur non attestés : le parent est guidé vers la page Famille");
+    await r2.page.getByTestId("relay-ph-w-cmb-key").fill(CMB_KEY);
+    expect(await r2.page.getByTestId("cmb-save").isDisabled(), "… et l'activation est impossible");
+    expect(await r2.page.getByTestId("relay-add").isEnabled(), "… sans rien bloquer d'autre (ajout de numéro possible)");
+    await r2.context.close();
   });
 } finally {
   await browser.close();

@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (11 ans et plus)
 
-Version du 2026-12-10. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-11. Texte affiché dans la console parent, page Confidentialité.
 
 ## L’idée
 
@@ -19,7 +19,7 @@ Tes parents utilisent cette application pour t’accompagner, pas pour t’espio
 - Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.
 - Pour le filtrage, le nom des sites passe par un service extérieur (Quad9), qui ne sait pas qui tu es.
 - Des alertes sur le téléphone de tes parents : quand tu déclenches un SOS (et quand il se termine), quand tu arrives dans une zone ou en pars (selon leurs réglages), quand tu leur fais une demande ou leur envoies un message (jamais le texte), quand ta batterie est presque vide, quand une autorisation de l’application ou l’analyse de bien-être est coupée, quand le filtrage est coupé ou contourné, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d’alerte ; le détail se lit dans leur console. Ces alertes sont effacées après 90 jours (un an pour un SOS).
-- Avec un SOS que tu déclenches, si tu le choisis : un message (tout prêt ou écrit par toi) et jusqu’à 3 photos que tu choisis ou que tu prends toi-même (l’application n’a pas accès à ta caméra). Les photos sont réduites et perdent leurs informations cachées (position, date) avant de partir ; tes parents les voient dans leur console, et elles sont effacées après 30 jours. Si tes parents l’ont choisi, ton SOS et ton message leur arrivent aussi par SMS ou WhatsApp (via le prestataire Twilio, et Meta pour WhatsApp) : ton prénom, l’heure, ton message et un lien, jamais ta position ni tes photos. L’écran de ton SOS te dit par quels moyens tes parents sont prévenus.
+- Avec un SOS que tu déclenches, si tu le choisis : un message (tout prêt ou écrit par toi) et jusqu’à 3 photos que tu choisis ou que tu prends toi-même (l’application n’a pas accès à ta caméra). Les photos sont réduites et perdent leurs informations cachées (position, date) avant de partir ; tes parents les voient dans leur console, et elles sont effacées après 30 jours. Si tes parents l’ont choisi, ton SOS et ton message leur arrivent aussi par SMS ou WhatsApp (via le prestataire Twilio, et Meta pour WhatsApp) : ton prénom, l’heure, ton message et un lien, jamais ta position ni tes photos. Selon le choix de tes parents, l’alerte peut aussi passer par l’opérateur de leur téléphone (SMS) ou par un service WhatsApp non officiel ; il ne reçoit que ton prénom et l’heure. L’écran de ton SOS te dit par quels moyens tes parents sont prévenus.
 - Le numéro de ton téléphone, si un parent l’enregistre pour pouvoir t’appeler en un geste.
 
 ## L’analyse de bien-être

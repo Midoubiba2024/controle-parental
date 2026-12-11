@@ -3,7 +3,7 @@ import { ClipboardCheck, Inbox } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { handleDataRequest, listConsents, listDataRequests } from "../../lib/family";
 import { fmtDateTime } from "../../lib/format";
-import { LEGAL_VERSION } from "../../lib/legal";
+import { legalVersionOk } from "../../lib/legal";
 import type { Child, Consent, DataRequest } from "../../lib/types";
 import { CardHead, EmptyState, useShowMore } from "../Ui";
 import { ConfirmBox } from "../ConfirmBox";
@@ -26,10 +26,10 @@ export function ConsentsCard({ child }: { child: Child }) {
   }, [child.id]);
   const list = rows ?? [];
   const { visible, button } = useShowMore(list);
-  // Même règle que la page Famille et le serveur (app.has_parental_attestation) : seule une
-  // attestation sur les textes EN VIGUEUR compte.
+  // Même règle que la page Famille et le serveur (app.has_parental_attestation) : une
+  // attestation sur la version de base des textes ou plus récente (LOT 26).
   const attested = PURPOSES.slice(0, 2).every((p) => list.some((c) =>
-    c.purpose === p && c.granted && c.basis === "parental_authority" && c.version === LEGAL_VERSION));
+    c.purpose === p && c.granted && c.basis === "parental_authority" && legalVersionOk(c.version)));
   const childAnswered = list.some((c) => c.purpose === "supervision");
   const purpose = (p: string) => (PURPOSES as readonly string[]).includes(p)
     ? t(`views.privacy.consents.purposes.${p as Purpose}`) : t("views.privacy.consents.purposes.other");

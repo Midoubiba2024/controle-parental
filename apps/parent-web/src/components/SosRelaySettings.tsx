@@ -7,7 +7,7 @@ import {
   sendRelayTest, setFreeCredentials, updatePhone, verifyPhone, type Carrier, type ParentPhone, type RelayChannel, type RelayOverview,
 } from "../lib/sosRelay";
 import { ic } from "./icons";
-import { CarrierSelect, FreeCredentialsFields, FreeHelp, PhoneCarrier, testNotice } from "./SosRelayCarrier";
+import { CallMeBotBlock, CarrierSelect, FreeCredentialsFields, FreeHelp, PhoneCarrier, testNotice } from "./SosRelayCarrier";
 
 /* =============================================================================
    LOT 20 — Réglages → « Être prévenu d'un SOS » (parent connecté) :
@@ -135,9 +135,16 @@ export function SosRelaySettings() {
             </span>{" "}
             <span className="pref-hint">{t("views.settings.sosRelay.smsFreeHint")}</span>
           </li>
+          <li data-testid="relay-channel-callmebot">
+            <span className="pref-name">{t("views.settings.sosRelay.channel.whatsappFree")}</span>{" "}
+            <span className={`badge ${o?.callmebot_available ? "good" : "warn"}`}>
+              {o === null ? t("common.busy") : o.callmebot_available ? t("views.settings.sosRelay.available") : t("views.settings.sosRelay.notConfigured")}
+            </span>{" "}
+            <span className="pref-hint">{t("views.settings.sosRelay.whatsappFreeHint")}</span>
+          </li>
           {RELAY_CHANNELS.map((ch) => (
             <li key={ch} data-testid={`relay-channel-${ch}`}>
-              <span className="pref-name">{t(`views.settings.sosRelay.channel.${ch === "sms" ? "smsPaid" : ch}`)}</span>{" "}
+              <span className="pref-name">{t(`views.settings.sosRelay.channel.${ch === "sms" ? "smsPaid" : "whatsappPaid"}`)}</span>{" "}
               <span className={`badge ${relayReady(o, ch) ? "good" : "warn"}`}>
                 {o === null ? t("common.busy") : relayReady(o, ch) ? t("views.settings.sosRelay.configured") : t("views.settings.sosRelay.notConfigured")}
               </span>
@@ -294,6 +301,7 @@ function PhoneRow({ p, o, busy, setBusy, setNotice, refresh, codeNotice }: {
                         : s?.last_sent_at ? t("views.settings.sosRelay.lastSent", { ago: fmtAgo(s.last_sent_at) })
                         : t("views.settings.sosRelay.active")}
                       {ch === "sms" && p.sms_route === "free" && <>{" "}{t("views.settings.sosRelay.viaFree")}</>}
+                      {ch === "whatsapp" && p.whatsapp_route === "callmebot" && <>{" "}{t("views.settings.sosRelay.viaCallMeBot")}</>}
                     </span>
                   </span>
                 </label>
@@ -306,6 +314,9 @@ function PhoneRow({ p, o, busy, setBusy, setNotice, refresh, codeNotice }: {
               </li>
             );
           })}
+          <li>
+            <CallMeBotBlock p={p} o={o} busy={busy} setBusy={setBusy} setNotice={setNotice} refresh={refresh} />
+          </li>
           <li>
             <label className="pref-row">
               <input type="checkbox" checked={p.show_to_child} onChange={(e) => { void toggle({ show_to_child: e.target.checked }); }} />

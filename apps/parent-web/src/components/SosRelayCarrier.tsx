@@ -2,7 +2,8 @@ import { useState } from "react";
 import { KeyRound, RefreshCw, Send, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import {
-  CARRIERS, clearFreeCredentials, formatPhone, isCarrier, resendCode, sendRelayTest, setFreeCredentials, setPhoneCarrier,
+  CARRIERS, clearCallMeBotKey, clearFreeCredentials, formatPhone, isCarrier, resendCode, sendCodeVia, sendRelayTest,
+  setCallMeBotKey, setFreeCredentials, setPhoneCarrier,
   type Carrier, type ParentPhone, type RelayOverview, type RelayTestResult,
 } from "../lib/sosRelay";
 import { ic } from "./icons";
@@ -235,6 +236,147 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
             : t("views.settings.sosRelay.carrier.noFreeGateway", { carrier: t(`views.settings.sosRelay.carrier.names.${carrier}`) })}{" "}
           {o.sms_ready ? t("views.settings.sosRelay.carrier.paidReady") : t("views.settings.sosRelay.carrier.paidNotReady")}
         </p>
+      )}
+    </div>
+  );
+}
+
+/* =============================================================================
+   LOT 26 — WhatsApp GRATUIT par CallMeBot : service NON officiel, sur choix explicite
+   du parent (déconseillé pour un SOS d'enfant ; WhatsApp officiel reste l'option
+   propre). Avertissement toujours visible quand il est actif ; contenu MINIMAL
+   (prénom, heure, lien) ; clé en écriture seule ; exige les textes en vigueur.
+   L'aide renvoie vers la page officielle de CallMeBot : le numéro du bot change,
+   il n'est jamais écrit ici.
+   ============================================================================= */
+const CALLMEBOT_HELP_URL = "https://www.callmebot.com/blog/free-api-whatsapp-messages/";
+const CMB_ERRORS = ["invalid_callmebot_key", "terms_required", "not_found", "forbidden"] as const;
+type CmbError = (typeof CMB_ERRORS)[number] | "failed";
+const cmbError = (code: string | undefined): CmbError =>
+  (CMB_ERRORS as readonly string[]).includes(code ?? "") ? (code as CmbError) : "failed";
+
+export function CallMeBotBlock({ p, o, busy, setBusy, setNotice, refresh }: {
+  p: ParentPhone; o: RelayOverview; busy: string | null;
+  setBusy: (b: string | null) => void; setNotice: (n: Notice) => void; refresh: () => Promise<void>;
+}) {
+  const { t, fmt } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [secret, setSecret] = useState("");
+  // Serveur antérieur au LOT 26 : rien à régler ici.
+  if (p.carrier === undefined) return null;
+  const stored = p.callmebot ?? null;
+  const termsOk = o.callmebot_terms_ok !== false;
+  const date = (iso: string) => fmt.date(iso, { day: "numeric", month: "long", year: "numeric" });
+  const wa = t("views.settings.sosRelay.channel.whatsapp");
+
+  async function save() {
+    setBusy(`cmb-${p.id}`); setNotice(null);
+    const r = await setCallMeBotKey(p.id, secret.trim());
+    setSecret("");
+    if (r.error !== null || !r.data.ok) {
+      setBusy(null);
+      setNotice({ tone: "error", text: r.error ?? t(`views.settings.sosRelay.callmebot.errors.${cmbError(r.data?.error)}`) });
+      return;
+    }
+    setEditing(false); setOpen(false);
+    if (!p.verified) {
+      const c = await sendCodeVia(p.id, "whatsapp");
+      setBusy(null);
+      setNotice({ tone: "ok", text: c.error === null && c.data.code_sent && c.data.channel === "whatsapp"
+        ? t("views.settings.sosRelay.callmebot.savedCodeSent") : t("views.settings.sosRelay.callmebot.saved") });
+    } else {
+      setBusy(null);
+      setNotice({ tone: "ok", text: t("views.settings.sosRelay.callmebot.saved") });
+    }
+    await refresh();
+  }
+  async function remove() {
+    setBusy(`cmb-${p.id}`); setNotice(null);
+    const r = await clearCallMeBotKey(p.id);
+    setBusy(null);
+    setNotice(r.error !== null ? { tone: "error", text: r.error } : { tone: "ok", text: t("views.settings.sosRelay.callmebot.removed") });
+    await refresh();
+  }
+  async function test() {
+    setBusy(`cmb-test-${p.id}`); setNotice(null);
+    const r = await sendRelayTest(p.id, "whatsapp");
+    setBusy(null);
+    setNotice(testNotice(t, r.result, wa));
+    await refresh();
+  }
+
+  const warning = <p className="cmb-warning" role="note" data-testid="cmb-warning">{t("views.settings.sosRelay.callmebot.warning")}</p>;
+
+  return (
+    <div className="free-block cmb-block" data-testid="cmb-block">
+      {stored && !editing ? (
+        <>
+          <h4 className="settings-h4">{t("views.settings.sosRelay.callmebot.title")}</h4>
+          {warning}
+          <p className="pref-hint" data-testid="cmb-stored">
+            <KeyRound {...ic} size={14} /> {t("views.settings.sosRelay.free.storedOn", { date: date(stored.stored_at) })}{" "}
+            {stored.auth_failed_at
+              ? <span className="badge warn">{t("views.settings.sosRelay.callmebot.refused", { date: date(stored.auth_failed_at) })}</span>
+              : stored.last_ok_at ? <span className="badge good">{t("views.settings.sosRelay.callmebot.confirmed")}</span> : null}
+          </p>
+          <div className="row free-actions">
+            <button type="button" className="ghost" disabled={busy !== null || !o.callmebot_available} onClick={() => { void test(); }} data-testid="cmb-test">
+              <Send {...ic} size={16} />{busy === `cmb-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.callmebot.test")}
+            </button>
+            <button type="button" className="ghost" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="cmb-replace">
+              <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
+            </button>
+            <button type="button" className="ghost" disabled={busy !== null} onClick={() => { void remove(); }} data-testid="cmb-remove">
+              <Trash2 {...ic} size={16} />{t("views.settings.sosRelay.free.remove")}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <label className="pref-row">
+            <input type="checkbox" checked={open || editing} data-testid="cmb-toggle"
+              onChange={(e) => { setOpen(e.target.checked); if (!e.target.checked) { setEditing(false); setSecret(""); } }} />
+            <span>
+              <span className="pref-name">{t("views.settings.sosRelay.callmebot.toggle")}</span>
+              <span className="pref-hint">{t("views.settings.sosRelay.callmebot.toggleHint")}</span>
+            </span>
+          </label>
+          {(open || editing) && (
+            <>
+              {warning}
+              {!o.callmebot_available && <p className="pref-hint" role="status">{t("views.settings.sosRelay.callmebot.unavailable")}</p>}
+              {!termsOk && <p className="pref-hint" role="status" data-testid="cmb-terms">{t("views.settings.sosRelay.callmebot.termsRequired")}</p>}
+              <details className="free-help" data-testid="cmb-help">
+                <summary>{t("views.settings.sosRelay.callmebot.helpTitle")}</summary>
+                <ol>
+                  <li>
+                    {t("views.settings.sosRelay.callmebot.step1")}{" "}
+                    <a href={CALLMEBOT_HELP_URL} target="_blank" rel="noopener noreferrer">{t("views.settings.sosRelay.callmebot.officialPage")}</a>
+                  </li>
+                  <li>{t("views.settings.sosRelay.callmebot.step2", { phone: formatPhone(p.phone) })}</li>
+                  <li>{t("views.settings.sosRelay.callmebot.step3")}</li>
+                  <li>{t("views.settings.sosRelay.callmebot.step4")}</li>
+                </ol>
+                <p className="pref-hint">{t("views.settings.sosRelay.callmebot.sameNumber")}</p>
+              </details>
+              <div className="row free-fields">
+                <label className="fld">
+                  {t("views.settings.sosRelay.callmebot.keyLabel")}
+                  <input type="password" autoComplete="new-password" spellCheck={false} maxLength={64} value={secret}
+                    data-testid={`relay-${p.id}-cmb-key`} onChange={(e) => setSecret(e.target.value)} />
+                </label>
+              </div>
+              <p className="pref-hint">{t("views.settings.sosRelay.callmebot.writeOnly")}</p>
+              <div className="row free-actions">
+                <button type="button" disabled={busy !== null || !termsOk || secret.trim().length < 4}
+                  onClick={() => { void save(); }} data-testid="cmb-save">
+                  <KeyRound {...ic} size={16} />{t("views.settings.sosRelay.callmebot.save")}
+                </button>
+              </div>
+            </>
+          )}
+        </>
       )}
     </div>
   );

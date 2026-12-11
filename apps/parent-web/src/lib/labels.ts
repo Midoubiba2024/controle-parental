@@ -57,6 +57,7 @@ export const AUDIT_ACTIONS = [
   "child_phone_set", "child_phone_removed", "view_sos_photo",
   // LOT 26 — identifiants « SMS gratuits Free » d'un numéro de parent (jamais la clé).
   "parent_phone_free_credentials_set", "parent_phone_free_credentials_cleared",
+  "parent_phone_callmebot_key_set", "parent_phone_callmebot_key_cleared",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -1347,6 +1347,8 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .free-help summary { cursor: pointer; font-weight: 600; color: var(--c-ink); }
 .free-help ol { margin: 6px 0; padding-inline-start: 20px; }
 .free-help li { margin: 2px 0; }
+.cmb-warning { margin: 6px 0; padding: 8px 10px; border-inline-start: 4px solid var(--c-danger); border-radius: var(--r-lg);
+  background: var(--c-surface); color: var(--c-ink); font-size: var(--fs-small); font-weight: 600; }
 .device-list, .pref-list { list-style: none; margin: 0; padding: 0; }
 .device-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--c-divider); }
 .device-list li:last-child { border-bottom: 0; }
