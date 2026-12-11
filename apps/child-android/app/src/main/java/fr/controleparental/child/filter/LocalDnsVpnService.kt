@@ -470,6 +470,8 @@ class LocalDnsVpnService : VpnService() {
         val dg = IpUdp.parse(packet, packet.size) ?: return
         if (dg.dstPort != 53) return
         val q = DnsPacket.parseQuestion(dg.payload) ?: return
+        // Diagnostic technique (aucun nom) : seul refus rapide du filtre qui n'était pas journalisé.
+        Log.w(TAG, "requête refusée (SERVFAIL) : $MAX_INFLIGHT requêtes déjà en cours (type ${q.qtype})")
         writeResponse(dg, DnsPacket.buildServFail(dg.payload, q))
     }
 

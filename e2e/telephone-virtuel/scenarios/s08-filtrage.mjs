@@ -245,6 +245,12 @@ async function diagnosticDns(tel, journal, echecs) {
   // LOT 23 : journal technique du filtre (issues amont serveur par serveur, cibles de réécriture
   // introuvables — jamais un nom demandé par l'enfant) recopié dans le journal du job.
   const filtre = String(await sh("logcat -d -v time -s FiltreDns:W | tail -25")).trim();
-  for (const l of filtre.split("\n").filter(Boolean)) journal(`      journal du filtre : ${l.slice(0, 300)}`);
+  const lignesFiltre = filtre.split("\n").filter((l) => l && !l.startsWith("-----"));
+  if (!lignesFiltre.length) journal("      journal du filtre : aucune ligne W/E (aucun échec amont, aucune cible introuvable, aucun refus pour saturation)");
+  for (const l of lignesFiltre) journal(`      journal du filtre : ${l.slice(0, 300)}`);
+  // Côté Android (résolveur du système, réseau refusé à une appli…) : recopié dans le journal du job,
+  // l'artefact n'étant pas toujours lisible.
+  const systeme = String(await sh("logcat -d -v time | grep -iE 'DnsResolver|resolv|netd|NetworkPolicy|firewall' | tail -15")).trim();
+  for (const l of systeme.split("\n").filter(Boolean)) journal(`      journal Android (DNS) : ${l.slice(0, 300)}`);
   journal(`      diagnostic DNS privé : ${String(blocs["DNS privé (mode, nom)"]).replace(/\s+/g, " ").trim()}`);
 }
