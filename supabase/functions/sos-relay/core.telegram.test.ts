@@ -84,12 +84,13 @@ test("CONTENU MINIMAL : jamais le message de l'enfant, ni ses photos, ni leur no
     ...SOS, kind: "update", photos: 3, lat: 48.85, lng: 2.35,
     notes: [{ t: CHILD_TEXT }, { q: "danger" }, { q: "lost" }],
   };
-  for (const kind of ["sos", "update", "ended", "test"]) {
-    const r = await call(await signedTg({ kind, payload: JSON.stringify({ ...lourd, kind, ended_time: "15:00" }) }));
+  for (const kind of ["sos", "update", "ended", "repress", "test"]) {
+    const r = await call(await signedTg({ kind, payload: JSON.stringify({ ...lourd, kind, ended_time: "15:00", repress: 3, after_help: true }) }));
     assert.equal(r.body.outcome, "sent", kind);
     const text = String(r.calls[0].body.text);
     assert.doesNotMatch(text, /gymnase|cachée|danger|perdu|photo|48\.85|2\.35/i, kind);
     assert.match(text, kind === "test" ? /Essai réussi/ : /Léa/, kind);
+    if (kind === "repress") assert.match(text, /^Relance : SOS de Léa/);
   }
   // Un prénom qui ressemble à du balisage reste du texte (aucun parse_mode).
   const r = await call(await signedTg({ payload: JSON.stringify({ ...SOS, child: "<b>Léa</b>*_" }) }));

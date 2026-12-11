@@ -317,6 +317,19 @@ select t.ok((select status from app.sos_relay_outbox where id = :'tg_upd') = 'se
             and convert_from((select body from net.http_request_queue where id = :'upd_req'), 'UTF8') !~ 'gymnase',
             'C3 message de l''enfant ajouté : la requête Telegram ne contient NI son texte NI le nombre de photos');
 
+-- LOT 24 — relance (appui répété sur SOS) : part aussi par Telegram, au contenu minimal.
+select t.act(:'AL', true); set role authenticated;
+select public.sos_repress(:'sos1') as rep1 \gset
+reset role;
+select o.request_id as rep_req from app.sos_relay_outbox o
+ where o.sos_id = :'sos1' and o.user_id = :'P' and o.channel = 'telegram' and o.kind = 'repress' \gset
+select t.ok((:'rep1'::jsonb ->> 'alerted') = 'true' and t.relay_sig_v2_ok(:'rep_req')
+            and (t.relay_body(:'rep_req') ->> 'kind') = 'repress'
+            and not ((t.relay_body(:'rep_req') ->> 'payload')::jsonb ? 'notes')
+            and convert_from((select body from net.http_request_queue where id = :'rep_req'), 'UTF8') !~ 'gymnase',
+            'C3 relance du SOS (LOT 24) : envoyée par Telegram, toujours au contenu minimal');
+update app.sos_relay_outbox set status = 'sent', sent_at = now() where sos_id = :'sos1' and kind = 'repress' and status = 'sending';
+
 -- 429 : reprise APRÈS le délai demandé par Telegram.
 select t.relay_respond(:'tg_upd', 200, '{"outcome":"retry","provider_status":429,"route":"telegram","error":"telegram_rate","retry_after":120}');
 select app.relay_collect(:'tg_upd', null) \g /dev/null

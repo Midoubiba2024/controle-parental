@@ -374,14 +374,14 @@ done
 echo "OK  L28 $(basename "${L28[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
 "${PSQL[@]}" -d postgres -f "$HERE/28_telegram_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des alertes Telegram (LOT 28)"; exit 1; }
-# Non-régression : les parcours du LOT 20 (SMS / WhatsApp officiels) et du LOT 26 (Free,
+# Non-régression : les parcours du LOT 20 (SMS / WhatsApp officiels), du LOT 24 (relance) et du LOT 26 (Free,
 # CallMeBot) repassent sur les fonctions du relais REDÉFINIES par 0086 (cible numéro OU
 # compte Telegram, requête v2 commune, textes 2026-12-12 à trois niveaux).
-for f in 09_sos_enrichi_test.sql 26_sms_operateurs_test.sql; do
+for f in 09_sos_enrichi_test.sql 24_sos_relance_test.sql 26_sms_operateurs_test.sql; do
   "${PSQL[@]}" -d postgres -f "$HERE/$f" >>"$OUT" 2>&1 || {
     cat "$OUT" | tail -40; echo "!! ÉCHEC de $f sur les fonctions du relais du LOT 28"; exit 1; }
 done
-echo "OK  L28 parcours des LOT 20 et 26 rejoués sur les fonctions du relais du LOT 28 (aucune régression)" >>"$OUT"
+echo "OK  L28 parcours des LOT 20, 24 et 26 rejoués sur les fonctions du relais du LOT 28 (aucune régression)" >>"$OUT"
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"

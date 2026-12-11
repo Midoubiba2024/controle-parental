@@ -30,12 +30,13 @@
 --      La nouvelle attestation ne bloque QUE Telegram — jamais le SOS, le push, Free,
 --      CallMeBot ni le 112.
 --
--- REDÉFINITIONS (copie fidèle de 0071 / 0085, seule la cible « numéro » devient
+-- REDÉFINITIONS (copie fidèle de 0071 / 0084 / 0085 — relance « repress » du LOT 24 comprise —,
+-- seule la cible « numéro » devient
 -- « numéro OU compte Telegram ») : legal_version, has_current_attestation, relay_post,
 -- relay_enqueue, relay_dispatch, relay_collect, relay_probe, relay_tick,
 -- sos_relay_status, sos_call_contacts, sos_delivery_state.
 --
--- ADDITIF, IDEMPOTENT. Dépend de 0071–0074, 0085.
+-- ADDITIF, IDEMPOTENT. Dépend de 0071–0074, 0084, 0085.
 -- =============================================================================
 
 -- =============================================================================
@@ -152,7 +153,7 @@ alter table app.sos_relay_outbox add constraint sos_relay_outbox_route_check
   check (route in ('twilio', 'free', 'callmebot', 'telegram'));
 alter table app.sos_relay_outbox drop constraint if exists sos_relay_outbox_target;
 alter table app.sos_relay_outbox add constraint sos_relay_outbox_target check (
-  (channel = 'telegram' and phone_id is null and family_id is not null and kind in ('sos', 'update', 'ended', 'test'))
+  (channel = 'telegram' and phone_id is null and family_id is not null and kind in ('sos', 'update', 'ended', 'repress', 'test'))
   or (channel <> 'telegram' and phone_id is not null and telegram_link_id is null));
 
 -- =============================================================================
@@ -523,7 +524,15 @@ begin
       update app.sos_relay_outbox set status = 'expired', last_error = 'sos_ended'
        where sos_id = p_sos and channel = r.channel
          and phone_id is not distinct from r.phone_id and telegram_link_id is not distinct from r.link_id
-         and kind = 'sos' and status = 'pending';
+         and kind in ('sos', 'repress') and status = 'pending';
+    elsif p_kind = 'repress' then
+      -- LOT 24 — relance : la fenêtre de 2 min est tenue par public.sos_repress ; une relance
+      -- encore en attente vers cette cible portera le compteur à jour (composé à l'envoi).
+      continue when exists (select 1 from app.sos_relay_outbox o
+                             where o.sos_id = p_sos and o.channel = r.channel
+                               and o.phone_id is not distinct from r.phone_id
+                               and o.telegram_link_id is not distinct from r.link_id
+                               and o.kind = 'repress' and o.status = 'pending');
     elsif p_kind = 'sos' then
       continue when exists (select 1 from app.sos_relay_outbox o
                              where o.sos_id = p_sos and o.channel = r.channel
@@ -537,7 +546,7 @@ begin
     if app.relay_counted(s.family_id, r.channel, p_sos, null) >= cfg.episode_cap then
       v_cap := true; v_reason := 'episode_cap';
     elsif app.relay_counted(s.family_id, r.channel, null, now() - interval '24 hours')
-          >= cfg.daily_cap + (case when p_kind = 'sos' then cfg.sos_reserve else 0 end) then
+          >= cfg.daily_cap + (case when p_kind in ('sos', 'repress') then cfg.sos_reserve else 0 end) then
       v_cap := true; v_reason := 'daily_cap';
     end if;
     if v_cap then
@@ -554,7 +563,7 @@ begin
     insert into app.sos_relay_outbox (kind, channel, family_id, sos_id, user_id, phone_id, telegram_link_id,
                                       max_attempts, next_attempt_at, expires_at)
     values (p_kind, r.channel, s.family_id, p_sos, r.user_id, r.phone_id, r.link_id,
-            case when p_kind = 'sos' then 10 else 6 end,
+            case when p_kind in ('sos', 'repress') then 10 else 6 end,
             now() + case when p_kind = 'update' then interval '15 seconds' else interval '0' end,
             now() + case when p_kind = 'ended' then interval '30 minutes' else interval '2 hours' end);
     n := n + 1;
@@ -595,7 +604,7 @@ begin
      where o.status = 'pending' and o.next_attempt_at <= now()
        and (p_outbox is null or o.id = p_outbox)
        and (p_sos is null or o.sos_id = p_sos)
-     order by (o.kind = 'sos') desc, o.created_at
+     order by (o.kind in ('sos', 'repress')) desc, o.created_at
      limit greatest(1, least(coalesce(p_limit, 50), 200))
      for update of o skip locked
   loop
@@ -634,20 +643,25 @@ begin
       if r.phone_user <> r.user_id
          or not app.relay_phone_allowed(r.phone)
          or (r.kind <> 'code' and r.verified_at is null and not (r.kind = 'test' and v_route in ('free', 'callmebot')))
-         or (r.kind in ('sos', 'update', 'ended', 'test')
+         or (r.kind in ('sos', 'update', 'ended', 'repress', 'test')
              and not ((r.channel = 'sms' and r.sms_enabled) or (r.channel = 'whatsapp' and r.whatsapp_enabled) or r.kind = 'test'))
          or (r.family_id is not null and not app.is_family_adult(r.family_id, r.user_id)) then
         update app.sos_relay_outbox set status = 'skipped', last_error = 'recipient_changed' where id = r.id;
         continue;
       end if;
     end if;
-    if r.kind in ('sos', 'update', 'ended') and not exists (
+    if r.kind in ('sos', 'update', 'ended', 'repress') and not exists (
          select 1 from public.sos_events s where s.id = r.sos_id and app.has_parental_attestation(s.child_id)) then
       update app.sos_relay_outbox set status = 'skipped', last_error = 'terms_required' where id = r.id;
       continue;
     end if;
     if r.kind = 'update' and exists (select 1 from public.sos_events s where s.id = r.sos_id
                                        and s.status::text = 'resolved' and s.ended_at < now() - interval '30 minutes') then
+      update app.sos_relay_outbox set status = 'expired', last_error = 'sos_ended' where id = r.id;
+      continue;
+    end if;
+    -- LOT 24 — une relance n'a plus d'objet une fois le SOS clos.
+    if r.kind = 'repress' and exists (select 1 from public.sos_events s where s.id = r.sos_id and s.status::text = 'resolved') then
       update app.sos_relay_outbox set status = 'expired', last_error = 'sos_ended' where id = r.id;
       continue;
     end if;

@@ -472,7 +472,7 @@ function jsonMasked(body: unknown, secrets: string[], status = 200): Response {
 async function handleTelegram(r: SignedRequest, doFetch: Fetch, now: () => number): Promise<Response> {
   const rej = (error: string) => json({ outcome: "rejected", provider_status: null, route: "telegram", error });
   if (r.v !== 2 || r.route !== "telegram") return rej("unknown_route");
-  const isMessage = ["sos", "update", "ended", "test"].includes(r.kind);
+  const isMessage = ["sos", "update", "ended", "repress", "test"].includes(r.kind);
   if (!isMessage && r.kind !== "getme" && r.kind !== "link") return rej("invalid_payload");
   const creds = parseTelegramCredentials(r.cred ?? "", isMessage);
   if (!creds) return rej("invalid_credentials");
