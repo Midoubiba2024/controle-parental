@@ -82,6 +82,8 @@ class FilterLogicTest {
             FilterState.ACTIVE to null, FilterState.PAUSED to null, FilterState.OFF to null,
             FilterState.BYPASSED to "private_dns", FilterState.SUSPENDED_PRIVATE_DNS to "private_dns",
             FilterState.OTHER_VPN to "other_vpn",
+            // LOT 23 : suspendu faute d'amont (vpn_active = false) ; contrat partagé avec la console.
+            FilterState.SUSPENDED_UPSTREAM to "upstream_unreachable",
         )
         for (s in FilterState.entries) assertEquals(s.name, expected.getValue(s), s.serverBypassReason)
         assertEquals(BypassDetector.REASON_PRIVATE_DNS, FilterState.BYPASSED.serverBypassReason)

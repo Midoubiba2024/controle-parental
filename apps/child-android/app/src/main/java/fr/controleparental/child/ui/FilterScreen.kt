@@ -81,6 +81,8 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     var probedBypass by remember { mutableStateOf(runCatching { PrivateDnsProbe.detect(context) }.getOrNull()) }
     var suspended by remember { mutableStateOf(runCatching { cache.suspendedPrivateDns }.getOrDefault(false)) }
     var otherVpn by remember { mutableStateOf(false) }
+    // LOT 23 : filtrage suspendu faute d'amont (le service réessaie seul).
+    var suspendedUpstream by remember { mutableStateOf(LocalDnsVpnService.suspendedForUpstream) }
     var desired by remember { mutableStateOf(runCatching { store.filterDesired }.getOrDefault(false)) }
     val blocksVersion by FilterRuntime.blocksVersion.collectAsState()
     var statuses by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -94,11 +96,14 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
         FilterNotifications.clearBlocked(context)
         while (true) {
             running = LocalDnsVpnService.isRunning
+            suspendedUpstream = LocalDnsVpnService.suspendedForUpstream
             probedBypass = runCatching { PrivateDnsProbe.detect(context) }.getOrNull()
             suspended = runCatching { cache.suspendedPrivateDns }.getOrDefault(false)
             desired = runCatching { store.filterDesired }.getOrDefault(false)
             // Un autre VPN n'est cherché que si le filtrage est voulu (sinon rien à dire).
-            otherVpn = !running && desired && PrivateDnsProbe.otherVpnActive(context)
+            // LOT 23 : « notre » VPN peut exister sans « tourner » (boucle en cours de
+            // reconstruction) : seul un service de filtrage ARRÊTÉ laisse place à un autre VPN.
+            otherVpn = !LocalDnsVpnService.isActive && desired && PrivateDnsProbe.otherVpnActive(context)
             delay(2_000)
         }
     }
@@ -127,7 +132,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     val bypass = liveBypass ?: probedBypass
     val state = FilterState.of(
         running, paused = !p.enabled, bypass = bypass, suspendedForPrivateDns = suspended,
-        otherVpn = otherVpn, desired = desired,
+        otherVpn = otherVpn, desired = desired, suspendedForUpstream = suspendedUpstream,
     )
     // Moteur local (réglages fraîchement synchronisés) : une demande acceptée dont le
     // site reste bloqué par une autre règle ne doit pas être annoncée « ouverte ».
@@ -157,6 +162,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                 (if (p.whitelistOnly) R.string.filter_state_active_whitelist_text else R.string.filter_state_active_text)
             FilterState.BYPASSED -> R.string.filter_state_bypassed_title to R.string.filter_bypassed_text
             FilterState.SUSPENDED_PRIVATE_DNS -> R.string.filter_state_suspended_title to R.string.filter_suspended_text
+            FilterState.SUSPENDED_UPSTREAM -> R.string.filter_state_suspended_upstream_title to R.string.filter_suspended_upstream_text
             FilterState.OTHER_VPN -> R.string.filter_state_other_vpn_title to R.string.filter_state_other_vpn_text
             FilterState.OFF -> R.string.filter_state_off_title to R.string.filter_state_off_text
         }

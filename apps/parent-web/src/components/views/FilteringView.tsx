@@ -194,6 +194,7 @@ function StateBadge({ state }: { state: DeviceFilterState }) {
     case "paused": return b("", CirclePause, t("views.filtering.status.badgePaused"));
     case "off": return b("danger", ShieldOff, t("views.filtering.status.badgeDisabled"));
     case "suspended": return b("danger", ShieldOff, t("views.filtering.status.badgeSuspended"));
+    case "suspendedUpstream": return b("danger", ShieldOff, t("views.filtering.status.badgeSuspendedUpstream"));
     case "otherVpn": return b("danger", ShieldX, t("views.filtering.status.badgeOtherVpn"));
     case "bypassed": return b("danger", ShieldAlert, t("views.filtering.status.badgeBypassed"));
     case "stale": return b("warn", TriangleAlert, t("views.filtering.status.badgeUncertain"));
@@ -234,6 +235,7 @@ function DeviceStatusRow({ device, enabled, busy, run }: {
   const explain = state === "bypassed"
     ? t(s.bypass_reason === "private_dns" ? "views.filtering.status.bypassPrivateDns" : "views.filtering.status.bypassOther")
     : state === "suspended" ? t("views.filtering.status.suspendedPrivateDns")
+      : state === "suspendedUpstream" ? t("views.filtering.status.suspendedUpstream")
       : state === "otherVpn" ? t("views.filtering.status.otherVpn") : null;
 
   return (

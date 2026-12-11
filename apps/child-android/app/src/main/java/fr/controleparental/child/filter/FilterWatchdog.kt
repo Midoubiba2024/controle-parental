@@ -25,6 +25,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Elle ne relance JAMAIS le tunnel toute seule après une coupure par l'enfant :
  * Android exige son geste, et une coupure reste signalée.
+ *
+ * LOT 23 — Quand le service de filtrage est EN VIE (tunnel en service, ou suspendu
+ * faute d'amont), c'est sa propre veille de vivacité qui surveille le tunnel
+ * (TunnelHealthPolicy). Cette veille-ci vérifie seulement que la sienne passe encore :
+ * sinon elle la fait relancer ([WatchdogPolicy.shouldHealMonitor]).
  */
 object FilterWatchdog {
 
@@ -32,6 +37,7 @@ object FilterWatchdog {
     private const val HEARTBEAT_MS = 5 * 60_000L
 
     private val busy = AtomicBoolean(false)
+    @Volatile private var lastHeal = 0L
     private val attempts = ResumeAttempts()
     @Volatile private var lastPoll = 0L
     @Volatile private var lastHeartbeat = 0L
@@ -39,9 +45,15 @@ object FilterWatchdog {
 
     suspend fun tick(context: Context) {
         if (!Config.featureNetworkFilter) return
-        if (LocalDnsVpnService.isRunning) {
-            // Le tunnel tourne : tout épisode de suspension est clos, ses essais aussi.
-            attempts.onTunnelRunning()
+        if (LocalDnsVpnService.isActive) {
+            // Le tunnel tourne : tout épisode de suspension « DNS privé » est clos, ses essais aussi.
+            if (LocalDnsVpnService.isRunning) attempts.onTunnelRunning()
+            // Le service se surveille lui-même ; on vérifie seulement que sa veille passe encore.
+            val t = SystemClock.elapsedRealtime()
+            if (WatchdogPolicy.shouldHealMonitor(t, LocalDnsVpnService.lastMonitorTickAt, lastHeal)) {
+                lastHeal = t
+                LocalDnsVpnService.heal(context.applicationContext)
+            }
             return
         }
         val now = SystemClock.elapsedRealtime()

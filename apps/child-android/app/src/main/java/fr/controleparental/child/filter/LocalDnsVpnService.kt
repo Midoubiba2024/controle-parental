@@ -4,10 +4,20 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
 import android.system.OsConstants
+import android.system.StructPollfd
+import android.util.Log
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
 import fr.controleparental.child.data.SupervisionStore
@@ -16,22 +26,34 @@ import fr.controleparental.child.service.SupervisionService
 import fr.controleparental.child.ui.FilterActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.FileInputStream
+import java.io.FileDescriptor
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.time.Instant
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.Semaphore
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * LOT 4 / 13b — VpnService LOCAL : résolveur DNS filtrant (C1/C2/C3/C4/C7).
+ * LOT 4 / 13b / 23 — VpnService LOCAL : résolveur DNS filtrant (C1/C2/C3/C4/C7).
  *
  * ================================ LIGNE ROUGE ================================
  * Ce VPN est STRICTEMENT LOCAL. Il n'intercepte QUE les requêtes DNS adressées
@@ -44,8 +66,8 @@ import java.util.concurrent.Semaphore
  * ============================================================================
  *
  * TRANSPARENCE : le VPN est visible (icône clé d'Android + notification dédiée
- * qui dit l'état réel : actif, en pause, contourné). Une coupure (onRevoke) est
- * signalée au parent ET à l'enfant, avec un bouton « Réactiver ».
+ * qui dit l'état réel : actif, en pause, contourné, suspendu). Une coupure (onRevoke)
+ * est signalée au parent ET à l'enfant, avec un bouton « Réactiver ».
  *
  * DNS privé « strict » (Android 9+) : le système exige alors du DNS sur TLS vers
  * le fournisseur choisi, que notre résolveur ne sert pas ; garder le tunnel
@@ -54,21 +76,67 @@ import java.util.concurrent.Semaphore
  * ou « Désactivé » (FilterWatchdog). Exception : avec « Bloquer les connexions
  * sans VPN », arrêter le tunnel couperait tout ; on le garde et on alerte.
  *
+ * LOT 23 — FIABILITÉ (incident du 10/12/2026 : tunnel établi, plus aucune résolution
+ * DNS, pour tout le téléphone, jusqu'au redémarrage) :
+ *   * notre propre appli est HORS du tunnel (addDisallowedApplication) : la synchro,
+ *     les rapports au parent et le SOS ne dépendent jamais de la santé du filtre. Ce
+ *     n'est pas un contournement : ce trafic va à NOTRE serveur de supervision ;
+ *   * la boucle de lecture ne meurt plus sur une erreur (journalisée, puis reprise),
+ *     ne tourne jamais à vide, et « bat » au moins chaque seconde ;
+ *   * une VEILLE DE VIVACITÉ ([TunnelHealthPolicy], toutes les 15 s) reconstruit le
+ *     tunnel si la boucle est morte ou figée, ou si l'amont ne répond plus alors
+ *     qu'Internet marche ; si l'échec persiste, le filtrage est SUSPENDU VISIBLEMENT
+ *     (enfant prévenu, parent informé) au lieu de couper Internet, et repart seul ;
+ *   * amont en course échelonnée ([UpstreamRace]), dernier bon serveur en tête,
+ *     réponses autorisées gardées ([DnsAnswerCache]), DNS du réseau suivis en direct
+ *     (NetworkCallback) ;
+ *   * fils d'exécution DÉDIÉS (lecture, requêtes, amont, veille) : plus rien ne
+ *     dépend de Dispatchers.IO, partagé avec le reste de l'appli.
+ *
  * Seules les adresses du résolveur virtuel (IPv4 et IPv6) sont routées dans le
  * tunnel : tout le reste du trafic est inchangé (le 112 n'est jamais concerné).
  * Limites documentées dans docs/09 §7.3.
  */
 class LocalDnsVpnService : VpnService() {
 
+    /** Synchro avec le serveur seulement : jamais sur le chemin d'une requête DNS. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var vpn: ParcelFileDescriptor? = null
+    private val clock: () -> Long = SystemClock::elapsedRealtime
+
+    // --- Fils d'exécution DÉDIÉS (LOT 23) ------------------------------------
+    /** Requêtes DNS en cours : au plus MAX_INFLIGHT (sémaphore), fils créés à la demande. */
+    private val workers: ExecutorService = pool("dns-requete", MAX_INFLIGHT, LinkedBlockingQueue())
+    /** Échanges avec l'amont (course échelonnée) : borné ; au-delà, l'essai compte comme un échec. */
+    private val racers: ExecutorService = pool("dns-amont", MAX_UPSTREAM_THREADS, LinkedBlockingQueue(MAX_UPSTREAM_THREADS))
+    private var monitor: ScheduledExecutorService = newMonitor()
+    private var monitorTask: ScheduledFuture<*>? = null
+
     private val engine = DnsFilterEngine(FilterConfig.EMPTY)
+    private val upstreamHealth = UpstreamHealth(clock)
+    private val upstreamOrder = UpstreamOrder(clock)
+    private val answerCache = DnsAnswerCache(clock)
+    private val race = UpstreamRace({ query, server -> exchangeOne(query, server) }, racers)
     // Réponses jusqu'à MAX_DNS octets renvoyées entières (MTU du tunnel relevé en
     // conséquence) : pas de « réponse tronquée » qui forcerait un repli TCP non servi.
-    private val core = DnsResolverCore(engine, { query -> exchangeUpstream(query) }, maxPayload = MAX_DNS)
+    private val core = DnsResolverCore(
+        engine, { query -> exchangeUpstream(query) }, maxPayload = MAX_DNS, answers = answerCache,
+        trace = { Log.w(TAG, it) },
+    )
+    private val networks = UnderlyingNetworks()
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val hooks = FilterTestHooks.current
+    private val probeId = AtomicInteger((System.nanoTime() and 0xFFFF).toInt())
+    private val primaryUpstream: InetAddress? by lazy { runCatching { InetAddress.getByName(Config.dnsUpstream) }.getOrNull() }
+    private val secondaryUpstream: InetAddress? by lazy { runCatching { InetAddress.getByName(UPSTREAM_FALLBACK) }.getOrNull() }
+
     private lateinit var store: SupervisionStore
     private lateinit var filterClient: FilterClient
     private lateinit var cache: FilterCache
+
+    private val tunnelLock = Any()
+    @Volatile private var tunnel: Tunnel? = null
+    private var generation = 0
+    private var syncJob: Job? = null
 
     private val writeLock = Any()
     private val pending = ArrayDeque<FilterClient.DomainEvent>()
@@ -78,8 +146,34 @@ class LocalDnsVpnService : VpnService() {
     @Volatile private var askToBrowse = false
     @Volatile private var paused = false
     @Volatile private var state = FilterState.ACTIVE
-    /** Serveurs DNS du réseau d'origine : dernier recours si Quad9 est injoignable. */
-    @Volatile private var underlyingDns: List<InetAddress> = emptyList()
+    /** Serveurs DNS du réseau d'origine relus toutes les 30 s : filet si le NetworkCallback n'a rien dit. */
+    @Volatile private var underlyingDnsPolled: List<InetAddress> = emptyList()
+
+    // --- Veille de vivacité (fil « dns-veille » seulement) -------------------
+    @Volatile private var upstreamRebuildAt: Long? = null
+    private val loopRebuilds = ArrayDeque<Long>()
+    @Volatile private var retryAttempt = 0
+    @Volatile private var nextRetryAt = 0L
+
+    /** Un tunnel établi et son fil de lecture. */
+    private inner class Tunnel(val pfd: ParcelFileDescriptor, val generation: Int) {
+        @Volatile var closing = false
+        val output = FileOutputStream(pfd.fileDescriptor)
+        val liveness = Liveness(clock())
+        private val reader = Thread({ readLoop(this) }, "dns-tunnel-$generation").apply { isDaemon = true }
+
+        fun start() = reader.start()
+
+        /**
+         * Ferme le tunnel. [wait] : laisser d'abord le fil de lecture sortir (au plus
+         * 1,5 s) pour qu'il ne lise jamais un descripteur déjà réattribué.
+         */
+        fun close(wait: Boolean) {
+            closing = true
+            if (wait && Thread.currentThread() !== reader) runCatching { reader.join(1_500) }
+            runCatching { pfd.close() }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -98,7 +192,7 @@ class LocalDnsVpnService : VpnService() {
         if (nowPaused != paused) {
             paused = nowPaused
             // Pause / reprise décidée par le parent : la notification et le parent le savent.
-            if (vpn != null) refreshState(report = true)
+            if (phase == Phase.RUNNING) refreshState(report = true)
         }
     }
 
@@ -120,7 +214,17 @@ class LocalDnsVpnService : VpnService() {
             return START_NOT_STICKY
         }
         startForegroundSafely()
-        if (vpn == null) {
+        if (intent?.action == ACTION_HEAL && phase != Phase.STOPPED) {
+            heal()
+            return START_STICKY
+        }
+        if (phase == Phase.SUSPENDED_UPSTREAM) {
+            // Relance par Android (VPN permanent, redémarrage du service) pendant une
+            // suspension : c'est l'essai périodique qui décide de la reprise (pas de
+            // rafale d'essais si Android relance le service en boucle).
+            return START_STICKY
+        }
+        if (tunnel == null) {
             // DNS privé strict déjà réglé : établir le tunnel couperait Internet.
             val bypass = runCatching { PrivateDnsProbe.detect(this) }.getOrNull()
             if (PrivateDnsPolicy.shouldSuspend(bypass, lockdown())) {
@@ -147,7 +251,9 @@ class LocalDnsVpnService : VpnService() {
             .addDnsServer(VPN_DNS)
             .addRoute(VPN_DNS, 32)          // seul le résolveur virtuel entre dans le tunnel
             .setMtu(MTU)
-            .setBlocking(true)
+            // LOT 23 : lecture non bloquante, attendue par poll() avec un délai : la boucle
+            // « bat » chaque seconde (vivacité) et sort proprement à la fermeture.
+            .setBlocking(false)
         if (withIpv6) {
             b.addAddress(VPN_ADDRESS6, 128)
             b.addDnsServer(VPN_DNS6)
@@ -158,6 +264,12 @@ class LocalDnsVpnService : VpnService() {
         b.allowFamily(OsConstants.AF_INET)
         b.allowFamily(OsConstants.AF_INET6)
         b.allowBypass()
+        // LOT 23 : NOTRE appli hors du tunnel. Sa synchro, ses rapports au parent et le SOS
+        // ne dépendent plus jamais du filtre (ni d'un amont en panne, ni de sa boucle).
+        // Ce n'est pas un contournement : ce trafic va à notre serveur de supervision.
+        // Refus (improbable) : on continue sans, comme avant.
+        runCatching { b.addDisallowedApplication(packageName) }
+            .onFailure { Log.w(TAG, "appli non exclue du tunnel (${it.javaClass.simpleName})") }
         // Sinon Android considère la connexion comme « limitée » dès que le VPN tourne
         // (mises à jour et sauvegardes suspendues).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false)
@@ -168,25 +280,28 @@ class LocalDnsVpnService : VpnService() {
         return b.establish()
     }
 
-    private fun establish() {
-        // Repli IPv4 seul si l'appareil refuse la configuration IPv6. establish()
-        // renvoie null (sans exception) quand le consentement manque : les deux essais
-        // échouent alors de la même façon.
-        val pfd = runCatching { buildTunnel(withIpv6 = true) }.getOrNull()
+    /**
+     * Repli IPv4 seul si l'appareil refuse la configuration IPv6. establish() renvoie
+     * null (sans exception) quand le consentement manque : les deux essais échouent
+     * alors de la même façon.
+     */
+    private fun openTunnel(): ParcelFileDescriptor? =
+        runCatching { buildTunnel(withIpv6 = true) }.getOrNull()
             ?: runCatching { buildTunnel(withIpv6 = false) }.getOrNull()
 
+    private fun establish() {
+        val pfd = openTunnel()
         if (pfd == null) {
             // Consentement non accordé (prepare non appelé) ou échec : on s'arrête
             // proprement. L'écran de filtrage propose de l'activer.
             stopVpn(reportInactive = false)
             return
         }
-        vpn = pfd
-        isRunning = true
         // Désenrôlé pendant l'établissement du tunnel (course avec le démontage) :
         // ne JAMAIS reposer filterDesired ni le VPN always-on.
         val deviceId = SupervisionStore.current.value?.deviceId
         if (!store.isEnrolled || deviceId == null) {
+            runCatching { pfd.close() }
             store.filterDesired = false
             runCatching { ReinforcedEnforcer(this).setAlwaysOnVpn(false) }
             stopVpn(reportInactive = false)
@@ -200,50 +315,141 @@ class LocalDnsVpnService : VpnService() {
         runCatching { ReinforcedEnforcer(this).setAlwaysOnVpn(true) }
         FilterRuntime.attach(deviceId, cache)
         FilterNotifications.clearAlert(this)
+        registerNetworkCallback()
+        startTunnel(pfd, freshEpisode = true)
         refreshState(report = true, force = true)
-        scope.launch { readLoop(pfd) }
-        scope.launch { syncLoop() }
+        startMonitor()
+        if (syncJob?.isActive != true) syncJob = scope.launch { syncLoop() }
     }
 
-    // --- Boucle de lecture du tunnel ----------------------------------------
-    private suspend fun readLoop(pfd: ParcelFileDescriptor) {
-        val input = FileInputStream(pfd.fileDescriptor)
-        val output = FileOutputStream(pfd.fileDescriptor)
+    /**
+     * Met [pfd] en service : nouveau fil de lecture, puis fermeture de l'ancien tunnel
+     * (Android a déjà remplacé son interface : aucune coupure entre les deux).
+     * [freshEpisode] : premier établissement ou reprise après suspension (la santé de
+     * l'amont repart de zéro) ; faux pour une reconstruction par la veille.
+     */
+    private fun startTunnel(pfd: ParcelFileDescriptor, freshEpisode: Boolean) {
+        val old: Tunnel?
+        synchronized(tunnelLock) {
+            val t = Tunnel(pfd, ++generation)
+            old = tunnel
+            tunnel = t
+            liveness = t.liveness
+            if (freshEpisode) {
+                upstreamHealth.restart()
+                upstreamRebuildAt = null
+                loopRebuilds.clear()
+            }
+            phase = Phase.RUNNING
+            t.start()
+            Log.i(TAG, "tunnel ${t.generation} en service${if (old != null) " (remplace le tunnel ${old.generation})" else ""}")
+        }
+        old?.close(wait = true)
+    }
+
+    // --- Boucle de lecture du tunnel (fil dédié) -----------------------------
+    private fun readLoop(t: Tunnel) {
+        val live = t.liveness
+        val fd = t.pfd.fileDescriptor
         val buffer = ByteArray(MTU)
-        while (scope.isActive) {
-            val n = runCatching { input.read(buffer) }.getOrNull() ?: break
-            if (n <= 0) continue
-            val packet = buffer.copyOf(n)          // copie avant réécriture du buffer
-            // DNS sur TCP (53) ou DoT opportuniste (853) vers notre résolveur : non
-            // servis. Un RST immédiat fait revenir le système à l'UDP sans attendre.
-            val syn = IpTcp.parseSyn(packet, n)
-            if (syn != null) {
-                if (syn.dstPort == 53 || syn.dstPort == 853) writePacket(output, IpTcp.buildRst(syn))
-                continue
+        val poll = arrayOf(StructPollfd().apply { this.fd = fd; events = OsConstants.POLLIN.toShort() })
+        var errors = 0
+        try {
+            while (!t.closing) {
+                live.lastBeat = clock()
+                val n = try {
+                    hooks.beforeRead(t.generation)
+                    readOnce(fd, poll, buffer)
+                } catch (e: Exception) {
+                    if (t.closing) break
+                    -errorCode(e)
+                }
+                if (n == NOTHING) continue
+                if (n <= 0) {
+                    // Erreur, ou lecture vide après « prêt » : JAMAIS de sortie silencieuse ni
+                    // de boucle à vide. Journalisée, courte pause, puis on relit ; une longue
+                    // série fait sortir la boucle, et la veille reconstruit le tunnel.
+                    errors++
+                    Log.w(TAG, "tunnel ${t.generation} : lecture en échec (${if (n == 0) "vide" else "errno ${-n}"}), $errors d'affilée")
+                    if (ReadLoopPolicy.onError(errors) == ReadLoopPolicy.Next.GIVE_UP) {
+                        Log.e(TAG, "tunnel ${t.generation} : $errors échecs de lecture d'affilée, la boucle s'arrête (la veille reconstruit le tunnel)")
+                        break
+                    }
+                    SystemClock.sleep(ReadLoopPolicy.backoffMs(errors))
+                    continue
+                }
+                if (errors > 0) Log.i(TAG, "tunnel ${t.generation} : lecture rétablie après $errors échec(s)")
+                errors = 0
+                live.lastPacketAt = clock()
+                onPacket(buffer.copyOf(n))           // copie avant réécriture du buffer
             }
-            if (!inflight.tryAcquire()) {
-                rejectBusy(packet, output)
-                continue
+        } catch (e: Throwable) {
+            Log.e(TAG, "tunnel ${t.generation} : boucle de lecture interrompue", e)
+        } finally {
+            live.alive = false
+            Log.i(TAG, "tunnel ${t.generation} : boucle de lecture terminée (fermeture voulue : ${t.closing})")
+        }
+    }
+
+    /** Octets lus ; [NOTHING] si rien à lire dans le délai ; lève une exception sur erreur. */
+    private fun readOnce(fd: FileDescriptor, poll: Array<StructPollfd>, buffer: ByteArray): Int {
+        poll[0].revents = 0
+        if (Os.poll(poll, POLL_MS) == 0) return NOTHING
+        val rev = poll[0].revents.toInt()
+        if (rev and (OsConstants.POLLERR or OsConstants.POLLHUP or OsConstants.POLLNVAL) != 0) {
+            throw IOException("état du tunnel : $rev")
+        }
+        if (rev and OsConstants.POLLIN == 0) return NOTHING
+        return try {
+            Os.read(fd, buffer, 0, buffer.size)
+        } catch (e: ErrnoException) {
+            if (e.errno == OsConstants.EAGAIN || e.errno == OsConstants.EINTR) NOTHING else throw e
+        }
+    }
+
+    private fun errorCode(e: Exception): Int = ((e as? ErrnoException)?.errno ?: (e.cause as? ErrnoException)?.errno ?: OsConstants.EIO).coerceAtLeast(1)
+
+    private fun onPacket(packet: ByteArray) {
+        // DNS sur TCP (53) ou DoT opportuniste (853) vers notre résolveur : non
+        // servis. Un RST immédiat fait revenir le système à l'UDP sans attendre.
+        val syn = IpTcp.parseSyn(packet, packet.size)
+        if (syn != null) {
+            if (syn.dstPort == 53 || syn.dstPort == 853) writePacket(IpTcp.buildRst(syn))
+            return
+        }
+        if (!inflight.tryAcquire()) {
+            rejectBusy(packet)
+            return
+        }
+        try {
+            workers.execute {
+                try {
+                    handlePacket(packet)
+                } catch (e: Throwable) {
+                    Log.w(TAG, "requête DNS non traitée (${e.javaClass.simpleName})")
+                } finally {
+                    inflight.release()
+                }
             }
-            scope.launch {
-                try { handlePacket(packet, output) } finally { inflight.release() }
-            }
+        } catch (_: RejectedExecutionException) {
+            inflight.release()
+            rejectBusy(packet)
         }
     }
 
     /** Trop de requêtes en attente de l'amont : SERVFAIL immédiat (le client réessaiera). */
-    private fun rejectBusy(packet: ByteArray, output: FileOutputStream) {
+    private fun rejectBusy(packet: ByteArray) {
         val dg = IpUdp.parse(packet, packet.size) ?: return
         if (dg.dstPort != 53) return
         val q = DnsPacket.parseQuestion(dg.payload) ?: return
-        writeResponse(output, dg, DnsPacket.buildServFail(dg.payload, q))
+        writeResponse(dg, DnsPacket.buildServFail(dg.payload, q))
     }
 
-    private fun handlePacket(packet: ByteArray, output: FileOutputStream) {
+    private fun handlePacket(packet: ByteArray) {
         val dg = IpUdp.parse(packet, packet.size) ?: return   // ni UDP/IPv4 ni UDP/IPv6 : non servi
         if (dg.dstPort != 53) return                          // uniquement DNS
         val outcome = core.handle(dg.payload)
-        outcome.response?.let { writeResponse(output, dg, it) }
+        outcome.response?.let { writeResponse(dg, it) }
         outcome.event?.let { record(it) }
     }
 
@@ -274,33 +480,55 @@ class LocalDnsVpnService : VpnService() {
         }
     }
 
+    // --- Amont ---------------------------------------------------------------
     /**
-     * Échange avec un résolveur (sockets PROTÉGÉS : ils sortent du tunnel, pas de
-     * boucle) : Quad9, son second serveur, puis en dernier recours les serveurs DNS
-     * du réseau d'origine (portail captif, réseau qui bloque les DNS publics). La
-     * décision de filtrage est prise AVANT : le repli ne laisse rien passer de plus.
-     * Une réponse UDP TRONQUÉE (TC=1) est rejouée en TCP vers le même serveur.
+     * Échange avec les résolveurs amont (sockets PROTÉGÉS : ils sortent du tunnel, pas
+     * de boucle), en course échelonnée : le dernier serveur qui a répondu, Quad9, son
+     * second serveur, puis les serveurs DNS du réseau d'origine (portail captif, réseau
+     * qui bloque les DNS publics). La décision de filtrage est prise AVANT : le repli ne
+     * laisse rien passer de plus. Chaque issue nourrit la veille de vivacité.
      */
     private fun exchangeUpstream(query: ByteArray): ByteArray? {
-        val servers = ArrayList<InetAddress>(4)
-        runCatching { servers.add(InetAddress.getByName(Config.dnsUpstream)) }
-        runCatching { servers.add(InetAddress.getByName(UPSTREAM_FALLBACK)) }
-        for (dns in underlyingDns) if (dns !in servers && !isOwnResolver(dns)) servers.add(dns)
-        for (server in servers) {
-            val udp = exchangeUdp(query, server) ?: continue
-            if (DnsPacket.isTruncated(udp)) forwardTcp(query, server)?.let { return it }
-            return udp
+        val servers = upstreamServers()
+        val outcomes = ArrayList<String>(servers.size)
+        val win = race.exchange(
+            query, servers, valid = { DnsResolverCore.matches(query, it) },
+            report = { server, what -> synchronized(outcomes) { outcomes.add("${server.hostAddress} : $what") } },
+        )
+        // Diagnostic technique (aucun nom demandé) : seulement quand l'amont n'a pas tranché.
+        if (win == null || !win.conclusive) {
+            val qtype = DnsPacket.parseQuestion(query)?.qtype
+            Log.w(TAG, "amont ${if (win == null) "sans réponse" else "non concluant"} (type $qtype, ${servers.size} serveur(s)) : ${synchronized(outcomes) { outcomes.joinToString(" ; ") }}")
         }
-        return null
+        if (win == null) {
+            upstreamHealth.onFailure()
+            return null
+        }
+        upstreamHealth.onAnswer()
+        if (win.conclusive) upstreamOrder.onAnswered(win.server)
+        return win.response
+    }
+
+    private fun upstreamServers(): List<InetAddress> {
+        hooks.upstreamOverride()?.let { return it }
+        val network = networks.dnsServers.ifEmpty { underlyingDnsPolled }
+        return upstreamOrder.order(UpstreamOrder.candidates(primaryUpstream, secondaryUpstream, network, ::isOwnResolver))
     }
 
     private fun isOwnResolver(a: InetAddress): Boolean =
         a.hostAddress == VPN_DNS || a == runCatching { InetAddress.getByName(VPN_DNS6) }.getOrNull()
 
+    /** Un serveur : UDP, puis TCP vers le même serveur si la réponse est TRONQUÉE (TC=1). */
+    private fun exchangeOne(query: ByteArray, server: InetAddress): ByteArray? {
+        val udp = exchangeUdp(query, server) ?: return null
+        if (DnsPacket.isTruncated(udp)) forwardTcp(query, server)?.let { return it }
+        return udp
+    }
+
     private fun exchangeUdp(query: ByteArray, server: InetAddress): ByteArray? = runCatching {
         DatagramSocket().use { sock ->
             protect(sock)
-            sock.soTimeout = UPSTREAM_TIMEOUT_MS
+            sock.soTimeout = UpstreamRace.PER_SERVER_TIMEOUT_MS
             val addr = InetSocketAddress(server, 53)
             sock.connect(addr)                         // n'accepte que les réponses de ce serveur
             sock.send(DatagramPacket(query, query.size, addr))
@@ -315,8 +543,8 @@ class LocalDnsVpnService : VpnService() {
     private fun forwardTcp(query: ByteArray, server: InetAddress): ByteArray? = runCatching {
         java.net.Socket().use { sock ->
             runCatching { protect(sock) }
-            sock.soTimeout = UPSTREAM_TIMEOUT_MS
-            sock.connect(InetSocketAddress(server, 53), UPSTREAM_TIMEOUT_MS)
+            sock.soTimeout = UpstreamRace.PER_SERVER_TIMEOUT_MS
+            sock.connect(InetSocketAddress(server, 53), UpstreamRace.PER_SERVER_TIMEOUT_MS)
             val out = sock.getOutputStream()
             out.write((query.size ushr 8) and 0xFF); out.write(query.size and 0xFF)
             out.write(query); out.flush()
@@ -336,13 +564,28 @@ class LocalDnsVpnService : VpnService() {
         }
     }.getOrNull()
 
-    private fun writeResponse(output: FileOutputStream, dg: IpUdp.Datagram, dnsPayload: ByteArray) {
-        // Réponse : du résolveur virtuel (dst d'origine) vers le client (src d'origine).
-        writePacket(output, IpUdp.build(dg.dstIp, 53, dg.srcIp, dg.srcPort, dnsPayload))
+    /**
+     * Sonde technique de l'amont : « NS de la racine » — aucun nom de site, rien de
+     * l'enfant. Vrai si un serveur a répondu.
+     */
+    private fun probeUpstream(): Boolean {
+        val q = DnsPacket.buildQuery(probeId.incrementAndGet(), "", DnsPacket.TYPE_NS) ?: return false
+        return exchangeUpstream(q) != null
     }
 
-    private fun writePacket(output: FileOutputStream, pkt: ByteArray) {
-        runCatching { synchronized(writeLock) { output.write(pkt); output.flush() } }
+    private fun writeResponse(dg: IpUdp.Datagram, dnsPayload: ByteArray) {
+        // Réponse : du résolveur virtuel (dst d'origine) vers le client (src d'origine).
+        writePacket(IpUdp.build(dg.dstIp, 53, dg.srcIp, dg.srcPort, dnsPayload))
+    }
+
+    /** Écrit dans le tunnel EN SERVICE (une réponse survit à une reconstruction). */
+    private fun writePacket(pkt: ByteArray) {
+        val out = tunnel?.output ?: return
+        try {
+            synchronized(writeLock) { out.write(pkt) }
+        } catch (_: IOException) {
+            // Tunnel plein ou en cours de remplacement : le client réessaiera.
+        }
     }
 
     private fun enqueue(deviceId: String, event: DnsResolverCore.Event, now: Long) {
@@ -356,16 +599,227 @@ class LocalDnsVpnService : VpnService() {
         }
     }
 
+    // --- Veille de vivacité (LOT 23) -----------------------------------------
+    private fun newMonitor(): ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(threads("dns-veille"))
+
+    private fun startMonitor() {
+        synchronized(tunnelLock) {
+            if (monitorTask?.isDone == false) return
+            lastMonitorTickAt = clock()
+            monitorTask = runCatching {
+                monitor.scheduleWithFixedDelay(
+                    Runnable { healthTickSafe() }, TunnelHealthPolicy.CHECK_EVERY_MS, TunnelHealthPolicy.CHECK_EVERY_MS, TimeUnit.MILLISECONDS,
+                )
+            }.getOrNull()
+        }
+    }
+
+    private fun healthTickSafe() {
+        try {
+            healthTick()
+        } catch (e: Throwable) {
+            Log.e(TAG, "veille du tunnel : passage en échec", e)
+        }
+    }
+
+    private fun healthTick() {
+        val now = clock()
+        lastMonitorTickAt = now
+        when (phase) {
+            Phase.STOPPED -> return
+            Phase.SUSPENDED_UPSTREAM -> {
+                if (now >= nextRetryAt) retryFromSuspension(now)
+                return
+            }
+            Phase.RUNNING -> Unit
+        }
+        val t = tunnel ?: return
+        // L'amont a répondu depuis la dernière reconstruction : l'épisode est clos.
+        upstreamRebuildAt?.let { if (upstreamHealth.lastOkAt > it) upstreamRebuildAt = null }
+        while (loopRebuilds.isNotEmpty() && now - loopRebuilds.first() >= TunnelHealthPolicy.LOOP_REBUILD_WINDOW_MS) loopRebuilds.removeFirst()
+        val facts = TunnelHealthPolicy.Facts(
+            nowMs = now,
+            loopAlive = t.liveness.alive,
+            lastLoopBeatMs = t.liveness.lastBeat,
+            upstreamOkMs = upstreamHealth.lastOkAt,
+            upstreamFailures = upstreamHealth.failuresSinceOk,
+            underlyingValidated = underlyingValidated(),
+            lockdown = lockdown(),
+            upstreamRebuildAtMs = upstreamRebuildAt,
+            recentLoopRebuilds = loopRebuilds.size,
+        )
+        val action = TunnelHealthPolicy.decide(facts)
+        val summary = describe(t, facts)
+        if (action == TunnelHealthPolicy.Action.OK) Log.d(TAG, "veille : OK — $summary") else Log.i(TAG, "veille : $action — $summary")
+        when (action) {
+            TunnelHealthPolicy.Action.OK -> Unit
+            TunnelHealthPolicy.Action.PROBE -> {
+                val ok = probeUpstream()
+                Log.i(TAG, "veille : sonde de l'amont → ${if (ok) "répond" else "muet"}")
+            }
+            TunnelHealthPolicy.Action.REBUILD_LOOP -> {
+                loopRebuilds.addLast(now)
+                rebuild(if (t.liveness.alive) "boucle de lecture figée" else "boucle de lecture arrêtée")
+            }
+            TunnelHealthPolicy.Action.REBUILD_UPSTREAM -> {
+                upstreamRebuildAt = now
+                rebuild("amont muet alors qu'Internet marche")
+            }
+            TunnelHealthPolicy.Action.SUSPEND -> suspendForUpstream(
+                if (TunnelHealthPolicy.loopHealthy(facts)) "amont muet malgré la reconstruction" else "tunnel impossible à maintenir",
+            )
+        }
+    }
+
+    private fun describe(t: Tunnel, f: TunnelHealthPolicy.Facts): String =
+        "tunnel ${t.generation}, boucle ${if (f.loopAlive) "vivante" else "MORTE"} (battement il y a ${f.nowMs - f.lastLoopBeatMs} ms, " +
+            "dernier paquet il y a ${if (t.liveness.lastPacketAt == 0L) "—" else "${f.nowMs - t.liveness.lastPacketAt} ms"}), " +
+            "amont : dernière réponse il y a ${f.nowMs - f.upstreamOkMs} ms, ${f.upstreamFailures} échec(s) depuis, " +
+            "Internet validé : ${f.underlyingValidated}, reconstructions récentes : ${f.recentLoopRebuilds}"
+
+    /** Reconstruit le tunnel (fermer + rétablir ; le consentement existe). */
+    private fun rebuild(reason: String) {
+        Log.w(TAG, "reconstruction du tunnel : $reason")
+        val pfd = openTunnel()
+        if (pfd == null) {
+            Log.w(TAG, "reconstruction impossible (consentement VPN retiré ?) : filtrage signalé coupé")
+            onTunnelLost()
+            return
+        }
+        startTunnel(pfd, freshEpisode = false)
+    }
+
+    /** Relance demandée par FilterWatchdog : la veille ne passait plus. */
+    private fun heal() {
+        Log.w(TAG, "veille du tunnel relancée (dernier passage il y a ${clock() - lastMonitorTickAt} ms)")
+        synchronized(tunnelLock) {
+            monitorTask?.cancel(true)
+            monitorTask = null
+            runCatching { monitor.shutdownNow() }
+            monitor = newMonitor()
+        }
+        startMonitor()
+        runCatching { monitor.execute { healthTickSafe() } }
+    }
+
+    /**
+     * L'amont ne répond plus (ou le tunnel ne tient pas) alors qu'Internet marche :
+     * garder le tunnel serait un trou noir DNS pour tout le téléphone. Le filtrage est
+     * SUSPENDU, VISIBLEMENT : l'enfant est prévenu (notification), le parent voit
+     * « suspendu » (filter_status.vpn_active = false, bypass_reason =
+     * « upstream_unreachable »). Le service reste là et réessaie de lui-même.
+     */
+    private fun suspendForUpstream(reason: String) {
+        Log.w(TAG, "filtrage SUSPENDU : $reason (réessai dans ${SuspensionRetry.delayMs(0) / 1000} s)")
+        val old: Tunnel?
+        synchronized(tunnelLock) {
+            old = tunnel
+            tunnel = null
+            liveness = null
+            phase = Phase.SUSPENDED_UPSTREAM
+            retryAttempt = 0
+            nextRetryAt = clock() + SuspensionRetry.delayMs(0)
+        }
+        old?.close(wait = true)
+        answerCache.clear()
+        upstreamOrder.forget()
+        state = FilterState.SUSPENDED_UPSTREAM
+        FilterNotifications.updateStatus(this, state)
+        if (store.isEnrolled) FilterNotifications.showSuspendedUpstream(this)
+        scope.launch { runCatching { report(state) } }
+    }
+
+    private fun retryFromSuspension(now: Long) {
+        retryAttempt++
+        nextRetryAt = now + SuspensionRetry.delayMs(retryAttempt)
+        if (!underlyingValidated()) {
+            Log.i(TAG, "suspendu : essai n°$retryAttempt — pas d'Internet validé, on attend")
+            return
+        }
+        val ok = probeUpstream()
+        Log.i(TAG, "suspendu : essai n°$retryAttempt de l'amont → ${if (ok) "répond, le filtrage repart" else "muet"}")
+        if (ok) resumeFromSuspension()
+    }
+
+    private fun resumeFromSuspension() {
+        if (!store.isEnrolled) return
+        val bypass = runCatching { PrivateDnsProbe.detect(this) }.getOrNull()
+        if (PrivateDnsPolicy.shouldSuspend(bypass, lockdown())) {
+            suspendForPrivateDns()
+            return
+        }
+        val pfd = openTunnel()
+        if (pfd == null) {
+            onTunnelLost()
+            return
+        }
+        startTunnel(pfd, freshEpisode = true)
+        FilterNotifications.clearAlert(this)
+        refreshState(report = true, force = true)
+    }
+
+    /** Un essai de reprise tout de suite (changement de réseau, relance par Android). */
+    private fun scheduleRetrySoon() {
+        nextRetryAt = clock() + 3_000L
+        runCatching { monitor.schedule(Runnable { healthTickSafe() }, 3_500L, TimeUnit.MILLISECONDS) }
+    }
+
+    // --- Réseaux d'origine (LOT 23) ------------------------------------------
+    private fun registerNetworkCallback() {
+        if (networkCallback != null) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+                onNetworkChange(networks.onCapabilities(network.networkHandle, caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)), "réseau")
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                onNetworkChange(networks.onLinkProperties(network.networkHandle, lp.dnsServers), "DNS du réseau")
+            }
+
+            override fun onLost(network: Network) {
+                onNetworkChange(networks.onLost(network.networkHandle), "réseau perdu")
+            }
+        }
+        // Requête par défaut : NOT_VPN — seuls les réseaux d'origine (Wi-Fi, données mobiles).
+        val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        runCatching { cm.registerNetworkCallback(request, cb); networkCallback = cb }
+            .onFailure { Log.w(TAG, "suivi des réseaux indisponible (${it.javaClass.simpleName}) : relevé toutes les 30 s") }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) }
+        networks.clear()
+    }
+
+    /** Wi-Fi ↔ données mobiles, nouveaux DNS : oublier le dernier bon serveur et les réponses gardées. */
+    private fun onNetworkChange(change: UnderlyingNetworks.Change, why: String) {
+        if (!change.reset) return
+        Log.i(TAG, "changement de réseau ($why) : ${networks.dnsServers.size} DNS du réseau, dernier bon serveur oublié")
+        upstreamOrder.forget()
+        answerCache.clear()
+        upstreamHealth.restart()
+        if (phase == Phase.SUSPENDED_UPSTREAM) scheduleRetrySoon()
+    }
+
+    /** Un réseau d'origine a un Internet validé par Android (relevé direct si le suivi n'a rien dit). */
+    private fun underlyingValidated(): Boolean =
+        if (networkCallback != null && !networks.isEmpty) networks.anyValidated else PrivateDnsProbe.underlyingValidated(this)
+
     // --- Synchro politique + battement + flush du journal --------------------
     private suspend fun syncLoop() {
         var tick = 0L
         while (scope.isActive) {
             val deviceId = SupervisionStore.current.value?.deviceId
             if (deviceId != null && store.isEnrolled) {
-                val changed = refreshState(report = true)
-                if (vpn == null) return               // suspendu (DNS privé) pendant ce tour
+                val changed = if (phase == Phase.RUNNING) refreshState(report = true) else false
+                if (phase == Phase.STOPPED) return         // suspendu (DNS privé) ou arrêté pendant ce tour
                 if (tick % SYNC_EVERY == 0L) {
                     runCatching { filterClient.syncAndCache(cache) }.getOrNull()?.let { apply(it) }
+                    // Battement : y compris pendant une suspension faute d'amont (le parent la voit).
                     if (!changed) runCatching { report(state) }
                 }
                 runCatching { flushEvents() }
@@ -390,8 +844,10 @@ class LocalDnsVpnService : VpnService() {
      * (notification) et, si [report], au parent. Renvoie vrai si l'état a changé.
      */
     private fun refreshState(report: Boolean, force: Boolean = false): Boolean {
+        // Suspendu ou arrêté entre-temps (veille, autre fil) : ne jamais réannoncer « actif ».
+        if (phase != Phase.RUNNING) return false
         val bypass = runCatching { PrivateDnsProbe.detect(this) }.getOrNull()
-        underlyingDns = runCatching { PrivateDnsProbe.underlyingDnsServers(this) }.getOrDefault(underlyingDns)
+        underlyingDnsPolled = runCatching { PrivateDnsProbe.underlyingDnsServers(this) }.getOrDefault(underlyingDnsPolled)
         if (PrivateDnsPolicy.shouldSuspend(bypass, lockdown())) {
             suspendForPrivateDns()
             return true
@@ -400,6 +856,7 @@ class LocalDnsVpnService : VpnService() {
         FilterRuntime.setBypass(bypass)
         val next = FilterState.of(running = true, paused = paused, bypass = bypass, suspendedForPrivateDns = false, otherVpn = false, desired = true)
         if (next == state && !force) return false
+        if (phase != Phase.RUNNING) return false
         state = next
         FilterNotifications.updateStatus(this, next)
         if (next == FilterState.BYPASSED) FilterNotifications.showBypassed(this) else FilterNotifications.clearAlert(this)
@@ -444,6 +901,12 @@ class LocalDnsVpnService : VpnService() {
         // filterDesired RESTE vrai : le filtrage est toujours voulu, il repartira au
         // prochain redémarrage si le consentement VPN d'Android existe encore, ou dès
         // que l'enfant touche « Réactiver ».
+        onTunnelLost()
+        super.onRevoke()
+    }
+
+    /** Tunnel coupé (onRevoke) ou impossible à rétablir (consentement retiré) : signalé. */
+    private fun onTunnelLost() {
         runCatching { cache.revoked = true }
         val client = filterClient
         val blocked = !FilterNotifications.canAlert(this)
@@ -454,14 +917,19 @@ class LocalDnsVpnService : VpnService() {
         // Filtrage mis en pause par le parent : « Réactiver » n'aurait pas de sens.
         if (store.isEnrolled && !paused) FilterNotifications.showOff(this, askedByParent = false)
         stopVpn(reportInactive = false)
-        super.onRevoke()
     }
 
     override fun onDestroy() {
-        isRunning = false
+        phase = Phase.STOPPED
+        liveness = null
         scope.cancel()
-        runCatching { vpn?.close() }
-        vpn = null
+        unregisterNetworkCallback()
+        runCatching { monitor.shutdownNow() }
+        runCatching { workers.shutdownNow() }
+        runCatching { racers.shutdownNow() }
+        val t = tunnel
+        tunnel = null
+        t?.close(wait = false)
         super.onDestroy()
     }
 
@@ -470,9 +938,17 @@ class LocalDnsVpnService : VpnService() {
             val client = filterClient
             CoroutineScope(Dispatchers.IO).launch { runCatching { client.reportStatus(FilterState.OFF) } }
         }
-        runCatching { vpn?.close() }
-        vpn = null
-        isRunning = false
+        val t: Tunnel?
+        synchronized(tunnelLock) {
+            t = tunnel
+            tunnel = null
+            liveness = null
+            phase = Phase.STOPPED
+            monitorTask?.cancel(false)
+            monitorTask = null
+        }
+        t?.close(wait = false)
+        unregisterNetworkCallback()
         stopSelf()
     }
 
@@ -487,8 +963,28 @@ class LocalDnsVpnService : VpnService() {
         }
     }
 
+    /** Vivacité d'un fil de lecture, lisible hors du service (veille, écrans). */
+    class Liveness(start: Long) {
+        @Volatile var alive = true
+        @Volatile var lastBeat = start
+        @Volatile var lastPacketAt = 0L
+    }
+
+    /** Où en est le service de filtrage dans ce processus. */
+    enum class Phase {
+        /** Pas de filtrage (jamais démarré, arrêté, coupé, suspendu pour DNS privé). */
+        STOPPED,
+        /** Tunnel en service. */
+        RUNNING,
+        /** LOT 23 : tunnel fermé faute d'amont ; le service réessaie seul et l'a dit. */
+        SUSPENDED_UPSTREAM,
+    }
+
     companion object {
         const val ACTION_STOP = "fr.controleparental.child.filter.STOP"
+        /** LOT 23 : la veille du tunnel ne passe plus (FilterWatchdog) : la relancer. */
+        const val ACTION_HEAL = "fr.controleparental.child.filter.HEAL"
+        private const val TAG = "FiltreDns"
         private const val VPN_ADDRESS = "10.111.0.2"
         private const val VPN_DNS = "10.111.0.1"
         // Adresses locales uniques (fd00::/8), jamais routées sur Internet.
@@ -502,22 +998,47 @@ class LocalDnsVpnService : VpnService() {
          * octets (+ en-têtes IPv6/UDP) tienne dans un seul paquet.
          */
         private const val MTU = MAX_DNS + 104
-        /** Par serveur : le résolveur d'Android abandonne une requête au bout d'environ 5 s. */
-        private const val UPSTREAM_TIMEOUT_MS = 2_000
         /** Second résolveur du même service (Quad9), essayé si le premier ne répond pas. */
         private const val UPSTREAM_FALLBACK = "149.112.112.112"
         private const val MAX_INFLIGHT = 48
+        /** Échanges amont simultanés : une course en lance au plus 4 ; borné bien en deçà de 4 × MAX_INFLIGHT. */
+        private const val MAX_UPSTREAM_THREADS = 64
+        /** Attente maximale de poll() : la boucle de lecture « bat » au moins à ce rythme. */
+        private const val POLL_MS = 1_000
+        private const val NOTHING = Int.MIN_VALUE
         private const val FLUSH_EVERY_MS = 30_000L
         private const val SYNC_EVERY = 4L          // ~2 min (4 × 30 s)
         private const val MAX_BUFFER = 500
 
-        /**
-         * État RÉEL du tunnel dans ce processus (true une fois `establish()` réussi),
-         * lu par « mes données » pour ne pas afficher un état figé (transparence).
-         */
         @Volatile
-        var isRunning: Boolean = false
+        var phase: Phase = Phase.STOPPED
             private set
+
+        @Volatile private var liveness: Liveness? = null
+
+        /** Dernier passage de la veille du tunnel (horloge depuis le démarrage). */
+        @Volatile
+        var lastMonitorTickAt: Long = 0L
+            private set
+
+        /**
+         * État RÉEL du tunnel dans ce processus, lu par « mes données », l'écran de
+         * filtrage et la veille : vrai seulement si le tunnel est en service ET que sa
+         * boucle de lecture est vivante et bat (LOT 23 — avant : « establish() a réussi »,
+         * même boucle morte).
+         */
+        val isRunning: Boolean
+            get() {
+                val l = liveness ?: return false
+                return phase == Phase.RUNNING && l.alive &&
+                    SystemClock.elapsedRealtime() - l.lastBeat < TunnelHealthPolicy.LOOP_STALE_MS
+            }
+
+        /** Le service de filtrage est en vie (tunnel en service, ou suspendu faute d'amont). */
+        val isActive: Boolean get() = phase != Phase.STOPPED
+
+        /** LOT 23 : filtrage suspendu faute d'amont ; le service réessaie seul. */
+        val suspendedForUpstream: Boolean get() = phase == Phase.SUSPENDED_UPSTREAM
 
         /** Démarre le service (le consentement VpnService.prepare doit être accordé). */
         fun start(context: Context): Boolean = runCatching {
@@ -531,6 +1052,11 @@ class LocalDnsVpnService : VpnService() {
                 context.startService(Intent(context, LocalDnsVpnService::class.java).setAction(ACTION_STOP))
             }
         }
+
+        /** LOT 23 : relance la veille du tunnel (service vivant, veille muette). */
+        fun heal(context: Context): Boolean = runCatching {
+            context.startService(Intent(context, LocalDnsVpnService::class.java).setAction(ACTION_HEAL))
+        }.isSuccess
 
         /**
          * Le consentement VPN d'Android existe encore : le tunnel peut repartir sans geste.
@@ -569,5 +1095,14 @@ class LocalDnsVpnService : VpnService() {
             }
             start(context)
         }
+
+        private fun threads(name: String): ThreadFactory {
+            val n = AtomicInteger()
+            return ThreadFactory { r -> Thread(r, "$name-${n.incrementAndGet()}").apply { isDaemon = true } }
+        }
+
+        /** Exécuteur borné à [max] fils, créés à la demande et rendus après 30 s d'inactivité. */
+        private fun pool(name: String, max: Int, queue: LinkedBlockingQueue<Runnable>): ExecutorService =
+            ThreadPoolExecutor(max, max, 30, TimeUnit.SECONDS, queue, threads(name)).apply { allowCoreThreadTimeOut(true) }
     }
 }

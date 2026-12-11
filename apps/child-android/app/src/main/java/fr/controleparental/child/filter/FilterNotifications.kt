@@ -75,6 +75,7 @@ object FilterNotifications {
         val (title, text, _) = when (state) {
             FilterState.PAUSED -> Triple(R.string.filter_paused_title, R.string.filter_paused_text, false)
             FilterState.BYPASSED -> Triple(R.string.filter_bypassed_title, R.string.filter_bypassed_short, true)
+            FilterState.SUSPENDED_UPSTREAM -> Triple(R.string.filter_suspended_upstream_title, R.string.filter_suspended_upstream_short, true)
             else -> Triple(R.string.filter_notification_title, R.string.filter_notification_text, false)
         }
         return Notification.Builder(context, CHANNEL_STATUS)
@@ -127,6 +128,14 @@ object FilterNotifications {
     /** Filtrage SUSPENDU parce que le « DNS privé » strict est réglé (sinon plus d'Internet). */
     fun showSuspendedPrivateDns(context: Context): Boolean =
         alert(context, R.string.filter_suspended_title, context.getString(R.string.filter_suspended_text), open(context, null, 2), null)
+
+    /**
+     * LOT 23 — Filtrage SUSPENDU parce que plus aucun résolveur ne répond alors
+     * qu'Internet marche (le garder couperait tous les sites). Dit à l'enfant qu'aucun
+     * site n'est filtré, que ses parents le voient, et que le filtrage repartira seul.
+     */
+    fun showSuspendedUpstream(context: Context): Boolean =
+        alert(context, R.string.filter_suspended_upstream_title, context.getString(R.string.filter_suspended_upstream_text), open(context, null, 2), null)
 
     /** Cas rare : DNS privé strict ET « Bloquer les connexions sans VPN » : impossible de suspendre. */
     fun showBypassed(context: Context): Boolean =

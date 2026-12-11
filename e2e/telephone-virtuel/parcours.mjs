@@ -29,6 +29,7 @@ import s23 from "./scenarios/s23-messages-sonnerie.mjs";
 import s24 from "./scenarios/s24-sos-enrichi.mjs";
 import s26 from "./scenarios/s26-inscriptions.mjs";
 import s27 from "./scenarios/s27-ergonomie-sos.mjs";
+import s28 from "./scenarios/s28-dns-fiabilite.mjs";
 import s29 from "./scenarios/s29-effacer-historique.mjs";
 
 export const PARCOURS = [
@@ -44,6 +45,7 @@ export const PARCOURS = [
   s27,                                 // LOT 24 : appuis répétés sur SOS et sur un message rapide
   s29,                                 // LOT 25 : effacement des SOS clos et des positions de Léa (après S24)
   s08,                                 // filtrage web
+  s28,                                 // LOT 23 : fiabilité du filtre DNS (amont muet, panne de lecture) — juste après S08
   s23,                                 // message des parents en grand, arrêt de la sonnerie (LOT 19) — après S09 :
                                        // joué avant, S09.2 recevait une position réseau en précision « équilibrée »
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant

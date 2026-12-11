@@ -383,4 +383,75 @@ class DnsResolverCoreTest {
         val resp = c.handle(query("exemple.fr", DnsPacket.TYPE_A)).response
         assertArrayEquals(ip4(93, 184, 216, 34), addresses(resp).single())
     }
+
+    // ------------------------------------------------------------- LOT 23 : cache des réponses autorisées
+
+    private fun cached(up: FakeUpstream, rules: List<FilterRuleData> = emptyList()): Pair<DnsResolverCore, DnsFilterEngine> {
+        val engine = DnsFilterEngine(FilterConfig.of(FilterPolicyData.SAFE_DEFAULT, rules))
+        return DnsResolverCore(engine, up, clock = { now }, answers = DnsAnswerCache({ now })) to engine
+    }
+
+    @Test
+    fun anAllowedAnswerIsServedFromTheCacheWithoutAskingUpstreamAgain() {
+        val up = upstream()
+        val (c, _) = cached(up)
+        val first = c.handle(query("exemple.fr", DnsPacket.TYPE_A, id = 1))
+        val second = c.handle(query("exemple.fr", DnsPacket.TYPE_A, id = 2))
+        assertEquals(1, up.asked.count { it.first == "exemple.fr" })
+        assertEquals(2, DnsPacket.id(second.response!!))
+        assertArrayEquals(addresses(first.response).single(), addresses(second.response).single())
+        assertEquals("le parent voit toujours la visite (si journal activé)", Action.ALLOWED, second.event!!.action)
+    }
+
+    @Test
+    fun theFilteringDecisionIsTakenBeforeTheCacheAtEveryQuery() {
+        val up = upstream()
+        val (c, engine) = cached(up)
+        assertNotNull(addresses(c.handle(query("exemple.fr", DnsPacket.TYPE_A)).response).single())
+        // Le parent bloque le site : la réponse gardée ne doit JAMAIS le rouvrir.
+        engine.update(FilterConfig.of(FilterPolicyData.SAFE_DEFAULT, listOf(FilterRuleData("exemple.fr", "block"))))
+        val out = c.handle(query("exemple.fr", DnsPacket.TYPE_A))
+        assertEquals(DnsPacket.RCODE_NXDOMAIN, DnsPacket.rcode(out.response!!))
+        assertEquals(Action.BLOCKED, out.event!!.action)
+    }
+
+    @Test
+    fun whenUpstreamIsDownARecentlyExpiredAnswerIsServedRatherThanNothing() {
+        val up = upstream()
+        val (c, _) = cached(up)
+        c.handle(query("exemple.fr", DnsPacket.TYPE_A))
+        now += 10 * 60_000L                                   // expirée (60 s), mais récente
+        up.down = true
+        val resp = c.handle(query("exemple.fr", DnsPacket.TYPE_A)).response!!
+        assertEquals(DnsAnswerCache.STALE_TTL_S, DnsPacket.parseAnswers(resp)!!.records.single().ttl)
+        assertNull("jamais vue : rien", c.handle(query("inconnu.fr", DnsPacket.TYPE_A)).response)
+    }
+
+    @Test
+    fun relayedAnswersNeverAnnounceMoreThanFiveMinutes() {
+        // Android garde une réponse aussi longtemps qu'elle le dit : une durée d'une journée
+        // laissait un site que le parent vient de bloquer s'ouvrir encore pendant des heures.
+        val up = upstream()
+        up.zone["long.fr" to DnsPacket.TYPE_A] = listOf(Rr(Owner.Question, DnsPacket.TYPE_A, 86_400, ip4(1, 2, 3, 4)))
+        val resp = core(up).handle(query("long.fr", DnsPacket.TYPE_A)).response!!
+        assertEquals(DnsResolverCore.MAX_TTL_S, DnsPacket.parseAnswers(resp)!!.records.single().ttl)
+        val short = core(up).handle(query("exemple.fr", DnsPacket.TYPE_A)).response!!
+        assertEquals("une durée courte est gardée telle quelle", 60L, DnsPacket.parseAnswers(short)!!.records.single().ttl)
+    }
+
+    @Test
+    fun anUnreachableIpv6TargetGivesNoDataSoTheSafeIpv4StillWorks() {
+        // S08.5 (Android 15) : google.com refusé d'un coup quand seule la requête AAAA de la
+        // cible sécurisée échouait — le résolveur d'Android abandonnait alors aussi l'IPv4.
+        val up = upstream()
+        val traces = ArrayList<String>()
+        val flaky = DnsResolverCore.Upstream { q -> if (DnsPacket.parseQuestion(q)!!.qtype == DnsPacket.TYPE_AAAA) null else up.exchange(q) }
+        val c = DnsResolverCore(DnsFilterEngine(FilterConfig.EMPTY), flaky, clock = { now }, trace = { traces.add(it) })
+        val v6 = c.handle(query("www.google.com", DnsPacket.TYPE_AAAA)).response!!
+        assertEquals(DnsPacket.RCODE_OK, DnsPacket.rcode(v6))
+        assertEquals("aucune adresse, et surtout pas l'adresse non filtrée", 0, DnsPacket.parseAnswers(v6)!!.records.size)
+        assertArrayEquals(safeGoogle, addresses(c.handle(query("www.google.com", DnsPacket.TYPE_A)).response).single())
+        assertEquals(listOf("cible de réécriture forcesafesearch.google.com (type 28) introuvable en amont"), traces)
+        assertTrue("jamais le nom demandé dans le journal", traces.none { it.contains("www.google.com") })
+    }
 }
