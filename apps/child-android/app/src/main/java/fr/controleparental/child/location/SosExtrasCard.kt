@@ -6,6 +6,14 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +60,7 @@ import java.util.UUID
  * @param sosId SOS local suivi (null : rien à afficher) ;
  * @param serverKnows le serveur a confirmé connaître ce SOS (lecture de son état réussie).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
     if (sosId == null) return
@@ -70,11 +79,19 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
     var preparing by remember { mutableStateOf(false) }
     // Fichier de la photo en cours de prise (appareil photo du système), dans le cache PRIVÉ de l'appli.
     var captureFile by rememberSaveable(sosId) { mutableStateOf<String?>(null) }
+    // LOT 24 — horloge du retour affiché sur les boutons rapides (fenêtre d'anti-rebond),
+    // appui répété sur un message déjà parti, et liste « Tes messages » ramenée à l'écran.
+    var nowWall by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var quickRepeated by remember { mutableStateOf(false) }
+    val notesInView = remember { BringIntoViewRequester() }
+    val focus = LocalFocusManager.current
 
     fun reload() {
         val now = System.currentTimeMillis()
         notes = store.notes(now).filter { it.sosId == sosId }
         photos = store.photos(now).filter { it.sosId == sosId }
+        nowWall = now
+        if (quickRepeated && notes.none { it.quick != null && SosExtras.recentQuick(notes, sosId, it.quick, now) != null }) quickRepeated = false
     }
     fun flushNow() {
         scope.launch {
@@ -125,7 +142,20 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
     fun add(quick: String?, free: String?) {
         val clean = if (free != null) SosExtras.cleanText(free) else null
         if (!SosExtras.valid(quick, clean)) return
-        store.add(SosExtras.Note(UUID.randomUUID().toString(), sosId, quick, clean, System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        // LOT 24 — clavier refermé et liste « Tes messages » ramenée à l'écran : l'enfant VOIT
+        // que son message est pris en compte (il était caché par le clavier).
+        focus.clearFocus()
+        scope.launch { delay(150); runCatching { notesInView.bringIntoView() } }
+        // Anti-rebond : le même message rapide, pour ce SOS, n'est pas renvoyé dans la fenêtre
+        // (lu dans la file elle-même : des appuis en rafale sont tous vus). Le premier part
+        // tout de suite, sans aucun délai.
+        if (quick != null && SosExtras.recentQuick(store.notes(now), sosId, quick, now) != null) {
+            quickRepeated = true
+            reload()
+            return
+        }
+        store.add(SosExtras.Note(UUID.randomUUID().toString(), sosId, quick, clean, now))
         reload()
         flushNow()
     }
@@ -171,8 +201,24 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
         } else {
             Text(stringResource(R.string.sos_extras_quick_label), style = MaterialTheme.typography.bodyMedium)
             SosExtras.Quick.entries.forEach { q ->
-                OutlinedButton(onClick = { add(q.code, null) }) { Text(quickText(q.code)) }
+                // LOT 24 — retour immédiat SUR le bouton touché, annoncé au lecteur d'écran.
+                val recent = SosExtras.recentQuick(notes, sosId, q.code, nowWall)
+                val label = quickButtonText(q.code, recent?.state)
+                OutlinedButton(
+                    onClick = { add(q.code, null) },
+                    modifier = Modifier
+                        .semantics { contentDescription = label; liveRegion = LiveRegionMode.Polite }
+                        .testTag("sos-rapide-${q.code}"),
+                ) { Text(label) }
             }
+            if (quickRepeated) {
+                Text(
+                    stringResource(R.string.sos_quick_already),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("sos-rapide-deja"),
+                )
+            }
+            SentNotes(notes, Modifier.bringIntoViewRequester(notesInView))
             Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = text,
@@ -219,23 +265,43 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
             Text(stringResource(R.string.sos_photos_line, i + 1, state), style = MaterialTheme.typography.bodySmall)
         }
 
-        // --- Ce que l'enfant a envoyé, et où en est chaque envoi ---------------------------
-        if (notes.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.sos_extras_sent_title), style = MaterialTheme.typography.bodyMedium)
-            notes.forEach { n ->
-                val body = n.quick?.let { quickText(it) } ?: n.text.orEmpty()
-                val state = stringResource(
-                    when (n.state) {
-                        SosExtras.State.SENT -> R.string.sos_extras_state_sent
-                        SosExtras.State.PENDING -> R.string.sos_extras_state_pending
-                        SosExtras.State.REFUSED -> R.string.sos_extras_state_refused
-                    },
-                )
-                val line = stringResource(R.string.sos_extras_note_line, body, state)
-                Text(line, style = MaterialTheme.typography.bodySmall, modifier = Modifier.semantics { contentDescription = line })
-            }
+        // --- Ce que l'enfant a envoyé (LOT 24 : juste sous les messages rapides quand la
+        //     zone « Ajouter un message » est ouverte ; ici sinon) ----------------------------
+        if (!open) SentNotes(notes, Modifier.bringIntoViewRequester(notesInView))
+    }
+}
+
+/** « Tes messages : » et l'état de chacun (envoyé, en attente, refusé). */
+@Composable
+private fun SentNotes(notes: List<SosExtras.Note>, modifier: Modifier = Modifier) {
+    if (notes.isEmpty()) return
+    Column(modifier.fillMaxWidth().testTag("sos-tes-messages")) {
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.sos_extras_sent_title), style = MaterialTheme.typography.bodyMedium)
+        notes.forEach { n ->
+            val body = n.quick?.let { quickText(it) } ?: n.text.orEmpty()
+            val state = stringResource(
+                when (n.state) {
+                    SosExtras.State.SENT -> R.string.sos_extras_state_sent
+                    SosExtras.State.PENDING -> R.string.sos_extras_state_pending
+                    SosExtras.State.REFUSED -> R.string.sos_extras_state_refused
+                },
+            )
+            val line = stringResource(R.string.sos_extras_note_line, body, state)
+            Text(line, style = MaterialTheme.typography.bodySmall, modifier = Modifier.semantics { contentDescription = line })
         }
+    }
+}
+
+/** Texte d'un bouton rapide : le message, ou son retour (« ✓ Envoyé : … ») juste après l'appui. */
+@Composable
+private fun quickButtonText(code: String, recent: SosExtras.State?): String {
+    val text = quickText(code)
+    return when (recent) {
+        null -> text
+        SosExtras.State.SENT -> stringResource(R.string.sos_quick_feedback_sent, text)
+        SosExtras.State.PENDING -> stringResource(R.string.sos_quick_feedback_pending, text)
+        SosExtras.State.REFUSED -> stringResource(R.string.sos_quick_feedback_refused, text)
     }
 }
 

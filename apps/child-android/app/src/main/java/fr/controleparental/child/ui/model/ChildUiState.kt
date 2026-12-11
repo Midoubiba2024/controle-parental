@@ -1,5 +1,7 @@
 package fr.controleparental.child.ui.model
 
+import fr.controleparental.child.R
+
 import androidx.annotation.StringRes
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.location.SosCard
@@ -24,6 +26,8 @@ data class ChildUiState(
     val settings: SettingsUi,
     /** LOT 21 — accord, journal, demandes, notes sur l'âge (ui/mydata). */
     val compliance: ComplianceUi = ComplianceUi(),
+    /** LOT 24 — message mis en avant sur l'accueil (le dernier, de moins de 24 h) ; null = aucun. */
+    val highlightedMessageId: String? = null,
 )
 
 enum class ChildTab { HOME, RULES, SHARED, SETTINGS }
@@ -57,6 +61,10 @@ data class SosUi(
     val extrasSosId: String? = null,
     /** LOT 20 — le serveur connaît ce SOS : les compléments peuvent partir. */
     val extrasServerKnows: Boolean = false,
+    /** LOT 24 — appui répété sur SOS : « Ton SOS est déjà lancé » (le même SOS continue). */
+    val alreadySent: Boolean = false,
+    /** LOT 24 — phrase de l'appui répété (prévenus à nouveau / déjà prévenus / compté). */
+    @StringRes val alreadySentText: Int = R.string.sos_already_sent,
 )
 
 /**
@@ -71,7 +79,15 @@ data class TodayUi(
     val nextPauseMinuteOfDay: Int? = null,
 )
 
-data class ParentMessageUi(val id: String, val body: String, val minuteOfDay: Int?)
+data class ParentMessageUi(
+    val id: String,
+    val body: String,
+    val minuteOfDay: Int?,
+    /** LOT 24 — heure d'envoi (epoch ms) ; null = inconnue (jamais mis en avant). */
+    val sentAtMs: Long? = null,
+    /** LOT 24 — jour et heure d'envoi pour le titre (« hier à 01:22 ») ; null = inconnu. */
+    val sentWhen: ParentMessages.When? = null,
+)
 
 /** « Demander du temps en plus » (demande « pour tout » du registre de l'écran de pause). */
 data class ExtraTimeUi(val state: RequestState, val sending: Boolean = false, val failed: Boolean = false) {
@@ -151,4 +167,8 @@ data class SettingsUi(
     /** #36 — carte « Un réglage est grisé ? » (voir [RestrictedSettings]). */
     val showRestrictedSettings: Boolean,
     val versionName: String,
+    /** LOT 24 — numéro de build (versionCode), affiché « Version 295 » en bas de Réglages. */
+    val versionCode: Int = 0,
+    /** LOT 24 — date d'édition (BuildConfig.BUILD_TIME, ISO UTC) ; null = version de développement. */
+    val buildTime: String? = null,
 )

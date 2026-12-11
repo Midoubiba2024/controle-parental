@@ -42,6 +42,15 @@ interface ChildActions {
     /** Réponse à l'écran d'accord : enregistrée telle quelle (un refus ne coupe rien). */
     fun answerAssent(granted: Boolean) {}
 
+    /** LOT 24 — « Changer ma réponse » : l'écran d'accord propose de nouveau les deux choix. */
+    fun changeAssent() {}
+
+    /** LOT 24 — « Garder ma réponse » : retour à la confirmation, rien n'est envoyé. */
+    fun keepAssent() {}
+
+    /** LOT 24 — « Retour à l'accueil » : referme la page et affiche l'onglet Accueil. */
+    fun closePageToHome() { closePage() }
+
     fun reloadJournal() {}
 
     fun loadMoreJournal() {}

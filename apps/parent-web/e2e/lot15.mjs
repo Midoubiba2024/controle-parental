@@ -746,6 +746,49 @@ try {
     await context.close();
   });
 
+  await run("H2 — deux téléphones du même modèle : distinguer, avertir, retirer le bon (LOT 24)", async () => {
+    // Incident du 10/12/2026 : deux « SM-A176B » indiscernables, le parent a retiré celui en
+    // service. Données fictives : Léa (famille DURAND), un ancien téléphone muet depuis 2 jours.
+    const now = Date.now();
+    const iso = (msAgo) => new Date(now - msAgo).toISOString();
+    const tel = (id, enrolledAgo, seenAgo) => ({ id, family_id: FAM, child_id: CHILD, platform: "android", mode: "standard",
+      label: null, model: "SM-A176B", enrolled_at: iso(enrolledAgo), last_seen_at: iso(seenAgo), revoked_at: null });
+    const st = makeState({
+      aal: "aal2", factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }],
+      tables: { ...LOT15_TABLES, devices: [tel("dev-ancien", 2 * 864e5 + 36e5, 2 * 864e5), tel("dev-nouveau", 80 * 6e4, 6e4)] },
+    });
+    const { context, page, errors } = await open(st, { view: "family" });
+    const metas = page.getByTestId("device-meta");
+    await metas.first().waitFor({ timeout: 15_000 });
+    expect(await metas.count() === 2, "les deux téléphones sont listés");
+    expect((await page.getByTestId("device-presence").first().innerText()).trim() === "actif", "le téléphone actif en premier");
+    expect(/muet/.test(await page.getByTestId("device-presence").nth(1).innerText()), "l'ancien, muet, en bas");
+    expect(await page.getByText(/^SM-A176B · appairé le /).count() >= 2, "même modèle : suffixe « appairé le … » sur les deux");
+    expect(/Appairé le .*Dernières nouvelles : /.test(await metas.first().innerText()), "date d'appairage et dernières nouvelles affichées");
+    expect(await page.getByTestId("device-silent-suggest").isVisible(), "retrait proposé pour le téléphone muet depuis 2 jours");
+    await shot(page, "famille-deux-sm-a176b");
+
+    // Le parent ouvre le retrait du téléphone EN SERVICE (le premier) : avertissement.
+    await page.getByRole("button", { name: /^Retirer l’appareil SM-A176B/ }).first().click();
+    const warn = page.getByTestId("device-revoke-warning");
+    await warn.waitFor({ timeout: 5_000 });
+    expect(/semble être celui en service/.test(await warn.innerText()), "avertissement : ce téléphone semble être celui en service");
+    expect(await page.getByText(/actif à l’instant|actif il y a/).count() > 0
+      && await page.getByText(/toutes les restrictions seront levées/).count() > 0,
+      "la confirmation rappelle l'appairage, l'activité et les conséquences");
+    await shot(page, "famille-retrait-avertissement");
+    // « Retirer plutôt l'autre » : la confirmation passe sur l'ancien téléphone.
+    await warn.getByRole("button", { name: "Retirer plutôt l’autre" }).click();
+    expect(!(await warn.isVisible().catch(() => false)), "plus d'avertissement pour l'ancien téléphone");
+    expect(await page.getByText(/sans nouvelles il y a/).count() > 0, "confirmation de l'ancien : « sans nouvelles … »");
+    await page.getByRole("button", { name: "Retirer l’appareil", exact: true }).click();
+    await settle(page);
+    const retrait = calls(st, "PATCH devices");
+    expect(retrait.length === 1 && /dev-ancien/.test(retrait[0].url), `c'est l'ANCIEN téléphone qui est retiré (${retrait.map((c) => c.url).join(" | ")})`);
+    expect(!errors.length, `aucune erreur de page (${errors.join(" | ")})`);
+    await context.close();
+  });
+
   await run("I — rejoindre une famille par code", async () => {
     let joined = false;
     const st = makeState({
@@ -886,6 +929,9 @@ try {
     await legal.getByLabel("Texte à afficher").selectOption("child11");
     expect(await legal.getByText("L’analyse de bien-être", { exact: true }).isVisible(), "notice 11 ans et plus affichée");
     const consents = page.getByTestId("consents-card");
+    // Liste des accords chargée à part (lecture asynchrone) : on l'attend avant de juger
+    // (constaté en CI le 10/12/2026 : lue trop tôt, alors que les lignes suivantes passaient).
+    await consents.getByText("Supervision (réponse de l’enfant)").waitFor({ timeout: 10_000 }).catch(() => {});
     expect(await consents.getByText("Supervision (réponse de l’enfant)").isVisible(), "accord de l'enfant affiché");
     expect(await consents.getByText(`Enfant (assentiment) · réponse depuis son appareil · texte du ${LEGAL_DATE}`).isVisible(), "auteur, origine et version affichés");
     expect(await consents.getByText(`Parent · attestation · texte du ${LEGAL_DATE}`).first().isVisible(), "attestation du parent : origine affichée");

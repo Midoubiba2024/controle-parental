@@ -225,6 +225,13 @@ export function alertText(a: ParentAlert, children: Child[]): string {
         category: inList(SAFETY_CATEGORIES, d.category) ? t(`enums.safetyCategory.${d.category}.label`) : t("enums.safetyCategory.other"),
         severity: inList(SEVERITIES, d.severity) ? t(`enums.severity.${d.severity}`) : t("common.none"),
       });
+    case "sos":
+      // LOT 24 — relance : l'enfant a appuyé de nouveau sur SOS pendant le même épisode.
+      if (typeof d.repress === "number" && d.repress > 0) {
+        return t(d.after_help === true ? "views.alerts.text.sos_repress_after_help" : "views.alerts.text.sos_repress",
+          { name, count: d.repress });
+      }
+      return t("views.alerts.text.sos", { name });
     case "new_app":
       return t("views.alerts.text.new_app", { name, apps: strings(d.apps).join(sep) });
     case "device_silent":

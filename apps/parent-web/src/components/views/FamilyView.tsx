@@ -4,7 +4,8 @@ import { errorMessage, t as tr, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import { pairingDisplay, pairingGroups, type PairingStartResult } from "../../lib/pairing";
 import { deviceModeState } from "../../lib/commands";
-import { deviceUpdateView, type AppUpdateStatus } from "../../lib/deviceUpdate";
+import { appVersionSummary, deviceUpdateView, type AppUpdateStatus } from "../../lib/deviceUpdate";
+import { deviceRows, revokeWarning, type DeviceRow } from "../../lib/deviceList";
 import { sendCommand } from "../../lib/rules";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
 import type { Child, ChildNotice, Device, DeviceMode, FamilyMember } from "../../lib/types";
@@ -149,6 +150,10 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
   const [err, setErr] = useState<string | null>(null);
   const age = ageYears(child.birth_date);
   const headId = `child-${child.id}`;
+  // LOT 24 — appareils distinguables (appairage, dernières nouvelles, homonymes), muets en bas.
+  const now = Date.now();
+  const rows = deviceRows(devices, new Map([...updates].map(([id, u]) => [id, u.reported_at])), now, deviceName);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const ended = !!child.supervision_ended_at;
 
   async function genCode() {
@@ -236,9 +241,10 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
       ) : (
         <div className="stack" style={{ gap: 8 }}>
           <h4 className="sub-title">{t("views.family.devicesTitle")}</h4>
-          {devices.map((d) => (
-            <DeviceItem key={d.id} device={d} childName={child.display_name}
-              isDeviceOwner={owners.get(d.id) ?? null} update={updates.get(d.id) ?? null} onRevoked={onChanged} />
+          {rows.map((r) => (
+            <DeviceItem key={r.device.id} row={r} rows={rows} now={now} childName={child.display_name}
+              isDeviceOwner={owners.get(r.device.id) ?? null} update={updates.get(r.device.id) ?? null}
+              confirming={confirmId === r.device.id} onConfirm={setConfirmId} onRevoked={onChanged} />
           ))}
         </div>
       )}
@@ -253,14 +259,29 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
  * elle est définitive. Sans cette action, un téléphone réinitialisé puis
  * ré-appairé laissait un appareil fantôme actif, impossible à purger.
  */
-function DeviceItem({ device: d, childName, isDeviceOwner, update, onRevoked }: {
-  device: Device; childName: string; isDeviceOwner: boolean | null; update: AppUpdateStatus | null; onRevoked: () => void;
+/** Nom affiché d'un appareil (libellé, modèle, sinon plateforme). */
+function deviceName(d: Device): string { return d.label ?? d.model ?? d.platform; }
+
+function DeviceItem({ row, rows, now, childName, isDeviceOwner, update, confirming, onConfirm, onRevoked }: {
+  row: DeviceRow; rows: DeviceRow[]; now: number; childName: string; isDeviceOwner: boolean | null;
+  update: AppUpdateStatus | null; confirming: boolean; onConfirm: (id: string | null) => void; onRevoked: () => void;
 }) {
-  const { t } = useI18n();
-  const [confirming, setConfirming] = useState(false);
+  const { t, fmt } = useI18n();
+  const d = row.device;
+  const setConfirming = (v: boolean) => onConfirm(v ? d.id : null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const name = d.label ?? d.model ?? d.platform;
+  // Toujours le jour ET l'heure (« 10/12 à 20:24 »), même pour un appairage du jour.
+  const dayAt = (iso: string | null) => iso
+    ? t("views.family.device.dateAt", { date: fmt.date(iso, { day: "2-digit", month: "2-digit" }), time: fmt.time(iso, { hour: "2-digit", minute: "2-digit" }) })
+    : t("common.none");
+  const enrolled = dayAt(d.enrolled_at);
+  // LOT 24 — deux appareils du même nom : la date d'appairage les distingue.
+  const name = row.sameName ? t("views.family.device.nameWithDate", { name: deviceName(d), date: enrolled }) : deviceName(d);
+  const seen = row.lastSign ? fmtAgo(row.lastSign) : t("common.none");
+  const seenPhrase = row.presence === "active"
+    ? t("views.family.device.seenActive", { ago: seen }) : t("views.family.device.seenSilent", { ago: seen });
+  const other = confirming ? revokeWarning(row, rows, now) : null;
   const opener = useReturnFocus<HTMLButtonElement>(confirming);
   // S2g (LOT 13d) : un appareil en mode Renforcé (sauf s'il est connu NON
   // propriétaire) quitte définitivement ce mode au retrait — la confirmation le dit.
@@ -295,10 +316,38 @@ function DeviceItem({ device: d, childName, isDeviceOwner, update, onRevoked }: 
           </button>
         )}
       </div>
+      {/* LOT 24 — appairage, dernières nouvelles et présence : de quoi distinguer deux téléphones. */}
+      <p className="small muted" data-testid="device-meta" style={{ margin: 0 }}>
+        {t("views.family.device.enrolledOn", { date: enrolled })}
+        {" · "}{t("views.family.device.lastSign", { ago: seen })}
+        {!d.revoked_at && (
+          <>{" "}<span className={`badge ${row.presence === "active" ? "sage" : "sand"}`} data-testid="device-presence">
+            {row.presence === "active" ? t("views.family.device.badgeActive") : t("views.family.device.badgeSilent", { ago: seen })}
+          </span></>
+        )}
+      </p>
+      {row.suggestRemoval && !confirming && (
+        <p className="note" data-testid="device-silent-suggest" style={{ margin: 0 }}>
+          {t("views.family.device.silentSuggest", { ago: seen })}{" "}
+          <button type="button" className="ghost" onClick={() => setConfirming(true)}>{t("views.family.device.silentSuggestButton")}</button>
+        </p>
+      )}
       {!d.revoked_at && <DeviceUpdateInfo device={d} name={name} update={update} onSent={onRevoked} />}
+      {confirming && !d.revoked_at && other && (
+        <p className="note warn" role="alert" data-testid="device-revoke-warning" style={{ margin: 0 }}>
+          {t("views.family.device.revokeWarnInService", {
+            other: deviceName(other.device),
+            date: dayAt(other.device.enrolled_at),
+            ago: other.lastSign ? fmtAgo(other.lastSign) : t("common.none"),
+          })}{" "}
+          <button type="button" className="ghost" onClick={() => onConfirm(other.device.id)}>
+            {t("views.family.device.revokeOtherInstead")}
+          </button>
+        </p>
+      )}
       {confirming && !d.revoked_at && (
-        <ConfirmBox question={t(leavesReinforced ? "views.family.deviceRevokeConfirmReinforced" : "views.family.deviceRevokeConfirm",
-          { name, child: childName })} actions={<>
+        <ConfirmBox question={t(leavesReinforced ? "views.family.device.revokeConfirmReinforced" : "views.family.device.revokeConfirm",
+          { name: deviceName(d), date: enrolled, seen: seenPhrase, child: childName })} actions={<>
           <button type="button" className="btn-danger solid" disabled={busy} onClick={revoke}>
             {busy ? t("common.busy") : t("views.family.deviceRevokeConfirmButton")}
           </button>
@@ -322,13 +371,14 @@ function DeviceItem({ device: d, childName, isDeviceOwner, update, onRevoked }: 
 function DeviceUpdateInfo({ device: d, name, update, onSent }: {
   device: Device; name: string; update: AppUpdateStatus | null; onSent: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   if (!update) return <div className="update-info"><p>{t("views.family.update.unknownVersion")}</p></div>;
   const v = deviceUpdateView(update, Date.now());
   const version = update.version_name ?? String(update.version_code);
+  const summary = appVersionSummary(update);
 
   async function retry() {
     setBusy(true); setErr(null); setSent(false);
@@ -343,12 +393,22 @@ function DeviceUpdateInfo({ device: d, name, update, onSent }: {
 
   return (
     <div className="update-info">
-      <p>{update.installed_at
+      {/* LOT 24 — un seul numéro lisible, comparé à la dernière version publiée. */}
+      <p data-testid="device-app-version">
+        <strong>{summary.installedDate
+          ? t("views.family.update.appVersionDated", { code: summary.installed,
+            date: fmt.date(summary.installedDate + "T12:00:00Z", { day: "2-digit", month: "2-digit", year: "numeric" }) })
+          : t("views.family.update.appVersion", { code: summary.installed })}</strong>
+        {" · "}
+        <span className={summary.status === "behind" ? "tone-warn" : undefined}>
+          {summary.status === "up_to_date" ? t("views.family.update.appUpToDate")
+            : summary.status === "behind" ? t("views.family.update.appBehind", { code: summary.available ?? 0 })
+            : t("views.family.update.appLatestUnknown")}
+        </span>
+      </p>
+      <p className="muted">{update.installed_at
         ? t("views.family.update.installedOn", { version, date: fmtDateTime(update.installed_at) })
         : t("views.family.update.installed", { version })}</p>
-      {v.behind && update.available_version_code != null && (
-        <p>{t("views.family.update.latest", { version: update.available_version_name ?? String(update.available_version_code) })}</p>
-      )}
       <p className={`tone-${v.tone}`}>
         {t("views.family.update.stateLabel", { state: t(`views.family.update.state.${v.state}`) })}
       </p>

@@ -325,8 +325,23 @@ echo "OK  L22 $(basename "${L22[0]}") rejouée deux fois de suite sans erreur (i
 "${PSQL[@]}" -d postgres -f "$HERE/22_inscriptions_invitation_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des inscriptions sur invitation (LOT 22)"; exit 1; }
 
+# --- 4c decies) LOT 24 : SOS répété (0084). Rejouée DEUX FOIS DE SUITE (idempotence)
+#     APRÈS les rejeux de 0071 plus haut (elle étend relay_enqueue / relay_payload /
+#     relay_dispatch / relay_counted au type « repress »), puis tests -------------------
+L24=("$MIGRATIONS"/0084_l24_*.sql)
+if [ "${#L24[@]}" -ne 1 ] || [ ! -f "${L24[0]}" ]; then
+  echo "!! migration LOT 24 attendue : 1 fichier 0084_l24_*.sql (trouvé : ${L24[*]})"; exit 1
+fi
+for pass in 1 2; do
+  "${PSQL[@]}" -d postgres -f "${L24[0]}" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "${L24[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L24 $(basename "${L24[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/24_sos_relance_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du SOS répété (LOT 24)"; exit 1; }
+
 # --- 4c undecies) LOT 26 : SMS par opérateur, Free Mobile (0085). Rejouée DEUX FOIS DE
-#     SUITE (idempotence) APRÈS les rejeux de 0071 plus haut (elle redéfinit la mise en
+#     SUITE (idempotence) APRÈS les rejeux de 0071 et celle de 0084 (LOT 24) : elle redéfinit la mise en
 #     file, l'envoi, la lecture des réponses, la sonde et les RPC du relais), puis tests.
 #     Toujours la DERNIÈRE section de rejeu des fonctions du relais. ----------------------
 L26=("$MIGRATIONS"/0085_l26_*.sql)
@@ -340,6 +355,9 @@ done
 echo "OK  L26 $(basename "${L26[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
 "${PSQL[@]}" -d postgres -f "$HERE/26_sms_operateurs_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des SMS par opérateur (LOT 26)"; exit 1; }
+# Le SOS répété (LOT 24) fonctionne toujours avec les fonctions du relais redéfinies par 0085.
+"${PSQL[@]}" -d postgres -f "$HERE/24_sos_relance_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du SOS répété (LOT 24) après 0085"; exit 1; }
 
 # --- 4c duodecies) LOT 28 : alertes SOS par Telegram (0086). Rejouée DEUX FOIS DE SUITE
 #     APRÈS les rejeux de 0085 (elle redéfinit à son tour la mise en file, l'envoi, la
