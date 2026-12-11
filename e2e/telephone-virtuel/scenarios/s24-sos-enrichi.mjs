@@ -262,6 +262,14 @@ export default {
         const ligne = page.getByTestId("relay-phone").filter({ hasText: "Papa Free" });
         await ligne.getByTestId("relay-code").fill(code);
         await ligne.getByTestId("relay-verify").click();
+        // « free-stored » signifie « identifiants enregistrés » (affiché dès l'ajout du numéro),
+        // pas « numéro vérifié » : on attend la fin de la vérification EN BASE avant l'essai,
+        // sinon l'essai et le contrôle de verified_at courent contre verifyPhone (A15, #58).
+        const tv = Date.now();
+        await jusqua(async () => (await base.lignes(
+          `select verified_at is not null as ok from public.parent_phones where phone = '${NUMERO_FREE}'`))[0]?.ok,
+          { delai: 30_000, pas: 1_000, quoi: "la vérification du numéro Free en base (verified_at)" });
+        journal(`      numéro Free vérifié en base après ${Date.now() - tv} ms`);
         await ligne.getByTestId("free-stored").waitFor({ timeout: 15_000 });
         const t1 = Date.now();
         await ligne.getByTestId("free-test").click();
