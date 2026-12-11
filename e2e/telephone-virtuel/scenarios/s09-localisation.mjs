@@ -59,6 +59,17 @@ export default {
 
       let noteEquilibree = "";
       await verifier("S09.2", async () => {
+        // L'émulateur a une position PAR DÉFAUT (hors Paris) : tant que son GPS n'a pas pris la
+        // position simulée, une demande peut renvoyer l'ancienne (A14, #58 : 39.23725, -123.15003).
+        // On attend que le système connaisse la position simulée AVANT la demande ; l'exigence
+        // (position reçue = place simulée) reste entière.
+        const tg = Date.now();
+        const gpsSimule = await jusqua(async () => {
+          const loc = await tel.shell("dumpsys location", { tolere: true, delai: 30_000 });
+          return [...loc.matchAll(/Location\[(?:gps|fused) (-?\d+\.\d+),\s*(-?\d+\.\d+)/g)]
+            .some(([, la, lo]) => proche({ latitude: Number(la), longitude: Number(lo) }, PLACE));
+        }, { delai: 45_000, pas: 3_000, quoi: "la position simulée dans le GPS de l'émulateur" }).catch(() => false);
+        journal(`      position simulée ${gpsSimule ? "connue du système" : "PAS encore connue du système"} après ${Date.now() - tg} ms`);
         const t0 = await base.maintenant();
         const demander = async (quand) => {
           // Sans position disponible, la demande est bien traitée mais échoue (« location_unavailable »).
