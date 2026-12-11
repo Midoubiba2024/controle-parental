@@ -46,8 +46,60 @@ jobs:
       # Valide aussi le gradle-wrapper.jar commité (somme de contrôle officielle).
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
+      # Jars Robolectric (android-all-instrumented, ~150 Mo par niveau d'API) : téléchargés
+      # à l'exécution depuis Maven Central dans ~/.m2, hors du cache Gradle. Sans cache, un
+      # HTTP 429 de repo1.maven.org fait échouer les tests d'interface avant tout corps de
+      # test (#58, run 48742850320). Clé = OS + version Robolectric (lue dans
+      # app/build.gradle.kts, le projet n'a pas de catalogue de versions) + niveaux d'API
+      # demandés par les tests (@Config(sdk = …)). Le cache n'est sauvegardé que si le job
+      # réussit : jamais de jar partiel.
+      - name: Version Robolectric et niveaux d'API des tests (clé du cache)
+        id: robolectric
+        run: |
+          version=$(grep -oE 'org\.robolectric:robolectric:[0-9][^"]*' app/build.gradle.kts | head -1 | cut -d: -f3)
+          [ -n "$version" ] || { echo "::error::Version Robolectric introuvable dans app/build.gradle.kts"; exit 1; }
+          sdks=$(grep -rhoE 'sdk *= *\[[0-9, ]+\]' app/src/test | grep -oE '[0-9]+' | sort -un | paste -sd- -)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sdks=${sdks:-defaut}" >> "$GITHUB_OUTPUT"
+          echo "Robolectric $version, niveaux d'API des tests : ${sdks:-défaut}"
+
+      - name: Cache des jars Robolectric
+        id: cache-robolectric
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-sdk${{ steps.robolectric.outputs.sdks }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-
+            robolectric-${{ runner.os }}-
+
+      # Reprise bornée UNIQUEMENT sur la signature d'un refus de Maven Central (HTTP 429
+      # sur un jar Robolectric) : 3 essais au plus, pause croissante. Tout autre échec
+      # (un test rouge) est rendu tel quel dès le premier essai ; un test rouge le reste
+      # aussi à chaque reprise. Aucun test n'est ignoré.
       - name: Tests unitaires JVM (et captures d'écran de référence, LOT 16)
-        run: ./gradlew :app:testWithBgLocationDebugUnitTest $GRADLE_ARGS
+        env:
+          CACHE_ROBOLECTRIC: ${{ steps.cache-robolectric.outputs.cache-hit == 'true' && 'trouvé' || 'absent ou partiel' }}
+        run: |
+          echo "Cache Robolectric : $CACHE_ROBOLECTRIC"
+          journal="$RUNNER_TEMP/tests-jvm.log"
+          for essai in 1 2 3; do
+            set +e
+            ./gradlew :app:testWithBgLocationDebugUnitTest $GRADLE_ARGS 2>&1 | tee "$journal"
+            code=${PIPESTATUS[0]}
+            set -e
+            [ "$code" -eq 0 ] && exit 0
+            # Signature cherchée dans le journal ET dans les rapports JUnit (trace complète).
+            if ! grep -rqsE 'HTTP response code: 429 for URL: [^ ]*/org/robolectric/' "$journal" app/build/test-results/; then
+              exit "$code"
+            fi
+            [ "$essai" -lt 3 ] || break
+            pause=$((60 * essai))
+            echo "::warning title=Maven Central a refusé un jar Robolectric (HTTP 429)::essai $essai/3 ; nouvel essai dans ${pause} s."
+            sleep "$pause"
+          done
+          echo "::error title=Jars Robolectric indisponibles::HTTP 429 de Maven Central après 3 essais (aucun test en cause)."
+          exit "$code"
 
       # LOT 16 — Captures d'écran de référence de l'app enfant (Robolectric + Roborazzi,
       # données fictives) : chaque écran et état, clair / sombre, texte 100 % / 200 %.
