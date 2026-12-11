@@ -10,9 +10,10 @@ package fr.controleparental.child.filter
  * encore : la veille ne regardait que « établi ou pas ».
  *
  * Le service relève des FAITS toutes les [CHECK_EVERY_MS] ; cette politique décide :
- *   * boucle de lecture morte ou figée → reconstruire le tunnel (fermer + rétablir,
- *     le consentement existe) ; au-delà de [MAX_LOOP_REBUILDS] en [LOOP_REBUILD_WINDOW_MS],
- *     SUSPENDRE ;
+ *   * boucle de lecture figée → relancer un fil de lecture sur le même tunnel ; boucle
+ *     morte (sortie sur erreurs) → reconstruire le tunnel (fermer + rétablir, le
+ *     consentement existe) ([loopRepair]) ; au-delà de [MAX_LOOP_REBUILDS] réparations en
+ *     [LOOP_REBUILD_WINDOW_MS], SUSPENDRE ;
  *   * amont muet (au moins [MIN_FAILURES] échecs complets, aucune réponse depuis
  *     [UPSTREAM_DOWN_MS]) ALORS QUE le réseau d'origine a un Internet validé par
  *     Android → reconstruire une fois ; si rien ne revient après [REBUILD_GRACE_MS],
@@ -70,6 +71,22 @@ object TunnelHealthPolicy {
         /** Échec persistant : suspendre VISIBLEMENT le filtrage, réessayer plus tard. */
         SUSPEND,
     }
+
+    /** LOT 23b — Comment réparer une boucle de lecture défaillante. */
+    enum class LoopRepair {
+        /** Fil vivant mais figé : un nouveau fil sur le MÊME tunnel (réseau inchangé). */
+        RESTART_READER,
+        /** Fil sorti sur erreurs de lecture : descripteur suspect, nouveau tunnel. */
+        REESTABLISH,
+    }
+
+    /**
+     * Boucle figée (le fil n'est pas sorti) : le descripteur est sain, seul le fil est
+     * bloqué — on relance un fil, sans rétablir le VPN (une bascule d'interface coupe un
+     * instant la résolution de noms de tout le téléphone). Boucle sortie après une série
+     * d'erreurs de lecture : le descripteur est suspect, on rétablit le tunnel.
+     */
+    fun loopRepair(loopAlive: Boolean): LoopRepair = if (loopAlive) LoopRepair.RESTART_READER else LoopRepair.REESTABLISH
 
     fun loopHealthy(f: Facts): Boolean = f.loopAlive && f.nowMs - f.lastLoopBeatMs in 0 until LOOP_STALE_MS
 

@@ -159,10 +159,28 @@ class LocalDnsVpnService : VpnService() {
     private inner class Tunnel(val pfd: ParcelFileDescriptor, val generation: Int) {
         @Volatile var closing = false
         val output = FileOutputStream(pfd.fileDescriptor)
-        val liveness = Liveness(clock())
-        private val reader = Thread({ readLoop(this) }, "dns-tunnel-$generation").apply { isDaemon = true }
+        /** Fil de lecture EN SERVICE (LOT 23b : remplaçable sans toucher au tunnel). */
+        @Volatile var reader = Reader(this, 1)
+            private set
+        val liveness: Liveness get() = reader.liveness
 
         fun start() = reader.start()
+
+        /**
+         * LOT 23b — Boucle FIGÉE : un nouveau fil de lecture sur le MÊME descripteur. Le
+         * tunnel, l'interface et le réseau VPN d'Android ne bougent pas : aucune coupure
+         * DNS pour les applis (rétablir tout le VPN faisait basculer l'interface, et des
+         * résolutions échouaient pendant la bascule — S28.5 sur Android 15). L'ancien fil,
+         * s'il se réveille, voit qu'il est arrêté et sort ; au pire il sert un dernier paquet.
+         */
+        fun restartReader(): Reader {
+            val old = reader
+            old.stopped = true
+            val r = Reader(this, old.index + 1)
+            reader = r
+            r.start()
+            return r
+        }
 
         /**
          * Ferme le tunnel. [wait] : laisser d'abord le fil de lecture sortir (au plus
@@ -170,9 +188,19 @@ class LocalDnsVpnService : VpnService() {
          */
         fun close(wait: Boolean) {
             closing = true
-            if (wait && Thread.currentThread() !== reader) runCatching { reader.join(1_500) }
+            val r = reader
+            r.stopped = true
+            if (wait && Thread.currentThread() !== r.thread) runCatching { r.thread.join(1_500) }
             runCatching { pfd.close() }
         }
+    }
+
+    /** Un fil de lecture d'un tunnel, avec sa propre vivacité. */
+    private inner class Reader(val tunnel: Tunnel, val index: Int) {
+        @Volatile var stopped = false
+        val liveness = Liveness(clock())
+        val thread = Thread({ readLoop(tunnel, this) }, "dns-tunnel-${tunnel.generation}-$index").apply { isDaemon = true }
+        fun start() = thread.start()
     }
 
     override fun onCreate() {
@@ -348,20 +376,20 @@ class LocalDnsVpnService : VpnService() {
     }
 
     // --- Boucle de lecture du tunnel (fil dédié) -----------------------------
-    private fun readLoop(t: Tunnel) {
-        val live = t.liveness
+    private fun readLoop(t: Tunnel, r: Reader) {
+        val live = r.liveness
         val fd = t.pfd.fileDescriptor
         val buffer = ByteArray(MTU)
         val poll = arrayOf(StructPollfd().apply { this.fd = fd; events = OsConstants.POLLIN.toShort() })
         var errors = 0
         try {
-            while (!t.closing) {
+            while (!t.closing && !r.stopped) {
                 live.lastBeat = clock()
                 val n = try {
                     hooks.beforeRead(t.generation)
                     readOnce(fd, poll, buffer)
                 } catch (e: Exception) {
-                    if (t.closing) break
+                    if (t.closing || r.stopped) break
                     -errorCode(e)
                 }
                 if (n == NOTHING) continue
@@ -387,7 +415,7 @@ class LocalDnsVpnService : VpnService() {
             Log.e(TAG, "tunnel ${t.generation} : boucle de lecture interrompue", e)
         } finally {
             live.alive = false
-            Log.i(TAG, "tunnel ${t.generation} : boucle de lecture terminée (fermeture voulue : ${t.closing})")
+            Log.i(TAG, "tunnel ${t.generation} : boucle de lecture ${r.index} terminée (arrêt voulu : ${t.closing || r.stopped})")
         }
     }
 
@@ -659,7 +687,16 @@ class LocalDnsVpnService : VpnService() {
             }
             TunnelHealthPolicy.Action.REBUILD_LOOP -> {
                 loopRebuilds.addLast(now)
-                rebuild(if (t.liveness.alive) "boucle de lecture figée" else "boucle de lecture arrêtée")
+                when (TunnelHealthPolicy.loopRepair(t.liveness.alive)) {
+                    TunnelHealthPolicy.LoopRepair.RESTART_READER -> {
+                        val r = synchronized(tunnelLock) { if (tunnel === t) t.restartReader() else null }
+                        if (r != null) {
+                            liveness = r.liveness
+                            Log.w(TAG, "relance de la boucle de lecture (figée) sur le même tunnel ${t.generation} : fil ${r.index}, réseau inchangé")
+                        }
+                    }
+                    TunnelHealthPolicy.LoopRepair.REESTABLISH -> rebuild("boucle de lecture arrêtée")
+                }
             }
             TunnelHealthPolicy.Action.REBUILD_UPSTREAM -> {
                 upstreamRebuildAt = now

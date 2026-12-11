@@ -49,6 +49,14 @@ class TunnelHealthPolicyTest {
     }
 
     @Test
+    fun aFrozenLoopGetsANewReaderOnTheSameTunnelButADeadLoopGetsANewTunnel() {
+        // LOT 23b (S28.5, Android 15) : rétablir tout le VPN pour une boucle seulement figée
+        // faisait basculer l'interface, et une résolution échouait pendant la bascule.
+        assertEquals(TunnelHealthPolicy.LoopRepair.RESTART_READER, TunnelHealthPolicy.loopRepair(loopAlive = true))
+        assertEquals("descripteur suspect après une série d'erreurs", TunnelHealthPolicy.LoopRepair.REESTABLISH, TunnelHealthPolicy.loopRepair(loopAlive = false))
+    }
+
+    @Test
     fun aLoopThatKeepsDyingEndsInAVisibleSuspensionNotARebuildStorm() {
         assertEquals(Action.REBUILD_LOOP, TunnelHealthPolicy.decide(facts(loopAlive = false, loopRebuilds = TunnelHealthPolicy.MAX_LOOP_REBUILDS - 1)))
         assertEquals(Action.SUSPEND, TunnelHealthPolicy.decide(facts(loopAlive = false, loopRebuilds = TunnelHealthPolicy.MAX_LOOP_REBUILDS)))

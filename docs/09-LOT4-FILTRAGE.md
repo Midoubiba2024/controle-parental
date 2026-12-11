@@ -369,8 +369,12 @@ par le réservoir de fils partagé du reste de l'appli. Désormais :
   boucle, ce que la veille voit aussitôt. `isRunning` dit la réalité : tunnel en service
   ET boucle vivante qui « bat » (et non plus « `establish()` a réussi ») ;
 - **veille de vivacité** dans le service, toutes les 15 s (`TunnelHealthPolicy`) :
-  boucle morte ou figée → tunnel **reconstruit** (fermer + rétablir, le consentement
-  existe ; au plus 3 fois en 10 min) ; amont muet (≥ 3 échecs complets, aucune réponse
+  boucle **figée** → un nouveau fil de lecture sur le **même** tunnel (LOT 23b :
+  l'interface et le réseau VPN d'Android ne bougent pas, aucune coupure DNS pour les
+  applis ; rétablir tout le VPN faisait basculer l'interface, et une résolution
+  échouait pendant la bascule — S28.5 sur Android 15) ; boucle **morte** (sortie après
+  une série d'erreurs de lecture, descripteur suspect) → tunnel **reconstruit** (fermer
+  + rétablir, le consentement existe) ; au plus 3 réparations en 10 min ; amont muet (≥ 3 échecs complets, aucune réponse
   depuis 30 s) **alors que le réseau d'origine a un Internet validé par Android** →
   reconstruction, puis, si rien ne revient 20 s après, **SUSPENSION VISIBLE** du filtrage
   (ci-dessous) plutôt qu'un trou noir. Des échecs isolés déclenchent une sonde technique
