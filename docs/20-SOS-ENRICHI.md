@@ -168,14 +168,32 @@ sinon                                                          ──▶ rien : 
 
 | Élément | Mise en œuvre |
 |---|---|
-| Saisie | `parent_phone_set_free_credentials` / `parent_phone_clear_free_credentials`, SECURITY DEFINER, titulaire du numéro seulement (ni co-parent, ni appareil) |
-| Stockage | `app.parent_phone_free_credentials` (aucun accès client) : Supabase Vault (`vault.create_secret`, lecture `vault.decrypted_secrets`) ; sans Vault, pgcrypto AES-256 avec une clé hors table (`app.secret_keyring`) |
-| Relecture | jamais par un client ; `app.free_credentials_plain` sert seulement à `app.relay_post` |
+| Saisie | `parent_phone_set_free_credentials` / `parent_phone_clear_free_credentials`, `parent_phone_set_callmebot_key` / `parent_phone_clear_callmebot_key`, SECURITY DEFINER, titulaire du numéro seulement (ni co-parent, ni appareil) |
+| Stockage | `app.parent_phone_credentials` (un jeu par numéro et par passerelle, aucun accès client) : Supabase Vault (`vault.create_secret`, lecture `vault.decrypted_secrets`) ; sans Vault, pgcrypto AES-256 avec une clé hors table (`app.secret_keyring`) |
+| Relecture | jamais par un client ; `app.phone_credentials_plain` sert seulement à `app.relay_post` |
 | Console | « clé enregistrée le … », « Remplacer la clé », « Retirer la clé » ; champ masqué, vidé après envoi |
-| Journal | `parent_phone.free_credentials_set` / `…_cleared` dans le journal de la famille, sans la clé ni l'identifiant, invisible pour l'enfant |
+| Journal | `parent_phone.free_credentials_set` / `…_cleared`, `parent_phone.callmebot_key_set` / `…_cleared` dans le journal de la famille, sans la clé ni l'identifiant, invisible pour l'enfant |
 | Effacement | cascade avec le numéro et le compte ; le secret Vault est effacé par déclencheur (remplacement compris) |
 
-Conformité : docs/02-CONFORMITE.md §2 ter (pas de ré-attestation). Mise en service :
+### WhatsApp gratuit par CallMeBot (service NON officiel, choix explicite du parent)
+
+- Route `callmebot` du canal `whatsapp` pour un numéro qui a une clé
+  (`parent_phone_set_callmebot_key`, écriture seule, même coffre que Free), sinon WhatsApp
+  officiel (Twilio) s'il est configuré. Activation refusée (`terms_required`) tant que les
+  textes **en vigueur** (2026-12-11) ne sont pas attestés pour tous les enfants du titulaire ;
+  envoi d'un SOS par cette route seulement si l'enfant est attesté en version en vigueur.
+- Appel : `GET https://api.callmebot.com/whatsapp.php?phone=<E.164>&text=…&apikey=…`, délai
+  5 s ; le corps est lu (« Message queued / Sent » → `sent` ; clé invalide, même en 200 →
+  `rejected` `callmebot_auth` ; 5xx / 429 / délai / « wait » → `retry` ; corps inconnu →
+  `retry`, borné). Jamais le corps ni la clé dans la réponse.
+- **Contenu minimal** : prénom, heure, « ouvrez la console », lien — les messages de l'enfant
+  et le nombre de photos sont retirés dès la base (`relay_post`) et ignorés par la fonction.
+- Débit : 20 s au moins entre deux envois CallMeBot vers un même numéro (`relay_dispatch`).
+- Aide : renvoi vers la page officielle callmebot.com (le numéro du bot change, il n'est
+  jamais écrit en dur).
+
+Conformité : docs/02-CONFORMITE.md §2 ter (nouvelle version des textes, ré-attestation
+limitée à CallMeBot). Mise en service :
 SETUP.md, LOT 20 §d. Tests : banc SQL `26_sms_operateurs_test.sql` (+ contrat de signature
 v2 base ↔ fonction), `core.free.test.ts` (fausse API Free), Playwright
-`e2e/sms-operateurs.mjs`, téléphone virtuel S24.7 (fausse API Free devant la vraie fonction).
+`e2e/sms-operateurs.mjs`, `core.callmebot.test.ts`, téléphone virtuel S24.7 (fausse API Free devant la vraie fonction).

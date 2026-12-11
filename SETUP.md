@@ -412,6 +412,17 @@ particulier : leurs SMS passent par le prestataire payant du §c s'il est config
 5. Si Free refuse la clé (403 : option désactivée, clé changée), la console l'affiche
    (« Refusée par Free ») et un SOS repart par le prestataire payant s'il est configuré.
 
+### e) WhatsApp gratuit par CallMeBot (LOT 26 — service NON officiel, sur choix du parent)
+
+Rien à configurer côté serveur au-delà du §d (même migration, même redéploiement de
+`sos-relay` ; `select callmebot_ready from app.relay_config;` → `true`). Le parent qui le
+choisit, dans Réglages → « Être prévenu d'un SOS » → un numéro → « WhatsApp gratuit
+(CallMeBot, service non officiel) », lit l'avertissement, suit l'aide (page officielle
+callmebot.com → ajouter le bot → envoyer « I allow callmebot to send me messages » →
+recopier la clé), enregistre, saisit le code reçu sur WhatsApp, puis « Envoyer un WhatsApp
+d'essai ». L'activation exige d'avoir accepté les textes du 2026-12-11 (page Famille) pour
+chaque enfant ; rien d'autre n'en dépend. Message minimal : prénom, heure, lien.
+
 ## Déploiement du LOT 22 — inscriptions sur invitation
 
 La console est publique : sans garde, n'importe qui pourrait y créer un compte parent sur ce

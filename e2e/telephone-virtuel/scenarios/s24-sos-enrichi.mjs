@@ -271,7 +271,7 @@ export default {
         const champs = await page.evaluate(() => [...document.querySelectorAll("input")].map((i) => i.value).join("|"));
         exiger(!html.includes(FREE_KEY) && !champs.includes(FREE_KEY), "La clé Free est réaffichée dans la console.");
         const [cred] = await base.lignes(`select c.backend, position(convert_to('${FREE_KEY}', 'UTF8') in coalesce(c.ciphertext, ''::bytea)) as en_clair
-          from app.parent_phone_free_credentials c join public.parent_phones p on p.id = c.phone_id where p.phone = '${NUMERO_FREE}'`);
+          from app.parent_phone_credentials c join public.parent_phones p on p.id = c.phone_id where c.provider = 'free' and p.phone = '${NUMERO_FREE}'`);
         exiger(cred && Number(cred.en_clair) === 0, `Identifiants absents ou en clair : ${JSON.stringify(cred)}`);
         const [v] = await base.lignes(`select verified_at is not null as ok from public.parent_phones where phone = '${NUMERO_FREE}'`);
         exiger(v?.ok, "Numéro Free non vérifié en base.");

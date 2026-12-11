@@ -81,12 +81,43 @@ Garde-fous (testés : banc SQL `26_sms_operateurs_test.sql`, `core.free.test.ts`
   le code de vérification part par Free (preuve que le parent détient cette ligne) ;
 - plafonds anti-dérapage communs à toutes les routes.
 
-**Pas de ré-attestation** : la version des textes (`app.legal_version()`) ne change pas. La
-politique de confidentialité mentionne désormais cette route (précision sans effet pour
-l'enfant : aucune donnée, aucune finalité, aucun destinataire nouveau, aucun transfert hors UE).
-La notice enfant (« via le prestataire Twilio ») reste exacte pour la route payante ; pour la
-route Free elle cite un intermédiaire qui n'intervient pas — formulation à alléger à la
-prochaine révision de la notice (point ouvert du LOT 26), sans en monter la version maintenant.
+### WhatsApp gratuit par CallMeBot (tiers NON officiel, choix explicite du parent)
+
+Le parent a choisi, en connaissance de cause et malgré l'avis contraire de l'équipe, de pouvoir
+recevoir les SOS sur WhatsApp par **CallMeBot**, un service gratuit **non officiel** (sans lien
+avec WhatsApp / Meta), sans garantie de délai ni de confidentialité, **possiblement hors UE**.
+WhatsApp Business officiel (Meta, via Twilio) reste l'option propre ; il n'est pas retiré.
+
+Garde-fous (testés : banc SQL `26_sms_operateurs_test.sql` §D, `core.callmebot.test.ts`,
+`e2e/sms-operateurs.mjs` §F) :
+
+- **désactivé par défaut**, activé **numéro par numéro** par le titulaire, avec un
+  **avertissement visible** à l'activation et tant qu'il est actif ;
+- **contenu minimal**, plus strict que le SMS : prénom, heure, « SOS — ouvrez la console » et
+  le lien (connexion requise). Jamais le message de l'enfant, sa position, ses photos ni même
+  leur nombre — retirés **dès la base** (`app.relay_post`) et ignorés par la fonction
+  (`composeMinimal`) ;
+- clé en **écriture seule**, chiffrée au repos, journal sans la clé ; CallMeBot n'envoie qu'au
+  numéro lié à la clé ; code de vérification envoyé par cette route ; débit espacé (20 s entre
+  deux envois vers un même numéro), reprises bornées, plafonds communs.
+
+### Textes légaux : nouvelle version, ré-attestation limitée à CallMeBot
+
+CallMeBot est un **nouveau tiers** qui reçoit le prénom de l'enfant et l'heure du SOS : par
+transparence (règle n° 1), la politique de confidentialité et les **deux notices enfant** le
+disent (« selon le choix de tes parents, l'alerte peut aussi passer par l'opérateur de leur
+téléphone (SMS) ou par un service WhatsApp non officiel ; il ne reçoit que ton prénom et
+l'heure »). Versions montées au **2026-12-11** (`LEGAL_VERSION`, `CHILD_NOTICE_VERSION`,
+`app.legal_version()`) ; l'application enfant redemande l'avis de l'enfant à la mise à jour.
+
+Version à **deux niveaux** (`app.legal_base_version()` = 2026-12-09, `app.legal_version_ok`) :
+l'attestation sur la version de base garde **tout** ce qui existait (appairage, SOS,
+notification, SMS Free et payant, WhatsApp officiel) ; **seules** l'activation de CallMeBot et
+ses envois exigent l'attestation sur la version en vigueur (`app.has_current_attestation`,
+`app.relay_callmebot_terms_ok`). Si CallMeBot n'est activé pour aucun numéro, rien ne change
+pour l'enfant ; la console propose la relecture (encadré « textes mis à jour ») sans rien
+bloquer. La route Free seule n'aurait pas justifié de nouvelle version (un intermédiaire de
+moins, aucun destinataire nouveau) ; elle est décrite dans la même révision.
 
 ## 3. Contraintes réglementaires structurantes
 
