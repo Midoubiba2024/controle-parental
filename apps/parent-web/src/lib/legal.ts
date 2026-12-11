@@ -9,15 +9,20 @@ import { t } from "../i18n";
  * À changer dès qu'un texte change sur le fond.
  * 2026-12-11 (LOT 26) : SMS par l'opérateur du parent (Free) et WhatsApp gratuit par
  * CallMeBot (service non officiel, possiblement hors UE).
+ * 2026-12-12 (LOT 28) : alertes SOS par Telegram (Bot API officielle, hors UE).
  */
-export const LEGAL_VERSION = "2026-12-11";
+export const LEGAL_VERSION = "2026-12-12";
 
 /**
  * LOT 26 — Version de BASE (= app.legal_base_version()) : une attestation sur cette
  * version ou une plus récente garde tout ce qui existait (appairage, SOS, notification,
- * SMS Free / service payant). Seule la route CallMeBot exige LEGAL_VERSION.
+ * SMS Free / service payant). LOT 28 : TROIS niveaux — CallMeBot exige au moins
+ * LEGAL_CALLMEBOT_VERSION, Telegram exige LEGAL_VERSION (= app.legal_telegram_version()).
  */
 export const LEGAL_BASE_VERSION = "2026-12-09";
+
+/** LOT 28 — Version minimale pour CallMeBot (= app.legal_callmebot_version()) : inchangée. */
+export const LEGAL_CALLMEBOT_VERSION = "2026-12-11";
 
 /** Version attestée encore valable pour les fonctions de base (même règle que app.legal_version_ok). */
 export function legalVersionOk(v: string | null | undefined): boolean {
@@ -36,8 +41,9 @@ export function legalVersionOk(v: string | null | undefined): boolean {
  * à l'enfant (relecture du LOT 21, constats 2 et 14).
  * 2026-12-11 (LOT 26) : l'alerte peut aussi passer par l'opérateur du téléphone des
  * parents (SMS) ou par un service WhatsApp non officiel, qui ne reçoit que le prénom et l'heure.
+ * 2026-12-12 (LOT 28) : l'alerte peut aussi passer par Telegram (prénom, heure, lien).
  */
-export const CHILD_NOTICE_VERSION = "2026-12-11";
+export const CHILD_NOTICE_VERSION = "2026-12-12";
 
 /** Version d'un document légal (les notices enfant ont la leur). */
 export function legalVersionOf(doc: LegalDocId): string {

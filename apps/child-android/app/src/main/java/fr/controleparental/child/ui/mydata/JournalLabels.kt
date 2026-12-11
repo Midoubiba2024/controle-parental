@@ -104,5 +104,9 @@ object JournalLabels {
         "parent_phone_free_credentials_cleared" to R.string.journal_action_parent_phone_free_credentials_cleared,
         "parent_phone_callmebot_key_set" to R.string.journal_action_parent_phone_callmebot_key_set,
         "parent_phone_callmebot_key_cleared" to R.string.journal_action_parent_phone_callmebot_key_cleared,
+        "telegram_bot_token_set" to R.string.journal_action_telegram_bot_token_set,
+        "telegram_bot_token_cleared" to R.string.journal_action_telegram_bot_token_cleared,
+        "telegram_linked" to R.string.journal_action_telegram_linked,
+        "telegram_unlinked" to R.string.journal_action_telegram_unlinked,
     )
 }

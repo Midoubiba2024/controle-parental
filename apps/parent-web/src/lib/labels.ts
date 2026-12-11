@@ -58,6 +58,8 @@ export const AUDIT_ACTIONS = [
   // LOT 26 — identifiants « SMS gratuits Free » d'un numéro de parent (jamais la clé).
   "parent_phone_free_credentials_set", "parent_phone_free_credentials_cleared",
   "parent_phone_callmebot_key_set", "parent_phone_callmebot_key_cleared",
+  // LOT 28 — bot Telegram de la famille et comptes reliés (jamais le jeton ni la conversation).
+  "telegram_bot_token_set", "telegram_bot_token_cleared", "telegram_linked", "telegram_unlinked",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

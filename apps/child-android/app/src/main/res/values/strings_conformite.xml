@@ -150,6 +150,11 @@
     <string name="journal_action_parent_phone_free_credentials_cleared">Un parent ne reçoit plus tes SOS par SMS gratuit (Free)</string>
     <string name="journal_action_parent_phone_callmebot_key_set">Un parent a choisi de recevoir tes SOS par un service WhatsApp non officiel (ton prénom et l’heure seulement)</string>
     <string name="journal_action_parent_phone_callmebot_key_cleared">Un parent ne reçoit plus tes SOS par le service WhatsApp non officiel</string>
+    <!-- LOT 28 : alertes de SOS par Telegram (jamais le jeton du bot ni la conversation). -->
+    <string name="journal_action_telegram_bot_token_set">Tes parents ont préparé Telegram pour recevoir tes SOS (ton prénom et l’heure seulement)</string>
+    <string name="journal_action_telegram_bot_token_cleared">Tes parents ont arrêté de recevoir tes SOS par Telegram</string>
+    <string name="journal_action_telegram_linked">Un adulte de ta famille reçoit maintenant tes SOS sur Telegram (ton prénom et l’heure seulement)</string>
+    <string name="journal_action_telegram_unlinked">Un adulte de ta famille ne reçoit plus tes SOS sur Telegram</string>
 
     <!-- Mes demandes (§2.3) -->
     <string name="requests_title">Mes demandes</string>
