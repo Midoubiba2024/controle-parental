@@ -11,6 +11,8 @@ import { useI18n, Trans } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
 import type { Child, LocationFix } from "../../lib/types";
 import { latestActiveDevice } from "../../lib/devices";
+import { EraseBar, RowCheck } from "../EraseBar";
+import { localDayPeriod, useEraseSelection } from "../../lib/historyErase";
 
 /* =============================================================================
    LOT 3 — Vue « Localisation » : carte (Leaflet + OpenStreetMap), dernière
@@ -141,6 +143,11 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     setLocate({ childId: child.id, cmd: command, fetchedAt: startedAt });
   }
 
+  // LOT 25 — effacement : positions par JOUR (période locale), entrées et sorties par ligne.
+  const daySel = useEraseSelection(useMemo(() => days.map(([d]) => d), [days]));
+  const eventsShown = loc.events.slice(0, 20);
+  const zoneSel = useEraseSelection(eventsShown.map((e) => e.id));
+
   if (loc.loading) return <ViewSkeleton compact />;
 
   return (
@@ -259,17 +266,44 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         )}
       </div>
 
+      {days.length > 0 && (
+        <div className="card" id="positions-history">
+          <h2>{t("erase.positionsTitle")} <span className="muted small">{t("erase.positionsSub")}</span></h2>
+          <EraseBar kind="locations" familyId={familyId} child={child} sel={daySel} itemLabel="days"
+            toScope={(ids) => ({ periods: ids.map(localDayPeriod) })} onErased={loc.reload} />
+          <div className="tbl-wrap"><table className="tbl compact">
+            <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
+              <th>{t("erase.colDay")}</th><th>{t("erase.colCount")}</th></tr></thead>
+            <tbody>
+              {days.map(([d, n]) => {
+                const label = fmt.date(new Date(d + "T00:00:00"), { weekday: "long", day: "numeric", month: "long" });
+                return (
+                  <tr key={d}>
+                    <td className="col-check"><RowCheck sel={daySel} id={d} label={t("erase.dayRow", { day: label, count: n })} /></td>
+                    <td>{label}</td>
+                    <td className="muted" data-label={t("common.cellLabel", { label: t("erase.colCount") })}>{n}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table></div>
+        </div>
+      )}
+
       <div className="card">
         <h2>{t("views.location.events.title")} <span className="muted small">{t("views.location.events.titleHint")}</span></h2>
         {loc.events.length === 0 ? (
           <EmptyState icon={DoorOpen} title={t("views.location.events.emptyTitle")}
             hint={t("views.location.events.emptyHint")} />
         ) : (
+          <>
+          <EraseBar kind="zones" familyId={familyId} child={child} sel={zoneSel} onErased={loc.reload} />
           <div className="tbl-wrap"><table className="tbl compact">
-            <thead><tr><th>{t("views.location.events.colEvent")}</th><th>{t("views.location.events.colZone")}</th><th>{t("views.location.events.colWhen")}</th></tr></thead>
+            <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th><th>{t("views.location.events.colEvent")}</th><th>{t("views.location.events.colZone")}</th><th>{t("views.location.events.colWhen")}</th></tr></thead>
             <tbody>
-              {loc.events.slice(0, 20).map((e) => (
+              {eventsShown.map((e) => (
                 <tr key={e.id}>
+                  <td className="col-check"><RowCheck sel={zoneSel} id={e.id} label={fmtDateTime(e.occurred_at)} /></td>
                   <td><span className={`pill ${e.transition === "enter" ? "in" : e.transition === "exit" ? "out" : ""}`}>
                     {GEOFENCE_TRANSITION_LABEL[e.transition]}</span></td>
                   <td data-label={t("common.cellLabel", { label: t("views.location.events.colZone") })}>{e.geofence_name
@@ -280,6 +314,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
               ))}
             </tbody>
           </table></div>
+          </>
         )}
       </div>
     </div>

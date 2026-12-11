@@ -4,8 +4,7 @@ import { supabase } from "../../lib/supabase";
 import type { Child, Family } from "../../lib/types";
 import { Download, FileText, Trash2 } from "lucide-react";
 import { ic } from "../icons";
-import { renderExportHtml } from "../../lib/exportHtml";
-import { exportLabels } from "../../lib/exportLabels";
+import { downloadChildExport } from "../../lib/childExport";
 import { LegalCard } from "../privacy/Legal";
 import { ReauthFields, useReauth } from "../auth/Reauth";
 import { ConfirmBox } from "../ConfirmBox";
@@ -98,22 +97,9 @@ function ExportCard({ child }: { child: Child }) {
   /** `readable` : page HTML lisible (LOT 15) au lieu du fichier JSON brut. Mêmes données. */
   async function exportJson(readable = false) {
     setBusy(true); setMsg(null);
-    const { data, error } = await supabase.rpc("export_child_data", { p_child_id: child.id });
+    const { error } = await downloadChildExport(child, locale, readable);
     setBusy(false);
-    if (error) { setMsg(errorMessage(error)); return; }
-    const stamp = new Date().toISOString().slice(0, 10);
-    const content = readable
-      ? renderExportHtml((data ?? {}) as Record<string, unknown>, exportLabels(child.display_name, locale))
-      : JSON.stringify(data, null, 2);
-    // Téléchargement côté navigateur (aucune donnée ne transite ailleurs).
-    const blob = new Blob([content], { type: readable ? "text/html;charset=utf-8" : "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `export-${slug(child.display_name)}-${stamp}.${readable ? "html" : "json"}`;
-    document.body.appendChild(a); a.click(); a.remove();
-    URL.revokeObjectURL(url);
-    setMsg(t("views.privacy.export.done"));
+    setMsg(error ?? t("views.privacy.export.done"));
   }
 
   return (
@@ -291,6 +277,3 @@ function DeleteFamilyCard({ family, onChanged }: { family: Family; onChanged: ()
   );
 }
 
-function slug(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase().replace(/^-+|-+$/g, "") || "enfant";
-}

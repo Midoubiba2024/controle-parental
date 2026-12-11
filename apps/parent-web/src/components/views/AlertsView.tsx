@@ -13,6 +13,8 @@ import type { Child } from "../../lib/types";
 import type { View } from "../Dashboard";
 import { EmptyState, useShowMore, ViewSkeleton } from "../Ui";
 import { ic } from "../icons";
+import { EraseBar, RowCheck } from "../EraseBar";
+import { useEraseSelection } from "../../lib/historyErase";
 
 /* =============================================================================
    LOT 14 — Page « Alertes » : centre d'alertes de la famille. Lu / non lu par
@@ -27,8 +29,9 @@ const ICONS: Record<AlertType, LucideIcon> = {
 };
 const TONE: Record<ParentAlert["severity"], string> = { info: "tone-plum", warning: "tone-sand", critical: "tone-danger" };
 
-export function AlertsView({ data, children, onNavigate }: {
+export function AlertsView({ data, children, familyId, onNavigate }: {
   data: AlertsData;
+  familyId: string;
   children: Child[];
   onNavigate: (view: View, childId: string | null) => void;
 }) {
@@ -41,6 +44,9 @@ export function AlertsView({ data, children, onNavigate }: {
     (status === "all" || !isRead(a)) && (!type || a.type === type) && (!child || a.child_id === child)),
   [data.alerts, status, type, child]);
   const more = useShowMore(filtered, 20);
+  // LOT 25 — « Tout sélectionner (sur ce filtre) » : toutes les alertes du filtre.
+  const sel = useEraseSelection(useMemo(() => filtered.map((a) => a.id), [filtered]));
+  const eraseChild = child ? children.find((c) => c.id === child) ?? null : children.length === 1 ? children[0] : null;
 
   if (data.loading) return <ViewSkeleton compact />;
   const isFiltered = status !== "all" || type !== "" || child !== "";
@@ -86,6 +92,9 @@ export function AlertsView({ data, children, onNavigate }: {
           {data.live && <span className="badge good alerts-live"><span className="sw" style={{ background: "currentColor" }} />{t("views.alerts.live")}</span>}
         </div>
 
+        {data.alerts.length > 0 && (
+          <EraseBar kind="alerts" familyId={familyId} child={eraseChild} sel={sel} onErased={data.reload} />
+        )}
         {filtered.length === 0 ? (
           <EmptyState icon={BellRing}
             title={t(isFiltered ? "views.alerts.emptyFilteredTitle" : "views.alerts.emptyTitle")}
@@ -99,6 +108,7 @@ export function AlertsView({ data, children, onNavigate }: {
                 const push = alertPushLabel(a);
                 return (
                   <li key={a.id} className={`alert-item${read ? "" : " unread"}`}>
+                    <RowCheck sel={sel} id={a.id} label={`${t(`enums.alertType.${a.type}`)} — ${fmtDateTime(a.occurred_at)}`} />
                     <span className={`tile-ic ${TONE[a.severity]}`} aria-hidden="true"><Icon {...ic} size={18} /></span>
                     <div className="alert-body">
                       <p className="alert-head">

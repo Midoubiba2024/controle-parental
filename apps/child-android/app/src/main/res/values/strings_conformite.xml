@@ -205,4 +205,23 @@
     <string name="locate_notice_sent">Ta position leur a été envoyée.</string>
     <string name="locate_notice_sharing_off">Le partage de ta position est désactivé : rien n\'a été envoyé.</string>
     <string name="locate_notice_not_sent">Ta position n\'a pas pu être envoyée.</string>
+    <!-- LOT 25 — un parent a effacé des éléments de l'historique (jamais leur contenu). -->
+    <string name="journal_action_history_erased">Ton parent a effacé des éléments de l’historique</string>
+    <plurals name="journal_detail_erased">
+        <item quantity="one">%1$d élément effacé (%2$s)</item>
+        <item quantity="many">%1$d éléments effacés (%2$s)</item>
+        <item quantity="other">%1$d éléments effacés (%2$s)</item>
+    </plurals>
+    <string name="journal_erased_kind_alerts">alertes</string>
+    <string name="journal_erased_kind_sos">SOS</string>
+    <string name="journal_erased_kind_battery">alertes de batterie</string>
+    <string name="journal_erased_kind_locations">positions</string>
+    <string name="journal_erased_kind_zones">arrivées et départs</string>
+    <string name="journal_erased_kind_web">sites visités ou bloqués</string>
+    <string name="journal_erased_kind_requests">demandes</string>
+    <string name="journal_erased_kind_messages">messages</string>
+    <string name="journal_erased_kind_calls">appels</string>
+    <string name="journal_erased_kind_wellbeing">signaux de bien-être</string>
+    <string name="journal_erased_kind_commands">commandes</string>
+    <string name="journal_erased_kind_other">historique</string>
 </resources>

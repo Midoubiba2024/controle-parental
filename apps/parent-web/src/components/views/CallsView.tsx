@@ -4,16 +4,19 @@ import { fmtDateTime, fmtDuration } from "../../lib/format";
 import { Info, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Timer } from "lucide-react";
 import { Tile, EmptyState } from "../Ui";
 import { ic } from "../icons";
-import type { CommDirection, CommEvent } from "../../lib/types";
+import type { Child, CommDirection, CommEvent } from "../../lib/types";
+import { EraseBar, RowCheck } from "../EraseBar";
+import { useEraseSelection } from "../../lib/historyErase";
 
 const DIR_LABEL: Readonly<Record<CommDirection, string>> = labelMap(
   ["incoming", "outgoing", "missed", "rejected", "blocked"] as const,
   (d) => t(`views.calls.direction.${d}`),
 );
 
-export function CallsView({ obs }: { obs: ObservationData }) {
+export function CallsView({ obs, familyId, child }: { obs: ObservationData; familyId: string; child: Child }) {
   const { t } = useI18n();
   const { comms } = obs;
+  const sel = useEraseSelection(comms.map((c) => c.id));
 
   // « non aboutis » = manqués + rejetés + bloqués (aucune durée). On les regroupe
   // explicitement et on affiche la tuile (plutôt que de les diluer en silence).
@@ -57,9 +60,11 @@ export function CallsView({ obs }: { obs: ObservationData }) {
           <div className="card">
             <h2><Trans k="views.calls.logTitle" params={{ total: counts.total }}
               tags={{ muted: (c) => <span className="muted small">{c}</span> }} /></h2>
+            <EraseBar kind="calls" familyId={familyId} child={child} sel={sel} onErased={obs.reload} />
             <div className="tbl-wrap"><table className="tbl compact">
               <thead>
                 <tr>
+                  <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
                   <th>{t("views.calls.columns.counterparty")}</th>
                   <th>{t("views.calls.columns.direction")}</th>
                   <th>{t("views.calls.columns.duration")}</th>
@@ -69,6 +74,7 @@ export function CallsView({ obs }: { obs: ObservationData }) {
               <tbody>
                 {comms.map((c) => (
                   <tr key={c.id}>
+                    <td className="col-check"><RowCheck sel={sel} id={c.id} label={`${counterparty(c)} — ${fmtDateTime(c.occurred_at)}`} /></td>
                     <td>{counterparty(c)}</td>
                     <td className="t-badge" data-label={t("common.cellLabel", { label: t("views.calls.columns.direction") })}>
                       <span className={`pill ${c.direction}`}>{DIR_LABEL[c.direction]}</span></td>

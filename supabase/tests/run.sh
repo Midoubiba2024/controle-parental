@@ -22,7 +22,8 @@
 #      (0065–0067 rejouées deux fois ; 09_l19_messages_sonnerie_test.sql) ;
 #      puis LOT 22 (0075 rejouée deux fois ; 22_inscriptions_invitation_test.sql :
 #      hook « Before User Created », inscriptions sur invitation) ; puis LOT 26
-#      (0085 rejouée deux fois ; 26_sms_operateurs_test.sql : SMS par opérateur, Free) ; puis
+#      (0085 rejouée deux fois ; 26_sms_operateurs_test.sql : SMS par opérateur, Free) ; puis LOT 25
+#      (0086 rejouée deux fois ; 25_effacer_historique_test.sql : effacement des historiques) ; puis
 #      LOT 28 (0087 rejouée deux fois ; 28_telegram_test.sql : alertes SOS par Telegram) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
@@ -358,6 +359,21 @@ echo "OK  L26 $(basename "${L26[0]}") rejouée deux fois de suite sans erreur (i
 # Le SOS répété (LOT 24) fonctionne toujours avec les fonctions du relais redéfinies par 0085.
 "${PSQL[@]}" -d postgres -f "$HERE/24_sos_relance_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du SOS répété (LOT 24) après 0085"; exit 1; }
+
+# --- 4c nonies) LOT 25 : effacer tout ou partie des historiques ----------------------
+# 0086 rejouée DEUX FOIS DE SUITE (idempotence), puis droits, cascade, SOS en cours,
+# journal de l'enfant, et rien qui revienne par l'appareil.
+L25=("$MIGRATIONS"/0086_l25_*.sql)
+if [ "${#L25[@]}" -ne 1 ] || [ ! -f "${L25[0]}" ]; then
+  echo "!! migration LOT 25 attendue : 1 fichier 0086_l25_*.sql (trouvé : ${L25[*]})"; exit 1
+fi
+for pass in 1 2; do
+  "${PSQL[@]}" -d postgres -f "${L25[0]}" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "${L25[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L25 $(basename "${L25[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/25_effacer_historique_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests de l'effacement des historiques (LOT 25)"; exit 1; }
 
 # --- 4c duodecies) LOT 28 : alertes SOS par Telegram (0087). Rejouée DEUX FOIS DE SUITE
 #     APRÈS les rejeux de 0085 (elle redéfinit à son tour la mise en file, l'envoi, la

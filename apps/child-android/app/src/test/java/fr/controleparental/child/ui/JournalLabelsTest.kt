@@ -50,4 +50,25 @@ class JournalLabelsTest {
         assertEquals(UiText.Res(R.string.journal_by, listOf(UiText.Res(R.string.journal_actor_you))), ComplianceTexts.actor(entry("rights.requested", null, null)))
         assertEquals(UiText.Res(R.string.journal_by, listOf(UiText.Res(R.string.journal_actor_system))), ComplianceTexts.actor(entry("supervision.ended", null, null)))
     }
+
+    /** LOT 25 — l'effacement par un parent apparaît, avec le nombre et le type, jamais le contenu. */
+    @Test fun effacementDHistoriqueVisibleParLEnfant() {
+        val e = ComplianceModels.parseJournal(
+            """[{"id":"x","action":"history.erased","actor_role":"parent","actor_name":"Maman","created_at":"2026-12-10T10:00:00+00:00",
+                 "detail":{"kind":"sos","count":8,"scope":"all","linked":{"photos":1,"positions":12}}}]""",
+        )!!.single()
+        assertEquals(8, e.detailCount)
+        val row = ComplianceTexts.journalRow(e)
+        assertEquals(UiText.Res(R.string.journal_action_history_erased), row.title)
+        assertEquals(UiText.Plural(R.plurals.journal_detail_erased, 8, listOf(8, UiText.Res(R.string.journal_erased_kind_sos))), row.detail)
+        // Chaque historique effaçable de la console a son nom côté enfant.
+        val consoleKinds = RepoFiles.consoleKeys("kinds: {", 4)
+        assertTrue("types lus dans la console : ${consoleKinds.size}", consoleKinds.size >= 11)
+        assertEquals(emptyList<String>(), consoleKinds.filter { it !in ComplianceTexts.ERASED_KINDS })
+        // Type venu d'un lot plus récent : libellé générique, jamais le code brut.
+        val other = ComplianceTexts.erasedDetail(e.copy(detailKind = "inconnu")) as UiText.Plural
+        assertEquals(UiText.Res(R.string.journal_erased_kind_other), other.args[1])
+        // Autre action : pas de détail d'effacement.
+        assertEquals(null, ComplianceTexts.erasedDetail(e.copy(action = "command.locate")))
+    }
 }

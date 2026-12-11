@@ -51,7 +51,10 @@ export function formatCode(code: string): string {
 export type AuthCallback =
   | { kind: "none" }
   | { kind: "recovery" }
-  | { kind: "error"; code: string };
+  | { kind: "error"; code: string }
+  // Changement d'adresse e-mail (« changement sécurisé » : un lien à CHAQUE adresse).
+  | { kind: "email_change_partial" }   // premier lien ouvert, l'autre reste à ouvrir
+  | { kind: "email_change" };          // dernier lien ouvert : l'adresse a changé
 
 /**
  * Lit ce que Supabase Auth a placé dans l'adresse au retour d'un lien reçu par
@@ -65,6 +68,10 @@ export function parseAuthCallback(hash: string, search = ""): AuthCallback {
   const error = params.get("error_code") || params.get("error");
   if (error) return { kind: "error", code: error };
   if (params.get("type") === "recovery") return { kind: "recovery" };
+  if (params.get("type") === "email_change") return { kind: "email_change" };
+  // Supabase Auth n'envoie un « message » qu'à mi-parcours d'un changement d'adresse
+  // (« Confirmation link accepted. Please proceed to confirm link sent to the other email »).
+  if (params.get("message")) return { kind: "email_change_partial" };
   return { kind: "none" };
 }
 

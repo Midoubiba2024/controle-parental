@@ -14,6 +14,8 @@ import { ic } from "../icons";
 import { Trans, useI18n, t as tr } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
 import { SosDetails } from "../SosDetails";
+import { EraseBar, RowCheck } from "../EraseBar";
+import { useEraseSelection } from "../../lib/historyErase";
 import type { Child, Geofence, GeofenceType, LocationMode, SosEvent } from "../../lib/types";
 import { CadencePicker } from "../CadencePicker";
 import { LOCATION_BATTERY_WARN_SEC, LOCATION_DEFAULT_SEC, LOCATION_MAX_SEC, LOCATION_MIN_SEC, locationCadenceApplication, minutesToSec, secToMinutes } from "../../lib/reports";
@@ -39,6 +41,10 @@ export function SecurityView({ familyId, child, focusSos }: { familyId: string; 
     if (error) setMsg(error); else loc.reload();
   }
 
+  // LOT 25 — sélection de l'historique SOS (seuls les épisodes clos sont effaçables).
+  const closedSosIds = loc.sos.filter((s) => s.status === "resolved").map((s) => s.id);
+  const sosSel = useEraseSelection(closedSosIds);
+
   if (loc.loading) return <ViewSkeleton compact />;
 
   const openSos = loc.sos.filter((s) => s.status !== "resolved");
@@ -54,20 +60,26 @@ export function SecurityView({ familyId, child, focusSos }: { familyId: string; 
 
       <ZonesCard familyId={familyId} child={child} loc={loc} run={run} />
 
-      <AlertsCard loc={loc} run={run} />
+      <AlertsCard familyId={familyId} child={child} loc={loc} run={run} />
 
-      <div className="card">
+      <div className="card" id="sos-history">
         <h2>{t("views.security.history.title")}</h2>
+        {loc.sos.length > 0 && (
+          <EraseBar kind="sos" familyId={familyId} child={child} sel={sosSel} onErased={loc.reload} />
+        )}
         {loc.sos.length === 0 ? (
           <EmptyState icon={LifeBuoy} title={t("views.security.history.emptyTitle")}
             hint={t("views.security.history.emptyHint")} />
         ) : (
           <div className="tbl-wrap"><table className="tbl compact">
-            <thead><tr><th>{t("views.security.history.colStatus")}</th><th>{t("views.security.history.colPeriod")}</th><th>{t("views.security.history.colDetails")}</th></tr></thead>
+            <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th><th>{t("views.security.history.colStatus")}</th><th>{t("views.security.history.colPeriod")}</th><th>{t("views.security.history.colDetails")}</th></tr></thead>
             <tbody>
               {loc.sos.map((s) => (
                 <Fragment key={s.id}>
                 <tr>
+                  <td className="col-check"><RowCheck sel={sosSel} id={s.id}
+                    label={fmtDateTime(s.started_at)}
+                    protectedReason={s.status === "resolved" ? null : t("erase.protectedSos")} /></td>
                   <td><span className={`pill ${s.status === "resolved" ? "" : "blocked"}`}>{sosStatusLabel(s)}</span></td>
                   <td className="muted" data-label={t("common.cellLabel", { label: t("views.security.history.colPeriod") })}>
                     {s.ended_at
@@ -82,7 +94,7 @@ export function SecurityView({ familyId, child, focusSos }: { familyId: string; 
                   </td>
                 </tr>
                 {detailsId === s.id && (
-                  <tr><td colSpan={3}>
+                  <tr><td colSpan={4}>
                     <SosDetails sosId={s.id} open={s.status !== "resolved"} childId={child.id} familyId={familyId} childName={child.display_name} />
                   </td></tr>
                 )}
@@ -468,21 +480,27 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
 }
 
 /* ------------------------------ Alertes de sécurité --------------------- */
-function AlertsCard({ loc, run }: {
+function AlertsCard({ familyId, child, loc, run }: {
+  familyId: string;
+  child: Child;
   loc: ReturnType<typeof useLocation>;
   run: (fn: () => Promise<{ error: string | null }>) => void;
 }) {
   const { t, fmt } = useI18n();
   const unseen = loc.alerts.filter((a) => !a.acknowledged_at);
+  const shown = loc.alerts.slice(0, 20);
+  const sel = useEraseSelection(shown.map((a) => a.id));
   if (loc.alerts.length === 0) return null;
   return (
     <div className="card">
       <h2>{t("views.security.alerts.title")}{unseen.length > 0 && <> <span className="muted small">{t("views.security.alerts.unseen", { count: unseen.length })}</span></>}</h2>
+      <EraseBar kind="battery" familyId={familyId} child={child} sel={sel} onErased={loc.reload} />
       <div className="tbl-wrap"><table className="tbl compact">
-        <thead><tr><th>{t("views.security.alerts.colAlert")}</th><th>{t("views.security.alerts.colWhen")}</th><th>{t("views.security.alerts.colState")}</th></tr></thead>
+        <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th><th>{t("views.security.alerts.colAlert")}</th><th>{t("views.security.alerts.colWhen")}</th><th>{t("views.security.alerts.colState")}</th></tr></thead>
         <tbody>
-          {loc.alerts.slice(0, 20).map((a) => (
+          {shown.map((a) => (
             <tr key={a.id}>
+              <td className="col-check"><RowCheck sel={sel} id={a.id} label={fmtDateTime(a.created_at)} /></td>
               <td><BatteryLow {...ic} size={18} style={{ verticalAlign: "middle", marginInlineEnd: 8, color: "var(--c-warning)" }} />{a.battery_level != null ? t("views.security.alerts.lowBatteryLevel", { level: fmt.percent(a.battery_level) }) : t("views.security.alerts.lowBattery")}</td>
               <td className="muted" data-label={t("common.cellLabel", { label: t("views.security.alerts.colWhen") })}>{fmtDateTime(a.created_at)}</td>
               <td className="t-badge" data-label={t("common.cellLabel", { label: t("views.security.alerts.colState") })}>{a.acknowledged_at

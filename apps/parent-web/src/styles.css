@@ -222,6 +222,12 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 
 .sidebar-foot { margin-top: auto; padding: 16px 12px 4px; border-top: 1px solid var(--c-side-line); }
 .sidebar-email { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--c-side-email); overflow-wrap: anywhere; }
+.sidebar-signout {
+  display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 0; min-height: 40px; padding: 0 12px;
+  border: 1px solid var(--c-side-line); border-radius: var(--r-md); background: transparent;
+  color: var(--c-side-strong); font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer;
+}
+.sidebar-signout:hover { background: var(--c-side-hover); }
 .sidebar-note { margin: 6px 0 0; font-size: var(--fs-caption); line-height: 1.5; color: var(--c-side-foot); }
 /* LOT 24 — numéro de version de la console, toujours visible (dépannage). */
 .sidebar-version { margin: 6px 0 0; font-size: var(--fs-caption); font-weight: 600; color: var(--c-side-foot); font-variant-numeric: tabular-nums; }
@@ -1088,8 +1094,8 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   .header-ctl .picker { flex: 1 1 100%; min-width: 0; }
   .header-ctl .picker select { flex: 1; max-width: none; }
   .status-pill { flex: 1 1 100%; justify-content: flex-start; }
-  .header-actions .ghost { width: 44px; padding: 0; border-color: var(--c-control); border-radius: var(--r-lg); }
-  .signout-label { display: none; }
+  /* Déconnexion : libellé VISIBLE aussi sur téléphone (une icône seule n'était pas reconnue). */
+  .header-actions .ghost { min-width: 44px; padding: 0 12px; gap: 6px; border-color: var(--c-control); border-radius: var(--r-lg); white-space: nowrap; }
   h1 { font-size: 28px; }
   .family-tag { min-height: 40px; padding-inline: 5px 14px; gap: 10px; }
   .family-tag .ic { width: 30px; height: 30px; }
@@ -1144,14 +1150,28 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 @media (max-height: 500px) and (min-width: 700px) {
   .grid.dash-wide { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 }
-/* Petits écrans : la date seule (le profil est déjà dans le sélecteur d'enfant). */
+/* Petits écrans : la date seule (le profil est déjà dans le sélecteur d'enfant), et
+   sur sa propre ligne sous le menu et les boutons : la place va au libellé
+   « Déconnexion » plutôt que de le masquer. */
 @media (max-width: 480px) {
   .header-date .profile { display: none; }
+  .header-date { order: 1; flex: 1 1 100%; }
+  .header-actions { margin-inline-start: auto; }
+  .header-ctl > * { order: 2; }
+}
+@media (max-width: 340px) {
+  .header-actions { gap: 6px; }
+  .header-actions .ghost { padding: 0 10px; }
 }
 @media (min-width: 901px) and (min-height: 501px) {
-  /* Bureau : commandes à droite, thème / déconnexion en dernier. */
-  .header-ctl { order: 1; }
-  .header-actions { order: 2; display: flex; gap: 10px; }
+  /* Bureau : grille à trois zones. Thème / cloche / déconnexion TOUJOURS sur la
+     1re ligne, en haut à droite (à gauche en RTL), quelle que soit la largeur des
+     sélecteurs et de la pastille d'état : ce sont eux qui passent à la ligne,
+     dans leur propre colonne. */
+  .header-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "date ctl actions"; align-items: start; }
+  .header-date { grid-area: date; align-self: start; min-height: 44px; display: flex; align-items: center; }
+  .header-ctl { grid-area: ctl; justify-content: flex-end; margin-inline-start: 0; min-width: 0; }
+  .header-actions { grid-area: actions; display: flex; gap: 10px; }
   .mobile-only { display: none !important; }
 }
 @media (max-width: 420px) {
@@ -1355,6 +1375,20 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .device-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--c-divider); }
 .device-list li:last-child { border-bottom: 0; }
 .device-list strong { margin-inline-end: 8px; }
+/* LOT 25 — numéros des parents (Réglages → « Être prévenu d'un SOS »). */
+.device-list > li.relay-phone { align-items: flex-start; }
+.relay-phone-body { flex: 1 1 260px; min-width: 0; }
+.relay-phone-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.relay-phone-head strong { margin-inline-end: 0; }
+.relay-phone-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.relay-phone-number { white-space: nowrap; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  /* Téléphone : le nom sur sa ligne, « numéro + pastille » dessous, « Retirer » SOUS
+     le bloc (plus de colonne à droite qui écrase le numéro). */
+  .device-list > li.relay-phone { flex-direction: column; align-items: stretch; }
+  .relay-phone-head { flex-direction: column; align-items: flex-start; }
+  .relay-remove { align-self: flex-start; }
+}
 .pref-list li { padding: 10px 0; border-bottom: 1px solid var(--c-divider); }
 .pref-list li:last-child { border-bottom: 0; }
 label.pref-row { flex-direction: row; align-items: flex-start; gap: 12px; font-weight: 400; cursor: pointer; }
@@ -1388,3 +1422,20 @@ label.pref-row input[type="checkbox"] { width: 22px; height: 22px; min-height: 0
 .sos-notes, .sos-relay { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
 .sos-photos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
 .sos-photos img { width: 140px; height: 140px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--c-border); }
+
+/* LOT 25 — effacement des historiques (components/EraseBar.tsx). */
+.erase-bar { margin: 4px 0 12px; }
+.erase-tools { gap: 10px 14px; flex-wrap: wrap; align-items: center; outline: none; }
+.erase-bar label.erase-all { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-size: 14px; margin: 0; width: auto; }
+.erase-clear { gap: 8px; margin-inline-start: auto; flex-wrap: wrap; }
+.erase-keep { margin: 6px 0 0; }
+.erase-linked { margin: 4px 0 0; padding-inline-start: 20px; }
+.erase-tools button, .erase-clear button { min-height: 40px; }
+th.col-check, td.col-check { width: 36px; padding-inline-end: 0; }
+input.row-check { width: 18px; height: 18px; margin: 0; accent-color: var(--c-danger); cursor: pointer; flex: none; }
+input.row-check:disabled { cursor: not-allowed; opacity: .45; }
+.alert-item > input.row-check { align-self: center; }
+.bubble-meta input.row-check { width: 16px; height: 16px; vertical-align: middle; }
+@media (max-width: 640px) {
+  .erase-clear { margin-inline-start: 0; }
+}
