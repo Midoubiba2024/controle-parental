@@ -212,6 +212,7 @@ try {
 
     await box.getByRole("button", { name: "Effacer définitivement 2 éléments" }).click();
     await card.getByText("2 éléments effacés.").waitFor();
+    await page.getByTestId("dashboard-flash").getByText("2 éléments effacés.").waitFor();
     const real = state.erase.at(-1);
     assert.equal(real.p_dry_run, false);
     assert.equal(real.p_kind, "sos");
@@ -246,6 +247,24 @@ try {
     assert.deepEqual(state.sos.map((s) => s.id), ["sos-en-cours"]);
     assert.equal(state.erase.at(-1).p_all, true);
     ok("après « Tout effacer » il ne reste que le SOS en cours");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // --- 3 bis. Liste vidée entièrement : la barre disparaît, le résultat reste affiché
+  {
+    const state = serverState();
+    state.sos = state.sos.filter((s) => s.status === "resolved");
+    state.alerts = state.alerts.filter((a) => a.id !== "al-sos");
+    const { context, page, errors } = await openConsole(state, "alerts");
+    await page.locator(".alert-list").waitFor();
+    await page.getByLabel("Période à effacer").selectOption("all");
+    await page.getByRole("button", { name: "Tout effacer…" }).click();
+    await page.locator(".confirm-box").getByRole("button", { name: "Effacer définitivement 4 éléments" }).click();
+    await page.getByTestId("dashboard-flash").getByText("4 éléments effacés.").waitFor();
+    await page.locator(".alert-list").waitFor({ state: "detached" });
+    assert.equal(state.alerts.length, 0);
+    ok("liste vidée entièrement : la barre disparaît avec la liste, le résultat reste affiché en haut de la console");
     assert.deepEqual(errors, []);
     await context.close();
   }

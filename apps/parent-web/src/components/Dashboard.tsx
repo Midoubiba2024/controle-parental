@@ -8,6 +8,7 @@ import {
 import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
+import { FLASH_EVENT } from "../lib/flash";
 import { useObservation } from "../lib/observation";
 import { deviceReportBadge } from "../lib/commands";
 import { latestActiveDevice } from "../lib/devices";
@@ -175,6 +176,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   // Message éphémère en haut de la console (famille rejointe, mot de passe changé…).
   const [flash, setFlash] = useState<string | null>(notice ?? null);
   useEffect(() => { if (notice) { setFlash(notice); onNoticeShown?.(); } }, [notice, onNoticeShown]);
+  useEffect(() => {
+    const on = (e: Event) => { const m = (e as CustomEvent<string>).detail; if (typeof m === "string" && m) setFlash(m); };
+    window.addEventListener(FLASH_EVENT, on);
+    return () => window.removeEventListener(FLASH_EVENT, on);
+  }, []);
   const onJoined = useCallback((id: string, name: string) => {
     setFlash(t("views.family.join.done", { name }));
     void loadFamilies(id);

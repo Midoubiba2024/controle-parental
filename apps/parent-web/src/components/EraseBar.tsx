@@ -5,6 +5,7 @@ import { ic } from "./icons";
 import { ConfirmBox } from "./ConfirmBox";
 import { useReturnFocus } from "../lib/focus";
 import { downloadChildExport } from "../lib/childExport";
+import { showFlash } from "../lib/flash";
 import {
   CLEAR_PERIODS, LINKED_KEYS, clearScope, eraseHistory,
   type ClearPeriod, type EraseResult, type EraseScope, type EraseSelection, type HistoryKind,
@@ -60,7 +61,10 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
     if (result.refused) { setPending({ ...pending, preview: result }); return; }
     setPending(null);
     sel.clear();
-    setDone(t("erase.done", { count: result.deleted }));
+    const doneText = t("erase.done", { count: result.deleted });
+    setDone(doneText);
+    // Aussi en haut de la console : la liste vidée peut disparaître de la page avec ce message.
+    showFlash(doneText);
     onErased();
   }
 

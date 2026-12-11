@@ -65,7 +65,8 @@ export default {
       exiger(new RegExp(`${sosEffaces.length} éléments? (sera|seront) effacés? \\(SOS\\)`).test(c.texte), `Confirmation inattendue : ${c.texte}`);
       await consoleParent.capture("effacer-sos-confirmation", "Effacer les SOS clos : la confirmation dit combien, que c'est définitif, et ce qui part avec", "S29");
       await c.valider();
-      await carte.getByText(/éléments? effacés?\./).waitFor({ timeout: 30_000 });
+      // Résultat dans le bandeau de la console : il reste visible même si la liste vidée disparaît.
+      await page.getByTestId("dashboard-flash").getByText(/éléments? effacés?\./).waitFor({ timeout: 30_000 });
       effaceA = await base.maintenant();
       const restes = {
         sos: await base.compter("public.sos_events", `id in (${ids})`),
@@ -96,7 +97,8 @@ export default {
       const c = await confirmer(carte);
       await consoleParent.capture("effacer-positions-confirmation", "Effacer les positions, jour par jour : confirmation explicite", "S29");
       await c.valider();
-      await carte.getByText(/éléments? effacés?\./).waitFor({ timeout: 30_000 });
+      // Résultat dans le bandeau de la console : il reste visible même si la liste vidée disparaît.
+      await page.getByTestId("dashboard-flash").getByText(/éléments? effacés?\./).waitFor({ timeout: 30_000 });
       effaceA = await base.maintenant();
       const reste = await base.compter("public.location_fixes", `child_id = '${enfant}'`);
       exiger(reste === 0, `${reste} position(s) de Léa encore en base.`);
