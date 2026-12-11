@@ -10,9 +10,9 @@ import { createServer } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
-import { dormir, jusqua } from "../lib/outils.mjs";
-import { exiger, notificationSupervision, cibleActive } from "./commun.mjs";
-import { motifAppli as M } from "../lib/textes.mjs";
+import { dormir, jusqua, NonVerifiable } from "../lib/outils.mjs";
+import { exiger, notificationSupervision, cibleActive, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
+import { motifAppli as M, texteAppli as T, estTexte } from "../lib/textes.mjs";
 
 const PORT = 8099;
 const NOTIF_MISE_A_JOUR = 2030;     // NotificationIds.APP_UPDATED
@@ -61,6 +61,8 @@ export default {
     "S22.3": "Une nouvelle version validée s'installe toute seule, sans aucun appui, en 2 minutes au plus",
     "S22.4": "Après la mise à jour, la supervision repart seule et l'appairage est conservé",
     "S22.5": "La nouvelle version est remontée au parent, et l'enfant est prévenu par une notification",
+    "S22.6": "LOT 24 — Un seul numéro de version : la console affiche « Appli enfant : vN · à jour » avec le MÊME numéro que l'APK installé, que l'enfant lit aussi (« Version N », bas de Réglages) ; le numéro de la console est en pied du menu",
+    "S22.7": "LOT 24 — Toutes les autorisations nécessaires accordées : sous « Tout fonctionne », aucune carte orange « Un réglage est grisé ? » (au plus un lien discret replié)",
   },
 
   async executer(ctx) {
@@ -162,6 +164,66 @@ export default {
         await tel.capture("maj-notification", "L'enfant est prévenu : « Supervision familiale a été mise à jour »");
         await tel.fermerVolet();
         return `Parent : version ${ligne.version_name} « à jour », installée à ${String(ligne.installed_at).slice(11, 19)} (précédente : ${ligne.previous_version_code}). Enfant : « ${n.titre} » — « ${n.texte.slice(0, 90)} ».`;
+      });
+      await verifier("S22.6", async () => {
+        const installee = await versionInstallee(tel);
+        exiger(installee != null, "Version de l'appli illisible (dumpsys package).");
+        // Côté parent : la fiche de l'appareil, relue après le compte rendu de S22.5.
+        const consoleParent = ctx.console;
+        exiger(consoleParent?.page, "Console parent non ouverte (S01).");
+        const page = consoleParent.page;
+        await page.reload();
+        await consoleParent.allerFamille();
+        const lu = await jusqua(async () => {
+          const textes = await page.locator('[data-testid="device-app-version"]').allInnerTexts().catch(() => []);
+          return textes.find((x) => new RegExp(`v${installee}\\b`).test(x)) ?? null;
+        }, { delai: 30_000, pas: 2_000, quoi: `« Appli enfant : v${installee} » dans la fiche de l'appareil` })
+          .catch(async (e) => { throw new Error(`${e.message} — lu : ${JSON.stringify(await page.locator('[data-testid="device-app-version"]').allInnerTexts().catch(() => []))}`); });
+        await page.locator('[data-testid="device-app-version"]').filter({ hasText: `v${installee}` }).first().scrollIntoViewIfNeeded().catch(() => {});
+        await consoleParent.capture("version-appareil", `Famille : « ${lu} » — même numéro que l'APK installé`, "S22");
+        exiger(/à jour/.test(lu), `La console ne dit pas « à jour » alors que la dernière version publiée est installée : « ${lu} »`);
+        const pied = (await page.locator('[data-testid="console-version"]').first().innerText().catch(() => "")).trim();
+        exiger(/^Console (v\d+( · \d{2}\/\d{2}\/\d{4} \d{2}:\d{2})?|: version de développement)$/.test(pied), `Numéro de la console absent du pied du menu : « ${pied} »`);
+        // LOT 24 — la date d'édition de l'APK installé (posée par la CI dans versionName) est affichée.
+        const [vn] = await base.lignes(`select version_name from public.app_update_status where device_id = '${cibleActive(etat).appareilId}'`);
+        const jour = /\(build \d+, (\d{4})-(\d{2})-(\d{2})\)$/.exec(vn?.version_name ?? "");
+        if (jour) exiger(lu.includes(`(${jour[3]}/${jour[2]}/${jour[1]})`), `La fiche ne montre pas la date d'édition ${jour[3]}/${jour[2]}/${jour[1]} : « ${lu} »`);
+        // Côté enfant : « Version N » en bas de Réglages.
+        await tel.lancerAppli();
+        await attendreEcranPrincipal(tel, { delai: 30_000 });
+        await ouvrirOnglet(tel, "nav_settings");
+        // « Version N · éditée le JJ/MM/AAAA à HH:MM » (date de la CI), ou « Version N » sans date.
+        const v = await tel.defilerJusqua(new RegExp(`^Version ${installee}( · éditée le \\d{2}/\\d{2}/\\d{4} à \\d{2}:\\d{2})?$`), { paquet: APPLI, tentatives: 16 });
+        exiger(!jour || /éditée le /.test(v.texte), `L'enfant ne voit pas la date d'édition : « ${v.texte} »`);
+        await tel.capture("version-reglages", `Réglages : « ${v.texte} » (même numéro que la console)`);
+        return `APK installé : ${installee} (${vn?.version_name ?? "?"}) ; console : « ${lu} » ; enfant : « ${v.texte} » ; pied du menu : « ${pied} ».`;
+      });
+
+      await verifier("S22.7", async () => {
+        // Toutes les autorisations nécessaires accordées, comme le ferait le parent à
+        // l'installation (le parcours en a retiré certaines plus tôt) ; puis Réglages.
+        for (const cmd of [
+          `appops set ${APPLI} GET_USAGE_STATS allow`, `appops set ${APPLI} SYSTEM_ALERT_WINDOW allow`,
+          `pm grant ${APPLI} android.permission.POST_NOTIFICATIONS`, `pm grant ${APPLI} android.permission.ACCESS_FINE_LOCATION`,
+          `pm grant ${APPLI} android.permission.ACCESS_BACKGROUND_LOCATION`, `dumpsys deviceidle whitelist +${APPLI}`,
+          `cmd appops set ${APPLI} RUN_ANY_IN_BACKGROUND allow`,
+        ]) await tel.shell(cmd, { tolere: true });
+        await tel.relancerAppli();
+        await attendreEcranPrincipal(tel, { delai: 30_000 });
+        await ouvrirOnglet(tel, "nav_settings");
+        const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
+        const toutVa = ecran.some((e) => estTexte(e.texte, "settings_all_ok_title"));
+        if (!toutVa) {
+          await tel.capture("reglages-autorisations", "Réglages : une autorisation nécessaire manque encore sur ce téléphone virtuel");
+          throw new NonVerifiable(`Une autorisation nécessaire manque sur le téléphone virtuel à ce stade : « ${T("settings_all_ok_title")} » n'est pas affiché. Textes : ${tel.textesAffiches(APPLI).slice(0, 15).join(" | ")}`);
+        }
+        const carte = ecran.some((e) => e.identifiant.endsWith("reglage-grise-carte"));
+        const lien = (await tel.lireEcran()).some((e) => e.paquet === APPLI && e.identifiant.endsWith("reglage-grise-lien"))
+          || await tel.defilerJusqua(T("restricted_settings_title"), { paquet: APPLI, tentatives: 8 }).then(() => true).catch(() => false);
+        await tel.capture("reglages-tout-fonctionne", "Réglages : « Tout fonctionne », sans carte orange « Un réglage est grisé ? »");
+        await tel.accueil();
+        exiger(!carte, "La carte orange « Un réglage est grisé ? » est affichée sous « Tout fonctionne » alors que toutes les autorisations nécessaires sont accordées.");
+        return `« ${T("settings_all_ok_title")} » affiché, aucune carte orange ; aide sur les paramètres restreints : ${lien ? "lien discret replié" : "absente (rien à régler)"}.`;
       });
       if (installeeEnMs != null) journal(`      durée totale publication → installation : ${Math.round(installeeEnMs / 1000)} s`);
     } finally {

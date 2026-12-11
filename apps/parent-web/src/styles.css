@@ -223,6 +223,8 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 .sidebar-foot { margin-top: auto; padding: 16px 12px 4px; border-top: 1px solid var(--c-side-line); }
 .sidebar-email { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--c-side-email); overflow-wrap: anywhere; }
 .sidebar-note { margin: 6px 0 0; font-size: var(--fs-caption); line-height: 1.5; color: var(--c-side-foot); }
+/* LOT 24 — numéro de version de la console, toujours visible (dépannage). */
+.sidebar-version { margin: 6px 0 0; font-size: var(--fs-caption); font-weight: 600; color: var(--c-side-foot); font-variant-numeric: tabular-nums; }
 /* Sélecteur de langue (page Réglages). */
 label.lang-switch { display: flex; flex-direction: row; align-items: center; gap: 12px; color: var(--c-ink-2); font-size: var(--fs-small); font-weight: 600; }
 .lang-switch select { min-height: 44px; max-width: 260px; }

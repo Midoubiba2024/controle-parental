@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LOT 24 — Ergonomie de l'appli enfant (défauts constatés en production le 10/12/2026) :
+  écran d'accord après la réponse, retour visuel des messages rapides du SOS, nouvel appui
+  sur SOS pendant un SOS déjà lancé. Fichier séparé de strings.xml (un lot = un fichier).
+-->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- Écran d'accord, une fois la réponse enregistrée -->
+    <string name="assent_back_home">Retour à l\'accueil</string>
+    <string name="assent_change">Changer ma réponse</string>
+    <string name="assent_keep">Garder ma réponse</string>
+
+    <!-- Messages rapides du SOS : retour SUR le bouton touché (annoncé au lecteur d'écran) -->
+    <string name="sos_quick_feedback_sent">✓ Envoyé : %1$s</string>
+    <string name="sos_quick_feedback_pending">✓ Pris en compte : %1$s (envoi en cours)</string>
+    <string name="sos_quick_feedback_refused">Pas envoyé : %1$s</string>
+    <string name="sos_quick_already">Ce message est déjà parti : pas besoin d\'appuyer encore.</string>
+
+    <!-- Nouvel appui sur SOS pendant un SOS déjà lancé : le même SOS continue -->
+    <string name="sos_already_sent">Ton SOS est déjà lancé : un nouvel appui n\'en crée pas un deuxième. Tu vois juste en dessous où il en est.</string>
+
+    <!-- Appui répété, réponse du serveur : nouvelle alerte partie (au plus une par 2 min), ou appui seulement compté -->
+    <string name="sos_repress_alerted">Ton SOS est déjà parti. Tes parents sont prévenus à nouveau.</string>
+    <string name="sos_repress_already">Ton SOS est déjà parti. Tes parents viennent d\'être prévenus : ton nouvel appui est compté.</string>
+    <string name="sos_repress_counted">Ton SOS est déjà parti et ton nouvel appui est compté : pas besoin d\'un deuxième SOS.</string>
+
+    <!-- Numéro de version (Réglages, écran d'appairage) : celui de controle-parental-enfant-v295.apk -->
+    <string name="app_version_number">Version %1$d</string>
+    <string name="app_version_dated">Version %1$d · éditée le %2$s à %3$s</string>
+
+    <!-- Messages des parents sur l'accueil : jamais l'heure seule pour un autre jour -->
+    <string name="home_message_header_yesterday">Message de tes parents · hier à %1$s</string>
+    <string name="home_message_header_date">Message de tes parents · le %1$s à %2$s</string>
+    <string name="home_message_day_month">%1$02d/%2$02d</string>
+    <plurals name="home_older_messages">
+        <item quantity="one">Message précédent de tes parents (%1$d)</item>
+        <item quantity="other">Messages précédents de tes parents (%1$d)</item>
+    </plurals>
+</resources>

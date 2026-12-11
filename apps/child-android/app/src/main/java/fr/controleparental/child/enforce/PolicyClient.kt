@@ -178,9 +178,17 @@ class PolicyClient(private val store: SupervisionStore) {
     /** Messages du PARENT postés après [sinceIso] (null = depuis l'origine). */
     suspend fun newParentMessages(sinceIso: String?): List<MessageRow> {
         val e = store.load() ?: return emptyList()
+        // LOT 24 — jamais un message d'un appairage précédent (accueil comme notifications) :
+        // borne basse = le plus tardif du filigrane et de l'appairage courant.
+        val floor = fr.controleparental.child.ui.model.ParentMessages.floorMs(sinceIso, store.enrolledAt)
+        val sinceEffective = if (sinceIso != null && fr.controleparental.child.ui.model.ParentMessages.epochMs(sinceIso) == floor) {
+            sinceIso
+        } else {
+            fr.controleparental.child.ui.model.ParentMessages.iso(floor)
+        }
         // URL-encode : created_at renvoyé par PostgREST contient « +00:00 », dont le
         // '+' deviendrait un espace dans la query → le curseur casserait au 2e sondage.
-        val since = URLEncoder.encode(sinceIso ?: "1970-01-01T00:00:00Z", "UTF-8")
+        val since = URLEncoder.encode(sinceEffective, "UTF-8")
         val res = client.get(
             "messages",
             "child_id=eq.${e.childId}&sender=eq.parent&created_at=gt.$since" +

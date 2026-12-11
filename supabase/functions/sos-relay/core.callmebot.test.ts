@@ -68,7 +68,7 @@ test("CONTENU MINIMAL : jamais le message de l'enfant, ni le nombre de photos, n
   assert.equal(r.body.outcome, "sent");
   assert.match(text, /^SOS de Léa à 14:32 : nouvelles informations — ouvrez la console : https:/);
   assert.doesNotMatch(text, /gymnase|cachée|danger|perdu|photo|48\.85|2\.35/i);
-  for (const kind of ["sos", "update", "ended", "test"] as const) {
+  for (const kind of ["sos", "update", "ended", "test", "repress"] as const) {
     const t = composeMinimal({ ...(lourd as Payload), kind, ended_time: "15:00" });
     assert.doesNotMatch(t, /gymnase|Je me sens|perdu|photo|48\.85/i, kind);
     assert.ok(t.length <= CALLMEBOT_MAX_CHARS, kind);

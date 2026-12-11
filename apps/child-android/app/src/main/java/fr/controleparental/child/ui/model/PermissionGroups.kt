@@ -52,4 +52,22 @@ object RestrictedSettings {
         notificationAccessGranted: Boolean,
     ): Boolean = installedFromFile &&
         (!usageGranted || !overlayGranted || !adminGranted || (notificationAccessNeeded && !notificationAccessGranted))
+
+    /**
+     * LOT 24 — Forme de l'aide (constat du 10/12/2026, Samsung Android 16 : la carte orange
+     * restait sous la carte verte « Tout fonctionne », le parent a cru qu'il restait
+     * quelque chose à régler) :
+     *  - [Display.CARD] : la carte orange, seulement si au moins une autorisation
+     *    NÉCESSAIRE manque ;
+     *  - [Display.LINK] : sinon (toutes les nécessaires accordées, une facultative soumise
+     *    aux paramètres restreints manque encore) un lien discret replié ;
+     *  - [Display.NONE] : rien à dire.
+     */
+    enum class Display { NONE, LINK, CARD }
+
+    fun display(shouldShow: Boolean, allRequiredGranted: Boolean): Display = when {
+        !shouldShow -> Display.NONE
+        allRequiredGranted -> Display.LINK
+        else -> Display.CARD
+    }
 }

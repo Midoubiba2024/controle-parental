@@ -19,6 +19,11 @@ Toutes ces pages s'affichent **sous la barre SOS + 112 épinglée** (ChildApp) :
 recouvre ; toucher un onglet ou « Retour » les referme. L'écran d'accord **ne bloque jamais**
 l'application.
 
+**LOT 24 — après la réponse** (constat du 10/12/2026 : les deux gros boutons restaient, sans
+moyen évident de sortir) : l'écran montre la confirmation, **un** bouton principal « Retour à
+l'accueil » et, en action secondaire discrète, « Changer ma réponse » qui ré-affiche les deux
+choix (avec « Garder ma réponse » pour revenir sans rien envoyer). Rien ne change côté serveur.
+
 ## 2. Décisions
 
 ### 2.1 Écran d'accord (§2.1)
