@@ -18,9 +18,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -99,10 +104,31 @@ fun AllGoodCard(requiredCount: Int, detailShown: Boolean, onToggleDetail: () -> 
 @Composable
 fun RestrictedSettingsCard(actions: ChildActions) {
     val c = ChildThemeColors.current
-    ChildCard(color = c.warningBg, contentColor = c.warningInk, borderColor = null) {
+    ChildCard(color = c.warningBg, contentColor = c.warningInk, borderColor = null, modifier = Modifier.testTag("reglage-grise-carte")) {
         CardTitle(stringResource(R.string.restricted_settings_title), ChildIcons.Alert, color = c.warningInk)
         Text(stringResource(R.string.restricted_settings_explanation), style = MaterialTheme.typography.bodySmall)
         CardButton(stringResource(R.string.open_app_info), onClick = { actions.openAppInfo() })
+    }
+}
+
+/**
+ * LOT 24 — Même aide, en lien discret REPLIÉ (toutes les autorisations nécessaires sont
+ * accordées) : rien d'orange sous « Tout fonctionne » ; un appui déplie l'explication et
+ * le bouton « Ouvrir les infos de l'application ».
+ */
+@Composable
+fun RestrictedSettingsLink(actions: ChildActions) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("reglage-grise-lien")) {
+        TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.restricted_settings_title), style = MaterialTheme.typography.labelMedium)
+        }
+        if (open) {
+            Text(stringResource(R.string.restricted_settings_explanation), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { actions.openAppInfo() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.open_app_info), style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }
 

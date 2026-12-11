@@ -162,6 +162,14 @@ function SosBanner({ sos, loc, run, childName }: {
             ? <> {t("views.security.banner.notFollowed", { name: childName, duration: fmt.duration(SOS_FOLLOW_MAX_MS) })}</>
             : sos.status === "acked" && <> {t("views.security.banner.ackPending", { name: childName })}</>}
       </p>
+      {(sos.repress_count ?? 0) > 0 && (
+        <p className="tone-warn" data-testid="sos-repress" style={{ margin: "6px 0 0" }}>
+          <strong>{t("views.security.banner.repressed", {
+            name: childName, count: sos.repress_count ?? 0,
+            time: sos.last_repress_at ? fmt.time(sos.last_repress_at) : t("common.none"),
+          })}</strong>
+        </p>
+      )}
       {head ? (
         <div style={{ marginTop: 12 }}>
           <div className="map-frame"><MapCanvas markers={markers} path={path} height={300} /></div>
