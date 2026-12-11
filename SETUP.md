@@ -425,7 +425,7 @@ chaque enfant ; rien d'autre n'en dépend. Message minimal : prénom, heure, lie
 
 ### f) Alertes SOS par Telegram (LOT 28 — Bot API officielle, gratuite)
 
-**Une seule fois, côté serveur** : appliquer la migration `0086_l28_telegram.sql`
+**Une seule fois, côté serveur** : appliquer la migration `0087_l28_telegram.sql`
 (`supabase db push`) et **redéployer** `sos-relay`
 (`supabase functions deploy sos-relay --no-verify-jwt --project-ref xjfuaszukuumqxgzitzq`).
 Aucun nouveau secret, aucune nouvelle fonction, aucun webhook : le jeton du bot est celui de

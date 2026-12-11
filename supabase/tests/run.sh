@@ -23,7 +23,7 @@
 #      puis LOT 22 (0075 rejouée deux fois ; 22_inscriptions_invitation_test.sql :
 #      hook « Before User Created », inscriptions sur invitation) ; puis LOT 26
 #      (0085 rejouée deux fois ; 26_sms_operateurs_test.sql : SMS par opérateur, Free) ; puis
-#      LOT 28 (0086 rejouée deux fois ; 28_telegram_test.sql : alertes SOS par Telegram) ;
+#      LOT 28 (0087 rejouée deux fois ; 28_telegram_test.sql : alertes SOS par Telegram) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -359,13 +359,13 @@ echo "OK  L26 $(basename "${L26[0]}") rejouée deux fois de suite sans erreur (i
 "${PSQL[@]}" -d postgres -f "$HERE/24_sos_relance_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du SOS répété (LOT 24) après 0085"; exit 1; }
 
-# --- 4c duodecies) LOT 28 : alertes SOS par Telegram (0086). Rejouée DEUX FOIS DE SUITE
+# --- 4c duodecies) LOT 28 : alertes SOS par Telegram (0087). Rejouée DEUX FOIS DE SUITE
 #     APRÈS les rejeux de 0085 (elle redéfinit à son tour la mise en file, l'envoi, la
 #     lecture des réponses, la sonde et les RPC du relais), puis tests. Désormais la
 #     DERNIÈRE section de rejeu des fonctions du relais. ---------------------------------
-L28=("$MIGRATIONS"/0086_l28_*.sql)
+L28=("$MIGRATIONS"/0087_l28_*.sql)
 if [ "${#L28[@]}" -ne 1 ] || [ ! -f "${L28[0]}" ]; then
-  echo "!! migration LOT 28 attendue : 1 fichier 0086_l28_*.sql (trouvé : ${L28[*]})"; exit 1
+  echo "!! migration LOT 28 attendue : 1 fichier 0087_l28_*.sql (trouvé : ${L28[*]})"; exit 1
 fi
 for pass in 1 2; do
   "${PSQL[@]}" -d postgres -f "${L28[0]}" >/dev/null 2>"$PGDIR/migration.err" || {
@@ -375,7 +375,7 @@ echo "OK  L28 $(basename "${L28[0]}") rejouée deux fois de suite sans erreur (i
 "${PSQL[@]}" -d postgres -f "$HERE/28_telegram_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des alertes Telegram (LOT 28)"; exit 1; }
 # Non-régression : les parcours du LOT 20 (SMS / WhatsApp officiels), du LOT 24 (relance) et du LOT 26 (Free,
-# CallMeBot) repassent sur les fonctions du relais REDÉFINIES par 0086 (cible numéro OU
+# CallMeBot) repassent sur les fonctions du relais REDÉFINIES par 0087 (cible numéro OU
 # compte Telegram, requête v2 commune, textes 2026-12-12 à trois niveaux).
 for f in 09_sos_enrichi_test.sql 24_sos_relance_test.sql 26_sms_operateurs_test.sql; do
   "${PSQL[@]}" -d postgres -f "$HERE/$f" >>"$OUT" 2>&1 || {

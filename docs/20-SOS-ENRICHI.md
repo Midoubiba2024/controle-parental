@@ -281,7 +281,7 @@ ne bloque **que** Telegram.
   réponse effacée, contenu minimal, signature v2, 429 `retry_after`, jeton refusé, bot bloqué
   puis débloqué par l'essai, plafonds, autre bot, départ d'un adulte, « Retirer », textes à
   trois niveaux, sonde, cascade ; puis parcours des LOT 20 et 26 rejoués sur les fonctions de
-  0086 (aucune régression).
+  0087 (aucune régression).
 - `core.telegram.test.ts` (faux serveur Telegram) : sendMessage, getMe, getUpdates, 429,
   401, 403, 409, réseau, jeton jamais présent dans une réponse ; contrats de signature base ↔
   fonction (SOS et liaison produits par PostgreSQL).

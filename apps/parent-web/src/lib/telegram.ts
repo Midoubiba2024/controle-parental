@@ -2,7 +2,7 @@
    LOT 28 — Alertes SOS par Telegram (Bot API officielle, gratuite).
    Un bot PAR FAMILLE, créé par le parent avec @BotFather ; chaque adulte lie SON
    compte Telegram par un lien t.me à usage unique, puis « Vérifier ».
-   Tout passe par les RPC du serveur (0086). Le jeton du bot est saisi en ÉCRITURE
+   Tout passe par les RPC du serveur (0087). Le jeton du bot est saisi en ÉCRITURE
    SEULE : ni le serveur ni la console ne le relisent jamais ; la console ne voit
    jamais non plus le numéro de conversation (chat_id) d'un parent.
    ============================================================================= */
