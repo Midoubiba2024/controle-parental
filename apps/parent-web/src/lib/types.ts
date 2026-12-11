@@ -431,6 +431,9 @@ export interface SosEvent {
   seen_at?: string | null;
   seen_by?: string | null;
   ack_shown_at?: string | null;
+  // LOT 24 — appuis répétés de l'enfant sur SOS pendant cet épisode (posés par le serveur).
+  repress_count?: number;
+  last_repress_at?: string | null;
 }
 
 export interface SafetyAlert {

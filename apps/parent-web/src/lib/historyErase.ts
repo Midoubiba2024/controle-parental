@@ -4,7 +4,7 @@ import { errorMessage } from "../i18n";
 
 /* =============================================================================
    LOT 25 — Effacer tout ou partie d'un historique. Le serveur (RPC
-   public.history_erase, migration 0081) est la seule porte : il vérifie que
+   public.history_erase, migration 0085) est la seule porte : il vérifie que
    l'appelant est un adulte de la famille, protège ce qui ne s'efface pas (SOS en
    cours, demandes en attente…), efface en cascade et écrit la ligne de
    transparence que l'enfant voit dans « Mon journal ». La console ne fait que

@@ -67,7 +67,7 @@ function alertRow(id, type, sosId, hoursAgo) {
   };
 }
 
-/** Serveur simulé : mêmes règles que public.history_erase (0081) pour ce qui est essayé ici. */
+/** Serveur simulé : mêmes règles que public.history_erase (0085) pour ce qui est essayé ici. */
 function serverState() {
   const sos = [];
   for (let i = 1; i <= 8; i++) {

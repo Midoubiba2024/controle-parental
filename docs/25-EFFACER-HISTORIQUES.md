@@ -51,7 +51,7 @@ confirmation dès qu'un enfant est désigné. Aucun nouvel export n'a été inve
 Les durées de conservation automatiques (docs/12) restent en place ; l'effacement manuel
 s'y ajoute.
 
-## 3. Côté serveur (migration 0081)
+## 3. Côté serveur (migration 0085)
 
 `public.history_erase(p_kind, p_child_id, p_family_id, p_ids | p_periods |
 p_older_than_days | p_all, p_dry_run)` — **seule porte** d'effacement :

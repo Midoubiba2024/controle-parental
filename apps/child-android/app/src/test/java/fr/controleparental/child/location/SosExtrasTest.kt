@@ -165,4 +165,34 @@ class SosExtrasTest {
         assertEquals(c, SosCall.channels(SosCall.encodeChannels(c)))
         assertNull(SosCall.channels("""{"contacts":[]}"""))
     }
+
+    // --- LOT 24 — anti-rebond des messages rapides --------------------------------------
+
+    @Test
+    fun `message rapide - le même n'est pas renvoyé pour le même SOS dans les 30 s`() {
+        val first = note("n1", "sosA", at = now)
+        val notes = listOf(first)
+        // 10 appuis en 3 s (constat du 10/12/2026) : tous vus comme des doublons du premier.
+        (1..9).forEach { i -> assertEquals(first, SosExtras.recentQuick(notes, "sosA", "lost", now + i * 300L)) }
+        assertEquals(first, SosExtras.recentQuick(notes, "sosA", "lost", now + SosExtras.QUICK_REPEAT_MS - 1))
+        assertNull("fenêtre passée : le message peut repartir", SosExtras.recentQuick(notes, "sosA", "lost", now + SosExtras.QUICK_REPEAT_MS))
+    }
+
+    @Test
+    fun `message rapide - un autre message, un autre SOS ou le premier appui passent tout de suite`() {
+        val notes = listOf(note("n1", "sosA"))
+        assertNull("premier appui : aucun doublon", SosExtras.recentQuick(emptyList(), "sosA", "lost", now))
+        assertNull("autre message rapide", SosExtras.recentQuick(notes, "sosA", "danger", now + 1_000))
+        assertNull("autre SOS", SosExtras.recentQuick(notes, "sosB", "lost", now + 1_000))
+        assertNull("texte libre jamais confondu", SosExtras.recentQuick(listOf(SosExtras.Note("t", "sosA", null, "lost", now)), "sosA", "lost", now))
+    }
+
+    @Test
+    fun `message rapide - horloge reculée - le doublon reste vu, le plus récent est rendu`() {
+        val notes = listOf(note("n1", "sosA", at = now), note("n2", "sosA", at = now + 40_000, state = SosExtras.State.SENT))
+        assertEquals("n2", SosExtras.recentQuick(notes, "sosA", "lost", now + 41_000)?.id)
+        assertEquals("horloge reculée de 5 s", "n1", SosExtras.recentQuick(listOf(notes[0]), "sosA", "lost", now - 5_000)?.id)
+        // Le retour affiché sur le bouton suit l'état réel du message (en cours, puis envoyé).
+        assertEquals(SosExtras.State.SENT, SosExtras.recentQuick(notes, "sosA", "lost", now + 41_000)?.state)
+    }
 }

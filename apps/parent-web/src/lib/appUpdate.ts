@@ -17,6 +17,8 @@
 
 /** Version de CETTE console (commit), injectée à la construction ; "dev" en développement. */
 export const APP_VERSION: string = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev";
+/** LOT 24 — numéro lisible de la console (« Console v312 ») ; null hors CI. */
+export const APP_BUILD: string | null = typeof __APP_BUILD__ === "string" && /^[0-9]{1,9}$/.test(__APP_BUILD__) ? __APP_BUILD__ : null;
 export const APP_BUILT_AT: string | null = typeof __APP_BUILT_AT__ === "string" && __APP_BUILT_AT__ ? __APP_BUILT_AT__ : null;
 
 export const VERSION_CHECK_MS = 60_000;

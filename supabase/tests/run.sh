@@ -22,7 +22,7 @@
 #      (0065–0067 rejouées deux fois ; 09_l19_messages_sonnerie_test.sql) ;
 #      puis LOT 22 (0075 rejouée deux fois ; 22_inscriptions_invitation_test.sql :
 #      hook « Before User Created », inscriptions sur invitation) ; puis LOT 25
-#      (0081 rejouée deux fois ; 25_effacer_historique_test.sql : effacement des historiques) ;
+#      (0085 rejouée deux fois ; 25_effacer_historique_test.sql : effacement des historiques) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -324,12 +324,27 @@ echo "OK  L22 $(basename "${L22[0]}") rejouée deux fois de suite sans erreur (i
 "${PSQL[@]}" -d postgres -f "$HERE/22_inscriptions_invitation_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des inscriptions sur invitation (LOT 22)"; exit 1; }
 
+# --- 4c decies) LOT 24 : SOS répété (0084). Rejouée DEUX FOIS DE SUITE (idempotence)
+#     APRÈS les rejeux de 0071 plus haut (elle étend relay_enqueue / relay_payload /
+#     relay_dispatch / relay_counted au type « repress »), puis tests -------------------
+L24=("$MIGRATIONS"/0084_l24_*.sql)
+if [ "${#L24[@]}" -ne 1 ] || [ ! -f "${L24[0]}" ]; then
+  echo "!! migration LOT 24 attendue : 1 fichier 0084_l24_*.sql (trouvé : ${L24[*]})"; exit 1
+fi
+for pass in 1 2; do
+  "${PSQL[@]}" -d postgres -f "${L24[0]}" >/dev/null 2>"$PGDIR/migration.err" || {
+    echo "!! $(basename "${L24[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
+done
+echo "OK  L24 $(basename "${L24[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+"${PSQL[@]}" -d postgres -f "$HERE/24_sos_relance_test.sql" >>"$OUT" 2>&1 || {
+  cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du SOS répété (LOT 24)"; exit 1; }
+
 # --- 4c nonies) LOT 25 : effacer tout ou partie des historiques ----------------------
-# 0081 rejouée DEUX FOIS DE SUITE (idempotence), puis droits, cascade, SOS en cours,
+# 0085 rejouée DEUX FOIS DE SUITE (idempotence), puis droits, cascade, SOS en cours,
 # journal de l'enfant, et rien qui revienne par l'appareil.
-L25=("$MIGRATIONS"/0081_l25_*.sql)
+L25=("$MIGRATIONS"/0085_l25_*.sql)
 if [ "${#L25[@]}" -ne 1 ] || [ ! -f "${L25[0]}" ]; then
-  echo "!! migration LOT 25 attendue : 1 fichier 0081_l25_*.sql (trouvé : ${L25[*]})"; exit 1
+  echo "!! migration LOT 25 attendue : 1 fichier 0085_l25_*.sql (trouvé : ${L25[*]})"; exit 1
 fi
 for pass in 1 2; do
   "${PSQL[@]}" -d postgres -f "${L25[0]}" >/dev/null 2>"$PGDIR/migration.err" || {
