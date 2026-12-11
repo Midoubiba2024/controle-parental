@@ -92,6 +92,11 @@ Garde-fou côté serveur, déclencheur `aa_erase_guard` (avant insertion) :
 - un message ou une photo en file pour un SOS effacé est refusé (`not_allowed`) : le
   SOS n'existe plus.
 
+Une position prise juste AVANT l'effacement et encore en route (téléphone hors ligne, suivi
+d'un SOS qui vient d'être clos) peut arriver juste après : c'est une donnée nouvelle, pas une
+donnée effacée qui revient. Avec « Tout » ou « plus ancien que », le plancher l'écarte, sauf
+une position SOS, qui n'est jamais écartée.
+
 Pierres tombales gardées 400 jours (registre de conservation, `erased_keys`).
 
 Ce qui reste sur le téléphone : une notification de message déjà affichée reste dans le

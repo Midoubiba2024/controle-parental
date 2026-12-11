@@ -44,6 +44,20 @@ export default {
     let effaceA = null;
     let sosEffaces = [];
 
+    // Point de départ CALME. Le scénario précédent (S27, LOT 24) clôt son SOS juste avant :
+    // le téléphone met jusqu'à 15 s à le voir et envoie encore des positions SOS « en
+    // direct ». Une position prise avant l'effacement mais reçue après est une donnée
+    // NOUVELLE (jamais écartée pour un SOS), pas une donnée effacée qui revient : on attend
+    // qu'aucun SOS ne soit ouvert et que plus aucune position n'arrive pendant 30 s.
+    exiger(await base.compter("public.sos_events", `child_id = '${enfant}' and status <> 'resolved'`) === 0,
+      "Un SOS de Léa est encore ouvert au début de S29 (le scénario précédent doit le clore).");
+    let derniere = null, calmeDepuis = Date.now();
+    await jusqua(async () => {
+      const [r] = await base.lignes(`select max(created_at)::text as t from public.location_fixes where child_id = '${enfant}'`);
+      if (r?.t !== derniere) { derniere = r?.t ?? null; calmeDepuis = Date.now(); }
+      return Date.now() - calmeDepuis >= 30_000 ? true : null;
+    }, { delai: 120_000, pas: 5_000, quoi: "30 s sans nouvelle position de Léa (fin du suivi SOS du scénario précédent)" });
+
     await verifier("S29.1", async () => {
       exiger(page, "Console parent non ouverte (S01).");
       sosEffaces = (await base.lignes(`select id from public.sos_events where child_id = '${enfant}' and status = 'resolved'`)).map((r) => r.id);
