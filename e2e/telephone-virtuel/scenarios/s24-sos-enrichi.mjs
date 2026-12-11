@@ -12,6 +12,10 @@ import { declencherSos, cloreSos } from "./s10-sos.mjs";
 
 // Numéro de la plage réservée à la fiction (ARCEP : 06 39 98 xx xx).
 const NUMERO = "+33639980001";
+// LOT 26 : ligne Free FICTIVE et identifiants Free INVENTÉS (fausse API Free du banc).
+const NUMERO_FREE = "+33639980026";
+const FREE_USER = "26262626";
+const FREE_KEY = "CleFictiveBancS24";
 
 export default {
   id: "S24",
@@ -23,6 +27,7 @@ export default {
     "S24.4": "L'enfant ajoute un message rapide et un texte libre APRÈS le SOS : visibles sur la fiche du SOS dans la console, et relayés par SMS",
     "S24.5": "« Appeler Papa » ouvre le composeur avec le numéro pré-rempli, sans lancer d'appel",
     "S24.6": "L'enfant joint une photo (sélecteur du système) : elle arrive SANS métadonnées EXIF, gardée en base, visible du parent sur la fiche du SOS ; après la purge des 30 jours, plus lisible",
+    "S24.7": "Numéro Free : le parent choisit l'opérateur, saisit identifiant et clé (fictifs) ; code et SMS d'essai arrivent par la fausse API Free (route signée v2) ; la clé n'est jamais réaffichée ni gardée en clair",
   },
 
   async executer({ tel, base, verifier, etat, journal, console: consoleParent }) {
@@ -237,10 +242,50 @@ export default {
           `Après la purge des 30 jours, la photo est encore lisible : ${JSON.stringify(apres).slice(0, 120)}`);
         return `Photo choisie dans le sélecteur du système, reçue en ${photo.width}×${photo.height} sans EXIF (${recu.length} octets) ; visible sur la fiche du SOS, consultation journalisée ; plus lisible après la purge des 30 jours ; SMS : « ${sms.texte.split("\n")[0]} ».`;
       });
+      await verifier("S24.7", async () => {
+        relais.lignesFree.set(FREE_USER, { pass: FREE_KEY, numero: NUMERO_FREE });
+        const [c] = await base.lignes("select free_ready from app.relay_config");
+        exiger(c?.free_ready, "La sonde de la fonction n'annonce pas la route Free.");
+        await vue("settings");
+        const t0 = Date.now();
+        await page.getByTestId("relay-new-phone").fill("06 39 98 00 26");
+        await page.getByTestId("relay-new-label").fill("Papa Free");
+        await page.getByTestId("relay-new-carrier").selectOption("free");
+        await page.getByTestId("relay-new-free-user").fill(FREE_USER);
+        await page.getByTestId("relay-new-free-key").fill(FREE_KEY);
+        await page.getByTestId("relay-add").click();
+        const code = await jusqua(async () => {
+          await tick();
+          const m = relais.recus({ canal: "sms", a: NUMERO_FREE, depuis: t0 }).find((x) => x.route === "free" && /code/i.test(x.texte ?? ""));
+          return m ? /\b(\d{6})\b/.exec(m.texte)?.[1] : null;
+        }, { delai: 45_000, pas: 1_500, quoi: "le code de vérification par la fausse API Free" });
+        const ligne = page.getByTestId("relay-phone").filter({ hasText: "Papa Free" });
+        await ligne.getByTestId("relay-code").fill(code);
+        await ligne.getByTestId("relay-verify").click();
+        await ligne.getByTestId("free-stored").waitFor({ timeout: 15_000 });
+        const t1 = Date.now();
+        await ligne.getByTestId("free-test").click();
+        const essai = await jusqua(async () => { await tick(); return relais.recus({ a: NUMERO_FREE, depuis: t1 }).find((x) => x.route === "free"); },
+          { delai: 45_000, pas: 1_500, quoi: "le SMS d'essai par la fausse API Free" });
+        const html = await page.content();
+        const champs = await page.evaluate(() => [...document.querySelectorAll("input")].map((i) => i.value).join("|"));
+        exiger(!html.includes(FREE_KEY) && !champs.includes(FREE_KEY), "La clé Free est réaffichée dans la console.");
+        const [cred] = await base.lignes(`select c.backend, position(convert_to('${FREE_KEY}', 'UTF8') in coalesce(c.ciphertext, ''::bytea)) as en_clair
+          from app.parent_phone_free_credentials c join public.parent_phones p on p.id = c.phone_id where p.phone = '${NUMERO_FREE}'`);
+        exiger(cred && Number(cred.en_clair) === 0, `Identifiants absents ou en clair : ${JSON.stringify(cred)}`);
+        const [v] = await base.lignes(`select verified_at is not null as ok from public.parent_phones where phone = '${NUMERO_FREE}'`);
+        exiger(v?.ok, "Numéro Free non vérifié en base.");
+        exiger(!JSON.stringify(relais.messages).includes(FREE_KEY), "La clé apparaît dans le journal des messages reçus.");
+        await ligne.scrollIntoViewIfNeeded();
+        await consoleParent.capture("relais-free", "Numéro Free : clé enregistrée (jamais réaffichée), code et essai reçus par Free", "S24");
+        return `Code reçu par la fausse API Free et saisi ; essai reçu « ${essai.texte.slice(0, 50)}… » ; identifiants chiffrés (${cred.backend}), clé jamais réaffichée.`;
+      });
     } finally {
       await tel.shell("rm -f /sdcard/Pictures/sos-photo-fictive.jpg", { tolere: true }).catch(() => {});
       if (sos) await cloreSos(etat, base, cible.appareilId).catch((e) => journal(`      ⚠ ${e.message}`));
-      await etat.parent?.rpc("parent_phone_delete", { p_id: (await base.lignes(`select id from public.parent_phones where phone = '${NUMERO}'`))[0]?.id ?? null }).catch(() => {});
+      for (const n of [NUMERO, NUMERO_FREE]) {
+        await etat.parent?.rpc("parent_phone_delete", { p_id: (await base.lignes(`select id from public.parent_phones where phone = '${n}'`))[0]?.id ?? null }).catch(() => {});
+      }
       await base.executer("update app.relay_config set function_url = null, sms_ready = false, whatsapp_ready = false, probe_request_id = null").catch(() => {});
       await relais.arreter().catch(() => {});
       await tel.accueil().catch(() => {});

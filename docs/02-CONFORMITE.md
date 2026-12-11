@@ -61,6 +61,33 @@ Garde-fous exigés (à vérifier par des tests) :
   3 photos au plus par SOS, jamais de lien public, **effacement automatique**
   à durée bornée (30 jours), inclus dans l'export et l'effacement RGPD.
 
+## 2 ter. SMS du SOS par l'opérateur du parent (LOT 26, Free Mobile)
+
+Un parent abonné Free peut recevoir les SMS du SOS par l'option gratuite « Notifications par
+SMS » de **son propre** abonnement. Rien ne change pour l'enfant : mêmes données (prénom,
+heure, messages joints, lien, nombre de photos ; jamais la position ni les photos), même
+destinataire (le téléphone du parent). Pour cette route, **Twilio n'intervient pas** : le SMS
+est remis directement par Free Mobile, opérateur français, **sans transfert hors de l'UE** — et
+l'opérateur de la ligne du parent achemine de toute façon chaque SMS qu'elle reçoit, quelle que
+soit la route. C'est donc un intermédiaire de moins, pas un destinataire de plus.
+
+Garde-fous (testés : banc SQL `26_sms_operateurs_test.sql`, `core.free.test.ts`,
+`e2e/sms-operateurs.mjs`, téléphone virtuel S24.7) :
+
+- identifiants saisis par le **titulaire** du numéro seulement, en **écriture seule**, chiffrés
+  au repos (Vault ou pgcrypto, clé hors table), illisibles par tout client, absents des
+  journaux, des réponses et de la file d'envoi ; journal d'audit sans la clé ;
+- Free n'envoie qu'à la ligne titulaire de la clé : aucun inconnu ne peut recevoir le message ;
+  le code de vérification part par Free (preuve que le parent détient cette ligne) ;
+- plafonds anti-dérapage communs à toutes les routes.
+
+**Pas de ré-attestation** : la version des textes (`app.legal_version()`) ne change pas. La
+politique de confidentialité mentionne désormais cette route (précision sans effet pour
+l'enfant : aucune donnée, aucune finalité, aucun destinataire nouveau, aucun transfert hors UE).
+La notice enfant (« via le prestataire Twilio ») reste exacte pour la route payante ; pour la
+route Free elle cite un intermédiaire qui n'intervient pas — formulation à alléger à la
+prochaine révision de la notice (point ouvert du LOT 26), sans en monter la version maintenant.
+
 ## 3. Contraintes réglementaires structurantes
 
 ### France / UE (RGPD, CNIL)

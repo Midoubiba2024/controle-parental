@@ -384,6 +384,34 @@ base** (table `app.sos_photo_blobs`) : aucun bucket Storage à créer. Vérifier
 7. Rotation du secret partagé : `select app.relay_rotate_secret();` puis reporter aussitôt
    la nouvelle valeur dans `RELAY_HMAC_SECRET` (les envois sont repris entre-temps).
 
+### d) SMS gratuits Free (LOT 26 — libre-service, aucun secret serveur)
+
+Free Mobile offre à ses abonnés l'option gratuite « Notifications par SMS » : un
+identifiant et une clé qui envoient un SMS **uniquement vers la ligne Free titulaire**.
+Les autres opérateurs (Orange, SFR, Bouygues Telecom…) n'ont pas d'équivalent pour un
+particulier : leurs SMS passent par le prestataire payant du §c s'il est configuré.
+
+1. **Une seule fois, côté serveur** : appliquer la migration `0085_l26_sms_operateurs.sql`
+   (`supabase db push`) et **redéployer** `sos-relay`
+   (`supabase functions deploy sos-relay --no-verify-jwt --project-ref xjfuaszukuumqxgzitzq`).
+   Aucun nouveau secret. Après la sonde suivante (≤ 10 min, ou
+   `select app.relay_probe();` deux fois à ~15 s d'intervalle) :
+   `select free_ready from app.relay_config;` → `true`. Une fonction plus ancienne ne
+   déclare pas la route Free : la base ne l'emprunte pas (la console le dit).
+2. **Ensuite, plus rien à configurer sur le serveur** : chaque parent Free, dans
+   Console → Réglages → « Être prévenu d'un SOS » → Mes numéros, choisit l'opérateur
+   « Free », suit l'aide (Espace abonné Free → Mes options → Notifications par SMS →
+   activer → recopier l'identifiant et la clé), enregistre, saisit le code reçu sur sa
+   ligne Free, puis « Envoyer un SMS d'essai ».
+3. La clé est en **écriture seule** : chiffrée au repos (Supabase Vault ; à défaut pgcrypto
+   avec une clé gardée hors de la table, `app.secret_keyring`), jamais relue par la console
+   ni rendue par une RPC. Pour la changer : « Remplacer la clé » ; « Retirer la clé »
+   l'efface (Vault compris).
+4. Plafonds : ceux du §c, communs aux deux routes (`episode_cap`, `daily_cap`, codes,
+   essais). Coût : nul pour la route Free (non compté dans le coût indicatif).
+5. Si Free refuse la clé (403 : option désactivée, clé changée), la console l'affiche
+   (« Refusée par Free ») et un SOS repart par le prestataire payant s'il est configuré.
+
 ## Déploiement du LOT 22 — inscriptions sur invitation
 
 La console est publique : sans garde, n'importe qui pourrait y créer un compte parent sur ce

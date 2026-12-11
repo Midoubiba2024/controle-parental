@@ -123,3 +123,59 @@ France métropolitaine, régions d'outre-mer et autres pays de l'UE (pas +269, +
 Limite connue : sur le projet hébergé, si aucun parent n'ouvre la console après un
 effacement, le fichier reste dans le stockage (illisible : sa fiche et sa ligne sont
 supprimées) jusqu'à la prochaine ouverture de la console par un adulte de la famille.
+
+## 8. LOT 26 — SMS par opérateur, Free Mobile gratuit et en libre-service
+
+Constat (décembre 2026) : un prestataire payant vers la France est hors de portée d'un
+particulier (compte d'essai Twilio limité aux modèles, numéro de portable FR interdit en
+A2P, identifiant alphanumérique soumis à un enregistrement AF2M d'entreprise). Free Mobile
+offre gratuitement à ses abonnés l'option « Notifications par SMS » : `POST
+https://smsapi.free-mobile.fr/sendmsg`, corps JSON `{user, pass, msg}`, envoi **uniquement**
+vers la ligne Free titulaire des identifiants. Aucun autre opérateur n'a d'équivalent.
+
+### Routage par numéro
+
+```
+numéro Free + identifiants + route déclarée par la fonction ──▶ route « free » (gratuite, v2)
+sinon, prestataire payant configuré                          ──▶ route « twilio » (v1)
+sinon                                                          ──▶ rien : « pas encore configuré »
+```
+
+- `public.parent_phones.carrier` (`free`, `orange`, `sfr`, `bouygues`, `other`), réglé par le
+  titulaire (`parent_phone_add(p_phone, p_label, p_carrier)`, `parent_phone_set_carrier`).
+- `app.relay_phone_route(numéro, canal, type)` : **seule** vérité, utilisée par la mise en
+  file, l'envoi, le code, l'essai, ce que lit l'enfant (`sos_call_contacts`,
+  `sos_delivery_state`) et la console (`sos_relay_overview` : `free_ready`, `sms_ready`,
+  `sms_route` par numéro, `free_available`, `month_sms_free`).
+- Requête **v2** (route Free) : `v2 \n ts \n id \n channel \n to \n kind \n route \n cred \n
+  payload`, signée HMAC — la route et les identifiants ne sont pas modifiables en chemin. La
+  route par défaut reste en v1 : une fonction plus ancienne continue de servir Twilio et ne
+  déclare pas la route Free (sonde : `free`, `routes`), que la base n'emprunte alors pas.
+- Fonction : fournisseur `freemobile`, délai 4 s ; 200 → `sent`, 400 → `rejected`, 402 →
+  `retry`, 403 → `rejected` (`free_auth`), 500 → `retry`, réseau → `retry`. Texte jusqu'à
+  999 caractères (480 par le prestataire payant), tronqué à un espace avec « … ». Jamais la
+  clé dans une réponse ni un journal ; jamais de position ni de photo.
+- Clé refusée par Free (403) : signalée au parent (« Refusée par Free le … ») ; un message de
+  SOS repart par le prestataire payant s'il est configuré ; le code et l'essai restent sur
+  Free (ils prouvent une clé remplacée).
+- Vérification d'un numéro Free : le code part par Free (preuve que le parent détient la
+  ligne liée aux identifiants — l'aide prévient que la clé doit être celle de CE numéro). Par
+  Free, l'essai est possible avant la vérification (il n'atteint que la ligne du titulaire).
+- Plafonds : inchangés et communs (`episode_cap`, `daily_cap`, codes, essais), comptés sur le
+  canal `sms` quelle que soit la route.
+
+### Identifiants (écriture seule)
+
+| Élément | Mise en œuvre |
+|---|---|
+| Saisie | `parent_phone_set_free_credentials` / `parent_phone_clear_free_credentials`, SECURITY DEFINER, titulaire du numéro seulement (ni co-parent, ni appareil) |
+| Stockage | `app.parent_phone_free_credentials` (aucun accès client) : Supabase Vault (`vault.create_secret`, lecture `vault.decrypted_secrets`) ; sans Vault, pgcrypto AES-256 avec une clé hors table (`app.secret_keyring`) |
+| Relecture | jamais par un client ; `app.free_credentials_plain` sert seulement à `app.relay_post` |
+| Console | « clé enregistrée le … », « Remplacer la clé », « Retirer la clé » ; champ masqué, vidé après envoi |
+| Journal | `parent_phone.free_credentials_set` / `…_cleared` dans le journal de la famille, sans la clé ni l'identifiant, invisible pour l'enfant |
+| Effacement | cascade avec le numéro et le compte ; le secret Vault est effacé par déclencheur (remplacement compris) |
+
+Conformité : docs/02-CONFORMITE.md §2 ter (pas de ré-attestation). Mise en service :
+SETUP.md, LOT 20 §d. Tests : banc SQL `26_sms_operateurs_test.sql` (+ contrat de signature
+v2 base ↔ fonction), `core.free.test.ts` (fausse API Free), Playwright
+`e2e/sms-operateurs.mjs`, téléphone virtuel S24.7 (fausse API Free devant la vraie fonction).
