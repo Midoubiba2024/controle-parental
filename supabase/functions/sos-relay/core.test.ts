@@ -135,6 +135,17 @@ test("photos : seulement leur nombre, jamais la photo", () => {
   assert.doesNotMatch(c.text, /https?:\/\/[^\s]*\.jpg|storage/);
 });
 
+test("LOT 24 — relance : compteur, mention « Aide en route », jamais de position", () => {
+  const c = compose({ ...SOS, kind: "repress", repress: 3, after_help: false }, "112");
+  assert.match(c.text, /^Relance : SOS de Léa \(14:32\) : Léa a appuyé de nouveau sur SOS \(3 fois\)\. En cas de danger immédiat, appelez le 112\./);
+  assert.doesNotMatch(c.text, /48\.85|2\.35/);
+  const h = compose({ ...SOS, kind: "repress", repress: 4, after_help: true }, "112");
+  assert.match(h.vars[0], /^Relance après "Aide en route" : SOS de Léa/);
+  assert.equal(parsePayload(JSON.stringify({ ...SOS, kind: "repress", repress: -1 }), "repress"), null, "compteur invalide refusé");
+  assert.equal(parsePayload(JSON.stringify({ ...SOS, kind: "repress", after_help: "oui" }), "repress"), null);
+  assert.ok(parsePayload(JSON.stringify({ ...SOS, kind: "repress", repress: 2, after_help: true }), "repress"));
+});
+
 test("SOS terminé, essai, code de vérification", () => {
   assert.match(compose({ ...SOS, kind: "ended", ended_time: "15:01" }, "112").text, /^SOS de Léa terminé : Le SOS de 14:32 est terminé à 15:01\./);
   assert.match(compose({ v: 1, kind: "test", link: "" }, "112").text, /^Essai réussi : /);

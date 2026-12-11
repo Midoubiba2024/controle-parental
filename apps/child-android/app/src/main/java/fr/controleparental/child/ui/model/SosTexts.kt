@@ -2,6 +2,7 @@ package fr.controleparental.child.ui.model
 
 import fr.controleparental.child.R
 import fr.controleparental.child.location.SosDelivery
+import fr.controleparental.child.location.SosRealert
 
 /**
  * Phrases de la carte SOS (LOT 14, déplacées telles quelles par le LOT 16) : chaque
@@ -23,5 +24,13 @@ object SosTexts {
         SosDelivery.Advice.NONE -> null
         SosDelivery.Advice.NO_PARENT_DEVICE -> R.string.sos_advice_no_device
         else -> R.string.sos_advice_call
+    }
+
+    /** LOT 24 — phrase après un appui répété sur SOS (jamais « prévenus » sans téléphone de parent abonné). */
+    fun repeatRes(notice: SosRealert.Notice): Int = when (notice) {
+        SosRealert.Notice.ALERTED_AGAIN -> R.string.sos_repress_alerted
+        SosRealert.Notice.ALREADY_ALERTED -> R.string.sos_repress_already
+        SosRealert.Notice.COUNTED_ONLY -> R.string.sos_repress_counted
+        SosRealert.Notice.UNKNOWN -> R.string.sos_already_sent
     }
 }

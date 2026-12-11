@@ -29,6 +29,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
@@ -41,6 +42,9 @@ import fr.controleparental.child.ui.components.GroupTitle
 import fr.controleparental.child.ui.components.LabelValueRow
 import fr.controleparental.child.ui.components.PermissionCard
 import fr.controleparental.child.ui.components.RestrictedSettingsCard
+import fr.controleparental.child.ui.components.RestrictedSettingsLink
+import fr.controleparental.child.ui.components.VersionLine
+import fr.controleparental.child.ui.model.RestrictedSettings
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.model.PermissionGroups
@@ -70,7 +74,8 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         } else {
             GroupTitle(pluralStringResource(R.plurals.settings_to_fix_title, groups.toFix.size, groups.toFix.size))
         }
-        if (settings.showRestrictedSettings) RestrictedSettingsCard(actions)
+        val restricted = RestrictedSettings.display(settings.showRestrictedSettings, groups.allRequiredGranted)
+        if (restricted == RestrictedSettings.Display.CARD) RestrictedSettingsCard(actions)
         groups.toFix.forEach { PermissionCard(it, actions) }
 
         if (groups.optionalMissing.isNotEmpty()) {
@@ -99,6 +104,9 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
             }
         }
 
+        // LOT 24 — tout le nécessaire est accordé : l'aide n'est plus qu'un lien discret replié.
+        if (restricted == RestrictedSettings.Display.LINK) RestrictedSettingsLink(actions)
+
         ChildCard {
             CardTitle(stringResource(R.string.settings_phone_title), ChildIcons.Smartphone)
             LabelValueRow(
@@ -114,6 +122,8 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         }
 
         HelpCard()
+        // LOT 24 — numéro de version tout en bas (même numéro que la console et l'APK).
+        VersionLine(settings.versionCode, settings.buildTime, Modifier.fillMaxWidth().padding(top = 4.dp), TextAlign.Center)
     }
 }
 

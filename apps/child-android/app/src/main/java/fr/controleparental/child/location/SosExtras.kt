@@ -43,6 +43,23 @@ object SosExtras {
         return t.takeIf { it.isNotEmpty() && it.length <= MAX_TEXT }
     }
 
+    /**
+     * LOT 24 — Anti-rebond des messages rapides : un même message rapide n'est pas
+     * renvoyé pour le même SOS dans cette fenêtre (constat du 10/12/2026 : 10 fois
+     * « Je suis perdu(e) » en 3 s, la confirmation étant cachée par le clavier).
+     */
+    const val QUICK_REPEAT_MS = 30_000L
+
+    /**
+     * LOT 24 — Le message rapide [quick] déjà ajouté à [sosId] dans les [windowMs]
+     * (le plus récent), ou null. Mesure en valeur absolue : une horloge reculée ne
+     * fait pas échapper un doublon ; une horloge très décalée laisse passer le message
+     * (jamais un premier message bloqué). Le retour affiché SUR le bouton en découle.
+     */
+    fun recentQuick(notes: List<Note>, sosId: String, quick: String, nowWallMs: Long, windowMs: Long = QUICK_REPEAT_MS): Note? =
+        notes.filter { it.sosId == sosId && it.quick == quick && kotlin.math.abs(nowWallMs - it.createdWallMs) < windowMs }
+            .maxByOrNull { it.createdWallMs }
+
     /** Message valide : un code rapide connu, ou un texte libre accepté. */
     fun valid(quick: String?, text: String?): Boolean =
         (quick != null && Quick.entries.any { it.code == quick } && text == null) ||

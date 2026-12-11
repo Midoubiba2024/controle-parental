@@ -18,6 +18,17 @@ enum class NoticeDoc { CHILD6, CHILD11 }
 
 enum class AssentResult { GRANTED, REFUSED, QUEUED }
 
+/**
+ * LOT 24 — Ce que montre l'écran d'accord :
+ *  - CHOOSE : les deux choix (« d'accord » / « pas d'accord ») ;
+ *  - SENDING : les deux choix, inactifs, pendant l'envoi de la réponse ;
+ *  - DONE : la réponse est enregistrée (ou gardée pour partir plus tard) : la
+ *    confirmation, un bouton principal « Retour à l'accueil » et, en action secondaire
+ *    discrète, « Changer ma réponse » — plus les deux gros boutons (une 2e réponse par
+ *    erreur était possible : constat du 10/12/2026).
+ */
+enum class AssentStage { CHOOSE, SENDING, DONE }
+
 data class AssentUi(
     val doc: NoticeDoc,
     /** Ado (15 ans et plus) : sa réponse compte comme son consentement. */
@@ -32,7 +43,16 @@ data class AssentUi(
     val pending: Boolean,
     val busy: Boolean = false,
     val result: AssentResult? = null,
-)
+    /** LOT 24 — l'enfant a touché « Changer ma réponse » : les deux choix reviennent. */
+    val changing: Boolean = false,
+) {
+    val stage: AssentStage
+        get() = when {
+            busy -> AssentStage.SENDING
+            result != null && !changing -> AssentStage.DONE
+            else -> AssentStage.CHOOSE
+        }
+}
 
 data class JournalRowUi(
     val id: String,

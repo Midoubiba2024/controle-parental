@@ -55,6 +55,10 @@ const fr = {
     footerPrivacy: "Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
     // Pied de barre latérale et de l'écran de connexion (phrase de transparence).
     footerNote: "Contrôle parental transparent. Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
+    // LOT 24 — numéro de version de la console, en pied du menu (même numérotation que l'appli enfant).
+    consoleVersion: "Console v{build}",
+    consoleVersionDated: "Console v{build} · {date} {time}",
+    consoleVersionDev: "Console : version de développement",
     viewTitle: {
       overview: "Vue d’ensemble",
       screen: "Temps d’écran",
@@ -1156,6 +1160,8 @@ const fr = {
         // État RÉEL de la prise en charge (LOT 14). {time} = heure ; {name} = prénom.
         notifiedAt: "Notification envoyée aux parents à {time}.",
         notNotified: "Aucune notification n’est encore partie pour ce SOS.",
+        // LOT 24 — appuis répétés pendant ce SOS (compteur et heure posés par le serveur).
+        repressed: "{name} a appuyé de nouveau sur SOS (×{count}, dernier à {time}).",
         // L'app de l'enfant ne confirme « Aide en route » que s'il est apparu sur l'écran ALLUMÉ.
         ackPending: "« Aide en route » n’est pas encore confirmé sur l’écran allumé de {name}. Si vous le pouvez, appelez aussi {name}.",
         ackShown: "« Aide en route » est apparu sur l’écran allumé du téléphone de {name} à {time}.",
@@ -1394,6 +1400,9 @@ const fr = {
       // Phrase de chaque alerte. {name} = prénom de l'enfant.
       text: {
         sos: "{name} a appuyé sur le bouton SOS.",
+        // LOT 24 — appui répété pendant le même SOS (nouvelle alerte au plus une fois par 2 min).
+        sos_repress: "Relance : {name} a appuyé de nouveau sur SOS (×{count}).",
+        sos_repress_after_help: "Relance après « Aide en route » : {name} a appuyé de nouveau sur SOS (×{count}).",
         sos_ended: "Le SOS de {name} est terminé.",
         message: "{name} vous a envoyé un message.",
         zone_enter: "{name} est dans la zone « {zone} ».",
@@ -1611,6 +1620,10 @@ const fr = {
         value: "Version {version}",
         built: "Version {version}, publiée le {date}",
         dev: "Version de développement (pas de mise à jour automatique)",
+        // LOT 24 — numéro lisible (numéro de publication), le commit en détail secondaire.
+        build: "Console v{build}",
+        buildOn: "Console v{build}, publiée le {date}",
+        commit: "Détail technique : commit {commit}",
         auto: "La console passe toute seule à la nouvelle version dès sa publication, même ouverte. Elle attend la fin d’une saisie en cours et ne se recharge jamais pendant un SOS affiché.",
       },
       // Rappel : ces réglages ne changent RIEN à ce qui est observé chez l'enfant.
@@ -2015,8 +2028,32 @@ const fr = {
       // sortir DÉFINITIVEMENT de ce mode.
       deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra refaire toute son installation (réinitialisation du téléphone comprise). Pour recevoir ce retrait, le téléphone doit être allumé et connecté à Internet dans les 30 jours ; au-delà, il reste dans ce mode et l’application ne pourra être retirée qu’en réinitialisant le téléphone.",
       deviceRevokeConfirmButton: "Retirer l’appareil",
+      // LOT 24 — appareils distinguables (incident du 10/12/2026 : deux « SM-A176B », le
+      // mauvais retiré). {date} = date et heure d'appairage ; {ago} = « il y a 3 min ».
+      device: {
+        dateAt: "{date} à {time}",
+        nameWithDate: "{name} · appairé le {date}",
+        enrolledOn: "Appairé le {date}",
+        lastSign: "Dernières nouvelles : {ago}",
+        badgeActive: "actif",
+        badgeSilent: "muet — dernier signe {ago}",
+        seenActive: "actif {ago}",
+        seenSilent: "sans nouvelles {ago}",
+        silentSuggest: "Ce téléphone ne donne plus de nouvelles ({ago}). Le retirer ?",
+        silentSuggestButton: "Retirer ce téléphone",
+        revokeConfirm: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Pour le réutiliser, il faudra l’appairer à nouveau avec un nouveau code.",
+        revokeConfirmReinforced: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait ; un nouvel appairage ne le rétablit pas (il faudra refaire toute l’installation, réinitialisation comprise). Il doit être allumé et connecté dans les 30 jours pour recevoir ce retrait.",
+        revokeWarnInService: "Attention : ce téléphone semble être celui en service. L’autre ({other}, appairé le {date}) ne donne plus de nouvelles ({ago}).",
+        revokeOtherInstead: "Retirer plutôt l’autre",
+      },
       // LOT 18 — Mises à jour automatiques de l'application de l'enfant.
       update: {
+        // LOT 24 — un seul numéro lisible (celui du fichier controle-parental-enfant-v295.apk).
+        appVersion: "Appli enfant : v{code}",
+        appVersionDated: "Appli enfant : v{code} ({date})",
+        appUpToDate: "à jour",
+        appBehind: "mise à jour en attente (v{code} disponible)",
+        appLatestUnknown: "dernière version publiée pas encore lue par le téléphone",
         installed: "Version installée : {version}",
         installedOn: "Version installée : {version} · mise à jour installée le {date}",
         latest: "Dernière version publiée : {version}",

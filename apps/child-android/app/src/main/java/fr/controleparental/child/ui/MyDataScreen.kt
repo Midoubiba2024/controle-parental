@@ -65,7 +65,10 @@ import fr.controleparental.child.location.SosCard
 import fr.controleparental.child.location.SosDelivery
 import fr.controleparental.child.location.SosFollowStore
 import fr.controleparental.child.location.SosNotifier
+import fr.controleparental.child.location.SosRealert
+import fr.controleparental.child.location.SosRepeat
 import fr.controleparental.child.location.SosScreen
+import fr.controleparental.child.location.SosWindow
 import fr.controleparental.child.safety.SafetyCache
 import fr.controleparental.child.safety.SafetyClient
 import fr.controleparental.child.safety.SafetyNotificationListener
@@ -78,6 +81,7 @@ import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.ExtraTimeUi
 import fr.controleparental.child.ui.model.FilterUi
 import fr.controleparental.child.ui.model.ParentMessageUi
+import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.ui.model.PermissionKind
 import fr.controleparental.child.ui.model.PermissionUi
 import fr.controleparental.child.ui.model.RestrictedSettings
@@ -353,6 +357,17 @@ fun MyDataScreen(
     }
 
     var sosBusy by remember { mutableStateOf(false) }
+    // LOT 24 — appui répété pendant un SOS en cours : renvoi du même SOS en cours, et
+    // instant (temps écoulé) du dernier appui répété (« Ton SOS est déjà lancé »).
+    var sosRepeatBusy by remember { mutableStateOf(false) }
+    var sosRepeatShownAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    // LOT 24 — ce que l'enfant lit après un appui répété (prévenus à nouveau, déjà prévenus…).
+    var sosRepeatNotice by remember { mutableStateOf<SosRealert.Notice?>(null) }
+    LaunchedEffect(sosRepeatShownAt) {
+        val at = sosRepeatShownAt ?: return@LaunchedEffect
+        delay(SosRepeat.NOTICE_MS)
+        if (sosRepeatShownAt == at) sosRepeatShownAt = null
+    }
     // Échec d'envoi, lié au SOS TENTÉ (son id) : la lecture d'un AUTRE SOS (l'ancien,
     // suivi de nouveau après un refus) ne l'efface pas. Gardé à la rotation de l'écran ;
     // un refus CERTAIN (4xx) est aussi mémorisé sur le téléphone par startSos et relu
@@ -675,6 +690,12 @@ fun MyDataScreen(
     val sosViewNow = sosView
     val sosAdvice = sosViewNow?.advice ?: SosDelivery.Advice.NONE
     val sosShowsStage = sosFailedId == null && sosActive != null && sosViewNow != null && !sosBusy && sosConfirmed
+    // LOT 24 — messages de l'appairage courant (PolicyClient), avec jour et heure d'envoi.
+    val parentMessageUi = parentMessages.takeLast(20).map {
+        val sent = ParentMessages.epochMs(it.createdAt)
+        ParentMessageUi(it.id, it.body, minuteOfDay(it.createdAt), sent,
+            sent?.let { ms -> ParentMessages.whenOf(ms, nowMs, ZoneId.systemDefault()) })
+    }
     val sosUi = SosUi(
         busy = sosBusy,
         failed = sosFailedId != null,
@@ -686,6 +707,9 @@ fun MyDataScreen(
         // LOT 20 — compléments (après l'envoi seulement, jamais à la place du 112).
         extrasSosId = if (sosFailedId == null && !sosBusy) sosActive?.id else null,
         extrasServerKnows = sosSnapshot != null,
+        // LOT 24 — appui répété : le même SOS continue, et l'enfant le lit.
+        alreadySent = sosFailedId == null && SosRepeat.noticeVisible(sosRepeatShownAt, BootClock.elapsedMs()),
+        alreadySentText = SosTexts.repeatRes(sosRepeatNotice ?: SosRealert.Notice.UNKNOWN),
     )
 
     val state = ChildUiState(
@@ -694,7 +718,8 @@ fun MyDataScreen(
         reinforced = enrollment.mode == "reinforced",
         sos = sosUi,
         today = today,
-        messages = parentMessages.takeLast(20).map { ParentMessageUi(it.id, it.body, minuteOfDay(it.createdAt)) },
+        messages = parentMessageUi,
+        highlightedMessageId = ParentMessages.highlightedId(parentMessageUi, nowMs),
         extraTime = if (today.limitMinutes != null) ExtraTimeUi(extraState, extraSending, extraFailed) else null,
         rules = rulesUi,
         shared = SharedUi(
@@ -736,29 +761,121 @@ fun MyDataScreen(
                     java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(at)),
                 )
             } ?: BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            buildTime = BuildConfig.BUILD_TIME.takeIf { it.isNotEmpty() },
         ),
         compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile)),
     )
 
     // --- Gestes de l'enfant -------------------------------------------------------
+    /** Position du SOS (même chemin qu'avant le LOT 24). */
+    suspend fun sendSosFix() {
+        val fix = locationClient.sosFix(store.enrolledAt)
+        if (fix != null) locationRepo.insertFix(fix.location, source = "sos", batteryLevel = null, capturedAtMs = fix.capturedAtMs)
+    }
+
+    /** Nouvel épisode SOS (identifiant généré ici, lié à l'échec éventuel). */
+    suspend fun sendNewSos() {
+        sosBusy = true; sosFailedId = null
+        val attempted = UUID.randomUUID().toString()
+        val ok = locationRepo.startSos(context, null, id = attempted)
+        // Suivi de l'état vrai du SOS local (le précédent si celui-ci a été refusé).
+        sosActive = store.localSos
+        // L'échec reste lié au SOS TENTÉ, même si l'ancien est suivi de nouveau.
+        sosFailedId = SosCard.failedAfterAttempt(ok, attempted)
+        sosBusy = false
+        if (ok) sendSosFix()
+    }
+
+    /**
+     * LOT 24 — Après le renvoi RÉUSSI d'un SOS en cours (même identifiant) : s'il était clos
+     * côté serveur sans que l'écran le sache, un NOUVEAU SOS part aussitôt ; sinon sa position.
+     */
+    suspend fun afterResend(id: String) {
+        val read = runCatching { locationRepo.sosDeliveryState(id) }.getOrDefault(SosDelivery.Read.Error)
+        if (SosRepeat.newAfterReuse(read)) {
+            sosRepeatShownAt = null
+            sendNewSos()
+        } else {
+            sendSosFix()
+        }
+    }
+
     val actions = object : ChildActions {
         override fun sos() {
             // L'état de l'alerte se lit sur l'accueil : on y revient tout de suite.
             tab = ChildTab.HOME
             compliance.close()
-            if (sosBusy) return
-            scope.launch {
-                sosBusy = true; sosFailedId = null
-                val attempted = UUID.randomUUID().toString()
-                val ok = locationRepo.startSos(context, null, id = attempted)
-                // Suivi de l'état vrai du SOS local (le précédent si celui-ci a été refusé).
-                sosActive = store.localSos
-                // L'échec reste lié au SOS TENTÉ, même si l'ancien est suivi de nouveau.
-                sosFailedId = SosCard.failedAfterAttempt(ok, attempted)
-                sosBusy = false
-                if (ok) {
-                    val fix = locationClient.sosFix(store.enrolledAt)
-                    if (fix != null) locationRepo.insertFix(fix.location, source = "sos", batteryLevel = null, capturedAtMs = fix.capturedAtMs)
+            if (sosBusy) return      // boutons SOS inactifs pendant l'envoi d'un NOUVEAU SOS
+            // LOT 24 — appui pendant qu'un appui répété part encore : il est compté lui aussi
+            // (jamais perdu), sans second renvoi ni second nouvel épisode.
+            if (sosRepeatBusy) {
+                val id = store.localSos?.id ?: return
+                sosRepeatShownAt = BootClock.elapsedMs()
+                scope.launch {
+                    val r = runCatching { locationRepo.sosRepress(id) }.getOrDefault(SosRealert.Result.Unknown)
+                    if (r is SosRealert.Result.Counted) sosRepeatNotice = SosRealert.notice(r, sosSnapshot?.canNotify)
+                }
+                return
+            }
+            // LOT 24 — SOS déjà lancé sur CET appareil : le MÊME SOS continue (renvoyé sous
+            // son identifiant, sans attendre) ; jamais un deuxième épisode pour un appui répété.
+            val local = store.localSos
+            val nowElapsed = BootClock.elapsedMs()
+            val decision = SosRepeat.decide(
+                localId = local?.id,
+                inWindow = local != null && SosWindow.isLive(
+                    local.id, local.id, local.boot, BootClock.bootCount(context),
+                    local.startedElapsedMs, nowElapsed, LocationCoordinator.MAX_SOS_LIVE_MS,
+                ),
+                knownResolved = local != null && sosActive?.id == local.id && sosView?.stage == SosDelivery.Stage.RESOLVED,
+                failedId = sosFailedId,
+                certainFailures = runCatching { sosFollow.failures(System.currentTimeMillis()).keys }.getOrDefault(emptySet()),
+            )
+            when (decision) {
+                SosRepeat.Decision.New -> scope.launch { sendNewSos() }
+                is SosRepeat.Decision.Retry -> scope.launch {
+                    sosBusy = true; sosFailedId = null
+                    val ok = locationRepo.resendSos(context, decision.id)
+                    sosActive = store.localSos
+                    sosFailedId = SosCard.failedAfterAttempt(ok, decision.id)
+                    sosBusy = false
+                    if (ok) afterResend(decision.id)
+                }
+                is SosRepeat.Decision.Reuse -> {
+                    sosRepeatShownAt = nowElapsed
+                    sosRepeatNotice = SosRealert.Notice.UNKNOWN
+                    sosRepeatBusy = true
+                    scope.launch {
+                        try {
+                            val ok = locationRepo.resendSos(context, decision.id)
+                            if (ok) {
+                                // L'appui est compté sur l'épisode ; le serveur alerte de nouveau
+                                // les parents au plus une fois par 2 min (SosRealert, 0084).
+                                when (val r = runCatching { locationRepo.sosRepress(decision.id) }.getOrDefault(SosRealert.Result.Unknown)) {
+                                    SosRealert.Result.Resolved -> {
+                                        // Clos côté serveur sans que l'écran le sache : NOUVEAU SOS, aussitôt.
+                                        sosRepeatShownAt = null
+                                        sosRepeatNotice = null
+                                        sendNewSos()
+                                    }
+                                    is SosRealert.Result.Counted -> {
+                                        sosRepeatNotice = SosRealert.notice(r, sosSnapshot?.canNotify)
+                                        sendSosFix()
+                                    }
+                                    // Serveur sans la RPC, réseau : repli sur la lecture de l'état.
+                                    SosRealert.Result.Unknown -> afterResend(decision.id)
+                                }
+                            } else {
+                                // Renvoi impossible (réseau) : on ne prétend rien, l'échec est
+                                // affiché avec les boutons d'appel ; le prochain appui le renvoie.
+                                sosRepeatShownAt = null
+                                sosFailedId = decision.id
+                            }
+                        } finally {
+                            sosRepeatBusy = false
+                        }
+                    }
                 }
             }
         }
@@ -840,6 +957,9 @@ fun MyDataScreen(
         // LOT 21 — tes droits.
         override fun openPage(page: MyDataPage) = compliance.open(page)
         override fun closePage() = compliance.close()
+        override fun closePageToHome() { compliance.close(); tab = ChildTab.HOME }
+        override fun changeAssent() = compliance.changeAssent()
+        override fun keepAssent() = compliance.keepAssent()
         override fun answerAssent(granted: Boolean) {
             ComplianceTexts.docFor(AgeProfile.fromWire(profile.ageProfile))?.let { compliance.answer(granted, it) }
         }

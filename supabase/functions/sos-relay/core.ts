@@ -37,6 +37,10 @@ export const TEXT_CATALOG = {
     sosDetail: "{name} a appuyé sur le bouton SOS. En cas de danger immédiat, appelez le {emergency}.",
     updateTitle: "Message de {name} (SOS de {time})",
     updateDetail: "{notes}",
+    // LOT 24 — appui répété sur SOS pendant le même épisode (au plus un message par 2 min).
+    repressTitle: "Relance : SOS de {name} ({time})",
+    repressDetail: "{name} a appuyé de nouveau sur SOS ({count} fois). En cas de danger immédiat, appelez le {emergency}.",
+    repressAfterHelpTitle: "Relance après \"Aide en route\" : SOS de {name} ({time})",
     endedTitle: "SOS de {name} terminé",
     endedDetail: "Le SOS de {time} est terminé{endAt}.",
     endedAt: " à {end}",
@@ -212,13 +216,16 @@ export function emergencyNumber(configured: string | undefined): string {
   return configured !== undefined && /^[0-9+]{2,15}$/.test(configured) ? configured : DEFAULT_EMERGENCY_NUMBER;
 }
 
-export type Kind = "sos" | "update" | "ended" | "test" | "code";
+export type Kind = "sos" | "update" | "ended" | "test" | "code" | "repress";
 export interface Payload {
   v: 1; lang?: string; kind: Kind;
   child?: string; time?: string; ended_time?: string | null; link?: string;
   notes?: { q?: string; t?: string }[];
   photos?: number;
   code?: string;
+  /** LOT 24 — relance : nombre d'appuis répétés, et après « Aide en route » ? */
+  repress?: number;
+  after_help?: boolean;
 }
 
 /** Variables reçues → message validé, ou null (requête mal formée : refus définitif). */
@@ -226,11 +233,13 @@ export function parsePayload(raw: string, kind: string): Payload | null {
   let p: Partial<Payload>;
   try { p = JSON.parse(raw) as Partial<Payload>; } catch { return null; }
   if (!p || typeof p !== "object" || p.v !== 1 || p.kind !== kind) return null;
-  if (!["sos", "update", "ended", "test", "code"].includes(kind)) return null;
+  if (!["sos", "update", "ended", "test", "code", "repress"].includes(kind)) return null;
   if (kind === "code") return typeof p.code === "string" && /^[0-9]{6}$/.test(p.code) ? p as Payload : null;
   if (p.time !== undefined && (typeof p.time !== "string" || !/^[0-9]{2}:[0-9]{2}$/.test(p.time))) return null;
   if (p.link !== undefined && p.link !== "" && (typeof p.link !== "string" || !/^https?:\/\/[^\s]{1,500}$/.test(p.link))) return null;
   if (p.notes !== undefined && (!Array.isArray(p.notes) || p.notes.length > 3)) return null;
+  if (p.repress !== undefined && (typeof p.repress !== "number" || !Number.isInteger(p.repress) || p.repress < 0 || p.repress > 100000)) return null;
+  if (p.after_help !== undefined && typeof p.after_help !== "boolean") return null;
   return p as Payload;
 }
 
@@ -261,6 +270,12 @@ export function compose(p: Payload, emergency: string): Composed {
       const n = typeof p.photos === "number" && Number.isInteger(p.photos) && p.photos > 0 ? Math.min(p.photos, 3) : 0;
       const photos = n === 0 ? "" : n === 1 ? t.photosOne : fill(t.photosMany, { count: String(n) });
       detail = [notes ? fill(t.updateDetail, vars) : "", photos].filter(Boolean).join(" ");
+      break;
+    }
+    case "repress": {
+      const count = String(typeof p.repress === "number" && p.repress > 0 ? p.repress : 1);
+      title = fill(p.after_help === true ? t.repressAfterHelpTitle : t.repressTitle, vars);
+      detail = fill(t.repressDetail, { ...vars, count });
       break;
     }
     case "ended":

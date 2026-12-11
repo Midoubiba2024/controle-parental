@@ -24,14 +24,14 @@ const NOMS_NEUFS = [
 ];
 
 export default {
-  id: "S27",
+  id: "S28",
   titre: "Fiabilité du filtre DNS (LOT 23)",
   fonctions: {
-    "S27.1": "Notre appli est hors du tunnel : elle résout encore les noms quand l'amont du filtre est muet (synchro, rapports et SOS ne dépendent pas du filtre)",
-    "S27.2": "Amont muet alors qu'Internet marche : le filtrage est SUSPENDU visiblement (notification à l'enfant, « suspendu » chez le parent), Internet continue de marcher",
-    "S27.3": "L'amont revient : le filtrage repart tout seul, sans geste ni redémarrage",
-    "S27.4": "Erreurs de lecture du tunnel : la boucle continue, le filtre sert toujours, sans redémarrage",
-    "S27.5": "Boucle de lecture figée : la veille reconstruit le tunnel toute seule, sans redémarrage",
+    "S28.1": "Notre appli est hors du tunnel : elle résout encore les noms quand l'amont du filtre est muet (synchro, rapports et SOS ne dépendent pas du filtre)",
+    "S28.2": "Amont muet alors qu'Internet marche : le filtrage est SUSPENDU visiblement (notification à l'enfant, « suspendu » chez le parent), Internet continue de marcher",
+    "S28.3": "L'amont revient : le filtrage repart tout seul, sans geste ni redémarrage",
+    "S28.4": "Erreurs de lecture du tunnel : la boucle continue, le filtre sert toujours, sans redémarrage",
+    "S28.5": "Boucle de lecture figée : la veille reconstruit le tunnel toute seule, sans redémarrage",
   },
 
   async executer({ tel, base, verifier, etat, etape, journal }) {
@@ -60,13 +60,13 @@ export default {
     const compter = (texte, motif) => (texte.match(motif) ?? []).length;
     const sauverJournal = async (nom) => {
       const texte = await journalFiltre();
-      try { if (tel.dossier) writeFileSync(join(tel.dossier, "journaux", `s27-${nom}.txt`), texte); } catch { /* journal du rapport suffisant */ }
+      try { if (tel.dossier) writeFileSync(join(tel.dossier, "journaux", `s28-${nom}.txt`), texte); } catch { /* journal du rapport suffisant */ }
       return texte;
     };
     const reseau = async () => (await tel.shell("dumpsys connectivity | grep -E 'NetworkAgentInfo' | head -5", { tolere: true })).replace(/\s+/g, " ").slice(0, 600);
 
     try {
-      await verifier("S27.1", async () => {
+      await verifier("S28.1", async () => {
         etape("filtrage réactivé pour l'essai (liste noire : example.org)");
         await parent.filtrage(cible, { enabled: true, blocked_categories: ["adult", "gambling"], safe_search: true, youtube_restriction: "moderate", whitelist_only: false, log_allowed: false });
         await parent.regleSite(cible, SITE_INTERDIT, "block");
@@ -98,7 +98,7 @@ export default {
       });
 
       let t0 = null;
-      await verifier("S27.2", async () => {
+      await verifier("S28.2", async () => {
         exiger(/^OK amont muet/.test(await ordre("amont-muet")), "Les crochets d'essai ne répondent pas.");
         t0 ??= await base.maintenant();
         // Une requête de plus nourrit la veille (sans trafic, elle n'a rien à constater).
@@ -123,7 +123,7 @@ export default {
         return `Suspendu à ${String(s.updated_at).slice(11, 19)} UTC (vpn_active=false, bypass_reason=upstream_unreachable) ; l'enfant lit « ${n.titre} » ; Internet marche (nom neuf résolu).`;
       });
 
-      await verifier("S27.3", async () => {
+      await verifier("S28.3", async () => {
         const pid = await tel.pidAppli();
         const t1 = await base.maintenant();
         etape("l'amont répond de nouveau");
@@ -142,7 +142,7 @@ export default {
         return `Tunnel rétabli seul ; le parent voit « actif » (${String(s.updated_at).slice(11, 19)} UTC) ; ${SITE_INTERDIT} de nouveau bloqué, ${SITE_TEMOIN} joignable ; même processus (pid ${pid}).`;
       });
 
-      await verifier("S27.4", async () => {
+      await verifier("S28.4", async () => {
         exiger(await tel.tunnelVpn(), "Le filtre ne tourne pas : rien à éprouver.");
         const pid = await tel.pidAppli();
         const avant = compter(await journalFiltre(), /lecture en échec/g);
@@ -160,7 +160,7 @@ export default {
         return `${erreurs} erreurs de lecture journalisées, la boucle a continué : ${nom} résolu, ${SITE_INTERDIT} toujours bloqué, même processus (pid ${pid}).`;
       });
 
-      await verifier("S27.5", async () => {
+      await verifier("S28.5", async () => {
         exiger(await tel.tunnelVpn(), "Le filtre ne tourne pas : rien à éprouver.");
         const pid = await tel.pidAppli();
         const t2 = await base.maintenant();
@@ -186,7 +186,7 @@ export default {
       await parent.filtrage(cible, { enabled: false, whitelist_only: false }).catch((e) => journal(`      ⚠ remise en état du filtrage : ${e.message}`));
       await tel.shell(`appops set ${APPLI} ACTIVATE_VPN default`, { tolere: true });
       if (await tel.tunnelVpn().catch(() => false)) {
-        journal("      tunnel du filtre encore ouvert après S27 : l'appli est relancée pour le fermer");
+        journal("      tunnel du filtre encore ouvert après S28 : l'appli est relancée pour le fermer");
         await tel.relancerAppli().catch((e) => journal(`      ⚠ ${e.message}`));
       }
     }

@@ -112,7 +112,10 @@ private fun AssentPage(assent: AssentUi, actions: ChildActions) {
         Text(stringResource(R.string.assent_teen_consent), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
     }
     Text(stringResource(R.string.assent_refusal_note), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
-    assent.result?.let { result ->
+    val result = assent.result
+    if (assent.stage == AssentStage.DONE && result != null) {
+        // LOT 24 — Réponse enregistrée : la confirmation, puis UNE action principale pour
+        // sortir. Changer d'avis reste possible, en action secondaire discrète.
         ChildCard(color = c.successSoft, contentColor = c.successInk, borderColor = null, radius = 18.dp) {
             Text(
                 stringResource(
@@ -126,21 +129,39 @@ private fun AssentPage(assent: AssentUi, actions: ChildActions) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+        PrimaryButton(
+            stringResource(R.string.assent_back_home),
+            onClick = { actions.closePageToHome() },
+            icon = ChildIcons.Home,
+            modifier = Modifier.testTag("accord-retour-accueil"),
+        )
+        TextButton(
+            onClick = { actions.changeAssent() },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("accord-changer"),
+        ) {
+            Text(stringResource(R.string.assent_change), style = MaterialTheme.typography.labelMedium)
+        }
+        return
     }
     PrimaryButton(
         stringResource(R.string.assent_accept),
         onClick = { actions.answerAssent(true) },
-        enabled = !assent.busy,
+        enabled = assent.stage == AssentStage.CHOOSE,
         icon = ChildIcons.Check,
         modifier = Modifier.testTag("accord-oui"),
     )
     OutlinedButton(
         onClick = { actions.answerAssent(false) },
-        enabled = !assent.busy,
+        enabled = assent.stage == AssentStage.CHOOSE,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("accord-non"),
         shape = RoundedCornerShape(16.dp),
     ) { Text(stringResource(R.string.assent_refuse), style = MaterialTheme.typography.labelLarge) }
-    if (assent.result == null) {
+    if (assent.changing) {
+        // LOT 24 — l'enfant voulait changer d'avis et se ravise : sa réponse reste telle quelle.
+        TextButton(onClick = { actions.keepAssent() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("accord-garder")) {
+            Text(stringResource(R.string.assent_keep), style = MaterialTheme.typography.labelMedium)
+        }
+    } else if (result == null) {
         TextButton(onClick = { actions.closePage() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("accord-plus-tard")) {
             Text(stringResource(R.string.assent_later), style = MaterialTheme.typography.labelMedium)
         }
