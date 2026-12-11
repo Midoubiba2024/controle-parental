@@ -28,7 +28,7 @@ import s22 from "./scenarios/s22-mise-a-jour.mjs";
 import s23 from "./scenarios/s23-messages-sonnerie.mjs";
 import s24 from "./scenarios/s24-sos-enrichi.mjs";
 import s26 from "./scenarios/s26-inscriptions.mjs";
-import s27 from "./scenarios/s27-effacer-historique.mjs";
+import s29 from "./scenarios/s29-effacer-historique.mjs";
 
 export const PARCOURS = [
   s00, s01,                            // mise en place, appairage
@@ -40,7 +40,7 @@ export const PARCOURS = [
   s07,                                 // appels
   s16,                                 // cloisonnement (par l'API)
   s09, s10, s24,                       // localisation, SOS, SOS enrichi (LOT 20)
-  s27,                                 // LOT 25 : effacement des SOS clos et des positions de Léa (après S24)
+  s29,                                 // LOT 25 : effacement des SOS clos et des positions de Léa (après S24)
   s08,                                 // filtrage web
   s23,                                 // message des parents en grand, arrêt de la sonnerie (LOT 19) — après S09 :
                                        // joué avant, S09.2 recevait une position réseau en précision « équilibrée »

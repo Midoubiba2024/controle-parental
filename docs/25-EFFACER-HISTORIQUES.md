@@ -107,5 +107,5 @@ carte du SOS en cours (24 h au plus) — or un SOS en cours ne s'efface pas.
   « plus ancien que », périodes, demandes et commandes protégées, plus de `DELETE` direct.
 - Console : `npm run e2e:effacer` (Playwright, famille DURAND, Léa) — sélection partielle,
   tout effacer, refus pour un SOS en cours, filtre des alertes.
-- Téléphone virtuel : S27 (A14 et A15).
+- Téléphone virtuel : S29 (A14 et A15).
 - Appli enfant : `JournalLabelsTest.effacementDHistoriqueVisibleParLEnfant`.

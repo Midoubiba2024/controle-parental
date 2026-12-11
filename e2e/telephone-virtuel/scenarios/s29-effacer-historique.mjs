@@ -1,26 +1,26 @@
 // LOT 25 — Effacer tout ou partie des historiques, depuis la VRAIE console.
 // Joué juste après S24 : Léa a des SOS clos (S10, S24 avec messages, photo et
 // positions SOS) et des positions (S09, S24).
-//   S27.1 SOS clos effacés dans « Sécurité / SOS » (sélection + confirmation) : en
+//   S29.1 SOS clos effacés dans « Sécurité / SOS » (sélection + confirmation) : en
 //         base, SOS, messages, photos (image comprise), positions SOS, relais et
 //         alertes sont partis ; consents et journal intacts.
-//   S27.2 Positions effacées dans « Localisation » (tous les jours, par jour).
-//   S27.3 Après la synchro de l'appareil (appli relancée, règles relues, demande de
+//   S29.2 Positions effacées dans « Localisation » (tous les jours, par jour).
+//   S29.3 Après la synchro de l'appareil (appli relancée, règles relues, demande de
 //         position) : rien d'effacé ne revient.
-//   S27.4 « Mon journal » de Léa affiche la ligne d'effacement (sans contenu).
+//   S29.4 « Mon journal » de Léa affiche la ligne d'effacement (sans contenu).
 import { APPLI } from "../lib/telephone.mjs";
 import { dormir, jusqua } from "../lib/outils.mjs";
 import { motifAppli as M, texteAppli as T } from "../lib/textes.mjs";
 import { exiger, relireLesRegles, attendreEcranPrincipal, ouvrirOnglet, commander } from "./commun.mjs";
 
 export default {
-  id: "S27",
+  id: "S29",
   titre: "Effacer tout ou partie des historiques (LOT 25)",
   fonctions: {
-    "S27.1": "Console → Sécurité / SOS : les SOS clos de Léa sont sélectionnés puis effacés après confirmation ; ils partent avec leurs messages, photos, positions, relais et alertes ; consents et journal intacts",
-    "S27.2": "Console → Localisation : toutes les positions de Léa sont effacées (sélection des jours, confirmation)",
-    "S27.3": "Après la synchro de l'appareil (appli relancée, règles relues, demande de position), rien d'effacé ne revient",
-    "S27.4": "« Mon journal » de Léa affiche « Ton parent a effacé des éléments de l'historique », avec le nombre et le type",
+    "S29.1": "Console → Sécurité / SOS : les SOS clos de Léa sont sélectionnés puis effacés après confirmation ; ils partent avec leurs messages, photos, positions, relais et alertes ; consents et journal intacts",
+    "S29.2": "Console → Localisation : toutes les positions de Léa sont effacées (sélection des jours, confirmation)",
+    "S29.3": "Après la synchro de l'appareil (appli relancée, règles relues, demande de position), rien d'effacé ne revient",
+    "S29.4": "« Mon journal » de Léa affiche « Ton parent a effacé des éléments de l'historique », avec le nombre et le type",
   },
 
   async executer({ tel, base, verifier, etat, journal, console: consoleParent, ...ctx }) {
@@ -44,7 +44,7 @@ export default {
     let effaceA = null;
     let sosEffaces = [];
 
-    await verifier("S27.1", async () => {
+    await verifier("S29.1", async () => {
       exiger(page, "Console parent non ouverte (S01).");
       sosEffaces = (await base.lignes(`select id from public.sos_events where child_id = '${enfant}' and status = 'resolved'`)).map((r) => r.id);
       exiger(sosEffaces.length >= 1, "Aucun SOS clos de Léa à effacer (S10, S24).");
@@ -63,7 +63,7 @@ export default {
       await carte.getByRole("button", { name: "Supprimer la sélection" }).click();
       const c = await confirmer(carte);
       exiger(new RegExp(`${sosEffaces.length} éléments? (sera|seront) effacés? \\(SOS\\)`).test(c.texte), `Confirmation inattendue : ${c.texte}`);
-      await consoleParent.capture("effacer-sos-confirmation", "Effacer les SOS clos : la confirmation dit combien, que c'est définitif, et ce qui part avec", "S27");
+      await consoleParent.capture("effacer-sos-confirmation", "Effacer les SOS clos : la confirmation dit combien, que c'est définitif, et ce qui part avec", "S29");
       await c.valider();
       await carte.getByText(/éléments? effacés?\./).waitFor({ timeout: 30_000 });
       effaceA = await base.maintenant();
@@ -80,11 +80,11 @@ export default {
       const lignes = await base.compter("public.audit_log", `subject_child_id = '${enfant}' and action = 'history.erased'`);
       exiger(lignes === 1 && await base.compter("public.audit_log", `subject_child_id = '${enfant}'`) >= avant.journal + 1,
         `Journal : ${lignes} ligne(s) « history.erased » au lieu d'une ; le journal ne perd jamais de ligne.`);
-      await consoleParent.capture("effacer-sos-fait", "SOS clos effacés : seule reste la liste vide (ou le SOS en cours)", "S27");
+      await consoleParent.capture("effacer-sos-fait", "SOS clos effacés : seule reste la liste vide (ou le SOS en cours)", "S29");
       return `${sosEffaces.length} SOS clos effacés (avant : ${avant.notes} message(s), ${avant.photos} photo(s), ${avant.alertes} alerte(s)) ; plus aucune ligne liée ; consents intacts ; une ligne de journal ajoutée.`;
     });
 
-    await verifier("S27.2", async () => {
+    await verifier("S29.2", async () => {
       exiger(page, "Console parent non ouverte (S01).");
       const avant = await base.compter("public.location_fixes", `child_id = '${enfant}'`);
       exiger(avant >= 1, "Aucune position de Léa à effacer (S09, S24).");
@@ -94,7 +94,7 @@ export default {
       await carte.getByLabel("Tout sélectionner (sur ce filtre)").check();
       await carte.getByRole("button", { name: "Supprimer la sélection" }).click();
       const c = await confirmer(carte);
-      await consoleParent.capture("effacer-positions-confirmation", "Effacer les positions, jour par jour : confirmation explicite", "S27");
+      await consoleParent.capture("effacer-positions-confirmation", "Effacer les positions, jour par jour : confirmation explicite", "S29");
       await c.valider();
       await carte.getByText(/éléments? effacés?\./).waitFor({ timeout: 30_000 });
       effaceA = await base.maintenant();
@@ -103,8 +103,8 @@ export default {
       return `${avant} position(s) effacée(s) depuis la console ; plus aucune en base.`;
     });
 
-    await verifier("S27.3", async () => {
-      exiger(effaceA, "Rien n'a été effacé (S27.1, S27.2).");
+    await verifier("S29.3", async () => {
+      exiger(effaceA, "Rien n'a été effacé (S29.1, S29.2).");
       // Synchro complète de l'appareil : appli relancée, règles relues, puis une demande de
       // position (l'appareil écrit de nouveau dans location_fixes).
       await tel.lancerAppli();
@@ -126,7 +126,7 @@ export default {
       return `Après relance, relecture des règles et demande de position (${demande?.statut ?? demande?.erreur ?? "?"}) : aucun SOS, message, photo ni position d'avant l'effacement n'est revenu ; ${nouvelles} position(s) nouvelle(s) reçue(s).`;
     });
 
-    await verifier("S27.4", async () => {
+    await verifier("S29.4", async () => {
       await tel.lancerAppli();
       await attendreEcranPrincipal(tel);
       await ouvrirOnglet(tel, "mydata_title");
