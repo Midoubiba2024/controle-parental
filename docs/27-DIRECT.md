@@ -50,6 +50,10 @@ Délais attendus : premier relevé 5 à 20 s après l'ouverture ; il s'affiche a
 suivant, donc moins d'une minute après l'ouverture. Ensuite, un relevé par minute, affiché
 30 s au plus après son arrivée.
 
+Le téléphone apprend en 15 s au plus que « Règles d'accès » est ouverte. **La toute première
+commande** envoyée en arrivant sur la page peut donc attendre autant, comme avant ce lot
+(environ 10 s aux essais) ; les suivantes partent en 3 s environ.
+
 ## 3. Côté téléphone
 
 - `DirectMode` garde l'échéance **en mémoire**, sur l'horloge monotone (changer l'heure ne
