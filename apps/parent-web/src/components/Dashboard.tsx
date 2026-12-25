@@ -9,6 +9,7 @@ import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
 import { FLASH_EVENT, type Flash } from "../lib/flash";
+import { useShowSosCard } from "../lib/sosCard";
 import { useStickyHeights } from "../lib/stickyHeights";
 import { useObservation } from "../lib/observation";
 import { latestActiveDevice } from "../lib/devices";
@@ -146,6 +147,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   // LOT 31 — bandeau du haut : sa hauteur (et celle de l'alerte SOS) cale ce qui est fixe.
   const [topbar, setTopbar] = useState<HTMLElement | null>(null);
   useStickyHeights(topbar);
+  const [sosRequest, setSosRequest] = useState(0);
+  useShowSosCard(sosRequest, topbar);
   // Horloge de la coquille : « relevé il y a X min » et fraîcheur restent justes.
   const [now, setNow] = useState(() => Date.now());
   const [pendingCount, setPendingCount] = useState(0);
@@ -233,8 +236,9 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     }
     if (targetChild) setChildId(targetChild);
     setView(v);
-    // Comme go(). La fiche d'un SOS ouvert est la première carte de Sécurité : en haut, elle se voit.
+    // Comme go(). Pour un SOS, sa fiche passe en premier : la page descend jusqu'à elle si elle ne se voit pas.
     window.scrollTo(0, 0);
+    if (v === "security") setSosRequest((n) => n + 1);
   }, []);
   useEffect(() => {
     void registerServiceWorker()
@@ -478,7 +482,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     <div className={`shell${drawerOpen ? " drawer-open" : ""}`}>
       <aside className="sidebar" id="sidebar" ref={sidebarRef}
         {...(drawerOpen ? { role: "dialog", "aria-modal": true, "aria-label": t("dashboard.navLabel") } : {})}>
-        <div className="row between" style={{ flexWrap: "nowrap", gap: 8 }}>
+        <div className="row between sidebar-head" style={{ flexWrap: "nowrap", gap: 8 }}>
           <div className="brand">
             <span className="brand-logo"><Logo /></span>
             <span className="brand-text">

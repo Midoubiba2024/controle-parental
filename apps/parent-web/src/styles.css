@@ -92,11 +92,11 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--c-bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* LOT 31 — hauteur de ce qui reste FIXE en haut de la console, mesurée par lib/stickyHeights.ts :
-   le bandeau des boutons et, sous lui, l'alerte SOS (0 sans alerte, et à la connexion). Un champ
-   ou une ancre atteints au clavier ou par un lien s'arrêtent dessous : ni les vues ni les ancres
-   n'ont de marge à prévoir. */
-:root { --h-bandeau: 0px; --h-alerte: 0px; }
-html { scroll-padding-top: calc(var(--h-bandeau) + var(--h-alerte) + 12px); }
+   le bandeau des boutons, sous lui l'alerte SOS, puis les messages (0 quand il n'y en a pas, et à la
+   connexion). Un champ ou une ancre atteints au clavier ou par un lien s'arrêtent dessous : ni les
+   vues ni les ancres n'ont de marge à prévoir. */
+:root { --h-bandeau: 0px; --h-alerte: 0px; --h-messages: 0px; }
+html { scroll-padding-top: calc(var(--h-bandeau) + var(--h-alerte) + var(--h-messages) + 12px); }
 /* Le clavier est DANS cette zone fixe (bouton du bandeau, de l'alerte, d'un message) : rien à
    réserver, sinon chaque appui sur Tab ferait remonter la page de plusieurs centaines de pixels. */
 html:has(:is(.topbar, .sos-alarm, .message-zone):focus-within) { scroll-padding-top: 0; }
@@ -167,13 +167,14 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
   min-height: 100vh; min-height: 100dvh; max-width: 1480px; margin: 0 auto;
 }
 .sidebar {
+  --menu-haut: 24px;
   position: sticky; top: 16px; align-self: start;
   height: calc(100vh - 32px); height: calc(100dvh - 32px);
   margin: 16px; margin-inline-end: 0;
   /* Zones sûres (iPhone en paysage : encoche / Dynamic Island côté latéral). */
   margin-inline-start: max(16px, env(safe-area-inset-left));
   margin-block-end: max(16px, env(safe-area-inset-bottom));
-  padding: 24px 14px 20px;
+  padding: var(--menu-haut) 14px 20px;
   background: var(--c-side); color: var(--c-side-ink);
   border-radius: var(--r-card); box-shadow: var(--shadow-side);
   border: 1px solid var(--c-side-border);
@@ -194,6 +195,17 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 .brand-name { font-family: var(--font-display); font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
 .brand-sub, .brand-version { font-size: var(--fs-caption); color: var(--c-side-foot); font-weight: 500; margin-top: 2px; }
 .brand-version { font-variant-numeric: tabular-nums; }
+/* LOT 31 — ordinateur portable : le menu, plus haut que l'écran, défile ; la marque et le numéro de
+   version restent en haut. Ce bloc va jusqu'aux bords du menu : aucune entrée ne se voit au travers,
+   et une entrée atteinte au clavier s'arrête dessous. */
+@media (min-width: 901px) and (min-height: 501px) {
+  .sidebar { scroll-padding-block-start: calc(var(--menu-haut) + 72px); }
+  .sidebar-head {
+    position: sticky; inset-block-start: calc(-1 * var(--menu-haut)); z-index: 1; flex: none;
+    margin-block: calc(-1 * var(--menu-haut)) -8px; margin-inline: -14px;
+    padding-block: var(--menu-haut) 8px; padding-inline: 14px; background: var(--c-side);
+  }
+}
 
 .nav { display: flex; flex-direction: column; gap: 18px; }
 .nav-section { display: flex; flex-direction: column; gap: 2px; }
@@ -1270,7 +1282,7 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   .nav-item { min-height: 40px; }
   .nav { gap: 10px; }
   /* Le numéro de version ajoute une ligne à la marque : ces marges la compensent (LOT 31). */
-  .sidebar { gap: 12px; padding-block: 14px 10px; }
+  .sidebar { --menu-haut: 14px; gap: 12px; padding-block-end: 10px; }
   .sidebar .brand { padding-block: 0; }
   .sidebar-foot { padding-top: 11px; }
   .nav-title { margin-bottom: 4px; }
@@ -1393,14 +1405,16 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 }
 
 /* LOT 31 — collée juste SOUS le bandeau fixe, et jamais plus haute que la place qui reste : avec
-   plusieurs SOS, la suite défile dans l'alerte (sinon ses derniers boutons sortiraient de l'écran). */
+   plusieurs SOS, la suite défile dans l'alerte (sinon ses derniers boutons sortiraient de l'écran).
+   60 px : 8 au-dessus d'elle, et au-dessous la place d'un bouton de la page (« Aide en route » et
+   « Clôturer » sont sur la fiche du SOS). */
 .sos-alarm {
   position: sticky; inset-block-start: calc(var(--h-bandeau) + 8px); z-index: 5; margin-bottom: 16px; padding: 14px 16px;
-  max-height: calc(100vh - var(--h-bandeau) - 16px); overflow-y: auto; overscroll-behavior: contain;
+  max-height: calc(100vh - var(--h-bandeau) - 60px); overflow-y: auto;
   border: 2px solid var(--c-danger); border-radius: var(--r-lg);
   background: var(--c-danger-soft); color: var(--c-ink); box-shadow: var(--shadow-card);
 }
-@supports (height: 100dvh) { .sos-alarm { max-height: calc(100dvh - var(--h-bandeau) - 16px); } }
+@supports (height: 100dvh) { .sos-alarm { max-height: calc(100dvh - var(--h-bandeau) - 60px); } }
 .sos-alarm-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .sos-alarm-row + .sos-alarm-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--c-danger) 35%, transparent); }
 .sos-alarm-ic {
@@ -1414,6 +1428,16 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .sos-alarm-text span { font-size: var(--fs-small); }
 .sos-alarm-actions { display: flex; align-items: center; gap: 8px; }
 .sos-alarm-sound { margin: 10px 0 0; font-size: var(--fs-small); }
+/* Texte grossi à 150-200 % sur téléphone : le bandeau et l'alerte prendraient tout l'écran. Pendant un
+   SOS, le bandeau défile donc avec la page (--h-bandeau vaut alors 0) et l'alerte se resserre, sans
+   l'icône qui y occupait une ligne entière : deux SOS restent visibles, et leurs fiches utilisables. */
+@media (max-width: 340px) and (max-height: 540px) {
+  .main:has(> .sos-alarm) > .topbar { position: static; }
+  .sos-alarm { padding: 8px 12px; }
+  .sos-alarm-ic { display: none; }
+  .sos-alarm-row { gap: 6px; }
+  .sos-alarm-row + .sos-alarm-row { margin-top: 8px; padding-top: 8px; }
+}
 
 .alerts-filters { align-items: flex-end; margin-bottom: 8px; }
 .alerts-live { margin-inline-start: auto; align-self: center; }

@@ -35,7 +35,9 @@ chaque itération. En cas d'écart, l'application fait foi :
   dans `vue-ensemble.dc.html` n'est qu'une illustration antérieure ;
 - **en-tête** (LOT 31) : les boutons du haut — menu, clair/sombre, notifications,
   « Déconnexion » — forment un bandeau **fixe**, sur toutes les pages. L'alerte SOS,
-  puis les messages, se collent dessous. Le reste défile avec la page : nom de la
+  puis les messages, se collent dessous. Une seule exception : pendant un SOS, sur un
+  écran minuscule (texte très grossi), le bandeau défile pour laisser la place à
+  l'alerte et à la fiche du SOS. Le reste défile avec la page : nom de la
   famille, choix de l'enfant, titre, « Actualiser » à droite du titre et la ligne du
   prochain relevé juste dessous, toujours haute de deux lignes : son texte change sans
   déplacer la page. Le numéro de version se lit sous « Console parent » sur

@@ -634,6 +634,39 @@ function lireAlerte() {
     reserve: parseFloat(style.getPropertyValue("--h-bandeau")) + parseFloat(style.getPropertyValue("--h-alerte")) };
 }
 
+/** La fiche du SOS ouvert : son titre et ses boutons sont à l'écran, sous l'alerte, et un doigt posé dessus les touche. */
+function lireFiche() {
+  const fiche = document.querySelector(".sos-banner");
+  const basAlerte = document.querySelector(".sos-alarm").getBoundingClientRect().bottom;
+  const defauts = [];
+  const haut = fiche.getBoundingClientRect().top;
+  if (haut < basAlerte - 0.5) defauts.push(`fiche à ${Math.round(haut)} px, sous l'alerte (${Math.round(basAlerte)} px)`);
+  for (const b of fiche.querySelector("button").parentElement.querySelectorAll("button")) {
+    const r = b.getBoundingClientRect();
+    if (r.bottom > window.innerHeight || document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("button") !== b)
+      defauts.push(`« ${b.innerText.trim()} » hors de l'écran ou recouvert (de ${Math.round(r.top)} à ${Math.round(r.bottom)} px, écran de ${window.innerHeight} px)`);
+  }
+  return { defauts, defilement: window.scrollY };
+}
+/** Un vrai geste, parti du milieu de l'alerte : le doigt, ou la molette sur ordinateur. Rend le défilement de la page. */
+async function glisserDepuisLAlerte(page, auDoigt) {
+  const r = await page.locator(".sos-alarm").boundingBox();
+  const x = r.x + r.width / 2, y = r.y + r.height / 2;
+  if (auDoigt) {
+    const cdp = await page.context().newCDPSession(page);
+    const doigt = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+    await doigt("touchStart", [{ x, y }]);
+    for (let d = 10; d <= 100; d += 10) await doigt("touchMove", [{ x, y: y - d }]);
+    await doigt("touchEnd", []);
+    await cdp.detach();
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 100);
+  }
+  await page.waitForFunction(() => window.scrollY >= 60, null, { timeout: 2_000 }).catch(() => undefined);   // jamais : le contrôle le dit
+  return page.evaluate(() => window.scrollY);
+}
+
 async function controlerSos(taille) {
   const nom = nomTaille(taille);
   const etat = nouvelEtat();
@@ -676,20 +709,83 @@ async function controlerSos(taille) {
   if (taille.height <= 568) verifier(quatre.defileDedans, `${nom} : quatre SOS dépassent la place, la suite défile dans l'alerte`);
   if (A_CAPTURER.has(nom)) await capture(page, `sos-quatre-${nom}`);
 
-  // « Voir le SOS » depuis le bas de la page : Sécurité s'ouvre en haut, la fiche du SOS en premier.
+  // Le doigt (ou la molette) part de l'alerte : la page défile quand même, l'alerte n'est pas un mur.
+  etat.tables.sos_events = [unSos(1), unSos(2, HUGO), ...TABLES.sos_events];
+  await relire(page, etat, "sos_events");
+  await page.waitForFunction(() => document.querySelectorAll(".sos-alarm-row").length === 2);
+  await defiler(page, 0);
+  const glisse = await glisserDepuisLAlerte(page, taille.width < 900);
+  verifier(glisse >= 60, `${nom} : un défilement parti de l'alerte SOS fait bouger la page`, `la page a bougé de ${glisse} px`);
+  const deux = await page.evaluate(() => { const a = document.querySelector(".sos-alarm");
+    return { bandeau: document.querySelector("main > .topbar").getBoundingClientRect().top, defileDedans: a.scrollHeight > a.clientHeight }; });
+  verifier(deux.bandeau === 0 && !deux.defileDedans, `${nom} : pendant deux SOS, le bandeau reste fixe et l'alerte montre tout`, JSON.stringify(deux));
+
+  // « Voir le SOS » depuis le bas de la page, aussi sur des écrans plus courts ou couchés.
   etat.tables.sos_events = [unSos(1), ...TABLES.sos_events];
   await relire(page, etat, "sos_events");
   await page.waitForFunction(() => document.querySelectorAll(".sos-alarm-row").length === 1);
-  await defiler(page);
-  await page.getByRole("button", { name: "Voir le SOS" }).click();
-  await titrePage(page, "Sécurité & SOS").waitFor();
-  await page.locator(".sos-banner").first().waitFor();
-  await posee(page, etat);
-  const fiche = await page.evaluate(() => ({ defilement: window.scrollY, haut: document.querySelector(".sos-banner").getBoundingClientRect().top,
-    basAlerte: document.querySelector(".sos-alarm").getBoundingClientRect().bottom, ecran: window.innerHeight }));
-  verifier(fiche.defilement === 0 && fiche.haut >= fiche.basAlerte, `${nom} : « Voir le SOS » ouvre Sécurité en haut, la fiche du SOS sous l'alerte`, JSON.stringify(fiche));
-  if (taille.height >= 800) verifier(fiche.haut < fiche.ecran - 100, `${nom} : la fiche du SOS se voit sans défiler`, JSON.stringify(fiche));
+  for (const autre of [taille, ...(nom === "390x844" ? [t(360, 640), t(390, 664), t(844, 390)] : [])]) {
+    await page.setViewportSize(autre);
+    if (autre !== taille) await allerA(page, etat, "rules");
+    await defiler(page);
+    await page.getByRole("button", { name: "Voir le SOS" }).click();
+    await titrePage(page, "Sécurité & SOS").waitFor();
+    await page.locator(".sos-banner").first().waitFor();
+    await posee(page, etat);
+    const fiche = await page.evaluate(lireFiche);
+    sansDefaut(fiche.defauts, `${nomTaille(autre)} : « Voir le SOS » montre la fiche du SOS et ses deux boutons, sans défiler`);
+    if (autre.height >= 800) verifier(fiche.defilement === 0, `${nomTaille(autre)} : la fiche tient sous le titre, la page reste ouverte en haut`, `défilée de ${fiche.defilement} px`);
+  }
   sansDefaut(erreurs, `${nom} : aucune erreur dans la page pendant un SOS`);
+  await context.close();
+}
+
+/** Texte grossi à 150-200 % sur téléphone : chaque SOS reste visible, et la fiche utilisable jusqu'au bout. */
+async function controlerSosTexteGrossi(taille) {
+  const nom = nomTaille(taille);
+  const etat = nouvelEtat();
+  const { context, page, erreurs } = await ouvrir(taille, { etat, vue: "security" });
+  for (const statut of ["active", "acked"]) for (const nombre of [1, 2]) {
+    const cas = `${nom}, ${nombre} SOS ${statut === "active" ? "actif" : "« Aide en route »"}`;
+    const acked = statut === "acked" ? { status: "acked", acked_by: session().user.id, acked_at: ilYA(20), seen_at: ilYA(25) } : {};
+    etat.tables.sos_events = [unSos(1), unSos(2, HUGO)].slice(0, nombre).map((x) => ({ ...x, ...acked })).concat(TABLES.sos_events);
+    await relire(page, etat, "sos_events");
+    await page.waitForFunction((n) => document.querySelectorAll(".sos-alarm-row").length === n, nombre);
+    await posee(page, etat);
+    // Page défilée : le nom de chaque enfant se voit d'emblée. Les boutons aussi pour un SOS sans réponse ;
+    // avec « Aide en route », deux SOS ont plus de texte que l'écran : la suite défile dans l'alerte.
+    await defiler(page, 700);
+    const lignes = await page.evaluate((aussiLesBoutons) => {
+      const alerte = document.querySelector(".sos-alarm");
+      const seVoit = (e) => {
+        const r = e.getBoundingClientRect(), cadre = alerte.getBoundingClientRect();
+        return r.top >= cadre.top && r.bottom <= Math.min(cadre.bottom, window.innerHeight) && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      };
+      return [...alerte.querySelectorAll("strong, button")].filter((e) => {
+        alerte.scrollTop = e.matches("strong") || aussiLesBoutons ? 0 : e.offsetTop - 10;
+        return !seVoit(e);
+      }).map((e) => `« ${e.innerText.trim() || e.getAttribute("aria-label")} » caché`);
+    }, statut === "active");
+    sansDefaut(lignes, `${cas} : chaque SOS se voit dans l'alerte, et ses boutons se touchent`);
+    // Chaque bouton de la fiche : en défilant, il se voit en entier et le doigt le touche.
+    const boutons = await page.evaluate(async () => {
+      const actions = document.querySelector(".sos-banner button").parentElement.querySelectorAll("button");
+      const defauts = [];
+      for (const b of actions) {
+        let touche = false;
+        for (let y = 0; y <= document.documentElement.scrollHeight && !touche; y += 4) {
+          window.scrollTo(0, y);
+          const r = b.getBoundingClientRect();
+          touche = r.bottom <= window.innerHeight && [r.top + 2, r.bottom - 2].every((v) => document.elementFromPoint(r.left + r.width / 2, v)?.closest("button") === b);
+        }
+        if (!touche) defauts.push(`« ${b.innerText.trim()} » impossible à toucher`);
+      }
+      window.scrollTo(0, 0);
+      return defauts;
+    });
+    sansDefaut(boutons, `${cas} : les boutons de la fiche se touchent`);
+  }
+  sansDefaut(erreurs, `${nom} : aucune erreur dans la page pendant un SOS, texte grossi`);
   await context.close();
 }
 
@@ -710,6 +806,29 @@ async function controlerMessages(taille) {
   const { context, page, erreurs, etat } = await ouvrir(taille, {
     adresse: "#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired" });
   await message(page, LIEN_PERIME).waitFor();
+
+  // Un message qui reste affiché ne cache jamais le champ atteint au clavier, en remontant la page.
+  await allerA(page, etat, "settings");
+  await page.locator("main > :last-child").locator("button, select, input, a[href]").last().focus();
+  const caches = [];
+  let atteints = 0;
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press("Shift+Tab");
+    const lu = await page.evaluate(() => {
+      const e = document.activeElement;
+      if (!document.querySelector("main > :last-child").contains(e)) return null;
+      const bas = Math.max(...[...document.querySelectorAll(".zone-message")].map((m) => m.getBoundingClientRect().bottom));
+      const r = e.getBoundingClientRect();
+      return { nom: (e.innerText || e.getAttribute("aria-label") || e.id || e.tagName).trim().slice(0, 40), haut: Math.round(r.top), bas: Math.round(bas) };
+    });
+    if (!lu) break;
+    atteints++;
+    if (lu.haut < lu.bas) caches.push(`« ${lu.nom} » à ${lu.haut} px, message jusqu'à ${lu.bas} px`);
+  }
+  if (atteints < 10) caches.push(`${atteints} champs atteints seulement`);
+  sansDefaut(caches, `${nom} : un champ atteint avec Maj+Tab n'est jamais caché sous un message`);
+  await allerA(page, etat, "overview");
+
   const y = await defiler(page, 300);
   const avant = await positions(page);
 
@@ -888,6 +1007,39 @@ async function controlerCleDesPages(vue) {
   await context.close();
 }
 
+/** Ordinateur portable : le menu défile, le numéro de version et la marque restent en haut. */
+async function controlerMenuOrdinateur(taille) {
+  const nom = nomTaille(taille);
+  const { context, page } = await ouvrir(taille);
+  const menu = page.locator(".sidebar");
+  const lire = () => page.evaluate(() => {
+    const m = document.querySelector(".sidebar"), v = m.querySelector(".brand-version");
+    const dansLeMenu = m.getBoundingClientRect(), r = v.getBoundingClientRect();
+    const vu = (x, y) => document.elementFromPoint(x, y);
+    return { defile: m.scrollTop, haut: Math.round(r.top - dansLeMenu.top), visible: v.contains(vu(r.left + 5, r.top + r.height / 2)),
+      // Entre le bord du menu et le numéro, aucune entrée ne se voit au travers.
+      traverse: [4, 14, 24, 34, 44, 54, 64].filter((d) => vu(dansLeMenu.left + 60, dansLeMenu.top + d)?.closest(".nav")).length };
+  });
+  const avant = await lire();
+  await menu.evaluate((m) => { m.scrollTop = 1e6; });
+  const apres = await lire();
+  verifier(apres.defile > 0 && apres.visible && apres.haut === avant.haut && apres.traverse === 0,
+    `${nom} : le menu défile, le numéro de version reste en haut`, JSON.stringify({ avant, apres }));
+  // Au clavier, en remontant : une entrée du menu n'arrive jamais sous la marque.
+  await page.locator(".sidebar .nav-item").last().focus();
+  const caches = [];
+  for (let i = await page.locator(".sidebar .nav-item").count(); i > 1; i--) {
+    await page.keyboard.press("Shift+Tab");
+    const cache = await page.evaluate(() => {
+      const e = document.activeElement, r = e.getBoundingClientRect();
+      return e.contains(document.elementFromPoint(r.left + 20, r.top + 3)) ? null : e.innerText.trim();
+    });
+    if (cache) caches.push(`« ${cache} » cachée`);
+  }
+  sansDefaut(caches, `${nom} : les entrées du menu atteintes avec Maj+Tab se voient`);
+  await context.close();
+}
+
 /* =============================================================================
    G. Plusieurs familles ; écran de connexion
    ============================================================================= */
@@ -927,7 +1079,9 @@ async function controlerConnexion(taille) {
 const taches = [
   ...TAILLES.map((x) => [`pages ${nomTaille(x)}`, () => controlerTaille(x)]),
   ...[t(320, 568), t(667, 375), t(390, 844), t(1280, 800)].map((x) => [`SOS ${nomTaille(x)}`, () => controlerSos(x)]),
+  ...[t(195, 332), t(195, 422), t(240, 410)].map((x) => [`SOS, texte grossi ${nomTaille(x)}`, () => controlerSosTexteGrossi(x)]),
   ...[t(390, 844), t(1280, 800)].map((x) => [`messages ${nomTaille(x)}`, () => controlerMessages(x)]),
+  ...[t(1366, 657), t(1280, 720)].map((x) => [`menu ${nomTaille(x)}`, () => controlerMenuOrdinateur(x)]),
   ["« Actualiser »", () => controlerActualiser(t(320, 568))],
   ["décompte", () => controlerDecompte()],
   ["décompte au doigt", () => controlerDecompteAuDoigt()],
