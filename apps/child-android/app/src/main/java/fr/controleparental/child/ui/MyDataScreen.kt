@@ -38,6 +38,7 @@ import androidx.lifecycle.withStarted
 import fr.controleparental.child.BuildConfig
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.attention.AttentionCoordinator
 import fr.controleparental.child.data.AppMeta
 import fr.controleparental.child.data.ChildProfileStore
 import fr.controleparental.child.data.DeviceStatusCollector
@@ -1006,6 +1007,7 @@ private fun openDialer(context: Context, number: String?): Boolean {
     val intent = if (number != null) Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")) else Intent(Intent.ACTION_DIAL)
     return try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        AttentionCoordinator.onDialerOpened()   // aucun message ne sonne ni ne recouvre le 112 (LOT 36)
         true
     } catch (_: ActivityNotFoundException) {
         false

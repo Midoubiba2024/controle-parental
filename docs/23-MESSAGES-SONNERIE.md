@@ -26,9 +26,9 @@ La **taille** et le **son** sont deux choix séparés (LOT 36).
 Une commande sans niveau (console ancienne, essais existants) reste **en petit** ; sans champ
 `sound`, elle se comporte **comme avec son**, comme avant le LOT 36.
 
-Pendant un appel, devant le composeur ou l'écran SOS, et dans les 2 minutes qui suivent, un message
-en petit arrive **toujours** sans son, sans vibration et sans bandeau, quel que soit le choix du
-parent : rien ne sonne ni ne recouvre le 112.
+Pendant un appel, devant l'écran SOS ou le composeur, et encore 2 minutes après le composeur
+(prolongées par l'appel qui suit), un message en petit arrive **toujours** sans son, sans vibration
+et sans bandeau, quel que soit le choix du parent : rien ne sonne ni ne recouvre le 112.
 
 Affichage d'un message en grand (« Important » ; décision pure et **prudente** :
 `attention/AttentionPolicy.decide`).
@@ -37,7 +37,7 @@ composeur d'urgence.
 
 | Situation | Affichage |
 |---|---|
-| Appel en cours ou qui sonne (112 compris ; mode audio illisible = en appel), composeur / écran d'appel ou d'urgence du système au premier plan **ou vu il y a moins de 2 min** (on ne sait pas quel numéro a été composé : un appel ordinaire retarde donc aussi le message de 2 min), écran SOS de l'appli ouvert, bouton « 112 » de la carte ou de l'écran de sonnerie touché il y a moins de 2 min (prolongé pendant tout appel) | **Différé** : rien n'est posé par-dessus ; affiché quand la situation cesse |
+| Appel en cours ou qui sonne (112 compris ; mode audio illisible = en appel), composeur / écran d'appel ou d'urgence du système au premier plan **ou vu il y a moins de 2 min** (on ne sait pas quel numéro a été composé : un appel ordinaire retarde donc aussi le message de 2 min), écran SOS de l'appli ouvert, bouton « 112 » de la carte, de l'écran de sonnerie ou de l'appli touché il y a moins de 2 min (prolongé pendant tout appel) | **Différé** : rien n'est posé par-dessus ; affiché quand la situation cesse |
 | Écran allumé et déverrouillé, premier plan **connu et récent** (boucle du service, accès aux données d'usage), service au premier plan, superposition accordée | **Superposition** plein écran ; la boucle la retire dès que la situation change |
 | Écran **éteint**, service au premier plan, notifications plein écran permises | **Notification plein écran** : l'écran s'allume sur la carte, par-dessus l'écran verrouillé ; tant que le téléphone est verrouillé, le **texte n'est pas montré** (« Déverrouille ton téléphone pour le lire », « Lire le message ») |
 | Sinon (écran allumé mais verrouillé, premier plan inconnu, supervision arrêtée, accès plein écran refusé sous Android 14+, superposition refusée) | **Notification prioritaire** (heads-up) ; la toucher ouvre la carte ; affiché en grand dès que possible |

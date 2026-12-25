@@ -182,6 +182,7 @@ export default {
       });
 
       await verifier("S30.7", async () => {
+        await relireLesRegles(tel);   // appli relancée, aucun son récent : seul le composeur impose le silence
         await tel.lancerAppli();
         await ouvrirOnglet(tel, "nav_home");
         const { urgence } = await boutonsDUrgence(tel);

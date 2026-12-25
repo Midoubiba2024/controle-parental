@@ -79,9 +79,9 @@ object AttentionPolicy {
     data class Small(val silent: Boolean, val sound: Sound?)
 
     /**
-     * Message en petit (notification). Règle n° 3 : pendant un appel, devant le composeur ou
-     * l'écran SOS et 2 minutes après ([Screen.mustDefer]), TOUJOURS sur le canal silencieux (ni
-     * son, ni vibration, ni bandeau), même si le parent n'a rien dit du son. [canChime] : ni
+     * Message en petit (notification). Règle n° 3 : pendant un appel, devant l'écran SOS ou le
+     * composeur, et 2 minutes après ce dernier ([Screen.mustDefer]), TOUJOURS sur le canal
+     * silencieux (ni son, ni vibration, ni bandeau), même si le parent n'a rien dit du son. [canChime] : ni
      * sonnerie en cours, ni son il y a moins de 5 minutes. [audible] : une notification
      * s'entendrait ; sinon (téléphone en silencieux, « Ne pas déranger ») le système la tait
      * lui-même, comme l'enfant l'a réglé.
@@ -220,16 +220,36 @@ object AttentionPolicy {
         else -> marks
     }
 
+    /** Une retenue « urgence », armée, prolongée et lue depuis plusieurs fils ([holdMarks], [emergencyHold]). */
+    class EmergencyHold {
+        private var marks = HoldMarks(null, null)
+
+        /** Bouton 112 touché. */
+        @Synchronized fun press(nowElapsed: Long) { marks = HoldMarks(nowElapsed, null) }
+
+        /** État du téléphone relu. */
+        @Synchronized fun see(emergencyInFront: Boolean, inCall: Boolean, nowElapsed: Long) {
+            marks = holdMarks(marks, emergencyInFront, inCall, nowElapsed)
+        }
+
+        @Synchronized fun active(nowElapsed: Long): Boolean =
+            emergencyHold(marks.pressedElapsed, marks.lastSeenElapsed, nowElapsed)
+
+        @Synchronized fun clear() { marks = HoldMarks(null, null) }
+    }
+
     /** Étapes du bouton « Appel d'urgence 112 », dans l'ordre où elles s'exécutent. */
-    enum class EmergencyStep { STOP_RING, HOLD, HIDE_SCREENS, OPEN_DIALER }
+    enum class EmergencyStep { STOP_RING, STOP_CHIME, HOLD, HIDE_SCREENS, OPEN_DIALER }
 
     /**
-     * Règle n° 3 : la sonnerie est coupée IMMÉDIATEMENT, AVANT l'ouverture du composeur
+     * Règle n° 3 : la sonnerie et le son court d'un message ([chiming]) sont coupés
+     * IMMÉDIATEMENT, AVANT l'ouverture du composeur
      * (jamais d'alarme à plein volume pendant un appel d'urgence) ; la retenue est armée
      * et les écrans retirés avant que le composeur ne s'ouvre.
      */
-    fun emergencyPlan(ringing: Boolean): List<EmergencyStep> = buildList {
+    fun emergencyPlan(ringing: Boolean, chiming: Boolean = false): List<EmergencyStep> = buildList {
         if (ringing) add(EmergencyStep.STOP_RING)
+        if (chiming) add(EmergencyStep.STOP_CHIME)
         add(EmergencyStep.HOLD)
         add(EmergencyStep.HIDE_SCREENS)
         add(EmergencyStep.OPEN_DIALER)

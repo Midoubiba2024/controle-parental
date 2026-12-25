@@ -372,6 +372,24 @@ class AttentionPolicyTest {
         assertEquals("rapporté au parent : arrêtée par l'enfant", "child_button", AttentionPolicy.EMERGENCY_RING_STOP.wire)
         assertFalse("sans sonnerie, rien à couper", AttentionPolicy.EmergencyStep.STOP_RING in AttentionPolicy.emergencyPlan(ringing = false))
         assertEquals(AttentionPolicy.EmergencyStep.OPEN_DIALER, AttentionPolicy.emergencyPlan(ringing = false).last())
+        // LOT 36 : le son court d'un message (flux des alarmes) se tait lui aussi avant le composeur.
+        assertEquals(AttentionPolicy.EmergencyStep.STOP_CHIME, AttentionPolicy.emergencyPlan(ringing = false, chiming = true).first())
+    }
+
+    @Test
+    fun laRetenueTientDeuxMinutesMemeSansVoirLeComposeur() {
+        // 112 touché dans l'appli, accès aux données d'usage refusé : rien n'est vu au premier plan.
+        val retenue = AttentionPolicy.EmergencyHold()
+        assertFalse(retenue.active(1_000))
+        retenue.press(1_000)
+        retenue.see(emergencyInFront = false, inCall = false, nowElapsed = 2_000)
+        assertTrue(retenue.active(1_000 + AttentionPolicy.EMERGENCY_HOLD_MS - 1))
+        assertFalse(retenue.active(1_000 + AttentionPolicy.EMERGENCY_HOLD_MS))
+        // Un appel la prolonge : 2 minutes encore après sa fin.
+        retenue.see(emergencyInFront = false, inCall = true, nowElapsed = 90_000)
+        assertTrue(retenue.active(90_000 + AttentionPolicy.EMERGENCY_HOLD_MS - 1))
+        retenue.clear()
+        assertFalse(retenue.active(90_000))
     }
 
     @Test
