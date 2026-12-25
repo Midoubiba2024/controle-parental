@@ -390,6 +390,7 @@ export class Telephone {
    * c'est ce que vit un navigateur. Une réponse illisible n'est jamais prise pour un blocage.
    */
   async resoudreCommeAppli(domaine) {
+    await (this.jeuDispense ??= this.dispenserJeuDeLaCoupure());
     const { sortie, erreur } = await lancer("adb", ["shell",
       `am broadcast -f 0x20 -n ${JEU}/fr.controleparental.essais.jeufictif.ResolutionReceiver --es nom ${domaine}`], { tolere: true, delai: 45_000 });
     const m = /Broadcast completed: result=(-?\d+), data="([^"]*)"/.exec(sortie);
@@ -400,6 +401,28 @@ export class Telephone {
     if (!r && !/^ECHEC (UnknownHostException|aucune adresse IPv4)/.test(m[2])) throw new Error(`Résolution par le Jeu fictif non concluante : ${m[2]}`);
     const adresse = r && !estTrouNoir(r[1]) ? r[1] : null;
     return { resolu: Boolean(adresse), adresse, message: m[2] };
+  }
+
+  /**
+   * Android 15 et suivants coupent le réseau d'une appli quelques secondes après son passage en
+   * arrière-plan, et une diffusion la réveille sans attendre la réouverture : la PREMIÈRE résolution
+   * après une pause échouait parfois tout de suite, filtre ou pas (S08.5 : docs/16, § 4). Le Jeu
+   * fictif joue ici un navigateur, qui est à l'écran quand il cherche un nom : il est dispensé de
+   * cette coupure. Seule cette appli d'essai l'est, jamais l'appli enfant.
+   */
+  async dispenserJeuDeLaCoupure() {
+    try {
+      const liste = await this.shell(`cmd package list packages -U ${JEU}`, { tolere: true });
+      const uid = liste.split("\n").map((l) => /^package:(\S+) uid:(\d+)/.exec(l)).find((m) => m?.[1] === JEU)?.[2];
+      const reseau = async () => /blocked_state=\{[^}]*\}/.exec(
+        await this.shell(`dumpsys netpolicy | grep 'UID=${uid} ' | grep blocked_state`, { tolere: true }))?.[0] ?? "état non affiché";
+      const avant = await reseau();
+      const reponse = (await this.shell(`cmd deviceidle whitelist +${JEU}`, { tolere: true })).trim();
+      // Android applique la dispense avec un léger retard : on l'attend avant la première résolution.
+      const apres = await jusqua(async () => { const e = await reseau(); return /effective=NONE|non affiché/.test(e) && e; }, { delai: 8_000, pas: 500 })
+        .catch(async () => `⚠ TOUJOURS COUPÉ ${await reseau()}`);
+      this.journal(`      réseau du Jeu fictif en arrière-plan : ${avant} ; dispensé de la coupure (${reponse || "sans réponse"}) : ${apres}`);
+    } catch (e) { this.journal(`      ⚠ Jeu fictif non dispensé de la coupure du réseau en arrière-plan : ${e.message}`); }
   }
 
   /** Le Jeu fictif s'ouvre et garde le GPS simulé allumé (comme une appli de cartes ouverte). */
