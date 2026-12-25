@@ -233,6 +233,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     }
     if (targetChild) setChildId(targetChild);
     setView(v);
+    // Comme go(). La fiche d'un SOS ouvert est la première carte de Sécurité : en haut, elle se voit.
+    window.scrollTo(0, 0);
   }, []);
   useEffect(() => {
     void registerServiceWorker()
@@ -459,10 +461,16 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     await supabase.auth.signOut();
   }
 
+  /**
+   * Ouvre une page, TOUJOURS par le haut : sans cela, un lien touché en bas d'une page ouvrait la
+   * suivante au même niveau de défilement. Ici et dans openTarget, pas dans un effet sur `view` :
+   * redemander la page affichée ramène aussi en haut, et rien ne bouge sans geste du parent.
+   */
   function go(v: View, forChild?: string) {
     if (forChild) setChildId(forChild);
     setView(v);
     if (drawerOpen) closeDrawer();
+    window.scrollTo(0, 0);
   }
 
   return (
@@ -677,10 +685,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             les données (commandes, règles, validations) de l'enfant précédent.
             Page Famille seule exceptée (elle a sa propre clé, la famille) : y créer le
             premier enfant ou retirer l'enfant sélectionné change childId et ne doit
-            pas la remonter (ticket d'invitation, focus). Demandes et Réglages gardent
-            l'enfant dans la clé : remontées au changement de famille et au premier
+            pas la remonter (ticket d'invitation, focus). Réglages et Alertes ne dépendent
+            d'aucun enfant : leur clé est la famille, l'arrivée de la liste des enfants ne les
+            remonte plus (saisie et focus perdus, tout relu deux fois). Demandes garde
+            l'enfant dans la clé : remontée au changement de famille et au premier
             chargement des enfants (bonus manuel jamais adressé à un enfant périmé). */}
-        <ViewErrorBoundary key={`${view}:${view === "family" ? "" : childId ?? ""}`} onRetry={resetFailedViews}>
+        <ViewErrorBoundary key={`${view}:${view === "family" ? "" : view === "settings" || view === "alerts" ? familyId ?? "" : childId ?? ""}`} onRetry={resetFailedViews}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
             <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}
