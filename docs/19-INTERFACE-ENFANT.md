@@ -27,8 +27,7 @@ Sinon un message le dit, et le bouton permet de réessayer.
 
 **Tablettes** (demande du parent du 25/12/2026). L'application est la même sur téléphone et sur
 tablette. Sur un écran large, debout ou couché, le contenu reste centré, dans 640 dp au plus
-(`readableWidth`, posé après le défilement de chaque page) ; la barre SOS + 112 suit la même
-largeur. Les écrans posés par-dessus (pause, message, sonnerie) gardent 560 dp au plus et suivent
+(`readableWidth`, posé après le défilement de chaque page). Les écrans posés par-dessus (pause, message, sonnerie) gardent 560 dp au plus et suivent
 la tablette quand elle tourne (`ReadableColumn`). Une nouvelle page doit utiliser `readableWidth` :
 `TabletteTest` le vérifie sur chaque onglet et chaque page.
 
@@ -40,18 +39,18 @@ supervise dans la session (l'utilisateur Android) où l'appli est installée.
 
 ## 2. Invariants
 
-- **SOS et 112 à un appui depuis chaque onglet, jamais masqués ni recouverts** : bloc SOS en
-  tête de l'accueil (le 112 juste dessous, même pour le jeune enfant), barre SOS + 112
-  épinglée en haut des autres onglets, et sur l'accueil dès que le bloc SOS n'est plus
-  entier à l'écran. Sur l'écran de pause, l'appel d'urgence est fixé en haut, hors de la
-  zone qui défile. Vérifié par assertions (`SosToujoursVisibleTest`) : texte à 200 %,
-  téléphone de 320 dp, paysage.
-  Un SOS lancé d'un autre onglet ramène sur l'accueil, où se lit l'état de l'alerte.
+- **SOS et 112 sur l'accueil, une seule fois, jamais masqués ni recouverts** (demande du parent du
+  25/12/2026 : la barre qui les répétait en haut de toutes les pages cachait le bonjour, elle a été
+  retirée). Le 112 est juste sous le SOS, même pour le jeune enfant. L'accueil s'ouvre toujours en
+  haut, sur ces deux boutons entiers ; l'onglet « Accueil », présent partout, les ramène en un
+  appui, même quand la page est défilée. Texte très agrandi ou téléphone couché : ils passent
+  avant le bonjour (côte à côte si l'écran est bas). Sur l'écran de pause, l'appel d'urgence reste
+  fixé en haut, hors de la zone qui défile. Vérifié par assertions (`SosToujoursVisibleTest`,
+  `PagesDroitsSosVisibleTest`) : texte à 200 %, téléphone de 320 dp, paysage.
   - Pendant l'envoi d'un SOS, « Envoi… » s'écrit à la place gardée par « SOS » : le 112 ne change
     ni de place ni de taille (`UrgencePendantEnvoiTest`, 320 et 360 dp, texte de 100 à 200 %).
-  - La ligne de version ne recouvre, ne réduit et ne décale jamais ces boutons : sur l'accueil,
-    c'est la première ligne du contenu qui défile ; ailleurs, elle est sous la barre épinglée
-    (`LigneVersionTest`).
+  - La ligne de version ne recouvre jamais ces boutons : première ligne de chaque page, ou juste
+    après le SOS et le 112 quand ils passent avant le bonjour (`LigneVersionTest`).
 - **L'interface ne promet jamais ce que le code ne fait pas** : l’onglet « Mes données » est
   calculé d'après les réglages réels (`SharedItems`, mêmes conditions que l'ancien écran
   « Mes données ») ; l'anneau du temps restant vient du moteur de règles (`TodayStatus`,
@@ -68,7 +67,7 @@ supervise dans la session (l'utilisateur Android) où l'appli est installée.
 MainActivity ─ ChildTheme ─ MyDataScreen (contrôleur : états réels, lanceurs, SOS…)
                                   │  ChildUiState (pur)        ▲ ChildActions
                                   ▼                            │
-                             ChildApp (onglets, barre SOS) ─ ui/tabs/* ─ ui/components/*
+                             ChildApp (onglets) ─ ui/tabs/* ─ ui/components/*
 ```
 
 - `ui/model/` : état d'écran et logique **pure** testée sur JVM (`PermissionGroups`,

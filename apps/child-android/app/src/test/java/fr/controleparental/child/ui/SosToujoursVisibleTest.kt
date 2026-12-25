@@ -10,7 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -19,7 +18,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
@@ -36,6 +38,7 @@ import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.theme.ChildTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,11 +50,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * LOT 16 — Invariant « le SOS et l'appel d'urgence (112) sont à UN appui et jamais masqués » :
- * vérifié par ASSERTIONS (pas seulement des captures), avec le texte du téléphone à 200 %,
- * sur un téléphone étroit (320 dp) et en paysage : sur l'accueil (préado et jeune enfant),
- * sur un autre onglet et sur l'écran de pause. « Visible » = entièrement dans l'écran, non
- * rogné par le défilement, sans texte qui déborde, et « SOS » jamais coupé en deux.
+ * LOT 16 — Invariant « le SOS et l'appel d'urgence (112) ne sont jamais masqués », vérifié par
+ * ASSERTIONS (pas seulement des captures), avec le texte du téléphone à 200 %, sur un téléphone
+ * étroit (320 dp) et en paysage : sur l'accueil dès son ouverture (préado et jeune enfant) et sur
+ * l'écran de pause. « Visible » = entièrement dans l'écran, non rogné par le défilement, sans
+ * texte qui déborde, et « SOS » jamais coupé en deux.
+ *
+ * Demande du parent du 25/12/2026 : ces deux boutons n'existent qu'UNE fois, sur l'accueil ; les
+ * autres pages n'en ont pas, et « Accueil » les ramène à l'écran en un appui.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -66,9 +72,7 @@ class SosToujoursVisibleTest {
             ChildTheme {
                 val d = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
-                    // Même suivi du bloc SOS que l'appli (barre épinglée dès qu'il n'est plus entier).
-                    var fraction by remember { mutableStateOf<Float?>(null) }
-                    ChildApp(state, ChildActions.NONE, tab, onTab = {}, sosCardFraction = fraction, onSosCardVisible = { fraction = it })
+                    ChildApp(state, ChildActions.NONE, tab, onTab = {}, onSosCardVisible = {})
                 }
             }
         }
@@ -107,7 +111,10 @@ class SosToujoursVisibleTest {
         assertTrue("$quoi : aucun exemplaire entièrement visible et lisible ($details, écran $ecran)", details.any { it.first })
     }
 
+    private fun combien(repere: String) = compose.onAllNodesWithTag(repere, useUnmergedTree = true).fetchSemanticsNodes().size
+
     private fun verifierSosEt112() {
+        for (repere in listOf("sos-bouton", "urgence-bouton")) assertEquals("« $repere » : un seul exemplaire", 1, combien(repere))
         entierementVisible(TAG_SOS_TEXT, "Bouton SOS", uneSeuleLigne = true)
         entierementVisible(TAG_EMERGENCY_TEXT, "Appel d'urgence 112", uneSeuleLigne = false)
     }
@@ -119,9 +126,6 @@ class SosToujoursVisibleTest {
 
     @Test @Config(qualifiers = "w320dp-h640dp")
     fun etroitAccueilJeuneEnfant() { afficher(ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD), ChildTab.HOME); verifierSosEt112() }
-
-    @Test @Config(qualifiers = "w320dp-h640dp")
-    fun etroitAutreOnglet() { afficher(ScreenFixtures.state(), ChildTab.SETTINGS); verifierSosEt112() }
 
     @Test @Config(qualifiers = "w320dp-h640dp")
     fun etroitSosEnvoye() { afficher(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye), ChildTab.HOME); verifierSosEt112() }
@@ -162,8 +166,74 @@ class SosToujoursVisibleTest {
     @Test @Config(qualifiers = "w720dp-h360dp-land")
     fun paysageAccueilJeuneEnfant() { afficher(ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD), ChildTab.HOME); verifierSosEt112() }
 
-    @Test @Config(qualifiers = "w720dp-h360dp-land")
-    fun paysageAutreOnglet() { afficher(ScreenFixtures.state(), ChildTab.RULES); verifierSosEt112() }
+    // --- Une seule fois, sur l'accueil seulement (demande du 25/12/2026) --------------------
+
+    @Test @Config(qualifiers = "w360dp-h740dp")
+    fun `texte ordinaire - SOS et 112 entiers dès l'ouverture, sous un bonjour entier`() {
+        var etat by mutableStateOf(ScreenFixtures.state())
+        compose.setContent { ChildTheme { ChildApp(etat, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {}) } }
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        for (profil in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) {
+            etat = ScreenFixtures.state(profile = profil)
+            compose.waitForIdle()
+            verifierSosEt112()
+            val bonjour = if (profil == AgeProfile.YOUNG_CHILD) ctx.getString(R.string.home_young_greeting)
+                else etat.childName?.let { ctx.getString(R.string.home_greeting_name, it) } ?: ctx.getString(R.string.home_greeting)
+            val n = compose.onAllNodesWithText(bonjour, useUnmergedTree = true).fetchSemanticsNodes().single()
+            assertTrue("$profil : « $bonjour » est caché (${n.boundsInRoot}, ${n.size})", n.size.height > 0 && n.boundsInRoot.height >= n.size.height - 1f)
+            assertTrue("$profil : le bonjour vient avant le SOS", n.boundsInRoot.bottom <= cadreSos().top)
+        }
+    }
+
+    private fun cadreSos() = compose.onAllNodesWithTag("sos-bouton", useUnmergedTree = true).fetchSemanticsNodes().single().boundsInRoot
+
+    @Test @Config(qualifiers = "w360dp-h740dp")
+    fun `aucun bouton SOS ni 112 sur les autres pages`() {
+        var etat by mutableStateOf(ScreenFixtures.state())
+        var onglet by mutableStateOf(ChildTab.RULES)
+        compose.setContent { ChildTheme { ChildApp(etat, ChildActions.NONE, onglet, onTab = {}, onSosCardVisible = {}) } }
+        val pages = listOf(ComplianceFixtures.assent(young = true), ComplianceFixtures.journalPage, ComplianceFixtures.requestsPage)
+        val ecrans = listOf(ChildTab.RULES, ChildTab.SHARED, ChildTab.SETTINGS).map { it to ScreenFixtures.state() } +
+            pages.map { ChildTab.HOME to ComplianceFixtures.with(ScreenFixtures.state(), it) }
+        for ((t, s) in ecrans) {
+            onglet = t
+            etat = s
+            compose.waitForIdle()
+            assertEquals("$t, ${s.compliance.page} : boutons SOS ou 112", 0, combien("sos-bouton") + combien("urgence-bouton"))
+        }
+    }
+
+    /** Accueil défilé jusqu'en bas : un appui sur « Accueil », ou y revenir d'un autre onglet, ramène le SOS. */
+    @Test @Config(qualifiers = "w360dp-h640dp")
+    fun `« Accueil » ramène le SOS et le 112 à l'écran`() {
+        val etat = ScreenFixtures.state(profile = AgeProfile.PRETEEN).let { it.copy(messages = it.messages + it.messages.first().copy(id = "m0")) }
+        var onglet by mutableStateOf(ChildTab.HOME)
+        compose.setContent {
+            ChildTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    ChildApp(etat, ChildActions.NONE, onglet, onTab = { onglet = it }, onSosCardVisible = {})
+                }
+            }
+        }
+        fun defiler() {
+            compose.onNodeWithTag("messages-precedents").performScrollTo()
+            compose.waitForIdle()
+            assertTrue("l'accueil doit être défilé : le SOS est encore à l'écran (${cadreSos()})", cadreSos().height < 1f)
+        }
+        compose.waitForIdle()
+        verifierSosEt112()
+        defiler()
+        compose.onNodeWithTag("onglet-accueil").performClick()
+        compose.waitForIdle()
+        verifierSosEt112()
+
+        defiler()
+        compose.onNodeWithTag("onglet-regles").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("onglet-accueil").performClick()
+        compose.waitForIdle()
+        verifierSosEt112()
+    }
 
     // --- « Mes données » ----------------------------------------------------------------
 

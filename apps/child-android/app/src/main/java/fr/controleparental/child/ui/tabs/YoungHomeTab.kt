@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +30,7 @@ import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.SosSection
+import fr.controleparental.child.ui.components.sosBeforeGreeting
 import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.TodaySummary
@@ -48,29 +49,19 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 fun YoungHomeTab(
     state: ChildUiState,
     actions: ChildActions,
+    scroll: ScrollState,
     onSosCardVisible: (Float?) -> Unit,
     onOpenShared: () -> Unit,
 ) {
     val c = ChildThemeColors.current
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(scroll).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
-        // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
-        ShortVersionLine(state.settings.versionCode)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppLogo(52.dp)
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(stringResource(R.string.home_young_greeting), style = MaterialTheme.typography.displaySmall)
-                Text(
-                    stringResource(R.string.home_young_status),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.inkSecondary,
-                )
-            }
-        }
+        val sosFirst = sosBeforeGreeting()
+        if (!sosFirst) YoungGreeting(state)
         SosSection(state.sos, actions, young = true, modifier = Modifier.trackSosCard(onSosCardVisible))
+        if (sosFirst) YoungGreeting(state)
 
         val today = state.today
         val fraction = TodaySummary.ringFraction(today)
@@ -124,6 +115,25 @@ fun YoungHomeTab(
         state.extraTime?.let { ExtraTimeBlock(it, actions) }
         TextButton(onClick = onOpenShared, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(R.string.home_young_shared_link), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+/** Numéro de version, puis le bonjour du jeune enfant. */
+@Composable
+private fun YoungGreeting(state: ChildUiState) {
+    // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
+    ShortVersionLine(state.settings.versionCode)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AppLogo(52.dp)
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(stringResource(R.string.home_young_greeting), style = MaterialTheme.typography.displaySmall)
+            Text(
+                stringResource(R.string.home_young_status),
+                style = MaterialTheme.typography.labelMedium,
+                color = ChildThemeColors.current.inkSecondary,
+            )
         }
     }
 }

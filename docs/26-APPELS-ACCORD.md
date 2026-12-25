@@ -202,7 +202,8 @@ l'enfant ; durées de conservation : docs/12.
   d'accord, depuis la notification ou par « Lire et répondre » dans « Réglages ».
 - **L'écran d'accord** dit ce que les parents verront, ce qu'ils ne verront jamais, et que les
   appels aux secours et aux numéros d'aide restent invisibles. En bas, « J'accepte » et « Je
-  refuse » ont la même taille. La barre SOS et 112 reste au-dessus.
+  refuse » ont la même taille. L'onglet « Accueil », où sont le SOS et le
+  112, reste à un appui.
 - **L'autorisation d'Android** est demandée après son accord, jamais avant. S'il la refuse,
   rien n'est partagé et l'écran le dit.
 - **L'interrupteur** de « Réglages » est toujours là, avec une phrase qui dit ce que voient les

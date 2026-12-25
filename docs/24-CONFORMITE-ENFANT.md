@@ -16,8 +16,8 @@ l'application enfant sur ce contrat, dans l'interface à onglets du LOT 16
 | Notification « Tes parents ont demandé où tu es » | À chaque demande de position exécutée ; dit si la position est partie ou non (canal dédié « Demandes de position », petite icône `ic_notification`). |
 | Écran d'appairage après les 18 ans | « Tu as 18 ans : la supervision est terminée. Tu peux désinstaller l'application. » |
 
-Toutes ces pages s'affichent **sous la barre SOS + 112 épinglée** (ChildApp) : rien ne les
-recouvre ; toucher un onglet ou « Retour » les referme. L'écran d'accord **ne bloque jamais**
+Toucher un onglet ou « Retour » referme ces pages : « Accueil », toujours à l'écran, montre le SOS
+et le 112 en un appui. L'écran d'accord **ne bloque jamais**
 l'application.
 
 **LOT 24 — après la réponse** (constat du 10/12/2026 : les deux gros boutons restaient, sans
@@ -169,7 +169,7 @@ Corrigé : voir §4.
 - (a) aucune restriction nouvelle ; (b) rien n'est collecté : l'accord, la lecture du journal,
   les demandes sont des actions **déclenchées par l'enfant** (comme le SOS) ; (c) inventaire sans
   date d'avant l'appairage, mémoire de l'accord rattachée à l'appairage ; le 112 n'est jamais
-  recouvert (pages sous la barre SOS épinglée).
+  recouvert (il est sur l'accueil, à un appui de ces pages, et sur l'écran de pause).
 - Aucun texte en dur : `strings_conformite.xml` (fichier propre au lot) et `notices_enfant.xml`
   (généré).
 - Aucune nouvelle autorisation Android.

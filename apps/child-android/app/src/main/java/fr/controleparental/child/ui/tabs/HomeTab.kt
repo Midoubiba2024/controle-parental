@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +57,7 @@ import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.SosSection
+import fr.controleparental.child.ui.components.sosBeforeGreeting
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.ExtraTimeUi
 import fr.controleparental.child.ui.model.ParentMessageUi
@@ -71,7 +72,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 /**
  * Suivi de la visibilité RÉELLE de la carte SOS (au moins 60 % à l'écran, pas sortie par
  * le défilement) : « Aide en route » n'est confirmée au serveur que si l'enfant peut la
- * lire, et la barre SOS épinglée apparaît dès que la carte quitte l'écran.
+ * lire.
  */
 @Composable
 fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
@@ -86,32 +87,15 @@ fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
 
 /** Onglet « Accueil » (préado / ado, et profil pas encore connu) — maquette Main.dc.html. */
 @Composable
-fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Float?) -> Unit) {
+fun HomeTab(state: ChildUiState, actions: ChildActions, scroll: ScrollState, onSosCardVisible: (Float?) -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(scroll).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
-        // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
-        ShortVersionLine(state.settings.versionCode)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppLogo(44.dp)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    state.childName?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting),
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                Text(
-                    stringResource(
-                        R.string.home_status,
-                        stringResource(if (state.reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
-                    ),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = ChildThemeColors.current.inkSecondary,
-                )
-            }
-        }
+        val sosFirst = sosBeforeGreeting()
+        if (!sosFirst) Greeting(state)
         SosSection(state.sos, actions, young = false, modifier = Modifier.trackSosCard(onSosCardVisible))
+        if (sosFirst) Greeting(state)
         TodayCard(state.today, state.rules.known)
         // LOT 24 — seul le dernier message, de moins de 24 h, est mis en avant ; les autres
         // (de cet appairage) restent consultables, repliés.
@@ -119,6 +103,31 @@ fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Float
         state.extraTime?.let { ExtraTimeBlock(it, actions) }
         val older = state.messages.filter { it.id != state.highlightedMessageId }
         if (older.isNotEmpty()) OlderMessages(older)
+    }
+}
+
+/** Numéro de version, puis « Bonjour » et l'état de la supervision. */
+@Composable
+private fun Greeting(state: ChildUiState) {
+    // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
+    ShortVersionLine(state.settings.versionCode)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AppLogo(44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(
+                state.childName?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting),
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Text(
+                stringResource(
+                    R.string.home_status,
+                    stringResource(if (state.reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
+                ),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = ChildThemeColors.current.inkSecondary,
+            )
+        }
     }
 }
 

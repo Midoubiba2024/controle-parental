@@ -64,7 +64,7 @@ class TabletteTest {
         var etat by mutableStateOf(ScreenFixtures.state())
         var onglet by mutableStateOf(ChildTab.HOME)
         compose.setContent {
-            ChildTheme { ChildApp(etat, ChildActions.NONE, onglet, onTab = {}, sosCardFraction = null, onSosCardVisible = {}) }
+            ChildTheme { ChildApp(etat, ChildActions.NONE, onglet, onTab = {}, onSosCardVisible = {}) }
         }
         val avecPage = listOf(ComplianceFixtures.assent(young = true), ComplianceFixtures.journalPage, ComplianceFixtures.requestsPage)
         val ecrans = ChildTab.entries.map { Triple("$it", ScreenFixtures.state(), it) } +
@@ -88,15 +88,13 @@ class TabletteTest {
                 val b = n.boundsInRoot
                 assertTrue("$nom : « ${n.texte()} » sort de la colonne centrée ($b, écran $ecran)", b.left >= marge - 1f && b.right <= ecran.width - marge + 1f)
             }
+            // Le SOS et le 112 : une fois sur l'accueil, entiers et centrés ; nulle part ailleurs.
             for ((repere, quoi) in listOf(TAG_SOS_TEXT to "le SOS", TAG_EMERGENCY_TEXT to "l'appel d'urgence")) {
-                assertTrue("$nom : $quoi n'est pas entier à l'écran", noeuds(repere).any { it.size.height > 0 && it.boundsInRoot.height >= it.size.height - 1f })
+                val vus = noeuds(repere)
+                assertEquals("$nom : $quoi", if (t == ChildTab.HOME) 1 else 0, vus.size)
+                assertTrue("$nom : $quoi n'est pas entier à l'écran", vus.all { it.size.height > 0 && it.boundsInRoot.height >= it.size.height - 1f })
             }
-            // Hors de l'accueil : la barre SOS + 112 occupe toute la colonne (marges de 20 dp comprises).
-            if (t != ChildTab.HOME) {
-                val barre = noeuds("barre-sos").single().boundsInRoot
-                assertEquals("$nom : largeur de la barre SOS + 112", colonne - with(compose.density) { 40.dp.toPx() }, barre.width, 2f)
-                assertEquals("$nom : barre SOS + 112 centrée", ecran.width / 2, barre.center.x, 2f)
-            }
+            if (t == ChildTab.HOME) assertEquals("$nom : bouton SOS centré", ecran.width / 2, noeuds("sos-bouton").single().boundsInRoot.center.x, 2f)
         }
     }
 

@@ -75,7 +75,7 @@ class CallConsentPageTest {
         if (premier) {
             compose.setContent {
                 CompositionLocalProvider(LocalInputModeManager provides AuDoigt) {
-                    ChildTheme { affiche?.let { (e, o) -> ChildApp(e, actions, o, onTab = {}, sosCardFraction = 0f, onSosCardVisible = {}) } }
+                    ChildTheme { affiche?.let { (e, o) -> ChildApp(e, actions, o, onTab = {}, onSosCardVisible = {}) } }
                 }
             }
         }

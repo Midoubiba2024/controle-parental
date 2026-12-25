@@ -73,8 +73,8 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
 
     companion object {
 
-        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab, sosVisible: Float? = 1f): @Composable () -> Unit = {
-            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, sosCardFraction = sosVisible, onSosCardVisible = {})
+        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab): @Composable () -> Unit = {
+            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, onSosCardVisible = {})
         }
 
         /** Écran de pause (vues classiques), avec la configuration voulue (sombre, taille du texte). */
@@ -130,14 +130,13 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                     out += Scenario("$nom-$suffixe", dark, scale, contenu ?: pause(dark, scale))
                 }
             }
-            // États du SOS et barre épinglée (clair, 100 %).
+            // États du SOS (clair, 100 %).
             out += Scenario("accueil-sos-envoye-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye), ChildTab.HOME))
             out += Scenario("accueil-sos-echec-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEchoue), ChildTab.HOME))
             out += Scenario(
                 "accueil-jeune-enfant-sos-envoye-clair-100", false, 1f,
                 app(ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD, sos = ScreenFixtures.sosEnvoye), ChildTab.HOME),
             )
-            out += Scenario("accueil-defile-barre-sos-clair-100", false, 1f, app(preado, ChildTab.HOME, sosVisible = 0.3f))
             // LOT 21 — Tes droits : écran d'accord (jeune enfant / préado, réponse enregistrée),
             // « Mon journal », « Mes demandes », carte « Tes droits » de « Mes données ».
             val c = ComplianceFixtures
@@ -173,8 +172,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             out += Scenario("partage-pause-echec-sombre-200", true, 2f, app(echec, ChildTab.SHARED), pause)
             // LOT 36 — SOS en cours d'envoi : « Envoi… » à la place de « SOS », sans toucher au 112.
             val envoi = ScreenFixtures.state(sos = SosUi(busy = true))
-            out += Scenario("regles-sos-envoi-clair-100", false, 1f, app(envoi, ChildTab.RULES))
-            out += Scenario("regles-sos-envoi-clair-200", false, 2f, app(envoi, ChildTab.RULES))
+            out += Scenario("accueil-sos-envoi-clair-100", false, 1f, app(envoi, ChildTab.HOME))
             out += Scenario("accueil-sos-envoi-clair-200", false, 2f, app(envoi, ChildTab.HOME))
             return out.map { arrayOf<Any>(it) }
         }

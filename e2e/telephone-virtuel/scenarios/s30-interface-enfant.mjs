@@ -117,7 +117,7 @@ export default {
     "S30.3": "Message « En grand », « Avec son » : la carte s'affiche en grand et un son se lance, que le mode silencieux ne coupe pas",
     "S30.4": "« En petit », « Avec son » juste après un autre son : au plus un son toutes les 5 minutes, les deux tailles confondues ; la notification arrive sans bruit",
     "S30.5": "« En petit », « Avec son », sans autre son récent : la notification arrive avec son, comme avant",
-    "S30.6": "Chez une enfant de 6 ans, sur les quatre onglets : le SOS et l'appel d'urgence (112) sont à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; le numéro de version de l'appli y est écrit une fois, en haut à gauche, sans les toucher",
+    "S30.6": "Chez une enfant de 6 ans : le SOS et l'appel d'urgence (112) sont sur l'accueil, une seule fois, à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; sur les quatre onglets, le numéro de version de l'appli est écrit une fois, en haut à gauche, sans les toucher",
     "S30.7": "Composeur ouvert sur le 112 (jamais appelé) : un message « En petit » arrive sans son, sans vibration et sans bandeau, même envoyé « Avec son » ou sans choix du son",
   },
 

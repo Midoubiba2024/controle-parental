@@ -274,7 +274,8 @@
     <string name="sos_extras_state_refused">pas envoyé : ce SOS est terminé depuis trop longtemps</string>
     <string name="sos_channels_active">Ton SOS et tes messages arrivent aussi à tes parents par : %1$s.</string>
     <string name="sos_channels_console_only">Pour l\'instant, tes parents voient ton SOS et tes messages dans leur console.</string>
-    <string name="sos_channels_separator">, </string>
+    <!-- \u0020 : Android retire les espaces en fin de texte (« téléphone,SMS »). -->
+    <string name="sos_channels_separator">,\u0020</string>
     <string name="sos_channel_push">une notification sur leur téléphone</string>
     <string name="sos_channel_sms">SMS</string>
     <string name="sos_channel_whatsapp">WhatsApp</string>
@@ -495,7 +496,6 @@
 
     <!-- SOS (gros bouton et barre épinglée) -->
     <string name="sos_button_big">SOS</string>
-    <string name="sos_bar_description">SOS : alerter mes parents</string>
 
     <!-- Accueil -->
     <string name="home_greeting_name">Bonjour %1$s</string>

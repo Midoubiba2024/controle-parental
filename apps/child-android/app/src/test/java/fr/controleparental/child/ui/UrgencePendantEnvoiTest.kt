@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
@@ -23,7 +22,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import fr.controleparental.child.R
-import fr.controleparental.child.ui.components.SosBar
 import fr.controleparental.child.ui.components.SosSection
 import fr.controleparental.child.ui.components.TAG_EMERGENCY_TEXT
 import fr.controleparental.child.ui.components.TAG_SOS_TEXT
@@ -101,21 +99,6 @@ class UrgencePendantEnvoiTest {
         assertEquals("$quoi : mots du bouton SOS", pendant.map(::texte), motsLus(boutonSos))
     }
 
-    private fun barre() {
-        afficher { SosBar(envoi, ChildActions.NONE) }
-        for (t in listOf(1f, 1.15f, 1.3f, 1.5f, 1.8f, 2f)) {
-            tailleTexte = t
-            rienNeBouge("barre SOS, texte à ${(t * 100).toInt()} %", "barre-sos-bouton", listOf(R.string.sos_sending))
-            assertEquals("« Envoi… » sur une seule ligne", listOf(texte(R.string.sos_sending)), lignes(TAG_SOS_TEXT))
-        }
-    }
-
-    @Test @Config(qualifiers = "w320dp-h640dp")
-    fun `barre SOS, téléphone étroit - le 112 ne bouge pas pendant l'envoi`() = barre()
-
-    @Test @Config(qualifiers = "w360dp-h740dp")
-    fun `barre SOS, téléphone ordinaire - le 112 ne bouge pas pendant l'envoi`() = barre()
-
     private fun blocDeLAccueil() {
         afficher { SosSection(SosUi(busy = envoi), ChildActions.NONE, jeune, Modifier.padding(horizontal = 20.dp)) }
         for (profil in listOf(true, false)) for (t in listOf(1f, 1.15f, 1.3f, 1.5f, 1.8f, 2f)) {
@@ -130,17 +113,4 @@ class UrgencePendantEnvoiTest {
 
     @Test @Config(qualifiers = "w360dp-h740dp")
     fun `accueil, téléphone ordinaire - le 112 ne bouge pas pendant l'envoi`() = blocDeLAccueil()
-
-    /** TalkBack : le bouton garde son nom ; pendant l'envoi, il dit en plus où il en est. */
-    @Test @Config(qualifiers = "w360dp-h740dp")
-    fun `lecteur d'écran - même nom pendant l'envoi, et « envoi en cours »`() {
-        afficher { SosBar(envoi, ChildActions.NONE) }
-        fun lu() = compose.onNodeWithTag("barre-sos-bouton").fetchSemanticsNode().config.let {
-            it[SemanticsProperties.ContentDescription].single() to it.getOrNull(SemanticsProperties.StateDescription)
-        }
-        assertEquals(texte(R.string.sos_bar_description) to null, lu())
-        envoi = true
-        compose.waitForIdle()
-        assertEquals(texte(R.string.sos_bar_description) to texte(R.string.sos_bar_sending), lu())
-    }
 }

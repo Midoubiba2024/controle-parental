@@ -448,8 +448,7 @@ fun MyDataScreen(
     var sosView by remember { mutableStateOf<SosDelivery.View?>(null) }
     val lifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     // Part de la carte SOS réellement à l'écran (onglet Accueil affiché, carte pas sortie par
-    // le défilement) ; null = pas encore mesurée. LOT 16 : la barre SOS épinglée apparaît dès
-    // que la carte n'est plus entière à l'écran.
+    // le défilement) ; null = pas encore mesurée.
     var sosCardFraction by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(sosActive?.id, lifecycle) {
         val active = sosActive ?: run { sosSnapshot = null; sosView = null; return@LaunchedEffect }
@@ -1044,7 +1043,6 @@ fun MyDataScreen(
         actions = actions,
         tab = tab,
         onTab = { tab = it; compliance.close() },
-        sosCardFraction = sosCardFraction,
         onSosCardVisible = { sosCardFraction = it },
         topBanner = topBanner,
     )

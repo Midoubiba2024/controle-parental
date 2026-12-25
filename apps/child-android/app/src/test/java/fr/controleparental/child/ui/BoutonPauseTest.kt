@@ -47,7 +47,7 @@ class BoutonPauseTest {
             override fun toggleSafetyPause() { appuis++ }
         }
         compose.setContent {
-            ChildTheme { ChildApp(etat, gestes, ChildTab.SHARED, onTab = {}, sosCardFraction = null, onSosCardVisible = {}) }
+            ChildTheme { ChildApp(etat, gestes, ChildTab.SHARED, onTab = {}, onSosCardVisible = {}) }
         }
     }
 

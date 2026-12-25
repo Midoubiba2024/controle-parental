@@ -131,6 +131,7 @@ export default {
         const etatLu = await tel.attendreTexte(M("sos_stage_notified"), { paquet: APPLI, delai: 45_000 }).catch(() => null);
         await tel.capture("sos-relaye", "SOS relayé par SMS et WhatsApp : l'enfant voit que l'alerte est partie, le 112 reste proposé");
         exiger(etatLu, `L'enfant ne lit pas « ${T("sos_stage_notified")} » alors que le SMS a été accepté.`);
+        await ouvrirOnglet(tel, "nav_home", { depuisLeHaut: false });   // ramène le SOS et le 112 à l'écran
         exiger(await tel.visible(M("sos_call_emergency"), { paquet: APPLI }), "Le bouton d'appel d'urgence n'est plus proposé.");
         return `SOS enregistré en ${retard.toFixed(1)} s ; ${recus.length} message(s) reçu(s) (SMS et WhatsApp) avec prénom, heure et lien, sans position ; l'enfant lit « ${affiche} » puis « tes parents prévenus ».`;
       });

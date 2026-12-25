@@ -63,9 +63,8 @@ import java.util.Date
 
 /**
  * LOT 21 — Pages ouvertes depuis « Mes données » (et l'écran d'accord après
- * l'appairage). Elles s'affichent SOUS la barre SOS + 112 épinglée (ChildApp) : jamais
- * rien ne recouvre l'appel d'urgence. « Retour » (ou le geste retour) referme la page ;
- * toucher un onglet aussi.
+ * l'appairage). « Retour » (ou le geste retour) referme la page ; toucher un onglet aussi :
+ * « Accueil », toujours à l'écran, montre le SOS et l'appel d'urgence (112) en un appui.
  */
 @Composable
 fun CompliancePage(compliance: ComplianceUi, actions: ChildActions) {

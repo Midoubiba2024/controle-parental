@@ -142,7 +142,7 @@ export default {
   titre: "Appels : l'enfant accepte, refuse ou coupe le partage du détail de ses appels",
   fonctions: {
     "S33.1": "Un parent touche « Demander l'accord » dans la page Appels : l'enfant reçoit une notification, rien ne s'ouvre par-dessus ce qu'il fait",
-    "S33.2": "La notification ouvre l'écran d'accord : SOS et 112 au-dessus, « J'accepte » et « Je refuse » de même taille ; refus respecté : aucun appel ne part, et la console ne peut pas redemander tout de suite",
+    "S33.2": "La notification ouvre l'écran d'accord : l'onglet « Accueil » (SOS et 112) reste à un appui, « J'accepte » et « Je refuse » de même taille ; refus respecté : aucun appel ne part, et la console ne peut pas redemander tout de suite",
     "S33.3": "L'enfant active le partage de lui-même dans « Réglages », sans aucune demande : l'autorisation d'Android n'est demandée qu'après son accord",
     "S33.4": "Partage actif : type, date, heure, durée et 4 derniers chiffres du numéro arrivent chez le parent, avec un même code pour un même numéro ; les appels aux numéros d'aide ne sont ni envoyés ni comptés",
     "S33.5": "Le numéro entier n'est gardé nulle part : ni en base, ni dans les journaux du serveur, ni dans l'appli, ni dans la console, qui ne montre que ses 4 derniers chiffres",
@@ -214,12 +214,12 @@ export default {
         await tel.capture("appels-notification", "La demande des parents, dans le volet des notifications");
         await tel.toucherPoint(avis.x, avis.y);
         await tel.attendreTexte(T("calls_intro_asked"), { paquet: APPLI });
-        const haut = await boutonsDUrgence(tel);
-        await tel.capture("appels-accord", "Écran d'accord : ce que les parents verraient ; SOS et 112 restent au-dessus");
+        await tel.capture("appels-accord", "Écran d'accord : ce que les parents verraient");
         const { oui, non } = await reponses(tel);
-        const bas = await boutonsDUrgence(tel);
+        const { cadres } = await boutonsDUrgence(tel);
         await tel.capture("appels-reponses", "Écran d'accord, en bas : deux réponses de même taille");
-        for (const b of [haut.sos, haut.urgence, bas.sos, bas.urgence]) exiger(b?.actif, "Écran d'accord : le SOS ou l'appel d'urgence (112) n'est pas à l'écran, ou pas utilisable.");
+        exiger(cadres.length === 0, "Écran d'accord : le SOS ou l'appel d'urgence (112) est affiché en double (ils sont sur l'accueil).");
+        exiger(await tel.visible(T("nav_home"), { paquet: APPLI }), "Écran d'accord : l'onglet « Accueil », où sont le SOS et le 112, n'est pas à l'écran.");
         const ecarts = [oui.droite - oui.gauche - (non.droite - non.gauche), oui.bas - oui.haut - (non.bas - non.haut)].map(Math.abs);
         exiger(oui.actif && non.actif && ecarts.every((e) => e <= 2), `« J'accepte » et « Je refuse » n'ont pas la même taille : écarts de ${ecarts.join(" et ")} px.`);
         await jusqua(async () => !(await tel.notifications(APPLI)).some((n) => n.numero === NOTIF_DEMANDE), { delai: 10_000, quoi: "la notification retirée une fois la demande lue" });

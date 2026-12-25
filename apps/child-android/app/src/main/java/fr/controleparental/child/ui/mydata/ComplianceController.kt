@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * Écran d'accord : ouvert AUTOMATIQUEMENT une fois par appairage et par version des
  * textes (juste après l'appairage, puis quand une mise à jour apporte une nouvelle
  * version), jusqu'à ce que l'enfant le quitte ou réponde. Il ne bloque jamais rien :
- * la barre SOS + 112 reste épinglée au-dessus et les onglets restent utilisables ;
+ * les onglets restent utilisables, dont « Accueil », où sont le SOS et le 112 ;
  * « Mes données » garde l'accès à la notice et à la réponse (changer d'avis).
  */
 @Stable

@@ -55,7 +55,11 @@ test("ligne de version durablement mal placée : échec", async () => {
   await assert.rejects(verifierOnglet(telephone(247), "nav_home", 100, "essai"), /n'est pas à gauche \(247 px sur 720\)/);
 });
 
-test("barre SOS posée sur l'accueil : l'échec dit pourquoi la ligne de version est recouverte", async () => {
-  const tel = telephoneAvec([["barre-sos-bouton", 90], ["urgence-bouton", 90]], 247);
-  await assert.rejects(verifierOnglet(tel, "nav_home", 100, "essai"), /barre SOS est posée sur l'accueil sans défilement/);
+test("SOS et 112 en double sur l'accueil : échec", async () => {
+  const tel = telephoneAvec([["barre-sos-bouton", 90], ["urgence-bouton", 90]], 35);
+  await assert.rejects(verifierOnglet(tel, "nav_home", 100, "essai"), /4 bouton\(s\) SOS ou 112 à l'écran \(attendu : un de chaque\)/);
+});
+
+test("SOS ou 112 sur un autre onglet que l'accueil : échec", async () => {
+  await assert.rejects(verifierOnglet(telephone(35), "nav_rules", 100, "essai"), /attendu : aucun, ils sont sur l'accueil/);
 });
