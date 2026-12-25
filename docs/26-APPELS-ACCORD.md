@@ -1,0 +1,235 @@
+# LOT 38 — Appels : l'accord de l'enfant pour le détail de ses appels
+
+> Demandes du parent : « dans la page Appels, rajoute un bouton sur lequel, quand le parent
+> appuie dessus, il envoie une demande d'acceptation à son enfant pour lui permettre de
+> collecter toutes les infos possibles et légales de ses appels ; […] il peut accepter ou
+> refuser » ; « que ce bouton d'acceptation soit présent aussi par défaut dans l'application
+> enfant, dans l'onglet Mes réglages, et que l'enfant puisse l'activer ou le désactiver à
+> volonté, même sans la demande de son parent ».
+
+**État.** Première partie : le serveur (migrations 0096 et 0097) et l'envoi par le
+téléphone. La fonction reste **absente** de l'application livrée (`FEATURE_CALL_LOG` à
+faux) : rien ne change pour l'enfant ni pour le parent. Seconde partie : l'écran d'accord,
+l'interrupteur, la page Appels, les textes légaux, puis la fonction présente dans
+l'application, éteinte tant que l'enfant n'a pas accepté.
+
+## 1. Ce qui est partagé, ce qui ne l'est jamais
+
+| Partagé, après l'accord de l'enfant | Jamais, même avec son accord |
+|---|---|
+| type d'appel : reçu, passé, manqué, refusé, bloqué | ce qui se dit pendant un appel, un enregistrement |
+| date, heure et durée | le nom d'un contact, le carnet d'adresses |
+| un correspondant **masqué mais stable** : on voit que deux appels concernent la même personne, pas qui elle est | son numéro : il n'est gardé nulle part (base, journaux, export, console) |
+| | un appel d'urgence ou d'aide (§2), ni le fait qu'il y en a eu un |
+| | les appels d'avant l'accord, ou passés entre un retrait et un nouvel accord |
+
+Aucune autorisation Android nouvelle : `READ_CALL_LOG` est déjà approuvée. Elle ne suffit
+pas : sans l'accord de l'enfant, le journal d'appels n'est pas lu.
+
+## 2. Numéros d'urgence et d'aide : liste fermée
+
+Le téléphone ne les envoie pas. S'ils arrivaient quand même, le serveur les ignore, sans
+erreur et sans le dire (une réponse différente révélerait l'appel). Rien ne bloque ni ne
+ralentit ces appels : l'application lit le journal du téléphone après coup, elle
+n'intervient jamais dans un appel.
+
+| Numéro | Service | Source |
+|---|---|---|
+| 112 | urgences, toute l'Europe | A, B |
+| 15 · 17 · 18 | Samu · police, gendarmerie · pompiers | A, B |
+| 114 | urgences, personnes sourdes, malentendantes, sourdaveugles ou aphasiques | A, B |
+| 115 | urgence sociale | A, B |
+| 119 · 116 111 | enfance en danger | A, B · B |
+| 116 000 | enfants disparus | A, B |
+| 116 006 | aide aux victimes | C |
+| 3018 | harcèlement et cyberharcèlement | B, D |
+| 3020 | harcèlement à l'école : ancien numéro, remplacé par le 3018 | D |
+| 3114 | prévention du suicide | B |
+| 3919 | violences faites aux femmes | B, E |
+| 0 800 235 236 | Fil santé jeunes | F |
+| **0 800 112 112** | les secours **rappellent** avec ce numéro depuis octobre 2024 | B, G |
+| **191 · 196 · 197** | secours aéronautiques · secours en mer · alertes attentat et enlèvement | A, B |
+| **116 117** | médecin de garde | A |
+
+Les cinq numéros **en gras** ont été ajoutés à la liste demandée au départ : ils figurent
+dans les listes officielles, et sans le 0 800 112 112 le rappel des secours aurait trahi un
+appel d'urgence. *À confirmer par le parent.*
+
+La page B cite aussi le 3117 (sécurité dans les transports), le 3133 (maltraitance des
+personnes âgées ou handicapées), le 3040 et le 0 809 104 104 (étudiants), le 0 800 06 66 66
+(canicule) et le 0 800 121 123 (spéléo secours). Ils ne sont pas dans la liste.
+
+Sources officielles, consultées en décembre 2026 :
+
+- A — [Arcep, liste des numéros d'urgence](https://www.arcep.fr/mes-demarches-et-services/consommateurs/fiches-pratiques/je-cherche-la-liste-des-numeros-durgence.html)
+- B — [Service-Public, numéros d'urgence et d'aide](https://www.service-public.gouv.fr/particuliers/vosdroits/F33954)
+- C — [Justice.fr, 116 006](https://www.justice.fr/je-suis-victime/116006)
+- D — [Service-Public, harcèlement scolaire](https://www.service-public.gouv.fr/particuliers/vosdroits/F31985)
+- E — [Service-Public, 3919](https://www.service-public.gouv.fr/particuliers/actualites/A16929)
+- F — [Santé.fr, santé mentale des jeunes](https://www.sante.fr/sante-mentale-et-sexuelle-conduites-addictives-trouver-de-laide-quand-est-jeune)
+- G — [Ministère de l'Intérieur, 0 800 112 112](https://www.interieur.gouv.fr/actualites/actualites-du-ministere/0-800-112-112-services-durgences-vous-rappellent-desormais-avec-ce-numero)
+
+La liste est écrite deux fois, `app.call_number_protected` (0096) et `ProtectedNumbers.kt` :
+l'essai `ProtectedNumbersTest` lit la table du banc SQL et vérifie que les deux répondent
+pareil. **Pour ajouter un numéro** : les deux listes, cette table et le banc SQL. Le lot qui
+permettra au parent de nommer un correspondant devra refuser ces numéros avec la même
+fonction.
+
+## 3. Du numéro au code
+
+Le numéro part du téléphone dans le **corps** d'une requête chiffrée (HTTPS), jamais dans
+son adresse. Le serveur le remplace par un code avant l'enregistrement, puis l'oublie :
+
+1. **Une seule écriture** (`app.call_number_normalize`) : `06 39 98 00 01`, `+33 6 39 98 00 01`
+   et `0033639980001` donnent le même texte ; espaces, points, préfixe `#31#` et chiffres
+   composés pendant l'appel sont retirés. Règles de la France, outre-mer compris.
+2. **Un code** (`app.call_counterparty_code`) : HMAC-SHA256 de la famille et du numéro, avec
+   un secret tiré au hasard par la migration, propre à chaque base. Le même numéro donne
+   toujours le même code dans une famille, et un autre dans une autre famille.
+3. **Une seule porte** : la fonction `public.calls_report`. L'écriture directe dans
+   `comm_events` est fermée, et la colonne n'accepte qu'un code (64 caractères) ou rien
+   (numéro masqué).
+
+Avant ce lot, le téléphone calculait lui-même une empreinte avec un secret placé dans
+l'application : toute personne ayant l'APK pouvait retrouver le numéro en essayant tous les
+numéros possibles. Ce secret a disparu ; `garde-fous-apk.mjs` le vérifie à chaque exécution.
+
+**Ce que cela garantit.** Avec l'application, la console, l'export d'un enfant ou une copie
+de la table des appels, personne ne retrouve un numéro. Aucun compte (parent, enfant, clé de
+service) ne peut lire le secret par l'API. Aucun message d'erreur ne cite le numéro.
+
+**Ce que cela ne garantit pas.**
+
+- La personne qui **administre la base** (le compte du projet Supabase, souvent un parent)
+  peut lire le secret, aussi présent dans les sauvegardes. Avec lui, elle peut essayer tous
+  les numéros. Contre elle, aucun calcul fait sur le serveur ne protège.
+- Le code est stable, c'est son but : qui a lui-même appelé l'enfant à une heure connue
+  reconnaît son propre code, donc ses autres appels.
+- Le numéro passe un instant dans la mémoire du serveur. Le corps des requêtes n'est pas
+  écrit dans les journaux par défaut ; un administrateur qui activerait la journalisation
+  complète des requêtes l'y verrait.
+- Un numéro étranger écrit au format de son pays peut donner un autre code que le même numéro
+  écrit avec son indicatif : la personne apparaît alors deux fois.
+- La liste du §2 est française, le 112 excepté. À l'étranger, le téléphone écarte de lui-même
+  les numéros d'urgence du pays, qu'Android connaît, mais pas les numéros d'aide.
+- Un rappel des secours en **numéro masqué** ne se distingue pas d'un autre appel masqué : il
+  apparaît « Numéro masqué ».
+
+**Si le secret fuit** (sauvegarde perdue, accès d'administration volé) : traiter cela comme
+une fuite des numéros eux-mêmes. Effacer les appels et les traces d'effacement qui portent un
+code, puis changer le secret (essayé sur le banc SQL) :
+
+```sql
+begin;
+delete from public.comm_events where counterparty_hash is not null;
+delete from app.erased_keys where relation = 'comm_events';
+alter table app.call_hash_config disable trigger trg_call_hash_config_guard;
+update app.call_hash_config set hmac_secret = encode(extensions.gen_random_bytes(32), 'hex');
+alter table app.call_hash_config enable trigger trg_call_hash_config_guard;
+commit;
+```
+
+En dehors de ce cas, le secret ne change jamais : les appels d'une même personne ne seraient
+plus regroupés.
+
+## 4. L'accord
+
+Qui décide quoi :
+
+| | L'enfant, sur son téléphone | Le parent, dans la console |
+|---|---|---|
+| Activer le partage | oui, avec ou sans demande | **jamais** : il peut seulement demander |
+| Refuser une demande | oui, sans limite | — |
+| Arrêter le partage | oui, sans limite et tout de suite | oui ; l'enfant peut le réactiver |
+| Être informé | « Mon journal » | page Appels et journal |
+
+- **Par téléphone appairé** (`public.call_sharing`) : un nouvel appairage commence coupé.
+- **Une seule demande en attente** par enfant (`public.call_consent_requests`). Après un
+  refus ou un retrait de l'enfant, une nouvelle demande n'est possible que **7 jours** plus
+  tard. Trois demandes par 24 heures au plus. « Reçue » porte la date de la première lecture
+  par le téléphone ; une application trop ancienne ne la lit jamais, la console le dit.
+- **Chaque accord repart de zéro** : le serveur note son heure et ignore tout appel antérieur.
+- **Accord tardif** : si le parent a arrêté le partage pendant que le téléphone était hors
+  réseau, un accord donné avant de l'apprendre ne rouvre pas le partage (`stopped_meanwhile`).
+- **Limites** : 10 accords par 24 heures. Un refus ou un retrait n'est **jamais** limité.
+- **Au retrait**, plus rien n'est envoyé ; l'historique déjà partagé reste visible jusqu'à
+  son effacement par le parent (docs/25) ou la fin des 90 jours. *À confirmer par le parent.*
+
+**Âge** (*règle à faire valider par le parent*). Avant 15 ans : l'accord de l'enfant **et**
+l'attestation d'un parent sur les textes qui décrivent les appels. À partir de 15 ans : le
+consentement du jeune suffit, et il est nécessaire ; un accord donné avant 15 ans cesse de
+valoir ce jour-là, le jeune choisit lui-même. Dans tous les cas, un refus ou un retrait
+arrête tout : c'est différent de la supervision, où un refus est montré aux parents sans rien
+arrêter.
+
+**Textes.** Un accord ne vaut que pour des textes qui décrivent ce partage
+(`app.legal_calls_version()`). La première partie du lot fixe cette version **au-dessus** de
+la version en vigueur : personne ne peut accepter avant la publication des textes.
+
+**Traces.** Chaque décision ajoute une ligne au registre des accords (`consents`, finalité
+`call_details`) et au journal : `calls.requested`, `calls.cancelled`, `calls.accepted`,
+`calls.refused`, `calls.withdrawn`, `calls.stopped`. Les deux tables sont dans l'export de
+l'enfant ; durées de conservation : docs/12.
+
+## 5. Ce que le téléphone envoie
+
+À chaque relevé, une ligne du journal d'appels ne part que si **tout** est vrai : la fonction
+est présente, l'accord est en cours pour **cet** appairage, l'autorisation Android est
+donnée, et la notification de supervision est visible. Ces conditions sont relues avant
+chaque paquet de 100 lignes : un retrait arrête la suite aussitôt.
+
+**Point de départ.** Le téléphone retient le numéro d'ordre de la dernière ligne vue, que
+donne Android et qui croît toujours, et non une date : l'heure du téléphone peut être
+changée. Ce point est gardé **en mémoire seulement**. Un nouvel accord, un nouvel appairage
+ou un arrêt de l'application en crée un nouveau : rien d'antérieur n'est relu. Il avance
+après un envoi accepté. Le numéro d'ordre ne part jamais : un trou dans la suite trahirait un
+appel d'aide écarté.
+
+**Une erreur sur les appels n'empêche plus** la batterie et l'état des protections de partir ;
+les appels non envoyés repartent au relevé suivant.
+
+Prix connus, tous du côté de « moins d'appels montrés » :
+
+- les appels passés avant le premier relevé qui suit l'accord et l'autorisation ne partent pas ;
+- les appels passés juste avant un arrêt ou une mise à jour de l'application, et pas encore
+  envoyés, sont perdus ; de même un appel effacé du téléphone avant le relevé ;
+- pendant une coupure de la supervision, rien n'est collecté (invariant b) ;
+- si l'horloge du téléphone avance de plus de 10 minutes, les appels datés du futur sont
+  ignorés ; si elle retarde, ce sont les premiers appels après l'accord ;
+- 1000 appels au plus par téléphone et par 24 heures.
+
+## 6. Fonctions du serveur
+
+| Fonction | Pour | Réponse |
+|---|---|---|
+| `calls_consent_view(p_child_id)` | parent | âge, textes, état de chaque téléphone, dernière demande, date de la prochaine demande possible |
+| `calls_consent_request(p_child_id)` | parent | le même état, ou une erreur : `supervision_ended`, `calls_terms_required`, `calls_no_phone`, `calls_already_shared`, `calls_request_pending`, `calls_request_too_soon`, `too_many_requests` |
+| `calls_consent_stop(p_child_id)` | parent | le même état ; arrête le partage ou annule la demande |
+| `calls_consent_sync(p_device_id, p_can_read)` | téléphone | état du partage et demande en attente ; note qu'elle est reçue |
+| `calls_consent_answer(p_device_id, p_accept, p_request_id, p_stops, p_version, p_text_hash)` | téléphone | le même état et `result` : `ok`, `terms_required`, `update_required`, `stopped_meanwhile`, `rate_limited` |
+| `calls_report(p_device_id, p_calls)` | téléphone | `ok`, `not_shared` ou `rate_limited`, jamais un nombre d'appels |
+
+Un téléphone ne répond que pour lui-même ; un parent ne voit que les enfants de sa famille.
+
+## 7. Variante sans la fonction
+
+`-PfeatureCallLog=false` construit une application où la fonction n'existe pas (c'est aussi
+la valeur par défaut aujourd'hui). Google Play réserve `READ_CALL_LOG` à quelques usages et
+exige une déclaration : une version publiée là devrait sans doute être construite ainsi, et
+l'autorisation retirée aussi du manifeste, où elle reste déclarée aujourd'hui. *À trancher
+plus tard avec le parent.*
+
+## 8. Reporté au lot 39
+
+Noms donnés par le parent à des numéros qu'il connaît, totaux et tendances.
+
+## 9. Essais
+
+| Où | Quoi |
+|---|---|
+| `supabase/tests/38_appels_accord_test.sql` | écritures d'un numéro, liste fermée, secret illisible, écriture directe refusée, demande, accord, refus, retrait, âge, textes, délais, droits entre familles, envoi, export, conservation |
+| `supabase/tests/25_effacer_historique_test.sql` | l'effacement manuel, avec les appels envoyés par la nouvelle porte |
+| `ProtectedNumbersTest`, `CounterpartyNumberTest`, `CallLogEntryTest` | ce qui part d'une ligne du journal |
+| `CallReporterTest`, `CallLogCollectorTest` | conditions, point de départ, retrait, coupures, heure changée |
+| `AppelsDansLeReleveTest` | batterie et protections partent quelle que soit la réponse du serveur sur les appels |
+| `garde-fous-apk.mjs` | aucun secret dans l'application livrée |
