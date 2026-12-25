@@ -14,6 +14,8 @@ import { ResetPassword } from "./components/auth/ResetPassword";
 import { useI18n } from "./i18n";
 import { useAccountAppearanceSync } from "./lib/appearanceSync";
 import { UpdateNotice } from "./components/UpdateNotice";
+import { clearSelection } from "./lib/selectionMemory";
+import { clearDrafts } from "./lib/inputGuard";
 import { loadMfaState, markMfaOfferSeen, mfaOfferSeen, recordMfaChange, type MfaState } from "./lib/account";
 
 /* =============================================================================
@@ -85,6 +87,9 @@ export function App() {
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "SIGNED_OUT") {
         setRecoveryPending(false); setRecovery(false); setSetupOpen(false); setEnrolling(false); setOffer(null); setNotice(null);
+        // LOT 35 — seul point commun à toutes les déconnexions : rien de ce que ce compte
+        // affichait ou écrivait ne reste pour le suivant.
+        clearSelection(); clearDrafts();
       }
       setSession(s);
     });
