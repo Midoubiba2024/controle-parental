@@ -312,7 +312,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     // Lever `inert` AVANT de rendre le focus : un élément inerte ne le reçoit pas.
     mainRef.current?.removeAttribute("inert");
     setDrawerOpen(false);
-    menuBtnRef.current?.focus();
+    // Bouton du bandeau fixe, donc toujours à l'écran : lui rendre le focus ne fait rien défiler.
+    menuBtnRef.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
     if (!drawerOpen) return;

@@ -97,6 +97,9 @@ html { background: var(--c-bg); -webkit-text-size-adjust: 100%; text-size-adjust
    n'ont de marge à prévoir. */
 :root { --h-bandeau: 0px; --h-alerte: 0px; }
 html { scroll-padding-top: calc(var(--h-bandeau) + var(--h-alerte) + 12px); }
+/* Le clavier est DANS cette zone fixe (bouton du bandeau, de l'alerte, d'un message) : rien à
+   réserver, sinon chaque appui sur Tab ferait remonter la page de plusieurs centaines de pixels. */
+html:has(:is(.topbar, .sos-alarm, .message-zone):focus-within) { scroll-padding-top: 0; }
 html, body, #root { min-height: 100%; }
 body {
   margin: 0;
@@ -335,7 +338,7 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .status-pill {
   display: inline-flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 14px;
   border-radius: var(--r-lg); font-size: var(--fs-small); font-weight: 600; line-height: 1.35; text-wrap: balance;
-  background: var(--c-good-soft); color: var(--c-sage-ink);
+  background: var(--c-good-soft); color: var(--c-sage-ink); overflow-wrap: anywhere;
 }
 .status-pill .dot { width: 9px; height: 9px; border-radius: var(--r-round); background: var(--c-status-dot); box-shadow: 0 0 0 4px var(--c-status-halo); flex: none; }
 .status-pill.stale { background: var(--c-sand); color: var(--c-sand-ink); }
@@ -1223,6 +1226,21 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   .header-top { gap: 6px; }
   .header-actions .ghost { padding: 0 10px; }
 }
+/* Texte grossi à 200 % sur téléphone (195 px de large) : le menu prend tout l'écran, ses libellés
+   vont à la ligne au lieu d'être coupés, et la croix qui le ferme reste visible. La pastille de
+   l'enfant (décorative) laisse la place à son prénom. Dans les bannières communes à toutes les
+   pages, le texte et le bouton passent sous l'icône. */
+@media (max-width: 240px) {
+  .header-ctl .avatar { display: none; }
+  .main > .banner { flex-wrap: wrap; padding: 14px; }
+  .main > .banner .ghost { padding-inline: 10px; }
+  .sidebar { width: 100vw; border-radius: 0; padding-inline: 8px; }
+  .sidebar .brand-logo { display: none; }
+  .sidebar .brand-name { font-size: 18px; }
+  .nav-item { flex-wrap: wrap; }
+  .nav-item .nav-label { flex-basis: 60px; white-space: normal; }
+  .nav-tag { margin-inline-start: 32px; margin-block-end: 8px; }
+}
 @media (min-width: 901px) and (min-height: 501px) {
   .mobile-only { display: none !important; }
 }
@@ -1258,9 +1276,12 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 
 /* Mouvements réduits : aucune animation ni transition décorative. */
 @media (prefers-reduced-motion: reduce) {
+  /* 0 s, et pas « presque zéro » : une durée non nulle, posée ici sur TOUS les éléments, anime aussi la
+     visibilité dont ils héritent. Le menu du téléphone s'ouvrait alors sans pouvoir donner le focus à son
+     bouton de fermeture, et restait défilé là où on l'avait quitté. */
   *, *::before, *::after {
     animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+    transition-duration: 0s !important; scroll-behavior: auto !important;
   }
   .skeleton .sk::after { display: none; }
 }
