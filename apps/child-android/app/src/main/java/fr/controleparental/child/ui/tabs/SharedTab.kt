@@ -46,6 +46,7 @@ import fr.controleparental.child.ui.components.NeutralChip
 import fr.controleparental.child.ui.components.Pill
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.SafetyUi
 import fr.controleparental.child.ui.model.SharedIcon
@@ -69,7 +70,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi = ComplianceUi()) {
     val c = ChildThemeColors.current
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         // « Mes données » : le nom que donnent les notices légales et la console à cet écran.

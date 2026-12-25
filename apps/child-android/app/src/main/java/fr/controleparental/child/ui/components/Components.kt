@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +45,17 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 /** Marges de la charte : 20 dp sur les côtés, 14 dp entre les blocs. */
 val ScreenPadding = 20.dp
 val BlockGap = 14.dp
+
+/** Largeur du contenu : toute celle d'un téléphone, jamais plus de 640 dp sur une tablette. */
+val ContentMaxWidth = 640.dp
+
+/**
+ * Tablette ou écran large : le contenu reste CENTRÉ, dans une largeur confortable à lire et à
+ * toucher. Sur téléphone, rien ne change. À poser après le défilement (toute la largeur de
+ * l'écran reste sensible au doigt) et avant les marges.
+ */
+fun Modifier.readableWidth(): Modifier =
+    fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = ContentMaxWidth).fillMaxWidth()
 
 /** Carte de la charte : fond carte, bordure fine, coins arrondis (22 dp). */
 @Composable

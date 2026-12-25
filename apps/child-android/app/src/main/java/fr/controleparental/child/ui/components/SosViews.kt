@@ -185,6 +185,7 @@ fun SosBar(busy: Boolean, actions: ChildActions, modifier: Modifier = Modifier) 
         modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
+            .readableWidth()
             .padding(horizontal = ScreenPadding, vertical = 8.dp)
             .testTag("barre-sos"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

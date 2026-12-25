@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextAlign
 import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import android.content.Context
 import androidx.compose.foundation.layout.*
@@ -132,6 +133,7 @@ fun PairingScreen(
             .fillMaxSize()
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
+            .readableWidth()
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

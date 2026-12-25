@@ -25,6 +25,13 @@ sur l'écran d'appairage. C'est le numéro de l'appli enfant ; la console a le s
 bouton attend ; un second appui ne relance rien. L'écran change dès que le serveur a enregistré.
 Sinon un message le dit, et le bouton permet de réessayer.
 
+**Tablettes** (demande du parent du 25/12/2026). L'application est la même sur téléphone et sur
+tablette. Sur un écran large, debout ou couché, le contenu reste centré, dans 640 dp au plus
+(`readableWidth`, posé après le défilement de chaque page) ; la barre SOS + 112 suit la même
+largeur. Les écrans posés par-dessus (pause, message, sonnerie) gardent 560 dp au plus et suivent
+la tablette quand elle tourne (`ReadableColumn`). Une nouvelle page doit utiliser `readableWidth` :
+`TabletteTest` le vérifie sur chaque onglet et chaque page.
+
 ## 2. Invariants
 
 - **SOS et 112 à un appui depuis chaque onglet, jamais masqués ni recouverts** : bloc SOS en

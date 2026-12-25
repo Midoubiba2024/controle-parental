@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.ui.ReadableColumn
 import java.util.Calendar
 
 /**
@@ -82,20 +83,12 @@ class PauseScreenView(private val context: Context) {
             (layoutParams as LinearLayout.LayoutParams).topMargin = 0
         }
         root.addView(
-            LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(pad, dp(12), pad, dp(4))
-                addView(emergency)
-            },
+            ReadableColumn(context, sidePx = pad, topPx = dp(12), bottomPx = dp(4)).apply { addView(emergency) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
         )
 
         val scroll = ScrollView(context).apply { isFillViewport = true }
-        val column = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(pad, dp(12), pad, pad)
-        }
+        val column = ReadableColumn(context, sidePx = pad, topPx = dp(12), bottomPx = pad).apply { gravity = Gravity.CENTER }
 
         // Logo de l'application : l'enfant reconnaît d'où vient la pause (transparence).
         column.addView(

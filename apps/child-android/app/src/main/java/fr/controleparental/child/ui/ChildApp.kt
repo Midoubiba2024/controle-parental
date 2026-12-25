@@ -33,6 +33,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.SosBar
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.PermissionGroups
@@ -149,7 +150,7 @@ fun ChildApp(
             // rien ne la recouvre).
             if (tab != ChildTab.HOME || page != MyDataPage.NONE) {
                 SosBar(state.sos.busy, actions)
-                ShortVersionLine(state.settings.versionCode, Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = 4.dp))
+                ShortVersionLine(state.settings.versionCode, Modifier.readableWidth().padding(start = ScreenPadding, end = ScreenPadding, bottom = 4.dp))
             }
             Box(Modifier.weight(1f)) {
                 if (page != MyDataPage.NONE) CompliancePage(state.compliance, actions) else when (tab) {

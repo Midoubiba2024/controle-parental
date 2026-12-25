@@ -30,6 +30,7 @@ import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.SosSection
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.model.UiText
@@ -52,7 +53,7 @@ fun YoungHomeTab(
 ) {
     val c = ChildThemeColors.current
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.

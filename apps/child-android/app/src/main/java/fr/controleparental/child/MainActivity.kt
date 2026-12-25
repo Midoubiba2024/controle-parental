@@ -11,6 +11,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.theme.ChildTheme
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import androidx.activity.result.contract.ActivityResultContracts
@@ -158,7 +159,7 @@ class MainActivity : ComponentActivity() {
 private fun NotificationsOffBanner(onOpenSettings: () -> Unit) {
     val c = ChildThemeColors.current
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = c.warningBg, contentColor = c.warningInk),
     ) {

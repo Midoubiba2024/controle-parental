@@ -50,6 +50,7 @@ import fr.controleparental.child.ui.components.Pill
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
@@ -70,7 +71,7 @@ import java.util.Date
 fun CompliancePage(compliance: ComplianceUi, actions: ChildActions) {
     BackHandler { actions.closePage() }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         TextButton(onClick = { actions.closePage() }, modifier = Modifier.heightIn(min = 48.dp).testTag("page-retour")) {

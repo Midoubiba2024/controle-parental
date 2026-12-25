@@ -44,6 +44,7 @@ import fr.controleparental.child.ui.components.PermissionCard
 import fr.controleparental.child.ui.components.RestrictedSettingsCard
 import fr.controleparental.child.ui.components.RestrictedSettingsLink
 import fr.controleparental.child.ui.components.VersionLine
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.RestrictedSettings
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
@@ -64,7 +65,7 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
     val groups = PermissionGroups.of(settings.permissions)
     var detail by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         ScreenHeader(stringResource(R.string.nav_settings))

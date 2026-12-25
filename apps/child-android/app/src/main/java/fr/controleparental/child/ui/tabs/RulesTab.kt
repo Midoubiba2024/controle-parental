@@ -31,6 +31,7 @@ import fr.controleparental.child.ui.components.LabelValueRow
 import fr.controleparental.child.ui.components.Pill
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.RuleRow
 import fr.controleparental.child.ui.model.RulesUi
@@ -45,7 +46,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 fun RulesTab(rules: RulesUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         ScreenHeader(stringResource(R.string.nav_rules), stringResource(R.string.rules_subtitle))

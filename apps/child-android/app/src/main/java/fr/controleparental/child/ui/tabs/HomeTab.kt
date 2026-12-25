@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.R
 import fr.controleparental.child.enforce.RequestState
@@ -87,7 +88,7 @@ fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
 @Composable
 fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Float?) -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
