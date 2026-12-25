@@ -82,16 +82,24 @@ async function retourAccueil(tel) {
 
 // --- Serveur -------------------------------------------------------------------------------
 
-/** Tables, tous schémas confondus, dont une ligne contient `valeur` (en clair, ou en hexadécimal comme l'écrit Postgres). */
+/**
+ * Tables, tous schémas confondus, dont une ligne contient `valeur` (en clair, ou en hexadécimal comme
+ * l'écrit Postgres). `illisibles` : tables internes de Supabase fermées au compte de l'essai.
+ */
 async function tablesContenant(base, valeur) {
   const lignes = await base.lignes(`
-    select format('%I.%I', n.nspname, c.relname) as nom,
-           (xpath('/row/n/text()', query_to_xml(format(
-             'select count(*) as n from %I.%I ligne where ligne::text like %L or ligne::text like %L',
-             n.nspname, c.relname, '%${valeur}%', '%${Buffer.from(valeur).toString("hex")}%'), false, true, '')))[1]::text::int as n
-      from pg_class c join pg_namespace n on n.oid = c.relnamespace
-     where c.relkind in ('r', 'm') and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')`);
-  return { examinees: lignes.length, trouvees: lignes.filter((l) => l.n > 0).map((l) => l.nom) };
+    select t.nom, t.lisible, case when t.lisible then (xpath('/row/n/text()', query_to_xml(format(
+             'select count(*) as n from %s ligne where ligne::text like %L or ligne::text like %L',
+             t.nom, '%${valeur}%', '%${Buffer.from(valeur).toString("hex")}%'), false, true, '')))[1]::text::int end as n
+      from (select format('%I.%I', n.nspname, c.relname) as nom,
+                   has_schema_privilege(n.oid, 'usage') and has_table_privilege(c.oid, 'select') as lisible
+              from pg_class c join pg_namespace n on n.oid = c.relnamespace
+             where c.relkind in ('r', 'm') and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')) t`);
+  return {
+    examinees: lignes.filter((l) => l.lisible).length,
+    illisibles: lignes.filter((l) => !l.lisible).map((l) => l.nom),
+    trouvees: lignes.filter((l) => l.n > 0).map((l) => l.nom),
+  };
 }
 
 /** Conteneurs de la pile Supabase locale dont le journal contient `valeur`, parmi ceux qui ont écrit quelque chose. */
@@ -268,6 +276,8 @@ export default {
         const [tables, temoin] = [await tablesContenant(base, TRACE), await tablesContenant(base, recus[0].code)];
         exiger(temoin.trouvees.includes("public.comm_events"), "La recherche ne retrouve pas le code de l'appel, pourtant en base : elle ne prouverait rien.");
         exiger(!tables.trouvees.length, `Numéro en clair dans la base : ${tables.trouvees.join(", ")}.`);
+        exiger(!tables.illisibles.some((nom) => /^(public|app)\./.test(nom)), `Tables du projet non lues : ${tables.illisibles.join(", ")}.`);
+        if (tables.illisibles.length) journal(`      tables internes de Supabase non lues : ${tables.illisibles.join(", ")}`);
         const serveur = await journauxContenant(TRACE, debut);
         exiger(serveur.examines > 0, "Aucun journal du serveur lu : la recherche ne prouverait rien.");
         exiger(!serveur.trouves.length, `Numéro en clair dans les journaux du serveur : ${serveur.trouves.join(", ")}.`);
