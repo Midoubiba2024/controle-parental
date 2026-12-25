@@ -73,15 +73,17 @@ commande** envoyée en arrivant sur la page peut donc attendre autant, comme ava
 
 - toujours : « Quand tes parents ont leur application ouverte, le relevé part environ chaque
   minute. » ;
-- pendant que c'est vrai : « En ce moment, tes parents ont leur application ouverte : le
-  relevé part environ chaque minute. » Cette ligne disparaît si la supervision n'est pas
-  visible, puisque rien ne part. Un seul réglage du code la retire :
-  `DirectMode.SHOW_LIVE_LINE`.
+- **une seule fréquence à la fois**, celle du moment : « Tes parents reçoivent un relevé
+  environ toutes les 15 minutes. » ou, pendant que c'est vrai, « En ce moment, tes parents ont
+  leur application ouverte : le relevé part environ chaque minute. » Cette seconde ligne ne
+  s'affiche pas si la supervision n'est pas visible, puisque rien ne part. Un seul réglage du
+  code la retire : `DirectMode.SHOW_LIVE_LINE`.
 
 ## 4. Côté console
 
 - `lib/watchBeat.ts` : battement immédiat à l'ouverture, au changement d'enfant, à l'entrée
-  dans « Règles d'accès » et au retour au premier plan ; puis toutes les 30 s.
+  dans « Règles d'accès » et au retour au premier plan ; puis toutes les 30 s. Sans réponse
+  au bout de 15 s, l'appel est abandonné ; le suivant part à son heure.
 - **Relecture** (`lib/observation.ts`) : *légère* à chaque nouveau relevé, c'est-à-dire ce que
   le relevé contient et rien d'autre (temps d'écran des 3 derniers jours, applications,
   nouveaux appels, dernier état) avec les appareils ; *complète*, avec tout l'historique, à
@@ -91,15 +93,27 @@ commande** envoyée en arrivant sur la page peut donc attendre autant, comme ava
   crée pas.
   Si une lecture complète échoue, même en partie (réseau pas encore revenu), elle est
   refaite au battement suivant, et le message d'erreur part seul.
-- **Pastille** : elle ne dit que ce que l'on sait.
+- **Pastille** : elle ne dit que ce que l'on sait, sans cause supposée. **Toujours deux lignes,
+  sans retour à la ligne** : son texte change tout seul, et la page ne doit pas bouger sous le
+  doigt (alerte SOS, « Verrouiller »). Première ligne : « Appareil de Léa · relevé il y a
+  2 min » (un prénom long est coupé, jamais l'âge). Seconde ligne :
 
-| Situation | La pastille ajoute ou dit |
-|---|---|
-| Des relevés arrivent | « relevé il y a … · en direct, environ chaque minute » |
-| Demandé, mais le téléphone n'a encore rien envoyé, ou n'envoie plus rien | « Direct demandé : pas encore de nouveau relevé. » (aucune cause affirmée) |
-| L'appli enfant n'a jamais déclaré le mode direct **alors que** le téléphone a donné signe de vie depuis l'ouverture | appli enfant trop ancienne pour le mode direct |
-| 10 minutes sans geste | direct en pause ; il reprend au premier geste |
-| Serveur sans le mode direct, ou sans réponse depuis 90 s (réseau du parent) | rien : texte habituel |
+| Situation | Seconde ligne | Verte ? |
+|---|---|---|
+| Des relevés arrivent | « Nouveau relevé environ chaque minute » | oui |
+| … sur la page « Localisation » | « La position garde son propre rythme » | oui |
+| Demandé, rien reçu depuis l'ouverture | « Relevé demandé, rien reçu pour l'instant » | non au bout de 4 min, ou si le relevé était déjà en retard |
+| Des relevés arrivaient, plus rien depuis 4 min | « Plus aucun relevé reçu pour l'instant » | non |
+| L'appli enfant n'a jamais déclaré le mode direct **alors que** le téléphone a donné signe de vie depuis l'ouverture | « Appli enfant trop ancienne pour le direct » | selon la fréquence choisie |
+| 10 minutes sans geste | « En pause : touchez l'écran pour reprendre » | selon la fréquence choisie |
+| Serveur sans le mode direct, ou sans réponse depuis 90 s (réseau du parent) | « Prochain relevé vers 14:35 », « Prochain relevé attendu maintenant » (jamais une heure passée) ou « Relevé en retard (prévu toutes les 15 min) » | selon la fréquence choisie |
+
+  Tant qu'un battement est valable, l'âge, le retard et la couleur se calculent avec les deux
+  heures qu'il porte, celles du serveur : dernier relevé et heure de la réponse. Sans battement
+  (pause, réseau du parent coupé), ce qui est à l'écran vieillit : la pastille cesse d'être
+  verte quand le dernier relevé lu devrait déjà avoir été remplacé.
+- **Bandeau des protections** : l'âge de l'état affiché compte le dernier relevé réussi. Un
+  relevé sans changement confirme l'état, même s'il n'ajoute aucune ligne.
 
 ## 5. Heure du serveur
 
@@ -118,6 +132,9 @@ réseau était coupé, le compte rendu arrive plus tard.
 - Réseau du téléphone coupé : la relève rapide s'arrête seule en 90 s au plus.
 - « Appli enfant trop ancienne » peut mettre environ 5 minutes à s'afficher : le serveur ne
   note le signe de vie du téléphone que toutes les 5 minutes.
+- **La position garde son propre rythme** (réglage de la page « Localisation ») : elle ne fait
+  pas partie du relevé. Console ouverte, elle peut donc dater de plusieurs minutes ; « Où
+  es-tu ? » en demande une tout de suite.
 - Une règle de **filtrage** modifiée s'applique au rythme du filtre (environ 2 minutes),
   console ouverte ou non.
 
@@ -160,6 +177,7 @@ l'état change (batterie par paliers de 5 %).
 |---|---|---|
 | Durée de validité d'un battement | 90 s | serveur : `app.parent_watch_validity()` |
 | Rythme du battement | 30 s | console : `BEAT_MS` (`lib/reports.ts`) |
+| Abandon d'un battement sans réponse | 15 s | console : `BEAT_TIMEOUT_MS` (`lib/watchBeat.ts`) |
 | Pause sans geste | 10 min | console : `DIRECT_IDLE_MS` (`lib/reports.ts`) |
 | Relevé en direct | 1 min | téléphone : `DIRECT_REPORT_MS` (`NetworkCadence`) |
 | Relève pendant la sonnerie / sur « Règles d'accès » | 2 s / 3 s | téléphone : `RING_PULL_MS`, `FAST_PULL_MS` |
