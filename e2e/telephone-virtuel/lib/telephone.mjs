@@ -66,21 +66,34 @@ export class Telephone {
 
   // --- Regarder l'écran ---------------------------------------------------------
 
-  /** Tous les éléments affichés, toutes fenêtres confondues (appli, écran de pause, volet, dialogues). */
-  async lireEcran() {
+  /** Une lecture par le robot : la description XML de l'écran, ou `null` s'il n'a rien rendu (`sortie` dit pourquoi). */
+  async lectureDuRobot() {
+    const { sortie } = await lancer("adb", ["shell", "am", "instrument", "-w", "-r", "-e", "class", `${ROBOT}.Robot#lireEcran`,
+      `${ROBOT}.test/androidx.test.runner.AndroidJUnitRunner`], { delai: 90_000, tolere: true });
+    const m = /INSTRUMENTATION_STATUS: ecran=(\S+)/.exec(sortie);
+    return { xml: m ? Buffer.from(m[1], "base64").toString("utf8") : null, sortie };
+  }
+
+  /**
+   * Tous les éléments affichés, toutes fenêtres confondues (appli, écran de pause, volet, dialogues).
+   * Une lecture sans AUCUN élément n'est pas un écran vide : un téléphone allumé montre au moins
+   * sa barre d'état. Le robot n'a rien vu, on relit. Sinon un essai accuse l'appli à tort (S18.2),
+   * ou pire, un essai « rien ne doit s'afficher » réussit à l'aveugle.
+   */
+  async lireEcran({ pas = 2_000 } = {}) {
     const debut = Date.now();
     for (let essai = 1; ; essai++) {
-      const { sortie } = await lancer("adb", ["shell", "am", "instrument", "-w", "-r", "-e", "class", `${ROBOT}.Robot#lireEcran`,
-        `${ROBOT}.test/androidx.test.runner.AndroidJUnitRunner`], { delai: 90_000, tolere: true });
-      const m = /INSTRUMENTATION_STATUS: ecran=(\S+)/.exec(sortie);
-      if (m) {
-        this.dernierEcranXml = Buffer.from(m[1], "base64").toString("utf8");
-        this.dernierEcran = analyserEcran(this.dernierEcranXml);
+      const { xml, sortie } = await this.lectureDuRobot();
+      const ecran = xml === null ? [] : analyserEcran(xml);
+      if (ecran.length || (xml !== null && essai >= 3)) {
+        this.dernierEcranXml = xml;
+        this.dernierEcran = ecran;
         this.dureeLecture = Date.now() - debut;
-        return this.dernierEcran;
+        return ecran;
       }
       if (essai >= 3) throw new Error(`Le robot n'a pas pu lire l'écran : ${sortie.slice(-600)}`);
-      await dormir(2_000);
+      if (xml !== null) this.journal(`      (le robot n'a vu aucun élément à l'écran, lecture ${essai} : nouvelle lecture)`);
+      await dormir(pas);
     }
   }
 
