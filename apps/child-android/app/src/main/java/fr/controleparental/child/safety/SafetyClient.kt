@@ -10,9 +10,9 @@ import org.json.JSONObject
 /**
  * LOT 6 — Couche d'accès Supabase pour le bien-être/sécurité ado (PostgREST, sous
  * la session de l'appareil enfant). Synchronise la CONFIG (consentement, profil,
- * pause), remonte les SIGNAUX de métadonnées, reporte l'ÉTAT de l'analyse, gère la
- * pause de confidentialité (K8), et lit les propres signaux de l'ado (visibilité
- * mutuelle K6).
+ * pause), remonte les SIGNAUX de métadonnées, et lit les propres signaux de l'ado
+ * (visibilité mutuelle K6). La pause de confidentialité (K8) et l'ÉTAT de l'analyse
+ * s'écrivent dans une file à part ([SafetyPauses], LOT 36).
  *
  * 🔴 LIGNE ROUGE (docs/11-LOT6-BIEN-ETRE.md) : les charges utiles ne contiennent
  * QUE des métadonnées — catégorie, gravité, app source, compteur, heure. JAMAIS le
@@ -126,46 +126,6 @@ class SafetyClient(private val store: SupervisionStore) {
             },
         )
         return client.upsert("safety_signals", arr) is SupabaseClient.Result.Ok
-    }
-
-    /** Reporte l'état de l'analyse (transparence : le parent voit on/off). */
-    suspend fun reportStatus(active: Boolean): Boolean {
-        val e = store.load() ?: return false
-        val row = JSONObject()
-            .put("family_id", e.familyId)
-            .put("child_id", e.childId)
-            .put("device_id", e.deviceId)
-            .put("analysis_active", active)
-        if (active) row.put("last_active_at", nowIso()) else row.put("last_revoked_at", nowIso())
-        return client.upsert("safety_status", JSONArray().put(row), onConflict = "device_id") is SupabaseClient.Result.Ok
-    }
-
-    /** K8 — L'ado ouvre une pause de confidentialité (NON silencieuse : le parent la voit). */
-    suspend fun startPause(cache: SafetyCache): Boolean {
-        val e = store.load() ?: return false
-        val row = JSONObject()
-            .put("family_id", e.familyId)
-            .put("child_id", e.childId)
-            .put("device_id", e.deviceId)
-        val ok = client.upsert("privacy_pauses", JSONArray().put(row)) is SupabaseClient.Result.Ok
-        if (ok) {
-            Unenrollment.ifStillEnrolled(e.deviceId) { cache.pauseActive = true }
-            reportStatus(false)
-        }
-        return ok
-    }
-
-    /** K8 — L'ado clôt sa pause (reprise de l'analyse). */
-    suspend fun endPause(cache: SafetyCache): Boolean {
-        val e = store.load() ?: return false
-        val patch = JSONObject().put("ended_at", nowIso())
-        val ok = client.patch("privacy_pauses", "device_id=eq.${e.deviceId}&ended_at=is.null", patch) is SupabaseClient.Result.Ok
-        if (ok) {
-            Unenrollment.ifStillEnrolled(e.deviceId) { cache.pauseActive = false }
-            // Rétablit l'état d'analyse si consenti + profil ado.
-            reportStatus(cache.toConfig().active)
-        }
-        return ok
     }
 
     /** Signal de l'ado (métadonnées seulement) pour la visibilité mutuelle. */

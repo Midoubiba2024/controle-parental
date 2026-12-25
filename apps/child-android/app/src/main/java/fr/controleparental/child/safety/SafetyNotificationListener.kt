@@ -80,7 +80,7 @@ class SafetyNotificationListener : NotificationListenerService() {
         scope.launch {
             syncSnapshot()
             lastRefreshAt = System.currentTimeMillis()
-            client.reportStatus(snapActive && !snapPaused)
+            SafetyPauses.reportStatus(applicationContext)
         }
     }
 
@@ -91,8 +91,9 @@ class SafetyNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        // L'ado (ou le système) a retiré l'accès : rendre l'arrêt VISIBLE au parent.
-        if (store.isEnrolled) scope.launch { client.reportStatus(false) }
+        // L'ado (ou le système) a retiré l'accès : rendre l'arrêt VISIBLE au parent. L'envoi ne
+        // dépend pas de ce service, souvent détruit juste après (LOT 36).
+        if (store.isEnrolled) SafetyPauses.reportStatus(applicationContext, stopped = true)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

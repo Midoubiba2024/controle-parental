@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LOT 36 — Appli enfant : retours visibles, numéro de version, message des parents en grand ou
+  en petit, avec ou sans son. Fichier séparé de strings.xml (un lot = un fichier).
+-->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- « Mettre en pause » / « Reprendre l'analyse » (Mes données) : envoi en cours, puis échec -->
+    <string name="safety_pause_sending">Envoi…</string>
+    <string name="safety_pause_failed">La pause n\'a pas pu être enregistrée : l\'analyse n\'est pas en pause. Vérifie la connexion et réessaie.</string>
+    <string name="safety_resume_failed">La reprise n\'a pas pu être enregistrée : l\'analyse est toujours en pause. Vérifie la connexion et réessaie.</string>
+</resources>
