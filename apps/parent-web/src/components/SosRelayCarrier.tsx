@@ -105,9 +105,12 @@ export function testNotice(t: ReturnType<typeof useI18n>["t"], result: RelayTest
  * identifiants (écriture seule), l'aide et l'essai ; pour les autres, ce qui se passe
  * vraiment.
  */
-export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
+export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh, enCours, choisir }: {
   p: ParentPhone; o: RelayOverview; busy: string | null;
   setBusy: (b: string | null) => void; setNotice: (n: Notice) => void; refresh: () => Promise<void>;
+  /** LOT 32 : l'opérateur choisi est affiché, mais pas encore enregistré. */
+  enCours: boolean;
+  choisir: (champ: "carrier", valeur: Carrier, envoyer: () => Promise<string | null>) => void;
 }) {
   const { t, fmt } = useI18n();
   const carrier: Carrier = p.carrier ?? "other";
@@ -119,15 +122,13 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
   // Serveur antérieur au LOT 26 : rien à régler ici.
   if (p.carrier === undefined) return null;
 
-  async function changeCarrier(c: Carrier) {
-    setBusy(`carrier-${p.id}`); setNotice(null);
-    const r = await setPhoneCarrier(p.id, c);
-    setBusy(null);
-    if (r.error !== null || r.data.error) {
-      setNotice({ tone: "error", text: r.error ?? t(`views.settings.sosRelay.free.errors.${freeError(r.data?.error)}`) });
-    }
+  function changeCarrier(c: Carrier) {
     setEditing(false);
-    await refresh();
+    choisir("carrier", c, async () => {
+      const r = await setPhoneCarrier(p.id, c);
+      if (r.error === null && !r.data.error) return null;
+      return r.error ?? t(`views.settings.sosRelay.free.errors.${freeError(r.data?.error)}`);
+    });
   }
 
   async function save() {
@@ -177,11 +178,11 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
   return (
     <div className="relay-carrier" data-testid="relay-carrier">
       <CarrierSelect value={carrier} disabled={busy !== null} testId={`relay-carrier-${p.id}`}
-        onChange={(c) => { void changeCarrier(c); }} />
+        onChange={changeCarrier} />
 
       {carrier === "free" ? (
         <div className="free-block" data-testid="free-block">
-          <h4 className="settings-h4">{t("views.settings.sosRelay.free.title")}</h4>
+          <h5 className="settings-h4">{t("views.settings.sosRelay.free.title")}</h5>
           {!o.free_available && (
             <p className="pref-hint" role="status" data-testid="free-unavailable">{t("views.settings.sosRelay.free.unavailable")}</p>
           )}
@@ -200,12 +201,14 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
                   data-testid="free-test">
                   <Send {...ic} size={16} />{busy === `free-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.free.test")}
                 </button>
-                <button type="button" className="ghost" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="free-replace">
-                  <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
-                </button>
-                <button type="button" className="ghost" disabled={busy !== null} onClick={() => { void remove(); }} data-testid="free-remove">
-                  <Trash2 {...ic} size={16} />{t("views.settings.sosRelay.free.remove")}
-                </button>
+                <div className="reglages-liens">
+                  <button type="button" className="link" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="free-replace">
+                    <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
+                  </button>
+                  <button type="button" className="link" disabled={busy !== null} onClick={() => { void remove(); }} data-testid="free-remove">
+                    <Trash2 {...ic} size={16} />{t("views.settings.sosRelay.free.remove")}
+                  </button>
+                </div>
               </div>
             </>
           ) : (
@@ -215,7 +218,8 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
               <FreeCredentialsFields user={user} setUser={setUser} secret={secret} setSecret={setSecret} idPrefix={`relay-${p.id}`} />
               <p className="pref-hint">{t("views.settings.sosRelay.free.writeOnly")}</p>
               <div className="row free-actions">
-                <button type="button" disabled={busy !== null || user.length < 6 || secret.trim().length < 6}
+                {/* Quitter Free efface la clé : l'opérateur doit être enregistré avant elle. */}
+                <button type="button" disabled={busy !== null || enCours || user.length < 6 || secret.trim().length < 6}
                   onClick={() => { void save(); }} data-testid="free-save">
                   <KeyRound {...ic} size={16} />{t("views.settings.sosRelay.free.save")}
                 </button>
@@ -312,7 +316,7 @@ export function CallMeBotBlock({ p, o, busy, setBusy, setNotice, refresh }: {
     <div className="free-block cmb-block" data-testid="cmb-block">
       {stored && !editing ? (
         <>
-          <h4 className="settings-h4">{t("views.settings.sosRelay.callmebot.title")}</h4>
+          <h5 className="settings-h4">{t("views.settings.sosRelay.callmebot.title")}</h5>
           {warning}
           <p className="pref-hint" data-testid="cmb-stored">
             <KeyRound {...ic} size={14} /> {t("views.settings.sosRelay.free.storedOn", { date: date(stored.stored_at) })}{" "}
@@ -324,12 +328,14 @@ export function CallMeBotBlock({ p, o, busy, setBusy, setNotice, refresh }: {
             <button type="button" className="ghost" disabled={busy !== null || !o.callmebot_available} onClick={() => { void test(); }} data-testid="cmb-test">
               <Send {...ic} size={16} />{busy === `cmb-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.callmebot.test")}
             </button>
-            <button type="button" className="ghost" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="cmb-replace">
-              <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
-            </button>
-            <button type="button" className="ghost" disabled={busy !== null} onClick={() => { void remove(); }} data-testid="cmb-remove">
-              <Trash2 {...ic} size={16} />{t("views.settings.sosRelay.free.remove")}
-            </button>
+            <div className="reglages-liens">
+              <button type="button" className="link" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="cmb-replace">
+                <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
+              </button>
+              <button type="button" className="link" disabled={busy !== null} onClick={() => { void remove(); }} data-testid="cmb-remove">
+                <Trash2 {...ic} size={16} />{t("views.settings.sosRelay.free.remove")}
+              </button>
+            </div>
           </div>
         </>
       ) : (

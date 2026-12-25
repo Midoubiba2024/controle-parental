@@ -1,9 +1,9 @@
-import { useEffect } from "react";
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BellRing, Check, Info, Monitor, Moon, Palette as PaletteIcon, ShieldCheck, Sun } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { SUPPORTED_LOCALES, useI18n } from "../../i18n";
 import {
-  DEFAULT_PALETTE, loadPaletteFonts, PALETTE_IDS, THEMES, useAppearance, type Theme,
+  DEFAULT_PALETTE, loadPaletteFonts, PALETTE_IDS, THEMES, useAppearance, type Palette, type Theme,
 } from "../../lib/theme";
 import { LanguageSwitcher } from "../LanguageSwitcher";
 import { NotificationSettings } from "../NotificationSettings";
@@ -13,18 +13,28 @@ import { ic } from "../icons";
 import { APP_BUILD, APP_BUILT_AT, APP_VERSION, shortVersion } from "../../lib/appUpdate";
 import { useConsoleVersionLabel } from "../ConsoleVersion";
 import { fmtDateTime } from "../../lib/format";
+import type { Ligne } from "../../lib/reglagesEtat";
 import { AccountSection } from "../settings/AccountSection";
+import { garderEnPlace } from "../settings/garderEnPlace";
+import { LignesEtat, PartieReglages, SommaireReglages, type DefPartie } from "../settings/PartieReglages";
+import { useParties, type IdPartie } from "../settings/parties";
 
 /* =============================================================================
-   LOT 11 — Réglages de la console : préférences d'affichage, et (LOT 14)
-   alertes et notifications du parent connecté (components/NotificationSettings).
-   - Apparence : identité visuelle (Cocon, Clarté, Jardin) et mode (clair,
-     sombre, automatique). Deux groupes de VRAIS boutons radio (flèches du
-     clavier, lecteurs d'écran) ; le choix s'applique immédiatement, est
-     mémorisé localement et synchronisé avec le compte (lib/appearanceSync.ts).
-   - Langue : sélecteur existant, affiché dès qu'une 2ᵉ langue est active.
-   Les vignettes sont rendues avec les VRAIS jetons de chaque palette
-   (.palette-scope[data-palette], cf. src/themes/*.css), dans le mode courant.
+   LOT 32 — Réglages de la console, en quatre grandes parties repliables (contrat C11) :
+   - « Être prévenu » : notifications de l'appareil, SMS et WhatsApp (SOS), Telegram ;
+   - « Apparence » (« Apparence et langue » dès qu'une 2ᵉ langue est active) ;
+   - « Mon compte et sécurité » (LOT 15) ;
+   - « À propos » : version de la console.
+   Fermée, une partie montre l'état de ce qu'elle contient et toute ALERTE : rien
+   d'important n'est caché. Son contenu reste monté (il lit le serveur, et une saisie
+   en cours n'est pas perdue).
+
+   Apparence (LOT 11) : identité visuelle (Cocon, Clarté, Jardin) et mode (clair,
+   sombre, automatique), deux groupes de VRAIS boutons radio (flèches du clavier,
+   lecteurs d'écran) ; le choix s'applique immédiatement, est mémorisé localement et
+   synchronisé avec le compte (lib/appearanceSync.ts). Les vignettes sont rendues avec
+   les VRAIS jetons de chaque palette (.palette-scope[data-palette], cf.
+   src/themes/*.css), dans le mode courant.
    ============================================================================= */
 
 const MODE_ICONS: Record<Theme, LucideIcon> = { light: Sun, dark: Moon, system: Monitor };
@@ -33,27 +43,48 @@ export function SettingsView({ userId, familyId = null, familyName = null }: { u
   const { t } = useI18n();
   const consoleVersion = useConsoleVersionLabel();
   const { palette, theme, setPalette, setTheme } = useAppearance();
+  const [ouvertes, ouvrir] = useParties();
+  // État de chaque moyen d'alerte et du compte, calculé par sa carte (lib/reglagesEtat.ts).
+  const [notifications, setNotifications] = useState<Ligne[]>([]);
+  const [relais, setRelais] = useState<Ligne[]>([]);
+  const [telegram, setTelegram] = useState<Ligne[]>([]);
+  const [compte, setCompte] = useState<Ligne[]>([]);
 
   // Vignettes : la police de TITRE de chaque identité (seule utilisée par « Aa »).
   useEffect(() => { PALETTE_IDS.forEach((p) => { void loadPaletteFonts(p); }); }, []);
 
+  const langues = SUPPORTED_LOCALES.length > 1;
+  const parties: Record<IdPartie, DefPartie> = {
+    prevenu: { id: "prevenu", titre: t("views.settings.parties.prevenu"), icone: BellRing, tone: "accent" },
+    apparence: {
+      id: "apparence", icone: PaletteIcon, tone: "plum",
+      titre: t(langues ? "views.settings.parties.apparenceLangue" : "views.settings.appearance.title"),
+    },
+    compte: { id: "compte", titre: t("views.settings.account.title"), icone: ShieldCheck, tone: "sage" },
+    "a-propos": { id: "a-propos", titre: t("views.settings.parties.aPropos"), icone: Info, tone: "sand" },
+  };
+  const partie = (id: IdPartie) => ({ ...parties[id], ouverte: ouvertes.includes(id), onOuverte: ouvrir });
+
+  /** La vignette touchée ne bouge pas à l'écran, même quand la nouvelle police arrive. */
+  function choisirPalette(id: Palette, vignette: HTMLElement | null) {
+    if (vignette) garderEnPlace(vignette, () => setPalette(id), () => loadPaletteFonts(id));
+    else setPalette(id);
+  }
+
   return (
-    <div className="stack settings" style={{ gap: 20 }}>
-      <NotificationSettings userId={userId} />
+    <div className="stack settings">
+      <SommaireReglages parties={Object.values(parties)} onOuverte={ouvrir} />
 
-      <SosRelaySettings />
+      <PartieReglages {...partie("prevenu")} resume={<LignesEtat lignes={[...notifications, ...relais, ...telegram]} />}>
+        <NotificationSettings userId={userId} ouverte={ouvertes.includes("prevenu")} onEtat={setNotifications} />
+        <SosRelaySettings ouverte={ouvertes.includes("prevenu")} onEtat={setRelais} />
+        {/* LOT 28 — Telegram : un bot PAR FAMILLE (famille affichée). */}
+        <TelegramSettings familyId={familyId} familyName={familyName} ouverte={ouvertes.includes("prevenu")} onEtat={setTelegram} />
+      </PartieReglages>
 
-      {/* LOT 28 — Telegram : un bot PAR FAMILLE (famille affichée). */}
-      <TelegramSettings familyId={familyId} familyName={familyName} />
-
-      <section className="card" aria-labelledby="settings-appearance">
-        <div className="card-head">
-          <div>
-            <h2 id="settings-appearance">{t("views.settings.appearance.title")}</h2>
-            <p className="card-sub">{t("views.settings.appearance.sub")}</p>
-          </div>
-        </div>
-
+      <PartieReglages {...partie("apparence")}
+        resume={<span className="reglages-resume">{t(`views.settings.palettes.${palette}.name`)}{" · "}{t(`views.settings.mode.${theme}`)}</span>}>
+        <p className="card-sub">{t("views.settings.appearance.sub")}</p>
         <fieldset className="settings-group">
           <legend>{t("views.settings.palette.legend")}</legend>
           <div className="palette-grid">
@@ -62,7 +93,7 @@ export function SettingsView({ userId, familyId = null, familyName = null }: { u
               return (
                 <label key={id} className={`palette-option${checked ? " on" : ""}`}>
                   <input type="radio" name="palette" value={id} className="visually-hidden"
-                    checked={checked} onChange={() => setPalette(id)}
+                    checked={checked} onChange={(e) => choisirPalette(id, e.currentTarget.closest("label"))}
                     aria-labelledby={`palette-name-${id}`} aria-describedby={`palette-desc-${id}`} />
                   <PaletteThumb id={id} sample={t("views.settings.palette.sample")} />
                   <span className="palette-text">
@@ -103,34 +134,38 @@ export function SettingsView({ userId, familyId = null, familyName = null }: { u
             {t("views.settings.mode.shortcut")}
           </p>
         </fieldset>
-      </section>
 
-      {SUPPORTED_LOCALES.length > 1 && (
-        <section className="card" aria-labelledby="settings-language">
-          <h2 id="settings-language">{t("views.settings.language.title")}</h2>
-          <p className="card-sub" style={{ marginBottom: 14 }}>{t("views.settings.language.sub")}</p>
-          <LanguageSwitcher />
-        </section>
-      )}
-
-      <section className="card" aria-labelledby="settings-version">
-        <h2 id="settings-version">{t("views.settings.version.title")}</h2>
-        <p className="card-sub" style={{ marginBottom: 8 }} data-testid="settings-console-version">
-          {APP_BUILD ? consoleVersion
-            : APP_VERSION === "dev" ? t("views.settings.version.dev")
-            : APP_BUILT_AT ? t("views.settings.version.built", { version: shortVersion(APP_VERSION), date: fmtDateTime(APP_BUILT_AT) })
-            : t("views.settings.version.value", { version: shortVersion(APP_VERSION) })}
-        </p>
-        {APP_BUILD && APP_VERSION !== "dev" && (
-          <p className="muted" style={{ marginTop: 0 }}>{t("views.settings.version.commit", { commit: shortVersion(APP_VERSION) })}</p>
+        {langues && (
+          <div className="settings-group">
+            <h3 className="settings-h3">{t("views.settings.language.title")}</h3>
+            <p className="card-sub" style={{ marginBottom: 14 }}>{t("views.settings.language.sub")}</p>
+            <LanguageSwitcher />
+          </div>
         )}
-        <p className="msg">{t("views.settings.version.auto")}</p>
-      </section>
-
-      <p className="note settings-note">{t("views.settings.note")}</p>
+      </PartieReglages>
 
       {/* LOT 15 — compte et sécurité (double authentification, mot de passe, suppression). */}
-      <AccountSection />
+      <PartieReglages {...partie("compte")} resume={<LignesEtat lignes={compte} />}>
+        <AccountSection onEtat={setCompte} />
+      </PartieReglages>
+
+      <PartieReglages {...partie("a-propos")} resume={<span className="reglages-resume">{consoleVersion}</span>}>
+        <section aria-labelledby="settings-version">
+          <h3 id="settings-version">{t("views.settings.version.title")}</h3>
+          <p className="card-sub" style={{ marginBottom: 8 }} data-testid="settings-console-version">
+            {APP_BUILD ? consoleVersion
+              : APP_VERSION === "dev" ? t("views.settings.version.dev")
+              : APP_BUILT_AT ? t("views.settings.version.built", { version: shortVersion(APP_VERSION), date: fmtDateTime(APP_BUILT_AT) })
+              : t("views.settings.version.value", { version: shortVersion(APP_VERSION) })}
+          </p>
+          {APP_BUILD && APP_VERSION !== "dev" && (
+            <p className="muted" style={{ marginTop: 0 }}>{t("views.settings.version.commit", { commit: shortVersion(APP_VERSION) })}</p>
+          )}
+          <p className="msg">{t("views.settings.version.auto")}</p>
+        </section>
+      </PartieReglages>
+
+      <p className="note settings-note">{t("views.settings.note")}</p>
     </div>
   );
 }

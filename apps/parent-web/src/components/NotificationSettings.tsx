@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellOff, BellRing, Send, Trash2 } from "lucide-react";
+import { Bell, BellOff, BellRing, Send, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
 import {
@@ -11,7 +11,10 @@ import {
   sendTestNotification, sha256Hex, subscribeThisDevice, subscriptionKey, syncSubscription, unsubscribeThisDevice,
   type SubscribedDevice, type TestResult,
 } from "../lib/push";
+import { etatNotifications, type Ligne } from "../lib/reglagesEtat";
 import { ic } from "./icons";
+import { MoyenTete } from "./settings/PartieReglages";
+import { useDonnerEtat } from "./settings/parties";
 
 /* =============================================================================
    LOT 14 — Réglages « Alertes et notifications » du parent connecté :
@@ -20,15 +23,23 @@ import { ic } from "./icons";
    - notification par type d'alerte (le SOS ne se coupe pas) ;
    - e-mail en cas de SOS : proposé seulement si le serveur sait l'envoyer.
    L'interface n'affiche QUE ce que le serveur sait faire (alerts_capabilities).
+   LOT 32 — premier moyen de la partie « Être prévenu » : ses lignes d'état sont
+   montrées ici quand la partie est ouverte, dans son résumé quand elle est fermée.
    ============================================================================= */
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
 
-export function NotificationSettings({ userId }: { userId: string }) {
+/** Refus enregistré dans le navigateur : aucun abonnement n'est possible avant qu'il soit levé. */
+const refusees = () => "Notification" in window && Notification.permission === "denied";
+
+export function NotificationSettings({ userId, ouverte, onEtat }: {
+  userId: string; ouverte: boolean; onEtat: (lignes: Ligne[]) => void;
+}) {
   const { t, fmt } = useI18n();
   const support = pushSupport();
   const [caps, setCaps] = useState<AlertCapabilities | null>(null);
-  const [devices, setDevices] = useState<SubscribedDevice[]>([]);
+  // undefined = lecture en cours ; null = lecture en échec.
+  const [devices, setDevices] = useState<SubscribedDevice[] | null | undefined>(undefined);
   const [hereHash, setHereHash] = useState<string | null>(null);
   // Clé du serveur avec laquelle CE navigateur est abonné (rotation VAPID : un
   // abonnement fait avec l'ancienne clé ne reçoit plus rien → « non activé »).
@@ -66,14 +77,23 @@ export function NotificationSettings({ userId }: { userId: string }) {
   useEffect(() => onSubscriptionChange(() => { void refresh(); }), [refresh]);
 
   const here = (caps?.vapid_public_key && hereKey === caps.vapid_public_key)
-    ? devices.find((d) => d.endpoint_hash === hereHash && !d.disabled_at) ?? null
+    ? devices?.find((d) => d.endpoint_hash === hereHash && !d.disabled_at) ?? null
     : null;
   // L'adresse de CET appareil est « expirée » dans la liste : à remplacer, pas à réenregistrer.
-  const hereExpired = hereHash !== null && devices.some((d) => d.endpoint_hash === hereHash && !!d.disabled_at);
+  const hereExpired = hereHash !== null && !!devices?.some((d) => d.endpoint_hash === hereHash && !!d.disabled_at);
+  // Abonnement fait avec une ancienne clé du serveur : il ne reçoit plus rien non plus.
+  const cleChangee = !!caps?.vapid_public_key && hereKey !== null && hereKey !== caps.vapid_public_key
+    && !!devices?.some((d) => d.endpoint_hash === hereHash);
   const locked = (type: AlertType) => LOCKED_TYPES.includes(type);
   const pushOn = (type: AlertType) => locked(type) || (prefs.find((p) => p.alert_type === type)?.push_enabled ?? true);
   const failing = (d: SubscribedDevice) => !!d.last_failure_at && (!d.last_success_at || d.last_failure_at > d.last_success_at);
   const sosEmail = prefs.find((p) => p.alert_type === "sos")?.email_enabled ?? false;
+
+  const lignes = etatNotifications({
+    support, serveur: caps && !caps.failed ? caps.push_ready : null, lu: !!devices,
+    ici: here !== null, enEchec: here !== null && failing(here), expire: hereExpired || cleChangee, refusees: refusees(),
+  });
+  useDonnerEtat(lignes, onEtat);
 
   async function enable() {
     if (!caps?.vapid_public_key) return;
@@ -120,17 +140,15 @@ export function NotificationSettings({ userId }: { userId: string }) {
   }
 
   return (
-    <section className="card" aria-labelledby="settings-notifications">
-      <div className="card-head">
-        <div>
-          <h2 id="settings-notifications">{t("views.settings.notifications.title")}</h2>
-          <p className="card-sub">{t("views.settings.notifications.sub")}</p>
-        </div>
-      </div>
+    <section className="reglages-moyen" aria-labelledby="settings-notifications">
+      <MoyenTete id="settings-notifications" titre={t("views.settings.notifications.title")} icone={Bell} tone="plum"
+        lignes={ouverte ? lignes : null}>
+        {t("views.settings.notifications.sub")}
+      </MoyenTete>
 
       {/* --- Cet appareil ---------------------------------------------------- */}
       <div className="settings-group">
-        <h3 className="settings-h3">{t("views.settings.notifications.deviceTitle")}</h3>
+        <h4 className="settings-h3">{t("views.settings.notifications.deviceTitle")}</h4>
         {caps === null ? (
           <p className="settings-hint">{t("common.busy")}</p>
         ) : support === "ios-needs-install" ? (
@@ -145,6 +163,8 @@ export function NotificationSettings({ userId }: { userId: string }) {
           </div>
         ) : support === "unsupported" ? (
           <p className="note">{t("views.settings.notifications.unsupported")}</p>
+        ) : caps.failed ? (
+          <p className="note">{t("views.settings.notifications.capsUnread")}</p>
         ) : !caps.push_ready ? (
           <p className="note">{t("views.settings.notifications.serverNotReady")}</p>
         ) : (
@@ -176,8 +196,12 @@ export function NotificationSettings({ userId }: { userId: string }) {
 
       {/* --- Appareils abonnés ----------------------------------------------- */}
       <div className="settings-group">
-        <h3 className="settings-h3">{t("views.settings.notifications.devicesTitle")}</h3>
-        {devices.length === 0 ? (
+        <h4 className="settings-h3">{t("views.settings.notifications.devicesTitle")}</h4>
+        {!devices ? (
+          <p className="settings-hint" style={{ marginTop: 0 }}>
+            {devices === null ? t("views.settings.notifications.devicesUnread") : t("common.busy")}
+          </p>
+        ) : devices.length === 0 ? (
           <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.devicesEmpty")}</p>
         ) : (
           <ul className="device-list">
@@ -223,7 +247,7 @@ export function NotificationSettings({ userId }: { userId: string }) {
       <fieldset className="settings-group">
         <legend>{t("views.settings.notifications.typesTitle")}</legend>
         <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.typesHint")}</p>
-        <ul className="pref-list">
+        <ul className="pref-list reglages-colonnes">
           {ALERT_TYPES.filter((type) => type !== "sos_ended").map((type) => (
             <li key={type}>
               <label className="pref-row">
@@ -245,7 +269,7 @@ export function NotificationSettings({ userId }: { userId: string }) {
 
       {/* --- E-mail du SOS (seulement si le serveur sait l'envoyer) ------------- */}
       <div className="settings-group">
-        <h3 className="settings-h3">{t("views.settings.notifications.emailTitle")}</h3>
+        <h4 className="settings-h3">{t("views.settings.notifications.emailTitle")}</h4>
         {caps?.email_available ? (
           <label className="pref-row">
             <input type="checkbox" checked={sosEmail}
