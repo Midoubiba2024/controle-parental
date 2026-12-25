@@ -256,7 +256,17 @@ export function installInputGuard(): void {
     const el = asField(e.target);
     if (el && !touched.has(el)) baseline.set(el, current(el));
   };
-  document.addEventListener("focusin", onStart, true);
+  // Un champ de date est fait de plusieurs cases (jour, mois, année) : selon le navigateur, il
+  // annonce une deuxième entrée APRÈS avoir pris sa nouvelle date et avant de la signaler.
+  // Seule la première compte, sinon la date choisie passerait pour celle de départ.
+  let entered: EventTarget | null = null;
+  const onEnter = (e: Event) => {
+    if (e.target === entered) return;
+    entered = e.target;
+    onStart(e);
+  };
+  document.addEventListener("focusin", onEnter, true);
+  document.addEventListener("focusout", () => { entered = null; }, true);
   document.addEventListener("beforeinput", onStart, true);
 
   const onEdit = (e: Event) => {

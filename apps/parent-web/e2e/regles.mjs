@@ -96,6 +96,20 @@ async function fermerPuisRevenir(page, serveur) {
 }
 
 /**
+ * Choisit une date comme le font certaines versions de Chromium (141) : le champ, fait de
+ * plusieurs cases, annonce une deuxième entrée entre sa nouvelle valeur et l'événement « input ».
+ */
+async function choisirDate(champ, date) {
+  await champ.focus();
+  await champ.evaluate((el, valeur) => {
+    el.value = valeur;
+    el.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }, date);
+}
+
+/**
  * Ouvre « Règles d'accès », donne la page à `essai`, puis vérifie qu'aucun squelette n'est
  * revenu et qu'aucune erreur n'a eu lieu. `chargee: false` : sans attendre toutes les lectures.
  */
@@ -360,7 +374,7 @@ essai("Page fermée pendant une saisie : le texte revient dans son champ, et se 
 
     // Une date, que le parent abandonne ; puis la limite quotidienne, qu'un bouton enregistre.
     const du = verrous(page).getByLabel("Du", { exact: true });
-    await du.fill("2027-02-06");
+    await choisirDate(du, "2027-02-06");
     await fermerPuisRevenir(page, serveur);
     await pasEnregistre(verrous(page), "Du").waitFor();
     assert.equal(await du.inputValue(), "2027-02-06");
