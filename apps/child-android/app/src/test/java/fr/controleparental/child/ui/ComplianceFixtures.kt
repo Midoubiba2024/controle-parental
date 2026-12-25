@@ -5,6 +5,7 @@ import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.mydata.AssentResult
 import fr.controleparental.child.ui.mydata.AssentUi
+import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.mydata.ComplianceTexts
 import fr.controleparental.child.ui.mydata.ComplianceUi
 import fr.controleparental.child.ui.mydata.JournalUi
@@ -50,11 +51,15 @@ object ComplianceFixtures {
         requests = RequestsUi(rows = requests.map(ComplianceTexts::requestRow), loaded = true),
     )
 
+    /** LOT 38 — écran d'accord sur les appels. */
+    fun calls(calls: CallConsentUi) = ComplianceUi(page = MyDataPage.CALLS, calls = calls)
+
     /** « Mes données » : carte « Tes droits » (réponse attendue) et note « 18 ans bientôt ». */
     val rights = ComplianceUi(
         assent = AssentUi(NoticeDoc.CHILD11, teen = false, version = "2026-12-01", needed = true, lastAnswer = null, pending = false),
         requests = RequestsUi(rows = requests.map(ComplianceTexts::requestRow), loaded = true),
         notices = listOf(NoticeUi("majority_soon", "2027-03-14")),
+        calls = CallConsentUi(asked = true),
     )
 
     fun with(state: ChildUiState, compliance: ComplianceUi) = state.copy(compliance = compliance)

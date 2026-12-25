@@ -101,6 +101,7 @@ import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.model.UiText
 import fr.controleparental.child.compliance.ComplianceModels
+import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.mydata.ComplianceTexts
 import fr.controleparental.child.ui.mydata.MyDataPage
 import fr.controleparental.child.ui.mydata.rememberComplianceController
@@ -210,9 +211,20 @@ fun MyDataScreen(
                 == PackageManager.PERMISSION_GRANTED,
         )
     }
+    // LOT 38 — accord sur les appels. Refus sans nouvelle fenêtre possible : l'écran d'accord
+    // mène aux infos de l'application au lieu d'un bouton qui ne ferait rien.
+    var callLogBlocked by remember { mutableStateOf(false) }
     val callLogPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { callLogGranted = it }
+    ) { granted ->
+        callLogGranted = granted
+        callLogBlocked = !granted &&
+            context.findActivity()?.shouldShowRequestPermissionRationale(Manifest.permission.READ_CALL_LOG) == false
+        compliance.refreshCalls()
+    }
+    val callConsent by SupervisionStore.callConsents.collectAsState()
+    val calls = compliance.calls(callConsent, callLogGranted, callLogBlocked)
+    val callsShared = calls?.state == CallConsentUi.State.SHARED
 
     // --- LOT 3 — Localisation & SOS ------------------------------------------
     val scope = rememberCoroutineScope()
@@ -590,8 +602,8 @@ fun MyDataScreen(
             sosLiveMinutes = sosMinutes,
             zoneCount = zoneCount,
             zonesActive = zonesActive,
-            callLogFeature = Config.featureCallLog,
-            callLogGranted = callLogGranted,
+            callLogFeature = calls != null,
+            callLogShared = callsShared,
             filterFeature = Config.featureNetworkFilter,
             filterOn = filterOn,
             filterLogsAllSites = filterConfig?.policy?.logAllowed == true,
@@ -705,13 +717,15 @@ fun MyDataScreen(
                 ),
             )
         }
-        if (Config.featureCallLog) {
+        // LOT 38 — tant qu'elle manque, l'interrupteur « Partager le détail de mes appels » suffit :
+        // un enfant qui a refusé ne garde pas sous les yeux un bouton « Autoriser ».
+        if (calls != null && callLogGranted) {
             add(
                 PermissionUi(
-                    PermissionKind.CALL_LOG, callLogGranted, required = false,
+                    PermissionKind.CALL_LOG, granted = true, required = false,
                     title = UiText.Res(R.string.permission_call_log_title),
                     explanation = UiText.Res(R.string.permission_call_log_explanation),
-                    actionLabel = UiText.Res(if (callLogGranted) R.string.permission_enabled else R.string.permission_call_log_action),
+                    actionLabel = UiText.Res(R.string.permission_enabled),
                 ),
             )
         }
@@ -758,7 +772,7 @@ fun MyDataScreen(
             directNow = directNow,
             reportIntervalMin = reportIntervalMin,
             // Même condition que la collecte (CallLogCollector.isEnabledAndGranted).
-            reportIncludesCalls = Config.featureCallLog && callLogGranted,
+            reportIncludesCalls = callsShared,
             nowMs = nowMs,
             safety = if (showSafety) {
                 SafetyUi(
@@ -790,6 +804,7 @@ fun MyDataScreen(
                 notificationAccessNeeded = showSafety && analysisEnabled,
                 notificationAccessGranted = listenerEnabled,
             ),
+            calls = calls,
             // LOT 18 — version, et date de la dernière mise à jour automatique observée.
             versionName = AppUpdater.lastUpdatedAt(context)?.let { at ->
                 context.getString(
@@ -800,7 +815,7 @@ fun MyDataScreen(
             versionCode = BuildConfig.VERSION_CODE,
             buildTime = BuildConfig.BUILD_TIME.takeIf { it.isNotEmpty() },
         ),
-        compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile)),
+        compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile), calls),
     )
 
     // --- Gestes de l'enfant -------------------------------------------------------
@@ -979,7 +994,7 @@ fun MyDataScreen(
                         bgPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                     }
                 PermissionKind.FILTER -> enableFilter()
-                PermissionKind.CALL_LOG -> callLogPermission.launch(Manifest.permission.READ_CALL_LOG)
+                PermissionKind.CALL_LOG -> openPage(MyDataPage.CALLS)
             }
         }
 
@@ -1007,6 +1022,16 @@ fun MyDataScreen(
         override fun loadMoreJournal() = compliance.loadMoreJournal()
         override fun submitDataRequest(kind: ComplianceModels.RequestKind, note: String?) = compliance.submit(kind, note)
         override fun cancelDataRequest(id: String) = compliance.cancel(id)
+
+        override fun answerCalls(accept: Boolean) {
+            compliance.answerCalls(accept)
+            if (accept) allowCallLog()
+        }
+
+        override fun allowCallLog() {
+            if (callLogBlocked) openAppDetails()
+            else if (!callLogGranted) callLogPermission.launch(Manifest.permission.READ_CALL_LOG)
+        }
 
         // Le sens est celui du bouton que l'enfant voit ; un appui pendant l'envoi ne relance rien.
         override fun toggleSafetyPause() {

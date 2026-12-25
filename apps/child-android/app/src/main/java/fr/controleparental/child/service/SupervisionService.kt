@@ -23,6 +23,7 @@ import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.location.LocationClient
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
+import fr.controleparental.child.compliance.CallConsentSync
 import fr.controleparental.child.data.AppInventoryCollector
 import fr.controleparental.child.data.DeviceStatusCollector
 import fr.controleparental.child.data.DirectAckClient
@@ -497,6 +498,7 @@ class SupervisionService : Service() {
             // LOT 18 : mise à jour automatique de l'app (manifeste lu chaque minute au plus,
             // téléchargement et installation hors de ce cycle ; jamais pendant un SOS ou un appel).
             scope.launch { runCatching { AppUpdater.tick(this@SupervisionService) } }
+            scope.launch { runCatching { CallConsentSync.tick(this@SupervisionService) } }  // accord sur les appels (LOT 38)
             runCatching { executor.processPending() }
             runCatching { executor.processMessages() }  // messages parent (LOT 5)
             runCatching { AttentionCoordinator.flushReceipts(this@SupervisionService) }  // « J'ai lu », fin de sonnerie (LOT 19)

@@ -3,111 +3,119 @@ package fr.controleparental.child.data
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.CallLog
+import android.telephony.PhoneNumberUtils
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import fr.controleparental.child.Config
 
 /**
- * Journal d'appels — MÉTADONNÉES UNIQUEMENT (qui/quand/durée).
+ * Journal d'appels — MÉTADONNÉES UNIQUEMENT : type d'appel, date, durée, numéro.
  *
  * LIGNE ROUGE (docs/02-CONFORMITE.md) : jamais le contenu, jamais d'enregistrement,
- * jamais le nom du contact en clair. Seuls le numéro — immédiatement haché — le
- * sens, la durée et la date sont collectés. Fonction SENSIBLE (READ_CALL_LOG) :
- * désactivée par défaut (Config.featureCallLog) et conditionnée au consentement
- * runtime. Visible par l'enfant dans l'écran « mes données ».
+ * jamais le nom du contact ni le carnet d'adresses.
  *
- * ATTENTION : le hachage effectué ici est LOCAL et son poivre est compilé dans
- * l'APK, donc réversible par force brute (voir Config.commHashPepper). Il ne doit
- * PAS être considéré comme une protection du numéro : avant toute activation en
- * release, le hachage/HMAC doit être déplacé côté serveur (Edge Function).
+ * LOT 38 (docs/26-APPELS-ACCORD.md) : rien n'est lu sans l'accord de l'enfant. Les trois
+ * conditions de [isEnabledAndGranted] sont relues avant CHAQUE lecture. Un appel d'urgence ou
+ * d'aide est écarté ici, à la source : rien n'en est gardé.
  */
-class CallLogCollector(private val context: Context) {
+class CallLogCollector(
+    private val context: Context,
+    private val sharing: () -> CallSharing?,
+    private val enabled: Boolean = Config.featureCallLog,
+) : CallLogSource {
 
+    /** Un appel à envoyer. [number] null = numéro masqué. */
     data class CallRow(
         val direction: String,      // incoming/outgoing/missed/rejected/blocked
-        val counterpartyHash: String?,
+        val number: String?,
         val durationMs: Long,
         val occurredAt: Long,       // epoch ms
-    )
+    ) {
+        /** Jamais le numéro dans un journal ou un message d'erreur. */
+        override fun toString(): String = "CallRow($direction)"
+    }
 
-    fun isEnabledAndGranted(): Boolean =
-        Config.featureCallLog && ContextCompat.checkSelfPermission(
+    /** Ligne [id] du journal ; [call] null = appel d'urgence ou d'aide, dont on ne garde rien. */
+    data class Entry(val id: Long, val call: CallRow?)
+
+    override fun isEnabledAndGranted(): Boolean =
+        enabled && sharing() != null && ContextCompat.checkSelfPermission(
             context, Manifest.permission.READ_CALL_LOG,
         ) == PackageManager.PERMISSION_GRANTED
 
-    /**
-     * Date (epoch ms) du DERNIER appel du journal, ou null (fonction désactivée,
-     * permission absente, journal vide ou illisible). Lecture de la seule colonne
-     * DATE, rien n'est envoyé : sert à relever le plancher des appels après un
-     * recul d'horloge (VisibilityGaps.withCallLogFloor, LOT 13d tour 3).
-     */
-    fun maxCallDate(): Long? {
+    override fun lastId(): Long? {
         if (!isEnabledAndGranted()) return null
+        val newest = CallLog.Calls.CONTENT_URI.buildUpon()
+            .appendQueryParameter(CallLog.Calls.LIMIT_PARAM_KEY, "1").build()
         return runCatching {
-            context.contentResolver.query(
-                CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.DATE),
-                null,
-                null,
-                "${CallLog.Calls.DATE} DESC",
-            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+            context.contentResolver
+                .query(newest, arrayOf(CallLog.Calls._ID), null, null, "${CallLog.Calls._ID} DESC")
+                ?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
         }.getOrNull()
     }
 
-    /** Lit les appels survenus depuis [sinceEpochMs]. */
-    fun collect(sinceEpochMs: Long): List<CallRow> {
-        if (!isEnabledAndGranted()) return emptyList()
-        val rows = mutableListOf<CallRow>()
-        // CONFORMITÉ (ligne rouge) : on ne lit PAS CACHED_NAME (nom du contact en
-        // clair). Seuls le numéro — immédiatement haché — le sens, la durée et la
-        // date sont collectés.
-        val projection = arrayOf(
-            CallLog.Calls.NUMBER, CallLog.Calls.NUMBER_PRESENTATION, CallLog.Calls.TYPE,
-            CallLog.Calls.DATE, CallLog.Calls.DURATION,
-        )
-        val cursor = context.contentResolver.query(
-            CallLog.Calls.CONTENT_URI,
-            projection,
-            "${CallLog.Calls.DATE} > ?",
-            arrayOf(sinceEpochMs.toString()),
-            "${CallLog.Calls.DATE} ASC",
-        ) ?: return emptyList()
-
-        cursor.use { c ->
-            val iNum = c.getColumnIndex(CallLog.Calls.NUMBER)
-            val iPres = c.getColumnIndex(CallLog.Calls.NUMBER_PRESENTATION)
-            val iType = c.getColumnIndex(CallLog.Calls.TYPE)
-            val iDate = c.getColumnIndex(CallLog.Calls.DATE)
-            val iDur = c.getColumnIndex(CallLog.Calls.DURATION)
-            while (c.moveToNext()) {
-                val number = if (iNum >= 0) c.getString(iNum) else null
-                // Lue localement pour reconnaître un appel masqué ; jamais envoyée.
-                val presentation = if (iPres >= 0 && !c.isNull(iPres)) c.getInt(iPres) else CounterpartyHash.PRESENTATION_NOT_READ
-                val type = if (iType >= 0) c.getInt(iType) else 0
-                val date = if (iDate >= 0) c.getLong(iDate) else continue
-                val durationS = if (iDur >= 0) c.getLong(iDur) else 0
-                rows += CallRow(
-                    direction = directionOf(type),
-                    // Appel anonyme (absent, vide, privé, masqué) → null : la console
-                    // affiche « Numéro masqué », sans faux correspondant commun.
-                    // IDEMPOTENCE : la contrainte comm_events_dedup_key est NULLS NOT
-                    // DISTINCT (migration 0029), donc le rejeu d'un appel anonyme ne
-                    // crée pas de doublon.
-                    counterpartyHash = CounterpartyHash.of(number, presentation, Config.commHashPepper),
-                    durationMs = durationS * 1000,
-                    occurredAt = date,
-                )
+    override fun after(id: Long): List<Entry>? {
+        if (!isEnabledAndGranted()) return null
+        return runCatching {
+            // CONFORMITÉ (ligne rouge) : on ne lit PAS CACHED_NAME (nom du contact en clair).
+            val columns = arrayOf(
+                CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.NUMBER_PRESENTATION,
+                CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION,
+            )
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI, columns,
+                "${CallLog.Calls._ID} > ?", arrayOf(id.toString()), "${CallLog.Calls._ID} ASC",
+            )?.use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        add(
+                            entry(
+                                id = c.getLong(0),
+                                number = c.getString(1),
+                                presentation = if (c.isNull(2)) CounterpartyNumber.PRESENTATION_NOT_READ else c.getInt(2),
+                                type = c.getInt(3),
+                                date = c.getLong(4),
+                                durationSec = c.getLong(5),
+                                isEmergency = ::isEmergency,
+                            ),
+                        )
+                    }
+                }
             }
-        }
-        return rows
+        }.getOrNull()
     }
 
-    private fun directionOf(type: Int): String = when (type) {
-        CallLog.Calls.INCOMING_TYPE -> "incoming"
-        CallLog.Calls.OUTGOING_TYPE -> "outgoing"
-        CallLog.Calls.MISSED_TYPE -> "missed"
-        CallLog.Calls.REJECTED_TYPE -> "rejected"
-        CallLog.Calls.BLOCKED_TYPE -> "blocked"
-        else -> "incoming"
+    /** Numéro d'urgence reconnu par Android (pays et opérateur du téléphone), en plus de la liste. */
+    private fun isEmergency(number: String): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).isEmergencyNumber(number)
+        } else {
+            @Suppress("DEPRECATION")
+            PhoneNumberUtils.isEmergencyNumber(number)
+        }
+    }.getOrDefault(false)
+
+    companion object {
+        /** Une ligne du journal, prête à partir ou écartée. PUR (CallLogEntryTest). */
+        internal fun entry(
+            id: Long, number: String?, presentation: Int, type: Int, date: Long, durationSec: Long,
+            isEmergency: (String) -> Boolean,
+        ): Entry {
+            // Jugé sur le numéro BRUT, avant l'anonymat : un numéro d'urgence masqué est écarté aussi.
+            val normalized = ProtectedNumbers.normalize(number)
+            if (ProtectedNumbers.isProtected(number) || (normalized != null && isEmergency(normalized))) return Entry(id, null)
+            return Entry(id, CallRow(directionOf(type), CounterpartyNumber.toSend(number, presentation), durationSec * 1000, date))
+        }
+
+        private fun directionOf(type: Int): String = when (type) {
+            CallLog.Calls.INCOMING_TYPE -> "incoming"
+            CallLog.Calls.OUTGOING_TYPE -> "outgoing"
+            CallLog.Calls.MISSED_TYPE -> "missed"
+            CallLog.Calls.REJECTED_TYPE -> "rejected"
+            CallLog.Calls.BLOCKED_TYPE -> "blocked"
+            else -> "incoming"
+        }
     }
 }

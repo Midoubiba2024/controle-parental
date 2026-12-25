@@ -43,19 +43,20 @@ const HM: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-function relative(d: DateInput, inSentence: boolean): string {
+/** « cell » : « 06:40 » ; « sentence » : « à 06:40 » ; « dated » : « aujourd’hui à 06:40 ». */
+function relative(d: DateInput, style: "cell" | "sentence" | "dated"): string {
   const value = toDate(d);
   if (!isValidDate(value)) return t("common.none");
   const now = new Date();
   const time = date(value, HM);
-  if (sameDay(value, now)) return inSentence ? t("units.when.today", { time }) : time;
+  if (sameDay(value, now)) return style === "cell" ? time : t(style === "dated" ? "units.when.todayDated" : "units.when.today", { time });
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (sameDay(value, yesterday)) return t("units.when.yesterday", { time });
   const day = date(value, value.getFullYear() === now.getFullYear()
     ? { day: "numeric", month: "short" }
     : { day: "numeric", month: "short", year: "numeric" });
-  return t(inSentence ? "units.when.datedInSentence" : "units.when.dated", { date: day, time });
+  return t(style === "sentence" ? "units.when.datedInSentence" : "units.when.dated", { date: day, time });
 }
 
 /**
@@ -64,7 +65,12 @@ function relative(d: DateInput, inSentence: boolean): string {
  * « 2 oct. 2025 à 18:12 » (années précédentes).
  */
 export function dateTime(d: DateInput): string {
-  return relative(d, false);
+  return relative(d, "cell");
+}
+
+/** Comme `dateTime`, mais le jour est toujours écrit : « aujourd’hui à 06:40 » (historique des appels). */
+export function datedTime(d: DateInput): string {
+  return relative(d, "dated");
 }
 
 /**
@@ -72,7 +78,7 @@ export function dateTime(d: DateInput): string {
  * « à 06:40 », « hier à 18:12 », « le 2 oct. à 18:12 ».
  */
 export function at(d: DateInput): string {
-  return relative(d, true);
+  return relative(d, "sentence");
 }
 
 /** Pourcentage à partir d'un nombre 0–100 : « 76 % » ; `signed` → « +32 % » / « −5 % ». */
@@ -104,6 +110,15 @@ export function duration(ms: number): string {
   return m === 0
     ? t("units.duration.hours", { h: number(h) })
     : t("units.duration.hoursMinutes", { h: number(h), mm: number(m, { minimumIntegerDigits: 2 }) });
+}
+
+/** Durée d'un appel, à la seconde : « 45 s », « 4 min 12 s », « 2 min », « 1 h 05 ». */
+export function callDuration(ms: number): string {
+  const total = Math.round(ms / 1000);
+  const s = total % 60;
+  if (s === 0 || total >= 3600 || !Number.isFinite(total)) return duration(ms);
+  return total < 60 ? t("units.duration.seconds", { s: number(s) })
+    : t("units.duration.minutesSeconds", { m: number(Math.floor(total / 60)), s: number(s) });
 }
 
 /** Durée courte (étiquettes de barres) : « 45 min », « 2 h », « 2 h 30 ». */
@@ -178,5 +193,5 @@ export function languageName(code: string): string {
   }
 }
 
-export const fmt = { date, dateTime, at, time, number, percent, duration, durationShort, bytes, ago, dayLabel, dayFull, dateTimeFull, languageName };
+export const fmt = { date, dateTime, datedTime, at, time, number, percent, duration, callDuration, durationShort, bytes, ago, dayLabel, dayFull, dateTimeFull, languageName };
 export type Fmt = typeof fmt;

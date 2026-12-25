@@ -19,7 +19,7 @@ class SharedItemsTest {
         location = SharedItems.LocationFacts(off = false, periodicMinutes = 15, geofenceAlertsEnabled = true),
         sosLiveMinutes = 60,
         zoneCount = 0, zonesActive = false,
-        callLogFeature = false, callLogGranted = false,
+        callLogFeature = false, callLogShared = false,
         filterFeature = true, filterOn = false, filterLogsAllSites = false,
         showSafety = false, analysisEnabled = false, listenerEnabled = false, pauseActive = false,
     )
@@ -65,7 +65,7 @@ class SharedItemsTest {
     @Test fun journalDAppelsSeulementSiLaFonctionExiste() {
         assertFalse(SharedIcon.CALLS in icons(base))
         assertTrue(res(R.string.shared_call_log_pending) in details(base.copy(callLogFeature = true)))
-        assertTrue(res(R.string.shared_call_log) in details(base.copy(callLogFeature = true, callLogGranted = true)))
+        assertTrue(res(R.string.shared_call_log) in details(base.copy(callLogFeature = true, callLogShared = true)))
     }
 
     @Test fun tousLesSitesSeulementQuandLeFiltreTourneVraiment() {

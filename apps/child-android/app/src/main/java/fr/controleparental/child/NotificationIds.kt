@@ -55,6 +55,8 @@ object NotificationIds {
     const val APP_UPDATE_BLOCKED = 2032
     /** « Tes parents ont demandé où tu es » (LocateNotice, LOT 21). */
     const val LOCATE_REQUESTED = 2040
+    /** « Partager le détail de tes appels ? » : demande des parents (CallConsentNotice, LOT 38). */
+    const val CALLS_REQUESTED = 2041
     /** Avertissement avant une pause, « encore 5 / 1 minute(s) » (PauseScreenController, LOT 13a). */
     const val PAUSE_WARNING = 2101
 

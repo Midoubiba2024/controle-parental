@@ -59,6 +59,12 @@ interface ChildActions {
 
     fun cancelDataRequest(id: String) {}
 
+    /** LOT 38 — Détail des appels : « J'accepte » (true), « Je refuse » ou couper l'interrupteur (false). */
+    fun answerCalls(accept: Boolean) {}
+
+    /** LOT 38 — Fenêtre d'Android pour lire le journal d'appels, ou ses réglages s'il ne la montre plus. */
+    fun allowCallLog() {}
+
     companion object {
         val NONE: ChildActions = object : ChildActions {}
     }

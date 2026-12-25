@@ -176,6 +176,9 @@ class CommandExecutor(
 
     /** Applique la commande ; null = ne rien rapporter maintenant (transitoire). */
     private suspend fun apply(c: CommandPolicy.Command, deviceId: String, remainingMs: Long): CommandPolicy.Outcome? {
+        if (c.type == "message" && AttentionPolicy.levelOf(c.payload) == AttentionPolicy.Level.IMPORTANT) {
+            runCatching { AttentionCoordinator.awaitForeground(context) }
+        }
         val serviceRunning = SupervisionService.foregroundActive
         // Écran de pause affichable ? (mode Standard : autorisation « superposition »).
         val canShowPause = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)

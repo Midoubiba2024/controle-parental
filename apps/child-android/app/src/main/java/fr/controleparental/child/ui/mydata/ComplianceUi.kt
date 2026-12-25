@@ -11,7 +11,7 @@ import java.time.OffsetDateTime
  * « Mon journal », « Mes demandes ») et des notes sur l'âge. PUR (sans Android) :
  * construit par ComplianceController, affiché par CompliancePages, testé sur JVM.
  */
-enum class MyDataPage { NONE, ASSENT, JOURNAL, REQUESTS }
+enum class MyDataPage { NONE, ASSENT, JOURNAL, REQUESTS, CALLS }
 
 /** Notice montrée : 6-10 ans (jeune enfant) ou 11 ans et plus (préado, ado). */
 enum class NoticeDoc { CHILD6, CHILD11 }
@@ -107,9 +107,11 @@ data class ComplianceUi(
     val journal: JournalUi = JournalUi(),
     val requests: RequestsUi = RequestsUi(),
     val notices: List<NoticeUi> = emptyList(),
+    /** LOT 38 — accord sur les appels ; null : application sans la fonction, ou tablette sans téléphone. */
+    val calls: CallConsentUi? = null,
 ) {
     /** Pastille sur l'onglet « Mes données » : réponse attendue de l'enfant. */
-    val badge: Boolean get() = assent?.needed == true
+    val badge: Boolean get() = assent?.needed == true || calls?.asked == true
 }
 
 object ComplianceTexts {
@@ -122,7 +124,10 @@ object ComplianceTexts {
     }
 
     /** Actions faites par l'enfant LUI-MÊME depuis son téléphone (auteur « toi »). */
-    val CHILD_OWN_ACTIONS = setOf("consent_child_recorded", "rights_requested", "rights_cancelled", "device_enrolled")
+    val CHILD_OWN_ACTIONS = setOf(
+        "consent_child_recorded", "rights_requested", "rights_cancelled", "device_enrolled",
+        "calls_accepted", "calls_refused", "calls_withdrawn",
+    )
 
     /** Titre de l'entrée : libellé reformulé pour l'enfant, jamais le code brut. */
     fun titleRes(actionKey: String): Int = JournalLabels.LABELS[actionKey] ?: R.string.journal_action_unknown

@@ -59,8 +59,8 @@ class MetricsWorker(
         // supervision visible (vérifié par ReportRunner, période exclue ensuite).
         val report = ReportRunner.run(applicationContext, requested ?: ReportTrigger.Reason.FALLBACK)
         // Les remontées sont idempotentes (upsert on_conflict pour usage_daily/
-        // app_inventory/comm_events/device_status), donc un rejeu ne crée pas de
-        // doublon. MAIS on ne rejoue que sur erreurs TRANSITOIRES (réseau, 5xx,
+        // app_inventory/device_status), donc un rejeu ne crée pas de doublon.
+        // MAIS on ne rejoue que sur erreurs TRANSITOIRES (réseau, 5xx,
         // 408/429) : une erreur PERMANENTE (4xx RLS, CHECK violé) ne se résoudra
         // jamais d'elle-même → rejouer indéfiniment gaspillerait batterie/réseau.
         return when {
@@ -77,7 +77,7 @@ class MetricsWorker(
 
         /**
          * Une erreur de remontée est-elle TRANSITOIRE (donc rejouable) ?
-         * Codes du type "usage:http_503", "status:http_0" (réseau), "calls:refresh_…".
+         * Codes du type "usage:http_503", "status:http_0" (réseau), "inventory:refresh_…".
          * http_0 = exception réseau ; 408/429/5xx = transitoire ; 4xx = permanent.
          * Un code non reconnu (ni http_…) est traité comme transitoire par prudence.
          */

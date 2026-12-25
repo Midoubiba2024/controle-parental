@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (11 ans et plus)
 
-Version du 2026-12-12. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-26. Texte affiché dans la console parent, page Confidentialité.
 
 ## L’idée
 
@@ -13,7 +13,7 @@ Tes parents utilisent cette application pour t’accompagner, pas pour t’espio
 
 - Ton temps d’écran, application par application, et la liste de tes applications.
 - L’état de ton appareil (batterie, espace libre), et de combien son heure a été changée si c’est de plus de 5 minutes (seulement l’écart).
-- Tes appels, seulement si tu donnes l’accès : date, heure, durée. Le numéro est remplacé par un code (un numéro que tes parents connaissent déjà peut être reconnu). Jamais ce qui est dit.
+- Tes appels, seulement si tu l’acceptes : reçu, passé, manqué, refusé ou bloqué, avec la date, l’heure, la durée et les 4 derniers chiffres du numéro. Ton téléphone envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code. Tes parents ne voient ni le numéro entier ni un nom, mais ils peuvent reconnaître la personne, par exemple s’ils ont déjà son numéro. Jamais ce qui est dit.
 - Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».
 - Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.
 - Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.
@@ -30,6 +30,8 @@ Si tes parents l’activent et si tu accordes l’accès aux notifications, le t
 
 Le contenu de tes SMS, de tes appels et de tes messages sur les autres applications, le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro. Tes photos non plus, sauf celles que tu choisis toi-même de joindre à ton SOS.
 
+Quand tu appelles les secours ou un numéro d’aide (112, 15, 17, 18, 114, 115, 119, 3018, 3020, 3114, 3919…), l’appel passe normalement et l’application n’en dit rien à tes parents, pas même que tu as appelé.
+
 ## Ce que tes parents peuvent faire
 
 Fixer des limites de temps et des horaires, bloquer une application ou un site, mettre l’appareil en pause ou le verrouiller, le faire sonner, t’envoyer un message, demander ta position. Les pauses, le verrouillage, la sonnerie et les messages s’affichent sur ton écran. Si tu es en appel quand tes parents font sonner ou verrouillent ton téléphone, il ne sonne pas ou il attend la fin de l’appel, et ils voient que ton téléphone était occupé ; ils ne voient jamais avec qui tu parles ni ce que tu dis. Quand tes parents demandent ta position, une notification te le dit ; « Mes données » te dit s’ils peuvent la demander. La plupart de leurs actions (règles, commandes, consultation de ta position depuis la console) sont inscrites dans un journal, que tu peux lire dans « Mes données ». L’appel d’urgence (112) n’est jamais bloqué.
@@ -39,4 +41,5 @@ Fixer des limites de temps et des horaires, bloquer une application ou un site, 
 - Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.
 - Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Tu peux aussi le demander directement depuis ton appareil, dans « Mes données ».
 - Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Après l’appairage, ton appareil te demande aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.
+- Pour tes appels, c’est toi qui décides : tu peux dire oui, dire non ou changer d’avis quand tu veux, dans « Réglages », sans donner de raison. Si tu dis non, plus rien n’est recueilli. Tes parents voient ton choix : ils peuvent te le demander, ou arrêter le partage, jamais dire oui à ta place. Les appels déjà partagés restent visibles 90 jours au plus. Avant 15 ans, il faut aussi qu’un de tes parents ait accepté ces explications ; à 15 ans, tu choisis à nouveau.
 - À 18 ans, la supervision s’arrête automatiquement : plus rien n’est recueilli, et les règles sont levées dès que ton appareil se connecte.

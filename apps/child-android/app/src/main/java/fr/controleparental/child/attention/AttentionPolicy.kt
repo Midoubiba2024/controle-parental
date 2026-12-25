@@ -175,6 +175,26 @@ object AttentionPolicy {
         else -> Display.NONE
     }
 
+    /** Attente la plus longue de l'appli au premier plan, et temps entre deux lectures ([awaitForeground]). */
+    const val FOREGROUND_WAIT_MS = 8_000L
+    const val FOREGROUND_STEP_MS = 250L
+
+    /** Pour afficher en grand, ne manque-t-il que de connaître l'appli au premier plan ? */
+    fun onlyForegroundMissing(s: Screen): Boolean =
+        !s.foregroundKnown && decide(s) != Display.OVERLAY && decide(s.copy(foregroundKnown = true)) == Display.OVERLAY
+
+    /**
+     * Relit l'état tant que seule l'appli au premier plan manque, [FOREGROUND_WAIT_MS] au plus :
+     * un message reçu dès le démarrage de l'appli arrive avant le premier passage de la boucle.
+     */
+    suspend fun awaitForeground(read: () -> Screen, pause: suspend (Long) -> Unit) {
+        var waited = 0L
+        while (waited < FOREGROUND_WAIT_MS && onlyForegroundMissing(read())) {
+            pause(FOREGROUND_STEP_MS)
+            waited += FOREGROUND_STEP_MS
+        }
+    }
+
     /**
      * Écran « Arrêter la sonnerie » en superposition : mêmes conditions que la carte
      * ([decide] → OVERLAY). Sinon la notification « Arrêter la sonnerie » reste.

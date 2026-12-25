@@ -101,15 +101,22 @@ class VisibilityGapsTest {
         assertEquals(listOf(gap(enrolledAt, enrolledAt + 5_000)), s.gaps)
     }
 
-    @Test fun purgedGapsRaiseTheCallsFloor() {
-        // V4 : une coupure purgée ne peut plus être exclue → les appels antérieurs ne sont plus relus.
+    @Test fun purgedGapsRaiseTheFloorAndAreReported() {
+        // V4 : une coupure purgée ne peut plus être exclue → rien d'antérieur n'est plus relu.
+        val older = gap(d0 - 8 * 24 * h, d0 - 7 * 24 * h)
         val old = gap(d0 - 6 * 24 * h, d0 - 5 * 24 * h)
-        var s = VisibilityGaps.State(lastVisibleAt = d0, processToken = p, boot = boot, gaps = listOf(old))
-        s = visible(s, d0 + 1)
+        val before = VisibilityGaps.State(lastVisibleAt = d0, processToken = p, boot = boot, gaps = listOf(older, old))
+        val step = VisibilityGaps.observe(before, true, d0 + 1, el(d0 + 1), p, boot)
+        val s = step.state
         assertEquals(emptyList<VisibilityGaps.Gap>(), s.gaps)
         assertEquals(old.to, s.purgedThrough)
-        assertEquals(old.to, VisibilityGaps.callsFloor(enrolledAt = d0 - 10 * 24 * h, s = s))
-        assertEquals(d0, VisibilityGaps.callsFloor(enrolledAt = d0, s = s))
+        assertEquals(old.to, VisibilityGaps.collectionFloor(enrolledAt = d0 - 10 * 24 * h, s = s))
+        assertEquals(d0, VisibilityGaps.collectionFloor(enrolledAt = d0, s = s))
+        // LOT 38 : la lecture des appels repart du présent (CallStart.onGapForgotten).
+        assertEquals(old.to, step.forgottenUntil)
+        assertTrue(step.persist)
+        // Constat suivant : plus rien à signaler.
+        assertEquals(0L, VisibilityGaps.observe(s, true, d0 + 2, el(d0 + 2), p, boot).forgottenUntil)
     }
 
     @Test fun gapsAreKeptFourDays() {
@@ -145,11 +152,10 @@ class VisibilityGapsTest {
         assertEquals(listOf(gap(d0 + 7 * h - tol, d0 + 11 * h + tol)), s.gaps)
         assertEquals(0L, s.invisibleFrom)
         listOf(d0 + 10 * h + 30 * m, d0 + 7 * h + 30 * m).forEach { assertTrue(CollectionWindows.inGap(it, s.gaps)) }
-        // Échec fermé : plus rien d'antérieur n'est relu, appels compris — y compris ce qui
-        // est daté de l'ancienne heure, POSTÉRIEURE à l'heure affichée.
+        // Échec fermé : plus rien d'antérieur n'est relu — y compris ce qui est daté de
+        // l'ancienne heure, POSTÉRIEURE à l'heure affichée.
         assertEquals(d0 + 11 * h + tol, s.purgedThrough)
-        assertEquals(d0 + 11 * h + tol, VisibilityGaps.callsFloor(enrolledAt = d0, s = s))
-        assertTrue(VisibilityGaps.collectionFloor(enrolledAt = d0, s = s) >= d0 + 10 * h)
+        assertEquals(d0 + 11 * h + tol, VisibilityGaps.collectionFloor(enrolledAt = d0, s = s))
     }
 
     @Test fun clockSetBackLessThanTheCutStillCoversTheOldTime() {
@@ -317,14 +323,14 @@ class VisibilityGapsTest {
         // Coupure d'hier ; l'heure est avancée de 10 jours (la coupure est purgée), puis remise.
         val yesterday = gap(d0 - 20 * h, d0 - 18 * h)
         var s = VisibilityGaps.State(lastVisibleAt = d0, processToken = p, boot = boot, gaps = listOf(yesterday))
-        s = visible(s, d0 + 10 * 24 * h)
+        val step = VisibilityGaps.observe(s, true, d0 + 10 * 24 * h, el(d0 + 10 * 24 * h), p, boot)
+        assertEquals(yesterday.to, step.forgottenUntil)
+        s = step.state
         assertEquals(emptyList<VisibilityGaps.Gap>(), s.gaps)
         s = visible(s, d0 + h)
-        // La coupure ne peut plus être exclue : rien d'antérieur à sa fin n'est relu,
-        // ni les appels ni l'usage.
+        // La coupure ne peut plus être exclue : rien d'antérieur à sa fin n'est relu.
         val floor = VisibilityGaps.collectionFloor(enrolledAt = d0 - 30 * 24 * h, s = s)
         assertEquals(yesterday.to, floor)
-        assertEquals(floor, VisibilityGaps.callsFloor(enrolledAt = d0 - 30 * 24 * h, s = s))
         val windows = CollectionWindows.visibleWindows(d0 - 24 * h, d0, enrolledAt = floor, gaps = s.gaps)
         assertEquals(listOf(yesterday.to to d0), windows)
     }
@@ -342,74 +348,30 @@ class VisibilityGapsTest {
         assertEquals(d0 - 24 * h to d0, CollectionWindows.usageWindow(d0 - 24 * h, d0, floor))
     }
 
-    // --- Tour 3 (T2) : plancher propre aux appels ---
+    // --- Tour 3 (T2) : dates d'une coupure non observée, invérifiables ---
+    // Les appels ne dépendent plus de ces dates (LOT 38) : CallReporterTest rejoue ces mêmes
+    // scènes et vérifie en plus qu'aucun appel suivant n'est perdu.
 
-    @Test fun rebootWithClockSetBackLessThanTheGapDoesNotLeakCallsDatedBeforeTheCut() {
+    @Test fun rebootWithClockSetBackLessThanTheGapKeepsTheUsageFloor() {
         // Dernier battement visible à 10 h ; arrêt ; redémarrage ; l'heure a été reculée
-        // pendant l'arrêt (appel daté 9 h 10) puis a « rattrapé » : 10 h 05 au constat.
+        // pendant l'arrêt puis a « rattrapé » : 10 h 05 au constat.
         val enrolledAt = d0 + 6 * h
         var s = visible(VisibilityGaps.State(), d0 + 10 * h)
         s = visible(s, d0 + 10 * h + 5 * m, token = "processus-2", b = boot + 1, elapsed = 30_000)
-        val callDuringCut = d0 + 9 * h + 10 * m
-        // Hors de la coupure [10 h, 10 h 05] : la coupure seule ne l'exclurait pas…
-        assertFalse(CollectionWindows.inGap(callDuringCut, s.gaps))
-        // … le plancher des appels, relevé au début de la coupure, l'exclut.
-        assertEquals(d0 + 10 * h, VisibilityGaps.callsFloor(enrolledAt, s))
-        assertTrue(callDuringCut < VisibilityGaps.callsFloor(enrolledAt, s))
-        // L'usage, lui, garde son plancher (fenêtres + coupures, inchangé).
+        // Un événement daté 9 h 10 est hors de la coupure [10 h, 10 h 05].
+        assertFalse(CollectionWindows.inGap(d0 + 9 * h + 10 * m, s.gaps))
+        // L'usage garde son plancher (fenêtres + coupures).
         assertEquals(enrolledAt, VisibilityGaps.collectionFloor(enrolledAt, s))
     }
 
-    @Test fun sameBootClockSetBackThenRestoredDoesNotLeakCallsDatedBeforeTheCut() {
-        // Arrêt forcé à 10 h ; l'heure est reculée à 9 h 20 (appel daté 9 h 25) puis
-        // remise ; relance à 10 h 30 sur le MÊME démarrage : l'écart net est nul.
-        val enrolledAt = d0 + 6 * h
-        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
-        s = visible(s, d0 + 10 * h + 30 * m, token = "processus-2")
-        val callDuringCut = d0 + 9 * h + 25 * m
-        assertFalse(CollectionWindows.inGap(callDuringCut, s.gaps))
-        // Tour 3, T2 : le plancher des appels est relevé au début de la coupure pour TOUT
-        // nouveau processus (prix connu : les appels pas encore envoyés avant l'arrêt).
-        assertEquals(d0 + 10 * h, VisibilityGaps.callsFloor(enrolledAt, s))
-        assertTrue(callDuringCut < VisibilityGaps.callsFloor(enrolledAt, s))
-    }
-
-    @Test fun everyNewProcessChecksForCallsDatedInTheFuture() {
-        // Autre démarrage, heure avancée à 14 h pendant la coupure (appel daté 14 h) puis
-        // remise : au constat de 11 h 30, aucun recul n'est prouvé.
+    @Test fun provenSetBackAfterARebootRaisesTheFloor() {
         val s0 = visible(VisibilityGaps.State(), d0 + 10 * h)
-        val step = VisibilityGaps.observe(s0, true, d0 + 11 * h + 30 * m, 40_000, "processus-2", boot + 1)
-        assertFalse(step.callLogFloorNeeded)
-        assertTrue(step.callLogCheckNeeded)
-        val futureCall = d0 + 14 * h
-        val s = VisibilityGaps.withCallLogFloor(step.state, futureCall, now = d0 + 11 * h + 30 * m, force = step.callLogFloorNeeded)
-        // L'appel daté dans le futur n'est jamais relu (DATE > plancher).
-        assertEquals(futureCall, VisibilityGaps.callsFloor(0L, s))
-        // Dernier appel daté dans le passé et pas de recul prouvé : plancher inchangé.
-        val past = VisibilityGaps.withCallLogFloor(step.state, d0 + 9 * h, now = d0 + 11 * h + 30 * m, force = false)
-        assertEquals(d0 + 10 * h, VisibilityGaps.callsFloor(0L, past))
-        // Constat ordinaire du même processus : aucune lecture du journal.
-        assertFalse(VisibilityGaps.observe(s, true, d0 + 11 * h + 31 * m, 100_000, "processus-2", boot + 1).callLogCheckNeeded)
-    }
-
-    @Test fun provenSetBackAfterARebootAsksForTheCallLogFloor() {
-        var s = visible(VisibilityGaps.State(), d0 + 10 * h)
         // Redémarrage, heure affichée 8 h : recul prouvé, non mesurable.
-        val step = VisibilityGaps.observe(s, true, d0 + 8 * h, 40_000, "processus-2", boot + 1)
-        assertTrue(step.callLogFloorNeeded)
-        s = step.state
-        // Le dernier appel du journal (daté de l'ancienne heure, après le battement) borne les appels.
-        val lastCall = d0 + 10 * h + 40 * m
-        s = VisibilityGaps.withCallLogFloor(s, lastCall, now = d0 + 8 * h, force = step.callLogFloorNeeded)
-        assertEquals(lastCall, VisibilityGaps.callsFloor(0L, s))
-        // Journal illisible : le plancher déjà relevé reste.
-        assertEquals(s, VisibilityGaps.withCallLogFloor(s, null, now = d0 + 8 * h, force = true))
-        assertEquals(s, VisibilityGaps.withCallLogFloor(s, d0, now = d0 + 8 * h, force = true))
-        // Pas de recul : pas de lecture du journal.
-        val calm = VisibilityGaps.observe(visible(VisibilityGaps.State(), d0 + 10 * h), true, d0 + 11 * h, 40_000, "processus-3", boot + 1)
-        assertFalse(calm.callLogFloorNeeded)
-        // Constat ordinaire du même processus : jamais.
-        assertFalse(VisibilityGaps.observe(calm.state, true, d0 + 11 * h + m, 100_000, "processus-3", boot + 1).callLogFloorNeeded)
+        val s = visible(s0, d0 + 8 * h, token = "processus-2", b = boot + 1, elapsed = 40_000)
+        assertTrue(VisibilityGaps.collectionFloor(0L, s) >= d0 + 10 * h)
+        // Pas de recul : plancher inchangé.
+        val calm = visible(s0, d0 + 11 * h, token = "processus-3", b = boot + 1, elapsed = 40_000)
+        assertEquals(0L, VisibilityGaps.collectionFloor(0L, calm))
     }
 
     // --- Heure changée PENDANT que la supervision est visible ---------------------------
@@ -481,7 +443,6 @@ class VisibilityGapsTest {
         s = VisibilityGaps.observe(s, true, now, el(d0 + 10 * h + m), p, boot, seq = c.seq).state
         // Heure brute (appels) : plancher et coupure inchangés.
         assertEquals(enrolledAt, VisibilityGaps.collectionFloor(enrolledAt, s))
-        assertEquals(enrolledAt, VisibilityGaps.callsFloor(enrolledAt, s))
         assertTrue(s.gaps.contains(gap(d0 + 9 * h, d0 + 9 * h + 20 * m)))
         // Usage : coupure exclue re-datée plus tôt ET à son heure notée ; plancher jamais sous
         // l'appairage brut (un événement resté à son heure d'origine reste exclu).

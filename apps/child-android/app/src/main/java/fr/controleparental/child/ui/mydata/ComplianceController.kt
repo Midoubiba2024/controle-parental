@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui.mydata
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -13,8 +14,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import fr.controleparental.child.R
+import fr.controleparental.child.compliance.CallConsentNotice
+import fr.controleparental.child.compliance.CallConsentSync
 import fr.controleparental.child.compliance.ComplianceClient
 import fr.controleparental.child.compliance.ComplianceModels
+import fr.controleparental.child.data.CallConsent
+import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.UiText
 import kotlinx.coroutines.CoroutineScope
@@ -85,7 +90,7 @@ class ComplianceController(
         }
     }
 
-    fun ui(profile: AgeProfile): ComplianceUi {
+    fun ui(profile: AgeProfile, calls: CallConsentUi? = null): ComplianceUi {
         val doc = ComplianceTexts.docFor(profile)
         val needed = needed()
         val last = pending.lastOrNull()?.granted ?: serverRows?.let(ComplianceModels::latestChildAnswer)?.granted
@@ -107,6 +112,7 @@ class ComplianceController(
             journal = journal,
             requests = requests,
             notices = notices,
+            calls = calls,
         )
     }
 
@@ -114,10 +120,11 @@ class ComplianceController(
     fun autoOpenAssent(profile: AgeProfile) {
         if (page != MyDataPage.NONE || ComplianceTexts.docFor(profile) == null) return
         // Constat 11 : jamais sur la seule absence de réponse du serveur (hors ligne, lecture lente).
-        val shown = prefs.getString(shownKey(), null) == shownMark()
-        if (!ComplianceModels.shouldAutoOpen(serverRows, needed(), shown)) return
+        if (!ComplianceModels.shouldAutoOpen(serverRows, needed(), assentShown())) return
         pageState.value = MyDataPage.ASSENT
     }
+
+    private fun assentShown() = prefs.getString(shownKey(), null) == shownMark()
 
     private fun shownKey() = "assent_shown_$deviceId"
 
@@ -133,6 +140,11 @@ class ComplianceController(
             MyDataPage.JOURNAL -> if (!journal.loaded && !journal.loading) reloadJournal()
             MyDataPage.REQUESTS -> loadRequests(quiet = false)
             MyDataPage.ASSENT -> { assentResult = null; assentChanging = false }
+            MyDataPage.CALLS -> {
+                callsAnswer = null
+                store.changeCallConsent(deviceId) { it.copy(opened = it.request?.id ?: it.opened) }
+                CallConsentNotice.clear(context)
+            }
             MyDataPage.NONE -> Unit
         }
     }
@@ -192,6 +204,54 @@ class ComplianceController(
         NoticeDoc.CHILD11 -> context.getString(R.string.notice_child11_title) to
             context.resources.getStringArray(R.array.notice_child11_lines).toList()
     }
+
+    // --- Appels (LOT 38) -------------------------------------------------------------
+
+    private val store = SupervisionStore(context)
+    private val callsAvailable = CallConsentSync.available(context)
+    /** Réponse donnée sur l'écran d'accord depuis qu'il est ouvert. */
+    private var callsAnswer by mutableStateOf<Boolean?>(null)
+
+    fun calls(consent: CallConsent?, permission: Boolean, permissionBlocked: Boolean): CallConsentUi? =
+        if (callsAvailable) CallConsentUi.of(consent, permission).copy(answered = callsAnswer, permissionBlocked = permissionBlocked) else null
+
+    /** Gardée sur le téléphone AVANT l'envoi : un retrait vaut tout de suite, même sans réseau. */
+    fun answerCalls(accept: Boolean) {
+        val read = page == MyDataPage.CALLS
+        if (read) callsAnswer = accept
+        store.changeCallConsent(deviceId) { it.answered(accept, version, if (read) callsTextHash() else null) }
+        refreshCalls()
+    }
+
+    fun refreshCalls() {
+        scope.launch { CallConsentSync.refresh(context) }
+    }
+
+    /**
+     * À chaque ouverture de l'application : une demande des parents jamais montrée ouvre l'écran
+     * d'accord, une seule fois. D'abord d'après ce que le téléphone sait déjà, puis après l'avis
+     * du serveur s'il répond vite (l'écran ne s'ouvre pas quand l'enfant fait déjà autre chose).
+     */
+    suspend fun proposeCalls() {
+        openCallsIfAsked()
+        val before = SystemClock.elapsedRealtime()
+        CallConsentSync.refresh(context)
+        if (SystemClock.elapsedRealtime() - before < CALLS_WAIT_MS) openCallsIfAsked()
+    }
+
+    private fun openCallsIfAsked() {
+        if (!callsAvailable || page != MyDataPage.NONE) return
+        val consent = store.callConsent ?: return
+        val request = consent.request ?: return
+        // L'avis général sur l'application passe d'abord ; jamais pendant un SOS ou un appel.
+        if (request.id == consent.opened || needed() && !assentShown() || CallConsentSync.busy(context, store)) return
+        open(MyDataPage.CALLS)
+    }
+
+    private fun callsTextHash(): String = ComplianceModels.textHash(
+        context.getString(R.string.calls_title),
+        CALLS_EXPLAINED.flatMap { (title, lines) -> listOf(context.getString(title)) + context.resources.getStringArray(lines) },
+    )
 
     // --- Journal ---------------------------------------------------------------------
 
@@ -267,6 +327,7 @@ class ComplianceController(
 
     private companion object {
         const val JOURNAL_PAGE = 30
+        const val CALLS_WAIT_MS = 3_000L
     }
 }
 
@@ -281,6 +342,7 @@ fun rememberComplianceController(deviceId: String, profile: AgeProfile, resumeTi
     val pageState = rememberSaveable(deviceId) { mutableStateOf(MyDataPage.NONE) }
     val controller = remember(deviceId) { ComplianceController(context.applicationContext, scope, deviceId, pageState) }
     LaunchedEffect(deviceId, resumeTick) { controller.refresh() }
+    LaunchedEffect(deviceId, resumeTick) { controller.proposeCalls() }
     // Profil connu (synchro des réglages) et état de l'accord relu : proposé si attendu.
     LaunchedEffect(deviceId, profile, controller.consentsRead, controller.ui(profile).assent?.needed) { controller.autoOpenAssent(profile) }
     return controller

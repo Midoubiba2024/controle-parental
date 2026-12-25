@@ -34,6 +34,7 @@ import s27 from "./scenarios/s27-ergonomie-sos.mjs";
 import s30 from "./scenarios/s30-interface-enfant.mjs";
 import s28 from "./scenarios/s28-dns-fiabilite.mjs";
 import s29 from "./scenarios/s29-effacer-historique.mjs";
+import s33 from "./scenarios/s33-appels-accord.mjs";
 
 /**
  * Essai PARTIEL à la demande (docs/16-TELEPHONE-VIRTUEL.md, § 1) : ce qu'il faut jouer avant un
@@ -59,9 +60,12 @@ export const PARCOURS = [
   s31,                                 // direct : console ouverte, relevé chaque minute, commandes rapides (LOT 30)
   s07,                                 // appels
   s16,                                 // cloisonnement (par l'API)
-  s09, s10, s24,                       // localisation, SOS, SOS enrichi (LOT 20)
+  s09,                                 // localisation
+  s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa) —
+                                       // avant tout SOS : la carte d'un SOS récent, même clos, peut dépasser l'écran
+                                       // de l'accueil, et la barre SOS recouvre alors la ligne de version (S30.6)
+  s10, s24,                            // SOS, SOS enrichi (LOT 20)
   s27,                                 // LOT 24 : appuis répétés sur SOS et sur un message rapide
-  s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa)
   s29,                                 // LOT 25 : effacement des SOS clos et des positions de Léa (après S24)
   s08,                                 // filtrage web
   s28,                                 // LOT 23 : fiabilité du filtre DNS (amont muet, panne de lecture) — juste après S08
@@ -70,6 +74,7 @@ export const PARCOURS = [
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
   s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
   [s25, "droits"],                     // LOT 21 : accord préado, demande de position notifiée, journal, demandes, inventaire
+  s33,                                 // LOT 38 : accord de l'enfant pour le détail de ses appels (Hugo, 12 ans)
   [s11, "préado"],                     // bien-être : profil préado
   s20,                                 // LOT 16 : SOS et 112 à un appui depuis chaque onglet (profil préado)
   s12, s13, s14,                       // transparence, redémarrage, limite Android 15

@@ -25,6 +25,7 @@ import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.SosUi
+import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Rule
 import org.junit.Test
@@ -150,6 +151,19 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             out += Scenario("mon-journal-sombre-200", true, 2f, app(c.with(preado, c.journalPage), ChildTab.SHARED))
             out += Scenario("mes-demandes-clair-100", false, 1f, app(c.with(preado, c.requestsPage), ChildTab.SHARED))
             out += Scenario("partage-tes-droits-clair-100", false, 1f, app(c.with(preado, c.rights), ChildTab.SHARED))
+            // LOT 38 — appels : écran d'accord dans ses états, et interrupteur de « Réglages ».
+            val partage = CallConsentUi(on = true, state = CallConsentUi.State.SHARED, dateMs = ScreenFixtures.NOW)
+            for ((nom, appels) in listOf(
+                "demande" to CallConsentUi(asked = true),
+                "refuse" to CallConsentUi(answered = false),
+                "autorisation" to CallConsentUi(on = true, state = CallConsentUi.State.NO_PERMISSION, answered = true),
+                "partage" to partage,
+            )) {
+                out += Scenario("appels-$nom-clair-100", false, 1f, app(c.with(preado, c.calls(appels)), ChildTab.SHARED))
+                out += Scenario("appels-$nom-sombre-200", true, 2f, app(c.with(preado, c.calls(appels)), ChildTab.SHARED))
+            }
+            out += Scenario("reglages-appels-demande-clair-100", false, 1f, app(ScreenFixtures.state(calls = CallConsentUi(asked = true)), ChildTab.SETTINGS))
+            out += Scenario("reglages-appels-partage-sombre-100", true, 1f, app(ScreenFixtures.state(calls = partage), ChildTab.SETTINGS))
             // LOT 36 — bouton de pause de l'analyse : envoi en cours, échec, pause active.
             val pause = "pause-bouton"
             out += Scenario("partage-pause-envoi-clair-100", false, 1f, app(ScreenFixtures.pause(active = false, busy = true), ChildTab.SHARED), pause)

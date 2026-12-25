@@ -29,8 +29,9 @@ Collecte d'**agrégats / métadonnées uniquement** (jamais le contenu), remont�
 - **Inventaire des apps** — `LauncherApps` (apps lançables) + `<queries>` ciblé, pour
   **éviter** `QUERY_ALL_PACKAGES`.
 - **Batterie & stockage** — `BatteryManager` + `StatFs`.
-- **Journal d'appels (métadonnées)** — *qui (numéro **haché**, jamais en clair) / quand /
-  durée*, jamais le contenu. Fonction **sensible** : `READ_CALL_LOG`.
+- **Appels** — type, date, heure, durée et les **4 derniers chiffres** du numéro (le serveur ne
+  garde jamais le numéro entier), jamais le contenu. Rien sans l'accord de l'enfant dans
+  l'application ([`docs/26`](../../docs/26-APPELS-ACCORD.md)). Fonction **sensible** : `READ_CALL_LOG`.
 
 La collecte est planifiée par `MetricsWorker` (WorkManager, ~horaire + passage immédiat au
 démarrage du service `dataSync`), résistant à Doze.
@@ -52,8 +53,7 @@ toujours affichée + écran « mes données »). Détails : [`../../docs/08-LOT3
 ### Flags de compilation
 | Propriété Gradle | Effet | Défaut |
 |---|---|---|
-| `-PfeatureCallLog=true` | active le journal d'appels (métadonnées) | `false` |
-| `-PcommHashPepper=…` | poivre de hachage des numéros (à définir en release) | `dev-pepper-change-me` |
+| `-PfeatureCallLog=false` | retire le partage des appels de l'application. Présent, il ne lit rien sans l'accord de l'enfant ([`docs/26`](../../docs/26-APPELS-ACCORD.md)) | `true` |
 
 **Localisation en arrière-plan** — pilotée par un **product flavor** (dimension `backgroundLocation`),
 pas un `-P` : le flavor `noBgLocation` **retire** `ACCESS_BACKGROUND_LOCATION` du manifeste fusionné
@@ -62,9 +62,10 @@ pas un `-P` : le flavor `noBgLocation` **retire** `ACCESS_BACKGROUND_LOCATION` d
 
 ### Déclaration Play (à fournir à la publication)
 - `PACKAGE_USAGE_STATS` : usage « core » de supervision parentale transparente (temps d'écran).
-- `READ_CALL_LOG` (si `FEATURE_CALL_LOG`) : métadonnées d'appels pour la supervision
-  parentale, **sans contenu**. Si risque de refus Play, laisser la fonction **désactivée**
-  (flag off) — l'observation du temps d'écran et de l'inventaire ne dépend pas de ce flag.
+- `READ_CALL_LOG` : type, date, heure et durée des appels, **sans contenu**, avec l'accord de
+  l'enfant. En cas de refus de Google Play : `-PfeatureCallLog=false` **et** retrait de
+  l'autorisation du manifeste ([`docs/26`](../../docs/26-APPELS-ACCORD.md) §7). Le temps
+  d'écran et l'inventaire n'en dépendent pas.
 - `ACCESS_BACKGROUND_LOCATION` (flavor `withBgLocation`) : permission **sensible**
   → formulaire Play + **vidéo de démo** « child_monitoring » (montrer notification de
   supervision, écran « mes données », consentement). En cas de refus : publier la

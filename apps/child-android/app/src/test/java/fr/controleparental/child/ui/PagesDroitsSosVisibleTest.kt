@@ -19,6 +19,7 @@ import fr.controleparental.child.ui.components.TAG_SOS_TEXT
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
+import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -104,4 +105,13 @@ class PagesDroitsSosVisibleTest {
         afficher(ComplianceFixtures.with(ScreenFixtures.state(), ComplianceFixtures.requestsPage), ChildTab.SHARED)
         verifierSosEt112()
     }
+
+    // LOT 38 — l'écran d'accord sur les appels, qui peut aussi s'ouvrir tout seul.
+    private val appels = ComplianceFixtures.with(ScreenFixtures.state(), ComplianceFixtures.calls(CallConsentUi(asked = true)))
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun accordSurLesAppels() { afficher(appels, ChildTab.SHARED); verifierSosEt112() }
+
+    @Test @Config(qualifiers = "w720dp-h360dp-land")
+    fun accordSurLesAppelsEnPaysage() { afficher(appels, ChildTab.SHARED); verifierSosEt112() }
 }

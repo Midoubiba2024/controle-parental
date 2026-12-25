@@ -54,6 +54,7 @@ class SupervisionStore(context: Context) {
                 _current.value = readIds()
                 _unenrolled.value = prefs.getString(KEY_UNENROLL_REASON, null)
                     ?.let { runCatching { UnenrollReason.valueOf(it) }.getOrNull() }
+                _callConsents.value = callConsent
                 stateLoaded = true
             }
         }
@@ -104,8 +105,8 @@ class SupervisionStore(context: Context) {
             .putInt(KEY_PURGED_FROM_SEQ, 0)
             .remove(KEY_PURGED_LAST_TO)
             .putInt(KEY_PURGED_TO_SEQ, 0)
-            .putLong(KEY_CALL_WM, now)
             // Rien d'un appairage précédent (écriture tardive d'un client en vol).
+            .remove(KEY_CALLS)
             .remove(KEY_LOC_SETTINGS)
             .remove(KEY_FILTER_DESIRED)
             .remove(KEY_STATUS_TS)
@@ -119,7 +120,6 @@ class SupervisionStore(context: Context) {
             .remove(KEY_VIS_CHECK_ELAPSED)
             .remove(KEY_INVISIBLE_GAPS)
             .remove(KEY_PURGED_THROUGH)
-            .remove(KEY_CALLS_FLOOR_AT)
             .remove(KEY_INVISIBLE_HIGH)
             .remove(KEY_CLOCK_SHIFT)
             .remove(KEY_SUPERVISION_STOP)
@@ -145,6 +145,7 @@ class SupervisionStore(context: Context) {
             .remove(KEY_UNENROLL_MAJORITY)
             .commit()
         _unenrolled.value = null
+        _callConsents.value = null
         _current.value = Ids(e.deviceId, e.childId)
     }
 
@@ -237,6 +238,7 @@ class SupervisionStore(context: Context) {
             .putBoolean(KEY_TEARDOWN_PENDING, true)
             .commit()
         _current.value = null
+        _callConsents.value = null
         _unenrolled.value = reason
         Unenrollment.releaseAsync(appContext, reason)
     }
@@ -308,7 +310,6 @@ class SupervisionStore(context: Context) {
         invisibleHigh = prefs.getLong(KEY_INVISIBLE_HIGH, 0L),
         lastCheckAt = prefs.getLong(KEY_VIS_CHECK_AT, 0L),
         lastCheckElapsed = prefs.getLong(KEY_VIS_CHECK_ELAPSED, 0L),
-        callsFloorAt = prefs.getLong(KEY_CALLS_FLOOR_AT, 0L),
         clockShift = prefs.getLong(KEY_CLOCK_SHIFT, 0L),
         // Absents (état d'avant le LOT 21) : repère de l'amorce (ClockRebase.legacy).
         invisibleFromSeq = prefs.getInt(KEY_INVISIBLE_FROM_SEQ, VisibilityGaps.LEGACY_SEQ),
@@ -344,14 +345,9 @@ class SupervisionStore(context: Context) {
             seq = clockState().seq,
         )
         if (!step.persist) return
-        var st = step.state
-        // T2 — nouveau processus : un appel daté dans le futur (ou, recul prouvé, tout
-        // appel déjà au journal) n'est plus relu. Lecture seule de la plus grande date,
-        // une fois par processus, si la fonction et la permission sont actives.
-        if (step.callLogCheckNeeded) {
-            val maxDate = runCatching { CallLogCollector(appContext).maxCallDate() }.getOrNull()
-            st = VisibilityGaps.withCallLogFloor(st, maxDate, now, force = step.callLogFloorNeeded)
-        }
+        val st = step.state
+        // AVANT l'écriture : un envoi d'appels en cours voit toujours la coupure ou l'oubli.
+        if (step.forgottenUntil > 0L) CallStart.shared.onGapForgotten(step.forgottenUntil)
         prefs.edit()
             .putLong(KEY_LAST_VISIBLE_AT, st.lastVisibleAt)
             .putLong(KEY_INVISIBLE_FROM, st.invisibleFrom)
@@ -362,7 +358,6 @@ class SupervisionStore(context: Context) {
             .putLong(KEY_INVISIBLE_HIGH, st.invisibleHigh)
             .putLong(KEY_VIS_CHECK_AT, st.lastCheckAt)
             .putLong(KEY_VIS_CHECK_ELAPSED, st.lastCheckElapsed)
-            .putLong(KEY_CALLS_FLOOR_AT, st.callsFloorAt)
             .putLong(KEY_CLOCK_SHIFT, st.clockShift)
             .putInt(KEY_INVISIBLE_FROM_SEQ, st.invisibleFromSeq)
             .putInt(KEY_LAST_VISIBLE_SEQ, st.lastVisibleSeq)
@@ -469,9 +464,6 @@ class SupervisionStore(context: Context) {
     /** Borne basse de l'inventaire : appairage et coupures purgées (heure brute, relecture N3). */
     fun inventoryFloor(): Long = CollectionWindows.inventoryFloor(enrolledAt, visibilityState().purgedThrough)
 
-    /** Borne basse de lecture des appels : appairage, coupures purgées (V4), plancher propre aux appels (T2). */
-    fun callsFloor(): Long = VisibilityGaps.callsFloor(enrolledAt, visibilityState())
-
     /** Borne basse de TOUTE collecte (usage compris) : appairage ET coupures purgées (LOT 13d). */
     fun collectionFloor(): Long = VisibilityGaps.collectionFloor(enrolledAt, visibilityState())
 
@@ -558,10 +550,24 @@ class SupervisionStore(context: Context) {
             e.commit()
         }
 
-    /** Filigrane de la dernière métadonnée d'appel remontée (epoch ms). */
-    var callLogWatermark: Long
-        get() = prefs.getLong(KEY_CALL_WM, 0L)
-        set(value) { prefs.edit().putLong(KEY_CALL_WM, value).apply() }
+    /** LOT 38 — Accord de l'enfant sur ses appels ; null = rien encore pour l'appairage en cours. */
+    val callConsent: CallConsent?
+        get() = CallConsent.fromJson(prefs.getString(KEY_CALLS, null))?.takeIf { it.device == prefs.getString(KEY_DEVICE_ID, null) }
+
+    /** Accord en cours : sans lui, le journal d'appels n'est pas lu. */
+    val callSharing: CallSharing? get() = callConsent?.sharing
+
+    /** Change l'accord en UNE écriture. null = l'appairage [device] n'est plus en cours : rien n'est écrit. */
+    fun changeCallConsent(device: String, change: (CallConsent) -> CallConsent): CallConsent? = synchronized(CALLS_LOCK) {
+        if (device != prefs.getString(KEY_DEVICE_ID, null)) return null
+        val before = callConsent ?: CallConsent(device)
+        val after = change(before)
+        if (after != before) prefs.edit().putString(KEY_CALLS, after.toJson()).commit()
+        // Retrait, arrêt ou pause : le partage repartira du présent, jamais de l'entre-deux.
+        if (after.sharing == null) CallStart.shared.clear()
+        _callConsents.value = after
+        after
+    }
 
     /**
      * captured_at (epoch ms) du relevé device_status EN COURS, conservé tant que
@@ -633,13 +639,17 @@ class SupervisionStore(context: Context) {
         private val _unenrolled = MutableStateFlow<UnenrollReason?>(null)
         val unenrolled: StateFlow<UnenrollReason?> = _unenrolled.asStateFlow()
 
+        /** LOT 38 — Accord sur les appels, suivi par les écrans de l'enfant. */
+        private val _callConsents = MutableStateFlow<CallConsent?>(null)
+        val callConsents: StateFlow<CallConsent?> = _callConsents.asStateFlow()
+
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_FAMILY_ID = "family_id"
         private const val KEY_CHILD_ID = "child_id"
         private const val KEY_MODE = "mode"
         private const val KEY_ACCESS = "access_token"
         private const val KEY_REFRESH = "refresh_token"
-        private const val KEY_CALL_WM = "call_log_watermark"
+        private const val KEY_CALLS = "calls_consent"
         private const val KEY_STATUS_TS = "pending_status_captured_at"
         private const val KEY_MSG_WM = "message_watermark"
         private const val KEY_LOC_SETTINGS = "last_location_settings"
@@ -655,7 +665,6 @@ class SupervisionStore(context: Context) {
         private const val KEY_VIS_CHECK_ELAPSED = "supervision_last_check_elapsed"
         private const val KEY_INVISIBLE_GAPS = "supervision_invisible_gaps"
         private const val KEY_PURGED_THROUGH = "supervision_gaps_purged_through"
-        private const val KEY_CALLS_FLOOR_AT = "supervision_calls_floor_at"
         private const val KEY_INVISIBLE_HIGH = "supervision_invisible_high"
         private const val KEY_CLOCK_SHIFT = "supervision_clock_shift"   // LOT 17
         private const val KEY_SUPERVISION_STOP = "supervision_stop_state"
@@ -708,6 +717,9 @@ class SupervisionStore(context: Context) {
          * constats simultanés liraient le même état et l'un effacerait l'autre.
          */
         private val OBSERVE_LOCK = Any()
+
+        /** Accord des appels : lire puis écrire en une fois (relevé, synchronisation, écran). */
+        private val CALLS_LOCK = Any()
         private const val KEY_TEARDOWN_PENDING = "unenroll_teardown_pending"
         private const val KEY_TEARDOWN_REASON = "unenroll_teardown_reason"
     }

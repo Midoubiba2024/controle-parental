@@ -1,25 +1,30 @@
 package fr.controleparental.child.data
 
 import android.content.Context
+import android.util.Log
+import fr.controleparental.child.service.SupervisionService
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Orchestration de la collecte d'OBSERVATION (LOT 1) et de la remontée chiffrée
  * des AGRÉGATS vers Supabase. Jamais de contenu : temps d'écran agrégé,
- * inventaire d'apps, batterie/stockage, métadonnées d'appels (si activé).
+ * inventaire d'apps, batterie/stockage, métadonnées d'appels (accord de l'enfant).
  */
-class MetricsCollector(private val context: Context) {
-
-    private val store = SupervisionStore(context)
-    private val client = SupabaseClient(store)
+class MetricsCollector(
+    private val context: Context,
+    private val store: SupervisionStore = SupervisionStore(context),
+    private val client: SupabaseClient = SupabaseClient(store),
+    private val callLog: CallLogSource = CallLogCollector(context, sharing = { store.callSharing }),
+    private val visible: () -> Boolean = { SupervisionService.supervisionVisible(context) },
+) {
 
     data class Report(
         val usageRows: Int = 0,
         val inventoryRows: Int = 0,
         val statusWritten: Boolean = false,
-        val callRows: Int = 0,
         val errors: List<String> = emptyList(),
         /** LOT 17 : état inchangé, aucune ligne ajoutée (StatusDedup). */
         val statusUnchanged: Boolean = false,
@@ -88,31 +93,8 @@ class MetricsCollector(private val context: Context) {
             if (reconciled is SupabaseClient.Result.Error) errors += "inventory_reconcile:${reconciled.code}"
         }
 
-        // 3) Journal d'appels (métadonnées), seulement si la fonction est activée.
-        //    CONFORMITÉ : aucun nom de contact — numéro haché, sens, durée, date.
-        var callCount = 0
-        val callCollector = CallLogCollector(context)
-        if (callCollector.isEnabledAndGranted()) {
-            // Jamais avant l'appairage, ni avant une coupure purgée (plus excluable — V4).
-            val since = CollectionWindows.callsSince(store.callLogWatermark, store.callsFloor())
-            val read = callCollector.collect(since)
-            // Appels tombant dans une coupure : jamais remontés ; le filigrane avance
-            // quand même sur tout ce qui a été lu (pas de relecture ultérieure).
-            val calls = read.filter { !CollectionWindows.inGap(it.occurredAt, gaps) }
-            // counterparty_hash null (appel anonyme) reste une clé PRÉSENTE (PGRST102).
-            val callArr = BatchRows.toJsonArray(calls.map { BatchRows.call(ids, it) })
-            val maxTs = read.maxOfOrNull { it.occurredAt }?.coerceAtLeast(since) ?: since
-            val res = client.upsert(
-                "comm_events", callArr,
-                onConflict = "device_id,occurred_at,counterparty_hash,direction",
-                ignoreDuplicates = true,
-            )
-            if (res is SupabaseClient.Result.Error) errors += "calls:${res.code}"
-            else { store.callLogWatermark = maxTs; callCount = calls.size }
-        }
-
-        // 4) Batterie & stockage — EN DERNIER, et seulement si le reste du cycle a
-        //    réussi. IDEMPOTENCE : on réutilise le captured_at en attente (filigrane)
+        // 3) Batterie & stockage — après l'usage et l'inventaire, et seulement s'ils
+        //    ont réussi. IDEMPOTENCE : on réutilise le captured_at en attente (filigrane)
         //    tant que l'upload n'a pas abouti, et on upsert sur (device_id,
         //    captured_at) en ignore-duplicates (migration 0009). Ainsi une réponse
         //    perdue puis ré-émise au rejeu ne crée PAS de doublon. (La purge de
@@ -180,7 +162,28 @@ class MetricsCollector(private val context: Context) {
             }
         }
 
-        return Report(usage.size, inventory.size, statusOk, callCount, errors, statusUnchanged)
+        // 4) Appels (LOT 38), EN DERNIER et jamais comptés comme une erreur du relevé : un
+        //    refus, une fonction absente du serveur ou une panne n'empêchent ni la batterie
+        //    ni l'état des protections de partir.
+        runCatching { reportCalls() }.onFailure { if (it is CancellationException) throw it }
+
+        return Report(usage.size, inventory.size, statusOk, errors, statusUnchanged)
+    }
+
+    /** Appels faits depuis l'accord de l'enfant (docs/26-APPELS-ACCORD.md). */
+    private suspend fun reportCalls() {
+        val outcome = CallReporter(
+            log = callLog,
+            visible = visible,
+            sharing = { store.callSharing },
+            endSharing = { ended -> store.changeCallConsent(ended.deviceId) { it.ended(ended) } },
+            gaps = { store.excludedGaps() },
+            send = { agreed, calls ->
+                client.rpcReply("calls_report", JSONObject().put("p_device_id", agreed.deviceId).put("p_calls", calls))
+            },
+        ).report()
+        // Trace sans numéro ni nombre d'appels (lue par le téléphone virtuel).
+        if (outcome != CallReporter.Outcome.OFF) Log.i("Appels", "envoi des appels : $outcome")
     }
 
     /** Colonnes communes (identité famille/enfant/appareil) pour chaque ligne. */

@@ -9,7 +9,7 @@ import { CardHead, EmptyState, useShowMore } from "../Ui";
 import { ConfirmBox } from "../ConfirmBox";
 import { useReturnFocus } from "../../lib/focus";
 
-const PURPOSES = ["parental_authority", "child_informed", "supervision", "wellbeing_analysis", "full_web_history", "location_tracking"] as const;
+const PURPOSES = ["parental_authority", "child_informed", "supervision", "wellbeing_analysis", "full_web_history", "location_tracking", "call_details"] as const;
 type Purpose = (typeof PURPOSES)[number];
 
 /** Accords enregistrés (K4) : attestation du parent, réponse de l'enfant, fonctions sensibles. */
@@ -43,8 +43,9 @@ export function ConsentsCard({ child }: { child: Child }) {
       : c.basis === "parental_authority" ? "attestation" : "answer";
     return t(`views.privacy.consents.origin.${k}`);
   };
+  // « Refus » : l'enfant a dit non ; « Retrait » : ce qui était accordé est coupé, par lui (appels, LOT 38) ou par un parent.
   const state = (c: Consent) => c.granted ? t("views.privacy.consents.granted")
-    : c.basis === "parental_authority" ? t("views.privacy.consents.withdrawn") : t("views.privacy.consents.refused");
+    : c.basis === "parental_authority" || c.source === "deactivation" ? t("views.privacy.consents.withdrawn") : t("views.privacy.consents.refused");
 
   return (
     <section className="card stack" style={{ gap: 12 }} aria-labelledby="consents-title" data-testid="consents-card">

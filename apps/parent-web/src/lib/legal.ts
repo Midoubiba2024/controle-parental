@@ -5,24 +5,29 @@ import { t } from "../i18n";
 
 /**
  * Version en vigueur des textes. DOIT rester égale à app.legal_version() — la
- * dernière migration qui la définit (LOT 26 : 0085) — vérifié par test:logic.
+ * dernière migration qui la définit (LOT 38 : 0098) — vérifié par test:logic.
  * À changer dès qu'un texte change sur le fond.
  * 2026-12-11 (LOT 26) : SMS par l'opérateur du parent (Free) et WhatsApp gratuit par
  * CallMeBot (service non officiel, possiblement hors UE).
  * 2026-12-12 (LOT 28) : alertes SOS par Telegram (Bot API officielle, hors UE).
+ * 2026-12-26 (LOT 38) : détail des appels, seulement avec l'accord de l'enfant ; le numéro
+ * passe par le serveur, qui n'en garde qu'un code et les 4 derniers chiffres (docs/26-APPELS-ACCORD.md).
  */
-export const LEGAL_VERSION = "2026-12-12";
+export const LEGAL_VERSION = "2026-12-26";
 
 /**
  * LOT 26 — Version de BASE (= app.legal_base_version()) : une attestation sur cette
  * version ou une plus récente garde tout ce qui existait (appairage, SOS, notification,
- * SMS Free / service payant). LOT 28 : TROIS niveaux — CallMeBot exige au moins
- * LEGAL_CALLMEBOT_VERSION, Telegram exige LEGAL_VERSION (= app.legal_telegram_version()).
+ * SMS Free / service payant). Au-dessus, chaque fonction nouvelle a SA version minimale :
+ * CallMeBot, Telegram, puis le détail des appels (app.legal_calls_version(), LOT 38).
  */
 export const LEGAL_BASE_VERSION = "2026-12-09";
 
 /** LOT 28 — Version minimale pour CallMeBot (= app.legal_callmebot_version()) : inchangée. */
 export const LEGAL_CALLMEBOT_VERSION = "2026-12-11";
+
+/** LOT 38 — Version minimale pour Telegram (= app.legal_telegram_version()) : inchangée, elle aussi. */
+export const LEGAL_TELEGRAM_VERSION = "2026-12-12";
 
 /** Version attestée encore valable pour les fonctions de base (même règle que app.legal_version_ok). */
 export function legalVersionOk(v: string | null | undefined): boolean {
@@ -42,8 +47,10 @@ export function legalVersionOk(v: string | null | undefined): boolean {
  * 2026-12-11 (LOT 26) : l'alerte peut aussi passer par l'opérateur du téléphone des
  * parents (SMS) ou par un service WhatsApp non officiel, qui ne reçoit que le prénom et l'heure.
  * 2026-12-12 (LOT 28) : l'alerte peut aussi passer par Telegram (prénom, heure, lien).
+ * 2026-12-26 (LOT 38) : l'enfant décide seul de partager ou non le détail de ses appels ; le
+ * numéro devient un code ; les secours et les numéros d'aide ne sont jamais montrés.
  */
-export const CHILD_NOTICE_VERSION = "2026-12-12";
+export const CHILD_NOTICE_VERSION = "2026-12-26";
 
 /** Version d'un document légal (les notices enfant ont la leur). */
 export function legalVersionOf(doc: LegalDocId): string {

@@ -877,7 +877,7 @@ cas("Appels : tout effacer garde la barre, son message et la page en place", "ca
   await amener(page, outils, 250);
   const avant = await toutEffacer(outils);
   await outils.getByText("6 éléments effacés.").waitFor();
-  await page.getByText("Aucune métadonnée d’appel").waitFor();
+  await page.getByText("Aucun appel partagé").waitFor();
   await repos(page);
   verifier(await outils.getByText("6 éléments effacés.").isVisible(), "la barre et son message ont disparu");
   await memePlace(outils, avant, "barre d'effacement");

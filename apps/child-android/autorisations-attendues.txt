@@ -25,7 +25,7 @@ android.permission.VIBRATE                              # commande « faire sonn
 android.permission.USE_FULL_SCREEN_INTENT               # LOT 19 (approuvée par l'orchestrateur) : message Important des parents et « Arrêter la sonnerie » en grand par-dessus l'écran verrouillé, utilisables sans déverrouiller (#38, #39)
 android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS   # LOT 13d : demander à Android de ne pas endormir la supervision (l'enfant voit la demande)
 android.permission.PACKAGE_USAGE_STATS                  # temps d'écran (agrégats)
-android.permission.READ_CALL_LOG                        # métadonnées d'appels — fonction désactivée par défaut
+android.permission.READ_CALL_LOG                        # LOT 38 : type, date et durée des appels — demandée seulement après l'accord de l'enfant (docs/26)
 fr.controleparental.child.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   # bibliothèque androidx.core (interne à l'appli)
 # LOT 18 — mises à jour automatiques (approuvées par l'orchestrateur, tickets #41 / #42) :
 android.permission.REQUEST_INSTALL_PACKAGES             # installer la nouvelle version de CETTE app (paquet, version et signature vérifiés) ; accordée une fois par le parent

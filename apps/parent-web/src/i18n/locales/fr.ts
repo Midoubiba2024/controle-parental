@@ -368,6 +368,8 @@ const fr = {
     duration: {
       seconds: "{s} s",
       minutes: "{m} min",
+      // Durée d'un appel (fmt.callDuration), à la seconde.
+      minutesSeconds: "{m} min {s} s",
       hours: "{h} h",
       hoursMinutes: "{h} h {mm}",
     },
@@ -388,8 +390,10 @@ const fr = {
     // Dates relatives : {time} = heure « 18:12 », {date} = « 2 oct. ».
     // fmt.dateTime (cellules, listes) : « 18:12 », « hier à 18:12 », « 2 oct. à 18:12 ».
     // fmt.at (dans une phrase) : « à 18:12 », « hier à 18:12 », « le 2 oct. à 18:12 ».
+    // fmt.datedTime (historique des appels) : « aujourd’hui à 18:12 », « hier à 18:12 », « 2 oct. à 18:12 ».
     when: {
       today: "à {time}",
+      todayDated: "aujourd’hui à {time}",
       yesterday: "hier à {time}",
       dated: "{date} à {time}",
       datedInSentence: "le {date} à {time}",
@@ -460,6 +464,11 @@ const fr = {
     childIsAdult: "Cette personne est majeure : elle ne peut pas être supervisée.",
     supervisionEnded: "La supervision de cet enfant est terminée (18 ans).",
     wellbeingNotAllowed: "L’analyse de bien-être n’est pas proposée pour un jeune enfant.",
+    callsTermsRequired: "Confirmez d’abord les textes mis à jour : ils expliquent le partage des appels.",
+    callsNoPhone: "Aucun appareil n’est associé à cet enfant : il n’y a rien à demander.",
+    callsAlreadyShared: "Votre enfant a déjà accepté : il n’y a rien à demander.",
+    callsRequestPending: "Une demande attend déjà la réponse de votre enfant.",
+    callsRequestTooSoon: "Votre enfant a refusé ou arrêté ce partage il y a moins de 7 jours : attendez avant de redemander.",
     familyMismatch: "Cet enfant ou cet appareil n’appartient pas à cette famille : l’action est refusée.",
     commandImmutable: "Une commande déjà envoyée ne peut plus être modifiée. Annulez-la, puis envoyez-en une nouvelle.",
     commandAlreadyPending: "Cette même commande attend déjà le téléphone : inutile de l’envoyer une seconde fois.",
@@ -2139,6 +2148,9 @@ const fr = {
           app_inventory: "Applications installées",
           device_status: "État de l’appareil",
           comm_events: "Appels (sans contenu)",
+          // LOT 38 — accord de l'enfant pour le détail de ses appels.
+          call_consent_requests: "Appels : demandes d’accord des parents",
+          call_sharing: "Appels : accord de l’enfant, par téléphone",
           access_policies: "Règles générales",
           screen_time_limits: "Limites de temps d’écran",
           app_rules: "Règles par application",
@@ -2189,6 +2201,10 @@ const fr = {
           created_at: "Créé le", updated_at: "Modifié le", platform: "Système", mode: "Mode", label: "Nom",
           model: "Modèle", os_version: "Version du système", enrolled_at: "Appairé le", last_seen_at: "Vu le", revoked_at: "Retiré le",
           purpose: "Objet", basis: "Donné par", granted: "Accord", version: "Version du texte", source: "Origine",
+          // LOT 38 — accord de l'enfant pour le détail de ses appels.
+          requested_at: "Demandée le", received_at: "Reçue par le téléphone le", answered_at: "Réponse le",
+          active: "Partage en cours", since: "Depuis le", decision: "Dernier choix",
+          counterparty_last4: "4 derniers chiffres du numéro",
           day: "Jour", package_name: "Application (identifiant)", app_label: "Application", category: "Catégorie",
           total_foreground_ms: "Durée", launch_count: "Ouvertures", last_used_at: "Dernière utilisation",
           installed_at: "Installée le", first_seen_at: "Vue la première fois le", removed_at: "Désinstallée le", is_system: "Application du système",
@@ -2242,6 +2258,12 @@ const fr = {
             approved: "Acceptée", denied: "Refusée", done: "Traitée", declined: "Refusée",
             // LOT 20 — photos et SMS / WhatsApp des SOS.
             ready: "Envoyée", sending: "Envoi en cours", sent: "Envoyé", failed: "Échec", capped: "Plafond atteint", skipped: "Non envoyé",
+            // LOT 38 — demandes d'accord pour les appels.
+            accepted: "Acceptée", refused: "Refusée",
+          },
+          decision: {
+            accepted: "Accepté par l’enfant", refused: "Refusé par l’enfant",
+            withdrawn: "Coupé par l’enfant", stopped: "Arrêté par un parent",
           },
           statusSos: { active: "En cours", acked: "Vue par un parent", resolved: "Terminée" },
           // LOT 20 — SOS enrichi (messages rapides, canal des relais).
@@ -2285,7 +2307,7 @@ const fr = {
         title: "Accords enregistrés pour {name}",
         intro: "Chaque accord est daté et lié à la version des textes acceptée. Un retrait s’ajoute à la liste : rien n’est réécrit.",
         none: "Aucun accord enregistré.",
-        childPending: "{name} n’a pas encore donné sa réponse depuis son appareil. Cet écran arrivera avec une prochaine mise à jour de l’application enfant : en attendant, recueillez son avis vous-même.",
+        childPending: "{name} n’a pas encore donné sa réponse depuis son appareil. L’application la lui demande après l’appairage, et la question reste dans « Mes données ».",
         attestMissing: "L’attestation du parent n’est pas enregistrée pour {name} : confirmez-la dans la page Famille avant d’appairer un appareil.",
         granted: "Accord",
         withdrawn: "Retrait",
@@ -2308,6 +2330,7 @@ const fr = {
           wellbeing_analysis: "Analyse de bien-être",
           full_web_history: "Journal complet des sites",
           location_tracking: "Suivi régulier de la position",
+          call_details: "Détail des appels (choix de l’enfant)",
           other: "Autre",
         },
         who: {
@@ -2620,7 +2643,7 @@ const fr = {
         needed: "Avant d’appairer un appareil pour {name}, merci de confirmer :",
         // LOT 26 — nouvelle version des textes : relecture proposée, rien n'est bloqué.
         updated: "Les textes ont été mis à jour pour {name} : merci de les relire et de confirmer.",
-        updatedHint: "Nouveauté : l’alerte d’un SOS peut aussi arriver sur Telegram, si un adulte de la famille relie son compte (service gratuit situé hors de l’Union européenne ; seulement le prénom, l’heure et un lien). Rien d’autre ne change : l’appairage, le SOS, les notifications, les SMS (Free compris) et le WhatsApp gratuit continuent de fonctionner ; seule l’activation de Telegram attend votre confirmation.",
+        updatedHint: "Nouveauté : l’enfant peut accepter de partager le détail de ses appels (type, date, heure, durée et les 4 derniers chiffres du numéro ; jamais le numéro entier ni ce qui est dit). Vous pouvez le lui demander dans la page Appels : avant ses 15 ans, il faut d’abord confirmer ici. Rien d’autre ne change : l’appairage, le SOS, les notifications et les SMS continuent de fonctionner. Si vous n’aviez pas confirmé les textes précédents, l’alerte d’un SOS par Telegram ou par le WhatsApp gratuit attend aussi votre confirmation.",
         authority: "J’exerce l’autorité parentale sur cet enfant.",
         // Notice à lire avec l'enfant, affichée dans l'attestation. {name} = prénom.
         readChild6: "Lire la notice à expliquer à {name} (6-10 ans)",
@@ -2806,7 +2829,7 @@ const fr = {
           location: "La position selon le mode choisi (périodique, quand vous demandez où il ou elle est, et quand la batterie est presque vide) : sur une carte, avec la date, l’heure, la précision et la batterie à ce moment-là, le trajet d’une journée, et une alerte de batterie faible",
           sos: "La position en direct pendant un SOS déclenché par l’enfant, même si le partage de position est désactivé",
           zones: "Les arrivées dans les zones (et les départs si vous les avez choisis), si les alertes de zones sont activées — même quand le partage de position est désactivé",
-          calls: "Le journal des appels, s’il est activé : sens, date, durée et un code à la place du numéro (« Numéro masqué » si l’appelant le cache) — jamais ce qui a été dit",
+          calls: "Le détail des appels, si votre enfant l’a accepté : type, date, heure, durée et les 4 derniers chiffres du numéro (« Numéro masqué » si l’appelant le cache, « Numéro court ou spécial » pour un numéro court, en 08 ou un appel par Internet) — jamais le numéro entier ni ce qui a été dit, ni les appels aux secours et aux numéros d’aide",
           filter: "Le filtrage web : nom, catégorie et heure des sites bloqués et des recherches rendues plus sûres — et de chaque site visité si vous activez ce journal — et si le filtrage est actif ou coupé, et depuis quand ; jamais les pages ni leur contenu",
           safety: "Les alertes de sécurité (préado et ado) : catégorie, gravité, appli concernée, nombre et heure, calculées sur l’appareil — jamais le texte ; ainsi que l’état de l’analyse et les pauses",
           requests: "Ses demandes de temps supplémentaire",
@@ -2879,9 +2902,53 @@ const fr = {
     },
     calls: {
       // Bandeau de transparence : <b>…</b> = en gras, <muted>…</muted> = texte atténué.
-      notice: "<b>Métadonnées uniquement.</b> <muted>Qui (numéro jamais stocké en clair), quand et combien de temps — jamais le contenu des appels, qui n’est ni écouté ni enregistré. Ces informations sont aussi visibles par l’enfant.</muted>",
-      emptyTitle: "Aucune métadonnée d’appel",
-      emptyHint: "Cette fonction est facultative et sensible. Elle est désactivée par défaut dans l’app enfant et n’est collectée qu’avec le consentement explicite.",
+      notice: "<b>Jamais ce qui est dit.</b> <muted>Vous voyez le type d’appel, la date, l’heure, la durée et les 4 derniers chiffres du numéro. Le numéro entier n’est jamais gardé, et rien n’est écouté ni enregistré. Quand l’enfant appelle les secours (112, 15, 17, 18…) ou un numéro d’aide (119, 3018, 3114…), l’appel passe normalement, mais il n’est jamais transmis, compté ni montré ici. L’enfant sait ce que vous voyez : la même explication est dans « Mes données », sur son téléphone.</muted>",
+      emptyTitle: "Aucun appel partagé",
+      emptyHint: "Seuls les appels passés ou reçus depuis l’accord de votre enfant apparaissent ici. Sans son accord, rien n’est recueilli.",
+      // Partage en cours, liste vide.
+      waitingTitle: "Aucun appel pour l’instant",
+      waitingHint: "Les prochains appels de {name} s’ajouteront ici quand son téléphone les enverra. Ceux d’avant son accord n’y seront jamais.",
+      // LOT 38 — Accord de l'enfant (src/lib/callConsent.ts). {when} = « à 10:31 », « hier à 10:31 », « le 2 oct. à 08:31 ».
+      consent: {
+        title: "Accord de {name}",
+        sub: "Le détail de ses appels n’arrive ici que si {name} l’accepte, depuis son application.",
+        badge: { on: "Partagé", waiting: "En attente", off: "Coupé" },
+        status: {
+          noPhone: "Aucun appareil n’est associé à {name} : il n’y a rien à demander pour l’instant.",
+          shared: "{name} a accepté {when}.",
+          partial: "{name} a accepté {when}, sur {on} de ses {total} téléphones.",
+          noPermission: "{name} a accepté {when}, mais il manque l’autorisation d’Android sur son téléphone : aucun appel n’arrive ici. Elle se donne dans son application, onglet « Réglages ».",
+          pending: "{name} n’a pas encore répondu à votre demande.",
+          age: "{name} avait accepté, mais son âge a changé : cet accord ne compte plus. C’est à {name} de choisir à nouveau.",
+          terms: "{name} avait accepté, mais les explications ont changé depuis : cet accord ne compte plus. C’est à {name} de choisir à nouveau.",
+          refused: "{name} a refusé {when}. Rien n’est recueilli.",
+          withdrawn: "{name} a arrêté le partage {when}. Plus rien n’est recueilli.",
+          stopped: "Un parent a arrêté le partage {when}. Plus rien n’est recueilli.",
+          off: "{name} n’a pas encore accepté de partager ses appels : aucun n’arrive ici.",
+        },
+        requested: "Demande envoyée {when}.",
+        received: "Reçue par son téléphone {when}.",
+        notReceived: "Son téléphone ne l’a pas encore reçue.",
+        // Aucun téléphone ne s'est signalé comme capable de lire la demande : ne rien promettre.
+        unreachable: "L’application de {name} n’a pas encore indiqué qu’elle sait recevoir cette demande : elle est peut-être trop ancienne, éteinte, ou installée sur une tablette sans téléphone. Tant que c’est le cas, {name} ne verra rien.",
+        nextRequest: "Vous pourrez refaire une demande {when}.",
+        childCanEnable: "{name} peut aussi activer ce partage sans demande, dans l’onglet « Réglages » de son application.",
+        termsFirst: "Avant de demander, confirmez les textes mis à jour : ils expliquent ce partage.",
+        ask: "Demander l’accord de {name}",
+        askHint: "Votre demande s’affichera sur son téléphone : {name} pourra l’accepter ou la refuser.",
+        cancelRequest: "Annuler la demande",
+        stop: "Arrêter le partage",
+        stopQuestion: "Arrêter le partage des appels de {name} ?",
+        stopHint: "Plus aucun appel n’arrivera ici. Ceux déjà partagés restent dans la liste. Vous ne pourrez pas réactiver le partage vous-même : c’est {name} qui décide.",
+        stopConfirm: "Oui, arrêter",
+        stopCancel: "Ne rien changer",
+        details: "Ce que vous verrez, et ce que vous ne verrez jamais",
+        detailsShown: "Pour chaque appel : reçu, passé, manqué, refusé ou bloqué ; la date, l’heure et la durée ; les 4 derniers chiffres du numéro.",
+        detailsNumber: "Aucun chiffre pour un numéro de moins de 8 chiffres, un numéro en 08 ou un appel par Internet (la liste dit « Numéro court ou spécial »), ni quand l’appelant cache son numéro (« Numéro masqué »).",
+        detailsHidden: "Jamais ce qui est dit, ni un enregistrement, ni le numéro entier, ni un nom de contact, ni les appels d’avant l’accord ou passés pendant que le partage est coupé.",
+        detailsHelp: "Jamais les appels aux secours et aux numéros d’aide (112, 15, 17, 18, 114, 119, 3018, 3114…), ni même qu’il y en a eu.",
+        detailsChoice: "{name} peut refuser, ou arrêter le partage quand il lui plaît, sans donner de raison. Vous le verrez ici et dans le journal. Vous ne pouvez pas l’activer à sa place.",
+      },
       tiles: {
         incoming: "Entrants",
         outgoing: "Sortants",
@@ -2891,12 +2958,12 @@ const fr = {
       // {total} = nombre total d'événements ; <muted>…</muted> = partie atténuée.
       logTitle: "Journal des appels <muted>(sans contenu · {total} au total)</muted>",
       columns: {
-        direction: "Sens",
+        direction: "Type",
         counterparty: "Correspondant",
         duration: "Durée",
-        date: "Date",
+        date: "Date et heure",
       },
-      // Sens d'un appel (valeurs de l'enum CommDirection).
+      // Type d'un appel (valeurs de l'enum CommDirection).
       direction: {
         incoming: "Entrant",
         outgoing: "Sortant",
@@ -2904,10 +2971,14 @@ const fr = {
         rejected: "Rejeté",
         blocked: "Bloqué",
       },
-      // Appel réellement anonyme (aucun identifiant).
+      // Correspondant (src/lib/callNumbers.ts) : {end} = 4 derniers chiffres « 00 01 », jamais le numéro entier.
+      numberEnd: "•• •• {end}",
+      numberEndSpoken: "Numéro finissant par {end}",
       hiddenNumber: "Numéro masqué",
-      // {id} = identifiant masqué STABLE du correspondant (préfixe de hash) — jamais le numéro.
-      counterpartyWithId: "Correspondant · {id}",
+      specialNumber: "Numéro court ou spécial",
+      // Deux correspondants de la liste s'écriraient pareil : {mark} = petit repère (« a91f »).
+      marked: "{label} · {mark}",
+      markHint: "Dans cette liste, des correspondants différents s’écrivent de la même façon : le petit repère à côté (par exemple « {mark} ») évite de les confondre.",
     },
     charts: {
       // aria-label du graphique en anneau ; {total} = total déjà formaté (ex. « 2 h 35 »).
@@ -3187,6 +3258,13 @@ const fr = {
       // Consentements et droits.
       consent_parent_attested: "Attestation du parent enregistrée",
       consent_child_recorded: "Réponse de l’enfant enregistrée",
+      // LOT 38 — accord de l'enfant pour le détail de ses appels.
+      calls_requested: "Appels : accord demandé à l’enfant",
+      calls_cancelled: "Appels : demande d’accord annulée",
+      calls_accepted: "Appels : partage accepté par l’enfant",
+      calls_refused: "Appels : partage refusé par l’enfant",
+      calls_withdrawn: "Appels : partage coupé par l’enfant",
+      calls_stopped: "Appels : partage arrêté par un parent",
       rights_requested: "Demande de l’enfant sur ses données",
       rights_handled: "Réponse à une demande de l’enfant",
       rights_cancelled: "Demande retirée par l’enfant",
@@ -3224,11 +3302,11 @@ const fr = {
       },
       s2: {
         title: "2. Ce que le service enregistre sur l’enfant",
-        body: "Surtout des informations générales et des totaux. Seule exception : les messages écrits dans l’application entre les parents et l’enfant sont gardés en entier, pour que chacun puisse les relire.\n\n• Le profil : prénom, date de naissance, tranche d’âge.\n• Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.\n• La liste des applications installées, avec leur date d’installation.\n• L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (l’écart seulement).\n• Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code, qui ne l’affiche pas (un numéro déjà connu peut toutefois être reconnu) ; ni nom de contact, ni contenu.\n• La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant cette version du service, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.\n• Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.\n• Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).\n• L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.\n• Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.\n• Avec un SOS qu’il déclenche lui-même, et seulement s’il le choisit : un court message (message tout prêt ou texte de 200 caractères au plus) et jusqu’à 3 photos qu’il choisit dans sa galerie ou qu’il prend lui-même avec l’appareil photo du téléphone. L’application n’a pas accès à la caméra et ne prend jamais de photo elle-même. Les photos sont réduites et débarrassées de leurs informations cachées (position, date, modèle du téléphone) avant d’être envoyées.\n• Le numéro du téléphone de l’enfant, si un parent l’enregistre (pour l’appeler en un geste depuis la console).\n• Les alertes envoyées aux parents à partir de ces informations (SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message de l’enfant, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré, alerte de bien-être) : type, heure et court détail (nom de la zone ou de l’application, niveau de batterie, catégorie et gravité) ; jamais le texte d’un message, sauf le message que l’enfant joint lui-même à son SOS. Pour chaque alerte, l’état de la notification et, pour chaque parent, s’il l’a lue.\n• Les règles choisies par les parents, les accords enregistrés et le journal des actions.",
+        body: "Surtout des informations générales et des totaux. Seule exception : les messages écrits dans l’application entre les parents et l’enfant sont gardés en entier, pour que chacun puisse les relire.\n\n• Le profil : prénom, date de naissance, tranche d’âge.\n• Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.\n• La liste des applications installées, avec leur date d’installation.\n• L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (l’écart seulement).\n• Les appels, seulement si l’enfant l’accepte dans son application : type d’appel (reçu, passé, manqué, refusé ou bloqué), date, heure, durée et les 4 derniers chiffres du numéro. Le téléphone envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code, toujours le même pour un même numéro. Aucun chiffre n’est gardé pour un numéro de moins de 8 chiffres, un numéro en 08 ou un appel par Internet. Les parents ne voient jamais le numéro entier, ni un nom de contact, ni ce qui est dit. Ils peuvent toutefois reconnaître un correspondant, par exemple s’ils ont déjà son numéro, et la personne qui administre l’hébergement a les moyens techniques de retrouver un numéro à partir de son code.\n• La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant cette version du service, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.\n• Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.\n• Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).\n• L’analyse de bien-être, pour un préado ou un ado seulement et si un parent l’active : le texte des notifications est analysé sur l’appareil et n’en sort jamais ; seule une alerte est transmise (catégorie, gravité, application concernée, nombre, heure), ainsi que l’état de l’analyse et ses pauses.\n• Les demandes de l’enfant, les messages que ses parents lui écrivent dans l’application, les alertes SOS.\n• Avec un SOS qu’il déclenche lui-même, et seulement s’il le choisit : un court message (message tout prêt ou texte de 200 caractères au plus) et jusqu’à 3 photos qu’il choisit dans sa galerie ou qu’il prend lui-même avec l’appareil photo du téléphone. L’application n’a pas accès à la caméra et ne prend jamais de photo elle-même. Les photos sont réduites et débarrassées de leurs informations cachées (position, date, modèle du téléphone) avant d’être envoyées.\n• Le numéro du téléphone de l’enfant, si un parent l’enregistre (pour l’appeler en un geste depuis la console).\n• Les alertes envoyées aux parents à partir de ces informations (SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message de l’enfant, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré, alerte de bien-être) : type, heure et court détail (nom de la zone ou de l’application, niveau de batterie, catégorie et gravité) ; jamais le texte d’un message, sauf le message que l’enfant joint lui-même à son SOS. Pour chaque alerte, l’état de la notification et, pour chaque parent, s’il l’a lue.\n• Les règles choisies par les parents, les accords enregistrés (dont les demandes faites à l’enfant pour ses appels, et ses réponses) et le journal des actions.",
       },
       s3: {
         title: "3. Ce que le service n’enregistre jamais",
-        body: "• Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.\n• Les pages web consultées et leur contenu.\n• Le nom des contacts.\n• Les mots de passe et ce qui est tapé au clavier.\n• L’image de l’écran, de la caméra ou le son du micro. Seule exception : les photos que l’enfant choisit lui-même de joindre à son SOS (voir plus haut).\n\nL’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.",
+        body: "• Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.\n• Les pages web consultées et leur contenu.\n• Le nom des contacts, et le numéro entier des personnes que l’enfant appelle ou qui l’appellent (seulement ses 4 derniers chiffres, si l’enfant partage ses appels).\n• Les appels aux secours et aux numéros d’aide (112, 15, 17, 18, 114, 115, 119, 116 000, 116 006, 116 111, 3018, 3020, 3114, 3919…) : ils passent normalement, et l’application n’en transmet rien, pas même qu’ils ont eu lieu.\n• Les mots de passe et ce qui est tapé au clavier.\n• L’image de l’écran, de la caméra ou le son du micro. Seule exception : les photos que l’enfant choisit lui-même de joindre à son SOS (voir plus haut).\n\nL’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.",
       },
       s4: {
         title: "4. Ce que le service enregistre sur les parents",
@@ -3236,7 +3314,7 @@ const fr = {
       },
       s5: {
         title: "5. Pourquoi, et sur quelle base",
-        body: "Le service aide les parents à protéger et accompagner leur enfant mineur. Il repose sur l’autorité parentale et sur l’information de l’enfant : avant tout appairage, le parent atteste exercer l’autorité parentale et avoir expliqué à l’enfant ce que fait l’application, avec la notice adaptée à son âge. À partir de 15 ans, la réponse du jeune est enregistrée comme son consentement ; un refus est montré aux parents, qui doivent en tenir compte, mais n’arrête rien automatiquement.\n\nLe serveur sait déjà enregistrer la réponse de l’enfant depuis son appareil ; l’écran correspondant arrivera avec une prochaine mise à jour de l’application enfant. En attendant, c’est au parent de recueillir son avis.\n\nLes fonctions les plus sensibles (analyse de bien-être, journal complet des sites, suivi régulier de la position) sont éteintes par défaut. Les activer enregistre l’accord du parent qui le fait ; l’enfant en est informé dans « Mes données ».",
+        body: "Le service aide les parents à protéger et accompagner leur enfant mineur. Il repose sur l’autorité parentale et sur l’information de l’enfant : avant tout appairage, le parent atteste exercer l’autorité parentale et avoir expliqué à l’enfant ce que fait l’application, avec la notice adaptée à son âge. À partir de 15 ans, la réponse du jeune est enregistrée comme son consentement ; un refus est montré aux parents, qui doivent en tenir compte, mais n’arrête rien automatiquement. L’application demande cette réponse à l’enfant sur son appareil, après l’appairage.\n\nLe détail des appels fait exception : rien n’est recueilli sans l’accord de l’enfant, donné dans son application. Un parent peut le lui demander, ou arrêter le partage, jamais accepter à sa place. L’enfant peut refuser, ou arrêter quand il veut, sans donner de raison : plus rien n’est alors recueilli. Avant 15 ans, il faut aussi qu’un parent ait accepté ces textes ; à partir de 15 ans, l’accord du jeune suffit, il est enregistré comme son consentement, et un accord donné avant cet âge ne compte plus.\n\nLes fonctions les plus sensibles (analyse de bien-être, journal complet des sites, suivi régulier de la position) sont éteintes par défaut. Les activer enregistre l’accord du parent qui le fait ; l’enfant en est informé dans « Mes données ».",
       },
       s6: {
         title: "6. Qui peut voir ces données",
@@ -3244,7 +3322,7 @@ const fr = {
       },
       s7: {
         title: "7. Combien de temps",
-        body: "Les données anciennes sont effacées automatiquement par une tâche quotidienne du serveur (la page Confidentialité de la console indique son dernier passage) :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes (dont celles de la page « Alertes » des parents, avec leur état lu ou non lu) : 90 jours.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS et leurs alertes, demandes sur les données une fois traitées : un an. Les messages joints par l’enfant à son SOS et la trace des SMS / WhatsApp envoyés pour ce SOS suivent le SOS : un an.\n• Photos jointes par l’enfant à un SOS : 30 jours.\n• Numéros de téléphone des parents : tant que le parent les garde (un numéro jamais vérifié : 30 jours), avec les clés des services d’envoi gratuits (Free, CallMeBot) que le parent y a enregistrées, effacées avec le numéro ou dès que le parent les retire. Bot Telegram de la famille et comptes Telegram reliés : jusqu’à leur retrait par un parent (ou le départ de l’adulte, l’effacement de son compte ou de la famille) ; code de liaison Telegram : effacé dès qu’il sert, au plus tard un jour après son expiration (10 minutes). Numéro de l’enfant : tant que le profil existe. SMS d’essai et codes de vérification envoyés : 30 jours ; trace des demandes de code (pour limiter les envois) : 24 heures.\n• Notifications envoyées aux appareils des parents (file d’envoi) : 7 jours. Appareil abonné aux notifications : jusqu’à son retrait, ou 30 jours après l’expiration de son abonnement. Choix de notification : tant que le compte du parent existe.\n• Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).\n• Applications désinstallées : 90 jours après la désinstallation.\n• Pauses de l’analyse de bien-être : 90 jours après leur fin.\n• Notes sur l’âge : 90 jours après lecture, un an au plus.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.\n• Profil, liste des applications installées, règles, état du filtrage et de l’analyse, accords et demandes en attente : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
+        body: "Les données anciennes sont effacées automatiquement par une tâche quotidienne du serveur (la page Confidentialité de la console indique son dernier passage) :\n\n• État de l’appareil, commandes : 30 jours.\n• Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.\n• Appels, zones, alertes (dont celles de la page « Alertes » des parents, avec leur état lu ou non lu) : 90 jours. Si l’enfant arrête de partager ses appels, ceux qui l’étaient déjà restent visibles jusque-là, sauf si un parent les efface avant.\n• Demandes faites à l’enfant pour ses appels : un an après sa réponse ou leur annulation. Réglage de ce partage sur un téléphone retiré : un an.\n• Temps d’écran, bonus, demandes traitées : 180 jours.\n• Messages, SOS et leurs alertes, demandes sur les données une fois traitées : un an. Les messages joints par l’enfant à son SOS et la trace des SMS / WhatsApp envoyés pour ce SOS suivent le SOS : un an.\n• Photos jointes par l’enfant à un SOS : 30 jours.\n• Numéros de téléphone des parents : tant que le parent les garde (un numéro jamais vérifié : 30 jours), avec les clés des services d’envoi gratuits (Free, CallMeBot) que le parent y a enregistrées, effacées avec le numéro ou dès que le parent les retire. Bot Telegram de la famille et comptes Telegram reliés : jusqu’à leur retrait par un parent (ou le départ de l’adulte, l’effacement de son compte ou de la famille) ; code de liaison Telegram : effacé dès qu’il sert, au plus tard un jour après son expiration (10 minutes). Numéro de l’enfant : tant que le profil existe. SMS d’essai et codes de vérification envoyés : 30 jours ; trace des demandes de code (pour limiter les envois) : 24 heures.\n• Notifications envoyées aux appareils des parents (file d’envoi) : 7 jours. Appareil abonné aux notifications : jusqu’à son retrait, ou 30 jours après l’expiration de son abonnement. Choix de notification : tant que le compte du parent existe.\n• Journal des actions : deux ans. Quand un enfant est supprimé, ses entrées perdent son prénom, le lien vers lui et leur détail : seule reste la trace de ce qu’ont fait les adultes (qui, quoi, quand).\n• Applications désinstallées : 90 jours après la désinstallation.\n• Pauses de l’analyse de bien-être : 90 jours après leur fin.\n• Notes sur l’âge : 90 jours après lecture, un an au plus.\n• Codes d’appairage et invitations : 30 jours après usage ou expiration ; essais de codes : 24 heures.\n• Profil, liste des applications installées, règles, état du filtrage et de l’analyse, accords et demandes en attente : tant que le profil existe.\n\nLe détail figure dans la page Confidentialité de la console.",
       },
       s8: {
         title: "8. La fin de la supervision à 18 ans",
@@ -3252,7 +3330,7 @@ const fr = {
       },
       s9: {
         title: "9. Vos droits et ceux de l’enfant",
-        body: "Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte. Par sécurité, ces trois suppressions demandent de confirmer son identité juste avant (mot de passe, ou code à 6 chiffres si la double authentification est active).\n\nL’enfant a les mêmes droits sur ses données : il peut demander à ses parents une copie ou un effacement. Le serveur est prêt pour qu’il le fasse aussi depuis son appareil ; cet écran arrivera avec une prochaine mise à jour de l’application enfant. Il faut lui répondre dans un délai d’un mois, et expliquer un refus.\n\nVous pouvez aussi vous adresser à la CNIL (www.cnil.fr) si vous estimez que vos droits ne sont pas respectés.",
+        body: "Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte. Par sécurité, ces trois suppressions demandent de confirmer son identité juste avant (mot de passe, ou code à 6 chiffres si la double authentification est active).\n\nL’enfant a les mêmes droits sur ses données : il peut demander à ses parents une copie ou un effacement, de vive voix ou depuis son appareil, dans « Mes données ». Il faut lui répondre dans un délai d’un mois, et expliquer un refus.\n\nVous pouvez aussi vous adresser à la CNIL (www.cnil.fr) si vous estimez que vos droits ne sont pas respectés.",
       },
       s10: {
         title: "10. Évolution de ce texte",
@@ -3267,11 +3345,11 @@ const fr = {
       },
       s2: {
         title: "Ce que tes parents voient",
-        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Si l’heure de ton appareil a été changée de plus de 5 minutes : seulement de combien.\n• Les sites qui ont été bloqués.\n• Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.\n• Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.\n• Si tu appuies sur SOS, ils voient où tu es.\n• Avec ton SOS, si tu le choisis, tu peux écrire un message et joindre des photos que tu choisis ou que tu prends toi-même. Ton message part aussi par SMS ou WhatsApp sur le téléphone de tes parents, s’ils l’ont choisi. Selon le choix de tes parents, l’alerte peut aussi passer par l’opérateur de leur téléphone (SMS), par un service WhatsApp non officiel ou par Telegram ; ces services ne reçoivent que ton prénom et l’heure. Tes photos, seulement dans leur console, et elles sont effacées après 30 jours.\n• Le bouton « Appeler » de ton SOS ouvre le téléphone avec le numéro de papa ou maman : c’est toi qui appuies pour appeler.\n• Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.\n• Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.\n• Tes parents reçoivent une alerte sur leur téléphone quand tu appuies sur SOS, quand tu arrives dans un endroit qu’ils ont choisi (ou que tu en pars, s’ils l’ont demandé), quand tu fais une demande, quand ta batterie est presque vide, quand une nouvelle application est installée, quand une protection de l’application est coupée, ou si ton appareil ne donne plus de nouvelles pendant une journée.",
+        body: "• Combien de temps tu passes sur tes jeux et tes applications.\n• Quelles applications sont installées.\n• Si la batterie de ton appareil est presque vide.\n• Si l’heure de ton appareil a été changée de plus de 5 minutes : seulement de combien.\n• Les sites qui ont été bloqués.\n• Tes appels, seulement si tu dis oui : appel reçu, passé, manqué ou refusé, quel jour, à quelle heure, et combien de temps. Ils voient aussi les 4 derniers chiffres du numéro, jamais le numéro entier : avec ces chiffres, ils peuvent parfois reconnaître la personne. Tu peux dire non, ou changer d’avis quand tu veux, dans « Réglages » : personne ne peut dire oui à ta place.\n• Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.\n• Si tu appuies sur SOS, ils voient où tu es.\n• Avec ton SOS, si tu le choisis, tu peux écrire un message et joindre des photos que tu choisis ou que tu prends toi-même. Ton message part aussi par SMS ou WhatsApp sur le téléphone de tes parents, s’ils l’ont choisi. Selon le choix de tes parents, l’alerte peut aussi passer par l’opérateur de leur téléphone (SMS), par un service WhatsApp non officiel ou par Telegram ; ces services ne reçoivent que ton prénom et l’heure. Tes photos, seulement dans leur console, et elles sont effacées après 30 jours.\n• Le bouton « Appeler » de ton SOS ouvre le téléphone avec le numéro de papa ou maman : c’est toi qui appuies pour appeler.\n• Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.\n• Les messages que tes parents t’envoient dans l’application, et tes demandes de temps.\n• Tes parents reçoivent une alerte sur leur téléphone quand tu appuies sur SOS, quand tu arrives dans un endroit qu’ils ont choisi (ou que tu en pars, s’ils l’ont demandé), quand tu fais une demande, quand ta batterie est presque vide, quand une nouvelle application est installée, quand une protection de l’application est coupée, ou si ton appareil ne donne plus de nouvelles pendant une journée.",
       },
       s3: {
         title: "Ce que tes parents ne voient jamais",
-        body: "• Ce que tu écris à tes amis et ce qu’ils t’écrivent.\n• Ce que tu dis au téléphone.\n• Tes photos (sauf celles que tu choisis toi-même de joindre à ton SOS).\n• Ton écran, ta caméra, ton micro.",
+        body: "• Ce que tu écris à tes amis et ce qu’ils t’écrivent.\n• Ce que tu dis au téléphone, et le nom des personnes que tu appelles.\n• Si tu appelles les secours (le 112, le 15, le 17, le 18) ou un numéro d’aide (le 119, le 3018).\n• Tes photos (sauf celles que tu choisis toi-même de joindre à ton SOS).\n• Ton écran, ta caméra, ton micro.",
       },
       s4: {
         title: "Ce que tes parents peuvent faire",
@@ -3290,7 +3368,7 @@ const fr = {
       },
       s2: {
         title: "Ce qui est partagé avec tes parents",
-        body: "• Ton temps d’écran, application par application, et la liste de tes applications.\n• L’état de ton appareil (batterie, espace libre), et de combien son heure a été changée si c’est de plus de 5 minutes (seulement l’écart).\n• Tes appels, seulement si tu donnes l’accès : date, heure, durée. Le numéro est remplacé par un code (un numéro que tes parents connaissent déjà peut être reconnu). Jamais ce qui est dit.\n• Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».\n• Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.\n• Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.\n• Pour le filtrage, le nom des sites passe par un service extérieur (Quad9), qui ne sait pas qui tu es.\n• Des alertes sur le téléphone de tes parents : quand tu déclenches un SOS (et quand il se termine), quand tu arrives dans une zone ou en pars (selon leurs réglages), quand tu leur fais une demande ou leur envoies un message (jamais le texte), quand ta batterie est presque vide, quand une autorisation de l’application ou l’analyse de bien-être est coupée, quand le filtrage est coupé ou contourné, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d’alerte ; le détail se lit dans leur console. Ces alertes sont effacées après 90 jours (un an pour un SOS).\n• Avec un SOS que tu déclenches, si tu le choisis : un message (tout prêt ou écrit par toi) et jusqu’à 3 photos que tu choisis ou que tu prends toi-même (l’application n’a pas accès à ta caméra). Les photos sont réduites et perdent leurs informations cachées (position, date) avant de partir ; tes parents les voient dans leur console, et elles sont effacées après 30 jours. Si tes parents l’ont choisi, ton SOS et ton message leur arrivent aussi par SMS ou WhatsApp (via le prestataire Twilio, et Meta pour WhatsApp) : ton prénom, l’heure, ton message et un lien, jamais ta position ni tes photos. Selon le choix de tes parents, l’alerte peut aussi passer par l’opérateur de leur téléphone (SMS), par un service WhatsApp non officiel ou par Telegram (une messagerie installée hors de l’Union européenne) ; ces services ne reçoivent que ton prénom, l’heure et un lien, jamais ton message, ta position ni tes photos. L’écran de ton SOS te dit par quels moyens tes parents sont prévenus.\n• Le numéro de ton téléphone, si un parent l’enregistre pour pouvoir t’appeler en un geste.",
+        body: "• Ton temps d’écran, application par application, et la liste de tes applications.\n• L’état de ton appareil (batterie, espace libre), et de combien son heure a été changée si c’est de plus de 5 minutes (seulement l’écart).\n• Tes appels, seulement si tu l’acceptes : reçu, passé, manqué, refusé ou bloqué, avec la date, l’heure, la durée et les 4 derniers chiffres du numéro. Ton téléphone envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code. Tes parents ne voient ni le numéro entier ni un nom, mais ils peuvent reconnaître la personne, par exemple s’ils ont déjà son numéro. Jamais ce qui est dit.\n• Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».\n• Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.\n• Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.\n• Pour le filtrage, le nom des sites passe par un service extérieur (Quad9), qui ne sait pas qui tu es.\n• Des alertes sur le téléphone de tes parents : quand tu déclenches un SOS (et quand il se termine), quand tu arrives dans une zone ou en pars (selon leurs réglages), quand tu leur fais une demande ou leur envoies un message (jamais le texte), quand ta batterie est presque vide, quand une autorisation de l’application ou l’analyse de bien-être est coupée, quand le filtrage est coupé ou contourné, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d’alerte ; le détail se lit dans leur console. Ces alertes sont effacées après 90 jours (un an pour un SOS).\n• Avec un SOS que tu déclenches, si tu le choisis : un message (tout prêt ou écrit par toi) et jusqu’à 3 photos que tu choisis ou que tu prends toi-même (l’application n’a pas accès à ta caméra). Les photos sont réduites et perdent leurs informations cachées (position, date) avant de partir ; tes parents les voient dans leur console, et elles sont effacées après 30 jours. Si tes parents l’ont choisi, ton SOS et ton message leur arrivent aussi par SMS ou WhatsApp (via le prestataire Twilio, et Meta pour WhatsApp) : ton prénom, l’heure, ton message et un lien, jamais ta position ni tes photos. Selon le choix de tes parents, l’alerte peut aussi passer par l’opérateur de leur téléphone (SMS), par un service WhatsApp non officiel ou par Telegram (une messagerie installée hors de l’Union européenne) ; ces services ne reçoivent que ton prénom, l’heure et un lien, jamais ton message, ta position ni tes photos. L’écran de ton SOS te dit par quels moyens tes parents sont prévenus.\n• Le numéro de ton téléphone, si un parent l’enregistre pour pouvoir t’appeler en un geste.",
       },
       s3: {
         title: "L’analyse de bien-être",
@@ -3298,7 +3376,7 @@ const fr = {
       },
       s4: {
         title: "Ce qui n’est jamais partagé",
-        body: "Le contenu de tes SMS, de tes appels et de tes messages sur les autres applications, le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro. Tes photos non plus, sauf celles que tu choisis toi-même de joindre à ton SOS.",
+        body: "Le contenu de tes SMS, de tes appels et de tes messages sur les autres applications, le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro. Tes photos non plus, sauf celles que tu choisis toi-même de joindre à ton SOS.\n\nQuand tu appelles les secours ou un numéro d’aide (112, 15, 17, 18, 114, 115, 119, 3018, 3020, 3114, 3919…), l’appel passe normalement et l’application n’en dit rien à tes parents, pas même que tu as appelé.",
       },
       s5: {
         title: "Ce que tes parents peuvent faire",
@@ -3306,7 +3384,7 @@ const fr = {
       },
       s6: {
         title: "Tes droits",
-        body: "• Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.\n• Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Tu peux aussi le demander directement depuis ton appareil, dans « Mes données ».\n• Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Après l’appairage, ton appareil te demande aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.\n• À 18 ans, la supervision s’arrête automatiquement : plus rien n’est recueilli, et les règles sont levées dès que ton appareil se connecte.",
+        body: "• Tu peux demander plus de temps, ou l’accès à un site si tes parents ont activé cette option.\n• Tu peux demander à tes parents une copie de tes données, ou leur effacement : ils doivent te répondre dans un délai d’un mois, et t’expliquer un refus. Tu peux aussi le demander directement depuis ton appareil, dans « Mes données ».\n• Tes parents doivent t’avoir expliqué tout cela avant de relier ton appareil. Après l’appairage, ton appareil te demande aussi ton avis. À partir de 15 ans, ta réponse compte comme ton consentement : si tu dis non, tes parents le voient et doivent en parler avec toi. L’application ne s’arrête pas toute seule.\n• Pour tes appels, c’est toi qui décides : tu peux dire oui, dire non ou changer d’avis quand tu veux, dans « Réglages », sans donner de raison. Si tu dis non, plus rien n’est recueilli. Tes parents voient ton choix : ils peuvent te le demander, ou arrêter le partage, jamais dire oui à ta place. Les appels déjà partagés restent visibles 90 jours au plus. Avant 15 ans, il faut aussi qu’un de tes parents ait accepté ces explications ; à 15 ans, tu choisis à nouveau.\n• À 18 ans, la supervision s’arrête automatiquement : plus rien n’est recueilli, et les règles sont levées dès que ton appareil se connecte.",
       },
     },
   },
