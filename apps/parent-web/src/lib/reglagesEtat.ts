@@ -93,9 +93,11 @@ function route(o: RelayOverview, p: ParentPhone, ch: RelayChannel): boolean | nu
 const coche = (p: ParentPhone, ch: RelayChannel): boolean | undefined => (ch === "sms" ? p.sms_enabled : p.whatsapp_enabled);
 
 /** La clé personnelle (Free ou CallMeBot) de ce numéro a été refusée. */
-export function cleRefusee(p: ParentPhone, ch: RelayChannel): boolean {
-  return !!(ch === "sms" ? p.free : p.callmebot)?.auth_failed_at;
-}
+const cleRefusee = (p: ParentPhone, ch: RelayChannel): boolean => !!(ch === "sms" ? p.free : p.callmebot)?.auth_failed_at;
+
+/** Clé refusée et toujours employée : rien ne part. Le service payant, s'il est prêt, la remplace (0085). */
+const cleBloquante = (p: ParentPhone, ch: RelayChannel): boolean =>
+  cleRefusee(p, ch) && (ch === "sms" ? p.sms_route : p.whatsapp_route) !== "twilio";
 
 /** Le DERNIER envoi a échoué (un envoi réussi depuis efface l'échec). */
 export function dernierEnvoiEnEchec(p: ParentPhone, ch: RelayChannel): boolean {
@@ -104,15 +106,23 @@ export function dernierEnvoiEnEchec(p: ParentPhone, ch: RelayChannel): boolean {
 }
 
 /**
- * Le numéro reçoit-il vraiment par ce canal ? true / false, ou null si l'on n'en
+ * Un SOS partirait-il vers ce numéro par ce canal ? true / false, ou null si l'on n'en
  * sait rien (champ absent). Un « non » certain l'emporte sur un champ inconnu.
  */
-export function canalActif(o: RelayOverview, p: ParentPhone, ch: RelayChannel): boolean | null {
+function partirait(o: RelayOverview, p: ParentPhone, ch: RelayChannel): boolean | null {
   const case_ = coche(p, ch);
   const pret = route(o, p, ch);
-  if (case_ === false || p.verified === false || pret === false || o.terms_ok === false
-      || cleRefusee(p, ch) || dernierEnvoiEnEchec(p, ch)) return false;
+  if (case_ === false || p.verified === false || pret === false || o.terms_ok === false || cleBloquante(p, ch)) return false;
   return case_ === true && p.verified === true && pret === true && p.channels?.[ch] ? true : null;
+}
+
+/** Ce que dit la carte du numéro : un SOS partirait, et le dernier envoi n'a pas échoué. */
+const recoit = (o: RelayOverview, p: ParentPhone, ch: RelayChannel): boolean | null =>
+  (dernierEnvoiEnEchec(p, ch) ? false : partirait(o, p, ch));
+
+/** « Actif sur N numéros » est plus strict : une clé refusée ne compte pas, même relayée par le service payant. */
+export function canalActif(o: RelayOverview, p: ParentPhone, ch: RelayChannel): boolean | null {
+  return cleRefusee(p, ch) ? false : recoit(o, p, ch);
 }
 
 const nom = (p: ParentPhone): string => p.label?.trim() || p.phone;
@@ -138,8 +148,8 @@ function etatCanal(o: RelayOverview, ch: RelayChannel, alerteCommune: boolean): 
   const parNumero = o.phones.map((p) => ({ p, actif: canalActif(o, p, ch) }));
   const alertes = [
     ...alerteNoms(c.refus, o.phones.filter((p) => cleRefusee(p, ch)).map(nom)),
-    // Clé refusée : l'échec de l'envoi en est la conséquence, une seule alerte suffit.
-    ...alerteNoms(c.echec, o.phones.filter((p) => coche(p, ch) && dernierEnvoiEnEchec(p, ch) && !cleRefusee(p, ch)).map(nom)),
+    // Clé bloquante : l'échec de l'envoi en est la conséquence, une seule alerte suffit.
+    ...alerteNoms(c.echec, o.phones.filter((p) => coche(p, ch) && dernierEnvoiEnEchec(p, ch) && !cleBloquante(p, ch)).map(nom)),
     ...alerteNoms(c.sansRoute, o.phones.filter((p) => coche(p, ch) && route(o, p, ch) === false).map(nom)),
   ];
   const actifs = parNumero.filter((x) => x.actif === true).map((x) => x.p);
@@ -172,15 +182,17 @@ export function etatRelais(o: RelayOverview | null): Ligne[] {
 }
 
 /** État d'UN numéro, pour sa carte : ce qu'il reçoit vraiment. */
-export type EtatNumero = "unverified" | "both" | "sms" | "whatsapp" | "unread" | "none";
+export type EtatNumero = "unverified" | "both" | "sms" | "whatsapp" | "unread" | "failed" | "none";
 export function etatNumero(o: RelayOverview, p: ParentPhone): { code: EtatNumero; ton: Ton } {
   if (p.verified === false) return { code: "unverified", ton: "alerte" };
-  const sms = canalActif(o, p, "sms");
-  const whatsapp = canalActif(o, p, "whatsapp");
+  const sms = recoit(o, p, "sms");
+  const whatsapp = recoit(o, p, "whatsapp");
   if (sms && whatsapp) return { code: "both", ton: "actif" };
   if (sms) return { code: "sms", ton: "actif" };
   if (whatsapp) return { code: "whatsapp", ton: "actif" };
   if (sms === null || whatsapp === null) return { code: "unread", ton: "inconnu" };
+  // Seul le dernier envoi a échoué : rien ne dit que le suivant ratera aussi.
+  if (partirait(o, p, "sms") !== false || partirait(o, p, "whatsapp") !== false) return { code: "failed", ton: "alerte" };
   // Rien de coché : un choix du parent. Quelque chose de coché qui ne part pas : à regarder.
   return { code: "none", ton: p.sms_enabled || p.whatsapp_enabled ? "alerte" : "neutre" };
 }

@@ -1833,6 +1833,7 @@ const fr = {
           both: "Reçoit les SOS par SMS et WhatsApp",
           sms: "Reçoit les SOS par SMS",
           whatsapp: "Reçoit les SOS par WhatsApp",
+          failed: "Dernier message non parti",
           none: "Ne reçoit ni SMS ni WhatsApp",
           unread: "État non lu",
         },

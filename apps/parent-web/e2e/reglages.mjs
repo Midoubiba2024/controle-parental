@@ -332,6 +332,8 @@ section("2. Lignes d'état, parties fermées", async () => {
       ["textes du relais à accepter", (s) => { s.relais.terms_ok = false; }, [NOTIF, "SMS et WhatsApp : textes à accepter", TG_NON]],
       ["textes de Telegram à accepter", (s) => { s.telegram.terms_ok = false; }, [NOTIF, FREE_2, WA_NON, "Telegram : textes à accepter"]],
       ["clé Free refusée", (s) => { s.relais.phones[0].free.auth_failed_at = iso(-MIN); }, [NOTIF, "Clé Free refusée : Parent 1", FREE_1, WA_NON, TG_NON]],
+      ["clé Free refusée, le service payant prend le relais", (s) => { s.relais.sms_ready = true; Object.assign(s.relais.phones[0], { sms_route: "twilio", free: { ...s.relais.phones[0].free, auth_failed_at: iso(-MIN) } }); },
+        [NOTIF, "Clé Free refusée : Parent 1", FREE_1, WA_NON, TG_NON]],
       ["clé CallMeBot refusée", (s) => { s.relais.phones[1].callmebot = { stored_at: iso(-JOUR), last_ok_at: null, auth_failed_at: iso(-MIN) }; },
         [NOTIF, FREE_2, "Clé CallMeBot refusée : Parent 2", TG_NON]],
       ["jeton du bot refusé", (s) => { s.telegram.bot = bot({ auth_failed_at: iso(-MIN) }); s.telegram.link = liaison(); }, [NOTIF, FREE_2, WA_NON, "Telegram : jeton du bot refusé"]],
@@ -361,6 +363,18 @@ section("2. Lignes d'état, parties fermées", async () => {
     assert.deepEqual(await page.locator(".reglages-ligne").evaluateAll((ls) => ls.map((l) => l.closest("section")?.getAttribute("aria-labelledby") ?? "résumé")),
       ["settings-notifications", "settings-sos-relay", "settings-sos-relay", "settings-sos-relay", "settings-telegram", "résumé"]);
     ok("partie ouverte : chaque ligne passe en tête de son moyen d'alerte, sans doublon");
+    const etatCarte = () => carte(page, "Parent 1").getByTestId("relay-phone-state").innerText();
+    assert.equal(await etatCarte(), "Ne reçoit ni SMS ni WhatsApp");
+    serveur.st.relais.sms_ready = true;
+    serveur.st.relais.phones[0].sms_route = "twilio";
+    await recharger(page);
+    await attendre(etatCarte, "Reçoit les SOS par SMS");
+    await page.getByTestId("etat-free_refused").waitFor();
+    serveur.st = etat();
+    serveur.st.relais.phones[0].channels.sms = dernier;
+    await recharger(page);
+    await attendre(etatCarte, "Dernier message non parti");
+    ok("carte d'un numéro : clé refusée, relais par le service payant, dernier envoi raté");
 
     // Lecture lente : on ne sait pas encore, on le dit.
     const NON_LU = ["Notifications : état non lu", "SMS et WhatsApp : état non lu", "Telegram : état non lu"];
