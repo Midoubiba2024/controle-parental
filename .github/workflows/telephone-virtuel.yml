@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       scenarios:
-        description: "Scénarios à jouer (ex. « lea,S10 » ou « hugo,S20 ») ; vide = parcours complet"
+        description: "Scénarios à jouer (ex. « lea,S02,S03 » ou « hugo,S20 ») ; vide = parcours complet"
         type: string
         default: ""
       android:

@@ -22,7 +22,7 @@ test("« lea,S10 » : l'installation, l'appairage et l'accord de Léa, puis S10"
 });
 
 test("« hugo,S20 » : jusqu'au téléphone de Hugo, dans l'ordre du parcours même si la demande est en désordre", () => {
-  assert.deepEqual(noms(choisir("S20, hugo").etapes), ["S00", "S01", "S25:accord", "S15", "S25:droits", "S20"]);
+  assert.deepEqual(noms(choisir("S20, hugo").etapes), ["S00", "S01", "S25:accord", "S02", "S15", "S25:droits", "S20"]);
 });
 
 test("un scénario en plusieurs temps : en entier, ou un seul temps, avec ou sans accent", () => {
