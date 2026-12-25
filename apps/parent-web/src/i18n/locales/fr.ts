@@ -400,6 +400,8 @@ const fr = {
     notFound: "Élément introuvable (il a peut-être été supprimé).",
     invalidInput: "Valeur invalide ou hors limites : vérifiez la saisie.",
     serviceUnavailable: "Service momentanément indisponible. Réessayez dans quelques instants.",
+    // LOT 33 : la console est en ligne avant la mise à jour du serveur (action inconnue de lui).
+    serverOutdated: "Cette action n’est pas encore disponible : le serveur n’est pas à jour. Réessayez plus tard.",
     samePassword: "Le nouveau mot de passe doit être différent de l’ancien.",
     emailInvalid: "Adresse e-mail invalide.",
     emailNotAuthorized: "L’envoi d’e-mail vers cette adresse est refusé par le service (configuration de l’envoi d’e-mails).",
@@ -2803,6 +2805,8 @@ const fr = {
       export: "Exporter avant d’effacer (données de {name})",
       exportDone: "Export téléchargé.",
       button: { one: "Effacer définitivement {count} élément", other: "Effacer définitivement {count} éléments" },
+      // Nombre pas encore connu (calcul en cours) ou effacement refusé : jamais « 0 élément ».
+      buttonNoCount: "Effacer définitivement",
       cancel: "Annuler",
     },
     linked: {

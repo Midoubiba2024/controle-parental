@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Download, Trash2 } from "lucide-react";
 import { Trans, useI18n } from "../i18n";
 import { ic } from "./icons";
@@ -20,9 +20,16 @@ import type { Child } from "../lib/types";
    (aperçu) le nombre d'éléments et ce qui part avec ; la confirmation rappelle
    que c'est définitif et propose l'export de l'enfant s'il existe (page
    Confidentialité). Pas d'annulation après coup.
+   LOT 33 : le bouton ne montre un nombre que quand le serveur l'a donné (jamais
+   « 0 élément »). Sans aperçu (erreur), on ne peut que réessayer ou annuler.
    ============================================================================= */
 
-type Pending = { scope: EraseScope; preview: EraseResult | null; error: string | null };
+/**
+ * Demande en cours. L'enfant et la famille y sont gardés : si le filtre de la page
+ * change pendant la confirmation, on efface ce que l'aperçu a compté, rien d'autre.
+ */
+type Request = { id: number; child: Child | null; familyId: string; scope: EraseScope };
+type Pending = Request & { preview: EraseResult | null; error: string | null };
 
 export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLabel }: {
   kind: HistoryKind;
@@ -43,22 +50,34 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
   const [done, setDone] = useState<string | null>(null);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const opener = useReturnFocus<HTMLDivElement>(pending !== null);
-  const target = { childId: child?.id ?? null, familyId };
+  /** Dernière demande : la réponse d'une demande annulée ou relancée est ignorée. */
+  const lastId = useRef(0);
 
-  async function ask(scope: EraseScope) {
+  const send = (r: Request, dryRun: boolean) =>
+    eraseHistory(kind, { childId: r.child?.id ?? null, familyId: r.familyId }, r.scope, dryRun);
+
+  async function ask(what: Omit<Request, "id">) {
+    const request = { ...what, id: ++lastId.current };
     setDone(null); setExportMsg(null);
-    setPending({ scope, preview: null, error: null });
-    const { error, result } = await eraseHistory(kind, target, scope, true);
-    setPending({ scope, preview: result, error });
+    setPending({ ...request, preview: null, error: null });
+    const { error, result } = await send(request, true);
+    if (request.id === lastId.current) setPending({ ...request, preview: result, error });
+  }
+
+  function cancel() {
+    lastId.current++;
+    setPending(null);
   }
 
   async function confirm() {
     if (!pending?.preview) return;
     setBusy(true);
-    const { error, result } = await eraseHistory(kind, target, pending.scope, false);
+    const { error, result } = await send(pending, false);
     setBusy(false);
     if (error || !result) { setPending({ ...pending, error: error ?? t("errors.generic") }); return; }
     if (result.refused) { setPending({ ...pending, preview: result }); return; }
+    // Déjà effacé (réponse perdue au premier essai, autre parent) : « Rien à effacer », pas « 0 élément effacé ».
+    if (result.deleted === 0) { setPending({ ...pending, preview: { ...result, count: 0 }, error: null }); onErased(); return; }
     setPending(null);
     sel.clear();
     const doneText = t("erase.done", { count: result.deleted });
@@ -68,14 +87,14 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
     onErased();
   }
 
-  async function exportFirst() {
-    if (!child) return;
+  async function exportFirst(who: Child) {
     setExportMsg(null);
-    const { error } = await downloadChildExport(child, locale, true);
+    const { error } = await downloadChildExport(who, locale, true);
     setExportMsg(error ?? t("erase.confirm.exportDone"));
   }
 
   const p = pending?.preview;
+  const nothing = !!p && !p.refused && p.count === 0;
   const count = sel.size;
   return (
     <div className="erase-bar" data-erase={kind}>
@@ -90,7 +109,7 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
           {count > 0 ? t(itemLabel === "days" ? "erase.selectedDays" : "erase.selected", { count }) : ""}
         </span>
         <button type="button" className="btn-danger" disabled={count === 0 || pending !== null}
-          onClick={() => void ask(toScope ? toScope([...sel.selected]) : { ids: [...sel.selected] })}>
+          onClick={() => void ask({ child, familyId, scope: toScope ? toScope([...sel.selected]) : { ids: [...sel.selected] } })}>
           <Trash2 {...ic} size={16} />{t("erase.deleteSelection")}
         </button>
         <span className="erase-clear row">
@@ -99,7 +118,8 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
             onChange={(e) => setPeriod(e.target.value as ClearPeriod)}>
             {CLEAR_PERIODS.map((k) => <option key={k} value={k}>{t(`erase.period.${k}`)}</option>)}
           </select>
-          <button type="button" className="ghost" disabled={pending !== null} onClick={() => void ask(clearScope(period))}>
+          <button type="button" className="ghost" disabled={pending !== null}
+            onClick={() => void ask({ child, familyId, scope: clearScope(period) })}>
             {t("erase.clearAll")}
           </button>
         </span>
@@ -108,18 +128,23 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
       {done && <p className="msg" role="status">{done}</p>}
 
       {pending && (
-        <ConfirmBox question={t("erase.confirm.title")}
+        // Une boîte neuve par demande : après « Réessayer », le focus est repris par la question.
+        <ConfirmBox key={pending.id} question={t("erase.confirm.title")}
           actions={<>
-            <button type="button" className="btn-danger solid" disabled={busy || !p || p.refused !== null || p.count === 0}
-              onClick={() => void confirm()}>
-              {busy ? t("common.busy") : t("erase.confirm.button", { count: p?.count ?? 0 })}
-            </button>
-            <button type="button" className="ghost" disabled={busy} onClick={() => setPending(null)}>{t("erase.confirm.cancel")}</button>
+            {pending.error && !p ? (
+              <button type="button" onClick={() => void ask(pending)}>{t("common.retry")}</button>
+            ) : !nothing && (
+              <button type="button" className="btn-danger solid" disabled={busy || !p || p.refused !== null}
+                onClick={() => void confirm()}>
+                {busy ? t("common.busy") : p && !p.refused ? t("erase.confirm.button", { count: p.count }) : t("erase.confirm.buttonNoCount")}
+              </button>
+            )}
+            <button type="button" className="ghost" disabled={busy} onClick={cancel}>{t("erase.confirm.cancel")}</button>
           </>}>
           {!p && !pending.error && <p className="muted small" role="status">{t("erase.confirm.loading")}</p>}
-          {pending.error && <p className="msg error">{pending.error}</p>}
+          {pending.error && <p className="msg error" role="alert">{pending.error}</p>}
           {p && p.refused && <p className="msg error" role="alert">{t(`erase.refused.${p.refused}`)}</p>}
-          {p && !p.refused && p.count === 0 && <p role="status">{t("erase.confirm.nothing")}</p>}
+          {nothing && <p role="status">{t("erase.confirm.nothing")}</p>}
           {p && !p.refused && p.count > 0 && (
             <>
               <p style={{ margin: 0 }}><Trans k="erase.confirm.count" params={{ count: p.count, kind: t(`erase.kinds.${kind}`) }}
@@ -137,12 +162,12 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
               )}
               {p.kept > 0 && <p className="muted small" style={{ margin: 0 }}>{t("erase.confirm.kept", { count: p.kept })}</p>}
               <p className="muted small" style={{ margin: 0 }}>
-                {child ? t("erase.confirm.journal", { name: child.display_name }) : t("erase.confirm.journalFamily")}
+                {pending.child ? t("erase.confirm.journal", { name: pending.child.display_name }) : t("erase.confirm.journalFamily")}
               </p>
-              {child && (
+              {pending.child && (
                 <div className="row" style={{ gap: 8, alignItems: "center" }}>
-                  <button type="button" className="ghost" onClick={() => void exportFirst()}>
-                    <Download {...ic} size={16} />{t("erase.confirm.export", { name: child.display_name })}
+                  <button type="button" className="ghost" onClick={() => void exportFirst(pending.child!)}>
+                    <Download {...ic} size={16} />{t("erase.confirm.export", { name: pending.child.display_name })}
                   </button>
                   {exportMsg && <span className="muted small" role="status">{exportMsg}</span>}
                 </div>

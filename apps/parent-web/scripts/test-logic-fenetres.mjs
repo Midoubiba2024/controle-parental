@@ -2,7 +2,9 @@
 /* =============================================================================
    LOT 33 — Logique pure des fenêtres de la console (npm run test:logic).
      * « Ouvertures d'apps » : ce que la fenêtre liste, dans quel ordre, et le
-       total, qui est aussi le chiffre de la tuile (src/lib/appLaunches.ts).
+       total, qui est aussi le chiffre de la tuile (src/lib/appLaunches.ts) ;
+     * erreur de l'aperçu d'un effacement : « fonction introuvable » a son propre
+       message (src/i18n/errors.ts, lu comme un texte : le module n'est pas pur).
    Même chargeur que test-logic.mjs. Données fictives.
    ============================================================================= */
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -28,6 +30,7 @@ async function load(rel) {
 }
 
 const { appLaunches } = await load("src/lib/appLaunches.ts");
+const fr = (await load("src/i18n/locales/fr.ts")).default;
 
 const app = (label, launches, minutes, packageName = `com.exemple.${label.toLowerCase()}`) =>
   ({ packageName, label, category: null, ms: minutes * 60_000, launches });
@@ -64,4 +67,16 @@ test("ouvertures d'apps : la liste reçue garde son ordre (elle sert aussi au «
   const recue = [app("Films", 2, 300), app("Dessin", 9, 5)];
   appLaunches(recue, nom);
   assert.deepEqual(recue.map(nom), ["Films", "Dessin"]);
+});
+
+test("aperçu d'un effacement : « fonction introuvable » a un message précis", () => {
+  const errors = readFileSync(join(root, "src/i18n/errors.ts"), "utf8");
+  // PostgREST (PGRST202) et PostgreSQL (42883) disent la même chose : même message.
+  const cle = (code) => errors.match(new RegExp(`(?:\\b|")${code}"?: "errors\\.([A-Za-z0-9]+)"`))?.[1];
+  assert.ok(cle("PGRST202"), "PGRST202 n'est pas traduit");
+  assert.equal(cle("42883"), cle("PGRST202"));
+  const texte = fr.errors[cle("PGRST202")];
+  assert.ok(texte, `errors.${cle("PGRST202")} absent du catalogue`);
+  assert.notEqual(texte, fr.errors.generic);
+  assert.doesNotMatch(texte, /PGRST|42883|fonction|RPC|migration/i, "aucun mot technique à l'écran");
 });

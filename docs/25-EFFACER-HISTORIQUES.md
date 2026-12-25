@@ -37,6 +37,22 @@ protégés conservés, et rappelle que l'enfant le verra dans « Mon journal ».
 Confidentialité, LOT 8b / 15) couvre tous ces historiques ; il est proposé dans la
 confirmation dès qu'un enfant est désigné. Aucun nouvel export n'a été inventé.
 
+Le bouton ne montre un nombre que quand le serveur l'a donné, jamais « 0 élément »
+(LOT 33) :
+
+| Moment | Ce que dit la confirmation | Boutons (en plus d'« Annuler ») |
+|---|---|---|
+| calcul en cours | « Calcul de ce qui sera effacé… » | « Effacer définitivement », désactivé |
+| aperçu reçu | le nombre, ce qui part avec, ce qui est conservé | « Effacer définitivement 3 éléments » |
+| rien à effacer | « Rien à effacer pour ce choix. » | aucun |
+| refus (SOS en cours…) | la raison du refus | « Effacer définitivement », désactivé |
+| aperçu en échec | la raison : réseau coupé, serveur en panne, serveur pas encore à jour | « Réessayer » |
+| effacement en échec | la raison, sous le même aperçu | « Effacer définitivement 3 éléments » |
+
+- Une réponse qui arrive après « Annuler » ou « Réessayer » est ignorée.
+- L'effacement porte sur l'enfant choisi au moment du calcul : changer le filtre de la
+  page pendant la confirmation n'y ajoute rien.
+
 ## 2. Ce qui ne s'efface pas
 
 | Quoi | Pourquoi |

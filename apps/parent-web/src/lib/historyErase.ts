@@ -63,8 +63,9 @@ export function parseEraseResult(data: unknown): EraseResult {
 
 export async function eraseHistory(kind: HistoryKind, target: { childId: string | null; familyId: string },
                                    scope: EraseScope, dryRun: boolean): Promise<{ error: string | null; result: EraseResult | null }> {
-  const { data, error } = await supabase.rpc("history_erase", eraseParams(kind, target, scope, dryRun));
-  if (error) return { error: errorMessage(error), result: null };
+  const { data, error, status } = await supabase.rpc("history_erase", eraseParams(kind, target, scope, dryRun));
+  // Le statut HTTP seul distingue une panne du serveur (5xx) : son corps n'est souvent qu'une page HTML.
+  if (error) return { error: errorMessage({ code: error.code, message: error.message, status }), result: null };
   return { error: null, result: parseEraseResult(data) };
 }
 
