@@ -2362,6 +2362,7 @@ const fr = {
         expiresAt: "Valable jusqu’au {date} · usage unique",
         copy: "Copier",
         copied: "Copié",
+        noted: "J’ai noté le code",
         pendingTitle: "Invitations en attente",
         pendingItem: "{email} · {role} · jusqu’au {date}",
         revoke: "Annuler",

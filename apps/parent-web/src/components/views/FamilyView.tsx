@@ -18,8 +18,10 @@ import { JoinByCode, MembersCard } from "../family/Members";
 import { ChildWizard } from "../family/ChildWizard";
 import { AttestBox, ChildAgeNote, ChildEdit, NoticesCard } from "../family/ChildExtras";
 import { Journal } from "../family/Journal";
+import { useExpired } from "../family/useExpired";
 import { ConfirmBox } from "../ConfirmBox";
 import { useReturnFocus } from "../../lib/focus";
+import { useReloadHold } from "../../lib/reloadHold";
 import { ReportCadenceCard } from "../ReportCadenceCard";
 
 /**
@@ -153,6 +155,9 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
   const [mode, setMode] = useState<DeviceMode>("standard");
   const [code, setCode] = useState<PairingStartResult | null>(null);
   const [busy, setBusy] = useState(false);
+  // LOT 35 : code affiché une seule fois → aucune mise à jour de la console entre sa
+  // création et son affichage (PairingTicket prend le relais).
+  useReloadHold(busy);
   const [err, setErr] = useState<string | null>(null);
   const age = ageYears(child.birth_date);
   const headId = `child-${child.id}`;
@@ -163,7 +168,7 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
   const ended = !!child.supervision_ended_at;
 
   async function genCode() {
-    setBusy(true); setErr(null); setCode(null);
+    setBusy(true); setErr(null);
     // RPC SECURITY DEFINER (0028, redéfinie par 0031) : remplace l'Edge Function
     // pairing-start, qui échouait faute de clé service_role fiable côté Edge Functions.
     // LOT 12 : code de 10 caractères base32 Crockford, `code_display` = « 7KQ2M-X9D4F ».
@@ -228,7 +233,7 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
         </div>
       )}
 
-      {code && <PairingTicket code={pairingDisplay(code)} expiresAt={code.expires_at} />}
+      {code && <PairingTicket key={code.expires_at} code={pairingDisplay(code)} expiresAt={code.expires_at} />}
       {err && <p className="msg error">{err}</p>}
 
       <hr className="divider" />
@@ -447,18 +452,10 @@ function PairingTicket({ code, expiresAt }: { code: string; expiresAt: string })
   const { t, fmt } = useI18n();
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   // Le code est à usage unique et expire : passé l'heure, chiffres grisés, Copier
-  // désactivé et invitation à en générer un nouveau.
-  // L'état est AUSSI calculé au rendu : un nouveau code (ou une heure dépassée
-  // pendant une mise en veille) est juste dès le premier affichage.
-  const [expiredTick, setExpiredTick] = useState(false);
-  const expired = expiredTick || Date.now() >= new Date(expiresAt).getTime();
-  useEffect(() => {
-    const left = new Date(expiresAt).getTime() - Date.now();
-    setExpiredTick(left <= 0);
-    if (left <= 0) return;
-    const id = window.setTimeout(() => setExpiredTick(true), left);
-    return () => window.clearTimeout(id);
-  }, [expiresAt]);
+  // désactivé et invitation à en générer un nouveau. Tant qu'il peut servir, la
+  // console ne se met pas à jour (LOT 35) : il disparaîtrait pour de bon.
+  const expired = useExpired(expiresAt);
+  useReloadHold(!expired);
   const digitsRef = useRef<HTMLParagraphElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
