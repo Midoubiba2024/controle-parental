@@ -164,7 +164,7 @@ class SafetyPauseControllerTest {
         assertNull(c.state.value.sending)
         assertFalse(telephone.enPause)
         laisserAvancer()
-        assertEquals("aucun état envoyé pour une pause qui n'existe pas", listOf("ouvrir"), serveur.recu)
+        assertEquals("aucun état envoyé pour une pause qui n'existe pas", listOf("ouvrir", "relire"), serveur.recu)
 
         assertTrue(c.pause())
         assertNull("le message d'échec s'efface dès le nouvel appui", c.state.value.failed)
@@ -179,6 +179,16 @@ class SafetyPauseControllerTest {
         attendre("la pause affichée") { telephone.enPause && c.state.value.sending == null }
         assertNull(c.state.value.failed)
         assertEquals("toujours une seule pause", 1, serveur.pauses.size)
+    }
+
+    @Test fun `réponse perdue mais pause bien ouverte - c'est une réussite`() = runBlocking<Unit> {
+        serveur.pauses += serveur.Pause("nouveau", midi)   // le serveur a enregistré…
+        serveur.pannesOuverture += "http_0"                // … mais sa réponse s'est perdue
+        val c = controleur(this)
+        c.pause()
+        attendre("la fin de l'envoi") { c.state.value.sending == null }
+        assertNull("les parents voient déjà la pause : aucun échec à annoncer", c.state.value.failed)
+        assertTrue("l'analyse s'arrête", telephone.enPause)
     }
 
     @Test fun `une panne inattendue ne laisse jamais le bouton bloqué sur « Envoi… »`() = runBlocking<Unit> {

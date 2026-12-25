@@ -112,10 +112,14 @@ class SafetyPauseController(
         }
     }
 
-    /** « Déjà en pause » (une seule pause ouverte par appareil : 409) est bien ce que l'enfant demande. */
+    /**
+     * « Déjà en pause » (une seule pause ouverte par appareil : 409) est bien ce que l'enfant demande.
+     * Autre échec : la réponse s'est peut-être perdue, on regarde si la pause est ouverte. Sinon
+     * l'analyse continuerait pendant que les parents voient une pause.
+     */
     private suspend fun openPause(): Boolean {
-        val error = server.openPause()
-        return error == null || error.startsWith("http_409")
+        val error = server.openPause() ?: return true
+        return error.startsWith("http_409") || !server.openPausesSince().isNullOrEmpty()
     }
 
     /**

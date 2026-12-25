@@ -113,5 +113,5 @@ private class PausePhone(private val context: Context, private val deviceId: Str
     }
 
     override fun analysisActive(): Boolean =
-        cache.toConfig().active && SafetyNotificationListener.isEnabled(context) && !PrivacyPauseState.isActive(cache.pauseActive)
+        cache.toConfig().active && SafetyNotificationListener.hasAccess(context) && !PrivacyPauseState.isActive(cache.pauseActive)
 }

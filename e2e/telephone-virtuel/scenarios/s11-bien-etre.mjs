@@ -273,6 +273,12 @@ export default {
       exiger(alertes === 0, "Les parents ont reçu une alerte « protection coupée » pour une pause que l'ado a posée puis levée lui-même.");
       return `« ${T("safety_pause_sending")} » dès l'appui dans les deux sens, second appui sans effet (1 seule pause) ; après la réponse du serveur : ${delais.join(", ")}, sans attendre l'envoi de l'état aux parents ; il est ensuite exact chez eux, sans alerte « protection coupée ».`;
     });
+    // S11.7 en échec : aucune pause laissée à S12, où « aucun signal » passerait à tort pour une preuve.
+    const restantes = `child_id = '${hugo.enfantId}' and ended_at is null`;
+    if (await base.compter("public.privacy_pauses", restantes)) {
+      await base.executer(`update public.privacy_pauses set ended_at = now() where ${restantes}`);
+      await tel.relancerAppli();   // le téléphone relit l'état au serveur
+    }
     journal("      (bien-être : fin)");
   },
 };
