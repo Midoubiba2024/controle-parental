@@ -32,6 +32,7 @@ import assert from "node:assert/strict";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
+import { constater, suivre } from "./lib/constat.mjs";
 import { ouvrirReglages, PARTIES } from "./lib/reglages.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -234,6 +235,7 @@ async function ouvrir(st, { viewport = ORDINATEUR, echelle = 1, permission = "gr
   page.setDefaultTimeout(10_000);
   const erreurs = [];
   page.on("pageerror", (e) => erreurs.push(String(e)));
+  suivre(page);
   await page.goto(base);
   await partie(page, "prevenu").waitFor();
   return { context, page, serveur, erreurs, fermer: async () => { assert.deepEqual(erreurs, [], "erreurs JavaScript"); await context.close(); } };
@@ -809,6 +811,7 @@ try {
   console.log(`\n${reussis} contrôles réussis.`);
 } catch (e) {
   console.error(`\n  ✗ ${e.stack ?? e}`);
+  await constater(captures);
   process.exitCode = 1;
 } finally {
   await browser.close();
