@@ -2,15 +2,25 @@
 /* =============================================================================
    LOT 31 — Parcours de la console : le haut de page.
                                                    npm run e2e:tous -- entete
-   Famille fictive DURAND, enfants Léa et Hugo, console « v312 ».
-   Réseau : Supabase est servi par des données fictives (e2e/fixtures.mjs) ; rien
-   ne sort.
+   A. Les quinze pages, à quinze tailles d'écran (une seule console ouverte par
+      taille, les pages parcourues par le menu) : après défilement, les boutons du
+      haut n'ont pas bougé et répondent ; la famille, l'enfant, le titre et
+      « Actualiser » sont à leur place ; le numéro de version se voit ; rien ne
+      déborde sur les côtés. Puis un numéro à cinq chiffres, des noms longs, et
+      l'écriture de droite à gauche.
+   B. Alerte SOS : entière et utilisable sous le bandeau, un puis plusieurs SOS.
+   C. Messages : ils ne déplacent rien, une réussite s'efface seule, une erreur reste.
+   D. « Actualiser » : sa réponse se voit, où que soit le parent dans la console.
+   E. Un lien ouvre la page suivante en haut.
+   F. Réglages et Alertes ne sont pas remontées à l'arrivée de la liste des enfants.
+   G. Plusieurs familles ; écran de connexion.
+   Famille fictive DURAND, enfants Léa et Hugo, console « v312 ». Réseau : Supabase
+   est servi par des données fictives (e2e/fixtures.mjs) ; rien ne sort.
    ============================================================================= */
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import assert from "node:assert/strict";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
@@ -35,8 +45,30 @@ const base = server.resolvedUrls.local[0];
 const executablePath = process.env.PW_CHROMIUM || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const browser = await chromium.launch({ executablePath, args: ["--lang=fr-FR"] });
 
-let passed = 0;
-const ok = (msg) => { passed++; console.log(`  ✓ ${msg}`); };
+/* --- Résultats : tout est mesuré, puis le parcours échoue s'il reste un défaut ---- */
+let reussis = 0;
+const echecs = [];
+function verifier(vrai, libelle, detail = "") {
+  if (vrai) { reussis++; console.log(`  ✓ ${libelle}`); return; }
+  echecs.push(libelle);
+  console.error(`  ✗ ${libelle}${detail ? `\n      ${detail}` : ""}`);
+}
+/** Aucun défaut dans la liste ; sinon les premiers sont cités. */
+const sansDefaut = (defauts, libelle) => verifier(defauts.length === 0, libelle,
+  defauts.slice(0, 6).join("\n      ") + (defauts.length > 6 ? `\n      … et ${defauts.length - 6} autres` : ""));
+
+/* --- Données fictives ------------------------------------------------------------ */
+const LEA = TABLES.children[0];
+const HUGO = {
+  ...LEA, id: "c0a1b2c3-0000-4000-8000-000000000012", display_name: "Hugo", age_profile: "preteen",
+  birth_date: `${new Date().getFullYear() - 12}-09-02`, created_at: new Date(Date.now() - 38 * 86_400_000).toISOString(),
+};
+const ilYA = (s) => new Date(Date.now() - s * 1000).toISOString();
+const unSos = (n, enfant = LEA) => ({
+  id: `sos-essai-${n}`, family_id: enfant.family_id, child_id: enfant.id, device_id: TABLES.devices[0].id,
+  status: "active", message: null, started_at: ilYA(40 + n), acked_by: null, acked_at: null, ended_at: null,
+  notified_at: ilYA(35 + n), seen_at: null, seen_by: null, ack_shown_at: null, children: { display_name: enfant.display_name },
+});
 
 function session() {
   const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -45,7 +77,15 @@ function session() {
   return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user: USER };
 }
 
-/** Serveur simulé : les données fictives, plus ce que `etat` remplace (tables, appels). */
+/**
+ * Serveur simulé : les données communes, plus ce que `etat` y change, à tout moment :
+ *   tables  { table: lignes }        enPanne Set des tables que le serveur refuse (erreur 500)
+ *   attente { table: promesse }      reponse  état de la commande « Actualiser »
+ * Il note le nombre de lectures finies par table (`lues`) et celles en cours (`enCours`).
+ */
+function nouvelEtat(plus = {}) {
+  return { tables: { children: [LEA, HUGO] }, enPanne: new Set(), attente: {}, reponse: "pending", lues: {}, enCours: 0, ...plus };
+}
 async function reseauSimule(context, etat) {
   await context.route("**/*", async (route) => {
     const req = route.request();
@@ -62,13 +102,21 @@ async function reseauSimule(context, etat) {
     if (path.startsWith("/auth/v1/token")) return json(session());
     if (path.startsWith("/rest/v1/rpc/")) {
       const fn = path.split("/").pop();
-      if (etat.rpc?.[fn]) return json(etat.rpc[fn]());
       return json(RPC[fn] ? RPC[fn]() : null);
     }
-    if (path.startsWith("/rest/v1/")) {
-      const table = path.slice("/rest/v1/".length);
-      if (req.method() !== "GET" && req.method() !== "HEAD") return json([], 201);
-      let rows = etat.tables?.[table] ?? TABLES[table] ?? [];
+    if (!path.startsWith("/rest/v1/")) return json({});
+    const table = path.slice("/rest/v1/".length);
+    if (req.method() !== "GET" && req.method() !== "HEAD") return json(table === "commands" ? { id: "cmd-actualiser" } : [], 201);
+    etat.enCours++;
+    try {
+      await etat.attente[table];
+      // Erreur 500 et non coupure du réseau : la bibliothèque retente une coupure pendant 7 s.
+      if (etat.enPanne.has(table)) return await json({ message: "panne simulée" }, 500);
+      let rows = etat.tables[table] ?? TABLES[table] ?? [];
+      if (table === "commands") {
+        rows = [...rows, { ...TABLES.commands[0], id: "cmd-actualiser", type: "refresh_report", status: etat.reponse,
+          result_code: null, created_at: ilYA(5), expires_at: ilYA(-600) }];
+      }
       const statuts = table === "sos_events" ? url.searchParams.get("status") : null;
       if (statuts?.startsWith("in.")) rows = rows.filter((r) => statuts.includes(r.status));
       for (const [k, v] of url.searchParams) {
@@ -76,51 +124,769 @@ async function reseauSimule(context, etat) {
       }
       const range = `${rows.length ? `0-${rows.length - 1}` : "*"}/${rows.length}`;
       if (req.method() === "HEAD") {
-        return route.fulfill({ status: 200, headers: { "content-range": range, "access-control-allow-origin": "*", "access-control-expose-headers": "Content-Range" }, body: "" });
+        return await route.fulfill({ status: 200, headers: { "content-range": range, "access-control-allow-origin": "*", "access-control-expose-headers": "Content-Range" }, body: "" });
       }
       const single = (req.headers()["accept"] || "").includes("vnd.pgrst.object");
-      if (single) return rows[0] ? json(rows[0]) : json({ code: "PGRST116", message: "0 rows" }, 406);
-      return json(rows);
+      if (single) return await (rows[0] ? json(rows[0]) : json({ code: "PGRST116", message: "0 rows" }, 406));
+      return await json(rows);
+    } finally {
+      etat.enCours--;
+      etat.lues[table] = (etat.lues[table] ?? 0) + 1;
     }
-    return json({});
   });
   await context.routeWebSocket(/\/realtime\/v1\//, () => {});
 }
 
-async function ouvrir(viewport, { etat = {}, vue = "overview" } = {}) {
+/* --- Navigation -------------------------------------------------------------------- */
+// clé : [libellé dans le menu, titre de la page]
+const PAGES = {
+  overview: ["Vue d’ensemble", "Vue d’ensemble"], alerts: ["Alertes", "Alertes"], screen: ["Temps d’écran", "Temps d’écran"],
+  apps: ["Applications", "Applications"], calls: ["Appels", "Appels"], rules: ["Règles d’accès", "Règles d’accès"],
+  filter: ["Filtrage", "Filtrage web & contenu"], location: ["Localisation", "Localisation"],
+  security: ["Sécurité / SOS", "Sécurité & SOS"], wellbeing: ["Sécurité ado", "Sécurité ado — bien-être"],
+  requests: ["Demandes", "Demandes"], messages: ["Messages", "Messages"], family: ["Famille", "Famille & appareils"],
+  privacy: ["Confidentialité", "Confidentialité & RGPD"], settings: ["Réglages", "Réglages"],
+};
+const SANS_ENFANT = new Set(["family", "requests", "settings", "alerts"]);
+const nomTaille = ({ width, height }) => `${width}x${height}`;
+const titrePage = (page, titre) => page.locator("main h1").getByText(titre, { exact: true });
+
+/** `prete: false` : rend la main sans attendre la fin des lectures. `horloge` : temps simulé (page.clock).
+    `tactile` : téléphone, on touche l'écran du doigt et rien ne le survole. */
+async function ouvrir(viewport, { etat = nouvelEtat(), vue = "overview", connecte = true, adresse = "", prete = true, horloge = false, tactile = false } = {}) {
   const context = await browser.newContext({
     locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport, deviceScaleFactor: 2,
+    ...(tactile ? { isMobile: true, hasTouch: true } : {}),
   });
   await reseauSimule(context, etat);
-  await context.addInitScript(([k, s, v]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", v); },
-    [STORAGE_KEY, JSON.stringify(session()), vue]);
+  await context.addInitScript(([k, s, v]) => { if (s) localStorage.setItem(k, s); localStorage.setItem("cp.view", v); },
+    [STORAGE_KEY, connecte ? JSON.stringify(session()) : null, vue]);
   const page = await context.newPage();
+  if (horloge) await page.clock.install();
   const erreurs = [];
   page.on("pageerror", (e) => erreurs.push(String(e)));
-  await page.goto(base);
-  await page.waitForSelector("header.header h1");
-  await page.waitForLoadState("networkidle").catch(() => {});
-  return { context, page, erreurs };
+  await page.goto(base + adresse);
+  if (connecte) await titrePage(page, PAGES[vue][1]).waitFor(); else await page.waitForSelector("#login-email");
+  if (prete) await posee(page, etat);
+  return { context, page, erreurs, etat };
 }
 
-const capture = (page, nom) => page.screenshot({ path: join(shots, `${nom}.png`) });
+/** Page posée : plus de lecture en cours, plus de squelette, mise en page immobile dix images de suite. */
+async function posee(page, etat, delai = 30_000) {
+  const fin = Date.now() + delai;
+  for (;;) {
+    await page.waitForFunction(() => !document.querySelector("main .skeleton"));
+    await page.evaluate(() => new Promise((fini) => {
+      let avant = ""; let calme = 0;
+      const lire = () => {
+        const h = document.documentElement;
+        const vue = document.querySelector("main")?.lastElementChild?.getBoundingClientRect();
+        const m = [h.scrollHeight, h.scrollWidth, vue?.top, vue?.height, h.style.cssText].join("|");
+        calme = m === avant ? calme + 1 : 0; avant = m;
+        if (calme >= 10) fini(); else requestAnimationFrame(lire);
+      };
+      lire();
+    }));
+    if (etat.enCours === 0 && !(await page.locator("main .skeleton").count())) return;
+    if (Date.now() > fin) throw new Error(`Page jamais posée : ${etat.enCours} lecture(s) en cours après ${delai} ms`);
+  }
+}
+
+/** Ouvre une page par le menu (tiroir sur téléphone, menu latéral sur ordinateur). */
+async function allerA(page, etat, cle) {
+  const [menu, titre] = PAGES[cle];
+  if (await page.locator(".menu-btn").isVisible()) await page.locator(".menu-btn").click();
+  await page.locator(".nav-label").getByText(menu, { exact: true }).click();
+  await titrePage(page, titre).waitFor();
+  await posee(page, etat);
+}
+/** Fait défiler jusqu'à `y` (ou jusqu'en bas) ; rend la position atteinte. */
+const defiler = (page, y = 1e6) => page.evaluate((v) => new Promise((fini) => {
+  window.scrollTo(0, v);
+  requestAnimationFrame(() => requestAnimationFrame(() => fini(window.scrollY)));
+}), y);
+/** Retour au premier plan : la console relit ses données. Rend la main une fois `table` relue. */
+async function relire(page, etat, table = "usage_daily") {
+  const n = etat.lues[table] ?? 0;
+  await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await jusqua(page, () => (etat.lues[table] ?? 0) > n);
+  await posee(page, etat);
+}
+/** Attend une condition vérifiée ici, hors de la page. */
+async function jusqua(page, vrai, delai = 15_000) {
+  const fin = Date.now() + delai;
+  while (!vrai()) {
+    if (Date.now() > fin) throw new Error(`Condition jamais remplie en ${delai} ms : ${vrai}`);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+  }
+}
+/** Image de l'écran, souris écartée : laissée sur le dernier bouton touché, elle l'assombrirait. */
+async function capture(page, nom) {
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: join(shots, `${nom}.png`) });
+}
+
+/* --- Mesures faites DANS la page --------------------------------------------------- */
+/** Tout le haut de page, en une lecture. Bords en pixels : `g`auche, `h`aut, `d`roite, `b`as. */
+function lireEntete() {
+  const rect = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { g: r.left, h: r.top, d: r.right, b: r.bottom }; };
+  const visible = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+  // Utilisable : un doigt posé en cinq endroits du bouton atteint bien CE bouton.
+  const utilisable = (bouton) => {
+    const r = bouton.getBoundingClientRect();
+    return [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]].every(([x, y]) =>
+      document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)?.closest("button") === bouton);
+  };
+  // Prénom plus large que la place laissée par la flèche de la liste : il est coupé.
+  const coupe = (liste) => {
+    if (!liste) return false;
+    const s = getComputedStyle(liste);
+    const mesure = document.createElement("canvas").getContext("2d");
+    mesure.font = s.font;
+    return mesure.measureText(liste.selectedOptions[0]?.text ?? "").width > liste.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 0.5;
+  };
+  const entete = document.querySelector("header.header");
+  const bandeau = document.querySelector("main > .topbar");
+  const html = document.documentElement;
+  const nomDuBouton = (b) => (b.matches(".menu-btn") ? "menu" : b.matches(".bell-btn") ? "notifications"
+    : b.dataset.testid === "signout-header" ? "déconnexion" : "lumière");
+  return {
+    largeur: html.clientWidth, defilement: window.scrollY,
+    deborde: html.scrollWidth - html.clientWidth,
+    bandeau: rect(bandeau),
+    boutons: [...document.querySelectorAll(".header-top button")].filter(visible)
+      .filter((b) => !b.getAttribute("aria-label")?.startsWith("Actualiser"))
+      .map((b) => ({ nom: nomDuBouton(b), ...rect(b), utilisable: utilisable(b) })),
+    ligneBoutons: rect(document.querySelector(".header-top")),
+    libelleDeconnexion: visible(document.querySelector(".signout-label")),
+    date: [...document.querySelectorAll(".header-date > *")].filter(visible).map((e) => ({ texte: e.textContent, ...rect(e) })),
+    famille: rect(document.querySelector(".family-tag") ?? document.querySelector("#family-picker")?.closest(".picker")),
+    enfant: rect(document.querySelector("#child-picker")?.closest(".picker")),
+    prenomCoupe: coupe(document.querySelector("#child-picker")),
+    // Le nom de la famille : une seule fois dans tout ce qui précède la page elle-même.
+    foisFamille: ((bandeau?.innerText ?? "") + entete.innerText).split("DURAND").length - 1,
+    titre: rect(entete.querySelector("h1")),
+    blocTitre: rect(entete.querySelector(".header-title")),
+    actualiser: [...entete.querySelectorAll("button")].filter((b) => visible(b) && b.getAttribute("aria-label")?.startsWith("Actualiser")).map(rect),
+    releve: rect([...document.querySelectorAll("main .status-pill")].find(visible)),
+    versions: [...document.querySelectorAll('[data-testid="console-version-court"]')].filter(visible)
+      .map((e) => ({ texte: e.textContent.trim(), menu: !!e.closest("aside"), ...rect(e) })),
+    marque: rect(document.querySelector("aside .brand-sub")),
+  };
+}
+/** Débordement dû à l'EN-TÊTE seul : le contenu de la page est caché le temps de la mesure (en haut de page). */
+function debordementDeLEntete() {
+  const html = document.documentElement;
+  const autres = [...document.querySelector("main.main").children]
+    .filter((e) => !e.matches(".topbar, .sos-alarm, .message-zone, header.header"));
+  const avant = autres.map((e) => e.style.display);
+  autres.forEach((e) => { e.style.display = "none"; });
+  const px = html.scrollWidth - html.clientWidth;
+  autres.forEach((e, i) => { e.style.display = avant[i]; });
+  return px;
+}
+/** Les éléments les plus profonds qui dépassent du bord : d'où vient un débordement. */
+function coupables() {
+  const bord = document.documentElement.clientWidth;
+  // Coupé par un cadre défilant ? Un élément en position absolue sort de ceux qui ne sont pas ses repères.
+  const parent = (e) => (getComputedStyle(e).position === "absolute" ? e.offsetParent : e.parentElement);
+  const coupe = (e) => { for (let p = parent(e); p && p !== document.body; p = parent(p)) if (getComputedStyle(p).overflowX !== "visible") return true; return false; };
+  // Bord droit, texte compris : un libellé sur une seule ligne peut dépasser de sa propre boîte.
+  const droite = (e) => { const r = e.getBoundingClientRect(); return r.width ? Math.max(r.right, getComputedStyle(e).overflowX === "visible" ? r.left + e.scrollWidth : 0) : 0; };
+  return [...document.querySelectorAll("main *")]
+    .filter((e) => droite(e) > bord + 0.5 && !coupe(e))
+    .filter((e, _, tous) => !tous.some((x) => x !== e && e.contains(x)))
+    .slice(0, 3).map((e) => `${e.tagName.toLowerCase()}.${String(e.className?.baseVal ?? e.className).split(" ").join(".")} « ${(e.textContent ?? "").trim().slice(0, 30)} »`);
+}
+
+const proche = (a, b, tolerance = 1) => Math.abs(a - b) <= tolerance;
+const seTouchent = (a, b) => a.g < b.d - 0.5 && b.g < a.d - 0.5 && a.h < b.b - 0.5 && b.h < a.b - 0.5;
+/** Boutons et morceaux de la ligne de date qui se chevauchent. */
+function chevauchements(m) {
+  const morceaux = [...m.boutons, ...m.date.map((x) => ({ nom: `« ${x.texte.trim()} »`, ...x }))];
+  return morceaux.flatMap((a, i) => morceaux.slice(i + 1).filter((b) => seTouchent(a, b)).map((b) => `${a.nom} et ${b.nom} se chevauchent`));
+}
+/** L'enfant vient après la famille : à côté, dans le sens de lecture, ou dessous. */
+const enfantApresFamille = (m) => m.famille.b <= m.enfant.h || (proche(m.famille.h, m.enfant.h) && m.famille.d <= m.enfant.g);
+
+/* =============================================================================
+   A. Les quinze pages, à quinze tailles
+   ============================================================================= */
+const t = (width, height) => ({ width, height });
+const TAILLES = [
+  t(320, 568), t(360, 740), t(390, 844), t(481, 800), t(600, 900), t(768, 1024), t(901, 800), t(1024, 768), t(1100, 800), t(1280, 800),
+  // Téléphone couché, ordinateur dont le texte est grossi à 200 % (640 × 400), téléphone à 200 % (195 × 422).
+  t(600, 340), t(640, 400), t(667, 375), t(700, 400), t(195, 422),
+];
+const A_CAPTURER = new Set(["390x844", "320x568", "1280x800"]);
+const PAGES_CAPTUREES = { overview: "vue-ensemble", rules: "regles", settings: "reglages" };
+
+/* Débordements qui viennent d'une VUE et pas de l'en-tête : hors du LOT 31, signalés dans sa PR.
+   Ils restent mesurés, et cités à chaque exécution ; partout ailleurs, un débordement est un échec. */
+const VUES_QUI_DEBORDENT = {
+  "195x422": ["overview", "alerts", "screen", "apps", "calls", "rules", "filter", "location", "family", "privacy", "settings"],
+  "320x568": ["location"],
+  "667x375": ["filter"], "700x400": ["filter"], "901x800": ["filter"],
+};
+
+async function controlerTaille(taille) {
+  const nom = nomTaille(taille);
+  const mobile = taille.width <= 900 || taille.height <= 500;
+  const attendus = mobile ? ["menu", "lumière", "notifications", "déconnexion"] : ["lumière", "notifications", "déconnexion"];
+  const { context, page, erreurs, etat } = await ouvrir(taille);
+  const defauts = { fixe: [], haut: [], place: [], actualiser: [], version: [], cotes: [] };
+  let familleRef = null; let enfantRef = null; let boutonsRef = null; let defilees = 0;
+
+  for (const cle of Object.keys(PAGES)) {
+    // La page précédente est restée défilée jusqu'en bas : celle-ci doit s'ouvrir en haut.
+    if (cle !== "overview") await allerA(page, etat, cle);
+    // Messages exceptée : son fil descend de lui-même au dernier message (LOT 34).
+    const arrivee = await page.evaluate(() => window.scrollY);
+    if (arrivee !== 0 && cle !== "messages") defauts.haut.push(`${cle} : ouverte à ${Math.round(arrivee)} px du haut`);
+    await defiler(page, 0);
+    const m = await page.evaluate(lireEntete);
+
+    // Famille, enfant, titre : dans cet ordre, à la même place sur toutes les pages.
+    if (m.foisFamille !== 1) defauts.place.push(`${cle} : « DURAND » écrit ${m.foisFamille} fois en haut de page`);
+    if (!m.famille) defauts.place.push(`${cle} : pas de nom de famille`);
+    else {
+      familleRef ??= m.famille;
+      if (!proche(m.famille.g, familleRef.g) || !proche(m.famille.h, familleRef.h)) defauts.place.push(`${cle} : nom de famille déplacé, ${Math.round(m.famille.g)}, ${Math.round(m.famille.h)} au lieu de ${Math.round(familleRef.g)}, ${Math.round(familleRef.h)}`);
+      if (m.bandeau && m.famille.h < m.bandeau.b) defauts.place.push(`${cle} : nom de famille caché par le bandeau`);
+      if (m.enfant && !enfantApresFamille(m)) defauts.place.push(`${cle} : l'enfant n'est pas après la famille`);
+      if (m.titre.h < (m.enfant ?? m.famille).b - 1) defauts.place.push(`${cle} : titre pas sous la famille et l'enfant`);
+    }
+    if (!!m.enfant === SANS_ENFANT.has(cle)) defauts.place.push(`${cle} : liste des enfants ${m.enfant ? "affichée" : "absente"}`);
+    if (m.enfant) {
+      enfantRef ??= m.enfant;
+      if (!proche(m.enfant.g, enfantRef.g) || !proche(m.enfant.h, enfantRef.h)) defauts.place.push(`${cle} : liste des enfants déplacée`);
+      if (m.prenomCoupe) defauts.place.push(`${cle} : prénom de l'enfant coupé dans la liste`);
+    }
+
+    // « Actualiser » à droite du titre, la ligne du prochain relevé juste dessous.
+    if (SANS_ENFANT.has(cle)) {
+      if (m.actualiser.length || m.releve) defauts.actualiser.push(`${cle} : bouton ou ligne d'état sans enfant choisi`);
+    } else if (m.actualiser.length !== 1 || !m.releve || !m.blocTitre) {
+      defauts.actualiser.push(`${cle} : ${m.actualiser.length} bouton(s) dans l'en-tête, ligne du relevé ${m.releve ? "présente" : "absente"}`);
+    } else {
+      const [b] = m.actualiser;
+      if (b.b - b.h < 43.5) defauts.actualiser.push(`${cle} : bouton haut de ${Math.round(b.b - b.h)} px`);
+      if (!proche(b.d, m.blocTitre.d)) defauts.actualiser.push(`${cle} : bouton pas aligné à droite (${Math.round(b.d)} au lieu de ${Math.round(m.blocTitre.d)})`);
+      if (!proche(m.releve.d, b.d)) defauts.actualiser.push(`${cle} : ligne du relevé pas alignée sous le bouton`);
+      if (m.releve.h < b.b || m.releve.h - b.b > 20) defauts.actualiser.push(`${cle} : ligne du relevé à ${Math.round(m.releve.h - b.b)} px du bouton`);
+      const milieu = (b.h + b.b) / 2;
+      const aCote = milieu > m.titre.h && milieu < m.titre.b && b.g >= m.titre.g;
+      if (taille.width >= 360 && !aCote) defauts.actualiser.push(`${cle} : bouton pas à côté du titre`);
+      if (!aCote && b.h < m.titre.b) defauts.actualiser.push(`${cle} : bouton ni à côté du titre, ni dessous`);
+    }
+
+    // Numéro de version : une fois, au bon endroit, rattaché au mot « Console ».
+    const [v] = m.versions;
+    if (m.versions.length !== 1) defauts.version.push(`${cle} : numéro affiché ${m.versions.length} fois`);
+    else if (mobile) {
+      if (v.texte !== "Console v312" || v.menu) defauts.version.push(`${cle} : « ${v.texte} »`);
+      if (m.date[0]?.texte.trim() !== "Console v312") defauts.version.push(`${cle} : le numéro n'est pas en tête de la ligne de date`);
+      if (!m.bandeau || v.b > m.bandeau.b) defauts.version.push(`${cle} : numéro hors du bandeau fixe`);
+    } else if (v.texte !== "v312" || !v.menu || v.h < m.marque.b - 1 || v.h - m.marque.b > 8) {
+      defauts.version.push(`${cle} : « ${v.texte} » pas juste sous « Console parent »`);
+    }
+
+    // Rien ne se chevauche dans le bandeau, rien ne dépasse sur les côtés.
+    defauts.cotes.push(...chevauchements(m).map((x) => `${cle} : ${x}`));
+    [...m.boutons, ...m.date].filter((x) => x.g < -0.5 || x.d > m.largeur + 0.5).forEach((x) => defauts.cotes.push(`${cle} : « ${x.nom ?? x.texte} » sort de l'écran`));
+    const entete = await page.evaluate(debordementDeLEntete);
+    const connue = VUES_QUI_DEBORDENT[nom]?.includes(cle);
+    if (entete > 0) defauts.cotes.push(`${cle} : l'en-tête déborde de ${entete} px`);
+    else if (m.deborde > 0) {
+      const dou = (await page.evaluate(coupables)).join(" ; ");
+      if (connue) console.log(`  ! ${nom} · ${cle} : la VUE déborde de ${m.deborde} px (connu, hors en-tête) : ${dou}`);
+      else defauts.cotes.push(`${cle} : la page déborde de ${m.deborde} px : ${dou}`);
+    } else if (connue) console.log(`  ! ${nom} · ${cle} : ne déborde plus, à retirer de VUES_QUI_DEBORDENT`);
+    const image = A_CAPTURER.has(nom) ? PAGES_CAPTUREES[cle] : null;
+    if (image) {
+      await capture(page, `${image}-haut-${nom}`);
+      await defiler(page, 420);
+      await capture(page, `${image}-defilee-${nom}`);
+    }
+
+    // Après défilement : les mêmes boutons, au même endroit, et ils répondent.
+    if (await defiler(page) > 0) defilees++;
+    const s = await page.evaluate(lireEntete);
+    boutonsRef ??= m.boutons;
+    if (s.boutons.map((b) => b.nom).join() !== attendus.join()) defauts.fixe.push(`${cle} : boutons ${s.boutons.map((b) => b.nom).join(", ") || "absents"}`);
+    s.boutons.forEach((b, i) => {
+      const r = boutonsRef[i];
+      if (!r || !proche(b.g, r.g) || !proche(b.h, r.h)) defauts.fixe.push(`${cle} : « ${b.nom} » a bougé (${Math.round(b.g)}, ${Math.round(b.h)})`);
+      else if (!b.utilisable) defauts.fixe.push(`${cle} : « ${b.nom} » ne répond pas après défilement`);
+    });
+    if (!s.libelleDeconnexion) defauts.fixe.push(`${cle} : libellé « Déconnexion » masqué`);
+    if (s.bandeau?.h !== 0) defauts.fixe.push(`${cle} : pas de bandeau fixe en haut`);
+    if (m.date.some((d, i) => !s.date[i] || !proche(d.h, s.date[i].h))) defauts.fixe.push(`${cle} : la ligne de date a bougé`);
+  }
+
+  sansDefaut(defauts.fixe, `${nom} : ${attendus.length} boutons fixes et utilisables sur les quinze pages (${defilees} défilent)`);
+  sansDefaut(defauts.haut, `${nom} : chaque page s'ouvre en haut, même demandée depuis le bas de la précédente`);
+  sansDefaut(defauts.place, `${nom} : famille, enfant, titre, dans cet ordre et à la même place`);
+  sansDefaut(defauts.actualiser, `${nom} : « Actualiser » à droite du titre, la ligne du relevé juste dessous, rien sur les pages sans enfant`);
+  sansDefaut(defauts.version, `${nom} : numéro de version visible sur chaque page`);
+  sansDefaut(defauts.cotes, `${nom} : rien ne se chevauche dans le bandeau, aucun débordement sur les côtés`);
+  verifier(defilees >= 5, `${nom} : assez de pages défilent pour que l'essai ait un sens`, `${defilees} seulement`);
+
+  if (["390x844", "1280x800"].includes(nom)) await rienNeDefileSansDemande(page, nom, mobile);
+  if ([320, 360, 901].includes(taille.width)) await numeroACinqChiffres(page, etat, nom);
+  if ([360, 1280].includes(taille.width)) await droiteAGauche(page, etat, nom);
+  sansDefaut(erreurs, `${nom} : aucune erreur dans la page`);
+  await context.close();
+}
+
+/** Page défilée : passer d'un bouton du bandeau à l'autre au clavier, ouvrir puis fermer le menu, ne la font pas bouger. */
+async function rienNeDefileSansDemande(page, nom, mobile) {
+  const defauts = [];
+  const y = await defiler(page, 600);
+  const controler = async (geste) => {
+    const apres = await defiler(page, await page.evaluate(() => window.scrollY));
+    if (apres !== y) defauts.push(`${geste} : page passée de ${y} à ${Math.round(apres)} px`);
+    await defiler(page, y);
+  };
+  await page.evaluate(() => { document.querySelector(".header-top button").focus({ preventScroll: true }); });
+  for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); await controler("touche Tab dans le bandeau"); }
+  if (mobile) {
+    // Vrais clics, aux coordonnées : Playwright ferait défiler la page avant un clic « sur un élément ».
+    const cliquer = async (selecteur) => {
+      const [x, h] = await page.locator(selecteur).evaluate((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+      await page.mouse.click(x, h);
+    };
+    const menu = (ouvert) => page.waitForFunction((o) => document.querySelector(".shell").classList.contains("drawer-open") === o
+      && document.querySelector(".sidebar").getAnimations().length === 0, ouvert);   // et arrivé à sa place
+    for (const fermer of ["croix", "Échap"]) {
+      // Le menu a été quitté en bas (Réglages) : il se rouvre en haut, le clavier sur sa croix.
+      await cliquer(".menu-btn");
+      await menu(true);
+      const croix = await page.locator(".sidebar .icon-btn").evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return { focus: document.activeElement === e, visible: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("button") === e };
+      });
+      if (!croix.focus) defauts.push("menu ouvert : le clavier n'est pas sur « Fermer le menu »");
+      if (!croix.visible) defauts.push("menu ouvert : « Fermer le menu » est hors de l'écran");
+      if (fermer === "croix" && croix.visible) await cliquer(".sidebar .icon-btn"); else await page.keyboard.press("Escape");
+      await menu(false);
+      await controler(`menu fermé (${fermer})`);
+    }
+  }
+  sansDefaut(defauts, `${nom} : page défilée, elle reste en place au clavier dans le bandeau${mobile ? ", et quand le menu s'ouvre puis se ferme" : ""}`);
+}
+
+/** Le compteur grandira : « v99999 » et la plus longue date tiennent encore, sans changer la hauteur du bandeau. */
+async function numeroACinqChiffres(page, etat, nom) {
+  await allerA(page, etat, "overview");
+  const avant = await page.evaluate(lireEntete);
+  await page.evaluate(() => {
+    document.querySelectorAll('[data-testid="console-version-court"]').forEach((e) => { e.textContent = e.textContent.replace("312", "99999"); });
+    document.querySelector(".nowrap-date").textContent = "Mercredi 30 septembre";
+  });
+  const m = await page.evaluate(lireEntete);
+  const defauts = chevauchements(m);
+  if (!m.versions[0]?.texte.endsWith("v99999")) defauts.push("numéro à cinq chiffres absent");
+  if (m.deborde > 0) defauts.push(`déborde de ${m.deborde} px`);
+  if (!m.bandeau || m.bandeau.b !== avant.bandeau?.b) defauts.push(`bas du bandeau : ${avant.bandeau?.b} puis ${m.bandeau?.b}`);
+  sansDefaut(defauts, `${nom} : un numéro à cinq chiffres tient, avec la plus longue date`);
+  await page.reload();
+  await titrePage(page, PAGES.overview[1]).waitFor();
+  await posee(page, etat);
+}
+
+/** Écriture de droite à gauche : tout l'en-tête est en miroir. */
+async function droiteAGauche(page, etat, nom) {
+  const defauts = [];
+  await page.evaluate(() => { document.documentElement.dir = "rtl"; });
+  for (const cle of ["overview", "rules", "settings"]) {
+    await allerA(page, etat, cle);
+    const m = await page.evaluate(lireEntete);
+    const parNom = Object.fromEntries(m.boutons.map((b) => [b.nom, b]));
+    if (!proche(parNom["déconnexion"].g, m.ligneBoutons.g, 2)) defauts.push(`${cle} : « Déconnexion » pas à gauche`);
+    if (parNom.menu && !proche(parNom.menu.d, m.ligneBoutons.d, 2)) defauts.push(`${cle} : menu pas à droite`);
+    if (!m.famille || !proche(m.famille.d, m.ligneBoutons.d, 2)) defauts.push(`${cle} : famille pas à droite`);
+    if (m.enfant && m.famille && proche(m.famille.h, m.enfant.h) && m.enfant.d > m.famille.g) defauts.push(`${cle} : l'enfant n'est pas après la famille`);
+    if (m.actualiser[0] && !proche(m.actualiser[0].g, m.blocTitre?.g)) defauts.push(`${cle} : « Actualiser » pas à gauche`);
+    if (m.deborde > 0) defauts.push(`${cle} : déborde de ${m.deborde} px`);
+    await capture(page, `droite-a-gauche-${cle}-${nom}`);
+    await defiler(page);
+    const s = await page.evaluate(lireEntete);
+    s.boutons.forEach((b, i) => { if (!b.utilisable || !proche(b.g, m.boutons[i].g) || !proche(b.h, m.boutons[i].h)) defauts.push(`${cle} : « ${b.nom} » bouge ou ne répond pas après défilement`); });
+  }
+  sansDefaut(defauts, `${nom} : de droite à gauche, tout l'en-tête est en miroir, fixe et sans débordement`);
+}
+
+/** Noms longs, relevé en retard (la ligne la plus longue) : tout l'en-tête reste dans l'écran, rien ne se recouvre. */
+async function controlerNomsLongs(taille) {
+  const nom = nomTaille(taille);
+  const etat = nouvelEtat();
+  etat.tables.families = TABLES.families.map((f) => ({ ...f, name: "DURAND-DURAND DE DURAND-DURAND" }));
+  // Prénom sans un seul endroit où le couper.
+  etat.tables.children = [{ ...LEA, display_name: "Léaléaléaléaléaléaléaléaléaléa" }, HUGO];
+  etat.tables.device_status = TABLES.device_status.map((s) => ({ ...s, captured_at: ilYA(3 * 86_400) }));
+  const { context, page, erreurs } = await ouvrir(taille, { etat, vue: "security" });
+  const m = await page.evaluate(lireEntete);
+  const defauts = chevauchements(m);
+  const blocs = [["famille", m.famille], ["enfant", m.enfant], ["titre", m.titre], ["« Actualiser »", m.actualiser[0]], ["ligne du relevé", m.releve]];
+  blocs.forEach(([quoi, r], i) => {
+    if (!r) defauts.push(`${quoi} : absent`);
+    else if (r.g < -0.5 || r.d > m.largeur + 0.5) defauts.push(`${quoi} : sort de l'écran`);
+    blocs.slice(i + 1).filter(([, autre]) => r && autre && seTouchent(r, autre)).forEach(([autre]) => defauts.push(`${quoi} et ${autre} se recouvrent`));
+  });
+  const ligne = await page.locator("header.header .status-pill").evaluate((e) => ({ texte: e.innerText, coupee: e.scrollWidth > e.clientWidth }));
+  if (!ligne.texte.includes("en retard") || ligne.coupee) defauts.push(`ligne du relevé ${ligne.coupee ? "coupée" : "pas en retard"} : « ${ligne.texte} »`);
+  const deborde = await page.evaluate(debordementDeLEntete);
+  if (deborde > 0) defauts.push(`déborde de ${deborde} px`);
+  sansDefaut([...defauts, ...erreurs], `${nom} : noms longs et relevé en retard, tout l'en-tête reste dans l'écran`);
+  await context.close();
+}
+
+/* =============================================================================
+   B. Alerte SOS, sous le bandeau
+   ============================================================================= */
+/** L'alerte est entière à l'écran, sous le bandeau, et rien ne la recouvre (un doigt posé en 63 points). */
+function lireAlerte() {
+  const alerte = document.querySelector(".sos-alarm");
+  const r = alerte.getBoundingClientRect();
+  const bas = document.querySelector("main > .topbar")?.getBoundingClientRect().bottom ?? 0;
+  const defauts = [];
+  if (r.top < bas - 0.5) defauts.push(`commence à ${Math.round(r.top)} px, sous le bandeau (${Math.round(bas)} px)`);
+  if (r.bottom > window.innerHeight + 0.5) defauts.push(`finit à ${Math.round(r.bottom)} px, hors de l'écran (${window.innerHeight} px)`);
+  if (r.left < 0 || r.right > document.documentElement.clientWidth) defauts.push("dépasse sur le côté");
+  let recouverts = 0;
+  for (let i = 0; i <= 8; i++) for (let j = 0; j <= 6; j++) {
+    const e = document.elementFromPoint(r.left + 10 + ((r.width - 20) * i) / 8, r.top + 10 + ((r.height - 20) * j) / 6);
+    if (e?.closest(".sos-alarm") !== alerte) recouverts++;
+  }
+  if (recouverts) defauts.push(`recouverte ou hors de l'écran en ${recouverts} points sur 63`);
+  // Chaque bouton, atteint au clavier : au besoin l'alerte défile À L'INTÉRIEUR, jamais la page.
+  const y = window.scrollY;
+  for (const b of alerte.querySelectorAll("button")) {
+    b.focus();
+    const c = b.getBoundingClientRect();
+    if (document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)?.closest("button") !== b) defauts.push(`bouton « ${b.innerText || b.getAttribute("aria-label")} » inatteignable`);
+    if (window.scrollY !== y) defauts.push(`atteindre « ${b.innerText || b.getAttribute("aria-label")} » au clavier fait défiler la page de ${Math.round(window.scrollY - y)} px`);
+    b.blur();
+    window.scrollTo(0, y);
+  }
+  alerte.scrollTop = 0;
+  const style = getComputedStyle(document.documentElement);
+  return { defauts, bas: r.bottom, defileDedans: alerte.scrollHeight > alerte.clientHeight,
+    reserve: parseFloat(style.getPropertyValue("--h-bandeau")) + parseFloat(style.getPropertyValue("--h-alerte")) };
+}
+
+async function controlerSos(taille) {
+  const nom = nomTaille(taille);
+  const etat = nouvelEtat();
+  etat.tables.sos_events = [unSos(1), ...TABLES.sos_events];
+  const { context, page, erreurs } = await ouvrir(taille, { etat, vue: "rules" });
+  const alerte = async (libelle) => { const a = await page.evaluate(lireAlerte); sansDefaut(a.defauts, `${nom} : ${libelle}`); return a; };
+  await page.locator(".sos-alarm").waitFor();
+  await posee(page, etat);
+  if (A_CAPTURER.has(nom)) await capture(page, `sos-haut-${nom}`);
+  await alerte("alerte SOS entière et utilisable, en haut de page");
+  await defiler(page, 700);
+  // La phrase « son bloqué » s'en va quand le son démarre : l'alerte change de hauteur, la place réservée aussi.
+  await page.waitForFunction(() => {
+    const px = (nom) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(nom));
+    return Math.abs(px("--h-bandeau") + px("--h-alerte") - document.querySelector(".sos-alarm").getBoundingClientRect().bottom) <= 1;
+  }, null, { timeout: 5_000 }).catch(() => undefined);   // jamais égales : le contrôle suivant le dit
+  const a = await alerte("alerte SOS entière et utilisable après défilement");
+  verifier(proche(a.reserve, a.bas), `${nom} : la place réservée en haut suit la hauteur réelle du bandeau et de l'alerte`, `${a.reserve} px réservés, ${a.bas} px mesurés`);
+  if (A_CAPTURER.has(nom)) await capture(page, `sos-defilee-${nom}`);
+
+  // Un champ caché sous le bandeau et l'alerte réapparaît quand il prend le focus.
+  const champ = page.locator("main > :last-child select, main > :last-child input").first();
+  await champ.evaluate((e) => window.scrollTo(0, window.scrollY + e.getBoundingClientRect().top - 20));
+  await champ.focus();
+  await posee(page, etat);
+  const haut = await champ.evaluate((e) => e.getBoundingClientRect().top);
+  verifier(haut >= a.bas, `${nom} : un champ atteint au clavier n'est jamais caché sous l'alerte`, `champ à ${haut} px, alerte jusqu'à ${a.bas} px`);
+
+  // Un message arrive pendant le SOS : sous l'alerte, jamais dessus.
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent("cp:flash", { detail: "2 éléments effacés." })); });
+  await message(page, "2 éléments effacés.").waitFor();
+  await alerte("un message ne recouvre pas l'alerte SOS");
+
+  // Quatre SOS : l'alerte ne dépasse pas l'écran, la suite défile dedans.
+  etat.tables.sos_events = [unSos(1), unSos(2, HUGO), unSos(3), unSos(4, HUGO), ...TABLES.sos_events];
+  await relire(page, etat, "sos_events");
+  await page.locator(".sos-alarm-row").nth(3).waitFor();
+  await posee(page, etat);
+  const quatre = await alerte("quatre SOS : tous les boutons atteignables, rien hors de l'écran");
+  if (taille.height <= 568) verifier(quatre.defileDedans, `${nom} : quatre SOS dépassent la place, la suite défile dans l'alerte`);
+  if (A_CAPTURER.has(nom)) await capture(page, `sos-quatre-${nom}`);
+
+  // « Voir le SOS » depuis le bas de la page : Sécurité s'ouvre en haut, la fiche du SOS en premier.
+  etat.tables.sos_events = [unSos(1), ...TABLES.sos_events];
+  await relire(page, etat, "sos_events");
+  await page.waitForFunction(() => document.querySelectorAll(".sos-alarm-row").length === 1);
+  await defiler(page);
+  await page.getByRole("button", { name: "Voir le SOS" }).click();
+  await titrePage(page, "Sécurité & SOS").waitFor();
+  await page.locator(".sos-banner").first().waitFor();
+  await posee(page, etat);
+  const fiche = await page.evaluate(() => ({ defilement: window.scrollY, haut: document.querySelector(".sos-banner").getBoundingClientRect().top,
+    basAlerte: document.querySelector(".sos-alarm").getBoundingClientRect().bottom, ecran: window.innerHeight }));
+  verifier(fiche.defilement === 0 && fiche.haut >= fiche.basAlerte, `${nom} : « Voir le SOS » ouvre Sécurité en haut, la fiche du SOS sous l'alerte`, JSON.stringify(fiche));
+  if (taille.height >= 800) verifier(fiche.haut < fiche.ecran - 100, `${nom} : la fiche du SOS se voit sans défiler`, JSON.stringify(fiche));
+  sansDefaut(erreurs, `${nom} : aucune erreur dans la page pendant un SOS`);
+  await context.close();
+}
+
+/* =============================================================================
+   C. Messages
+   ============================================================================= */
+/** Position à l'écran du titre, des cartes et des champs : ce que le parent a sous le doigt. */
+const positions = (page) => page.evaluate(() => [...document.querySelectorAll("main h1, main .card, main select, main .banner")]
+  .map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)}`; }).join(" "));
+const message = (page, texte) => page.getByTestId("dashboard-flash").getByText(texte);
+const reussir = (page, texte) => page.evaluate((detail) => { window.dispatchEvent(new CustomEvent("cp:flash", { detail })); }, texte);
+const PANNE = "Une erreur est survenue.";
+const LIEN_PERIME = "Ce lien n’est plus valable : refaites le changement d’adresse (Réglages → Compte).";
+
+async function controlerMessages(taille) {
+  const nom = nomTaille(taille);
+  // Console ouverte par un lien périmé, reçu par e-mail : une erreur est affichée dès l'arrivée.
+  const { context, page, erreurs, etat } = await ouvrir(taille, {
+    adresse: "#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired" });
+  await message(page, LIEN_PERIME).waitFor();
+  const y = await defiler(page, 300);
+  const avant = await positions(page);
+
+  // Une lecture échoue pendant une relecture : une erreur de plus.
+  etat.enPanne.add("usage_daily");
+  await relire(page, etat);
+  await message(page, PANNE).waitFor();
+  verifier(await positions(page) === avant, `${nom} : une erreur qui arrive ne déplace rien dans la page`);
+
+  // Relectures suivantes, toujours en échec : le message ne clignote pas.
+  await page.evaluate(() => {
+    window.__retraits = 0;
+    new MutationObserver((l) => l.forEach((m) => { window.__retraits += m.removedNodes.length; }))
+      .observe(document.querySelector('[data-testid="dashboard-flash"]'), { childList: true });
+  });
+  for (let i = 0; i < 3; i++) await relire(page, etat);
+  verifier(await page.evaluate(() => window.__retraits) === 0 && await message(page, PANNE).isVisible(),
+    `${nom} : l'erreur reste pendant trois relectures en échec, sans clignoter`);
+
+  // Une réussite arrive : elle se voit, même plus bas dans la page, sans rien déplacer.
+  const debut = Date.now();
+  await reussir(page, "2 éléments effacés.");
+  const reussite = message(page, "2 éléments effacés.");
+  await reussite.waitFor();
+  const place = await reussite.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { haut: r.top, bas: r.bottom, bandeau: document.querySelector("main > .topbar")?.getBoundingClientRect().bottom, ecran: window.innerHeight,
+      atteint: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e };
+  });
+  verifier(y > 0 && place.atteint && place.haut >= place.bandeau && place.bas <= place.ecran, `${nom} : le message se voit sous le bandeau, page défilée de ${y} px`, JSON.stringify(place));
+  verifier(await positions(page) === avant, `${nom} : le message de réussite ne déplace rien dans la page`);
+  if (A_CAPTURER.has(nom)) await capture(page, `messages-${nom}`);
+  await reussite.waitFor({ state: "detached", timeout: 15_000 });
+  verifier(Date.now() - debut >= 7_000, `${nom} : une réussite s'efface seule, pas avant 8 s`, `${Date.now() - debut} ms`);
+  verifier(await message(page, PANNE).isVisible() && await message(page, LIEN_PERIME).isVisible(), `${nom} : les erreurs, elles, restent`);
+  verifier(await positions(page) === avant && await page.evaluate(() => window.scrollY) === y, `${nom} : le départ du message ne déplace rien non plus`);
+
+  // « Fermer » : l'erreur part, et la même panne ne la rouvre pas à la relecture suivante.
+  const fermer = (texte) => page.locator(".zone-message", { hasText: texte }).getByRole("button", { name: "Fermer le message" }).click();
+  await fermer(LIEN_PERIME);
+  await fermer(PANNE);
+  await relire(page, etat);
+  verifier(await page.locator(".zone-message").count() === 0, `${nom} : une erreur fermée ne revient pas à la relecture suivante`);
+  // Une relecture réussit, puis une autre échoue : c'est une panne nouvelle, elle se dit.
+  etat.enPanne.clear();
+  await relire(page, etat);
+  etat.enPanne.add("usage_daily");
+  await relire(page, etat);
+  const redite = await message(page, PANNE).isVisible();
+  etat.enPanne.clear();
+  await relire(page, etat);
+  verifier(redite && await page.locator(".zone-message").count() === 0, `${nom} : une panne nouvelle s'affiche, et part à la première relecture réussie`);
+  sansDefaut(erreurs, `${nom} : aucune erreur dans la page pendant les messages`);
+  await context.close();
+}
+
+/** Le décompte des 8 s attend le parent : message survolé, console en arrière-plan. Temps simulé. */
+async function controlerDecompte() {
+  const { context, page, erreurs } = await ouvrir(t(1280, 800), { horloge: true });
+  const texte = "3 éléments effacés.";
+  await page.mouse.move(1, 1);
+  await reussir(page, texte);
+  await message(page, texte).waitFor();
+  await page.clock.runFor(6_000);
+  const apres6s = await message(page, texte).isVisible();
+  await message(page, texte).hover();
+  await page.clock.runFor(20_000);
+  const survole = await message(page, texte).isVisible();
+  await page.mouse.move(1, 1);
+  await page.clock.runFor(3_000);
+  verifier(apres6s && survole && await message(page, texte).count() === 0, "un message survolé reste, puis s'efface une fois la souris partie");
+  const premierPlan = (oui) => page.evaluate((v) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (v ? "visible" : "hidden") });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, oui);
+  await premierPlan(false);
+  await reussir(page, texte);
+  await page.clock.runFor(60_000);
+  const enArrierePlan = await message(page, texte).isVisible();
+  await premierPlan(true);
+  await page.clock.runFor(9_000);
+  verifier(enArrierePlan && await message(page, texte).count() === 0, "un message arrivé console en arrière-plan attend le retour du parent");
+  // Le même texte deux fois de suite : le second est affiché ses 8 s à lui.
+  await reussir(page, texte);
+  await page.clock.runFor(6_000);
+  await reussir(page, texte);
+  await page.clock.runFor(4_000);
+  verifier(await message(page, texte).count() === 1, "le même message redit compte ses 8 s à lui, sans doublon");
+  sansDefaut(erreurs, "décompte : aucune erreur dans la page");
+  await context.close();
+}
+
+/** Au doigt, le dernier endroit touché reste « survolé » pour le navigateur : le message s'efface quand même. */
+async function controlerDecompteAuDoigt() {
+  const { context, page, erreurs } = await ouvrir(t(390, 844), { horloge: true, tactile: true });
+  const texte = "3 éléments effacés.";
+  await reussir(page, texte);
+  await message(page, texte).waitFor();
+  await message(page, texte).tap();
+  const survole = await page.locator(".zone-message").evaluate((e) => e.matches(":hover"));
+  await page.clock.runFor(9_000);
+  verifier(survole && await message(page, texte).count() === 0, "au doigt, un message touché s'efface seul lui aussi", `survolé : ${survole}`);
+  sansDefaut(erreurs, "décompte au doigt : aucune erreur dans la page");
+  await context.close();
+}
+
+/* =============================================================================
+   D. « Actualiser » et sa réponse
+   ============================================================================= */
+async function controlerActualiser(taille) {
+  const nom = nomTaille(taille);
+  const { context, page, erreurs, etat } = await ouvrir(taille);
+  const avant = await positions(page);
+  await page.locator("header.header").getByRole("button", { name: "Actualiser maintenant" }).click();
+  await page.mouse.move(1, 1);
+  const attente = message(page, /^En attente du téléphone/);
+  await attente.waitFor();
+  verifier(await positions(page) === avant, `${nom} : l'attente d'« Actualiser » ne déplace rien dans la page`);
+  if (A_CAPTURER.has(nom)) await capture(page, `actualiser-attente-${nom}`);
+  // Le parent change de page : la réponse du téléphone l'y suit.
+  await allerA(page, etat, "settings");
+  await page.mouse.move(1, 1);
+  verifier(await attente.isVisible(), `${nom} : l'attente reste affichée jusqu'à la réponse, même sur une autre page`);
+  etat.reponse = "acked";
+  const recu = message(page, "Relevé reçu : les données sont à jour.");
+  await recu.waitFor();
+  const debut = Date.now();
+  await recu.waitFor({ state: "detached", timeout: 15_000 });
+  const duree = Date.now() - debut;
+  await allerA(page, etat, "overview");
+  verifier(duree >= 6_500 && await page.locator(".zone-message").count() === 0,
+    `${nom} : « Relevé reçu » s'efface seul, et ne revient pas en changeant de page`, `${duree} ms`);
+  sansDefaut(erreurs, `${nom} : aucune erreur dans la page pendant « Actualiser »`);
+  await context.close();
+}
+
+/* =============================================================================
+   E. Un lien ouvre la page suivante en haut   F. Clé des pages
+   ============================================================================= */
+async function controlerLiens(taille) {
+  const nom = nomTaille(taille);
+  const { context, page, erreurs, etat } = await ouvrir(taille);
+  const defauts = [];
+  const suivre = async (libelle, titre, action) => {
+    const depart = await defiler(page);
+    await action();
+    await titrePage(page, titre).waitFor();
+    await posee(page, etat);
+    const m = await page.evaluate(lireEntete);
+    if (depart === 0) defauts.push(`${libelle} : la page de départ ne défile pas, l'essai ne montre rien`);
+    if (m.defilement !== 0 || m.titre.h < (m.bandeau?.b ?? 0)) defauts.push(`${libelle} : « ${titre} » ouverte à ${Math.round(m.defilement)} px du haut`);
+  };
+  await suivre("lien « Toutes les applications »", "Applications", () => page.getByRole("button", { name: "Toutes les applications" }).click());
+  await suivre("cloche", "Alertes", () => page.locator(".bell-btn").click());
+  await suivre("alerte ouverte depuis la liste", "Sécurité & SOS", () => page.locator(".alert-item", { hasText: "SOS" }).last().getByRole("button", { name: "Ouvrir la page" }).click());
+  await suivre("menu", "Règles d’accès", () => allerA(page, etat, "rules"));
+  sansDefaut(defauts, `${nom} : un lien, la cloche, une alerte et le menu ouvrent la page suivante en haut`);
+  sansDefaut(erreurs, `${nom} : aucune erreur dans la page en suivant les liens`);
+  await context.close();
+}
+
+async function controlerCleDesPages(vue) {
+  // La liste des enfants tarde : la page est déjà affichée quand elle arrive.
+  let livrer;
+  const etat = nouvelEtat({ attente: { children: new Promise((r) => { livrer = r; }) } });
+  const { context, page, erreurs } = await ouvrir(t(1280, 800), { etat, vue, prete: false });
+  await page.waitForFunction(() => !document.querySelector("main .skeleton") && !!document.querySelector("main > :last-child :is(select, input)"));
+  await page.evaluate(() => { document.querySelector("main").lastElementChild.dataset.essai = "meme-page"; });
+  livrer();
+  await jusqua(page, () => (etat.lues.usage_daily ?? 0) > 0);      // un enfant est choisi : ses données ont été lues
+  await posee(page, etat);
+  verifier(await page.locator('main > [data-essai="meme-page"]').count() === 1, `${PAGES[vue][1]} : pas remontée à l'arrivée de la liste des enfants (saisie et focus gardés)`);
+  sansDefaut(erreurs, `${PAGES[vue][1]} : aucune erreur dans la page`);
+  await context.close();
+}
+
+/* =============================================================================
+   G. Plusieurs familles ; écran de connexion
+   ============================================================================= */
+async function controlerPlusieursFamilles(taille) {
+  const nom = nomTaille(taille);
+  const etat = nouvelEtat();
+  etat.tables.families = [...TABLES.families, { ...TABLES.families[0], id: "f0a1b2c3-0000-4000-8000-000000000009", name: "DURAND-MARTIN" }];
+  const { context, page, erreurs } = await ouvrir(taille, { etat });
+  const defauts = [];
+  for (const cle of ["overview", "settings"]) {
+    if (cle !== "overview") await allerA(page, etat, cle);
+    const m = await page.evaluate(lireEntete);
+    if (await page.locator(".family-tag").count()) defauts.push(`${cle} : nom de famille ET choix de la famille`);
+    if (!await page.locator("#family-picker").isVisible()) defauts.push(`${cle} : pas de choix de la famille`);
+    else if (m.enfant && !enfantApresFamille(m)) defauts.push(`${cle} : l'enfant n'est pas après la famille`);
+    if (m.deborde > 0) defauts.push(`${cle} : déborde de ${m.deborde} px`);
+  }
+  sansDefaut([...defauts, ...erreurs], `${nom} : deux familles, le choix de la famille remplace le nom, avant l'enfant`);
+  await context.close();
+}
+
+async function controlerConnexion(taille) {
+  const nom = nomTaille(taille);
+  const { context, page, erreurs } = await ouvrir(taille, { connecte: false });
+  const version = page.getByTestId("console-version-court");
+  const deborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  verifier(await version.count() === 1 && await version.isVisible() && (await version.innerText()).trim() === "Console v312" && deborde <= 0,
+    `${nom} : « Console v312 » sur l'écran de connexion, sans débordement`, `débordement ${deborde} px`);
+  await capture(page, `connexion-${nom}`);
+  sansDefaut(erreurs, `${nom} : aucune erreur sur l'écran de connexion`);
+  await context.close();
+}
+
+/* =============================================================================
+   Exécution : quatre consoles ouvertes à la fois, les plus longues d'abord
+   ============================================================================= */
+const taches = [
+  ...TAILLES.map((x) => [`pages ${nomTaille(x)}`, () => controlerTaille(x)]),
+  ...[t(320, 568), t(667, 375), t(390, 844), t(1280, 800)].map((x) => [`SOS ${nomTaille(x)}`, () => controlerSos(x)]),
+  ...[t(390, 844), t(1280, 800)].map((x) => [`messages ${nomTaille(x)}`, () => controlerMessages(x)]),
+  ["« Actualiser »", () => controlerActualiser(t(320, 568))],
+  ["décompte", () => controlerDecompte()],
+  ["décompte au doigt", () => controlerDecompteAuDoigt()],
+  ["liens", () => controlerLiens(t(390, 844))],
+  ...["settings", "alerts"].map((v) => [`clé de la page ${v}`, () => controlerCleDesPages(v)]),
+  ...[t(195, 422), t(320, 568), t(390, 844), t(600, 340), t(901, 800)].map((x) => [`noms longs ${nomTaille(x)}`, () => controlerNomsLongs(x)]),
+  ...[t(320, 568), t(1280, 800)].map((x) => [`familles ${nomTaille(x)}`, () => controlerPlusieursFamilles(x)]),
+  ...[t(390, 844), t(320, 568), t(1280, 800)].map((x) => [`connexion ${nomTaille(x)}`, () => controlerConnexion(x)]),
+];
 
 try {
-  // --- Étape 0 : la présentation à valider --------------------------------------
-  await Promise.all([{ width: 390, height: 844 }, { width: 1280, height: 800 }].map(async (viewport) => {
-    const taille = `${viewport.width}x${viewport.height}`;
-    const { context, page, erreurs } = await ouvrir(viewport);
-    await capture(page, `vue-ensemble-haut-${taille}`);
-    const avant = await page.getByTestId("signout-header").boundingBox();
-    await page.evaluate(() => window.scrollTo(0, 420));
-    await page.waitForFunction(() => window.scrollY > 300);
-    assert.deepEqual(await page.getByTestId("signout-header").boundingBox(), avant);
-    await capture(page, `vue-ensemble-defilee-${taille}`);
-    assert.deepEqual(erreurs, []);
-    ok(`${taille} : « Déconnexion » ne bouge pas quand la page défile`);
-    await context.close();
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let tache; (tache = taches.shift());) {
+      const [nom, faire] = tache;
+      try { await faire(); } catch (e) { verifier(false, `${nom} : essai interrompu`, String(e?.stack ?? e).split("\n").slice(0, 6).join("\n      ")); }
+    }
   }));
-  console.log(`\n${passed} contrôles réussis.`);
+  console.log(`\n${reussis} contrôles réussis${echecs.length ? `, ${echecs.length} en échec` : ""}.`);
+  if (echecs.length) process.exitCode = 1;
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
