@@ -853,7 +853,8 @@ if (captures) essai("Captures pour le parent", async () => {
       await avecPage(serveur, async (page) => {
         await preparer(serveur, page);
         await serveur.calme(page);
-        await cadrer(page).screenshot({ path: join(captures, `parent-${nom}-${suffixe}.png`) });
+        await page.mouse.move(0, 0);   // un bouton survolé paraît grisé
+        await cadrer(page).screenshot({ path: join(captures, `parent-${nom}-${suffixe}.png`), animations: "disabled" });
       }, { largeur, hauteur, echelle: 2 });
     };
     await prendre("1-repos", async () => {});
