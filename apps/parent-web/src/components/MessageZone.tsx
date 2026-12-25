@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { Children, useEffect, useRef, type ReactNode } from "react";
 import { CircleCheck, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { FlashTone } from "../lib/flash";
@@ -16,12 +16,14 @@ const TONE_ICON: Record<FlashTone, LucideIcon> = { ok: CircleCheck, info: Info, 
  * qui arrive ou s'en va ne déplace donc rien sous le doigt, et il se voit même si le parent est
  * plus bas dans la page.
  * Toujours montée, même vide : un lecteur d'écran n'annonce que ce qui arrive dans une région
- * qu'il connaît déjà.
+ * qu'il connaît déjà. Le repère des essais (`dashboard-flash`), lui, n'est là qu'avec un message.
  */
 export function MessageZone({ children }: { children: ReactNode }) {
+  const empty = Children.toArray(children).length === 0;
   return (
     <div className="message-zone">
-      <div className="message-stack" role="status" aria-atomic="false" data-testid="dashboard-flash">{children}</div>
+      <div className="message-stack" role="status" aria-atomic="false"
+        data-testid={empty ? undefined : "dashboard-flash"}>{children}</div>
     </div>
   );
 }

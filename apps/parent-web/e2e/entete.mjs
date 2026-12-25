@@ -764,6 +764,8 @@ async function controlerDecompteAuDoigt() {
 async function controlerActualiser(taille) {
   const nom = nomTaille(taille);
   const { context, page, erreurs, etat } = await ouvrir(taille);
+  verifier(await page.getByTestId("dashboard-flash").count() === 0 && await page.locator('.message-zone > [role="status"]').count() === 1,
+    `${nom} : sans message, la zone est vide, mais déjà connue des lecteurs d'écran`);
   const avant = await positions(page);
   await page.locator("header.header").getByRole("button", { name: "Actualiser maintenant" }).click();
   await page.mouse.move(1, 1);
