@@ -7,7 +7,8 @@ const cle = (texte) => texte.normalize("NFD").replace(/[\u0300-\u036f]/g, "").tr
 
 /**
  * @param parcours   suite d'étapes : un scénario, ou [scénario, "temps"] quand il se joue en plusieurs temps
- * @param prealables raccourcis (« lea », « hugo ») : ce qu'il faut jouer avant un scénario isolé
+ * @param prealables raccourcis (« lea », « hugo ») : ce qu'il faut jouer avant un scénario isolé ;
+ *                   ou un scénario et ceux qu'il amène avec lui (« s10 »)
  * @param demande    « lea,S10 », « S00,S01,S25:accord,S10 »… ; vide = parcours complet
  * @returns toutes : les étapes du parcours ; etapes : celles à jouer, TOUJOURS dans l'ordre du parcours ;
  *          inconnus : noms demandés qui n'existent pas ; possibles : noms acceptés ; partiel : la demande, ou null
@@ -20,7 +21,7 @@ export function choisirEtapes(parcours, prealables, demande = "") {
     toutes,
     etapes: toutes.filter((e) => !demandes.length || noms(e).some((n) => demandes.includes(n))),
     inconnus: demandes.filter((d) => !toutes.some((e) => noms(e).includes(d))),
-    possibles: [...Object.keys(prealables), ...new Set(toutes.flatMap(noms))],
+    possibles: [...new Set([...Object.keys(prealables), ...toutes.flatMap(noms)])],
     partiel: demandes.length ? demande.trim() : null,
   };
 }

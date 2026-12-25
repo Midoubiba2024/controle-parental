@@ -34,7 +34,7 @@ tout le parcours :
 - `hugo,S20` va jusqu'au téléphone de Hugo, puis joue S20 ;
 - un scénario compte sur ce que les précédents ont laissé, surtout les autorisations
   d'Android : S02 donne « temps d'écran » et « par-dessus les autres applis », S09 donne la
-  position (un SOS se demande donc `lea,S09,S10`) ;
+  position (demander `lea,S10` joue donc aussi S09) ;
 - ne pas demander S23 juste après S07 : pendant les deux minutes qui suivent un appui sur
   « Appel d'urgence », l'appli retient les messages en grand et la sonnerie, et c'est voulu ;
 - la liste exacte convient aussi, dans n'importe quel ordre : `S00,S01,S25:accord,S02`. Un

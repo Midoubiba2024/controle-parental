@@ -40,10 +40,12 @@ import s29 from "./scenarios/s29-effacer-historique.mjs";
  * scénario isolé, selon l'enfant à qui appartient le téléphone. Ex. « lea,S02,S03 », « hugo,S20 ».
  * Les autorisations d'Android viennent d'autres scénarios : S02 donne « temps d'écran » et
  * « par-dessus les autres applis » (S15 en a besoin pour la pause), S09 donne la position.
+ * Un scénario qui échouerait toujours sans un autre l'amène avec lui (S10 : position du SOS).
  */
 export const PREALABLES = {
   lea: ["S00", "S01", "S25:accord"],
   hugo: ["S00", "S01", "S25:accord", "S02", "S15", "S25:droits"],
+  s10: ["S09", "S10"],
 };
 
 export const PARCOURS = [
