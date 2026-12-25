@@ -227,9 +227,11 @@ demi-heure environ ».
   explicite, alerte au parent) tant qu'elle n'est pas nulle. À compléter par un essai sur
   un émulateur Android 8 ou 9 dans le téléphone virtuel.
 
-## LOT 24 — Un seul numéro de version, lisible
+## LOT 24 — Deux numéros de version, toujours nommés
 
-Demande du parent : distinguer les versions d'un coup d'œil, partout.
+Demande du parent : distinguer les versions d'un coup d'œil, partout. L'appli enfant et la console
+ont **chacune leur compteur** (deux workflows, donc deux numéros d'exécution) : les deux numéros
+avancent séparément et ne se comparent pas. Chaque numéro dit donc de quoi il parle.
 
 | Où | Ce qui s'affiche |
 |---|---|

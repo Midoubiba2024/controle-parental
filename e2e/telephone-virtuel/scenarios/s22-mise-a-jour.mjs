@@ -83,7 +83,7 @@ export default {
     "S22.3": "Une nouvelle version validée s'installe toute seule, sans aucun appui, en 2 minutes au plus",
     "S22.4": "Après la mise à jour, la supervision repart seule et l'appairage est conservé",
     "S22.5": "La nouvelle version est remontée au parent, et l'enfant est prévenu par une notification",
-    "S22.6": "LOT 24 — Un seul numéro de version : la console affiche « Appli enfant : vN · à jour » avec le MÊME numéro que l'APK installé, que l'enfant lit aussi (« Version N », bas de Réglages) ; le numéro de la console est en pied du menu",
+    "S22.6": "LOT 24 — Deux numéros, toujours nommés : celui de l'appli enfant est le MÊME dans la console (« Appli enfant : vN · à jour »), sur l'APK installé et pour l'enfant (« Version N », bas de Réglages) ; la console a le sien, en pied du menu",
     "S22.7": "LOT 24 — Toutes les autorisations nécessaires accordées : sous « Tout fonctionne », aucune carte orange « Un réglage est grisé ? » (au plus un lien discret replié)",
     "S22.8": "LOT 37 — L'autorisation « Installer des applis inconnues » se règle depuis Réglages : une carte à corriger tant qu'elle manque, dont le bouton ouvre le bon écran d'Android",
   },
