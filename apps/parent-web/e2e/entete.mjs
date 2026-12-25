@@ -433,6 +433,7 @@ async function controlerTaille(taille) {
   verifier(defilees >= 5, `${nom} : assez de pages défilent pour que l'essai ait un sens`, `${defilees} seulement`);
 
   if (["390x844", "1280x800"].includes(nom)) await rienNeDefileSansDemande(page, nom, mobile);
+  if ([320, 360, 390, 1280].includes(taille.width)) await ligneDuReleveStable(page, etat, nom);
   if ([320, 360, 901].includes(taille.width)) await numeroACinqChiffres(page, etat, nom);
   if ([360, 1280].includes(taille.width)) await droiteAGauche(page, etat, nom);
   sansDefaut(erreurs, `${nom} : aucune erreur dans la page`);
@@ -474,6 +475,38 @@ async function rienNeDefileSansDemande(page, nom, mobile) {
     }
   }
   sansDefaut(defauts, `${nom} : page défilée, elle reste en place au clavier dans le bandeau${mobile ? ", et quand le menu s'ouvre puis se ferme" : ""}`);
+}
+
+/** La ligne du prochain relevé change de texte d'elle-même, à tout moment : rien ne bouge au-dessous. */
+async function ligneDuReleveStable(page, etat, nom) {
+  await allerA(page, etat, "overview");
+  const pastille = page.locator("header.header .status-pill");
+  const bas = () => page.locator("header.header").evaluate((e) => e.getBoundingClientRect().bottom);
+  const avant = await bas();
+  const defauts = [];
+  const controler = async (quoi) => {
+    const ecart = Math.round(await bas() - avant);
+    if (ecart !== 0) defauts.push(`${quoi} : la page bouge de ${ecart} px`);
+  };
+  // Le relevé attendu n'arrive pas : la console le dit à la relecture suivante.
+  etat.tables.device_status = TABLES.device_status.map((s) => ({ ...s, captured_at: ilYA(2 * 3_600) }));
+  await relire(page, etat, "device_status");
+  await pastille.filter({ hasText: "en retard" }).waitFor();
+  await controler("relevé en retard");
+  // Texte remplacé dans la page : le plus court, puis une précision sur une deuxième ligne.
+  for (const lignes of [["Appareil de Léa · relevé il y a 2 h"], ["Appareil de Léa · relevé il y a 5 min", "Une précision courte, à la ligne."]]) {
+    await pastille.evaluate((e, textes) => {
+      const texte = document.createElement("span");
+      texte.append(...textes.flatMap((x, i) => (i ? [document.createElement("br"), x] : [x])));
+      e.replaceChildren(e.querySelector(".dot"), texte);
+    }, lignes);
+    await controler(lignes.length > 1 ? "texte sur deux lignes" : "texte court");
+  }
+  sansDefaut(defauts, `${nom} : la ligne du relevé change de texte sans déplacer la page`);
+  delete etat.tables.device_status;
+  await page.reload();
+  await titrePage(page, PAGES.overview[1]).waitFor();
+  await posee(page, etat);
 }
 
 /** Le compteur grandira : « v99999 » et la plus longue date tiennent encore, sans changer la hauteur du bandeau. */

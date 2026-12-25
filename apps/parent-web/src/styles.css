@@ -335,8 +335,10 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 }
 .avatar.lg { width: 56px; height: 56px; font-size: 26px; font-weight: 500; }
 
+/* Haute de deux lignes (2 × 1,35) même quand une suffit : son texte change à tout moment, et la page
+   ne doit pas bouger sous le doigt. */
 .status-pill {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 14px;
+  display: inline-flex; align-items: center; gap: 10px; min-height: calc(2.7em + 10px); padding: 5px 14px;
   border-radius: var(--r-lg); font-size: var(--fs-small); font-weight: 600; line-height: 1.35; text-wrap: balance;
   background: var(--c-good-soft); color: var(--c-sage-ink); overflow-wrap: anywhere;
 }
