@@ -4,7 +4,8 @@
                                         npm run e2e:tous
                                         npm run e2e:tous -- alerts effacer
    Un parcours = un fichier e2e/<sujet>.mjs autonome : il construit la console,
-   simule le réseau (e2e/fixtures.mjs) et sort avec un code non nul s'il échoue.
+   simule le réseau (e2e/fixtures.mjs), affiche une ligne « ✓ … » ou « OK … » par contrôle
+   réussi et sort avec un code non nul s'il échoue. Sans aucune de ces lignes, il est en échec.
    Un nouveau fichier est pris en compte tout seul : rien à ajouter dans
    package.json ni dans la CI. Ne sont pas des parcours : fixtures.mjs (données),
    visual.mjs (captures de référence, lancé à part) et ce fichier. Un module
@@ -36,6 +37,13 @@ const tous = readdirSync(dir, { withFileTypes: true })
   .filter((nom) => !PAS_DES_PARCOURS.has(nom))
   .sort();
 
+// Un fichier mal nommé (.js, .ts…) ne serait jamais lancé : on le refuse au lieu de l'ignorer.
+const intrus = readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith(".") && !f.name.endsWith(".mjs"));
+if (intrus.length) {
+  console.error(`Fichier(s) jamais lancé(s) dans e2e/ : ${intrus.map((f) => f.name).join(", ")}. Un parcours s'appelle <sujet>.mjs.`);
+  process.exit(2);
+}
+
 const demandes = process.argv.slice(2);
 const inconnus = demandes.filter((nom) => !tous.includes(nom));
 if (inconnus.length) {
@@ -53,6 +61,15 @@ const enParallele = demande > 0 ? demande : Math.max(1, Math.min(3, availablePar
 const base = process.env.E2E_CAPTURES ? resolve(process.env.E2E_CAPTURES) : null;
 const trait = "=".repeat(78);
 
+/** Parcours en cours : chacun a son propre groupe, que Ctrl-C n'atteint pas. */
+const enCours = new Set();
+for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(s, () => {
+    for (const enfant of enCours) { try { process.kill(-enfant.pid, "SIGKILL"); } catch { /* déjà terminé */ } }
+    process.exit(130);
+  });
+}
+
 /** Lance un parcours ; rend sa durée et, s'il a échoué, la raison. */
 function lancer(nom) {
   const env = { ...process.env };
@@ -69,6 +86,7 @@ function lancer(nom) {
     const enfant = spawn(process.execPath, [join(dir, `${nom}.mjs`)], {
       cwd: resolve(dir, ".."), env, stdio: ["ignore", "pipe", "pipe"], detached: true,
     });
+    enCours.add(enfant);
     const minuteur = setTimeout(() => {
       delaiDepasse = true;
       try { process.kill(-enfant.pid, "SIGKILL"); } catch { /* déjà terminé */ }
@@ -77,6 +95,7 @@ function lancer(nom) {
     enfant.stderr.on("data", (d) => journal.push(d));
     const terminer = (raison) => {
       clearTimeout(minuteur);
+      enCours.delete(enfant);
       const secondes = Math.round((Date.now() - debut) / 1000);
       console.log(`\n${trait}\n${raison ? "✗" : "✓"} ${nom} (${secondes} s)${raison ? ` — ${raison}` : ""}\n${trait}`);
       process.stdout.write(Buffer.concat(journal));
@@ -86,7 +105,8 @@ function lancer(nom) {
     enfant.once("close", (code, signal) => terminer(
       delaiDepasse ? `arrêté après ${DELAI_MAX_MS / 60_000} min`
         : signal ? `interrompu (${signal})`
-          : code !== 0 ? `code ${code}` : null));
+          : code !== 0 ? `code ${code}`
+            : /^\s*(✓|OK\s)/m.test(Buffer.concat(journal).toString()) ? null : "aucun contrôle (aucune ligne « ✓ » ou « OK »)"));
   });
 }
 
@@ -104,6 +124,5 @@ for (const { nom, secondes, raison } of bilan.sort((a, b) => a.nom.localeCompare
 const echecs = bilan.filter((b) => b.raison);
 if (echecs.length) {
   console.error(`\n${echecs.length} parcours en échec : ${echecs.map((b) => b.nom).join(", ")}.`);
-  process.exit(1);
-}
-console.log("\n✓ Tous les parcours sont passés.");
+  process.exitCode = 1; // process.exit() couperait la fin du journal
+} else console.log("\n✓ Tous les parcours sont passés.");
