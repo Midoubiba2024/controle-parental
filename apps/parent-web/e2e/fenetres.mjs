@@ -622,21 +622,38 @@ try {
     await bouton(page, fr.erase.confirm.cancel).click();
     ok("rien à effacer : le message seul, sans bouton d'effacement");
 
-    state.effacer = ({ args, json, couper }) => (args.p_dry_run ? json(apercu(3)) : couper());
-    await toutEffacer(page);
-    await bouton(page, definitif(3)).click();
-    await boite(page).getByText(fr.errors.network).waitFor();
+    /** Trois éléments comptés, puis un effacement dont la réponse n'arrive pas (réseau coupé). */
+    const effacementCoupe = async () => {
+      state.effacer = ({ args, json, couper }) => (args.p_dry_run ? json(apercu(3)) : couper());
+      await toutEffacer(page);
+      await bouton(page, definitif(3)).click();
+      await boite(page).getByText(fr.errors.network).waitFor();
+    };
+    await effacementCoupe();
     assert.ok(await bouton(page, definitif(3)).isEnabled());
     assert.equal(await boite(page).getByRole("alert").count(), 1);
-    ok("échec de l'effacement lui-même : le message, et le bouton garde le bon nombre");
+    assert.ok(await dansLaBoite(page), "le focus est sorti de la boîte après l'échec de l'effacement");
+    ok("échec de l'effacement lui-même : le message, le bouton garde le bon nombre, le focus reste dans la boîte");
+
+    // Un SOS est déclenché entre les deux essais : le refus remplace l'ancien message.
+    state.effacer = ({ json }) => json({ error: "sos_open", kind: "alerts", kept: 1 });
+    await bouton(page, definitif(3)).click();
+    await boite(page).getByText(fr.erase.refused.sos_open).waitFor();
+    assert.deepEqual((await boite(page).getByRole("alert").allInnerTexts()).map(lisse), [lisse(fr.erase.refused.sos_open)]);
+    assert.ok(await effacer(page).isDisabled());
+    assert.ok(await dansLaBoite(page), "le focus est sorti de la boîte après un refus");
+    await bouton(page, fr.erase.confirm.cancel).click();
+    ok("échec, puis refus au second essai : seul le refus est affiché");
 
     // La réponse s'était perdue mais l'effacement avait eu lieu : le second essai ne trouve plus rien.
+    await effacementCoupe();
     state.effacer = ({ json }) => json(apercu(0, { dry_run: false }));
     await bouton(page, definitif(3)).click();
     await boite(page).getByText(fr.erase.confirm.nothing).waitFor();
     assert.equal(await effacer(page).count(), 0);
     await sansZero(page);
     assert.equal(await page.getByTestId("dashboard-flash").count(), 0, "« 0 élément effacé » est annoncé");
+    assert.ok(await dansLaBoite(page), "le focus est sorti de la boîte quand il n'y a plus rien à effacer");
     ok("déjà effacé au premier essai (réponse perdue) : « Rien à effacer », jamais « 0 élément »");
     await fermer();
   });

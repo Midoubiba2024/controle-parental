@@ -28,8 +28,8 @@ import type { Child } from "../lib/types";
  * Demande en cours. L'enfant et la famille y sont gardés : si le filtre de la page
  * change pendant la confirmation, on efface ce que l'aperçu a compté, rien d'autre.
  */
-type Request = { id: number; child: Child | null; familyId: string; scope: EraseScope };
-type Pending = Request & { preview: EraseResult | null; error: string | null };
+type EraseRequest = { id: number; child: Child | null; familyId: string; scope: EraseScope };
+type Pending = EraseRequest & { preview: EraseResult | null; error: string | null };
 
 export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLabel }: {
   kind: HistoryKind;
@@ -53,10 +53,10 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
   /** Dernière demande : la réponse d'une demande annulée ou relancée est ignorée. */
   const lastId = useRef(0);
 
-  const send = (r: Request, dryRun: boolean) =>
+  const send = (r: EraseRequest, dryRun: boolean) =>
     eraseHistory(kind, { childId: r.child?.id ?? null, familyId: r.familyId }, r.scope, dryRun);
 
-  async function ask(what: Omit<Request, "id">) {
+  async function ask(what: Omit<EraseRequest, "id">) {
     const request = { ...what, id: ++lastId.current };
     setDone(null); setExportMsg(null);
     setPending({ ...request, preview: null, error: null });
@@ -74,10 +74,12 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
     setBusy(true);
     const { error, result } = await send(pending, false);
     setBusy(false);
-    if (error || !result) { setPending({ ...pending, error: error ?? t("errors.generic") }); return; }
-    if (result.refused) { setPending({ ...pending, preview: result }); return; }
+    // Boîte neuve, sans l'ancienne erreur : le bouton, désactivé pendant l'envoi, avait perdu le focus.
+    const again = { ...pending, id: ++lastId.current, error: null };
+    if (error || !result) { setPending({ ...again, error: error ?? t("errors.generic") }); return; }
+    if (result.refused) { setPending({ ...again, preview: result }); return; }
     // Déjà effacé (réponse perdue au premier essai, autre parent) : « Rien à effacer », pas « 0 élément effacé ».
-    if (result.deleted === 0) { setPending({ ...pending, preview: { ...result, count: 0 }, error: null }); onErased(); return; }
+    if (result.deleted === 0) { setPending({ ...again, preview: { ...result, count: 0 } }); onErased(); return; }
     setPending(null);
     sel.clear();
     const doneText = t("erase.done", { count: result.deleted });
@@ -128,7 +130,7 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
       {done && <p className="msg" role="status">{done}</p>}
 
       {pending && (
-        // Une boîte neuve par demande : après « Réessayer », le focus est repris par la question.
+        // Une boîte neuve par demande et par effacement manqué : la question reprend le focus.
         <ConfirmBox key={pending.id} question={t("erase.confirm.title")}
           actions={<>
             {pending.error && !p ? (
