@@ -110,13 +110,20 @@ for (const r of UPDATE_REASONS) {
 // pourquoi).
 const ktReasons = [...(kt.split("// --- Raisons")[1] ?? "").split("// --- ")[0].matchAll(/const val \w+ = "([^"]+)"/g)].map((m) => m[1]);
 assert.ok(ktReasons.length >= 25, `bloc « Raisons » d'UpdatePolicy.kt introuvable ou incomplet (${ktReasons.length} lues)`);
-const labels = (await load("../i18n/locales/fr.ts")).default.views.family.update.reason;
+const updateTexts = (await load("../i18n/locales/fr.ts")).default.views.family.update;
+const labels = updateTexts.reason;
 for (const r of ktReasons) {
   assert.ok(UPDATE_REASONS.includes(r), `raison ${r} du téléphone inconnue de la console (UPDATE_REASONS)`);
   assert.ok(labels[r]?.trim(), `raison ${r} du téléphone sans libellé (views.family.update.reason)`);
 }
 assert.deepEqual(Object.keys(labels).filter((r) => !ktReasons.includes(r)), [], "aucun libellé pour une raison que le téléphone n'a pas");
 assert.equal(new Set(Object.values(labels)).size, Object.keys(labels).length, "deux raisons différentes ne se lisent pas pareil");
+// L'aide « autorisation manquante » nomme la notification, l'onglet et la carte comme l'appli enfant.
+for (const [file, name] of [["strings", "update_permission_title"], ["strings", "nav_settings"], ["strings_lot37", "permission_updates_title"]]) {
+  const xml = readFileSync(new URL(`../../child-android/app/src/main/res/values/${file}.xml`, import.meta.url), "utf8");
+  const text = xml.match(new RegExp(`<string name="${name}">([^<]+)</string>`))?.[1];
+  assert.ok(updateTexts.needsPermissionHelp.includes(`« ${text} »`), `needsPermissionHelp ne cite pas « ${text} » (${name})`);
+}
 // Une confirmation refusée : dite telle quelle, sans désigner l'enfant (un adulte a pu la refuser).
 assert.doesNotMatch(labels.install_user_declined ?? "", /enfant/i);
 

@@ -172,6 +172,11 @@ fun MyDataScreen(
     val batteryRequest = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { batteryGranted = statusCollector.batteryUnrestricted() == true }
+    // LOT 37 — « Installer des applis inconnues » : nécessaire aux mises à jour automatiques.
+    var installUpdatesGranted by remember { mutableStateOf(AppUpdater.canInstall(context)) }
+    val installUpdatesSettings = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { installUpdatesGranted = AppUpdater.canInstall(context) }
     // Batterie « Restreinte » (Android 9+) : la supervision ne peut pas redémarrer
     // seule, même si elle est exemptée de l'optimisation de batterie.
     var bgRestricted by remember { mutableStateOf(isBackgroundRestricted(context)) }
@@ -349,6 +354,7 @@ fun MyDataScreen(
         adminGranted = enforcer.canLock()
         batteryGranted = statusCollector.batteryUnrestricted() == true
         bgRestricted = isBackgroundRestricted(context)
+        installUpdatesGranted = AppUpdater.canInstall(context)
         callLogGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
             PackageManager.PERMISSION_GRANTED
         fineGranted = locationClient.hasFine()
@@ -646,6 +652,14 @@ fun MyDataScreen(
         )
         add(
             PermissionUi(
+                PermissionKind.INSTALL_UPDATES, installUpdatesGranted, required = true,
+                title = UiText.Res(R.string.permission_updates_title),
+                explanation = UiText.Res(R.string.permission_updates_explanation),
+                actionLabel = UiText.Res(if (installUpdatesGranted) R.string.permission_enabled else R.string.permission_enable_in_settings),
+            ),
+        )
+        add(
+            PermissionUi(
                 PermissionKind.LOCATION, fineGranted, required = true,
                 title = UiText.Res(R.string.permission_location_title),
                 explanation = UiText.Res(R.string.permission_location_explanation),
@@ -931,6 +945,10 @@ fun MyDataScreen(
                             runCatching { batteryRequest.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
                         }
                     }
+                PermissionKind.INSTALL_UPDATES -> {
+                    val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
+                    runCatching { installUpdatesSettings.launch(intent) }
+                }
                 PermissionKind.LOCATION -> finePermission.launch(
                     arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
                 )
