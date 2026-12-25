@@ -38,6 +38,10 @@ const GAP = 8;
 /** Moins de texte que ça sous l'alerte (deux lignes) : la fenêtre ne sert plus à rien (px). */
 const MIN_TEXT = 48;
 
+/** Haut de l'élément à l'écran, sans son décalage : un bouton enfoncé descend de 1 px (styles.css), et il
+    l'est encore quand la fenêtre s'ouvre. */
+const topOf = (el: Element) => el.getBoundingClientRect().top - new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
+
 export function Modal({ title, opener, onClose, tone, children }: {
   title: string;
   /** Élément qui a ouvert la fenêtre : la page est rendue avec lui à la même place. */
@@ -70,7 +74,7 @@ export function Modal({ title, opener, onClose, tone, children }: {
   // Avant l'affichage (useLayoutEffect) : ni saut de page, ni image où l'alerte serait cachée.
   useLayoutEffect(() => {
     const { body, documentElement: root } = document;
-    const startTop = opener.current?.getBoundingClientRect().top ?? 0;
+    const startTop = opener.current ? topOf(opener.current) : 0;
 
     // Page figée. Les barres de défilement du navigateur disparaissent : leur place est gardée, et la
     // page est remise où elle était (plus large un instant, elle a pu raccourcir et remonter).
@@ -132,7 +136,7 @@ export function Modal({ title, opener, onClose, tone, children }: {
       Object.assign(body.style, { overflow, padding });
       const from = opener.current;
       if (!from) return;      // la vue a changé (« Voir le SOS », lien) : rien à remettre en place
-      window.scrollBy({ top: from.getBoundingClientRect().top - startTop, behavior: "instant" });
+      window.scrollBy({ top: topOf(from) - startTop, behavior: "instant" });
       const sos = document.querySelector(SOS_ALARM);
       const hidden = sos ? sos.getBoundingClientRect().bottom + GAP - from.getBoundingClientRect().top : 0;
       if (hidden > 0) window.scrollBy({ top: -hidden, behavior: "instant" });

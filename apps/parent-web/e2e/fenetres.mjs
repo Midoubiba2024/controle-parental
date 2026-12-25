@@ -272,6 +272,9 @@ async function glisser(page, x, y, dy) {
   await cdp.detach();
 }
 
+/** Appui tenu, comme par une personne : le bouton enfoncé descend de 1 px, la page ne doit pas en bouger. */
+const TENU = { delay: 100 };
+
 /** Pour vérifier qu'il ne se passe RIEN, aucun état n'est à attendre : on laisse passer un court instant. */
 const unInstant = (page) => page.waitForTimeout(150);
 
@@ -322,7 +325,7 @@ try {
       // Position de départ : la carte dépasse à moitié du bas de l'écran.
       await titre.evaluate((el) => { window.scrollTo(0, 0); window.scrollTo(0, el.getBoundingClientRect().top - window.innerHeight + 24); });
       const avant = { y: await scrollY(page), carte: await rect(titre), h1: await rect(page.locator("header.header h1")), style: await styleDuCorps(page) };
-      await page.mouse.click(avant.carte.gauche + 60, avant.carte.haut + 12);
+      await page.mouse.click(avant.carte.gauche + 60, avant.carte.haut + 12, TENU);
       await fenetre(page).waitFor();
       assert.equal(await fenetre(page).getAttribute("aria-modal"), "true");
       assert.equal(await page.getByRole("dialog", { name: TITRE }).count(), 1);
@@ -410,7 +413,7 @@ try {
       await boutonFermer(page).click();
       await fenetre(page).waitFor({ state: "detached" });
       await attendreActif(page, titre, "le titre de la carte");
-      await page.keyboard.press("Space");
+      await page.keyboard.press("Space", TENU);
       await fenetre(page).waitFor();
       ok("Entrée et Espace ouvrent aussi ; « Fermer » ferme et rend le focus");
 
@@ -429,7 +432,7 @@ try {
       await page.mouse.click(...dehors);
       await fenetre(page).waitFor({ state: "detached" });
       await attendreActif(page, titre, "le titre de la carte");
-      assert.equal(await scrollY(page), avant.y);
+      assert.equal(await scrollY(page), avant.y, "la page a sauté à la fermeture");
       assert.equal(await styleDuCorps(page), avant.style);
       ok("un appui sur le voile ferme, pas un glissement commencé ou fini dans la fenêtre");
 
