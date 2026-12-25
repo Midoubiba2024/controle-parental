@@ -6,7 +6,7 @@ parent, et une famille fictive — la famille **DURAND**, le parent `parent@exem
 **Léa** (6 ans) et **Hugo** (12 ans). Aucune donnée réelle, aucun vrai compte, aucun
 appel réel (et jamais le 112).
 
-L'essai se rejoue tout seul à chaque modification du projet. Il produit un **rapport en
+L'essai se rejoue tout seul avant chaque modification du projet. Il produit un **rapport en
 français**, fonction par fonction, avec des captures d'écran.
 
 ---
@@ -15,12 +15,36 @@ français**, fonction par fonction, avec des captures d'écran.
 
 Il n'y a rien à installer : l'essai tourne sur les machines de GitHub.
 
-- **Automatiquement** : à chaque pull request et à chaque fusion sur `main`.
+- **Automatiquement** : quand une pull request est déclarée **prête** (elle n'est plus en
+  brouillon), puis à chaque nouvelle modification de celle-ci, et à chaque fusion sur
+  `main`. Tant qu'elle est en brouillon, seul le contrôle rapide de l'APK est lancé.
 - **À la demande** : onglet **Actions** du dépôt → « **Téléphone virtuel (E2E)** » →
-  bouton **Run workflow**.
+  bouton **Run workflow**, en choisissant la branche, la version d'Android et, au besoin,
+  quelques scénarios seulement (essai partiel, ci-dessous).
 
 Deux téléphones virtuels sont essayés en parallèle : **Android 14** et **Android 15**.
-Comptez environ une heure.
+Comptez environ **une heure et demie** : une dizaine de minutes de préparation, puis
+environ 80 minutes de parcours (décembre 2026). Au-delà de 120 minutes de parcours, les
+derniers scénarios ne sont pas lancés et l'essai est rouge.
+
+**Essai partiel (pour les développeurs).** Pour mettre au point un scénario sans attendre
+tout le parcours :
+
+- `lea,S10` joue l'installation, l'appairage et l'accord de Léa, puis S10 ;
+- `hugo,S20` va jusqu'au téléphone de Hugo, puis joue S20 ;
+- la liste exacte convient aussi, dans n'importe quel ordre : `S00,S01,S25:accord,S10`. Un
+  scénario en plusieurs temps se demande en entier (`S25`) ou temps par temps
+  (`S25:droits`, `S11:preado`). Un nom inconnu arrête l'essai et donne la liste possible.
+
+En ligne de commande, sur une branche déjà poussée :
+
+```
+gh api -X POST repos/{owner}/{repo}/actions/workflows/telephone-virtuel.yml/dispatches \
+  -f ref=<branche> -f 'inputs[scenarios]=lea,S10' -f 'inputs[android]=15'
+```
+
+Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport le
+disent. Une pull request n'est fusionnée qu'avec un parcours complet vert.
 
 ## 2. Lire le rapport
 
@@ -165,8 +189,9 @@ tout retour en arrière rendra la CI rouge.
 ajoutée, en connaissance de cause, à `apps/child-android/autorisations-attendues.txt`.
 
 **Ajouter un scénario** : créer `scenarios/sNN-….mjs` (déclarer ses `fonctions`, écrire
-`executer`), l'ajouter à `parcours.mjs`. Rejouer une partie seulement :
-variable `SCENARIOS=S00,S01,S03`.
+`executer`), l'ajouter à `parcours.mjs`. Rejouer une partie seulement : essai partiel (§ 1),
+c'est-à-dire la variable `SCENARIOS` du lanceur (choix des étapes : `lib/selection.mjs`,
+essayé sans émulateur par `essais/selection.test.mjs`).
 
 ## 5. Ce que le téléphone virtuel ne peut pas prouver
 

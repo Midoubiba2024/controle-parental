@@ -51,9 +51,12 @@ Suite de contrôle parental **100 % transparente et légale** pour une famille (
   premier push ; description : Contexte / Ce qui change / Tests / Points ouverts.
 - Tout ce qui touche Android et l'émulateur tourne dans **GitHub Actions** (KVM et Docker
   disponibles) : on itère par poussées sur la PR et lecture des résultats (journaux,
-  artefacts). Chaque tour coûte 15 à 25 minutes : préparer soigneusement chaque poussée,
-  faire produire aux jobs des journaux et des captures abondants, et garder un job rapide
-  (sans émulateur) pour ce qui peut être vérifié autrement.
+  artefacts). Un parcours complet du téléphone virtuel dure environ **1 h 30** par version
+  d'Android : il ne part que sur une PR déclarée prête (pas en brouillon) et sur `main`, et
+  une nouvelle poussée annule celui qui tourne. Pendant le développement, lancer à la demande
+  un **essai partiel** de quelques scénarios (docs/16-TELEPHONE-VIRTUEL.md, § 1). Préparer
+  soigneusement chaque poussée, faire produire aux jobs des journaux et des captures
+  abondants, et garder un job rapide (sans émulateur) pour ce qui peut être vérifié autrement.
 - La console se construit et se contrôle en local :
   `cd apps/parent-web && npm ci && npm run typecheck && npm run build`
   (plus `check:i18n`, `check:devices`, `check:theme`, `check:fonts`).
@@ -74,4 +77,4 @@ Suite de contrôle parental **100 % transparente et légale** pour une famille (
 | APK d'essai pour l'émulateur (jamais livré) | `./gradlew :app:assembleWithBgLocationE2e -PsupabaseUrl=http://10.0.2.2:54321 -PsupabaseAnonKey=<clé locale>` |
 | Banc SQL des migrations | `supabase/tests/run.sh` |
 | Parcours Playwright de la console (un fichier `e2e/<sujet>.mjs` de plus est pris en compte tout seul) | `cd apps/parent-web && npm run e2e:tous` |
-| Téléphone virtuel | workflow « Téléphone virtuel (E2E) » (pull request, `main`, ou à la demande) |
+| Téléphone virtuel | workflow « Téléphone virtuel (E2E) » (PR prête, `main`, ou à la demande : complet ou partiel) |

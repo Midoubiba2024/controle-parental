@@ -19,7 +19,8 @@ import { Base } from "./lib/base.mjs";
 import { Telephone } from "./lib/telephone.mjs";
 import { NonVerifiable, horodatage } from "./lib/outils.mjs";
 import { ecrire } from "./lib/rapport.mjs";
-import { PARCOURS } from "./parcours.mjs";
+import { choisirEtapes, horsDemande } from "./lib/selection.mjs";
+import { PARCOURS, PREALABLES } from "./parcours.mjs";
 
 const ici = dirname(fileURLToPath(import.meta.url));
 const depot = resolve(ici, "../..");
@@ -55,10 +56,9 @@ const reglages = {
 const defauts = JSON.parse(readFileSync(join(ici, "defauts-connus.json"), "utf8")).defauts;
 // Un défaut peut ne concerner que certaines versions d'Android (champ "api").
 const defautsPourCetAndroid = Object.fromEntries(Object.entries(defauts).filter(([, d]) => !d.api || d.api.map(String).includes(String(env("NIVEAU_API", "?")))));
-const seulement = env("SCENARIOS", "").split(",").map((s) => s.trim()).filter(Boolean);
-// Le parcours est une suite d'étapes : un scénario, ou [scénario, "phase"] quand il se joue en plusieurs temps.
-const etapes = PARCOURS.map((e) => (Array.isArray(e) ? { scenario: e[0], phase: e[1] } : { scenario: e, phase: undefined }))
-  .filter((e) => !seulement.length || seulement.includes(e.scenario.id));
+// Parcours complet, ou essai PARTIEL : SCENARIOS="lea,S10", "hugo,S20"… (docs/16, § 1).
+const choix = choisirEtapes(PARCOURS, PREALABLES, env("SCENARIOS", ""));
+const { etapes } = choix;
 const scenarios = [...new Set(etapes.map((e) => e.scenario))];
 const TOUS = [...new Set(PARCOURS.map((e) => (Array.isArray(e) ? e[0] : e)))].sort((a, b) => a.id.localeCompare(b.id));
 
@@ -69,6 +69,7 @@ const contexte = {
   android: `Android ${{ 34: "14", 35: "15" }[reglages.niveauApi] ?? "?"} (API ${reglages.niveauApi})`,
   commit: env("GITHUB_SHA", "local").slice(0, 7),
   date: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
+  partiel: choix.partiel,
 };
 const toutesCaptures = () => [...tel.captures, ...(ctx.console?.captures ?? [])];
 const publier = () => ecrire(dossier, resultats, TOUS, contexte, toutesCaptures(), defautsPourCetAndroid);
@@ -128,7 +129,8 @@ function enregistrerJournalSysteme() {
 }
 
 async function principal() {
-  journal(`Téléphone virtuel — ${contexte.android} — ${scenarios.map((s) => s.id).join(", ")}`);
+  if (choix.inconnus.length) throw new Error(`Scénario inconnu : ${choix.inconnus.join(", ")}. Possibles : ${choix.possibles.join(", ")}.`);
+  journal(`Téléphone virtuel — ${contexte.android}${contexte.partiel ? " — ESSAI PARTIEL" : ""} — ${scenarios.map((s) => s.id).join(", ")}`);
   // Android tel qu'il est sur un vrai téléphone face aux changements d'heure (voir Telephone.correctionHeureNormale).
   journal(`Correction de l'historique d'usage au changement d'heure : ${await tel.correctionHeureNormale().catch((e) => `!! ${e.message}`)}.`);
   // Téléphone toujours allumé, sans écran de verrouillage ; écran réduit pour des captures légères.
@@ -152,8 +154,11 @@ async function derouler() {
       resultats.push({ id, scenario: scenario.id, fonction, statut: "non_execute", detail: "Essai interrompu avant cette vérification." });
     }
   }
-  const finBudget = Date.now() + Number(env("BUDGET_MINUTES", "88")) * 60_000;
+  // Au-delà, les scénarios restants ne sont pas lancés et la CI devient rouge : le parcours complet dure
+  // environ 80 minutes (décembre 2026) ; l'étape du workflow est coupée à 140.
+  const finBudget = Date.now() + Number(env("BUDGET_MINUTES", "120")) * 60_000;
   const pannes = new Map();
+  const joues = new Set();
   for (const { scenario, phase } of etapes) {
     if (Date.now() > finBudget) {
       journal(`!! Budget de temps épuisé : ${scenario.id}${phase ? ` (${phase})` : ""} n'est pas lancé (rapporté « non exécuté »).`);
@@ -164,6 +169,7 @@ async function derouler() {
     tel.scenarioCourant = scenario.id;
     journal(`=== ${scenario.id} — ${scenario.titre}${phase ? ` (${phase})` : ""}`);
     const debut = Date.now();
+    joues.add(scenario.id);
     try {
       await scenario.executer(ctx, phase);
     } catch (e) {
@@ -175,6 +181,11 @@ async function derouler() {
     }
     journal(`    (${scenario.id} : ${Math.round((Date.now() - debut) / 1000)} s)`);
     publier();
+  }
+  const ecartes = horsDemande(resultats, choix, joues, pannes);
+  if (ecartes.length) {
+    journal(`Essai partiel — vérifications d'un temps non demandé, laissées de côté : ${ecartes.map((r) => r.id).join(", ")}.`);
+    for (const r of ecartes) resultats.splice(resultats.indexOf(r), 1);
   }
   // Rien n'est passé sous silence : une vérification non atteinte est rapportée comme telle.
   for (const r of resultats) {

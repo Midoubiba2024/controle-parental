@@ -56,11 +56,12 @@ function enTete(contexte, v) {
   const lignes = [];
   lignes.push(`# Téléphone virtuel — ${contexte.android}`);
   lignes.push("");
-  lignes.push(`Essai complet de la famille fictive **DURAND** (parent \`parent@exemple.fr\`, enfant **Léa**) sur un téléphone Android virtuel, ` +
+  if (contexte.partiel) lignes.push(`**Essai PARTIEL** (\`${contexte.partiel.replace(/[`\n]/g, " ")}\`) : il ne remplace pas le parcours complet.`, "");
+  lignes.push(`Essai ${contexte.partiel ? "" : "complet "}de la famille fictive **DURAND** (parent \`parent@exemple.fr\`, enfant **Léa**) sur un téléphone Android virtuel, ` +
     `avec un serveur de test jetable. Aucune donnée réelle. Commit \`${contexte.commit}\`, le ${contexte.date}.`);
   lignes.push("");
   lignes.push(v.vert
-    ? `**Verdict : ✅ tout le socle fonctionne** (${v.reussis} vérifications réussies sur ${v.total}).`
+    ? `**Verdict : ✅ ${contexte.partiel ? "les vérifications demandées passent" : "tout le socle fonctionne"}** (${v.reussis} vérifications réussies sur ${v.total}).`
     : `**Verdict : ❌ ${v.echoues} vérification(s) du socle en échec** : ${v.bloquants.join(", ")}.`);
   if (v.defautsConnus.length) lignes.push(`\n⚠️ ${v.defautsConnus.length} défaut(s) déjà connu(s), confirmé(s) par cet essai et en cours de correction (ils ne bloquent pas) : ${v.defautsConnus.join(", ")}.`);
   if (v.corriges.length) lignes.push(`\n🎉 ${v.corriges.length} défaut(s) connu(s) maintenant corrigé(s) : ${v.corriges.join(", ")}.`);
