@@ -322,9 +322,10 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
                   ))}
                 </fieldset>
               </div>
-              {/* Un autre message peut partir sans attendre : seul le MÊME serait refusé. */}
+              {/* Un autre message peut partir sans attendre : seul le MÊME serait refusé. « Pause » et
+                  « Verrouiller » emportent le message tapé : pas de second envoi pendant le leur. */}
               <Slot {...slot("message")}
-                button={<CommandButton className="ghost" disabled={target == null || flights.message != null || sameWaits}
+                button={<CommandButton className="ghost" disabled={target == null || flights.message != null || flights.pause != null || flights.lock != null || sameWaits}
                   icon={<Send {...ic} size={18} className="flip-rtl" />}
                   onPress={() => { if (target != null) void sendMessage(target); }}>{t("views.rules.instantControl.send")}</CommandButton>}>
                 {sameWaits && flights.message == null && (

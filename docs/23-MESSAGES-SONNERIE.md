@@ -193,9 +193,9 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
 * `RingController` : session, raison d'arrêt, notification plein écran (écran éteint),
   écoute des touches volume / marche-arrêt pendant la sonnerie, accusé de fin.
 * Autorisation **`USE_FULL_SCREEN_INTENT`** (approuvée par l'orchestrateur) ajoutée à
-  `autorisations-attendues.txt`. Android 14+ : accès **refusé par défaut** pour une appli
-  installée hors magasin (constaté sur l'émulateur) ; repli sur la notification
-  prioritaire, qui porte un bouton « Autoriser » vers le réglage ; la carte ouverte
+  `autorisations-attendues.txt`. Android 14+ : l'accès n'est pas refusé d'usine (S23.4 et S23.6
+  passent sans l'accorder, sur Android 15 et 16), mais il peut être retiré dans les réglages du
+  téléphone ; repli alors sur la notification prioritaire, qui porte un bouton « Autoriser » vers le réglage ; la carte ouverte
   depuis la notification rappelle aussi ce réglage.
 
 ## 4. Tests

@@ -19,6 +19,7 @@ import { usePendingValue, useSettingsWriter, type SettingsWriter, type WriteResu
 import { ic } from "../icons";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import type { AgeProfile, AppRule, Child, RuleAction, Schedule, ScheduleKind } from "../../lib/types";
+import { steadyOrder } from "../../lib/pageLogic";
 
 const CATEGORIES = ["social", "game", "video", "audio", "productivity", "maps", "news", "image"];
 
@@ -421,16 +422,20 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
 
   const ruleFor = (pkg: string) => r.appRules.find((x) => x.target_type === "package" && x.target_value === pkg) ?? null;
 
+  // Relue à chaque relevé : la ligne visée ne doit pas bouger sous le doigt, sinon la règle part sur une
+  // autre application. L'ordre ne change que par un geste du parent, ou une fois quand les durées arrivent.
+  const [steady] = useState(steadyOrder);
   const apps = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return [...inventory]
+    const sorted = [...inventory]
       .filter((a) => !a.removed_at)
       .filter((a) => !onlyRecent || (a.first_seen_at && a.first_seen_at.slice(0, 10) >= recentCut))
       .filter((a) => !q || appLabelOf(a.app_label, a.package_name).toLowerCase().includes(q) || a.package_name.toLowerCase().includes(q))
       // Même tri que la vue Applications : usage décroissant, puis nom.
       .sort((a, b) => (usageByPkg.get(b.package_name) ?? 0) - (usageByPkg.get(a.package_name) ?? 0)
         || appLabelOf(a.app_label, a.package_name).localeCompare(appLabelOf(b.app_label, b.package_name)));
-  }, [inventory, query, onlyRecent, recentCut, usageByPkg]);
+    return steady(`${onlyRecent} ${usageByPkg.size > 0} ${q}`, sorted, (a) => a.package_name);
+  }, [inventory, query, onlyRecent, recentCut, usageByPkg, steady]);
 
   const newCount = inventory.filter((a) => !a.removed_at && a.first_seen_at && a.first_seen_at.slice(0, 10) >= recentCut).length;
   const { visible, button, truncated } = useShowMore(apps);

@@ -222,6 +222,11 @@ const CHAQUE_MINUTE = /Nouveau relevé environ chaque minute$/;
 const EN_PAUSE = /En pause : touchez l’écran pour reprendre$/;
 const HABITUELLE = /(Prochain relevé (vers \d{2}:\d{2}|attendu maintenant)|Relevé en retard \(prévu toutes les 15 min\))$/;
 const texte = async (l) => (await l.innerText()).replace(/\s+/g, " ").trim();
+/** Le texte attendu finit par s'afficher (React écrit un instant après la réponse du serveur) ; sinon, dit ce qui est écrit. */
+const dit = async (l, motif, quoi) => {
+  await attendre(async () => motif.test(await texte(l)), quoi ?? String(motif)).catch(() => {});
+  assert.match(await texte(l), motif, quoi);
+};
 const tables = (etat) => new Set(etat.lectures.map((l) => l.table));
 
 try {
@@ -251,7 +256,7 @@ try {
     etat.releve();
     await avancer(page, etat, 30 * S);
     await attendre(async () => CHAQUE_MINUTE.test(await texte(pastille)), "pastille « environ chaque minute »");
-    assert.match(await texte(pastille), /^Appareil de Léa · relevé (à l’instant|il y a 1 min) Nouveau relevé environ chaque minute$/);
+    await dit(pastille, /^Appareil de Léa · relevé (à l’instant|il y a 1 min) Nouveau relevé environ chaque minute$/);
     assert.doesNotMatch(await pastille.getAttribute("class"), /stale/);
     ok("un relevé arrive : la pastille verte dit « environ chaque minute »");
     await pastille.screenshot({ path: join(shots, "2-en-direct.png") });
@@ -274,7 +279,7 @@ try {
 
     // Le téléphone s'endort après avoir répondu : ni « rien reçu », ni « chaque minute », ni vert.
     await avancer(page, etat, 5 * MIN);
-    assert.match(await texte(pastille), /^Appareil de Léa · relevé il y a 5 min Plus aucun relevé reçu pour l’instant$/);
+    await dit(pastille, /^Appareil de Léa · relevé il y a 5 min Plus aucun relevé reçu pour l’instant$/);
     assert.match(await pastille.getAttribute("class"), /stale/);
     ok("des relevés arrivaient, puis plus rien : la pastille le dit, et n'est plus verte");
 
@@ -317,7 +322,7 @@ try {
     await attendre(() => etat.battements.length === n + 1, "battement au retour");
     await attendre(() => tables(etat).has("app_inventory"), "relecture complète au retour");
     ok("retour au premier plan : battement immédiat et relecture complète");
-    assert.match(await texte(pastille), DEMANDE);
+    await dit(pastille, DEMANDE);
     assert.deepEqual(erreurs, []);
     await context.close();
   }
@@ -334,7 +339,7 @@ try {
     await avancer(page, etat, 10 * MIN);
     assert.equal(etat.battements.length, arret);
     ok(`10 minutes sans geste : le battement s'arrête (${arret} battements, puis plus aucun)`);
-    assert.match(await texte(pastille), EN_PAUSE);
+    await dit(pastille, EN_PAUSE);
     ok("la pastille le dit, et dit comment reprendre");
     await pastille.screenshot({ path: join(shots, "3-pause.png") });
     await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointermove", { movementX: 0, movementY: 0 })));
@@ -353,7 +358,7 @@ try {
     assert.equal(etat.battements.length, m + 10);
     ok("chaque geste repousse la pause de 10 minutes");
     await avancer(page, etat, 6 * MIN);
-    assert.match(await texte(pastille), EN_PAUSE);
+    await dit(pastille, EN_PAUSE);
     const pause = etat.battements.length;
     // Certains lecteurs d'écran n'envoient à la page que l'évènement « click ».
     await page.evaluate(() => document.querySelector("h1").click());
@@ -368,11 +373,11 @@ try {
     const etat = serveur({ declare: false });
     const { context, page, erreurs, pastille } = await ouvrir(etat);
     await avancer(page, etat, 2 * MIN);
-    assert.match(await texte(pastille), DEMANDE);
+    await dit(pastille, DEMANDE);
     ok("appli jamais déclarée mais téléphone muet : la console n'accuse pas l'appli");
     etat.dernierSignal = etat.iso();
     await avancer(page, etat, 60 * S);
-    assert.match(await texte(pastille), /^Appareil de Léa · relevé il y a \d+ min Appli enfant trop ancienne pour le direct$/);
+    await dit(pastille, /^Appareil de Léa · relevé il y a \d+ min Appli enfant trop ancienne pour le direct$/);
     ok("signe de vie sans déclaration : « appli enfant trop ancienne pour le direct »");
     await pastille.screenshot({ path: join(shots, "4-trop-ancienne.png") });
     assert.deepEqual(erreurs, []);
@@ -388,7 +393,7 @@ try {
     await page.evaluate(() => { window.montrer(false); window.montrer(true); });
     await page.waitForTimeout(300);
     assert.equal(etat.battements.length, 1);
-    assert.match(await texte(pastille), /^Appareil de Léa · relevé il y a \d+ min Prochain relevé vers \d{2}:\d{2}$/);
+    await dit(pastille, /^Appareil de Léa · relevé il y a \d+ min Prochain relevé vers \d{2}:\d{2}$/);
     assert.equal(await page.locator(".msg.error").count(), 0);
     assert.deepEqual(erreurs, []);
     ok(`${quoi} : un seul essai jusqu'au prochain chargement, aucun message, pastille habituelle`);
@@ -399,13 +404,13 @@ try {
     const { context, page, erreurs, pastille } = await ouvrir(etat);
     await avancer(page, etat, 60 * S);
     assert.equal(etat.battements.length, 3);
-    assert.match(await texte(pastille), /Prochain relevé vers \d{2}:\d{2}$/);
+    await dit(pastille, /Prochain relevé vers \d{2}:\d{2}$/);
     etat.battement = "ok";
     await avancer(page, etat, 30 * S);
-    assert.match(await texte(pastille), DEMANDE);
+    await dit(pastille, DEMANDE);
     etat.battement = "panne";
     await avancer(page, etat, 2 * MIN);
-    assert.match(await texte(pastille), HABITUELLE);
+    await dit(pastille, HABITUELLE);
     assert.equal(await page.locator(".msg.error").count(), 0);
     assert.deepEqual(erreurs, []);
     ok("panne passagère : nouvel essai à chaque battement, en silence ; battement périmé, plus rien sur le direct");
@@ -427,7 +432,7 @@ try {
     await attendre(() => abandonnes.length >= 3, "appels sans réponse abandonnés");
     etat.battement = "ok";
     await avancer(page, etat, 30 * S);
-    assert.match(await texte(pastille), DEMANDE);
+    await dit(pastille, DEMANDE);
     assert.equal(await page.locator(".msg.error").count(), 0);
     assert.deepEqual(erreurs, []);
     ok("serveur muet : appels abandonnés au bout de 15 s, la pastille ne dit plus rien du direct, puis tout reprend");
@@ -455,7 +460,7 @@ try {
     etat.enPanne = [];
     await avancer(page, etat, 30 * S);
     await attendre(async () => await message.count() === 0, "message d'erreur retiré");
-    assert.match(await texte(pastille), /^Appareil de Léa · relevé il y a \d+ min/);
+    await dit(pastille, /^Appareil de Léa · relevé il y a \d+ min/);
     ok("première lecture en échec : tout est relu au battement suivant, le message part seul, sans clignoter");
 
     // Retour au premier plan avant le réseau : même chose, sans attendre un nouveau relevé.
@@ -663,7 +668,7 @@ try {
     etat.status[0].perm_notifications = false;
     const { context, page, erreurs } = await ouvrir(etat);
     const bandeau = page.locator(".banner.danger");
-    assert.match(await texte(bandeau), /il y a 8 min/, "état d'il y a 8 min : le bandeau le date");
+    await dit(bandeau, /il y a 8 min/, "état d'il y a 8 min : le bandeau le date");
     etat.releve();
     await avancer(page, etat, 30 * S);
     await attendre(async () => !/8 min/.test(await texte(bandeau)), "bandeau : relevé tout juste reçu");
