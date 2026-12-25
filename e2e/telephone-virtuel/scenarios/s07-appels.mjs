@@ -1,4 +1,4 @@
-import { APPLI, JEU } from "../lib/telephone.mjs";
+import { APPLI, JEU, perduParLeModem } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent, normaliser, mots } from "../lib/outils.mjs";
 import { exiger, commander, ouvrirEtAttendrePause } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
@@ -68,7 +68,8 @@ export default {
         }
       });
 
-      await verifier("S07.4", async () => {
+      // Rend `null` si le modem simulé a perdu l'appel alors qu'Android avait accepté « Répondre ».
+      const prendreAppelEntrant = async () => {
         await ouvrirEtAttendrePause(tel);
         await tel.appelEntrant(NUMERO_FICTIF);
         try {
@@ -98,7 +99,9 @@ export default {
           const pris = await jusqua(async () => { etats.push(await tel.etatAppel()); return etats.at(-1) === 2; }, { delai: 12_000, pas: 700, quoi: "l'appel décroché" }).catch(() => false);
           if (!pris) {
             ctx.journal(`      appel entrant non décroché — bouton vu en ${vus.map((b) => `(${b.x}, ${b.y})`).join(" puis ")} ; états d'appel : ${etats.join(", ")} ; écran : ${tel.resumeEcran(30)} ; modem : ${(await tel.appelsDuModem()).join(" ¦ ")}`);
-            ctx.journal(`      appel entrant non décroché — événements d'Android :\n        ${(await tel.shell("dumpsys telecom | grep -E '^ *[0-9:.]+ - ' | tail -28", { tolere: true, delai: 30_000 })).trim().replace(/\n\s*/g, "\n        ")}`);
+            const evenements = (await tel.shell("dumpsys telecom | grep -E '^ *[0-9:.]+ - ' | tail -28", { tolere: true, delai: 30_000 })).trim();
+            ctx.journal(`      appel entrant non décroché — événements d'Android :\n        ${evenements.replace(/\n\s*/g, "\n        ")}`);
+            if (perduParLeModem(evenements)) return null;
           }
           exiger(pris, `Le doigt a touché « ${repondre.texte || repondre.description} », mais l'appel n'a pas été pris (état d'appel : ${await tel.etatAppel()}).`);
           const libre = await resteAbsent(() => tel.ecranPause(), { duree: 12_000, pas: 2_000 });
@@ -108,6 +111,16 @@ export default {
           await tel.raccrocher(NUMERO_FICTIF);
           await tel.accueil();
         }
+      };
+      await verifier("S07.4", async () => {
+        const premier = await prendreAppelEntrant();
+        if (premier) return premier;
+        // « Répondre » a bien été accepté par Android, puis le modem de l'émulateur a perdu l'appel : reste à
+        // voir l'écran PENDANT l'appel. Un seul nouvel appel ; tout autre échec est déjà rouge ci-dessus.
+        ctx.journal("      « Répondre » accepté par Android, puis appel perdu par le modem simulé : un second appel, un seul.");
+        const second = await prendreAppelEntrant();
+        exiger(second, "Deux appels de suite acceptés par Android puis perdus par le modem simulé.");
+        return `${second} (Second appel : le modem simulé avait perdu le premier, juste après son acceptation par Android.)`;
       });
     } finally {
       await commander(ctx, cible, "resume").catch(() => {});

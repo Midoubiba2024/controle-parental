@@ -56,6 +56,24 @@ export const taches = (brut) => [...String(brut).matchAll(/taskId=(\d+):\s*([\w.
     cadre: /bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(reste)?.slice(1).map(Number) ?? null }));
 export const tachesVisibles = (brut) => taches(brut).filter((t) => t.visible);
 /**
+ * Android a-t-il accepté l'appel entrant (« Répondre » touché) avant que le modem SIMULÉ ne le perde
+ * de lui-même ? `evenements` : ceux de « dumpsys telecom ». Vrai seulement si, pour le dernier appel,
+ * l'acceptation est suivie en moins d'une seconde d'une coupure venue du réseau, sans que l'appel ait
+ * commencé ni que quiconque ait raccroché. Un « Répondre » recouvert ou manqué ne donne jamais cela.
+ */
+export function perduParLeModem(evenements) {
+  const suite = [...evenements.matchAll(/^\s*(\d+):(\d+):(\d+)\.(\d+) - (\w+)(.*)$/gm)]
+    .map(([, h, m, s, ms, nom, detail]) => ({ t: ((+h * 60 + +m) * 60 + +s) * 1000 + +ms, nom, detail }));
+  const appel = suite.slice(suite.findLastIndex((e) => e.nom === "START_CONNECTION") + 1);
+  const accepte = appel.findIndex((e) => e.nom === "SET_ANSWERED");
+  const coupe = appel.findIndex((e, i) => i > accepte && e.nom === "SET_DISCONNECTED");
+  if (accepte < 0 || coupe < 0) return false;
+  if (appel.some((e, i) => i < coupe && /^(SET_ACTIVE|REQUEST_DISCONNECT|REQUEST_REJECT)$/.test(e.nom))) return false;
+  const attente = appel[coupe].t - appel[accepte].t;
+  return /INCOMING_MISSED/.test(appel[coupe].detail) && attente >= 0 && attente < 1_000;
+}
+
+/**
  * Ces applis se partagent-elles VRAIMENT l'écran ? « Visibles » ne suffit pas : pendant le passage de l'une
  * à l'autre, les deux le sont un instant, chacune en plein écran (S34.2, 25/12/2026 : le jeu était seul, et
  * l'essai accusait à tort l'écran de pause de recouvrir le composeur). Leurs cadres ne doivent pas se recouvrir.
