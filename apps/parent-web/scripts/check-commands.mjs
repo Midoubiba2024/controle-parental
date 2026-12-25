@@ -264,6 +264,11 @@ assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).s
   // sonne pas encore : « Faire sonner » attend, désactivé (voir ringButton plus bas).
   assert.equal(ringToStop([ring({ status: "pending", result_code: null, delivered_at: null, acked_at: null })], now), null,
     "sonnerie tout juste demandée : rien à arrêter tant que le téléphone ne sonne pas");
+  // Reçue : il sonne aussitôt, son compte rendu suit (ou se perd avec le réseau).
+  const recue = { status: "delivered", result_code: null, acked_at: null };
+  assert.equal(ringToStop([ring(recue)], now), "TEL-A", "sonnerie reçue par le téléphone, sans compte rendu : on peut déjà l'arrêter");
+  assert.equal(ringToStop([ring({ ...recue, delivered_at: "2026-12-01T09:58:30Z" })], now), null, "reçue il y a plus d'une minute : elle s'est arrêtée seule");
+  assert.equal(ringToStop([ring({ ...recue, delivered_at: null })], now), null, "heure de réception inconnue : rien à arrêter");
   assert.equal(ringToStop([ring(end("child_button"))], now), null, "déjà arrêtée par l'enfant");
   assert.equal(ringToStop([{ ...ring(), type: "ring_stop", created_at: "2026-12-01T09:59:50Z", status: "pending" }, ring()], now), null,
     "arrêt déjà en route : pas de second bouton");
@@ -519,6 +524,10 @@ assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).s
   assert.deepEqual(gist(), ["ring", "TEL-A", false], "au repos : « Faire sonner »");
   assert.deepEqual(gist(c("ring", "09:59:50")), ["ring", "TEL-A", true], "demandée : le bouton attend, il ne dit pas encore « Arrêter »");
   assert.deepEqual(gist(sonne("09:59:50")), ["stop", "TEL-A", false], "le téléphone sonne : « Arrêter la sonnerie »");
+  const recue = (hms) => c("ring", hms, { status: "delivered", delivered_at: `2026-12-01T${hms}Z` });
+  assert.deepEqual(gist(recue("09:59:50")), ["stop", "TEL-A", false], "reçue, compte rendu attendu : le parent peut déjà l'arrêter");
+  assert.deepEqual(gist(c("ring_stop", "09:59:55"), recue("09:59:50")), ["stop", "TEL-A", true], "arrêt demandé avant tout compte rendu : le bouton attend");
+  assert.deepEqual(gist(recue("09:58:30")), ["ring", "TEL-A", true], "reçue il y a plus d'une minute : elle ne sonne plus, le compte rendu peut encore venir");
   assert.deepEqual(gist(c("ring_stop", "09:59:55"), sonne("09:59:50")), ["stop", "TEL-A", true], "arrêt demandé : le bouton attend");
   assert.deepEqual(gist(c("ring_stop", "09:59:55", { status: "acked", result_code: "ring_stopped" }), sonne("09:59:50", finie("parent"))),
     ["ring", "TEL-A", false], "arrêtée par le parent : « Faire sonner » revient");
@@ -534,6 +543,17 @@ assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).s
   assert.deepEqual(gist(c("ring", "09:59:58"), sonne("09:59:50", { device_id: "TEL-B" })), ["stop", "TEL-B", false],
     "un téléphone qui sonne vraiment passe avant une sonnerie seulement demandée");
   assert.deepEqual(ringButton([], null, now, now), { action: "ring", device: null, last: null }, "aucun téléphone");
+}
+
+// --- LOT 29 : heure d'un résultat, pour ne montrer sous un bouton que les récents -----------
+{
+  const { resultTimeMs } = m;
+  const c = { created_at: "2026-12-01T08:00:00Z", expires_at: "2026-12-01T10:00:00Z", delivered_at: null };
+  const heure = (o, status) => new Date(resultTimeMs({ ...c, ...o }, { status })).toISOString().slice(11, 16);
+  assert.equal(heure({ delivered_at: "2026-12-01T09:40:00Z" }, "acked"), "09:40", "exécutée : l'heure où le téléphone l'a reçue, pas celle de l'envoi");
+  assert.equal(heure({}, "expired"), "10:00", "expirée : sa date limite");
+  assert.equal(heure({ delivered_at: "2026-12-01T09:40:00Z" }, "expired"), "10:00", "reçue mais jamais exécutée : sa date limite aussi");
+  assert.equal(heure({}, "cancelled"), "08:00", "annulée : l'heure n'est pas connue, on garde celle de l'envoi");
 }
 
 // --- LOT 29 : téléphone visé, gardé tant qu'il est actif -----------------------------------

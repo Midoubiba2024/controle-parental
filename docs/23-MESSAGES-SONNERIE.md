@@ -78,6 +78,9 @@ composeur d'urgence.
   l'état réel du téléphone, pas le dernier appui ; l'arrêt part vers le téléphone qui sonne,
   même si un autre est choisi. Le début de la sonnerie est l'heure de remise écrite par le
   serveur (`delivered_at`), jamais celle du téléphone (`acked_at`) (LOT 29).
+* **Sonnerie demandée par erreur** (LOT 29) : tant que le téléphone n'a pas reçu la commande,
+  « Annuler » est sous le bouton et il ne sonnera pas. Dès qu'il l'a reçue, le bouton est
+  « Arrêter la sonnerie », sans attendre son compte rendu.
 * **Téléphone occupé** : pas de sonnerie pendant un appel, quand le composeur ou l'écran
   d'appel est au premier plan, ni pendant les **2 minutes** qui suivent (retenue
   « urgence », aussi armée par le bouton 112) — refus avec le code existant
@@ -135,7 +138,10 @@ rapport dérivé d'un appel. En particulier :
     « Verrouiller », ou sonnerie / arrêt), encore en attente et pas échue, est refusée :
     `command_already_pending` (SQLSTATE 23505). Pour un message, tout message identique
     encore en attente compte. « Reprendre », « Pause », « Reprendre » reste accepté : le
-    téléphone ne finit jamais en pause contre le dernier ordre du parent.
+    téléphone ne finit jamais en pause contre le dernier ordre du parent ;
+  * côté console, un bouton redevient utilisable après 2 minutes sans réponse. Le toucher
+    **remplace** la commande qui attendait encore : elle est annulée, puis la nouvelle part.
+    Une pause de 30 minutes dure ainsi 30 minutes à partir du dernier appui.
 * `0091` (LOT 29) : `public.server_now()`, l'heure du serveur, pour les comptes connectés.
   La console corrige ainsi l'horloge de l'appareil du parent ; sans cette fonction, elle
   garde cette horloge, comme avant.

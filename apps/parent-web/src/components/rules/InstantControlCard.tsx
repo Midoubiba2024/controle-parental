@@ -3,13 +3,13 @@
 // Chaque bouton dit juste dessous où en est sa commande, puis ce qui s'est VRAIMENT passé sur
 // le téléphone. « Pause » / « Reprendre » et « Faire sonner » / « Arrêter la sonnerie » suivent
 // l'état du téléphone, pas le dernier appui (calculs : lib/commands.ts, à l'heure du serveur).
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BellOff, BellRing, Lock, Pause, Play, Send, Smartphone } from "lucide-react";
 import { fmt, Trans, useI18n } from "../../i18n";
 import {
   DEFAULT_MESSAGE_LEVEL, DEFAULT_MESSAGE_SOUND, DEVICES_REFRESH_MS, MESSAGE_LEVELS, MESSAGE_MAX, PAUSE_DURATIONS,
   deviceSignal, isOpenCommand, lastCommandOf, messagePayload, pauseButton, pauseView, pausePayload, pickTarget,
-  ringButton, ringView, samePendingMessage, signalAgeMs, type ButtonCommand, type CommandView, type MessageLevel,
+  resultTimeMs, ringButton, ringView, samePendingMessage, signalAgeMs, type ButtonCommand, type CommandView, type MessageLevel,
 } from "../../lib/commands";
 import { activeDevicesNewestFirst } from "../../lib/devices";
 import { fmtAgo } from "../../lib/format";
@@ -84,10 +84,18 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
     lock: cmd.flightOf("lock", target), pause: cmd.flightOf("pause", target),
     ring: cmd.flightOf("ring", ring.device), message: cmd.flightOf("message", target),
   };
-  const ringing = commands.some((c) => ringView(c, now)?.state === "ringing");
+  const ringing = ring.action === "stop" || commands.some((c) => ringView(c, now)?.state === "ringing");
   const awaited = Object.values(flights).some(Boolean) || [lock, pause.last, ring.last, lastMessage].some((l) => l?.waiting);
   const timedPause = pause.pause.state === "paused" && pause.pause.until != null;
   useClockTick(awaited || ringing ? 1_000 : 5_000, awaited || ringing || timedPause);
+
+  // Commandes vues en attente sous leur bouton : leur résultat s'y affichera, si anciennes soient-elles.
+  const seenOpen = useRef(new Set<string>());
+  useEffect(() => {
+    for (const last of [lock, pause.last, ring.last, lastMessage]) {
+      if (last && isOpenCommand(last.view.status)) seenOpen.current.add(last.command.id);
+    }
+  });
 
   // --- Message ----------------------------------------------------------------
   const [text, setText] = useState("");
@@ -103,27 +111,37 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
       field.props.ref.current?.focus();
       return;
     }
-    const accepted = await cmd.send("message", deviceId, "message", message,
-      (error) => t("views.rules.instantControl.messageNotSent", { error }));
+    const accepted = await cmd.send("message", deviceId, "message", {
+      payload: message, refusal: (error) => t("views.rules.instantControl.messageNotSent", { error }),
+    });
     if (!accepted) return;
     // Le parent a pu écrire autre chose pendant l'envoi : il le garde.
     setText((written) => (written === text ? "" : written));
     field.markEmptied();
   }
 
+  /** Commande de ce bouton que le téléphone n'a toujours pas reçue : le nouvel appui la remplace. */
+  const unreceived = (last: ButtonCommand<Command> | null) => (last?.view.status === "pending" ? last.command.id : undefined);
+
   /** « Pause » et « Verrouiller » : un message déjà écrit part juste après, dans sa propre commande. */
-  async function sendWithMessage(button: InstantButton, type: "pause" | "lock_now", payload: Record<string, unknown>) {
-    if (target != null && await cmd.send(button, target, type, payload) && message) await sendMessage(target);
+  async function sendWithMessage(
+    button: InstantButton, type: "pause" | "lock_now", options: { payload?: Record<string, unknown>; replaces?: string },
+  ) {
+    if (target != null && await cmd.send(button, target, type, options) && message) await sendMessage(target);
   }
 
   const [minutes, setMinutes] = useState("");
+  const pressLock = () => void sendWithMessage("lock", "lock_now", { replaces: unreceived(lock) });
+  const pressResume = () => {
+    if (target != null) void cmd.send("pause", target, "resume", { replaces: unreceived(pause.last) });
+  };
   const pressPause = () => {
-    if (target == null) return;
-    if (pause.action === "resume") void cmd.send("pause", target, "resume");
-    else void sendWithMessage("pause", "pause", pausePayload(minutes ? Number(minutes) : null));
+    if (pause.action === "resume") return pressResume();
+    void sendWithMessage("pause", "pause", { payload: pausePayload(minutes ? Number(minutes) : null), replaces: unreceived(pause.last) });
   };
   const pressRing = () => {
-    if (ring.device != null) void cmd.send("ring", ring.device, ring.action === "stop" ? "ring_stop" : "ring");
+    if (ring.device == null) return;
+    void cmd.send("ring", ring.device, ring.action === "stop" ? "ring_stop" : "ring", { replaces: unreceived(ring.last) });
   };
 
   // --- Ce que chaque bouton affiche ---------------------------------------------
@@ -140,13 +158,14 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
     if (view.status === "pending") {
       if (overdue) return { tone: "warn", text: t("views.rules.instantControl.state.noAnswer", { expiry: fmt.at(c.expires_at) }), cancel: c };
       if (isSilent(c.device_id)) return { tone: "warn", text: t("views.rules.instantControl.state.silent"), cancel: c };
-      return { tone: "wait", text: t("views.rules.instantControl.state.waiting") };
+      // Une sonnerie demandée par erreur (enfant en classe…) s'annule sans attendre.
+      return { tone: "wait", text: t("views.rules.instantControl.state.waiting"), cancel: c.type === "ring" ? c : undefined };
     }
     if (view.status === "delivered") {
       return { tone: "wait", text: t(`views.rules.instantControl.state.${overdue ? "noReport" : "received"}`) };
     }
     if (isOpenCommand(view.status)) return { tone: "wait", text: statusText(view.status) };
-    if (Date.parse(c.created_at) < openedAt + offset - RECENT_RESULT_MS) return null;
+    if (!seenOpen.current.has(c.id) && resultTimeMs(c, view) < openedAt + offset - RECENT_RESULT_MS) return null;
     return view.status === "cancelled"
       ? { tone: "muted", text: t("views.rules.instantControl.state.cancelled") } : done(c, view);
   }
@@ -225,7 +244,7 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
           <div className="instant-grid">
             <Slot {...slot("lock")} wide
               button={<CommandButton disabled={target == null || busy("lock", lock)} icon={<Lock {...ic} size={18} />}
-                onPress={() => void sendWithMessage("lock", "lock_now", {})}>{t("views.rules.instantControl.lock")}</CommandButton>}>
+                onPress={pressLock}>{t("views.rules.instantControl.lock")}</CommandButton>}>
               {lockIsPauseOnly && (
                 <p className="card-sub">{t(supervisionStopped
                   ? "views.rules.instantControl.lockNothingNow" : "views.rules.instantControl.lockNeedsAdmin")}</p>
@@ -256,7 +275,7 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
               {target != null && pause.resumeLink && report != null && flights.pause == null && (
                 <p className="card-sub instant-resume">
                   {t("views.rules.instantControl.maybePaused")}{" "}
-                  <button type="button" className="link" onClick={() => void cmd.send("pause", target, "resume")}>
+                  <button type="button" className="link" onClick={pressResume}>
                     {t("views.rules.instantControl.resume")}
                   </button>
                 </p>

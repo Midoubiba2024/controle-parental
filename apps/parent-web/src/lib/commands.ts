@@ -82,6 +82,16 @@ export interface CommandView {
   tone: "ok" | "warn" | "wait" | "muted";
 }
 
+/**
+ * LOT 29 — Heure du résultat d'une commande terminée : celle où le téléphone l'a reçue, ou sa
+ * date limite si elle a expiré. Heures du serveur ; faute de mieux, celle de l'envoi.
+ */
+export function resultTimeMs(
+  c: Pick<Command, "created_at" | "delivered_at" | "expires_at">, view: Pick<CommandView, "status">,
+): number {
+  return Date.parse(view.status === "expired" ? c.expires_at : c.delivered_at ?? c.created_at);
+}
+
 /** La commande peut-elle encore changer (attente du téléphone ou de son compte rendu) ? */
 export function isOpenCommand(status: CommandDisplayStatus): boolean {
   return status === "pending" || status === "delivered" || status === "awaiting_report";
@@ -270,6 +280,12 @@ const RING_END_SLACK_MS = 20_000;
 export const RING_END_REASONS = ["child_button", "child_key", "parent", "timeout", "other"] as const;
 export type RingEndReason = (typeof RING_END_REASONS)[number];
 
+/** Remise au téléphone il y a plus d'une minute (marge comprise) : une sonnerie s'arrête toujours seule. */
+function ringTimeOver(c: Pick<Command, "delivered_at">, nowMs: number): boolean {
+  const started = c.delivered_at ? Date.parse(c.delivered_at) : NaN;
+  return Number.isNaN(started) || nowMs - started > RING_MAX_MS + RING_END_SLACK_MS;
+}
+
 /**
  * État d'une commande « Faire sonner » (LOT 19). Le début est l'heure à laquelle le
  * SERVEUR a remis la commande au téléphone (`delivered_at`, il sonne aussitôt), jamais
@@ -289,22 +305,25 @@ export function ringView(
       ? (r.ring_end_reason as RingEndReason) : "other";
     return { state: "stopped", reason };
   }
-  const started = c.delivered_at ? Date.parse(c.delivered_at) : NaN;
-  if (Number.isNaN(started) || nowMs - started > RING_MAX_MS + RING_END_SLACK_MS) return { state: "ended" };
-  return { state: "ringing" };
+  return { state: ringTimeOver(c, nowMs) ? "ended" : "ringing" };
+}
+
+type RingRow = Pick<Command, "type" | "device_id" | "status" | "result_code" | "delivered_at" | "created_at" | "command_receipts">;
+
+/** Le téléphone sonne, ou vient de recevoir l'ordre : il sonne aussitôt, son compte rendu suit (ou se perd). */
+function isRinging(c: RingRow, nowMs: number): boolean {
+  if (c.type === "ring" && c.status === "delivered") return !ringTimeOver(c, nowMs);
+  return ringView(c, nowMs)?.state === "ringing";
 }
 
 /**
  * Téléphone dont il faut arrêter la sonnerie (bouton « Arrêter la sonnerie »), ou
  * null. Par appareil : sa dernière commande sonnerie / arrêt ; s'il SONNE et qu'aucun
- * arrêt n'est déjà en route pour LUI. Une sonnerie seulement demandée ne compte pas
- * (LOT 29) : le bouton suit l'état réel du téléphone. Plusieurs : le plus récent.
+ * arrêt n'est déjà en route pour LUI. Une sonnerie qu'il n'a pas encore reçue ne compte
+ * pas (LOT 29) : le bouton suit l'état réel du téléphone. Plusieurs : le plus récent.
  * L'arrêt part vers CE téléphone, quel que soit celui sélectionné dans la carte.
  */
-export function ringToStop(
-  cmds: readonly Pick<Command, "type" | "device_id" | "status" | "result_code" | "delivered_at" | "created_at" | "command_receipts">[],
-  nowMs: number,
-): string | null {
+export function ringToStop(cmds: readonly RingRow[], nowMs: number): string | null {
   const newestByDevice = new Map<string, (typeof cmds)[number]>();
   for (const c of cmds) {
     if (c.type !== "ring" && c.type !== "ring_stop") continue;
@@ -315,7 +334,7 @@ export function ringToStop(
   for (const [device, c] of newestByDevice) {
     if (c.type !== "ring") continue;
     const created = Date.parse(c.created_at);
-    if (ringView(c, nowMs)?.state === "ringing" && (!best || created > best.at)) best = { device, at: created };
+    if (isRinging(c, nowMs) && (!best || created > best.at)) best = { device, at: created };
   }
   return best?.device ?? null;
 }
@@ -496,10 +515,14 @@ export function ringButton<C extends ButtonRow & Pick<Command, "delivered_at" | 
 ): RingButton<C> {
   const lastOf = (device: string) => lastCommandOf(cmds, device, ["ring", "ring_stop"], nowMs, fetchedAtMs);
   const ringing = ringToStop(cmds, nowMs);
-  if (ringing) return { action: "stop", device: ringing, last: lastOf(ringing) };
+  if (ringing) {
+    // Son compte rendu n'est peut-être pas arrivé : le parent peut déjà l'arrêter.
+    const last = lastOf(ringing);
+    return { action: "stop", device: ringing, last: last && { ...last, waiting: false } };
+  }
   // Arrêt demandé, téléphone qui sonne encore : le bouton attend cette réponse.
   for (const c of cmds) {
-    if (ringView(c, nowMs)?.state !== "ringing") continue;
+    if (!isRinging(c, nowMs)) continue;
     const last = lastOf(c.device_id);
     if (last?.waiting && last.command.type === "ring_stop") return { action: "stop", device: c.device_id, last };
   }

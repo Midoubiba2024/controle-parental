@@ -87,14 +87,24 @@ export function useInstantCommands({ familyId, childId, commands, commandsFetche
     written(begin(`instant:${button}`, `instant:${button}`), message);
   }, [begin, written]);
 
-  /** Rend `true` si le serveur a accepté la commande ; sinon le refus s'affiche sous le bouton. */
+  /**
+   * Rend `true` si le serveur a accepté la commande ; sinon le refus s'affiche sous le bouton.
+   *
+   * `replaces` : commande de ce bouton que le téléphone n'a toujours pas reçue. Elle est annulée
+   * d'abord, car le serveur refuserait une commande identique (0090), et une pause de 30 minutes
+   * doit durer 30 minutes à partir de CET appui. Si l'annulation n'aboutit pas (le téléphone
+   * vient de la recevoir), la nouvelle part quand même : le serveur décide.
+   */
   async function send(
-    button: InstantButton, deviceId: string, type: Command["type"], payload?: Record<string, unknown>,
-    refusal: (error: string) => string = (error) => error,
+    button: InstantButton, deviceId: string, type: Command["type"],
+    { payload, replaces, refusal = (error) => error }: {
+      payload?: Record<string, unknown>; replaces?: string; refusal?: (error: string) => string;
+    } = {},
   ): Promise<boolean> {
     const gesture = begin(`instant:${button}`, `instant:${button}`);
     const flight: Flight = { id: gesture.start, deviceId, startedAt: Date.now(), sentAt: null };
     setFlights((all) => ({ ...all, [button]: flight }));
+    if (replaces) await cancelCommand(replaces).catch(() => null);
     const { error } = await sendCommand({ familyId, childId, deviceId, type, payload })
       .catch((e: unknown) => ({ error: errorMessage(e) }));
     const sentAt = Date.now();   // avant la relecture ci-dessous : elle montre donc cette commande
