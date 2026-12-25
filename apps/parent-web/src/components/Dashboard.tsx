@@ -495,7 +495,9 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const refreshNote = refreshMessage(refresh.state, t);
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
-  const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
+  // Téléphone : la date courte, pour que tout le bandeau tienne sur une ligne.
+  const todayShort = fmt.date(new Date(), { weekday: "short", day: "numeric", month: "short" });
+  const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
 
   /**
    * Déconnexion volontaire (en-tête ET menu latéral : une seule logique). Cet appareil
@@ -597,10 +599,10 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
       <div className="scrim" aria-hidden="true" onClick={closeDrawer} />
 
       <main className="main" id="main" ref={mainRef}>
-        {/* LOT 31 — bandeau du haut, FIXE sur toutes les pages : les boutons et la ligne de date.
-            Rien d'autre : tout ce qui est ici reste à l'écran. L'alerte SOS vient juste après, EN
-            DEHORS du bandeau (plan 5, posée sous lui) ; les choix de famille et d'enfant, le titre
-            et « Actualiser » défilent avec la page. */}
+        {/* LOT 31 — bandeau du haut, FIXE sur toutes les pages, sur UNE ligne : le menu, la version et
+            la date, puis « Actualiser » et les autres boutons. Rien d'autre : tout ce qui est ici reste
+            à l'écran. L'alerte SOS vient juste après, EN DEHORS du bandeau (plan 5, posée sous lui) ;
+            les choix de famille et d'enfant et le titre défilent avec la page. */}
         <div className="topbar" ref={setTopbar}>
           <div className="header-top">
             <button type="button" ref={menuBtnRef} className="icon-btn menu-btn"
@@ -613,13 +615,18 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <p className="header-date">
               {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
               <ConsoleVersionShort className="header-version" />{" "}
-              <span className="nowrap-date">{t("dashboard.headerDate", { date: todayCap })}</span>{" "}
+              <span className="nowrap-date date-longue">{t("dashboard.headerDate", { date: capitalize(today) })}</span>{" "}
+              <span className="nowrap-date date-courte">{t("dashboard.headerDate", { date: capitalize(todayShort) })}</span>{" "}
               {currentChild && !familyWide && (
                 <span className="profile" aria-hidden="true">{t("dashboard.headerProfile", { profile: ageProfileLabel(currentChild.age_profile) })}</span>
               )}
             </p>
             {/* Ordre du DOM = ordre visuel sur mobile (thème / déconnexion sur la 1re ligne). */}
             <div className="header-actions">
+              {/* En premier : quand il manque (aucun téléphone relié), les autres ne bougent pas. */}
+              {currentChild && (refreshTarget || obs.loading) && (
+                <RefreshReportButton refresh={refresh} child={currentChild.display_name} ready={refreshTarget !== null} />
+              )}
               <button type="button" className="icon-btn" title={themeTitle} aria-label={themeTitle} onClick={cycleTheme}>
                 <ThemeIcon {...ic} />
               </button>
@@ -689,10 +696,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           </div>
           <div className="header-title">
             <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
-            {/* « Actualiser » à droite du titre, la ligne du prochain relevé juste dessous. */}
-            {showChildPicker && refreshTarget && currentChild && (
-              <RefreshReportButton refresh={refresh} />
-            )}
+            {/* La ligne du prochain relevé ; « Actualiser » est dans le bandeau fixe, juste au-dessus. */}
             {showChildPicker && currentChild && (
               <div className="report-line">
                 <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} direct={direct}

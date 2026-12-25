@@ -85,8 +85,8 @@ peut espacer les envois » — aucun verrou de veille permanent n'est pris.
 ## 3. Côté console
 
 - Pastille, sur deux lignes : « Appareil de Léa · relevé il y a 2 min », puis « Prochain relevé
-  vers 14:35 » ou « Relevé en retard (prévu toutes les 15 min) » ; bouton **Actualiser** (suivi
-  du compte rendu). Console ouverte : voir docs/27-DIRECT.md, § 4.
+  vers 14:35 » ou « Relevé en retard (prévu toutes les 15 min) » ; bouton **Actualiser** dans
+  le bandeau fixe du haut, sur toutes les pages (suivi du compte rendu). Console ouverte : voir docs/27-DIRECT.md, § 4.
 - Bannière des autorisations : « Installation en cours » (jamais accordée depuis
   l'appairage) distinguée de « Une protection est désactivée » (accordée puis retirée) —
   décidé par le SERVEUR (`device_report_state.granted_*`, tenu depuis l'appairage), pas

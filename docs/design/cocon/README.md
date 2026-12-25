@@ -33,15 +33,18 @@ chaque itération. En cas d'écart, l'application fait foi :
   réellement — à aligner avec ce que l'enfant lit dans « Mes données » (app
   enfant, PR #24) — la liste écrite
   dans `vue-ensemble.dc.html` n'est qu'une illustration antérieure ;
-- **en-tête** (LOT 31) : les boutons du haut — menu, clair/sombre, notifications,
-  « Déconnexion » — forment un bandeau **fixe**, sur toutes les pages. L'alerte SOS,
+- **en-tête** (LOT 31) : les boutons du haut — menu, « Actualiser », clair/sombre,
+  notifications, « Déconnexion » — forment un bandeau **fixe**, sur toutes les pages, et
+  sur **une seule ligne** (boutons de 40 px ; sur téléphone, « Actualiser » et
+  « Déconnexion » ont leur nom sous l'icône et la date est courte). L'alerte SOS,
   puis les messages, se collent dessous. Une seule exception : pendant un SOS, sur un
   écran minuscule (texte très grossi), le bandeau défile pour laisser la place à
   l'alerte et à la fiche du SOS. Le reste défile avec la page : nom de la
-  famille, choix de l'enfant, titre, « Actualiser » à droite du titre et la ligne du
-  prochain relevé juste dessous, toujours haute de deux lignes : son texte change sans
+  famille, choix de l'enfant, titre, et la ligne du prochain relevé (à droite du titre,
+  ou dessous sur téléphone), toujours haute de deux lignes : son texte change sans
   déplacer la page. Le numéro de version se lit sous « Console parent » sur
-  ordinateur, en tête de la ligne de date sur téléphone et tablette ;
+  ordinateur, en tête de la ligne de date sur téléphone et tablette. Décision du parent
+  du 25/12/2026 pour « Actualiser » ;
 - **jetons** (couleurs, rayons, ombres, polices) : `apps/parent-web/src/themes/cocon.css` (jetons communs dans `src/styles.css`).
 - **mise en page** : la carte de transparence occupe toute la largeur, sous les
   rangées de graphiques, et ne montre que son titre ; un appui dessus ouvre la

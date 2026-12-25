@@ -114,6 +114,8 @@ const fr = {
     refresh: {
       button: "Actualiser maintenant",
       buttonShort: "Actualiser",
+      // Bandeau du haut, sur toutes les pages : dit de quel enfant le téléphone est relevé.
+      buttonFor: "Actualiser maintenant : téléphone de {child}",
       sending: "Demande envoyée au téléphone…",
       waiting: "En attente du téléphone (moins de 30 secondes en général)…",
       done: "Relevé reçu : les données sont à jour.",

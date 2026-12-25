@@ -9,15 +9,17 @@ export type RefreshHandle = ReturnType<typeof useRefreshReport>;
 /**
  * LOT 17 — Bouton « Actualiser maintenant » : demande au téléphone un relevé
  * complet immédiat (commande refresh_report, relevée en ~15 s).
+ * `child` : dans le bandeau fixe, présent sur toutes les pages, il dit de quel enfant il s'agit.
+ * `ready` : faux tant que le téléphone de cet enfant n'est pas connu (lecture en cours).
  */
-export function RefreshReportButton({ refresh }: { refresh: RefreshHandle }) {
+export function RefreshReportButton({ refresh, child, ready = true }: { refresh: RefreshHandle; child?: string; ready?: boolean }) {
   const { t } = useI18n();
+  const label = child ? t("dashboard.refresh.buttonFor", { child }) : t("dashboard.refresh.button");
   return (
     // Même libellé pendant l'attente (la zone des messages dit où elle en est) : un « … » plus court
-    // ferait remonter le bouton à côté du titre sur petit écran, et bouger toute la page.
-    <button type="button" className="ghost" disabled={refresh.busy} aria-busy={refresh.busy}
-      onClick={() => { void refresh.start(); }}
-      title={t("dashboard.refresh.button")} aria-label={t("dashboard.refresh.button")}>
+    // ferait bouger les boutons voisins sous le doigt.
+    <button type="button" className="ghost refresh-btn" disabled={refresh.busy || !ready} aria-busy={refresh.busy}
+      onClick={() => { void refresh.start(); }} title={label} aria-label={label}>
       <RefreshCw {...ic} size={18} />
       <span>{t("dashboard.refresh.buttonShort")}</span>
     </button>

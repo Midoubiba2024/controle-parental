@@ -451,7 +451,7 @@ try {
       }
       assert.deepEqual(tour, [T.link, FERMER, "region", FERMER, T.link, "region"]);
       // Le focus revenu dans la page (barre d'adresse, raccourci) est ramené dans la fenêtre.
-      await page.evaluate(() => document.querySelector("header.header button").focus());
+      await page.evaluate(() => document.querySelector(".topbar button").focus());
       assert.ok(await page.evaluate(() => document.activeElement.closest("[role=dialog]") !== null), "le focus reste derrière la fenêtre");
       ok("Tab et Maj+Tab tournent dans la fenêtre, chacun dans son sens ; un focus parti dans la page y est ramené");
 

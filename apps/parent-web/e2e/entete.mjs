@@ -248,17 +248,17 @@ function lireEntete() {
   const entete = document.querySelector("header.header");
   const bandeau = document.querySelector("main > .topbar");
   const html = document.documentElement;
-  const nomDuBouton = (b) => (b.matches(".menu-btn") ? "menu" : b.matches(".bell-btn") ? "notifications"
+  const nomDuBouton = (b) => (b.matches(".menu-btn") ? "menu" : b.matches(".refresh-btn") ? "actualiser" : b.matches(".bell-btn") ? "notifications"
     : b.dataset.testid === "signout-header" ? "déconnexion" : "lumière");
   return {
     largeur: html.clientWidth, defilement: window.scrollY,
     deborde: html.scrollWidth - html.clientWidth,
     bandeau: rect(bandeau),
     boutons: [...document.querySelectorAll(".header-top button")].filter(visible)
-      .filter((b) => !b.getAttribute("aria-label")?.startsWith("Actualiser"))
       .map((b) => ({ nom: nomDuBouton(b), ...rect(b), utilisable: utilisable(b) })),
     ligneBoutons: rect(document.querySelector(".header-top")),
-    libelleDeconnexion: visible(document.querySelector(".signout-label")),
+    // Une icône seule n'était pas reconnue : ces deux boutons gardent leur nom écrit, à toutes les tailles.
+    libelles: [".refresh-btn span", ".signout-label"].every((s) => { const e = document.querySelector(s); return visible(e) && e.scrollWidth <= e.clientWidth + 1; }),
     date: [...document.querySelectorAll(".header-date > *")].filter(visible).map((e) => ({ texte: e.textContent, ...rect(e) })),
     famille: rect(document.querySelector(".family-tag") ?? document.querySelector("#family-picker")?.closest(".picker")),
     enfant: rect(document.querySelector("#child-picker")?.closest(".picker")),
@@ -267,7 +267,8 @@ function lireEntete() {
     foisFamille: ((bandeau?.innerText ?? "") + entete.innerText).split("DURAND").length - 1,
     titre: rect(entete.querySelector("h1")),
     blocTitre: rect(entete.querySelector(".header-title")),
-    actualiser: [...entete.querySelectorAll("button")].filter((b) => visible(b) && b.getAttribute("aria-label")?.startsWith("Actualiser")).map(rect),
+    actualiser: [...document.querySelectorAll(".topbar button, header.header button")].filter((b) => visible(b) && b.getAttribute("aria-label")?.startsWith("Actualiser"))
+      .map((b) => ({ nom: b.getAttribute("aria-label"), ...rect(b) })),
     releve: rect([...document.querySelectorAll("main .status-pill")].find(visible)),
     versions: [...document.querySelectorAll('[data-testid="console-version-court"]')].filter(visible)
       .map((e) => ({ texte: e.textContent.trim(), menu: !!e.closest("aside"), ...rect(e) })),
@@ -318,7 +319,7 @@ const TAILLES = [
   // Téléphone couché, ordinateur dont le texte est grossi à 200 % (640 × 400), téléphone à 200 % (195 × 422).
   t(600, 340), t(640, 400), t(667, 375), t(700, 400), t(195, 422),
 ];
-const A_CAPTURER = new Set(["390x844", "320x568", "1280x800"]);
+const A_CAPTURER = new Set(["390x844", "320x568", "768x1024", "1024x768", "1280x800"]);
 const PAGES_CAPTUREES = { overview: "vue-ensemble", rules: "regles", settings: "reglages" };
 
 /* Débordements qui viennent d'une VUE et pas de l'en-tête : hors du LOT 31, signalés dans sa PR.
@@ -332,7 +333,7 @@ const VUES_QUI_DEBORDENT = {
 async function controlerTaille(taille) {
   const nom = nomTaille(taille);
   const mobile = taille.width <= 900 || taille.height <= 500;
-  const attendus = mobile ? ["menu", "lumière", "notifications", "déconnexion"] : ["lumière", "notifications", "déconnexion"];
+  const attendus = [...(mobile ? ["menu"] : []), "actualiser", "lumière", "notifications", "déconnexion"];
   const { context, page, erreurs, etat } = await ouvrir(taille);
   const defauts = { fixe: [], haut: [], place: [], actualiser: [], version: [], cotes: [] };
   let familleRef = null; let enfantRef = null; let boutonsRef = null; let defilees = 0;
@@ -363,21 +364,18 @@ async function controlerTaille(taille) {
       if (m.prenomCoupe) defauts.place.push(`${cle} : prénom de l'enfant coupé dans la liste`);
     }
 
-    // « Actualiser » à droite du titre, la ligne du prochain relevé juste dessous.
-    if (SANS_ENFANT.has(cle)) {
-      if (m.actualiser.length || m.releve) defauts.actualiser.push(`${cle} : bouton ou ligne d'état sans enfant choisi`);
-    } else if (m.actualiser.length !== 1 || !m.releve || !m.blocTitre) {
-      defauts.actualiser.push(`${cle} : ${m.actualiser.length} bouton(s) dans l'en-tête, ligne du relevé ${m.releve ? "présente" : "absente"}`);
-    } else {
-      const [b] = m.actualiser;
-      if (b.b - b.h < 43.5) defauts.actualiser.push(`${cle} : bouton haut de ${Math.round(b.b - b.h)} px`);
-      if (!proche(b.d, m.blocTitre.d)) defauts.actualiser.push(`${cle} : bouton pas aligné à droite (${Math.round(b.d)} au lieu de ${Math.round(m.blocTitre.d)})`);
-      if (!proche(m.releve.d, b.d)) defauts.actualiser.push(`${cle} : ligne du relevé pas alignée sous le bouton`);
-      if (m.releve.h < b.b || m.releve.h - b.b > 20) defauts.actualiser.push(`${cle} : ligne du relevé à ${Math.round(m.releve.h - b.b)} px du bouton`);
-      const milieu = (b.h + b.b) / 2;
-      const aCote = milieu > m.titre.h && milieu < m.titre.b && b.g >= m.titre.g;
-      if (taille.width >= 360 && !aCote) defauts.actualiser.push(`${cle} : bouton pas à côté du titre`);
-      if (!aCote && b.h < m.titre.b) defauts.actualiser.push(`${cle} : bouton ni à côté du titre, ni dessous`);
+    // « Actualiser » : un seul, dans le bandeau, sur TOUTES les pages (fixe et utilisable : plus bas) ;
+    // il dit de quel enfant il s'agit. La ligne du prochain relevé : à droite du titre, ou dessous.
+    if (m.actualiser.map((b) => b.nom).join() !== "Actualiser maintenant : téléphone de Léa") defauts.actualiser.push(`${cle} : ${m.actualiser.length} bouton(s) « ${m.actualiser.map((b) => b.nom).join()} »`);
+    if (!!m.releve === SANS_ENFANT.has(cle)) defauts.actualiser.push(`${cle} : ligne du relevé ${m.releve ? "sans enfant choisi" : "absente"}`);
+    else if (m.releve) {
+      if (!proche(m.releve.d, m.blocTitre.d)) defauts.actualiser.push(`${cle} : ligne du relevé pas alignée à droite`);
+      if (m.releve.h < m.titre.b - 1 && m.releve.g < m.titre.d) defauts.actualiser.push(`${cle} : ligne du relevé ni à droite du titre, ni dessous`);
+    }
+    // Tout le bandeau sur UNE ligne, sauf texte grossi à 200 % sur téléphone.
+    if (taille.width >= 300) {
+      if (m.ligneBoutons.b - m.ligneBoutons.h > 44) defauts.fixe.push(`${cle} : bandeau haut de ${Math.round(m.ligneBoutons.b - m.ligneBoutons.h)} px, plus d'une ligne`);
+      m.boutons.filter((b) => !proche(b.h, m.boutons[0].h) || !proche(b.b, m.boutons[0].b) || b.b - b.h < 39.5 || b.d - b.g < 35.5).forEach((b) => defauts.fixe.push(`${cle} : « ${b.nom} » trop petit ou pas sur la ligne`));
     }
 
     // Numéro de version : une fois, au bon endroit, rattaché au mot « Console ».
@@ -419,7 +417,7 @@ async function controlerTaille(taille) {
       if (!r || !proche(b.g, r.g) || !proche(b.h, r.h)) defauts.fixe.push(`${cle} : « ${b.nom} » a bougé (${Math.round(b.g)}, ${Math.round(b.h)})`);
       else if (!b.utilisable) defauts.fixe.push(`${cle} : « ${b.nom} » ne répond pas après défilement`);
     });
-    if (!s.libelleDeconnexion) defauts.fixe.push(`${cle} : libellé « Déconnexion » masqué`);
+    if (!s.libelles) defauts.fixe.push(`${cle} : libellé « Actualiser » ou « Déconnexion » masqué ou coupé`);
     if (s.bandeau?.h !== 0) defauts.fixe.push(`${cle} : pas de bandeau fixe en haut`);
     if (m.date.some((d, i) => !s.date[i] || !proche(d.h, s.date[i].h))) defauts.fixe.push(`${cle} : la ligne de date a bougé`);
   }
@@ -427,7 +425,7 @@ async function controlerTaille(taille) {
   sansDefaut(defauts.fixe, `${nom} : ${attendus.length} boutons fixes et utilisables sur les quinze pages (${defilees} défilent)`);
   sansDefaut(defauts.haut, `${nom} : chaque page s'ouvre en haut, même demandée depuis le bas de la précédente`);
   sansDefaut(defauts.place, `${nom} : famille, enfant, titre, dans cet ordre et à la même place`);
-  sansDefaut(defauts.actualiser, `${nom} : « Actualiser » à droite du titre, la ligne du relevé juste dessous, rien sur les pages sans enfant`);
+  sansDefaut(defauts.actualiser, `${nom} : « Actualiser » dans le bandeau des quinze pages, avec le nom de l'enfant ; la ligne du relevé près du titre`);
   sansDefaut(defauts.version, `${nom} : numéro de version visible sur chaque page`);
   sansDefaut(defauts.cotes, `${nom} : rien ne se chevauche dans le bandeau, aucun débordement sur les côtés`);
   verifier(defilees >= 5, `${nom} : assez de pages défilent pour que l'essai ait un sens`, `${defilees} seulement`);
@@ -540,7 +538,7 @@ async function droiteAGauche(page, etat, nom) {
     if (parNom.menu && !proche(parNom.menu.d, m.ligneBoutons.d, 2)) defauts.push(`${cle} : menu pas à droite`);
     if (!m.famille || !proche(m.famille.d, m.ligneBoutons.d, 2)) defauts.push(`${cle} : famille pas à droite`);
     if (m.enfant && m.famille && proche(m.famille.h, m.enfant.h) && m.enfant.d > m.famille.g) defauts.push(`${cle} : l'enfant n'est pas après la famille`);
-    if (m.actualiser[0] && !proche(m.actualiser[0].g, m.blocTitre?.g)) defauts.push(`${cle} : « Actualiser » pas à gauche`);
+    if (!parNom.actualiser || parNom.actualiser.g < parNom["lumière"].d) defauts.push(`${cle} : « Actualiser » pas en miroir`);
     if (m.deborde > 0) defauts.push(`${cle} : déborde de ${m.deborde} px`);
     await capture(page, `droite-a-gauche-${cle}-${nom}`);
     await defiler(page);
@@ -561,7 +559,7 @@ async function controlerNomsLongs(taille) {
   const { context, page, erreurs } = await ouvrir(taille, { etat, vue: "security" });
   const m = await page.evaluate(lireEntete);
   const defauts = chevauchements(m);
-  const blocs = [["famille", m.famille], ["enfant", m.enfant], ["titre", m.titre], ["« Actualiser »", m.actualiser[0]], ["ligne du relevé", m.releve]];
+  const blocs = [["famille", m.famille], ["enfant", m.enfant], ["titre", m.titre], ["ligne du relevé", m.releve]];
   blocs.forEach(([quoi, r], i) => {
     if (!r) defauts.push(`${quoi} : absent`);
     else if (r.g < -0.5 || r.d > m.largeur + 0.5) defauts.push(`${quoi} : sort de l'écran`);
@@ -588,11 +586,10 @@ async function controlerApparence(apparence, police) {
     const dit = (x) => defauts.push(`${nomTaille(taille)} : ${x}`);
     chevauchements(m).forEach(dit);
     m.boutons.filter((b) => !b.utilisable || b.g < 0 || b.d > m.largeur).forEach((b) => dit(`« ${b.nom} » coupé ou recouvert`));
-    if (!m.libelleDeconnexion) dit("libellé « Déconnexion » masqué");
+    if (!m.libelles) dit("libellé « Actualiser » ou « Déconnexion » masqué ou coupé");
+    if (taille.width >= 300 && m.ligneBoutons.b - m.ligneBoutons.h > 44) dit("bandeau sur plus d'une ligne");
     if (m.prenomCoupe) dit("prénom de l'enfant coupé dans la liste");
-    const [b] = m.actualiser;
-    if (!b || !m.releve || !proche(b.d, m.blocTitre.d) || m.releve.h < b.b) dit("« Actualiser » et la ligne du relevé pas à leur place");
-    else if (taille.width >= 360 && (b.h >= m.titre.b || b.b <= m.titre.h)) dit("« Actualiser » pas à côté du titre");
+    if (!m.actualiser[0] || !m.releve || !proche(m.releve.d, m.blocTitre.d)) dit("« Actualiser » ou la ligne du relevé pas à leur place");
     const deborde = await page.evaluate(debordementDeLEntete);
     if (deborde > 0) dit(`l'en-tête déborde de ${deborde} px`);
   }
@@ -946,7 +943,7 @@ async function controlerActualiser(taille) {
   verifier(await page.getByTestId("dashboard-flash").count() === 0 && await page.locator('.message-zone > [role="status"]').count() === 1,
     `${nom} : sans message, la zone est vide, mais déjà connue des lecteurs d'écran`);
   const avant = await positions(page);
-  await page.locator("header.header").getByRole("button", { name: "Actualiser maintenant" }).click();
+  await page.locator(".topbar").getByRole("button", { name: "Actualiser maintenant" }).click();
   await page.mouse.move(1, 1);
   const attente = message(page, /^En attente du téléphone/);
   await attente.waitFor();
