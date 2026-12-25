@@ -149,9 +149,12 @@ function session(st) {
   return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user: compteJson(st) };
 }
 
+/** Console publiée ensuite : une autre page, avec un autre code d'entrée, comme après une vraie publication. */
+const NOUVELLE_CONSOLE = '<!doctype html><html lang="fr"><title>Nouvelle console</title><div id="root"></div><script type="module" src="./nouvelle-console.js"></script></html>';
+
 /**
  * `serveur.st` : l'état en cours ; le remplacer puis recharger la page change de cas.
- * `serveur.publiee` : ce que répond version.json (une publication se simule en le changeant).
+ * `serveur.publiee` : la version en ligne (version.json, et la page `?v=…` d'une version suivante).
  */
 async function simulerReseau(context, serveur) {
   await context.route("**/*", async (route) => {
@@ -162,6 +165,8 @@ async function simulerReseau(context, serveur) {
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body), headers: enTetes });
     if (url.pathname.endsWith("/version.json")) return json({ version: serveur.publiee, builtAt: iso() });
     if (url.origin === new URL(base).origin) {
+      if (serveur.publiee !== "e2e-1" && url.searchParams.get("v") === serveur.publiee) return route.fulfill({ contentType: "text/html", body: NOUVELLE_CONSOLE });
+      if (url.pathname.endsWith("/nouvelle-console.js")) return route.fulfill({ contentType: "text/javascript", body: "" });
       if (url.pathname.endsWith(".woff2") && serveur.polices) { serveur.policesRetenues++; await serveur.polices.attente; }
       return route.continue();
     }
