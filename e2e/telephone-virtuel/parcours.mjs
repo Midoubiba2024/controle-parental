@@ -29,6 +29,7 @@ import s23 from "./scenarios/s23-messages-sonnerie.mjs";
 import s24 from "./scenarios/s24-sos-enrichi.mjs";
 import s26 from "./scenarios/s26-inscriptions.mjs";
 import s27 from "./scenarios/s27-ergonomie-sos.mjs";
+import s30 from "./scenarios/s30-interface-enfant.mjs";
 import s28 from "./scenarios/s28-dns-fiabilite.mjs";
 import s29 from "./scenarios/s29-effacer-historique.mjs";
 
@@ -52,6 +53,7 @@ export const PARCOURS = [
   s16,                                 // cloisonnement (par l'API)
   s09, s10, s24,                       // localisation, SOS, SOS enrichi (LOT 20)
   s27,                                 // LOT 24 : appuis répétés sur SOS et sur un message rapide
+  s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa)
   s29,                                 // LOT 25 : effacement des SOS clos et des positions de Léa (après S24)
   s08,                                 // filtrage web
   s28,                                 // LOT 23 : fiabilité du filtre DNS (amont muet, panne de lecture) — juste après S08
