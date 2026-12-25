@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { chromium } from "playwright-core";
 import { RPC, TABLES, USER } from "./fixtures.mjs";
+import { ouvrirReglages } from "./lib/reglages.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-mise-a-jour.supabase.co";
@@ -687,21 +688,25 @@ cas("reglages", "Réglages : numéro, nom, code et adresse déjà envoyés ne re
     await p.page.getByTestId("relay-add").click();
     await code.waitFor();
   };
+  await ouvrirReglages(p.page, "sos");
   await ajouter("06 39 98 00 01", "Papa");
   await code.fill("135790");
   const garde = await p.page.evaluate(() => JSON.stringify({ ...sessionStorage }));
   p.verifie(!garde.includes("135790"), "un code reçu par SMS n'est jamais gardé en brouillon, même un instant");
   await p.page.getByTestId("relay-verify").click();
   await code.waitFor({ state: "detached" });
+  await ouvrirReglages(p.page, "compte");
   await adresse.fill("nouvelle-adresse@exemple.fr");
   await adresse.press("Enter");
   await p.page.getByRole("status").filter({ hasText: "nouvelle-adresse@exemple.fr" }).waitFor();
   p.publier();
   p.verifie(await p.seMetAJour(), "numéro et adresse envoyés : la mise à jour part");
-  await adresse.waitFor();
-  await numero.waitFor();
+  await ouvrirReglages(p.page, "compte");
   await pause(2 * SEC);
-  const restes = await Promise.all([numero, nom, adresse].map((champ) => champ.inputValue()));
+  const restes = [await adresse.inputValue()];
+  await ouvrirReglages(p.page, "sos");
+  await pause(2 * SEC);
+  restes.push(await numero.inputValue(), await nom.inputValue());
   p.verifie(restes.every((v) => v === ""), `après la mise à jour, les trois champs sont vides (${JSON.stringify(restes)})`);
   // Second numéro (défaut vu par le téléphone virtuel, S24.7) : l'ancien code prenait la place du nouveau.
   await ajouter("06 39 98 00 02", "Mamie");

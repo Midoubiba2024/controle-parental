@@ -809,6 +809,8 @@ async function controlerMessages(taille) {
 
   // Un message qui reste affiché ne cache jamais le champ atteint au clavier, en remontant la page.
   await allerA(page, etat, "settings");
+  // Parties de Réglages dépliées : sinon, presque aucun champ à atteindre.
+  await page.evaluate(() => { for (const d of document.querySelectorAll("main details")) d.open = true; });
   await page.locator("main > :last-child").locator("button, select, input, a[href]").last().focus();
   const caches = [];
   let atteints = 0;
