@@ -419,9 +419,12 @@ try {
       assert.equal(await styleDuCorps(page), avant.style);
       ok("un appui sur le voile ferme, pas un glissement commencé dans la fenêtre");
 
-      const tours = [];
-      await titre.click();
+      const bord = await rect(c);
+      await page.mouse.click(bord.gauche + 8, bord.haut + 8);
       await fenetre(page).waitFor();
+      ok("toute la carte répond à l'appui, jusqu'à son bord");
+
+      const tours = [];
       for (let i = 0; i < 7; i++) {
         await page.keyboard.press(i < 5 ? "Tab" : "Shift+Tab");
         tours.push(await page.evaluate(() => document.activeElement.closest("[role=dialog]") !== null));
