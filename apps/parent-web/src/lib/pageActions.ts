@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { errorMessage, t } from "../i18n";
 import { atMost, oneByOne, type ChosenColumns, type Reads } from "./pageLogic";
 
@@ -119,6 +120,15 @@ type Field = HTMLInputElement | HTMLSelectElement;
  */
 export function markSaved(field: Field, value: string): void {
   if (field.value === value) field.dispatchEvent(new Event("cp:saisie-enregistree", { bubbles: true }));
+}
+
+/**
+ * Vide un champ dont le texte est ENVOYÉ, puis le signale une fois vide à l'écran : son
+ * brouillon, gardé 2 h (LOT 18), reviendrait sinon après un rechargement et repartirait.
+ */
+export function clearSent(field: Field | null, clear: () => void): void {
+  flushSync(clear);
+  if (field) markSaved(field, "");
 }
 
 /**

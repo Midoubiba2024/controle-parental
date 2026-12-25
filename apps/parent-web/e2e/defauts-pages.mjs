@@ -104,11 +104,11 @@ async function enCours(controle, quoi) {
   verifier(await controle.isEnabled(), `${quoi} : désactivé pendant son propre enregistrement`);
 }
 const aLeFocus = (l) => l.evaluate((el) => el === document.activeElement);
-/** Compte les événements « saisie enregistrée » (mise à jour automatique, LOT 18) reçus par la page. */
+/** Note les événements « saisie enregistrée » (mise à jour automatique, LOT 18) : champ et valeur à cet instant. */
 async function ecouterEnregistre(page) {
   await page.evaluate(() => {
     window.__enregistre = [];
-    document.addEventListener("cp:saisie-enregistree", (e) => window.__enregistre.push(e.target.tagName));
+    document.addEventListener("cp:saisie-enregistree", (e) => window.__enregistre.push(`${e.target.tagName} « ${e.target.value} »`));
   });
   return () => page.evaluate(() => window.__enregistre);
 }
@@ -325,13 +325,14 @@ cas("Filtrage : un réglage enregistré est signalé à la mise à jour automati
   await page.getByLabel("Action (bloquer ou autoriser)").selectOption("allow");
   await page.getByLabel("Domaine", { exact: true }).fill("exemple.fr");
   await page.getByRole("button", { name: "Ajouter" }).click();
-  await jusquA(async () => (await enregistre()).length === 3, "événement après l'ajout d'un site");
-  egal(await enregistre(), ["INPUT", "SELECT", "SELECT"], "champs qui l'envoient (« Conservation », « YouTube », « Bloquer / Autoriser »)");
+  await jusquA(async () => (await enregistre()).length >= 4, "événements après l'ajout d'un site");
+  // L'adresse du site est signalée une fois VIDE : sinon son brouillon reviendrait après un rechargement.
+  egal(await enregistre(), ["INPUT « 45 »", "SELECT « moderate »", "INPUT «  »", "SELECT « allow »"], "champs signalés et leur valeur");
   s.refuser("POST filter_policy", { ...REFUS, fois: 1 });
   await conservation(page).fill("50");
   await conservation(page).press("Tab");
   await page.getByText(TEXTE_REFUS).waitFor();
-  egal((await enregistre()).length, 3, "aucun événement après un échec");
+  egal((await enregistre()).length, 4, "aucun événement après un échec");
 });
 
 cas("Filtrage : réglage refusé → retour à la valeur du serveur, message à côté, gardé malgré une relecture", "filter", null, async ({ s, page }) => {
@@ -522,7 +523,7 @@ cas("Demandes : « Offrir » dit que le bonus est donné, un second appui pendan
   await aCote(offrir, message, "succès du bonus");
   await repos(page);
   egal(s.tables.time_grants.map((g) => g.bonus_minutes), [20], "bonus créés");
-  verifier((await enregistre()).includes("INPUT"), "minutes signalées comme enregistrées");
+  verifier((await enregistre()).includes("INPUT « 20 »"), "minutes signalées comme enregistrées");
   await capture(page, "demandes-bonus-offert", message);
 });
 
@@ -580,6 +581,31 @@ cas("Messages : au-delà de 300, les plus récents sont affichés et le message 
   verifier(await dansLeFil(page, "On mange à 19 h"), "le message envoyé a disparu après la relecture");
   egal(s.tables.messages.length, 321, "messages sur le serveur");
   await capture(page, "messages-plus-de-300");
+});
+
+cas("Messages : un message envoyé est signalé une fois le champ vidé, pas un échec ni une suite déjà tapée", "messages", messages(3), async ({ s, page }) => {
+  const enregistre = await ecouterEnregistre(page);
+  const champ = page.getByLabel("Écrire un message…");
+  const envoyer = page.getByRole("button", { name: "Envoyer" });
+  s.refuser("POST messages", { ...REFUS, fois: 1 });
+  await champ.fill("On mange à 19 h");
+  await envoyer.click();
+  await page.getByText(TEXTE_REFUS).waitFor();
+  egal([await enregistre(), await champ.inputValue()], [[], "On mange à 19 h"], "après un échec : texte gardé, rien de signalé");
+  await envoyer.click();
+  await jusquA(async () => (await champ.inputValue()) === "", "champ vidé après l'envoi");
+  // Vide au moment du signal : son brouillon, gardé 2 h, ne reviendra pas après un rechargement.
+  await jusquA(async () => (await enregistre()).length > 0, "message envoyé signalé", 2_000);
+  egal(await enregistre(), ["INPUT «  »"], "champ signalé et sa valeur");
+  const envoi = s.retenir("POST messages", { moment: "avant", fois: 1 });
+  await champ.fill("Pense à ton sac");
+  await champ.press("Enter");
+  await envoi.attendre();
+  await champ.fill("Et à tes clés");
+  envoi.ouvrir();
+  await fil(page).getByText("Pense à ton sac").waitFor();
+  await repos(page);
+  egal([await champ.inputValue(), (await enregistre()).length], ["Et à tes clés", 1], "suite tapée pendant l'envoi : gardée, pas signalée");
 });
 
 /* ============================== Applications =============================== */

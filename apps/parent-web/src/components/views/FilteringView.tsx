@@ -7,7 +7,7 @@ import {
   filterCategoryColor, normalizeDomainInput, reasonLabel, useFilter,
   type FilterDeviceStatus,
 } from "../../lib/filter";
-import { markSaved, useActions, useErased } from "../../lib/pageActions";
+import { clearSent, markSaved, useActions, useErased } from "../../lib/pageActions";
 import { approvalStuckMessage, decidePendingRequest, reopenApprovedRequest } from "../../lib/rules";
 import {
   CATEGORIES_WITHOUT_LIST, blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
@@ -529,6 +529,7 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
   const promptId = useId();
   const actions = useActions();
   const [sent, setSent] = useState("");   // clé du dernier envoi du formulaire
+  const addressField = useRef<HTMLInputElement>(null);
   const actionField = useRef<HTMLSelectElement>(null);
   const [domain, setDomain] = useState("");
   const [action, setAction] = useState<FilterRuleAction>("block");
@@ -564,13 +565,13 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
   }
   /** Envoie une règle. Le champ n'est vidé que s'il montre toujours ce site : un autre a pu être saisi. */
   function send(d: string, a: FilterRuleAction, write: () => Promise<{ error: string | null }>) {
-    const [key, typed, field] = [`${a} ${d}`, domain, actionField.current];
+    const [key, typed, address, field] = [`${a} ${d}`, domain, addressField.current, actionField.current];
     setPending(null); setConflict(null);
     setSent(key);
     void actions.run(key, async () => {
       const res = await write();
       if (!res.error) {
-        setDomain((cur) => (cur === typed ? "" : cur));
+        clearSent(address, () => setDomain((cur) => (cur === typed ? "" : cur)));
         if (field) markSaved(field, a);
       }
       return res;
@@ -598,7 +599,7 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
         <Trans k="views.filtering.lists.intro" tags={{ b: (c) => <b>{c}</b> }} />
       </p>
       <form className="inline" onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ marginBottom: 6 }}>
-        <input aria-label={t("views.filtering.lists.domainLabel")} placeholder={t("views.filtering.lists.domainPlaceholder")} value={domain}
+        <input ref={addressField} aria-label={t("views.filtering.lists.domainLabel")} placeholder={t("views.filtering.lists.domainPlaceholder")} value={domain}
           onChange={(e) => { setDomain(e.target.value); setPending(null); setConflict(null); }}
           style={{ flex: 1, minWidth: "min(100%, 200px)" }} />
         <select ref={actionField} aria-label={t("views.filtering.lists.actionLabel")} value={action}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorMessage, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
-import { useErased } from "../../lib/pageActions";
+import { clearSent, useErased } from "../../lib/pageActions";
 import { latestMessages, latestReads } from "../../lib/pageLogic";
 import { fmtDateTime } from "../../lib/format";
 import { MessageCircle, Send } from "lucide-react";
@@ -32,6 +32,7 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
   const childId = child.id;
   const [messages, setMessages] = useState<Message[]>([]);
   const [body, setBody] = useState("");
+  const field = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);           // lecture
   const [sendErr, setSendErr] = useState<string | null>(null);   // envoi : gardé jusqu'au prochain
@@ -110,7 +111,8 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
     }).select();
     setBusy(false);
     if (error) { setSendErr(errorMessage(error)); return; }
-    setBody((cur) => (cur === body ? "" : cur));   // une suite a pu être tapée pendant l'envoi
+    // Une suite a pu être tapée pendant l'envoi : elle reste dans le champ.
+    clearSent(field.current, () => setBody((cur) => (cur === body ? "" : cur)));
     (data as Message[] | null)?.forEach((row) => mergeRow(row, true));   // visible même si la relecture échoue
     void load();
   }
@@ -150,7 +152,7 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
       {err && <p className="msg error">{err}</p>}
       <ActionError text={sendErr} />
       <form onSubmit={send} className="inline" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--c-divider)", flexWrap: "nowrap", alignItems: "center" }}>
-        <input aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")} value={body} maxLength={2000}
+        <input ref={field} aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")} value={body} maxLength={2000}
           onChange={(e) => setBody(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
         <button type="submit" disabled={busy || !body.trim()}><Send {...ic} size={18} className="flip-rtl" />{busy ? t("common.busy") : t("views.messages.send")}</button>
       </form>
