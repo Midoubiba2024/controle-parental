@@ -37,6 +37,8 @@
  * s'ajoute ici (même clés). Caractères du jeu GSM 7 bits de préférence (un « · »
  * ou un emoji fait passer le SMS en UCS-2 : deux fois plus de segments payants).
  *
+ * Un SOS tient en UN SMS (160 caractères) : qui, quand, quoi faire, où regarder.
+ *
  * Variables : {name} prénom, {time} heure du SOS, {end} heure de fin, {link} lien
  * vers la fiche du SOS dans la console (connexion requise), {notes} messages de
  * l'enfant, {code} code de vérification, {emergency} numéro d'urgence.
@@ -44,20 +46,19 @@
 export const TEXT_CATALOG = {
   fr: {
     fallbackName: "Votre enfant",
-    sosTitle: "SOS de {name} à {time}",
-    sosDetail: "{name} a appuyé sur le bouton SOS. En cas de danger immédiat, appelez le {emergency}.",
+    sosTitle: "SOS de {name} ({time})",
+    sosDetail: "En cas de danger : appelez le {emergency}.",
     updateTitle: "Message de {name} (SOS de {time})",
     updateDetail: "{notes}",
     // LOT 24 — appui répété sur SOS pendant le même épisode (au plus un message par 2 min).
     repressTitle: "Relance : SOS de {name} ({time})",
-    repressDetail: "{name} a appuyé de nouveau sur SOS ({count} fois). En cas de danger immédiat, appelez le {emergency}.",
+    repressDetail: "Nouvel appui sur SOS ({count} fois). En cas de danger : appelez le {emergency}.",
     repressAfterHelpTitle: "Relance après \"Aide en route\" : SOS de {name} ({time})",
-    endedTitle: "SOS de {name} terminé",
-    endedDetail: "Le SOS de {time} est terminé{endAt}.",
-    endedAt: " à {end}",
+    endedTitle: "Fin du SOS de {name} ({time}{endAt})",
+    endedAt: " - {end}",
     testTitle: "Essai réussi",
     testDetail: "Vous recevrez ici les SOS de vos enfants.",
-    openConsole: "Ouvrir la console : {link}",
+    open: "Ouvrir : {link}",
     code: "Votre code de vérification : {code}. Il sert à recevoir les SOS de vos enfants. Valable 10 minutes.",
     quick: {
       lost: "Je suis perdu(e)",
@@ -67,17 +68,17 @@ export const TEXT_CATALOG = {
     },
     noteSeparator: " / ",
     // Jamais la photo elle-même dans un SMS / WhatsApp : seulement leur nombre.
-    photosOne: "1 photo jointe, à voir dans la console.",
-    photosMany: "{count} photos jointes, à voir dans la console.",
+    photosOne: "1 photo jointe.",
+    photosMany: "{count} photos jointes.",
     // LOT 26 — CallMeBot (tiers NON officiel) : contenu MINIMAL — prénom, heure, lien.
     // Jamais le message de l'enfant, sa position, ses photos, ni même leur nombre.
     minimal: {
-      sos: "SOS de {name} à {time} — ouvrez la console : {link}",
-      update: "SOS de {name} à {time} : nouvelles informations — ouvrez la console : {link}",
-      ended: "SOS de {name} ({time}) terminé — ouvrez la console : {link}",
-      repress: "Relance : SOS de {name} ({time}) — ouvrez la console : {link}",
-      test: "Essai réussi : vous recevrez ici les SOS de vos enfants. Console : {link}",
-      noLink: "la console du contrôle parental",
+      sos: "SOS de {name} ({time})\nOuvrir : {link}",
+      update: "SOS de {name} ({time}) : du nouveau\nOuvrir : {link}",
+      ended: "Fin du SOS de {name} ({time})\nOuvrir : {link}",
+      repress: "Relance : SOS de {name} ({time})\nOuvrir : {link}",
+      test: "Essai réussi : vous recevrez ici les SOS de vos enfants.\nOuvrir : {link}",
+      noLink: "l'application parent",
     },
     // LOT 28 — Telegram : confirmation envoyée au parent quand son compte est lié.
     telegram: {
@@ -227,6 +228,16 @@ export function parseFreeCredentials(raw: string): FreeCredentials | null {
   return { user: c.user, pass: c.pass };
 }
 
+/**
+ * Free EFFACE les lettres accentuées (« appuyé » arrivait « appuy », constaté le 25/12/2026) :
+ * elles sont remplacées par la lettre simple, et les signes typographiques par leur équivalent.
+ */
+export function withoutAccents(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
+    .replace(/«\s*|\s*»|[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, "-").replace(/…/g, "...")
+    .replace(/œ/g, "oe").replace(/Œ/g, "OE").replace(/æ/g, "ae").replace(/Æ/g, "AE").replace(/[\u00a0\u202f]/g, " ");
+}
+
 export function freeMobileProvider(creds: FreeCredentials, doFetch: Fetch): RelayProvider {
   return {
     name: "freemobile",
@@ -239,7 +250,7 @@ export function freeMobileProvider(creds: FreeCredentials, doFetch: Fetch): Rela
         res = await doFetch(FREE_API, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ user: creds.user, pass: creds.pass, msg: m.text }),
+          body: JSON.stringify({ user: creds.user, pass: creds.pass, msg: withoutAccents(m.text).slice(0, FREE_MAX_SMS_CHARS) }),
           redirect: "error",
           signal: AbortSignal.timeout(FREE_TIMEOUT_MS),
         });
@@ -322,7 +333,7 @@ export function composeMinimal(p: Payload): string {
   if (p.kind === "code") return fill(t.code, { code: p.code! });
   const name = clean(p.child, 40) || t.fallbackName;
   const time = clean(p.time, 5);
-  const link = clean(p.link, 500) || t.minimal.noLink;
+  const link = shortLink(clean(p.link, 500)) || t.minimal.noLink;
   const tpl = p.kind === "sos" ? t.minimal.sos : p.kind === "update" ? t.minimal.update
     : p.kind === "ended" ? t.minimal.ended : p.kind === "test" ? t.minimal.test
     : p.kind === "repress" ? t.minimal.repress : t.minimal.sos;
@@ -577,6 +588,15 @@ function clean(v: unknown, max: number): string {
   return v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, max);
 }
 
+/**
+ * Lien court. La base envoie la famille, l'enfant et le SOS en entier (150 caractères) ; le début de
+ * l'identifiant du SOS suffit : l'application, une fois le parent connecté, retrouve le reste.
+ */
+export function shortLink(link: string): string {
+  const m = /^(https?:\/\/[^\s?#]+)\?alert=sos&(?:[^\s#]*&)?sos=([0-9a-f]{8})-[0-9a-f-]{27}$/.exec(link);
+  return m ? `${m[1]}?alert=sos&sos=${m[2]}` : link;
+}
+
 /** Coupe proprement un texte trop long : à un espace si possible, puis « … ». */
 export function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -627,7 +647,7 @@ export function compose(p: Payload, emergency: string, maxChars: number = MAX_SM
   }
   const name = clean(p.child, 40) || t.fallbackName;
   const time = clean(p.time, 5);
-  const link = clean(p.link, 500);
+  const link = shortLink(clean(p.link, 500));
   const notes = (p.notes ?? [])
     .map((n) => (typeof n.q === "string" && n.q in t.quick ? t.quick[n.q as keyof typeof t.quick] : clean(n.t, 200)))
     .filter((s) => s.length > 0)
@@ -652,14 +672,15 @@ export function compose(p: Payload, emergency: string, maxChars: number = MAX_SM
       break;
     }
     case "ended":
-      title = fill(t.endedTitle, vars);
-      detail = fill(t.endedDetail, { ...vars, endAt: vars.end ? fill(t.endedAt, vars) : "" });
+      title = fill(t.endedTitle, { ...vars, endAt: vars.end ? fill(t.endedAt, vars) : "" });
+      detail = "";
       break;
     default: title = t.testTitle; detail = t.testDetail;
   }
-  const open = link ? fill(t.openConsole, { link }) : "";
-  let text = [title + (detail ? ` : ${detail}` : "."), open].filter(Boolean).join("\n");
-  text = truncate(text, maxChars);
+  // Le lien n'est jamais coupé : c'est le message de l'enfant, au milieu, qui l'est.
+  const open = link ? fill(t.open, { link }) : "";
+  const head = truncate([title, detail].filter(Boolean).join("\n"), Math.max(80, maxChars - (open ? open.length + 1 : 0)));
+  const text = truncate([head, open].filter(Boolean).join("\n"), maxChars);
   return { text, vars: [title, detail || "-", link || "-"] };
 }
 

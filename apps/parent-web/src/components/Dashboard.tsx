@@ -37,6 +37,7 @@ import { ConsoleVersionShort, useConsoleVersionLabel } from "./ConsoleVersion";
 import { ic, Logo } from "./icons";
 import { demanderPartie } from "./settings/parties";
 import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../lib/types";
+import { findLinkedSos } from "../lib/sosLink";
 
 /* --- Vues chargées À LA DEMANDE (un chunk par vue) ------------------------ */
 // Le premier écran ne télécharge que la coquille + la vue active ; Leaflet n'est
@@ -289,8 +290,17 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     const params = new URLSearchParams(window.location.search);
     if (params.has("alert")) {
       // LOT 20 — lien d'un SMS / WhatsApp de SOS : la fiche de CE SOS s'ouvre.
-      if (params.get("sos")) setFocusSos(params.get("sos"));
+      const sos = params.get("sos");
+      if (sos) setFocusSos(sos);
       open(params.get("alert"), params.get("family"), params.get("child"));
+      // Lien court : la page SOS est déjà ouverte ; le SOS retrouvé, c'est celle de SON enfant.
+      if (sos && !params.get("child")) {
+        void findLinkedSos(sos).then((found) => {
+          if (!found) return;
+          setFocusSos(found.id);
+          open("sos", found.family_id, found.child_id);
+        });
+      }
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     }
     return () => navigator.serviceWorker?.removeEventListener("message", onMessage);

@@ -75,7 +75,7 @@ test("sendMessage : POST JSON vers la Bot API, chat_id du parent, texte BRUT (pa
   assert.equal(c.body.chat_id, CHAT);
   assert.equal(c.body.parse_mode, undefined, "texte brut : aucune mise en forme interprétée");
   assert.deepEqual(c.body.link_preview_options, { is_disabled: true });
-  assert.equal(c.body.text, `SOS de Léa à 14:32 — ouvrez la console : ${SOS.link}`);
+  assert.equal(c.body.text, `SOS de Léa (14:32)\nOuvrir : ${SOS.link}`);
   noToken(r.raw);
 });
 
@@ -94,7 +94,7 @@ test("CONTENU MINIMAL : jamais le message de l'enfant, ni ses photos, ni leur no
   }
   // Un prénom qui ressemble à du balisage reste du texte (aucun parse_mode).
   const r = await call(await signedTg({ payload: JSON.stringify({ ...SOS, child: "<b>Léa</b>*_" }) }));
-  assert.match(String(r.calls[0].body.text), /^SOS de <b>Léa<\/b>\*_ à 14:32/);
+  assert.match(String(r.calls[0].body.text), /^SOS de <b>Léa<\/b>\*_ \(14:32\)/);
   assert.equal(r.calls[0].body.parse_mode, undefined);
 });
 

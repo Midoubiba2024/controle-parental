@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  canonical, compose, emergencyNumber, handle, MAX_SMS_CHARS, parsePayload, sign, TEXT_CATALOG, TWILIO_API,
+  canonical, compose, emergencyNumber, handle, MAX_SMS_CHARS, parsePayload, shortLink, sign, TEXT_CATALOG, TWILIO_API,
   verifySignature, type Env, type Fetch, type Payload, type RelayProvider, type SignedRequest,
 } from "./core.ts";
 
@@ -100,7 +100,7 @@ test("SMS du SOS : prénom, heure, lien, numéro d'urgence — jamais de positio
   assert.equal(s.form.get("To"), "+33639980001");
   assert.equal(s.form.get("From"), "+33639980099");
   const text = s.form.get("Body")!;
-  assert.match(text, /^SOS de Léa à 14:32/);
+  assert.match(text, /^SOS de Léa \(14:32\)\n/);
   assert.match(text, /appelez le 112/);
   assert.match(text, /https:\/\/exemple\.github\.io\/console\/\?alert=sos&sos=1/);
   assert.doesNotMatch(text, /48\.85|2\.35/);
@@ -114,7 +114,7 @@ test("WhatsApp : modèle approuvé et ses 3 variables (pas de texte libre)", asy
   assert.equal(s.form.get("ContentSid"), ENV.twilioWaTemplateAlert);
   assert.equal(s.form.get("Body"), null);
   const vars = JSON.parse(s.form.get("ContentVariables")!);
-  assert.equal(vars["1"], "SOS de Léa à 14:32");
+  assert.equal(vars["1"], "SOS de Léa (14:32)");
   assert.equal(vars["3"], SOS.link);
   for (const v of Object.values(vars)) assert.doesNotMatch(String(v), /[\n\r\t]/);
 });
@@ -122,7 +122,7 @@ test("WhatsApp : modèle approuvé et ses 3 variables (pas de texte libre)", asy
 test("message de l'enfant : messages rapides traduits, texte libre nettoyé, entre guillemets", async () => {
   const p: Payload = { ...SOS, kind: "update", notes: [{ q: "lost" }, { t: "Près de\nla   gare" }] };
   const c = compose(p, "112");
-  assert.match(c.text, /^Message de Léa \(SOS de 14:32\) : « Je suis perdu\(e\) » \/ « Près de la gare »/);
+  assert.match(c.text, /^Message de Léa \(SOS de 14:32\)\n« Je suis perdu\(e\) » \/ « Près de la gare »/);
   assert.equal(c.vars[1], "« Je suis perdu(e) » / « Près de la gare »");
   // Code rapide inconnu sans texte : ignoré (jamais un identifiant brut affiché).
   assert.equal(compose({ ...p, notes: [{ q: "inconnu" }] }, "112").vars[1], "-");
@@ -130,14 +130,14 @@ test("message de l'enfant : messages rapides traduits, texte libre nettoyé, ent
 
 test("photos : seulement leur nombre, jamais la photo", () => {
   const c = compose({ ...SOS, kind: "update", notes: [{ q: "lost" }], photos: 2 }, "112");
-  assert.match(c.text, /« Je suis perdu\(e\) » 2 photos jointes, à voir dans la console\./);
-  assert.equal(compose({ ...SOS, kind: "update", notes: [], photos: 1 }, "112").vars[1], "1 photo jointe, à voir dans la console.");
+  assert.match(c.text, /« Je suis perdu\(e\) » 2 photos jointes\./);
+  assert.equal(compose({ ...SOS, kind: "update", notes: [], photos: 1 }, "112").vars[1], "1 photo jointe.");
   assert.doesNotMatch(c.text, /https?:\/\/[^\s]*\.jpg|storage/);
 });
 
 test("LOT 24 — relance : compteur, mention « Aide en route », jamais de position", () => {
   const c = compose({ ...SOS, kind: "repress", repress: 3, after_help: false }, "112");
-  assert.match(c.text, /^Relance : SOS de Léa \(14:32\) : Léa a appuyé de nouveau sur SOS \(3 fois\)\. En cas de danger immédiat, appelez le 112\./);
+  assert.match(c.text, /^Relance : SOS de Léa \(14:32\)\nNouvel appui sur SOS \(3 fois\)\. En cas de danger : appelez le 112\./);
   assert.doesNotMatch(c.text, /48\.85|2\.35/);
   const h = compose({ ...SOS, kind: "repress", repress: 4, after_help: true }, "112");
   assert.match(h.vars[0], /^Relance après "Aide en route" : SOS de Léa/);
@@ -147,8 +147,8 @@ test("LOT 24 — relance : compteur, mention « Aide en route », jamais de posi
 });
 
 test("SOS terminé, essai, code de vérification", () => {
-  assert.match(compose({ ...SOS, kind: "ended", ended_time: "15:01" }, "112").text, /^SOS de Léa terminé : Le SOS de 14:32 est terminé à 15:01\./);
-  assert.match(compose({ v: 1, kind: "test", link: "" }, "112").text, /^Essai réussi : /);
+  assert.match(compose({ ...SOS, kind: "ended", ended_time: "15:01" }, "112").text, /^Fin du SOS de Léa \(14:32 - 15:01\)\n/);
+  assert.match(compose({ v: 1, kind: "test", link: "" }, "112").text, /^Essai réussi\n/);
   const code = compose({ v: 1, kind: "code", code: "123456" }, "112");
   assert.match(code.text, /123456/);
   assert.deepEqual(code.vars, ["123456"]);
@@ -159,6 +159,12 @@ test("code de vérification par WhatsApp sans modèle dédié : refusé, canal t
     { ...ENV, twilioWaTemplateCode: undefined });
   assert.deepEqual([r.body.outcome, r.body.error], ["rejected", "code_not_configured"]);
   assert.equal(r.sent.length, 0);
+});
+
+test("lien court : seul le lien d'un SOS est raccourci, jamais un autre", () => {
+  const id = "2d8c66ed-0000-4000-8000-000000000001";
+  assert.equal(shortLink(`https://e.fr/c/?alert=sos&family=a&child=b&sos=${id}`), "https://e.fr/c/?alert=sos&sos=2d8c66ed");
+  for (const autre of ["", "https://e.fr/c/", SOS.link!, `https://e.fr/c/?x=1&alert=sos&sos=${id}`, `https://e.fr/c/?alert=sos&sos=${id}&y=1`]) assert.equal(shortLink(autre), autre);
 });
 
 test("texte long : tronqué (coût borné)", () => {

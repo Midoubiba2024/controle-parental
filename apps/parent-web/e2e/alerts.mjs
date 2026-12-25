@@ -197,6 +197,10 @@ async function mockNetwork(context, state) {
         const statuses = url.searchParams.get("status");
         rows = [...state.sos, ...rows];
         if (statuses?.startsWith("in.")) rows = rows.filter((r) => statuses.includes(r.status));
+        for (const borne of url.searchParams.getAll("id")) {
+          if (borne.startsWith("gte.")) rows = rows.filter((r) => r.id >= borne.slice(4));
+          if (borne.startsWith("lte.")) rows = rows.filter((r) => r.id <= borne.slice(4));
+        }
       }
       if (table === "alert_preferences") rows = state.prefs;
       for (const [k, v] of url.searchParams) {
@@ -398,6 +402,32 @@ try {
     await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Demandes", null, { timeout: 5000 });
     assert.equal(new URL(page.url()).search, "");
     ok("console ouverte par une notification → bonne page, adresse nettoyée");
+    await context.close();
+  }
+
+  // Lien court d'un SMS de SOS : rien que le début de l'identifiant. Léa est affichée, le SOS est
+  // celui de Hugo : sa page et sa fiche s'ouvrent. SOS effacé depuis : la page SOS quand même.
+  for (const [debut, attendu] of [["2d8c66ed", "hugo"], ["00000000", CHILD]]) {
+    const HUGO = "c0a1b2c3-0000-4000-8000-000000000004";
+    const enfant = { hugo: HUGO }[attendu] ?? attendu;
+    const state = serverState();
+    const clos = { family_id: FAM, device_id: DEV, status: "resolved", message: null, acked_by: null, acked_at: null,
+      notified_at: iso(90_000), seen_at: null, seen_by: null, ack_shown_at: null, started_at: iso(100_000), ended_at: iso(10_000) };
+    state.sos.push({ ...clos, id: "2d8c66ed-0000-4000-8000-000000000001", child_id: HUGO }, { ...clos, id: "7a000000-0000-4000-8000-000000000002", child_id: CHILD });
+    const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 390, height: 844 } });
+    await mockNetwork(context, state);
+    await context.route("**/rest/v1/children?*", (route) => (route.request().method() !== "GET" ? route.fallback() : route.fulfill({
+      status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify([TABLES.children[0], { ...TABLES.children[0], id: HUGO, display_name: "Hugo" }]) })));
+    await context.addInitScript(([k, s]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", "overview"); }, [STORAGE_KEY, JSON.stringify(session())]);
+    const page = await context.newPage();
+    await page.goto(`${base}?alert=sos&sos=${debut}`);
+    await page.locator("#sos-history").waitFor({ timeout: 5000 });
+    await page.waitForFunction((id) => document.querySelector("#child-picker")?.value === id, enfant, { timeout: 5000 });
+    if (attendu === "hugo") await page.locator('#sos-history button[aria-expanded="true"]').waitFor({ timeout: 5000 });
+    else assert.equal(await page.locator('#sos-history button[aria-expanded="true"]').count(), 0);
+    assert.equal(new URL(page.url()).search, "");
+    ok(attendu === "hugo" ? "lien court d'un SMS → page SOS du bon enfant, fiche ouverte, adresse nettoyée" : "lien court d'un SOS effacé → page SOS quand même");
     await context.close();
   }
 

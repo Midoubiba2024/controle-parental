@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   canonical, compose, FREE_API, FREE_MAX_SMS_CHARS, FREE_TIMEOUT_MS, freeMobileProvider, handle, MAX_SMS_CHARS,
-  parseFreeCredentials, sign, truncate, type Env, type Fetch, type Payload, type SignedRequest,
+  parseFreeCredentials, sign, truncate, withoutAccents, type Env, type Fetch, type Payload, type SignedRequest,
 } from "./core.ts";
 
 const SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -82,10 +82,29 @@ test("200 : SMS envoyé par Free, en JSON {user, pass, msg}, sans le numéro ni 
   assert.equal(s.body.user, CRED.user);
   assert.equal(s.body.pass, CRED.pass);
   const msg = String(s.body.msg);
-  assert.match(msg, /^SOS de Léa à 14:32/);
+  assert.match(msg, /^SOS de Lea \(14:32\)\n/);
   assert.match(msg, /appelez le 112/);
   assert.doesNotMatch(msg, /48\.85|2\.35/);
   assert.doesNotMatch(msg, /\+33600000001/);
+});
+
+// Constaté le 25/12/2026 : Free efface les lettres accentuées (« a appuyé » arrivait « a appuy »).
+test("SMS Free : aucune lettre accentuée ne part, donc aucune ne disparaît", async () => {
+  const p: Payload = { ...SOS, child: "Zoé", kind: "update", notes: [{ q: "lost" }, { t: "Près de l’œuvre… à côté du café" }], photos: 1 };
+  const r = await call(await signedFree({ kind: "update", payload: JSON.stringify(p) }));
+  const msg = String(r.sent[0].body.msg);
+  assert.equal(msg, `Message de Zoe (SOS de 14:32)\n"Je suis perdu(e)" / "Pres de l'oeuvre... a cote du cafe" 1 photo jointe.\nOuvrir : ${SOS.link}`);
+  assert.match(msg, /^[\n -~]*$/);
+  assert.equal(withoutAccents("ليلى"), "ليلى", "un prénom d'un autre alphabet n'est pas abîmé");
+});
+
+test("un SOS tient en UN SMS, avec le lien réel : qui, quand, quoi faire, où regarder", async () => {
+  const link = "https://exemple2026.github.io/controle-parental/?alert=sos&family=11111111-2222-4333-8444-555555555555" +
+    "&child=66666666-7777-4888-8999-aaaaaaaaaaaa&sos=2d8c66ed-0000-4000-8000-000000000001";
+  const r = await call(await signedFree({ payload: JSON.stringify({ ...SOS, child: "Léa", link }) }));
+  const msg = String(r.sent[0].body.msg);
+  assert.equal(msg, "SOS de Lea (14:32)\nEn cas de danger : appelez le 112.\nOuvrir : https://exemple2026.github.io/controle-parental/?alert=sos&sos=2d8c66ed");
+  assert.ok(msg.length <= 160, `${msg.length} caractères`);
 });
 
 test("jamais la clé (ni l'identifiant) dans une réponse, quel que soit le code de Free", async () => {
@@ -161,8 +180,9 @@ test("message trop long : tronqué proprement à la limite de Free (≈ 999), à
   assert.ok(viaFree.length <= FREE_MAX_SMS_CHARS, `${viaFree.length}`);
   assert.ok(viaFree.length > MAX_SMS_CHARS, "la route gratuite garde plus de texte");
   assert.ok(viaTwilio.length <= MAX_SMS_CHARS);
-  assert.ok(viaFree.endsWith("…"));
-  assert.doesNotMatch(viaFree, /\s…$/);
+  // C'est le message de l'enfant qui est coupé, jamais le lien.
+  assert.ok(viaFree.endsWith(`…\nOuvrir : ${long.link}`));
+  assert.doesNotMatch(viaFree, /\s…/);
   assert.equal(truncate("court", 10), "court");
   assert.equal(truncate("un deux trois quatre", 12), "un deux…");
   const r = await call(await signedFree({ kind: "update", payload: JSON.stringify(long) }));
@@ -172,7 +192,7 @@ test("message trop long : tronqué proprement à la limite de Free (≈ 999), à
 test("aucune photo dans le SMS : seulement leur nombre", async () => {
   const r = await call(await signedFree({ kind: "update", payload: JSON.stringify({ ...SOS, kind: "update", photos: 2, notes: [{ q: "lost" }] }) }));
   const msg = String(r.sent[0].body.msg);
-  assert.match(msg, /2 photos jointes, à voir dans la console/);
+  assert.match(msg, /2 photos jointes\./);
   assert.doesNotMatch(msg, /base64|jpeg|data:/i);
 });
 

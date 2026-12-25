@@ -124,7 +124,7 @@ export default {
         for (const m of recus) {
           const texte = RelaisSimule.texte(m);
           exiger(/Léa/.test(texte) && /\d{2}:\d{2}/.test(texte), `Message sans prénom ni heure : ${texte}`);
-          exiger(texte.includes(`sos=${sos.id}`), `Lien vers la fiche du SOS absent : ${texte}`);
+          exiger(texte.includes(`?alert=sos&sos=${sos.id.slice(0, 8)}`), `Lien court vers la fiche du SOS absent : ${texte}`);
           exiger(!/\b\d{1,2}\.\d{4,}\b/.test(texte), `Une position semble figurer dans le message : ${texte}`);
         }
         // L'enfant lit la vérité : le SMS a été accepté → « l'alerte est partie vers tes parents ».
