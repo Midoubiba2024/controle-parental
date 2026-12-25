@@ -2572,7 +2572,7 @@ const fr = {
         see: {
           usage: "Le temps passé et le nombre d’ouvertures par application et par jour, avec l’heure de dernière utilisation et le type d’application",
           inventory: "La liste des applications installées : leur nom, leur type, leur date d’installation, et quand une application apparaît ou disparaît",
-          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli, ainsi que la version de l’appli et l’état de ses mises à jour (faite, en attente ou bloquée) ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (seulement l’écart)",
+          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli, ainsi que la version de l’appli, l’état de ses mises à jour (faite, en attente ou bloquée) et la raison d’un blocage (y compris si la confirmation a été refusée sur le téléphone) ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (seulement l’écart)",
           location: "La position selon le mode choisi (périodique, quand vous demandez où il ou elle est, et quand la batterie est presque vide) : sur une carte, avec la date, l’heure, la précision et la batterie à ce moment-là, le trajet d’une journée, et une alerte de batterie faible",
           sos: "La position en direct pendant un SOS déclenché par l’enfant, même si le partage de position est désactivé",
           zones: "Les arrivées dans les zones (et les départs si vous les avez choisis), si les alertes de zones sont activées — même quand le partage de position est désactivé",

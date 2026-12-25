@@ -123,6 +123,15 @@ class UpdateReasonsTest {
         }
     }
 
+    @Test fun lEnfantSaitQueSesParentsVoientLaRaisonDUnBlocage() {
+        val enfant = RepoFiles.androidStrings().getValue("shared_device")
+        val console = RepoFiles.consoleValue("see: {", 8, "device")
+        for ((ou, texte) in listOf("« Mes données »" to enfant, "carte de la console" to console)) {
+            assertTrue("$ou : la raison d'un blocage — $texte", Regex("bloquée.{0,40}(pourquoi|raison)").containsMatchIn(texte))
+            assertTrue("$ou : une confirmation refusée — $texte", Regex("confirmation a été refusée sur le téléphone").containsMatchIn(texte))
+        }
+    }
+
     @Test fun lAttenteAvantUnNouvelEssaiDependDeLaRaison() {
         fun attente(message: String, echecs: Int, demandes: Int = 0, dev: Boolean = false) = UpdatePolicy.installOutcome(
             InstallReport(UpdatePolicy.STATUS_FAILURE_ABORTED, 42, message, developerVerificationFailed = dev), echecs, demandes,
