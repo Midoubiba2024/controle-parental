@@ -8,13 +8,14 @@ import {
 import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
-import { FLASH_EVENT } from "../lib/flash";
+import { FLASH_EVENT, type Flash } from "../lib/flash";
 import { useStickyHeights } from "../lib/stickyHeights";
 import { useObservation } from "../lib/observation";
 import { latestActiveDevice } from "../lib/devices";
 import { grantedEver, permissionLoss, statusAge, type PermissionKey } from "../lib/reports";
-import { useDeviceReportState, useRefreshReport, useReportInterval } from "../lib/refreshReport";
-import { RefreshReportButton, RefreshReportStatus, type RefreshHandle } from "./RefreshReport";
+import { useDeviceReportState, useRefreshReport, useReportInterval, type RefreshState } from "../lib/refreshReport";
+import { RefreshReportButton, refreshMessage, type RefreshHandle } from "./RefreshReport";
+import { MessageZone, ZoneMessage } from "./MessageZone";
 import { ReportPill } from "./ReportPill";
 import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
@@ -116,7 +117,7 @@ const MINUTE = 60_000;
 export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   session: Session; onEnableMfa?: () => void;
   /** Message à afficher en haut de la console à l'arrivée (LOT 15). */
-  notice?: string | null; onNoticeShown?: () => void;
+  notice?: Flash | null; onNoticeShown?: () => void;
 }) {
   const { t, fmt, locale } = useI18n();
   // LOT 24 — numéro et date d'édition de la console (pied du menu). Lu ici, avec les autres
@@ -178,18 +179,28 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     setError(null);
     setLoading(false);
   }, []);
-  // Message éphémère en haut de la console (famille rejointe, mot de passe changé…).
-  const [flash, setFlash] = useState<string | null>(notice ?? null);
-  useEffect(() => { if (notice) { setFlash(notice); onNoticeShown?.(); } }, [notice, onNoticeShown]);
+  // Messages éphémères en haut de la console (famille rejointe, mot de passe changé, effacement…).
+  // Une réussite remplace la précédente, jamais une erreur encore ouverte ; le même texte redit est
+  // un message NOUVEAU (`id`) : annoncé, et affiché 8 s de plus.
+  const [notes, setNotes] = useState<(Flash & { id: number })[]>([]);
+  const lastNote = useRef(0);
+  const showMessage = useCallback((m: Flash) => {
+    const id = ++lastNote.current;
+    setNotes((cur) => [...cur.filter((x) => x.tone !== "ok" && x.text !== m.text), { ...m, id }]);
+  }, []);
+  useEffect(() => { if (notice) { showMessage(notice); onNoticeShown?.(); } }, [notice, onNoticeShown, showMessage]);
   useEffect(() => {
-    const on = (e: Event) => { const m = (e as CustomEvent<string>).detail; if (typeof m === "string" && m) setFlash(m); };
+    const on = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      if (typeof text === "string" && text) showMessage({ tone: "ok", text });
+    };
     window.addEventListener(FLASH_EVENT, on);
     return () => window.removeEventListener(FLASH_EVENT, on);
-  }, []);
+  }, [showMessage]);
   const onJoined = useCallback((id: string, name: string) => {
-    setFlash(t("views.family.join.done", { name }));
+    showMessage({ tone: "ok", text: t("views.family.join.done", { name }) });
     void loadFamilies(id);
-  }, [loadFamilies, t]);
+  }, [loadFamilies, showMessage, t]);
   const refreshFamilies = useCallback(() => { void loadFamilies(); }, [loadFamilies]);
 
   const loadChildren = useCallback(async () => {
@@ -351,6 +362,26 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     [familyId, childId, refreshDevice],
   );
   const refresh = useRefreshReport(refreshTarget, reloadObs);
+  // Réponse d'« Actualiser » fermée, ou réussite effacée : l'état change à chaque étape, la
+  // suivante s'affiche donc.
+  const [closedRefresh, setClosedRefresh] = useState<RefreshState | null>(null);
+
+  // LOT 31 — `obs.error` s'efface au début de CHAQUE relecture : affiché tel quel, le message
+  // clignoterait. Il reste donc jusqu'à une lecture réussie, et un échec déjà fermé par le parent
+  // ne revient pas à la relecture suivante. Un autre enfant repart de zéro.
+  const [readError, setReadError] = useState<{ text: string; closed: boolean } | null>(null);
+  useEffect(() => { setReadError(null); }, [childId]);
+  useEffect(() => {
+    const text = obs.error;
+    if (text) setReadError((cur) => (cur?.text === text ? cur : { text, closed: false }));
+    else if (!obs.loading && !obs.refreshing) setReadError(null);
+  }, [obs.error, obs.loading, obs.refreshing]);
+  // Réseau coupé : la famille et l'enfant échouent souvent avec le même texte, dit une seule fois.
+  const failures = [...new Set([error, readError?.closed ? null : readError?.text])].filter((e): e is string => !!e);
+  const closeFailure = (text: string) => {
+    setError((cur) => (cur === text ? null : cur));
+    setReadError((cur) => (cur?.text === text ? { ...cur, closed: true } : cur));
+  };
 
   // Tic d'une minute + retour au premier plan (iPhone : onglet repris, page
   // restaurée depuis le cache) : on rafraîchit l'heure ET les données.
@@ -410,6 +441,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const showChildPicker = children.length > 0 && !familyWide;
 
   const youngChild = currentChild?.age_profile === "young_child";
+  const refreshNote = refreshMessage(refresh.state, t);
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
   const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
@@ -552,6 +584,16 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
         </div>
         <SosAlarm userId={session.user.id} obscured={drawerOpen}
           onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
+        <MessageZone>
+          {notes.map((m) => (
+            <ZoneMessage key={m.id} tone={m.tone} text={m.text} onClose={() => setNotes((cur) => cur.filter((x) => x.id !== m.id))} />
+          ))}
+          {failures.map((text) => <ZoneMessage key={text} tone="error" text={text} onClose={() => closeFailure(text)} />)}
+          {refreshNote && refresh.state !== closedRefresh && (
+            <ZoneMessage key={refresh.state.phase} tone={refreshNote.tone} text={refreshNote.text}
+              onClose={() => setClosedRefresh(refresh.state)} />
+          )}
+        </MessageZone>
 
         <header className="header">
           {/* La famille d'abord, à la même place sur toutes les pages, puis l'enfant s'il se choisit. */}
@@ -602,14 +644,6 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           </div>
         </header>
 
-        {flash && (
-          <div className="banner info" role="status" data-testid="dashboard-flash">
-            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
-              <span>{flash}</span>
-              <button type="button" className="ghost" onClick={() => setFlash(null)}>{t("dashboard.flashClose")}</button>
-            </div>
-          </div>
-        )}
         {pushHint.show && view !== "settings" && (
           <p className="note push-hint" style={{ display: "block", margin: 0 }}>
             {t("views.settings.notifications.reminder")}{" "}
@@ -618,9 +652,6 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <button type="button" className="link" onClick={pushHint.later}>{t("views.settings.notifications.reminderLater")}</button>
           </p>
         )}
-        {error && <p className="msg error">{error}</p>}
-        {obs.error && <p className="msg error">{obs.error}</p>}
-        {showChildPicker && <RefreshReportStatus state={refresh.state} />}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices}
           readAtMs={obs.fetchedAt} refresh={refreshTarget ? refresh : null} serverStates={reportStates} />
         <ClockShiftNotice status={obs.status} devices={obs.devices} />

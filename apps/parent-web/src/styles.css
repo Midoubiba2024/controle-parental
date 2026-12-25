@@ -277,6 +277,31 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .header-actions { display: flex; flex: none; gap: 10px; }
 .menu-btn { display: none; }
 
+/* --- Messages de la console, collés sous le bandeau et sous l'alerte SOS ----
+   Hauteur nulle, et des marges qui annulent l'écart de .main : la zone ne prend aucune place,
+   le contenu ne bouge ni à l'arrivée ni au départ d'un message. Entre les messages, les appuis
+   passent au travers (pointer-events). */
+.message-zone {
+  position: sticky; inset-block-start: calc(var(--h-bandeau) + var(--h-alerte) + 8px); z-index: 3;
+  height: 0; margin-block: calc(8px - var(--ecart)) -8px;
+}
+.message-stack {
+  position: absolute; inset-block-start: 0; inset-inline: 0; pointer-events: none;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+}
+.zone-message {
+  pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(560px, 100%);
+  padding-block: 3px; padding-inline: 14px 4px; border-radius: var(--r-lg);
+  background: var(--ton-fond); border: 1px solid color-mix(in srgb, var(--ton) 35%, transparent); box-shadow: var(--shadow-pop);
+}
+.zone-message.info { --ton: var(--c-plum); --ton-fond: var(--c-plum-soft); }
+.zone-message.ok { --ton: var(--c-good); --ton-fond: var(--c-good-soft); }
+.zone-message.error { --ton: var(--c-danger); --ton-fond: var(--c-danger-soft); }
+.zone-message > svg { flex: none; color: var(--ton); }
+.zone-message p { flex: 1 1 auto; min-width: 0; margin: 0; padding-block: 8px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.zone-message .icon-btn { flex: none; border-color: transparent; background: transparent; }
+@media (max-width: 580px) { .message-stack { align-items: stretch; } }
+
 /* --- En-tête qui défile avec la page : famille et enfant, puis titre ------ */
 .header { display: flex; flex-direction: column; gap: 18px; }
 .header-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
