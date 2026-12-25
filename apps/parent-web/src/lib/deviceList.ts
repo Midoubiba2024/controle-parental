@@ -1,5 +1,5 @@
 // LOT 24 — Liste des appareils d'un enfant dans « Famille » : logique PURE (testée par
-// scripts/test-logic.mjs). Incident du 10/12/2026 : deux téléphones « SM-A176B »
+// scripts/test-logic.mjs). Incident du 10/12/2026 : deux téléphones du même modèle
 // indiscernables, le parent a retiré celui en service au lieu de l'ancien, muet.
 //  - dernier signe de vie : le plus récent de last_seen_at (relève des commandes),
 //    du dernier compte rendu de mise à jour et de l'appairage ;

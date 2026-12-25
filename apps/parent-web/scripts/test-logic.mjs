@@ -419,10 +419,10 @@ test("notifications : Mode Isolement de l'iPhone reconnu (LOT 25)", () => {
 
 // --- LOT 24 — appareils d'un enfant distinguables (incident du 10/12/2026) ---------------
 const DL = await load("src/lib/deviceList.ts");
-test("LOT 24 — deux « SM-A176B » : dernier signe, présence, homonymes, ordre", () => {
+test("LOT 24 — deux téléphones du même modèle : dernier signe, présence, homonymes, ordre", () => {
   const now = Date.parse("2026-12-10T21:42:00Z");
   const dev = (id, enrolled, seen, revoked = null) => ({ id, family_id: "f", child_id: "c", platform: "android", mode: "standard",
-    label: null, model: "SM-A176B", enrolled_at: enrolled, last_seen_at: seen, revoked_at: revoked });
+    label: null, model: "SM-E2E01", enrolled_at: enrolled, last_seen_at: seen, revoked_at: revoked });
   const ancien = dev("ancien", "2026-12-08T19:00:00Z", "2026-12-08T18:12:00Z");
   const nouveau = dev("nouveau", "2026-12-10T20:24:00Z", "2026-12-10T21:41:00Z");
   const rows = DL.deviceRows([ancien, nouveau], new Map(), now, (d) => d.label ?? d.model ?? d.platform);

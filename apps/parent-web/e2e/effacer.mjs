@@ -316,7 +316,7 @@ try {
     const overview = {
       sms_ready: true, whatsapp_ready: true, function_configured: true, probed_at: null, terms_ok: true,
       episode_cap: 10, daily_cap: 30, sms_cost_cents: 8, whatsapp_cost_cents: 6, month_sms: 0, month_whatsapp: 0,
-      phones: [phone("ph-1", "Papa Perso", "+33651475782", false), phone("ph-2", "Maman travail", "+33639980001", true)],
+      phones: [phone("ph-1", "Papa portable", "+33639980002", false), phone("ph-2", "Maman travail", "+33639980001", true)],
     };
     for (const width of [320, 360, 375, 390]) {
       const state = { ...serverState(), rpc: { sos_relay_overview: () => overview } };

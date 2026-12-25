@@ -747,12 +747,12 @@ try {
   });
 
   await run("H2 — deux téléphones du même modèle : distinguer, avertir, retirer le bon (LOT 24)", async () => {
-    // Incident du 10/12/2026 : deux « SM-A176B » indiscernables, le parent a retiré celui en
+    // Incident du 10/12/2026 : deux téléphones du même modèle indiscernables, le parent a retiré celui en
     // service. Données fictives : Léa (famille DURAND), un ancien téléphone muet depuis 2 jours.
     const now = Date.now();
     const iso = (msAgo) => new Date(now - msAgo).toISOString();
     const tel = (id, enrolledAgo, seenAgo) => ({ id, family_id: FAM, child_id: CHILD, platform: "android", mode: "standard",
-      label: null, model: "SM-A176B", enrolled_at: iso(enrolledAgo), last_seen_at: iso(seenAgo), revoked_at: null });
+      label: null, model: "SM-E2E01", enrolled_at: iso(enrolledAgo), last_seen_at: iso(seenAgo), revoked_at: null });
     const st = makeState({
       aal: "aal2", factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }],
       tables: { ...LOT15_TABLES, devices: [tel("dev-ancien", 2 * 864e5 + 36e5, 2 * 864e5), tel("dev-nouveau", 80 * 6e4, 6e4)] },
@@ -763,13 +763,13 @@ try {
     expect(await metas.count() === 2, "les deux téléphones sont listés");
     expect((await page.getByTestId("device-presence").first().innerText()).trim() === "actif", "le téléphone actif en premier");
     expect(/muet/.test(await page.getByTestId("device-presence").nth(1).innerText()), "l'ancien, muet, en bas");
-    expect(await page.getByText(/^SM-A176B · appairé le /).count() >= 2, "même modèle : suffixe « appairé le … » sur les deux");
+    expect(await page.getByText(/^SM-E2E01 · appairé le /).count() >= 2, "même modèle : suffixe « appairé le … » sur les deux");
     expect(/Appairé le .*Dernières nouvelles : /.test(await metas.first().innerText()), "date d'appairage et dernières nouvelles affichées");
     expect(await page.getByTestId("device-silent-suggest").isVisible(), "retrait proposé pour le téléphone muet depuis 2 jours");
-    await shot(page, "famille-deux-sm-a176b");
+    await shot(page, "famille-deux-memes-modeles");
 
     // Le parent ouvre le retrait du téléphone EN SERVICE (le premier) : avertissement.
-    await page.getByRole("button", { name: /^Retirer l’appareil SM-A176B/ }).first().click();
+    await page.getByRole("button", { name: /^Retirer l’appareil SM-E2E01/ }).first().click();
     const warn = page.getByTestId("device-revoke-warning");
     await warn.waitFor({ timeout: 5_000 });
     expect(/semble être celui en service/.test(await warn.innerText()), "avertissement : ce téléphone semble être celui en service");
