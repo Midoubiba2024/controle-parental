@@ -191,3 +191,12 @@ la permission du manifeste fusionné :
 - **Prévenir le parent** (SOS, zones, batterie faible) : livré au **LOT 14** —
   centre d'alertes, notifications Web Push et état vrai du SOS côté enfant, voir
   [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md). `dispatch-push` est retirée.
+
+## Appareils sans services Google
+
+Certaines tablettes n'ont pas les services Google : la demande de position échoue alors aussitôt.
+L'appli interroge les fournisseurs du système, l'un après l'autre (`FixPolicy.systemProviders`) :
+GPS puis réseau pour une position précise, réseau puis GPS sinon, et jamais le GPS si l'enfant n'a
+donné que la position approximative. Les mêmes règles de fraîcheur s'appliquent. Sans GPS ni
+service de position par le réseau, aucune position n'est envoyée. Les zones
+(arrivées et départs) dépendent des services Google et ne fonctionnent pas sur ces appareils.

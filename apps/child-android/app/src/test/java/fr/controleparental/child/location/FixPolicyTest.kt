@@ -164,4 +164,15 @@ class FixPolicyTest {
         assertEquals(FixPolicy.SosPick.NONE, FixPolicy.sosChoice(false, null, null, demande, murMaintenant, appairage).pick)
         assertEquals(null, FixPolicy.honestCapturedAtMs(-1L, demande, murMaintenant))
     }
+
+    // --- Appareil sans services Google (tablettes) ---------------------------------------------
+
+    @Test fun systemProvidersWithoutGoogleServices() {
+        val all = setOf("gps", "network", "fused", "passive")
+        assertEquals(listOf("gps", "fused", "network"), FixPolicy.systemProviders(true, true, all))
+        assertEquals("économie de batterie : le GPS en dernier", listOf("network", "fused", "gps"), FixPolicy.systemProviders(false, true, all))
+        assertEquals("tablette Wi-Fi sans GPS", listOf("network"), FixPolicy.systemProviders(true, true, setOf("network", "passive")))
+        assertEquals("position approximative : jamais le GPS", listOf("fused", "network"), FixPolicy.systemProviders(true, false, all))
+        assertEquals("localisation coupée sur l'appareil", emptyList<String>(), FixPolicy.systemProviders(true, true, setOf("passive")))
+    }
 }
