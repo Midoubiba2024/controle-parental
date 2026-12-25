@@ -30,8 +30,10 @@ derniers scénarios ne sont pas lancés et l'essai est rouge.
 **Essai partiel (pour les développeurs).** Pour mettre au point un scénario sans attendre
 tout le parcours :
 
-- `lea,S10` joue l'installation, l'appairage et l'accord de Léa, puis S10 ;
-- `hugo,S20` va jusqu'au téléphone de Hugo, puis joue S20 ;
+- `lea,S10` joue l'installation, l'appairage et l'accord de Léa, puis S10 ; ajouter `S02`
+  (`lea,S02,S03`) si le scénario a besoin des autorisations « temps d'écran » et « par-dessus
+  les autres applis », que S02 donne ;
+- `hugo,S20` va jusqu'au téléphone de Hugo (autorisations comprises), puis joue S20 ;
 - la liste exacte convient aussi, dans n'importe quel ordre : `S00,S01,S25:accord,S10`. Un
   scénario en plusieurs temps se demande en entier (`S25`) ou temps par temps
   (`S25:droits`, `S11:preado`). Un nom inconnu arrête l'essai et donne la liste possible.
