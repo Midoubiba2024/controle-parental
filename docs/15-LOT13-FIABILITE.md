@@ -259,6 +259,16 @@ que des alias. `NotificationIdsTest` vérifie l'unicité, la plage réservée au
 messages du parent (3000-3999) et qu'aucun `notify(` / `startForeground(` ne
 contourne le registre (revue S17.5 du LOT 13c).
 
+**Une alerte porte son propre groupe (`NotificationGroups`, LOT 37).** Android 16 regroupe
+d'office les notifications d'une appli qui n'ont pas de groupe, dès la deuxième. Il le fait
+avant de les afficher et les rend alors **silencieuses** : ni son, ni vibration, ni bandeau,
+ni écran en grand. Avec une autre alerte déjà dans le volet, l'écran verrouillé restait
+éteint pendant « Faire sonner » (S23.6, journal d'Android : « FSI suppressed: suppressive
+setSilent notification »). Android 14 et 15 n'ont pas cette règle. Chaque notification d'un
+canal sonore déclare donc `.setGroup(NotificationGroups.alert(…))` : elle arrive normalement,
+puis Android la range avec les autres trois secondes plus tard. `NotificationGroupsTest`
+refuse toute alerte sans groupe ; S23.4 et S23.6 le vérifient sur Android 16.
+
 ### 2.5 Faire sonner
 
 Son sur le **flux alarme** (s'entend en silencieux et en vibreur), volume d'alarme

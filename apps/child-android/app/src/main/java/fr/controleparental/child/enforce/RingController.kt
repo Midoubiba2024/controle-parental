@@ -19,6 +19,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.attention.AttentionActivity
@@ -368,6 +369,7 @@ object RingController {
             .addAction(0, app.getString(R.string.ring_stop_action), stopIntent)
             // Écran « Arrêter la sonnerie » public : aucun contenu personnel.
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setGroup(NotificationGroups.alert(NOTIF_ID))
         // LOT 19 : écran éteint ou verrouillé → grand écran « Arrêter la sonnerie »
         // par-dessus l'écran verrouillé (jamais par-dessus le composeur d'urgence / SOS).
         if (fullScreenAllowed && AttentionCoordinator.canUseFullScreen(app)) {

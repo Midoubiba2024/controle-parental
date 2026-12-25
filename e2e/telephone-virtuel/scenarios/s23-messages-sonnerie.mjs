@@ -66,7 +66,21 @@ async function noterVerrou(ctx) {
   ctx.journal(`      écran verrouillé — activités : ${await lire("dumpsys activity activities | grep -E 'AttentionActivity|mSleeping=|KeyguardShowing=|AodShowing=|Occluded=|ResumedActivity' | head -14")}`);
   ctx.journal(`      écran verrouillé — alimentation : ${await lire("dumpsys power | grep -E 'mWakefulness=|mLastWakeTime=|mLastSleepTime=|mLastSleepReason=|mStayOn=' | head -8")}`);
   ctx.journal(`      écran verrouillé — décision de l'interface d'Android : ${await lire("dumpsys activity service com.android.systemui/.SystemUIService NotifInterruptLog | grep -iE 'fsi|full' | tail -6")}`);
-  ctx.journal(`      écran verrouillé — journal d'Android :\n        ${await tel.traces("AttentionActivity|[Ff]ull.?[Ss]creen|Waking up|Going to sleep|screen_toggled|[Bb]ackground activity (launch|start)|KeyguardViewMediator.*(cclud|dismiss)", 32)}`);
+  // « SILENT » sur une alerte : Android l'a regroupée d'office, elle n'a ni son, ni bandeau, ni plein écran.
+  const notifs = (await tel.notifications(APPLI)).map((n) => `${n.numero} ${n.canal} [${n.drapeaux}] groupe ${n.groupe}`);
+  ctx.journal(`      écran verrouillé — nos notifications : ${notifs.join(" ¦ ") || "(aucune)"}`);
+  ctx.journal(`      écran verrouillé — journal d'Android :\n        ${await tel.traces("AttentionActivity|FSI |sysui_fullscreen_notification|notification_autogrouped|Waking up|Going to sleep|screen_toggled|[Bb]ackground activity (launch|start)|KeyguardViewMediator.*(cclud|dismiss)", 32)}`);
+}
+
+/**
+ * Un message non lu attend dans le volet. Android 16 rend silencieuse toute alerte sans groupe qui
+ * arrive dans ce cas : l'écran restait éteint pendant la sonnerie (S23.6, vu le 25 décembre 2026).
+ */
+async function messageEnAttente(ctx, cible) {
+  const present = async () => (await ctx.tel.notifications(APPLI)).some((n) => n.canal === "parent_messages");
+  if (await present()) return;
+  await envoyer(ctx, cible, "message", { message: "Message en attente essai S23", level: "normal" });
+  await jusqua(present, { delai: 15_000, quoi: "un message non lu dans le volet" });
 }
 
 /** Volume du flux ALARME (rétabli après chaque sonnerie). */
@@ -135,11 +149,10 @@ export default {
     await deverrouiller(tel);
     await tel.accueil();
 
-    // Android 14+ : accès « notifications plein écran ». On note l'état par défaut d'une appli
-    // installée hors magasin, puis on l'accorde comme l'enfant le ferait dans les Réglages.
-    const accesAvant = (await tel.shell(`appops get ${APPLI} USE_FULL_SCREEN_INTENT`, { tolere: true })).trim();
-    ctx.journal(`      accès « notifications plein écran » à l'installation : ${accesAvant || "(illisible)"}`);
-    await tel.shell(`appops set ${APPLI} USE_FULL_SCREEN_INTENT allow`, { tolere: true });
+    // Android 14+ : accès « notifications plein écran ». L'essai ne l'accorde PAS : il se joue avec le
+    // réglage d'usine, celui d'un téléphone où personne n'est allé dans les Réglages.
+    const acces = (await tel.shell(`appops get ${APPLI} USE_FULL_SCREEN_INTENT`, { tolere: true })).trim();
+    ctx.journal(`      accès « notifications plein écran », réglage d'usine : ${acces || "(illisible)"}`);
 
     try {
       // --- Message Important, écran allumé ------------------------------------------------
@@ -189,11 +202,12 @@ export default {
       await verifier("S23.4", async () => {
         const texte = "Message ecran verrouille essai S23";
         await nettoyer(ctx).catch(() => {});
+        await messageEnAttente(ctx, cible);
         try {
           await verrouiller(tel);
           const r = await envoyer(ctx, cible, "message", { message: texte, level: "important" });
           exiger(r.statut === "acked", `Message Important écran éteint : ${r.statut} (${r.resultat}).`);
-          exiger(r.resultat === "message_fullscreen", `Compte rendu inattendu écran éteint : ${r.resultat}`);
+          exiger(r.resultat === "message_fullscreen", `Compte rendu inattendu écran éteint : ${r.resultat} (en notification : l'accès « plein écran » est refusé d'usine).`);
           // Écran rallumé sur la carte VERROUILLÉE : le texte du parent n'y est pas.
           const ouvrir = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI &&
             normaliser(e.texte) === normaliser(T("attention_locked_open"))), { delai: 20_000, pas: 1_000, quoi: "la carte « Lire le message » par-dessus l'écran verrouillé" });
@@ -335,6 +349,7 @@ export default {
 
       // --- Sonnerie, écran verrouillé -----------------------------------------------------------
       await verifier("S23.6", async () => {
+        await messageEnAttente(ctx, cible);
         const avant = await volumeAlarme(tel);
         let r;
         try {

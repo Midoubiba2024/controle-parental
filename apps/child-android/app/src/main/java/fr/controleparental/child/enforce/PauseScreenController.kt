@@ -11,6 +11,7 @@ import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
@@ -169,6 +170,7 @@ class PauseScreenController(
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setAutoCancel(true)
                 .setTimeoutAfter(WARNING_TIMEOUT_MS)
+                .setGroup(NotificationGroups.alert(WARNING_NOTIF_ID))
                 .build()
             nm.notify(WARNING_NOTIF_ID, n)
         }.onFailure { toast(text) }
