@@ -132,7 +132,7 @@ export default {
           // résolveur, second essai, état du DNS privé et du VPN, journal Android filtré.
           await diagnosticDns(tel, journal, resultats.filter(([, r]) => !r.resolu));
           const temoin = await resolu(SITE_TEMOIN).catch(() => null);
-          throw new Error(`Avec le filtre actif (recherche sécurisée par défaut), ne se résolvent plus : ${injoignables.join(", ")}. Le témoin ${SITE_TEMOIN} ${temoin === null ? "est illisible" : temoin ? "reste joignable" : "ne répond plus non plus"}. Échec vu une fois sur Android 15 (9 décembre 2026), rattaché au LOT 23 (amont interrogé en série, docs/09 §7.3) : s'il revient malgré la course échelonnée et les réponses gardées, voir journaux/s08-5-dns.txt et journaux/s28-*.txt.`);
+          throw new Error(`Avec le filtre actif (recherche sécurisée par défaut), ne se résolvent plus : ${injoignables.join(", ")}. Le témoin ${SITE_TEMOIN} ${temoin === null ? "est illisible" : temoin ? "reste joignable" : "ne répond plus non plus"}. Déjà vu 7 fois sur Android 15 en décembre 2026, sur le seul premier nom (docs/16, § 4) : le Jeu fictif est depuis dispensé de la coupure du réseau en arrière-plan. Si l'échec revient, cette piste ne suffit pas : lire plus haut la raison et la durée données par Android, puis journaux/s08-5-dns.txt et journaux/s28-*.txt.`);
         }
         return `Tous joignables avec le filtre actif : ${resultats.map(([d, r]) => `${d} → ${r.adresse}`).join(", ")}.`;
       });
