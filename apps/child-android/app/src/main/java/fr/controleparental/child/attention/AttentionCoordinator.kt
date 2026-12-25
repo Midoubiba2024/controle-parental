@@ -93,7 +93,7 @@ object AttentionCoordinator {
     private val displayed = HashMap<String, AttentionPolicy.Display>()
     /** Retenue « urgence » : 112 de la carte ou de l'écran de sonnerie, composeur ou écran d'appel vu au premier plan. */
     private val emergency = AttentionPolicy.EmergencyHold()
-    /** La même après le 112 de l'appli, pour les MESSAGES seulement ([onDialerOpened]). */
+    /** La même après le 112 de l'appli ou de l'écran de pause, pour les MESSAGES seulement ([onDialerOpening]). */
     private val dialer = AttentionPolicy.EmergencyHold()
     /** Fil principal : son court en cours, pour pouvoir le couper ([stopChime]). */
     private var chiming: MediaPlayer? = null
@@ -384,11 +384,12 @@ object AttentionCoordinator {
     }
 
     /**
-     * Composeur ouvert depuis l'appli (fil principal). Sans l'accès aux données d'usage, il ne se
-     * voit pas au premier plan : pendant 2 minutes, prolongées par un appel, les messages attendent
-     * ou arrivent sans bruit. La sonnerie et la mise à jour n'en dépendent pas ([emergencyBusy]).
+     * Fil principal, juste AVANT d'ouvrir le composeur depuis l'appli ou l'écran de pause : pendant
+     * 2 minutes, prolongées par un appel, les messages attendent ou arrivent sans bruit. Voir le
+     * composeur au premier plan prend une à deux secondes, et demande l'accès aux données d'usage.
+     * La sonnerie et la mise à jour n'en dépendent pas ([emergencyBusy]).
      */
-    fun onDialerOpened() {
+    fun onDialerOpening() {
         dialer.press(SystemClock.elapsedRealtime())
         stopChime()
     }

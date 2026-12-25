@@ -1005,9 +1005,9 @@ fun MyDataScreen(
  */
 private fun openDialer(context: Context, number: String?): Boolean {
     val intent = if (number != null) Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")) else Intent(Intent.ACTION_DIAL)
+    AttentionCoordinator.onDialerOpening()   // aucun message ne sonne ni ne recouvre le 112 (LOT 36)
     return try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        AttentionCoordinator.onDialerOpened()   // aucun message ne sonne ni ne recouvre le 112 (LOT 36)
         true
     } catch (_: ActivityNotFoundException) {
         false
