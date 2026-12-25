@@ -458,9 +458,9 @@ section("4. Rien de payant sans prestataire", async () => {
     assert.match(await carte(page, "Parent 2").getByTestId("carrier-paid-hint").innerText(), /Orange/);
     ok("les cases SMS et WhatsApp restent ; le numéro Orange dit pourquoi il ne reçoit rien");
 
-    serveur.st.relais.month_sms = 3;
+    serveur.st.relais.month_sms = 1;
     await recharger(page);
-    await attendre(async () => /Ce mois-ci : 3 SMS payants vers vos numéros \(environ 0,24\s€\)/.test(await limites.innerText()), true);
+    await attendre(async () => /Ce mois-ci : 1 SMS payant vers vos numéros \(environ 0,08\s€\)\. Et 4 SMS gratuits par Free\./.test(await limites.innerText()), true);
     assert.doesNotMatch(await limites.innerText(), /Coût indicatif/);
     ok("un envoi payant a eu lieu ce mois-ci : son total s'affiche");
 

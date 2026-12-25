@@ -225,10 +225,10 @@ function RelayLimits({ o }: { o: RelayOverview }) {
       : pret.sms ? t("views.settings.sosRelay.costSms", { sms: cout.sms })
       : pret.whatsapp ? t("views.settings.sosRelay.costWhatsapp", { whatsapp: cout.whatsapp }) : null,
     mois.sms && mois.whatsapp ? t("views.settings.sosRelay.month", { sms: o.month_sms, whatsapp: o.month_whatsapp, total })
-      : mois.sms ? t("views.settings.sosRelay.monthSms", { sms: o.month_sms, total })
-      : mois.whatsapp ? t("views.settings.sosRelay.monthWhatsapp", { whatsapp: o.month_whatsapp, total }) : null,
+      : mois.sms ? t("views.settings.sosRelay.monthSms", { count: o.month_sms, total })
+      : mois.whatsapp ? t("views.settings.sosRelay.monthWhatsapp", { count: o.month_whatsapp, total }) : null,
     gratuits > 0
-      ? (mois.sms || mois.whatsapp ? t("views.settings.sosRelay.monthFree", { sms: gratuits }) : t("views.settings.sosRelay.monthFreeOnly", { count: gratuits }))
+      ? t(`views.settings.sosRelay.${mois.sms || mois.whatsapp ? "monthFree" : "monthFreeOnly"}`, { count: gratuits })
       : null,
   ];
   return <p className="settings-hint" data-testid="relay-limits">{phrases.filter(Boolean).join(" ")}</p>;

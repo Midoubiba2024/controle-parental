@@ -196,7 +196,8 @@ export function etatTelegram(o: TelegramOverview | null): Ligne[] {
   if (o.link?.blocked_at) alertes.push(ligne("tg_blocked", "alerte"));
   if (alertes.length > 0) return alertes;
   if (!o.available) return [ligne("tg_unavailable", "neutre")];
-  if (o.bot && !o.bot.username) return [ligne("tg_checking", "neutre")];
+  // Bot pas encore nommé, ou jeton remplacé que Telegram n'a pas encore accepté.
+  if (o.bot && (!o.bot.username || o.bot.checking)) return [ligne("tg_checking", "neutre")];
   return [o.bot && o.link ? ligne("tg_linked", "actif") : ligne("tg_not_linked", "neutre")];
 }
 

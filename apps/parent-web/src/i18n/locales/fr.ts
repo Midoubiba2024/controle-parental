@@ -1726,7 +1726,7 @@ const fr = {
         viaCallMeBot: "(gratuit, par CallMeBot — non officiel)",
         available: "Disponible",
         smsFreeHint: "Pour un numéro Free Mobile : vous saisissez vos identifiants Free sur ce numéro, plus rien à régler côté serveur.",
-        monthFree: "Et {sms} SMS gratuits par Free.",
+        monthFree: { one: "Et {count} SMS gratuit par Free.", other: "Et {count} SMS gratuits par Free." },
         monthFreeOnly: { one: "Ce mois-ci : {count} SMS gratuit par Free.", other: "Ce mois-ci : {count} SMS gratuits par Free." },
         viaFree: "(gratuit, par Free)",
         // LOT 26 — opérateur d'un numéro et SMS gratuits Free.
@@ -1824,8 +1824,8 @@ const fr = {
         costSms: "Coût indicatif : {sms} par SMS.",
         costWhatsapp: "Coût indicatif : {whatsapp} par message WhatsApp.",
         month: "Ce mois-ci : {sms} SMS et {whatsapp} WhatsApp vers vos numéros (environ {total}).",
-        monthSms: "Ce mois-ci : {sms} SMS payants vers vos numéros (environ {total}).",
-        monthWhatsapp: "Ce mois-ci : {whatsapp} WhatsApp payants vers vos numéros (environ {total}).",
+        monthSms: { one: "Ce mois-ci : {count} SMS payant vers vos numéros (environ {total}).", other: "Ce mois-ci : {count} SMS payants vers vos numéros (environ {total})." },
+        monthWhatsapp: { one: "Ce mois-ci : {count} WhatsApp payant vers vos numéros (environ {total}).", other: "Ce mois-ci : {count} WhatsApp payants vers vos numéros (environ {total})." },
         phonesTitle: "Mes numéros",
         addTitle: "Ajouter un numéro",
         // Ce que reçoit vraiment un numéro (en-tête de sa carte).
