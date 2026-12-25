@@ -224,6 +224,10 @@ bouton d'une page peut se trouver juste sous le bord. Utiliser `tel.reperesVus([
 descend tant qu'un repère attendu manque, plutôt qu'une seule lecture (essayé sans émulateur
 par `essais/reperes.test.mjs`).
 
+**Quand le robot ne voit rien** : il arrive qu'une lecture revienne sans aucun élément, même
+pas la barre d'état. Ce n'est pas un écran vide. `tel.lireEcran()` relit alors l'écran, jusqu'à
+trois fois, et l'écrit au journal (essayé sans émulateur par `essais/lecture.test.mjs`).
+
 ## 5. Ce que le téléphone virtuel ne peut pas prouver
 
 Un émulateur est un téléphone idéal : pas de constructeur, pas d'opérateur, pas de

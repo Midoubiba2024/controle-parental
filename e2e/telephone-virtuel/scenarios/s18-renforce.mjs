@@ -1,5 +1,5 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
-import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
+import { jusqua, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, relireLesRegles, ouvrirSansPause, cibleActive } from "./commun.mjs";
 
 const ADMIN = `${APPLI}/.service.AdminReceiver`;
@@ -47,25 +47,21 @@ export default {
           throw new Error(`Mode Renforcé actif et règle « bloquer » posée, mais Android ne suspend pas le jeu après deux relectures des règles. État du paquet : ${etatPaquet || "?"} ; propriétaire : ${proprietaire || "?"} ; journal : ${traces || "(rien)"}`);
         }
         await tel.lancerJeu();
-        await dormir(2_500);
-        // Pendant que la boîte d'Android s'ouvre, le robot peut ne RIEN lire (« Active window
-        // root not found ») : on relit pendant 20 secondes au plus. Une boîte qui n'arrive
-        // jamais, ou un jeu qui s'ouvre, restent des échecs.
-        let ecran = [];
-        const explique = (t) => /disponible|available|admin|suspend|pause|bloqu|blocked|policy|règle|parent/i.test(t);
-        await jusqua(async () => {
-          ecran = await tel.lireEcran();
-          // Selon la version d'Android, la boîte vient du système (« android » : appli
-          // indisponible) ou des Réglages (« bloqué par l'administrateur »).
-          dialogue = ecran.filter((e) => e.texte && ["android", "com.android.settings"].includes(e.paquet)).map((e) => e.texte.replace(/\s+/g, " "));
-          return dialogue.some(explique) || ecran.some((e) => e.paquet === JEU);
-        }, { delai: 20_000 }).catch(() => {});
-        await tel.capture("renforce-suspendu", "Mode Renforcé : Android refuse d'ouvrir le jeu bloqué et dit pourquoi");
-        exiger(!ecran.some((e) => e.paquet === JEU), "Le jeu suspendu s'est quand même ouvert.");
-        const explication = dialogue?.find(explique);
-        const lu = tel.resumeEcran(20);
-        await tel.retour();   // la boîte est refermée dans tous les cas (rien de laissé à S18.3 et S18.4)
-        exiger(explication, `Aucune explication visible pour l'enfant : ${lu}`);
+        let jeuOuvert = false;
+        try {
+          // La boîte peut tarder sur un émulateur chargé : on la guette. Selon la version d'Android, elle vient
+          // du système (« android » : appli indisponible) ou des Réglages (« bloqué par l'administrateur »).
+          await jusqua(async () => {
+            const ecran = await tel.lireEcran();
+            jeuOuvert = ecran.some((e) => e.paquet === JEU);
+            dialogue = ecran.filter((e) => e.texte && ["android", "com.android.settings"].includes(e.paquet)).map((e) => e.texte.replace(/\s+/g, " "));
+            return jeuOuvert || dialogue.some((t) => /disponible|available|admin|suspend|pause|bloqu|blocked|policy|règle|parent/i.test(t));
+          }, { delai: 15_000, pas: 1_000, quoi: "la boîte d'Android qui explique à l'enfant pourquoi le jeu ne s'ouvre pas" });
+        } finally {
+          await tel.capture("renforce-suspendu", "Mode Renforcé : Android refuse d'ouvrir le jeu bloqué et dit pourquoi");
+          await tel.retour();   // la boîte est refermée dans tous les cas (rien de laissé à S18.3 et S18.4)
+        }
+        exiger(!jeuOuvert, "Le jeu suspendu s'est quand même ouvert.");
         return `Jeu suspendu par Android ; l'enfant lit : « ${dialogue.slice(0, 3).join(" — ").slice(0, 200)} »`;
       });
 
