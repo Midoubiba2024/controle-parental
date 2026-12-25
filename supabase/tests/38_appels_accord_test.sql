@@ -247,6 +247,9 @@ do $$ begin
   end if;
 end $$;
 discard plans;
+select t.ok(app.has_parental_attestation(:'lea') and app.has_current_attestation(:'lea') and app.has_telegram_attestation(:'lea')
+            and app.relay_telegram_terms_ok(:'fam') and not app.has_calls_attestation(:'lea'),
+            'C1 nouveaux textes : l''attestation d''avant garde l''appairage et les alertes SOS (SMS, CallMeBot, Telegram) ; seuls les appels attendent');
 select t.act(:'P', false); set role authenticated;
 select public.child_attest(:'lea', jsonb_build_object('parental_authority', true, 'child_informed', true,
                                                       'version', app.legal_calls_version())) \g /dev/null

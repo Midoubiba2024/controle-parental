@@ -183,7 +183,7 @@ try {
     await c.statut.getByText("Rien n’est partagé : Léa n’a pas encore choisi.").waitFor();
     assert.equal(await c.pastille.innerText(), "Coupé");
     assert.match(await c.statut.innerText(), /activer ce partage sans demande, dans l’onglet « Réglages »/);
-    assert.ok(await c.page.getByText(/secours \(112, 15, 17, 18…\).*119, 3018, 3114.*jamais envoyés, ni comptés, ni montrés/).isVisible());
+    assert.ok(await c.page.getByText(/secours \(112, 15, 17, 18…\).*119, 3018, 3114.*jamais transmis, compté ni montré/).isVisible());
     ok("rien n'est partagé au départ ; la page dit que les appels aux secours et d'aide ne sont jamais montrés");
     assert.equal(envoyes(etat, "calls_consent_request").length, 0);
 

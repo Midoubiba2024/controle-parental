@@ -135,5 +135,42 @@ test("chaque situation a sa phrase, chaque erreur du serveur sa traduction", () 
 });
 
 test("la page dit au parent que les appels aux secours et d'aide ne sont jamais montrés", () => {
-  assert.match(fr.views.calls.notice, /secours.*112.*aide.*3018.*3114.*jamais/s);
+  assert.match(fr.views.calls.notice, /secours.*112.*aide.*3018.*3114.*passe normalement.*jamais/s);
+});
+
+// --- Textes légaux --------------------------------------------------------------------------
+const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
+const version = (nom) => legal.match(new RegExp(`\\b${nom} = "([^"]+)"`))[1];
+const lire = (doc) => Object.values(fr.legal[doc]).map((s) => (typeof s === "string" ? s : `${s.title}\n${s.body}`)).join("\n");
+
+test("textes en vigueur : ils décrivent les appels, sinon aucun accord n'est possible", () => {
+  // Le parent atteste LEGAL_VERSION ; le téléphone répond avec la version de la notice affichée.
+  const minimum = sql.match(/function app\.legal_calls_version\(\)[\s\S]*?select '([^']+)'::text/)[1];
+  assert.ok(version("LEGAL_VERSION") >= minimum);
+  assert.ok(version("CHILD_NOTICE_VERSION") >= minimum);
+});
+
+test("textes légaux : ce qui est fait du numéro, et ce que l'enfant décide", () => {
+  assert.match(lire("policy"), /envoie le numéro au serveur, qui le remplace aussitôt par un code et ne le garde pas/);
+  assert.match(lire("policy"), /administre l’hébergement a les moyens techniques de retrouver un numéro/);
+  assert.match(lire("policy"), /Le détail des appels fait exception : rien n’est recueilli sans l’accord de l’enfant/);
+  assert.match(lire("child6"), /seulement si tu dis oui.*changé en code.*Tu peux dire non, ou changer d’avis quand tu veux/);
+  assert.match(lire("child11"), /envoie le numéro au serveur, qui le remplace aussitôt par un code et ne le garde pas/);
+  assert.match(lire("child11"), /ils peuvent quand même deviner qui c’est/);
+  assert.match(lire("child11"), /Pour tes appels, c’est toi qui décides/);
+  for (const doc of ["policy", "child6", "child11"]) assert.doesNotMatch(lire(doc), /prochaine mise à jour|appels, si l’enfant donne l’accès/);
+});
+
+test("secours et numéros d'aide : chaque numéro promis est vraiment protégé par le serveur", () => {
+  const numeros = readFileSync(join(root, "../../supabase/migrations/0096_l38_appels_numeros.sql"), "utf8");
+  const proteges = new Set([...numeros.matchAll(/^\s+'(\+?\d+)',?\s+-- /gm)].map((m) => m[1]));
+  const telephone = readFileSync(join(root, "../child-android/app/src/main/res/values/strings_lot38.xml"), "utf8");
+  const textes = { ...Object.fromEntries(["policy", "child6", "child11"].map((d) => [d, lire(d)])),
+    bandeau: fr.views.calls.notice, carte: fr.views.calls.consent.detailsHelp, telephone };
+  for (const [ou, texte] of Object.entries(textes)) {
+    const cites = [...texte.matchAll(/(?:secours|d.{1,2}aide)[^()]{0,3}\(((?:le )?\d[^)]*)\)/g)]
+      .flatMap((m) => m[1].replace(/…|le /g, "").split(",").map((n) => n.replace(/\s/g, "")).filter(Boolean));
+    assert.ok(cites.includes("112") && cites.includes("119"), `${ou} : le 112 et le 119 doivent être cités (${cites.join(", ")})`);
+    assert.deepEqual(cites.filter((n) => !proteges.has(n)), [], `${ou} : numéro promis mais pas protégé`);
+  }
 });

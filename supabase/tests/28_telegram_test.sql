@@ -85,10 +85,12 @@ update app.relay_config set function_url = 'https://relais.exemple.fr/functions/
 -- =============================================================================
 -- D (début) — Textes à trois niveaux
 -- =============================================================================
-select t.ok(app.legal_version() = '2026-12-12' and app.legal_base_version() = '2026-12-09'
+-- (LOT 38 : la version en vigueur monte à 2026-12-26 ; Telegram garde 2026-12-12 pour minimum.)
+select t.ok(app.legal_version() >= '2026-12-12' and app.legal_base_version() = '2026-12-09'
             and app.legal_callmebot_version() = '2026-12-11' and app.legal_telegram_version() = '2026-12-12'
-            and app.legal_version_ok('2026-12-09') and app.legal_version_ok('2026-12-12') and not app.legal_version_ok('2026-12-13'),
-            'D1 versions : en vigueur 2026-12-12 (Telegram), CallMeBot 2026-12-11, base 2026-12-09');
+            and app.legal_version_ok('2026-12-09') and app.legal_version_ok('2026-12-12')
+            and not app.legal_version_ok((app.legal_version()::date + 1)::text),
+            'D1 versions : Telegram 2026-12-12, CallMeBot 2026-12-11, base 2026-12-09, rien au-delà de la version en vigueur');
 select t.ok(app.has_parental_attestation(:'lea') and app.has_current_attestation(:'lea') and not app.has_telegram_attestation(:'lea'),
             'D2 attestation 2026-12-11 : tout l''existant ET CallMeBot gardés (pas de ré-attestation), Telegram non');
 

@@ -22,7 +22,7 @@
         <item>ce qui se dit : rien n\'est écouté ni enregistré ;</item>
         <item>le nom ou le numéro des personnes ;</item>
         <item>tes appels d\'avant ton accord ;</item>
-        <item>tes appels aux secours et aux numéros d\'aide (112, 15, 17, 18, 114, 115, 119, 3018, 3114…) : ils ne savent même pas que tu as appelé.</item>
+        <item>tes appels aux secours et aux numéros d\'aide (112, 15, 17, 18, 114, 115, 119, 3018, 3114…) : l\'application ne leur dit même pas que tu as appelé.</item>
     </string-array>
     <string name="calls_know_title">Bon à savoir</string>
     <string-array name="calls_know_lines">
