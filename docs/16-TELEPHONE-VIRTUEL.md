@@ -84,7 +84,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
-| S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
+| S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, arrêtée depuis le volet (LOT 37, S06.9), message, commande périmée |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
 | S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : ses 7 échecs de décembre 2026, tous sur Android 15, venaient très probablement de l'essai et non du filtre (§ 4, « Le réseau du Jeu fictif ») ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier (téléphone déplacé), partage désactivé, zones (GPS gardé allumé par le « Jeu fictif ») |

@@ -1,7 +1,7 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir, resteAbsent, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, commander, etatCommande, STATUTS_FINAUX, ouvrirEtAttendrePause, ouvrirSansPause } from "./commun.mjs";
-import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
+import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte } from "../lib/textes.mjs";
 
 const ADMIN = `${APPLI}/.service.AdminReceiver`;
 
@@ -15,6 +15,7 @@ export default {
     "S06.4": "Verrouillage avec administrateur de l'appareil : l'écran se verrouille",
     "S06.5": "Commande « faire sonner » : reçue par le téléphone",
     "S06.6": "La sonnerie retentit même si le téléphone est en silencieux",
+    "S06.9": "LOT 37 — L'enfant arrête la sonnerie depuis le volet : le bouton « Arrêter la sonnerie » y est visible",
     "S06.7": "Commande « message » : le message du parent s'affiche en notification",
     "S06.8": "Une commande ancienne (téléphone resté éteint plusieurs heures) ne s'exécute pas",
   },
@@ -85,19 +86,32 @@ export default {
     });
 
     await verifier("S06.6", async () => {
+      if (etat.modeSonnerie !== "SILENT") throw new NonVerifiable(`Le téléphone virtuel n'a pas pu être mis en silencieux (mode ${etat.modeSonnerie}) : à vérifier à l'oreille sur le vrai téléphone, en silencieux.`);
+      exiger(sonnerie, "Téléphone en silencieux : aucun son n'a été joué par l'appli à la réception de « faire sonner ».");
+      exiger(sonnerie.alarme, `Un son est lancé, mais sur un canal coupé par le mode silencieux : ${sonnerie.lecteurs[0]?.trim().slice(0, 160)}`);
+      return "Un son d'alarme est joué malgré le mode silencieux. (Le volume réel reste à vérifier à l'oreille sur le vrai téléphone.)";
+    });
+
+    // Android 16 range les alertes sans résumé de groupe, trois secondes après leur arrivée, dans un
+    // groupe replié où l'on ne voit plus leurs boutons. Avant la remise en mode normal ci-dessous :
+    // un changement de volume arrête aussi la sonnerie.
+    await verifier("S06.9", async () => {
+      const sonne = async () => (await tel.sonnerie()).lecteurs.length > 0;
       try {
-        if (etat.modeSonnerie !== "SILENT") throw new NonVerifiable(`Le téléphone virtuel n'a pas pu être mis en silencieux (mode ${etat.modeSonnerie}) : à vérifier à l'oreille sur le vrai téléphone, en silencieux.`);
-        exiger(sonnerie, "Téléphone en silencieux : aucun son n'a été joué par l'appli à la réception de « faire sonner ».");
-        exiger(sonnerie.alarme, `Un son est lancé, mais sur un canal coupé par le mode silencieux : ${sonnerie.lecteurs[0]?.trim().slice(0, 160)}`);
-        return "Un son d'alarme est joué malgré le mode silencieux. (Le volume réel reste à vérifier à l'oreille sur le vrai téléphone.)";
+        exiger(await sonne(), "Le téléphone ne sonne déjà plus : essai non probant.");
+        await dormir(3_500);
+        await tel.ouvrirVolet();
+        const lire = async () => (await tel.lireEcran()).find((e) => e.paquet === "com.android.systemui" && egal(e.texte, "ring_stop_action"));
+        const bouton = await jusqua(lire, { delai: 6_000, quoi: "le bouton du volet" }).catch(() => null);
+        await tel.capture("arreter-sonnerie-volet", "Pendant la sonnerie, le volet montre « Arrêter la sonnerie »");
+        exiger(bouton, `Le volet ne montre pas le bouton « ${T("ring_stop_action")} ». Nos notifications : ${(await tel.notifications(APPLI)).map((n) => `${n.numero} ${n.canal} [${n.drapeaux}] groupe ${n.groupe}`).join(" ¦ ")}`);
+        await tel.toucherPoint(bouton.x, bouton.y);
+        await jusqua(async () => !(await sonne()), { delai: 8_000, pas: 500, quoi: "le silence après l'appui sur le bouton du volet" });
+        return `Volet ouvert pendant la sonnerie : bouton « ${T("ring_stop_action")} » visible ; un appui, et le téléphone se tait.`;
       } finally {
-        // L'enfant arrête la sonnerie s'il le peut (LOT 13d), puis le téléphone revient en mode normal.
-        if (existe("ring_stop_action")) {
-          await tel.ouvrirVolet();
-          const arreter = (await tel.chercher(T("ring_stop_action")))[0];
-          if (arreter) await tel.toucherPoint(arreter.x, arreter.y);
-          await tel.fermerVolet();
-        }
+        await tel.fermerVolet();
+        // Le téléphone se tait dans tous les cas : le grand écran de sonnerie couvrirait le jeu de S06.8.
+        if (await sonne()) await tel.touche("KEYCODE_VOLUME_DOWN");
         await tel.shell("cmd notification set_dnd off; cmd audio set-ringer-mode NORMAL", { tolere: true });
         for (let i = 0; i < 16 && (await tel.sonnerie()).mode !== "NORMAL"; i++) await tel.shell("cmd media_session volume --stream 2 --adj raise", { tolere: true });
       }
