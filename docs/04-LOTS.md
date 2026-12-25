@@ -128,3 +128,23 @@ Chaque lot absorbe les fonctions `must`/`should` récupérées de la veille (dé
 - **L9** : portefeuille familial (dépenses réelles).
 
 Les motifs de **design/UX** récupérés alimentent le prototype (voir §2 du doc de veille) : visualisations de temps d'écran et carte de localisation déjà intégrées.
+
+---
+
+## Lots 29 à 38 (décembre 2026)
+
+Demandes du parent regroupées (ticket #59). Les lots 29 à 37 sont fusionnés ensemble par la PR #73 ;
+le lot 38 suit à part, parce qu'il touche à l'accord de l'enfant.
+
+| Lot | Objet | PR | Documentation |
+|-----|-------|----|---------------|
+| **29** | Page « Règles d'accès » : écran qui ne remonte plus, boutons qui suivent l'état du téléphone, message en grand ou en petit | #71 | [`23`](23-MESSAGES-SONNERIE.md) |
+| **30** | Direct : relevé chaque minute quand l'application parent est ouverte, commandes rapides, heure du serveur (migrations 0090 à 0094) | #64 | [`27`](27-DIRECT.md) |
+| **31** | Bandeau du haut fixe, numéro de version, nom de la famille, « Actualiser » | #62 | — |
+| **32** | Page « Réglages » refaite, en parties repliées | #66 | — |
+| **33** | Fenêtres « Vous voyez » et « Ouvertures d'apps », effacement des historiques | #65 | [`25`](25-EFFACER-HISTORIQUES.md) |
+| **34** | Défauts des pages Demandes, Messages, Applications, Filtrage et Bien-être | #68 | — |
+| **35** | Mise à jour automatique de l'application parent | #70 | [`22`](22-MISES-A-JOUR-AUTO.md) |
+| **36** | Application enfant : numéro de version, boutons qui répondent, taille et son des messages | #67 | [`23`](23-MESSAGES-SONNERIE.md) |
+| **37** | Android 16 : alertes audibles et téléphone virtuel ; mise à jour de l'application enfant | #61, #63 | [`16`](16-TELEPHONE-VIRTUEL.md), [`22`](22-MISES-A-JOUR-AUTO.md) |
+| **38** | Appels : accord de l'enfant pour le détail de ses appels | #69, #72 | en cours |
