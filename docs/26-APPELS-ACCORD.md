@@ -7,11 +7,9 @@
 > enfant, dans l'onglet Mes réglages, et que l'enfant puisse l'activer ou le désactiver à
 > volonté, même sans la demande de son parent ».
 
-**État.** Première partie : le serveur (migrations 0096 et 0097) et l'envoi par le
-téléphone. La fonction reste **absente** de l'application livrée (`FEATURE_CALL_LOG` à
-faux) : rien ne change pour l'enfant ni pour le parent. Seconde partie : l'écran d'accord,
-l'interrupteur, la page Appels, les textes légaux, puis la fonction présente dans
-l'application, éteinte tant que l'enfant n'a pas accepté.
+**État.** Serveur (migrations 0096 à 0098), application de l'enfant, page Appels de la console
+et textes légaux. La fonction est présente dans l'application et **coupée** tant que l'enfant
+n'a pas accepté lui-même.
 
 ## 1. Ce qui est partagé, ce qui ne l'est jamais
 
@@ -246,11 +244,10 @@ Un téléphone ne répond que pour lui-même ; un parent ne voit que les enfants
 
 ## 7. Variante sans la fonction
 
-`-PfeatureCallLog=false` construit une application où la fonction n'existe pas (c'est aussi
-la valeur par défaut aujourd'hui). Google Play réserve `READ_CALL_LOG` à quelques usages et
-exige une déclaration : une version publiée là devrait sans doute être construite ainsi, et
-l'autorisation retirée aussi du manifeste, où elle reste déclarée aujourd'hui. *À trancher
-plus tard avec le parent.*
+`-PfeatureCallLog=false` construit une application où la fonction n'existe pas. Google Play
+réserve `READ_CALL_LOG` à quelques usages et exige une déclaration : une version publiée là
+devrait sans doute être construite ainsi, et l'autorisation retirée aussi du manifeste, où
+elle reste déclarée aujourd'hui. *À trancher plus tard avec le parent.*
 
 ## 8. Reporté au lot 39
 

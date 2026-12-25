@@ -140,7 +140,8 @@ la permission du manifeste fusionné :
 
 > `READ_CALL_LOG` (L1, fonction d'appels) relève du même piège Play ; son retrait
 > par flavor est **reporté en L8** (éviter une 2ᵉ dimension = 4 variantes). Il reste
-> gaté au runtime par `FEATURE_CALL_LOG` (off par défaut).
+> soumis à l'accord de l'enfant dans l'application, et `-PfeatureCallLog=false` retire la
+> fonction ([`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md) §7).
 
 ## 4. Console parent (React, identité prototype)
 

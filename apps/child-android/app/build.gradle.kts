@@ -89,10 +89,9 @@ android {
         // éteinte tant que l'enfant n'a pas accepté lui-même dans l'application ET
         // donné l'autorisation Android. Le code des correspondants est calculé par le
         // serveur : aucun secret dans l'APK (e2e/telephone-virtuel/garde-fous-apk.mjs).
-        // Encore absente par défaut : elle attend l'écran d'accord (seconde partie du
-        // LOT 38). -PfeatureCallLog=false donne toujours une application sans elle.
+        // -PfeatureCallLog=false donne une application sans elle (docs/26 §7).
         val featureCallLog: Boolean =
-            (project.findProperty("featureCallLog") as String?)?.toBoolean() ?: false
+            (project.findProperty("featureCallLog") as String?)?.toBoolean() ?: true
         buildConfigField("boolean", "FEATURE_CALL_LOG", featureCallLog.toString())
 
         // --- LOT 4 — Filtrage réseau (sinkhole DNS local) ---------------------
@@ -170,8 +169,6 @@ android {
             // tienne en 2 min. Les APK livrés gardent 3–30 min (tirage couvert par UpdatePolicyTest).
             buildConfigField("long", "UPDATE_START_MIN_MS", "0L")
             buildConfigField("long", "UPDATE_START_JITTER_MS", "10000L")
-            // LOT 38 : S33 joue le partage des appels avant qu'il ne soit livré.
-            buildConfigField("boolean", "FEATURE_CALL_LOG", "true")
         }
     }
 
