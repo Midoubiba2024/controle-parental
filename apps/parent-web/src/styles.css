@@ -951,6 +951,7 @@ button[aria-busy="true"], input[aria-busy="true"], select[aria-busy="true"] { op
 @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(1.4); } }
 
 .zone-row { flex-wrap: wrap; }
+.zone-row .action-error { flex-basis: 100%; margin: 0; }
 .zone-ic {
   width: 36px; height: 36px; border-radius: var(--r-md); flex: none; display: inline-flex; align-items: center; justify-content: center;
   background: color-mix(in srgb, var(--ic-color) 15%, var(--c-surface)); color: color-mix(in srgb, var(--ic-color) 60%, var(--c-ink));

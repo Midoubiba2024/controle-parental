@@ -1181,6 +1181,8 @@ const fr = {
         // {duration} = durée de suivi du SOS par l'app de l'enfant (« 2 h »).
         notFollowed: "Ce SOS date de plus de {duration} : le téléphone de {name} ne le suit plus. Appelez {name}.",
         resolveButton: "Clôturer",
+        // Réponse enregistrée par le serveur, mais l'état affiché ici date d'avant (lecture impossible).
+        notReread: "Reçu par le serveur, mais cette page n’a pas pu se mettre à jour.",
         // Popups de carte
         sosPositionLabel: "Position SOS · {date}",
         lastKnownBeforeSosLabel: "Dernière position connue avant le SOS · {date}",
