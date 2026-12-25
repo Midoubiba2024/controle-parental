@@ -272,12 +272,18 @@ export async function saveAlertPreference(
 }
 
 /** Ce que le serveur sait réellement faire (l'interface n'affiche rien de plus). */
-export interface AlertCapabilities { push_ready: boolean; vapid_public_key: string | null; email_available: boolean }
+export interface AlertCapabilities {
+  push_ready: boolean; vapid_public_key: string | null; email_available: boolean;
+  /** LOT 32 : la lecture a échoué. « Je ne sais pas » n'est pas « le serveur ne sait pas faire ». */
+  failed: boolean;
+}
 
 export async function loadCapabilities(): Promise<AlertCapabilities> {
   const { data, error } = await supabase.rpc("alerts_capabilities");
-  const c = (!error && data && typeof data === "object" ? data : {}) as Partial<AlertCapabilities>;
+  const failed = !!error || !data || typeof data !== "object";
+  const c = (failed ? {} : data) as Partial<AlertCapabilities>;
   return {
+    failed,
     push_ready: c.push_ready === true && typeof c.vapid_public_key === "string",
     vapid_public_key: typeof c.vapid_public_key === "string" ? c.vapid_public_key : null,
     email_available: c.email_available === true,
