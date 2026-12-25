@@ -257,7 +257,12 @@ export default {
         relais.lignesFree.set(FREE_USER, { pass: FREE_KEY, numero: NUMERO_FREE });
         const [c] = await base.lignes("select free_ready from app.relay_config");
         exiger(c?.free_ready, "La sonde de la fonction n'annonce pas la route Free.");
+        // La page est prête quand sa première lecture des numéros est revenue : arrivée après l'ajout,
+        // cette lecture trop ancienne effacerait de l'écran le numéro qui vient d'être ajouté.
+        const numerosLus = page.waitForResponse((r) => r.url().includes("/rpc/sos_relay_overview"), { timeout: 30_000 });
+        numerosLus.catch(() => {});   // un échec est signalé plus bas, jamais en promesse perdue
         await vue("settings");
+        await numerosLus;
         const t0 = Date.now();
         await page.getByTestId("relay-new-phone").fill("06 39 98 00 26");
         await page.getByTestId("relay-new-label").fill("Papa Free");
@@ -272,6 +277,11 @@ export default {
         }, { delai: 45_000, pas: 1_500, quoi: "le code de vérification par la fausse API Free" });
         const ligne = page.getByTestId("relay-phone").filter({ hasText: "Papa Free" });
         await ligne.getByTestId("relay-code").fill(code);
+        // Dans les 30 s qui suivent un chargement, la console remet les brouillons dans les champs vides.
+        // Le code déjà utilisé en S24.2 revenait ainsi, parfois, à la place de celui qu'on tape, et le
+        // numéro restait « non vérifié » (cause trouvée par le LOT 37, corrigée dans inputGuard.ts, LOT 35).
+        const saisi = await ligne.getByTestId("relay-code").inputValue();
+        exiger(saisi === code, `La console a remis dans le champ du code un ancien brouillon (${saisi}) à la place du code tapé (${code}) : défaut d'inputGuard.ts, LOT 35.`);
         await ligne.getByTestId("relay-verify").click();
         // « free-stored » signifie « identifiants enregistrés » (affiché dès l'ajout du numéro),
         // pas « numéro vérifié » : on attend la fin de la vérification EN BASE avant l'essai,

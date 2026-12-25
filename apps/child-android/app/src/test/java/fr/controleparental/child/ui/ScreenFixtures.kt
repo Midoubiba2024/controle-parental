@@ -85,6 +85,7 @@ object ScreenFixtures {
                 statusLabel = UiText.Res(R.string.permission_battery_restricted_status),
             )
         },
+        perm(PermissionKind.INSTALL_UPDATES, allOk, R.string.permission_updates_title, R.string.permission_updates_explanation, R.string.permission_enable_in_settings),
         perm(PermissionKind.LOCATION, true, R.string.permission_location_title, R.string.permission_location_explanation, R.string.permission_location_action),
         perm(PermissionKind.BACKGROUND_LOCATION, allOk, R.string.permission_bg_location_title, R.string.permission_bg_location_explanation,
             R.string.permission_bg_location_action, required = false),

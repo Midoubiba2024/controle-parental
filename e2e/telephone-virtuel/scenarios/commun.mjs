@@ -212,6 +212,19 @@ export async function ouvrirOnglet(tel, nom, { depuisLeHaut = true } = {}) {
   return cible;
 }
 
+/** L'enfant active le filtre web depuis sa carte de « Réglages » ; le tunnel local s'ouvre. */
+export async function activerFiltrage(tel) {
+  await tel.shell(`appops set ${APPLI} ACTIVATE_VPN allow`);   // comme en acceptant la demande de connexion d'Android
+  await ouvrirOnglet(tel, "nav_settings");
+  const bouton = await tel.defilerJusqua(T("permission_filter_action"), { paquet: APPLI });
+  await tel.toucherPoint(bouton.x, bouton.y);
+  await dormir(1_500);
+  // Demande de connexion d'Android (si le consentement n'était pas déjà acquis).
+  const [accepter] = await tel.chercher(null, { identifiant: "android:id/button1", paquet: "com.android.vpndialogs" });
+  if (accepter) await tel.toucherPoint(accepter.x, accepter.y);
+  await jusqua(() => tel.tunnelVpn(), { delai: 20_000, quoi: "l'ouverture du tunnel local du filtre" });
+}
+
 /**
  * Carte d'une autorisation dans « Réglages » (`titre` : nom de son titre dans strings.xml).
  * Une autorisation déjà accordée est rangée sous « Tout fonctionne » / « déjà activés » :

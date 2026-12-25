@@ -73,14 +73,15 @@ Décision pure et testée (`UpdatePolicy.decide`, `UpdatePolicyTest`) :
 | Situation (dans cet ordre) | Décision |
 |---|---|
 | Notification de supervision **non visible** (service arrêté, notifications ou canal « supervision » coupés, notification balayée) | **rien** : ni lecture du manifeste, ni installation, ni compte rendu (invariant b) |
-| « Installer des applis inconnues » non accordé | notification « Autoriser les mises à jour » (`needs_permission`) |
+| « Installer des applis inconnues » non accordé | carte « Mises à jour automatiques » à corriger dans Réglages (LOT 37) et notification « Autoriser les mises à jour » (`needs_permission`) |
 | Notifications de l'app ou canaux « Mises à jour » / « Mise à jour à confirmer » coupés | **pas d'installation** (l'enfant ne serait pas prévenu, invariant a) ; parent : `needs_permission` / `update_notifications_off` |
 | Installation lancée il y a moins de 10 min, ou attente après un échec / un appui demandé | on attend ; état inchangé |
+| Installation lancée il y a 10 min ou plus, sans réponse d'Android (LOT 37) | essai perdu, et **dit** : `failed` / `install_timeout`, nouvel essai après l'attente (avant : « installation en cours » sans fin) |
 | Essai dû (nouvelle version, essai après échec, commande du parent) | instant « pas avant » tiré au hasard : **3 à 30 min** (gardé, survit à un redémarrage) ; état précédent remonté, à la même cadence |
 | Avant cet instant, ou SOS en cours, appel en cours (sonnerie, appel téléphonique, filtrage, appel par Internet — 112 compris), ou l'un d'eux fini depuis moins de 3 à 30 min (tirage par épisode) | attente — **exactement la même chose remontée qu'au calme** (état précédent, même cadence) |
 | **LOT 19b** — le téléphone **sonne** (« Faire sonner »), **retenue « urgence »** (bouton 112 touché, composeur ou écran d'appel vu au premier plan : tant qu'un appel dure et **2 min** ensuite), ou **carte « message Important » à l'écran** (superposition ou plein écran) — ou l'un d'eux fini depuis moins de 3 à 30 min | attente — même règle que ci-dessus : **report seulement**, même chose remontée qu'au calme |
-| Échec réseau / place / installation | nouvel essai avec attente croissante (1, 2, 4… 30 min) ; état remonté |
-| Android demande une confirmation (`STATUS_PENDING_USER_ACTION`, et toujours sous Android 8–11) | notification « Touche pour installer la mise à jour » (`pending_user_action`) ; nouvel essai après 30 min, 1 h, 2 h, 4 h puis 8 h au plus, avec l'APK **déjà vérifié** (pas de nouveau téléchargement) ; les sessions d'installation précédentes sont abandonnées |
+| Échec réseau / place / installation | nouvel essai avec attente croissante (1, 2, 4… 30 min ; plus longue après un refus, voir « Une raison précise ») ; état remonté |
+| Android demande une confirmation (`STATUS_PENDING_USER_ACTION`, et toujours sous Android 8–11) | notification « Touche pour installer la mise à jour » (`pending_user_action`) ; nouvel essai après 30 min, 1 h, 2 h, 4 h puis 8 h au plus, avec l'APK **déjà vérifié** (pas de nouveau téléchargement) ; les sessions d'installation précédentes sont abandonnées, et leurs réponses ignorées (LOT 37) |
 
 **Invariant (b) — rien sur les appels.** Les appels ne sont pas supervisés
 (docs/02) : rien qui en dérive ne sort du téléphone — ni dans ce qui part, ni dans
@@ -119,6 +120,32 @@ testé) :
   La retenue « urgence », qui dérive du 112 et des appels, est traitée exactement comme
   un appel (même état remonté, même cadence — `whatLeavesThePhoneIsTheSameDuringACall`).
 
+### Une session à la fois, une raison précise (LOT 37)
+
+Avant chaque essai, l'app abandonne ses sessions d'installation précédentes. Android répond
+alors « session abandonnée » — pour l'ANCIENNE session. Jusqu'à la v345, l'app comptait cette
+réponse comme un échec de l'essai EN COURS. Désormais elle mémorise l'identifiant de la
+session avant de la confier à Android, et **ignore** le compte rendu de toute autre session.
+
+Quand la session en cours échoue, l'app envoie **un code pris dans une liste fermée**
+(`UpdatePolicy`, bloc « Raisons »), jamais le texte d'Android : celui-ci reste dans le journal
+du téléphone (`adb logcat -s MiseAJour`). La console a un libellé pour chaque code
+(`check-updates` contrôle les deux sens).
+
+| Code | Ce qu'Android a répondu | Nouvel essai (+ 3 à 30 min) |
+|---|---|---|
+| `install_verifier_rejected` | « Install not allowed » : la protection du téléphone (Play Protect, par exemple) a refusé | 30 min |
+| `install_verifier_timeout` | « Verification timed out » : cette protection n'a pas répondu à temps | 1, 2, 4… 30 min |
+| `install_user_declined` | « User rejected permissions » : « non » à la confirmation, sur le téléphone | 30 min, 1 h, 2 h… 8 h |
+| `install_session_abandoned` | « Session was abandoned », pour la session en cours | 1, 2, 4… 30 min |
+| `install_developer_verification` | la vérification du développeur n'a pas abouti (Android 17) | 30 min |
+| `install_blocked` | statut « bloqué », sans plus de précision | 30 min |
+| `install_timeout` | aucune réponse en 10 min | 1, 2, 4… 30 min |
+| `install_aborted` | statut « abandonné » avec un autre texte : la raison reste **inconnue** | 1, 2, 4… 30 min |
+
+Textes relevés dans le code d'Android 14, 16 et 17. Un constructeur peut écrire autre chose :
+l'app regarde alors le code interne d'Android, puis se rabat sur `install_aborted`.
+
 Le parent peut forcer un nouvel essai : bouton **« Mettre à jour maintenant »**
 (commande `update_app`), proposé **seulement après un échec** (`failed`,
 `check_failed`) ; le téléphone ne l'honore que dans ces états (sinon accusé sans effet),
@@ -130,7 +157,12 @@ demi-heure environ ».
 - Notification après chaque mise à jour : « Supervision familiale a été mise à jour
   (version …) ». Version et date de la mise à jour affichées dans « Mes données » ;
   « Partagé » (et son jumeau dans la console) dit que le parent voit la version de
-  l'appli et l'état de ses mises à jour.
+  l'appli, l'état de ses mises à jour et la raison d'un blocage, y compris si la confirmation
+  a été refusée sur le téléphone (LOT 37).
+- Quand la protection du téléphone refuse une version (`install_verifier_rejected`,
+  `install_blocked`, `install_developer_verification`), l'enfant voit **une fois par version**
+  « Mise à jour refusée par ton téléphone », dans le canal « Mises à jour » (LOT 37). Rien
+  pour un délai dépassé, une raison inconnue ou un « non » donné sur le téléphone.
 - Côté console : fiche de l'appareil « Version installée · mise à jour installée le … »,
   état (à jour / en cours / en attente d'un appui / échec), alerte « protection
   désactivée : mises à jour automatiques » si l'appareil reste en retard plus de 24 h.
@@ -152,6 +184,9 @@ demi-heure environ ».
 - Export RGPD : la partie `app_update_status` est inscrite au registre
   `app.rgpd_export_parts` du LOT 17 (fonction `app.export_app_update_status`, 0063) ;
   `export_child_data` n'est pas redéfinie.
+- **LOT 37 : aucune migration.** Le serveur contrôle le FORMAT d'une raison (code court en
+  minuscules ; un texte libre est refusé), pas sa valeur : les nouveaux codes passent, et ceux
+  d'une version future passeront. Un code refusé ferait perdre au parent l'état et l'alerte.
 - 0064 durcit le contrôle du registre (`app.rgpd_export_parts_check`) : une partie qui
   renvoie un ensemble (`setof`) ou que le rôle `authenticated` ne peut pas exécuter est
   refusée.
@@ -249,12 +284,17 @@ publication **suivante**. Le numéro de la console est dans **Réglages**.
   états × âge du dernier compte rendu × forcé ou non × « pas avant » ; délai aléatoire,
   retrait du « pas avant » après tout blocage, forçage après échec ; attente croissante,
   SHA-256, manifeste, `STATUS_PENDING_USER_ACTION` et autres codes de PackageInstaller) ;
-  `UpdateBuildConfigTest` (3 à 30 min dans les APK livrés) ;
+  `UpdateBuildConfigTest` (3 à 30 min dans les APK livrés ; API cible d'au moins 35, LOT 37) ;
+  `UpdateSessionTest` (LOT 37, avec le vrai `AppUpdater` : la réponse d'une ancienne session ne
+  compte pas, réponse tardive, avis à l'enfant une fois par version) ; `UpdateReasonsTest`
+  (LOT 37 : texte d'Android → code, liste fermée, attentes) ; `PermissionGroupsTest` (carte
+  « Mises à jour automatiques ») ;
   `UpdateWaitsForAttentionTest` (LOT 19b : sonnerie, carte Important, retenue de 2 min
   après le 112 → attente puis reprise d'elle-même une fois libre ; un seul épisode pour
   des causes enchaînées ; plafond de 2 h pour une carte oubliée).
-- Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 24 h une seule fois, échec d'alerte non perdu, rien d'avant l'appairage, aucune raison de report, commande).
-- Console : `scripts/check-updates.mjs` (conditions de rechargement) et
+- Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 24 h une seule fois, échec d'alerte non perdu, rien d'avant l'appairage, aucune raison de report, commande) ;
+  `37_maj_raisons_test.sql` (LOT 37 : chaque raison acceptée, code inconnu jamais refusé, texte libre refusé).
+- Console : `scripts/check-updates.mjs` (conditions de rechargement ; un libellé par raison, dans les deux sens) et
   `e2e/mise-a-jour.mjs` (Playwright : rechargement ≤ 70 s ; aucune perte de saisie).
 - Téléphone virtuel : **S22** — version N installée, N+1 publiée sur un serveur local
   (même clé, même exécution de CI) → N+1 installée **sans aucun appui** en ≤ 2 min,
@@ -293,13 +333,44 @@ publication **suivante**. Le numéro de la console est dans **Réglages**.
   explicite, alerte au parent) tant qu'elle n'est pas nulle. À compléter par un essai sur
   un émulateur Android 8 ou 9 dans le téléphone virtuel.
 
-## LOT 24 — Un seul numéro de version, lisible
+### Limites connues (sources lues le 25 décembre 2026)
 
-Demande du parent : distinguer les versions d'un coup d'œil, partout.
+La mise à jour automatique n'a **encore jamais abouti sur un vrai téléphone**, et la cause de
+l'échec du 12 décembre (`install_aborted`) n'est **pas établie**. La raison précise (§1) doit
+permettre de la nommer au prochain essai. Ce que l'on sait des obstacles possibles :
+
+- **Google Play Protect** bloque sans recours une app qui déclare l'accès aux notifications
+  quand elle vient d'un navigateur, d'une messagerie ou d'un gestionnaire de fichiers
+  ([Google](https://developers.google.com/android/play-protect/warning-dev-guidance?hl=fr)). Le
+  24 décembre, il a bloqué l'installation à la main. Google ne dit pas si cela vise aussi une
+  mise à jour que l'app s'applique à elle-même.
+- **Samsung, Bloqueur automatique** : activé, il refuse l'installation et la mise à jour de toute
+  app venue d'ailleurs que du Galaxy Store ou du Play Store
+  ([Samsung](https://www.samsung.com/fr/support/mobile-devices/proteger-votre-appareil-mobile-samsung-galaxy-avec-le-bloqueur-automatique-de-samsung/)).
+  Depuis One UI 8.5, il peut se réactiver seul 30 min après avoir été coupé
+  ([Galaxy Store](https://galaxystore.samsung.com/detail/com.samsung.android.rampart)). L'app ne
+  peut pas savoir s'il est activé, et la réponse qu'il donne à une installation n'est pas connue.
+- **Vérification des développeurs** : Google annonce, à partir de janvier 2027 et « sur
+  plusieurs mois », que toute app devra être enregistrée par son développeur pour être
+  installée ou mise à jour
+  ([Google](https://developer.android.com/blog/posts/android-developer-verification-2027)).
+  Aucune date pour la France. À faire par le propriétaire du projet avant cette échéance :
+  décision n° 7 du ticket #59.
+- **API cible** : Android relève à chaque version l'API minimale d'une mise à jour sans appui
+  (34 sous Android 16, 35 sous Android 17). L'app cible 35 ; `UpdateBuildConfigTest` empêche de
+  descendre, mais il faudra **monter** avant la version qui suivra Android 17.
+- **Aucun essai automatique ne couvre Play Protect ni Samsung** : le téléphone virtuel n'a ni
+  l'un ni l'autre. Seul un essai sur un vrai téléphone peut le faire.
+
+## LOT 24 — Deux numéros de version, toujours nommés
+
+Demande du parent : distinguer les versions d'un coup d'œil, partout. L'appli enfant et la console
+ont **chacune leur compteur** (deux workflows, donc deux numéros d'exécution) : les deux numéros
+avancent séparément et ne se comparent pas. Chaque numéro dit donc de quoi il parle.
 
 | Où | Ce qui s'affiche |
 |---|---|
-| Appli enfant | « Version 295 » en bas de Réglages et sur l'écran d'appairage : le `versionCode` (numéro d'exécution de la CI), celui du fichier `controle-parental-enfant-v295.apk`. Le détail « 0.1.0 (build 295) » reste dans la carte « Ton téléphone ». |
+| Appli enfant | « Version 295 » en bas de Réglages et sur l'écran d'appairage, et « Appli enfant v295 » en haut des quatre onglets (« v295 » si la place manque ; LOT 36) : le `versionCode` (numéro d'exécution de la CI), celui du fichier `controle-parental-enfant-v295.apk`. Le détail « 0.1.0 (build 295) » reste dans la carte « Ton téléphone ». |
 | Console, fiche de l'appareil (Famille) | « Appli enfant : v295 · à jour », ou « mise à jour en attente (v301 disponible) », ou « dernière version publiée pas encore lue par le téléphone ». Source : `app_update_status` (version installée + dernière version lue dans `latest.json`, envoyées par le téléphone avec chaque compte rendu). **Aucune migration** : ces colonnes existent depuis 0062–0063. |
 | Console elle-même | Le numéro court en haut de chaque page (« Console v312 » avant la date sur téléphone et tablette, « v312 » sous « Console parent » sur ordinateur) et sur l'écran de connexion ; avec sa date d'édition en pied du menu latéral et dans Réglages, qui donne aussi le commit court. C'est le numéro d'exécution du workflow de publication (`GITHUB_RUN_NUMBER`), un compteur **distinct** de celui de l'appli enfant : les deux ne se comparent pas. Aussi dans `version.json` (`build`). |
 

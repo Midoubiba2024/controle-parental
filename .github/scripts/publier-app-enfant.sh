@@ -109,7 +109,7 @@ publier() { # $1 = apk, $2 = dépôt, $3 = commit
     echo "| SHA-256 | \`$(jq -r .sha256 "$manifest")\` |"
     echo "| Certificat | \`$(jq -r .signingCertSha256 "$manifest")\` |"
     echo
-    echo "Les téléphones l'installent d'eux-mêmes en 1 à 2 minutes."
+    echo "Les téléphones l'installent d'eux-mêmes dans la demi-heure."
   } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
   rm -rf "$dir"
 }

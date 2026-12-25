@@ -18,11 +18,17 @@ import kotlinx.coroutines.launch
 class UpdateStatusReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != AppUpdater.ACTION_INSTALL_STATUS) return
-        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val version = intent.getIntExtra(AppUpdater.EXTRA_VERSION, 0)
-        // Message technique d'Android (ex. INSTALL_FAILED_…) : journal seulement, pour le diagnostic.
-        val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-        val confirm: Intent? = if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+        val report = UpdatePolicy.InstallReport(
+            status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE),
+            sessionId = intent.intExtraOrNull(PackageInstaller.EXTRA_SESSION_ID),
+            // Message technique d'Android (ex. INSTALL_FAILED_…) : journal du téléphone et choix
+            // de la raison. Il ne part jamais au serveur.
+            message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE),
+            legacyStatus = intent.intExtraOrNull(EXTRA_LEGACY_STATUS),
+            developerVerificationFailed = intent.hasExtra(EXTRA_DEVELOPER_VERIFICATION_FAILURE_REASON),
+        )
+        val confirm: Intent? = if (report.status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
             } else {
@@ -33,10 +39,19 @@ class UpdateStatusReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                runCatching { AppUpdater.onInstallStatus(app, status, version, confirm, message) }
+                runCatching { AppUpdater.onInstallStatus(app, version, report, confirm) }
             } finally {
                 pending.finish()
             }
         }
+    }
+
+    private fun Intent.intExtraOrNull(name: String): Int? = if (hasExtra(name)) getIntExtra(name, 0) else null
+
+    private companion object {
+        // Informations jointes par Android, lues par leur nom : la première n'est pas publique, la
+        // seconde n'existe que dans une version d'Android plus récente que celle de compilation.
+        const val EXTRA_LEGACY_STATUS = "android.content.pm.extra.LEGACY_STATUS"
+        const val EXTRA_DEVELOPER_VERIFICATION_FAILURE_REASON = "android.content.pm.extra.DEVELOPER_VERIFICATION_FAILURE_REASON"
     }
 }

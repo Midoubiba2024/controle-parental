@@ -151,7 +151,12 @@ data class SignalUi(@StringRes val category: Int, @StringRes val severity: Int, 
 
 // --- Réglages -----------------------------------------------------------------
 
-enum class PermissionKind { USAGE, OVERLAY, DEVICE_ADMIN, BATTERY, LOCATION, BACKGROUND_LOCATION, FILTER, CALL_LOG }
+enum class PermissionKind {
+    USAGE, OVERLAY, DEVICE_ADMIN, BATTERY,
+    /** LOT 37 — « Installer des applis inconnues » : l'app installe elle-même ses mises à jour. */
+    INSTALL_UPDATES,
+    LOCATION, BACKGROUND_LOCATION, FILTER, CALL_LOG,
+}
 
 data class PermissionUi(
     val kind: PermissionKind,
