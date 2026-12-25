@@ -10,6 +10,7 @@ import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
 import { FLASH_EVENT } from "../lib/flash";
 import { useObservation } from "../lib/observation";
+import { useWatchBeat } from "../lib/watchBeat";
 import { latestActiveDevice } from "../lib/devices";
 import { grantedEver, permissionLoss, statusAge, type PermissionKey } from "../lib/reports";
 import { useDeviceReportState, useRefreshReport, useReportInterval } from "../lib/refreshReport";
@@ -332,6 +333,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   }, [drawerOpen, closeDrawer]);
 
   const obs = useObservation(childId);
+  // LOT 30 — console ouverte : relevé du téléphone chaque minute, données relues à chaque relevé.
+  const direct = useWatchBeat(childId, view === "rules", obs);
   const reloadObs = obs.reload;
   // LOT 17 — fréquence des relevés de l'enfant (relue à chaque relecture) et
   // « Actualiser maintenant » (appareil actif le plus récent de l'enfant affiché).
@@ -345,8 +348,10 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   );
   const refresh = useRefreshReport(refreshTarget, reloadObs);
 
-  // Tic d'une minute + retour au premier plan (iPhone : onglet repris, page
-  // restaurée depuis le cache) : on rafraîchit l'heure ET les données.
+  // Tic d'une minute : l'heure seulement (« il y a X min »). Retour au premier plan
+  // (iPhone : onglet repris, page restaurée depuis le cache) : l'heure ET les données,
+  // relecture complète. Entre les deux, les données sont relues à chaque nouveau relevé
+  // du téléphone (lib/watchBeat.ts).
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), MINUTE);
     // Relecture EN ARRIÈRE-PLAN (obs.refreshing) : aucune vue n'est démontée,
@@ -564,7 +569,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 </div>
               )}
               {showChildPicker && currentChild && (
-                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} now={now} />
+                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} direct={direct} now={now} />
               )}
               {showChildPicker && refreshTarget && currentChild && (
                 <RefreshReportButton refresh={refresh} />

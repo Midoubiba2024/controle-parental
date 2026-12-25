@@ -79,6 +79,115 @@ export function reportTiming(lastFullAt: string | null, intervalMinutes: number,
   return { lastAt: lastFullAt, nextAtMs: late ? null : next, late };
 }
 
+/* --- LOT 30 — « Direct » : la console est ouverte sur l'enfant ---------------------------
+   La console envoie un battement toutes les 30 s (parent_watch_beat, 0093) ; tant qu'il est
+   valable, le téléphone envoie son relevé environ chaque minute. Les âges se mesurent à
+   l'heure du SERVEUR rendue par le battement : ni l'horloge du téléphone ni celle du
+   navigateur ne changent ce que dit la pastille. */
+
+/** Intervalle des battements (chacun est valable 90 s : durée fixée par le serveur). */
+export const BEAT_MS = 30_000;
+/** Sans geste du parent pendant ce temps, le battement s'arrête ; il reprend au premier geste. */
+export const DIRECT_IDLE_MS = 10 * 60_000;
+/** Fréquence des relevés en direct (minutes). */
+export const DIRECT_INTERVAL_MINUTES = 1;
+
+export interface BeatDevice {
+  device_id: string;
+  last_report_at: string | null;
+  last_seen_at: string | null;
+  /** L'appli enfant a déclaré qu'elle connaît le mode direct (0093) ; null = pas (encore). */
+  direct_ack_at?: string | null;
+}
+/** Réponse de parent_watch_beat : téléphones ACTIFS de l'enfant, à l'heure du serveur. */
+export interface Beat { valid_ms: number; server_now: string; devices: BeatDevice[] }
+
+/** Réponse du battement, ou null si elle est vide ou d'une autre forme (serveur sans la fonction). */
+export function parseBeat(data: unknown): Beat | null {
+  const b = data as Partial<Beat> | null | undefined;
+  return b && typeof b.valid_ms === "number" && typeof b.server_now === "string"
+    && !Number.isNaN(Date.parse(b.server_now)) && Array.isArray(b.devices) ? b as Beat : null;
+}
+
+export interface DirectState {
+  /** « off » : rien à dire (pas de réponse, serveur sans le mode direct) ; « paused » : aucun geste depuis 10 min. */
+  phase: "off" | "on" | "paused";
+  beat: Beat | null;
+  /** Réception du dernier battement (horloge du navigateur) : sert seulement à le périmer. */
+  receivedAt: number;
+  /** Début de ce direct (heure du serveur, ms). */
+  since: number;
+  /** Téléphones qui avaient déjà donné signe de vie depuis ce début au battement PRÉCÉDENT. */
+  alive: readonly string[];
+}
+export const DIRECT_OFF: DirectState = { phase: "off", beat: null, receivedAt: 0, since: 0, alive: [] };
+export const DIRECT_PAUSED: DirectState = { ...DIRECT_OFF, phase: "paused" };
+
+const timeOf = (iso: string | null | undefined): number => (iso ? Date.parse(iso) : NaN);
+
+/** Nouveau battement. Le direct continue si le précédent était encore valable ; sinon il commence. */
+export function afterBeat(prev: DirectState, beat: Beat, receivedAt: number): DirectState {
+  const now = Date.parse(beat.server_now);
+  const before = prev.beat && now - Date.parse(prev.beat.server_now) <= prev.beat.valid_ms ? prev.beat : null;
+  if (!before) return { phase: "on", beat, receivedAt, since: now, alive: [] };
+  const alive = before.devices
+    .filter((d) => timeOf(d.last_seen_at) > prev.since || timeOf(d.last_report_at) > prev.since)
+    .map((d) => d.device_id);
+  return { phase: "on", beat, receivedAt, since: prev.since, alive };
+}
+
+/** Battement périmé (réseau du parent coupé, page restée cachée) : on ne dit plus rien du direct. */
+export function expireDirect(d: DirectState, nowMs: number): DirectState {
+  return d.phase === "on" && d.beat && nowMs - d.receivedAt <= d.beat.valid_ms ? d : DIRECT_OFF;
+}
+
+/**
+ * Un relevé est-il arrivé depuis notre dernière lecture ? Deux ÂGES sont comparés, chacun
+ * mesuré par une seule horloge : celui du relevé (serveur), celui de la lecture (navigateur).
+ * Dans le doute (temps du réseau), la réponse est oui : une relecture de trop, jamais un
+ * relevé oublié. Reconnu à l'accusé du relevé, jamais à une nouvelle ligne d'état : un
+ * relevé sans changement n'en crée pas.
+ */
+export function hasNewReport(beat: Beat, readAtMs: number | null, receivedAtMs: number): boolean {
+  if (readAtMs == null) return false;
+  const now = Date.parse(beat.server_now);
+  return beat.devices.some((d) => now - timeOf(d.last_report_at) < receivedAtMs - readAtMs);
+}
+
+/** « none » : la pastille garde son texte habituel. */
+export type DirectView = "none" | "live" | "waiting" | "too_old" | "paused";
+
+/**
+ * Ce que la pastille peut dire du direct pour un téléphone, sans rien supposer :
+ *  - « live » : un relevé est arrivé depuis l'ouverture, et le suivant n'est pas en retard ;
+ *  - « waiting » : demandé, rien reçu (on n'affirme aucune cause) ;
+ *  - « too_old » : l'appli n'a pas déclaré qu'elle connaît le mode direct ALORS que le
+ *    téléphone a donné signe de vie depuis l'ouverture (vu au battement précédent : elle a
+ *    eu le temps de le faire). Jamais déduit d'une absence de relevé.
+ */
+export function directView(d: DirectState, deviceId: string): DirectView {
+  if (d.phase === "paused") return "paused";
+  const dev = d.phase === "on" ? d.beat?.devices.find((x) => x.device_id === deviceId) : undefined;
+  if (!d.beat || !dev) return "none";
+  if (dev.direct_ack_at === null) return d.alive.includes(deviceId) ? "too_old" : "waiting";
+  const timing = reportTiming(dev.last_report_at, DIRECT_INTERVAL_MINUTES, Date.parse(d.beat.server_now));
+  return timeOf(dev.last_report_at) > d.since && !timing.late ? "live" : "waiting";
+}
+
+/** Un relevé réécrit le temps d'écran de ces derniers jours (MetricsCollector, daysBack). */
+export const REPORT_DAYS = 3;
+
+/** Jours relus ([fresh], à partir de [since]) à la place des mêmes jours déjà affichés. */
+export function mergeRecentDays<T extends { day: string }>(shown: readonly T[], fresh: readonly T[], since: string): T[] {
+  return [...fresh, ...shown.filter((r) => r.day < since)];
+}
+
+/** Lignes nouvelles en tête des lignes déjà lues, sans doublon, [max] au plus. */
+export function mergeNewest<T extends { id: string }>(known: readonly T[], fresh: readonly T[], max: number): T[] {
+  const ids = new Set(fresh.map((r) => r.id));
+  return [...fresh, ...known.filter((r) => !ids.has(r.id))].slice(0, max);
+}
+
 /** Au-delà, l'état des autorisations affiché est daté (« état d'il y a 47 min — Actualiser »). */
 export const STATUS_STALE_MS = 5 * 60_000;
 

@@ -89,6 +89,13 @@ const fr = {
     deviceFreshnessNext: "Appareil de {name} · relevé {ago} · prochain vers {time}",
     // LOT 17 : le relevé attendu n'est pas arrivé ; {interval} = « 15 min », « 2 h ».
     deviceFreshnessLate: "Appareil de {name} · relevé {ago} · en retard (prévu toutes les {interval})",
+    // LOT 30 : console ouverte, les relevés arrivent vraiment environ chaque minute.
+    deviceFreshnessLive: "Appareil de {name} · relevé {ago} · en direct, environ chaque minute",
+    // LOT 30 : seconde ligne de la pastille. On dit ce que l’on sait, jamais une cause supposée.
+    deviceFreshnessWaiting: "Direct demandé : le téléphone n’a pas encore répondu.",
+    deviceFreshnessTooOld: "Appli enfant trop ancienne pour le mode direct.",
+    // {minutes} = durée sans geste au bout de laquelle le direct s’arrête (10).
+    deviceFreshnessPaused: "Direct en pause : {minutes} min sans geste. Il reprend au premier geste.",
     // LOT 17 : « Actualiser maintenant » (relevé complet immédiat, par le canal des commandes).
     refresh: {
       button: "Actualiser maintenant",
@@ -2214,7 +2221,7 @@ const fr = {
       // LOT 17 — fréquence des relevés de cet enfant (0057). {name} = prénom.
       reports: {
         title: "Fréquence des relevés",
-        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Jusqu’à chaque minute quand le téléphone est actif ; en veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données ».",
+        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Cette fréquence vaut quand votre console est fermée : tant qu’elle est ouverte sur {name}, un relevé part environ chaque minute si le téléphone est éveillé et connecté. En veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données ».",
         label: "Envoyer un relevé",
         saved: "Enregistré. Le téléphone le confirme en général en moins de 15 secondes.",
         // Revue N2 : « appliqué » seulement sur accusé de l'appareil.

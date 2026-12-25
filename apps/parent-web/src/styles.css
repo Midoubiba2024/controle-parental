@@ -276,14 +276,16 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .avatar.lg { width: 56px; height: 56px; font-size: 26px; font-weight: 500; }
 
 .status-pill {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px;
-  border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 600;
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 16px;
+  border-radius: min(var(--r-pill), 22px); font-size: var(--fs-small); font-weight: 600;
   background: var(--c-good-soft); color: var(--c-sage-ink);
 }
 .status-pill .dot { width: 9px; height: 9px; border-radius: var(--r-round); background: var(--c-status-dot); box-shadow: 0 0 0 4px var(--c-status-halo); flex: none; }
 .status-pill.stale { background: var(--c-sand); color: var(--c-sand-ink); }
 .status-pill.stale .dot { background: var(--c-sand-3); box-shadow: 0 0 0 4px var(--c-status-stale-halo); }
 .status-pill .sep { opacity: .55; }
+.status-pill .txt { min-width: 0; }
+.status-pill .direct { display: block; font-size: var(--fs-caption); font-weight: 500; }
 
 .family-tag {
   display: inline-flex; align-items: center; gap: 12px; min-height: 48px;
@@ -1144,7 +1146,7 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   /* En-tête : sélecteur et pastille sur une seule ligne. */
   .header-ctl { display: flex; flex: 1 1 100%; flex-wrap: nowrap; gap: 10px; }
   .header-ctl .picker { flex: 0 1 320px; max-width: 320px; }
-  .header-ctl .status-pill { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .header-ctl .status-pill { flex: 0 1 auto; min-width: 0; }
   h1 { font-size: 24px; }
 }
 @media (max-height: 500px) and (min-width: 700px) {
