@@ -265,7 +265,7 @@ async function openConsole(vp, theme, palette, view, account, extra = {}) {
     } catch { /* */ }
   }, [STORAGE_KEY, session(), theme, view, palette, extra]);
   const { page, fonts, errors } = await openPage(context);
-  if (view === "settings") { await ouvrirReglages(page); await settle(page); }
+  if (view === "settings") { await ouvrirReglages(page, "apparence"); await settle(page); }
   return { context, page, fonts, errors };
 }
 
@@ -348,7 +348,7 @@ try {
       expect(!!(await local(page, `cp.appearance.pending.${USER.id}`)), "hors ligne : choix marqué « non synchronisé »");
       await page.reload();
       await page.waitForSelector(".shell h1");
-      await ouvrirReglages(page);
+      await ouvrirReglages(page, "apparence");
       await settle(page);
       expect(await rootAttr(page, "data-palette") === "clarte", "rechargement : le choix non envoyé prime sur l'ancienne valeur du compte");
       account.failPut = false;
@@ -435,7 +435,7 @@ try {
       const account = { metadata: {} };
       const { context, page } = await openConsole(vp, "light", "cocon", "settings", account);
       const { page: other } = await openPage(context);
-      await ouvrirReglages(other);
+      await ouvrirReglages(other, "apparence");
       await page.waitForTimeout(1000);
       const before = account.puts ?? 0;
       await page.locator(".palette-option", { hasText: "Jardin" }).click();

@@ -1,32 +1,34 @@
-import { useEffect, useRef, useState } from "react";
-import { Phone, Plus, Send, ShieldCheck, Siren, Trash2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Phone, Plus, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
-import { dernierEnvoiEnEchec, etatNumero, etatRelais, type Ligne } from "../lib/reglagesEtat";
+import { alertesNumero, dernierEnvoiEnEchec, etatNumero, etatRelais, type Ligne } from "../lib/reglagesEtat";
 import {
   addPhone, deletePhone, formatPhone, normalizePhone, phoneChannelReady, RELAY_CHANNELS, relayReady, resendCode,
   sendRelayTest, setFreeCredentials, updatePhone, verifyPhone, type Carrier, type ParentPhone, type RelayChannel, type RelayOverview,
 } from "../lib/sosRelay";
 import { ic } from "./icons";
 import { afficher, avancement, type Champ } from "./settings/choixNumero";
-import { MoyenTete } from "./settings/PartieReglages";
+import { Depliant, LigneEtat, Repli } from "./settings/PartieReglages";
 import { useDonnerEtat } from "./settings/parties";
 import { useRelaisSos, type Avis } from "./settings/useRelaisSos";
-import { CallMeBotBlock, CarrierSelect, FreeCredentialsFields, FreeHelp, PhoneCarrier, testNotice } from "./SosRelayCarrier";
+import { CallMeBotBlock, CarrierSelect, essaiGratuit, FreeCredentialsFields, FreeHelp, PhoneCarrier, testNotice } from "./SosRelayCarrier";
 
 /* =============================================================================
    LOT 20 — Réglages → « Être prévenu d'un SOS » (parent connecté) :
    - numéros au format international, VÉRIFIÉS par un code reçu dessus avant tout
      SMS / WhatsApp (une faute de frappe enverrait le SOS à un inconnu) ;
    - canaux par numéro (SMS, WhatsApp), « montrer à l'enfant » (bouton « Appeler ») ;
-   - « Envoyer un test », état de chaque canal (configuré, actif, dernière
-     livraison, échec), plafonds et coût indicatif.
-   La notification sur cet appareil (Web Push) est réglée juste au-dessus
+   - message d'essai, état de chaque canal (configuré, actif, dernière livraison,
+     échec), plafonds et coût indicatif.
+   La notification sur cet appareil (Web Push) est réglée dans la partie du dessus
    (NotificationSettings). L'interface n'affiche que ce que le serveur sait faire.
 
-   LOT 32 — un numéro = une carte, avec ce qu'il reçoit vraiment ; un choix se voit
-   tout de suite (settings/useRelaisSos.ts) et le message d'une action s'affiche dans
-   la carte du numéro touché ; un service PAYANT qui n'est pas prêt n'est pas montré.
+   LOT 32 — un numéro = une ligne (nom, opérateur, ce qu'il reçoit vraiment, alertes) qui
+   se déplie pour ses réglages. Une seule à la fois ; elle s'ouvre d'elle-même quand une
+   action du parent est attendue. Un choix se voit tout de suite (settings/useRelaisSos.ts)
+   et le message d'une action s'affiche sous le numéro touché ; un service PAYANT qui n'est
+   pas prêt n'est pas montré ; les explications sont repliées à la fin.
    ============================================================================= */
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
@@ -43,9 +45,9 @@ const errorCode = (code: string | undefined): ErrorCode =>
 
 const MAX_NUMEROS = 3;
 
-export function SosRelaySettings({ ouverte, onEtat }: { ouverte: boolean; onEtat: (lignes: Ligne[]) => void }) {
+export function SosRelaySettings({ tour, onEtat }: { tour: number; onEtat: (lignes: Ligne[]) => void }) {
   const { t } = useI18n();
-  const { o, loadError, avis, setAvis, calque, choisir, refresh } = useRelaisSos();
+  const { o, loadError, avis, setAvis, calque, choisir, refresh } = useRelaisSos(tour);
   const [newPhone, setNewPhone] = useState("");
   const [newLabel, setNewLabel] = useState("");
   // LOT 26 — opérateur du nouveau numéro ; Free : identifiants (clé en écriture seule).
@@ -53,11 +55,26 @@ export function SosRelaySettings({ ouverte, onEtat }: { ouverte: boolean; onEtat
   const [newFreeUser, setNewFreeUser] = useState("");
   const [newFreeKey, setNewFreeKey] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [deplie, setDeplie] = useState<string | null>(null);
+  // Formulaire d'ajout : tant que le parent n'a rien choisi, ouvert s'il n'y a aucun numéro.
+  const [ajout, setAjout] = useState<boolean | null>(null);
 
   // Relecture en échec : ce qui est à l'écran n'est peut-être plus vrai, l'état le dit.
   const lu = loadError === null;
-  const lignes = etatRelais(lu ? o : null);
-  useDonnerEtat(lignes, onEtat);
+  useDonnerEtat(etatRelais(lu ? o : null), onEtat);
+
+  const phones = o?.phones ?? [];
+  // Action attendue sur un numéro : il se déplie, UNE fois par motif. Refermé par le parent,
+  // il le reste ; et il ne referme jamais celui que le parent est en train de régler.
+  const motifs = o && lu ? phones.flatMap((p) => alertesNumero(o, p).map((a) => `${p.id}/${a}`)).join(" ") : null;
+  const motifsVus = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    if (motifs === null) return;
+    const presents = motifs.split(" ").filter(Boolean);
+    const nouveau = presents.find((m) => !motifsVus.current.includes(m));
+    motifsVus.current = presents;
+    if (nouveau) setDeplie((d) => (phones.some((p) => p.id === d) ? d : nouveau.split("/")[0]));   // un numéro retiré ne compte plus
+  }, [motifs]);
 
   const codeNotice = (res: { error?: string; channel?: RelayChannel; code_sent?: boolean }): Notice =>
     res.code_sent
@@ -95,20 +112,15 @@ export function SosRelaySettings({ ouverte, onEtat }: { ouverte: boolean; onEtat
     // Relire AVANT d'afficher le message : il se place dans la carte du nouveau numéro.
     await refresh();
     setBusy(null);
+    if (id) { setAjout(null); setDeplie(id); }   // la suite (code à saisir) est sur ce numéro
     setAvis(notice && { ...notice, ...(id ? { numero: id } : {}) });
   }
 
-  const phones = o?.phones ?? [];
   const peutAjouter = phones.length < MAX_NUMEROS;
   const avisDuNumero = avis?.numero !== undefined && phones.some((p) => p.id === avis.numero);
 
   return (
-    <section className="reglages-moyen" aria-labelledby="settings-sos-relay" data-testid="sos-relay-settings">
-      <MoyenTete id="settings-sos-relay" titre={t("views.settings.sosRelay.title")} icone={Siren} tone="accent"
-        lignes={ouverte ? lignes : null}>
-        {t("views.settings.sosRelay.sub")}
-      </MoyenTete>
-
+    <div data-testid="sos-relay-settings" aria-busy={o === null && lu}>
       {loadError && <p className="msg error" role="status">{loadError}</p>}
       {o?.terms_ok === false && (
         <p className="note warn" role="status" data-testid="relay-terms-required">{t("views.settings.sosRelay.termsRequired")}</p>
@@ -116,12 +128,13 @@ export function SosRelaySettings({ ouverte, onEtat }: { ouverte: boolean; onEtat
 
       {/* --- Mes numéros ------------------------------------------------------------- */}
       <div className="settings-group">
-        <h4 className="settings-h3">{t("views.settings.sosRelay.phonesTitle")}</h4>
+        <h3 className="settings-h3">{t("views.settings.sosRelay.phonesTitle")}</h3>
         {o && phones.length === 0 && <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.sosRelay.phonesEmpty")}</p>}
         {o && phones.length > 0 && (
           <ul className="relay-phones">
             {phones.map((p) => (
               <PhoneCard key={p.id} serveur={p} p={afficher(p, calque)} o={o} lu={lu} busy={busy} setBusy={setBusy} refresh={refresh}
+                deplie={deplie === p.id} onDeplie={(ouvert) => setDeplie((d) => (ouvert ? p.id : d === p.id ? null : d))}
                 codeNotice={codeNotice} avis={avis?.numero === p.id ? avis : null}
                 setNotice={(n) => setAvis(n && { ...n, numero: p.id })}
                 enCours={(champ) => avancement(calque, p.id, champ) !== "a-jour"} choisir={(...choix) => choisir(p, ...choix)} />
@@ -129,8 +142,8 @@ export function SosRelaySettings({ ouverte, onEtat }: { ouverte: boolean; onEtat
           </ul>
         )}
         {peutAjouter && (
-          <div className="relay-new">
-            {phones.length > 0 && <h5 className="settings-h4">{t("views.settings.sosRelay.addTitle")}</h5>}
+          <Depliant className="relay-new" data-testid="relay-new" ouvert={ajout ?? (o !== null && phones.length === 0)} onOuvert={setAjout}
+            tete={<strong className="relay-new-titre"><Plus {...ic} size={18} /> {t("views.settings.sosRelay.addTitle")}</strong>}>
             <div className="row relay-new-fields">
               <label className="fld">
                 {t("views.settings.sosRelay.phoneLabel")}
@@ -149,7 +162,7 @@ export function SosRelaySettings({ ouverte, onEtat }: { ouverte: boolean; onEtat
             </div>
             {newCarrier === "free" && (
               <div className="free-block" data-testid="relay-new-free">
-                <h5 className="settings-h4">{t("views.settings.sosRelay.free.title")}</h5>
+                <h4 className="settings-h4">{t("views.settings.sosRelay.free.title")}</h4>
                 <p className="pref-hint">{t("views.settings.sosRelay.free.intro")}</p>
                 <FreeHelp />
                 <FreeCredentialsFields user={newFreeUser} setUser={setNewFreeUser} secret={newFreeKey} setSecret={setNewFreeKey} idPrefix="relay-new" />
@@ -162,14 +175,15 @@ export function SosRelaySettings({ ouverte, onEtat }: { ouverte: boolean; onEtat
                 {o?.sms_ready ? t("views.settings.sosRelay.carrier.paidReady") : t("views.settings.sosRelay.carrier.paidNotReady")}
               </p>
             )}
-          </div>
+          </Depliant>
         )}
         {avis && !avisDuNumero && <RelayNotice avis={avis} />}
       </div>
 
-      {/* --- Moyens disponibles ------------------------------------------------------ */}
-      <div className="settings-group">
-        <h4 className="settings-h3">{t("views.settings.sosRelay.channelsTitle")}</h4>
+      {/* --- Comment ça marche : moyens disponibles, plafonds, contenu des messages ---- */}
+      <Repli titre={t("views.settings.howTitle")}>
+        <p className="card-sub">{t("views.settings.sosRelay.sub")}</p>
+        <h3 className="settings-h3">{t("views.settings.sosRelay.channelsTitle")}</h3>
         <ul className="pref-list reglages-colonnes">
           <li><span className="pref-name">{t("views.settings.sosRelay.channel.push")}</span>{" "}
             <span className="pref-hint">{t("views.settings.sosRelay.pushHint")}</span></li>
@@ -196,8 +210,8 @@ export function SosRelaySettings({ ouverte, onEtat }: { ouverte: boolean; onEtat
         </ul>
         {o && <RelayLimits o={o} />}
         <p className="settings-hint">{t("views.settings.sosRelay.contentHint")}</p>
-      </div>
-    </section>
+      </Repli>
+    </div>
   );
 }
 
@@ -242,8 +256,9 @@ function RelayNotice({ avis }: { avis: Avis }) {
 }
 
 /** `p` = ce qui s'affiche (choix en cours compris) ; `serveur` = ce que le serveur a dit. */
-function PhoneCard({ p, serveur, o, lu, busy, setBusy, avis, setNotice, refresh, codeNotice, enCours, choisir }: {
+function PhoneCard({ p, serveur, o, lu, deplie, onDeplie, busy, setBusy, avis, setNotice, refresh, codeNotice, enCours, choisir }: {
   p: ParentPhone; serveur: ParentPhone; o: RelayOverview; lu: boolean; busy: string | null;
+  deplie: boolean; onDeplie: (ouvert: boolean) => void;
   setBusy: (b: string | null) => void; avis: Avis | null; setNotice: (n: Notice) => void; refresh: () => Promise<void>;
   codeNotice: (r: { error?: string; channel?: RelayChannel; code_sent?: boolean }) => Notice;
   enCours: (champ: Champ) => boolean;
@@ -252,6 +267,8 @@ function PhoneCard({ p, serveur, o, lu, busy, setBusy, avis, setNotice, refresh,
   const { t } = useI18n();
   const [code, setCode] = useState("");
   const etat = lu ? etatNumero(o, serveur) : { code: "unread" as const, ton: "inconnu" as const };
+  // Ce qui attend une action ; « à vérifier » est déjà dit par la pastille.
+  const alertes = lu ? alertesNumero(o, serveur).filter((a) => a !== "phones_unverified") : [];
 
   async function verify() {
     setBusy(`verify-${p.id}`); setNotice(null);
@@ -308,85 +325,102 @@ function PhoneCard({ p, serveur, o, lu, busy, setBusy, avis, setNotice, refresh,
     return s?.last_sent_at ? t("views.settings.sosRelay.lastSent", { ago: fmtAgo(s.last_sent_at) }) : t("views.settings.sosRelay.active");
   }
 
+  const tete = (
+    <span className="relay-phone-tete">
+      <span className="relay-phone-line">
+        <strong className="relay-phone-name"><Phone {...ic} size={16} /> {p.label}</strong>
+        {p.carrier && p.carrier !== "other" && <span className="muted">{t(`views.settings.sosRelay.carrier.names.${p.carrier}`)}</span>}
+      </span>
+      {/* Le numéro n'est JAMAIS coupé (seule la pastille passe à la ligne) ; isolé et de
+          gauche à droite en RTL. */}
+      <span className="relay-phone-line">
+        <bdi dir="ltr" className="relay-phone-number muted" data-testid="relay-phone-number">{formatPhone(p.phone)}</bdi>
+        {p.verified
+          ? <span className="badge good"><ShieldCheck {...ic} size={14} /> {t("views.settings.sosRelay.verifiedBadge")}</span>
+          : <span className="badge warn">{t("views.settings.sosRelay.unverifiedBadge")}</span>}
+      </span>
+      {etat.code !== "unverified" && etat.code !== "failed" && (
+        <span className={`relay-phone-state ton-${etat.ton}`} data-testid="relay-phone-state">{t(`views.settings.sosRelay.numero.${etat.code}`)}</span>
+      )}
+      {alertes.map((a) => (
+        <LigneEtat key={a} ton="alerte" testid={`numero-${a}`}>{t(`views.settings.sosRelay.numero.alertes.${a}`)}</LigneEtat>
+      ))}
+    </span>
+  );
+
   return (
     <li data-testid="relay-phone" className="relay-phone">
-      {/* Nom, puis « numéro + pastille » : le numéro n'est JAMAIS coupé (seule la
-          pastille peut passer à la ligne) ; isolé et de gauche à droite en RTL. */}
-      <div className="relay-phone-head">
-        <strong className="relay-phone-name"><Phone {...ic} size={16} /> {p.label}</strong>
-        <span className="relay-phone-line">
-          <bdi dir="ltr" className="relay-phone-number muted" data-testid="relay-phone-number">{formatPhone(p.phone)}</bdi>
-          {p.verified
-            ? <span className="badge good"><ShieldCheck {...ic} size={14} /> {t("views.settings.sosRelay.verifiedBadge")}</span>
-            : <span className="badge warn">{t("views.settings.sosRelay.unverifiedBadge")}</span>}
-        </span>
-        {etat.code !== "unverified" && (
-          <span className={`relay-phone-state ton-${etat.ton}`} data-testid="relay-phone-state">{t(`views.settings.sosRelay.numero.${etat.code}`)}</span>
-        )}
-      </div>
+      <Depliant ouvert={deplie} onOuvert={onDeplie} tete={tete}>
+        <div className="relay-phone-corps">
+          <div>
+            {!p.verified && (
+              <div className="row relay-phone-code">
+                <label className="fld">
+                  {t("views.settings.sosRelay.codeLabel")}
+                  {/* Code à usage unique : proposé par le téléphone, jamais traduit ni gardé en brouillon. */}
+                  <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6} autoComplete="one-time-code" translate="no"
+                    value={code} data-testid="relay-code" onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+                </label>
+                <button type="button" disabled={busy !== null || code.length !== 6} onClick={() => { void verify(); }} data-testid="relay-verify">
+                  {t("views.settings.sosRelay.verify")}
+                </button>
+                <button type="button" className="ghost" disabled={busy !== null} onClick={() => { void resend(); }}>
+                  {t("views.settings.sosRelay.resend")}
+                </button>
+              </div>
+            )}
+            <PhoneCarrier p={p} o={o} busy={busy} setBusy={setBusy} setNotice={setNotice} refresh={refresh}
+              enCours={enCours("carrier")} choisir={choisir} />
+          </div>
 
-      {!p.verified && (
-        <div className="row relay-phone-code">
-          <label className="fld">
-            {t("views.settings.sosRelay.codeLabel")}
-            <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6} value={code} data-testid="relay-code"
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-          </label>
-          <button type="button" disabled={busy !== null || code.length !== 6} onClick={() => { void verify(); }} data-testid="relay-verify">
-            {t("views.settings.sosRelay.verify")}
-          </button>
-          <button type="button" className="ghost" disabled={busy !== null} onClick={() => { void resend(); }}>
-            {t("views.settings.sosRelay.resend")}
+          <ul className="pref-list">
+            {RELAY_CHANNELS.map((ch) => (
+              <li key={ch}>
+                <label className="pref-row">
+                  <input type="checkbox" checked={p[champDe(ch)]} data-testid={`relay-toggle-${ch}`}
+                    onChange={(e) => toggle(champDe(ch), e.target.checked)} />
+                  <span>
+                    <span className="pref-name">{t(`views.settings.sosRelay.channel.${ch}`)}</span>
+                    <span className="pref-hint">
+                      {phrase(ch)}
+                      {ch === "sms" && serveur.sms_route === "free" && <>{" "}{t("views.settings.sosRelay.viaFree")}</>}
+                      {ch === "whatsapp" && serveur.whatsapp_route === "callmebot" && <>{" "}{t("views.settings.sosRelay.viaCallMeBot")}</>}
+                    </span>
+                  </span>
+                </label>
+                {/* Un seul essai par canal : la voie gratuite a le sien, à côté de sa clé. */}
+                {p.verified && phoneChannelReady(o, serveur, ch) && !essaiGratuit(serveur, ch) && (
+                  <button type="button" className="ghost" disabled={busy !== null} onClick={() => { void test(ch); }}
+                    data-testid={`relay-test-${ch}`}>
+                    <Send {...ic} size={16} />{busy === `test-${p.id}-${ch}` ? t("views.settings.sosRelay.testSending")
+                      : t(`views.settings.sosRelay.${ch === "sms" ? "free" : "callmebot"}.test`)}
+                  </button>
+                )}
+              </li>
+            ))}
+            <li>
+              <CallMeBotBlock p={p} o={o} busy={busy} setBusy={setBusy} setNotice={setNotice} refresh={refresh} />
+            </li>
+            <li>
+              <label className="pref-row">
+                <input type="checkbox" checked={p.show_to_child} data-testid="relay-toggle-child"
+                  onChange={(e) => toggle("show_to_child", e.target.checked)} />
+                <span>
+                  <span className="pref-name">{t("views.settings.sosRelay.showToChild")}</span>
+                  <span className="pref-hint">{t("views.settings.sosRelay.showToChildHint", { label: p.label })}</span>
+                </span>
+              </label>
+            </li>
+          </ul>
+
+          <button type="button" className="link relay-remove" aria-label={t("views.settings.sosRelay.removeLabel", { label: p.label })}
+            onClick={() => { void remove(); }}>
+            <Trash2 {...ic} size={18} />{t("views.settings.sosRelay.remove")}
           </button>
         </div>
-      )}
-
-      <PhoneCarrier p={p} o={o} busy={busy} setBusy={setBusy} setNotice={setNotice} refresh={refresh}
-        enCours={enCours("carrier")} choisir={choisir} />
-
-      <ul className="pref-list">
-        {RELAY_CHANNELS.map((ch) => (
-          <li key={ch}>
-            <label className="pref-row">
-              <input type="checkbox" checked={p[champDe(ch)]} data-testid={`relay-toggle-${ch}`}
-                onChange={(e) => toggle(champDe(ch), e.target.checked)} />
-              <span>
-                <span className="pref-name">{t(`views.settings.sosRelay.channel.${ch}`)}</span>
-                <span className="pref-hint">
-                  {phrase(ch)}
-                  {ch === "sms" && serveur.sms_route === "free" && <>{" "}{t("views.settings.sosRelay.viaFree")}</>}
-                  {ch === "whatsapp" && serveur.whatsapp_route === "callmebot" && <>{" "}{t("views.settings.sosRelay.viaCallMeBot")}</>}
-                </span>
-              </span>
-            </label>
-            {p.verified && phoneChannelReady(o, serveur, ch) && (
-              <button type="button" className="ghost" disabled={busy !== null} onClick={() => { void test(ch); }}
-                data-testid={`relay-test-${ch}`}>
-                <Send {...ic} size={16} />{busy === `test-${p.id}-${ch}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.test")}
-              </button>
-            )}
-          </li>
-        ))}
-        <li>
-          <CallMeBotBlock p={p} o={o} busy={busy} setBusy={setBusy} setNotice={setNotice} refresh={refresh} />
-        </li>
-        <li>
-          <label className="pref-row">
-            <input type="checkbox" checked={p.show_to_child} data-testid="relay-toggle-child"
-              onChange={(e) => toggle("show_to_child", e.target.checked)} />
-            <span>
-              <span className="pref-name">{t("views.settings.sosRelay.showToChild")}</span>
-              <span className="pref-hint">{t("views.settings.sosRelay.showToChildHint", { label: p.label })}</span>
-            </span>
-          </label>
-        </li>
-      </ul>
-
+      </Depliant>
+      {/* Hors du repli : la réponse à une action se lit même si le numéro est refermé. */}
       {avis && <RelayNotice avis={avis} />}
-      <button type="button" className="link relay-remove" aria-label={t("views.settings.sosRelay.removeLabel", { label: p.label })}
-        onClick={() => { void remove(); }}>
-        <Trash2 {...ic} size={18} />{t("views.settings.sosRelay.remove")}
-      </button>
     </li>
   );
 }

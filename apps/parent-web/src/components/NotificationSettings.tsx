@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, BellOff, BellRing, Send, Trash2 } from "lucide-react";
+import { BellOff, BellRing, Send, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
 import {
@@ -13,7 +13,7 @@ import {
 } from "../lib/push";
 import { etatNotifications, type Ligne } from "../lib/reglagesEtat";
 import { ic } from "./icons";
-import { MoyenTete } from "./settings/PartieReglages";
+import { Repli } from "./settings/PartieReglages";
 import { useDonnerEtat } from "./settings/parties";
 
 /* =============================================================================
@@ -23,8 +23,8 @@ import { useDonnerEtat } from "./settings/parties";
    - notification par type d'alerte (le SOS ne se coupe pas) ;
    - e-mail en cas de SOS : proposé seulement si le serveur sait l'envoyer.
    L'interface n'affiche QUE ce que le serveur sait faire (alerts_capabilities).
-   LOT 32 — premier moyen de la partie « Être prévenu » : ses lignes d'état sont
-   montrées ici quand la partie est ouverte, dans son résumé quand elle est fermée.
+   LOT 32 — contenu de la partie « Alertes et notifications » (son état est dans
+   l'en-tête de la partie) ; les types d'alerte sont repliés, leur compte reste visible.
    ============================================================================= */
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
@@ -32,8 +32,10 @@ type Notice = { tone: "ok" | "error"; text: string } | null;
 /** Refus enregistré dans le navigateur : aucun abonnement n'est possible avant qu'il soit levé. */
 const refusees = () => "Notification" in window && Notification.permission === "denied";
 
-export function NotificationSettings({ userId, ouverte, onEtat }: {
-  userId: string; ouverte: boolean; onEtat: (lignes: Ligne[]) => void;
+const TYPES = ALERT_TYPES.filter((type) => type !== "sos_ended");
+
+export function NotificationSettings({ userId, tour, onEtat }: {
+  userId: string; tour: number; onEtat: (lignes: Ligne[]) => void;
 }) {
   const { t, fmt } = useI18n();
   const support = pushSupport();
@@ -45,6 +47,7 @@ export function NotificationSettings({ userId, ouverte, onEtat }: {
   // abonnement fait avec l'ancienne clé ne reçoit plus rien → « non activé »).
   const [hereKey, setHereKey] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<AlertPreference[]>([]);
+  const [prefsLues, setPrefsLues] = useState(false);
   const [busy, setBusy] = useState<"subscribe" | "test" | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [prefError, setPrefError] = useState<string | null>(null);
@@ -61,18 +64,26 @@ export function NotificationSettings({ userId, ouverte, onEtat }: {
     setHereKey(sub ? subscriptionKey(sub) : null);
   }, []);
 
+  // Un choix fait (ou enregistré) pendant une lecture des préférences : elle ne l'a pas vu,
+  // on relit, au lieu de faire sauter la case.
+  const choixFaits = useRef(0);
   useEffect(() => {
     let active = true;
+    void loadCapabilities().then((c) => { if (active) setCaps(c); });
     void (async () => {
-      const [c, p] = await Promise.all([loadCapabilities(), loadAlertPreferences(userId)]);
-      if (!active) return;
-      setCaps(c);
-      setPrefs(p.data);
+      let p: Awaited<ReturnType<typeof loadAlertPreferences>>;
+      let avant: number;
+      do {
+        avant = choixFaits.current;
+        p = await loadAlertPreferences(userId);
+        if (!active) return;
+      } while (avant !== choixFaits.current);
       setPrefError(p.error);
+      if (p.error === null) { setPrefs(p.data); setPrefsLues(true); }
     })();
     void refresh();
     return () => { active = false; };
-  }, [userId, refresh]);
+  }, [userId, refresh, tour]);
   // Abonnement remplacé ou retiré au démarrage (lib/push) : liste relue.
   useEffect(() => onSubscriptionChange(() => { void refresh(); }), [refresh]);
 
@@ -133,22 +144,19 @@ export function NotificationSettings({ userId, ouverte, onEtat }: {
   async function setPref(type: AlertType, patch: { push_enabled?: boolean; email_enabled?: boolean }) {
     const current = prefs.find((p) => p.alert_type === type) ?? { alert_type: type, push_enabled: true, email_enabled: false };
     const next = { ...current, ...patch };
+    choixFaits.current += 1;
     setPrefs((cur) => [...cur.filter((p) => p.alert_type !== type), next]);   // retour immédiat
     const { error } = await saveAlertPreference(userId, type, { push_enabled: next.push_enabled, email_enabled: next.email_enabled });
+    choixFaits.current += 1;
     setPrefError(error ? t("views.settings.notifications.saveFailed") : null);
     if (error) setPrefs((cur) => [...cur.filter((p) => p.alert_type !== type), current]);
   }
 
   return (
-    <section className="reglages-moyen" aria-labelledby="settings-notifications">
-      <MoyenTete id="settings-notifications" titre={t("views.settings.notifications.title")} icone={Bell} tone="plum"
-        lignes={ouverte ? lignes : null}>
-        {t("views.settings.notifications.sub")}
-      </MoyenTete>
-
+    <>
       {/* --- Cet appareil ---------------------------------------------------- */}
       <div className="settings-group">
-        <h4 className="settings-h3">{t("views.settings.notifications.deviceTitle")}</h4>
+        <h3 className="settings-h3">{t("views.settings.notifications.deviceTitle")}</h3>
         {caps === null ? (
           <p className="settings-hint">{t("common.busy")}</p>
         ) : support === "ios-needs-install" ? (
@@ -169,7 +177,6 @@ export function NotificationSettings({ userId, ouverte, onEtat }: {
           <p className="note">{t("views.settings.notifications.serverNotReady")}</p>
         ) : (
           <>
-            <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.explain")}</p>
             {here ? (
               <>
                 <p className="msg ok" style={{ marginBottom: 12 }}>{t("views.settings.notifications.enabledHere")}</p>
@@ -184,10 +191,13 @@ export function NotificationSettings({ userId, ouverte, onEtat }: {
                 </div>
               </>
             ) : (
-              <button type="button" disabled={busy !== null} onClick={() => { void enable(); }}>
-                <BellRing {...ic} size={18} />
-                {busy === "subscribe" ? t("views.settings.notifications.enabling") : t("views.settings.notifications.enable")}
-              </button>
+              <>
+                <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.explain")}</p>
+                <button type="button" disabled={busy !== null} onClick={() => { void enable(); }}>
+                  <BellRing {...ic} size={18} />
+                  {busy === "subscribe" ? t("views.settings.notifications.enabling") : t("views.settings.notifications.enable")}
+                </button>
+              </>
             )}
           </>
         )}
@@ -196,7 +206,7 @@ export function NotificationSettings({ userId, ouverte, onEtat }: {
 
       {/* --- Appareils abonnés ----------------------------------------------- */}
       <div className="settings-group">
-        <h4 className="settings-h3">{t("views.settings.notifications.devicesTitle")}</h4>
+        <h3 className="settings-h3">{t("views.settings.notifications.devicesTitle")}</h3>
         {!devices ? (
           <p className="settings-hint" style={{ marginTop: 0 }}>
             {devices === null ? t("views.settings.notifications.devicesUnread") : t("common.busy")}
@@ -244,42 +254,46 @@ export function NotificationSettings({ userId, ouverte, onEtat }: {
       </div>
 
       {/* --- Par type d'alerte ------------------------------------------------ */}
-      <fieldset className="settings-group">
-        <legend>{t("views.settings.notifications.typesTitle")}</legend>
-        <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.typesHint")}</p>
-        <ul className="pref-list reglages-colonnes">
-          {ALERT_TYPES.filter((type) => type !== "sos_ended").map((type) => (
-            <li key={type}>
-              <label className="pref-row">
-                <input type="checkbox" checked={pushOn(type)} disabled={locked(type)}
-                  onChange={(e) => { void setPref(type, { push_enabled: e.target.checked }); }} />
-                <span>
-                  <span className="pref-name">
-                    {t(`enums.alertType.${type}`)}
-                    {type === "sos" && <span className="badge">{t("views.settings.notifications.sosLocked")}</span>}
-                  </span>
-                  <span className="pref-hint">{t(`views.settings.notifications.typeHints.${type}`)}</span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-        {prefError && <p className="msg error" role="status">{prefError}</p>}
-      </fieldset>
-
-      {/* --- E-mail du SOS (seulement si le serveur sait l'envoyer) ------------- */}
       <div className="settings-group">
-        <h4 className="settings-h3">{t("views.settings.notifications.emailTitle")}</h4>
-        {caps?.email_available ? (
+        {/* Le compte n'est dit qu'une fois les choix lus. */}
+        <Repli data-testid="types-alerte" titre={prefsLues
+          ? t("views.settings.notifications.typesCount", { count: TYPES.filter(pushOn).length, total: TYPES.length })
+          : t("views.settings.notifications.typesTitle")}>
+          <fieldset className="settings-group" aria-label={t("views.settings.notifications.typesTitle")}>
+            <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.typesHint")}</p>
+            <ul className="pref-list reglages-colonnes">
+              {TYPES.map((type) => (
+                <li key={type}>
+                  <label className="pref-row">
+                    <input type="checkbox" checked={pushOn(type)} disabled={locked(type)}
+                      onChange={(e) => { void setPref(type, { push_enabled: e.target.checked }); }} />
+                    <span>
+                      <span className="pref-name">
+                        {t(`enums.alertType.${type}`)}
+                        {type === "sos" && <span className="badge">{t("views.settings.notifications.sosLocked")}</span>}
+                      </span>
+                      <span className="pref-hint">{t(`views.settings.notifications.typeHints.${type}`)}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        </Repli>
+        {prefError && <p className="msg error" role="status">{prefError}</p>}
+      </div>
+
+      {/* --- E-mail du SOS : la rubrique n'existe que si le serveur sait l'envoyer ------ */}
+      {caps?.email_available && (
+        <div className="settings-group">
+          <h3 className="settings-h3">{t("views.settings.notifications.emailTitle")}</h3>
           <label className="pref-row">
             <input type="checkbox" checked={sosEmail}
               onChange={(e) => { void setPref("sos", { push_enabled: true, email_enabled: e.target.checked }); }} />
             <span><span className="pref-name">{t("views.settings.notifications.emailToggle")}</span></span>
           </label>
-        ) : (
-          <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.emailUnavailable")}</p>
-        )}
-      </div>
-    </section>
+        </div>
+      )}
+    </>
   );
 }

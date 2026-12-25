@@ -184,7 +184,7 @@ async function open(st, vp = DESKTOP) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base);
-  await ouvrirReglages(page);
+  await ouvrirReglages(page, "sos");
   await page.getByTestId("sos-relay-settings").waitFor();
   return { context, page, errors };
 }
@@ -274,7 +274,7 @@ try {
     expect(await settings.getByTestId("free-replace").isVisible() && await settings.getByTestId("free-remove").isVisible(),
            "B boutons « Remplacer » et « Retirer »");
     await page.reload();
-    await ouvrirReglages(page);
+    await ouvrirReglages(page, "sos");
     await settings.getByTestId("free-stored").waitFor();
     expect(!(await keyVisibleInPage(page)), "B toujours absente après rechargement de la page");
     await settings.getByTestId("free-replace").click();
@@ -328,6 +328,8 @@ try {
       ] });
       st.secrets.set("ph-a", { stored_at: now() });
       const { context, page } = await open(st, vp);
+      // LOT 32 : « Maman », à vérifier, se déplie d'office ; la clé Free est sur la carte de « Papa ».
+      await ouvrirReglages(page, "sos", { numero: "Papa" });
       await page.getByTestId("free-stored").waitFor();
       for (const d of ["33600000001", "33600000003"]) {
         const lines = await numberLines(page, d);

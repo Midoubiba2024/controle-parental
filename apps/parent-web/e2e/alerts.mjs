@@ -260,7 +260,7 @@ async function openConsole(state, { view = "settings", contextOptions = {}, fake
   await page.goto(base);
   await page.waitForSelector("header.header h1");
   await page.waitForLoadState("networkidle").catch(() => {});
-  if (view === "settings") await ouvrirReglages(page);
+  if (view === "settings") await ouvrirReglages(page, "notifications");
   return { context, page, errors };
 }
 
@@ -441,9 +441,10 @@ try {
     const pref = state.calls.find((c) => c.table === "alert_preferences");
     assert.deepEqual({ t: pref.body.alert_type, p: pref.body.push_enabled, u: pref.body.user_id }, { t: "new_app", p: false, u: USER.id });
     ok("préférences : le SOS ne se coupe pas ; « Nouvelle application » coupée est enregistrée");
-    assert.equal(await page.getByText("L’envoi d’un e-mail en cas de SOS n’est pas disponible pour l’instant.").count(), 1);
+    // LOT 32 : le serveur ne sait pas l'envoyer → la rubrique n'existe pas (ni titre, ni phrase, ni case).
+    assert.equal(await page.getByTestId("reglages-notifications").getByText(/e-mail/i).count(), 0);
     assert.equal(await page.getByRole("checkbox", { name: /e-mail/i }).count(), 0);
-    ok("e-mail du SOS : indiqué « pas disponible », aucune case à cocher");
+    ok("e-mail du SOS : rien n'est montré tant que le serveur ne sait pas l'envoyer");
 
     await page.getByRole("button", { name: /^Retirer l’appareil/ }).click();
     await enable.waitFor();
@@ -678,8 +679,14 @@ try {
     assert.equal(state.calls.some((c) => c.fn === "push_subscribe"), false);
     await hint.getByRole("button", { name: "Activer dans Réglages" }).click();
     await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Réglages");
-    await ouvrirReglages(page);
+    // LOT 32 : le lien ouvre lui-même la bonne partie, à l'écran, et y place le focus.
     await page.getByRole("button", ENABLE).waitFor();
+    assert.equal(await page.getByTestId("reglages-notifications").evaluate((d) => d.open), true);
+    const tete = await page.locator("#reglages-tete-notifications").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { focus: document.activeElement === el, visible: r.top >= 0 && r.bottom <= innerHeight };
+    });
+    assert.deepEqual(tete, { focus: true, visible: true });
     assert.equal(await hint.count(), 0);
     await page.locator(".nav-item", { hasText: "Vue d’ensemble" }).first().click();
     await page.waitForTimeout(300);

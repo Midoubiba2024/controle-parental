@@ -323,7 +323,7 @@ async function open(st, { vp = DESKTOP, view = "overview", withSession = true, h
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base + hash);
-  if (view === "settings") await ouvrirReglages(page);
+  if (view === "settings") await ouvrirReglages(page, "compte");
   return { context, page, errors };
 }
 const calls = (st, name) => st.calls.filter((c) => c.name === name);
@@ -592,7 +592,7 @@ try {
     expect(calls(st, "account_mfa_changed").length >= 1, "désactivation inscrite au journal (RPC account_mfa_changed)");
     // Pour la suite (suppression du compte par code) : facteur rétabli.
     st.factors = [{ id: "factor-1", factor_type: "totp", status: "verified" }]; st.aal = "aal2";
-    await page.reload(); await ouvrirReglages(page); await page.getByTestId("mfa-block").getByText("Activée").waitFor();
+    await page.reload(); await ouvrirReglages(page, "compte"); await page.getByTestId("mfa-block").getByText("Activée").waitFor();
     await page.getByLabel("Nouvelle adresse e-mail").fill("nouvelle@exemple.fr");
     await page.getByRole("button", { name: "Changer l’adresse" }).click();
     await page.getByRole("status").filter({ hasText: "nouvelle@exemple.fr" }).waitFor();
@@ -1009,6 +1009,7 @@ try {
     expect(await leaCard.getByText("Générer un code d’appairage").count() === 0, "… et aucun nouvel appairage n'est proposé avant");
     await fam.context.close();
     const reg = await open(st, { view: "settings" });
+    await ouvrirReglages(reg.page, "sos");
     const bandeau = reg.page.getByTestId("relay-terms-required");
     await bandeau.waitFor();
     expect((await bandeau.textContent()).includes("aucun SMS ni WhatsApp"), "Réglages : SMS / WhatsApp suspendus tant que les textes ne sont pas acceptés");

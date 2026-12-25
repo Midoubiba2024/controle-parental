@@ -1452,10 +1452,9 @@ const fr = {
     },
 
     settings: {
-      // LOT 32 — quatre parties repliables, sommaire (téléphone) et lignes d'état.
-      sommaire: "Aller à une partie des réglages",
+      // LOT 32 — six parties repliables et leurs lignes d'état ; explications repliées.
+      howTitle: "Comment ça marche",
       parties: {
-        prevenu: "Être prévenu",
         apparenceLangue: "Apparence et langue",
         aPropos: "À propos",
       },
@@ -1512,7 +1511,6 @@ const fr = {
       // LOT 14 — Alertes et notifications (préférences du parent connecté).
       notifications: {
         title: "Alertes et notifications",
-        sub: "Choisissez les alertes qui déclenchent une notification, et les appareils qui la reçoivent. Toutes les alertes restent visibles dans la page « Alertes ».",
         deviceTitle: "Sur cet appareil",
         enable: "Recevoir les alertes sur cet appareil",
         enabling: "Activation…",
@@ -1563,10 +1561,10 @@ const fr = {
         deviceKinds: { iphone: "iPhone", ipad: "iPad", android: "Android", mac: "Mac", windows: "Windows", linux: "Linux", other: "Appareil" },
         browsers: { chrome: "Chrome", safari: "Safari", firefox: "Firefox", edge: "Edge", samsung: "Samsung Internet", app: "Console installée", other: "Navigateur" },
         typesTitle: "Notifications par type d’alerte",
+        typesCount: { one: "{count} type d’alerte activé sur {total}", other: "{count} types d’alerte activés sur {total}" },
         typesHint: "Ces choix valent pour tous vos appareils abonnés. Une alerte sans notification reste dans la page « Alertes ».",
         sosLocked: "Toujours activé",
         emailTitle: "E-mail en cas de SOS",
-        emailUnavailable: "L’envoi d’un e-mail en cas de SOS n’est pas disponible pour l’instant.",
         emailToggle: "Recevoir aussi un e-mail quand un enfant déclenche un SOS",
         saveFailed: "Le réglage n’a pas pu être enregistré.",
         typeHints: {
@@ -1833,9 +1831,16 @@ const fr = {
           both: "Reçoit les SOS par SMS et WhatsApp",
           sms: "Reçoit les SOS par SMS",
           whatsapp: "Reçoit les SOS par WhatsApp",
-          failed: "Dernier message non parti",
           none: "Ne reçoit ni SMS ni WhatsApp",
           unread: "État non lu",
+          alertes: {
+            free_refused: "Clé Free refusée",
+            sms_failed: "Dernier SMS non parti",
+            sms_no_route: "SMS coché, mais aucun envoi possible",
+            cmb_refused: "Clé CallMeBot refusée",
+            wa_failed: "Dernier WhatsApp non parti",
+            wa_no_route: "WhatsApp coché, mais aucun envoi possible",
+          },
         },
         phonesEmpty: "Aucun numéro. Ajoutez le vôtre pour recevoir les SOS par SMS ou WhatsApp.",
         phoneLabel: "Numéro (format international)",
@@ -1872,7 +1877,6 @@ const fr = {
         codeLabel: "Code reçu",
         verify: "Vérifier",
         resend: "Renvoyer un code",
-        test: "Envoyer un test",
         testSending: "Envoi…",
         testSent: "Test {channel} envoyé : vérifiez votre téléphone.",
         testPending: "Test {channel} en cours d’envoi… revenez dans un instant.",

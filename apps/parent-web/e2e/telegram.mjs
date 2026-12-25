@@ -170,7 +170,7 @@ async function open(st, vp = DESKTOP) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base);
-  await ouvrirReglages(page);
+  await ouvrirReglages(page, "telegram");
   await page.getByTestId("telegram-settings").waitFor();
   return { context, page, errors };
 }
@@ -233,7 +233,7 @@ try {
            "aucune autre requête ne transporte le jeton");
     expect(!st.calls.some((c) => c.name.startsWith("EXTERNE")), "la console ne contacte jamais Telegram elle-même");
     await page.reload();
-    await ouvrirReglages(page);
+    await ouvrirReglages(page, "telegram");
     await page.getByTestId("tg-bot-state").waitFor();
     expect(!(await tokenVisibleInPage(page)), "toujours absent après rechargement de la page");
     expect(errors.length === 0, `aucune erreur JavaScript (${errors.join(" | ")})`);
@@ -274,6 +274,7 @@ try {
     expect(calls(st, "telegram_test").length === 1, "message d'essai demandé au serveur");
     await page.getByTestId("tg-unlink").click();
     await page.getByTestId("tg-notice").filter({ hasText: "n’est plus relié" }).waitFor();
+    await page.getByTestId("tg-not-linked").waitFor();      // relu après le message
     expect(calls(st, "telegram_unlink").length === 1 && await page.getByTestId("tg-not-linked").isVisible(), "« Retirer » : compte délié, retour à « Non relié »");
     expect(errors.length === 0, `aucune erreur JavaScript (${errors.join(" | ")})`);
     await context.close();
@@ -300,6 +301,7 @@ try {
     expect(calls(st, "telegram_bot_clear").length === 0, "« Retirer le bot » demande d'abord confirmation");
     await page.getByTestId("tg-bot-remove-confirm").click();
     await page.getByTestId("tg-notice").filter({ hasText: "Bot retiré" }).waitFor();
+    await page.getByTestId("tg-bot-new").waitFor();
     expect(calls(st, "telegram_bot_clear").length === 1 && await page.getByTestId("tg-bot-new").isVisible(), "bot retiré, on peut en créer un autre");
     await context.close();
   });

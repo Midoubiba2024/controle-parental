@@ -345,7 +345,7 @@ base** (table `app.sos_photo_blobs`) : aucun bucket Storage à créer. Vérifier
 4. Base (SQL Editor) :
    `select app.push_configure('https://xjfuaszukuumqxgzitzq.supabase.co/functions/v1/push-send', '<clé publique VAPID>');`
    → `{"ready": true}` ; contrôle : `select app.push_ready();` → `true`.
-5. Recette : Console → Réglages → « Être prévenu » → « Recevoir les alertes sur cet appareil »
+5. Recette : Console → Réglages → « Alertes et notifications » → « Recevoir les alertes sur cet appareil »
    puis « Envoyer une notification d'essai ». **iPhone** : ajouter d'abord la console à l'écran
    d'accueil (iOS 16.4 ou plus), puis l'ouvrir depuis cette icône.
 
@@ -373,9 +373,9 @@ base** (table `app.sos_photo_blobs`) : aucun bucket Storage à créer. Vérifier
    puis, après ~15 s : `select sms_ready, whatsapp_ready, probe_error from app.relay_config;`.
    Un canal sans ses secrets reste `false` : la console ne montre ni ce service payant ni son
    coût, et rien ne part sur ce canal.
-5. Recette (parent) : Console → Réglages → « Être prévenu » → « Être prévenu d'un SOS » →
-   ajouter son numéro, saisir le code reçu par SMS, cocher WhatsApp si voulu, « Envoyer un
-   test » sur chaque canal.
+5. Recette (parent) : Console → Réglages → « Être prévenu d'un SOS » → ajouter son numéro,
+   saisir le code reçu par SMS, cocher WhatsApp si voulu, puis « Envoyer un SMS d'essai » et
+   « Envoyer un WhatsApp d'essai ».
 6. Plafonds et coût indicatif (modifiables par SQL, ligne unique `app.relay_config`) :
    `episode_cap` (10), `daily_cap` (30), `sos_reserve` (10), `sms_cost_cents`,
    `whatsapp_cost_cents` ; envois de codes : `codes_daily_cap` (30 / 24 h pour tout le
@@ -400,7 +400,7 @@ particulier : leurs SMS passent par le prestataire payant du §c s'il est config
    `select free_ready from app.relay_config;` → `true`. Une fonction plus ancienne ne
    déclare pas la route Free : la base ne l'emprunte pas (la console le dit).
 2. **Ensuite, plus rien à configurer sur le serveur** : chaque parent Free, dans
-   Console → Réglages → « Être prévenu » → « Être prévenu d'un SOS » → Mes numéros, choisit
+   Console → Réglages → « Être prévenu d'un SOS » → Mes numéros, choisit
    l'opérateur « Free », suit l'aide (Espace abonné Free → Mes options → Notifications par SMS →
    activer → recopier l'identifiant et la clé), enregistre, saisit le code reçu sur sa
    ligne Free, puis « Envoyer un SMS d'essai ».
@@ -417,7 +417,7 @@ particulier : leurs SMS passent par le prestataire payant du §c s'il est config
 
 Rien à configurer côté serveur au-delà du §d (même migration, même redéploiement de
 `sos-relay` ; `select callmebot_ready from app.relay_config;` → `true`). Le parent qui le
-choisit, dans Réglages → « Être prévenu » → « Être prévenu d'un SOS » → un numéro →
+choisit, dans Réglages → « Être prévenu d'un SOS » → un numéro →
 « WhatsApp gratuit (CallMeBot, service non officiel) », lit l'avertissement, suit l'aide
 (page officielle callmebot.com → ajouter le bot → envoyer « I allow callmebot to send me messages » →
 recopier la clé), enregistre, saisit le code reçu sur WhatsApp, puis « Envoyer un WhatsApp
@@ -435,7 +435,7 @@ la famille, envoyé par la base dans la requête signée. Après la sonde suivan
 `select telegram_ready from app.relay_config;` → `true`. Une fonction plus ancienne ne déclare
 pas la route Telegram : la base ne l'emprunte pas (la console affiche « Pas encore configuré »).
 
-**Ensuite, tout se fait dans la console** (Réglages → « Être prévenu » →
+**Ensuite, tout se fait dans la console** (Réglages →
 « Telegram (gratuit) »), en deux temps. Il faut d'abord avoir accepté les textes du 2026-12-12
 (page Famille, pour chaque enfant) ; rien d'autre n'en dépend.
 

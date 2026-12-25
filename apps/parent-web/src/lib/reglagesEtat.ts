@@ -5,7 +5,8 @@ import type { TelegramOverview } from "./telegram";
    LOT 32 — lignes d'état de la page Réglages (module PUR : aucun import à
    l'exécution, essais : scripts/test-logic-reglages.mjs).
 
-   Une partie fermée ne montre que ces lignes : elles doivent dire VRAI.
+   Une partie fermée ne montre que ces lignes, et une carte de numéro fermée que son
+   état et ses alertes : ils doivent dire VRAI.
      - « actif » se gagne : chaque condition est vérifiée, et un champ que le
        serveur n'a pas envoyé donne « état non lu », jamais « actif » ni « inactif » ;
      - une ALERTE se voit toujours : elle passe avant l'état, et ne dépend pas de
@@ -116,14 +117,9 @@ function partirait(o: RelayOverview, p: ParentPhone, ch: RelayChannel): boolean 
   return case_ === true && p.verified === true && pret === true && p.channels?.[ch] ? true : null;
 }
 
-/** Ce que dit la carte du numéro : un SOS partirait, et le dernier envoi n'a pas échoué. */
-const recoit = (o: RelayOverview, p: ParentPhone, ch: RelayChannel): boolean | null =>
+/** Compté dans « actif sur N numéros », et dit sur la carte : un SOS partirait, et le dernier envoi n'a pas échoué. */
+export const canalActif = (o: RelayOverview, p: ParentPhone, ch: RelayChannel): boolean | null =>
   (dernierEnvoiEnEchec(p, ch) ? false : partirait(o, p, ch));
-
-/** « Actif sur N numéros » est plus strict : une clé refusée ne compte pas, même relayée par le service payant. */
-export function canalActif(o: RelayOverview, p: ParentPhone, ch: RelayChannel): boolean | null {
-  return cleRefusee(p, ch) ? false : recoit(o, p, ch);
-}
 
 const nom = (p: ParentPhone): string => p.label?.trim() || p.phone;
 
@@ -143,15 +139,28 @@ const CODES = {
 const parRouteGratuite = (p: ParentPhone, ch: RelayChannel): boolean =>
   (ch === "sms" ? p.sms_route === "free" : p.whatsapp_route === "callmebot");
 
+/** Ce qui demande une action du parent sur ce numéro, pour ce canal. */
+function alertesCanal(o: RelayOverview, p: ParentPhone, ch: RelayChannel) {
+  const c = CODES[ch];
+  return [
+    ...(cleRefusee(p, ch) ? [c.refus] : []),
+    // Clé bloquante : l'échec de l'envoi en est la conséquence, une seule alerte suffit.
+    ...(coche(p, ch) && dernierEnvoiEnEchec(p, ch) && !cleBloquante(p, ch) ? [c.echec] : []),
+    ...(coche(p, ch) && route(o, p, ch) === false ? [c.sansRoute] : []),
+  ];
+}
+
+/** Toutes les alertes d'UN numéro : l'en-tête de sa carte les dit, et la carte s'ouvre d'elle-même. */
+export const alertesNumero = (o: RelayOverview, p: ParentPhone) => [
+  ...(p.verified === false ? ["phones_unverified" as const] : []),
+  ...alertesCanal(o, p, "sms"), ...alertesCanal(o, p, "whatsapp"),
+];
+
 function etatCanal(o: RelayOverview, ch: RelayChannel, alerteCommune: boolean): Ligne[] {
   const c = CODES[ch];
   const parNumero = o.phones.map((p) => ({ p, actif: canalActif(o, p, ch) }));
-  const alertes = [
-    ...alerteNoms(c.refus, o.phones.filter((p) => cleRefusee(p, ch)).map(nom)),
-    // Clé bloquante : l'échec de l'envoi en est la conséquence, une seule alerte suffit.
-    ...alerteNoms(c.echec, o.phones.filter((p) => coche(p, ch) && dernierEnvoiEnEchec(p, ch) && !cleBloquante(p, ch)).map(nom)),
-    ...alerteNoms(c.sansRoute, o.phones.filter((p) => coche(p, ch) && route(o, p, ch) === false).map(nom)),
-  ];
+  const alertes = [c.refus, c.echec, c.sansRoute].flatMap((code) =>
+    alerteNoms(code, o.phones.filter((p) => (alertesCanal(o, p, ch) as CodeEtat[]).includes(code)).map(nom)));
   const actifs = parNumero.filter((x) => x.actif === true).map((x) => x.p);
   if (actifs.length > 0) {
     const part = actifs.filter((p) => parRouteGratuite(p, ch)).length;
@@ -185,8 +194,8 @@ export function etatRelais(o: RelayOverview | null): Ligne[] {
 export type EtatNumero = "unverified" | "both" | "sms" | "whatsapp" | "unread" | "failed" | "none";
 export function etatNumero(o: RelayOverview, p: ParentPhone): { code: EtatNumero; ton: Ton } {
   if (p.verified === false) return { code: "unverified", ton: "alerte" };
-  const sms = recoit(o, p, "sms");
-  const whatsapp = recoit(o, p, "whatsapp");
+  const sms = canalActif(o, p, "sms");
+  const whatsapp = canalActif(o, p, "whatsapp");
   if (sms && whatsapp) return { code: "both", ton: "actif" };
   if (sms) return { code: "sms", ton: "actif" };
   if (whatsapp) return { code: "whatsapp", ton: "actif" };

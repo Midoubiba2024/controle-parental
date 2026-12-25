@@ -33,7 +33,7 @@ const B = { b: (c: ReactNode) => <b>{c}</b> };
 /** Ce que le serveur a dit de la double authentification ; null = pas lu. */
 type Protection = { mfa: boolean | null; codes: number | null };
 
-export function AccountSection({ onEtat }: { onEtat: (lignes: Ligne[]) => void }) {
+export function AccountSection({ tour, onEtat }: { tour: number; onEtat: (lignes: Ligne[]) => void }) {
   const { t } = useI18n();
   // Adresse EN COURS, tenue à jour : changement confirmé (USER_UPDATED), nouvelle
   // connexion, jeton renouvelé. Un changement en attente (new_email) se termine
@@ -66,7 +66,7 @@ export function AccountSection({ onEtat }: { onEtat: (lignes: Ligne[]) => void }
         <p className="card-sub" style={{ margin: 0 }}>{t("views.settings.account.sub")}</p>
         {email && <p className="small muted" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>{t("views.settings.account.signedInAs", { email })}</p>}
       </div>
-      <MfaBlock onLu={setProtection} />
+      <MfaBlock tour={tour} onLu={setProtection} />
       <hr className="divider" />
       <PasswordBlock email={email} />
       <hr className="divider" />
@@ -77,7 +77,7 @@ export function AccountSection({ onEtat }: { onEtat: (lignes: Ligne[]) => void }
   );
 }
 
-function MfaBlock({ onLu }: { onLu: (p: Protection) => void }) {
+function MfaBlock({ tour, onLu }: { tour: number; onLu: (p: Protection) => void }) {
   const { t } = useI18n();
   const [mfa, setMfa] = useState<MfaState | null>(null);
   const [rec, setRec] = useState<RecoveryStatus | null>(null);
@@ -98,7 +98,7 @@ function MfaBlock({ onLu }: { onLu: (p: Protection) => void }) {
     setMfa(m); setRec(r);
     onLu({ mfa: m ? m.enabled : null, codes: r ? r.codes_remaining : null });
   }, [onLu]);
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { void reload(); }, [reload, tour]);
 
   // La console demande un NOUVEAU code avant de désactiver (comme une suppression).
   // Supabase Auth, lui, n'exige qu'une session aal2 : un retrait fait hors de la

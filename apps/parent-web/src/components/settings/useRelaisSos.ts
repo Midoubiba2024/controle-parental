@@ -19,7 +19,7 @@ export interface Avis { tone: "ok" | "error"; text: string; numero?: string }
  *   - les envois d'un même numéro partent l'un APRÈS l'autre : deux appuis rapides ne
  *     peuvent pas arriver au serveur dans le désordre.
  */
-export function useRelaisSos() {
+export function useRelaisSos(tour: number) {
   const { t } = useI18n();
   const [o, setO] = useState<RelayOverview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export function useRelaisSos() {
     setO(r.data);
     setCalque(relu);
   }, [t]);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh, tour]);
 
   /**
    * Un choix du parent sur un numéro : affiché tout de suite, puis envoyé. `envoyer`

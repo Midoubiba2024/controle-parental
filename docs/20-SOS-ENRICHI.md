@@ -55,9 +55,10 @@ base ──(pg_net, requête signée HMAC-SHA256)──▶ Edge Function sos-rel
 
 ## 4. Côté parent (console)
 
-- Réglages → « Être prévenu » → **« Être prévenu d'un SOS »** : numéros (format international ;
-  un numéro français à 10 chiffres est accepté), vérification, canaux par numéro, « montrer à
-  l'enfant », **« Envoyer un test »**, état de chaque canal (configuré / actif / dernière
+- Réglages → **« Être prévenu d'un SOS »** : une ligne par numéro (nom, opérateur, état), qui
+  se déplie pour ses réglages : numéro au format international (un numéro français à 10
+  chiffres est accepté), vérification, canaux, « montrer à l'enfant », **« Envoyer un SMS
+  d'essai »** (un seul essai par canal), état de chaque canal (configuré / actif / dernière
   livraison / échec), plafonds et coût indicatif du mois. Un service payant qui n'est pas
   configuré n'est pas montré, son coût non plus (LOT 32).
 - Sécurité → **fiche du SOS** (bannière du SOS ouvert, « Messages et SMS » dans l'historique) :
@@ -262,7 +263,7 @@ Aucune de ces tables n'est lisible par un client (RLS + `revoke all`).
 4. Donnez un nom, par exemple « Alertes DURAND ».
 5. Donnez un identifiant qui se termine par `bot`, par exemple `alertes_durand_bot`.
 6. BotFather répond avec un jeton (`123456789:AA…`) : collez-le dans la console (Réglages →
-   « Être prévenu » → « Telegram (gratuit) » → « Jeton du bot »), puis « Enregistrer le jeton ».
+   « Telegram (gratuit) » → « Jeton du bot »), puis « Enregistrer le jeton ».
 7. Chaque adulte : « Obtenir mon lien » → « Ouvrir Telegram » → « Démarrer » → « Vérifier »,
    puis « Envoyer un message d'essai ».
 

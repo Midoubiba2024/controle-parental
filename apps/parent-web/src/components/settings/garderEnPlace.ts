@@ -1,13 +1,14 @@
 /* =============================================================================
-   LOT 32 — changer d'identité visuelle change la police et les espacements de TOUTE
-   la page : ce qui est au-dessus de la vignette grandit ou rétrécit, et la vignette
-   que le parent vient de toucher glisserait sous son doigt. Deux fois : au changement,
-   puis quand la nouvelle police arrive du réseau.
+   LOT 32 — ce que le parent vient de toucher ne glisse pas sous son doigt :
+     - ouvrir une partie de Réglages referme celle du dessus, qui était longue ;
+     - changer d'identité visuelle change la police et les espacements de TOUTE la page,
+       deux fois : au changement, puis quand la nouvelle police arrive du réseau.
 
    On retient sa hauteur à l'écran avant le changement, et on compense tout écart par
-   un défilement, image par image, jusqu'à ce que la police soit là. Les navigateurs qui
-   savent ancrer le défilement (pas Safari) corrigeraient eux aussi, mais d'après un
-   autre élément : leur ancrage est coupé pendant ce temps.
+   un défilement, image par image, jusqu'à ce que la police soit là (`police` : seulement
+   s'il y en a une à attendre). Les navigateurs qui savent ancrer le défilement (pas Safari)
+   corrigeraient eux aussi, mais d'après un autre élément : leur ancrage est coupé pendant
+   ce temps.
    ============================================================================= */
 
 /** Au-delà (réseau très lent), on n'essaie plus : la police peut arriver plus tard. */
@@ -18,7 +19,7 @@ const GESTES = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
 let arreter: (() => void) | null = null;
 const image = () => new Promise<void>((r) => { requestAnimationFrame(() => r()); });
 
-export function garderEnPlace(el: HTMLElement, changer: () => void, police: () => Promise<unknown>): void {
+export function garderEnPlace(el: HTMLElement, changer: () => void, police?: () => Promise<unknown>): void {
   arreter?.();
   const racine = document.documentElement;
   const hauteur = el.getBoundingClientRect().top;
@@ -52,10 +53,12 @@ export function garderEnPlace(el: HTMLElement, changer: () => void, police: () =
     }
   })();
   void (async () => {
-    await police();
-    // La police n'est demandée qu'au rendu SUIVANT l'arrivée de sa feuille de style.
-    await image(); await image();
-    await document.fonts.ready;
+    if (police) {
+      await police();
+      // La police n'est demandée qu'au rendu SUIVANT l'arrivée de sa feuille de style.
+      await image(); await image();
+      await document.fonts.ready;
+    }
     await image(); await image();
     fin();
   })();

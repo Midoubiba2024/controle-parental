@@ -5,19 +5,24 @@
    (pendant le développement, quelques sections : node e2e/reglages.mjs 5 7)
    Famille fictive DURAND ; deux numéros (plage réservée à la fiction 06 39 98 xx xx).
 
-     1. Parties : quatre grandes parties fermées par défaut, contenu déjà monté ; elles
-        s'ouvrent à la souris et au clavier ; l'état est gardé pour l'onglet.
+     1. Six parties de même niveau, fermées par défaut, contenu déjà monté ; une seule
+        ouverte à la fois, à la souris et au clavier ; l'état est gardé pour l'onglet.
      2. Lignes d'état : ce qui est écrit, partie FERMÉE, est vrai ; chaque alerte s'y voit ;
         lecture lente ou en échec → « état non lu ».
-     3. Sommaire du téléphone : ouvre la partie, y place le focus, sous l'alerte SOS.
-     4. Rien de payant n'est montré tant que le prestataire n'est pas prêt.
+     3. Rien ne saute : l'en-tête touché ne bouge pas, l'alerte SOS reste au-dessus ;
+        « Activer dans Réglages » ouvre la bonne partie ; un seul numéro déplié, ouvert
+        d'office quand une action est attendue.
+     4. Rien de payant n'est montré tant que le prestataire n'est pas prêt ; un seul essai
+        par canal.
      5. Relais SOS : un choix se voit tout de suite, revient si le serveur refuse, et
-        l'erreur s'affiche dans la carte du bon numéro.
+        l'erreur s'affiche sous le bon numéro ; une lecture périmée ne défait rien.
      6. Lien Telegram (montré une seule fois) : pas de mise à jour automatique tant qu'il
         est affiché ; compte relié ou lien expiré → la mise à jour reprend.
      7. Changer d'identité visuelle ne fait pas bouger la vignette touchée.
      8. Fenêtre étroite, texte à 200 %, écriture de droite à gauche : rien ne déborde.
-     9. Captures pour le parent (E2E_CAPTURES=<dossier>), 390 × 844 et 1280 × 800.
+     9. Longueur sur un téléphone 390 × 844 : page fermée en deux écrans au plus, chaque
+        partie ouverte en trois au plus.
+    10. Captures pour le parent (E2E_CAPTURES=<dossier>), 390 × 844 et 1280 × 800.
 
    Réseau : Supabase est simulé (e2e/fixtures.mjs et les réponses ci-dessous, reprises de
    sms-operateurs.mjs et telegram.mjs) ; rien ne sort. L'abonnement aux notifications du
@@ -128,6 +133,11 @@ const REPONSES = {
     Object.assign(p, { carrier: a.p_carrier }, a.p_carrier === "free" ? {} : { free: null, free_ready: false, sms_ready: st.relais.sms_ready, sms_route: st.relais.sms_ready ? "twilio" : null });
     return { ok: true };
   },
+  parent_phone_add: (a, st) => {
+    const id = `n${st.relais.phones.length + 1}`;
+    st.relais.phones.push(numero(id, a.p_phone, a.p_label, { verified: false, carrier: a.p_carrier ?? "other", free: null, free_ready: false, sms_route: "twilio", code_pending: true }));
+    return { id, verified: false, code_sent: true, channel: "sms" };
+  },
   telegram_overview: (_a, st) => st.telegram,
   telegram_link_start: (_a, st) => ({ url: "https://t.me/alertes_durand_bot?start=0123456789abcdef0123456789abcdef", bot_username: "alertes_durand_bot", expires_at: iso(10 * MIN) }),
   telegram_link_check: (_a, st) => ({ job_id: `lien-${++st.verifications}` }),
@@ -209,12 +219,15 @@ const PUSH_FACTICE = `(() => {
   const cle = (v) => Uint8Array.from(atob(v.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   const abonnement = { endpoint: "${ADRESSE_PUSH}", options: { applicationServerKey: cle("${VAPID}").buffer, userVisibleOnly: true },
     getKey: (nom) => new Uint8Array(nom === "p256dh" ? 65 : 16).fill(7).buffer, unsubscribe: async () => true, toJSON: () => ({}) };
-  PushManager.prototype.getSubscription = async () => abonnement;
+  PushManager.prototype.getSubscription = async () => (globalThis.__abonne ? abonnement : null);
   Object.defineProperty(Notification, "permission", { configurable: true, get: () => globalThis.__permission ?? "granted" });
 })();`;
 
-/** Ouvre la console sur Réglages, sans rien déplier. `avance` : horloge de l'appareil, en avance de tant de ms. */
-async function ouvrir(st, { viewport = ORDINATEUR, echelle = 1, permission = "granted", tactile = false, avance = 0 } = {}) {
+/**
+ * Ouvre la console sur Réglages (ou une autre `vue`), sans rien déplier. `abonne` : ce navigateur
+ * reçoit déjà les notifications. `avance` : horloge de l'appareil, en avance de tant de ms.
+ */
+async function ouvrir(st, { viewport = ORDINATEUR, echelle = 1, permission = "granted", tactile = false, avance = 0, vue = "settings", abonne = true } = {}) {
   const serveur = { st, publiee: "e2e-1", polices: null, policesRetenues: 0 };
   const context = await browser.newContext({
     locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", colorScheme: "light", viewport, deviceScaleFactor: echelle, hasTouch: tactile,
@@ -226,18 +239,19 @@ async function ouvrir(st, { viewport = ORDINATEUR, echelle = 1, permission = "gr
     globalThis.__avance = avance;
     Date.now = () => vraie() + globalThis.__avance;
   }, avance);
-  await context.addInitScript(([cle, s, p]) => {
+  await context.addInitScript(([cle, s, p, a, v]) => {
     globalThis.__permission = p;
+    globalThis.__abonne = a;
     localStorage.setItem(cle, s);
-    if (!localStorage.getItem("cp.view")) localStorage.setItem("cp.view", "settings");
-  }, [STORAGE_KEY, JSON.stringify(session(st)), permission]);
+    if (!localStorage.getItem("cp.view")) localStorage.setItem("cp.view", v);
+  }, [STORAGE_KEY, JSON.stringify(session(st)), permission, abonne, vue]);
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   const erreurs = [];
   page.on("pageerror", (e) => erreurs.push(String(e)));
   suivre(page);
   await page.goto(base);
-  await partie(page, "prevenu").waitFor();
+  await (vue === "settings" ? partie(page, "notifications") : page.locator("header.header h1")).waitFor();
   return { context, page, serveur, erreurs, fermer: async () => { assert.deepEqual(erreurs, [], "erreurs JavaScript"); await context.close(); } };
 }
 
@@ -258,9 +272,22 @@ async function attendre(lire, voulu, message, delai = 8000) {
     await new Promise((r) => setTimeout(r, 50));
   }
 }
+/** La page est remontée quand l'enfant choisi est connu, et tout est relu : attend que plus aucune lecture ne parte. */
+async function installee(st) {
+  for (let avant = -1; avant !== st.appels.length;) { avant = st.appels.length; await new Promise((r) => setTimeout(r, 400)); }
+}
 const ouvertes = (page) => page.evaluate((ids) => ids.filter((id) => document.querySelector(`details[data-testid="reglages-${id}"]`)?.open), PARTIES);
 const lignes = (page, id) => tete(page, id).locator(".reglages-ligne").allInnerTexts();
-const recharger = async (page) => { await page.reload(); await partie(page, "prevenu").waitFor(); };
+/** Tous les moyens d'être prévenu, dans l'ordre de la page. */
+const moyens = async (page) => [...await lignes(page, "notifications"), ...await lignes(page, "sos"), ...await lignes(page, "telegram")];
+const recharger = async (page) => { await page.reload(); await partie(page, "notifications").waitFor(); };
+const enTeteNumero = (page, nom) => carte(page, nom).locator(":scope > details > summary");
+/** Noms des numéros dépliés. */
+const deplies = (page) => page.evaluate(() => [...document.querySelectorAll('[data-testid="relay-phone"] > details[open] > summary strong')].map((n) => n.textContent.trim()));
+/** Le parent revient sur l'onglet : la console se relit, comme avec « Actualiser ». */
+const revenir = (page) => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+const haut = (repere) => repere.evaluate((el) => el.getBoundingClientRect().top);
+const images = (page, n = 12) => page.evaluate(async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => { requestAnimationFrame(r); }); }, n);
 const appels = (st, fn) => st.appels.filter((a) => a.fn === fn);
 /** Le temps passe d'un coup sur l'appareil ; la page regarde l'heure chaque seconde. */
 const avancer = (page, ms) => page.evaluate((plus) => { globalThis.__avance += plus; }, ms);
@@ -275,14 +302,16 @@ const TG_NON = "Telegram : non relié";
 const sections = [];
 const section = (titre, essai) => { sections.push({ titre, essai }); };
 
-/* ===== 1. Parties repliables ===== */
-section("1. Parties repliables", async () => {
+/* ===== 1. Six parties, une seule ouverte à la fois ===== */
+section("1. Six parties, une seule ouverte à la fois", async () => {
   {
     const { page, context, fermer } = await ouvrir(etat());
     assert.deepEqual(await page.locator(".settings > details").evaluateAll((ds) => ds.map((d) => [d.dataset.testid, d.open])),
       PARTIES.map((id) => [`reglages-${id}`, false]));
-    assert.deepEqual(await page.locator(".settings summary h2").allInnerTexts(), ["Être prévenu", "Apparence", "Mon compte et sécurité", "À propos"]);
-    ok("quatre parties, dans l'ordre, toutes fermées à l'arrivée");
+    assert.deepEqual(await page.locator(".settings summary h2").allInnerTexts(),
+      ["Alertes et notifications", "Être prévenu d’un SOS", "Telegram (gratuit)", "Apparence", "Mon compte et sécurité", "À propos"]);
+    assert.equal(await page.locator(".reglages-partie .reglages-partie").count(), 0);
+    ok("six parties de même niveau, dans l'ordre, toutes fermées à l'arrivée");
 
     for (const id of ["sos-relay-settings", "telegram-settings", "mfa-block", "settings-console-version"]) {
       assert.equal(await page.getByTestId(id).count(), 1, id);
@@ -291,39 +320,42 @@ section("1. Parties repliables", async () => {
     assert.ok(await page.getByText("ni ce que voit l’enfant dans « Mes données »").isVisible());
     ok("leur contenu est déjà monté, invisible ; la note sur les données de l'enfant reste visible");
 
-    await tete(page, "prevenu").click();
-    await attendre(() => ouvertes(page), ["prevenu"]);
+    await tete(page, "sos").click();
+    await attendre(() => ouvertes(page), ["sos"]);
     assert.ok(await page.getByTestId("sos-relay-settings").isVisible());
     await tete(page, "compte").focus();
     await page.keyboard.press("Enter");
-    await attendre(() => ouvertes(page), ["prevenu", "compte"]);
+    await attendre(() => ouvertes(page), ["compte"]);
     await page.keyboard.press("Space");
-    await attendre(() => ouvertes(page), ["prevenu"]);
-    ok("une partie s'ouvre et se ferme à la souris, avec Entrée et avec Espace");
+    await attendre(() => ouvertes(page), []);
+    ok("une partie s'ouvre à la souris, avec Entrée ou avec Espace ; ouvrir l'une referme l'autre");
 
+    await tete(page, "sos").click();
     await page.locator('nav button:has-text("Vue d’ensemble")').click();
-    await partie(page, "prevenu").waitFor({ state: "detached" });
+    await partie(page, "sos").waitFor({ state: "detached" });
     await page.locator('nav button:has-text("Réglages")').click();
-    await attendre(() => ouvertes(page), ["prevenu"]);
+    await attendre(() => ouvertes(page), ["sos"]);
     await recharger(page);
-    await attendre(() => ouvertes(page), ["prevenu"]);
+    await attendre(() => ouvertes(page), ["sos"]);
     ok("la partie ouverte le reste en changeant de page et après un rechargement");
 
     const autre = await context.newPage();
     await autre.goto(base);
-    await partie(autre, "prevenu").waitFor();
+    await partie(autre, "notifications").waitFor();
     assert.deepEqual(await ouvertes(autre), []);
     await autre.close();
     ok("un autre onglet de la console garde ses parties fermées");
 
-    // Tout ouvrir, comme le font les autres parcours : les aides, elles, restent repliées.
+    // L'assistant des autres parcours : la partie, un numéro, les replis ; jamais les aides.
+    await ouvrirReglages(page, "sos");
+    assert.deepEqual(await deplies(page), ["Parent 1"]);
     await carte(page, "Parent 1").getByTestId("free-replace").click();
-    await ouvrirReglages(page);
-    assert.deepEqual(await ouvertes(page), PARTIES);
+    await ouvrirReglages(page, "sos");
+    assert.ok(await page.getByTestId("relay-limits").isVisible() && await page.getByTestId("relay-new-phone").isVisible());
     assert.equal(await carte(page, "Parent 1").getByTestId("free-help").evaluate((d) => d.open), false);
-    ok("ouvrirReglages ouvre les quatre parties, pas les aides");
+    ok("ouvrirReglages ouvre la partie, un numéro et les replis, pas les aides");
 
-    const niveaux = await page.locator(".settings :is(h1,h2,h3,h4,h5,h6)").evaluateAll((hs) => hs.map((h) => [Number(h.tagName[1]), h.innerText]));
+    const niveaux = await page.locator(".settings :is(h1,h2,h3,h4,h5,h6)").evaluateAll((hs) => hs.map((h) => [Number(h.tagName[1]), h.textContent]));
     niveaux.reduce((avant, [n, texte]) => { assert.ok(n <= avant + 1 && n >= 2, `titre « ${texte} » : niveau ${n} après ${avant}`); return n; }, 1);
     assert.equal(niveaux.filter(([, texte]) => /compte et sécurité/i.test(texte)).length, 1);
     ok(`${niveaux.length} titres, aucun niveau sauté ; un seul « compte et sécurité »`);
@@ -347,7 +379,7 @@ section("2. Lignes d'état, parties fermées", async () => {
       ["textes de Telegram à accepter", (s) => { s.telegram.terms_ok = false; }, [NOTIF, FREE_2, WA_NON, "Telegram : textes à accepter"]],
       ["clé Free refusée", (s) => { s.relais.phones[0].free.auth_failed_at = iso(-MIN); }, [NOTIF, "Clé Free refusée : Parent 1", FREE_1, WA_NON, TG_NON]],
       ["clé Free refusée, le service payant prend le relais", (s) => { s.relais.sms_ready = true; Object.assign(s.relais.phones[0], { sms_route: "twilio", free: { ...s.relais.phones[0].free, auth_failed_at: iso(-MIN) } }); },
-        [NOTIF, "Clé Free refusée : Parent 1", FREE_1, WA_NON, TG_NON]],
+        [NOTIF, "Clé Free refusée : Parent 1", "SMS : actif sur 2 numéros, dont 1 par Free (gratuit)", WA_NON, TG_NON]],
       ["clé CallMeBot refusée", (s) => { s.relais.phones[1].callmebot = { stored_at: iso(-JOUR), last_ok_at: null, auth_failed_at: iso(-MIN) }; },
         [NOTIF, FREE_2, "Clé CallMeBot refusée : Parent 2", TG_NON]],
       ["jeton du bot refusé", (s) => { s.telegram.bot = bot({ auth_failed_at: iso(-MIN) }); s.telegram.link = liaison(); }, [NOTIF, FREE_2, WA_NON, "Telegram : jeton du bot refusé"]],
@@ -364,54 +396,53 @@ section("2. Lignes d'état, parties fermées", async () => {
       serveur.st = etat();
       changer(serveur.st);
       await recharger(page);
-      await attendre(() => lignes(page, "prevenu"), attendues, nom);
+      await attendre(() => moyens(page), attendues, nom);
       ok(`${nom} → ${attendues.filter((l) => ![NOTIF, FREE_2, WA_NON, TG_NON].includes(l)).join(" ; ") || attendues.join(" ; ")}`);
     }
 
+    // L'en-tête d'un numéro, carte fermée, dit la même chose que la partie.
+    const etatCarte = async () => [...await carte(page, "Parent 1").getByTestId("relay-phone-state").allInnerTexts(),
+      ...await enTeteNumero(page, "Parent 1").locator(".reglages-ligne").allInnerTexts()];
     serveur.st = etat();
     serveur.st.relais.phones[0].free.auth_failed_at = iso(-MIN);
+    await tete(page, "sos").click();
     await recharger(page);
-    await tete(page, "prevenu").click();
-    await page.getByTestId("etat-free_refused").waitFor();
-    assert.equal(await tete(page, "prevenu").locator(".reglages-ligne").count(), 0);
-    assert.deepEqual(await page.locator(".reglages-ligne").evaluateAll((ls) => ls.map((l) => l.closest("section")?.getAttribute("aria-labelledby") ?? "résumé")),
-      ["settings-notifications", "settings-sos-relay", "settings-sos-relay", "settings-sos-relay", "settings-telegram", "résumé"]);
-    ok("partie ouverte : chaque ligne passe en tête de son moyen d'alerte, sans doublon");
-    const etatCarte = () => carte(page, "Parent 1").getByTestId("relay-phone-state").innerText();
-    assert.equal(await etatCarte(), "Ne reçoit ni SMS ni WhatsApp");
+    await attendre(etatCarte, ["Ne reçoit ni SMS ni WhatsApp", "Clé Free refusée"]);
+    assert.deepEqual(await lignes(page, "sos"), ["Clé Free refusée : Parent 1", FREE_1, WA_NON]);
+    ok("partie ouverte : son état et ses alertes restent dans l'en-tête");
     serveur.st.relais.sms_ready = true;
     serveur.st.relais.phones[0].sms_route = "twilio";
     await recharger(page);
-    await attendre(etatCarte, "Reçoit les SOS par SMS");
-    await page.getByTestId("etat-free_refused").waitFor();
+    await attendre(etatCarte, ["Reçoit les SOS par SMS", "Clé Free refusée"]);
     serveur.st = etat();
     serveur.st.relais.phones[0].channels.sms = dernier;
     await recharger(page);
-    await attendre(etatCarte, "Dernier message non parti");
-    ok("carte d'un numéro : clé refusée, relais par le service payant, dernier envoi raté");
+    await attendre(etatCarte, ["Dernier SMS non parti"]);
+    await tete(page, "sos").click();
+    ok("en-tête d'un numéro : clé refusée, relais par le service payant (alerte gardée), dernier envoi raté");
 
     // Lecture lente : on ne sait pas encore, on le dit.
     const NON_LU = ["Notifications : état non lu", "SMS et WhatsApp : état non lu", "Telegram : état non lu"];
     const lectures = ["sos_relay_overview", "telegram_overview", "push_subscriptions_list"];
     serveur.st = etat();
     lectures.forEach((fn) => { serveur.st.portes[fn] = porte(); });
-    await tete(page, "prevenu").click();
     await recharger(page);
     await attendre(async () => lectures.every((fn) => appels(serveur.st, fn).length > 0), true, "lectures parties");
-    assert.deepEqual(await lignes(page, "prevenu"), NON_LU);
+    assert.deepEqual(await moyens(page), NON_LU);
+    assert.equal(await page.getByTestId("types-alerte").locator(":scope > summary").textContent(), "11 types d’alerte activés sur 11");
     lectures.forEach((fn) => serveur.st.portes[fn].ouvrir());
-    await attendre(() => lignes(page, "prevenu"), [NOTIF, FREE_2, WA_NON, TG_NON]);
+    await attendre(() => moyens(page), [NOTIF, FREE_2, WA_NON, TG_NON]);
     ok("lecture en cours → « état non lu » partout ; puis le vrai état");
 
     // La console ne démarre pas sans lire le compte : la panne arrive ensuite, page ouverte.
     serveur.st = etat();
     await page.locator('nav button:has-text("Vue d’ensemble")').click();
-    await partie(page, "prevenu").waitFor({ state: "detached" });
+    await partie(page, "notifications").waitFor({ state: "detached" });
     [...lectures, "compte"].forEach((fn) => serveur.st.pannes.add(fn));
     await page.locator('nav button:has-text("Réglages")').click();
     await page.locator('[data-testid="sos-relay-settings"] > .msg.error').waitFor({ state: "attached" });
     await page.locator('[data-testid="telegram-settings"] > .msg.error').waitFor({ state: "attached" });
-    assert.deepEqual(await lignes(page, "prevenu"), NON_LU);
+    assert.deepEqual(await moyens(page), NON_LU);
     await attendre(() => lignes(page, "compte"), ["Double authentification : état non lu"]);
     ok("lecture en échec → « état non lu », jamais « non relié » ni « actif »");
     await fermer();
@@ -420,7 +451,7 @@ section("2. Lignes d'état, parties fermées", async () => {
     const refuse = etat();
     refuse.appareils = [];
     const { page, fermer } = await ouvrir(refuse, { permission: "denied" });
-    await attendre(() => lignes(page, "prevenu"), ["Notifications : refusées dans ce navigateur", FREE_2, WA_NON, TG_NON]);
+    await attendre(() => moyens(page), ["Notifications : refusées dans ce navigateur", FREE_2, WA_NON, TG_NON]);
     ok("notifications refusées dans le navigateur → visible partie fermée");
     await fermer();
 
@@ -433,34 +464,100 @@ section("2. Lignes d'état, parties fermées", async () => {
   }
 });
 
-/* ===== 3. Sommaire du téléphone ===== */
-section("3. Sommaire du téléphone", async () => {
+/* ===== 3. Rien ne saute, et la bonne partie s'ouvre ===== */
+section("3. Rien ne saute, et la bonne partie s'ouvre", async () => {
+  /** Comme Safari : aucun ancrage du défilement par le navigateur. */
+  const sansAncrage = (page) => page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
   {
     const st = etat();
     st.sosActif = true;
     const { page, fermer } = await ouvrir(st, { viewport: TELEPHONE, tactile: true });
-    const sommaire = page.getByTestId("reglages-sommaire");
-    await page.locator(".sos-alarm").waitFor();
-    assert.deepEqual(await sommaire.getByRole("button").allInnerTexts(), ["Être prévenu", "Apparence", "Mon compte et sécurité", "À propos"]);
-    const y = async (l) => (await l.boundingBox()).y;
-    const bas = async (l) => { const b = await l.boundingBox(); return b.y + b.height; };
-    assert.ok(await y(sommaire) >= await bas(page.locator(".sos-alarm")), "le sommaire est sous l'alerte SOS");
-    assert.equal(await sommaire.evaluate((n) => getComputedStyle(n).position), "static");
-    ok("quatre boutons, sous l'alerte SOS, qui défilent avec la page");
+    const alerte = page.locator(".sos-alarm");
+    await alerte.waitFor();
+    await sansAncrage(page);
+    for (const [avant, apres] of [["notifications", "sos"], ["sos", "compte"], ["compte", "telegram"]]) {
+      if ((await ouvertes(page))[0] !== avant) await tete(page, avant).tap();
+      await attendre(() => ouvertes(page), [avant]);
+      await images(page);
+      await tete(page, apres).evaluate((el) => el.scrollIntoView({ block: "center" }));
+      const y = await haut(tete(page, apres));
+      await tete(page, apres).tap();
+      await attendre(() => ouvertes(page), [apres]);
+      await images(page);
+      const ecart = Math.abs(await haut(tete(page, apres)) - y);
+      assert.ok(ecart <= 2, `« ${avant} » se referme, « ${apres} » bouge de ${ecart} px`);
+    }
+    const dessus = await alerte.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 20)); });
+    assert.ok(dessus, "l'alerte SOS est à l'écran, rien ne la recouvre");
+    ok("ouvrir une partie referme celle du dessus : l'en-tête touché ne bouge pas, l'alerte SOS reste au-dessus");
+    await fermer();
+  }
+  {
+    // « Activer dans Réglages » (rappel de la vue d'ensemble) : la partie est ouverte, à l'écran, avec le focus.
+    const st = etat();
+    st.appareils = [];
+    const { page, fermer } = await ouvrir(st, { viewport: TELEPHONE, tactile: true, vue: "overview", abonne: false });
+    await page.evaluate(() => sessionStorage.setItem("cp.settings.open", "compte"));
+    await page.getByRole("button", { name: "Activer dans Réglages" }).tap();
+    await attendre(() => ouvertes(page), ["notifications"]);
+    await attendre(() => page.evaluate(() => document.activeElement?.id), "reglages-tete-notifications");
+    const place = await tete(page, "notifications").evaluate((s) => { const r = s.getBoundingClientRect(); return { haut: r.top, bas: r.bottom, ecran: innerHeight }; });
+    assert.ok(place.haut >= 0 && place.bas <= place.ecran, JSON.stringify(place));
+    assert.ok(await page.getByRole("button", { name: "Recevoir les alertes sur cet appareil", exact: true }).isVisible());
+    ok("« Activer dans Réglages » ouvre « Alertes et notifications », à l'écran, et y place le focus");
+    await recharger(page);
+    await tete(page, "notifications").tap();
+    await attendre(() => ouvertes(page), []);
+    await recharger(page);
+    assert.deepEqual(await ouvertes(page), []);
+    ok("le lien ne sert qu'une fois : ensuite, c'est le parent qui décide");
+    await fermer();
+  }
+  {
+    const st = etat();
+    const { page, serveur, fermer } = await ouvrir(st, { viewport: TELEPHONE, tactile: true });
+    await sansAncrage(page);
+    await tete(page, "sos").tap();
+    await carte(page, "Parent 1").waitFor();
+    assert.deepEqual(await deplies(page), []);
+    assert.equal(await page.getByTestId("relay-new-phone").isVisible(), false);
+    assert.equal(await page.getByTestId("relay-limits").isVisible(), false);
+    ok("deux numéros en règle : une ligne chacun, formulaire d'ajout et explications repliés");
+    await enTeteNumero(page, "Parent 1").tap();
+    await attendre(() => deplies(page), ["Parent 1"]);
+    await images(page);
+    await enTeteNumero(page, "Parent 2").evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const y = await haut(enTeteNumero(page, "Parent 2"));
+    await enTeteNumero(page, "Parent 2").tap();
+    await attendre(() => deplies(page), ["Parent 2"]);
+    await images(page);
+    assert.ok(Math.abs(await haut(enTeteNumero(page, "Parent 2")) - y) <= 2);
+    ok("un seul numéro déplié à la fois ; la ligne touchée ne bouge pas");
 
-    const avant = page.url();
-    await sommaire.getByRole("button", { name: "Mon compte et sécurité" }).tap();
-    await attendre(() => ouvertes(page), ["compte"]);
-    await attendre(() => page.evaluate(() => document.activeElement?.id), "reglages-tete-compte", "focus sur la partie");
-    const place = await tete(page, "compte").evaluate((s) => { const r = s.getBoundingClientRect(); return { haut: r.top, bas: r.bottom, ecran: innerHeight, y: scrollY, max: document.documentElement.scrollHeight - innerHeight }; });
-    assert.ok(place.haut > -1 && place.bas <= place.ecran, `l'en-tête de la partie est à l'écran : ${JSON.stringify(place)}`);
-    assert.equal(page.url(), avant);
-    ok("un appui ouvre la partie, la montre et y place le focus ; l'adresse ne change pas");
-
-    for (const b of await sommaire.getByRole("button").all()) assert.ok((await b.boundingBox()).height >= 44);
-    await page.setViewportSize(ORDINATEUR);
-    assert.equal(await sommaire.isVisible(), false);
-    ok("boutons d'au moins 44 px ; sommaire absent sur ordinateur");
+    // Une action est attendue : la carte s'ouvre d'elle-même. Refermée, elle le reste.
+    serveur.st.relais.phones[1].verified = false;
+    await recharger(page);
+    await attendre(() => deplies(page), ["Parent 2"]);
+    const champ = carte(page, "Parent 2").getByTestId("relay-code");
+    assert.ok(await champ.isVisible());
+    assert.deepEqual([await champ.getAttribute("autocomplete"), await champ.getAttribute("translate")], ["one-time-code", "no"]);
+    await enTeteNumero(page, "Parent 2").tap();
+    await attendre(() => deplies(page), []);
+    const lues = appels(st, "sos_relay_overview").length;
+    await revenir(page);
+    await attendre(async () => appels(st, "sos_relay_overview").length > lues, true, "Réglages relu au retour sur l'onglet");
+    await images(page);
+    assert.deepEqual(await deplies(page), []);
+    assert.ok(await enTeteNumero(page, "Parent 2").getByText("À vérifier").isVisible());
+    ok("numéro à vérifier : ouvert d'office, champ « Code reçu » prêt ; refermé par le parent, il le reste");
+    serveur.st.relais.phones[0].free.auth_failed_at = iso(-MIN);
+    await revenir(page);
+    await attendre(() => deplies(page), ["Parent 1"]);
+    ok("une nouvelle alerte (clé Free refusée) ouvre le numéro concerné");
+    serveur.st.relais.phones = [];
+    await recharger(page);
+    await page.getByTestId("relay-new-phone").waitFor();
+    ok("aucun numéro : le formulaire d'ajout est ouvert");
     await fermer();
   }
 });
@@ -471,7 +568,7 @@ section("4. Rien de payant sans prestataire", async () => {
     const st = etat();
     Object.assign(st.relais.phones[1], { carrier: "orange", free: null, free_ready: false, sms_ready: false, sms_route: null });
     const { page, serveur, fermer } = await ouvrir(st);
-    await ouvrirReglages(page);
+    await ouvrirReglages(page, "sos");
     const limites = page.getByTestId("relay-limits");
     await limites.waitFor();
     assert.equal(await page.getByTestId("relay-channel-sms").count(), 0);
@@ -479,26 +576,44 @@ section("4. Rien de payant sans prestataire", async () => {
     assert.equal(await limites.innerText(), "Plafonds anti-dérapage : 10 messages par SOS et 30 par jour, pour chaque canal. Ce mois-ci : 4 SMS gratuits par Free.");
     assert.doesNotMatch(await page.getByTestId("sos-relay-settings").innerText(), /€/);
     ok("ni ligne « service payant », ni coût, ni total payant ; plafonds et SMS gratuits affichés");
+    const essais = async (nom) => {
+      await ouvrirReglages(page, "sos", { numero: nom });
+      return carte(page, nom).getByRole("button", { name: /^Envoyer un (SMS|WhatsApp) d’essai$/ }).evaluateAll((bs) => bs.map((b) => b.dataset.testid));
+    };
+    assert.deepEqual([await essais("Parent 1"), await essais("Parent 2")], [["free-test"], []]);
     for (const nom of ["Parent 1", "Parent 2"]) {
+      await ouvrirReglages(page, "sos", { numero: nom });
       assert.ok(await carte(page, nom).getByTestId("relay-toggle-sms").isVisible());
       assert.ok(await carte(page, nom).getByTestId("relay-toggle-whatsapp").isVisible());
     }
     assert.match(await carte(page, "Parent 2").getByTestId("carrier-paid-hint").innerText(), /Orange/);
     ok("les cases SMS et WhatsApp restent ; le numéro Orange dit pourquoi il ne reçoit rien");
+    assert.equal(await page.getByText("E-mail en cas de SOS").count(), 0);
+    ok("e-mail du SOS : le serveur ne sait pas l'envoyer, la rubrique n'existe pas");
 
+    const relire = async () => { await recharger(page); await ouvrirReglages(page, "sos"); };
     serveur.st.relais.month_sms = 1;
-    await recharger(page);
+    await relire();
     await attendre(async () => /Ce mois-ci : 1 SMS payant vers vos numéros \(environ 0,08\s€\)\. Et 4 SMS gratuits par Free\./.test(await limites.innerText()), true);
     assert.doesNotMatch(await limites.innerText(), /Coût indicatif/);
     ok("un envoi payant a eu lieu ce mois-ci : son total s'affiche");
 
     serveur.st.relais.sms_ready = true;
-    await recharger(page);
+    await relire();
     await page.getByTestId("relay-channel-sms").waitFor();
     assert.match(await page.getByTestId("relay-channel-sms").innerText(), /Configuré/);
     assert.equal(await page.getByTestId("relay-channel-whatsapp").count(), 0);
     assert.match(await limites.innerText(), /Coût indicatif : 0,08\s€ par SMS\./);
     ok("prestataire SMS prêt : « Configuré », coût d'un SMS ; toujours rien sur WhatsApp");
+
+    Object.assign(serveur.st.relais.phones[1], { sms_ready: true, sms_route: "twilio" });
+    await recharger(page);
+    assert.deepEqual([await essais("Parent 1"), await essais("Parent 2")], [["free-test"], ["relay-test-sms"]]);
+    serveur.st.relais.phones[0].free.auth_failed_at = iso(-MIN);
+    serveur.st.relais.phones[0].sms_route = "twilio";
+    await recharger(page);
+    assert.deepEqual(await essais("Parent 1"), ["relay-test-sms"]);
+    ok("un seul « SMS d'essai » par numéro : par Free, ou par le service payant s'il envoie à sa place");
     await fermer();
   }
 });
@@ -509,7 +624,7 @@ section("5. Relais SOS : un choix se voit tout de suite", async () => {
     const st = etat();
     st.relais.phones[1].sms_enabled = false;
     const { page, fermer } = await ouvrir(st);
-    await ouvrirReglages(page);
+    await ouvrirReglages(page, "sos", { numero: "Parent 2" });
     const p2 = carte(page, "Parent 2");
     const sms = p2.getByTestId("relay-toggle-sms");
     const etatSms = page.locator('[data-testid^="etat-sms_"]');
@@ -593,26 +708,84 @@ section("5. Relais SOS : un choix se voit tout de suite", async () => {
     // Opérateur : la liste change tout de suite et reste utilisable pendant l'enregistrement.
     const liste = p2.getByTestId("relay-carrier-n2");
     st.portes.parent_phone_set_carrier = porte();
+    await liste.focus();
+    const place = () => liste.evaluate((el) => ({ focus: document.activeElement === el, busy: el.getAttribute("aria-busy"), y: Math.round(el.getBoundingClientRect().top) }));
+    const { y } = await place();
     await liste.selectOption("orange");
     assert.equal(await liste.inputValue(), "orange");
     assert.equal(await liste.isDisabled(), false);
+    assert.deepEqual(await place(), { focus: true, busy: "true", y });
     assert.match(await p2.getByTestId("carrier-paid-hint").innerText(), /Orange/);
     st.portes.parent_phone_set_carrier.ouvrir(); delete st.portes.parent_phone_set_carrier;
     await attendre(() => page.getByTestId("etat-sms_no_route").innerText(), "SMS coché, mais aucun envoi possible : Parent 2");
+    // Relu : l'alerte apparue au-dessus décale la page d'une ligne ou deux, mais le focus reste.
+    assert.deepEqual({ ...await place(), y }, { focus: true, busy: "false", y });
     st.pannes.add("parent_phone_set_carrier");
     await liste.selectOption("sfr");
     await p2.getByTestId("relay-notice").waitFor();
     assert.equal(await liste.inputValue(), "orange");
     st.pannes.clear();
-    ok("opérateur : visible aussitôt, liste jamais bloquée ; refus → retour à l'opérateur d'avant");
+    assert.equal((await place()).focus, true);
+    ok("opérateur : visible aussitôt, liste jamais bloquée (elle garde le focus, rien ne bouge pendant l'enregistrement) ; refus → retour à l'opérateur d'avant");
 
     // Relecture en échec après un choix accepté : on ne prétend plus connaître l'état.
+    await ouvrirReglages(page, "sos", { numero: "Parent 1" });
     st.pannes.add("sos_relay_overview");
     await carte(page, "Parent 1").getByTestId("relay-toggle-child").click();
     await page.getByTestId("etat-relay_unread").waitFor();
     assert.equal(await etatSms.count(), 0);
     assert.equal(await p2.getByTestId("relay-phone-state").innerText(), "État non lu");
     ok("relecture en échec : « état non lu », la page ne garde pas un « actif » incertain");
+    await fermer();
+  }
+  {
+    // Première lecture lente, qui n'arrive qu'APRÈS l'ajout d'un numéro : elle ne le connaît pas.
+    const st = etat();
+    const lente = porte();
+    st.portes.sos_relay_overview = lente;
+    const { page, fermer } = await ouvrir(st);
+    await tete(page, "sos").click();
+    await installee(st);
+    assert.ok(appels(st, "sos_relay_overview").length > 0 && await carte(page, "Parent 1").count() === 0, "première lecture partie, sans réponse");
+    delete st.portes.sos_relay_overview;
+    await page.getByTestId("relay-new").locator(":scope > summary").click();
+    await page.getByTestId("relay-new-phone").fill("06 39 98 00 03");
+    await page.getByTestId("relay-new-label").fill("Parent 3");
+    await page.getByTestId("relay-add").click();
+    await carte(page, "Parent 3").getByTestId("relay-notice").waitFor();
+    assert.deepEqual(await deplies(page), ["Parent 3"]);
+    assert.ok(await carte(page, "Parent 3").getByTestId("relay-code").isVisible());
+    const arrivee = page.waitForResponse((r) => r.url().endsWith("/sos_relay_overview"));
+    lente.ouvrir();
+    await arrivee;
+    await images(page);
+    assert.equal(await page.getByTestId("relay-phone").count(), 3);
+    assert.ok(await carte(page, "Parent 3").getByTestId("relay-code").isVisible());
+    ok("numéro ajouté pendant une première lecture lente : il reste, déplié, prêt pour le code reçu");
+    await fermer();
+  }
+  {
+    // « Actualiser », ou le retour sur l'onglet : Réglages se relit aussi, sans rechargement.
+    const st = etat();
+    const { page, fermer } = await ouvrir(st);
+    await ouvrirReglages(page, "notifications");
+    await attendre(() => moyens(page), [NOTIF, FREE_2, WA_NON, TG_NON]);
+    const lectures = ["sos_relay_overview", "telegram_overview", "push_subscriptions_list", "mfa_recovery_status"];
+    await installee(st);
+    const avant = lectures.map((fn) => appels(st, fn).length);
+    await page.evaluate(() => { globalThis.__memePage = true; });
+    st.relais.phones[1].sms_enabled = false;
+    st.telegram.bot = bot(); st.telegram.link = liaison();
+    st.appareils = [];
+    st.secours = 0;
+    await revenir(page);
+    await attendre(() => moyens(page), ["Notifications : inactives sur cet appareil", FREE_1, WA_NON, "Telegram : relié"]);
+    await attendre(() => lignes(page, "compte"), ["Plus aucun code de secours", "Double authentification : activée"]);
+    await installee(st);
+    // Le compte demande la dernière deux fois par lecture : l'état de la double authentification s'en sert aussi.
+    assert.deepEqual(lectures.map((fn, i) => appels(st, fn).length - avant[i]), [1, 1, 1, 2]);
+    assert.ok(await page.evaluate(() => globalThis.__memePage));
+    ok("la console se relit : SMS, Telegram, appareils et compte sont à jour, une seule lecture chacun");
     await fermer();
   }
 });
@@ -628,7 +801,7 @@ section("6. Lien Telegram montré une seule fois", async () => {
     const st = etat();
     st.telegram.bot = bot();
     const r = await ouvrir(st, options);
-    await ouvrirReglages(r.page);
+    await ouvrirReglages(r.page, "telegram");
     await r.page.getByTestId("tg-get-link").click();
     await r.page.getByTestId("tg-open").waitFor();
     return { ...r, st };
@@ -682,8 +855,8 @@ section("6. Lien Telegram montré une seule fois", async () => {
 section("7. La vignette d'identité visuelle ne bouge pas", async () => {
   for (const [nom, viewport] of [["téléphone", TELEPHONE], ["ordinateur", ORDINATEUR]]) {
     const { page, serveur, fermer } = await ouvrir(etat(), { viewport });
-    await ouvrirReglages(page);
-    await page.getByTestId("relay-limits").waitFor();
+    await ouvrirReglages(page, "apparence");
+    await page.getByTestId("relay-limits").waitFor({ state: "attached" });
     // Comme Safari : aucun ancrage du défilement par le navigateur.
     await page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
     for (const id of ["clarte", "jardin", "cocon"]) {
@@ -726,13 +899,12 @@ section("7. La vignette d'identité visuelle ne bouge pas", async () => {
 section("8. Fenêtre étroite, texte à 200 %, droite à gauche", async () => {
   /** Tout élément de la page qui sort de son cadre (carte, partie ou page). */
   const debordements = (page) => page.evaluate(() => {
-    const CADRES = ".relay-phone, .relay-new, .free-block, .palette-option, .reglages-corps, summary, .reglages-sommaire button, .settings";
+    const CADRES = ".relay-phone, .relay-new, .repli, .free-block, .palette-option, .reglages-corps, summary, .settings";
     return [...document.querySelectorAll(".settings *")].filter((el) => !el.closest(".visually-hidden, .palette-thumb, svg") && el.checkVisibility())
       .flatMap((el) => {
         const cadre = el.parentElement.closest(CADRES).getBoundingClientRect();
         const r = el.getBoundingClientRect();
         const trop = Math.max(cadre.left - r.left, r.right - cadre.right, el.scrollWidth - el.clientWidth > 1 && getComputedStyle(el).overflowX !== "visible" ? el.scrollWidth - el.clientWidth : 0);
-        // Les bandes entre deux moyens d'alerte vont, exprès, jusqu'au bord de la partie.
         return trop > 1 ? [`${el.tagName.toLowerCase()}.${el.className} (${Math.round(trop)} px) « ${el.textContent.slice(0, 40)} »`] : [];
       });
   });
@@ -754,55 +926,103 @@ section("8. Fenêtre étroite, texte à 200 %, droite à gauche", async () => {
       await page.evaluate((d) => { document.documentElement.dir = d; }, sens);
       await page.getByTestId("relay-limits").waitFor({ state: "attached" });
       assert.deepEqual(await debordements(page), [], `${nom}, parties fermées`);
-      await ouvrirReglages(page);
-      await carte(page, "Parent 1").getByTestId("free-replace").click();
-      await page.getByTestId("tg-token-replace").click();
-      await page.evaluate(() => { document.querySelectorAll(".settings details").forEach((d) => { d.open = true; }); });
       await page.evaluate(() => document.fonts.ready);
-      assert.deepEqual(await debordements(page), [], `${nom}, tout ouvert`);
-      ok(`${nom} : rien ne déborde, parties fermées puis tout ouvert`);
+      for (const id of PARTIES) {
+        for (const quel of id === "sos" ? ["Parent 1", st.relais.phones[1].label] : [null]) {
+          await ouvrirReglages(page, id, { numero: quel });
+          if (quel === "Parent 1") await carte(page, quel).getByTestId("free-replace").click();
+          if (id === "telegram") await page.getByTestId("tg-token-replace").click();
+          await partie(page, id).evaluate((d) => { d.querySelectorAll(".free-help").forEach((aide) => { aide.open = true; }); });
+          assert.deepEqual(await debordements(page), [], `${nom}, ${id}${quel ? `, ${quel}` : ""}`);
+        }
+      }
+      ok(`${nom} : rien ne déborde, page fermée puis chaque partie ouverte, aides comprises`);
       await fermer();
     }
   }
 });
 
-/* ===== 9. Captures ===== */
-section("9. Captures", async () => {
+/* ===== 9. Longueur sur un téléphone ===== */
+section("9. Longueur sur un téléphone", async () => {
+  const ECRAN = TELEPHONE.height;
+  const st = etat();
+  const { page, serveur, fermer } = await ouvrir(st, { viewport: TELEPHONE, tactile: true });
+  const dit = (px) => `${Math.round(px)} px, ${(px / ECRAN).toFixed(1).replace(".", ",")} écran(s)`;
+  const pret = async () => {
+    await attendre(async () => (await moyens(page)).length > 0 && (await page.locator('.settings [aria-busy="true"]').count()) === 0, true);
+    await page.getByTestId("mfa-block").locator(".badge").waitFor({ state: "attached" });
+    await page.evaluate(() => document.fonts.ready);
+  };
+  await pret();
+  const fermee = await page.evaluate(() => document.documentElement.scrollHeight);
+  assert.ok(fermee <= 2 * ECRAN, `page fermée : ${dit(fermee)}`);
+  ok(`page fermée : ${dit(fermee)} (deux au plus)`);
+  const mesurer = async (id, quoi) => {
+    if (!(await ouvertes(page)).includes(id)) await tete(page, id).tap();
+    await attendre(() => ouvertes(page), [id]);
+    await images(page);
+    const px = (await partie(page, id).boundingBox()).height;
+    assert.ok(px <= 3 * ECRAN, `${quoi} : ${dit(px)}`);
+    ok(`${quoi} : ${dit(px)} (trois au plus)`);
+  };
+  for (const [id, quoi] of [["notifications", "Alertes et notifications"], ["sos", "Être prévenu d'un SOS, deux numéros"], ["telegram", "Telegram non relié, aide ouverte"],
+    ["apparence", "Apparence"], ["compte", "Mon compte et sécurité"], ["a-propos", "À propos"]]) await mesurer(id, quoi);
+  await mesurer("sos", "Être prévenu d'un SOS");
+  await enTeteNumero(page, "Parent 1").tap();
+  await attendre(() => deplies(page), ["Parent 1"]);
+  await mesurer("sos", "Être prévenu d'un SOS, un numéro déplié");
+  // Le cas le plus long : clé Free à saisir et code à recevoir, le tout avec WhatsApp gratuit actif.
+  Object.assign(serveur.st.relais.phones[0], { verified: false, free: null, sms_ready: false, sms_route: null, callmebot: { stored_at: iso(-JOUR), last_ok_at: null, auth_failed_at: iso(-MIN) } });
+  await recharger(page);
+  await pret();
+  await attendre(() => deplies(page), ["Parent 1"]);
+  await mesurer("sos", "Être prévenu d'un SOS, numéro à finir de régler");
+  await fermer();
+});
+
+/* ===== 10. Captures ===== */
+section("10. Captures", async () => {
   for (const viewport of [TELEPHONE, ORDINATEUR]) {
     const taille = `${viewport.width}x${viewport.height}`;
     const st = etat();
     const { page, serveur, fermer } = await ouvrir(st, { viewport, echelle: 2 });
+    let prises = 0;
     const prendre = async (nom) => {
       await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); return document.fonts.ready; });
-      await page.screenshot({ path: join(captures, `reglages-${taille}-${nom}.png`), fullPage: true });
+      await page.screenshot({ path: join(captures, `reglages-${taille}-${String(++prises).padStart(2, "0")}-${nom}.png`), fullPage: true });
     };
-    await attendre(() => lignes(page, "prevenu"), [NOTIF, FREE_2, WA_NON, TG_NON]);
+    await attendre(() => moyens(page), [NOTIF, FREE_2, WA_NON, TG_NON]);
     await attendre(() => lignes(page, "compte"), ["Double authentification : activée"]);
-    await prendre("1-parties-fermees");
+    await prendre("page-fermee");
+    /** Recharge la page avec cette seule partie ouverte (aucune : null). */
     const seule = async (id) => {
-      await page.evaluate((o) => sessionStorage.setItem("cp.settings.open", JSON.stringify(o)), id ? [id] : []);
+      await page.evaluate((o) => sessionStorage.setItem("cp.settings.open", o), id ?? "");
       await recharger(page);
-      await page.getByTestId("relay-limits").waitFor({ state: "attached" });
+      await page.locator('[data-testid="sos-relay-settings"][aria-busy="false"]').waitFor({ state: "attached" });
       await page.getByTestId("mfa-block").locator(".badge").waitFor({ state: "attached" });
     };
-    await seule("prevenu"); await prendre("2-etre-prevenu-telegram-non-relie");
-    await seule("apparence"); await prendre("3-apparence");
-    await seule("compte"); await prendre("4-compte-et-securite");
-    await seule("a-propos"); await prendre("5-a-propos");
+    await seule("notifications"); await prendre("alertes-et-notifications");
+    await seule("sos"); await prendre("sos");
+    await enTeteNumero(page, "Parent 1").click(); await prendre("sos-un-numero-deplie");
+    await seule("telegram"); await prendre("telegram-non-relie");
+    await seule("apparence"); await prendre("apparence");
+    await seule("compte"); await prendre("compte-et-securite");
+    await seule("a-propos"); await prendre("a-propos");
     serveur.st.telegram.bot = bot(); serveur.st.telegram.link = liaison(); serveur.st.telegram.linked_adults = 1;
-    await seule("prevenu"); await page.getByTestId("tg-linked").waitFor(); await prendre("6-etre-prevenu-telegram-relie");
+    await seule("telegram"); await page.getByTestId("tg-linked").waitFor(); await prendre("telegram-relie");
     serveur.st.telegram.link.blocked_at = iso(-MIN);
     serveur.st.relais.phones[0].free.auth_failed_at = iso(-MIN);
     serveur.st.relais.phones[1].verified = false;
-    await seule(null); await prendre("7-alertes-parties-fermees");
+    await seule(null); await prendre("alertes-page-fermee");
+    await seule("sos"); await prendre("alertes-sos");
     await fermer();
-    ok(`${taille} : 7 captures (page fermée, chaque partie ouverte, Telegram relié, alertes)`);
+    ok(`${taille} : ${prises} captures (page fermée, chaque partie ouverte, un numéro déplié, Telegram relié, alertes)`);
   }
 });
 
 const voulues = process.argv.slice(2);
 try {
-  for (const { titre, essai } of sections.filter((x) => !voulues.length || voulues.includes(x.titre[0]))) {
+  for (const { titre, essai } of sections.filter((x) => !voulues.length || voulues.includes(x.titre.split(".")[0]))) {
     const depart = Date.now();
     console.log(titre);
     await essai();

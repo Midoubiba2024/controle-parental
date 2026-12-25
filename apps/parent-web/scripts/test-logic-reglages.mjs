@@ -119,6 +119,7 @@ test("SMS : une seule condition manquante retire le numéro du compte, et l'aler
     assert.equal(de(lignes, "sms_free")?.count, 1, `${nom} : un seul numéro actif`);
     assert.deepEqual(lignes.filter((l) => l.ton === "alerte").map((l) => [l.code, l.noms]), alerte ? [[alerte, ["Parent 2"]]] : [], nom);
     assert.equal(E.canalActif(relais([]), second(plus), "sms"), false, nom);
+    assert.deepEqual(E.alertesNumero(relais([]), second(plus)), alerte ? [alerte] : [], `${nom} : l'en-tête du numéro dit la même chose`);
   }
 });
 
@@ -129,9 +130,11 @@ test("clé refusée, service payant qui prend le relais (0085, relay_phone_route
   assert.deepEqual(carte(relaye, { sms_ready: true }), ["sms", "actif"]);
   const whatsapp = numero({ ...WHATSAPP_CMB, callmebot: refusee, whatsapp_route: "twilio" });
   assert.deepEqual(carte(whatsapp, { whatsapp_ready: true }), ["both", "actif"]);
-  // Le compte « actif sur N numéros » reste plus strict : ce numéro-là a quelque chose à régler.
-  assert.deepEqual(codes(E.etatRelais(relais([relaye], { sms_ready: true }))), ["free_refused"]);
-  assert.deepEqual(codes(E.etatRelais(relais([whatsapp], { whatsapp_ready: true }))), ["sms_free", "cmb_refused"]);
+  // « actif sur N numéros » le compte aussi : un SOS partirait. L'alerte reste, il y a une clé à refaire.
+  assert.deepEqual(codes(E.etatRelais(relais([relaye], { sms_ready: true }))), ["free_refused", "sms_active"]);
+  assert.deepEqual(codes(E.etatRelais(relais([whatsapp], { whatsapp_ready: true }))), ["sms_free", "cmb_refused", "wa_active"]);
+  const deux = E.etatRelais(relais([relaye, second()], { sms_ready: true }));
+  assert.deepEqual([de(deux, "sms_mixed").count, de(deux, "sms_mixed").part], [2, 1]);
   // Sans service payant, la clé refusée reste la seule route : plus rien ne part.
   assert.deepEqual(carte(numero({ free: refusee })), ["none", "alerte"]);
   assert.deepEqual(carte(numero({ free: refusee, sms_route: undefined })), ["none", "alerte"], "route non dite : on ne promet rien");
@@ -290,10 +293,12 @@ test("textes : une phrase par code, sans reprendre celles des cartes", () => {
   const attendus = [...union[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
   const etat = fr.views.settings.etat;
   assert.deepEqual(Object.keys(etat).sort(), [...attendus].sort());
-  // Carte d'un numéro : « à vérifier » est dit par sa pastille, pas par une phrase.
+  // En-tête d'un numéro : « à vérifier » est dit par sa pastille, un envoi raté par son alerte.
   const cartes = /export type EtatNumero =([\s\S]*?);/.exec(readFileSync(join(root, "src/lib/reglagesEtat.ts"), "utf8"));
-  const etats = [...cartes[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).filter((e) => e !== "unverified");
-  assert.deepEqual(Object.keys(fr.views.settings.sosRelay.numero).sort(), etats.sort());
+  const etats = [...cartes[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).filter((e) => e !== "unverified" && e !== "failed");
+  const { alertes, ...parEtat } = fr.views.settings.sosRelay.numero;
+  assert.deepEqual(Object.keys(parEtat).sort(), etats.sort());
+  assert.deepEqual(Object.keys(alertes).sort(), ["cmb_refused", "free_refused", "sms_failed", "sms_no_route", "wa_failed", "wa_no_route"]);
   const phrases = Object.entries(etat).flatMap(([code, v]) => (typeof v === "string" ? [v] : Object.values(v)).map((phrase) => ({ code, phrase })));
   for (const { code, phrase } of phrases) {
     for (const [, champ] of phrase.matchAll(/\{(\w+)\}/g)) assert.ok(["count", "part", "names"].includes(champ), `${code} : {${champ}} inconnu`);

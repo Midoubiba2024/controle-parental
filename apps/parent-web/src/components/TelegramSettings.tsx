@@ -9,7 +9,7 @@ import {
   type LinkCheckResult, type TelegramOverview, type TelegramTestResult,
 } from "../lib/telegram";
 import { ic } from "./icons";
-import { MoyenTete } from "./settings/PartieReglages";
+import { Repli } from "./settings/PartieReglages";
 import { useDonnerEtat } from "./settings/parties";
 
 /* =============================================================================
@@ -23,6 +23,7 @@ import { useDonnerEtat } from "./settings/parties";
    LOT 32 — le lien t.me est affiché UNE seule fois (le serveur n'en garde que
    l'empreinte) : tant qu'il est à l'écran, la console ne se recharge pas toute seule.
    À son expiration il est retiré, sinon la mise à jour attendrait pour toujours.
+   Les explications restent à l'écran jusqu'à ce que tout soit relié, puis se replient.
    ============================================================================= */
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
@@ -39,8 +40,8 @@ const pick = <T extends string>(list: readonly T[], code: string | undefined): T
  */
 const LIEN_MS = 10 * 60_000;
 
-export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
-  familyId: string | null; familyName?: string | null; ouverte: boolean; onEtat: (lignes: Ligne[]) => void;
+export function TelegramSettings({ familyId, familyName, tour, onEtat }: {
+  familyId: string; familyName?: string | null; tour: number; onEtat: (lignes: Ligne[]) => void;
 }) {
   const { t, fmt } = useI18n();
   const [o, setO] = useState<TelegramOverview | null>(null);
@@ -56,7 +57,6 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
   // Relectures concurrentes (action, lecture du nom du bot) : seule la plus récente s'affiche.
   const refreshSeq = useRef(0);
   const refresh = useCallback(async () => {
-    if (!familyId) return;
     const n = ++refreshSeq.current;
     const r = await loadTelegramOverview(familyId);
     if (n !== refreshSeq.current) return;
@@ -67,6 +67,7 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
     if (r.data.link || !r.data.bot) setLink(null);   // compte relié, ou bot retiré ailleurs : le lien ne sert plus
   }, [familyId, t]);
   useEffect(() => { setO(null); setLink(null); setNotice(null); void refresh(); }, [refresh]);
+  useEffect(() => { if (tour) void refresh(); }, [refresh, tour]);
 
   useReloadHold(link !== null);
   useEffect(() => {
@@ -80,8 +81,7 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
     return () => clearInterval(id);
   }, [link, t]);
 
-  const lignes = familyId ? etatTelegram(loadError === null ? o : null) : [];
-  useDonnerEtat(lignes, onEtat);
+  useDonnerEtat(etatTelegram(loadError === null ? o : null), onEtat);
 
   // Nom du bot en cours de lecture (getMe) : relire quelques fois.
   useEffect(() => {
@@ -90,7 +90,6 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
     return () => clearTimeout(id);
   }, [o, refresh]);
 
-  if (!familyId) return null;
   const date = (iso: string) => fmt.date(iso, { day: "numeric", month: "long", year: "numeric" });
   const bot = o?.bot ?? null;
   const botReady = !!bot?.username && !bot.auth_failed_at;
@@ -99,7 +98,6 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
   const termine = botReady && !!o?.link;
 
   async function saveToken() {
-    if (!familyId) return;
     setBusy("token"); setNotice(null);
     const r = await setTelegramToken(familyId, token);
     setToken("");
@@ -113,7 +111,6 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
     await refresh();
   }
   async function clearBot() {
-    if (!familyId) return;
     setBusy("clear"); setNotice(null);
     const r = await clearTelegramBot(familyId);
     setBusy(null); setConfirmClear(false); setLink(null);
@@ -121,7 +118,6 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
     await refresh();
   }
   async function getLink() {
-    if (!familyId) return;
     setBusy("link"); setNotice(null);
     const r = await startTelegramLink(familyId);
     setBusy(null);
@@ -133,7 +129,6 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
     setLink({ url: r.data.url, expires_at: r.data.expires_at, fin: Date.now() + LIEN_MS });
   }
   async function verify() {
-    if (!familyId) return;
     setBusy("verify"); setNotice(null);
     const r = await checkTelegramLink(familyId);
     setBusy(null);
@@ -142,7 +137,6 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
     await refresh();
   }
   async function unlink() {
-    if (!familyId) return;
     setBusy("unlink"); setNotice(null);
     const r = await unlinkTelegram(familyId);
     setBusy(null);
@@ -150,7 +144,6 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
     await refresh();
   }
   async function test() {
-    if (!familyId) return;
     setBusy("test"); setNotice(null);
     const r = await sendTelegramTest(familyId);
     setBusy(null);
@@ -199,22 +192,26 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
     </>
   );
 
-  return (
-    <section className="reglages-moyen" aria-labelledby="settings-telegram" data-testid="telegram-settings">
-      <MoyenTete id="settings-telegram" titre={t("views.settings.telegram.title")} icone={Send} tone="sage"
-        lignes={ouverte ? lignes : null}>
+  const explications = (
+    <>
+      <p className="card-sub">
         {t("views.settings.telegram.sub")}
         {familyName ? <>{" "}{t("views.settings.telegram.forFamily", { name: familyName })}</> : null}
-      </MoyenTete>
-
-      {loadError && <p className="msg error" role="status">{loadError}</p>}
+      </p>
       <p className="note" role="note" data-testid="tg-content">{t("views.settings.telegram.content")}</p>
+    </>
+  );
+
+  return (
+    <div data-testid="telegram-settings">
+      {loadError && <p className="msg error" role="status">{loadError}</p>}
+      {!termine && explications}
       {o && !o.available && <p className="pref-hint" role="status">{t("views.settings.telegram.unavailable")}</p>}
       {o && !termsOk && <p className="note warn" role="status" data-testid="tg-terms">{t("views.settings.telegram.termsRequired")}</p>}
 
       {/* --- 1. Le bot de la famille (rien tant que l'état n'est pas lu) ---------------- */}
       {o && <div className="settings-group">
-        <h4 className="settings-h3">{t(termine ? "views.settings.telegram.bot.titleDone" : "views.settings.telegram.bot.title")}</h4>
+        <h3 className="settings-h3">{t(termine ? "views.settings.telegram.bot.titleDone" : "views.settings.telegram.bot.title")}</h3>
         {!bot && !o.can_manage && <p className="pref-hint">{t("views.settings.telegram.bot.askManager")}</p>}
         {!bot && o.can_manage && (
           <div className="free-block" data-testid="tg-bot-new">
@@ -272,7 +269,7 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
       {/* --- 2. Mon compte Telegram ---------------------------------------------------- */}
       {bot && (
         <div className="settings-group">
-          <h4 className="settings-h3">{t(termine ? "views.settings.telegram.account.titleDone" : "views.settings.telegram.account.title")}</h4>
+          <h3 className="settings-h3">{t(termine ? "views.settings.telegram.account.titleDone" : "views.settings.telegram.account.title")}</h3>
           {!botReady && <p className="pref-hint">{t("views.settings.telegram.account.waitBot")}</p>}
           {botReady && o?.link && (
             <div className="free-block" data-testid="tg-linked">
@@ -337,6 +334,7 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
       )}
 
       {notice && <p className={`msg ${notice.tone}`} role="status" style={{ marginTop: 12 }} data-testid="tg-notice">{notice.text}</p>}
-    </section>
+      {termine && <Repli titre={t("views.settings.howTitle")}>{explications}</Repli>}
+    </div>
   );
 }

@@ -4,7 +4,7 @@ import { useI18n } from "../i18n";
 import {
   CARRIERS, clearCallMeBotKey, clearFreeCredentials, formatPhone, isCarrier, resendCode, sendCodeVia, sendRelayTest,
   setCallMeBotKey, setFreeCredentials, setPhoneCarrier,
-  type Carrier, type ParentPhone, type RelayOverview, type RelayTestResult,
+  type Carrier, type ParentPhone, type RelayChannel, type RelayOverview, type RelayTestResult,
 } from "../lib/sosRelay";
 import { ic } from "./icons";
 
@@ -30,15 +30,25 @@ type FreeError = (typeof FREE_ERRORS)[number] | "failed";
 const freeError = (code: string | undefined): FreeError =>
   (FREE_ERRORS as readonly string[]).includes(code ?? "") ? (code as FreeError) : "failed";
 
-/** Liste déroulante de l'opérateur (ajout d'un numéro, ou numéro existant). */
-export function CarrierSelect({ value, onChange, disabled, testId }: {
-  value: Carrier; onChange: (c: Carrier) => void; disabled?: boolean; testId: string;
+/**
+ * Clé personnelle (Free, CallMeBot) enregistrée et employée : l'essai se fait à côté d'elle.
+ * Refusée et remplacée par le service payant (0085), c'est l'essai de celui-ci qui compte.
+ */
+export const essaiGratuit = (p: ParentPhone, ch: RelayChannel): boolean =>
+  (ch === "sms" ? p.carrier === "free" && !!p.free && p.sms_route !== "twilio" : !!p.callmebot && p.whatsapp_route !== "twilio");
+
+/**
+ * Liste déroulante de l'opérateur (ajout d'un numéro, ou numéro existant). `enCours` : le
+ * choix s'enregistre ; la liste n'est JAMAIS désactivée pour cela, elle perdrait le focus.
+ */
+export function CarrierSelect({ value, onChange, disabled, enCours = false, testId }: {
+  value: Carrier; onChange: (c: Carrier) => void; disabled?: boolean; enCours?: boolean; testId: string;
 }) {
   const { t } = useI18n();
   return (
     <label className="fld">
       {t("views.settings.sosRelay.carrier.label")}
-      <select value={value} disabled={disabled} data-testid={testId}
+      <select value={value} disabled={disabled} aria-busy={enCours} data-testid={testId}
         onChange={(e) => { if (isCarrier(e.target.value)) onChange(e.target.value); }}>
         {CARRIERS.map((c) => <option key={c} value={c}>{t(`views.settings.sosRelay.carrier.names.${c}`)}</option>)}
       </select>
@@ -87,7 +97,7 @@ export function FreeCredentialsFields({ user, setUser, secret, setSecret, idPref
   );
 }
 
-/** Notice d'un essai d'envoi (mêmes résultats que « Envoyer un test »). */
+/** Réponse à un message d'essai. */
 export function testNotice(t: ReturnType<typeof useI18n>["t"], result: RelayTestResult, channel: string): Notice {
   const text: Record<RelayTestResult, string> = {
     sent: t("views.settings.sosRelay.testSent", { channel }),
@@ -177,12 +187,12 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh, enCours,
 
   return (
     <div className="relay-carrier" data-testid="relay-carrier">
-      <CarrierSelect value={carrier} disabled={busy !== null} testId={`relay-carrier-${p.id}`}
+      <CarrierSelect value={carrier} disabled={busy !== null} enCours={enCours} testId={`relay-carrier-${p.id}`}
         onChange={changeCarrier} />
 
       {carrier === "free" ? (
         <div className="free-block" data-testid="free-block">
-          <h5 className="settings-h4">{t("views.settings.sosRelay.free.title")}</h5>
+          <h4 className="settings-h4">{t("views.settings.sosRelay.free.title")}</h4>
           {!o.free_available && (
             <p className="pref-hint" role="status" data-testid="free-unavailable">{t("views.settings.sosRelay.free.unavailable")}</p>
           )}
@@ -197,10 +207,12 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh, enCours,
                     : null}
               </p>
               <div className="row free-actions">
-                <button type="button" className="ghost" disabled={busy !== null || !o.free_available} onClick={() => { void test(); }}
-                  data-testid="free-test">
-                  <Send {...ic} size={16} />{busy === `free-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.free.test")}
-                </button>
+                {essaiGratuit(p, "sms") && (
+                  <button type="button" className="ghost" disabled={busy !== null || !o.free_available} onClick={() => { void test(); }}
+                    data-testid="free-test">
+                    <Send {...ic} size={16} />{busy === `free-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.free.test")}
+                  </button>
+                )}
                 <div className="reglages-liens">
                   <button type="button" className="link" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="free-replace">
                     <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
@@ -316,7 +328,7 @@ export function CallMeBotBlock({ p, o, busy, setBusy, setNotice, refresh }: {
     <div className="free-block cmb-block" data-testid="cmb-block">
       {stored && !editing ? (
         <>
-          <h5 className="settings-h4">{t("views.settings.sosRelay.callmebot.title")}</h5>
+          <h4 className="settings-h4">{t("views.settings.sosRelay.callmebot.title")}</h4>
           {warning}
           <p className="pref-hint" data-testid="cmb-stored">
             <KeyRound {...ic} size={14} /> {t("views.settings.sosRelay.free.storedOn", { date: date(stored.stored_at) })}{" "}
@@ -325,9 +337,11 @@ export function CallMeBotBlock({ p, o, busy, setBusy, setNotice, refresh }: {
               : stored.last_ok_at ? <span className="badge good">{t("views.settings.sosRelay.callmebot.confirmed")}</span> : null}
           </p>
           <div className="row free-actions">
-            <button type="button" className="ghost" disabled={busy !== null || !o.callmebot_available} onClick={() => { void test(); }} data-testid="cmb-test">
-              <Send {...ic} size={16} />{busy === `cmb-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.callmebot.test")}
-            </button>
+            {essaiGratuit(p, "whatsapp") && (
+              <button type="button" className="ghost" disabled={busy !== null || !o.callmebot_available} onClick={() => { void test(); }} data-testid="cmb-test">
+                <Send {...ic} size={16} />{busy === `cmb-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.callmebot.test")}
+              </button>
+            )}
             <div className="reglages-liens">
               <button type="button" className="link" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="cmb-replace">
                 <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}

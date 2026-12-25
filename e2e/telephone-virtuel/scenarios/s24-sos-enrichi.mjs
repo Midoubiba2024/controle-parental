@@ -43,7 +43,7 @@ export default {
       // LOT 32 : les parties de Réglages sont fermées à l'arrivée.
       if (v === "settings") {
         const { ouvrirReglages } = await import("../../../apps/parent-web/e2e/lib/reglages.mjs");
-        await ouvrirReglages(page);
+        await ouvrirReglages(page, "sos");
       }
     };
     const tick = () => base.executer("select app.relay_tick()").catch(() => {});
