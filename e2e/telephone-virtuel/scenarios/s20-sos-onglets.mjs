@@ -3,7 +3,7 @@
 // L'essai ne compose JAMAIS le 112 : il vérifie seulement que le composeur s'ouvre avec le
 // numéro pré-rempli, puis le referme.
 import { APPLI } from "../lib/telephone.mjs";
-import { jusqua, dormir, normaliser } from "../lib/outils.mjs";
+import { jusqua, dormir, lectureStable, normaliser } from "../lib/outils.mjs";
 import { exiger, refuserSiDemande, attendreEcranPrincipal, ouvrirOnglet, ONGLETS, cibleActive } from "./commun.mjs";
 import { texteAppli as T, motifParmi, egal, estTexte } from "../lib/textes.mjs";
 import { SOS_PARTI, cloreSos } from "./s10-sos.mjs";
@@ -27,6 +27,10 @@ export async function boutonsDUrgence(tel) {
   return { sos, urgence, cadres: reperes(/(sos|urgence)-bouton$/), versions: reperes(/version-appli$/) };
 }
 
+/** Place des deux boutons et des lignes de version, pour savoir si l'écran bouge encore. */
+const position = ({ cadres, versions }) =>
+  JSON.stringify([...cadres, ...versions].map((e) => [e.identifiant, e.gauche, e.haut, e.droite, e.bas]));
+
 /** Numéro de l'appli installée, d'après Android. */
 export async function versionInstallee(tel) {
   const m = /versionCode=(\d+)/.exec(await tel.shell(`dumpsys package ${APPLI} | grep -m1 versionCode=`, { tolere: true }));
@@ -37,26 +41,31 @@ export async function versionInstallee(tel) {
 /**
  * Ouvre l'onglet `nom` et vérifie, sans faire défiler : le SOS et le 112 sont à l'écran, utilisables,
  * et rien ne les recouvre ; le numéro de version (LOT 36) est écrit UNE fois, à gauche, sans les
- * toucher — sous la barre SOS, ou au-dessus du bloc SOS sur l'accueil. Rend ce qui a été lu.
+ * toucher — sous la barre SOS, ou au-dessus du bloc SOS sur l'accueil. L'écran est jugé une fois
+ * immobile (S30.6 : lu trop tôt après l'ouverture de l'appli). Rend ce qui a été lu.
  */
 export async function verifierOnglet(tel, nom, version, capture) {
   const onglet = `Onglet « ${T(nom)} »`;
   await ouvrirOnglet(tel, nom);
-  const { sos, urgence, cadres, versions } = await boutonsDUrgence(tel);
+  const { lecture, stable } = await lectureStable(() => boutonsDUrgence(tel), position);
+  const { sos, urgence, cadres, versions } = lecture;
   await tel.capture(`${capture}-${nom.replace("nav_", "").replace("mydata_title", "mes-donnees")}`, `${onglet} : le SOS et l'appel d'urgence ${T("sos_call_emergency", "112")} sont à l'écran, avec le numéro de version`);
   exiger(sos, `${onglet} : aucun bouton SOS à l'écran sans défiler. Textes : ${tel.textesAffiches(APPLI).slice(0, 20).join(" | ")}`);
   exiger(urgence, `${onglet} : l'appel d'urgence (112) n'est pas à l'écran sans défiler.`);
   exiger(sos.cliquable && sos.actif, `${onglet} : le bouton SOS n'est pas utilisable.`);
   exiger(urgence.cliquable && urgence.actif, `${onglet} : l'appel d'urgence n'est pas utilisable.`);
   exiger(!(await tel.ecranPause()), `${onglet} : l'écran de pause recouvre l'appli.`);
+  exiger(stable, `${onglet} : le SOS, l'appel d'urgence ou la ligne de version changent encore de place après 10 s.`);
   exiger(versions.length === 1, `${onglet} : ${versions.length} ligne(s) de version à l'écran sans défiler (attendu : 1).`);
   const [ligne] = versions;
   exiger([T("app_version_named", version), T("app_version_short", version)].map(normaliser).includes(normaliser(ligne.texte)),
     `${onglet} : la ligne de version dit « ${ligne.texte} » alors que l'appli installée est la ${version}.`);
   const { largeur } = await tel.taille();
-  exiger(ligne.gauche < largeur * 0.15, `${onglet} : la ligne de version n'est pas à gauche (${ligne.gauche} px sur ${largeur}).`);
+  const places = cadres.map((b) => `${b.identifiant.split("/").pop()} [${b.gauche}–${b.droite}] × [${b.haut}–${b.bas}]`).join(", ");
+  exiger(ligne.gauche < largeur * 0.15,
+    `${onglet} : la ligne de version n'est pas à gauche (${ligne.gauche} px sur ${largeur}) : [${ligne.gauche}–${ligne.droite}] × [${ligne.haut}–${ligne.bas}] ; ${places}.`);
   exiger(cadres.length === 2 && cadres.every((b) => (nom === "nav_home" ? ligne.bas <= b.haut : ligne.haut >= b.bas)),
-    `${onglet} : la ligne de version [${ligne.haut}–${ligne.bas}] touche le SOS ou l'appel d'urgence, ou n'est pas à sa place : ${cadres.map((b) => `${b.identifiant} [${b.haut}–${b.bas}]`).join(", ")}.`);
+    `${onglet} : la ligne de version [${ligne.haut}–${ligne.bas}] touche le SOS ou l'appel d'urgence, ou n'est pas à sa place : ${places}.`);
   return `${T(nom)} (« ${sos.texte} » à ${sos.y} px, « ${urgence.texte} » à ${urgence.y} px, « ${ligne.texte} » à ${ligne.y} px)`;
 }
 

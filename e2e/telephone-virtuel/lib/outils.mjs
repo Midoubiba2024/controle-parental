@@ -64,6 +64,23 @@ export async function jusqua(essai, { delai = 20_000, pas = 1_500, quoi = "la co
   throw new Error(`Délai dépassé (${Math.round(delai / 1000)} s) en attendant ${quoi}${derniere ? ` — ${derniere.message}` : ""}`);
 }
 
+/**
+ * Relit avec `lire` jusqu'à obtenir deux fois de suite la même `empreinte` : un écran lu pendant qu'il
+ * s'ouvre donne de fausses positions. Rend la dernière lecture ; `stable` est faux si elle change
+ * encore après `delai`. Une position durablement fausse est stable : c'est à l'essai de la refuser.
+ */
+export async function lectureStable(lire, empreinte, { delai = 10_000, pas = 300 } = {}) {
+  const fin = Date.now() + delai;
+  let lecture = await lire();
+  for (;;) {
+    await dormir(pas);
+    const suivante = await lire();
+    const stable = empreinte(suivante) === empreinte(lecture);
+    lecture = suivante;
+    if (stable || Date.now() >= fin) return { lecture, stable };
+  }
+}
+
 /** Dernières positions connues d'Android (GPS et position fusionnée), lues dans `dumpsys location`. */
 export function positionsDuSysteme(dumpsys) {
   return [...dumpsys.matchAll(/Location\[(?:gps|fused) (-?\d+\.\d+),\s*(-?\d+\.\d+)/g)]
