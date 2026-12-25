@@ -146,10 +146,11 @@ export function expireDirect(d: DirectState, nowMs: number): DirectState {
  * mesuré par une seule horloge : celui du relevé (serveur), celui de la lecture (navigateur).
  * Dans le doute (temps du réseau), la réponse est oui : une relecture de trop, jamais un
  * relevé oublié. Reconnu à l'accusé du relevé, jamais à une nouvelle ligne d'état : un
- * relevé sans changement n'en crée pas.
+ * relevé sans changement n'en crée pas. Rien de lu, ou lecture en échec (null) : oui, tout est
+ * à lire (une lecture déjà en cours n'est pas doublée, lib/observation.ts).
  */
 export function hasNewReport(beat: Beat, readAtMs: number | null, receivedAtMs: number): boolean {
-  if (readAtMs == null) return false;
+  if (readAtMs == null) return true;
   const now = Date.parse(beat.server_now);
   return beat.devices.some((d) => now - timeOf(d.last_report_at) < receivedAtMs - readAtMs);
 }

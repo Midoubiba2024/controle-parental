@@ -201,7 +201,7 @@ const recuA = T + 60_000 + NAV;
 assert.equal(r.hasNewReport(beat(60, { report: 41 }), recuA - 60_000, recuA), true, "relevé d'il y a 19 s, lecture d'il y a 60 s");
 assert.equal(r.hasNewReport(beat(60, { report: 41 }), recuA - 10_000, recuA), false, "déjà lu il y a 10 s");
 assert.equal(r.hasNewReport(beat(60), recuA - 60_000, recuA), false, "aucun relevé connu");
-assert.equal(r.hasNewReport(beat(60, { report: 41 }), null, recuA), false, "première lecture en cours");
+assert.equal(r.hasNewReport(beat(60), null, recuA), true, "rien de lu, ou lecture en échec : à lire");
 
 // Relecture légère : les jours relus remplacent les mêmes jours, les plus anciens restent.
 const jour = (j, ms) => ({ day: j, total_foreground_ms: ms });

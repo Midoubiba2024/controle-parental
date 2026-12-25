@@ -8,7 +8,8 @@
 // s'arrête aussi ; il reprend au premier geste.
 //
 // Chaque réponse porte le dernier relevé de chaque téléphone : dès qu'il est plus récent que
-// les données affichées, la console les relit (relecture légère, lib/observation.ts).
+// les données affichées, la console les relit (relecture légère, lib/observation.ts). Si la
+// dernière lecture complète a échoué, elle est refaite au battement suivant.
 //
 // Serveur sans la fonction (migration pas encore appliquée) ou réponse vide : le battement
 // s'arrête en silence jusqu'au prochain chargement de la page, et rien ne change à l'écran.

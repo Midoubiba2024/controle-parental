@@ -34,7 +34,10 @@ export interface ObservationData {
   // requête) ; null = pas encore lus. Le silence d'un téléphone se mesure à cette
   // heure-là, jamais à l'horloge de la page qui avance (lib/commands.ts deviceSignal).
   fetchedAt: number | null;
-  /** LOT 30 — début (ms) de la dernière lecture réussie du temps d'écran et de l'état ; null = pas encore lus. */
+  /**
+   * LOT 30 — début (ms) de la dernière lecture réussie du temps d'écran et de l'état ; null = à
+   * lire EN ENTIER (pas encore lus, ou dernière lecture complète en échec).
+   */
   reportReadAt: number | null;
   /** Relecture COMPLÈTE (temps d'écran, applications, état, appels, appareils). */
   reload: () => void;
@@ -43,6 +46,7 @@ export interface ObservationData {
   /**
    * LOT 30 — relecture LÉGÈRE à l'arrivée d'un relevé : les jours de temps d'écran qu'un relevé
    * réécrit, le dernier état et les appareils. Ni l'inventaire ni les appels (relecture complète).
+   * Si la dernière lecture complète a échoué, c'est elle qui est refaite.
    */
   reloadReport: () => Promise<void>;
 }
@@ -92,6 +96,8 @@ export function useObservation(childId: string | null): ObservationData {
   const reloadReport = useCallback(async () => {
     const full = fullRead.current.n;
     if (!childId || loadedFor.current !== childId || fullRead.current.running || lightRunning.current) return;
+    // Lecture complète en échec (réseau pas encore revenu) : la relecture légère laisserait des trous.
+    if (reportReadAt == null) { reload(); return; }
     lightRunning.current = true;
     const startedAt = Date.now();
     const since = shiftDay(anchorDay, 1 - REPORT_DAYS);
@@ -121,7 +127,7 @@ export function useObservation(childId: string | null): ObservationData {
     } finally {
       lightRunning.current = false;
     }
-  }, [childId, anchorDay, refreshDevices]);
+  }, [childId, anchorDay, reportReadAt, reload, refreshDevices]);
 
   useEffect(() => {
     // Garde anti-réponse-périmée (VIE PRIVÉE) : si l'enfant sélectionné change
@@ -138,8 +144,8 @@ export function useObservation(childId: string | null): ObservationData {
       loadedFor.current = childId;
     }
     if (!childId) { setLoading(false); setRefreshing(false); return; }
-    if (firstLoad) setLoading(true); else setRefreshing(true);
-    setError(null);
+    // Un message d'erreur reste jusqu'à une lecture réussie : il ne clignote pas à chaque nouvel essai.
+    if (firstLoad) { setLoading(true); setError(null); } else setRefreshing(true);
     const since = dayKey(USAGE_WINDOW_DAYS);
     // Début de la requête : les lignes lues sont au moins aussi récentes que cet instant.
     const startedAt = Date.now();
@@ -168,6 +174,7 @@ export function useObservation(childId: string | null): ObservationData {
         setError(errorMessage(u.error));
       } else {
         const rows = u.data as UsageDaily[];
+        setError(null);
         setUsage(rows);
         // Ancre = dernier jour présent (données ordonnées day desc) ; repli sur le
         // jour navigateur si aucune donnée. Jamais recalculé en TZ navigateur.
@@ -178,7 +185,7 @@ export function useObservation(childId: string | null): ObservationData {
         statusRows.current = st.data as DeviceStatus[];
         setStatus(latestStatusPerDevice(statusRows.current));
       }
-      if (!u.error && !st.error) setReportReadAt(startedAt);
+      setReportReadAt(!u.error && !st.error ? startedAt : null);
       if (!cm.error) setComms(cm.data as CommEvent[]);
       if (!dv.error) { setDevices(dv.data as Device[]); setFetchedAt(startedAt); }
       setLoading(false);

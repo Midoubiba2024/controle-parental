@@ -14,7 +14,9 @@
      5. Appli enfant trop ancienne : dit seulement après un signe de vie.
      6. Fonction absente du serveur, réponse vide, panne : aucun message, la pastille
         garde son texte habituel ; une panne est réessayée, une absence non.
-     7. La pastille tient sans défilement horizontal à 320 px, texte à 200 % et de
+     7. Lecture des données en échec (réseau pas encore revenu) : le battement suivant
+        les relit EN ENTIER, et le message d'erreur part seul, sans clignoter.
+     8. La pastille tient sans défilement horizontal à 320 px, texte à 200 % et de
         droite à gauche.
    Réseau : Supabase est servi par des fixtures (e2e/fixtures.mjs) ; rien ne sort.
    Le temps de la page est avancé à la main (page.clock) : aucune attente réelle.
@@ -63,10 +65,12 @@ function session() {
 
 /**
  * Serveur simulé, avec sa propre horloge (avancée en même temps que celle de la page).
- * [battement] : « ok » | « vide » | « absent » | « panne ».
+ * [battement] : « ok » | « vide » | « absent » | « panne ». [lecturesEnPanne] : les données
+ * de l'enfant (temps d'écran, état, applications, appels, appareils) répondent par une erreur.
  */
-function serveur({ battement = "ok", declare = true } = {}) {
-  const etat = { avance: 0, battement, battements: [], lectures: [] };
+const DONNEES = ["usage_daily", "device_status", "app_inventory", "comm_events", "devices"];
+function serveur({ battement = "ok", declare = true, lecturesEnPanne = false } = {}) {
+  const etat = { avance: 0, battement, lecturesEnPanne, battements: [], lectures: [] };
   etat.maintenant = () => Date.now() + etat.avance;
   etat.iso = (ilYa = 0) => new Date(etat.maintenant() - ilYa).toISOString();
   etat.dernierReleve = etat.iso(8 * MIN);
@@ -126,6 +130,7 @@ async function simulerReseau(context, etat) {
       const table = path.slice("/rest/v1/".length);
       if (req.method() !== "GET" && req.method() !== "HEAD") return json([], 201);
       etat.lectures.push({ table, params: url.searchParams });
+      if (etat.lecturesEnPanne && DONNEES.includes(table)) return json({ message: "indisponible" }, 500);
       let rows = etat.tables()[table] ?? [];
       for (const [k, v] of url.searchParams) {
         if (["select", "order", "limit"].includes(k)) continue;
@@ -146,7 +151,7 @@ async function simulerReseau(context, etat) {
   await context.routeWebSocket(/\/realtime\/v1\//, () => {});
 }
 
-async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height: 800 }, rtl = false } = {}) {
+async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height: 800 }, rtl = false, vu = ".status-pill" } = {}) {
   const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport, deviceScaleFactor: 2 });
   await simulerReseau(context, etat);
   await context.addInitScript(([k, s, v, droite]) => {
@@ -163,7 +168,7 @@ async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height
   page.on("pageerror", (e) => erreurs.push(String(e)));
   await page.clock.install();
   await page.goto(base);
-  await page.waitForSelector(".status-pill");
+  await page.waitForSelector(vu);
   await page.waitForLoadState("networkidle").catch(() => {});
   return { context, page, erreurs, pastille: page.locator(".status-pill") };
 }
@@ -351,7 +356,49 @@ try {
     await context.close();
   }
 
-  // --- 7. Petits écrans, texte à 200 %, droite à gauche -------------------------------------
+  // --- 7. Lecture des données en échec ------------------------------------------------------
+  {
+    const erreurVue = ".msg.error, .zone-message.error";
+    const etat = serveur({ lecturesEnPanne: true });
+    const { context, page, erreurs, pastille } = await ouvrir(etat, { vu: erreurVue });
+    const message = page.locator(erreurVue);
+    const enEntier = () => DONNEES.every((t) => tables(etat).has(t))
+      && etat.lectures.find((l) => l.table === "usage_daily").params.get("day") === `gte.${dayKey(65)}`;
+    // Panne qui dure : nouvel essai à chaque battement, sans que le message clignote.
+    await page.evaluate((vue) => {
+      window.disparu = 0;
+      new MutationObserver(() => { if (!document.querySelector(vue)) window.disparu++; })
+        .observe(document.body, { childList: true, subtree: true });
+    }, erreurVue);
+    etat.lectures.length = 0;
+    await avancer(page, etat, 30 * S);
+    assert.ok(enEntier(), "nouvelle lecture complète au battement suivant");
+    assert.equal(await page.evaluate(() => window.disparu), 0, "le message d'erreur a clignoté");
+    etat.lecturesEnPanne = false;
+    await avancer(page, etat, 30 * S);
+    await attendre(async () => await message.count() === 0, "message d'erreur retiré");
+    assert.match(await texte(pastille), /^Appareil de Léa · relevé il y a \d+ min/);
+    ok("première lecture en échec : tout est relu au battement suivant, le message part seul, sans clignoter");
+
+    // Retour au premier plan avant le réseau : même chose, sans attendre un nouveau relevé.
+    etat.lecturesEnPanne = true;
+    await page.evaluate(() => { window.montrer(false); window.montrer(true); });
+    await attendre(async () => await message.count() === 1, "message d'erreur au retour");
+    etat.lecturesEnPanne = false;
+    etat.lectures.length = 0;
+    await avancer(page, etat, 30 * S);
+    await attendre(async () => await message.count() === 0, "message d'erreur retiré après le retour");
+    assert.ok(enEntier(), "lecture complète après un retour sans réseau");
+    ok("retour au premier plan sans réseau : tout est relu dès que le serveur répond");
+    etat.lectures.length = 0;
+    await avancer(page, etat, 60 * S);
+    assert.equal(etat.lectures.filter((l) => DONNEES.includes(l.table)).length, 0);
+    ok("ensuite, plus rien n'est relu sans nouveau relevé");
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+
+  // --- 8. Petits écrans, texte à 200 %, droite à gauche -------------------------------------
   // [dejaLa] : défilement horizontal connu SANS la pastille (à 195 px, les trois boutons de
   // l'en-tête sont plus larges que l'écran) ; la pastille ne doit rien y ajouter.
   for (const [nom, viewport, { rtl = false, dejaLa = false } = {}] of [
