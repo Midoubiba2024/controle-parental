@@ -125,9 +125,17 @@ export function useShowMore<T>(items: T[], limit = SHOW_MORE_LIMIT) {
   const [open, setOpen] = useState(false);
   const hidden = Math.max(0, items.length - limit);
   const visible = open || hidden === 0 ? items : items.slice(0, limit);
+  /** Repli : ramène à l'écran le début de la liste (juste avant ce bouton), sinon la page se retrouve bien plus bas. */
+  function toggle(e: React.MouseEvent<HTMLButtonElement>) {
+    const list = open ? e.currentTarget.closest(".show-more")?.previousElementSibling : null;
+    // Place réservée en haut par un bandeau fixe, s'il y en a un.
+    const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    if (list && list.getBoundingClientRect().top < top) list.scrollIntoView({ block: "start" });
+    setOpen(!open);
+  }
   const button = hidden > 0 ? (
     <div className="show-more">
-      <button type="button" className="link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="link" aria-expanded={open} onClick={toggle}>
         {open ? t("common.showLess") : t("common.showMore", { count: hidden })}
       </button>
     </div>

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { Blocks, Search } from "lucide-react";
 import { byApp, dailyTotals, totalInRange, type ObservationData } from "../../lib/observation";
+import { holdPage } from "../../lib/pageActions";
 import {
   appInitials, appLabelOf, categoryColor, categoryLabel, dayLabelFor, dayTick, dayTickMin, fmtDateTime, 
   fmtDuration, shiftDay,
@@ -20,6 +21,7 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef<HTMLDivElement | null>(null);
   // Sur mobile (détail SOUS la liste), choisir une application amène son détail à l'écran.
   function select(pkg: string) {
     setSelected(pkg);
@@ -59,7 +61,7 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
   }
 
   return (
-    <div className="stack" style={{ gap: 20 }}>
+    <div className="stack" ref={pageRef} style={{ gap: 20 }}>
       <div className="row">
         <div className="seg" role="group" aria-label={t("views.applications.listPeriod", { count: period })}>
           {PERIODS.map((p) => (
@@ -77,7 +79,7 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
           <div style={{ position: "relative", marginBottom: 10 }}>
             <Search {...icSm} size={18} style={{ position: "absolute", insetInlineStart: 14, insetBlockStart: 14, color: "var(--c-muted)" }} />
             <input type="search" aria-label={t("views.applications.searchPlaceholder")} placeholder={t("views.applications.searchPlaceholder")} value={query}
-              onChange={(e) => setQuery(e.target.value)} style={{ width: "100%", paddingInlineStart: 42 }} />
+              onChange={(e) => { holdPage(pageRef.current); setQuery(e.target.value); }} style={{ width: "100%", paddingInlineStart: 42 }} />
           </div>
           <div className={truncated ? "truncated" : undefined}>
             {visible.map((a) => {

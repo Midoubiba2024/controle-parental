@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorMessage, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
+import { useErased } from "../../lib/pageActions";
+import { latestMessages, latestReads } from "../../lib/pageLogic";
 import { fmtDateTime } from "../../lib/format";
 import { MessageCircle, Send } from "lucide-react";
 import { EmptyState } from "../Ui";
+import { ActionError } from "../ActionError";
 import { ic } from "../icons";
 import type { Child, Message } from "../../lib/types";
 import { EraseBar, RowCheck } from "../EraseBar";
@@ -15,51 +18,72 @@ import { useEraseSelection } from "../../lib/historyErase";
    Le téléphone relève ses messages toutes les ~15 s (aucun réveil par push).
    ============================================================================= */
 
+/** Le fil montre les messages les plus RÉCENTS, dans cette limite. */
+const MESSAGES_MAX = 300;
+
+/** Message reçu en direct : ajouté, ou mis à jour s'il est affiché. */
+function withRow(list: Message[], { row, added }: { row: Message; added: boolean }): Message[] {
+  const rest = list.filter((m) => m.id !== row.id);
+  return added || rest.length < list.length ? latestMessages([...rest, row]) : list;
+}
+
 export function MessagesView({ familyId, child }: { familyId: string; child: Child }) {
   const { t } = useI18n();
   const childId = child.id;
   const [messages, setMessages] = useState<Message[]>([]);
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const [err, setErr] = useState<string | null>(null);           // lecture
+  const [sendErr, setSendErr] = useState<string | null>(null);   // envoi : gardé jusqu'au prochain
+  const [reads] = useState(latestReads);
+  const received = useRef<{ row: Message; added: boolean }[]>([]);   // en direct, depuis le début de la lecture
   const childRef = useRef<string>(childId);
   const [announce, setAnnounce] = useState("");
   const loadedRef = useRef(false);
   const sel = useEraseSelection(messages.map((m) => m.id));
 
   // Fusionne une ligne (INSERT/UPDATE) dans le fil, dédupliquée par id, triée.
-  const mergeRow = useCallback((row: Message) => {
+  const mergeRow = useCallback((row: Message, added: boolean) => {
+    received.current.push({ row, added });
     setMessages((cur) => {
-      if (loadedRef.current && row.sender === "child" && !cur.some((m) => m.id === row.id)) {
+      if (added && loadedRef.current && row.sender === "child" && !cur.some((m) => m.id === row.id)) {
         setAnnounce(t("views.messages.newFromChild", { name: child.display_name, body: row.body }));
       }
-      const rest = cur.filter((m) => m.id !== row.id);
-      return [...rest, row].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      return withRow(cur, { row, added });
     });
   }, [t, child.display_name]);
 
-  const load = useCallback(async () => {
-    const { data, error } = await supabase.from("messages").select("*")
-      .eq("child_id", childId).order("created_at", { ascending: true }).limit(300);
-    if (error) { setErr(errorMessage(error)); return; }
-    const list = (data ?? []) as Message[];
-    setMessages(list);
-    loadedRef.current = true;
-    setErr(null);
-    // Accusé de lecture des messages DE L'ENFANT encore non lus (sens de l'accusé :
-    // le parent n'acquitte que les messages reçus ; seul read_at est modifiable).
-    const unread = list.filter((m) => m.sender === "child" && !m.read_at).map((m) => m.id);
-    if (unread.length > 0) {
-      await supabase.from("messages").update({ read_at: new Date().toISOString() }).in("id", unread);
-    }
-  }, [childId]);
+  const load = useCallback(() => {
+    received.current = [];
+    return reads.run(async () => supabase.from("messages").select("*")
+      // Décroissant : en ordre croissant, la limite gardait les plus ANCIENS.
+      .eq("child_id", childId).order("created_at", { ascending: false }).limit(MESSAGES_MAX),
+    ({ data, error }) => {
+      setErr(error ? errorMessage(error) : null);
+      if (error) return false;
+      const list = received.current.reduce(withRow, latestMessages((data ?? []) as Message[]));
+      setMessages(list);
+      loadedRef.current = true;
+      // Accusé de lecture des messages DE L'ENFANT encore non lus (sens de l'accusé :
+      // le parent n'acquitte que les messages reçus ; seul read_at est modifiable).
+      const unread = list.filter((m) => m.sender === "child" && !m.read_at).map((m) => m.id);
+      if (unread.length > 0) {
+        void supabase.from("messages").update({ read_at: new Date().toISOString() }).in("id", unread).then();
+      }
+      return true;
+    });
+  }, [childId, reads]);
+  const { erased, onErased, page, kept: thread } = useErased(load);
 
   useEffect(() => {
     childRef.current = childId; loadedRef.current = false; setAnnounce("");
     void load();
   }, [load, childId]);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages]);
+  // Nouveau dernier message : le FIL seul défile jusqu'à lui, jamais la page.
+  const lastId = messages[messages.length - 1]?.id;
+  useLayoutEffect(() => {
+    if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [lastId, thread]);
 
   // Realtime (#6) : voit en direct les réponses de l'enfant et les accusés de
   // lecture, sans recharger. La RLS SELECT s'applique au flux.
@@ -68,10 +92,10 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
       .channel(`msg:${childId}`)
       .on("postgres_changes",
         { event: "INSERT", schema: "public", table: "messages", filter: `child_id=eq.${childId}` },
-        (payload) => { if (childRef.current === childId) mergeRow(payload.new as Message); })
+        (payload) => { if (childRef.current === childId) mergeRow(payload.new as Message, true); })
       .on("postgres_changes",
         { event: "UPDATE", schema: "public", table: "messages", filter: `child_id=eq.${childId}` },
-        (payload) => { if (childRef.current === childId) mergeRow(payload.new as Message); })
+        (payload) => { if (childRef.current === childId) mergeRow(payload.new as Message, false); })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
   }, [childId, mergeRow]);
@@ -80,31 +104,31 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
     e.preventDefault();
     const text = body.trim();
     if (!text) return;
-    setBusy(true); setErr(null);
-    const { error } = await supabase.from("messages").insert({
+    setBusy(true); setSendErr(null);
+    const { data, error } = await supabase.from("messages").insert({
       family_id: familyId, child_id: childId, sender: "parent", body: text,
-    });
+    }).select();
     setBusy(false);
-    if (error) { setErr(errorMessage(error)); return; }
-    setBody("");
+    if (error) { setSendErr(errorMessage(error)); return; }
+    setBody((cur) => (cur === body ? "" : cur));   // une suite a pu être tapée pendant l'envoi
+    (data as Message[] | null)?.forEach((row) => mergeRow(row, true));   // visible même si la relecture échoue
     void load();
   }
 
   return (
-    <div className="card" style={{ display: "flex", flexDirection: "column", maxWidth: 760 }}>
+    <div className="card" {...page} style={{ display: "flex", flexDirection: "column", maxWidth: 760 }}>
       <h2>{t("views.messages.title", { name: child.display_name })}</h2>
       <p className="muted small" style={{ marginTop: -8 }}>
         {t("views.messages.intro")}
       </p>
 
-      {messages.length > 0 && (
-        <EraseBar kind="messages" familyId={familyId} child={child} sel={sel}
-          onErased={() => { setMessages([]); void load(); }} />
+      {(messages.length > 0 || erased) && (
+        <EraseBar kind="messages" familyId={familyId} child={child} sel={sel} onErased={onErased} />
       )}
 
       {/* Seuls les NOUVEAUX messages de l'enfant sont annoncés (pas tout l'historique). */}
       <p className="visually-hidden" aria-live="polite">{announce}</p>
-      <div className="scroll thread">
+      <div className="scroll thread" ref={thread}>
         {messages.length === 0 && !err && <EmptyState icon={MessageCircle} title={t("views.messages.emptyTitle")}
           hint={t("views.messages.emptyHint")} />}
         {messages.map((m) => {
@@ -121,10 +145,10 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
             </div>
           );
         })}
-        <div ref={endRef} />
       </div>
 
       {err && <p className="msg error">{err}</p>}
+      <ActionError text={sendErr} />
       <form onSubmit={send} className="inline" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--c-divider)", flexWrap: "nowrap", alignItems: "center" }}>
         <input aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")} value={body} maxLength={2000}
           onChange={(e) => setBody(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
