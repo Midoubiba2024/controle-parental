@@ -549,6 +549,24 @@ try {
     await fermer();
   });
 
+  partie("2 ter. Catégorie d'appli inattendue, envoyée par un téléphone", async () => {
+    // Texte libre pour le serveur. Un nom interne de JavaScript remplaçait la page par un message d'erreur.
+    const categories = ["constructor", "__proto__", "nouvelle"];
+    const usage_daily = USAGE.map((r, i) => ({ ...r, category: categories[i % categories.length] }));
+    const autre = fr.enums.appCategory.other;
+    const ecran = await openConsole(etat({ tables: { usage_daily } }), "screen", BUREAU);
+    await tuile(ecran.page).click();
+    const lignes = await fenetre(ecran.page).getByRole("listitem").allInnerTexts();
+    assert.equal(lignes.length, attendu(USAGE, 7).liste.length);
+    assert.ok(lignes.every((l) => l.includes(autre)), lignes.join(" / "));
+    await ecran.fermer();
+    const vue = await openConsole(etat({ tables: { usage_daily } }), "overview", BUREAU);
+    await carte(vue.page).waitFor();
+    assert.ok((await vue.page.locator(".app-list li").first().innerText()).includes(autre));
+    await vue.fermer();
+    ok("la fenêtre et la vue d'ensemble l'affichent dans « Autre », avec une icône neutre");
+  });
+
   // =============================================================================
   // 3. Effacement des historiques
   // =============================================================================
