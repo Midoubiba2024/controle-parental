@@ -125,7 +125,12 @@ export async function ouvrirSansPause(tel, { video = false, duree = 12_000, supe
   const tranquille = await resteAbsent(() => tel.ecranPause(), { duree, pas: 2_000 });
   exiger(tranquille, `Un écran de pause s'est affiché alors que rien ne devait bloquer : ${tel.textesAffiches(APPLI).join(" | ")}`);
   const titre = video ? "Vidéo fictive" : "Jeu fictif";
-  exiger(await tel.visible(`${titre} — partie en cours`), `L'appli « ${titre} » n'est pas à l'écran.`);
+  // Une lecture isolée de l'écran peut manquer une fenêtre (vu une fois sur Android 16) : on regarde
+  // de nouveau, quelques secondes au plus. Un jeu fermé ou renvoyé à l'accueil ne reviendrait pas seul.
+  if (!(await tel.visible(`${titre} — partie en cours`))) {
+    tel.journal(`      « ${titre} » absent de la première lecture — premier plan : ${await tel.premierPlan().catch((e) => e.message)} ; écran lu : ${tel.resumeEcran(20) || "(vide)"}`);
+    await tel.attendreTexte(`${titre} — partie en cours`, { delai: 8_000 }).catch(() => { throw new Error(`L'appli « ${titre} » n'est pas à l'écran.`); });
+  }
   // Double preuve d'absence : ni le robot ni le gestionnaire de fenêtres ne voient l'écran de pause…
   exiger(!(await tel.fenetrePausePosee()), "Le gestionnaire de fenêtres montre l'écran de pause alors que le robot ne le lit pas : incohérence, essai non probant.");
   // … et la supervision tournait bien pendant l'observation (sauf appareil retiré, où elle doit être arrêtée).

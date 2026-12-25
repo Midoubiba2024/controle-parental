@@ -54,6 +54,21 @@ async function verrouAffiche(tel) {
   return m ? m[1] === "true" : null;
 }
 
+/**
+ * Ce que dit le système quand un plein écran n'apparaît pas par-dessus l'écran verrouillé. À lire
+ * AVANT de déverrouiller : la lecture faite ensuite par le lanceur montre déjà un autre écran.
+ */
+async function noterVerrou(ctx) {
+  const { tel } = ctx;
+  const lire = async (commande) => (await tel.shell(commande, { tolere: true, delai: 30_000 }))
+    .split("\n").map((l) => l.trim().slice(0, 200)).filter(Boolean).join(" ¦ ") || "(rien)";
+  ctx.journal(`      écran verrouillé — veille : ${await veille(tel)} ; verrou : ${await verrouAffiche(tel)} ; écran lu : ${tel.resumeEcran(25) || "(vide)"}`);
+  ctx.journal(`      écran verrouillé — activités : ${await lire("dumpsys activity activities | grep -E 'AttentionActivity|mSleeping=|KeyguardShowing=|AodShowing=|Occluded=|ResumedActivity' | head -14")}`);
+  ctx.journal(`      écran verrouillé — alimentation : ${await lire("dumpsys power | grep -E 'mWakefulness=|mLastWakeTime=|mLastSleepTime=|mLastSleepReason=|mStayOn=' | head -8")}`);
+  ctx.journal(`      écran verrouillé — décision de l'interface d'Android : ${await lire("dumpsys activity service com.android.systemui/.SystemUIService NotifInterruptLog | grep -iE 'fsi|full' | tail -6")}`);
+  ctx.journal(`      écran verrouillé — journal d'Android :\n        ${await tel.traces("AttentionActivity|[Ff]ull.?[Ss]creen|Waking up|Going to sleep|screen_toggled|[Bb]ackground activity (launch|start)|KeyguardViewMediator.*(cclud|dismiss)", 32)}`);
+}
+
 /** Volume du flux ALARME (rétabli après chaque sonnerie). */
 async function volumeAlarme(tel) {
   const sortie = await tel.shell("cmd media_session volume --stream 4 --get", { tolere: true });
@@ -199,6 +214,9 @@ export default {
           await tel.toucherPoint(vue.lu.x, vue.lu.y);
           const lu = await jusqua(async () => (await accuse(base, r.id))?.read_at, { delai: 30_000, quoi: "l'accusé de lecture" });
           return `Écran rallumé, carte par-dessus l'écran verrouillé (verrou lu par l'appli${verrou === true ? " et par le système" : ""}) sans le texte ; « Lire le message » → déverrouillage → texte → « J'ai lu » enregistré (${new Date(lu).toISOString().slice(11, 19)} UTC).`;
+        } catch (e) {
+          await noterVerrou(ctx).catch(() => {});
+          throw e;
         } finally {
           await deverrouiller(tel);
           await nettoyer(ctx).catch(() => {});   // un échec ne laisse aucune carte pour les essais suivants
@@ -333,6 +351,9 @@ export default {
           exiger(silence, "Le son continue après l'appui sur « Arrêter la sonnerie ».");
           exiger(fin === "child_button", `Raison rapportée : ${fin} (attendu : child_button).`);
           return `Bouton visible ${verrou === false ? "(verrou illisible ou levé)" : "par-dessus l'écran verrouillé"} avec « ${normaliser(vue.rebours.texte)} » ; un appui arrête la sonnerie ; le parent lit « arrêtée par l'enfant ».`;
+        } catch (e) {
+          await noterVerrou(ctx).catch(() => {});
+          throw e;
         } finally {
           await deverrouiller(tel);
           volumes.push([avant, await volumeAlarme(tel)]);

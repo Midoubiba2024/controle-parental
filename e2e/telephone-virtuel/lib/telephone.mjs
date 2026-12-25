@@ -136,6 +136,12 @@ export class Telephone {
     return fichier;
   }
 
+  /** Dernières lignes du journal d'Android qui contiennent `motif`, pour expliquer un échec dans le journal du job. */
+  async traces(motif, lignes = 20) {
+    const brut = await this.shell(`logcat -d -v time -b main,system,events | grep -E '${motif}' | tail -${lignes}`, { tolere: true, delai: 30_000 });
+    return brut.split("\n").map((l) => l.trim().slice(0, 240)).filter(Boolean).join("\n        ") || "(aucune trace)";
+  }
+
   /** Note de diagnostic : état de l'écran + fenêtres, écrit dans journaux/. */
   async diagnostic(nom) {
     try {
