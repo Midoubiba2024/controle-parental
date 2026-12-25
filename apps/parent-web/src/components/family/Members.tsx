@@ -200,7 +200,9 @@ function InviteForm({ familyId, invitations, onChanged }: {
   const when = useExpiryLabel();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"parent" | "guardian">("parent");
-  const [busy, setBusy] = useState(false);
+  /** Adresse dont l'invitation est en cours de création (null : aucune). */
+  const [inviting, setInviting] = useState<string | null>(null);
+  const busy = inviting !== null;
   // LOT 35 : aucune mise à jour de la console entre la création d'un code et son affichage
   // (InviteTicket prend le relais).
   useReloadHold(busy);
@@ -213,9 +215,9 @@ function InviteForm({ familyId, invitations, onChanged }: {
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    setBusy(true); setErr(null);
+    setInviting(email.trim().toLowerCase()); setErr(null);
     const r = await createInvitation(familyId, email.trim(), role);
-    setBusy(false);
+    setInviting(null);
     const created = r.data;
     if (r.error || !created) { setErr(r.error ?? t("errors.generic")); return; }
     // Une seule invitation par adresse : le serveur vient d'annuler la précédente.
@@ -251,7 +253,9 @@ function InviteForm({ familyId, invitations, onChanged }: {
         </div>
         {err && <p className="msg error" role="alert">{err}</p>}
       </form>
-      {tickets.map((i) => (
+      {/* Même adresse invitée de nouveau : son ancien code, que le serveur annule, n'est plus
+          affiché dès la demande. Il revient si la création échoue. */}
+      {tickets.filter((i) => i.email !== inviting).map((i) => (
         <InviteTicket key={i.invitation_id} invite={i} onNoted={() => {
           setTickets((list) => list.filter((x) => x !== i));
           titleRef.current?.focus();           // le bouton cliqué disparaît

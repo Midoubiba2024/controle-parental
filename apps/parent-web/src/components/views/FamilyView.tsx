@@ -233,7 +233,9 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
         </div>
       )}
 
-      {code && <PairingTicket key={code.expires_at} code={pairingDisplay(code)} expiresAt={code.expires_at} />}
+      {/* Un nouveau code annule le précédent (0031) : l'ancien n'est plus affiché dès la
+          demande, pour ne pas être copié. Il revient si la création échoue. */}
+      {code && !busy && <PairingTicket code={pairingDisplay(code)} expiresAt={code.expires_at} />}
       {err && <p className="msg error">{err}</p>}
 
       <hr className="divider" />

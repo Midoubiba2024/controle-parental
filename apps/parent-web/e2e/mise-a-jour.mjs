@@ -733,19 +733,28 @@ cas("deux-invitations", "Deux invitations de suite : le premier code n'est pas p
   let n = 0;
   const codes = ["AB12C-DE34F", "GH56J-KL78M", "NP90Q-RS12T"];
   const p = await ouvrir(c, { vue: "family", donnees: { rpc: {
-    family_invite_create: (a) => ({ invitation_id: `inv-${++n}`, code: codes[n - 1].replace("-", ""), code_display: codes[n - 1],
-      expires_at: new Date(Date.now() + 24 * H).toISOString(), role: a.p_role, email: a.p_email.trim().toLowerCase() }),
+    family_invite_create: async (a) => {
+      await pause(800);
+      return { invitation_id: `inv-${++n}`, code: codes[n - 1].replace("-", ""), code_display: codes[n - 1],
+        expires_at: new Date(Date.now() + 24 * H).toISOString(), role: a.p_role, email: a.p_email.trim().toLowerCase() };
+    },
   } } });
   const billets = p.page.getByTestId("invite-ticket");
-  const inviter = async (adresse, code) => {
+  const demander = async (adresse) => {
     await p.page.locator("#invite-email").fill(adresse);
     await p.page.getByRole("button", { name: "Créer l’invitation" }).click();
+  };
+  const inviter = async (adresse, code) => {
+    await demander(adresse);
     await billets.filter({ hasText: code }).waitFor();
   };
   await inviter("tiers@exemple.fr", codes[0]);
   await inviter("grand-parent@exemple.fr", codes[1]);
   p.verifie(await billets.count() === 2 && await billets.filter({ hasText: codes[0] }).isVisible(), "les deux codes restent affichés");
-  await inviter("Tiers@exemple.fr", codes[2]);
+  await demander("Tiers@exemple.fr");
+  p.verifie(await billets.count() === 1 && await billets.filter({ hasText: codes[1] }).isVisible(),
+    "même adresse invitée de nouveau : son ancien code disparaît dès la demande, l'autre reste");
+  await billets.filter({ hasText: codes[2] }).waitFor();
   p.verifie(await billets.count() === 2 && await billets.filter({ hasText: codes[0] }).count() === 0,
     "même adresse invitée de nouveau : son ancien code, annulé par le serveur, est remplacé");
   p.publier();
@@ -757,17 +766,29 @@ cas("deux-invitations", "Deux invitations de suite : le premier code n'est pas p
 });
 
 cas("appairage", "Code d'appairage affiché : la mise à jour attend son expiration", async (c) => {
+  const codes = ["3HTN8-W5RYC", "7KQ2M-X9D4F"];
   const p = await ouvrir(c, { vue: "family", donnees: { rpc: {
     pairing_start: async () => {
+      if (!codes.length) return { erreur: "too_many_active_codes" };
       await pause(1_500);
-      return { code: "7KQ2MX9D4F", code_display: "7KQ2M-X9D4F", expires_at: new Date(Date.now() + 14 * SEC).toISOString(), mode: "standard" };
+      const code = codes.shift();
+      return { code: code.replace("-", ""), code_display: code, expires_at: new Date(Date.now() + 14 * SEC).toISOString(), mode: "standard" };
     },
   } } });
-  await p.page.getByRole("button", { name: "Générer un code d’appairage" }).first().click();
+  const generer = p.page.getByRole("button", { name: "Générer un code d’appairage" }).first();
+  await generer.click();
   p.publier();
   await reveiller(p.page);
+  await p.page.locator(".ticket", { hasText: "3HTN8" }).waitFor();
+  // Second code : le serveur annule le premier (0031), que le parent ne doit plus pouvoir copier.
+  await generer.click();
+  p.verifie(await p.page.locator(".ticket").count() === 0, "second code demandé : l'ancien, annulé par le serveur, n'est plus affiché");
   const billet = p.page.locator(".ticket", { hasText: "7KQ2M" });
   await billet.waitFor();
+  // Troisième demande, refusée : rien n'est annulé, le code valable revient.
+  await generer.click();
+  await p.page.locator(".child-card .msg.error").first().waitFor();
+  p.verifie(await billet.isVisible(), "création refusée : le code encore valable revient à l'écran");
   p.verifie(await p.resteEnPlace(), "code en cours de création, puis affiché : aucun rechargement");
   p.verifie(await billet.isVisible(), "le code est toujours à l'écran");
   p.verifie(/étape en cours/.test(await p.ligne().innerText().catch(() => "")), "la ligne dit que la mise à jour attend la fin de l'étape en cours");
