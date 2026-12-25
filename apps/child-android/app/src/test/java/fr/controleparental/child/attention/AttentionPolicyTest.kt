@@ -99,7 +99,7 @@ class AttentionPolicyTest {
     }
 
     @Test fun neverOverThePauseScreenOrTheAppItself() {
-        // LOT 16 : l'écran de pause a son bouton 112 fixé en haut, l'appli sa barre SOS —
+        // LOT 16 : l'écran de pause a son bouton 112 fixé en haut, l'appli ses boutons SOS et 112 —
         // jamais recouverts par une superposition : notification à la place.
         assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(pauseScreenShown = true)))
         assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(ownAppInFront = true)))

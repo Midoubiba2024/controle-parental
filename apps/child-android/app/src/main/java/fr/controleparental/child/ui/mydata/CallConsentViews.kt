@@ -49,8 +49,8 @@ import java.time.ZoneId
 
 /**
  * LOT 38 — Écran d'accord sur les appels : ce que les parents verraient, ce qu'ils ne verront
- * jamais, puis deux boutons de MÊME importance. Page de l'application comme les autres : la barre
- * SOS + 112 reste au-dessus.
+ * jamais, puis deux boutons de MÊME importance. Page de l'application comme les autres :
+ * l'onglet « Accueil », où sont le SOS et le 112, reste à l'écran.
  */
 @Composable
 internal fun CallConsentPage(calls: CallConsentUi, actions: ChildActions) {

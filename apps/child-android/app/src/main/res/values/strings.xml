@@ -494,7 +494,7 @@
     <string name="nav_rules">Mes règles</string>
     <string name="nav_settings">Réglages</string>
 
-    <!-- SOS (gros bouton et barre épinglée) -->
+    <!-- SOS (gros bouton de l'accueil) -->
     <string name="sos_button_big">SOS</string>
 
     <!-- Accueil -->

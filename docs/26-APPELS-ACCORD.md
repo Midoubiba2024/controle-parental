@@ -296,7 +296,7 @@ Noms donnés par le parent à des numéros qu'il connaît, totaux et tendances.
 | `ProtectedNumbersTest`, `CounterpartyNumberTest`, `CallLogEntryTest` | ce qui part d'une ligne du journal |
 | `CallReporterTest`, `CallLogCollectorTest` | conditions, point de départ, retrait, coupures, heure changée |
 | `CallConsentTest`, `CallConsentSyncTest` | réponses gardées hors réseau, demande annulée, arrêt par un parent, échange avec un serveur ancien |
-| `CallConsentUiTest`, `CallConsentPageTest` | phrase de chaque état, SOS et 112 au-dessus, réponses de même taille, grands textes et petits écrans |
+| `CallConsentUiTest`, `CallConsentPageTest` | phrase de chaque état, SOS et 112 à un appui, réponses de même taille, grands textes et petits écrans |
 | `AppelsDansLeReleveTest` | batterie et protections partent quelle que soit la réponse du serveur sur les appels |
 | `garde-fous-apk.mjs` | aucun secret dans l'application livrée |
 | `scripts/test-logic-appels-accord.mjs` | phrases et boutons de la carte du parent ; affichage d'un correspondant ; « 4 derniers chiffres » annoncés partout, des deux côtés ; chaque numéro promis dans les textes est vraiment protégé par le serveur |

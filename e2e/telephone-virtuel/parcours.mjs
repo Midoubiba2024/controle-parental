@@ -62,8 +62,7 @@ export const PARCOURS = [
   s16,                                 // cloisonnement (par l'API)
   s09,                                 // localisation
   s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa) —
-                                       // avant tout SOS : la carte d'un SOS récent, même clos, peut dépasser l'écran
-                                       // de l'accueil, et la barre SOS recouvre alors la ligne de version (S30.6)
+                                       // avant tout SOS : l'accueil est jugé sans la carte d'un SOS récent
   s10, s24,                            // SOS, SOS enrichi (LOT 20)
   s27,                                 // LOT 24 : appuis répétés sur SOS et sur un message rapide
   s29,                                 // LOT 25 : effacement des SOS clos et des positions de Léa (après S24)
