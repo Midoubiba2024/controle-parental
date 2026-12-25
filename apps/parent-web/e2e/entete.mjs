@@ -6,8 +6,8 @@
       taille, les pages parcourues par le menu) : après défilement, les boutons du
       haut n'ont pas bougé et répondent ; la famille, l'enfant, le titre et
       « Actualiser » sont à leur place ; le numéro de version se voit ; rien ne
-      déborde sur les côtés. Puis un numéro à cinq chiffres, des noms longs, et
-      l'écriture de droite à gauche.
+      déborde sur les côtés. Puis un numéro à cinq chiffres, des noms longs, les
+      autres apparences (Clarté, Jardin) et l'écriture de droite à gauche.
    B. Alerte SOS : entière et utilisable sous le bandeau, un puis plusieurs SOS.
    C. Messages : ils ne déplacent rien, une réussite s'efface seule, une erreur reste.
    D. « Actualiser » : sa réponse se voit, où que soit le parent dans la console.
@@ -152,15 +152,15 @@ const nomTaille = ({ width, height }) => `${width}x${height}`;
 const titrePage = (page, titre) => page.locator("main h1").getByText(titre, { exact: true });
 
 /** `prete: false` : rend la main sans attendre la fin des lectures. `horloge` : temps simulé (page.clock).
-    `tactile` : téléphone, on touche l'écran du doigt et rien ne le survole. */
-async function ouvrir(viewport, { etat = nouvelEtat(), vue = "overview", connecte = true, adresse = "", prete = true, horloge = false, tactile = false } = {}) {
+    `tactile` : téléphone, on touche l'écran du doigt et rien ne le survole. `apparence` : celle choisie en Réglages. */
+async function ouvrir(viewport, { etat = nouvelEtat(), vue = "overview", connecte = true, adresse = "", prete = true, horloge = false, tactile = false, apparence = "cocon" } = {}) {
   const context = await browser.newContext({
     locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport, deviceScaleFactor: 2,
     ...(tactile ? { isMobile: true, hasTouch: true } : {}),
   });
   await reseauSimule(context, etat);
-  await context.addInitScript(([k, s, v]) => { if (s) localStorage.setItem(k, s); localStorage.setItem("cp.view", v); },
-    [STORAGE_KEY, connecte ? JSON.stringify(session()) : null, vue]);
+  await context.addInitScript(([k, s, v, a]) => { if (s) localStorage.setItem(k, s); localStorage.setItem("cp.view", v); localStorage.setItem("cp.palette", a); },
+    [STORAGE_KEY, connecte ? JSON.stringify(session()) : null, vue, apparence]);
   const page = await context.newPage();
   if (horloge) await page.clock.install();
   const erreurs = [];
@@ -301,9 +301,9 @@ function coupables() {
 
 const proche = (a, b, tolerance = 1) => Math.abs(a - b) <= tolerance;
 const seTouchent = (a, b) => a.g < b.d - 0.5 && b.g < a.d - 0.5 && a.h < b.b - 0.5 && b.h < a.b - 0.5;
-/** Boutons et morceaux de la ligne de date qui se chevauchent. */
+/** Boutons et morceaux de la ligne de date qui se chevauchent (la boîte d'un texte, elle, dépasse sa ligne d'un pixel dans certaines polices). */
 function chevauchements(m) {
-  const morceaux = [...m.boutons, ...m.date.map((x) => ({ nom: `« ${x.texte.trim()} »`, ...x }))];
+  const morceaux = [...m.boutons, ...m.date.map((x) => ({ nom: `« ${x.texte.trim()} »`, ...x, h: x.h + 1, b: x.b - 1 }))];
   return morceaux.flatMap((a, i) => morceaux.slice(i + 1).filter((b) => seTouchent(a, b)).map((b) => `${a.nom} et ${b.nom} se chevauchent`));
 }
 /** L'enfant vient après la famille : à côté, dans le sens de lecture, ou dessous. */
@@ -539,6 +539,31 @@ async function controlerNomsLongs(taille) {
   const deborde = await page.evaluate(debordementDeLEntete);
   if (deborde > 0) defauts.push(`déborde de ${deborde} px`);
   sansDefaut([...defauts, ...erreurs], `${nom} : noms longs et relevé en retard, tout l'en-tête reste dans l'écran`);
+  await context.close();
+}
+
+/** Clarté et Jardin ont leurs propres polices, de largeurs différentes : le haut de page y tient aussi, aux mêmes tailles. */
+async function controlerApparence(apparence, police) {
+  const { context, page, erreurs, etat } = await ouvrir(TAILLES[0], { apparence });
+  await page.waitForFunction(([a, f]) => document.documentElement.dataset.palette === a
+    && [...document.fonts].some((x) => x.family.includes(f) && x.status === "loaded"), [apparence, police]);
+  const defauts = [];
+  for (const taille of TAILLES) {
+    await page.setViewportSize(taille);
+    await posee(page, etat);
+    const m = await page.evaluate(lireEntete);
+    const dit = (x) => defauts.push(`${nomTaille(taille)} : ${x}`);
+    chevauchements(m).forEach(dit);
+    m.boutons.filter((b) => !b.utilisable || b.g < 0 || b.d > m.largeur).forEach((b) => dit(`« ${b.nom} » coupé ou recouvert`));
+    if (!m.libelleDeconnexion) dit("libellé « Déconnexion » masqué");
+    if (m.prenomCoupe) dit("prénom de l'enfant coupé dans la liste");
+    const [b] = m.actualiser;
+    if (!b || !m.releve || !proche(b.d, m.blocTitre.d) || m.releve.h < b.b) dit("« Actualiser » et la ligne du relevé pas à leur place");
+    else if (taille.width >= 360 && (b.h >= m.titre.b || b.b <= m.titre.h)) dit("« Actualiser » pas à côté du titre");
+    const deborde = await page.evaluate(debordementDeLEntete);
+    if (deborde > 0) dit(`l'en-tête déborde de ${deborde} px`);
+  }
+  sansDefaut([...defauts, ...erreurs], `apparence « ${apparence} » : le haut de page tient aux quinze tailles, avec ses polices`);
   await context.close();
 }
 
@@ -876,6 +901,7 @@ const taches = [
   ["liens", () => controlerLiens(t(390, 844))],
   ...["settings", "alerts"].map((v) => [`clé de la page ${v}`, () => controlerCleDesPages(v)]),
   ...[t(195, 422), t(320, 568), t(390, 844), t(600, 340), t(901, 800)].map((x) => [`noms longs ${nomTaille(x)}`, () => controlerNomsLongs(x)]),
+  ...[["clarte", "Manrope"], ["jardin", "Nunito Sans"]].map(([a, police]) => [`apparence ${a}`, () => controlerApparence(a, police)]),
   ...[t(320, 568), t(1280, 800)].map((x) => [`familles ${nomTaille(x)}`, () => controlerPlusieursFamilles(x)]),
   ...[t(390, 844), t(320, 568), t(1280, 800)].map((x) => [`connexion ${nomTaille(x)}`, () => controlerConnexion(x)]),
 ];
