@@ -512,6 +512,25 @@ cas("brouillon", "Texte non envoyé : la mise à jour attend, prévient, et le t
   p.verifie(await p.resteEnPlace() === false && await versionAffichee(p.page) === 2, "à jour : la console ne se recharge plus");
 });
 
+cas("champ-occupe", "Le parent est déjà dans le champ : un ancien texte ne s'écrit pas sous ses doigts", async (c) => {
+  const p = await ouvrir(c, { vue: "messages" });
+  const texte = "Coucou Léa, on rentre à 18 h";
+  await p.champMessage().fill(texte);
+  // Au rechargement, le curseur est dans le champ dès que celui-ci apparaît.
+  await p.page.addInitScript((nom) => {
+    window.__occupe = true;
+    new MutationObserver(() => { if (window.__occupe) document.querySelector(`input[aria-label="${nom}"]`)?.focus(); })
+      .observe(document, { childList: true, subtree: true });
+  }, await p.champMessage().getAttribute("aria-label"));
+  await p.page.reload();
+  await p.champMessage().waitFor();
+  await pause(1 * SEC);
+  p.verifie(await p.champMessage().inputValue() === "", "curseur dans le champ : rien ne s'y écrit tout seul");
+  await p.page.evaluate(() => { window.__occupe = false; document.activeElement.blur(); });
+  await pause(1 * SEC);
+  p.verifie(await p.champMessage().inputValue() === texte, "champ quitté sans rien écrire : le texte non envoyé revient");
+});
+
 cas("coupure", "Site injoignable : jamais de page d'erreur à la place de la console", async (c) => {
   const p = await ouvrir(c);
   p.publier();
@@ -632,26 +651,40 @@ cas("message", "Un message déjà envoyé ne revient pas dans son champ", async 
   p.verifie(p.base.appels.filter((a) => a.quoi === "POST messages").length === 1, "le message n'est parti qu'une fois");
 });
 
-cas("reglages", "Réglages : un numéro de relais SOS et une adresse déjà envoyés ne reviennent pas", async (c) => {
+cas("reglages", "Réglages : numéro, nom, code et adresse déjà envoyés ne reviennent pas", async (c) => {
   const numeros = [];
   const p = await ouvrir(c, { vue: "settings", donnees: { rpc: {
-    sos_relay_overview: () => ({ sms_ready: false, whatsapp_ready: false, free_available: true, function_configured: true, probed_at: ilYA(0),
+    sos_relay_overview: () => ({ sms_ready: true, whatsapp_ready: false, free_available: true, function_configured: true, probed_at: ilYA(0),
       terms_ok: true, callmebot_available: false, callmebot_terms_ok: false, episode_cap: 10, daily_cap: 30, sms_cost_cents: 8, whatsapp_cost_cents: 6,
       month_sms: 0, month_sms_free: 0, month_whatsapp: 0, phones: numeros }),
     parent_phone_add: (a) => {
-      numeros.push({ id: "tel-1", phone: a.p_phone, label: a.p_label, carrier: a.p_carrier, verified: false, sms_enabled: true, whatsapp_enabled: false,
+      const id = `tel-${numeros.length + 1}`;
+      numeros.push({ id, phone: a.p_phone, label: a.p_label, carrier: a.p_carrier, verified: false, sms_enabled: true, whatsapp_enabled: false,
         show_to_child: true, code_pending: true, free: null, free_ready: false, sms_ready: false, sms_route: null, callmebot: null, whatsapp_ready: false,
         whatsapp_route: null, channels: {} });
-      return { id: "tel-1", error: "not_configured" };
+      return { id, code_sent: true, channel: "sms" };
+    },
+    parent_phone_verify: (a) => {
+      numeros.find((n) => n.id === a.p_id).verified = true;
+      return { verified: true };
     },
   } } });
   const numero = p.page.getByTestId("relay-new-phone");
   const nom = p.page.getByTestId("relay-new-label");
+  const code = p.page.getByTestId("relay-code");
   const adresse = p.page.locator("#acc-email");
-  await numero.fill("06 39 98 00 01");
-  await nom.fill("Papa");
-  await p.page.getByTestId("relay-add").click();
-  await p.page.getByTestId("relay-notice").waitFor();
+  const ajouter = async (tel, qui) => {
+    await numero.fill(tel);
+    await nom.fill(qui);
+    await p.page.getByTestId("relay-add").click();
+    await code.waitFor();
+  };
+  await ajouter("06 39 98 00 01", "Papa");
+  await code.fill("135790");
+  const garde = await p.page.evaluate(() => JSON.stringify({ ...sessionStorage }));
+  p.verifie(!garde.includes("135790"), "un code reçu par SMS n'est jamais gardé en brouillon, même un instant");
+  await p.page.getByTestId("relay-verify").click();
+  await code.waitFor({ state: "detached" });
   await adresse.fill("nouvelle-adresse@exemple.fr");
   await adresse.press("Enter");
   await p.page.getByRole("status").filter({ hasText: "nouvelle-adresse@exemple.fr" }).waitFor();
@@ -662,6 +695,13 @@ cas("reglages", "Réglages : un numéro de relais SOS et une adresse déjà envo
   await pause(2 * SEC);
   const restes = await Promise.all([numero, nom, adresse].map((champ) => champ.inputValue()));
   p.verifie(restes.every((v) => v === ""), `après la mise à jour, les trois champs sont vides (${JSON.stringify(restes)})`);
+  // Second numéro (défaut vu par le téléphone virtuel, S24.7) : l'ancien code prenait la place du nouveau.
+  await ajouter("06 39 98 00 02", "Mamie");
+  await pause(1 * SEC);
+  p.verifie(await code.inputValue() === "", "second numéro : le code déjà utilisé ne revient pas dans le champ");
+  await code.fill("246802");
+  await pause(1 * SEC);
+  p.verifie(await code.inputValue() === "246802", "le nouveau code reste celui que le parent a tapé");
 });
 
 cas("invitation", "Code d'invitation affiché une seule fois : la mise à jour attend « J'ai noté le code »", async (c) => {

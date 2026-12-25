@@ -7,7 +7,7 @@
      * src/lib/selectionMemory.ts : famille et enfant gardés d'un rechargement à l'autre.
    Le comportement dans un vrai navigateur est essayé par e2e/mise-a-jour.mjs.
    ============================================================================= */
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -32,7 +32,7 @@ async function load(rel) {
 const D = await load("src/lib/inputDrafts.ts");
 const S = await load("src/lib/selectionMemory.ts");
 
-const champ = (o) => ({ tag: "INPUT", type: "text", inForm: false, autocomplete: "", code: false, ...o });
+const champ = (o) => ({ tag: "INPUT", type: "text", inForm: false, autocomplete: "", inputmode: "", code: false, ...o });
 const liste = (inForm) => champ({ tag: "SELECT", type: "", inForm });
 const zone = champ({ tag: "TEXTAREA", type: "" });
 const FAM = "f0a1b2c3-0000-4000-8000-000000000001";
@@ -66,7 +66,45 @@ test("brouillon : du texte seulement, jamais un mot de passe ni un code", () => 
   assert.equal(D.canDraft(champ({ type: "text", autocomplete: "new-password" })), false, "clé affichée en clair");
   assert.equal(D.canDraft(champ({ autocomplete: "one-time-code" })), false, "code à 6 chiffres");
   assert.equal(D.canDraft(champ({ code: true })), false, "code de secours ou d'invitation");
+  assert.equal(D.canDraft(champ({ inputmode: "numeric" })), false, "code reçu par SMS, identifiant d'opérateur : du texte fait de chiffres");
+  assert.equal(D.canDraft(champ({ type: "number", inputmode: "numeric" })), true, "une durée : gardée");
+  assert.equal(D.canDraft(champ({ type: "tel", inputmode: "tel" })), true, "un numéro de téléphone : gardé");
   assert.equal(D.canDraft(champ({ autocomplete: "off" })), true, "un nom, une adresse : gardés");
+});
+
+/** Champs de saisie écrits dans les vues : attributs en texte, ou code de l'expression. */
+function champsDesVues() {
+  const dossier = join(root, "src", "components");
+  return readdirSync(dossier, { recursive: true }).filter((f) => f.endsWith(".tsx")).flatMap((f) => {
+    const source = ts.createSourceFile(f, readFileSync(join(dossier, f), "utf8"), ts.ScriptTarget.ES2020, true, ts.ScriptKind.TSX);
+    const champs = [];
+    const lire = (n) => {
+      if ((ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) && ["input", "textarea", "PasswordField"].includes(n.tagName.getText())) {
+        const attributs = Object.fromEntries(n.attributes.properties.filter(ts.isJsxAttribute).map((a) =>
+          [a.name.getText(), !a.initializer ? "true" : ts.isStringLiteral(a.initializer) ? a.initializer.text : a.initializer.getText().slice(1, -1)]));
+        champs.push({ ou: `${f}:${source.getLineAndCharacterOfPosition(n.getStart()).line + 1}`, balise: n.tagName.getText(), attributs });
+      }
+      ts.forEachChild(n, lire);
+    };
+    lire(source);
+    return champs;
+  });
+}
+
+test("brouillon : aucun champ secret de la console n'en a un (codes, mots de passe, clés, jetons)", () => {
+  // PasswordField : « new-password » quand la vue ne dit rien.
+  assert.match(readFileSync(join(root, "src/components/auth/AuthParts.tsx"), "utf8"), /autoComplete = "new-password"/);
+  const SECRET = /code|nonce|token|secret|passw|\bpw\b|\bkey\b|recovery|^user$/i;
+  const secrets = champsDesVues().filter(({ balise, attributs: a }) => a.autoComplete !== "autoComplete"
+    && (balise === "PasswordField" || a.type?.includes("password") || [a.value, a.id, a["data-testid"]].some((v) => SECRET.test(v ?? ""))));
+  const gardes = secrets.filter(({ balise, attributs: a }) => D.canDraft(champ({
+    // Mot de passe affiché en clair : son type devient « text », l'autocomplete doit suffire.
+    type: balise === "PasswordField" || a.type?.includes("?") ? "text" : a.type ?? "text",
+    autocomplete: a.autoComplete ?? (balise === "PasswordField" ? "new-password" : ""),
+    inputmode: a.inputMode ?? "", code: a.translate === "no",
+  })));
+  assert.ok(secrets.length >= 15, `champs secrets trouvés : ${secrets.map((c) => c.ou).join(", ")}`);
+  assert.deepEqual(gardes.map((c) => c.ou), [], "champs secrets qui seraient gardés en brouillon");
 });
 
 test("brouillon : la confirmation d'une suppression ne revient jamais toute remplie", () => {

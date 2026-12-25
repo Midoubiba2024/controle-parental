@@ -18,6 +18,8 @@ export interface FieldTraits {
   /** Le champ appartient à un <form>. */
   inForm: boolean;
   autocomplete: string;
+  /** Clavier demandé : « numeric » pour des chiffres. */
+  inputmode: string;
   /** Champ d'un code (translate="no") : code de secours, d'invitation, à usage unique. */
   code: boolean;
 }
@@ -35,12 +37,15 @@ export function countsAsInput(f: FieldTraits): boolean {
 }
 
 /**
- * Ce champ peut-il avoir un brouillon ? Du texte seulement, et jamais un mot de passe
- * (même affiché en clair : son type devient alors « text », pas son autocomplete) ni un code.
+ * Ce champ peut-il avoir un brouillon ? Du texte seulement, et JAMAIS un secret : mot de
+ * passe, clé ou jeton (même affiché en clair : son type devient alors « text », pas son
+ * autocomplete), code, et tout TEXTE fait de chiffres (code reçu par SMS, identifiant
+ * d'opérateur). Une durée ou une quantité n'est pas concernée : elle a type="number".
  */
 export function canDraft(f: FieldTraits): boolean {
   if (f.tag !== "TEXTAREA" && !(f.tag === "INPUT" && TEXT_TYPES.has(f.type))) return false;
-  return f.type !== "password" && !/password|one-time-code/.test(f.autocomplete) && !f.code;
+  const digits = f.inputmode === "numeric" && f.type !== "number";
+  return f.type !== "password" && !/password|one-time-code/.test(f.autocomplete) && !f.code && !digits;
 }
 
 /**

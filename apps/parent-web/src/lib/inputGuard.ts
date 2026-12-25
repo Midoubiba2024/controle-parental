@@ -11,7 +11,7 @@
 // vaut retarder la mise à jour que perdre un texte.
 //
 // Par prudence, le texte en cours est aussi gardé en BROUILLON dans sessionStorage (cet
-// onglet seulement, 2 h au plus, jamais un mot de passe ni un code) et remis dans le
+// onglet seulement, 2 h au plus, jamais un mot de passe, une clé ni un code) et remis dans le
 // champ vide correspondant si la page est rechargée malgré tout (fermeture de l'appli
 // par iOS, rechargement manuel).
 //
@@ -44,7 +44,8 @@ type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 function traits(el: Field): FieldTraits {
   return {
     tag: el.tagName, type: el instanceof HTMLInputElement ? el.type : "", inForm: el.form !== null,
-    autocomplete: el.getAttribute("autocomplete") ?? "", code: el.getAttribute("translate") === "no",
+    autocomplete: el.getAttribute("autocomplete") ?? "", inputmode: el.getAttribute("inputmode") ?? "",
+    code: el.getAttribute("translate") === "no",
   };
 }
 
@@ -227,7 +228,10 @@ function restoreDrafts(): void {
   if (!toRestore.size) return;
   for (const { el, key } of draftFields()) {
     const text = toRestore.has(key) ? drafts.get(key) : undefined;
-    if (text && !el.value && !el.disabled) restoreInto(el, key, text);
+    // Un ancien texte ne s'écrit jamais sous les doigts du parent : ni dans le champ où il
+    // se trouve, ni dans un champ qu'il a déjà modifié.
+    const busy = el === document.activeElement || touched.has(el);
+    if (text && !busy && !el.value && !el.disabled) restoreInto(el, key, text);
   }
 }
 
@@ -272,6 +276,8 @@ export function installInputGuard(): void {
   document.addEventListener("input", onEdit, true);
   document.addEventListener("change", onEdit, true);
   document.addEventListener(SAVED_EVENT, onSaved, true);
+  // Champ quitté sans rien y écrire : son ancien texte, non envoyé, peut revenir.
+  document.addEventListener("focusout", restoreSoon, true);
 
   const onGesture = (e: Event) => { if (e.isTrusted) lastGesture = performance.now(); };
   document.addEventListener("pointerdown", onGesture, true);
