@@ -131,6 +131,22 @@ class CallReporterTest {
         assertEquals(listOf("depuis l'accord"), s.recus)
     }
 
+    @Test fun restaurationApresLAccordAucunAncienAppelNEstEnvoye() {
+        // Un changement de téléphone (Smart Switch, sauvegarde Google) remet d'ANCIENS appels dans
+        // le journal, avec des numéros d'ordre neufs : leur date reste une borne en plus.
+        val s = enCours()
+        val anciens = listOf(400 * jour, 30 * jour, 2 * h, 2 * m)
+        anciens.forEach { s.appel("restauré", s.heure - it) }
+        s.appel("depuis l'accord"); s.passer(m)
+        assertEquals(Outcome.DONE, s.releve())
+        // Même chose quand l'application est relancée entre-temps : on repart du présent.
+        s.passer(h); s.relancer(); assertEquals(Outcome.STARTED, s.releve()); s.passer(m)
+        anciens.forEach { s.appel("restauré", s.heure - it) }
+        s.appel("après la relance"); s.passer(m)
+        assertEquals(Outcome.DONE, s.releve())
+        assertEquals(listOf("depuis l'accord", "après la relance"), s.recus)
+    }
+
     @Test fun unAppelCommenceAvantLAccordNePartPas() {
         val s = Scene()
         val debut = s.heure - 10 * m
@@ -362,6 +378,17 @@ class CallReporterTest {
         assertEquals(Outcome.STARTED, s.releve())
         s.passer(m); s.appel("après le second recul"); s.passer(m); s.releve()
         assertEquals(listOf("avant le recul", "après le recul", "après le second recul"), s.recus)
+    }
+
+    @Test fun heureReculeePuisRemiseLEnvoiReprendSansRienDAncien() {
+        val s = Scene().apply { appel("avant l'accord", heure - h) }
+        assertEquals(Outcome.STARTED, s.releve()); s.passer(m)
+        s.appel("a"); s.passer(m); s.releve()
+        s.passer(-5 * h)                                 // bien avant l'accord et l'appel « avant »
+        assertEquals(Outcome.STARTED, s.releve())
+        s.passer(5 * h); s.appel("après la remise"); s.passer(m)
+        assertEquals(Outcome.DONE, s.releve())
+        assertEquals(listOf("a", "après la remise"), s.recus)
     }
 
     // --- Coupures de la supervision (invariant c) ----------------------------------------

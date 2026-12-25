@@ -185,6 +185,11 @@ ou un arrêt de l'application en crée un nouveau : rien d'antérieur n'est relu
 après un envoi accepté. Le numéro d'ordre ne part jamais : un trou dans la suite trahirait un
 appel d'aide écarté.
 
+**La date reste une borne en plus.** Une restauration (changement de téléphone, sauvegarde)
+ajoute d'anciens appels avec des numéros d'ordre neufs : un appel daté d'avant le point de
+départ, ou d'une coupure observée, ne part pas, et le serveur écarte tout appel daté d'avant
+l'accord en cours, à son heure à lui.
+
 **Une erreur sur les appels n'empêche plus** la batterie et l'état des protections de partir ;
 les appels non envoyés repartent au relevé suivant.
 
