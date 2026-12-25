@@ -756,26 +756,42 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
    ============================================================================= */
 .transparency {
   background: var(--c-sage-soft); border: 1px solid var(--c-sage-border); border-radius: var(--r-card);
-  padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0;
+  padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; position: relative;
 }
-/* Pleine largeur : « Vous voyez » / « Vous ne voyez jamais » côte à côte. */
+/* LOT 33 — la carte ne montre que son titre : un bouton (toute la carte répond à l'appui)
+   qui ouvre la liste complète dans une fenêtre, sur le même fond. */
+.transparency .t-open {
+  display: flex; justify-content: flex-start; gap: 12px; width: 100%; padding: 0; border: 0;
+  background: none; box-shadow: none; font: inherit; color: inherit; text-align: start;
+}
+.transparency .t-open::after { content: ""; position: absolute; inset: 0; }
+.transparency .t-open:hover { background: none; color: inherit; }
+.transparency .t-open:hover .t-title { text-decoration: underline; }
+.transparency .t-title { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 300px) {
+  /* Écran minuscule (texte à 200 %) : le titre a sa propre ligne, sinon il est coupé. */
+  .transparency { padding: 14px; }
+  .transparency .t-open { flex-wrap: wrap; justify-content: space-between; }
+  .transparency .t-title { order: 1; flex-basis: 100%; }
+}
+.transparency.t-text { padding: 0; border: 0; border-radius: 0; background: none; }
+/* Dans la fenêtre : « Vous voyez » / « Vous ne voyez jamais » côte à côte. */
 .transparency .t-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px 32px; }
 @media (max-width: 760px) { .transparency .t-cols { grid-template-columns: minmax(0, 1fr); } }
 .transparency .t-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
-.transparency .t-head { display: flex; align-items: flex-start; gap: 12px; }
 .transparency .t-ic {
   width: 44px; height: 44px; border-radius: var(--r-lg); flex: none;
   background: var(--c-transparency-ic-bg); color: var(--c-transparency-ic-ink);
   display: inline-flex; align-items: center; justify-content: center;
 }
 .transparency h2 { margin: 0; line-height: 1.3; color: var(--c-sage-title); }
-.transparency .t-sub { margin: 6px 0 0; font-size: var(--fs-small); color: var(--c-sage-ink); }
+.transparency .t-sub { margin: 0; font-size: var(--fs-small); color: var(--c-sage-ink); }
 .transparency .t-kicker { margin: 0 0 6px; font-size: var(--fs-caption); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .transparency .t-kicker.yes { color: var(--c-sage-ink); }
 .transparency .t-kicker.no { color: var(--c-brick); }
 .transparency ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--c-ink); }
 @media (max-width: 900px), (max-height: 500px) {
-  /* Mobile : puces compactes, toute la liste reste visible. */
+  /* Mobile : puces compactes ; toute la liste est dans la fenêtre. */
   .transparency ul { gap: 4px; font-size: 13.5px; line-height: 1.4; }
   .transparency li svg { width: 16px; height: 16px; }
 }
