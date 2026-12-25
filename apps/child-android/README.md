@@ -52,8 +52,7 @@ toujours affichée + écran « mes données »). Détails : [`../../docs/08-LOT3
 ### Flags de compilation
 | Propriété Gradle | Effet | Défaut |
 |---|---|---|
-| `-PfeatureCallLog=true` | active le journal d'appels (métadonnées) | `false` |
-| `-PcommHashPepper=…` | poivre de hachage des numéros (à définir en release) | `dev-pepper-change-me` |
+| `-PfeatureCallLog=true` | met le journal d'appels (métadonnées) dans l'application ; rien n'est lu sans l'accord de l'enfant ([`docs/26`](../../docs/26-APPELS-ACCORD.md)) | `false` |
 
 **Localisation en arrière-plan** — pilotée par un **product flavor** (dimension `backgroundLocation`),
 pas un `-P` : le flavor `noBgLocation` **retire** `ACCESS_BACKGROUND_LOCATION` du manifeste fusionné

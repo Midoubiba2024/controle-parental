@@ -51,11 +51,9 @@ object Config {
     val featureSafetySignals: Boolean = BuildConfig.FEATURE_SAFETY_SIGNALS
 
     /**
-     * Journal d'appels (métadonnées) : fonction SENSIBLE, OFF par défaut.
-     *
-     * NE PAS activer en release tant que le hachage des numéros n'est pas déplacé
-     * CÔTÉ SERVEUR (voir [commHashPepper]). Même désactivée par défaut, l'activer
-     * avec le hachage local actuel réintroduirait la faille décrite ci-dessous.
+     * Journal d'appels (métadonnées) : fonction SENSIBLE. Présente dans l'APK ou non selon
+     * la construction ; présente, elle ne lit rien sans l'accord de l'enfant et l'autorisation
+     * Android (LOT 38, data/CallLogCollector.kt, docs/26-APPELS-ACCORD.md).
      */
     val featureCallLog: Boolean = BuildConfig.FEATURE_CALL_LOG
 
@@ -67,21 +65,4 @@ object Config {
      * demande (D2) et le SOS restent possibles. Voir docs/08-LOT3-LOCALISATION.md.
      */
     val featureBackgroundLocation: Boolean = BuildConfig.FEATURE_BACKGROUND_LOCATION
-
-    /**
-     * Poivre de hachage des numéros de correspondants.
-     *
-     * LIMITE DE SÉCURITÉ CONNUE (à corriger avant toute activation en release) :
-     * ce poivre est compilé dans [BuildConfig] et donc présent dans l'APK. Un
-     * tiers qui extrait l'APK récupère le poivre ; l'espace des numéros de
-     * téléphone étant petit (quelques milliards), le hash SHA-256 local est alors
-     * RÉVERSIBLE par force brute. Ce hachage côté appareil n'offre donc PAS de
-     * protection réelle du numéro du correspondant — ce n'est qu'une clé de
-     * regroupement, pas un anonymat.
-     *
-     * CORRECTIF REQUIS : effectuer le hachage/HMAC CÔTÉ SERVEUR (Edge Function
-     * détenant un secret non distribué dans l'app) avant tout stockage, et activer
-     * FEATURE_CALL_LOG en release uniquement une fois ce correctif en place.
-     */
-    val commHashPepper: String = BuildConfig.COMM_HASH_PEPPER
 }

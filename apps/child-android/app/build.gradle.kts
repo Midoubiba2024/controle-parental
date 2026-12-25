@@ -85,24 +85,15 @@ android {
 
         // --- LOT 1 — Observation transparente ---------------------------------
         // Journal d'appels (métadonnées) : fonction SENSIBLE (READ_CALL_LOG).
-        // Désactivée par défaut pour limiter le risque de refus Play ; activable
-        // via -PfeatureCallLog=true à la compilation. Même activée, elle reste
-        // conditionnée au consentement runtime et visible par l'enfant.
-        // NE PAS activer en release tant que le hachage des numéros n'est pas
-        // déplacé côté serveur (voir ci-dessous et Config.commHashPepper).
+        // LOT 38 (docs/26-APPELS-ACCORD.md) : même présente dans l'APK, elle reste
+        // éteinte tant que l'enfant n'a pas accepté lui-même dans l'application ET
+        // donné l'autorisation Android. Le code des correspondants est calculé par le
+        // serveur : aucun secret dans l'APK (e2e/telephone-virtuel/garde-fous-apk.mjs).
+        // Encore absente par défaut : elle attend l'écran d'accord (seconde partie du
+        // LOT 38). -PfeatureCallLog=false donne toujours une application sans elle.
         val featureCallLog: Boolean =
             (project.findProperty("featureCallLog") as String?)?.toBoolean() ?: false
         buildConfigField("boolean", "FEATURE_CALL_LOG", featureCallLog.toString())
-
-        // Poivre (pepper) de hachage LOCAL des numéros de correspondants.
-        // LIMITE CONNUE : compilé dans l'APK, donc extractible → le hash local est
-        // réversible par force brute (numéros à faible entropie). Ce n'est PAS une
-        // protection réelle du numéro, seulement une clé de regroupement. Le
-        // hachage/HMAC doit passer CÔTÉ SERVEUR (Edge Function) avant toute
-        // activation de FEATURE_CALL_LOG en release.
-        val commHashPepper: String =
-            (project.findProperty("commHashPepper") as String?) ?: "dev-pepper-change-me"
-        buildConfigField("String", "COMM_HASH_PEPPER", "\"$commHashPepper\"")
 
         // --- LOT 4 — Filtrage réseau (sinkhole DNS local) ---------------------
         // Résolveur public amont pour les requêtes AUTORISÉES. Quad9 (9.9.9.9) par

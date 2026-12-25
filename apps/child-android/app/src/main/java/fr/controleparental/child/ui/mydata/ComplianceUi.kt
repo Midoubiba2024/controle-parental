@@ -122,7 +122,10 @@ object ComplianceTexts {
     }
 
     /** Actions faites par l'enfant LUI-MÊME depuis son téléphone (auteur « toi »). */
-    val CHILD_OWN_ACTIONS = setOf("consent_child_recorded", "rights_requested", "rights_cancelled", "device_enrolled")
+    val CHILD_OWN_ACTIONS = setOf(
+        "consent_child_recorded", "rights_requested", "rights_cancelled", "device_enrolled",
+        "calls_accepted", "calls_refused", "calls_withdrawn",
+    )
 
     /** Titre de l'entrée : libellé reformulé pour l'enfant, jamais le code brut. */
     fun titleRes(actionKey: String): Int = JournalLabels.LABELS[actionKey] ?: R.string.journal_action_unknown

@@ -13,14 +13,9 @@ class CollectionWindowsTest {
     private val day = 86_400_000L
     private val d0 = 20_000 * day          // minuit d'un jour quelconque
 
-    @Test fun callsStartAtPairingEvenWithAResetWatermark() {
-        val enrolledAt = d0 + 10 * 3_600_000L
-        assertEquals(enrolledAt, CollectionWindows.callsSince(watermark = 0, enrolledAt = enrolledAt))
-        assertEquals(enrolledAt + 5, CollectionWindows.callsSince(watermark = enrolledAt + 5, enrolledAt = enrolledAt))
-    }
+    // Appels : rien d'avant l'accord ni d'un autre appairage, voir CallReporterTest (LOT 38).
 
     @Test fun legacyEnrollmentKeepsPreviousBehaviour() {
-        assertEquals(1_234L, CollectionWindows.callsSince(watermark = 1_234, enrolledAt = 0))
         assertEquals(d0 to d0 + day, CollectionWindows.usageWindow(d0, d0 + day, enrolledAt = 0))
     }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LOT 38 — Appels : accord de l'enfant pour le détail de ses appels. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- « Mon journal » (ui/mydata/JournalLabels.kt) : une ligne par action du serveur. -->
+    <string name="journal_action_calls_requested">Tes parents t\'ont demandé de partager le détail de tes appels</string>
+    <string name="journal_action_calls_cancelled">Tes parents ont annulé leur demande sur tes appels</string>
+    <string name="journal_action_calls_accepted">Tu as accepté de partager le détail de tes appels</string>
+    <string name="journal_action_calls_refused">Tu as refusé de partager le détail de tes appels</string>
+    <string name="journal_action_calls_withdrawn">Tu as arrêté de partager le détail de tes appels</string>
+    <string name="journal_action_calls_stopped">Tes parents ont arrêté le partage de tes appels</string>
+</resources>

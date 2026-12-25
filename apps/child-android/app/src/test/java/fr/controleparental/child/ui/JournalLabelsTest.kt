@@ -51,6 +51,15 @@ class JournalLabelsTest {
         assertEquals(UiText.Res(R.string.journal_by, listOf(UiText.Res(R.string.journal_actor_system))), ComplianceTexts.actor(entry("supervision.ended", null, null)))
     }
 
+    /** LOT 38 — l'enfant retrouve ses choix sur ses appels (« Par toi ») et ceux de ses parents. */
+    @Test fun choixSurLesAppelsVisiblesParLEnfant() {
+        val toi = UiText.Res(R.string.journal_by, listOf(UiText.Res(R.string.journal_actor_you)))
+        for (a in listOf("calls.accepted", "calls.refused", "calls.withdrawn")) assertEquals(a, toi, ComplianceTexts.actor(entry(a, null, null)))
+        val parent = UiText.Res(R.string.journal_by, listOf(UiText.Res(R.string.journal_actor_parent)))
+        for (a in listOf("calls.requested", "calls.cancelled", "calls.stopped")) assertEquals(a, parent, ComplianceTexts.actor(entry(a, "parent", null)))
+        assertEquals(UiText.Res(R.string.journal_action_calls_refused), ComplianceTexts.journalRow(entry("calls.refused", null, null)).title)
+    }
+
     /** LOT 25 — l'effacement par un parent apparaît, avec le nombre et le type, jamais le contenu. */
     @Test fun effacementDHistoriqueVisibleParLEnfant() {
         val e = ComplianceModels.parseJournal(

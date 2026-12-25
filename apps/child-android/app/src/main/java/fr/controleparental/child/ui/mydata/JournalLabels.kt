@@ -110,5 +110,12 @@ object JournalLabels {
         "telegram_unlinked" to R.string.journal_action_telegram_unlinked,
         // LOT 25 — un parent a effacé des éléments d'un historique.
         "history_erased" to R.string.journal_action_history_erased,
+        // LOT 38 — accord de l'enfant pour le détail de ses appels (textes : strings_lot38.xml).
+        "calls_requested" to R.string.journal_action_calls_requested,
+        "calls_cancelled" to R.string.journal_action_calls_cancelled,
+        "calls_accepted" to R.string.journal_action_calls_accepted,
+        "calls_refused" to R.string.journal_action_calls_refused,
+        "calls_withdrawn" to R.string.journal_action_calls_withdrawn,
+        "calls_stopped" to R.string.journal_action_calls_stopped,
     )
 }

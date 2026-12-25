@@ -44,9 +44,6 @@ object CollectionWindows {
     fun installedAtSince(installedAt: Long?, enrolledAt: Long, gaps: List<VisibilityGaps.Gap> = emptyList()): Long? =
         installedAt?.takeIf { (enrolledAt <= 0L || it >= enrolledAt) && !inGap(it, gaps) }
 
-    /** Début de lecture du journal d'appels (epoch ms). */
-    fun callsSince(watermark: Long, enrolledAt: Long): Long = maxOf(watermark, enrolledAt)
-
     /**
      * Sous-fenêtres VISIBLES d'un jour [[dayStart], [dayEnd]) : bornées à
      * l'appairage puis privées des coupures de supervision ([gaps]). Vide si rien
