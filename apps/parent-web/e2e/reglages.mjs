@@ -567,6 +567,22 @@ section("5. Relais SOS : un choix se voit tout de suite", async () => {
     await attendre(() => etatSms.innerText(), FREE_2);
     ok("deux appuis rapides : envoyés dans l'ordre, le dernier choix l'emporte");
 
+    // Le premier geste échoue, le second passe : ce qui est affiché est enregistré, aucune erreur.
+    st.appels.length = 0;
+    st.pannes.add("parent_phone_update");
+    st.portes.parent_phone_update = porte();
+    await sms.click();
+    await attendre(async () => appels(st, "parent_phone_update").length, 1);
+    st.pannes.clear();
+    await sms.click();
+    const relues = appels(st, "sos_relay_overview").length;
+    st.portes.parent_phone_update.ouvrir(); delete st.portes.parent_phone_update;
+    await attendre(async () => appels(st, "parent_phone_update").map((a) => a.args.p_sms), [false, true]);
+    await attendre(async () => appels(st, "sos_relay_overview").length > relues && !/enregistrement…/.test(await p2.innerText()), true);
+    assert.equal(await sms.isChecked(), true);
+    assert.equal(await page.getByTestId("relay-notice").count(), 0);
+    ok("premier appui refusé, second accepté : pas d'erreur pour un choix déjà remplacé");
+
     // Opérateur : la liste change tout de suite et reste utilisable pendant l'enregistrement.
     const liste = p2.getByTestId("relay-carrier-n2");
     st.portes.parent_phone_set_carrier = porte();
@@ -635,7 +651,7 @@ section("6. Lien Telegram montré une seule fois", async () => {
     assert.match(await page.getByTestId("tg-notice").innerText(), /expiré/);
     assert.equal(await page.getByTestId("tg-open").count(), 0);
     assert.ok(await page.getByTestId("tg-get-link").isVisible());
-    ok("lien expiré : retiré, le message le dit, on peut en demander un autre");
+    ok("dix minutes après : lien retiré, le message le dit, on peut en demander un autre");
     await page.getByTestId("tg-get-link").click();
     await page.getByTestId("tg-open").waitFor();
     await publier(page, serveur, "e2e-3");

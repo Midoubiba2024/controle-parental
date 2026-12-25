@@ -27,6 +27,7 @@ export function useRelaisSos() {
   const [calque, setCalque] = useState<Calque>(CALQUE_VIDE);
   const refreshSeq = useRef(0);
   const gestes = useRef(0);
+  const dernierGeste = useRef(new Map<string, number>());   // par numéro et par champ
   const files = useRef(new Map<string, Promise<void>>());
 
   const refresh = useCallback(async () => {
@@ -47,6 +48,8 @@ export function useRelaisSos() {
    */
   const choisir = useCallback((p: ParentPhone, champ: Champ, valeur: Valeur, envoyer: () => Promise<string | null>) => {
     const geste = ++gestes.current;
+    const cle = `${p.id}/${champ}`;
+    dernierGeste.current.set(cle, geste);
     refreshSeq.current += 1;
     setAvis(null);
     setCalque((c) => poser(c, p.id, champ, valeur, geste));
@@ -56,7 +59,8 @@ export function useRelaisSos() {
         setCalque((c) => accepter(c, p.id, champ, valeur, geste));
       } else {
         setCalque((c) => refuser(c, p.id, champ, geste));
-        setAvis({ tone: "error", text: erreur, numero: p.id });
+        // Déjà remplacé par un choix plus récent : c'est la réponse à celui-là qui compte.
+        if (dernierGeste.current.get(cle) === geste) setAvis({ tone: "error", text: erreur, numero: p.id });
       }
       void refresh();
     });
