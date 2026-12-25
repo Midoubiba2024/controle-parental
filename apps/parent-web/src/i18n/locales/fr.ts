@@ -863,6 +863,8 @@ const fr = {
         hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
         submit: "Offrir",
+        // {name} = prénom de l'enfant.
+        done: { one: "{count}\u00A0min offerte à {name}.", other: "{count}\u00A0min offertes à {name}." },
       },
     },
     filtering: {
