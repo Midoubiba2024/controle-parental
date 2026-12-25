@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.attention.AttentionCoordinator
@@ -333,6 +334,7 @@ class CommandExecutor(
             // Contenu sans rien de personnel : affiché en entier sur l'écran verrouillé.
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
+            .setGroup(NotificationGroups.alert(LOCK_NOTIF_ID))
             .build()
         nm.notify(LOCK_NOTIF_ID, n)
     }

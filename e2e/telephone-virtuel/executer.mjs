@@ -66,7 +66,7 @@ const tel = new Telephone({ dossier, journal });
 const base = new Base(reglages.baseUrl);
 const resultats = [];
 const contexte = {
-  android: `Android ${{ 34: "14", 35: "15" }[reglages.niveauApi] ?? "?"} (API ${reglages.niveauApi})`,
+  android: `Android ${{ 34: "14", 35: "15", 36: "16" }[reglages.niveauApi] ?? "?"} (API ${reglages.niveauApi})`,
   commit: env("GITHUB_SHA", "local").slice(0, 7),
   date: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
   partiel: choix.partiel,
@@ -98,9 +98,13 @@ const ctx = {
       else {
         statut = "echoue";
         detail = e.message;
+        // La lecture sur laquelle l'essai a jugé : Android peut la rendre incomplète (il renonce au bout de 5 s).
+        const lu = `en ${tel.dureeLecture} ms : ${tel.resumeEcran() || "(vide)"}`;
         await tel.capture(`echec-${id}`, `Écran au moment de l'échec de ${id}`).catch(() => {});
         await tel.premierPlan().catch(() => { tel.dernierPremierPlan = "illisible"; });
         await tel.lireEcran().then(() => journal(`      écran à l'échec de ${id} (premier plan : ${tel.dernierPremierPlan ?? "?"}) : ${tel.resumeEcran()}`)).catch(() => {});
+        journal(`      écran lu par l'essai juste avant l'échec de ${id}, ${lu}`);
+        journal(`      lectures incomplètes signalées par le robot : ${await tel.traces("(UiDevice|AccessibilityNodeInfoDumper|AccessibilityInteraction).*([Nn]ull (root|child)|not found|[Tt]ime|interrupt)", 6).catch((x) => x.message)}`);
         await tel.diagnostic(`echec-${id}`).catch(() => {});
       }
     }
@@ -135,6 +139,9 @@ async function principal() {
   journal(`Correction de l'historique d'usage au changement d'heure : ${await tel.correctionHeureNormale().catch((e) => `!! ${e.message}`)}.`);
   // Téléphone toujours allumé, sans écran de verrouillage ; écran réduit pour des captures légères.
   await preparerEcran();
+  const reseau = await tel.reseauDuTelephone();
+  journal(`Réseau du téléphone : machine d'essai ${reseau}.`);
+  if (reseau === "injoignable") throw new Error("l'émulateur n'a aucun réseau, même après avoir relancé son Wi-Fi : panne de la machine d'essai, l'application n'est pas en cause. Relancer le job.");
   // Fuseau choisi pour qu'il soit le matin sur le téléphone (loin de minuit). L'heure elle-même
   // n'est jamais changée, sauf par S19 (dernier scénario).
   try {

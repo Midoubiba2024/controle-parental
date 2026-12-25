@@ -22,10 +22,10 @@ Il n'y a rien à installer : l'essai tourne sur les machines de GitHub.
   bouton **Run workflow**, en choisissant la branche, la version d'Android et, au besoin,
   quelques scénarios seulement (essai partiel, ci-dessous).
 
-Deux téléphones virtuels sont essayés en parallèle : **Android 14** et **Android 15**.
-Comptez environ **une heure et demie** : une dizaine de minutes de préparation, puis
-environ 80 minutes de parcours (décembre 2026). Au-delà de 120 minutes de parcours, les
-derniers scénarios ne sont pas lancés et l'essai est rouge.
+Trois téléphones virtuels sont essayés en parallèle : **Android 14**, **Android 15** et
+**Android 16**. Comptez **1 h 20 à 1 h 30** par téléphone : cinq à dix minutes de
+préparation, puis environ 80 minutes de parcours (décembre 2026). Au-delà de 120 minutes
+de parcours, les derniers scénarios ne sont pas lancés et l'essai est rouge.
 
 **Essai partiel (pour les développeurs).** Pour mettre au point un scénario sans attendre
 tout le parcours :
@@ -35,6 +35,8 @@ tout le parcours :
 - un scénario compte sur ce que les précédents ont laissé, surtout les autorisations
   d'Android : S02 donne « temps d'écran » et « par-dessus les autres applis », S09 donne la
   position (un SOS se demande donc `lea,S09,S10`) ;
+- ne pas demander S23 juste après S07 : pendant les deux minutes qui suivent un appui sur
+  « Appel d'urgence », l'appli retient les messages en grand et la sonnerie, et c'est voulu ;
 - la liste exacte convient aussi, dans n'importe quel ordre : `S00,S01,S25:accord,S02`. Un
   scénario en plusieurs temps se demande en entier (`S25`) ou temps par temps
   (`S25:droits`, `S11:preado`). Un nom inconnu arrête l'essai et donne la liste possible.
@@ -47,7 +49,8 @@ gh api -X POST repos/{owner}/{repo}/actions/workflows/telephone-virtuel.yml/disp
 ```
 
 Comptez cinq minutes de préparation, puis la durée des scénarios : un quart d'heure en
-général. Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport
+général. Relancer la même liste, sur la même branche et le même Android, annule l'essai encore
+en cours. Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport
 le disent. Une pull request n'est fusionnée qu'avec un parcours complet vert.
 
 ## 2. Lire le rapport
@@ -56,7 +59,7 @@ Dans l'onglet **Actions**, ouvrez la dernière exécution de « Téléphone virt
 
 1. le **résumé** (en bas de la page) affiche le tableau « fonction par fonction » pour
    chaque version d'Android ;
-2. l'**artefact** `telephone-virtuel-android-14-…` (ou `-15-…`) contient
+2. l'**artefact** `telephone-virtuel-android-14-…` (ou `-15-…`, `-16-…`) contient
    `rapport.html` — le même tableau **avec les captures d'écran** — à ouvrir dans un
    navigateur, ainsi que les journaux techniques.
 
@@ -84,15 +87,15 @@ rappelés en avertissement, sans rendre le job rouge.
 | S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
-| S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
+| S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, arrêtée depuis le volet (LOT 37, S06.9), message, commande périmée |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
-| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : un échec isolé (google.com non résolu, Android 15, 9 décembre 2026), rattaché au LOT 23 (même famille que l'incident du 10 décembre : amont interrogé en série, voir docs/09 §7.3) ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
+| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : ses 7 échecs de décembre 2026, tous sur Android 15, venaient très probablement de l'essai et non du filtre (§ 4, « Le réseau du Jeu fictif ») ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier (téléphone déplacé), partage désactivé, zones (GPS gardé allumé par le « Jeu fictif ») |
 | S10 | SOS : alerte (le 112 reste proposé avant et après ; l'appli ne prétend jamais les parents prévenus quand aucun de leurs téléphones ne peut recevoir l'alerte), position en direct même partage désactivé, clôture par le parent |
 | S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité ; LOT 36 : bouton de pause sur un serveur ralenti — « Envoi… » dès l'appui, second appui sans effet, état changé en moins de 5 s, dans les deux sens, sans fausse alerte « protection coupée » |
 | S12 | Transparence : notifications coupées → plus rien n'est collecté, le parent est prévenu, le SOS passe quand même ; au retour, rien n'est rattrapé (avec un témoin : le jeu d'après le retour remonte) |
 | S13 | Redémarrage du téléphone |
-| S14 | Android 15 : durée maximale des services (6 heures, raccourcie pour l'essai) |
+| S14 | Android 15 et plus : durée maximale des services (6 heures, raccourcie pour l'essai) |
 | S15 | Retrait de l'appareil par le parent (depuis la console), puis nouvel appairage |
 | S16 | Cloisonnement : autre famille, autre enfant, visiteur sans compte |
 | S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
@@ -119,7 +122,7 @@ Tout est dans `e2e/telephone-virtuel/` et dans le workflow
 |---|---|
 | Serveur | Supabase **local** : `supabase start` (CLI + Docker) avec `supabase/config.toml` et toutes les migrations du dépôt, sur une base neuve à chaque exécution |
 | Parent | La vraie console (`apps/parent-web`, construite pour le serveur local) pilotée par Playwright pour l'appairage et le retrait ; l'API du serveur (mêmes écritures que la console, sous le jeton du parent — jamais de clé de service) pour les réglages et commandes |
-| Enfant | Émulateur Android (API 34 et 35, image *Google APIs*, accélération KVM) piloté par `adb` : toucher, saisir, lancer une appli, changer l'heure, simuler une position |
+| Enfant | Émulateur Android (API 34, 35 et 36, image *Google APIs*, accélération KVM) piloté par `adb` : toucher, saisir, lancer une appli, changer l'heure, simuler une position |
 | Œil | `apps/child-android/essais/robot` : lit l'écran, toutes fenêtres confondues (UI Automator, **code de test uniquement**) |
 | Applis à bloquer | `apps/child-android/essais/jeufictif` : « Jeu fictif » et « Vidéo fictive », qui savent aussi publier une notification de test, résoudre un nom de domaine comme une appli ordinaire (essais du filtre) et garder le GPS simulé allumé (essais des zones) |
 | Juge | Lecture directe de la base : lignes attendues, et surtout lignes **absentes** quand rien ne doit être collecté |
@@ -141,6 +144,23 @@ la limite d'inscriptions anonymes par heure (10 en production) est relevée, par
 l'essai appaire plusieurs appareils depuis une seule machine ; et si le résolveur DNS
 public de l'appli (Quad9) n'est pas joignable depuis la machine d'essai, la variante
 d'essai utilise celui de l'émulateur.
+
+**Le réseau du « Jeu fictif » (LOT 37).** Depuis Android 15, une appli perd le réseau quelques
+secondes après avoir quitté l'écran
+([Android](https://developer.android.com/about/versions/15/behavior-changes-all)). Or c'est
+en arrière-plan que le Jeu fictif cherche les noms demandés par les essais du filtre. Mesuré
+le 25 décembre 2026 sur Android 15 : il est bien coupé (`effective=APP_BACKGROUND`). C'est la
+cause très probable des échecs de S08.5 en décembre 2026 : 7 sur Android 15, aucun sur
+Android 14, toujours sur le premier nom demandé. Le banc dispense donc le Jeu fictif de cette
+coupure (`cmd deviceidle whitelist`) et écrit au journal son état avant et après. Seule cette
+appli d'essai est dispensée, jamais l'appli enfant, dont le service visible garde le réseau.
+Une vraie panne du filtre reste vue : S28.1 rend muet le serveur amont et exige que la même
+recherche échoue.
+
+**Émulateur sans réseau (LOT 37).** Avant d'installer l'appli, le lanceur vérifie que le
+téléphone atteint la machine d'essai. Sinon il relance le Wi-Fi une fois, puis s'arrête en
+disant que la machine est en panne : l'appli n'est pas accusée à tort (vu une fois, sur
+Android 15). Il suffit alors de relancer le job.
 
 **Inscriptions sur invitation (LOT 22).** La pile locale applique le même hook
 « Before User Created » que la production : un compte e-mail sans invitation est refusé.

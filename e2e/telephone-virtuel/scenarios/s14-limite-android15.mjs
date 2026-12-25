@@ -6,15 +6,15 @@ const POSITION = ["ACCESS_BACKGROUND_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_
 
 export default {
   id: "S14",
-  titre: "Android 15 : durée maximale des services de synchronisation (6 heures par jour)",
+  titre: "Android 15 et plus : durée maximale des services de synchronisation (6 heures par jour)",
   fonctions: {
     "S14.1": "Quand Android atteint la durée maximale du service, l'application ne plante pas",
     "S14.2": "Après cette limite, la supervision reste visible (ou se relance) sans intervention",
   },
 
   async executer({ tel, verifier, reglages, etape, journal }) {
-    if (String(reglages.niveauApi) !== "35") {
-      const raison = "Cette limite n'existe qu'à partir d'Android 15 : vérifiée sur le téléphone virtuel Android 15.";
+    if (Number(reglages.niveauApi) < 35) {
+      const raison = "Cette limite n'existe qu'à partir d'Android 15 : vérifiée sur les téléphones virtuels Android 15 et 16.";
       await verifier("S14.1", async () => { throw new NonVerifiable(raison); });
       await verifier("S14.2", async () => { throw new NonVerifiable(raison); });
       return;

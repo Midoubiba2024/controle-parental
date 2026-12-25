@@ -22,6 +22,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.pm.PackageInfoCompat
 import fr.controleparental.child.BuildConfig
 import fr.controleparental.child.MainActivity
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.attention.AttentionCoordinator
@@ -664,6 +665,7 @@ object AppUpdater {
                 .setContentIntent(tap)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
+                .setGroup(NotificationGroups.alert(NotificationIds.APP_UPDATE_ACTION))
                 .build()
             nm.notify(NotificationIds.APP_UPDATE_ACTION, n)
         }
@@ -688,6 +690,7 @@ object AppUpdater {
                 .setContentIntent(tap)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
+                .setGroup(NotificationGroups.alert(NotificationIds.APP_UPDATE_ACTION))
                 .build()
             nm.notify(NotificationIds.APP_UPDATE_ACTION, n)
         }

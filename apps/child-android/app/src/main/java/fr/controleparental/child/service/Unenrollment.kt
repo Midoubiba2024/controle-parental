@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
@@ -241,6 +242,7 @@ object Unenrollment {
             .setAutoCancel(true)
             // Mise à jour après le retrait du statut (étape 6) : pas de seconde alerte.
             .setOnlyAlertOnce(true)
+            .setGroup(NotificationGroups.alert(NOTIF_ID))
             .build()
         nm.notify(NOTIF_ID, n)
     }

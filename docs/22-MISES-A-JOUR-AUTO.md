@@ -267,7 +267,7 @@ publication **suivante**. Le numéro de la console est dans **Réglages**.
 - **Pas de retour arrière** : Android n'installe jamais une version plus ancienne. Une
   version qui planterait au démarrage ne se corrige que par une version suivante —
   qu'elle ne pourrait recevoir que si sa propre boucle de mise à jour tourne encore.
-- Le téléphone virtuel ne teste que **Android 14 et 15** : un plantage propre à Android
+- Le téléphone virtuel ne teste que **Android 14, 15 et 16** : un plantage propre à Android
   8–13 passerait la CI et serait installé partout.
 - **Ce qui reste, exactement** (règle du produit : aucune collecte PASSIVE liée aux
   appels — ni raison, ni horodatage, ni alerte, ni cadence ; une action du parent qui ne

@@ -25,6 +25,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import fr.controleparental.child.Config
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.data.SupabaseClient
@@ -631,6 +632,7 @@ object AttentionCoordinator {
             .setShowWhen(true)
             .setContentIntent(open)
             .setAutoCancel(true)
+            .setGroup(NotificationGroups.alert(NOTIF_ID))
         if (fullScreen) b.setFullScreenIntent(open, true)
         // Plein écran refusé (Android 14+) : l'enfant peut l'autoriser d'un geste.
         if (!fullScreen && !canUseFullScreen(app)) {

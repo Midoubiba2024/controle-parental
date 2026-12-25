@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.ui.FilterActivity
@@ -102,6 +103,7 @@ object FilterNotifications {
             .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)
             .setContentIntent(intent)
+            .setGroup(NotificationGroups.alert(ID_ALERT))
         if (action != null) b.addAction(action)
         return runCatching { manager(context).notify(ID_ALERT, b.build()) }.isSuccess
     }
@@ -163,6 +165,7 @@ object FilterNotifications {
             .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)
             .setContentIntent(open(context, null, 3))
+            .setGroup(NotificationGroups.alert(ID_BLOCKED))
             .build()
         runCatching { manager(context).notify(ID_BLOCKED, n) }
     }
