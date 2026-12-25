@@ -13,7 +13,7 @@ Tes parents utilisent cette application pour t’accompagner, pas pour t’espio
 
 - Ton temps d’écran, application par application, et la liste de tes applications.
 - L’état de ton appareil (batterie, espace libre), et de combien son heure a été changée si c’est de plus de 5 minutes (seulement l’écart).
-- Tes appels, seulement si tu l’acceptes : reçu, passé, manqué, refusé ou bloqué, avec la date, l’heure et la durée. Ton téléphone envoie le numéro au serveur, qui le remplace aussitôt par un code et ne le garde pas. Tes parents voient ce code, jamais le numéro ni un nom ; ils peuvent quand même deviner qui c’est, par exemple s’ils connaissent l’heure d’un appel. Jamais ce qui est dit.
+- Tes appels, seulement si tu l’acceptes : reçu, passé, manqué, refusé ou bloqué, avec la date, l’heure, la durée et les 4 derniers chiffres du numéro. Ton téléphone envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code. Tes parents ne voient ni le numéro entier ni un nom, mais ils peuvent reconnaître la personne, par exemple s’ils ont déjà son numéro. Jamais ce qui est dit.
 - Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».
 - Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.
 - Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.

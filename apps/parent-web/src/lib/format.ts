@@ -4,11 +4,15 @@ import { fmt, t } from "../i18n";
 // Formats dépendant de la langue : délèguent au module i18n (Intl.* + langue active).
 /** Durée lisible à partir de millisecondes : « 2 h 35 », « 48 min », « 40 s ». */
 export const fmtDuration = fmt.duration;
+/** Durée d'un appel, à la seconde : « 45 s », « 4 min 12 s ». */
+export const fmtCallDuration = fmt.callDuration;
 /** Durée courte (étiquettes de barres) : « 45 min », « 2 h 30 ». */
 export const fmtDurationShort = fmt.durationShort;
 export const fmtBytes = fmt.bytes;
 /** Date/heure relative des cellules : « 10:31 », « hier à 10:31 », « 2 oct. à 08:31 ». */
 export const fmtDateTime = fmt.dateTime;
+/** Le jour toujours écrit : « aujourd'hui à 06:40 », « hier à 18:12 », « 2 oct. à 18:12 ». */
+export const fmtDatedTime = fmt.datedTime;
 /** Même chose dans une phrase : « à 10:31 », « hier à 10:31 », « le 2 oct. à 08:31 ». */
 export const fmtAt = fmt.at;
 /** Temps écoulé lisible : « à l'instant », « il y a 5 min », « il y a 2 h ». */

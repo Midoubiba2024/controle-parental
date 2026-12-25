@@ -114,15 +114,14 @@ const app_inventory = [
 ];
 
 const comm_events = [
-  ["incoming", 4 * MIN + 12_000, 2 * H, "a91f3c"], ["outgoing", 2 * MIN, 5 * H, "7be20d"],
-  ["missed", null, 26 * H, "a91f3c"], ["incoming", 11 * MIN, 30 * H, "c40e88"],
-  // Dernier appel : RÉELLEMENT anonyme (numéro masqué par l'appelant). L'app enfant
-  // envoie un hash NULL pour un numéro absent, privé ou masqué (CounterpartyHash,
-  // migration 0029) ; la console affiche alors « Numéro masqué ».
-  ["outgoing", 45_000, 52 * H, "a91f3c"], ["blocked", null, 70 * H, null],
-].map(([direction, duration_ms, back, hash], i) => ({
+  ["incoming", 4 * MIN + 12_000, 2 * H, "a91f3c", "0001"], ["outgoing", 2 * MIN, 5 * H, "7be20d", "0002"],
+  ["missed", null, 26 * H, "a91f3c", "0001"], ["incoming", 11 * MIN, 30 * H, "c40e88", "0003"],
+  // Dernier appel : RÉELLEMENT anonyme (numéro masqué par l'appelant). Le serveur ne garde
+  // alors ni code ni chiffres (migration 0096) ; la console affiche « Numéro masqué ».
+  ["outgoing", 45_000, 52 * H, "a91f3c", "0001"], ["blocked", null, 70 * H, null, null],
+].map(([direction, duration_ms, back, hash, last4], i) => ({
   id: `call-${i}`, child_id: CHILD, device_id: DEV, kind: "call", direction,
-  counterparty_hash: hash ? `${hash}5f0e2d9c` : null, duration_ms, occurred_at: ago(back),
+  counterparty_hash: hash ? `${hash}5f0e2d9c` : null, counterparty_last4: last4, duration_ms, occurred_at: ago(back),
 }));
 
 const audit_log = [

@@ -1,82 +1,37 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Handshake } from "lucide-react";
-import { errorMessage, useI18n } from "../../i18n";
-import { summarizeCallConsent, type CallConsentState } from "../../lib/callConsent";
+import { useI18n } from "../../i18n";
 import { fmtAt } from "../../lib/format";
 import { useReturnFocus } from "../../lib/focus";
-import { supabase } from "../../lib/supabase";
 import type { Child } from "../../lib/types";
 import { ConfirmBox } from "../ConfirmBox";
 import { AttestBox } from "../family/ChildExtras";
 import { CardHead } from "../Ui";
-
-/** Une réponse de l'enfant, ou l'autorisation Android, peut arriver d'un instant à l'autre. */
-const WAITING_MS = 15_000;
+import type { CallConsent } from "./useCallConsent";
 
 /**
  * LOT 38 — Page « Appels » : où en est l'accord de l'enfant, « Demander l'accord », et
  * l'arrêt par un parent. Le parent ne peut jamais accepter à la place de l'enfant : le
- * serveur (0097) n'a aucune fonction pour cela. `refreshKey` change à chaque relecture.
+ * serveur (0097) n'a aucune fonction pour cela.
  */
-export function CallConsentCard({ child, refreshKey }: { child: Child; refreshKey: number | null }) {
+export function CallConsentCard({ child, consent }: { child: Child; consent: CallConsent }) {
   const { t } = useI18n();
   const name = child.display_name;
-  const [state, setState] = useState<CallConsentState | null>(null);
-  const [absent, setAbsent] = useState(false);
-  const [readError, setReadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { state, summary: s, busy } = consent;
   const [confirming, setConfirming] = useState(false);
   const stopButton = useReturnFocus<HTMLButtonElement>(confirming);
   const status = useRef<HTMLDivElement>(null);
-  // Seule la dernière lecture lancée écrit l'état ; aucune ne part pendant une action.
-  const last = useRef(0);
-  const acting = useRef(false);
 
-  const call = useCallback(async (fn: "calls_consent_view" | "calls_consent_request" | "calls_consent_stop") => {
-    const mine = ++last.current;
-    const { data, error: e } = await supabase.rpc(fn, { p_child_id: child.id });
-    if (mine !== last.current) return null;
-    if (e) return e;
-    setState(data as CallConsentState | null);
-    // Pas de réponse utile : serveur plus ancien que la console, la page reste comme avant.
-    setAbsent(data === null);
-    return null;
-  }, [child.id]);
-
-  const refresh = useCallback(async () => {
-    if (acting.current) return;
-    const e = await call("calls_consent_view");
-    if (!e) return;
-    if (e.code === "PGRST202" || e.code === "42883") setAbsent(true);
-    else setReadError(errorMessage(e));
-  }, [call]);
-  useEffect(() => { void refresh(); }, [refresh, refreshKey]);
-
-  async function act(fn: "calls_consent_request" | "calls_consent_stop") {
-    acting.current = true;
-    setBusy(true); setActionError(null);
-    const e = await call(fn);
-    acting.current = false;
-    setBusy(false); setConfirming(false);
+  async function act(fn: Parameters<CallConsent["act"]>[0]) {
+    const done = await consent.act(fn);
+    setConfirming(false);
     // Le bouton utilisé a disparu : le clavier et le lecteur d'écran reprennent au nouvel état.
-    if (!e) { status.current?.focus({ preventScroll: true }); return; }
-    // Refusé : l'autre parent ou l'enfant a pu agir entre-temps, l'état est relu.
-    setActionError(errorMessage(e));
-    await refresh();
+    if (done) status.current?.focus({ preventScroll: true });
   }
 
-  const s = state && summarizeCallConsent(state);
-  const waiting = s !== null && (s.pending !== null || s.badge === "waiting");
-  useEffect(() => {
-    if (!waiting) return;
-    const id = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, WAITING_MS);
-    return () => window.clearInterval(id);
-  }, [waiting, refresh]);
-
-  if (absent || child.supervision_ended_at) return null;
+  if (consent.absent) return null;
   const request = s?.pending;
-  const error = s ? actionError : readError;
+  const error = s ? consent.actionError : consent.readError;
 
   return (
     <section className="card stack" style={{ gap: 12 }} aria-labelledby="calls-consent-title" aria-busy={!s && !error} data-testid="calls-consent">
@@ -96,12 +51,13 @@ export function CallConsentCard({ child, refreshKey }: { child: Child; refreshKe
             {s.unreachable && <p style={{ margin: 0 }}>{t("views.calls.consent.unreachable", { name })}</p>}
             {s.ask === "later" && state.next_request_at &&
               <p style={{ margin: 0 }}>{t("views.calls.consent.nextRequest", { when: fmtAt(state.next_request_at) })}</p>}
+            {s.ask === "now" && !s.unreachable && <p style={{ margin: 0 }}>{t("views.calls.consent.askHint", { name })}</p>}
             {s.childCanEnable && <p className="muted" style={{ margin: 0 }}>{t("views.calls.consent.childCanEnable", { name })}</p>}
           </div>
 
           {s.ask === "terms" && <>
             <p style={{ margin: 0 }}>{t("views.calls.consent.termsFirst")}</p>
-            <AttestBox child={child} refresh onDone={() => { void refresh(); }} />
+            <AttestBox child={child} refresh onDone={() => { void consent.refresh(); }} />
           </>}
           <div className="row" style={{ gap: 8 }}>
             {(s.ask === "now" || s.ask === "later") && (
@@ -134,6 +90,7 @@ export function CallConsentCard({ child, refreshKey }: { child: Child; refreshKe
         <summary>{t("views.calls.consent.details")}</summary>
         <ul style={{ margin: "6px 0", paddingInlineStart: 20 }}>
           <li>{t("views.calls.consent.detailsShown")}</li>
+          <li>{t("views.calls.consent.detailsNumber")}</li>
           <li>{t("views.calls.consent.detailsHidden")}</li>
           <li>{t("views.calls.consent.detailsHelp")}</li>
           <li>{t("views.calls.consent.detailsChoice", { name })}</li>

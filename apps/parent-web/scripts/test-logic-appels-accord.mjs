@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* =============================================================================
    LOT 38 — Accord de l'enfant pour ses appels : phrases et boutons de la page
-   Appels (src/lib/callConsent.ts), contrôlés contre le serveur (0097).
+   Appels (src/lib/callConsent.ts), contrôlés contre le serveur (0097), et ce que
+   la liste montre d'un correspondant (src/lib/callNumbers.ts, 0096).
    Lancé par npm run test:logic. Téléphones, dates et demandes FICTIFS.
    ============================================================================= */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,8 +28,10 @@ async function load(rel) {
 }
 
 const { CALL_CONSENT_STATUSES, summarizeCallConsent: resume } = await load("src/lib/callConsent.ts");
+const { describeCallers } = await load("src/lib/callNumbers.ts");
 const fr = (await load("src/i18n/locales/fr.ts")).default;
 const sql = readFileSync(join(root, "../../supabase/migrations/0097_l38_appels_accord.sql"), "utf8");
+const numeros = readFileSync(join(root, "../../supabase/migrations/0096_l38_appels_numeros.sql"), "utf8");
 
 const MATIN = "2026-12-26T09:00:00+00:00";
 const SOIR = "2026-12-26T19:00:00+00:00";
@@ -136,6 +139,68 @@ test("chaque situation a sa phrase, chaque erreur du serveur sa traduction", () 
   }
 });
 
+// --- Correspondants -----------------------------------------------------------------------------
+const code = (debut) => debut.padEnd(64, "0");
+const appel = (debut, last4) => ({ counterparty_hash: debut && code(debut), counterparty_last4: last4 });
+
+test("un correspondant s'affiche par ses 4 derniers chiffres, sans code", () => {
+  const appels = [appel("a91f3c", "0001"), appel("7be20d", "0002"), appel("a91f3c", "0001"), appel("c40e88", null), appel(null, null)];
+  const montre = describeCallers(appels);
+  assert.deepEqual(appels.map((a) => { const { kind, end, mark } = montre(a); return [kind, end, mark]; }), [
+    ["number", "00\u00a001", null], ["number", "00\u00a002", null], ["number", "00\u00a001", null],
+    ["special", null, null], ["hidden", null, null],
+  ]);
+});
+
+test("deux numéros qui finissent pareil restent distincts, par un repère tiré du code", () => {
+  const appels = [appel("a91f3c", "0001"), appel("c40e88", "0001"), appel("7be20d", "0002"), appel("a91f3c", "0001"), appel(null, null), appel(null, null)];
+  assert.deepEqual(appels.map((a) => describeCallers(appels)(a).mark), ["a91f", "c40e", null, "a91f", null, null],
+    "le repère ne va qu'aux deux qui se confondraient, et un numéro masqué n'en a jamais");
+  const courts = [appel("11aa22", null), appel("33bb44", null)];
+  assert.deepEqual(courts.map((a) => describeCallers(courts)(a).mark), ["11aa", "33bb"], "deux numéros courts différents aussi");
+});
+
+test("serveur plus ancien, sans les 4 derniers chiffres : rien n'est inventé", () => {
+  const ancien = { counterparty_hash: code("a91f3c") };
+  assert.deepEqual(describeCallers([ancien])(ancien), { kind: "special", end: null, mark: null });
+});
+
+// --- Ce qui est annoncé, avant l'accord --------------------------------------------------------
+const android = (fichier) => readFileSync(join(root, "../child-android/app/src/main/res/values", fichier), "utf8");
+const texteAndroid = (xml, nom) => {
+  const bloc = new RegExp(`<(string|string-array) name="${nom}"[^>]*>([\\s\\S]*?)</\\1>`).exec(xml);
+  assert.ok(bloc, `texte absent de l'application : ${nom}`);
+  return bloc[2].replace(/<[^>]+>/g, " ").replace(/\\'/g, "'").replace(/\s+/g, " ");
+};
+
+test("« les 4 derniers chiffres du numéro » : annoncés partout, des deux côtés, avant l'accord", () => {
+  assert.match(numeros, /right\(p_normalized, 4\)/, "le serveur en garde 4");
+  const appli = android("strings_lot38.xml"), liste = android("strings.xml");
+  const textes = {
+    "notification": texteAndroid(appli, "calls_notice_text"), "écran d'accord": texteAndroid(appli, "calls_seen_lines"),
+    "Réglages, coupé": texteAndroid(appli, "calls_card_detail"), "Réglages, activé": texteAndroid(appli, "calls_state_shared"),
+    "Mes données, coupé": texteAndroid(liste, "shared_call_log_pending"), "Mes données, activé": texteAndroid(liste, "shared_call_log"),
+    "politique": lire("policy"), "notice 6-10 ans": lire("child6"), "notice 11 ans et plus": lire("child11"),
+    "nouveaux textes": fr.views.family.attest.updatedHint, "confidentialité": fr.views.overview.transparency.see.calls,
+    "page Appels": fr.views.calls.notice, "ce que vous verrez": fr.views.calls.consent.detailsShown,
+    "copie des données": fr.views.privacy.exportReadable.columns.counterparty_last4,
+  };
+  for (const [ou, texte] of Object.entries(textes)) {
+    assert.match(texte, /4 derniers chiffres/, ou);
+    assert.doesNotMatch(texte, /code à la place|changé en code|voient ce code|remplacé par un code|jamais le numéro[ ,.](?!entier)/, `${ou} : ancienne phrase`);
+  }
+});
+
+test("numéro court, en 08 ou par Internet : aucun chiffre, et c'est dit des deux côtés", () => {
+  assert.match(numeros, /\[0-9\]\{8,\}/, "moins de 8 chiffres : rien n'est gardé");
+  const consent = fr.views.calls.consent;
+  assert.match(consent.detailsNumber, /moins de 8 chiffres.*08.*Internet/);
+  const liste = android("strings.xml");
+  for (const libelle of [fr.views.calls.hiddenNumber, fr.views.calls.specialNumber]) {
+    assert.ok(texteAndroid(liste, "shared_call_log").includes(`« ${libelle} »`), `l'enfant lit dans « Mes données » le même libellé que ses parents : ${libelle}`);
+  }
+});
+
 test("la page dit au parent que les appels aux secours et d'aide ne sont jamais montrés", () => {
   assert.match(fr.views.calls.notice, /secours.*112.*aide.*3018.*3114.*passe normalement.*jamais/s);
 });
@@ -153,20 +218,19 @@ test("textes en vigueur : ils décrivent les appels, sinon aucun accord n'est po
 });
 
 test("textes légaux : ce qui est fait du numéro, et ce que l'enfant décide", () => {
-  assert.match(lire("policy"), /envoie le numéro au serveur, qui le remplace aussitôt par un code et ne le garde pas/);
+  assert.match(lire("policy"), /envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code/);
   assert.match(lire("policy"), /administre l’hébergement a les moyens techniques de retrouver un numéro/);
   assert.match(lire("policy"), /Le détail des appels fait exception : rien n’est recueilli sans l’accord de l’enfant/);
-  assert.match(lire("child6"), /seulement si tu dis oui.*changé en code.*Tu peux dire non, ou changer d’avis quand tu veux/);
-  assert.match(lire("child11"), /envoie le numéro au serveur, qui le remplace aussitôt par un code et ne le garde pas/);
-  assert.match(lire("child11"), /ils peuvent quand même deviner qui c’est/);
+  assert.match(lire("child6"), /seulement si tu dis oui.*4 derniers chiffres du numéro.*jamais le numéro entier.*Tu peux dire non, ou changer d’avis quand tu veux/);
+  assert.match(lire("child11"), /envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code/);
+  for (const doc of ["child6", "child11"]) assert.match(lire(doc), /ils peuvent (parfois )?reconnaître/, `${doc} : ces chiffres peuvent suffire à reconnaître quelqu'un`);
   assert.match(lire("child11"), /Pour tes appels, c’est toi qui décides/);
   for (const doc of ["policy", "child6", "child11"]) assert.doesNotMatch(lire(doc), /prochaine mise à jour|appels, si l’enfant donne l’accès/);
 });
 
 test("secours et numéros d'aide : chaque numéro promis est vraiment protégé par le serveur", () => {
-  const numeros = readFileSync(join(root, "../../supabase/migrations/0096_l38_appels_numeros.sql"), "utf8");
   const proteges = new Set([...numeros.matchAll(/^\s+'(\+?\d+)',?\s+-- /gm)].map((m) => m[1]));
-  const telephone = readFileSync(join(root, "../child-android/app/src/main/res/values/strings_lot38.xml"), "utf8");
+  const telephone = android("strings_lot38.xml");
   const textes = { ...Object.fromEntries(["policy", "child6", "child11"].map((d) => [d, lire(d)])),
     bandeau: fr.views.calls.notice, carte: fr.views.calls.consent.detailsHelp, telephone };
   for (const [ou, texte] of Object.entries(textes)) {

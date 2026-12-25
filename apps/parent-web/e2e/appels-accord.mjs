@@ -4,9 +4,10 @@
                                         npm run e2e:tous -- appels-accord
    Famille fictive DURAND, enfants Léa (6 ans) et Hugo (12 ans).
      1. Serveur sans la fonction : la page Appels reste comme avant, sans erreur.
-     2. Demander, « reçue par le téléphone », accepté sans l'autorisation d'Android,
-        puis partagé.
+     2. Page vide : elle dit pourquoi, avec le bouton pour demander. Demander, « reçue par
+        le téléphone », accepté sans l'autorisation d'Android, puis partagé ; les appels arrivent.
      3. Arrêter : confirmation, « Ne rien changer » ne change rien, l'historique reste.
+        La liste : 4 derniers chiffres, type, durée, date et heure ; jamais le code seul.
      4. Refus, retrait : date, délai avant une nouvelle demande, bouton désactivé.
      5. Annuler sa demande ; demande refusée par le serveur : raison et état relu.
      6. Application qui ne sait pas lire la demande : rien n'est promis.
@@ -61,7 +62,12 @@ function session() {
 const telephone = (over = {}) => ({ device_id: "telephone-1", supported: true, sharing: "off", since: null, can_read: null, decision: null, decided_at: null, ...over });
 const partage = (over = {}) => telephone({ sharing: "on", since: iso(-J), can_read: true, decision: "accepted", decided_at: iso(-J), ...over });
 const accord = (over = {}) => ({ basis: "child_assent", terms_ok: true, terms_version: "2026-12-26", phones: [telephone()], request: null, next_request_at: null, server_time: iso(), ...over });
-const serveur = (over = {}) => ({ appels: [], accords: { [LEA]: accord(), [HUGO]: accord() }, consents: TABLES.consents, ...over });
+/** `journal` : les appels que la page peut lire (comm_events). */
+const serveur = (over = {}) => ({ appels: [], accords: { [LEA]: accord(), [HUGO]: accord() }, consents: TABLES.consents, journal: TABLES.comm_events, ...over });
+
+/** Deux numéros qui finissent pareil, un numéro court, en 08 ou par Internet, et un numéro masqué. */
+const CORRESPONDANTS = [["a91f3c", "0001"], ["c40e88", "0001"], ["7be20d", "0002"], ["5d1c77", null], [null, null]]
+  .map(([debut, fin], i) => ({ ...TABLES.comm_events[0], id: `appel-${i}`, counterparty_hash: debut && debut.padEnd(64, "0"), counterparty_last4: fin, occurred_at: iso(-(i + 1) * 3600_000) }));
 
 class Refus extends Error {}
 const refuser = (code) => { throw new Refus(code); };
@@ -121,6 +127,7 @@ async function simulerReseau(context, etat) {
       let rows = TABLES[table] ?? [];
       if (table === "children") rows = [{ ...rows[0], supervision_ended_at: etat.fin ?? null }, { ...rows[0], id: HUGO, display_name: "Hugo", birth_date: `${new Date().getFullYear() - 12}-01-10`, age_profile: "preteen" }];
       if (table === "consents") rows = etat.consents;
+      if (table === "comm_events") rows = etat.journal;
       if (table === "sos_events") rows = [];
       for (const [k, v] of url.searchParams) {
         if (v.startsWith("eq.") && !["select", "order", "limit"].includes(k)) rows = rows.filter((r) => r[k] === undefined || String(r[k]) === v.slice(3));
@@ -149,6 +156,8 @@ async function ouvrir(etat, { vue = "calls", viewport = { width: 1280, height: 8
   return {
     page, carte, statut: carte.getByTestId("calls-consent-status"), pastille: carte.getByTestId("calls-consent-badge"),
     bouton: (nom) => carte.getByRole("button", { name: nom, exact: true }),
+    /** Cellules de la liste portant ce nom (ce qu'un lecteur d'écran dit). */
+    correspondant: (nom) => page.getByRole("cell", { name: nom, exact: true }),
     /** Retour au premier plan : la console relit tout. */
     relire: () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
     fermer: async () => { assert.deepEqual(errors, []); await context.close(); },
@@ -156,6 +165,31 @@ async function ouvrir(etat, { vue = "calls", viewport = { width: 1280, height: 8
 }
 const envoyes = (etat, fn) => etat.appels.filter((a) => a.fn === fn);
 const aLeFocus = (cible) => cible.evaluate((el) => el === document.activeElement);
+/** Dans la liste des appels : rien ne sort de la carte, et aucun renseignement n'en recouvre un autre. */
+const defautsDeListe = (liste) => liste.evaluate((carte) => {
+  const cadre = carte.getBoundingClientRect();
+  // Ce qui se voit seulement : le texte réservé aux lecteurs d'écran garde sa largeur, mais il est caché.
+  const vus = (x) => [...x.childNodes].filter((n) => !n.matches?.(".visually-hidden"));
+  const boites = (x) => vus(x).flatMap((n) => {
+    const plage = document.createRange();
+    plage.selectNode(n);
+    return [...plage.getClientRects()];
+  }).filter((b) => b.width > 1 && b.height > 1);
+  const texte = (x) => vus(x).map((n) => n.textContent).join("").replace(/\s+/g, " ").trim() || "case à cocher";
+  const defauts = [];
+  for (const x of carte.querySelectorAll("h2, tbody td")) {
+    if (boites(x).some((b) => b.right > cadre.right + 1 || b.left < cadre.left - 1)) defauts.push(`hors de la carte : « ${texte(x)} »`);
+  }
+  for (const ligne of carte.querySelectorAll("tbody tr")) {
+    const cellules = [...ligne.cells].map((c) => ({ c, b: boites(c) }));
+    cellules.forEach((x, i) => cellules.slice(i + 1).forEach((y) => {
+      const touche = x.b.some((a) => y.b.some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
+      if (touche) defauts.push(`« ${texte(x.c)} » et « ${texte(y.c)} » se recouvrent`);
+    }));
+  }
+  return defauts;
+});
+const PAS_ENCORE = "Léa n’a pas encore accepté de partager ses appels : aucun n’arrive ici.";
 
 try {
   // --- 1. Serveur plus ancien que la console, ou en panne ----------------------------
@@ -166,22 +200,33 @@ try {
     await c.page.waitForLoadState("networkidle");
     assert.equal(await c.carte.count(), 0);
     assert.equal(await c.page.locator(".msg.error").count(), 0);
-    ok("serveur sans la fonction : pas de carte, pas d'erreur, le journal des appels reste affiché");
+    etat.journal = [];
+    await c.relire();
+    await c.page.getByText("Aucun appel partagé").waitFor();
+    assert.equal(await c.page.getByText("Journal des appels").count(), 0);
+    ok("serveur sans la fonction : pas de carte, pas d'erreur, la liste et sa page vide restent comme avant");
     await c.fermer();
 
-    const p = await ouvrir(serveur({ panne: true }));
+    const p = await ouvrir(serveur({ panne: true, journal: [] }));
     await p.carte.locator(".msg.error").waitFor();
     assert.equal(await p.carte.locator("button").count(), 0);
+    await p.page.getByText("Aucun appel partagé").waitFor();
     ok("panne du serveur : la carte le dit, sans bouton trompeur");
     await p.fermer();
   }
 
   // --- 2. Demander, attendre, accepter ------------------------------------------------
   {
-    const etat = serveur();
+    const etat = serveur({ journal: [] });
     const c = await ouvrir(etat, { horloge: true });
-    await c.statut.getByText("Rien n’est partagé : Léa n’a pas encore choisi.").waitFor();
+    await c.statut.getByText(PAS_ENCORE).waitFor();
     assert.equal(await c.pastille.innerText(), "Coupé");
+    assert.match(await c.carte.innerText(), /Votre demande s’affichera sur son téléphone : Léa pourra l’accepter ou la refuser\./);
+    const demander = await c.bouton("Demander l’accord de Léa").boundingBox();
+    assert.ok(demander && demander.y + demander.height <= 800, "le bouton se voit sans défiler");
+    const vides = ["Aucun appel partagé", "Aucun appel pour l’instant", "Journal des appels"];
+    for (const texte of vides) assert.equal(await c.page.getByText(texte).count(), 0, `« ${texte} » : la page vide ne dit qu'une chose`);
+    ok("page vide : elle dit pourquoi, et le bouton pour demander est juste là");
     assert.match(await c.statut.innerText(), /activer ce partage sans demande, dans l’onglet « Réglages »/);
     assert.ok(await c.page.getByText(/secours \(112, 15, 17, 18…\).*119, 3018, 3114.*jamais transmis, compté ni montré/).isVisible());
     ok("rien n'est partagé au départ ; la page dit que les appels aux secours et d'aide ne sont jamais montrés");
@@ -206,6 +251,7 @@ try {
     await c.page.clock.fastForward(16_000);
     await c.statut.getByText(/Léa a accepté à \d{2}:\d{2}, mais il manque l’autorisation d’Android/).waitFor();
     assert.equal(await c.pastille.innerText(), "En attente");
+    for (const texte of vides) assert.equal(await c.page.getByText(texte).count(), 0, texte);
     ok("accepté sans l'autorisation d'Android : la console dit que rien n'arrive, et pourquoi");
 
     etat.accords[LEA].phones[0].can_read = true;
@@ -218,6 +264,13 @@ try {
     await c.page.waitForTimeout(200);
     assert.equal(etat.appels.length, lectures, "plus rien à attendre : plus de relecture répétée");
     ok("partagé : date de l'accord, et la console cesse d'interroger le serveur");
+    await c.page.getByText("Aucun appel pour l’instant").waitFor();
+    assert.ok(await c.page.getByText(/^Les prochains appels de Léa s’ajouteront ici quand son téléphone les enverra\./).isVisible());
+    etat.journal = TABLES.comm_events;
+    await c.relire();
+    await c.correspondant("Numéro finissant par 00 01").first().waitFor();
+    for (const texte of vides.slice(0, 2)) assert.equal(await c.page.getByText(texte).count(), 0, texte);
+    ok("partagé, encore aucun appel : la page dit d'attendre ; puis les appels s'affichent");
 
     // --- 3. Arrêter ---------------------------------------------------------------------
     const arreter = c.bouton("Arrêter le partage");
@@ -235,9 +288,37 @@ try {
     await c.statut.getByText(/Un parent a arrêté le partage à \d{2}:\d{2}\. Plus rien n’est recueilli\./).waitFor();
     assert.equal(await c.pastille.innerText(), "Coupé");
     assert.ok(await c.bouton("Demander l’accord de Léa").isEnabled());
-    assert.ok(await c.page.getByText("Correspondant · a91f3c").first().isVisible());
+    assert.equal(await c.correspondant("Numéro finissant par 00 01").count(), 3);
     ok("arrêté par un parent : plus rien n'est recueilli, les appels déjà partagés restent affichés");
     await c.fermer();
+  }
+
+  // --- La liste : ce que l'on voit d'un correspondant ---------------------------------------
+  {
+    const c = await ouvrir(serveur());
+    const vues = () => c.page.locator("table.tbl tbody tr").evaluateAll((lignes) => lignes.map((l) => [...l.cells].slice(1).map((x) => {
+      const copie = x.cloneNode(true);
+      copie.querySelectorAll(".visually-hidden").forEach((cache) => cache.remove());
+      return copie.textContent.replace(/\s+/g, " ").trim();
+    })));
+    await c.correspondant("Numéro finissant par 00 01").first().waitFor();
+    assert.deepEqual(await c.page.locator("table.tbl thead th").allInnerTexts().then((t) => t.slice(1).map((x) => x.toLowerCase())), ["correspondant", "type", "durée", "date et heure"]);
+    const lignes = await vues();
+    assert.deepEqual(lignes.map(([qui]) => qui), ["•• •• 00 01", "•• •• 00 02", "•• •• 00 01", "•• •• 00 03", "•• •• 00 01", "Numéro masqué"]);
+    assert.deepEqual(lignes.slice(0, 5).map(([, type, duree]) => `${type} ${duree}`), ["Entrant 4 min 12 s", "Sortant 2 min", "Manqué —", "Entrant 11 min", "Sortant 45 s"]);
+    for (const [, , , quand] of lignes) assert.match(quand, /^(aujourd’hui|hier|\d{1,2} \S+( \d{4})?) à \d{2}:\d{2}$/, "le jour est toujours écrit");
+    assert.doesNotMatch(await c.page.content(), /a91f|7be2|c40e/, "aucun code quand les chiffres suffisent");
+    assert.match(await c.page.getByRole("checkbox").nth(1).getAttribute("aria-label"), /^Sélectionner : Numéro finissant par 00.01 — (aujourd’hui|hier) à/);
+    ok("la liste : 4 derniers chiffres, type, durée, date et heure ; aucun code à l'écran");
+    await c.fermer();
+
+    const d = await ouvrir(serveur({ journal: CORRESPONDANTS }));
+    await d.correspondant("Numéro finissant par 00 01 · a91f").waitFor();
+    const seconds = await d.page.locator("table.tbl tbody tr td:nth-child(2)").evaluateAll((els) => els.map((el) => (el.querySelector("[aria-hidden]") ?? el).textContent.replace(/\s+/g, " ")));
+    assert.deepEqual(seconds, ["•• •• 00 01 · a91f", "•• •• 00 01 · c40e", "•• •• 00 02", "Numéro court ou spécial", "Numéro masqué"]);
+    assert.ok(await d.page.getByText(/le petit repère à côté \(par exemple « a91f »\) évite de les confondre/).isVisible());
+    ok("deux numéros qui finissent pareil : un petit repère les distingue, expliqué sous la liste ; numéro court ou masqué : aucun chiffre");
+    await d.fermer();
   }
 
   // --- 4. Refus et retrait ----------------------------------------------------------------
@@ -267,7 +348,7 @@ try {
     await c.statut.getByText("Léa n’a pas encore répondu à votre demande.").waitFor();
     ok("l'autre parent a déjà demandé : la raison est donnée, et l'état affiché est le vrai");
     await c.bouton("Annuler la demande").click();
-    await c.statut.getByText("Rien n’est partagé : Léa n’a pas encore choisi.").waitFor();
+    await c.statut.getByText(PAS_ENCORE).waitFor();
     assert.equal(await c.carte.getByRole("alert").count(), 0);
     assert.deepEqual(envoyes(etat, "calls_consent_stop"), [{ fn: "calls_consent_stop", enfant: LEA }]);
     ok("annuler sa demande : un appui, sans effet sur le reste");
@@ -278,7 +359,7 @@ try {
   for (const [cas, moment, lente] of [["une relecture qui traîne", "apres", "calls_consent_view"], ["une relecture pendant l'envoi", "avant", "calls_consent_request"]]) {
     const etat = serveur();
     const c = await ouvrir(etat);
-    await c.statut.getByText("Léa n’a pas encore choisi").waitFor();
+    await c.statut.getByText(PAS_ENCORE).waitFor();
     let lacher;
     const retenue = new Promise((r) => { lacher = r; });
     etat[moment] = (fn) => (fn === lente ? retenue : undefined);
@@ -315,7 +396,7 @@ try {
     etat.accords[LEA] = accord({ phones: [telephone({ supported: false })] });
     const c = await ouvrir(etat);
     await c.statut.getByText(/n’a pas encore indiqué qu’elle sait recevoir cette demande.*Léa ne verra rien\./).waitFor();
-    assert.doesNotMatch(await c.statut.innerText(), /sans demande/);
+    assert.doesNotMatch(await c.statut.innerText(), /sans demande|s’affichera sur son téléphone/);
     await c.bouton("Demander l’accord de Léa").click();
     await c.statut.getByText("Léa n’a pas encore répondu à votre demande.").waitFor();
     assert.match(await c.statut.innerText(), /Léa ne verra rien/);
@@ -350,7 +431,7 @@ try {
     const etat = serveur();
     etat.accords[HUGO].request = { id: "demande-hugo", status: "pending", requested_at: iso(), received_at: iso(), answered_at: null };
     const c = await ouvrir(etat);
-    await c.statut.getByText("Léa n’a pas encore choisi").waitFor();
+    await c.statut.getByText(PAS_ENCORE).waitFor();
     // La réponse pour Hugo tarde : l'état de Léa ne doit pas passer pour le sien en attendant.
     let lacher;
     const retenue = new Promise((r) => { lacher = r; });
@@ -363,7 +444,7 @@ try {
     lacher();
     await c.statut.getByText("Hugo n’a pas encore répondu à votre demande.").waitFor();
     await c.page.locator("#child-picker").selectOption(LEA);
-    await c.statut.getByText("Léa n’a pas encore choisi").waitFor();
+    await c.statut.getByText(PAS_ENCORE).waitFor();
     assert.doesNotMatch(await c.statut.innerText(), /Hugo|Demande envoyée/);
     ok("changer d'enfant : chacun son accord, sa demande et son nom");
     await c.fermer();
@@ -414,11 +495,23 @@ try {
     if (rtl) await c.page.evaluate(() => { document.documentElement.dir = "rtl"; });
     for (const [situation, faire] of Object.entries(situations)) {
       etat.accords[LEA] = faire();
+      etat.journal = situation === "partage" ? TABLES.comm_events : [];
       const lue = c.page.waitForResponse((r) => r.url().endsWith("/calls_consent_view"));
       await c.relire();
       await lue;
       await c.statut.waitFor();
-      if (situation === "partage") await c.bouton("Arrêter le partage").click();
+      await c.page.getByText("Journal des appels").waitFor({ state: situation === "partage" ? "visible" : "detached" });
+      if (situation === "partage") {
+        const liste = c.page.locator(".card:has(table.tbl)");
+        await liste.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await liste.screenshot({ path: join(shots, `appels-liste-${nom}.png`) });
+        assert.deepEqual(await defautsDeListe(liste), [], `${nom}, liste des appels`);
+        etat.journal = CORRESPONDANTS;
+        await c.relire();
+        await c.correspondant("Numéro court ou spécial").waitFor();
+        assert.deepEqual(await defautsDeListe(liste), [], `${nom}, liste avec repères`);
+        await c.bouton("Arrêter le partage").click();
+      }
       await c.carte.locator("details.free-help").evaluate((d, ouvert) => { d.open = ouvert; }, situation === "rien");
       // Texte à 200 % : l'en-tête et les tuiles dépassent déjà (LOTS 31 et 33), et l'encadré d'attestation de la
       // page Famille serre ses mots. La carte, elle, ne sort jamais de l'écran et ne coupe pas ses propres textes.
@@ -435,7 +528,7 @@ try {
       if (nom === "390" || nom === "1280") await c.page.screenshot({ path: join(shots, `appels-${situation}-${nom}.png`) });
       else if (["rien", "partage", "refuse"].includes(situation)) await c.carte.screenshot({ path: join(shots, `appels-${situation}-${nom}.png`) });
     }
-    ok(`${nom} : ${Object.keys(situations).length} situations, la carte tient dans l'écran et aucun texte n'est coupé`);
+    ok(`${nom} : ${Object.keys(situations).length} situations, la carte et la liste tiennent dans l'écran, rien n'est coupé ni recouvert`);
     await c.fermer();
   }
 

@@ -21,7 +21,7 @@ Surtout des informations générales et des totaux. Seule exception : les messag
 - Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.
 - La liste des applications installées, avec leur date d’installation.
 - L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (l’écart seulement).
-- Les appels, seulement si l’enfant l’accepte dans son application : type d’appel (reçu, passé, manqué, refusé ou bloqué), date, heure et durée. Le téléphone envoie le numéro au serveur, qui le remplace aussitôt par un code et ne le garde pas. Les parents voient ce code, toujours le même pour un même numéro ; jamais le numéro, ni un nom de contact, ni ce qui est dit. Un correspondant peut toutefois être deviné (par exemple à l’heure d’un appel connu), et la personne qui administre l’hébergement a les moyens techniques de retrouver un numéro à partir de son code.
+- Les appels, seulement si l’enfant l’accepte dans son application : type d’appel (reçu, passé, manqué, refusé ou bloqué), date, heure, durée et les 4 derniers chiffres du numéro. Le téléphone envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code, toujours le même pour un même numéro. Aucun chiffre n’est gardé pour un numéro de moins de 8 chiffres, un numéro en 08 ou un appel par Internet. Les parents ne voient jamais le numéro entier, ni un nom de contact, ni ce qui est dit. Ils peuvent toutefois reconnaître un correspondant, par exemple s’ils ont déjà son numéro, et la personne qui administre l’hébergement a les moyens techniques de retrouver un numéro à partir de son code.
 - La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant cette version du service, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.
 - Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.
 - Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).
@@ -36,7 +36,7 @@ Surtout des informations générales et des totaux. Seule exception : les messag
 
 - Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.
 - Les pages web consultées et leur contenu.
-- Le nom des contacts, et le numéro des personnes que l’enfant appelle ou qui l’appellent.
+- Le nom des contacts, et le numéro entier des personnes que l’enfant appelle ou qui l’appellent (seulement ses 4 derniers chiffres, si l’enfant partage ses appels).
 - Les appels aux secours et aux numéros d’aide (112, 15, 17, 18, 114, 115, 119, 116 000, 116 006, 116 111, 3018, 3020, 3114, 3919…) : ils passent normalement, et l’application n’en transmet rien, pas même qu’ils ont eu lieu.
 - Les mots de passe et ce qui est tapé au clavier.
 - L’image de l’écran, de la caméra ou le son du micro. Seule exception : les photos que l’enfant choisit lui-même de joindre à son SOS (voir plus haut).

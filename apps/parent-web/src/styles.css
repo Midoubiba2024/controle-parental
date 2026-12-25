@@ -603,6 +603,13 @@ table.tbl td.wrap { white-space: normal; min-width: 180px; }
   table.tbl.compact td:not(:first-child):not(.t-badge):not(.t-actions):has(~ td:not(.t-badge):not(.t-actions):not(.t-none):not(:empty))::after {
     content: "·"; content: "·" / ""; margin-inline-start: 10px; color: var(--c-muted);
   }
+  /* LOT 38 — Appels : le correspondant à côté de la case, comme le titre des autres listes ; les
+     autres renseignements dessous. !important : la règle du séparateur, juste au-dessus, est très précise. */
+  table.tbl.compact.calls td.col-check { flex: 0 0 auto; width: auto; }
+  table.tbl.compact.calls td.who { order: 0; flex: 1 1 0; min-width: min-content; font-size: 14.5px; font-weight: 600; color: var(--c-ink); }
+  table.tbl.compact.calls td.who bdi { white-space: nowrap; }
+  table.tbl.compact.calls td.who::after { content: none !important; }
+  .card:has(table.calls) h2 .small { white-space: normal; }
   /* Tableau à 2 colonnes (libellé / valeur) : pas de préfixe, valeurs alignées. */
   table.tbl.pairs tr { flex-wrap: nowrap; align-items: baseline; justify-content: space-between; }
   table.tbl.pairs td:first-child { flex: 1 1 auto; font-weight: 500; font-size: 14px; }

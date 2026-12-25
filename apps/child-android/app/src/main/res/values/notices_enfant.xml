@@ -13,7 +13,7 @@
         <item>- Si la batterie de ton appareil est presque vide.</item>
         <item>- Si l’heure de ton appareil a été changée de plus de 5 minutes : seulement de combien.</item>
         <item>- Les sites qui ont été bloqués.</item>
-        <item>- Tes appels, seulement si tu dis oui : appel reçu, passé, manqué ou refusé, à quelle heure, et combien de temps. Le numéro est tout de suite changé en code : tes parents voient ce code, jamais le numéro. Tu peux dire non, ou changer d’avis quand tu veux, dans « Réglages » : personne ne peut dire oui à ta place.</item>
+        <item>- Tes appels, seulement si tu dis oui : appel reçu, passé, manqué ou refusé, quel jour, à quelle heure, et combien de temps. Ils voient aussi les 4 derniers chiffres du numéro, jamais le numéro entier : avec ces chiffres, ils peuvent parfois reconnaître la personne. Tu peux dire non, ou changer d’avis quand tu veux, dans « Réglages » : personne ne peut dire oui à ta place.</item>
         <item>- Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.</item>
         <item>- Si tu appuies sur SOS, ils voient où tu es.</item>
         <item>- Avec ton SOS, si tu le choisis, tu peux écrire un message et joindre des photos que tu choisis ou que tu prends toi-même. Ton message part aussi par SMS ou WhatsApp sur le téléphone de tes parents, s’ils l’ont choisi. Selon le choix de tes parents, l’alerte peut aussi passer par l’opérateur de leur téléphone (SMS), par un service WhatsApp non officiel ou par Telegram ; ces services ne reçoivent que ton prénom et l’heure. Tes photos, seulement dans leur console, et elles sont effacées après 30 jours.</item>
@@ -43,7 +43,7 @@
         <item>## Ce qui est partagé avec tes parents</item>
         <item>- Ton temps d’écran, application par application, et la liste de tes applications.</item>
         <item>- L’état de ton appareil (batterie, espace libre), et de combien son heure a été changée si c’est de plus de 5 minutes (seulement l’écart).</item>
-        <item>- Tes appels, seulement si tu l’acceptes : reçu, passé, manqué, refusé ou bloqué, avec la date, l’heure et la durée. Ton téléphone envoie le numéro au serveur, qui le remplace aussitôt par un code et ne le garde pas. Tes parents voient ce code, jamais le numéro ni un nom ; ils peuvent quand même deviner qui c’est, par exemple s’ils connaissent l’heure d’un appel. Jamais ce qui est dit.</item>
+        <item>- Tes appels, seulement si tu l’acceptes : reçu, passé, manqué, refusé ou bloqué, avec la date, l’heure, la durée et les 4 derniers chiffres du numéro. Ton téléphone envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code. Tes parents ne voient ni le numéro entier ni un nom, mais ils peuvent reconnaître la personne, par exemple s’ils ont déjà son numéro. Jamais ce qui est dit.</item>
         <item>- Les sites bloqués par le filtrage. Tous les sites visités (leur nom et l’heure) seulement si tes parents activent ce réglage ; tu le vois alors dans « Mes données ».</item>
         <item>- Ta position, seulement si tes parents l’ont activée : quand ils la demandent, quand ta batterie est presque vide, ou régulièrement s’ils l’ont choisi. Et pendant un SOS que tu déclenches, même si le partage est éteint.</item>
         <item>- Tes arrivées et départs dans les zones qu’ils ont créées (maison, collège…), si ce réglage est activé.</item>

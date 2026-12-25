@@ -209,7 +209,10 @@ export interface CommEvent {
   device_id: string;
   kind: "call";
   direction: CommDirection;
+  /** Code du correspondant (sert à regrouper) ; null = numéro masqué. */
   counterparty_hash: string | null;
+  /** LOT 38 — 4 derniers chiffres du numéro ; absent d'un serveur plus ancien. Jamais le numéro entier. */
+  counterparty_last4?: string | null;
   // counterparty_label retiré (colonne supprimée — cf. migration 0010) : le nom
   // du contact n'est jamais stocké (métadonnées/agrégats uniquement).
   duration_ms: number | null;
