@@ -65,12 +65,12 @@ function session() {
 
 /**
  * Serveur simulé, avec sa propre horloge (avancée en même temps que celle de la page).
- * [battement] : « ok » | « vide » | « absent » | « panne ». [lecturesEnPanne] : les données
- * de l'enfant (temps d'écran, état, applications, appels, appareils) répondent par une erreur.
+ * [battement] : « ok » | « vide » | « absent » | « panne ». [enPanne] : tables (parmi DONNEES,
+ * lues ensemble pour un enfant) qui répondent par une erreur.
  */
 const DONNEES = ["usage_daily", "device_status", "app_inventory", "comm_events", "devices"];
-function serveur({ battement = "ok", declare = true, lecturesEnPanne = false } = {}) {
-  const etat = { avance: 0, battement, lecturesEnPanne, battements: [], lectures: [] };
+function serveur({ battement = "ok", declare = true, enPanne = [] } = {}) {
+  const etat = { avance: 0, battement, enPanne, battements: [], lectures: [] };
   etat.maintenant = () => Date.now() + etat.avance;
   etat.iso = (ilYa = 0) => new Date(etat.maintenant() - ilYa).toISOString();
   etat.dernierReleve = etat.iso(8 * MIN);
@@ -130,7 +130,7 @@ async function simulerReseau(context, etat) {
       const table = path.slice("/rest/v1/".length);
       if (req.method() !== "GET" && req.method() !== "HEAD") return json([], 201);
       etat.lectures.push({ table, params: url.searchParams });
-      if (etat.lecturesEnPanne && DONNEES.includes(table)) return json({ message: "indisponible" }, 500);
+      if (etat.enPanne.includes(table)) return json({ message: "indisponible" }, 500);
       let rows = etat.tables()[table] ?? [];
       for (const [k, v] of url.searchParams) {
         if (["select", "order", "limit"].includes(k)) continue;
@@ -359,7 +359,7 @@ try {
   // --- 7. Lecture des données en échec ------------------------------------------------------
   {
     const erreurVue = ".msg.error, .zone-message.error";
-    const etat = serveur({ lecturesEnPanne: true });
+    const etat = serveur({ enPanne: DONNEES });
     const { context, page, erreurs, pastille } = await ouvrir(etat, { vu: erreurVue });
     const message = page.locator(erreurVue);
     const enEntier = () => DONNEES.every((t) => tables(etat).has(t))
@@ -374,22 +374,34 @@ try {
     await avancer(page, etat, 30 * S);
     assert.ok(enEntier(), "nouvelle lecture complète au battement suivant");
     assert.equal(await page.evaluate(() => window.disparu), 0, "le message d'erreur a clignoté");
-    etat.lecturesEnPanne = false;
+    etat.enPanne = [];
     await avancer(page, etat, 30 * S);
     await attendre(async () => await message.count() === 0, "message d'erreur retiré");
     assert.match(await texte(pastille), /^Appareil de Léa · relevé il y a \d+ min/);
     ok("première lecture en échec : tout est relu au battement suivant, le message part seul, sans clignoter");
 
     // Retour au premier plan avant le réseau : même chose, sans attendre un nouveau relevé.
-    etat.lecturesEnPanne = true;
+    etat.enPanne = DONNEES;
     await page.evaluate(() => { window.montrer(false); window.montrer(true); });
     await attendre(async () => await message.count() === 1, "message d'erreur au retour");
-    etat.lecturesEnPanne = false;
+    etat.enPanne = [];
     etat.lectures.length = 0;
     await avancer(page, etat, 30 * S);
     await attendre(async () => await message.count() === 0, "message d'erreur retiré après le retour");
     assert.ok(enEntier(), "lecture complète après un retour sans réseau");
     ok("retour au premier plan sans réseau : tout est relu dès que le serveur répond");
+
+    // Une seule lecture en échec, sans message à l'écran (la liste des applications).
+    etat.enPanne = ["app_inventory"];
+    etat.lectures.length = 0;
+    await page.evaluate(() => { window.montrer(false); window.montrer(true); });
+    await attendre(async () => tables(etat).has("app_inventory"), "lecture complète au retour");
+    await avancer(page, etat, 1 * S);
+    etat.enPanne = [];
+    etat.lectures.length = 0;
+    await avancer(page, etat, 30 * S);
+    assert.ok(enEntier(), "lecture complète après un échec partiel");
+    ok("une seule lecture en échec : tout est relu aussi");
     etat.lectures.length = 0;
     await avancer(page, etat, 60 * S);
     assert.equal(etat.lectures.filter((l) => DONNEES.includes(l.table)).length, 0);

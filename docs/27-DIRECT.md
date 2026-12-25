@@ -83,8 +83,8 @@ suivant, donc moins d'une minute après l'ouverture. Ensuite, un relevé par min
   d'enfant et au retour au premier plan. Un relevé se reconnaît à son accusé
   (`last_report_at`), jamais à une nouvelle ligne d'état : un relevé sans changement n'en
   crée pas.
-  Si une lecture complète échoue (réseau pas encore revenu), elle est refaite au battement
-  suivant, et le message d'erreur part seul.
+  Si une lecture complète échoue, même en partie (réseau pas encore revenu), elle est
+  refaite au battement suivant, et le message d'erreur part seul.
 - **Pastille** : elle ne dit que ce que l'on sait.
 
 | Situation | La pastille ajoute ou dit |

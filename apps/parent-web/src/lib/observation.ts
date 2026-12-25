@@ -35,8 +35,8 @@ export interface ObservationData {
   // heure-là, jamais à l'horloge de la page qui avance (lib/commands.ts deviceSignal).
   fetchedAt: number | null;
   /**
-   * LOT 30 — début (ms) de la dernière lecture réussie du temps d'écran et de l'état ; null = à
-   * lire EN ENTIER (pas encore lus, ou dernière lecture complète en échec).
+   * LOT 30 — début (ms) de la dernière lecture réussie du temps d'écran et de l'état ; null = tout
+   * est à lire (rien de lu, ou dernière lecture complète en échec, même en partie).
    */
   reportReadAt: number | null;
   /** Relecture COMPLÈTE (temps d'écran, applications, état, appels, appareils). */
@@ -185,9 +185,9 @@ export function useObservation(childId: string | null): ObservationData {
         statusRows.current = st.data as DeviceStatus[];
         setStatus(latestStatusPerDevice(statusRows.current));
       }
-      setReportReadAt(!u.error && !st.error ? startedAt : null);
       if (!cm.error) setComms(cm.data as CommEvent[]);
       if (!dv.error) { setDevices(dv.data as Device[]); setFetchedAt(startedAt); }
+      setReportReadAt([u, inv, st, cm, dv].some((r) => r.error) ? null : startedAt);
       setLoading(false);
       setRefreshing(false);
     })();
