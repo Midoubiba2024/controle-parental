@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
+import { ouvrirReglages } from "./lib/reglages.mjs";
 
 // Version en vigueur des textes légaux, lue dans la source de la console
 // (src/lib/legal.ts) pour ne pas la recopier ici à chaque mise à jour.
@@ -322,6 +323,7 @@ async function open(st, { vp = DESKTOP, view = "overview", withSession = true, h
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base + hash);
+  if (view === "settings") await ouvrirReglages(page);
   return { context, page, errors };
 }
 const calls = (st, name) => st.calls.filter((c) => c.name === name);
@@ -590,7 +592,7 @@ try {
     expect(calls(st, "account_mfa_changed").length >= 1, "désactivation inscrite au journal (RPC account_mfa_changed)");
     // Pour la suite (suppression du compte par code) : facteur rétabli.
     st.factors = [{ id: "factor-1", factor_type: "totp", status: "verified" }]; st.aal = "aal2";
-    await page.reload(); await page.getByTestId("mfa-block").getByText("Activée").waitFor();
+    await page.reload(); await ouvrirReglages(page); await page.getByTestId("mfa-block").getByText("Activée").waitFor();
     await page.getByLabel("Nouvelle adresse e-mail").fill("nouvelle@exemple.fr");
     await page.getByRole("button", { name: "Changer l’adresse" }).click();
     await page.getByRole("status").filter({ hasText: "nouvelle@exemple.fr" }).waitFor();

@@ -24,6 +24,7 @@ import assert from "node:assert/strict";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
+import { ouvrirReglages } from "./lib/reglages.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -168,6 +169,7 @@ async function openConsole(state, view, viewport = { width: 1280, height: 900 },
   await page.goto(base + hash);
   await page.waitForSelector("header.header h1");
   await page.waitForLoadState("networkidle").catch(() => {});
+  if (view === "settings") await ouvrirReglages(page);
   return { context, page, errors };
 }
 

@@ -32,6 +32,7 @@ import assert from "node:assert/strict";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
+import { ouvrirReglages } from "./lib/reglages.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -259,6 +260,7 @@ async function openConsole(state, { view = "settings", contextOptions = {}, fake
   await page.goto(base);
   await page.waitForSelector("header.header h1");
   await page.waitForLoadState("networkidle").catch(() => {});
+  if (view === "settings") await ouvrirReglages(page);
   return { context, page, errors };
 }
 
@@ -676,6 +678,8 @@ try {
     assert.equal(state.calls.some((c) => c.fn === "push_subscribe"), false);
     await hint.getByRole("button", { name: "Activer dans Réglages" }).click();
     await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Réglages");
+    await ouvrirReglages(page);
+    await page.getByRole("button", ENABLE).waitFor();
     assert.equal(await hint.count(), 0);
     await page.locator(".nav-item", { hasText: "Vue d’ensemble" }).first().click();
     await page.waitForTimeout(300);

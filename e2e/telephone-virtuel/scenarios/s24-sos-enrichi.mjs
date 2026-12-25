@@ -40,6 +40,11 @@ export default {
     const vue = async (v) => {
       await page.evaluate((x) => localStorage.setItem("cp.view", x), v);
       await page.reload();
+      // LOT 32 : les parties de Réglages sont fermées à l'arrivée.
+      if (v === "settings") {
+        const { ouvrirReglages } = await import("../../../apps/parent-web/e2e/lib/reglages.mjs");
+        await ouvrirReglages(page);
+      }
     };
     const tick = () => base.executer("select app.relay_tick()").catch(() => {});
     // LOT 16 : la carte des compléments est dans la section SOS de l'onglet Accueil ;
