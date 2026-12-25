@@ -373,6 +373,15 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 }
 .tile-foot { margin-top: auto; padding-top: 12px; min-height: 0; font-size: var(--fs-small); color: var(--c-muted); display: flex; flex-direction: column; gap: 8px; }
 .tile-foot .meter { margin-top: 2px; }
+/* LOT 33 — tuile qui ouvre une fenêtre : un bouton, avec l'aspect des autres tuiles. */
+button.tile {
+  align-items: stretch; justify-content: flex-start; gap: 0; text-align: start;
+  font-size: inherit; font-weight: inherit; line-height: inherit; color: inherit;
+}
+button.tile:hover { background: var(--c-surface); color: inherit; border-color: var(--c-control); }
+button.tile .tile-value { display: block; }
+.tile-open { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--c-accent-text); }
+button.tile:hover .tile-open { text-decoration: underline; }
 
 .tone-accent { background: var(--c-accent-soft); color: var(--c-accent-text); }
 .tone-plum   { background: var(--c-plum-soft);   color: var(--c-plum); }
@@ -856,6 +865,18 @@ body, .modal-layer { transition: none !important; }
   .modal-close span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .modal-scroll { padding: 12px; }
 }
+
+/* LOT 33 — « Ouvertures d'apps » (page Temps d'écran). */
+.launches-period { margin: 0 0 4px; font-size: var(--fs-small); color: var(--c-muted); }
+.launches { list-style: none; margin: 0; padding: 0; }
+.launches li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--c-divider); }
+.launches b { font-size: 14.5px; font-weight: 600; }
+.launches span span { font-size: 12.5px; color: var(--c-muted); }
+.launches .l-app, .launches .l-use { display: flex; flex-direction: column; line-height: 1.35; min-width: 0; }
+.launches .l-app { flex: 1 1 120px; }
+.launches .l-use { margin-inline-start: auto; text-align: end; font-variant-numeric: tabular-nums; }
+.launches-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding-top: 14px; font-weight: 600; }
+.launches-total b { font-size: var(--fs-h2); font-variant-numeric: tabular-nums; }
 
 /* =============================================================================
    Famille — fiche enfant, ticket d'appairage, frise d'audit

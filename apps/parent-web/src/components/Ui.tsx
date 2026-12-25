@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Minus, TrendingDown, TrendingUp } from "lucide-react";
+import { ChevronRight, Minus, TrendingDown, TrendingUp } from "lucide-react";
 import { useI18n } from "../i18n";
 import { ic, icSm } from "./icons";
 
@@ -8,7 +8,7 @@ export type Tone = "accent" | "plum" | "sage" | "sand" | "danger" | "neutral";
 
 /** Tuile statistique : libellé, pastille d'icône, grand chiffre en serif. */
 export function Tile({
-  label, value, icon: Icon, tone = "neutral", delta, foot,
+  label, value, icon: Icon, tone = "neutral", delta, foot, open,
 }: {
   label: string;
   value: ReactNode;
@@ -16,21 +16,24 @@ export function Tile({
   tone?: Tone;
   delta?: { pct: number | null; invert?: boolean };
   foot?: ReactNode;
+  /** LOT 33 : toute la tuile devient un bouton qui ouvre une fenêtre (Modal.tsx) ; `label` le dit en bas. */
+  open?: { label: string; onOpen: () => void; ref: Ref<HTMLButtonElement> };
 }) {
   const { t, fmt } = useI18n();
   const pct = delta?.pct;
   // pct === 0 : état NEUTRE (ni hausse ni baisse) — pas de flèche trompeuse.
   const dir = pct == null ? null : pct === 0 ? "flat" : (delta?.invert ? -pct : pct) > 0 ? "up" : "down";
   const TrendIcon = pct == null ? null : pct > 0 ? TrendingUp : pct < 0 ? TrendingDown : Minus;
-  return (
-    <div className="card tile">
-      <div className="tile-head">
+  const Box = open ? "span" : "div";     // un bouton ne contient pas de <div>
+  const body = (
+    <>
+      <Box className="tile-head">
         <span className="tile-label">{label}</span>
         {Icon && <span className={`tile-ic tone-${tone}`}><Icon {...ic} size={18} /></span>}
-      </div>
-      <div className="tile-value">{value}</div>
-      {(dir || foot) && (
-        <div className="tile-foot">
+      </Box>
+      <Box className="tile-value">{value}</Box>
+      {(dir || foot || open) && (
+        <Box className="tile-foot">
           {dir && TrendIcon && (
             <span className={`trend ${dir}`}>
               <TrendIcon {...icSm} size={14} />
@@ -38,10 +41,14 @@ export function Tile({
             </span>
           )}
           {foot}
-        </div>
+          {open && <span className="tile-open">{open.label}<ChevronRight {...icSm} className="flip-rtl" /></span>}
+        </Box>
       )}
-    </div>
+    </>
   );
+  return open
+    ? <button type="button" className="card tile" ref={open.ref} aria-haspopup="dialog" onClick={open.onOpen}>{body}</button>
+    : <div className="card tile">{body}</div>;
 }
 
 export function Meter({ value, max, color }: { value: number; max: number; color?: string }) {

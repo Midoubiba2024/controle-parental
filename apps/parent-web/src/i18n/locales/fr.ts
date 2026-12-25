@@ -2608,6 +2608,14 @@ const fr = {
         averagePerDay: "Moyenne par jour",
         appLaunches: "Ouvertures d’apps",
       },
+      // LOT 33 — fenêtre ouverte par la tuile « Ouvertures d’apps ».
+      launches: {
+        open: "Voir la liste",
+        period: "Sur les {days} derniers jours",
+        // {n} = le même nombre que {count}, déjà mis en forme (« 1 234 »).
+        opened: { one: "{n} ouverture", other: "{n} ouvertures" },
+        total: "Total",
+      },
       dailyTrend: "Tendance quotidienne",
       noDataInPeriod: "Aucune donnée sur la période",
       byCategory: "Répartition par catégorie",
