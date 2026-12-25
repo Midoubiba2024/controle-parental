@@ -2684,10 +2684,15 @@ const fr = {
   // -------------------------------------------------------------------------
   // LOT 18 (#42) — mise à jour automatique de la console.
   appUpdate: {
-    updated: "Console mise à jour (version {version}).",
-    pendingInput: "Une nouvelle version de la console est prête : elle s’installera dès que votre saisie sera enregistrée ou abandonnée.",
-    pendingSos: "Une nouvelle version de la console est prête : elle s’installera après le SOS.",
-    pendingManual: "Une nouvelle version de la console est prête. Rechargez la page quand vous le souhaitez (ce navigateur ne permet pas la mise à jour automatique sans risque).",
+    updated: "Console mise à jour : v{build}",
+    pendingSos: "Nouvelle version prête : elle s’installera après le SOS.",
+    pendingHold: "Nouvelle version prête : elle s’installera une fois l’étape en cours terminée.",
+    pendingInput: "Nouvelle version prête : elle attend la fin de votre saisie. Si vous mettez à jour maintenant, un texte non envoyé peut se perdre.",
+    pendingManual: "Nouvelle version prête, mais ce navigateur ne permet pas de l’installer toute seule. Un texte non envoyé sera perdu.",
+    stopped: "La nouvelle version n’a pas pu s’installer toute seule.",
+    notReady: "La nouvelle version ne répond pas encore. Réessayez dans quelques minutes.",
+    updateNow: "Mettre à jour maintenant",
+    updating: "Mise à jour…",
     dismiss: "Fermer",
   },
   sosAlarm: {

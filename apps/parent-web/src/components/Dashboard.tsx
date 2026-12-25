@@ -22,7 +22,7 @@ import { SosAlarm } from "./SosAlarm";
 import { ClockShiftNotice } from "./ClockShiftNotice";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
-import { clearChunkReloadFlag } from "../lib/chunkReload";
+import { updateForMissingCode } from "../lib/appUpdate";
 import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
@@ -33,9 +33,9 @@ import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../
 /* --- Vues chargées À LA DEMANDE (un chunk par vue) ------------------------ */
 // Le premier écran ne télécharge que la coquille + la vue active ; Leaflet n'est
 // chargé que par Localisation / Sécurité.
-// Un échec réseau ponctuel est retenté une fois ; un chunk réellement disparu
-// (nouvelle version publiée) est traité par `vite:preloadError` (main.tsx) puis,
-// à défaut, par ViewErrorBoundary (« Réessayer » / « Recharger »).
+// Un chunk disparu (nouvelle version publiée) fait passer la console à cette version,
+// si elle répond ; un échec réseau ponctuel est retenté une fois ; à défaut,
+// ViewErrorBoundary propose « Réessayer » / « Recharger ».
 // Chaque vue est un composant STABLE qui rend un React.lazy interne ; après un
 // échec, `resetFailedViews()` (bouton « Réessayer ») recrée ce lazy — React.lazy
 // mémorise sinon sa promesse rejetée et l'échec serait définitif.
@@ -45,11 +45,10 @@ export function resetFailedViews() {
   failedResets.clear();
 }
 function named<K extends string, P extends object>(load: () => Promise<Record<K, ComponentType<P>>>, name: K) {
-  const make = () => lazy(() => load().catch(() => load())
+  const make = () => lazy(() => load().catch(() => updateForMissingCode().then(load))
     .then((m) => {
       const C: ComponentType<P> | undefined = (m as Partial<Record<K, ComponentType<P>>> | undefined)?.[name];
       if (!C) throw new Error(`Vue introuvable dans le module : ${name}`);
-      clearChunkReloadFlag();          // vue chargée : un futur échec pourra recharger
       return { default: C };
     })
     .catch((e: unknown) => { failedResets.add(reset); throw e; }));
