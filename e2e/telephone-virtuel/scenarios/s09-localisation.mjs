@@ -1,5 +1,5 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
-import { jusqua, resteAbsent, dormir, NonVerifiable } from "../lib/outils.mjs";
+import { jusqua, resteAbsent, dormir, positionsDuSysteme, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, commander, relireLesRegles } from "./commun.mjs";
 
 // Positions FICTIVES (lieux publics parisiens, sans rapport avec la famille).
@@ -59,23 +59,12 @@ export default {
 
       let noteEquilibree = "";
       await verifier("S09.2", async () => {
-        // L'émulateur a une position PAR DÉFAUT (hors Paris) : tant que son GPS n'a pas pris la
-        // position simulée, une demande peut renvoyer l'ancienne (A14, #58 : 39.23725, -123.15003).
-        // On attend que le système connaisse la position simulée AVANT la demande ; l'exigence
-        // (position reçue = place simulée) reste entière.
-        const tg = Date.now();
-        const gpsSimule = await jusqua(async () => {
-          const loc = await tel.shell("dumpsys location", { tolere: true, delai: 30_000 });
-          return [...loc.matchAll(/Location\[(?:gps|fused) (-?\d+\.\d+),\s*(-?\d+\.\d+)/g)]
-            .some(([, la, lo]) => proche({ latitude: Number(la), longitude: Number(lo) }, PLACE));
-        }, { delai: 45_000, pas: 3_000, quoi: "la position simulée dans le GPS de l'émulateur" }).catch(() => false);
-        journal(`      position simulée ${gpsSimule ? "connue du système" : "PAS encore connue du système"} après ${Date.now() - tg} ms`);
         const t0 = await base.maintenant();
-        const demander = async (quand) => {
+        const demander = async (quand, depuis = t0) => {
           // Sans position disponible, la demande est bien traitée mais échoue (« location_unavailable »).
           await commander(ctx, cible, "locate", {}, { delai: 80_000, issuesAttendues: ["location_unavailable"] });
-          const recues = await jusqua(async () => { const l = await positions(t0, "on_demand"); return l.length ? l : null; }, { delai: 30_000, quoi: "la position demandée" }).catch(() => null);
-          await diagnosticPosition(quand, t0);
+          const recues = await jusqua(async () => { const l = await positions(depuis, "on_demand"); return l.length ? l : null; }, { delai: 30_000, quoi: "la position demandée" }).catch(() => null);
+          await diagnosticPosition(quand, depuis);
           return recues;
         };
         let recues = await demander("précision équilibrée");
@@ -89,7 +78,20 @@ export default {
           recues = await demander("précision élevée");
         }
         exiger(recues, "Aucune position reçue, même en précision élevée (GPS simulé).");
-        const p = recues[recues.length - 1];
+        let p = recues[recues.length - 1];
+        // Au premier réveil de son GPS, l'émulateur donne parfois sa position PAR DÉFAUT (hors
+        // Paris) avant la position simulée (A14 : 39.23725, -123.15003). L'appli a raison de la
+        // transmettre : si c'est EXACTEMENT celle du système, on redemande une fois. L'exigence
+        // reste entière : la position reçue doit être la place simulée, et une position que le
+        // système n'a pas donnée est un échec immédiat.
+        const connues = proche(p, PLACE) ? [] : positionsDuSysteme(await tel.shell("dumpsys location", { tolere: true, delai: 30_000 }));
+        if (connues.some((c) => Math.abs(c.latitude - p.latitude) < 0.0001 && Math.abs(c.longitude - p.longitude) < 0.0001)) {
+          journal(`      le GPS de l'émulateur donnait encore sa position par défaut (${p.latitude}, ${p.longitude}), transmise telle quelle par l'appli : nouvelle demande`);
+          await dormir(31_000);   // au-delà des 30 s de cache admises par l'appli
+          recues = await demander("nouvelle demande", await base.maintenant());
+          exiger(recues, "Aucune position reçue à la seconde demande (GPS simulé).");
+          p = recues[recues.length - 1];
+        }
         exiger(proche(p, PLACE), `Position inattendue : ${p.latitude}, ${p.longitude}`);
         return `Position reçue : ${p.latitude}, ${p.longitude} (place de la Concorde simulée), précision ${Math.round(p.accuracy_m)} m.${noteEquilibree}`;
       });
