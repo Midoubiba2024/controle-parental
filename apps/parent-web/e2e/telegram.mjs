@@ -271,6 +271,7 @@ try {
     expect(calls(st, "telegram_test").length === 1, "message d'essai demandé au serveur");
     await page.getByTestId("tg-unlink").click();
     await page.getByTestId("tg-notice").filter({ hasText: "n’est plus relié" }).waitFor();
+    await page.getByTestId("tg-not-linked").waitFor();      // relu après le message
     expect(calls(st, "telegram_unlink").length === 1 && await page.getByTestId("tg-not-linked").isVisible(), "« Retirer » : compte délié, retour à « Non relié »");
     expect(errors.length === 0, `aucune erreur JavaScript (${errors.join(" | ")})`);
     await context.close();
@@ -297,6 +298,7 @@ try {
     expect(calls(st, "telegram_bot_clear").length === 0, "« Retirer le bot » demande d'abord confirmation");
     await page.getByTestId("tg-bot-remove-confirm").click();
     await page.getByTestId("tg-notice").filter({ hasText: "Bot retiré" }).waitFor();
+    await page.getByTestId("tg-bot-new").waitFor();
     expect(calls(st, "telegram_bot_clear").length === 1 && await page.getByTestId("tg-bot-new").isVisible(), "bot retiré, on peut en créer un autre");
     await context.close();
   });
