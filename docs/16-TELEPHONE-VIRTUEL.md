@@ -82,7 +82,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
 | S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
-| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : un échec isolé (google.com non résolu, Android 15, 9 décembre 2026), rattaché au LOT 23 (même famille que l'incident du 10 décembre : amont interrogé en série, voir docs/09 §7.3) ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
+| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : ses 7 échecs de décembre 2026, tous sur Android 15, venaient très probablement de l'essai et non du filtre (§ 4, « Le réseau du Jeu fictif ») ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier (téléphone déplacé), partage désactivé, zones (GPS gardé allumé par le « Jeu fictif ») |
 | S10 | SOS : alerte (le 112 reste proposé avant et après ; l'appli ne prétend jamais les parents prévenus quand aucun de leurs téléphones ne peut recevoir l'alerte), position en direct même partage désactivé, clôture par le parent |
 | S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité |
@@ -136,6 +136,18 @@ la limite d'inscriptions anonymes par heure (10 en production) est relevée, par
 l'essai appaire plusieurs appareils depuis une seule machine ; et si le résolveur DNS
 public de l'appli (Quad9) n'est pas joignable depuis la machine d'essai, la variante
 d'essai utilise celui de l'émulateur.
+
+**Le réseau du « Jeu fictif » (LOT 37).** Depuis Android 15, une appli perd le réseau quelques
+secondes après avoir quitté l'écran
+([Android](https://developer.android.com/about/versions/15/behavior-changes-all)). Or c'est
+en arrière-plan que le Jeu fictif cherche les noms demandés par les essais du filtre. Mesuré
+le 25 décembre 2026 sur Android 15 : il est bien coupé (`effective=APP_BACKGROUND`). C'est la
+cause très probable des échecs de S08.5 en décembre 2026 : 7 sur Android 15, aucun sur
+Android 14, toujours sur le premier nom demandé. Le banc dispense donc le Jeu fictif de cette
+coupure (`cmd deviceidle whitelist`) et écrit au journal son état avant et après. Seule cette
+appli d'essai est dispensée, jamais l'appli enfant, dont le service visible garde le réseau.
+Une vraie panne du filtre reste vue : S28.1 rend muet le serveur amont et exige que la même
+recherche échoue.
 
 **Inscriptions sur invitation (LOT 22).** La pile locale applique le même hook
 « Before User Created » que la production : un compte e-mail sans invitation est refusé.
