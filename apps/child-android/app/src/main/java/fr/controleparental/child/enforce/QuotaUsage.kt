@@ -23,18 +23,35 @@ object QuotaUsage {
         categoryOf: (String) -> String?,
         rules: RuleSet,
         exempt: (String) -> Boolean,
+    ): Totals = computeByScreen(usageByPackage.mapKeys { (pkg, _) -> setOf(pkg) }, categoryOf, rules, exempt)
+
+    /**
+     * Même calcul à partir du temps par ENSEMBLE d'applis à l'écran (écran partagé, fenêtres) : une
+     * heure avec deux applis côte à côte est UNE heure de la limite du jour, et une heure de chaque
+     * catégorie présente, jamais deux.
+     */
+    fun computeByScreen(
+        usageByScreen: Map<Set<String>, Long>,
+        categoryOf: (String) -> String?,
+        rules: RuleSet,
+        exempt: (String) -> Boolean,
     ): Totals {
         var total = 0L
         val byCategory = HashMap<String, Long>()
-        for ((pkg, ms) in usageByPackage) {
-            if (ms <= 0 || exempt(pkg)) continue
-            val category = categoryOf(pkg)
-            val appRule = PolicyEngine.appRuleFor(rules, pkg)
-            if (PolicyEngine.isAlwaysAllowed(appRule, PolicyEngine.categoryRuleFor(rules, category))) continue
-            total += ms
-            if (category != null && appRule?.action != "allow") {
-                byCategory[category] = (byCategory[category] ?: 0L) + ms
+        for ((apps, ms) in usageByScreen) {
+            if (ms <= 0) continue
+            var counts = false
+            val categories = HashSet<String>()
+            for (pkg in apps) {
+                if (exempt(pkg)) continue
+                val category = categoryOf(pkg)
+                val appRule = PolicyEngine.appRuleFor(rules, pkg)
+                if (PolicyEngine.isAlwaysAllowed(appRule, PolicyEngine.categoryRuleFor(rules, category))) continue
+                counts = true
+                if (category != null && appRule?.action != "allow") categories += category
             }
+            if (counts) total += ms
+            for (category in categories) byCategory[category] = (byCategory[category] ?: 0L) + ms
         }
         return Totals(total, byCategory)
     }

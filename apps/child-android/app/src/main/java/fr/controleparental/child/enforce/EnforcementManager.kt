@@ -14,6 +14,7 @@ import fr.controleparental.child.data.AppMeta
 import fr.controleparental.child.data.CollectionWindows
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.data.UsageStatsCollector
+import fr.controleparental.child.location.BootClock
 import fr.controleparental.child.service.Unenrollment
 import java.time.Instant
 import java.time.ZoneId
@@ -84,7 +85,11 @@ class EnforcementManager(private val context: Context) {
     private val graceLock = Any()
 
     // --- Sous [lock] ------------------------------------------------------------
-    private val tracker = ForegroundTracker()
+    // Écran partagé et fenêtres : plusieurs applis « reprises » à la fois depuis Android 10.
+    private val tracker = ForegroundTracker(
+        isHome = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null else systemPackages::isHome,
+        isEmergency = ::isEmergencyScreen,
+    )
     private val clockWatch = ClockWatch()
     private var bootstrapped = false
     private var lastQueryEnd = 0L
@@ -173,6 +178,20 @@ class EnforcementManager(private val context: Context) {
         return AttentionPolicy.ForegroundProbe(known = true, emergency = lastForegroundEmergency)
     }
 
+    private fun isEmergencyScreen(pkg: String): Boolean =
+        AttentionPolicy.isEmergencyScreen(pkg, systemPackages.exemptions().emergency, systemPackages.notScreenTime())
+
+    /**
+     * Notre appli est devant : jamais recouverte quand elle est seule, qu'un SOS est en cours, ou
+     * qu'elle vient de s'ouvrir (le temps d'appuyer sur SOS). Laissée à côté d'une appli bloquée,
+     * elle ne la rend pas utilisable pour autant ; l'écran de pause propose lui aussi le 112.
+     */
+    private fun ownAppProtected(now: Long): Boolean {
+        if (tracker.besides(now).isEmpty() || now - tracker.foregroundSince < OWN_APP_HOLD_MS) return true
+        val sos = runCatching { store.localSos }.getOrNull() ?: return false
+        return AttentionPolicy.sosInFront(true, sos.startedElapsedMs, sos.boot, BootClock.bootCount(context), SystemClock.elapsedRealtime())
+    }
+
     /** Décision pour l'app actuellement au premier plan (null = rien à recouvrir). */
     fun evaluateForeground(now: Long = System.currentTimeMillis()): Evaluation? = synchronized(lock) {
         if (!usageAccess.hasUsageAccess()) { bootstrapped = false; lastForegroundPkg = null; return null }
@@ -188,21 +207,24 @@ class EnforcementManager(private val context: Context) {
         publishToday(now)
         // LOT 19 : premier plan connu AVANT les sorties anticipées (écran verrouillé,
         // appel) : le composeur d'urgence ouvert depuis l'écran verrouillé compte.
-        val front = tracker.foregroundPackage(now)
-        lastForegroundEmergency = AttentionPolicy.isEmergencyScreen(front, systemPackages.exemptions().emergency, systemPackages.notScreenTime())
-        lastForegroundPkg = front
+        val inFront = tracker.foregroundPackage(now)
+        // Écran partagé : le composeur ouvert sur une moitié de l'écran compte aussi.
+        lastForegroundEmergency = tracker.onScreen(now).any(::isEmergencyScreen)
+        lastForegroundPkg = inFront
         lastForegroundAt = android.os.SystemClock.elapsedRealtime()
         if (keyguard.isKeyguardLocked) return null     // écran verrouillé (appel d'urgence du verrou)
         if (callInProgress()) return null              // ne jamais gêner un appel
-        val pkg = tracker.foregroundPackage(now) ?: return null
-        if (pkg == context.packageName) return null    // notre propre app
+        val pkg = inFront ?: return null
+        if (lastForegroundEmergency) return null       // composeur ou SOS du téléphone à l'écran, même sur une moitié
+        if (pkg == context.packageName && ownAppProtected(now)) return null    // notre propre app
         // Appui sur « Appel d'urgence » / « Accueil » : on laisse le composeur passer
         // devant. Si, 3 s après, l'appli recouverte est toujours là (lancement bloqué
         // sans exception), l'attente s'arrête et l'écran de pause revient avec une
         // consigne : rien ne disparaît sans effet.
         var failedDismiss: DismissHold.Kind? = null
         if (dismissHold.active(now, tracker.foregroundSince)) {
-            failedDismiss = dismissHold.silentFailure(now, pkg, tracker.foregroundSince) ?: return null
+            failedDismiss = tracker.onScreen(now)
+                .firstNotNullOfOrNull { dismissHold.silentFailure(now, it, tracker.foregroundSince) } ?: return null
             dismissHold.cancel()
         }
 
@@ -212,29 +234,43 @@ class EnforcementManager(private val context: Context) {
         val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
         val today = local.toLocalDate().toString()
         val clock = PolicyEngine.Clock(local.dayOfWeek.value % 7, local.hour * 60 + local.minute)
-        val category = categoryOf(pkg)
         val usage = tracker.usageSnapshot(now)
-        val totals = QuotaUsage.compute(usage, ::categoryOf, rules, exemptions::isExempt)
+        val totals = QuotaUsage.computeByScreen(tracker.usageByScreen(now), ::categoryOf, rules, exemptions::isExempt)
 
-        val decision = PolicyEngine.evaluate(
-            pkg = pkg,
-            category = category,
-            rules = rules,
-            clock = clock,
-            vacationActive = vacationActive(rules, today),
-            pauseActive = cache.pauseActive,
-            usagePkgMs = usage[pkg] ?: 0L,
-            usageCatMs = category?.let { totals.byCategory[it] } ?: 0L,
-            usageTotalMs = totals.totalMs,
-            emergencyAllow = exemptions.emergency,
-            approvedPackages = approvedBaselineFor(pkg, pkg in exemptions.essential),
-            essentialSystem = exemptions.essential,
-            grace = GraceState.parse(cache.graceState).input(now, today, pkg),
-        )
+        fun evaluate(pkg: String, mayWarn: Boolean): Evaluation {
+            val category = categoryOf(pkg)
+            val decision = PolicyEngine.evaluate(
+                pkg = pkg,
+                category = category,
+                rules = rules,
+                clock = clock,
+                vacationActive = vacationActive(rules, today),
+                pauseActive = cache.pauseActive,
+                usagePkgMs = usage[pkg] ?: 0L,
+                usageCatMs = category?.let { totals.byCategory[it] } ?: 0L,
+                usageTotalMs = totals.totalMs,
+                emergencyAllow = exemptions.emergency,
+                approvedPackages = approvedBaselineFor(pkg, pkg in exemptions.essential),
+                essentialSystem = exemptions.essential,
+                grace = GraceState.parse(cache.graceState).input(now, today, pkg),
+            )
+            warned.entries.removeAll { (key, w) -> key == w.key(pkg) && w.rearmed(pkg, decision) }
+            val warning = if (mayWarn) UpcomingWarning.due(pkg, decision, warned.keys)?.also { warned[it.key(pkg)] = it } else null
+            return Evaluation(pkg, decision, PauseScreenModel.of(pkg, labelOf(pkg), decision, ledger, now), warning, failedDismiss)
+        }
 
-        warned.entries.removeAll { (key, w) -> key == w.key(pkg) && w.rearmed(pkg, decision) }
-        val warning = UpcomingWarning.due(pkg, decision, warned.keys)?.also { warned[it.key(pkg)] = it }
-        Evaluation(pkg, decision, PauseScreenModel.of(pkg, labelOf(pkg), decision, ledger, now), warning, failedDismiss)
+        val front = evaluate(pkg, mayWarn = true)
+        if (front.screen != null) return front
+        // Écran partagé, fenêtres : une appli bloquée à côté de celle de devant l'est aussi. L'écran de
+        // pause la nomme, et l'enfant reste prévenu avant la fin de son temps.
+        var warning = front.warning
+        for (other in tracker.besides(now)) {
+            if (other == context.packageName) continue
+            val beside = evaluate(other, mayWarn = warning == null)
+            if (beside.screen != null) return beside
+            warning = warning ?: beside.warning
+        }
+        front.copy(warning = warning)
     }
 
     /**
@@ -246,8 +282,11 @@ class EnforcementManager(private val context: Context) {
      * pause : il n'est alors pas compté comme affiché (le temps compte).
      */
     fun onPauseScreenShown(displayed: Boolean, foregroundPkg: String?, now: Long = System.currentTimeMillis()) {
-        val shown = displayed && !SystemExemptions.overlayMaskedBySystem(foregroundPkg)
         synchronized(lock) {
+            // Réglages ouverts sur une moitié de l'écran : Android masque l'écran de pause partout.
+            val masked = SystemExemptions.overlayMaskedBySystem(foregroundPkg) ||
+                tracker.onScreen(now).any(SystemExemptions::overlayMaskedBySystem)
+            val shown = displayed && !masked
             if (shown == pauseScreenShown) {
                 if (shown && now - lastHeartbeatPersist >= HEARTBEAT_MS) {
                     blocked.heartbeat(now)
@@ -279,7 +318,7 @@ class EnforcementManager(private val context: Context) {
             val rules = this.rules.forDay(dayStart)
             val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
             val exemptions = systemPackages.exemptions()
-            val totals = QuotaUsage.compute(tracker.usageSnapshot(now), ::categoryOf, rules, exemptions::isExempt)
+            val totals = QuotaUsage.computeByScreen(tracker.usageByScreen(now), ::categoryOf, rules, exemptions::isExempt)
             TodayStatus.publish(
                 TodayStatus.Snapshot(
                     usedMs = totals.totalMs,
@@ -585,6 +624,8 @@ class EnforcementManager(private val context: Context) {
         const val BOOTSTRAP_WINDOW_MS = 24 * 3_600_000L
         const val READ_OVERLAP_MS = 2_000L
         const val HEARTBEAT_MS = 30_000L
+        /** Notre appli vient de s'ouvrir à côté d'une autre : le temps d'y appuyer sur SOS. */
+        const val OWN_APP_HOLD_MS = 60_000L
         const val SYNC_WHILE_PAUSED_MS = 15_000L
         const val SYNC_WHILE_ACTIVE_MS = 60_000L
         /** LOT 16 : cadence de publication du temps du jour (anneau de l'accueil). */
