@@ -493,7 +493,9 @@ try {
   const photographier = async (page, nom) => {
     const { width } = page.viewportSize();
     const b = await page.locator(".status-pill").boundingBox();
-    await page.screenshot({ path: join(shots, `5-${nom}.png`), clip: { x: 0, y: Math.max(0, b.y - 14), width, height: b.height + 28 } });
+    const haut = b.y + await page.evaluate(() => window.scrollY);
+    // Page entière : sur un écran minuscule, l'alerte SOS pousse la pastille sous le bord de l'écran.
+    await page.screenshot({ path: join(shots, `5-${nom}.png`), fullPage: true, clip: { x: 0, y: Math.max(0, haut - 14), width, height: b.height + 28 } });
   };
   const lire = (page) => page.evaluate(() => {
     const e = document.documentElement;
@@ -674,9 +676,7 @@ try {
 
   // --- 12. Ordre des listes d'applications ------------------------------------------------
   // L'ordre ne doit pas changer sous le doigt à l'arrivée d'un relevé : une règle est déjà partie
-  // sur une autre application. Correction : LOTS 29 (Règles d'accès) et 34 (Applications), qui
-  // posent le repère data-ordre="fige" sur leur liste. Sans ce repère, le résultat est écrit sans
-  // faire échouer le parcours ; dès qu'il est là, l'ordre doit tenir.
+  // sur une autre application.
   await Promise.all([["rules", "Règles d'accès"], ["apps", "Applications"]].map(async ([vue, quoi]) => {
     const etat = serveur();
     const { context, page, erreurs } = await ouvrir(etat, { vue });
@@ -693,12 +693,8 @@ try {
     }
     await attendre(() => etat.lectures.filter((l) => l.table === "usage_daily").length >= 3, "données relues deux fois");
     const memeOrdre = JSON.stringify(await noms()) === JSON.stringify(avant);
-    if (await page.locator('[data-ordre="fige"]').count() > 0) {
-      assert.ok(memeOrdre, `${quoi} : l'ordre a changé pendant que la page est ouverte`);
-      ok(`${quoi} : même ordre avant et après deux relevés`);
-    } else {
-      console.log(`  · ${quoi} : ordre ${memeOrdre ? "gardé" : "CHANGÉ"} après deux relevés (à corriger par les LOTS 29 et 34, pas encore réunis)`);
-    }
+    assert.ok(memeOrdre, `${quoi} : l'ordre a changé pendant que la page est ouverte`);
+    ok(`${quoi} : même ordre avant et après deux relevés`);
     assert.deepEqual(erreurs, []);
     await context.close();
   }));
