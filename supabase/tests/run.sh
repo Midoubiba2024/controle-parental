@@ -25,6 +25,8 @@
 #      (0085 rejouée deux fois ; 26_sms_operateurs_test.sql : SMS par opérateur, Free) ; puis LOT 25
 #      (0086 rejouée deux fois ; 25_effacer_historique_test.sql : effacement des historiques) ; puis
 #      LOT 28 (0087 rejouée deux fois ; 28_telegram_test.sql : alertes SOS par Telegram) ;
+#      À PARTIR DU LOT 29, rien à écrire ici : les migrations 0088 et suivantes et les tests
+#      NN_<sujet>_test.sql (NN ≥ 29) sont découverts tout seuls (section 4c terdecies) ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -398,6 +400,43 @@ for f in 09_sos_enrichi_test.sql 24_sos_relance_test.sql 26_sms_operateurs_test.
     cat "$OUT" | tail -40; echo "!! ÉCHEC de $f sur les fonctions du relais du LOT 28"; exit 1; }
 done
 echo "OK  L28 parcours des LOT 20, 24 et 26 rejoués sur les fonctions du relais du LOT 28 (aucune régression)" >>"$OUT"
+
+# --- 4c terdecies) À PARTIR DU LOT 29 : RIEN À AJOUTER DANS CE FICHIER -------------------
+# Plusieurs lots avancent en parallèle : une section écrite à la main par lot, au même
+# endroit, les mettrait en conflit. Sont donc pris en compte tout seuls :
+#   1. les migrations 0088 et suivantes, rejouées DANS L'ORDRE, chacune DEUX FOIS DE SUITE
+#      (idempotence). Les rejeux des sections précédentes ont remis d'anciennes versions de
+#      certaines fonctions (ex. 0066 remet app.commands_before_insert) : l'ordre de
+#      production est ainsi rétabli avant les tests ;
+#   2. les tests supabase/tests/NN_<sujet>_test.sql, NN = numéro du lot (29 et plus), dans
+#      l'ordre, à la suite des précédents (mêmes aides t.act / t.ok / t.err / t.leftovers) ;
+#   3. les tests des lots précédents dont les fonctions sont souvent redéfinies (commandes,
+#      relevés, mises à jour, messages et sonnerie, effacement) : ils repassent sur le
+#      schéma final, pour qu'une nouvelle migration ne casse pas un lot déjà livré.
+rejouer_deux_fois() { # $1 = fichier de migration
+  local passe
+  for passe in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$1" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$1") n'est pas idempotente (passe $passe)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+  echo "OK  $(basename "$1") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+}
+for f in "$MIGRATIONS"/[0-9][0-9][0-9][0-9]_*.sql; do
+  n="$(basename "$f")"; n="${n%%_*}"
+  if [ "$((10#$n))" -ge 88 ]; then rejouer_deux_fois "$f"; fi
+done
+for f in "$HERE"/[0-9][0-9]*_test.sql; do
+  n="$(basename "$f")"; n="${n:0:2}"
+  if [ "$((10#$n))" -lt 29 ]; then continue; fi
+  "${PSQL[@]}" -d postgres -f "$f" >>"$OUT" 2>&1 || {
+    tail -40 "$OUT"; echo "!! ÉCHEC de $(basename "$f")"; exit 1; }
+done
+for f in 08_commands_test.sql 09_releves_test.sql 09_app_update_test.sql \
+         09_l19_messages_sonnerie_test.sql 25_effacer_historique_test.sql; do
+  "${PSQL[@]}" -d postgres -f "$HERE/$f" >>"$OUT" 2>&1 || {
+    tail -40 "$OUT"; echo "!! ÉCHEC de $f sur le schéma final (une migration récente casse un lot livré)"; exit 1; }
+done
+echo "OK  schéma final : commandes, relevés, mises à jour, messages et effacement repassent (aucune régression)" >>"$OUT"
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"
