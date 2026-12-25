@@ -593,6 +593,16 @@ object UpdatePolicy {
         else -> backoffMs(failures)
     }
 
+    /** Refus de la protection du téléphone — ni celui d'une personne, ni un délai dépassé. */
+    private val PROTECTION_REFUSALS = setOf(INSTALL_VERIFIER_REJECTED, INSTALL_BLOCKED, INSTALL_DEVELOPER_VERIFICATION)
+
+    /**
+     * Dire à l'enfant que la protection du téléphone a refusé cette version ? Une seule fois par
+     * version : chaque nouvel essai peut être refusé de la même façon.
+     */
+    fun blockedNoticeDue(reason: String?, version: Int, lastNoticeVersion: Int?): Boolean =
+        reason in PROTECTION_REFUSALS && version != lastNoticeVersion
+
     // --- Vérifications de l'APK téléchargé ----------------------------------------
 
     fun sha256Hex(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))

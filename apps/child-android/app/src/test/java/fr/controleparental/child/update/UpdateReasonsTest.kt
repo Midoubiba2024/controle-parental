@@ -132,6 +132,23 @@ class UpdateReasonsTest {
         }
     }
 
+    @Test fun lEnfantEstPrevenuDUnRefusDeLaProtectionUneFoisParVersion() {
+        val refus = setOf(UpdatePolicy.INSTALL_VERIFIER_REJECTED, UpdatePolicy.INSTALL_BLOCKED, UpdatePolicy.INSTALL_DEVELOPER_VERIFICATION)
+        for (raison in raisonsDeclarees() + null) {
+            assertEquals("$raison", raison in refus, UpdatePolicy.blockedNoticeDue(raison, version = 900, lastNoticeVersion = null))
+        }
+        assertFalse("déjà dit", UpdatePolicy.blockedNoticeDue(UpdatePolicy.INSTALL_BLOCKED, version = 900, lastNoticeVersion = 900))
+        assertTrue("version suivante", UpdatePolicy.blockedNoticeDue(UpdatePolicy.INSTALL_BLOCKED, version = 901, lastNoticeVersion = 900))
+    }
+
+    /** L'avis renvoie vers les parents ; il ne pousse jamais l'enfant à couper une protection. */
+    @Test fun lAvisDeBlocageNInvitePasACouperLaProtection() {
+        val textes = RepoFiles.androidStrings()
+        val avis = textes.getValue("update_blocked_title") + " " + textes.getValue("update_blocked_text")
+        assertTrue(avis, "tes parents" in avis)
+        for (mot in listOf("désactiv", "coupe", "Play Protect", "Réglages", "réglages")) assertFalse("« $mot » dans : $avis", mot in avis)
+    }
+
     @Test fun lAttenteAvantUnNouvelEssaiDependDeLaRaison() {
         fun attente(message: String, echecs: Int, demandes: Int = 0, dev: Boolean = false) = UpdatePolicy.installOutcome(
             InstallReport(UpdatePolicy.STATUS_FAILURE_ABORTED, 42, message, developerVerificationFailed = dev), echecs, demandes,

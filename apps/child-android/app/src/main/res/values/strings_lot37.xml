@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   LOT 37 — Mise à jour automatique de l'appli enfant : l'autorisation « Installer des applis
-  inconnues » se voit dans Réglages, avec son explication. Fichier séparé de strings.xml (un
-  lot = un fichier).
+  inconnues » se voit dans Réglages, avec son explication ; l'enfant apprend qu'une mise à jour a
+  été refusée par son téléphone. Fichier séparé de strings.xml (un lot = un fichier).
 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <!-- Carte de l'onglet Réglages. « Autoriser cette source » : texte de l'écran d'Android. -->
     <string name="permission_updates_title">Mises à jour automatiques</string>
     <string name="permission_updates_explanation">Permet à cette application d\'installer ses nouvelles versions toute seule. Dans les réglages d\'Android, active « Autoriser cette source ». Elle n\'installe rien d\'autre qu\'elle-même. Sans cette autorisation, elle reste sur une ancienne version.</string>
+
+    <!-- Notification discrète, une fois par version (canal « Mises à jour »). -->
+    <string name="update_blocked_title">Mise à jour refusée par ton téléphone</string>
+    <string name="update_blocked_text">La protection de ton téléphone a refusé la nouvelle version de Supervision familiale. L\'application marche toujours et tu n\'as rien à faire : montre ce message à tes parents.</string>
 </resources>

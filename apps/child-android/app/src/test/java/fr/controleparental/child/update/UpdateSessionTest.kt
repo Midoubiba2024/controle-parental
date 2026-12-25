@@ -1,5 +1,7 @@
 package fr.controleparental.child.update
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -9,11 +11,15 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import androidx.test.core.app.ApplicationProvider
+import fr.controleparental.child.NotificationIds
+import fr.controleparental.child.R
 import java.io.File
 import java.io.FileNotFoundException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,7 +61,9 @@ class UpdateSessionTest {
      * ORDONNÉE : le dernier récepteur n'est appelé qu'une fois le compte rendu entièrement
      * traité (goAsync → finish), l'essai n'attend donc jamais « au hasard ».
      */
-    private fun compteRendu(session: Int?, statut: Int, message: String? = null, code: Int? = null, version: Int = VERSION) {
+    private fun compteRendu(
+        session: Int?, statut: Int, message: String? = null, code: Int? = null, version: Int = VERSION, ecranDAndroid: Intent? = null,
+    ) {
         val intention = Intent(contexte, UpdateStatusReceiver::class.java)
             .setAction(AppUpdater.ACTION_INSTALL_STATUS)
             .putExtra(AppUpdater.EXTRA_VERSION, version)
@@ -63,6 +71,7 @@ class UpdateSessionTest {
         if (session != null) intention.putExtra(PackageInstaller.EXTRA_SESSION_ID, session)
         if (message != null) intention.putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, message)
         if (code != null) intention.putExtra("android.content.pm.extra.LEGACY_STATUS", code)
+        if (ecranDAndroid != null) intention.putExtra(Intent.EXTRA_INTENT, ecranDAndroid)
         var traite = false
         val fin = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
@@ -156,6 +165,68 @@ class UpdateSessionTest {
         refusDeLaProtection(session = 42)
         assertEquals("même essai, même échec", 1, echecs())
         assertTrue("l'attente suit la vraie raison", memoire.getLong("retry_at", 0L) > attente)
+    }
+
+    // --- Ce que l'enfant voit ----------------------------------------------------------------
+
+    private val notifications = contexte.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private fun affichee(numero: Int): Notification? = shadowOf(notifications).getNotification(numero)
+    private fun avisDeBlocage() = affichee(NotificationIds.APP_UPDATE_BLOCKED)
+
+    @Test fun lEnfantEstPrevenuUneFoisParVersionQuandLaProtectionRefuse() {
+        essaiEnCours(session = 42)
+        refusDeLaProtection(session = 42)
+        val avis = avisDeBlocage()
+        assertNotNull("l'enfant est prévenu", avis)
+        assertEquals("canal « Mises à jour » : discret, sans son", "app_updates", avis!!.channelId)
+        assertEquals(contexte.getString(R.string.update_blocked_title), avis.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+
+        // Il l'efface ; le nouvel essai, 30 min après, est refusé de la même façon.
+        notifications.cancel(NotificationIds.APP_UPDATE_BLOCKED)
+        essaiEnCours(session = 43)
+        refusDeLaProtection(session = 43)
+        assertNull("une seule fois pour cette version", avisDeBlocage())
+
+        essaiEnCours(session = 44, version = VERSION + 1)
+        refusDeLaProtection(session = 44, version = VERSION + 1)
+        assertNotNull("nouvelle version : prévenu de nouveau", avisDeBlocage())
+    }
+
+    @Test fun seulUnRefusDeLaProtectionEstAnnonce() {
+        essaiEnCours(session = 42)
+        refusDUnePersonne(session = 42)
+        essaiEnCours(session = 43)
+        abandon(session = 43)
+        essaiEnCours(session = 44)
+        refusDeLaProtection(session = 41)
+        assertNull("ni un « non » donné sur le téléphone, ni un abandon, ni une ancienne session", avisDeBlocage())
+    }
+
+    @Test fun unAvisQuiNaPasPuSAfficherNestPasTenuPourDit() {
+        shadowOf(notifications).setNotificationsEnabled(false)
+        essaiEnCours(session = 42)
+        refusDeLaProtection(session = 42)
+        assertNull(avisDeBlocage())
+        shadowOf(notifications).setNotificationsEnabled(true)
+        essaiEnCours(session = 43)
+        refusDeLaProtection(session = 43)
+        assertNotNull("dit au refus suivant", avisDeBlocage())
+    }
+
+    @Test fun lAvisDeBlocageDisparaitUneFoisLaMiseAJourFaite() {
+        essaiEnCours(session = 42)
+        refusDeLaProtection(session = 42)
+        AppUpdater.onPackageReplaced(contexte)
+        assertNull(avisDeBlocage())
+        assertNotNull("remplacé par « a été mise à jour »", affichee(NotificationIds.APP_UPDATED))
+    }
+
+    @Test fun laDemandeDeConfirmationDisparaitQuandAndroidFermeSaSession() {
+        essaiEnCours(session = 42)
+        compteRendu(session = 42, statut = PackageInstaller.STATUS_PENDING_USER_ACTION, ecranDAndroid = Intent("essai.CONFIRMER"))
+        assertNotNull("« Touche pour installer la mise à jour »", affichee(NotificationIds.APP_UPDATE_ACTION))
+        abandon(session = 42)
+        assertNull("un appui n'ouvrirait plus rien", affichee(NotificationIds.APP_UPDATE_ACTION))
     }
 
     // --- Lancement d'un essai : l'ordre des étapes ------------------------------------------

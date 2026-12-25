@@ -1,6 +1,7 @@
 package fr.controleparental.child.update
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -177,7 +178,7 @@ object AppUpdater {
         when (decision.action) {
             UpdatePolicy.Action.UP_TO_DATE -> {
                 clearAttempts(prefs)
-                cancelActionNotification(context)
+                cancelNotification(context, NotificationIds.APP_UPDATE_ACTION)
                 deleteDownloads(context)
             }
             UpdatePolicy.Action.ASK_PERMISSION -> notifyPermissionNeeded(context)
@@ -193,7 +194,7 @@ object AppUpdater {
             }
             UpdatePolicy.Action.DOWNLOAD_AND_INSTALL -> {
                 prefs.edit().remove(K_NOT_BEFORE).apply()      // un nouvel essai retirera son délai
-                cancelActionNotification(context)
+                cancelNotification(context, NotificationIds.APP_UPDATE_ACTION)
             }
             else -> Unit
         }
@@ -410,6 +411,10 @@ object AppUpdater {
         val outcome = recordInstallStatus(app, versionCode, report) ?: return
         if (outcome.askUser && confirm != null) notifyTapToInstall(app, confirm)
         if (report.status == UpdatePolicy.STATUS_SUCCESS) return
+        if (!outcome.askUser) {
+            cancelNotification(app, NotificationIds.APP_UPDATE_ACTION)   // session finie : l'appui n'ouvrirait plus rien
+            notifyBlocked(app, versionCode, outcome.detail)
+        }
         val store = store(app)
         val deviceId = store.load()?.deviceId ?: return
         report(app, store, deviceId, outcome.state, outcome.detail, null, availableOverride = versionCode)
@@ -496,7 +501,8 @@ object AppUpdater {
             .remove(K_USER_ACTION_PROMPTS).remove(K_NOT_BEFORE).remove(K_STATE).remove(K_DETAIL)
             .commit()
         deleteDownloads(app)
-        cancelActionNotification(app)
+        cancelNotification(app, NotificationIds.APP_UPDATE_ACTION)
+        cancelNotification(app, NotificationIds.APP_UPDATE_BLOCKED)
         if (seen != current) notifyUpdated(app)
         // Nouveau processus : vérification et compte rendu tout de suite.
         lastCheckElapsed = 0L
@@ -692,18 +698,40 @@ object AppUpdater {
         runCatching {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             ensureChannels(nm, context)
-            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val text = context.getString(R.string.update_installed_text, BuildConfig.VERSION_NAME)
-            val n = NotificationCompat.Builder(context, CHANNEL_INFO)
-                .setContentTitle(context.getString(R.string.update_installed_title))
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .build()
-            nm.notify(NotificationIds.APP_UPDATED, n)
+            nm.notify(NotificationIds.APP_UPDATED, information(context, context.getString(R.string.update_installed_title), text))
         }
+    }
+
+    /**
+     * La protection du téléphone a refusé [version] : l'enfant l'apprend sans bruit, une fois par
+     * version. Mémorisé seulement si l'avis a pu s'afficher ; sinon il partira au refus suivant.
+     */
+    private fun notifyBlocked(context: Context, version: Int, reason: String?) {
+        val p = prefs(context)
+        val last = p.getInt(K_BLOCKED_NOTICE_VERSION, 0).takeIf { it > 0 }
+        if (!UpdatePolicy.blockedNoticeDue(reason, version, last) || !updateNoticeAllowed(context)) return
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(
+                NotificationIds.APP_UPDATE_BLOCKED,
+                information(context, context.getString(R.string.update_blocked_title), context.getString(R.string.update_blocked_text)),
+            )
+            p.edit().putInt(K_BLOCKED_NOTICE_VERSION, version).commit()
+        }
+    }
+
+    /** Information discrète (canal « Mises à jour ») ; un appui ouvre l'application. */
+    private fun information(context: Context, title: String, text: String): Notification {
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(context, CHANNEL_INFO)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
     }
 
     private fun notifyPermissionNeeded(context: Context) {
@@ -752,10 +780,8 @@ object AppUpdater {
         }
     }
 
-    private fun cancelActionNotification(context: Context) {
-        runCatching {
-            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NotificationIds.APP_UPDATE_ACTION)
-        }
+    private fun cancelNotification(context: Context, id: Int) {
+        runCatching { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id) }
     }
 
     // --- Mémoire --------------------------------------------------------------------
@@ -791,6 +817,8 @@ object AppUpdater {
     private const val K_SESSION_ID = "session_id"
     /** L'échec de cet essai est déjà compté (aucune réponse à temps). Remis à zéro à chaque essai. */
     private const val K_FAILURE_COUNTED = "failure_counted"
+    /** Dernière version dont l'enfant sait qu'elle a été refusée par la protection du téléphone. */
+    private const val K_BLOCKED_NOTICE_VERSION = "blocked_notice_version"
     private const val K_PREVIOUS_VERSION = "previous_version"
     private const val K_PENDING_NAME = "pending_name"
     private const val K_LAST_AVAILABLE = "last_available"
