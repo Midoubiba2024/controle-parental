@@ -63,6 +63,12 @@ messages, pause, verrouillage, réponses aux demandes).
   part tout de suite et l'effet de la veille. Le dernier envoi a UNE seule source (`LastUpload`, LOT
   16), écrite par `ReportRunner` quel que soit le chemin (service, tâche de secours,
   « Actualiser maintenant »).
+- **Direct** (LOT 30, [`27-DIRECT.md`](27-DIRECT.md)) : tant que la console d'un parent est
+  ouverte sur l'enfant, le relevé part environ chaque minute, avec le même contenu et la même
+  condition (supervision visible) ; console fermée, retour à la fréquence choisie en 90 s au
+  plus. « Chaque minute » ne vaut que téléphone éveillé, supervisé et connecté. L'accusé porte
+  toujours la fréquence CHOISIE. `commands.acked_at` est l'heure à laquelle le serveur reçoit le
+  compte rendu, pas l'heure du geste.
 
 Garde-fous inchangés : aucune collecte sans notification de supervision visible (sinon,
 pour un événement, seul l'état des protections part — ligne réduite) ; coupures et
