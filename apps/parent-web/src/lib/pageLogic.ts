@@ -145,6 +145,21 @@ export function latestMessages<T extends { id: string; created_at: string }>(row
     .slice(-limit);
 }
 
+/**
+ * Ordre d'une liste relue pendant que le parent la lit : figé tant que `wanted` (recherche,
+ * période…) ne change pas. Une ligne nouvelle va à la fin, une ligne revenue reprend sa place.
+ */
+export function steadyOrder() {
+  let last: string | null = null;
+  let rank = new Map<string, number>();
+  return <T>(wanted: string, sorted: readonly T[], idOf: (row: T) => string): T[] => {
+    if (wanted !== last) { last = wanted; rank = new Map(); }
+    for (const row of sorted) if (!rank.has(idOf(row))) rank.set(idOf(row), rank.size);
+    const place = (row: T) => rank.get(idOf(row)) ?? rank.size;
+    return [...sorted].sort((a, b) => place(a) - place(b));
+  };
+}
+
 /** Jour choisi sur la carte, ou null (« Récent ») quand il n'a plus de position. */
 export function dayStillThere(chosen: string | null, days: readonly string[]): string | null {
   return chosen !== null && days.includes(chosen) ? chosen : null;

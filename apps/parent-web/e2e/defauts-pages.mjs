@@ -642,6 +642,49 @@ cas("Applications : une recherche sans résultat laisse le champ à la même pla
   await memePlace(champ, avant, "champ de recherche vidé");
 });
 
+const appli = (modele, x) => ({ ...modele, id: `inv-${x}`, package_name: `com.exemple.${x}`, app_label: `Appli ${x}`, removed_at: null });
+/** Remplace le temps d'écran du jour : minutes par application. */
+const relever = (t, minutes) => {
+  t.usage_daily = Object.entries(minutes).map(([x, n]) => ({ ...t.usage_daily[0], id: `u-${x}`, package_name: `com.exemple.${x}`,
+    app_label: `Appli ${x}`, total_foreground_ms: n * MIN }));
+};
+const quatreApplis = (minutes) => (t) => { t.app_inventory = [..."ABCD"].map((x) => appli(t.app_inventory[0], x)); relever(t, minutes); };
+const ordreApplis = async (page) => (await page.locator(".app-row .nm").allInnerTexts()).map((x) => x.replace("Appli ", "")).join("");
+const listeEtFiche = async (page) => [await ordreApplis(page), await page.locator(".scroll-anchor h2").innerText()];
+/** Un relevé arrive et la page le lit : [duree] est la nouvelle durée de l'application [x]. */
+async function nouveauReleve(s, page, minutes, x, duree) {
+  relever(s.tables, minutes);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await jusquA(async () => duree.test(await page.locator(".app-row", { hasText: `Appli ${x}` }).locator(".dur").innerText()), `durée de ${x} mise à jour`);
+}
+
+cas("Applications : après deux relevés, même ordre et même fiche, durées à jour ; l'ordre suit la période et la recherche", "apps",
+  quatreApplis({ A: 60, B: 40, C: 20 }), async ({ s, page }) => {
+    await page.locator(".app-row").first().waitFor();
+    egal(await listeEtFiche(page), ["ABCD", "Appli A"], "à l'ouverture");
+    await nouveauReleve(s, page, { A: 60, B: 90, C: 20 }, "B", /1\sh\s30/);
+    egal(await listeEtFiche(page), ["ABCD", "Appli A"], "après un relevé");
+    s.tables.app_inventory.push(appli(s.tables.app_inventory[0], "E"));   // installée pendant la lecture : à la fin
+    await nouveauReleve(s, page, { A: 75, B: 90, C: 100, E: 120 }, "C", /1\sh\s40/);
+    egal(await listeEtFiche(page), ["ABCDE", "Appli A"], "après deux relevés");
+    verifier(/1\sh\s15/.test(await page.locator(".scroll-anchor").innerText()), "la durée de la fiche n'est pas à jour");
+    await page.getByRole("button", { name: /^30/ }).click();
+    egal(await listeEtFiche(page), ["ECBAD", "Appli A"], "période changée");
+    await nouveauReleve(s, page, { A: 75, B: 90, C: 100, D: 200, E: 120 }, "D", /3\sh\s20/);
+    egal(await listeEtFiche(page), ["ECBAD", "Appli A"], "relevé après la période");
+    await page.getByLabel("Rechercher une application…").fill("appli");
+    egal(await listeEtFiche(page), ["DECBA", "Appli A"], "recherche changée");
+  });
+
+cas("Applications : durées lues après la liste → elle se range une fois à leur arrivée", "apps", quatreApplis({ A: 20, B: 40, C: 60 }), async ({ s, page }) => {
+  await page.locator(".app-row").first().waitFor();
+  egal(await ordreApplis(page), "ABCD", "sans aucune durée");
+  await nouveauReleve(s, page, { A: 20, B: 40, C: 60 }, "C", /1\sh/);
+  egal(await ordreApplis(page), "CBAD", "durées arrivées");
+  await nouveauReleve(s, page, { A: 90, B: 40, C: 60 }, "A", /1\sh\s30/);
+  egal(await ordreApplis(page), "CBAD", "relevé suivant");
+}, { avant: (s) => { s.refuser("GET usage_daily", { ...REFUS, fois: 1 }); } });
+
 cas("« Voir plus » : « Afficher moins » ramène le début de la liste à l'écran", "apps", beaucoupDApplis, async ({ page }) => {
   await page.getByRole("button", { name: "Afficher les 32 autres" }).click();
   await amener(page, page.getByRole("button", { name: "Afficher moins" }), 500);

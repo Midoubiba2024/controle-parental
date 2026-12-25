@@ -202,6 +202,19 @@ test("messages : les 300 plus récents, du plus ancien au plus récent, quel que
   assert.deepEqual(L.latestMessages(memeHeure).map((x) => x.id), ["a", "b"], "même heure : ordre toujours identique");
 });
 
+test("liste relue : ordre figé, sauf si la recherche ou la période change", () => {
+  const ordre = L.steadyOrder();
+  const ranger = (voulu, tri) => ordre(voulu, [...tri], (x) => x).join("");
+  assert.equal(ranger("7", "ABC"), "ABC", "premier affichage : l'ordre du tri");
+  assert.equal(ranger("7", "CBA"), "ABC", "relevé suivant : rien ne bouge");
+  assert.equal(ranger("7", "ECBA"), "ABCE", "ligne nouvelle : à la fin");
+  assert.equal(ranger("7", "FECA"), "ACEF", "ligne partie : les autres gardent leur ordre");
+  assert.equal(ranger("7", "FECBA"), "ABCEF", "ligne revenue : à sa place");
+  assert.equal(ranger("30", "FECBA"), "FECBA", "période changée : de nouveau l'ordre du tri");
+  assert.equal(ranger("7", "CAB"), "CAB", "retour à une période déjà vue : tri du moment");
+  assert.equal(ranger("7", ""), "", "liste vide");
+});
+
 test("jour choisi : gardé tant qu'il existe, sinon « Récent »", () => {
   const jours = ["2026-01-02", "2026-01-01"];
   assert.equal(L.dayStillThere("2026-01-01", jours), "2026-01-01");
