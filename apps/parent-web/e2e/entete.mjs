@@ -167,7 +167,12 @@ async function ouvrir(viewport, { etat = nouvelEtat(), vue = "overview", connect
   page.on("pageerror", (e) => erreurs.push(String(e)));
   await page.goto(base + adresse);
   if (connecte) await titrePage(page, PAGES[vue][1]).waitFor(); else await page.waitForSelector("#login-email");
-  if (prete) await posee(page, etat);
+  if (prete) {
+    // Un court silence sépare la lecture de la famille et celle des enfants : la page y semble déjà
+    // posée. On attend donc l'enfant ; s'il n'apparaît jamais, le contrôle qui suit le dit.
+    if (connecte && etat.tables.children?.length) await page.waitForSelector("#child-picker", { state: "attached", timeout: 10_000 }).catch(() => {});
+    await posee(page, etat);
+  }
   return { context, page, erreurs, etat };
 }
 
