@@ -1534,6 +1534,8 @@ body, .modal-layer { transition: none !important; }
   .sos-alarm-ic { display: none; }
   .sos-alarm-row { gap: 6px; }
   .sos-alarm-row + .sos-alarm-row { margin-top: 8px; padding-top: 8px; }
+  /* Une mise à jour en attente reste lisible en fin de page, au lieu de se coller sur « Voir le SOS ». */
+  body:has(.sos-alarm) .update-notice-zone { position: static; }
 }
 
 .alerts-filters { align-items: flex-end; margin-bottom: 8px; }

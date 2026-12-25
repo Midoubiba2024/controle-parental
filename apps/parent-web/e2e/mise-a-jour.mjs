@@ -350,7 +350,15 @@ async function controlerAffichage(p, quoi, { captureNom } = {}) {
         if (!n) return ["ligne absente"];
         const pb = [];
         const b = n.getBoundingClientRect();
-        if (b.left < -0.5 || b.right > innerWidth + 0.5 || b.top < -0.5 || b.bottom > innerHeight + 0.5) pb.push("sort de l'écran");
+        // Écran minuscule pendant un SOS : l'alerte a besoin de toute la place, la ligne attend en fin de page.
+        const enFinDePage = getComputedStyle(n.parentElement).position === "static";
+        if (enFinDePage && !(document.querySelector(".sos-alarm") && innerWidth <= 340)) pb.push("ligne laissée en fin de page sans raison");
+        if (enFinDePage) {
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          const vue = n.getBoundingClientRect();
+          if (vue.left < -0.5 || vue.right > innerWidth + 0.5 || vue.top < -0.5 || vue.bottom > innerHeight + 0.5) pb.push("illisible même en fin de page");
+          window.scrollTo(0, 0);
+        } else if (b.left < -0.5 || b.right > innerWidth + 0.5 || b.top < -0.5 || b.bottom > innerHeight + 0.5) pb.push("sort de l'écran");
         for (const e of n.querySelectorAll("span, button, p")) {
           const r = e.getBoundingClientRect();
           if (r.width > 0 && (r.left < b.left - 0.5 || r.right > b.right + 0.5 || e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0)) pb.push(`texte coupé (${e.textContent})`);
