@@ -206,7 +206,8 @@ export default {
         await consoleParent.capture("version-appareil", `Famille : « ${lu} » — même numéro que l'APK installé`, "S22");
         exiger(/à jour/.test(lu), `La console ne dit pas « à jour » alors que la dernière version publiée est installée : « ${lu} »`);
         const pied = (await page.locator('[data-testid="console-version"]').first().innerText().catch(() => "")).trim();
-        exiger(/^(Version \d+(, sortie le \d{1,2} \S+ \d{4} à \d{2}:\d{2})?|Console : version de développement)$/.test(pied), `Numéro de la console absent du pied du menu : « ${pied} »`);
+        // La date garde ses espaces insécables (« 25 décembre » n'est jamais coupé) : \s les accepte.
+        exiger(/^(Version\s\d+(,\ssortie\sle\s\d{1,2}\s\S+\s\d{4}\sà\s\d{2}:\d{2})?|Console\s:\sversion\sde\sdéveloppement)$/.test(pied), `Numéro de la console absent du pied du menu : « ${pied} »`);
         // LOT 24 — la date d'édition de l'APK installé (posée par la CI dans versionName) est affichée.
         const [vn] = await base.lignes(`select version_name from public.app_update_status where device_id = '${cibleActive(etat).appareilId}'`);
         const jour = /\(build \d+, (\d{4})-(\d{2})-(\d{2})\)$/.exec(vn?.version_name ?? "");
