@@ -73,6 +73,16 @@ class ForegroundTracker(
     private class Beside(val activities: HashMap<String, Long>, val since: Long)
     private val beside = LinkedHashMap<String, Beside>()
 
+    /**
+     * Écran d'urgence qui vient de disparaître, et quand : il compte encore comme affiché pendant
+     * [EMERGENCY_CLOSED_MS]. En passant à l'écran partagé, Android met le composeur en pause et le
+     * relance ; entre les deux, seule l'autre moitié (le jeu bloqué) est « reprise ».
+     */
+    private var goneEmergency: String? = null
+    private var goneEmergencyAt = 0L
+    /** Dernière fois que l'accueil était devant : ce qui date d'avant n'est plus à l'écran. */
+    private var homeAt = Long.MIN_VALUE
+
     private var screenOff = false
     private var screenStateAt = Long.MIN_VALUE
     private var blockShown = false
@@ -98,7 +108,7 @@ class ForegroundTracker(
      */
     fun reset(countFrom: Long) {
         current = null; resumed.clear(); currentSince = 0L; beside.clear(); promoted = false
-        lastPausedPkg = null; lastPausedAt = 0L
+        lastPausedPkg = null; lastPausedAt = 0L; goneEmergency = null; homeAt = Long.MIN_VALUE
         screenOff = false; screenStateAt = Long.MIN_VALUE; blockShown = false
         sessionStart = NONE; usage.clear(); seen.clear(); lastEventTs = 0L
         this.countFrom = countFrom
@@ -145,7 +155,8 @@ class ForegroundTracker(
                 if (screenOff && ev.ts >= screenStateAt) { screenOff = false; screenStateAt = ev.ts }
                 if (pkg != current) {
                     // Événement arrivé en retard, plus ancien que l'état connu : ignoré.
-                    if (current != null && ev.ts < currentSince) return
+                    // Sauf le composeur : resté à l'écran à côté de [current], il ne doit pas être oublié.
+                    if (current != null && ev.ts < currentSince) { lateEmergency(pkg, ev.cls.orEmpty(), ev.ts); return }
                     if (current == null && pkg == lastPausedPkg && ev.ts < lastPausedAt) return
                     closeSession(ev.ts)
                     bringToFront(pkg, ev.ts)
@@ -163,6 +174,7 @@ class ForegroundTracker(
                 if (at > ev.ts) return                   // pause antérieure à la reprise (désordre)
                 resumed.remove(key)
                 if (resumed.isEmpty()) {
+                    emergencyGone(ev.pkg, ev.ts)
                     closeSession(ev.ts)
                     lastPausedPkg = current
                     lastPausedAt = ev.ts
@@ -173,12 +185,16 @@ class ForegroundTracker(
             }
             // Arrêtée ou détruite (plantage compris) sans mise en pause signalée : elle n'est plus à
             // côté. Pour l'appli de devant, rien ne change : la reprise suivante fait foi.
-            Type.STOPPED -> if (ev.pkg != null && ev.pkg != current) leaveBeside(ev.pkg, ev.cls.orEmpty(), ev.ts)
+            // Composeur tout juste repris : c'est l'arrêt de son ANCIEN écran, relancé par Android.
+            Type.STOPPED -> if (ev.pkg != null && ev.pkg != current) {
+                val at = beside[ev.pkg]?.activities?.get(ev.cls.orEmpty())
+                if (at == null || ev.ts - at >= EMERGENCY_CLOSED_MS || !isEmergency(ev.pkg)) leaveBeside(ev.pkg, ev.cls.orEmpty(), ev.ts)
+            }
             // Un événement d'écran plus ancien que le dernier état connu (lu en
             // retard, après l'observation en direct) ne rembobine rien.
             Type.SCREEN_OFF -> if (ev.ts >= screenStateAt) {
                 // Écran rallumé : les applis encore ouvertes sont reprises, donc signalées de nouveau.
-                closeSession(ev.ts); screenOff = true; screenStateAt = ev.ts; beside.clear()
+                closeSession(ev.ts); screenOff = true; screenStateAt = ev.ts; beside.clear(); goneEmergency = null
             }
             Type.SCREEN_ON -> if (ev.ts >= screenStateAt) {
                 screenOff = false; screenStateAt = ev.ts; openSession(ev.ts)
@@ -194,6 +210,7 @@ class ForegroundTracker(
                 // (synthétique + réel) ne trouve plus rien à clore.
                 closeSession(if (lastEventTs == 0L) ev.ts else minOf(lastEventTs, ev.ts))
                 current = null; resumed.clear(); currentSince = 0L; lastPausedPkg = null; beside.clear(); promoted = false
+                goneEmergency = null
                 screenOff = false; screenStateAt = maxOf(screenStateAt, ev.ts); blockShown = false
             }
             Type.BLOCK_SHOWN -> { closeSession(ev.ts); blockShown = true }
@@ -205,7 +222,7 @@ class ForegroundTracker(
     private fun bringToFront(pkg: String, ts: Long) {
         val previous = current
         val back = beside.remove(pkg)
-        if (isHome == null || isHome.invoke(pkg)) beside.clear()
+        if (isHome == null || isHome.invoke(pkg)) { beside.clear(); goneEmergency = null; homeAt = ts }
         else if (previous != null && resumed.isNotEmpty() && !isHome.invoke(previous)) {
             // Changement d'écran DANS l'appli de devant : celle d'à côté n'a pas bougé.
             beside[previous] = Beside(HashMap(resumed), if (promoted) currentSince else ts)
@@ -228,6 +245,24 @@ class ForegroundTracker(
         promoted = true
     }
 
+    private fun emergencyGone(pkg: String, ts: Long) {
+        // Avant Android 10 : une seule appli à la fois, donc aucune moitié d'écran à protéger.
+        if (isHome != null && isEmergency(pkg)) { goneEmergency = pkg; goneEmergencyAt = ts }
+    }
+
+    /**
+     * Reprise de [pkg] apprise après celle, plus récente, de l'appli de devant. Un écran d'urgence
+     * est alors à côté d'elle (règle n° 3), sauf si on le sait parti depuis : mis en pause, retour à
+     * l'accueil ou écran éteint. Sa mise en pause, si elle suit, l'en retire.
+     */
+    private fun lateEmergency(pkg: String, cls: String, ts: Long) {
+        val home = isHome ?: return
+        if (!isEmergency(pkg) || ts < homeAt || ts < screenStateAt || current?.let(home) != false) return
+        if (goneEmergency == pkg && goneEmergencyAt >= ts) return
+        val app = beside.getOrPut(pkg) { Beside(HashMap(), ts) }
+        if ((app.activities[cls] ?: Long.MIN_VALUE) < ts) app.activities[cls] = ts
+    }
+
     /** Une activité d'une appli d'à côté n'est plus à l'écran ; sans aucune activité, l'appli non plus. */
     private fun leaveBeside(pkg: String, cls: String, ts: Long) {
         val app = beside[pkg] ?: return
@@ -235,6 +270,7 @@ class ForegroundTracker(
         if (at > ts) return
         app.activities.remove(cls)
         if (app.activities.isNotEmpty()) return
+        emergencyGone(pkg, ts)
         closeSession(ts)
         beside.remove(pkg)
         openSession(ts)
@@ -276,7 +312,9 @@ class ForegroundTracker(
      */
     fun onScreen(now: Long): List<String> {
         val front = foregroundPackage(now) ?: return emptyList()
-        return if (screenOff) listOf(front) else (listOf(front) + listOfNotNull(current) + beside.keys).distinct()
+        if (screenOff) return listOf(front)
+        val gone = goneEmergency?.takeIf { now - goneEmergencyAt in 0 until EMERGENCY_CLOSED_MS }
+        return (listOf(front) + listOfNotNull(current) + beside.keys + listOfNotNull(gone)).distinct()
     }
 
     /**
@@ -284,7 +322,7 @@ class ForegroundTracker(
      * simple changement d'appli, l'ancienne n'est parfois mise en pause qu'un instant après.
      */
     fun besides(now: Long): List<String> =
-        onScreen(now).drop(1).filter { pkg -> beside[pkg]?.let { now - it.since >= BESIDE_SETTLE_MS } ?: true }
+        onScreen(now).drop(1).filter { pkg -> beside[pkg]?.let { now - it.since >= BESIDE_SETTLE_MS } ?: (pkg == current) }
 
     /** Instant où le paquet courant est passé devant (0 si aucun). */
     val foregroundSince: Long get() = if (current != null) currentSince else 0L
@@ -332,10 +370,12 @@ class ForegroundTracker(
         const val BESIDE_SETTLE_MS = 1_000L
 
         /**
-         * Entre le composeur et l'écran d'appel, il peut s'écouler un instant pendant lequel seule
-         * l'autre moitié de l'écran est « reprise » : l'écran d'urgence compte encore comme affiché.
+         * Entre le composeur et l'écran d'appel, ou quand Android relance le composeur en écran
+         * partagé, il peut s'écouler un instant pendant lequel seule l'autre moitié de l'écran est
+         * « reprise » : l'écran d'urgence compte encore comme affiché. Le retour à l'accueil et
+         * l'écran éteint y mettent fin tout de suite.
          */
-        const val EMERGENCY_CLOSED_MS = 3_000L
+        const val EMERGENCY_CLOSED_MS = 5_000L
 
         /**
          * Codes de android.app.usage.UsageEvents.Event (recopiés : certains

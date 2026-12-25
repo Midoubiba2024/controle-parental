@@ -14,7 +14,7 @@ export default {
     "S34.2": "Le composeur du téléphone, affiché à côté d'une appli bloquée, n'est jamais recouvert",
   },
 
-  async executer({ tel, verifier, etat, etape }) {
+  async executer({ tel, verifier, etat, etape, journal }) {
     const cible = { ...etat.lea, paquet: JEU };
     const jeu = `-n ${JEU}/${ACTIVITE_FICTIVE}`;
     try {
@@ -44,6 +44,11 @@ export default {
         if (!(await tel.partagerEcran("-a android.intent.action.DIAL", jeu, [composeur, JEU]))) throw new NonVerifiable(SANS_PARTAGE);
         const tranquille = await resteAbsent(async () => (await tel.ecranPause()) || (await tel.fenetrePausePosee()), { duree: 12_000, pas: 1_500 });
         await tel.capture("ecran-partage-composeur", "Le composeur à côté du jeu bloqué : rien ne le recouvre");
+        // Ce qu'Android a signalé (reprises, mises en pause) : ce que l'appli savait des deux moitiés.
+        const signaux = (await tel.shell("dumpsys usagestats | grep -E 'type=ACTIVITY_(RESUMED|PAUSED|STOPPED|DESTROYED)' | tail -n 30", { tolere: true }))
+          .split("\n").map((l) => l.trim().slice(0, 170)).filter((l) => l.includes(composeur) || l.includes(JEU) || l.includes("launcher"));
+        journal?.(`      signaux d'Android pendant S34.2 :\n        ${signaux.join("\n        ")}`);
+        journal?.(`      affichés : ${(await tel.tachesVisibles()).map((t) => t.paquet).join(", ")}`);
         exiger(tranquille, "L'écran de pause recouvre le composeur du téléphone, affiché sur une moitié de l'écran (règle n° 3).");
         const visibles = (await tel.tachesVisibles()).map((t) => t.paquet);
         exiger(visibles.includes(composeur) && visibles.includes(JEU), `Le composeur et le jeu ne sont plus tous deux affichés (${visibles.join(", ")}) : essai non probant.`);

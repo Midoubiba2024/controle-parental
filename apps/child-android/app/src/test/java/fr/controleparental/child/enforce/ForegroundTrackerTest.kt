@@ -479,10 +479,61 @@ class ForegroundTrackerTest {
         // le jeu est « repris ». Il ne doit pas faire apparaître l'écran de pause par-dessus l'appel.
         val t = splitTracker()
         t.apply(listOf(resumed(GAME, T0), resumed(DIALER, T0 + MIN), paused(DIALER, T0 + 2 * MIN)))
-        assertEquals(DIALER, t.foregroundPackage(T0 + 2 * MIN + 2_900))
+        assertEquals(DIALER, t.foregroundPackage(T0 + 2 * MIN + 4_900))
         // Composeur vraiment fermé : le jeu, resté à l'écran, est de nouveau évalué.
-        assertEquals(listOf(GAME), t.onScreen(T0 + 2 * MIN + 3_000))
+        assertEquals(listOf(GAME), t.onScreen(T0 + 2 * MIN + 5_000))
         assertEquals(3 * MIN, t.usageSnapshot(T0 + 3 * MIN)[GAME])
+    }
+
+    /** Règle n° 3 : le composeur est vu à l'écran à chaque instant de [from] à [to]. */
+    private fun assertDialerSeen(quoi: String, t: ForegroundTracker, from: Long, to: Long) {
+        for (now in from..to step 100) assertTrue("$quoi : composeur oublié à +${now - from} ms", DIALER in t.onScreen(now))
+    }
+
+    @Test fun dialerRestartedBySplitScreenIsNeverForgotten() {
+        // Téléphone virtuel, S34.2 : le jeu bloqué est ouvert à côté du composeur. Android met le
+        // composeur en pause, puis le relance : entre les deux, le jeu semblait seul à l'écran.
+        val split = T0 + 3 * SEC
+        val t = splitTracker()
+        t.apply(listOf(resumed(DIALER, T0), paused(DIALER, split), resumed(GAME, split + 200)))
+        assertDialerSeen("pas encore relancé", t, split + 200, split + 2 * SEC)
+        t.apply(listOf(stopped(DIALER, split + 300), resumed(DIALER, split + 2 * SEC)))
+        assertDialerSeen("relancé", t, split + 2 * SEC, split + 30 * SEC)
+        // Arrêt de l'ancien écran signalé APRÈS la reprise du nouveau (même nom d'activité).
+        t.apply(listOf(resumed(GAME, split + 2 * SEC + 50, "Autre"), stopped(DIALER, split + 2 * SEC + 100)))
+        assertDialerSeen("ancien écran arrêté", t, split + 2 * SEC + 100, split + 30 * SEC)
+    }
+
+    @Test fun dialerResumeLearnedLateStillCounts() {
+        // La reprise du composeur, un instant plus ancienne que celle du jeu, est lue après elle.
+        val t = splitTracker()
+        t.apply(listOf(resumed(DIALER, T0), paused(DIALER, T0 + SEC), resumed(GAME, T0 + 2 * SEC)))
+        t.apply(listOf(resumed(DIALER, T0 + 2 * SEC - 50)))
+        assertDialerSeen("reprise en retard", t, T0 + 2 * SEC, T0 + MIN)
+        assertEquals("le jeu reste l'appli de devant", GAME, t.foregroundPackage(T0 + MIN))
+        assertEquals("une seule période d'écran, sans doublon", MIN - SEC, t.usageByScreen(T0 + MIN).values.sum())
+        // Fermé ensuite : l'écran de pause du jeu peut revenir.
+        t.apply(listOf(paused(DIALER, T0 + 2 * MIN)))
+        assertEquals(listOf(GAME), t.onScreen(T0 + 2 * MIN + 5 * SEC))
+    }
+
+    @Test fun dialerReallyLeftNeverProtectsABlockedApp() {
+        val quit = listOf(resumed(DIALER, T0), paused(DIALER, T0 + MIN))
+        fun after(vararg next: Event) = splitTracker().apply { apply(quit); apply(next.toList()) }.onScreen(T0 + MIN + SEC)
+        assertEquals("retour à l'accueil, puis le jeu : aucun délai", listOf(GAME),
+            after(resumed(HOME, T0 + MIN + 100), paused(HOME, T0 + MIN + 400), resumed(GAME, T0 + MIN + 500)))
+        assertEquals("écran éteint entre-temps", listOf(GAME),
+            after(Event(Type.SCREEN_OFF, null, null, T0 + MIN + 100), Event(Type.SCREEN_ON, null, null, T0 + MIN + 300), resumed(GAME, T0 + MIN + 500)))
+        // Vieille reprise du composeur relue après un passage par l'accueil : il n'est plus là.
+        val t = splitTracker()
+        t.apply(listOf(resumed(HOME, T0 + MIN), paused(HOME, T0 + 2 * MIN), resumed(GAME, T0 + 2 * MIN)))
+        t.apply(listOf(resumed(DIALER, T0 + 10 * SEC)))
+        assertEquals(listOf(GAME), t.onScreen(T0 + 3 * MIN))
+        // Déjà mis en pause : sa reprise, lue en désordre, ne le ramène pas.
+        val u = splitTracker()
+        u.apply(listOf(resumed(DIALER, T0), paused(DIALER, T0 + SEC), resumed(GAME, T0 + 2 * SEC)))
+        u.apply(listOf(resumed(DIALER, T0 + 500, "Autre")))
+        assertEquals(listOf(GAME), u.onScreen(T0 + MIN))
     }
 
     @Test fun emergencyButtonStaysPendingWhenOneHalfCloses() {
