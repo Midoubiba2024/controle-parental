@@ -84,9 +84,12 @@ values (:'fd', :'lea', :'dl', now() - interval '10 days', 48.80, 2.30, 'periodic
        (:'fd', :'lea', :'dl', now() - interval '1 hour',  48.83, 2.33, 'periodic');
 insert into public.domain_events (family_id, child_id, device_id, domain, action, occurred_at)
 select :'fd', :'lea', :'dl', 'jeu-fictif.exemple', 'blocked', now() - make_interval(days => d) from unnest(array[20, 10, 8, 2, 1]) d;
+-- Correspondants : codes calculés par le serveur (LOT 38) pour des numéros fictifs.
+select app.call_counterparty_code(:'fd', '+33639982501') as corr1, app.call_counterparty_code(:'fd', '+33639982502') as corr2,
+       app.call_counterparty_code(:'fd', '+33639982503') as corr3 \gset
 insert into public.comm_events (family_id, child_id, device_id, occurred_at, direction, counterparty_hash, duration_ms)
-values (:'fd', :'lea', :'dl', now() - interval '2 days', 'incoming', 'h-fictif-1', 30000),
-       (:'fd', :'lea', :'dl', now() - interval '1 day', 'outgoing', 'h-fictif-2', 60000);
+values (:'fd', :'lea', :'dl', now() - interval '2 days', 'incoming', :'corr1', 30000),
+       (:'fd', :'lea', :'dl', now() - interval '1 day', 'outgoing', :'corr2', 60000);
 -- Zoé (autre famille) : un SOS clos et une position, qui doivent survivre à tout.
 select gen_random_uuid() as sosz \gset
 insert into public.sos_events (id, family_id, child_id, device_id, status, started_at, ended_at)
@@ -278,22 +281,32 @@ reset role;
 select t.ok((select count(*) from public.location_fixes where child_id = :'lea') = 4,
             'E6 une nouvelle position est reçue ; une position SOS n''est jamais écartée par le plancher');
 -- Appels : une sélection effacée, renvoyée (filigrane non avancé) : ignorée.
-select occurred_at as call_at from public.comm_events where child_id = :'lea' and counterparty_hash = 'h-fictif-1' \gset
+select to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as call_at
+  from public.comm_events where child_id = :'lea' and counterparty_hash = :'corr1' \gset
 select t.act(:'PA', false); set role authenticated;
 select public.history_erase('calls', :'lea',
-         p_ids => (select array_agg(id) from public.comm_events where child_id = :'lea' and counterparty_hash = 'h-fictif-1')) as e7 \gset
+         p_ids => (select array_agg(id) from public.comm_events where child_id = :'lea' and counterparty_hash = :'corr1')) as e7 \gset
 reset role;
 select t.ok((:'e7'::jsonb ->> 'deleted') = '1', 'E7 un appel effacé (sélection)');
+-- Seule porte d'entrée des appels depuis le LOT 38 : public.calls_report, avec l'accord de
+-- Léa (posé ici par le banc, vieux de 3 jours). Un appel témoin, au même instant mais d'un
+-- autre numéro, part dans le MÊME envoi : s'il arrive, c'est bien l'effacement qui écarte
+-- l'autre, et non l'envoi qui n'a rien fait.
+insert into public.call_sharing (device_id, family_id, child_id, active, since, basis, text_version, decision, decided_at)
+values (:'dl', :'fd', :'lea', true, now() - interval '3 days', 'child_assent', app.legal_calls_version(), 'accepted', now() - interval '3 days');
 set timezone = 'Pacific/Auckland';   -- un autre fuseau de session ne change pas la clé
 select t.act(:'AL', true); set role authenticated;
-insert into public.comm_events (family_id, child_id, device_id, occurred_at, direction, counterparty_hash, duration_ms)
-values (:'fd', :'lea', :'dl', :'call_at'::timestamptz, 'incoming', 'h-fictif-1', 30000)
-on conflict do nothing;
+select public.calls_report(:'dl', jsonb_build_array(
+         jsonb_build_object('number', '06 39 98 25 01', 'direction', 'incoming', 'duration_ms', 30000, 'occurred_at', :'call_at'),
+         jsonb_build_object('number', '06 39 98 25 03', 'direction', 'incoming', 'duration_ms', 30000, 'occurred_at', :'call_at'))) as e8 \gset
 reset role;
 reset timezone;
-select t.ok(not exists (select 1 from public.comm_events where child_id = :'lea' and counterparty_hash = 'h-fictif-1')
-            and (select count(*) from public.comm_events where child_id = :'lea') = 1,
-            'E8 l''appel effacé renvoyé à l''identique par l''appareil : ignoré (l''autre appel reste)');
+select t.ok((:'e8'::jsonb ->> 'status') = 'ok'
+            and not exists (select 1 from public.comm_events where child_id = :'lea' and counterparty_hash = :'corr1')
+            and exists (select 1 from public.comm_events where child_id = :'lea' and counterparty_hash = :'corr2')
+            and exists (select 1 from public.comm_events where child_id = :'lea' and counterparty_hash = :'corr3')
+            and (select count(*) from public.comm_events where child_id = :'lea') = 2,
+            'E8 l''appel effacé renvoyé à l''identique par l''appareil : ignoré (l''autre appel reste, l''appel témoin arrive)');
 
 -- =============================================================================
 -- F — « Plus ancien que », périodes, demandes et commandes
@@ -353,7 +366,7 @@ select t.err($$delete from public.location_fixes where child_id = '$$ || :'lea' 
 reset role;
 
 -- --- Nettoyage ------------------------------------------------------------------------
-\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,app.sos_relay_outbox,public.sos_photos,app.sos_photo_blobs,public.location_fixes,public.domain_events,public.comm_events,public.requests,public.consents,app.erased_keys,app.erase_floors}'
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.sos_notes,public.parent_alerts,public.parent_alert_reads,app.push_outbox,app.sos_relay_outbox,public.sos_photos,app.sos_photo_blobs,public.location_fixes,public.domain_events,public.comm_events,public.call_sharing,public.requests,public.consents,app.erased_keys,app.erase_floors}'
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id in (:'fd', :'fm');
 delete from auth.users where id in (:'PA', :'PA2', :'PB', :'AL', :'AH', :'AZ');
