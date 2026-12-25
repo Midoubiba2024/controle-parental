@@ -21,7 +21,8 @@ import {
   afterBeat, BEAT_MS, DIRECT_IDLE_MS, DIRECT_OFF, DIRECT_PAUSED, expireDirect, hasNewReport, parseBeat, type DirectState,
 } from "./reports";
 
-const GESTURES = ["pointerdown", "pointermove", "keydown", "wheel"] as const;
+/** « click » : seul évènement reçu de certains lecteurs d'écran. */
+const GESTURES = ["pointerdown", "pointermove", "keydown", "wheel", "click"] as const;
 
 /**
  * [fast] : page « Règles d'accès » affichée, les commandes sont relevées plus vite. Un

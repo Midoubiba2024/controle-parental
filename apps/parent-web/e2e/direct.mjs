@@ -324,6 +324,13 @@ try {
     await avancer(page, etat, 5 * MIN);
     assert.equal(etat.battements.length, m + 10);
     ok("chaque geste repousse la pause de 10 minutes");
+    await avancer(page, etat, 6 * MIN);
+    assert.match(await texte(pastille), /Direct en pause/);
+    const pause = etat.battements.length;
+    // Certains lecteurs d'écran n'envoient à la page que l'évènement « click ».
+    await page.evaluate(() => document.querySelector("h1").click());
+    await attendre(() => etat.battements.length === pause + 1, "battement au clic d'un lecteur d'écran");
+    ok("lecteur d'écran (clic seul, sans touche ni pointeur) : c'est aussi un geste");
     assert.deepEqual(erreurs, []);
     await context.close();
   }
