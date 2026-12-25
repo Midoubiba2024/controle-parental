@@ -768,6 +768,25 @@ cas("Messages : effacer une partie du fil ne le vide pas pendant la relecture", 
   await memePlace(outils, avant, "barre d'effacement");
 });
 
+cas("Effacement : la barre juste sous le bandeau ne bouge pas quand le message de réussite s'affiche en haut", "messages", messages(30), async ({ page }) => {
+  const outils = barre(page, "messages");
+  await fil(page).locator("input.row-check").nth(28).check();
+  const bandeau = await page.locator(".topbar").evaluate((e) => e.getBoundingClientRect().bottom);
+  // Un message est déjà affiché en haut : la place réservée aux messages est prise avant l'effacement.
+  await page.locator(".refresh-btn").click();
+  await page.locator(".zone-message").getByText("En attente du téléphone", { exact: false }).waitFor();
+  await outils.getByRole("button", { name: "Supprimer la sélection" }).click();
+  const confirmer = outils.getByRole("button", { name: /^Effacer définitivement/ });
+  await jusquA(() => confirmer.isEnabled(), "aperçu de l'effacement");
+  await amener(page, outils, bandeau + 3);
+  const avant = await haut(outils);
+  verifier(Math.abs(avant - bandeau - 3) <= 1, `la barre d'effacement devait être juste sous le bandeau (${avant} px)`);
+  await confirmer.click();
+  await page.locator(".zone-message").getByText("1 élément effacé.").waitFor();
+  await repos(page);
+  await memePlace(outils, avant, "barre d'effacement");
+});
+
 cas("Messages : tout effacer garde la barre, son message et la page en place", "messages", messages(30), async ({ page }) => {
   const outils = barre(page, "messages");
   const ecrire = page.getByLabel("Écrire un message…");

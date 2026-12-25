@@ -11,15 +11,28 @@ export function useFocusOnMount<T extends HTMLElement>() {
 }
 
 /**
+ * Entier à l'écran, sous le bandeau et l'alerte SOS. La zone des messages n'est pas comptée : elle ne
+ * couvre la page qu'un instant, et sa hauteur change au moment même où l'action se termine.
+ */
+function isInView(el: HTMLElement) {
+  const root = getComputedStyle(document.documentElement);
+  const fixed = ["--h-bandeau", "--h-alerte"].reduce((sum, name) => sum + (parseFloat(root.getPropertyValue(name)) || 0), 0);
+  const r = el.getBoundingClientRect();
+  return r.top >= fixed && r.bottom <= window.innerHeight;
+}
+
+/**
  * Ref à poser sur le bouton qui ouvre un panneau : le focus y revient quand
  * `open` repasse à faux (Annuler, Fermer). Le bouton doit rester monté.
- * `options` : `{ preventScroll: true }` pour que la page ne bouge pas (fenêtre).
+ * La page ne bouge que s'il n'est pas entier à l'écran. `options` :
+ * `{ preventScroll: true }` pour qu'elle ne bouge jamais (fenêtre).
  */
 export function useReturnFocus<T extends HTMLElement>(open: boolean, options?: FocusOptions) {
   const ref = useRef<T | null>(null);
   const prev = useRef(open);
   useEffect(() => {
-    if (prev.current && !open) ref.current?.focus(options);
+    const el = ref.current;
+    if (prev.current && !open && el) el.focus(options ?? { preventScroll: isInView(el) });
     prev.current = open;
   }, [open]);
   return ref;
