@@ -9,6 +9,8 @@ import {
   DEFAULT_POLICY, FILTER_PRESET_SETTINGS, JOURNAL_PAGE_SIZE, activeFilterDevices, domainSearchPattern,
   journalCursorFilter, journalHasMore, mergeJournalPages, type EventReason, type JournalFilter,
 } from "./filterJournal";
+import { useSaving, type Saving } from "./pageActions";
+import { chosenColumns, latestReads, readPages } from "./pageLogic";
 
 export { normalizeDomain, normalizeDomainInput } from "./filterJournal";
 
@@ -26,8 +28,8 @@ export interface FilterDeviceStatus { status: FilterStatusWithDevice; name: stri
 /** Recherche et filtre du journal, appliqués CÔTÉ SERVEUR. */
 export interface JournalSearch { query: string; filter: JournalFilter }
 
-export interface FilterData {
-  policy: FilterPolicy | null;
+export interface FilterData extends Saving<FilterPolicy> {
+  policy: FilterPolicy | null;   // réglages affichés : dernière lecture + choix du parent
   rules: FilterRule[];
   events: DomainEvent[];         // journal de domaines (métadonnées), pages chargées
   status: FilterDeviceStatus[];  // état du VPN par appareil en service (anti-contournement C9)
@@ -41,12 +43,14 @@ export interface FilterData {
   eventsLoading: boolean;
   eventsError: string | null;
   loadMoreEvents: () => void;
+  /** Demande tranchée : retirée tout de suite, même si la relecture échoue. */
+  dropRequest: (id: string) => void;
   loading: boolean;
   error: string | null;
-  /** Recharge tout ; le journal repart de zéro (première page). */
-  reload: () => void;
-  /** Recharge réglages, règles, état et demandes, sans toucher au journal déjà chargé. */
-  reloadSettings: () => void;
+  /** Relit tout ; le journal garde autant de lignes qu'à l'écran, sans se vider pendant la lecture. */
+  reload: () => Promise<unknown>;
+  /** Relit réglages, règles, état et demandes, sans toucher au journal déjà chargé. */
+  reloadSettings: () => Promise<unknown>;
 }
 
 const NO_SEARCH: JournalSearch = { query: "", filter: "all" };
@@ -61,11 +65,13 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
   // Squelette au PREMIER chargement d'un enfant seulement : un rechargement après
   // une action (ou « charger plus ») ne doit pas faire clignoter toute la vue.
   const loadedFor = useRef<string | null>(null);
+  const [reads] = useState(latestReads);
+  const [chosen] = useState(() => chosenColumns<FilterPolicy>());
 
   // --- Journal : pages par curseur, recherche et filtre côté serveur ----------
   const [events, setEvents] = useState<DomainEvent[]>([]);
   const [hasMoreEvents, setHasMoreEvents] = useState(false);
-  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsReading, setEventsReading] = useState(false);
   const [eventsError, setEventsError] = useState<string | null>(null);
   // Recherche rattachée à l'enfant : changer d'enfant la remet à zéro sans requête en trop.
   const [searchState, setSearchState] = useState<{ childId: string | null } & JournalSearch>({ childId, ...NO_SEARCH });
@@ -75,13 +81,20 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
   const eventsRef = useRef<DomainEvent[]>([]);
   const journalFor = useRef<string | null>(null);
   const journalSeq = useRef(0);
+  // Une relecture après un effacement suit la recherche du MOMENT, pas celle d'avant l'effacement.
+  const searchNow = useRef(journalSearch);
+  searchNow.current = journalSearch;
+  const journalReading = useRef<"start" | "next" | "again" | null>(null);
+  const wantedRows = useRef(JOURNAL_PAGE_SIZE);
+  // Recherche de la dernière lecture finie : dès qu'une autre est voulue, le journal est
+  // « en chargement » (sinon il se dit vide un instant et le champ de recherche disparaît).
+  const [readSearch, setReadSearch] = useState<string | null>(null);
+  const eventsLoading = eventsReading || readSearch !== `${filter}|${query}`;
 
   const loadSettings = useCallback(async () => {
-    if (!familyId || !childId) { setLoading(false); return; }
+    if (!familyId || !childId) { setLoading(false); return false; }
     if (loadedFor.current !== childId) setLoading(true);
-    setError(null);
-
-    const [pol, fr, st, br] = await Promise.all([
+    return reads.run(() => Promise.all([
       supabase.from("filter_policy").select("*").eq("child_id", childId).maybeSingle(),
       supabase.from("filter_rules").select("*").eq("child_id", childId).order("created_at"),
       // Jointure devices : seuls les appareils NON retirés, avec leur nom.
@@ -89,19 +102,32 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
         .eq("child_id", childId).is("devices.revoked_at", null),
       supabase.from("requests").select("*").eq("child_id", childId)
         .eq("kind", "browse").eq("status", "pending").order("created_at", { ascending: false }),
-    ]);
+    ]), ([pol, fr, st, br], n) => {
+      setError(pol.error ? errorMessage(pol.error) : null);
+      if (!pol.error) { setPolicy((pol.data as FilterPolicy) ?? null); chosen.read(n); }
+      if (!fr.error) setRules(fr.data as FilterRule[]);
+      if (!st.error) setStatus(activeFilterDevices((st.data ?? []) as FilterStatusWithDevice[]));
+      if (!br.error) setBrowseRequests(br.data as AccessRequest[]);
+      loadedFor.current = childId;
+      setLoading(false);
+      return !pol.error;
+    });
+  }, [familyId, childId, reads, chosen]);
 
-    if (pol.error) setError(errorMessage(pol.error)); else setPolicy((pol.data as FilterPolicy) ?? null);
-    if (!fr.error) setRules(fr.data as FilterRule[]);
-    if (!st.error) setStatus(activeFilterDevices((st.data ?? []) as FilterStatusWithDevice[]));
-    if (!br.error) setBrowseRequests(br.data as AccessRequest[]);
-
-    loadedFor.current = childId;
-    setLoading(false);
+  // Seulement les colonnes touchées : réécrire toute la ligne d'après la dernière lecture
+  // annulait un réglage changé juste avant. Un `update` seul n'écrirait rien sans ligne existante.
+  const write = useCallback(async (patch: Partial<FilterPolicy>) => {
+    const { error: e } = await supabase.from("filter_policy")
+      .upsert({ family_id: familyId, child_id: childId, ...patch }, { onConflict: "child_id" });
+    return { error: e ? errorMessage(e) : null };
   }, [familyId, childId]);
+  const saving = useSaving(chosen, reads, write, loadSettings);
 
-  /** Première page (reset) ou page suivante, après la dernière ligne chargée. */
-  const loadJournal = useCallback(async (reset: boolean) => {
+  /**
+   * Première page (« start »), page suivante (« next »), ou autant de lignes qu'à l'écran
+   * (« again »). La liste affichée n'est remplacée qu'à la fin de la lecture.
+   */
+  const loadJournal = useCallback(async (what: "start" | "next" | "again") => {
     if (!familyId || !childId) return;
     if (journalFor.current !== childId) {
       // Jamais le journal d'un autre enfant, même un instant.
@@ -110,44 +136,63 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
       setEvents([]);
       setHasMoreEvents(false);
     }
+    if (what === "start") wantedRows.current = JOURNAL_PAGE_SIZE;
+    if (what === "next") {
+      if (journalReading.current === "start") return;   // la liste affichée va être remplacée
+      wantedRows.current = eventsRef.current.length + JOURNAL_PAGE_SIZE;
+      if (journalReading.current) return;               // la lecture en cours ira jusque-là
+    }
+    journalReading.current = what;
     const seq = ++journalSeq.current;
-    setEventsLoading(true);
+    const { query, filter } = searchNow.current;
+    setEventsReading(true);
     setEventsError(null);
-    const after = reset ? null : eventsRef.current[eventsRef.current.length - 1] ?? null;
 
-    let q = supabase.from("domain_events").select("*").eq("child_id", childId);
-    if (filter === "blocked") q = q.eq("action", "blocked");
-    else if (filter === "allowed") q = q.in("action", ["allowed", "rewritten"]);
-    const pattern = domainSearchPattern(query);
-    if (pattern) q = q.ilike("domain", pattern);
-    if (after) q = q.or(journalCursorFilter(after));
-    const res = await q.order("occurred_at", { ascending: false }).order("id", { ascending: false })
-      .limit(JOURNAL_PAGE_SIZE);
+    const read = await readPages<DomainEvent, unknown>({
+      rows: what === "next" ? eventsRef.current : [],
+      target: () => wantedRows.current,
+      readPage: async (after) => {
+        let q = supabase.from("domain_events").select("*").eq("child_id", childId);
+        if (filter === "blocked") q = q.eq("action", "blocked");
+        else if (filter === "allowed") q = q.in("action", ["allowed", "rewritten"]);
+        const pattern = domainSearchPattern(query);
+        if (pattern) q = q.ilike("domain", pattern);
+        if (after) q = q.or(journalCursorFilter(after));
+        const { data, error: e } = await q.order("occurred_at", { ascending: false }).order("id", { ascending: false })
+          .limit(JOURNAL_PAGE_SIZE);
+        const page = (data ?? []) as DomainEvent[];
+        return { page, more: journalHasMore(page), error: e };
+      },
+      merge: mergeJournalPages,
+      current: () => seq === journalSeq.current,
+    });
 
-    if (seq !== journalSeq.current) return;   // réponse d'une recherche dépassée
-    setEventsLoading(false);
-    if (res.error) { setEventsError(errorMessage(res.error)); return; }
-    const page = (res.data ?? []) as DomainEvent[];
-    const next = mergeJournalPages(reset ? [] : eventsRef.current, page);
-    eventsRef.current = next;
-    setEvents(next);
-    setHasMoreEvents(journalHasMore(page));
-  }, [familyId, childId, query, filter]);
+    if (!read) return;   // réponse d'une lecture dépassée
+    journalReading.current = null;
+    setEventsReading(false);
+    setReadSearch(`${filter}|${query}`);
+    if (read.error) { setEventsError(errorMessage(read.error)); return; }
+    eventsRef.current = read.rows;
+    setEvents(read.rows);
+    setHasMoreEvents(read.more);
+  }, [familyId, childId]);
 
   useEffect(() => { void loadSettings(); }, [loadSettings]);
-  useEffect(() => { void loadJournal(true); }, [loadJournal]);
+  useEffect(() => { void loadJournal("start"); }, [loadJournal, query, filter]);
 
-  const loadMoreEvents = useCallback(() => { void loadJournal(false); }, [loadJournal]);
+  const loadMoreEvents = useCallback(() => { void loadJournal("next"); }, [loadJournal]);
   const setJournalSearch = useCallback((s: JournalSearch) => {
     setSearchState({ childId, query: s.query.trim(), filter: s.filter });
   }, [childId]);
-  const reloadSettings = useCallback(() => { void loadSettings(); }, [loadSettings]);
-  const reload = useCallback(() => { void loadSettings(); void loadJournal(true); }, [loadSettings, loadJournal]);
+  const dropRequest = useCallback((id: string) => {
+    setBrowseRequests((cur) => cur.filter((r) => r.id !== id));
+  }, []);
+  const reload = useCallback(() => Promise.all([loadSettings(), loadJournal("again")]), [loadSettings, loadJournal]);
 
   return {
-    policy, rules, events, status, browseRequests, journalSearch, setJournalSearch,
-    hasMoreEvents, eventsLoading, eventsError, loadMoreEvents,
-    loading, error, reload, reloadSettings,
+    policy: chosen.over(policy, DEFAULT_POLICY), rules, events, status, browseRequests, dropRequest,
+    journalSearch, setJournalSearch, hasMoreEvents, eventsLoading, eventsError, loadMoreEvents,
+    loading, error, reload, reloadSettings: loadSettings, ...saving,
   };
 }
 
@@ -228,22 +273,3 @@ export const YOUTUBE_MODE_LABEL: Readonly<Record<YoutubeMode, string>> = labelMa
 
 export const DOMAIN_ACTION_LABEL: Readonly<Record<DomainEvent["action"], string>> = labelMap(
   ["blocked", "allowed", "rewritten"], (k) => t(`enums.domainAction.${k}`));
-
-/** Base complète pour un upsert idempotent de la politique de filtrage. */
-export function toPolicyUpsert(policy: FilterPolicy | null, familyId: string, childId: string) {
-  // Sans réglage enregistré : on part de ce que le téléphone applique déjà.
-  const p = policy ?? DEFAULT_POLICY;
-  return {
-    family_id: familyId,
-    child_id: childId,
-    enabled: p.enabled,
-    age_preset: p.age_preset,
-    blocked_categories: p.blocked_categories,
-    safe_search: p.safe_search,
-    youtube_restriction: p.youtube_restriction,
-    whitelist_only: p.whitelist_only,
-    ask_to_browse: p.ask_to_browse,
-    log_allowed: p.log_allowed,
-    retention_days: p.retention_days,
-  };
-}
