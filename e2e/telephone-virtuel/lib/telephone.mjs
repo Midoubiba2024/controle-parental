@@ -553,7 +553,11 @@ export class Telephone {
   /** Place le téléphone à une position GPS simulée, et l'y maintient (un relevé toutes les 3 s). */
   async positionner(latitude, longitude) {
     this.arreterPosition();
-    const envoyer = () => lancer("adb", ["emu", "geo", "fix", String(longitude), String(latitude)], { tolere: true, delai: 10_000 }).catch(() => {});
+    const envoyer = async () => {
+      const r = await lancer("adb", ["emu", "geo", "fix", String(longitude), String(latitude)], { tolere: true, delai: 10_000 }).catch(() => null);
+      const refus = r && /^KO.*/m.exec(`${r.sortie}\n${r.erreur}`);
+      if (refus && !this.gpsRefuse) { this.gpsRefuse = true; this.journal(`      l'émulateur refuse la position simulée : ${refus[0].trim()}`); }
+    };
     await envoyer();
     this.suiviPosition = setInterval(envoyer, 3_000);
   }

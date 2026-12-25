@@ -49,7 +49,8 @@ gh api -X POST repos/{owner}/{repo}/actions/workflows/telephone-virtuel.yml/disp
 ```
 
 Ajouter `-f 'inputs[appareil]=tablette'` pour jouer les mêmes scénarios sur une grande tablette
-virtuelle (`pixel_tablet`, 2560 × 1600) au lieu du téléphone.
+virtuelle (`pixel_tablet`, 2560 × 1600) au lieu du téléphone. Ce modèle n'a pas de GPS : le
+workflow lui en donne un (`hw.gps`), sinon aucune position simulée n'arrive (S09, S10).
 
 Comptez cinq minutes de préparation, puis la durée des scénarios : un quart d'heure en
 général. Relancer la même liste, sur la même branche et le même Android, annule l'essai encore

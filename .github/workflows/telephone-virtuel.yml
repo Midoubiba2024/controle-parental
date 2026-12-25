@@ -239,6 +239,11 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
+          # Certains modèles (pixel_tablet) n'ont pas de GPS : sans lui, aucune position simulée n'arrive.
+          pre-emulator-launch-script: |
+            grep -n '^hw.gps' "$HOME/.android/avd/test.avd/config.ini" || echo "hw.gps absent de config.ini"
+            sed -i '/^hw.gps *=/d' "$HOME/.android/avd/test.avd/config.ini"
+            printf '\nhw.gps=yes\n' >> "$HOME/.android/avd/test.avd/config.ini"
           script: node e2e/telephone-virtuel/executer.mjs
 
       # --- 5. Rapport ----------------------------------------------------------------------
