@@ -1,13 +1,13 @@
 -- =============================================================================
--- Tests LOT 38 — Appels : l'accord de l'enfant, et le numéro jamais gardé.
+-- Tests LOT 38 — Appels : l'accord de l'enfant, et le numéro entier jamais gardé.
 -- Migrations 0096 (numéros) et 0097 (accord). Document : docs/26-APPELS-ACCORD.md.
---   A  numéros : une seule écriture, liste fermée d'urgence et d'aide, secret
+--   A  numéros : une seule écriture, liste fermée d'urgence et d'aide, secret, 4 derniers chiffres
 --   B  une seule porte d'entrée pour les appels
 --   C  demande du parent : textes, une seule en attente, « reçue », annulée, limites
 --   D  droits : autre famille, appareil de l'enfant, anonyme
 --   E  réponse de l'enfant : accord, refus, retrait (jamais limité), rejeu, textes
 --   F  envoi : rien sans accord, plancher, futur, illisibles, urgence et aide
---   G  le numéro n'est nulle part ; même correspondant = même code
+--   G  le numéro entier n'est nulle part ; ses 4 derniers chiffres dans une seule colonne
 --   H  arrêt par le parent, arrêt ignoré du téléphone, nouvel appairage
 --   I  âge : 15 ans, date de naissance corrigée
 --   J  ancienne application : rien ne change pour elle
@@ -44,6 +44,18 @@ begin
   for r in select schemaname, tablename from pg_tables where schemaname in ('public', 'app', 'net', 'auth') order by 1, 2 loop
     execute format('select count(*) from %I.%I x where to_jsonb(x)::text ~ $1', r.schemaname, r.tablename) into n using p_motif;
     if n > 0 then v := v || format('%s.%s=%s ', r.schemaname, r.tablename, n); end if;
+  end loop;
+  return v;
+end $$;
+-- Colonnes de texte (mêmes schémas) dont une ligne vaut exactement cette valeur.
+create or replace function t.colonnes(p_valeur text)
+returns text language plpgsql as $$
+declare r record; c text; v text := '';
+begin
+  for r in select schemaname, tablename from pg_tables where schemaname in ('public', 'app', 'net', 'auth') order by 1, 2 loop
+    for c in execute format('select distinct e.key from %I.%I x cross join lateral jsonb_each(to_jsonb(x)) e where e.value = to_jsonb($1) order by 1', r.schemaname, r.tablename) using p_valeur loop
+      v := v || format('%s.%s.%s ', r.schemaname, r.tablename, c);
+    end loop;
   end loop;
   return v;
 end $$;
@@ -200,6 +212,28 @@ select t.ok(not exists (select 1 from (values ('+33639980001'), ('0639980001'), 
                             or encode(extensions.digest(:'fam' || v.n, 'sha256'), 'hex') = :'code1'),
             'A7 le code n''est pas une simple empreinte du numéro : sans le secret, on ne peut pas le retrouver');
 
+-- Les 4 derniers chiffres, seulement s'ils ne trahissent ni le numéro entier ni un service.
+create temp table fins (ecriture text, fin text);
+insert into fins values
+  ('0639980001', '0001'), ('+33 6 39 98 00 01', '0001'), ('0033639980001', '0001'), ('tel:+33-6-39-98-00-01', '0001'),
+  ('#31#0639980001', '0001'), ('sip:+33639980001@operateur.exemple', '0001'), ('٠٦٣٩٩٨٠٠٠١', '0001'),
+  ('0639980001,,4321', '0001'),                                 -- les chiffres composés pendant l'appel n'en font pas partie
+  ('+442079460001', '0001'), ('0044 20 7946 0002', '0002'),     -- étranger
+  ('12345678', '5678'),                                         -- 8 chiffres : il en reste 4 de cachés
+  ('1234567', null), ('+1234567', null), ('118000', null), ('1014', null), ('888', null), ('3115', null), ('1120', null),
+  ('0 800 000 000', null), ('+33 899 00 00 00', null), ('800000000', null), ('08002352361', null),   -- numéros en 08 : des services
+  ('*21*0639980001#', null),                                    -- code de service
+  ('SIP:Lea.Durand@Exemple.fr', null), ('lea12345678@exemple.fr', null),    -- adresses d'appel par Internet
+  ('-2', null), ('', null), (null, null);                       -- masqué
+grant select on fins to public;
+select t.ok(coalesce(string_agg(format('%L -> %L au lieu de %L', ecriture, app.call_number_last4(app.call_number_normalize(ecriture)), fin), ' ; '), '') = '',
+            'A8 4 derniers chiffres : numéro d''au moins 8 chiffres, français ou étranger ; aucun chiffre s''il est court, en 08, masqué ou remplacé par une adresse '
+            || coalesce(string_agg(format('%L -> %L au lieu de %L', ecriture, app.call_number_last4(app.call_number_normalize(ecriture)), fin), ' ; '), ''))
+  from fins where app.call_number_last4(app.call_number_normalize(ecriture)) is distinct from fin;
+select t.ok(coalesce(string_agg(ecriture, ' ; '), '') = '',
+            'A8 … jamais un chiffre d''un numéro d''urgence ou d''aide, même si la liste fermée était contournée ' || coalesce(string_agg(ecriture, ' ; '), ''))
+  from ecritures where protege and app.call_number_last4(app.call_number_normalize(ecriture)) is not null;
+
 -- =============================================================================
 -- B — Une seule porte d'entrée
 -- =============================================================================
@@ -230,6 +264,13 @@ select t.ok(not exists (select 1 from pg_policies where schemaname = 'public' an
 select t.err(format('insert into public.comm_events (family_id, child_id, device_id, direction, counterparty_hash, occurred_at)
                      values (%L, %L, %L, %L, %L, now())', :'fam', :'lea', :'dl', 'incoming', '0639980001'), 'comm_events_counterparty_code',
              'B3 même le propriétaire de la base ne peut pas ranger un numéro en clair à la place du code');
+select t.err(format('insert into public.comm_events (family_id, child_id, device_id, direction, counterparty_hash, counterparty_last4, occurred_at)
+                     values (%L, %L, %L, %L, %L, %L, now())', :'fam', :'lea', :'dl', 'incoming', repeat('a', 64), fin), 'comm_events_counterparty_last4',
+             'B3 … ni plus ou moins de 4 chiffres dans la colonne prévue pour eux : ' || fin)
+  from unnest(array['0639980001', '80001', '001', '+001', '00a1']) fin;
+select t.err(format('insert into public.comm_events (family_id, child_id, device_id, direction, counterparty_last4, occurred_at)
+                     values (%L, %L, %L, %L, %L, now())', :'fam', :'lea', :'dl', 'incoming', '0001'), 'comm_events_counterparty_last4',
+             'B3 … ni des chiffres pour un numéro masqué');
 
 -- =============================================================================
 -- C — Demande du parent
@@ -485,6 +526,9 @@ select t.ok((select array_agg(direction::text || ':' || coalesce(duration_ms::te
                from public.comm_events where child_id = :'lea')
             = array['incoming:65000:false', 'outgoing:1000:false', 'missed:0:false', 'rejected:inconnue:false', 'blocked:0:true', 'incoming:5000:true'],
             'F3 type, durée et numéro masqué fidèles ; un numéro masqué n''a pas de code');
+select t.ok((select array_agg(counterparty_last4 order by occurred_at) from public.comm_events where child_id = :'lea')
+            is not distinct from array['3801', '3801', '3801', '3802', null, null],
+            'F3 … les 4 derniers chiffres sont ceux du numéro, quelle que soit son écriture ; aucun pour un numéro masqué');
 select t.act(:'AL', true); set role authenticated;
 select public.calls_report(:'dl', (select jsonb_agg(x) from (
          select t.appel('0639983801', 'incoming', occurred_at, 65000) from public.comm_events where child_id = :'lea' and duration_ms = 65000
@@ -492,6 +536,18 @@ select public.calls_report(:'dl', (select jsonb_agg(x) from (
 reset role;
 select t.ok((select count(*) from public.comm_events where child_id = :'lea') = 6,
             'F4 les mêmes appels renvoyés (réponse perdue) : aucun n''est compté deux fois, avec ou sans numéro');
+delete from public.comm_events where child_id = :'lea';
+
+-- Numéro court, en 08, adresse : un code pour les regrouper, aucun chiffre. Même fin, deux personnes : deux codes.
+select t.act(:'AL', true); set role authenticated;
+select public.calls_report(:'dl', jsonb_build_array(
+         t.appel('888', 'outgoing', now() - interval '9 minutes'), t.appel('0 800 000 000', 'outgoing', now() - interval '8 minutes'),
+         t.appel('sip:lea.durand@exemple.fr', 'incoming', now() - interval '7 minutes'),
+         t.appel('0639983801', 'incoming', now() - interval '6 minutes'), t.appel('+442079463801', 'incoming', now() - interval '5 minutes'))) \g /dev/null
+reset role;
+select t.ok((select array_agg(coalesce(counterparty_last4, 'aucun') order by occurred_at) = array['aucun', 'aucun', 'aucun', '3801', '3801']
+                    and count(distinct counterparty_hash) = 5 from public.comm_events where child_id = :'lea'),
+            'F4 … numéro court, en 08, adresse Internet : aucun chiffre ; deux numéros qui finissent pareil gardent deux codes');
 delete from public.comm_events where child_id = :'lea';
 
 -- Avant l'accord, dans le futur, illisible : la ligne est écartée, les autres passent.
@@ -559,13 +615,15 @@ select t.ok((select count(*) = 1 and bool_and(counterparty_hash = app.call_count
             'F9 un appel passé entre le retrait et le nouvel accord n''est jamais reçu');
 
 -- =============================================================================
--- G — Le numéro n'est nulle part
+-- G — Le numéro entier n'est nulle part, ses 4 derniers chiffres dans une seule colonne
 -- =============================================================================
 \set MOTIF '6[ ._-]?39[ ._-]?98[ ._-]?38[ ._-]?0[0-9]'
 select t.ok(t.traces(:'MOTIF') = '', 'G1 le numéro n''est dans AUCUNE table (public, app, net, auth) ' || t.traces(:'MOTIF'));
+select t.ok(t.colonnes('3802') = 'public.comm_events.counterparty_last4 ',
+            'G1 … ses 4 derniers chiffres sont dans une seule colonne, prévue pour eux : ' || t.colonnes('3802'));
 create table public.essai_38 (note text);
-insert into public.essai_38 values ('06 39 98 38 01');
-select t.ok(t.traces(:'MOTIF') = 'public.essai_38=1 ', 'G1 … et cette recherche sait le trouver quand il y est');
+insert into public.essai_38 values ('06 39 98 38 01'), ('3802');
+select t.ok(t.traces(:'MOTIF') = 'public.essai_38=1 ' and t.colonnes('3802') ~ 'public\.essai_38\.note', 'G1 … et ces recherches savent les trouver ailleurs quand ils y sont');
 drop table public.essai_38;
 select t.act(:'AL', true); set role authenticated;
 select t.ok(t.refus_envoi(:'dl', '{"number":"0639983801"}') like 'invalid_calls%' and t.refus_envoi(:'dl', '{"number":"0639983801"}') !~ :'MOTIF'
@@ -575,6 +633,7 @@ select t.ok(public.calls_report(:'dl', jsonb_build_array(t.appel('0639983801', '
 reset role;
 select t.act(:'P', false); set role authenticated;
 select t.ok(public.export_child_data(:'lea')::text !~ :'MOTIF', 'G3 … ni dans l''export des données');
+select t.ok(public.export_child_data(:'lea') -> 'comm_events' @> '[{"counterparty_last4": "3802"}]', 'G3 … qui contient, comme la page Appels, les 4 derniers chiffres');
 reset role;
 select t.ok((select count(*) from pg_trigger g join pg_proc f on f.oid = g.tgfoid
               where g.tgrelid = 'public.comm_events'::regclass and not g.tgisinternal and f.prosrc ~ 'call_counterparty_code') = 0,
@@ -698,6 +757,14 @@ select public.export_child_data(:'lea') as k2 \gset
 reset role;
 select t.ok(jsonb_array_length(:'k2'::jsonb -> 'call_consent_requests') = 5 and jsonb_array_length(:'k2'::jsonb -> 'call_sharing') = 2
             and (:'k2'::jsonb -> 'comm_events') is not null, 'K2 export : demandes, accord par téléphone, appels');
+-- Effacer les appels efface aussi les 4 derniers chiffres : la trace d'effacement (0086) ne garde que le code.
+select t.act(:'P', false); set role authenticated;
+select public.history_erase('calls', :'lea', p_ids => (select array_agg(id) from public.comm_events where child_id = :'lea')) \g /dev/null
+reset role;
+select t.ok(not exists (select 1 from public.comm_events where child_id = :'lea') and t.colonnes('3802') = ''
+            and exists (select 1 from app.erased_keys k where to_jsonb(k)::text like '%' || app.call_counterparty_code(:'fam', '+33639983802') || '%')
+            and not exists (select 1 from app.erased_keys k where to_jsonb(k)::text ~ '\|3802\|'),
+            'K2 effacement par le parent : plus aucun appel, plus aucun des 4 derniers chiffres');
 
 select t.act(:'PX', false); set role authenticated;
 select (public.pairing_start(:'famx', :'zoe'))->>'code' as code_z \gset
@@ -726,6 +793,7 @@ discard plans;
 select t.ok(app.legal_version() = :'textes', 'L38 version des textes remise comme avant (' || app.legal_version() || ')');
 drop function t.appel(text, text, timestamptz, bigint);
 drop function t.traces(text);
+drop function t.colonnes(text);
 drop function t.refus_envoi(uuid, jsonb);
 \set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.consents,public.comm_events,public.call_consent_requests,public.call_sharing,public.device_status,public.device_report_state}'
 select set_config('request.jwt.claims', '', false) \g /dev/null

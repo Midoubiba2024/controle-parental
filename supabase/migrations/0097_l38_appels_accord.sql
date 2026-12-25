@@ -3,8 +3,8 @@
 --
 -- Sans accord de l'enfant, RIEN n'est lu dans son journal d'appels, rien n'est
 -- envoyé, rien n'est enregistré. Avec son accord : des métadonnées seulement (type,
--- date, heure, durée, correspondant masqué mais stable). Jamais le contenu d'un
--- appel, jamais un nom de contact, jamais le numéro, jamais un appel d'urgence ou
+-- date, heure, durée, 4 derniers chiffres du numéro). Jamais le contenu d'un appel,
+-- jamais un nom de contact, jamais le numéro entier, jamais un appel d'urgence ou
 -- d'aide (0096, docs/26-APPELS-ACCORD.md).
 --
 -- CE FICHIER :
@@ -520,8 +520,8 @@ comment on function public.calls_consent_answer(uuid, boolean, uuid, integer, te
 --    null, "occurred_at": date ISO }], 200 lignes au plus.
 --    Réponse : { "status": "ok" | "not_shared" | "rate_limited" }, sans aucun compte
 --    (un compte révélerait qu'un appel d'urgence ou d'aide a été écarté).
---    Le numéro est remplacé par son code ici même ; il n'est ni gardé, ni journalisé,
---    ni renvoyé, et n'apparaît dans aucun message d'erreur.
+--    Le numéro est remplacé ici même par son code et ses 4 derniers chiffres ; il n'est
+--    ni gardé, ni journalisé, ni renvoyé, et n'apparaît dans aucun message d'erreur.
 -- =============================================================================
 -- Date ISO lisible, sinon NULL : jamais d'erreur qui citerait la valeur reçue.
 create or replace function app.calls_instant(p_text text)
@@ -581,9 +581,9 @@ begin
        and char_length(coalesce(x.brut, '')) <= 256
   )
   insert into public.comm_events (family_id, child_id, device_id, kind, direction,
-                                  counterparty_hash, duration_ms, occurred_at)
+                                  counterparty_hash, counterparty_last4, duration_ms, occurred_at)
   select d.family_id, d.child_id, d.id, 'call', a.direction::app.comm_direction,
-         app.call_counterparty_code(d.family_id, a.numero),
+         app.call_counterparty_code(d.family_id, a.numero), app.call_number_last4(a.numero),
          case when a.duration_ms ~ '^[0-9]{1,10}$' then a.duration_ms::bigint end,
          a.occurred_at
     from appels a
@@ -596,7 +596,7 @@ $$;
 revoke execute on function public.calls_report(uuid, jsonb) from public, anon;
 grant  execute on function public.calls_report(uuid, jsonb) to authenticated;
 comment on function public.calls_report(uuid, jsonb) is
-  'LOT38 : envoi des appels par le téléphone, seulement si l''enfant l''a accepté. Le numéro devient un code avant l''enregistrement ; urgence et aide ignorées sans erreur ni compte.';
+  'LOT38 : envoi des appels par le téléphone, seulement si l''enfant l''a accepté. Le numéro devient un code et ses 4 derniers chiffres avant l''enregistrement ; urgence et aide ignorées sans erreur ni compte.';
 
 -- =============================================================================
 -- 8) Droit d'accès et conservation

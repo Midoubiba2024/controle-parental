@@ -1,5 +1,5 @@
 -- =============================================================================
--- LOT 38 (1/2) — Appels : le numéro d'un correspondant n'est JAMAIS gardé.
+-- LOT 38 (1/2) — Appels : le numéro entier d'un correspondant n'est JAMAIS gardé.
 --
 -- Le téléphone de l'enfant n'envoie le détail de ses appels que si l'enfant l'a
 -- accepté (0097). Avant ce lot, le téléphone calculait lui-même une empreinte du
@@ -20,15 +20,18 @@
 --   4. app.call_counterparty_code : le code du correspondant (HMAC-SHA256 du
 --      numéro et de la famille). Deux familles n'ont jamais le même code pour un
 --      même numéro.
---   5. comm_events : plus AUCUNE écriture directe. La seule porte est la RPC
---      public.calls_report (0097), qui remplace le numéro par son code AVANT
---      l'enregistrement. Une contrainte refuse tout ce qui n'est pas un code.
+--   5. app.call_number_last4 : ce que l'on montre du numéro, ses 4 derniers chiffres
+--      (demande du parent, 25/12/2026). Rien si ces chiffres trahissaient le numéro
+--      entier ou un service : numéro court, numéro en 08, adresse Internet.
+--   6. comm_events : plus AUCUNE écriture directe. La seule porte est la RPC
+--      public.calls_report (0097), qui remplace le numéro par son code et ses
+--      4 derniers chiffres AVANT l'enregistrement. Deux contraintes refusent le reste.
 --
 -- Pourquoi une fonction SQL et pas une Edge Function : le secret reste dans la
 -- base, sans clé de service à confier à une fonction, et l'accord de l'enfant est
 -- vérifié dans la même transaction que l'enregistrement.
 --
--- IDEMPOTENT. Le retrait de l'écriture directe (section 5) ne casse aucune version
+-- IDEMPOTENT. Le retrait de l'écriture directe (section 6) ne casse aucune version
 -- livrée : FEATURE_CALL_LOG a toujours été à faux, aucune application n'a jamais
 -- envoyé d'appel.
 -- =============================================================================
@@ -174,15 +177,40 @@ comment on function app.call_counterparty_code(uuid, text) is
   'LOT38 : code stable d''un correspondant dans UNE famille (HMAC-SHA256, 64 caractères). Le numéro n''est ni stocké, ni journalisé, ni renvoyé.';
 
 -- =============================================================================
--- 5) comm_events : une seule porte d'entrée (public.calls_report, 0097)
+-- 5) Les 4 derniers chiffres : tout ce que l'enfant et ses parents voient du numéro
+--    Au moins 8 chiffres : il en reste toujours 4 de cachés. NULL pour un numéro
+--    court, un code de service, une adresse d'appel par Internet ou un numéro masqué.
+--    NULL aussi pour un numéro en 08 : c'est un service, souvent connu de tous, et des
+--    lignes d'aide absentes de la liste fermée en font partie (docs/26 §3).
+-- =============================================================================
+create or replace function app.call_number_last4(p_normalized text)
+returns text
+language sql immutable security invoker set search_path = ''
+as $$
+  select case when p_normalized ~ '^\+?[0-9]{8,}$' and p_normalized !~ '^(\+33|0)?8'
+              then right(p_normalized, 4) end;
+$$;
+revoke execute on function app.call_number_last4(text) from public, anon, authenticated;
+comment on function app.call_number_last4(text) is
+  'LOT38 : 4 derniers chiffres d''un numéro (écriture unique) ; NULL s''ils trahiraient le numéro entier ou un service. docs/26 §3.';
+
+-- =============================================================================
+-- 6) comm_events : une seule porte d'entrée (public.calls_report, 0097)
 --    (même principe que 0086 section 4 pour l'effacement)
 -- =============================================================================
 drop policy if exists comm_events_insert on public.comm_events;
 revoke insert, update on public.comm_events from anon, authenticated;
 
--- Deuxième barrière : la colonne n'accepte qu'un code, ou rien (numéro masqué).
+alter table public.comm_events add column if not exists counterparty_last4 text;
+
+-- Deuxième barrière : un code ou rien (numéro masqué) ; 4 chiffres ou rien, jamais sans code.
 do $$
 begin
+  if not exists (select 1 from pg_constraint
+                  where conrelid = 'public.comm_events'::regclass and conname = 'comm_events_counterparty_last4') then
+    alter table public.comm_events add constraint comm_events_counterparty_last4
+      check (counterparty_last4 is null or (counterparty_last4 ~ '^[0-9]{4}$' and counterparty_hash is not null));
+  end if;
   if not exists (select 1 from pg_constraint
                   where conrelid = 'public.comm_events'::regclass and conname = 'comm_events_counterparty_code') then
     alter table public.comm_events add constraint comm_events_counterparty_code
@@ -191,3 +219,5 @@ begin
 end $$;
 comment on column public.comm_events.counterparty_hash is
   'Code du correspondant, calculé par le SERVEUR (0096) ; NULL = numéro masqué. Jamais un numéro.';
+comment on column public.comm_events.counterparty_last4 is
+  'Les 4 derniers chiffres du numéro (app.call_number_last4, 0096). NULL avec un code = numéro court, en 08 ou adresse Internet.';
