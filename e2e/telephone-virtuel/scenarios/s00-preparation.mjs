@@ -65,7 +65,7 @@ export default {
       const bouton = (await tel.lireEcran()).find((e) => e.paquet === APPLI && egal(e.texte, "pairing_submit"));
       journal(`      bouton « Associer » sans code saisi : ${bouton ? (bouton.actif ? "actif" : "grisé") : "absent"}`);
       exiger(bouton && !bouton.actif, `Sans code saisi, le bouton « Associer » devrait être grisé (${bouton ? "il est actif" : "il est absent"}).`);
-      // Texte permanent de cet écran : une lecture incomplète (vue une fois, Android 16) ne le dit pas absent.
+      // Texte permanent de cet écran, absent d'une lecture et présent dans la suivante (vu une fois, Android 16).
       const transparence = await tel.attendreTexte(M("pairing_transparency"), { paquet: APPLI, delai: 8_000 }).catch(() => null);
       exiger(transparence, `L'écran d'appairage n'affiche pas la mention de transparence « ${T("pairing_transparency")} ».`);
       return `Écran « Associer cet appareil » affiché${demande ? ", après la question d'Android sur les notifications (acceptée)" : ""}.`;
