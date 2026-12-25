@@ -6,6 +6,7 @@ import s01 from "./scenarios/s01-appairage.mjs";
 import s02 from "./scenarios/s02-collecte.mjs";
 import s03 from "./scenarios/s03-blocage.mjs";
 import s04 from "./scenarios/s04-limite.mjs";
+import s34 from "./scenarios/s34-ecran-partage.mjs";
 import s05 from "./scenarios/s05-horaires.mjs";
 import s06 from "./scenarios/s06-commandes.mjs";
 import s07 from "./scenarios/s07-appels.mjs";
@@ -51,6 +52,7 @@ export const PARCOURS = [
   s26,                                 // LOT 22 : inscriptions sur invitation (fenêtre fermée depuis S01)
   s17,                                 // garde-fous de l'APK
   s02, s03, s04, s05, s06,             // téléphone de Léa (6 ans) : collecte, règles, commandes
+  s34,                                 // deux applis côte à côte : pause, et composeur jamais recouvert (tablettes)
   s21,                                 // relevés : fréquence, « Actualiser maintenant », envois immédiats (LOT 17)
   s31,                                 // direct : console ouverte, relevé chaque minute, commandes rapides (LOT 30)
   s07,                                 // appels

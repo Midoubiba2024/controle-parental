@@ -48,6 +48,9 @@ gh api -X POST repos/{owner}/{repo}/actions/workflows/telephone-virtuel.yml/disp
   -f ref=<branche> -f 'inputs[scenarios]=lea,S02,S03' -f 'inputs[android]=15'
 ```
 
+Ajouter `-f 'inputs[appareil]=tablette'` pour jouer les mêmes scénarios sur une grande tablette
+virtuelle (`pixel_tablet`, 2560 × 1600) au lieu du téléphone.
+
 Comptez cinq minutes de préparation, puis la durée des scénarios : un quart d'heure en
 général. Relancer la même liste, sur la même branche et le même Android, annule l'essai encore
 en cours. Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport
@@ -88,6 +91,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
 | S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, arrêtée depuis le volet (LOT 37, S06.9), message, commande périmée |
+| S34 | Deux applis côte à côte (écran partagé, courant sur tablette) : le jeu bloqué par le parent à côté d'une vidéo autorisée → écran de pause ; composeur (vide, **sans jamais appeler**) à côté du jeu bloqué → jamais recouvert. Joué juste après S06 |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
 | S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : ses 7 échecs de décembre 2026, tous sur Android 15, venaient très probablement de l'essai et non du filtre (§ 4, « Le réseau du Jeu fictif ») ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier (téléphone déplacé), partage désactivé, zones (GPS gardé allumé par le « Jeu fictif ») |

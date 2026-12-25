@@ -14,7 +14,7 @@
 # Aucun secret : les clés du Supabase local sont des valeurs publiques par défaut.
 # Actions épinglées par SHA (version en commentaire) ; Dependabot les met à jour.
 name: Téléphone virtuel (E2E)
-run-name: ${{ inputs.scenarios && format('Essai partiel ({0}) sur {1}', inputs.scenarios, github.ref_name) || '' }}
+run-name: ${{ inputs.scenarios && format('Essai partiel ({0}{1}) sur {2}', inputs.scenarios, inputs.appareil == 'tablette' && ', tablette' || '', github.ref_name) || '' }}
 
 on:
   push:
@@ -37,13 +37,18 @@ on:
         type: choice
         options: [toutes, "14", "15", "16"]
         default: toutes
+      appareil:
+        description: "Appareil virtuel (la tablette sert aux essais partiels ou complets à la demande)"
+        type: choice
+        options: [telephone, tablette]
+        default: telephone
 
 permissions:
   contents: read
 
 concurrency:
   # Deux essais partiels différents d'une même branche ne s'annulent pas.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.scenarios }}-${{ inputs.android }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.scenarios }}-${{ inputs.android }}-${{ inputs.appareil }}
   cancel-in-progress: true
 
 env:
@@ -228,7 +233,7 @@ jobs:
           api-level: ${{ env.NIVEAU_API }}
           target: google_apis
           arch: x86_64
-          profile: pixel_6
+          profile: ${{ inputs.appareil == 'tablette' && 'pixel_tablet' || 'pixel_6' }}
           disk-size: 6000M
           force-avd-creation: true
           disable-animations: true

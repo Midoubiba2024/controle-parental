@@ -11,7 +11,7 @@ export const JEU = "fr.controleparental.essais.jeufictif";
 export const VIDEO = "fr.controleparental.essais.jeufictif.video";
 /** Adresse « trou noir » rendue par certains filtres pour un nom bloqué. */
 const estTrouNoir = (adresse) => /^(0\.0\.0\.0|::|0:0:0:0:0:0:0:0)$/.test(adresse);
-const ACTIVITE_FICTIVE = "fr.controleparental.essais.jeufictif.JeuFictifActivity";
+export const ACTIVITE_FICTIVE = "fr.controleparental.essais.jeufictif.JeuFictifActivity";
 const ROBOT = "fr.controleparental.essais.robot";
 
 const ENTITES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
@@ -49,6 +49,11 @@ export function analyserEcran(xml) {
   }
   return elements;
 }
+
+/** Tâches de « am stack list » : [{ id, paquet, visible }]. */
+export const taches = (brut) => [...String(brut).matchAll(/taskId=(\d+):\s*([\w.]+)\/\S+(.*)/g)]
+  .map(([, id, paquet, reste]) => ({ id: Number(id), paquet, visible: /visible=true/.test(reste) }));
+export const tachesVisibles = (brut) => taches(brut).filter((t) => t.visible);
 
 export class Telephone {
   constructor({ dossier, journal = () => {} }) {
@@ -314,6 +319,43 @@ export class Telephone {
     if (!m) throw new Error("Premier plan illisible (ni activité reprise, ni fenêtre focalisée).");
     this.dernierPremierPlan = m[1];
     return this.dernierPremierPlan;
+  }
+
+  // --- Écran partagé ---------------------------------------------------------------
+
+  /** Tâches affichées à l'écran, d'après Android : [{ id, paquet }]. */
+  async tachesVisibles() {
+    return tachesVisibles(await this.shell("am stack list", { tolere: true }));
+  }
+
+  /**
+   * Écran partagé : `premiere` puis, à côté, `seconde` (commandes « am start », sans leur préfixe).
+   * Deux façons de faire, essayées dans l'ordre : l'ouverture « à côté » d'Android (12L et plus), puis la
+   * commande d'essai de son interface. Rend les paquets visibles, ou null si l'écran ne se partage pas.
+   */
+  async partagerEcran(premiere, seconde, paquets) {
+    const partage = async () => {
+      const visibles = (await this.tachesVisibles()).map((t) => t.paquet);
+      return paquets.every((p) => visibles.includes(p)) ? visibles : null;
+    };
+    const attendre = (quoi) => jusqua(partage, { delai: 10_000, pas: 1_000, quoi }).catch(() => null);
+    await this.accueil();
+    await this.shell(`am start ${premiere}`);
+    await dormir(2_500);
+    await this.shell(`am start -f 0x10001000 ${seconde}`);   // NEW_TASK | LAUNCH_ADJACENT
+    const direct = await attendre("les deux applis côte à côte");
+    if (direct) return direct;
+    const tache = taches(await this.shell("am stack list", { tolere: true })).find((t) => t.paquet === paquets[0]);
+    if (tache) {
+      for (const interprete of ["wm shell", "dumpsys activity service SystemUIService WMShell"]) {
+        const reponse = await this.shell(`${interprete} splitscreen moveToSideStage ${tache.id} 0`, { tolere: true });
+        this.journal?.(`      écran partagé par « ${interprete} » : ${reponse.trim().slice(0, 160) || "(aucune réponse)"}`);
+        const force = await attendre("les deux applis côte à côte");
+        if (force) return force;
+      }
+    }
+    this.journal?.(`      écran non partagé : ${(await this.shell("am stack list", { tolere: true })).trim().slice(0, 1_500)}`);
+    return null;
   }
 
   // --- Notifications ---------------------------------------------------------------

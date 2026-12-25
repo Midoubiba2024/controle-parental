@@ -32,6 +32,12 @@ largeur. Les écrans posés par-dessus (pause, message, sonnerie) gardent 560 dp
 la tablette quand elle tourne (`ReadableColumn`). Une nouvelle page doit utiliser `readableWidth` :
 `TabletteTest` le vérifie sur chaque onglet et chaque page.
 
+Ce qui change aussi sur une tablette : deux applis peuvent être affichées côte à côte (règles :
+docs/06, §2.1) ; sans téléphonie, le bouton d'urgence devient « Urgence (112) : que faire ? » ;
+sans services Google (certaines marques), la position vient des fournisseurs du système
+(docs/08), et les arrivées et départs de zones ne sont pas signalés. Une tablette partagée se
+supervise dans la session (l'utilisateur Android) où l'appli est installée.
+
 ## 2. Invariants
 
 - **SOS et 112 à un appui depuis chaque onglet, jamais masqués ni recouverts** : bloc SOS en

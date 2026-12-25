@@ -54,7 +54,8 @@ export async function verifierOnglet(tel, nom, version, capture) {
   exiger([T("app_version_named", version), T("app_version_short", version)].map(normaliser).includes(normaliser(ligne.texte)),
     `${onglet} : la ligne de version dit « ${ligne.texte} » alors que l'appli installée est la ${version}.`);
   const { largeur } = await tel.taille();
-  exiger(ligne.gauche < largeur * 0.15, `${onglet} : la ligne de version n'est pas à gauche (${ligne.gauche} px sur ${largeur}).`);
+  // Sur tablette, le contenu est une colonne centrée : « à gauche » se juge depuis le bord de la colonne.
+  exiger(ligne.gauche < Math.min(largeur, ...cadres.map((b) => b.gauche)) + largeur * 0.15, `${onglet} : la ligne de version n'est pas à gauche (${ligne.gauche} px sur ${largeur}).`);
   exiger(cadres.length === 2 && cadres.every((b) => (nom === "nav_home" ? ligne.bas <= b.haut : ligne.haut >= b.bas)),
     `${onglet} : la ligne de version [${ligne.haut}–${ligne.bas}] touche le SOS ou l'appel d'urgence, ou n'est pas à sa place : ${cadres.map((b) => `${b.identifiant} [${b.haut}–${b.bas}]`).join(", ")}.`);
   return `${T(nom)} (« ${sos.texte} » à ${sos.y} px, « ${urgence.texte} » à ${urgence.y} px, « ${ligne.texte} » à ${ligne.y} px)`;
