@@ -147,7 +147,7 @@ test("LOT 24 — relance : compteur, mention « Aide en route », jamais de posi
 });
 
 test("SOS terminé, essai, code de vérification", () => {
-  assert.match(compose({ ...SOS, kind: "ended", ended_time: "15:01" }, "112").text, /^Fin du SOS de Léa \(14:32 - 15:01\)\n/);
+  assert.match(compose({ ...SOS, kind: "ended", ended_time: "15:01" }, "112").text, /^Fin du SOS de Léa \(14:32 - 15:01\)$/);
   assert.match(compose({ v: 1, kind: "test", link: "" }, "112").text, /^Essai réussi\n/);
   const code = compose({ v: 1, kind: "code", code: "123456" }, "112");
   assert.match(code.text, /123456/);

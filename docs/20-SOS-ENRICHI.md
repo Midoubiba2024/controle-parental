@@ -295,14 +295,19 @@ serveur) ; sa notice et « Mon journal » le disent.
 
 ## Texte du message (25/12/2026)
 
-Demande du parent : court et compréhensible. Un SOS tient en **un seul SMS** (160 caractères) :
+Demande du parent : court, compréhensible, et le lien **à part** pour le toucher sans le copier. Par
+Free, deux SMS d'affilée (les autres routes gardent un seul message, le lien sur la dernière ligne) :
 
 ```
 SOS de Lea (14:32)
 En cas de danger : appelez le 112.
-Ouvrir : https://<compte>.github.io/controle-parental/?alert=sos&sos=1a2b3c4d
+```
+```
+https://<compte>.github.io/controle-parental/?alert=sos&sos=1a2b3c4d
 ```
 
+- L'alerte part d'abord. Lien refusé (Free limite les envois rapprochés) : un seul autre essai, et
+  jamais une seconde alerte. Un SOS terminé est annoncé sans lien.
 - **Lien court** (`shortLink`) : le début de l'identifiant du SOS seulement, plus celui de la famille ni
   de l'enfant. L'application, une fois le parent connecté, retrouve la fiche (`lib/sosLink.ts`, bornée
   par la RLS) ; SOS effacé depuis : la page SOS s'ouvre quand même. Le lien n'est jamais coupé.

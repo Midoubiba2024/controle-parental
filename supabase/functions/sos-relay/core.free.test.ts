@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  canonical, compose, FREE_API, FREE_MAX_SMS_CHARS, FREE_TIMEOUT_MS, freeMobileProvider, handle, MAX_SMS_CHARS,
+  canonical, compose, FREE_API, FREE_LINK_RETRY_MS, FREE_LINK_TIMEOUT_MS, FREE_MAX_SMS_CHARS, FREE_TIMEOUT_MS, freeMobileProvider, handle, MAX_SMS_CHARS,
   parseFreeCredentials, sign, truncate, withoutAccents, type Env, type Fetch, type Payload, type SignedRequest,
 } from "./core.ts";
 
@@ -70,7 +70,7 @@ test("200 : SMS envoyé par Free, en JSON {user, pass, msg}, sans le numéro ni 
   assert.equal(r.body.outcome, "sent");
   assert.equal(r.body.provider_status, 200);
   assert.equal(r.body.route, "free");
-  assert.equal(r.sent.length, 1);
+  assert.equal(r.sent.length, 2, "l'alerte, puis le lien seul");
   const s = r.sent[0];
   assert.equal(s.url, FREE_API);
   assert.equal(s.init?.method, "POST");
@@ -93,18 +93,41 @@ test("SMS Free : aucune lettre accentuée ne part, donc aucune ne disparaît", a
   const p: Payload = { ...SOS, child: "Zoé", kind: "update", notes: [{ q: "lost" }, { t: "Près de l’œuvre… à côté du café" }], photos: 1 };
   const r = await call(await signedFree({ kind: "update", payload: JSON.stringify(p) }));
   const msg = String(r.sent[0].body.msg);
-  assert.equal(msg, `Message de Zoe (SOS de 14:32)\n"Je suis perdu(e)" / "Pres de l'oeuvre... a cote du cafe" 1 photo jointe.\nOuvrir : ${SOS.link}`);
+  assert.equal(msg, `Message de Zoe (SOS de 14:32)\n"Je suis perdu(e)" / "Pres de l'oeuvre... a cote du cafe" 1 photo jointe.`);
   assert.match(msg, /^[\n -~]*$/);
   assert.equal(withoutAccents("ليلى"), "ليلى", "un prénom d'un autre alphabet n'est pas abîmé");
 });
 
-test("un SOS tient en UN SMS, avec le lien réel : qui, quand, quoi faire, où regarder", async () => {
-  const link = "https://exemple2026.github.io/controle-parental/?alert=sos&family=11111111-2222-4333-8444-555555555555" +
-    "&child=66666666-7777-4888-8999-aaaaaaaaaaaa&sos=1a2b3c4d-0000-4000-8000-000000000001";
-  const r = await call(await signedFree({ payload: JSON.stringify({ ...SOS, child: "Léa", link }) }));
-  const msg = String(r.sent[0].body.msg);
-  assert.equal(msg, "SOS de Lea (14:32)\nEn cas de danger : appelez le 112.\nOuvrir : https://exemple2026.github.io/controle-parental/?alert=sos&sos=1a2b3c4d");
-  assert.ok(msg.length <= 160, `${msg.length} caractères`);
+const LIEN = "https://exemple2026.github.io/controle-parental/?alert=sos&family=11111111-2222-4333-8444-555555555555" +
+  "&child=66666666-7777-4888-8999-aaaaaaaaaaaa&sos=1a2b3c4d-0000-4000-8000-000000000001";
+const COURT = "https://exemple2026.github.io/controle-parental/?alert=sos&sos=1a2b3c4d";
+const textes = (r: { sent: Sent[] }) => r.sent.map((x) => String(x.body.msg));
+
+test("SOS : un SMS court qui dit quoi faire, puis le lien SEUL (demande du parent : le toucher sans le copier)", async () => {
+  const r = await call(await signedFree({ payload: JSON.stringify({ ...SOS, link: LIEN }) }));
+  assert.deepEqual(textes(r), ["SOS de Lea (14:32)\nEn cas de danger : appelez le 112.", COURT]);
+  assert.ok(textes(r).every((m) => m.length <= 160));
+  assert.deepEqual([r.body.outcome, r.body.link], ["sent", "sent"]);
+  // Essai depuis les réglages : même forme, pour vérifier que le lien s'ouvre. SOS terminé, code : pas de lien.
+  const essai = await call(await signedFree({ kind: "test", payload: JSON.stringify({ v: 1, kind: "test", link: "https://exemple2026.github.io/controle-parental/" }) }));
+  assert.deepEqual(textes(essai), ["Essai reussi\nVous recevrez ici les SOS de vos enfants.", "https://exemple2026.github.io/controle-parental/"]);
+  const fin = await call(await signedFree({ kind: "ended", payload: JSON.stringify({ ...SOS, kind: "ended", ended_time: "15:01", link: LIEN }) }));
+  assert.deepEqual(textes(fin), ["Fin du SOS de Lea (14:32 - 15:01)"]);
+});
+
+test("lien refusé : un seul autre essai, et l'alerte n'est JAMAIS envoyée deux fois", async () => {
+  for (const [codes, issue] of [[[200, 402, 200], "sent"], [[200, 402, 402], "retry"]] as const) {
+    const recus: string[] = [];
+    const suite = [...codes] as number[];
+    const f = { sent: [] as Sent[], fetch: (async (_u, init) => { recus.push(JSON.parse(String(init?.body)).msg); return new Response("", { status: suite.shift() }); }) as Fetch };
+    const r = await call(await signedFree({ payload: JSON.stringify({ ...SOS, link: LIEN }) }), f);
+    assert.deepEqual([r.body.outcome, r.body.link, recus.length], ["sent", issue, 3], "la base ne reprend pas une alerte déjà partie");
+    assert.deepEqual(recus.slice(1), [COURT, COURT]);
+  }
+  // L'alerte elle-même refusée : le lien n'est pas envoyé seul.
+  const non = await call(await signedFree({ payload: JSON.stringify({ ...SOS, link: LIEN }) }), fakeFree(500));
+  assert.deepEqual([non.body.outcome, non.body.link, non.sent.length], ["retry", undefined, 1]);
+  assert.ok(FREE_TIMEOUT_MS + FREE_LINK_TIMEOUT_MS < 7500 && 3000 + FREE_LINK_RETRY_MS + FREE_LINK_TIMEOUT_MS < 7500, "la base attend 8 s au plus");
 });
 
 test("jamais la clé (ni l'identifiant) dans une réponse, quel que soit le code de Free", async () => {
