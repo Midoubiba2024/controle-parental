@@ -40,9 +40,9 @@ chaque itération. En cas d'écart, l'application fait foi :
   puis les messages, se collent dessous. Une seule exception : pendant un SOS, sur un
   écran minuscule (texte très grossi), le bandeau défile pour laisser la place à
   l'alerte et à la fiche du SOS. Le reste défile avec la page : nom de la
-  famille, choix de l'enfant, titre, et la ligne du prochain relevé (à droite du titre,
-  ou dessous sur téléphone), toujours haute de deux lignes : son texte change sans
-  déplacer la page. Le numéro de version se lit sous « Console parent » sur
+  famille, choix de l'enfant, la ligne du prochain relevé (à droite, à leur hauteur, donc
+  juste sous « Actualiser » ; en dessous s'il manque de place), puis le titre. Cette ligne
+  est toujours haute de deux lignes : son texte change sans déplacer la page. Le numéro de version se lit sous « Console parent » sur
   ordinateur, en tête de la ligne de date sur téléphone et tablette. Décision du parent
   du 25/12/2026 pour « Actualiser » ;
 - **jetons** (couleurs, rayons, ombres, polices) : `apps/parent-web/src/themes/cocon.css` (jetons communs dans `src/styles.css`).

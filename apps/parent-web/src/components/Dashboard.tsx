@@ -703,16 +703,18 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 </select>
               </div>
             )}
-          </div>
-          <div className="header-title">
-            <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
-            {/* La ligne du prochain relevé ; « Actualiser » est dans le bandeau fixe, juste au-dessus. */}
-            {showChildPicker && currentChild && (
+            {/* À droite, à la hauteur de la famille et de l'enfant : la ligne du prochain relevé, juste sous
+                « Actualiser », qui est dans le bandeau fixe. Sur TOUTES les pages (demande du parent du
+                25/12/2026) : elle nomme l'enfant, même là où la liste des enfants n'est pas affichée. */}
+            {currentChild && (
               <div className="report-line">
                 <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} direct={direct}
                   position={view === "location"} now={now} />
               </div>
             )}
+          </div>
+          <div className="header-title">
+            <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
           </div>
         </header>
 

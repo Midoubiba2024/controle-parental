@@ -365,12 +365,15 @@ async function controlerTaille(taille) {
     }
 
     // « Actualiser » : un seul, dans le bandeau, sur TOUTES les pages (fixe et utilisable : plus bas) ;
-    // il dit de quel enfant il s'agit. La ligne du prochain relevé : à droite du titre, ou dessous.
+    // il dit de quel enfant il s'agit. La ligne du prochain relevé aussi : à droite, à la hauteur de la
+    // famille, ou dessous.
     if (m.actualiser.map((b) => b.nom).join() !== "Actualiser maintenant : téléphone de Léa") defauts.actualiser.push(`${cle} : ${m.actualiser.length} bouton(s) « ${m.actualiser.map((b) => b.nom).join()} »`);
-    if (!!m.releve === SANS_ENFANT.has(cle)) defauts.actualiser.push(`${cle} : ligne du relevé ${m.releve ? "sans enfant choisi" : "absente"}`);
-    else if (m.releve) {
+    if (!m.releve) defauts.actualiser.push(`${cle} : ligne du relevé absente`);
+    else {
       if (!proche(m.releve.d, m.blocTitre.d)) defauts.actualiser.push(`${cle} : ligne du relevé pas alignée à droite`);
-      if (m.releve.h < m.titre.b - 1 && m.releve.g < m.titre.d) defauts.actualiser.push(`${cle} : ligne du relevé ni à droite du titre, ni dessous`);
+      if (m.releve.b > m.titre.h + 1) defauts.actualiser.push(`${cle} : ligne du relevé pas au-dessus du titre`);
+      // Écran large : à la hauteur de la famille et de l'enfant, juste sous « Actualiser ».
+      if (m.largeur >= 900 && (m.releve.h >= m.famille.b || m.releve.b <= m.famille.h)) defauts.actualiser.push(`${cle} : ligne du relevé pas à la hauteur de la famille`);
     }
     // Tout le bandeau sur UNE ligne, sauf texte grossi à 200 % sur téléphone.
     if (taille.width >= 300) {
@@ -425,7 +428,7 @@ async function controlerTaille(taille) {
   sansDefaut(defauts.fixe, `${nom} : ${attendus.length} boutons fixes et utilisables sur les quinze pages (${defilees} défilent)`);
   sansDefaut(defauts.haut, `${nom} : chaque page s'ouvre en haut, même demandée depuis le bas de la précédente`);
   sansDefaut(defauts.place, `${nom} : famille, enfant, titre, dans cet ordre et à la même place`);
-  sansDefaut(defauts.actualiser, `${nom} : « Actualiser » dans le bandeau des quinze pages, avec le nom de l'enfant ; la ligne du relevé près du titre`);
+  sansDefaut(defauts.actualiser, `${nom} : « Actualiser » dans le bandeau des quinze pages, avec le nom de l'enfant ; la ligne du relevé juste dessous, au-dessus du titre`);
   sansDefaut(defauts.version, `${nom} : numéro de version visible sur chaque page`);
   sansDefaut(defauts.cotes, `${nom} : rien ne se chevauche dans le bandeau, aucun débordement sur les côtés`);
   verifier(defilees >= 5, `${nom} : assez de pages défilent pour que l'essai ait un sens`, `${defilees} seulement`);
@@ -570,6 +573,19 @@ async function controlerNomsLongs(taille) {
   const deborde = await page.evaluate(debordementDeLEntete);
   if (deborde > 0) defauts.push(`déborde de ${deborde} px`);
   sansDefaut([...defauts, ...erreurs], `${nom} : noms longs et relevé en retard, tout l'en-tête reste dans l'écran`);
+  await context.close();
+}
+
+/** Un nom de famille en deux mots : la famille, l'enfant et la ligne du relevé tiennent encore côte à côte. */
+async function controlerNomEnDeuxMots(taille) {
+  const nom = nomTaille(taille);
+  const etat = nouvelEtat();
+  etat.tables.families = TABLES.families.map((f) => ({ ...f, name: "DURAND MARTIN" }));
+  const { context, page, erreurs } = await ouvrir(taille, { etat });
+  const m = await page.evaluate(lireEntete);
+  const defauts = [["enfant", m.enfant], ["ligne du relevé", m.releve]]
+    .filter(([, r]) => !r || r.h >= m.famille.b || r.b <= m.famille.h).map(([quoi]) => `${quoi} pas à la hauteur de la famille`);
+  sansDefaut([...defauts, ...erreurs], `${nom} : nom de famille en deux mots, l'enfant et la ligne du relevé à sa hauteur`);
   await context.close();
 }
 
@@ -1087,6 +1103,7 @@ const taches = [
   ["liens", () => controlerLiens(t(390, 844))],
   ...["settings", "alerts"].map((v) => [`clé de la page ${v}`, () => controlerCleDesPages(v)]),
   ...[t(195, 422), t(320, 568), t(390, 844), t(600, 340), t(901, 800)].map((x) => [`noms longs ${nomTaille(x)}`, () => controlerNomsLongs(x)]),
+  ...[t(1024, 768), t(1280, 800)].map((x) => [`nom en deux mots ${nomTaille(x)}`, () => controlerNomEnDeuxMots(x)]),
   ...[["clarte", "Manrope"], ["jardin", "Nunito Sans"]].map(([a, police]) => [`apparence ${a}`, () => controlerApparence(a, police)]),
   ...[t(320, 568), t(1280, 800)].map((x) => [`familles ${nomTaille(x)}`, () => controlerPlusieursFamilles(x)]),
   ...[t(390, 844), t(320, 568), t(1280, 800)].map((x) => [`connexion ${nomTaille(x)}`, () => controlerConnexion(x)]),
