@@ -120,7 +120,8 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     // Fenêtres de tous les plannings de la famille (une seule requête).
     const scheduleIds = ((sch.data ?? []) as Schedule[]).map((s) => s.id);
     const win = scheduleIds.length > 0
-      ? await supabase.from("schedule_windows").select("*").in("schedule_id", scheduleIds) : null;
+      ? await supabase.from("schedule_windows").select("*").in("schedule_id", scheduleIds)
+        .order("created_at") : null;   // le dernier créneau ajouté reste le dernier affiché
 
     if (childRef.current !== childId) return null;
     if (seq !== rulesSeq.current) return latestRules.current;

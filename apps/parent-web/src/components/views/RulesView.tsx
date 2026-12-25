@@ -645,20 +645,6 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle }: {
         </SettingCheck>
       </div>
 
-      <div className="row" style={{ gap: 6, marginTop: 8 }}>
-        {windows.length === 0 && <span className="muted small">{t("views.rules.schedules.noWindows")}</span>}
-        {windows.map((x) => (
-          <span key={x.id} className="badge sand" style={{ paddingInlineEnd: 2 }}>
-            {t("views.rules.schedules.window", {
-              days: dowMaskLabel(x.dow_mask), start: minutesToHHMM(x.start_minute), end: minutesToHHMM(x.end_minute),
-            })}
-            <button type="button" className="icon-btn sm" disabled={w.busy}
-              aria-label={t("views.rules.schedules.removeWindow")} title={t("views.rules.schedules.removeWindow")}
-              onClick={() => void w.save({ spot, control: `creneau-${x.id}` }, () => delWindow(x.id))}><X {...ic} size={16} /></button>
-          </span>
-        ))}
-      </div>
-      {windows.length > 0 && <p className="muted small" style={{ margin: "6px 0 0" }}>{t(`views.rules.schedules.effect.${schedule.kind}`)}</p>}
       <SettingNotes w={w} spot={spot} />
 
       <div className="add-window">
@@ -685,6 +671,24 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle }: {
         </div>
         <SettingNotes w={w} spot={`${spot}:new`} />
       </div>
+
+      {/* Sous le formulaire (demande du parent du 25/12/2026) : un créneau ajouté ne pousse plus
+          vers le bas les boutons que le parent est en train d'utiliser. */}
+      <div className="row" style={{ gap: 6, marginTop: 12 }} data-testid="schedule-windows">
+        {windows.length === 0 && <span className="muted small">{t("views.rules.schedules.noWindows")}</span>}
+        {windows.map((x) => (
+          <span key={x.id} className="badge sand" style={{ paddingInlineEnd: 2 }}>
+            {t("views.rules.schedules.window", {
+              days: dowMaskLabel(x.dow_mask), start: minutesToHHMM(x.start_minute), end: minutesToHHMM(x.end_minute),
+            })}
+            <button type="button" className="icon-btn sm" disabled={w.busy}
+              aria-label={t("views.rules.schedules.removeWindow")} title={t("views.rules.schedules.removeWindow")}
+              onClick={() => void w.save({ spot: `${spot}:windows`, control: `creneau-${x.id}` }, () => delWindow(x.id))}><X {...ic} size={16} /></button>
+          </span>
+        ))}
+      </div>
+      {windows.length > 0 && <p className="muted small" style={{ margin: "6px 0 0" }}>{t(`views.rules.schedules.effect.${schedule.kind}`)}</p>}
+      <SettingNotes w={w} spot={`${spot}:windows`} />
     </div>
   );
 }
