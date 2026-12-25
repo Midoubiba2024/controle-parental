@@ -54,6 +54,7 @@ class SupervisionStore(context: Context) {
                 _current.value = readIds()
                 _unenrolled.value = prefs.getString(KEY_UNENROLL_REASON, null)
                     ?.let { runCatching { UnenrollReason.valueOf(it) }.getOrNull() }
+                _callConsents.value = callConsent
                 stateLoaded = true
             }
         }
@@ -105,8 +106,7 @@ class SupervisionStore(context: Context) {
             .remove(KEY_PURGED_LAST_TO)
             .putInt(KEY_PURGED_TO_SEQ, 0)
             // Rien d'un appairage précédent (écriture tardive d'un client en vol).
-            .remove(KEY_CALLS_DEVICE)
-            .remove(KEY_CALLS_SINCE)
+            .remove(KEY_CALLS)
             .remove(KEY_LOC_SETTINGS)
             .remove(KEY_FILTER_DESIRED)
             .remove(KEY_STATUS_TS)
@@ -145,6 +145,7 @@ class SupervisionStore(context: Context) {
             .remove(KEY_UNENROLL_MAJORITY)
             .commit()
         _unenrolled.value = null
+        _callConsents.value = null
         _current.value = Ids(e.deviceId, e.childId)
     }
 
@@ -237,6 +238,7 @@ class SupervisionStore(context: Context) {
             .putBoolean(KEY_TEARDOWN_PENDING, true)
             .commit()
         _current.value = null
+        _callConsents.value = null
         _unenrolled.value = reason
         Unenrollment.releaseAsync(appContext, reason)
     }
@@ -548,28 +550,23 @@ class SupervisionStore(context: Context) {
             e.commit()
         }
 
-    /**
-     * LOT 38 — Accord de l'enfant pour le détail de ses appels, null = aucun (le cas de départ).
-     * Seulement un accord ENREGISTRÉ PAR LE SERVEUR pour l'appairage en cours : un nouvel
-     * appairage ou un désenrôlement l'efface, et l'accord d'un autre appareil ne compte jamais.
-     */
-    val callSharing: CallSharing?
-        get() {
-            val device = prefs.getString(KEY_CALLS_DEVICE, null) ?: return null
-            val since = prefs.getString(KEY_CALLS_SINCE, null) ?: return null
-            return CallSharing(device, since).takeIf { device == prefs.getString(KEY_DEVICE_ID, null) }
-        }
+    /** LOT 38 — Accord de l'enfant sur ses appels ; null = rien encore pour l'appairage en cours. */
+    val callConsent: CallConsent?
+        get() = CallConsent.fromJson(prefs.getString(KEY_CALLS, null))?.takeIf { it.device == prefs.getString(KEY_DEVICE_ID, null) }
 
-    /** Accord confirmé par le serveur (écran et interrupteur de l'enfant : LOT 38, seconde partie). */
-    fun startCallSharing(s: CallSharing) = synchronized(CALLS_LOCK) {
-        if (s != callSharing) prefs.edit().putString(KEY_CALLS_DEVICE, s.deviceId).putString(KEY_CALLS_SINCE, s.since).commit()
-        Unit
-    }
+    /** Accord en cours : sans lui, le journal d'appels n'est pas lu. */
+    val callSharing: CallSharing? get() = callConsent?.sharing
 
-    /** Fin du partage, seulement si l'accord en cours est encore [expected] (un nouvel accord reste). */
-    fun endCallSharing(expected: CallSharing) = synchronized(CALLS_LOCK) {
-        if (expected == callSharing) prefs.edit().remove(KEY_CALLS_DEVICE).remove(KEY_CALLS_SINCE).commit()
-        Unit
+    /** Change l'accord en UNE écriture. null = l'appairage [device] n'est plus en cours : rien n'est écrit. */
+    fun changeCallConsent(device: String, change: (CallConsent) -> CallConsent): CallConsent? = synchronized(CALLS_LOCK) {
+        if (device != prefs.getString(KEY_DEVICE_ID, null)) return null
+        val before = callConsent ?: CallConsent(device)
+        val after = change(before)
+        if (after != before) prefs.edit().putString(KEY_CALLS, after.toJson()).commit()
+        // Retrait, arrêt ou pause : le partage repartira du présent, jamais de l'entre-deux.
+        if (after.sharing == null) CallStart.shared.clear()
+        _callConsents.value = after
+        after
     }
 
     /**
@@ -642,14 +639,17 @@ class SupervisionStore(context: Context) {
         private val _unenrolled = MutableStateFlow<UnenrollReason?>(null)
         val unenrolled: StateFlow<UnenrollReason?> = _unenrolled.asStateFlow()
 
+        /** LOT 38 — Accord sur les appels, suivi par les écrans de l'enfant. */
+        private val _callConsents = MutableStateFlow<CallConsent?>(null)
+        val callConsents: StateFlow<CallConsent?> = _callConsents.asStateFlow()
+
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_FAMILY_ID = "family_id"
         private const val KEY_CHILD_ID = "child_id"
         private const val KEY_MODE = "mode"
         private const val KEY_ACCESS = "access_token"
         private const val KEY_REFRESH = "refresh_token"
-        private const val KEY_CALLS_DEVICE = "calls_sharing_device"
-        private const val KEY_CALLS_SINCE = "calls_sharing_since"
+        private const val KEY_CALLS = "calls_consent"
         private const val KEY_STATUS_TS = "pending_status_captured_at"
         private const val KEY_MSG_WM = "message_watermark"
         private const val KEY_LOC_SETTINGS = "last_location_settings"

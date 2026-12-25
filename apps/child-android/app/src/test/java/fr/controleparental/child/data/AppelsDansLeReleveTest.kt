@@ -89,6 +89,10 @@ class AppelsDansLeReleveTest {
         return runBlocking { MetricsCollector(contexte, magasin, client, journal, visible = { true }).collectAndUpload() }
     }
 
+    /** Le serveur a enregistré l'accord [a]. */
+    private fun accorder(a: CallSharing) =
+        magasin.changeCallConsent(a.deviceId) { it.copy(server = CallConsent.Server(CallConsent.Sharing.ON, since = a.since)) }
+
     private fun appelsEnvoyes() = recues.filter { it.chemin == "rpc/calls_report" }
     private fun etatsEnvoyes() = recues.filter { it.chemin == "device_status" }
 
@@ -100,7 +104,7 @@ class AppelsDansLeReleveTest {
     }
 
     @Test fun avecAccordLeNumeroPartDansLeCorpsJamaisDansLAdresse() {
-        magasin.startCallSharing(accord)
+        accorder(accord)
         releve()
         assertEquals("premier relevé : seulement le point de départ", 0, appelsEnvoyes().size)
         releve()
@@ -129,7 +133,7 @@ class AppelsDansLeReleveTest {
         )
         for ((cas, reponse) in reponses) {
             recues.clear(); CallStart.shared.clear()
-            magasin.startCallSharing(accord)
+            accorder(accord)
             reponseAppels = reponse
             releve()
             val rapport = releve()
@@ -142,7 +146,7 @@ class AppelsDansLeReleveTest {
     }
 
     @Test fun partageRefuseParLeServeurOublieIciAussi() {
-        magasin.startCallSharing(accord)
+        accorder(accord)
         reponseAppels = { 200 to """{"status":"not_shared"}""" }
         releve(); releve()
         assertNull(magasin.callSharing)
@@ -152,7 +156,7 @@ class AppelsDansLeReleveTest {
     }
 
     @Test fun unNouvelAppairageCoupeLePartage() {
-        magasin.startCallSharing(accord)
+        accorder(accord)
         assertEquals(accord, SupervisionStore(contexte).callSharing)          // gardé sur le téléphone
         magasin.completeEnrollment(appairage("telephone-hugo"))
         assertNull(magasin.callSharing)
@@ -162,7 +166,7 @@ class AppelsDansLeReleveTest {
     }
 
     @Test fun lAccordDUnAutreAppareilNeCompteJamais() {
-        magasin.startCallSharing(accord.copy(deviceId = "telephone-hugo"))
+        assertNull(accorder(accord.copy(deviceId = "telephone-hugo")))
         assertNull(magasin.callSharing)
         releve(); releve()
         assertEquals(0, journal.lectures)
@@ -170,12 +174,26 @@ class AppelsDansLeReleveTest {
 
     @Test fun laFinDUnPartageNEffacePasUnAccordPlusRecent() {
         val nouveau = accord.copy(since = "2026-12-21T09:00:00+00:00")
-        magasin.startCallSharing(accord)
-        magasin.startCallSharing(nouveau)
-        magasin.endCallSharing(accord)
+        accorder(accord)
+        accorder(nouveau)
+        magasin.changeCallConsent("telephone-lea") { it.ended(accord) }
         assertEquals(nouveau, magasin.callSharing)
-        magasin.endCallSharing(nouveau)
+        magasin.changeCallConsent("telephone-lea") { it.ended(nouveau) }
         assertNull(magasin.callSharing)
+    }
+
+    @Test fun unePauseEntreDeuxRelevesFaitRepartirLesAppelsDuPresent() {
+        accorder(accord)
+        releve()
+        assertNotNull(CallStart.shared.current())
+        // Date de naissance changée par erreur, puis remise : le partage reprend, avec la MÊME date d'accord.
+        magasin.changeCallConsent("telephone-lea") { it.copy(server = CallConsent.Server(CallConsent.Sharing.AGE)) }
+        assertNull(CallStart.shared.current())
+        accorder(accord)
+        releve()
+        assertEquals("aucun appel de la pause n'est envoyé", 0, appelsEnvoyes().size)
+        releve()
+        assertEquals(1, appelsEnvoyes().size)
     }
 
     @Test fun uneCoupureOublieeFaitRepartirLesAppelsDuPresent() {

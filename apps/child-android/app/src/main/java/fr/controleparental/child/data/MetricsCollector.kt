@@ -176,7 +176,7 @@ class MetricsCollector(
             log = callLog,
             visible = visible,
             sharing = { store.callSharing },
-            endSharing = { store.endCallSharing(it) },
+            endSharing = { ended -> store.changeCallConsent(ended.deviceId) { it.ended(ended) } },
             gaps = { store.excludedGaps() },
             send = { agreed, calls ->
                 client.rpcReply("calls_report", JSONObject().put("p_device_id", agreed.deviceId).put("p_calls", calls))
