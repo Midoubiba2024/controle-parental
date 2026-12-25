@@ -379,7 +379,6 @@ button.tile {
   font-size: inherit; font-weight: inherit; line-height: inherit; color: inherit;
 }
 button.tile:hover { background: var(--c-surface); color: inherit; border-color: var(--c-control); }
-button.tile .tile-value { display: block; }
 .tile-open { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--c-accent-text); }
 button.tile:hover .tile-open { text-decoration: underline; }
 
@@ -779,7 +778,6 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .transparency .t-title { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 300px) {
   /* Écran minuscule (texte à 200 %) : le titre a sa propre ligne, sinon il est coupé. */
-  .transparency { padding: 14px; }
   .transparency .t-open { flex-wrap: wrap; justify-content: space-between; }
   .transparency .t-title { order: 1; flex-basis: 100%; }
 }
@@ -830,7 +828,7 @@ body, .modal-layer { transition: none !important; }
 .modal {
   --modal-bg: var(--c-surface);
   position: relative; display: flex; flex-direction: column; width: min(100%, 760px); max-height: 100%; overflow: hidden;
-  background: var(--modal-bg); color: var(--c-ink); overflow-wrap: anywhere;
+  background: var(--modal-bg); overflow-wrap: anywhere;
   border: 1px solid var(--c-border); border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
 }
 .modal.sage { --modal-bg: var(--c-sage-soft); border-color: var(--c-sage-border); }
