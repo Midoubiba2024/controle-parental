@@ -150,10 +150,10 @@ class LigneVersionTest {
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp")
-    fun `téléphone étroit, texte à 200 % - la barre SOS et 112 ne bouge pas`() = barreInchangee(2f)
+    fun `téléphone étroit, texte deux fois plus grand - la barre SOS et 112 ne bouge pas`() = barreInchangee(2f)
 
     @Test @Config(qualifiers = "w720dp-h360dp-land")
-    fun `paysage, texte à 200 % - la barre SOS et 112 ne bouge pas`() = barreInchangee(2f)
+    fun `paysage, texte deux fois plus grand - la barre SOS et 112 ne bouge pas`() = barreInchangee(2f)
 
     @Test @Config(qualifiers = "w360dp-h740dp")
     fun `téléphone ordinaire - la barre SOS et 112 ne bouge pas`() = barreInchangee(1f)
@@ -181,7 +181,7 @@ class LigneVersionTest {
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp")
-    fun `accueil étroit, texte à 200 % - le bloc SOS ne descend pas`() = accueilPasPlusBas(2f, 320)
+    fun `accueil étroit, texte deux fois plus grand - le bloc SOS ne descend pas`() = accueilPasPlusBas(2f, 320)
 
     @Test @Config(qualifiers = "w360dp-h740dp")
     fun `accueil ordinaire - le bloc SOS ne descend pas`() = accueilPasPlusBas(1f, 360)
