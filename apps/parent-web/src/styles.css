@@ -91,6 +91,12 @@
    ============================================================================= */
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--c-bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* LOT 31 — hauteur de ce qui reste FIXE en haut de la console, mesurée par lib/stickyHeights.ts :
+   le bandeau des boutons et, sous lui, l'alerte SOS (0 sans alerte, et à la connexion). Un champ
+   ou une ancre atteints au clavier ou par un lien s'arrêtent dessous : ni les vues ni les ancres
+   n'ont de marge à prévoir. */
+:root { --h-bandeau: 0px; --h-alerte: 0px; }
+html { scroll-padding-top: calc(var(--h-bandeau) + var(--h-alerte) + 12px); }
 html, body, #root { min-height: 100%; }
 body {
   margin: 0;
@@ -183,7 +189,8 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
 .brand-name { font-family: var(--font-display); font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
-.brand-sub { font-size: var(--fs-caption); color: var(--c-side-foot); font-weight: 500; margin-top: 2px; }
+.brand-sub, .brand-version { font-size: var(--fs-caption); color: var(--c-side-foot); font-weight: 500; margin-top: 2px; }
+.brand-version { font-variant-numeric: tabular-nums; }
 
 .nav { display: flex; flex-direction: column; gap: 18px; }
 .nav-section { display: flex; flex-direction: column; gap: 2px; }
@@ -229,32 +236,57 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 }
 .sidebar-signout:hover { background: var(--c-side-hover); }
 .sidebar-note { margin: 6px 0 0; font-size: var(--fs-caption); line-height: 1.5; color: var(--c-side-foot); }
-/* LOT 24 — numéro de version de la console, toujours visible (dépannage). */
+/* LOT 24 — numéro de version de la console ET sa date d'édition (dépannage). Le numéro court,
+   lui, se lit sans ouvrir le menu : .brand-version (ordinateur), .header-version (téléphone). */
 .sidebar-version { margin: 6px 0 0; font-size: var(--fs-caption); font-weight: 600; color: var(--c-side-foot); font-variant-numeric: tabular-nums; }
 /* Sélecteur de langue (page Réglages). */
 label.lang-switch { display: flex; flex-direction: row; align-items: center; gap: 12px; color: var(--c-ink-2); font-size: var(--fs-small); font-weight: 600; }
 .lang-switch select { min-height: 44px; max-width: 260px; }
 
 .main {
-  min-width: 0; display: flex; flex-direction: column; gap: 24px;
-  padding-block: 28px max(48px, env(safe-area-inset-bottom));
-  padding-inline: 24px 28px;
-  padding-inline-end: max(28px, env(safe-area-inset-right));
+  /* Marges de côté et écart entre deux blocs : repris par le bandeau fixe, qui va d'un bord à
+     l'autre. Pas de marge en haut : c'est le bandeau qui la porte (et la zone de l'encoche). */
+  --marge-debut: 24px; --marge-fin: max(28px, env(safe-area-inset-right)); --ecart: 24px;
+  min-width: 0; display: flex; flex-direction: column; gap: var(--ecart);
+  padding-block: 0 max(48px, env(safe-area-inset-bottom));
+  padding-inline: var(--marge-debut) var(--marge-fin);
 }
 /* RTL, grand écran seulement (sur mobile, le tiroir et .main ont leurs propres marges). */
 @media (min-width: 901px) and (min-height: 501px) {
-  [dir="rtl"] .main { padding-inline-end: max(28px, env(safe-area-inset-left)); }
+  [dir="rtl"] .main { --marge-fin: max(28px, env(safe-area-inset-left)); }
   [dir="rtl"] .sidebar { margin-inline-start: max(16px, env(safe-area-inset-right)); }
 }
 
-/* --- En-tête sur deux niveaux ------------------------------------------- */
-.header { display: flex; flex-direction: column; gap: 18px; }
-.header-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
-.header-date { margin: 0; font-size: var(--fs-small); font-weight: 500; color: var(--c-muted); }
-.header-date .profile, .nowrap-date { white-space: nowrap; }
-.header-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-inline-start: auto; }
-.header-title { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+/* --- Bandeau du haut, FIXE sur toutes les pages (LOT 31) ------------------
+   Premier enfant de <main> : il colle en haut tant que la page défile. Plans, du dessous
+   au-dessus : bandeau et zone des messages 3, fenêtre 4, alerte SOS 5, voile du menu 40,
+   menu 50, message de mise à jour 55, infobulle 60. */
+.topbar {
+  position: sticky; inset-block-start: 0; z-index: 3;
+  margin-inline: calc(-1 * var(--marge-debut)) calc(-1 * var(--marge-fin));
+  padding-block: 16px 11px; padding-inline: var(--marge-debut) var(--marge-fin);
+  background: var(--c-bg); border-block-end: 1px solid var(--c-divider);
+}
+/* Ligne des boutons : sans marge interne, « Déconnexion » en touche le bord. */
+.header-top { display: flex; align-items: center; gap: 16px; }
+.header-date { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--fs-small); font-weight: 500; color: var(--c-muted); }
+/* La ligne se coupe entre deux morceaux, jamais dedans ; le « · » reste au bout du premier. */
+.header-date > * { white-space: nowrap; }
+.header-date > :not(:last-child)::after { content: "\00A0·"; }
+.header-version { display: none; font-variant-numeric: tabular-nums; }
+.header-actions { display: flex; flex: none; gap: 10px; }
 .menu-btn { display: none; }
+
+/* --- En-tête qui défile avec la page : famille et enfant, puis titre ------ */
+.header { display: flex; flex-direction: column; gap: 18px; }
+.header-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* « Actualiser » à droite du titre, la ligne du prochain relevé juste dessous. Écran trop étroit
+   pour le titre et le bouton côte à côte : le bouton passe sous le titre. */
+.header-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.header-title h1 { flex: 1 1 180px; max-width: 100%; overflow-wrap: break-word; }
+.header-title > button { flex: none; margin-inline-start: auto; }
+.report-line { flex: 1 1 100%; display: flex; justify-content: flex-end; }
+.report-line:empty { display: none; }
 
 .picker {
   display: flex; align-items: center; gap: 10px; min-height: 48px; padding-block: 0; padding-inline: 6px 4px;
@@ -276,8 +308,8 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .avatar.lg { width: 56px; height: 56px; font-size: 26px; font-weight: 500; }
 
 .status-pill {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px;
-  border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 600;
+  display: inline-flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 14px;
+  border-radius: var(--r-lg); font-size: var(--fs-small); font-weight: 600; line-height: 1.35; text-wrap: balance;
   background: var(--c-good-soft); color: var(--c-sage-ink);
 }
 .status-pill .dot { width: 9px; height: 9px; border-radius: var(--r-round); background: var(--c-status-dot); box-shadow: 0 0 0 4px var(--c-status-halo); flex: none; }
@@ -423,7 +455,8 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
   .app-list li { flex-wrap: wrap; row-gap: 6px; padding-block: 10px; }
   .app-list li .bar-track { display: block; order: 3; flex: 1 1 100%; margin-inline-start: 54px; }
 }
-.scroll-anchor { min-width: 0; scroll-margin-top: max(12px, env(safe-area-inset-top)); }
+/* Ancre : la place de ce qui est fixe en haut est réservée par scroll-padding-top (html). */
+.scroll-anchor { min-width: 0; }
 
 .app-ic {
   width: 40px; height: 40px; border-radius: var(--r-ctl); flex: none;
@@ -1079,25 +1112,31 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
     box-shadow: 0 0 0 2px var(--c-bg);
   }
   .main {
-    padding-top: max(14px, env(safe-area-inset-top));
+    --marge-debut: max(16px, env(safe-area-inset-left)); --marge-fin: max(16px, env(safe-area-inset-right)); --ecart: 18px;
     padding-bottom: max(32px, env(safe-area-inset-bottom));
-    padding-inline-start: max(16px, env(safe-area-inset-left));
-    padding-inline-end: max(16px, env(safe-area-inset-right));
-    gap: 18px;
   }
-  .header { gap: 14px; }
+  /* L'encoche est prise par le bandeau, qui reste à l'écran (plus par .main, qui défile). */
+  .topbar { padding-block: max(10px, env(safe-area-inset-top)) 8px; }
   .header-top { gap: 10px; }
-  /* Ligne 1 : menu · date · thème/déconnexion ; puis sélecteur et pastille. */
-  .header-ctl { display: contents; }
-  .header-date { flex: 1 1 0; min-width: 0; font-size: var(--fs-caption); line-height: 1.35; }
-  .header-actions { display: flex; gap: 8px; }
-  .header-ctl .picker { flex: 1 1 100%; min-width: 0; }
+  /* « Console v312 · date » : le numéro se voit sans ouvrir le menu ; le profil de l'enfant est
+     dans la liste des enfants (nom accessible). */
+  .header-version { display: inline; }
+  .header-date .profile, .brand-version { display: none; }
+  .header-date > .nowrap-date::after { content: none; }
+  .header-date { font-size: var(--fs-caption); line-height: 1.35; }
+  .header-actions { gap: 8px; }
+  .header { gap: 14px; }
+  /* Famille et enfant sur la même ligne quand ils y tiennent, sinon l'un sous l'autre. */
+  .header-ctl .picker { flex: 1 1 auto; max-width: 420px; min-width: 0; }
   .header-ctl .picker select { flex: 1; max-width: none; }
-  .status-pill { flex: 1 1 100%; justify-content: flex-start; }
+  .header-title { gap: 8px 10px; }
+  .header-title > button { padding: 0 12px; }
+  .status-pill { gap: 9px; padding-inline: 11px 12px; font-size: var(--fs-caption); }
   /* Déconnexion : libellé VISIBLE aussi sur téléphone (une icône seule n'était pas reconnue). */
   .header-actions .ghost { min-width: 44px; padding: 0 12px; gap: 6px; border-color: var(--c-control); border-radius: var(--r-lg); white-space: nowrap; }
   h1 { font-size: 28px; }
-  .family-tag { min-height: 40px; padding-inline: 5px 14px; gap: 10px; }
+  /* Même hauteur que la liste des enfants : le nom reste à la même place sur les pages sans liste. */
+  .family-tag { padding-inline: 8px 16px; gap: 10px; }
   .family-tag .ic { width: 30px; height: 30px; }
   .family-tag .name { font-size: 18px; }
   .card { padding: 18px 16px; border-radius: var(--r-panel); }
@@ -1141,37 +1180,25 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   /* Tiroir large en paysage : sections sur deux colonnes. */
   .sidebar { width: min(560px, 80vw); }
   .sidebar .nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; align-content: start; }
-  /* En-tête : sélecteur et pastille sur une seule ligne. */
-  .header-ctl { display: flex; flex: 1 1 100%; flex-wrap: nowrap; gap: 10px; }
-  .header-ctl .picker { flex: 0 1 320px; max-width: 320px; }
-  .header-ctl .status-pill { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   h1 { font-size: 24px; }
 }
 @media (max-height: 500px) and (min-width: 700px) {
   .grid.dash-wide { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 }
-/* Petits écrans : la date seule (le profil est déjà dans le sélecteur d'enfant), et
-   sur sa propre ligne sous le menu et les boutons : la place va au libellé
-   « Déconnexion » plutôt que de le masquer. */
-@media (max-width: 480px) {
-  .header-date .profile { display: none; }
+/* Téléphone : « Console v312 · date » ne tient plus à côté des boutons. Elle passe sur sa propre
+   ligne, juste dessous, fixe elle aussi : la place va au libellé « Déconnexion » plutôt que de le
+   masquer. Écran minuscule (texte grossi à 200 %) : les boutons vont eux-mêmes à la ligne. */
+@media (max-width: 580px) {
+  .header-top { flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
+  .header-actions { display: contents; }
+  .menu-btn { margin-inline-end: auto; }
   .header-date { order: 1; flex: 1 1 100%; }
-  .header-actions { margin-inline-start: auto; }
-  .header-ctl > * { order: 2; }
 }
 @media (max-width: 340px) {
-  .header-actions { gap: 6px; }
+  .header-top { gap: 6px; }
   .header-actions .ghost { padding: 0 10px; }
 }
 @media (min-width: 901px) and (min-height: 501px) {
-  /* Bureau : grille à trois zones. Thème / cloche / déconnexion TOUJOURS sur la
-     1re ligne, en haut à droite (à gauche en RTL), quelle que soit la largeur des
-     sélecteurs et de la pastille d'état : ce sont eux qui passent à la ligne,
-     dans leur propre colonne. */
-  .header-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "date ctl actions"; align-items: start; }
-  .header-date { grid-area: date; align-self: start; min-height: 44px; display: flex; align-items: center; }
-  .header-ctl { grid-area: ctl; justify-content: flex-end; margin-inline-start: 0; min-width: 0; }
-  .header-actions { grid-area: actions; display: flex; gap: 10px; }
   .mobile-only { display: none !important; }
 }
 @media (max-width: 420px) {
@@ -1197,8 +1224,10 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 @media (min-width: 901px) and (min-height: 501px) and (pointer: fine) {
   .nav-item { min-height: 40px; }
   .nav { gap: 10px; }
-  .sidebar { gap: 14px; padding-block: 18px 12px; }
-  .sidebar-foot { padding-top: 12px; }
+  /* Le numéro de version ajoute une ligne à la marque : ces marges la compensent (LOT 31). */
+  .sidebar { gap: 12px; padding-block: 14px 10px; }
+  .sidebar .brand { padding-block: 0; }
+  .sidebar-foot { padding-top: 11px; }
   .nav-title { margin-bottom: 4px; }
 }
 
@@ -1315,11 +1344,15 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   box-shadow: 0 0 0 2px var(--c-bg);
 }
 
+/* LOT 31 — collée juste SOUS le bandeau fixe, et jamais plus haute que la place qui reste : avec
+   plusieurs SOS, la suite défile dans l'alerte (sinon ses derniers boutons sortiraient de l'écran). */
 .sos-alarm {
-  position: sticky; inset-block-start: 8px; z-index: 5; margin-bottom: 16px; padding: 14px 16px;
+  position: sticky; inset-block-start: calc(var(--h-bandeau) + 8px); z-index: 5; margin-bottom: 16px; padding: 14px 16px;
+  max-height: calc(100vh - var(--h-bandeau) - 16px); overflow-y: auto; overscroll-behavior: contain;
   border: 2px solid var(--c-danger); border-radius: var(--r-lg);
   background: var(--c-danger-soft); color: var(--c-ink); box-shadow: var(--shadow-card);
 }
+@supports (height: 100dvh) { .sos-alarm { max-height: calc(100dvh - var(--h-bandeau) - 16px); } }
 .sos-alarm-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .sos-alarm-row + .sos-alarm-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--c-danger) 35%, transparent); }
 .sos-alarm-ic {

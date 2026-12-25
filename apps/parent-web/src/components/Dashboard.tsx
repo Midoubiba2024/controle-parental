@@ -9,6 +9,7 @@ import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
 import { FLASH_EVENT } from "../lib/flash";
+import { useStickyHeights } from "../lib/stickyHeights";
 import { useObservation } from "../lib/observation";
 import { latestActiveDevice } from "../lib/devices";
 import { grantedEver, permissionLoss, statusAge, type PermissionKey } from "../lib/reports";
@@ -26,7 +27,7 @@ import { clearChunkReloadFlag } from "../lib/chunkReload";
 import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
-import { useConsoleVersionLabel } from "./ConsoleVersion";
+import { ConsoleVersionShort, useConsoleVersionLabel } from "./ConsoleVersion";
 import { ic, Logo } from "./icons";
 import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../lib/types";
 
@@ -118,6 +119,9 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   notice?: string | null; onNoticeShown?: () => void;
 }) {
   const { t, fmt, locale } = useI18n();
+  // LOT 24 — numéro et date d'édition de la console (pied du menu). Lu ici, avec les autres
+  // crochets : jamais après un retour anticipé (« Chargement… », erreur, première famille).
+  const consoleVersion = useConsoleVersionLabel();
   const [families, setFamilies] = useState<Family[]>([]);
   const [familyId, setFamilyId] = useState<string | null>(null);
   const [children, setChildren] = useState<Child[]>([]);
@@ -138,6 +142,9 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
+  // LOT 31 — bandeau du haut : sa hauteur (et celle de l'alerte SOS) cale ce qui est fixe.
+  const [topbar, setTopbar] = useState<HTMLElement | null>(null);
+  useStickyHeights(topbar);
   // Horloge de la coquille : « relevé il y a X min » et fraîcheur restent justes.
   const [now, setNow] = useState(() => Date.now());
   const [pendingCount, setPendingCount] = useState(0);
@@ -405,8 +412,6 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const youngChild = currentChild?.age_profile === "young_child";
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
-  // LOT 24 — numéro et date d'édition de la console (pied du menu, haut de la Vue d'ensemble).
-  const consoleVersion = useConsoleVersionLabel();
   const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
 
   /**
@@ -438,6 +443,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <span className="brand-text">
               <span className="brand-name">{t("dashboard.brand")}</span>
               <span className="brand-sub">{t("dashboard.brandSub")}</span>
+              <ConsoleVersionShort bare className="brand-version" />
             </span>
           </div>
           {drawerOpen && (
@@ -502,7 +508,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
       <div className="scrim" aria-hidden="true" onClick={closeDrawer} />
 
       <main className="main" id="main" ref={mainRef}>
-        <header className="header">
+        {/* LOT 31 — bandeau du haut, FIXE sur toutes les pages : les boutons et la ligne de date.
+            Rien d'autre : tout ce qui est ici reste à l'écran. L'alerte SOS vient juste après, EN
+            DEHORS du bandeau (plan 5, posée sous lui) ; les choix de famille et d'enfant, le titre
+            et « Actualiser » défilent avec la page. */}
+        <div className="topbar" ref={setTopbar}>
           <div className="header-top">
             <button type="button" ref={menuBtnRef} className="icon-btn menu-btn"
               aria-label={pendingCount > 0 ? t("dashboard.openMenuPending", { count: pendingCount }) : t("dashboard.openMenu")}
@@ -512,10 +522,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               {pendingCount > 0 && <span className="menu-count" aria-hidden="true">{fmt.number(pendingCount)}</span>}
             </button>
             <p className="header-date">
-              <span className="nowrap-date">{t("dashboard.headerDate", { date: todayCap })}</span>
-              {view === "overview" && <span className="profile" data-testid="header-console-version">{consoleVersion}</span>}
+              {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
+              <ConsoleVersionShort className="header-version" />{" "}
+              <span className="nowrap-date">{t("dashboard.headerDate", { date: todayCap })}</span>{" "}
               {currentChild && !familyWide && (
-                <span className="profile" aria-hidden="true">{t("dashboard.headerProfileInline", { profile: ageProfileLabel(currentChild.age_profile) })}</span>
+                <span className="profile" aria-hidden="true">{t("dashboard.headerProfile", { profile: ageProfileLabel(currentChild.age_profile) })}</span>
               )}
             </p>
             {/* Ordre du DOM = ordre visuel sur mobile (thème / déconnexion sur la 1re ligne). */}
@@ -537,48 +548,56 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 <span className="signout-label">{t("dashboard.signOut")}</span>
               </button>
             </div>
-            <div className="header-ctl">
-              {families.length > 1 && (
-                <div className="picker">
-                  <label htmlFor="family-picker">{t("dashboard.familyLabel")}</label>
-                  <select id="family-picker" value={familyId ?? ""}
-                    onChange={(e) => { setFamilyId(e.target.value); setChildId(null); }}>
-                    {families.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                  </select>
-                </div>
-              )}
-              {showChildPicker && (
-                <div className="picker">
-                  <span className="avatar" aria-hidden="true">{initial(currentChild?.display_name)}</span>
-                  <label htmlFor="child-picker">
-                    {t("dashboard.childLabel")}
-                    {currentChild && (
-                      <span className="visually-hidden">
-                        {t("dashboard.headerProfileInline", { profile: ageProfileLabel(currentChild.age_profile) })}
-                      </span>
-                    )}
-                  </label>
-                  <select id="child-picker" value={childId ?? ""} onChange={(e) => setChildId(e.target.value)}>
-                    {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
-                  </select>
-                </div>
-              )}
-              {showChildPicker && currentChild && (
-                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} now={now} />
-              )}
-              {showChildPicker && refreshTarget && currentChild && (
-                <RefreshReportButton refresh={refresh} />
-              )}
-            </div>
           </div>
-          <div className="header-title">
-            <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
-            {currentFamily && (
+        </div>
+        <SosAlarm userId={session.user.id} obscured={drawerOpen}
+          onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
+
+        <header className="header">
+          {/* La famille d'abord, à la même place sur toutes les pages, puis l'enfant s'il se choisit. */}
+          <div className="header-ctl">
+            {families.length > 1 ? (
+              <div className="picker">
+                <label htmlFor="family-picker">{t("dashboard.familyLabel")}</label>
+                <select id="family-picker" value={familyId ?? ""}
+                  onChange={(e) => { setFamilyId(e.target.value); setChildId(null); }}>
+                  {families.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              </div>
+            ) : currentFamily && (
               <span className="family-tag" title={t("dashboard.familyBadgeTitle")}>
                 <span className="ic" aria-hidden="true"><House {...ic} size={18} strokeWidth={2} /></span>
                 <span className="visually-hidden">{t("dashboard.familyBadgeTitle")} : </span>
                 <span className="name">{currentFamily.name}</span>
               </span>
+            )}
+            {showChildPicker && (
+              <div className="picker">
+                <span className="avatar" aria-hidden="true">{initial(currentChild?.display_name)}</span>
+                <label htmlFor="child-picker">
+                  {t("dashboard.childLabel")}
+                  {currentChild && (
+                    <span className="visually-hidden">
+                      {t("dashboard.headerProfileInline", { profile: ageProfileLabel(currentChild.age_profile) })}
+                    </span>
+                  )}
+                </label>
+                <select id="child-picker" value={childId ?? ""} onChange={(e) => setChildId(e.target.value)}>
+                  {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
+          <div className="header-title">
+            <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
+            {/* « Actualiser » à droite du titre, la ligne du prochain relevé juste dessous. */}
+            {showChildPicker && refreshTarget && currentChild && (
+              <RefreshReportButton refresh={refresh} />
+            )}
+            {showChildPicker && currentChild && (
+              <div className="report-line">
+                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} now={now} />
+              </div>
             )}
           </div>
         </header>
@@ -591,8 +610,6 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             </div>
           </div>
         )}
-        <SosAlarm userId={session.user.id} obscured={drawerOpen}
-          onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
         {pushHint.show && view !== "settings" && (
           <p className="note push-hint" style={{ display: "block", margin: 0 }}>
             {t("views.settings.notifications.reminder")}{" "}
