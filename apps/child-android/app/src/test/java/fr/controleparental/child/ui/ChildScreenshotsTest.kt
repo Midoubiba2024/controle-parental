@@ -24,6 +24,7 @@ import fr.controleparental.child.enforce.RequestAction
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
+import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Rule
 import org.junit.Test
@@ -156,6 +157,11 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             val echec = ScreenFixtures.pause(active = true, failure = R.string.safety_resume_failed)
             out += Scenario("partage-pause-echec-clair-100", false, 1f, app(echec, ChildTab.SHARED), pause)
             out += Scenario("partage-pause-echec-sombre-200", true, 2f, app(echec, ChildTab.SHARED), pause)
+            // LOT 36 — SOS en cours d'envoi : « Envoi… » à la place de « SOS », sans toucher au 112.
+            val envoi = ScreenFixtures.state(sos = SosUi(busy = true))
+            out += Scenario("regles-sos-envoi-clair-100", false, 1f, app(envoi, ChildTab.RULES))
+            out += Scenario("regles-sos-envoi-clair-200", false, 2f, app(envoi, ChildTab.RULES))
+            out += Scenario("accueil-sos-envoi-clair-200", false, 2f, app(envoi, ChildTab.HOME))
             return out.map { arrayOf<Any>(it) }
         }
     }

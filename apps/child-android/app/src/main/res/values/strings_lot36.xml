@@ -8,4 +8,7 @@
     <string name="safety_pause_sending">Envoi…</string>
     <string name="safety_pause_failed">La pause n\'a pas pu être enregistrée : l\'analyse n\'est pas en pause. Vérifie la connexion et réessaie.</string>
     <string name="safety_resume_failed">La reprise n\'a pas pu être enregistrée : l\'analyse est toujours en pause. Vérifie la connexion et réessaie.</string>
+
+    <!-- Barre SOS pendant l'envoi : ce que dit le lecteur d'écran, après « SOS : alerter mes parents ». -->
+    <string name="sos_bar_sending">envoi en cours</string>
 </resources>
