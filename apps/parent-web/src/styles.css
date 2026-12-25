@@ -673,6 +673,10 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .msg { font-size: 14px; color: var(--c-ink-2); margin: 0; }
 .msg.error { color: var(--c-danger); font-weight: 500; }
 .msg.ok { color: var(--c-good); font-weight: 500; }
+/* LOT 34 — envoi en cours : le contrôle garde sa place, son nom et le focus (jamais « disabled »). */
+button[aria-busy="true"], input[aria-busy="true"], select[aria-busy="true"] { opacity: .6; cursor: progress; }
+/* LOT 34 — échec d'une action, sous le contrôle touché (components/ActionError.tsx). */
+.action-error { margin-block: 4px 8px; white-space: normal; overflow-wrap: anywhere; }
 
 .note {
   display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: var(--r-lg);

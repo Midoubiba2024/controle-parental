@@ -26,6 +26,9 @@ const fr = {
     showLess: "Afficher moins",
     // Préfixe d'une cellule de tableau en vue mobile (« Durée : 4 min »).
     cellLabel: "{label} :",
+    // Le message nomme ce qui a échoué : une demande qui a quitté la liste, un bouton du SOS.
+    // {what} = résumé de la demande ou nom du bouton ; {message} = phrase complète.
+    failedFor: "«\u00A0{what}\u00A0» — {message}",
   },
 
   nav: {
@@ -377,6 +380,8 @@ const fr = {
   errors: {
     generic: "Une erreur est survenue.",
     network: "Connexion au serveur impossible. Vérifiez votre accès à Internet.",
+    // LOT 34 : le serveur n'a pas répondu à temps ; l'action a pu aboutir quand même.
+    noAnswer: "Pas de réponse du serveur : ce n’est pas confirmé. Réessayez.",
     unauthenticated: "Session expirée ou absente : reconnectez-vous.",
     sessionExpired: "Votre session a expiré : reconnectez-vous.",
     forbidden: "Accès refusé : autorité parentale requise sur cette famille.",
