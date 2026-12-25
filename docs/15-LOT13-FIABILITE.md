@@ -269,6 +269,12 @@ canal sonore déclare donc `.setGroup(NotificationGroups.alert(…))` : elle arr
 puis Android la range avec les autres trois secondes plus tard. `NotificationGroupsTest`
 refuse toute alerte sans groupe ; S23.4 et S23.6 le vérifient sur Android 16.
 
+Ce groupe où Android 16 range les alertes est replié : leurs boutons n'y sont plus visibles.
+La **sonnerie** ne peut pas s'en contenter, l'enfant doit pouvoir l'arrêter tout de suite.
+Elle publie donc aussi le résumé de son groupe, muet et retiré avec elle : Android ne range
+pas une alerte qui a un résumé, et l'enfant ne voit que la sonnerie avec « Arrêter la
+sonnerie » (S06.9).
+
 ### 2.5 Faire sonner
 
 Son sur le **flux alarme** (s'entend en silencieux et en vibreur), volume d'alarme

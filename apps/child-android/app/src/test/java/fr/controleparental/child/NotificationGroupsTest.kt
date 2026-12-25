@@ -59,6 +59,20 @@ class NotificationGroupsTest {
         assertTrue("groupe vide", groups.none { it.isBlank() })
     }
 
+    /**
+     * « Arrêter la sonnerie » reste visible dans le volet d'Android 16 : la sonnerie publie le résumé
+     * de son groupe, muet, et le retire avec elle (un résumé oublié resterait seul à l'écran).
+     * Preuve sur le téléphone virtuel : S06.9.
+     */
+    @Test fun ringKeepsItsButtonInTheShade() {
+        val src = File(sourceRoot(), "enforce/RingController.kt").readText().replace(comments, "")
+        fun count(call: String) = Regex.escape(call).toRegex().findAll(src).count()
+        assertEquals("résumé publié", 1, count("nm.notify(NotificationGroups.SUMMARY_TAG, NOTIF_ID, "))
+        assertEquals("résumé muet", 1, count(".setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)"))
+        assertEquals("résumé retiré partout où l'alerte l'est", count(".cancel(NOTIF_ID)"), count(".cancel(NotificationGroups.SUMMARY_TAG, NOTIF_ID)"))
+        assertEquals("Android 14 et 15 n'en ont pas besoin", listOf(false, false, true, true), listOf(34, 35, 36, 37).map(NotificationGroups::summaryNeeded))
+    }
+
     @Test fun scanIsNotVacuous() {
         val sites = sites()
         for (expected in listOf(

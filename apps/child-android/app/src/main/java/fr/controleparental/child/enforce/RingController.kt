@@ -207,7 +207,11 @@ object RingController {
         player = null
         if (plan.cancelVibration) runCatching { vibrator(app)?.cancel() }
         if (plan.restoreVolume) restoreVolumeLocked(app)
-        runCatching { (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID) }
+        runCatching {
+            val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+            nm.cancel(NotificationGroups.SUMMARY_TAG, NOTIF_ID)
+        }
     }
 
     /**
@@ -356,7 +360,7 @@ object RingController {
             app, 0, Intent(app, RingStopReceiver::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = NotificationCompat.Builder(app, CHANNEL)
+        fun ringing() = NotificationCompat.Builder(app, CHANNEL)
             .setContentTitle(app.getString(R.string.ring_notification_title))
             .setContentText(app.getString(R.string.ring_notification_text))
             .setSmallIcon(R.drawable.ic_notification)
@@ -370,6 +374,7 @@ object RingController {
             // Écran « Arrêter la sonnerie » public : aucun contenu personnel.
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setGroup(NotificationGroups.alert(NOTIF_ID))
+        val n = ringing()
         // LOT 19 : écran éteint ou verrouillé → grand écran « Arrêter la sonnerie »
         // par-dessus l'écran verrouillé (jamais par-dessus le composeur d'urgence / SOS).
         if (fullScreenAllowed && AttentionCoordinator.canUseFullScreen(app)) {
@@ -380,6 +385,11 @@ object RingController {
             n.setFullScreenIntent(screen, true)
         }
         nm.notify(NOTIF_ID, n.build())
+        // LOT 37 : le bouton « Arrêter la sonnerie » reste visible dans le volet d'Android 16.
+        if (NotificationGroups.summaryNeeded(Build.VERSION.SDK_INT)) {
+            val summary = ringing().setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            nm.notify(NotificationGroups.SUMMARY_TAG, NOTIF_ID, summary.build())
+        }
     }
 
     const val ACTION_STOP = "fr.controleparental.child.action.STOP_RING"
