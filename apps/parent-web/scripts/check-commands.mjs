@@ -496,6 +496,16 @@ assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).s
   assert.deepEqual(etat(c("pause", "09:55:00", { result_code: "paused" }), muette("resume"), pause), { state: "paused", until: null },
     "un compte rendu plus récent lève le doute");
 
+  // « Verrouiller » remis à plus tard par un appel : exécuté après un « Reprendre » envoyé après lui.
+  const verrou = (fait) => c("lock_now", "09:30:00", { result_code: "paused_no_device_admin", acked_at: `2026-12-01T${fait}Z` });
+  const libere = c("resume", "09:35:00", { result_code: "resumed", acked_at: "2026-12-01T09:35:05Z" });
+  assert.deepEqual(etat(verrou("09:40:00"), libere), { state: "paused", until: null },
+    "« Verrouiller » exécuté après « Reprendre » : le téléphone EST en pause, « Reprendre » doit être proposé");
+  assert.deepEqual(etat(verrou("09:30:05"), libere), { state: "running" }, "exécutés dans l'ordre d'envoi : pas de pause");
+  assert.deepEqual(etat(verrou("09:40:00"), libere, c("resume", "09:45:00", { result_code: "resumed", acked_at: "2026-12-01T09:45:05Z" })),
+    { state: "running" }, "un « Reprendre » exécuté ensuite libère le téléphone");
+  assert.deepEqual(etat(verrou("09:40:00"), { ...libere, acked_at: null }), { state: "running" }, "heure d'exécution inconnue : ordre d'envoi");
+
   // Le bouton : ce que fera le prochain appui.
   const gist = (b) => [b.action, b.last?.waiting ?? false, b.resumeLink];
   assert.deepEqual(gist(bouton()), ["pause", false, true], "état inconnu : « Pause », et « Reprendre » reste accessible");
