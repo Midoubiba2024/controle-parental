@@ -66,7 +66,7 @@ const tel = new Telephone({ dossier, journal });
 const base = new Base(reglages.baseUrl);
 const resultats = [];
 const contexte = {
-  android: `Android ${{ 34: "14", 35: "15" }[reglages.niveauApi] ?? "?"} (API ${reglages.niveauApi})`,
+  android: `Android ${{ 34: "14", 35: "15", 36: "16" }[reglages.niveauApi] ?? "?"} (API ${reglages.niveauApi})`,
   commit: env("GITHUB_SHA", "local").slice(0, 7),
   date: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
   partiel: choix.partiel,

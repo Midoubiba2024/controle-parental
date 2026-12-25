@@ -22,10 +22,10 @@ Il n'y a rien à installer : l'essai tourne sur les machines de GitHub.
   bouton **Run workflow**, en choisissant la branche, la version d'Android et, au besoin,
   quelques scénarios seulement (essai partiel, ci-dessous).
 
-Deux téléphones virtuels sont essayés en parallèle : **Android 14** et **Android 15**.
-Comptez environ **une heure et demie** : une dizaine de minutes de préparation, puis
-environ 80 minutes de parcours (décembre 2026). Au-delà de 120 minutes de parcours, les
-derniers scénarios ne sont pas lancés et l'essai est rouge.
+Trois téléphones virtuels sont essayés en parallèle : **Android 14**, **Android 15** et
+**Android 16**. Comptez **1 h 20 à 1 h 30** par téléphone : cinq à dix minutes de
+préparation, puis environ 80 minutes de parcours (décembre 2026). Au-delà de 120 minutes
+de parcours, les derniers scénarios ne sont pas lancés et l'essai est rouge.
 
 **Essai partiel (pour les développeurs).** Pour mettre au point un scénario sans attendre
 tout le parcours :
@@ -52,7 +52,7 @@ Dans l'onglet **Actions**, ouvrez la dernière exécution de « Téléphone virt
 
 1. le **résumé** (en bas de la page) affiche le tableau « fonction par fonction » pour
    chaque version d'Android ;
-2. l'**artefact** `telephone-virtuel-android-14-…` (ou `-15-…`) contient
+2. l'**artefact** `telephone-virtuel-android-14-…` (ou `-15-…`, `-16-…`) contient
    `rapport.html` — le même tableau **avec les captures d'écran** — à ouvrir dans un
    navigateur, ainsi que les journaux techniques.
 
@@ -88,7 +88,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité |
 | S12 | Transparence : notifications coupées → plus rien n'est collecté, le parent est prévenu, le SOS passe quand même ; au retour, rien n'est rattrapé (avec un témoin : le jeu d'après le retour remonte) |
 | S13 | Redémarrage du téléphone |
-| S14 | Android 15 : durée maximale des services (6 heures, raccourcie pour l'essai) |
+| S14 | Android 15 et plus : durée maximale des services (6 heures, raccourcie pour l'essai) |
 | S15 | Retrait de l'appareil par le parent (depuis la console), puis nouvel appairage |
 | S16 | Cloisonnement : autre famille, autre enfant, visiteur sans compte |
 | S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
@@ -114,7 +114,7 @@ Tout est dans `e2e/telephone-virtuel/` et dans le workflow
 |---|---|
 | Serveur | Supabase **local** : `supabase start` (CLI + Docker) avec `supabase/config.toml` et toutes les migrations du dépôt, sur une base neuve à chaque exécution |
 | Parent | La vraie console (`apps/parent-web`, construite pour le serveur local) pilotée par Playwright pour l'appairage et le retrait ; l'API du serveur (mêmes écritures que la console, sous le jeton du parent — jamais de clé de service) pour les réglages et commandes |
-| Enfant | Émulateur Android (API 34 et 35, image *Google APIs*, accélération KVM) piloté par `adb` : toucher, saisir, lancer une appli, changer l'heure, simuler une position |
+| Enfant | Émulateur Android (API 34, 35 et 36, image *Google APIs*, accélération KVM) piloté par `adb` : toucher, saisir, lancer une appli, changer l'heure, simuler une position |
 | Œil | `apps/child-android/essais/robot` : lit l'écran, toutes fenêtres confondues (UI Automator, **code de test uniquement**) |
 | Applis à bloquer | `apps/child-android/essais/jeufictif` : « Jeu fictif » et « Vidéo fictive », qui savent aussi publier une notification de test, résoudre un nom de domaine comme une appli ordinaire (essais du filtre) et garder le GPS simulé allumé (essais des zones) |
 | Juge | Lecture directe de la base : lignes attendues, et surtout lignes **absentes** quand rien ne doit être collecté |
