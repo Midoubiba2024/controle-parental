@@ -130,6 +130,21 @@ fréquence de 15 minutes) et 0,3 Mo reçus par la console. Relire tout à chaque
 coûté près de 4 Mo à la console. Les données d'essai sont plus régulières que les vraies : le
 poids compressé réel est un peu plus élevé.
 
+**Appels au serveur**, pour un enfant et un téléphone (console mesurée ; téléphone compté d'après
+les rythmes du code, filtrage actif) :
+
+| | Avant ce lot | Avec le direct |
+|---|---|---|
+| Par minute, console fermée | 15 | 15 |
+| Par minute, console ouverte | 21 (téléphone 15, console 6) | 33 (téléphone 20, console 13) |
+| Par minute, page « Règles d'accès » | 21 | 53 (20 relèves rapides de plus) |
+| Par jour, console ouverte 1 h dont 10 min sur « Règles d'accès » | environ 22 600 | environ 23 400 (+ 4 %) |
+
+L'offre gratuite de Supabase ne limite pas le nombre d'appels, mais le volume envoyé par le
+serveur : 5 Go par mois (tarifs lus le 25/12/2026). À une heure par jour, le direct en ajoute moins
+de 0,1 Go. La base ne grossit presque pas : le temps d'écran et les applications remplacent les
+mêmes lignes, et une ligne d'état n'est ajoutée que si l'état change (batterie par paliers de 5 %).
+
 ## 8. Réglages (dans le code)
 
 | Réglage | Valeur | Où |
