@@ -50,6 +50,7 @@ const CODE_KEYS = new Map<string, ErrorKey>(Object.entries({
   over_request_rate_limit: "errors.rateLimited",
   session_expired: "errors.sessionExpired",
   PGRST301: "errors.sessionExpired",    // PostgREST : JWT expiré
+  PGRST202: "errors.serverOutdated",    // PostgREST : fonction introuvable (migration pas encore appliquée)
   // LOT 15 — compte, famille, consentements (RPC 0045–0052) et Supabase Auth (MFA).
   mfa_required: "errors.mfaRequired",
   insufficient_aal: "errors.mfaRequired",
@@ -102,6 +103,7 @@ const SQLSTATE_KEYS = new Map<string, ErrorKey>(Object.entries({
   "22001": "errors.invalidInput",       // string_data_right_truncation (trop long)
   "22P02": "errors.invalidInput",       // invalid_text_representation
   "22023": "errors.invalidInput",       // invalid_parameter_value
+  "42883": "errors.serverOutdated",     // undefined_function
 } satisfies Record<string, ErrorKey>));
 
 /** Messages historiques en clair (RPC RGPD, migration 0022) et messages réseau → clés. */

@@ -447,6 +447,14 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 }
 .tile-foot { margin-top: auto; padding-top: 12px; min-height: 0; font-size: var(--fs-small); color: var(--c-muted); display: flex; flex-direction: column; gap: 8px; }
 .tile-foot .meter { margin-top: 2px; }
+/* LOT 33 — tuile qui ouvre une fenêtre : un bouton, avec l'aspect des autres tuiles. */
+button.tile {
+  align-items: stretch; justify-content: flex-start; gap: 0; text-align: start;
+  font-size: inherit; font-weight: inherit; line-height: inherit; color: inherit;
+}
+button.tile:hover { background: var(--c-surface); color: inherit; border-color: var(--c-control); }
+.tile-open { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--c-accent-text); }
+button.tile:hover .tile-open { text-decoration: underline; }
 
 .tone-accent { background: var(--c-accent-soft); color: var(--c-accent-text); }
 .tone-plum   { background: var(--c-plum-soft);   color: var(--c-plum); }
@@ -831,26 +839,41 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
    ============================================================================= */
 .transparency {
   background: var(--c-sage-soft); border: 1px solid var(--c-sage-border); border-radius: var(--r-card);
-  padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0;
+  display: flex; flex-direction: column; gap: 16px; min-width: 0;
 }
-/* Pleine largeur : « Vous voyez » / « Vous ne voyez jamais » côte à côte. */
+/* LOT 33 — la carte ne montre que son titre : un bouton qui l'occupe tout entière, bords
+   compris, et ouvre la liste complète dans une fenêtre, sur le même fond. */
+.transparency .t-open {
+  display: flex; justify-content: flex-start; gap: 12px; width: 100%; padding: 22px 24px; border: 0; border-radius: var(--r-card);
+  background: none; box-shadow: none; font: inherit; color: inherit; text-align: start;
+}
+.transparency .t-open:hover { background: none; color: inherit; }
+.transparency .t-open:hover .t-title { text-decoration: underline; }
+.transparency .t-title { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 300px) {
+  /* Écran minuscule (texte à 200 %) : le titre a sa propre ligne, sinon il est coupé. */
+  .transparency .t-open { flex-wrap: wrap; justify-content: space-between; }
+  .transparency .t-title { order: 1; flex-basis: 100%; }
+}
+.transparency.t-text { border: 0; border-radius: 0; background: none; }
+/* Dans la fenêtre : « Vous voyez » / « Vous ne voyez jamais » côte à côte. */
 .transparency .t-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px 32px; }
 @media (max-width: 760px) { .transparency .t-cols { grid-template-columns: minmax(0, 1fr); } }
 .transparency .t-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
-.transparency .t-head { display: flex; align-items: flex-start; gap: 12px; }
 .transparency .t-ic {
   width: 44px; height: 44px; border-radius: var(--r-lg); flex: none;
   background: var(--c-transparency-ic-bg); color: var(--c-transparency-ic-ink);
   display: inline-flex; align-items: center; justify-content: center;
 }
 .transparency h2 { margin: 0; line-height: 1.3; color: var(--c-sage-title); }
-.transparency .t-sub { margin: 6px 0 0; font-size: var(--fs-small); color: var(--c-sage-ink); }
+.transparency .t-sub { margin: 0; font-size: var(--fs-small); color: var(--c-sage-ink); }
 .transparency .t-kicker { margin: 0 0 6px; font-size: var(--fs-caption); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .transparency .t-kicker.yes { color: var(--c-sage-ink); }
 .transparency .t-kicker.no { color: var(--c-brick); }
 .transparency ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--c-ink); }
 @media (max-width: 900px), (max-height: 500px) {
-  /* Mobile : puces compactes, toute la liste reste visible. */
+  .transparency .t-open { padding: 18px 16px; }
+  /* Puces compactes : toute la liste est dans la fenêtre. */
   .transparency ul { gap: 4px; font-size: 13.5px; line-height: 1.4; }
   .transparency li svg { width: 16px; height: 16px; }
 }
@@ -861,6 +884,72 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .transparency .link { color: var(--c-sage-ink); padding: 0; }
 .transparency .link:hover { color: var(--c-sage-title); }
 .transparency .t-same { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--c-sage-ink); }
+
+/* =============================================================================
+   LOT 33 — Fenêtre (components/Modal.tsx). Plan 4 : au-dessus de la page, SOUS
+   l'alerte SOS (5). Le composant pose --modal-top (bas de l'alerte SOS) et
+   --modal-bottom (haut du clavier du téléphone).
+   ============================================================================= */
+/* « Mouvement réduit » (plus bas) donne une transition de 0,01 ms à toute propriété : la page figée
+   et la fenêtre prendraient leur place une image trop tard, d'où un saut. */
+body, .modal-layer { transition: none !important; }
+.modal-layer {
+  position: fixed; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center;
+  background: var(--c-scrim); touch-action: pinch-zoom;
+  padding-block: max(16px, env(safe-area-inset-top), var(--modal-top, 0px))
+                 max(16px, env(safe-area-inset-bottom), calc(var(--modal-bottom, 0px) + 8px));
+  padding-inline: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+.modal {
+  --modal-bg: var(--c-surface);
+  position: relative; display: flex; flex-direction: column; width: min(100%, 760px); max-height: 100%; overflow: hidden;
+  background: var(--modal-bg); overflow-wrap: anywhere;
+  border: 1px solid var(--c-border); border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
+}
+.modal.sage { --modal-bg: var(--c-sage-soft); border-color: var(--c-sage-border); }
+.modal.sage .modal-head { border-color: var(--c-sage-border); }
+.modal.sage .modal-head h2 { color: var(--c-sage-title); }
+.modal-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px; padding-inline-start: 20px; border-bottom: 1px solid var(--c-border); }
+.modal-head h2 { margin: 0; padding-block: 10px; min-width: 0; }
+.modal-close { flex: none; padding-inline: 12px; }
+/* Barre de défilement toujours visible quand le contenu dépasse. Sur un téléphone, seule
+   ::-webkit-scrollbar le permet, et scrollbar-width / -color l'annulent : pas les deux. */
+.modal-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
+.modal-scroll:focus-visible { outline-offset: -2px; }
+.modal-scroll::-webkit-scrollbar { width: 12px; }
+.modal-scroll::-webkit-scrollbar-track { background: var(--c-sunken); }
+.modal-scroll::-webkit-scrollbar-thumb { background: var(--c-control); border: 2px solid var(--c-sunken); border-radius: var(--r-pill); }
+@supports not selector(::-webkit-scrollbar) {
+  .modal-scroll { scrollbar-width: auto; scrollbar-color: var(--c-control) var(--c-sunken); }
+}
+/* Il reste du texte plus bas : fondu et flèche (à côté de la barre), retirés à la fin. */
+.modal-more {
+  position: absolute; inset-inline: 0 12px; inset-block-end: 0; height: 56px; pointer-events: none;
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+  background: linear-gradient(to bottom, transparent, var(--modal-bg) 75%);
+}
+.modal-scroll:focus-visible + .modal-more { inset-inline: 2px 14px; inset-block-end: 2px; }  /* l'anneau de focus reste entier */
+/* Très petit écran ou texte très agrandi : « Fermer » garde sa croix, le mot reste lu à voix haute. */
+@media (max-width: 300px) {
+  .modal-layer { padding-inline: max(8px, env(safe-area-inset-left), env(safe-area-inset-right)); padding-block-end: max(8px, env(safe-area-inset-bottom), calc(var(--modal-bottom, 0px) + 8px)); }
+  .modal-head { gap: 4px; padding: 6px; padding-inline-start: 12px; }
+  .modal-head h2 { font-size: var(--fs-body); }
+  .modal-close { width: 44px; padding: 0; }
+  .modal-close span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .modal-scroll { padding: 12px; }
+}
+
+/* LOT 33 — « Ouvertures d'apps » (page Temps d'écran). */
+.launches-period { margin: 0 0 4px; font-size: var(--fs-small); color: var(--c-muted); }
+.launches { list-style: none; margin: 0; padding: 0; }
+.launches li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--c-divider); }
+.launches b { font-size: 14.5px; font-weight: 600; }
+.launches span span { font-size: 12.5px; color: var(--c-muted); }
+.launches .l-app, .launches .l-use { display: flex; flex-direction: column; line-height: 1.35; min-width: 0; }
+.launches .l-app { flex: 1 1 120px; }
+.launches .l-use { margin-inline-start: auto; text-align: end; font-variant-numeric: tabular-nums; }
+.launches-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding-top: 14px; font-weight: 600; }
+.launches-total b { font-size: var(--fs-h2); font-variant-numeric: tabular-nums; }
 
 /* =============================================================================
    Famille — fiche enfant, ticket d'appairage, frise d'audit
@@ -1184,7 +1273,6 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   .card { padding: 18px 16px; border-radius: var(--r-panel); }
   .tile { padding: 16px; }
   .tile-value { font-size: 26px; }
-  .transparency { padding: 18px 16px; }
   .app-list .bar-track { display: none; }
   .ticket .digits { font-size: 28px; letter-spacing: .06em; }
   /* Tiroir : sections resserrées + ombre de défilement en bas si le pied déborde. */
@@ -1262,6 +1350,10 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .tile-value { font-size: 23px; }
   .tile-ic { width: 32px; height: 32px; border-radius: var(--r-md); }
+}
+@media (max-width: 300px) {
+  /* Texte à 200 % : une tuile par ligne, sinon le libellé pousse l'icône hors de l'écran. */
+  .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Écrans tactiles : cibles confortables même pour les petits boutons. */
@@ -1532,6 +1624,11 @@ label.pref-row input[type="checkbox"] { width: 22px; height: 22px; min-height: 0
 .erase-bar { margin: 4px 0 12px; }
 .erase-tools { gap: 10px 14px; flex-wrap: wrap; align-items: center; outline: none; }
 .erase-bar label.erase-all { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-size: 14px; margin: 0; width: auto; }
+/* Une partie des lignes cochée : un tiret (la case restait vide). */
+.erase-all input:indeterminate { background: linear-gradient(var(--c-check-mark), var(--c-check-mark)) center / 10px 2.5px no-repeat var(--c-accent); border-color: var(--c-accent); }
+.erase-all-text { display: grid; align-items: center; }
+.erase-all-text > * { grid-area: 1 / 1; }
+.erase-all-text > .covered { visibility: hidden; }
 .erase-clear { gap: 8px; margin-inline-start: auto; flex-wrap: wrap; }
 .erase-keep { margin: 6px 0 0; }
 .erase-linked { margin: 4px 0 0; padding-inline-start: 20px; }

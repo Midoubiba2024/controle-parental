@@ -43,9 +43,10 @@ chaque itération. En cas d'écart, l'application fait foi :
   déplacer la page. Le numéro de version se lit sous « Console parent » sur
   ordinateur, en tête de la ligne de date sur téléphone et tablette ;
 - **jetons** (couleurs, rayons, ombres, polices) : `apps/parent-web/src/themes/cocon.css` (jetons communs dans `src/styles.css`).
-- **mise en page** : la carte de transparence occupe désormais toute la largeur,
-  sous les rangées de graphiques, en deux colonnes (une seule sous 760 px), et
-  la liste complète reste visible sur mobile.
+- **mise en page** : la carte de transparence occupe toute la largeur, sous les
+  rangées de graphiques, et ne montre que son titre ; un appui dessus ouvre la
+  liste complète dans une fenêtre qui défile, en deux colonnes (une seule sous
+  760 px). Décision du parent du 25/12/2026 (LOT 33).
 
 ## Jetons (résumé)
 

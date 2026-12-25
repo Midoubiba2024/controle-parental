@@ -343,6 +343,8 @@ const fr = {
       // {pct} = variation déjà formatée avec son signe (« +32 % »).
       deltaVsPrevious: "{pct} par rapport à la période précédente",
     },
+    // LOT 33 — fenêtre (components/Modal.tsx).
+    modal: { close: "Fermer" },
   },
 
   units: {
@@ -403,6 +405,8 @@ const fr = {
     notFound: "Élément introuvable (il a peut-être été supprimé).",
     invalidInput: "Valeur invalide ou hors limites : vérifiez la saisie.",
     serviceUnavailable: "Service momentanément indisponible. Réessayez dans quelques instants.",
+    // LOT 33 : la console est en ligne avant la mise à jour du serveur (action inconnue de lui).
+    serverOutdated: "Cette action n’est pas encore disponible : le serveur n’est pas à jour. Réessayez plus tard.",
     samePassword: "Le nouveau mot de passe doit être différent de l’ancien.",
     emailInvalid: "Adresse e-mail invalide.",
     emailNotAuthorized: "L’envoi d’e-mail vers cette adresse est refusé par le service (configuration de l’envoi d’e-mails).",
@@ -2611,6 +2615,14 @@ const fr = {
         averagePerDay: "Moyenne par jour",
         appLaunches: "Ouvertures d’apps",
       },
+      // LOT 33 — fenêtre ouverte par la tuile « Ouvertures d’apps ».
+      launches: {
+        open: "Voir la liste",
+        period: "Sur les {days} derniers jours",
+        // {n} = le même nombre que {count}, déjà mis en forme (« 1 234 »).
+        opened: { one: "{n} ouverture", other: "{n} ouvertures" },
+        total: "Total",
+      },
       dailyTrend: "Tendance quotidienne",
       noDataInPeriod: "Aucune donnée sur la période",
       byCategory: "Répartition par catégorie",
@@ -2798,6 +2810,8 @@ const fr = {
       export: "Exporter avant d’effacer (données de {name})",
       exportDone: "Export téléchargé.",
       button: { one: "Effacer définitivement {count} élément", other: "Effacer définitivement {count} éléments" },
+      // Nombre pas encore connu (calcul en cours) ou effacement refusé : jamais « 0 élément ».
+      buttonNoCount: "Effacer définitivement",
       cancel: "Annuler",
     },
     linked: {
