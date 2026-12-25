@@ -96,14 +96,16 @@ export function RequestsView({ familyId, children, onChanged }: {
       const minutes = Math.max(0, Number(req.payload?.minutes ?? 0));
       if (minutes > 0) {
         const scope_package = req.payload?.scope === "app" ? (req.payload?.package_name ?? null) : null;
+        // Un seul bonus par demande : même identifiant qu'elle. S'il existe déjà (23505), un essai
+        // précédent l'avait créé et sa réponse s'était perdue.
         const { error: gErr } = await supabase.from("time_grants").insert({
-          family_id: familyId, child_id: req.child_id, bonus_minutes: minutes,
+          id: req.id, family_id: familyId, child_id: req.child_id, bonus_minutes: minutes,
           // Jour LOCAL (le défaut du serveur est le jour UTC : un bonus accordé
           // peu après minuit serait daté de la veille).
           grant_date: dayKey(0),
           scope_package, source: req.kind === "reward" ? "reward" : "request", request_id: req.id,
         });
-        if (gErr) return errorMessage(gErr);
+        if (gErr && gErr.code !== "23505") return errorMessage(gErr);
       }
     } else if (isNewAppRequest(req)) {
       // Validation d'une nouvelle application (B2, LOT 13a) : l'accord suffit,

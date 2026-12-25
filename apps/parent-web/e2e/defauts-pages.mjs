@@ -473,6 +473,21 @@ cas("Demandes : bonus refusé, demande rouverte → l'échec reste à côté de 
   await message.waitFor({ state: "detached" });
 });
 
+cas("Demandes : bonus créé mais réponse perdue, demande rouverte → « Approuver » de nouveau n'en crée pas un second", "requests", null, async ({ s, page }) => {
+  s.refuser("POST time_grants", { coupee: true, traiterDAbord: true, fois: 1 });
+  const approuver = ligneDemande(page, TEMPS).getByRole("button", { name: "Approuver" });
+  await approuver.click();
+  await aCote(approuver, enAttente(page).getByRole("alert"), "échec de « Approuver »");
+  egal([statut(s, "req-1"), s.tables.time_grants.length], ["pending", 1], "demande rouverte, bonus déjà créé");
+  await approuver.click();
+  await jusquA(() => statut(s, "req-1") === "approved", "demande acceptée");
+  await ligneDemande(page, TEMPS).waitFor({ state: "detached" });
+  await repos(page);
+  egal(statut(s, "req-1"), "approved", "demande toujours acceptée");
+  egal(s.tables.time_grants.map((g) => [g.request_id, g.bonus_minutes]), [["req-1", 15]], "bonus créés");
+  egal(await enAttente(page).getByRole("alert").count(), 0, "messages d'échec");
+});
+
 cas("Demandes : une demande tranchée n'est plus touchable pendant la relecture", "requests", null, async ({ s, page }) => {
   const relecture = s.retenir("GET requests");
   await ligneDemande(page, TEMPS).getByRole("button", { name: "Approuver" }).click();
