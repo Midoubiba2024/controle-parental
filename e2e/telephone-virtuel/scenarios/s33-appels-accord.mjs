@@ -112,6 +112,20 @@ async function tablesContenant(base, valeur) {
   };
 }
 
+/** Colonnes de texte, toutes tables confondues, dont une ligne vaut exactement `valeur`. */
+async function colonnesValant(base, valeur) {
+  const lignes = await base.lignes(`
+    select t.nom || '.' || x.colonne::text as colonne
+      from (select format('%I.%I', n.nspname, r.relname) as nom, r.oid
+              from pg_class r join pg_namespace n on n.oid = r.relnamespace
+             where r.relkind in ('r', 'm') and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')
+               and has_schema_privilege(n.oid, 'usage') and has_table_privilege(r.oid, 'select')) t
+           cross join lateral unnest(xpath('/table/row/c/text()', query_to_xml(format(
+             'select distinct e.key as c from %s ligne cross join lateral jsonb_each(to_jsonb(ligne)) e where e.value = to_jsonb(%L::text)',
+             t.nom, '${valeur}'), false, false, ''))) as x(colonne)`);
+  return lignes.map((l) => l.colonne);
+}
+
 /** Services de la pile Supabase locale : ceux dont le journal a pu être lu, et ceux qui y ont écrit `valeur`. */
 async function journauxContenant(valeur, depuis) {
   const noms = (await lancer("docker", ["ps", "--format", "{{.Names}}"])).sortie.split("\n").filter((n) => n.startsWith("supabase_"));
@@ -130,8 +144,8 @@ export default {
     "S33.1": "Un parent touche « Demander l'accord » dans la page Appels : l'enfant reçoit une notification, rien ne s'ouvre par-dessus ce qu'il fait",
     "S33.2": "La notification ouvre l'écran d'accord : SOS et 112 au-dessus, « J'accepte » et « Je refuse » de même taille ; refus respecté : aucun appel ne part, et la console ne peut pas redemander tout de suite",
     "S33.3": "L'enfant active le partage de lui-même dans « Réglages », sans aucune demande : l'autorisation d'Android n'est demandée qu'après son accord",
-    "S33.4": "Partage actif : type, date, durée et code du correspondant arrivent chez le parent, le même code pour le même numéro ; les appels aux numéros d'aide ne sont ni envoyés ni comptés",
-    "S33.5": "Le numéro n'est gardé nulle part : ni en base, ni dans les journaux du serveur, ni dans l'appli, ni dans la console",
+    "S33.4": "Partage actif : type, date, heure, durée et 4 derniers chiffres du numéro arrivent chez le parent, avec un même code pour un même numéro ; les appels aux numéros d'aide ne sont ni envoyés ni comptés",
+    "S33.5": "Le numéro entier n'est gardé nulle part : ni en base, ni dans les journaux du serveur, ni dans l'appli, ni dans la console, qui ne montre que ses 4 derniers chiffres",
     "S33.6": "L'enfant coupe le partage dans « Réglages » : un nouvel appel ne part plus, alors que l'autorisation d'Android est toujours là, et le parent le voit",
   },
 
@@ -144,7 +158,7 @@ export default {
     const demande = async () => (await base.lignes(`select status, received_at from public.call_consent_requests where child_id = '${hugo.enfantId}' order by requested_at desc limit 1`))[0];
     const partage = async () => (await base.lignes(`select active, decision, can_read from public.call_sharing where device_id = '${hugo.appareilId}'`))[0];
     const dernierAccord = async () => (await base.lignes(`select granted, basis, version, text_hash from public.consents where child_id = '${hugo.enfantId}' and purpose = 'call_details' order by created_at desc limit 1`))[0];
-    const appelsRecus = () => base.lignes(`select direction::text as sens, counterparty_hash as code, coalesce(duration_ms, 0)::int as duree, (extract(epoch from occurred_at) * 1000)::bigint as date from public.comm_events where device_id = '${hugo.appareilId}' order by occurred_at`);
+    const appelsRecus = () => base.lignes(`select direction::text as sens, counterparty_hash as code, counterparty_last4 as fin, coalesce(duration_ms, 0)::int as duree, (extract(epoch from occurred_at) * 1000)::bigint as date from public.comm_events where device_id = '${hugo.appareilId}' order by occurred_at`);
     /** Relevé demandé par le parent ; les appels partent en dernier, juste après son accusé de réception. */
     const releve = () => commander(ctx, hugo, "refresh_report", {}, { delai: 70_000 });
     const aucunNouvelAppel = (connus) => resteAbsent(async () => (await appelsRecus()).length > connus, { duree: 8_000 });
@@ -274,11 +288,12 @@ export default {
           const r = recus[i];
           exiger(r.sens === SENS[a.type] && r.duree === a.duree * 1000 && Math.abs(Number(r.date) - a.date) < 1_000,
             `Appel ${i + 1} : ${JSON.stringify(r)} chez le parent, ${JSON.stringify(a)} sur le téléphone.`);
+          exiger(r.fin === a.numero.slice(-4), `Appel ${i + 1} : fin « ${r.fin} » chez le parent, numéro finissant par « ${a.numero.slice(-4)} » sur le téléphone.`);
         });
         const [a1, a2, b] = recus.map((r) => r.code);
         exiger(a1 && b && a1 === a2 && a1 !== b, "Le code du correspondant ne regroupe pas les appels d'un même numéro, ou confond deux numéros.");
         exiger((await partage()).can_read, "Le serveur ne sait pas que le téléphone peut lire ses appels.");
-        return `${passes.length} appels reçus par le parent (décroché ${passes[0].duree} s, deux manqués), un code par numéro ; l'appel d'avant l'accord et les ${AIDE.length} appels d'aide n'y sont pas.`;
+        return `${passes.length} appels reçus par le parent (décroché ${passes[0].duree} s, deux manqués), fins de numéro ${recus.map((r) => r.fin).join(", ")}, un code par numéro ; l'appel d'avant l'accord et les ${AIDE.length} appels d'aide n'y sont pas.`;
       });
 
       await verifier("S33.5", async () => {
@@ -292,6 +307,10 @@ export default {
         exiger(temoin.trouvees.includes("public.comm_events"), "La recherche ne retrouve pas le code de l'appel, pourtant en base : elle ne prouverait rien.");
         exiger(!tables.trouvees.length, `Numéro en clair dans la base : ${tables.trouvees.join(", ")}.`);
         exiger(!tables.illisibles.some((nom) => /^(public|app)\./.test(nom)), `Tables du projet non lues : ${tables.illisibles.join(", ")}.`);
+        for (const fin of new Set(recus.map((r) => r.fin))) {
+          const colonnes = await colonnesValant(base, fin);
+          exiger(colonnes.join() === "public.comm_events.counterparty_last4", `Les 4 derniers chiffres « ${fin} » sont dans : ${colonnes.join(", ") || "aucune colonne"} (attendu : la seule colonne prévue).`);
+        }
         if (tables.illisibles.length) journal(`      tables internes de Supabase non lues : ${tables.illisibles.join(", ")}`);
 
         const trace = await tel.shell(`logcat -d --pid=${(await tel.pidAppli()).split(" ")[0]}`, { tolere: true, delai: 30_000 });
@@ -304,13 +323,13 @@ export default {
         exiger(!fichiers, `L'appli garde un numéro : ${fichiers.split("\n").join(", ")}.`);
 
         await pageAppels();
-        const ligne = (code) => page.getByRole("cell", { name: texteConsole("counterpartyWithId").replace("{id}", code.slice(0, 6)), exact: true });
-        await ligne(recus[0].code).first().waitFor({ timeout: 20_000 });
-        const [duA, duB] = [await ligne(recus[0].code).count(), await ligne(recus[2].code).count()];
-        await ctx.console.capture("appels-partages", "Page Appels : type, date, durée et code du correspondant, jamais le numéro", "S33");
+        const ligne = (fin) => page.getByRole("cell", { name: texteConsole("numberEndSpoken").replace("{end}", `${fin.slice(0, 2)} ${fin.slice(2)}`), exact: true });
+        await ligne(recus[0].fin).first().waitFor({ timeout: 20_000 });
+        const [duA, duB] = [await ligne(recus[0].fin).count(), await ligne(recus[2].fin).count()];
+        await ctx.console.capture("appels-partages", "Page Appels : 4 derniers chiffres du numéro, type, durée, date et heure ; jamais le numéro entier", "S33");
         exiger(duA === 2 && duB === 1, `La console montre ${duA} appel(s) du premier correspondant et ${duB} du second (attendu : 2 et 1).`);
-        exiger(!(await page.content()).replace(/\s/g, "").includes(TRACE), "La console affiche le numéro.");
-        return `Numéro cherché, sans être trouvé, dans ${tables.examinees} tables, les journaux du serveur (${serveur.lus.join(", ")}), le journal et ${lisibles} fichiers de l'appli, et la page de la console.`;
+        exiger(!(await page.content()).replace(/\s/g, "").includes(TRACE), "La console affiche le numéro entier.");
+        return `Numéro entier cherché, sans être trouvé, dans ${tables.examinees} tables, les journaux du serveur (${serveur.lus.join(", ")}), le journal et ${lisibles} fichiers de l'appli, et la page de la console.`;
       });
 
       await verifier("S33.6", async () => {
