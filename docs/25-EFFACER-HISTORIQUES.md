@@ -10,8 +10,11 @@ Sur chaque historique de la console, une même barre :
 - une **case par ligne**, et « **Tout sélectionner (sur ce filtre)** » — seulement les lignes
   du filtre en cours (type d'alerte, enfant, recherche du journal…) ;
 - « **Supprimer la sélection** » ;
-- « **Tout effacer…** » avec une période : *plus ancien que 7 jours*, *plus ancien que
-  30 jours*, *tout* ;
+- une période — *tout* (choix de départ), *plus ancien que 7 jours*, *plus ancien que
+  30 jours* — et un bouton dont **le nom suit ce choix** : « **Tout effacer…** »,
+  « Effacer les plus de 7 jours… », « Effacer les plus de 30 jours… ». Il porte sur tout
+  l'historique de l'enfant choisi : si un filtre de la page cache des lignes, la
+  confirmation prévient qu'elles partiront aussi ;
 - une phrase qui dit **ce qui ne s'efface pas** (et ce qui part avec).
 
 | Page | Historique | Une ligne = |
@@ -44,7 +47,8 @@ Le bouton ne montre un nombre que quand le serveur l'a donné, jamais « 0 élé
 |---|---|---|
 | calcul en cours | « Calcul de ce qui sera effacé… » | « Effacer définitivement », désactivé |
 | aperçu reçu | le nombre, ce qui part avec, ce qui est conservé | « Effacer définitivement 3 éléments » |
-| rien à effacer | « Rien à effacer pour ce choix. » | aucun |
+| rien à effacer | « Rien à effacer pour ce choix. » (et ce qui est conservé) | aucun |
+| rien d'assez ancien | « Rien n'a plus de 30 jours. Pour effacer le reste, choisissez « Tout ». » | aucun |
 | refus (SOS en cours…) | la raison du refus | « Effacer définitivement », désactivé |
 | aperçu en échec | la raison : réseau coupé, serveur en panne, serveur pas encore à jour | « Réessayer » |
 | effacement en échec | la raison, sous le même aperçu | « Effacer définitivement 3 éléments » |

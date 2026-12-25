@@ -21,8 +21,8 @@ export type EraseScope =
   | { olderThanDays: number }
   | { all: true };
 
-/** Choix de « Tout effacer » proposés au parent. */
-export const CLEAR_PERIODS = ["older7", "older30", "all"] as const;
+/** Choix proposés au parent, « Tout » d'abord : le bouton voisin dit toujours ce qu'il efface. */
+export const CLEAR_PERIODS = ["all", "older7", "older30"] as const;
 export type ClearPeriod = (typeof CLEAR_PERIODS)[number];
 export function clearScope(p: ClearPeriod): EraseScope {
   return p === "older7" ? { olderThanDays: 7 } : p === "older30" ? { olderThanDays: 30 } : { all: true };

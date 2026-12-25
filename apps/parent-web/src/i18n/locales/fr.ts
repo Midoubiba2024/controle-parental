@@ -2958,9 +2958,9 @@ const fr = {
     selected: { one: "{count} élément sélectionné", other: "{count} éléments sélectionnés" },
     selectedDays: { one: "{count} jour sélectionné", other: "{count} jours sélectionnés" },
     deleteSelection: "Supprimer la sélection",
-    clearAll: "Tout effacer…",
+    clear: { all: "Tout effacer…", older7: "Effacer les plus de 7 jours…", older30: "Effacer les plus de 30 jours…" },
     periodLabel: "Période à effacer",
-    period: { older7: "Plus ancien que 7 jours", older30: "Plus ancien que 30 jours", all: "Tout" },
+    period: { all: "Tout", older7: "Plus ancien que 7 jours", older30: "Plus ancien que 30 jours" },
     // Une phrase : ce qui ne s'efface pas (et ce qui part avec).
     keep: {
       alerts: "Les alertes d’un SOS en cours restent jusqu’à sa clôture. Effacer une alerte n’efface pas l’événement qu’elle signale.",
@@ -2985,6 +2985,11 @@ const fr = {
       journal: "{name} verra dans « Mon journal » que des éléments ont été effacés (le nombre et le type, jamais leur contenu). Les preuves d’accord et le journal ne s’effacent pas.",
       journalFamily: "Chaque enfant concerné verra dans « Mon journal » que des éléments ont été effacés (le nombre et le type, jamais leur contenu). Les preuves d’accord et le journal ne s’effacent pas.",
       nothing: "Rien à effacer pour ce choix.",
+      nothingOlder: {
+        older7: "Rien n’a plus de 7 jours. Pour effacer le reste, choisissez « Tout ».",
+        older30: "Rien n’a plus de 30 jours. Pour effacer le reste, choisissez « Tout ».",
+      },
+      filterIgnored: "Le filtre de la page ne compte pas ici : ce qu’il cache sera effacé aussi.",
       export: "Exporter avant d’effacer (données de {name})",
       exportDone: "Export téléchargé.",
       button: { one: "Effacer définitivement {count} élément", other: "Effacer définitivement {count} éléments" },

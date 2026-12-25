@@ -797,7 +797,7 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
           {view === "sites" && (!empty || erased) && (
             <EraseBar kind="web" familyId={familyId} child={child} sel={webSel}
               toScope={(keys) => ({ ids: keys.flatMap((k) => groupIds.get(k) ?? []) })}
-              onErased={onErased} />
+              onErased={onErased} filtered={searching} />
           )}
           {empty ? (
             nothing ? emptyState : (

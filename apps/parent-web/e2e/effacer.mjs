@@ -271,6 +271,63 @@ try {
     await context.close();
   }
 
+  // --- 3 ter. « Tout effacer… » efface tout, même des alertes d'aujourd'hui --------
+  // Vu par un parent : le bouton gardait « Plus ancien que 30 jours » et répondait « Rien à effacer ».
+  {
+    const state = serverState();
+    state.sos = state.sos.filter((s) => s.status === "resolved");
+    state.alerts = state.alerts.filter((a) => a.id !== "al-sos");
+    const { context, page, errors } = await openConsole(state, "alerts");
+    await page.locator(".alert-list").waitFor();
+    const periode = page.getByLabel("Période à effacer");
+    const box = page.locator(".confirm-box");
+    assert.equal(await periode.inputValue(), "all");
+    await page.getByRole("button", { name: "Tout effacer…" }).click();
+    await box.getByText(/4 éléments seront effacés \(alertes\)/).waitFor();
+    assert.equal(await box.getByText(/Le filtre de la page ne compte pas ici/).count(), 0);
+    ok("sans rien choisir, « Tout effacer… » compte toutes les alertes, même récentes");
+    await box.getByRole("button", { name: "Annuler" }).click();
+
+    await periode.selectOption("older30");
+    assert.equal(await page.getByRole("button", { name: "Tout effacer…" }).count(), 0);
+    await page.getByRole("button", { name: "Effacer les plus de 30 jours…" }).click();
+    await box.getByText("Rien n’a plus de 30 jours. Pour effacer le reste, choisissez « Tout ».").waitFor();
+    assert.equal(await box.getByRole("button", { name: /Effacer définitivement/ }).count(), 0);
+    await page.screenshot({ path: join(shots, "effacer-rien-d-ancien.png"), fullPage: true });
+    await box.getByRole("button", { name: "Annuler" }).click();
+    await periode.selectOption("older7");
+    await page.getByRole("button", { name: "Effacer les plus de 7 jours…" }).click();
+    await box.getByText(/^Rien n’a plus de 7 jours\./).waitFor();
+    await box.getByRole("button", { name: "Annuler" }).click();
+    ok("le bouton dit ce qu'il efface ; rien d'assez ancien : il l'explique et indique « Tout »");
+
+    await periode.selectOption("all");
+    await page.getByLabel("Type").selectOption("request");
+    await page.getByRole("button", { name: "Tout effacer…" }).click();
+    await box.getByText(/4 éléments seront effacés/).waitFor();
+    await box.getByText("Le filtre de la page ne compte pas ici : ce qu’il cache sera effacé aussi.").waitFor();
+    assert.equal(state.erase.filter((a) => !a.p_dry_run).length, 0);
+    ok("un filtre est posé : la confirmation prévient que « Tout » emporte aussi ce qu'il cache");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // --- 3 quater. Seul un SOS en cours a plus de 7 jours : il est annoncé conservé --
+  {
+    const state = serverState();
+    state.alerts = [alertRow("al-sos", "sos", "sos-en-cours", 24 * 9)];
+    const { context, page, errors } = await openConsole(state, "alerts");
+    await page.locator(".alert-list").waitFor();
+    await page.getByLabel("Période à effacer").selectOption("older7");
+    await page.getByRole("button", { name: "Effacer les plus de 7 jours…" }).click();
+    const box = page.locator(".confirm-box");
+    await box.getByText("Rien à effacer pour ce choix.").waitFor();
+    await box.getByText("1 élément protégé est conservé.").waitFor();
+    ok("seule une alerte protégée est assez ancienne : elle est annoncée conservée");
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
   // --- 3 et 4. Alertes : filtre, et refus pour le SOS en cours -------------------
   {
     const state = serverState();

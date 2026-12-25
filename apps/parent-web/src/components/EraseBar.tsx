@@ -15,7 +15,9 @@ import type { Child } from "../lib/types";
 /* =============================================================================
    LOT 25 — Barre d'effacement d'un historique, commune à toutes les listes :
    « Tout sélectionner (sur ce filtre) », « Supprimer la sélection », « Tout
-   effacer » avec une période, et une phrase sur ce qui ne s'efface pas.
+   effacer » avec une période, et une phrase sur ce qui ne s'efface pas. Le nom de
+   ce bouton suit la période : « Tout effacer… » efface tout, et rien d'autre ne
+   s'appelle ainsi (demande du parent du 25/12/2026).
    Confirmation EXPLICITE avant toute suppression : le serveur calcule d'abord
    (aperçu) le nombre d'éléments et ce qui part avec ; la confirmation rappelle
    que c'est définitif et propose l'export de l'enfant s'il existe (page
@@ -28,10 +30,10 @@ import type { Child } from "../lib/types";
  * Demande en cours. L'enfant et la famille y sont gardés : si le filtre de la page
  * change pendant la confirmation, on efface ce que l'aperçu a compté, rien d'autre.
  */
-type EraseRequest = { id: number; child: Child | null; familyId: string; scope: EraseScope };
+type EraseRequest = { id: number; child: Child | null; familyId: string; scope: EraseScope; period?: ClearPeriod };
 type Pending = EraseRequest & { preview: EraseResult | null; error: string | null };
 
-export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLabel }: {
+export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLabel, filtered }: {
   kind: HistoryKind;
   familyId: string;
   /** Enfant concerné ; null : toute la famille (alertes, filtre « tous les enfants »). */
@@ -42,9 +44,11 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
   onErased: () => void;
   /** Nom des lignes de cette liste (« jours », « éléments »…) pour le compteur. */
   itemLabel?: "days";
+  /** Un filtre de la page cache des éléments : l'effacement par période les emporte aussi, et le dit. */
+  filtered?: boolean;
 }) {
   const { t, locale } = useI18n();
-  const [period, setPeriod] = useState<ClearPeriod>("older30");
+  const [period, setPeriod] = useState<ClearPeriod>("all");
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
@@ -124,8 +128,8 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
             {CLEAR_PERIODS.map((k) => <option key={k} value={k}>{t(`erase.period.${k}`)}</option>)}
           </select>
           <button type="button" className="ghost" disabled={pending !== null}
-            onClick={() => void ask({ child, familyId, scope: clearScope(period) })}>
-            {t("erase.clearAll")}
+            onClick={() => void ask({ child, familyId, scope: clearScope(period), period })}>
+            {t(`erase.clear.${period}`)}
           </button>
         </span>
       </div>
@@ -149,11 +153,18 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
           {!p && !pending.error && <p className="muted small" role="status">{t("erase.confirm.loading")}</p>}
           {pending.error && <p className="msg error" role="alert">{pending.error}</p>}
           {p && p.refused && <p className="msg error" role="alert">{t(`erase.refused.${p.refused}`)}</p>}
-          {nothing && <p role="status">{t("erase.confirm.nothing")}</p>}
+          {nothing && (
+            // Rien d'assez ancien : on le dit, avec le choix qui efface le reste. Un élément protégé (SOS en
+            // cours) peut être plus ancien : dans ce cas, c'est lui qu'on annonce.
+            <p role="status">{p.kept === 0 && pending.period && pending.period !== "all"
+              ? t(`erase.confirm.nothingOlder.${pending.period}`) : t("erase.confirm.nothing")}</p>
+          )}
+          {nothing && p.kept > 0 && <p className="muted small" style={{ margin: 0 }}>{t("erase.confirm.kept", { count: p.kept })}</p>}
           {p && !p.refused && p.count > 0 && (
             <>
               <p style={{ margin: 0 }}><Trans k="erase.confirm.count" params={{ count: p.count, kind: t(`erase.kinds.${kind}`) }}
                 tags={{ b: (c) => <b>{c}</b> }} /></p>
+              {filtered && pending.period && <p style={{ margin: 0 }}>{t("erase.confirm.filterIgnored")}</p>}
               <p style={{ margin: 0 }}><b>{t("erase.confirm.definitive")}</b></p>
               {Object.keys(p.linked).length > 0 && (
                 <div>

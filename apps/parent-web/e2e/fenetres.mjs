@@ -576,7 +576,7 @@ try {
   const effacer = (page) => boite(page).getByRole("button", { name: new RegExp(DEFINITIF) });
   const bouton = (page, nom) => boite(page).getByRole("button", { name: nom, exact: true });
   const definitif = (count) => texte(fr.erase.confirm.button, { count });
-  const toutEffacer = (page) => page.getByRole("button", { name: fr.erase.clearAll }).click();
+  const toutEffacer = (page) => page.getByRole("button", { name: fr.erase.clear.all }).click();
   const dansLaBoite = (page) => page.evaluate(() => document.activeElement.closest(".confirm-box") !== null);
   async function sansZero(page) {
     const t = await boite(page).innerText();
