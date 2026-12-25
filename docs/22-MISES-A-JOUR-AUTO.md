@@ -224,8 +224,9 @@ l'enfant et les textes le sont aussi à la déconnexion.
   motif d'attente et par panne, dont une mise à jour en temps réel sans aucun geste (moins
   de 70 secondes).
 - `scripts/check-updates.mjs` (décision et ligne d'attente), `scripts/test-logic-saisie.mjs`
-  (saisie en cours, brouillons, enfant gardé) et `scripts/test-logic-publication.mjs`
-  (contrôle d'après publication).
+  (saisie en cours, brouillons sans aucun champ secret, enfant gardé),
+  `scripts/test-logic-notifications.mjs` (notifications affichées dans leur ordre d'arrivée)
+  et `scripts/test-logic-publication.mjs` (contrôle d'après publication).
 
 ### À vérifier sur de vrais appareils
 
