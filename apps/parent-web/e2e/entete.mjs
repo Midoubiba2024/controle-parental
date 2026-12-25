@@ -392,6 +392,9 @@ async function controlerTaille(taille) {
       defauts.version.push(`${cle} : « ${v.texte} » pas juste sous « Console parent »`);
     }
 
+    // Rien d'autre que la date (cachée sur les très petits écrans) et la version : le profil de l'enfant y était inutile (parent, 25/12/2026).
+    if (m.date.length > (mobile ? 2 : 1) || m.date.some((x) => /profil|tranche|âge/i.test(x.texte))) defauts.version.push(`${cle} : ligne de date « ${m.date.map((x) => x.texte.trim()).join(" | ")} »`);
+
     // Rien ne se chevauche dans le bandeau, rien ne dépasse sur les côtés.
     defauts.cotes.push(...chevauchements(m).map((x) => `${cle} : ${x}`));
     [...m.boutons, ...m.date].filter((x) => x.g < -0.5 || x.d > m.largeur + 0.5).forEach((x) => defauts.cotes.push(`${cle} : « ${x.nom ?? x.texte} » sort de l'écran`));
@@ -429,7 +432,7 @@ async function controlerTaille(taille) {
   sansDefaut(defauts.haut, `${nom} : chaque page s'ouvre en haut, même demandée depuis le bas de la précédente`);
   sansDefaut(defauts.place, `${nom} : famille, enfant, titre, dans cet ordre et à la même place`);
   sansDefaut(defauts.actualiser, `${nom} : « Actualiser » dans le bandeau des quinze pages, avec le nom de l'enfant ; la ligne du relevé juste dessous, au-dessus du titre`);
-  sansDefaut(defauts.version, `${nom} : numéro de version visible sur chaque page`);
+  sansDefaut(defauts.version, `${nom} : numéro de version visible sur chaque page, et rien d'autre que la date en haut`);
   sansDefaut(defauts.cotes, `${nom} : rien ne se chevauche dans le bandeau, aucun débordement sur les côtés`);
   verifier(defilees >= 5, `${nom} : assez de pages défilent pour que l'essai ait un sens`, `${defilees} seulement`);
 

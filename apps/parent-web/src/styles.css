@@ -1329,7 +1329,7 @@ body, .modal-layer { transition: none !important; }
   /* « Console v312 · date » : le numéro se voit sans ouvrir le menu ; le profil de l'enfant est
      dans la liste des enfants (nom accessible). */
   .header-version { display: inline; }
-  .header-date .profile, .brand-version { display: none; }
+  .brand-version { display: none; }
   .header-date > .nowrap-date::after { content: none; }
   .header-date { font-size: var(--fs-caption); line-height: 1.35; }
   .header { gap: 14px; }

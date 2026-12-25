@@ -128,11 +128,6 @@ const fr = {
     },
     // Ligne au-dessus des commandes : {date} = date du jour en toutes lettres.
     headerDate: "{date}",
-    // Profil de l’enfant : à la suite de la date sur ordinateur (`headerProfile`) ; à toutes les
-    // largeurs, pour les lecteurs d’écran, dans le nom de la liste des enfants (`headerProfileInline`).
-    // « Tranche d’âge », pas « Profil » : on la confondait avec le niveau de filtrage choisi.
-    headerProfile: "Tranche d’âge\u00A0: {profile}",
-    headerProfileInline: "\u00A0· Tranche d’âge\u00A0: {profile}",
     childLabel: "Enfant",
     familyLabel: "Famille",
     navLabel: "Navigation principale",
@@ -885,6 +880,18 @@ const fr = {
         emptyHint: "Créez un premier planning (par exemple : coucher du soir), puis appliquez-le.",
         assigned: "Appliqué à cet enfant",
         noWindows: "Aucun créneau.",
+        // Suppression : un planning est commun à toute la famille, la question dit chez qui il agit.
+        remove: "Supprimer",
+        removeLabel: "Supprimer le planning « {name} »",
+        removeQuestion: "Supprimer le planning « {name} » et ses créneaux ?",
+        removeUnused: "Il n’est appliqué à aucun enfant : rien ne change sur les téléphones.",
+        removeChild: "Il est appliqué à {child} : ces horaires ne compteront plus sur son téléphone.",
+        removeShared: {
+          one: "Il est appliqué à {count} autre enfant de la famille : ces horaires ne compteront plus sur son téléphone.",
+          other: "Il est appliqué à {count} enfants de la famille : ces horaires ne compteront plus sur leurs téléphones.",
+        },
+        removeConfirm: "Supprimer le planning",
+        removeCancel: "Annuler",
         // Ce que font les créneaux, sous chaque planning (« Plages autorisées » se lisait à l'envers).
         effect: {
           downtime: "Pendant ces horaires, le téléphone est en pause, sauf les applications « Toujours autoriser ». L’appel d’urgence (112) reste possible.",

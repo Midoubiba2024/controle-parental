@@ -497,6 +497,47 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
   });
 });
 
+essai("Supprimer un planning : confirmation, puis plus rien sur le serveur ni à l'écran", async () => {
+  const essaiPlanning = { ...TABLES.schedules[0], id: "sch-essai", name: "Essai du parent" };
+  const serveur = new ServeurRegles({ tables: {
+    schedules: [TABLES.schedules[0], essaiPlanning],
+    // Le premier planning sert aussi à un autre enfant ; l'essai n'est appliqué à personne.
+    child_schedules: [...TABLES.child_schedules, { ...TABLES.child_schedules[0], id: "cs-autre", child_id: "00000000-0000-4000-8000-0000000000aa" }],
+  } });
+  await avecPage(serveur, async (page) => {
+    const planning = plannings(page);
+    const question = planning.locator(".confirm-box");
+    const texte = async () => (await question.innerText()).replace(/\s+/g, " ");
+    await planning.getByRole("button", { name: /Supprimer le planning « Nuit en semaine/ }).click();
+    assert.match(await texte(), /appliqué à 2 enfants/);
+    ok("planning partagé : la question dit à combien d'enfants il est appliqué");
+    await bouton(question, "Annuler").click();
+    assert.equal(await question.count(), 0);
+    assert.match(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""), /Nuit en semaine/);
+    assert.deepEqual(serveur.ecritures, []);
+    ok("« Annuler » : rien n'est écrit, le clavier revient sur le bouton");
+
+    const essaye = planning.getByRole("button", { name: /Essai du parent/ });
+    serveur.refus = (r) => (r.table === "schedules" && r.methode === "DELETE" ? { code: "42501", message: "permission denied", statut: 403 } : null);
+    await essaye.click();
+    assert.match(await texte(), /appliqué à aucun enfant/);
+    await bouton(question, "Supprimer le planning").click();
+    await serveur.calme(page);
+    assert.equal(await planning.getByRole("alert").count(), 1);
+    assert.equal(await essaye.count(), 1);
+    ok("suppression refusée : le planning reste, avec le message à côté");
+    serveur.refus = null;
+    await essaye.click();
+    await bouton(question, "Supprimer le planning").click();
+    await jusqua(() => !serveur.ligne("schedules", { id: "sch-essai" }), "planning supprimé");
+    await serveur.calme(page);
+    assert.equal(await planning.getByText("Essai du parent").count(), 0);
+    assert.equal(serveur.tables.schedules.length, 1);
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), "H2");
+    ok("planning supprimé : il disparaît, l'autre reste, le clavier repart du titre de la carte");
+  });
+});
+
 essai("Un réglage n'en annule pas un autre : l'écran montre ce que le serveur a", async () => {
   const politiques = [{ ...TABLES.access_policies[0], vacation_from: "2027-02-06", vacation_until: "2027-02-20" }];
   // Lundi a sa propre limite (cas d'un parent, 25/12/2026) : elle l'emportait sur le repère choisi.

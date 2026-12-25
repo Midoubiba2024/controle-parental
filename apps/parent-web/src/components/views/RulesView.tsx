@@ -10,13 +10,15 @@ import { inventoryBaselines, installedAfterBaseline } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtDuration, shiftDay } from "../../lib/format";
 import type { CSSProperties } from "react";
-import { CalendarDays, Check, CircleCheck, Plus, Smartphone, X } from "lucide-react";
+import { CalendarDays, Check, CircleCheck, Plus, Smartphone, Trash2, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { InstantControlCard } from "../rules/InstantControlCard";
 import { SavedField, useEmptiedField } from "../rules/SavedField";
 import { SettingNotes } from "../rules/SettingNotes";
 import { usePendingValue, useSettingsWriter, type SettingsWriter, type WriteResult } from "../rules/useSettingsWriter";
 import { ic, icSm } from "../icons";
+import { ConfirmBox } from "../ConfirmBox";
+import { useReturnFocus } from "../../lib/focus";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import type { AgeProfile, AppRule, Child, RuleAction, Schedule, ScheduleKind } from "../../lib/types";
 import { steadyOrder } from "../../lib/pageLogic";
@@ -106,7 +108,7 @@ export function RulesView({ familyId, child, obs }: {
           <GuardsCard {...card} />
         </div>
         <div className="rs rs-schedules">
-          <SchedulesCard {...card} />
+          <SchedulesCard {...card} childName={child.display_name} />
         </div>
       </div>
     </div>
@@ -528,8 +530,9 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
 }
 
 /* ------------------------- Plannings réutilisables ----------------------- */
-function SchedulesCard({ r, w, familyId, childId }: CardBase) {
+function SchedulesCard({ r, w, familyId, childId, childName }: CardBase & { childName: string }) {
   const { t } = useI18n();
+  const title = useRef<HTMLHeadingElement>(null);
   const [name, setName] = useState("");
   const nameField = useEmptiedField();
   const [kind, setKind] = useState<ScheduleKind>("downtime");
@@ -546,6 +549,13 @@ function SchedulesCard({ r, w, familyId, childId }: CardBase) {
     }
     return toResult(error);
   }
+  /** Les créneaux et l'attribution partent avec lui (base : on delete cascade) ; le journal garde son nom. */
+  async function removeSchedule(schedule: Schedule): Promise<void> {
+    const outcome = await w.save({ spot: `schedules:${schedule.id}` },
+      async () => toResult((await supabase.from("schedules").delete().eq("id", schedule.id)).error));
+    // Le planning n'est plus là : le clavier repart du titre de la carte, sans bouger la page.
+    if (outcome === "saved") title.current?.focus({ preventScroll: true });
+  }
   async function toggleAssign(scheduleId: string, on: boolean): Promise<WriteResult> {
     if (on) {
       const { error } = await supabase.from("child_schedules").upsert(
@@ -560,7 +570,7 @@ function SchedulesCard({ r, w, familyId, childId }: CardBase) {
 
   return (
     <div className="card" style={{ gridColumn: "1 / -1" }}>
-      <h2><Trans k="views.rules.schedules.title" tags={{ note: (c) => <span className="muted small">{c}</span> }} /></h2>
+      <h2 ref={title} tabIndex={-1}><Trans k="views.rules.schedules.title" tags={{ note: (c) => <span className="muted small">{c}</span> }} /></h2>
       <p className="muted small" style={{ marginTop: -8 }}>
         {t("views.rules.schedules.intro")}
       </p>
@@ -585,7 +595,8 @@ function SchedulesCard({ r, w, familyId, childId }: CardBase) {
         hint={t("views.rules.schedules.emptyHint")} /> : (
         r.schedules.map((s) => (
           <ScheduleRow key={s.id} w={w} schedule={s} windows={r.windows.filter((x) => x.schedule_id === s.id)}
-            assigned={assignedIds.has(s.id)} onToggle={(on) => toggleAssign(s.id, on)} />
+            assigned={assignedIds.has(s.id)} onToggle={(on) => toggleAssign(s.id, on)}
+            childName={childName} uses={r.scheduleUses.get(s.id) ?? 0} onRemove={() => removeSchedule(s)} />
         ))
       )}
     </div>
@@ -595,11 +606,17 @@ function SchedulesCard({ r, w, familyId, childId }: CardBase) {
 const WINDOW_START = "21:00";
 const WINDOW_END = "07:00";
 
-function ScheduleRow({ w, schedule, windows, assigned, onToggle }: {
+function ScheduleRow({ w, schedule, windows, assigned, onToggle, childName, uses, onRemove }: {
   w: SettingsWriter; schedule: Schedule; windows: ReturnType<typeof useRules>["windows"];
   assigned: boolean; onToggle: (on: boolean) => Promise<WriteResult>;
+  childName: string;
+  /** Nombre d'enfants de la famille à qui ce planning est appliqué, celui-ci compris. */
+  uses: number;
+  onRemove: () => Promise<void>;
 }) {
   const { t } = useI18n();
+  const [removing, setRemoving] = useState(false);
+  const remover = useReturnFocus<HTMLButtonElement>(removing);
   const spot = `schedules:${schedule.id}`;
   const [start, setStart] = useState(WINDOW_START);
   const [end, setEnd] = useState(WINDOW_END);
@@ -640,10 +657,28 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle }: {
           <strong>{schedule.name}</strong>{" "}
           <span className="badge">{SCHEDULE_KIND_LABEL[schedule.kind]}</span>
         </div>
-        <SettingCheck w={w} spot={spot} saved={assigned} save={onToggle} style={{ paddingBlock: 0, alignItems: "center" }}>
-          <span className="small">{t("views.rules.schedules.assigned")}</span>
-        </SettingCheck>
+        <div className="row" style={{ gap: 14 }}>
+          <SettingCheck w={w} spot={spot} saved={assigned} save={onToggle} style={{ paddingBlock: 0, alignItems: "center" }}>
+            <span className="small">{t("views.rules.schedules.assigned")}</span>
+          </SettingCheck>
+          <button ref={remover} type="button" className="link zone-delete" aria-label={t("views.rules.schedules.removeLabel", { name: schedule.name })}
+            aria-expanded={removing} disabled={w.busy} onClick={() => setRemoving(true)}>
+            <Trash2 {...ic} size={18} /><span aria-hidden="true">{t("views.rules.schedules.remove")}</span>
+          </button>
+        </div>
       </div>
+      {removing && (
+        <ConfirmBox question={t("views.rules.schedules.removeQuestion", { name: schedule.name })} style={{ marginTop: 10 }}
+          actions={<>
+            <button type="button" className="btn-danger solid" disabled={w.busy}
+              onClick={() => { setRemoving(false); void onRemove(); }}>{t("views.rules.schedules.removeConfirm")}</button>
+            <button type="button" className="ghost" onClick={() => setRemoving(false)}>{t("views.rules.schedules.removeCancel")}</button>
+          </>}>
+          <p style={{ margin: 0 }}>{uses === 0 ? t("views.rules.schedules.removeUnused")
+            : uses === 1 && assigned ? t("views.rules.schedules.removeChild", { child: childName })
+              : t("views.rules.schedules.removeShared", { count: uses })}</p>
+        </ConfirmBox>
+      )}
 
       <SettingNotes w={w} spot={spot} />
 

@@ -19,7 +19,6 @@ import { useDeviceReportState, useRefreshReport, useReportInterval, type Refresh
 import { RefreshReportButton, refreshMessage, type RefreshHandle } from "./RefreshReport";
 import { MessageZone, ZoneMessage } from "./MessageZone";
 import { ReportPill } from "./ReportPill";
-import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
 import { receivingHere, registerServiceWorker, syncSubscription, unsubscribeThisDevice, usePushReminder } from "../lib/push";
 import { SosAlarm } from "./SosAlarm";
@@ -626,10 +625,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
               <ConsoleVersionShort className="header-version" />{" "}
               <span className="nowrap-date date-courte">{t("dashboard.headerDate", { date: capitalize(todayShort) })}</span>{" "}
-              <span className="nowrap-date date-longue">{t("dashboard.headerDate", { date: capitalize(today) })}</span>{" "}
-              {currentChild && !familyWide && (
-                <span className="profile" aria-hidden="true">{t("dashboard.headerProfile", { profile: ageProfileLabel(currentChild.age_profile) })}</span>
-              )}
+              <span className="nowrap-date date-longue">{t("dashboard.headerDate", { date: capitalize(today) })}</span>
             </p>
             {/* Ordre du DOM = ordre visuel sur mobile (thème / déconnexion sur la 1re ligne). */}
             <div className="header-actions">
@@ -690,14 +686,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             {showChildPicker && (
               <div className="picker">
                 <span className="avatar" aria-hidden="true">{initial(currentChild?.display_name)}</span>
-                <label htmlFor="child-picker">
-                  {t("dashboard.childLabel")}
-                  {currentChild && (
-                    <span className="visually-hidden">
-                      {t("dashboard.headerProfileInline", { profile: ageProfileLabel(currentChild.age_profile) })}
-                    </span>
-                  )}
-                </label>
+                <label htmlFor="child-picker">{t("dashboard.childLabel")}</label>
                 <select id="child-picker" value={childId ?? ""} onChange={(e) => setChildId(e.target.value)}>
                   {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
                 </select>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { dayKey } from "./format";
 import { errorMessage, labelMap, t } from "../i18n";
@@ -22,6 +22,8 @@ export interface RulesData {
   schedules: Schedule[];           // plannings de la famille (réutilisables)
   windows: ScheduleWindow[];       // fenêtres de ces plannings
   childSchedules: ChildSchedule[]; // assignations pour cet enfant
+  /** Enfants de la famille à qui chaque planning est appliqué (clé : id du planning). */
+  scheduleUses: ReadonlyMap<string, number>;
   grantsToday: TimeGrant[];        // bonus du jour
   validatedApps: Set<string>;      // nouvelles applications déjà validées (B2)
   commands: Command[];             // dernières commandes (statut)
@@ -59,7 +61,13 @@ export function useRules(familyId: string | null, childId: string | null): Rules
   const [appRules, setAppRules] = useState<AppRule[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [windows, setWindows] = useState<ScheduleWindow[]>([]);
-  const [childSchedules, setChildSchedules] = useState<ChildSchedule[]>([]);
+  const [familySchedules, setFamilySchedules] = useState<ChildSchedule[]>([]);
+  const childSchedules = useMemo(() => familySchedules.filter((cs) => cs.child_id === childId), [familySchedules, childId]);
+  const scheduleUses = useMemo(() => {
+    const uses = new Map<string, number>();
+    for (const cs of familySchedules) if (cs.enabled) uses.set(cs.schedule_id, (uses.get(cs.schedule_id) ?? 0) + 1);
+    return uses;
+  }, [familySchedules]);
   const [grantsToday, setGrantsToday] = useState<TimeGrant[]>([]);
   const [validatedApps, setValidatedApps] = useState<Set<string>>(new Set());
   const [commands, setCommands] = useState<Command[]>([]);
@@ -110,7 +118,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
       supabase.from("screen_time_limits").select("*").eq("child_id", childId),
       supabase.from("app_rules").select("*").eq("child_id", childId).order("created_at"),
       supabase.from("schedules").select("*").eq("family_id", familyId).order("created_at"),
-      supabase.from("child_schedules").select("*").eq("child_id", childId),
+      supabase.from("child_schedules").select("*").eq("family_id", familyId),
       supabase.from("time_grants").select("*").eq("child_id", childId).eq("grant_date", today),
       supabase.from("requests").select("payload").eq("child_id", childId)
         .eq("kind", "unblock_app").eq("status", "approved").eq("payload->>reason", NEW_APP_REASON)
@@ -131,7 +139,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     if (!pol.error) setPolicy((pol.data as AccessPolicy) ?? null);
     if (!lim.error) setLimits(lim.data as ScreenTimeLimit[]);
     if (!ar.error) setAppRules(ar.data as AppRule[]);
-    if (!cs.error) setChildSchedules(cs.data as ChildSchedule[]);
+    if (!cs.error) setFamilySchedules(cs.data as ChildSchedule[]);
     if (!gr.error) setGrantsToday(gr.data as TimeGrant[]);
     if (!sch.error && !win?.error) {
       setSchedules(sch.data as Schedule[]);
@@ -161,7 +169,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
   useEffect(() => { void reload(); }, [reload]);
 
   return {
-    policy, limits, appRules, schedules, windows, childSchedules, grantsToday,
+    policy, limits, appRules, schedules, windows, childSchedules, scheduleUses, grantsToday,
     validatedApps, commands, commandsFetchedAt, loading, error, reload, refreshCommands,
   };
 }
