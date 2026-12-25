@@ -38,6 +38,7 @@ import androidx.lifecycle.withStarted
 import fr.controleparental.child.BuildConfig
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.attention.AttentionCoordinator
 import fr.controleparental.child.data.AppMeta
 import fr.controleparental.child.data.ChildProfileStore
 import fr.controleparental.child.data.DeviceStatusCollector
@@ -69,9 +70,12 @@ import fr.controleparental.child.location.SosRealert
 import fr.controleparental.child.location.SosRepeat
 import fr.controleparental.child.location.SosScreen
 import fr.controleparental.child.location.SosWindow
+import fr.controleparental.child.safety.PrivacyPauseState
 import fr.controleparental.child.safety.SafetyCache
 import fr.controleparental.child.safety.SafetyClient
 import fr.controleparental.child.safety.SafetyNotificationListener
+import fr.controleparental.child.safety.SafetyPauseController
+import fr.controleparental.child.safety.SafetyPauses
 import fr.controleparental.child.service.AdminReceiver
 import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
@@ -302,9 +306,14 @@ fun MyDataScreen(
     var teenProfile by remember { mutableStateOf(safetyCache.teenProfile) }
     var analysisEnabled by remember { mutableStateOf(safetyCache.analysisEnabled) }
     var mutualVisibility by remember { mutableStateOf(safetyCache.mutualVisibility) }
-    var pauseActive by remember { mutableStateOf(safetyCache.pauseActive) }
     var mySignals by remember { mutableStateOf<List<SafetyClient.MySignal>>(emptyList()) }
-    var safetyBusy by remember { mutableStateOf(false) }
+    // LOT 36 — la pause affichée est celle que l'écouteur applique (en mémoire, à l'instant où
+    // elle change) ; le bouton (« Envoi… », échec) vit au niveau du processus.
+    val safetyPauses = remember(enrollment.deviceId) { SafetyPauses.of(context, enrollment.deviceId) }
+    val pauseButton by safetyPauses.state.collectAsState()
+    val pauseKnown by PrivacyPauseState.state.collectAsState()
+    val pauseCached = remember(enrollment.deviceId) { safetyCache.pauseActive }
+    val pauseActive = pauseKnown ?: pauseCached
     // Relu à CHAQUE retour sur l'écran (ON_RESUME), pas seulement à sa création : l'ado
     // qui revient sans fermer l'appli lit l'état à jour (accès aux notifications accordé
     // entre-temps, analyse activée par ses parents…) — défaut S11.6 du téléphone virtuel.
@@ -324,7 +333,6 @@ fun MyDataScreen(
             teenProfile = safetyCache.teenProfile
             analysisEnabled = safetyCache.analysisEnabled
             mutualVisibility = safetyCache.mutualVisibility
-            pauseActive = safetyCache.pauseActive
             // Visibilité mutuelle (K6) : l'ado voit SES propres signaux (métadonnées).
             if (safetyCache.teenProfile && safetyCache.mutualVisibility) {
                 mySignals = safetyClient.fetchMySignals()
@@ -336,7 +344,7 @@ fun MyDataScreen(
     ) {
         listenerEnabled = SafetyNotificationListener.isEnabled(context)
         // Rendre l'état visible au parent immédiatement (transparence).
-        scope.launch { safetyClient.reportStatus(listenerEnabled && analysisEnabled && !pauseActive) }
+        safetyPauses.reportStatus()
     }
     val showSafety = Config.featureSafetySignals && teenProfile
 
@@ -734,7 +742,12 @@ fun MyDataScreen(
                     analysisEnabled = analysisEnabled,
                     listenerEnabled = listenerEnabled,
                     pauseActive = pauseActive,
-                    busy = safetyBusy,
+                    busy = pauseButton.sending != null,
+                    failure = when (pauseButton.failure(pauseActive)) {
+                        SafetyPauseController.Action.PAUSE -> R.string.safety_pause_failed
+                        SafetyPauseController.Action.RESUME -> R.string.safety_resume_failed
+                        null -> null
+                    },
                     // Visibilité mutuelle (K6) : SES propres signaux (catégorie, gravité, date).
                     signals = if (mutualVisibility) {
                         mySignals.take(20).map {
@@ -968,14 +981,9 @@ fun MyDataScreen(
         override fun submitDataRequest(kind: ComplianceModels.RequestKind, note: String?) = compliance.submit(kind, note)
         override fun cancelDataRequest(id: String) = compliance.cancel(id)
 
+        // Le sens est celui du bouton que l'enfant voit ; un appui pendant l'envoi ne relance rien.
         override fun toggleSafetyPause() {
-            if (safetyBusy) return
-            scope.launch {
-                safetyBusy = true
-                val ok = if (pauseActive) safetyClient.endPause(safetyCache) else safetyClient.startPause(safetyCache)
-                if (ok) pauseActive = safetyCache.pauseActive
-                safetyBusy = false
-            }
+            if (pauseActive) safetyPauses.resume() else safetyPauses.pause()
         }
     }
 
@@ -997,6 +1005,7 @@ fun MyDataScreen(
  */
 private fun openDialer(context: Context, number: String?): Boolean {
     val intent = if (number != null) Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")) else Intent(Intent.ACTION_DIAL)
+    AttentionCoordinator.onDialerOpening()   // aucun message ne sonne ni ne recouvre le 112 (LOT 36)
     return try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

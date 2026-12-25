@@ -140,7 +140,10 @@ data class SafetyUi(
     val analysisEnabled: Boolean,
     val listenerEnabled: Boolean,
     val pauseActive: Boolean,
+    /** Pause ou reprise en cours d'envoi : « Envoi… », un autre appui ne relance rien. */
     val busy: Boolean = false,
+    /** LOT 36 — la pause (ou la reprise) n'a pas pu être enregistrée : à dire, avec l'état réel. */
+    @StringRes val failure: Int? = null,
     val signals: List<SignalUi> = emptyList(),
 )
 

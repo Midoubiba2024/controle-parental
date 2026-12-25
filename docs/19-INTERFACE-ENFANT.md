@@ -9,13 +9,21 @@ le 9 décembre 2026 ([`maquettes/app-enfant/`](maquettes/app-enfant/)) — ticke
 |---|---|
 | **Accueil** | Gros bouton **SOS** et **appel d'urgence 112** juste dessous ; état VRAI de l'alerte (LOT 14) ; « Aujourd'hui » (anneau du temps restant **seulement si une limite existe**, prochaine pause du soir) ; dernier message des parents ; « Demander du temps en plus » |
 | **Mes règles** | Temps d'écran (par jour), horaires, applications et catégories, toujours permis, autres règles, filtrage du web (avec l'écran dédié) |
-| **Mes données** | « Ce que voient tes parents » (nom repris des notices légales et de la console) : chaque donnée partagée (titre, résumé vrai, détail complet dépliable), la liste « Jamais », le **dernier envoi**, l'analyse de bien-être (préado / ado seulement) |
+| **Mes données** | « Ce que voient tes parents » (nom repris des notices légales et de la console) : chaque donnée partagée (titre, résumé vrai, détail complet dépliable), la liste « Jamais », le **dernier envoi**, l'analyse de bien-être et son bouton de pause (préado / ado seulement) |
 | **Réglages** | Autorisations **regroupées** (carte verte « Tout fonctionne » ou, d'abord, les seules cartes à corriger), « Un réglage est grisé ? » seulement s'il sert (#36), mode, version, affichage, aide |
 
 Profil **jeune enfant** (`young_child`) : accueil simplifié (maquette `Petite.dc.html`) — peu
 de mots, gros pictogrammes ; les autres onglets restent les mêmes. Le profil et le prénom sont
 relus par la synchro existante des réglages (`SafetyClient.syncSettings`), sans migration ;
 tant qu'ils ne sont pas connus, l'accueil complet s'affiche.
+
+**Numéro de version (LOT 36)** : une ligne courte en haut à gauche des quatre onglets, « Appli
+enfant v345 », ou « v345 » si la place manque. La forme longue, avec la date, reste dans Réglages et
+sur l'écran d'appairage. C'est le numéro de l'appli enfant ; la console a le sien.
+
+**Bouton « Mettre en pause » / « Reprendre l'analyse » (LOT 36)** : « Envoi… » dès l'appui, et le
+bouton attend ; un second appui ne relance rien. L'écran change dès que le serveur a enregistré.
+Sinon un message le dit, et le bouton permet de réessayer.
 
 ## 2. Invariants
 
@@ -26,6 +34,11 @@ tant qu'ils ne sont pas connus, l'accueil complet s'affiche.
   zone qui défile. Vérifié par assertions (`SosToujoursVisibleTest`) : texte à 200 %,
   téléphone de 320 dp, paysage.
   Un SOS lancé d'un autre onglet ramène sur l'accueil, où se lit l'état de l'alerte.
+  - Pendant l'envoi d'un SOS, « Envoi… » s'écrit à la place gardée par « SOS » : le 112 ne change
+    ni de place ni de taille (`UrgencePendantEnvoiTest`, 320 et 360 dp, texte de 100 à 200 %).
+  - La ligne de version ne recouvre, ne réduit et ne décale jamais ces boutons : sur l'accueil,
+    c'est la première ligne du contenu qui défile ; ailleurs, elle est sous la barre épinglée
+    (`LigneVersionTest`).
 - **L'interface ne promet jamais ce que le code ne fait pas** : l’onglet « Mes données » est
   calculé d'après les réglages réels (`SharedItems`, mêmes conditions que l'ancien écran
   « Mes données ») ; l'anneau du temps restant vient du moteur de règles (`TodayStatus`,
@@ -50,19 +63,28 @@ MainActivity ─ ChildTheme ─ MyDataScreen (contrôleur : états réels, lance
 - `ui/theme/` : palette (clair / sombre, contrastes AA vérifiés), police **Nunito** embarquée
   (licence OFL : `apps/child-android/licences/Nunito-OFL.txt`), pictogrammes vectoriels.
 - Écran de pause : vues classiques (fenêtre superposée), contenu dans `PauseScreenView`.
+- `safety/SafetyPauseController` (pur, testé sur JVM) : le bouton de pause de l'analyse. Ses
+  écritures et l'état « l'analyse tourne » envoyé aux parents passent par **une seule file**
+  (`SafetyPauses`, portée du processus) : un « inactif » arrivé après une reprise serait lu par le
+  serveur comme une protection coupée, donc comme une fausse alerte. Une reprise clôt les pauses
+  ouvertes de l'**enfant**, celle d'un ancien téléphone comprise.
 - Logo : icône adaptative + monochrome + ronde, petite icône `ic_notification` pour toutes
   les notifications, écran de démarrage (API SplashScreen).
 
 ## 4. Tests
 
 - JVM : `PermissionGroupsTest` (regroupement, #36), `SharedItemsTest`, `TodaySummaryTest`,
-  `PaletteContrastTest`, `NotificationIconTest`.
+  `PaletteContrastTest`, `NotificationIconTest` ; LOT 36 : `LigneVersionTest`,
+  `UrgencePendantEnvoiTest`, `BoutonPauseTest`, `SafetyPauseControllerTest`.
+- Banc SQL : `36_pause_analyse_test.sql` (les règles du serveur sur lesquelles compte le bouton de
+  pause).
 - **Captures d'écran de référence** (`ChildScreenshotsTest`, Robolectric + Roborazzi, données
   fictives) : chaque onglet et état, clair / sombre, texte 100 % / 200 %, préado / jeune
   enfant, autorisations OK / à corriger, SOS, écran de pause. Publiées en artefact
   « captures-app-enfant-N » du workflow « Build APK & console ».
 - Téléphone virtuel : parcours adaptés aux onglets, nouveau parcours **S20** (SOS et 112 depuis
-  chaque onglet, composeur ouvert avec le 112 pré-rempli — jamais composé).
+  chaque onglet, composeur ouvert avec le 112 pré-rempli — jamais composé) ; LOT 36 : ligne de
+  version sur chaque onglet dans S20 (préado) et **S30** (jeune enfant), bouton de pause dans S11.7.
 
 ## 5. Aperçu (captures de référence, données fictives)
 

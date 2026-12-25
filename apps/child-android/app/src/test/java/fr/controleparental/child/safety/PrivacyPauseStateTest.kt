@@ -1,7 +1,9 @@
 package fr.controleparental.child.safety
 
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,6 +40,16 @@ class PrivacyPauseStateTest {
         assertTrue(PrivacyPauseState.unchangedSince(repere))
         PrivacyPauseState.update(true)   // l'ado pose sa pause pendant la relecture du serveur
         assertFalse(PrivacyPauseState.unchangedSince(repere))
+    }
+
+    @Test fun lEcranSuitLeMemeEtatQueLEcouteur() {
+        assertNull("rien de connu", PrivacyPauseState.state.value)
+        PrivacyPauseState.update(true)
+        assertEquals(true, PrivacyPauseState.state.value)
+        PrivacyPauseState.update(false)
+        assertEquals(false, PrivacyPauseState.state.value)
+        PrivacyPauseState.forget()
+        assertNull("désenrôlement", PrivacyPauseState.state.value)
     }
 
     @Test fun desenrolementLInstantaneRedevientLaSeuleSource() {

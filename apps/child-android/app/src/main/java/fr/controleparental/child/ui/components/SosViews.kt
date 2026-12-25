@@ -3,7 +3,9 @@ package fr.controleparental.child.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,13 +24,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -75,9 +81,11 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
                         fontSize = if (young) 40.sp else 28.sp, lineHeight = if (young) 44.sp else 30.sp,
                     ),
                 )
-                Text(
-                    stringResource(if (sos.busy) R.string.sos_sending else R.string.sos_button),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = if (young) 20.sp else 16.sp),
+                val style = MaterialTheme.typography.labelLarge.copy(fontSize = if (young) 20.sp else 16.sp)
+                SteadyContent(
+                    sos.busy, Alignment.TopStart,
+                    idle = { Text(stringResource(R.string.sos_button), style = style) },
+                    sending = { Text(stringResource(R.string.sos_sending), style = style) },
                 )
             }
         }
@@ -183,6 +191,7 @@ fun SosBar(busy: Boolean, actions: ChildActions, modifier: Modifier = Modifier) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val sosLabel = stringResource(R.string.sos_bar_description)
+        val sendingState = stringResource(R.string.sos_bar_sending)
         // « SOS » garde la largeur de son mot (jamais coupé ni rogné) ; l'appel d'urgence
         // prend le reste et passe à la ligne si le texte du téléphone est très grand.
         Button(
@@ -191,26 +200,54 @@ fun SosBar(busy: Boolean, actions: ChildActions, modifier: Modifier = Modifier) 
             modifier = Modifier
                 .widthIn(min = 96.dp)
                 .heightIn(min = 52.dp)
-                .semantics { contentDescription = sosLabel }
+                .semantics {
+                    contentDescription = sosLabel
+                    if (busy) stateDescription = sendingState
+                }
                 .testTag("barre-sos-bouton"),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = c.sos, contentColor = c.onSos,
                 disabledContainerColor = c.sos.copy(alpha = 0.75f), disabledContentColor = c.onSos,
             ),
+            // Marges du bouton posées autour de « SOS » : « Envoi… », plus long, peut s'y étendre.
+            contentPadding = PaddingValues(),
         ) {
-            // Grand texte (taille du téléphone augmentée) : le mot reste entier, sans pictogramme.
-            if (LocalDensity.current.fontScale < LARGE_FONT_SCALE) {
-                Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(
-                stringResource(if (busy) R.string.sos_sending else R.string.sos_button_big),
-                modifier = Modifier.testTag(TAG_SOS_TEXT),
-                style = MaterialTheme.typography.titleMedium,
+            SteadyContent(
+                busy, Alignment.Center,
+                idle = {
+                    SosBarLabel(R.string.sos_button_big, MaterialTheme.typography.titleMedium, shown = !busy, modifier = Modifier.padding(ButtonDefaults.ContentPadding))
+                },
+                sending = { SosBarLabel(R.string.sos_sending, MaterialTheme.typography.labelLarge, shown = true) },
             )
         }
         EmergencyButton(actions, Modifier.weight(1f), compact = true)
+    }
+}
+
+/** Pictogramme et mot du bouton SOS de la barre ; [shown] : faux quand ils ne font que garder leur place. */
+@Composable
+private fun SosBarLabel(text: Int, style: TextStyle, shown: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        // Grand texte (taille du téléphone augmentée) : le mot reste entier, sans pictogramme.
+        if (LocalDensity.current.fontScale < LARGE_FONT_SCALE) {
+            Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(stringResource(text), modifier = if (shown) Modifier.testTag(TAG_SOS_TEXT) else Modifier, style = style)
+    }
+}
+
+/**
+ * LOT 36 — Contenu d'un bouton SOS : [idle], ou [sending] pendant l'envoi, écrit au même endroit.
+ * [idle] garde alors sa place, invisible et muet pour un lecteur d'écran : le bouton ne change pas
+ * de taille, et l'appel d'urgence (112), à côté ou dessous, ne bouge pas et reste lisible.
+ */
+@Composable
+private fun SteadyContent(busy: Boolean, alignment: Alignment, idle: @Composable () -> Unit, sending: @Composable () -> Unit) {
+    Box {
+        Box(if (busy) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier) { idle() }
+        if (busy) Box(Modifier.matchParentSize(), contentAlignment = alignment) { sending() }
     }
 }
 

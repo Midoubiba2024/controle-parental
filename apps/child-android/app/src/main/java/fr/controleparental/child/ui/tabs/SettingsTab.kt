@@ -122,7 +122,7 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         }
 
         HelpCard()
-        // LOT 24 — numéro de version tout en bas (même numéro que la console et l'APK).
+        // LOT 24 — version et date d'édition tout en bas : celles de l'APK (la console a son propre numéro).
         VersionLine(settings.versionCode, settings.buildTime, Modifier.fillMaxWidth().padding(top = 4.dp), TextAlign.Center)
     }
 }

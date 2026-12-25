@@ -61,7 +61,9 @@ import org.json.JSONObject
  *     chaque seconde) l'affiche quand c'est fini, et RETIRE la carte dès que la
  *     situation l'exige.
  * Son court sur le flux alarme au premier affichage (au plus un toutes les 5 min,
- * jamais pendant un appel, « Ne pas déranger » respecté, volume non modifié).
+ * jamais pendant un appel, « Ne pas déranger » respecté, volume non modifié), sauf si le
+ * parent a choisi « Sans son » (LOT 36). Le message en petit est une notification envoyée
+ * par CommandExecutor ; le canal et le son se décident ici ([decideSmall]).
  *
  * Sonnerie : tant que RingController sonne, l'écran « Arrêter la sonnerie » est posé
  * en superposition si l'écran est allumé et déverrouillé (sinon c'est la notification
@@ -89,10 +91,14 @@ object AttentionCoordinator {
     @Volatile private var overlay: AttentionOverlay? = null
     /** Fil principal : comment chaque message a déjà été affiché (premier affichage = son). */
     private val displayed = HashMap<String, AttentionPolicy.Display>()
-    /** Fil principal : appui sur « Appel d'urgence 112 » (null : aucun) et dernier appel vu depuis. */
-    @Volatile private var emergencyPressedElapsed: Long? = null
-    @Volatile private var lastCallSeenElapsed: Long? = null
-    @Volatile private var lastChimeElapsed: Long? = null
+    /** Retenue « urgence » : 112 de la carte ou de l'écran de sonnerie, composeur ou écran d'appel vu au premier plan. */
+    private val emergency = AttentionPolicy.EmergencyHold()
+    /** La même après le 112 de l'appli ou de l'écran de pause, pour les MESSAGES seulement ([onDialerOpening]). */
+    private val dialer = AttentionPolicy.EmergencyHold()
+    /** Fil principal : son court en cours, pour pouvoir le couper ([stopChime]). */
+    private var chiming: MediaPlayer? = null
+    /** Dernier son d'un message, en grand ou en petit. */
+    private val chimes = AttentionPolicy.ChimeCounter()
 
     /** Écran plein écran au premier plan : "ring" ou l'id du message (AttentionActivity). */
     @Volatile var activityShowing: String? = null
@@ -124,26 +130,50 @@ object AttentionCoordinator {
     }
 
     /**
-     * Nouveau message Important (commande `message`, n'importe quel fil). Mis en file,
+     * Nouveau message Important (commande `message`, HORS du fil principal). Mis en file,
      * affiché aussitôt si possible. Rien d'affichable : le message n'est pas gardé.
+     * [sound] : choix du parent ([AttentionPolicy.soundOf]), gardé avec le message.
      */
-    fun deliverImportant(context: Context, id: String, text: String): Delivery {
+    fun deliverImportant(context: Context, id: String, text: String, sound: Boolean? = null): Delivery {
         val app = context.applicationContext ?: context
         val now = System.currentTimeMillis()
+        val firstInLine: Boolean
         synchronized(lock) {
             val prefs = prefs(app) ?: return Delivery.StorageUnavailable
             checkPairing(app, prefs)
-            val json = AttentionPolicy.enqueue(prefs.getString(KEY_QUEUE, null), AttentionPolicy.Pending(id, text, now), now)
+            val json = AttentionPolicy.enqueue(prefs.getString(KEY_QUEUE, null), AttentionPolicy.Pending(id, text, now, sound), now)
             prefs.edit().putString(KEY_QUEUE, json).commit()
-            pendingCount = AttentionPolicy.queue(json, now).size
+            val queue = AttentionPolicy.queue(json, now)
+            pendingCount = queue.size
+            firstInLine = queue.firstOrNull()?.id == id
         }
-        val code = AttentionPolicy.messageResultCode(AttentionPolicy.decide(readScreen(app)))
+        val display = AttentionPolicy.decide(readScreenOffMain(app))
+        val code = AttentionPolicy.messageResultCode(display)
         if (code == null) {
             remove(app, id)
             return Delivery.NotDisplayable
         }
+        val decided = AttentionPolicy.largeSound(sound, display, firstInLine, canChime(app, id))
+        if (decided == AttentionPolicy.Sound.ON) chimes.take(id, SystemClock.elapsedRealtime())
         main.post { tick(app) }
-        return Delivery.Accepted(code)
+        return Delivery.Accepted(AttentionPolicy.withSound(code, decided))
+    }
+
+    /**
+     * LOT 36 — Message en petit (HORS du fil principal) : silencieux ou non, et que dire du son
+     * au parent ? [channel] : canal « avec son » des messages.
+     */
+    fun decideSmall(context: Context, id: String, sound: Boolean?, channel: String): AttentionPolicy.Small {
+        val app = context.applicationContext ?: context
+        val now = SystemClock.elapsedRealtime()
+        val small = AttentionPolicy.small(
+            sound,
+            mustDefer = readScreenOffMain(app).mustDefer,
+            canChime = RingController.session.value == null && AttentionPolicy.chimeSpaced(chimes.lastFor(id), now),
+            audible = notificationAudible(app, channel),
+        )
+        if (small.sound == AttentionPolicy.Sound.ON) chimes.take(id, now)
+        return small
     }
 
     /**
@@ -245,6 +275,8 @@ object AttentionCoordinator {
         // Chaque passage : le composeur vu au premier plan arme la retenue, même sans
         // message ni sonnerie (une sonnerie demandée juste après sera refusée).
         noteEmergency(currentProbe().emergency, callOngoing(app), SystemClock.elapsedRealtime())
+        // Règle n° 3 : le son court d'un message s'arrête aussi pour un appel, le composeur ou un SOS.
+        if (chiming != null && readScreen(app).mustDefer) stopChime()
         if (ring == null && pendingCount == 0 && overlay?.isShowing != true) return
         // Stockage chiffré pas encore ouvert (Keystore, lent) : préparé hors du fil
         // principal, la boucle repasse ensuite. La sonnerie, elle, n'en a pas besoin.
@@ -285,7 +317,7 @@ object AttentionCoordinator {
             AttentionPolicy.Display.OVERLAY -> {
                 if (activityShowing == head.id) return
                 if (ov.showMessage(head, onRead = { markRead(app, head.id) }, onEmergency = { openEmergency(app, locked = false) })) {
-                    if (first) chime(app)
+                    if (first) chime(app, head)
                     displayed[head.id] = display
                     runCatching { notificationManager(app).cancel(NOTIF_ID) }
                 }
@@ -294,7 +326,7 @@ object AttentionCoordinator {
                 if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
                 if (first) {
                     // Jamais vu : la notification plein écran allume l'écran et ouvre la carte.
-                    if (notifyMessage(app, head, fullScreen = true)) { chime(app); displayed[head.id] = display }
+                    if (notifyMessage(app, head, fullScreen = true)) { chime(app, head); displayed[head.id] = display }
                 } else if (displayed[head.id] == AttentionPolicy.Display.OVERLAY) {
                     // Déjà vu, écran verrouillé depuis : rappel discret, sans rallumer l'écran.
                     if (notifyMessage(app, head, fullScreen = false)) displayed[head.id] = AttentionPolicy.Display.PRIORITY_NOTIFICATION
@@ -302,7 +334,7 @@ object AttentionCoordinator {
             }
             AttentionPolicy.Display.PRIORITY_NOTIFICATION -> {
                 if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
-                if (first && notifyMessage(app, head, fullScreen = false)) { chime(app); displayed[head.id] = display }
+                if (first && notifyMessage(app, head, fullScreen = false)) { chime(app, head); displayed[head.id] = display }
             }
         }
     }
@@ -328,8 +360,8 @@ object AttentionCoordinator {
         main.post {
             overlay?.hide()
             displayed.clear()
-            emergencyPressedElapsed = null
-            lastCallSeenElapsed = null
+            emergency.clear()
+            dialer.clear()
         }
     }
 
@@ -347,11 +379,19 @@ object AttentionCoordinator {
      * vu au premier plan, prolongée tant qu'un appel est vu (simples affectations).
      */
     private fun noteEmergency(emergencyInFront: Boolean, inCall: Boolean, now: Long) {
-        val marks = AttentionPolicy.holdMarks(
-            AttentionPolicy.HoldMarks(emergencyPressedElapsed, lastCallSeenElapsed), emergencyInFront, inCall, now,
-        )
-        emergencyPressedElapsed = marks.pressedElapsed
-        lastCallSeenElapsed = marks.lastSeenElapsed
+        emergency.see(emergencyInFront, inCall, now)
+        dialer.see(emergencyInFront = false, inCall, now)
+    }
+
+    /**
+     * Fil principal, juste AVANT d'ouvrir le composeur depuis l'appli ou l'écran de pause : pendant
+     * 2 minutes, prolongées par un appel, les messages attendent ou arrivent sans bruit. Voir le
+     * composeur au premier plan prend une à deux secondes, et demande l'accès aux données d'usage.
+     * La sonnerie et la mise à jour n'en dépendent pas ([emergencyBusy]).
+     */
+    fun onDialerOpening() {
+        dialer.press(SystemClock.elapsedRealtime())
+        stopChime()
     }
 
     private fun currentProbe(): AttentionPolicy.ForegroundProbe =
@@ -377,7 +417,7 @@ object AttentionCoordinator {
         val probe = currentProbe()
         noteEmergency(probe.emergency, callOngoing(app), now)
         return AttentionPolicy.ringMustYield(
-            probe.emergency, AttentionPolicy.emergencyHold(emergencyPressedElapsed, lastCallSeenElapsed, now),
+            probe.emergency, emergency.active(now),
         )
     }
 
@@ -390,20 +430,18 @@ object AttentionCoordinator {
      */
     fun openEmergency(context: Context, locked: Boolean): Boolean {
         val app = context.applicationContext ?: context
-        for (step in AttentionPolicy.emergencyPlan(ringing = RingController.session.value != null)) {
+        for (step in AttentionPolicy.emergencyPlan(ringing = RingController.session.value != null, chiming = chiming != null)) {
             when (step) {
                 // Règle n° 3 : plus d'alarme AVANT que le composeur ne s'ouvre.
                 AttentionPolicy.EmergencyStep.STOP_RING ->
                     runCatching { RingController.stop(app, AttentionPolicy.EMERGENCY_RING_STOP) }
-                AttentionPolicy.EmergencyStep.HOLD -> {
-                    emergencyPressedElapsed = SystemClock.elapsedRealtime()
-                    lastCallSeenElapsed = null
-                }
+                AttentionPolicy.EmergencyStep.STOP_CHIME -> stopChime()
+                AttentionPolicy.EmergencyStep.HOLD -> emergency.press(SystemClock.elapsedRealtime())
                 AttentionPolicy.EmergencyStep.HIDE_SCREENS -> overlay?.hide()
                 AttentionPolicy.EmergencyStep.OPEN_DIALER -> if (dial(app, locked)) return true
             }
         }
-        emergencyPressedElapsed = null
+        emergency.clear()
         runCatching {
             Toast.makeText(app, app.getString(R.string.attention_emergency_not_opened, Config.EMERGENCY_NUMBER), Toast.LENGTH_LONG).show()
         }
@@ -482,6 +520,12 @@ object AttentionCoordinator {
 
     // --- État de l'appareil ----------------------------------------------------------
 
+    /** [readScreen], stockage ouvert d'abord (lent) : sans lui, l'écran SOS serait supposé ouvert. */
+    private fun readScreenOffMain(app: Context): AttentionPolicy.Screen {
+        store(app)
+        return readScreen(app)
+    }
+
     /**
      * État de l'appareil. Tout ce qui est illisible penche vers la prudence : mode
      * audio illisible = en appel ; écran illisible = allumé ; verrou illisible =
@@ -516,7 +560,7 @@ object AttentionCoordinator {
             inCall = inCall,
             emergencyInFront = probe.emergency,
             sosInFront = sosUnknown || AttentionPolicy.sosInFront(appOnScreen, sos?.startedElapsedMs, sos?.boot, BootClock.bootCount(app), now),
-            emergencyHold = AttentionPolicy.emergencyHold(emergencyPressedElapsed, lastCallSeenElapsed, now),
+            emergencyHold = emergency.active(now) || dialer.active(now),
             interactive = interactive,
             keyguardLocked = locked,
             pauseScreenShown = runCatching { pauseScreenProbe?.invoke() }.getOrNull() == true,
@@ -605,13 +649,11 @@ object AttentionCoordinator {
     // --- Son court -------------------------------------------------------------------
 
     /**
-     * Son court (≤ [AttentionPolicy.CHIME_MAX_MS]) sur le flux ALARME : il s'entend en
-     * silencieux. Volume du téléphone NON modifié. Jamais pendant un appel ni pendant
-     * une sonnerie ; « Ne pas déranger » respecté ; au plus un toutes les 5 minutes.
+     * Le message en grand [id] peut-il sonner maintenant ? Jamais pendant un appel ni pendant
+     * une sonnerie ; « Ne pas déranger » respecté ; au plus un son toutes les 5 minutes.
      */
-    private fun chime(app: Context) {
-        if (RingController.session.value != null) return
-        val now = SystemClock.elapsedRealtime()
+    private fun canChime(app: Context, id: String): Boolean {
+        if (RingController.session.value != null) return false
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val nm = notificationManager(app)
         val mode = runCatching { am.mode }.getOrDefault(RingPolicy.MODE_IN_CALL)
@@ -619,9 +661,35 @@ object AttentionCoordinator {
         val categories = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching { nm.notificationPolicy.priorityCategories }.getOrNull()
         } else null
-        if (!AttentionPolicy.chimeAllowed(lastChimeElapsed, now, mode, filter, categories)) return
+        return AttentionPolicy.chimeAllowed(chimes.lastFor(id), SystemClock.elapsedRealtime(), mode, filter, categories)
+    }
+
+    /**
+     * Une notification sur [channel] s'entendrait-elle maintenant ? Non si l'enfant a mis le
+     * téléphone en silencieux ou en vibreur, activé « Ne pas déranger », ou coupé le son de ces
+     * messages. Illisible : non (on n'annonce jamais un son sans en être sûr).
+     */
+    private fun notificationAudible(app: Context, channel: String): Boolean = runCatching {
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val nm = notificationManager(app)
+        val ch = nm.getNotificationChannel(channel)   // null : pas encore créé, il aura le son par défaut
+        am.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+            am.getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0 &&
+            nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL &&
+            nm.areNotificationsEnabled() &&
+            (ch == null || (ch.importance >= NotificationManager.IMPORTANCE_DEFAULT && ch.sound != null))
+    }.getOrDefault(false)
+
+    /**
+     * Son court (≤ [AttentionPolicy.CHIME_MAX_MS]) sur le flux ALARME : il s'entend en
+     * silencieux. Volume du téléphone NON modifié. Rien si le parent a choisi « Sans son »,
+     * même pour un message affiché plus tard, ni quand [canChime] l'interdit.
+     */
+    private fun chime(app: Context, p: AttentionPolicy.Pending) {
+        if (p.sound == false || !canChime(app, p.id)) return
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
         val mp = MediaPlayer()
+        chiming = mp
         try {
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
@@ -630,19 +698,30 @@ object AttentionCoordinator {
                     .build(),
             )
             mp.setDataSource(app, uri)
-            mp.setOnCompletionListener { runCatching { it.release() } }
-            mp.setOnErrorListener { player, _, _ -> runCatching { player.release() }; true }
+            mp.setOnCompletionListener { endChime(it) }
+            mp.setOnErrorListener { player, _, _ -> endChime(player); true }
             // Préparation ASYNCHRONE : rien de lent sur le fil principal.
             mp.setOnPreparedListener { player ->
-                if (RingController.session.value != null) { runCatching { player.release() }; return@setOnPreparedListener }
+                if (RingController.session.value != null) { endChime(player); return@setOnPreparedListener }
                 runCatching { player.start() }
-                main.postDelayed({ runCatching { if (player.isPlaying) player.stop() }; runCatching { player.release() } }, AttentionPolicy.CHIME_MAX_MS)
+                main.postDelayed({ endChime(player) }, AttentionPolicy.CHIME_MAX_MS)
             }
-            lastChimeElapsed = now
+            chimes.take(p.id, SystemClock.elapsedRealtime())
             mp.prepareAsync()
         } catch (_: Exception) {
-            runCatching { mp.release() }
+            endChime(mp)
         }
+    }
+
+    /** Fil principal : son court fini, ou coupé en cours de route. */
+    private fun endChime(player: MediaPlayer) {
+        runCatching { player.release() }
+        if (chiming === player) chiming = null
+    }
+
+    /** Règle n° 3 : le son court d'un message se tait tout de suite. */
+    private fun stopChime() {
+        chiming?.let { endChime(it) }
     }
 
     // --- Stockage --------------------------------------------------------------------
