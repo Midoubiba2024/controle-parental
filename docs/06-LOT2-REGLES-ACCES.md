@@ -101,7 +101,7 @@ applis affichées sont suivies, pas seulement la dernière ouverte.
 - **Règle n° 3** : tant que le composeur ou un écran d'urgence occupe une partie de l'écran,
   rien n'est recouvert, quel que soit l'ordre d'ouverture. Conséquence assumée : à côté du
   composeur, une appli bloquée reste visible (son temps compte). Un composeur qui disparaît
-  compte encore 5 s : Android le relance en passant à l'écran partagé, et l'écran d'appel met un
+  compte encore 5 s : Android peut le relancer en passant à l'écran partagé, et l'écran d'appel met un
   instant à s'ouvrir. Le retour à l'accueil ou l'écran éteint y mettent fin tout de suite.
 - « Supervision familiale » à côté d'une appli bloquée : jamais recouverte pendant un SOS, ni
   dans la minute qui suit son ouverture ; ensuite l'écran de pause (qui propose le 112) revient.

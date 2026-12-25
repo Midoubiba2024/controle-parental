@@ -75,8 +75,8 @@ class ForegroundTracker(
 
     /**
      * Écran d'urgence qui vient de disparaître, et quand : il compte encore comme affiché pendant
-     * [EMERGENCY_CLOSED_MS]. En passant à l'écran partagé, Android met le composeur en pause et le
-     * relance ; entre les deux, seule l'autre moitié (le jeu bloqué) est « reprise ».
+     * [EMERGENCY_CLOSED_MS]. En passant à l'écran partagé, Android peut mettre le composeur en pause et le
+     * relancer ; entre les deux, seule l'autre moitié (le jeu bloqué) est « reprise ».
      */
     private var goneEmergency: String? = null
     private var goneEmergencyAt = 0L
@@ -370,7 +370,7 @@ class ForegroundTracker(
         const val BESIDE_SETTLE_MS = 1_000L
 
         /**
-         * Entre le composeur et l'écran d'appel, ou quand Android relance le composeur en écran
+         * Entre le composeur et l'écran d'appel, ou si Android relance le composeur en écran
          * partagé, il peut s'écouler un instant pendant lequel seule l'autre moitié de l'écran est
          * « reprise » : l'écran d'urgence compte encore comme affiché. Le retour à l'accueil et
          * l'écran éteint y mettent fin tout de suite.

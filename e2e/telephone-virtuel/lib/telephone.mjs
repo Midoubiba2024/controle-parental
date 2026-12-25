@@ -50,10 +50,22 @@ export function analyserEcran(xml) {
   return elements;
 }
 
-/** Tâches de « am stack list » : [{ id, paquet, visible }]. */
+/** Tâches de « am stack list » : [{ id, paquet, visible, cadre }] ; cadre = [gauche, haut, droite, bas] ou null. */
 export const taches = (brut) => [...String(brut).matchAll(/taskId=(\d+):\s*([\w.]+)\/\S+(.*)/g)]
-  .map(([, id, paquet, reste]) => ({ id: Number(id), paquet, visible: /visible=true/.test(reste) }));
+  .map(([, id, paquet, reste]) => ({ id: Number(id), paquet, visible: /visible=true/.test(reste),
+    cadre: /bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(reste)?.slice(1).map(Number) ?? null }));
 export const tachesVisibles = (brut) => taches(brut).filter((t) => t.visible);
+/**
+ * Ces applis se partagent-elles VRAIMENT l'écran ? « Visibles » ne suffit pas : pendant le passage de l'une
+ * à l'autre, les deux le sont un instant, chacune en plein écran (S34.2, 25/12/2026 : le jeu était seul, et
+ * l'essai accusait à tort l'écran de pause de recouvrir le composeur). Leurs cadres ne doivent pas se recouvrir.
+ */
+export function coteACote(brut, paquets) {
+  const cadres = paquets.map((p) => tachesVisibles(brut).find((t) => t.paquet === p)?.cadre);
+  if (cadres.some((c) => !c)) return false;
+  const separes = (a, b) => a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
+  return cadres.every((a, i) => cadres.slice(i + 1).every((b) => separes(a, b)));
+}
 
 export class Telephone {
   constructor({ dossier, journal = () => {} }) {
@@ -328,16 +340,17 @@ export class Telephone {
     return tachesVisibles(await this.shell("am stack list", { tolere: true }));
   }
 
+  async ecranPartageEntre(paquets) {
+    return coteACote(await this.shell("am stack list", { tolere: true }), paquets);
+  }
+
   /**
    * Écran partagé : `premiere` puis, à côté, `seconde` (commandes « am start », sans leur préfixe).
    * Deux façons de faire, essayées dans l'ordre : l'ouverture « à côté » d'Android (12L et plus), puis la
-   * commande d'essai de son interface. Rend les paquets visibles, ou null si l'écran ne se partage pas.
+   * commande d'essai de son interface. Rend les paquets affichés, ou null si l'écran ne se partage pas.
    */
   async partagerEcran(premiere, seconde, paquets) {
-    const partage = async () => {
-      const visibles = (await this.tachesVisibles()).map((t) => t.paquet);
-      return paquets.every((p) => visibles.includes(p)) ? visibles : null;
-    };
+    const partage = async () => ((await this.ecranPartageEntre(paquets)) ? paquets : null);
     const attendre = (quoi) => jusqua(partage, { delai: 10_000, pas: 1_000, quoi }).catch(() => null);
     await this.accueil();
     await this.shell(`am start ${premiere}`);

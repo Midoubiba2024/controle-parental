@@ -491,8 +491,8 @@ class ForegroundTrackerTest {
     }
 
     @Test fun dialerRestartedBySplitScreenIsNeverForgotten() {
-        // Téléphone virtuel, S34.2 : le jeu bloqué est ouvert à côté du composeur. Android met le
-        // composeur en pause, puis le relance : entre les deux, le jeu semblait seul à l'écran.
+        // Le jeu bloqué est ouvert à côté du composeur. Android peut mettre le
+        // composeur en pause, puis le relancer : entre les deux, le jeu semblait seul à l'écran.
         val split = T0 + 3 * SEC
         val t = splitTracker()
         t.apply(listOf(resumed(DIALER, T0), paused(DIALER, split), resumed(GAME, split + 200)))

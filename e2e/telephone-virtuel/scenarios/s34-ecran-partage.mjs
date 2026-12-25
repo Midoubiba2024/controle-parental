@@ -48,10 +48,10 @@ export default {
         const signaux = (await tel.shell("dumpsys usagestats | grep -E 'type=ACTIVITY_(RESUMED|PAUSED|STOPPED|DESTROYED)' | tail -n 30", { tolere: true }))
           .split("\n").map((l) => l.trim().slice(0, 170)).filter((l) => l.includes(composeur) || l.includes(JEU) || l.includes("launcher"));
         journal?.(`      signaux d'Android pendant S34.2 :\n        ${signaux.join("\n        ")}`);
-        journal?.(`      affichés : ${(await tel.tachesVisibles()).map((t) => t.paquet).join(", ")}`);
+        const affiches = (await tel.tachesVisibles()).map((t) => `${t.paquet} [${t.cadre}]`).join(", ");
+        journal?.(`      affichés : ${affiches}`);
+        exiger(await tel.ecranPartageEntre([composeur, JEU]), `Le composeur et le jeu ne sont plus côte à côte (${affiches}) : essai non probant.`);
         exiger(tranquille, "L'écran de pause recouvre le composeur du téléphone, affiché sur une moitié de l'écran (règle n° 3).");
-        const visibles = (await tel.tachesVisibles()).map((t) => t.paquet);
-        exiger(visibles.includes(composeur) && visibles.includes(JEU), `Le composeur et le jeu ne sont plus tous deux affichés (${visibles.join(", ")}) : essai non probant.`);
         exiger(await notificationSupervision(tel), "La supervision ne tourne plus : l'absence d'écran de pause ne prouve rien.");
         return `Composeur (${composeur}) et jeu bloqué côte à côte pendant 12 s : l'écran de pause ne s'affiche pas.`;
       });
