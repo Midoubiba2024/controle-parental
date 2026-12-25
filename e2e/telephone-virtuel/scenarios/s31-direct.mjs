@@ -163,7 +163,7 @@ export default {
         const avant = await octetsAppli(tel);
         const debut = Date.now();
         const pastille = page.locator(".status-pill");
-        await pastille.getByText(/en direct, environ chaque minute/).waitFor({ timeout: 45_000 });
+        await pastille.getByText(/Nouveau relevé environ chaque minute/).waitFor({ timeout: 45_000 });
         const affiche = Math.round((Date.now() - ouverte) / 1000);
         const second = await jusqua(() => releveApres(premier), { delai: 90_000, pas: 2_000, quoi: "le relevé suivant (une minute plus tard)" });
         const apres = await octetsAppli(tel);
@@ -171,8 +171,8 @@ export default {
         const ecart = secondes(premier, second);
         exiger(ecart >= 45 && ecart <= 90, `Deux relevés à ${ecart} s d'écart au lieu d'environ une minute.`);
         const texte = (await pastille.innerText()).replace(/\s+/g, " ").trim();
-        exiger(/en direct, environ chaque minute/.test(texte), `La pastille de la console ne dit plus « en direct » : « ${texte} ».`);
-        await ctx.console.capture("direct", "Console : relevé reçu et affiché tout seul, « en direct, environ chaque minute »", "S31");
+        exiger(/Nouveau relevé environ chaque minute/.test(texte), `La pastille de la console ne dit plus que les relevés arrivent : « ${texte} ».`);
+        await ctx.console.capture("direct", "Console : relevé reçu et affiché tout seul, « nouveau relevé environ chaque minute »", "S31");
         // Une lecture à l'ouverture, puis au moins une autre à l'arrivée d'un relevé, page intouchée.
         const lectures = echanges.filter((e) => e.quoi === "usage_daily").length;
         exiger(lectures >= 2, `Le temps d'écran n'a été lu que ${lectures} fois : la console n'a rien relu à l'arrivée d'un relevé.`);

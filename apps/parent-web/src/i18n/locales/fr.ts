@@ -80,23 +80,29 @@ const fr = {
     retry: "Réessayer",
     loadingData: "Chargement des données…",
     familyBadgeTitle: "Famille",
-    // Pastille d'état : {name} = prénom, {ago} = temps relatif (« il y a 5 min »).
-    deviceFreshness: "Appareil de {name} · relevé {ago}",
+    // Pastille d'état, TOUJOURS deux lignes. Première : {name} = prénom (coupé s'il est long),
+    // {ago} = temps relatif (« il y a 5 min »), jamais coupé.
+    deviceFreshness: "<who>Appareil de {name}</who><age> · relevé {ago}</age>",
     // Seule une ligne d'état RÉDUITE existe (aucun relevé complet) : jamais présentée
     // comme un relevé, jamais en vert.
-    deviceSignalOnly: "Appareil de {name} · aucun relevé, dernier signal {ago}",
-    // LOT 17 : {time} = heure prévue du prochain relevé (« 14:35 »).
-    deviceFreshnessNext: "Appareil de {name} · relevé {ago} · prochain vers {time}",
-    // LOT 17 : le relevé attendu n'est pas arrivé ; {interval} = « 15 min », « 2 h ».
-    deviceFreshnessLate: "Appareil de {name} · relevé {ago} · en retard (prévu toutes les {interval})",
-    // LOT 30 : console ouverte, les relevés arrivent vraiment environ chaque minute.
-    deviceFreshnessLive: "Appareil de {name} · relevé {ago} · en direct, environ chaque minute",
-    // LOT 30 : seconde ligne de la pastille. On dit ce que l’on sait, jamais une cause supposée.
-    // Vrai dès l’ouverture, et aussi quand le téléphone a répondu puis s’est tu (en veille…).
-    deviceFreshnessWaiting: "Direct demandé : pas encore de nouveau relevé.",
-    deviceFreshnessTooOld: "Appli enfant trop ancienne pour le mode direct.",
-    // {minutes} = durée sans geste au bout de laquelle le direct s’arrête (10).
-    deviceFreshnessPaused: "Direct en pause : {minutes} min sans geste. Il reprend au premier geste.",
+    deviceSignalOnly: "<who>Appareil de {name}</who><age> · aucun relevé</age>",
+    // Seconde ligne : UNE phrase courte (42 signes au plus : elle tient sur 320 px de large).
+    deviceSignal: "Dernier signal {ago}",
+    // LOT 17 : {time} = heure prévue du prochain relevé (« 14:35 »), jamais une heure passée.
+    deviceFreshnessNext: "Prochain relevé vers {time}",
+    deviceFreshnessSoon: "Prochain relevé attendu maintenant",
+    // LOT 17 : le relevé attendu n'est pas arrivé ; {interval} = « 15 min », « 2 h ».
+    deviceFreshnessLate: "Relevé en retard (prévu toutes les {interval})",
+    // LOT 30 : console ouverte. On dit ce que l’on sait, jamais une cause supposée.
+    deviceFreshnessLive: "Nouveau relevé environ chaque minute",
+    // Même moment, page « Localisation » : le relevé ne contient pas la position.
+    deviceFreshnessPosition: "La position garde son propre rythme",
+    // Demandé, rien reçu depuis l’ouverture.
+    deviceFreshnessWaiting: "Relevé demandé, rien reçu pour l’instant",
+    // Des relevés arrivaient, plus rien depuis (en veille, sans réseau : on ne sait pas).
+    deviceFreshnessSilent: "Plus aucun relevé reçu pour l’instant",
+    deviceFreshnessTooOld: "Appli enfant trop ancienne pour le direct",
+    deviceFreshnessPaused: "En pause : touchez l’écran pour reprendre",
     // LOT 17 : « Actualiser maintenant » (relevé complet immédiat, par le canal des commandes).
     refresh: {
       button: "Actualiser maintenant",
@@ -2222,7 +2228,8 @@ const fr = {
       // LOT 17 — fréquence des relevés de cet enfant (0057). {name} = prénom.
       reports: {
         title: "Fréquence des relevés",
-        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Cette fréquence vaut quand votre console est fermée : tant qu’elle est ouverte sur {name}, un relevé part environ chaque minute si le téléphone est éveillé et connecté. En veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données ».",
+        // {minutes} = durée sans geste au bout de laquelle le relevé chaque minute s’arrête (10).
+        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Cette fréquence vaut quand votre console est fermée : tant qu’elle est ouverte sur {name}, un relevé part environ chaque minute si le téléphone est éveillé et connecté. Cela s’arrête quand la page est masquée, ou après {minutes} minutes sans geste. En veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données », et y voit aussi quand votre application est ouverte.",
         label: "Envoyer un relevé",
         saved: "Enregistré. Le téléphone le confirme en général en moins de 15 secondes.",
         // Revue N2 : « appliqué » seulement sur accusé de l'appareil.

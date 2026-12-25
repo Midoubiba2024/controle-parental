@@ -276,16 +276,21 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .avatar.lg { width: 56px; height: 56px; font-size: 26px; font-weight: 500; }
 
 .status-pill {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 16px;
-  border-radius: min(var(--r-pill), 22px); font-size: var(--fs-small); font-weight: 600;
+  display: inline-flex; align-items: center; gap: 10px; min-height: calc(2.7em + 10px); padding: 5px 14px;
+  border-radius: min(var(--r-pill), 22px); font-size: var(--fs-small); font-weight: 600; line-height: 1.35;
   background: var(--c-good-soft); color: var(--c-sage-ink);
 }
 .status-pill .dot { width: 9px; height: 9px; border-radius: var(--r-round); background: var(--c-status-dot); box-shadow: 0 0 0 4px var(--c-status-halo); flex: none; }
 .status-pill.stale { background: var(--c-sand); color: var(--c-sand-ink); }
 .status-pill.stale .dot { background: var(--c-sand-3); box-shadow: 0 0 0 4px var(--c-status-stale-halo); }
 .status-pill .sep { opacity: .55; }
-.status-pill .txt { min-width: 0; }
-.status-pill .direct { display: block; font-size: var(--fs-caption); font-weight: 500; }
+/* LOT 30 : toujours deux lignes, jamais de retour à la ligne : son texte change tout seul, la page
+   ne doit pas bouger. Un prénom long est coupé (« … »), jamais l'âge du relevé. */
+.status-pill .txt { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; white-space: nowrap; }
+.status-pill .report { display: flex; }
+.status-pill .who, .status-pill .next { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status-pill .age { flex: none; white-space: pre; }
+.status-pill .next { font-size: var(--fs-caption); font-weight: 500; }
 
 .family-tag {
   display: inline-flex; align-items: center; gap: 12px; min-height: 48px;
@@ -1143,10 +1148,10 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   /* Tiroir large en paysage : sections sur deux colonnes. */
   .sidebar { width: min(560px, 80vw); }
   .sidebar .nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; align-content: start; }
-  /* En-tête : sélecteur et pastille sur une seule ligne. */
-  .header-ctl { display: flex; flex: 1 1 100%; flex-wrap: nowrap; gap: 10px; }
+  /* En-tête : sélecteur et « Actualiser » sur une ligne, la pastille entière sur la suivante. */
+  .header-ctl { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 10px; }
   .header-ctl .picker { flex: 0 1 320px; max-width: 320px; }
-  .header-ctl .status-pill { flex: 0 1 auto; min-width: 0; }
+  .header-ctl .status-pill { order: 1; }
   h1 { font-size: 24px; }
 }
 @media (max-height: 500px) and (min-width: 700px) {
@@ -1165,12 +1170,19 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   .header-actions { gap: 6px; }
   .header-actions .ghost { padding: 0 10px; }
 }
+/* LOT 30 — texte à 200 % sur un petit téléphone : la pastille passe à la ligne au lieu de se
+   couper, dans une hauteur réservée (6 lignes) pour que la page ne bouge pas non plus. */
+@media (max-width: 299px) {
+  .status-pill { min-height: calc(8.1em + 10px); }
+  .status-pill .txt { white-space: normal; overflow-wrap: anywhere; }
+  .status-pill .report { display: block; }
+  .status-pill .age { white-space: normal; }
+}
 @media (min-width: 901px) and (min-height: 501px) {
-  /* Bureau : grille à trois zones. Thème / cloche / déconnexion TOUJOURS sur la
-     1re ligne, en haut à droite (à gauche en RTL), quelle que soit la largeur des
-     sélecteurs et de la pastille d'état : ce sont eux qui passent à la ligne,
-     dans leur propre colonne. */
-  .header-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "date ctl actions"; align-items: start; }
+  /* Bureau : thème / cloche / déconnexion TOUJOURS sur la 1re rangée, en haut à droite (à
+     gauche en RTL) ; les sélecteurs et la pastille d'état ont la 2e rangée pour eux : la
+     pastille y tient en entier, sans se resserrer selon la date ou son texte. */
+  .header-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "date actions" "ctl ctl"; align-items: start; }
   .header-date { grid-area: date; align-self: start; min-height: 44px; display: flex; align-items: center; }
   .header-ctl { grid-area: ctl; justify-content: flex-end; margin-inline-start: 0; min-width: 0; }
   .header-actions { grid-area: actions; display: flex; gap: 10px; }

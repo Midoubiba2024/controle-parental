@@ -155,24 +155,63 @@ export function hasNewReport(beat: Beat, readAtMs: number | null, receivedAtMs: 
   return beat.devices.some((d) => now - timeOf(d.last_report_at) < receivedAtMs - readAtMs);
 }
 
-/** « none » : la pastille garde son texte habituel. */
-export type DirectView = "none" | "live" | "waiting" | "too_old" | "paused";
+/** « none » : rien à dire du direct, la pastille parle du prochain relevé. */
+export type DirectView = "none" | "live" | "waiting" | "silent" | "too_old" | "paused";
 
 /**
- * Ce que la pastille peut dire du direct pour un téléphone, sans rien supposer :
+ * Ce que l'on peut dire du direct pour un téléphone, sans rien supposer :
  *  - « live » : un relevé est arrivé depuis l'ouverture, et le suivant n'est pas en retard ;
- *  - « waiting » : demandé, pas (ou plus) de nouveau relevé ; on n'affirme aucune cause ;
+ *  - « waiting » : demandé, rien reçu depuis l'ouverture ;
+ *  - « silent » : des relevés arrivaient, plus rien depuis (veille, réseau : cause inconnue) ;
  *  - « too_old » : l'appli n'a pas déclaré qu'elle connaît le mode direct ALORS que le
  *    téléphone a donné signe de vie depuis l'ouverture (vu au battement précédent : elle a
  *    eu le temps de le faire). Jamais déduit d'une absence de relevé.
  */
 export function directView(d: DirectState, deviceId: string): DirectView {
   if (d.phase === "paused") return "paused";
-  const dev = d.phase === "on" ? d.beat?.devices.find((x) => x.device_id === deviceId) : undefined;
+  const dev = beatDevice(d, deviceId);
   if (!d.beat || !dev) return "none";
   if (dev.direct_ack_at === null) return d.alive.includes(deviceId) ? "too_old" : "waiting";
-  const timing = reportTiming(dev.last_report_at, DIRECT_INTERVAL_MINUTES, Date.parse(d.beat.server_now));
-  return timeOf(dev.last_report_at) > d.since && !timing.late ? "live" : "waiting";
+  if (!(timeOf(dev.last_report_at) > d.since)) return "waiting";
+  return reportTiming(dev.last_report_at, DIRECT_INTERVAL_MINUTES, Date.parse(d.beat.server_now)).late ? "silent" : "live";
+}
+
+const beatDevice = (d: DirectState, deviceId: string): BeatDevice | undefined =>
+  (d.phase === "on" ? d.beat?.devices.find((x) => x.device_id === deviceId) : undefined);
+
+export interface PillState {
+  /** Dernier relevé, à l'heure du NAVIGATEUR (ms) : « il y a … » reste juste même s'il est mal réglé. */
+  reportAtMs: number;
+  /** Pastille verte : ce qui est à l'écran est à jour. */
+  fresh: boolean;
+  /** Ce que dit la seconde ligne ; « soon » : l'heure prévue est passée, on n'annonce plus d'heure. */
+  line: Exclude<DirectView, "none"> | "next" | "soon" | "late";
+  /** Heure prévue, seulement avec « next ». */
+  nextAtMs: number | null;
+}
+
+/**
+ * Pastille d'un téléphone qui a déjà envoyé un relevé complet ([lastAt]). Tant qu'un battement
+ * est valable, tout se calcule avec SES deux heures (serveur) : dernier relevé et heure de la
+ * réponse. Sinon, comme avant : [lastAt], à l'heure de LECTURE des données ([readAtMs]).
+ */
+export function pillState(d: DirectState, deviceId: string, lastAt: string, intervalMinutes: number, readAtMs: number, nowMs: number): PillState {
+  const view = directView(d, deviceId);
+  const dev = beatDevice(d, deviceId);
+  const last = dev?.last_report_at ?? lastAt;
+  const serverNow = d.beat && dev?.last_report_at ? Date.parse(d.beat.server_now) : null;
+  const timing = reportTiming(last, intervalMinutes, serverNow ?? readAtMs);
+  const reportAtMs = serverNow == null ? Date.parse(last) : d.receivedAt - (serverNow - Date.parse(last));
+  // Relevé chaque minute demandé depuis trop longtemps pour rien : ce n'est plus « à jour ».
+  const asked = view === "waiting" && d.beat
+    ? reportTiming(new Date(d.since).toISOString(), DIRECT_INTERVAL_MINUTES, Date.parse(d.beat.server_now)).late : false;
+  // Sans battement valable (pause, réseau du parent coupé), les données à l'écran vieillissent.
+  const aged = serverNow == null && reportTiming(last, intervalMinutes, nowMs).late;
+  const fresh = view === "live" || (view !== "silent" && !asked && !timing.late && !aged);
+  if (view !== "none") return { reportAtMs, fresh, line: view, nextAtMs: null };
+  if (timing.nextAtMs == null) return { reportAtMs, fresh, line: "late", nextAtMs: null };
+  return timing.nextAtMs > nowMs
+    ? { reportAtMs, fresh, line: "next", nextAtMs: timing.nextAtMs } : { reportAtMs, fresh, line: "soon", nextAtMs: null };
 }
 
 /** Un relevé réécrit le temps d'écran de ces derniers jours (MetricsCollector, daysBack). */

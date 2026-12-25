@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { errorMessage, useI18n } from "../i18n";
-import { cadenceApplication, REPORT_MAX_MINUTES, REPORT_MIN_MINUTES, reportIntervalOf } from "../lib/reports";
+import { cadenceApplication, DIRECT_IDLE_MS, REPORT_MAX_MINUTES, REPORT_MIN_MINUTES, reportIntervalOf } from "../lib/reports";
 import { useDeviceReportState } from "../lib/refreshReport";
 import { CadencePicker, intervalShort } from "./CadencePicker";
 
@@ -65,7 +65,7 @@ export function ReportCadenceCard({ childId, childName, deviceIds }: {
   return (
     <div className="stack" style={{ gap: 8 }}>
       <h4 className="sub-title">{t("views.family.reports.title")}</h4>
-      <p className="card-sub" style={{ margin: 0 }}>{t("views.family.reports.hint", { name: childName })}</p>
+      <p className="card-sub" style={{ margin: 0 }}>{t("views.family.reports.hint", { name: childName, minutes: DIRECT_IDLE_MS / 60_000 })}</p>
       {minutes != null && (
         <CadencePicker label={t("views.family.reports.label")} minutes={minutes}
           min={REPORT_MIN_MINUTES} max={REPORT_MAX_MINUTES} disabled={busy || unavailable} onSave={save} />

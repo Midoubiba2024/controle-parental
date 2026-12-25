@@ -21,6 +21,8 @@ import {
   afterBeat, BEAT_MS, DIRECT_IDLE_MS, DIRECT_OFF, DIRECT_PAUSED, expireDirect, hasNewReport, parseBeat, type DirectState,
 } from "./reports";
 
+/** Sans réponse au bout de ce temps (Wi-Fi sans Internet), l'appel est abandonné ; le suivant est fait à son heure. */
+const BEAT_TIMEOUT_MS = 15_000;
 /** « click » : seul évènement reçu de certains lecteurs d'écran. */
 const GESTURES = ["pointerdown", "pointermove", "keydown", "wheel", "click"] as const;
 
@@ -58,7 +60,10 @@ export function useWatchBeat(
       // Dernière réponse trop vieille (erreurs, ou aucune réponse du tout) : plus rien n'est affirmé.
       update((d) => expireDirect(d, Date.now()));
       const n = ++sent;
-      const { data, error } = await supabase.rpc("parent_watch_beat", { p_child: childId, p_fast: fast });
+      const call = new AbortController();
+      const limit = window.setTimeout(() => call.abort(), BEAT_TIMEOUT_MS);
+      const { data, error } = await supabase.rpc("parent_watch_beat", { p_child: childId, p_fast: fast }).abortSignal(call.signal);
+      window.clearTimeout(limit);
       // Autre enfant, pause, ou réponse plus récente déjà reçue : celle-ci ne compte plus.
       if (!active || paused || n < answered) return;
       answered = n;

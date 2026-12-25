@@ -153,7 +153,7 @@ assert.equal(vue(), "live", "premier relevé arrivé depuis l'ouverture");
 for (let s = 90; s <= 270; s += 30) recu(s, { report: 41, seen: 41 });
 assert.equal(vue(), "live", "3 min 49 s : dans la marge (1 min + 3 min)");
 recu(300, { report: 41, seen: 41 });
-assert.equal(vue(), "waiting", "plus de relevé depuis 4 min : on ne dit plus « en direct »");
+assert.equal(vue(), "silent", "des relevés arrivaient, plus rien depuis 4 min : jamais « rien reçu », jamais « chaque minute »");
 assert.equal(r.directView(d, B), "none", "autre appareil : rien à en dire");
 
 // Appli trop ancienne : rien de déclaré ET signe de vie depuis l'ouverture, vu à un battement précédent.
@@ -195,6 +195,49 @@ assert.equal(r.expireDirect(d, dernier + 90_000), d);
 assert.equal(r.expireDirect(d, dernier + 90_001), r.DIRECT_OFF);
 assert.equal(r.expireDirect(r.DIRECT_PAUSED, dernier), r.DIRECT_OFF, "reprise après une pause, réseau coupé");
 assert.equal(r.directView(r.DIRECT_PAUSED, A), "paused");
+
+// --- Ce que dit la pastille : âge, couleur, seconde ligne ---------------------------------
+/** [lu] : lecture des données, [heure] : heure du navigateur (secondes après T) ; relevé d'il y a 8 min, toutes les 15 min. */
+const pastille = ({ dernier = -480, toutes = 15, lu = 0, heure = lu } = {}) =>
+  r.pillState(d, A, at(dernier), toutes, T + lu * 1000, T + heure * 1000);
+d = r.DIRECT_OFF;
+assert.deepEqual(pastille(), { reportAtMs: T - 480_000, fresh: true, line: "next", nextAtMs: T + 420_000 });
+assert.deepEqual(pastille({ heure: 419 }).nextAtMs, T + 420_000);
+assert.deepEqual(pastille({ heure: 420 }), { reportAtMs: T - 480_000, fresh: true, line: "soon", nextAtMs: null },
+  "données pas encore relues, heure prévue passée : aucune heure annoncée");
+assert.deepEqual([pastille({ heure: 601 }).line, pastille({ heure: 601 }).fresh], ["soon", false],
+  "relevé d'il y a 18 min à l'écran, pour 15 : plus vert, sans dire que le téléphone est en retard (pas relu)");
+assert.deepEqual(pastille({ dernier: -1081 }), { reportAtMs: T - 1_081_000, fresh: false, line: "late", nextAtMs: null });
+
+// Battement valable : seules comptent SES deux heures, pas les données lues à l'ouverture ni l'horloge du navigateur.
+recu(0, { report: -480 });
+assert.deepEqual([pastille().line, pastille().fresh], ["waiting", true], "demandé à l'instant, relevé pas en retard");
+recu(30, { report: -480 }); recu(60, { report: 41 });
+assert.deepEqual(pastille({ dernier: -1200 }), { reportAtMs: T + 41_000 + NAV, fresh: true, line: "live", nextAtMs: null },
+  "relevé arrivé il y a 19 s, dit à l'heure du navigateur (fausse de 3 h)");
+for (let s = 90; s <= 300; s += 30) recu(s, { report: 41 });
+assert.deepEqual([pastille().line, pastille().fresh], ["silent", false], "plus rien ne vient : jamais vert, même si 15 min ne sont pas passées");
+// Rien reçu depuis l'ouverture : plus vert au bout de 4 min (1 min demandée, 3 min de marge)…
+d = r.DIRECT_OFF;
+for (let s = 0; s <= 240; s += 30) recu(s, { report: -480 });
+assert.deepEqual([pastille().line, pastille().fresh], ["waiting", true]);
+recu(270, { report: -480 });
+assert.deepEqual([pastille().line, pastille().fresh], ["waiting", false]);
+// … ni quand le relevé était déjà en retard.
+d = r.DIRECT_OFF;
+recu(0, { report: -1081 });
+assert.deepEqual([pastille().line, pastille().fresh], ["waiting", false]);
+// Appli trop ancienne : elle garde sa fréquence, la couleur aussi.
+d = r.DIRECT_OFF;
+recu(0, { report: -480, seen: 0, ack: null }); recu(30, { report: -480, seen: 20, ack: null }); recu(60, { report: -480, seen: 50, ack: null });
+assert.deepEqual([pastille().line, pastille().fresh], ["too_old", true]);
+for (let s = 90; s <= 630; s += 30) recu(s, { report: -480, seen: 50, ack: null });
+assert.deepEqual([pastille().line, pastille().fresh], ["too_old", false], "18 min 30 pour 15 : en retard");
+// En pause : plus de battement, l'âge et la couleur viennent des données lues.
+d = r.DIRECT_PAUSED;
+assert.deepEqual(pastille(), { reportAtMs: T - 480_000, fresh: true, line: "paused", nextAtMs: null });
+assert.equal(pastille({ dernier: -1081 }).fresh, false);
+assert.equal(pastille({ heure: 7200 }).fresh, false, "en pause depuis 2 h : plus vert");
 
 // Relire les données ? Seulement si un relevé est plus récent que la dernière lecture.
 const recuA = T + 60_000 + NAV;
