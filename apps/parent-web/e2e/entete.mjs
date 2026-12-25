@@ -260,6 +260,7 @@ function lireEntete() {
     // Une icône seule n'était pas reconnue : ces deux boutons gardent leur nom écrit, à toutes les tailles.
     libelles: [".refresh-btn span", ".signout-label"].every((s) => { const e = document.querySelector(s); return visible(e) && e.scrollWidth <= e.clientWidth + 1; }),
     date: [...document.querySelectorAll(".header-date > *")].filter(visible).map((e) => ({ texte: e.textContent, ...rect(e) })),
+    nomCoupe: (() => { const e = document.querySelector(".family-tag .name"); return !!e && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2); })(),
     famille: rect(document.querySelector(".family-tag") ?? document.querySelector("#family-picker")?.closest(".picker")),
     enfant: rect(document.querySelector("#child-picker")?.closest(".picker")),
     prenomCoupe: coupe(document.querySelector("#child-picker")),
@@ -304,10 +305,29 @@ const proche = (a, b, tolerance = 1) => Math.abs(a - b) <= tolerance;
 const seTouchent = (a, b) => a.g < b.d - 0.5 && b.g < a.d - 0.5 && a.h < b.b - 0.5 && b.h < a.b - 0.5;
 /** Boutons et morceaux de la ligne de date qui se chevauchent (la boîte d'un texte, elle, dépasse sa ligne d'un pixel dans certaines polices). */
 function chevauchements(m) {
-  const morceaux = [...m.boutons, ...m.date.map((x) => ({ nom: `« ${x.texte.trim()} »`, ...x, h: x.h + 1, b: x.b - 1 }))];
+  const dedans = [["famille", m.famille], ["enfant", m.enfant], ["relevé", m.releve]].filter(([, r]) => r && m.bandeau && r.b <= m.bandeau.b).map(([nom, r]) => ({ nom, ...r }));
+  const morceaux = [...dedans, ...m.boutons, ...m.date.map((x) => ({ nom: `« ${x.texte.trim()} »`, ...x, h: x.h + 1, b: x.b - 1 }))];
   return morceaux.flatMap((a, i) => morceaux.slice(i + 1).filter((b) => seTouchent(a, b)).map((b) => `${a.nom} et ${b.nom} se chevauchent`));
 }
 /** L'enfant vient après la famille : à côté, dans le sens de lecture, ou dessous. */
+/** Ordinateur : la barre fixe porte aussi la famille, l'enfant et la ligne du relevé (parent, 25/12/2026). */
+const barreComplete = (taille) => taille.width >= 1024 && taille.height > 500;
+/** Ce qui manque à la barre complète : famille et enfant à la hauteur de « Déconnexion », la phrase sous « Actualiser ». */
+function defautsDeLaBarre(m) {
+  const d = [];
+  const sortie = m.boutons.find((b) => b.nom === "déconnexion");
+  const actualiser = m.boutons.find((b) => b.nom === "actualiser");
+  for (const [quoi, r] of [["famille", m.famille], ["enfant", m.enfant]]) {
+    if (!r) d.push(`${quoi} absent de la barre`);
+    else if (!proche(r.h, sortie.h) || !proche(r.b, sortie.b)) d.push(`${quoi} pas à la hauteur de « Déconnexion » (${Math.round(r.h)}–${Math.round(r.b)} au lieu de ${Math.round(sortie.h)}–${Math.round(sortie.b)})`);
+  }
+  if (!m.releve) d.push("ligne du relevé absente");
+  else if (!proche(m.releve.g, actualiser.g) || m.releve.h < actualiser.b || m.releve.h - actualiser.b > 10) d.push("ligne du relevé pas juste sous « Actualiser »");
+  else if (m.releve.b > m.bandeau.b || m.releve.d > m.ligneBoutons.d + 0.5) d.push("ligne du relevé hors de la barre");
+  if (m.nomCoupe) d.push("nom de famille coupé");
+  if (m.bandeau.b - m.bandeau.h > 115) d.push(`barre haute de ${Math.round(m.bandeau.b - m.bandeau.h)} px`);
+  return d;
+}
 const enfantApresFamille = (m) => m.famille.b <= m.enfant.h || (proche(m.famille.h, m.enfant.h) && m.famille.d <= m.enfant.g);
 
 /* =============================================================================
@@ -333,6 +353,7 @@ const VUES_QUI_DEBORDENT = {
 async function controlerTaille(taille) {
   const nom = nomTaille(taille);
   const mobile = taille.width <= 900 || taille.height <= 500;
+  const complete = barreComplete(taille);
   const attendus = [...(mobile ? ["menu"] : []), "actualiser", "lumière", "notifications", "déconnexion"];
   const { context, page, erreurs, etat } = await ouvrir(taille);
   const defauts = { fixe: [], haut: [], place: [], actualiser: [], version: [], cotes: [] };
@@ -353,11 +374,11 @@ async function controlerTaille(taille) {
     else {
       familleRef ??= m.famille;
       if (!proche(m.famille.g, familleRef.g) || !proche(m.famille.h, familleRef.h)) defauts.place.push(`${cle} : nom de famille déplacé, ${Math.round(m.famille.g)}, ${Math.round(m.famille.h)} au lieu de ${Math.round(familleRef.g)}, ${Math.round(familleRef.h)}`);
-      if (m.bandeau && m.famille.h < m.bandeau.b) defauts.place.push(`${cle} : nom de famille caché par le bandeau`);
+      if (!complete && m.bandeau && m.famille.h < m.bandeau.b) defauts.place.push(`${cle} : nom de famille caché par le bandeau`);
       if (m.enfant && !enfantApresFamille(m)) defauts.place.push(`${cle} : l'enfant n'est pas après la famille`);
       if (m.titre.h < (m.enfant ?? m.famille).b - 1) defauts.place.push(`${cle} : titre pas sous la famille et l'enfant`);
     }
-    if (!!m.enfant === SANS_ENFANT.has(cle)) defauts.place.push(`${cle} : liste des enfants ${m.enfant ? "affichée" : "absente"}`);
+    if (!!m.enfant === (!complete && SANS_ENFANT.has(cle))) defauts.place.push(`${cle} : liste des enfants ${m.enfant ? "affichée" : "absente"}`);
     if (m.enfant) {
       enfantRef ??= m.enfant;
       if (!proche(m.enfant.g, enfantRef.g) || !proche(m.enfant.h, enfantRef.h)) defauts.place.push(`${cle} : liste des enfants déplacée`);
@@ -368,7 +389,8 @@ async function controlerTaille(taille) {
     // il dit de quel enfant il s'agit. La ligne du prochain relevé aussi : à droite, à la hauteur de la
     // famille, ou dessous.
     if (m.actualiser.map((b) => b.nom).join() !== "Actualiser maintenant : téléphone de Léa") defauts.actualiser.push(`${cle} : ${m.actualiser.length} bouton(s) « ${m.actualiser.map((b) => b.nom).join()} »`);
-    if (!m.releve) defauts.actualiser.push(`${cle} : ligne du relevé absente`);
+    if (complete) defauts.actualiser.push(...defautsDeLaBarre(m).map((x) => `${cle} : ${x}`));
+    else if (!m.releve) defauts.actualiser.push(`${cle} : ligne du relevé absente`);
     else {
       if (!proche(m.releve.d, m.blocTitre.d)) defauts.actualiser.push(`${cle} : ligne du relevé pas alignée à droite`);
       if (m.releve.b > m.titre.h + 1) defauts.actualiser.push(`${cle} : ligne du relevé pas au-dessus du titre`);
@@ -377,7 +399,7 @@ async function controlerTaille(taille) {
     }
     // Tout le bandeau sur UNE ligne, sauf texte grossi à 200 % sur téléphone.
     if (taille.width >= 300) {
-      if (m.ligneBoutons.b - m.ligneBoutons.h > 44) defauts.fixe.push(`${cle} : bandeau haut de ${Math.round(m.ligneBoutons.b - m.ligneBoutons.h)} px, plus d'une ligne`);
+      if (!complete && m.ligneBoutons.b - m.ligneBoutons.h > 44) defauts.fixe.push(`${cle} : bandeau haut de ${Math.round(m.ligneBoutons.b - m.ligneBoutons.h)} px, plus d'une ligne`);
       m.boutons.filter((b) => !proche(b.h, m.boutons[0].h) || !proche(b.b, m.boutons[0].b) || b.b - b.h < 39.5 || b.d - b.g < 35.5).forEach((b) => defauts.fixe.push(`${cle} : « ${b.nom} » trop petit ou pas sur la ligne`));
     }
 
@@ -425,6 +447,9 @@ async function controlerTaille(taille) {
     });
     if (!s.libelles) defauts.fixe.push(`${cle} : libellé « Actualiser » ou « Déconnexion » masqué ou coupé`);
     if (s.bandeau?.h !== 0) defauts.fixe.push(`${cle} : pas de bandeau fixe en haut`);
+    if (complete) for (const quoi of ["famille", "enfant", "releve"]) {
+      if (!s[quoi] || !proche(s[quoi].g, m[quoi]?.g) || !proche(s[quoi].h, m[quoi]?.h)) defauts.fixe.push(`${cle} : « ${quoi} » ne reste pas fixe quand la page défile`);
+    }
     if (m.date.some((d, i) => !s.date[i] || !proche(d.h, s.date[i].h))) defauts.fixe.push(`${cle} : la ligne de date a bougé`);
   }
 
@@ -484,7 +509,7 @@ async function rienNeDefileSansDemande(page, nom, mobile) {
 /** La ligne du prochain relevé change de texte d'elle-même, à tout moment : rien ne bouge au-dessous. */
 async function ligneDuReleveStable(page, etat, nom) {
   await allerA(page, etat, "overview");
-  const pastille = page.locator("header.header .status-pill");
+  const pastille = page.locator("main .report-line .status-pill");
   const bas = () => page.locator("header.header").evaluate((e) => e.getBoundingClientRect().bottom);
   const avant = await bas();
   const defauts = [];
@@ -571,7 +596,7 @@ async function controlerNomsLongs(taille) {
     else if (r.g < -0.5 || r.d > m.largeur + 0.5) defauts.push(`${quoi} : sort de l'écran`);
     blocs.slice(i + 1).filter(([, autre]) => r && autre && seTouchent(r, autre)).forEach(([autre]) => defauts.push(`${quoi} et ${autre} se recouvrent`));
   });
-  const ligne = await page.locator("header.header .status-pill").evaluate((e) => ({ texte: e.innerText, coupee: e.scrollWidth > e.clientWidth }));
+  const ligne = await page.locator("main .report-line .status-pill").evaluate((e) => ({ texte: e.innerText, coupee: e.scrollWidth > e.clientWidth }));
   if (!ligne.texte.includes("en retard") || ligne.coupee) defauts.push(`ligne du relevé ${ligne.coupee ? "coupée" : "pas en retard"} : « ${ligne.texte} »`);
   const deborde = await page.evaluate(debordementDeLEntete);
   if (deborde > 0) defauts.push(`déborde de ${deborde} px`);
@@ -579,16 +604,14 @@ async function controlerNomsLongs(taille) {
   await context.close();
 }
 
-/** Un nom de famille en deux mots : la famille, l'enfant et la ligne du relevé tiennent encore côte à côte. */
+/** Un nom de famille en deux mots : tout tient encore dans la barre fixe, rien n'est coupé. */
 async function controlerNomEnDeuxMots(taille) {
   const nom = nomTaille(taille);
   const etat = nouvelEtat();
   etat.tables.families = TABLES.families.map((f) => ({ ...f, name: "DURAND MARTIN" }));
   const { context, page, erreurs } = await ouvrir(taille, { etat });
   const m = await page.evaluate(lireEntete);
-  const defauts = [["enfant", m.enfant], ["ligne du relevé", m.releve]]
-    .filter(([, r]) => !r || r.h >= m.famille.b || r.b <= m.famille.h).map(([quoi]) => `${quoi} pas à la hauteur de la famille`);
-  sansDefaut([...defauts, ...erreurs], `${nom} : nom de famille en deux mots, l'enfant et la ligne du relevé à sa hauteur`);
+  sansDefaut([...defautsDeLaBarre(m), ...erreurs], `${nom} : nom de famille en deux mots, entier dans la barre fixe, avec l'enfant et la ligne du relevé`);
   await context.close();
 }
 
@@ -606,9 +629,10 @@ async function controlerApparence(apparence, police) {
     chevauchements(m).forEach(dit);
     m.boutons.filter((b) => !b.utilisable || b.g < 0 || b.d > m.largeur).forEach((b) => dit(`« ${b.nom} » coupé ou recouvert`));
     if (!m.libelles) dit("libellé « Actualiser » ou « Déconnexion » masqué ou coupé");
-    if (taille.width >= 300 && m.ligneBoutons.b - m.ligneBoutons.h > 44) dit("bandeau sur plus d'une ligne");
+    if (barreComplete(taille)) defautsDeLaBarre(m).forEach(dit);
+    if (!barreComplete(taille) && taille.width >= 300 && m.ligneBoutons.b - m.ligneBoutons.h > 44) dit("bandeau sur plus d'une ligne");
     if (m.prenomCoupe) dit("prénom de l'enfant coupé dans la liste");
-    if (!m.actualiser[0] || !m.releve || !proche(m.releve.d, m.blocTitre.d)) dit("« Actualiser » ou la ligne du relevé pas à leur place");
+    if (!barreComplete(taille) && (!m.actualiser[0] || !m.releve || !proche(m.releve.d, m.blocTitre.d))) dit("« Actualiser » ou la ligne du relevé pas à leur place");
     const deborde = await page.evaluate(debordementDeLEntete);
     if (deborde > 0) dit(`l'en-tête déborde de ${deborde} px`);
   }

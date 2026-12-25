@@ -956,6 +956,7 @@ const fr = {
       },
 
       grantBonus: {
+        childLabel: "Enfant qui reçoit le bonus",
         title: "Octroyer un bonus",
         hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
@@ -1512,7 +1513,8 @@ const fr = {
       filterUnread: "Non lues",
       filterType: "Type",
       filterAllTypes: "Tous les types",
-      filterChild: "Enfant",
+      // Pas « Enfant » : la barre du haut a déjà ce choix, qui dit quel téléphone « Actualiser » relève.
+      filterChild: "Alertes de",
       filterAllChildren: "Tous les enfants",
       markAllRead: "Tout marquer comme lu",
       markRead: "Marquer comme lue",

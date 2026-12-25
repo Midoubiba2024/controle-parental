@@ -39,12 +39,14 @@ chaque itération. En cas d'écart, l'application fait foi :
   « Déconnexion » ont leur nom sous l'icône et la date est courte). L'alerte SOS,
   puis les messages, se collent dessous. Une seule exception : pendant un SOS, sur un
   écran minuscule (texte très grossi), le bandeau défile pour laisser la place à
-  l'alerte et à la fiche du SOS. Le reste défile avec la page : nom de la
-  famille, choix de l'enfant, la ligne du prochain relevé (à droite, à leur hauteur, donc
-  juste sous « Actualiser » ; en dessous s'il manque de place), puis le titre. Cette ligne
-  est toujours haute de deux lignes : son texte change sans déplacer la page. Le numéro de version se lit sous « Console parent » sur
-  ordinateur, en tête de la ligne de date sur téléphone et tablette. Décision du parent
-  du 25/12/2026 pour « Actualiser » ;
+  l'alerte et à la fiche du SOS. **Sur ordinateur** (fenêtre de 1024 px et plus), le bandeau
+  porte aussi, sur toutes les pages, le nom de la famille et le choix de l'enfant (à la
+  hauteur de « Déconnexion », la date dessous) et la ligne du prochain relevé, juste sous
+  « Actualiser » ; seul le titre défile. Ailleurs, la famille, l'enfant et cette ligne
+  défilent avec la page. Cette ligne est toujours haute de deux lignes : son texte change
+  sans déplacer la page. Le numéro de version se lit sous « Console parent » sur
+  ordinateur, en tête de la ligne de date sur téléphone et tablette. En haut, à côté de la
+  date, rien d'autre (ni profil ni tranche d'âge). Décisions du parent du 25/12/2026 ;
 - **jetons** (couleurs, rayons, ombres, polices) : `apps/parent-web/src/themes/cocon.css` (jetons communs dans `src/styles.css`).
 - **mise en page** : la carte de transparence occupe toute la largeur, sous les
   rangées de graphiques, et ne montre que son titre ; un appui dessus ouvre la

@@ -853,7 +853,8 @@ cas("role", "Changer le rôle d'un adulte : réponse immédiate, retour en arri�
   await pause(300);
   let e = await etat();
   p.verifie(e.valeur === "guardian" && !e.gelee && e.occupee, `pendant l'enregistrement : le nouveau rôle est affiché, la liste reste utilisable (${JSON.stringify(e)})`);
-  await p.page.waitForFunction((id) => document.getElementById(id)?.value === "parent", `role-${PARENT2.user_id}`, { timeout: 5 * SEC }).catch(() => {});
+  // Rôle revenu ET envoi terminé : sur une machine chargée, le premier se voit un instant avant le second.
+  await p.page.waitForFunction((id) => { const l = document.getElementById(id); return l?.value === "parent" && l.getAttribute("aria-busy") !== "true"; }, `role-${PARENT2.user_id}`, { timeout: 5 * SEC }).catch(() => {});
   e = await etat();
   p.verifie(e.valeur === "parent" && !e.occupee, `refus du serveur : la liste revient au rôle réel (${JSON.stringify(e)})`);
   p.verifie(e.focus, "le focus reste sur la liste");

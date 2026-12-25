@@ -296,6 +296,28 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .header-version { display: none; font-variant-numeric: tabular-nums; }
 .header-date .date-courte { display: none; }
 .header-actions { display: flex; flex: none; gap: 8px; }
+/* Ordinateur : la barre porte tout, sur toutes les pages. À gauche la famille et l'enfant, la date dessous ;
+   à droite les boutons, et sous « Actualiser » (le premier) la ligne du relevé. */
+.header-top.wide { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 20px; align-items: center; }
+.header-top.wide .header-ctl { grid-area: 1 / 1; flex-wrap: nowrap; min-width: 0; }
+.header-top.wide .header-actions { grid-area: 1 / 2; }
+.header-top.wide .family-tag { flex: 0 1 auto; min-width: 0; min-height: 40px; gap: 10px; padding-inline: 5px 16px; }
+.header-top.wide .family-tag .ic { width: 30px; height: 30px; }
+.header-top.wide .family-tag .name { font-size: clamp(17px, 0.6rem + 0.7vw, 20px); }
+/* Petit ordinateur, tablette couchée : un nom en deux mots passe sur deux lignes au lieu d'être coupé. */
+@media (max-width: 1140px) {
+  .header-top.wide .family-tag .name {
+    font-size: 14px; letter-spacing: 0.06em; white-space: normal; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  }
+}
+.header-top.wide .picker { flex: none; min-height: 40px; }
+.header-top.wide .picker select { min-height: 38px; }
+.header-top.wide .picker .avatar { width: 30px; height: 30px; font-size: 14px; }
+.header-top.wide .header-date { grid-area: 2 / 1; align-self: start; padding-inline-start: 6px; padding-block-start: 4px; }
+/* Largeur 0 : une longue phrase ne pousse pas les boutons, elle se coupe. */
+.header-top.wide .report-line { grid-area: 2 / 2; width: 0; min-width: 100%; margin: 0; justify-content: flex-start; }
+.header-top.wide .status-pill { min-height: calc(2.7em + 4px); padding-block: 2px; max-width: 100%; }
 .menu-btn { display: none; }
 
 /* --- Messages de la console, collés sous le bandeau et sous l'alerte SOS ----
@@ -332,7 +354,7 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .report-line { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; display: flex; justify-content: flex-end; }
 .report-line:empty { display: none; }
 /* Tablette et petit ordinateur : la famille, l'enfant et cette ligne se serrent pour tenir ensemble. */
-@media (min-width: 581px) and (max-width: 1200px) {
+@media (min-width: 581px) and (max-width: 1240px) {
   .header-ctl .picker > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .header-ctl .family-tag { padding-inline: 8px 16px; gap: 10px; }
   .header-ctl .family-tag .name { font-size: 18px; }
@@ -582,6 +604,8 @@ table.tbl tr:last-child td { border-bottom: 0; }
 /* Cellules courtes sur une ligne (le tableau défile dans sa carte) ; .wrap pour les textes longs. */
 table.tbl td { white-space: nowrap; }
 table.tbl td.wrap { white-space: normal; min-width: 180px; }
+/* Date en entier : sur une ligne s'il y a la place, sinon l'heure passe dessous. */
+table.tbl td.t-line { white-space: normal; min-width: 8.5em; }
 /* Mobile : chaque ligne devient une « ligne-carte » — titre (1re cellule) puis
    les autres cellules en méta, préfixées par leur libellé (data-label traduit).
    Aucun défilement horizontal. */
@@ -605,7 +629,7 @@ table.tbl td.wrap { white-space: normal; min-width: 180px; }
   table.tbl.compact td.t-none { display: none; }
   table.tbl.compact td.t-actions { order: 4; flex-basis: 100%; }
   /* .t-line : méta longue (date en entier), seule sur sa ligne. */
-  table.tbl.compact td.t-line { flex-basis: 100%; }
+  table.tbl.compact td.t-line { flex-basis: 100%; min-width: 0; }
   table.tbl.compact tr::after { content: ""; flex-basis: 100%; order: 2; }
   table.tbl.compact td:not(:first-child):not(.t-badge) { order: 3; gap: 0; }
   table.tbl.compact td[data-label]:not(:first-child)::before {
@@ -1328,8 +1352,7 @@ body, .modal-layer { transition: none !important; }
   /* L'encoche est prise par le bandeau, qui reste à l'écran (plus par .main, qui défile). */
   .topbar { padding-block: max(10px, env(safe-area-inset-top)) 8px; }
   .header-top { gap: 10px; }
-  /* « Console v312 · date » : le numéro se voit sans ouvrir le menu ; le profil de l'enfant est
-     dans la liste des enfants (nom accessible). */
+  /* « Console v312 · date » : le numéro se voit sans ouvrir le menu. */
   .header-version { display: inline; }
   .brand-version { display: none; }
   .header-date > .nowrap-date::after { content: none; }
