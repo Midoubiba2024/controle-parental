@@ -259,6 +259,16 @@ const immobile = (loc) => loc.evaluate((el) => new Promise((r) => {
   (function voir() { calme = el.scrollTop === y ? calme + 1 : 0; y = el.scrollTop; if (calme > 10) r(); else requestAnimationFrame(voir); })();
 }));
 
+/** Un doigt posé en (x, y) glisse de `dy` pixels, puis se lève. */
+async function glisser(page, x, y, dy) {
+  const cdp = await page.context().newCDPSession(page);
+  const doigt = (type, ...touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await doigt("touchStart", { x, y });
+  for (let i = 1; i <= 20; i++) await doigt("touchMove", { x, y: y + (dy * i) / 20 });
+  await doigt("touchEnd");
+  await cdp.detach();
+}
+
 /** Pour vérifier qu'il ne se passe RIEN, aucun état n'est à attendre : on laisse passer un court instant. */
 const unInstant = (page) => page.waitForTimeout(150);
 
@@ -343,6 +353,21 @@ try {
       assert.ok(await touche(fenetre(page).getByRole("button", { name: T.link })), "le bas du texte reste caché");
       await shot(page, "fenetre-vous-voyez-bas", format);
       ok("au clavier : le texte défile jusqu'au bout, le repère disparaît à la fin");
+
+      if (format.hasTouch) {
+        const f = await rect(fenetre(page));
+        const milieu = (f.gauche + f.droite) / 2;
+        const lu = async () => { await immobile(z); return z.evaluate((el) => el.scrollTop); };
+        const fin = await lu();
+        await glisser(page, milieu, f.haut + 200, 400);
+        const remonte = await lu();
+        assert.ok(remonte < fin - 100, `le doigt ne fait pas remonter le texte (${fin} → ${remonte})`);
+        await glisser(page, milieu, f.bas - 20, -300);          // départ sur le repère du bas
+        assert.ok(await lu() > remonte + 100, "le repère du bas empêche de faire défiler le texte au doigt");
+        await glisser(page, milieu, f.haut + 30, 300);          // départ sur le titre : rien ne défile
+        assert.equal(await fenetre(page).count(), 1);
+        ok("au doigt : le texte défile dans les deux sens, même depuis le repère du bas");
+      }
 
       await pageFigee(page);
       assert.deepEqual(await rect(titre), avant.carte);
