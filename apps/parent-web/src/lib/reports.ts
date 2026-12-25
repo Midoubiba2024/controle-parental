@@ -183,6 +183,11 @@ export function mergeRecentDays<T extends { day: string }>(shown: readonly T[], 
   return [...fresh, ...shown.filter((r) => r.day < since)];
 }
 
+/** Arrivée sur le serveur (created_at) la plus récente des lignes déjà lues ; "" si inconnue. */
+export function newestArrival(rows: readonly { created_at?: string }[]): string {
+  return rows.reduce((max, r) => (r.created_at && r.created_at > max ? r.created_at : max), "");
+}
+
 /** Lignes nouvelles en tête des lignes déjà lues, sans doublon, [max] au plus. */
 export function mergeNewest<T extends { id: string }>(known: readonly T[], fresh: readonly T[], max: number): T[] {
   const ids = new Set(fresh.map((r) => r.id));

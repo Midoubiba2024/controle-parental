@@ -6,8 +6,8 @@
      1. Battement tout de suite à l'ouverture, puis toutes les 30 s ; tout de
         suite aussi à l'entrée dans « Règles d'accès » (commandes rapides) et au
         changement d'enfant.
-     2. Un relevé arrive : relecture LÉGÈRE seulement (temps d'écran récent, état,
-        appareils), et la pastille passe « en direct ». Aucun relevé : rien n'est relu.
+     2. Un relevé arrive : relecture LÉGÈRE seulement (ce que le relevé contient, pas
+        l'historique), et la pastille passe « en direct ». Aucun relevé : rien n'est relu.
      3. Page cachée : plus aucun battement ; au retour, battement immédiat.
      4. 10 minutes sans geste : le battement s'arrête, la pastille le dit ; il
         reprend au premier geste (une page qui bouge sous la souris n'en est pas un).
@@ -79,6 +79,8 @@ function serveur({ battement = "ok", declare = true, enPanne = [] } = {}) {
   etat.declare = declare ? etat.iso(24 * 60 * MIN) : null;
   etat.usage = structuredClone(TABLES.usage_daily);
   etat.status = TABLES.device_status.map((r) => ({ ...r, captured_at: etat.iso(8 * MIN), created_at: etat.iso(8 * MIN) }));
+  etat.applis = structuredClone(TABLES.app_inventory);
+  etat.appels = TABLES.comm_events.map((c) => ({ ...c, created_at: c.occurred_at }));
   // Un relevé du téléphone : 30 minutes de plus aujourd'hui, état inchangé (aucune ligne device_status).
   etat.releve = () => {
     etat.usage.find((u) => u.day === dayKey(0)).total_foreground_ms += 30 * MIN;
@@ -88,7 +90,7 @@ function serveur({ battement = "ok", declare = true, enPanne = [] } = {}) {
   etat.tables = () => ({
     ...TABLES,
     children: [...TABLES.children, { ...TABLES.children[0], id: HUGO, display_name: "Hugo", age_profile: "teen" }],
-    usage_daily: etat.usage, device_status: etat.status,
+    usage_daily: etat.usage, device_status: etat.status, app_inventory: etat.applis, comm_events: etat.appels,
     devices: [{ ...TABLES.devices[0], last_seen_at: etat.dernierSignal }],
     device_report_state: [{
       device_id: DEV, child_id: LEA, applied_interval_min: 15, applied_at: etat.iso(24 * 60 * MIN),
@@ -138,6 +140,7 @@ async function simulerReseau(context, etat) {
         if (["select", "order", "limit"].includes(k)) continue;
         if (v.startsWith("eq.")) rows = rows.filter((r) => r[k] === undefined || String(r[k]) === v.slice(3));
         if (v.startsWith("gte.")) rows = rows.filter((r) => r[k] === undefined || r[k] >= v.slice(4));
+        if (v.startsWith("gt.")) rows = rows.filter((r) => r[k] === undefined || r[k] > v.slice(3));
       }
       const range = `${rows.length ? `0-${rows.length - 1}` : "*"}/${rows.length}`;
       if (req.method() === "HEAD") {
@@ -213,6 +216,11 @@ try {
 
     const total = () => page.locator(".tile-value").first().innerText();
     const avant = await total();
+    // Depuis l'ouverture : une application installée, une autre retirée, un appel passé.
+    const [retiree] = etat.applis;
+    retiree.removed_at = etat.iso();
+    etat.applis.push({ ...retiree, id: "inv-neuve", package_name: "fr.exemple.neuve", app_label: "Appli toute neuve", first_seen_at: etat.iso(), removed_at: null });
+    etat.appels.push({ ...etat.appels[0], id: "call-neuf", occurred_at: etat.iso(2 * MIN), created_at: etat.iso() });
     etat.releve();
     await avancer(page, etat, 30 * S);
     await attendre(async () => /en direct, environ chaque minute/.test(await texte(pastille)), "pastille « en direct »");
@@ -221,15 +229,21 @@ try {
     ok("un relevé arrive : la pastille passe « en direct »");
     await pastille.screenshot({ path: join(shots, "2-en-direct.png") });
     await page.screenshot({ path: join(shots, "2-en-direct-ordinateur.png") });
-    const lues = tables(etat);
-    for (const t of ["usage_daily", "device_status", "devices"]) assert.ok(lues.has(t), `${t} relue`);
-    for (const t of ["app_inventory", "comm_events"]) assert.ok(!lues.has(t), `${t} : pas dans la relecture légère`);
-    const usage = etat.lectures.find((l) => l.table === "usage_daily").params.get("day");
-    assert.equal(usage, `gte.${dayKey(2)}`);
-    assert.match(etat.lectures.find((l) => l.table === "device_status").params.get("created_at"), /^gte\./);
-    ok("relecture légère : 3 derniers jours, lignes d'état nouvelles, appareils ; ni inventaire ni appels");
+    for (const t of DONNEES) assert.equal(etat.lectures.filter((l) => l.table === t).length, 1, `${t} : relue une fois`);
+    const filtre = (table, colonne) => etat.lectures.find((l) => l.table === table).params.get(colonne);
+    assert.equal(filtre("usage_daily", "day"), `gte.${dayKey(2)}`);
+    for (const t of ["device_status", "comm_events"]) assert.match(filtre(t, "created_at") ?? "", /^gt\./, `${t} : seulement les nouvelles lignes`);
+    ok("relecture légère : 3 derniers jours, applications, appareils, nouvelles lignes d'état et nouveaux appels ; pas l'historique");
     assert.notEqual(await total(), avant);
     ok(`le temps d'écran affiché suit (${avant} → ${await total()})`);
+    await page.locator(".sidebar .nav-item", { hasText: "Applications" }).click();
+    await page.getByRole("searchbox").fill("appli toute");
+    await attendre(async () => await page.locator(".app-row").count() === 1, "application installée pendant le direct");
+    await page.getByRole("searchbox").fill(retiree.app_label);
+    await attendre(async () => await page.locator(".app-row").count() === 0, "application retirée pendant le direct");
+    await page.locator(".sidebar .nav-item", { hasText: "Appels" }).click();
+    await attendre(async () => await page.locator(".tbl tbody tr").count() === etat.appels.length, "nouvel appel");
+    ok("l'application installée apparaît, celle qui a été retirée disparaît, le nouvel appel s'ajoute");
 
     // Le téléphone s'endort après avoir répondu : la pastille ne dit pas qu'il n'a « pas répondu ».
     await avancer(page, etat, 5 * MIN);

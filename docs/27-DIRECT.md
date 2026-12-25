@@ -78,9 +78,11 @@ suivant, donc moins d'une minute après l'ouverture. Ensuite, un relevé par min
 
 - `lib/watchBeat.ts` : battement immédiat à l'ouverture, au changement d'enfant, à l'entrée
   dans « Règles d'accès » et au retour au premier plan ; puis toutes les 30 s.
-- **Relecture** (`lib/observation.ts`) : *légère* à chaque nouveau relevé (temps d'écran des
-  3 derniers jours, dernier état, appareils) ; *complète* à l'ouverture, au changement
-  d'enfant et au retour au premier plan. Un relevé se reconnaît à son accusé
+- **Relecture** (`lib/observation.ts`) : *légère* à chaque nouveau relevé, c'est-à-dire ce que
+  le relevé contient et rien d'autre (temps d'écran des 3 derniers jours, applications,
+  nouveaux appels, dernier état) avec les appareils ; *complète*, avec tout l'historique, à
+  l'ouverture, au changement d'enfant et au retour au premier plan. Une application installée
+  ou retirée pendant le direct apparaît donc toute seule. Un relevé se reconnaît à son accusé
   (`last_report_at`), jamais à une nouvelle ligne d'état : un relevé sans changement n'en
   crée pas.
   Si une lecture complète échoue, même en partie (réseau pas encore revenu), elle est
@@ -124,11 +126,11 @@ Mesuré le 25/12/2026 avec la vraie console et une base locale, pour un enfant f
 |---|---|---|---|
 | Relevé du téléphone | 4 (5 si son état a changé) | 52 Ko envoyés | 52 Ko (l'appli ne compresse pas ses envois) |
 | Battement de la console | 1 | 0,3 Ko | 0,2 Ko |
-| Relecture **légère** de la console (à chaque relevé) | 5 | 36 Ko | 3,4 Ko |
+| Relecture **légère** de la console (à chaque relevé) | 7 | 74 Ko | 5,8 Ko |
 | **Ouverture** de la console (relecture complète comprise) | 23 | 1 000 Ko | 62 Ko |
 
 Une heure de console ouverte coûte donc environ **3 Mo envoyés par le téléphone** (0,2 Mo à la
-fréquence de 15 minutes) et 0,3 Mo reçus par la console. Relire tout à chaque relevé aurait
+fréquence de 15 minutes) et 0,4 Mo reçus par la console. Relire tout à chaque relevé aurait
 coûté près de 4 Mo à la console. Les données d'essai sont plus régulières que les vraies : le
 poids compressé réel est un peu plus élevé.
 
@@ -138,14 +140,15 @@ les rythmes du code, filtrage actif) :
 | | Avant ce lot | Avec le direct |
 |---|---|---|
 | Par minute, console fermée | 15 | 15 |
-| Par minute, console ouverte | 21 (téléphone 15, console 6) | 33 (téléphone 20, console 13) |
-| Par minute, page « Règles d'accès » | 21 | 53 (20 relèves rapides de plus) |
-| Par jour, console ouverte 1 h dont 10 min sur « Règles d'accès » | environ 22 600 | environ 23 400 (+ 4 %) |
+| Par minute, console ouverte | 21 (téléphone 15, console 6) | 35 (téléphone 20, console 15) |
+| Par minute, page « Règles d'accès » | 21 | 55 (20 relèves rapides de plus) |
+| Par jour, console ouverte 1 h dont 10 min sur « Règles d'accès » | environ 22 600 | environ 23 600 (+ 4 %) |
 
 L'offre gratuite de Supabase ne limite pas le nombre d'appels, mais le volume envoyé par le
-serveur : 5 Go par mois (tarifs lus le 25/12/2026). À une heure par jour, le direct en ajoute moins
-de 0,1 Go. La base ne grossit presque pas : le temps d'écran et les applications remplacent les
-mêmes lignes, et une ligne d'état n'est ajoutée que si l'état change (batterie par paliers de 5 %).
+serveur : 5 Go par mois (tarifs lus le 25/12/2026). À une heure par jour, le direct en ajoute
+environ 0,01 Go (0,13 Go si rien n'était compressé). La base ne grossit presque pas : le temps
+d'écran et les applications remplacent les mêmes lignes, et une ligne d'état n'est ajoutée que si
+l'état change (batterie par paliers de 5 %).
 
 ## 8. Réglages (dans le code)
 

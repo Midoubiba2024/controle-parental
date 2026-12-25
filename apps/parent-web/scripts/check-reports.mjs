@@ -209,6 +209,10 @@ assert.deepEqual(
   r.mergeRecentDays([jour("2026-12-25", 1), jour("2026-12-24", 2), jour("2026-12-23", 3), jour("2026-12-22", 4)],
     [jour("2026-12-26", 9), jour("2026-12-25", 8)], "2026-12-23"),
   [jour("2026-12-26", 9), jour("2026-12-25", 8), jour("2026-12-22", 4)]);
+// Seules les lignes arrivées après la plus récente déjà lue sont demandées (heures du serveur, précision variable).
+assert.equal(r.newestArrival([{ created_at: at(5) }, {}, { created_at: "2026-12-25T10:00:07.12+00:00" }, { created_at: "2026-12-25T10:00:07.123+00:00" }, { created_at: "2026-12-25T10:00:07+00:00" }]),
+  "2026-12-25T10:00:07.123+00:00");
+assert.equal(r.newestArrival([]), "", "rien de lu : tout est demandé");
 assert.deepEqual(r.mergeNewest([{ id: "b", v: 1 }, { id: "a", v: 1 }], [{ id: "c", v: 2 }, { id: "b", v: 2 }], 2),
   [{ id: "c", v: 2 }, { id: "b", v: 2 }], "lignes nouvelles en tête, sans doublon, nombre borné");
 

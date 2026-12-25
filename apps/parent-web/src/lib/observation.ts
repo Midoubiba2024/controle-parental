@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { latestStatusPerDevice } from "./commands";
 import { dayKey, shiftDay } from "./format";
-import { mergeNewest, mergeRecentDays, REPORT_DAYS } from "./reports";
+import { mergeNewest, mergeRecentDays, newestArrival, REPORT_DAYS } from "./reports";
 import { errorMessage } from "../i18n";
 import type {
   AppInventory, CommEvent, Device, DeviceStatus, UsageDaily,
@@ -35,7 +35,7 @@ export interface ObservationData {
   // heure-là, jamais à l'horloge de la page qui avance (lib/commands.ts deviceSignal).
   fetchedAt: number | null;
   /**
-   * LOT 30 — début (ms) de la dernière lecture réussie du temps d'écran et de l'état ; null = tout
+   * LOT 30 — début (ms) de la dernière lecture réussie de ce que contient un relevé ; null = tout
    * est à lire (rien de lu, ou dernière lecture complète en échec, même en partie).
    */
   reportReadAt: number | null;
@@ -44,9 +44,9 @@ export interface ObservationData {
   /** Relecture LÉGÈRE des seuls appareils (dernier signal), sans squelette (tour 3, T1). */
   refreshDevices: () => Promise<void>;
   /**
-   * LOT 30 — relecture LÉGÈRE à l'arrivée d'un relevé : les jours de temps d'écran qu'un relevé
-   * réécrit, le dernier état et les appareils. Ni l'inventaire ni les appels (relecture complète).
-   * Si la dernière lecture complète a échoué, c'est elle qui est refaite.
+   * LOT 30 — relecture LÉGÈRE à l'arrivée d'un relevé : ce qu'un relevé réécrit (derniers jours de
+   * temps d'écran, applications), les lignes qu'il ajoute (état, appels) et les appareils, sans
+   * l'historique. Si la dernière lecture complète a échoué, c'est elle qui est refaite.
    */
   reloadReport: () => Promise<void>;
 }
@@ -60,6 +60,19 @@ export interface ObservationData {
 const USAGE_WINDOW_DAYS = 65;
 /** Lignes d'état lues (la plus récente, plus de quoi savoir ce qui a déjà été accordé). */
 const STATUS_ROWS = 200;
+/** Appels lus (les plus récents). */
+const CALL_ROWS = 500;
+
+// Lectures communes aux relectures complète et légère.
+const readInventory = (childId: string) => supabase.from("app_inventory").select("*")
+  .eq("child_id", childId).order("last_seen_at", { ascending: false });
+// Ordre d'ARRIVÉE (created_at, heure du serveur) : une heure du téléphone reculée
+// daterait le dernier relevé avant les anciens (captured_at) et masquerait son état
+// (bandeau « heure changée » compris — relecture du LOT 21, constat 16).
+const readStatus = (childId: string) => supabase.from("device_status").select("*")
+  .eq("child_id", childId).order("created_at", { ascending: false }).limit(STATUS_ROWS);
+const readCalls = (childId: string) => supabase.from("comm_events").select("*")
+  .eq("child_id", childId).order("occurred_at", { ascending: false }).limit(CALL_ROWS);
 
 export function useObservation(childId: string | null): ObservationData {
   const [usage, setUsage] = useState<UsageDaily[]>([]);
@@ -77,8 +90,9 @@ export function useObservation(childId: string | null): ObservationData {
 
   const reload = useCallback(() => setReloadToken((t) => t + 1), []);
   const loadedFor = useRef<string | null>(null);
-  // LOT 30 — lignes d'état déjà lues : la relecture légère n'en demande que les nouvelles.
+  // LOT 30 — lignes d'état et appels déjà lus : la relecture légère n'en demande que les nouveaux.
   const statusRows = useRef<DeviceStatus[]>([]);
+  const callRows = useRef<CommEvent[]>([]);
   // Lecture complète lancée (numéro) et en cours : elle l'emporte sur une relecture légère.
   const fullRead = useRef({ n: 0, running: false });
   const lightRunning = useRef(false);
@@ -101,14 +115,16 @@ export function useObservation(childId: string | null): ObservationData {
     lightRunning.current = true;
     const startedAt = Date.now();
     const since = shiftDay(anchorDay, 1 - REPORT_DAYS);
-    const newest = statusRows.current[0]?.created_at;
+    const newestStatus = newestArrival(statusRows.current);
+    const newestCall = newestArrival(callRows.current);
+    const st = readStatus(childId), cm = readCalls(childId);
     try {
-      const st = supabase.from("device_status").select("*")
-        .eq("child_id", childId).order("created_at", { ascending: false }).limit(STATUS_ROWS);
-      const [u, s] = await Promise.all([
+      const [u, inv, s, c] = await Promise.all([
         supabase.from("usage_daily").select("*")
           .eq("child_id", childId).gte("day", since).order("day", { ascending: false }),
-        newest ? st.gte("created_at", newest) : st,
+        readInventory(childId),
+        newestStatus ? st.gt("created_at", newestStatus) : st,
+        newestCall ? cm.gt("created_at", newestCall) : cm,
         refreshDevices(),
       ]);
       // Autre enfant, ou lecture complète lancée entre-temps : elle fait foi.
@@ -118,12 +134,18 @@ export function useObservation(childId: string | null): ObservationData {
         setUsage((shown) => mergeRecentDays(shown, rows, since));
         if (rows[0]) setAnchorDay(rows[0].day);
       }
+      if (!inv.error) setInventory(inv.data as AppInventory[]);
       if (!s.error) {
         statusRows.current = mergeNewest(statusRows.current, s.data as DeviceStatus[], STATUS_ROWS);
         setStatus(latestStatusPerDevice(statusRows.current));
       }
+      if (!c.error) {
+        callRows.current = mergeNewest(callRows.current, c.data as CommEvent[], CALL_ROWS)
+          .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+        setComms(callRows.current);
+      }
       // Échec : l'heure de lecture ne bouge pas, le battement suivant redemandera.
-      if (!u.error && !s.error) setReportReadAt(startedAt);
+      if (![u, inv, s, c].some((r) => r.error)) setReportReadAt(startedAt);
     } finally {
       lightRunning.current = false;
     }
@@ -141,6 +163,7 @@ export function useObservation(childId: string | null): ObservationData {
     if (firstLoad) {
       setUsage([]); setInventory([]); setStatus([]); setComms([]); setDevices([]); setFetchedAt(null); setReportReadAt(null);
       statusRows.current = [];
+      callRows.current = [];
       loadedFor.current = childId;
     }
     if (!childId) { setLoading(false); setRefreshing(false); return; }
@@ -155,15 +178,9 @@ export function useObservation(childId: string | null): ObservationData {
       const [u, inv, st, cm, dv] = await Promise.all([
         supabase.from("usage_daily").select("*")
           .eq("child_id", childId).gte("day", since).order("day", { ascending: false }),
-        supabase.from("app_inventory").select("*")
-          .eq("child_id", childId).order("last_seen_at", { ascending: false }),
-        // Ordre d'ARRIVÉE (created_at, heure du serveur) : une heure du téléphone reculée
-        // daterait le dernier relevé avant les anciens (captured_at) et masquerait son état
-        // (bandeau « heure changée » compris — relecture du LOT 21, constat 16).
-        supabase.from("device_status").select("*")
-          .eq("child_id", childId).order("created_at", { ascending: false }).limit(STATUS_ROWS),
-        supabase.from("comm_events").select("*")
-          .eq("child_id", childId).order("occurred_at", { ascending: false }).limit(500),
+        readInventory(childId),
+        readStatus(childId),
+        readCalls(childId),
         supabase.from("devices").select("*").eq("child_id", childId).order("created_at"),
       ]);
 
@@ -185,7 +202,10 @@ export function useObservation(childId: string | null): ObservationData {
         statusRows.current = st.data as DeviceStatus[];
         setStatus(latestStatusPerDevice(statusRows.current));
       }
-      if (!cm.error) setComms(cm.data as CommEvent[]);
+      if (!cm.error) {
+        callRows.current = cm.data as CommEvent[];
+        setComms(callRows.current);
+      }
       if (!dv.error) { setDevices(dv.data as Device[]); setFetchedAt(startedAt); }
       setReportReadAt([u, inv, st, cm, dv].some((r) => r.error) ? null : startedAt);
       setLoading(false);
