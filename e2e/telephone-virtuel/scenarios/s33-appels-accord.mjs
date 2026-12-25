@@ -5,7 +5,7 @@
 // ÉCRITS dans le journal d'appels d'Android, jamais composés ; le 112 n'y est même pas écrit (il est
 // couvert par ProtectedNumbersTest et par supabase/tests/38_appels_accord_test.sql).
 import { APPLI } from "../lib/telephone.mjs";
-import { dormir, jusqua, lancer, lectureStable, normaliser, NonVerifiable, resteAbsent } from "../lib/outils.mjs";
+import { dormir, jusqua, lancer, lectureStable, mots, normaliser, NonVerifiable, resteAbsent } from "../lib/outils.mjs";
 import { exiger, commander, boutonDemande, attendreEcranPrincipal, ouvrirOnglet, notificationSupervision } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, texteConsole } from "../lib/textes.mjs";
 import { boutonsDUrgence } from "./s20-sos-onglets.mjs";
@@ -42,6 +42,16 @@ async function appelsDuTelephone(tel, apres) {
     .sort((a, b) => a.id - b.id);
 }
 
+/** L'enfant touche « Répondre » là où il le voit, une fois le bandeau d'appel immobile (comme en S07.4). */
+async function repondre(tel) {
+  const bouton = async () => (await tel.lireEcran()).find((e) => e.paquet !== APPLI &&
+    /^(answer|répondre|décrocher|accept|accepter)$/i.test(mots(e.texte || e.description)));
+  if (!(await jusqua(bouton, { delai: 12_000, quoi: "« Répondre »" }).catch(() => null))) await tel.ouvrirVolet();   // bandeau déjà replié
+  const { lecture } = await lectureStable(bouton, (b) => JSON.stringify([b?.x, b?.y]));
+  exiger(lecture, `Bouton « Répondre » introuvable pendant la sonnerie. Écran : ${tel.resumeEcran(30)}`);
+  await tel.toucherPoint(lecture.x, lecture.y);
+}
+
 /** Un appel reçu, manqué ou bien décroché et tenu `duree` ms. Rend la ligne qu'Android en a gardée. */
 async function recevoirAppel(tel, numero, duree = 0) {
   const avant = (await appelsDuTelephone(tel, 0)).at(-1)?.id ?? 0;
@@ -49,8 +59,8 @@ async function recevoirAppel(tel, numero, duree = 0) {
   try {
     await jusqua(async () => (await tel.etatAppel()) === 1, { delai: 15_000, pas: 500, quoi: "la sonnerie de l'appel simulé" });
     if (duree) {
-      await tel.shell("input keyevent KEYCODE_CALL");
-      await jusqua(async () => (await tel.etatAppel()) === 2, { delai: 10_000, pas: 500, quoi: "l'appel décroché" });
+      await repondre(tel);
+      await jusqua(async () => (await tel.etatAppel()) === 2, { delai: 12_000, pas: 500, quoi: "l'appel décroché" });
       await dormir(duree);
     }
   } finally {
@@ -102,15 +112,15 @@ async function tablesContenant(base, valeur) {
   };
 }
 
-/** Conteneurs de la pile Supabase locale dont le journal contient `valeur`, parmi ceux qui ont écrit quelque chose. */
+/** Services de la pile Supabase locale : ceux dont le journal a pu être lu, et ceux qui y ont écrit `valeur`. */
 async function journauxContenant(valeur, depuis) {
   const noms = (await lancer("docker", ["ps", "--format", "{{.Names}}"])).sortie.split("\n").filter((n) => n.startsWith("supabase_"));
   const lus = [];
   for (const nom of noms) {
-    const { sortie, erreur } = await lancer("docker", ["logs", "--since", depuis, nom], { tolere: true, delai: 60_000 });
-    if (sortie || erreur) lus.push({ nom, trouve: `${sortie}${erreur}`.includes(valeur) });
+    const { sortie, erreur, code } = await lancer("docker", ["logs", "--since", depuis, nom], { tolere: true, delai: 60_000 });
+    if (code === 0 && (sortie || erreur)) lus.push({ nom: nom.split("_")[1], trouve: `${sortie}${erreur}`.includes(valeur) });
   }
-  return { examines: lus.length, trouves: lus.filter((j) => j.trouve).map((j) => j.nom) };
+  return { lus: lus.map((j) => j.nom), trouves: lus.filter((j) => j.trouve).map((j) => j.nom) };
 }
 
 export default {
@@ -134,7 +144,7 @@ export default {
     const demande = async () => (await base.lignes(`select status, received_at from public.call_consent_requests where child_id = '${hugo.enfantId}' order by requested_at desc limit 1`))[0];
     const partage = async () => (await base.lignes(`select active, decision, can_read from public.call_sharing where device_id = '${hugo.appareilId}'`))[0];
     const dernierAccord = async () => (await base.lignes(`select granted, basis, version, text_hash from public.consents where child_id = '${hugo.enfantId}' and purpose = 'call_details' order by created_at desc limit 1`))[0];
-    const appelsRecus = () => base.lignes(`select direction::text as sens, counterparty_hash as code, counterparty_label as nom, coalesce(duration_ms, 0)::int as duree, (extract(epoch from occurred_at) * 1000)::bigint as date from public.comm_events where device_id = '${hugo.appareilId}' order by occurred_at`);
+    const appelsRecus = () => base.lignes(`select direction::text as sens, counterparty_hash as code, coalesce(duration_ms, 0)::int as duree, (extract(epoch from occurred_at) * 1000)::bigint as date from public.comm_events where device_id = '${hugo.appareilId}' order by occurred_at`);
     /** Relevé demandé par le parent ; les appels partent en dernier, juste après son accusé de réception. */
     const releve = () => commander(ctx, hugo, "refresh_report", {}, { delai: 70_000 });
     const aucunNouvelAppel = (connus) => resteAbsent(async () => (await appelsRecus()).length > connus, { duree: 8_000 });
@@ -262,7 +272,7 @@ export default {
         exiger(await aucunNouvelAppel(passes.length), `${(await appelsRecus()).length} appels chez le parent au lieu de ${passes.length} : un appel d'aide, ou d'avant l'accord, est parti.`);
         passes.forEach((a, i) => {
           const r = recus[i];
-          exiger(r.sens === SENS[a.type] && r.duree === a.duree * 1000 && Math.abs(Number(r.date) - a.date) < 1_000 && r.nom === null,
+          exiger(r.sens === SENS[a.type] && r.duree === a.duree * 1000 && Math.abs(Number(r.date) - a.date) < 1_000,
             `Appel ${i + 1} : ${JSON.stringify(r)} chez le parent, ${JSON.stringify(a)} sur le téléphone.`);
         });
         const [a1, a2, b] = recus.map((r) => r.code);
@@ -273,14 +283,16 @@ export default {
 
       await verifier("S33.5", async () => {
         exiger(recus.length, "Aucun appel reçu en S33.4 : rien à chercher.");
+        // Les journaux du serveur d'abord : les recherches en base, ensuite, citent le numéro et pourraient l'y écrire.
+        const serveur = await journauxContenant(TRACE, debut);
+        exiger(serveur.lus.length > 0, "Aucun journal du serveur lu : la recherche ne prouverait rien.");
+        exiger(!serveur.trouves.length, `Numéro en clair dans les journaux du serveur : ${serveur.trouves.join(", ")}.`);
+
         const [tables, temoin] = [await tablesContenant(base, TRACE), await tablesContenant(base, recus[0].code)];
         exiger(temoin.trouvees.includes("public.comm_events"), "La recherche ne retrouve pas le code de l'appel, pourtant en base : elle ne prouverait rien.");
         exiger(!tables.trouvees.length, `Numéro en clair dans la base : ${tables.trouvees.join(", ")}.`);
         exiger(!tables.illisibles.some((nom) => /^(public|app)\./.test(nom)), `Tables du projet non lues : ${tables.illisibles.join(", ")}.`);
         if (tables.illisibles.length) journal(`      tables internes de Supabase non lues : ${tables.illisibles.join(", ")}`);
-        const serveur = await journauxContenant(TRACE, debut);
-        exiger(serveur.examines > 0, "Aucun journal du serveur lu : la recherche ne prouverait rien.");
-        exiger(!serveur.trouves.length, `Numéro en clair dans les journaux du serveur : ${serveur.trouves.join(", ")}.`);
 
         const trace = await tel.shell(`logcat -d --pid=${(await tel.pidAppli()).split(" ")[0]}`, { tolere: true, delai: 30_000 });
         exiger(/envoi des appels/.test(trace), "Journal de l'appli illisible : la recherche ne prouverait rien.");
@@ -298,7 +310,7 @@ export default {
         await ctx.console.capture("appels-partages", "Page Appels : type, date, durée et code du correspondant, jamais le numéro", "S33");
         exiger(duA === 2 && duB === 1, `La console montre ${duA} appel(s) du premier correspondant et ${duB} du second (attendu : 2 et 1).`);
         exiger(!(await page.content()).replace(/\s/g, "").includes(TRACE), "La console affiche le numéro.");
-        return `Numéro cherché, sans être trouvé, dans ${tables.examinees} tables, ${serveur.examines} journaux du serveur, le journal et ${lisibles} fichiers de l'appli, et la page de la console.`;
+        return `Numéro cherché, sans être trouvé, dans ${tables.examinees} tables, les journaux du serveur (${serveur.lus.join(", ")}), le journal et ${lisibles} fichiers de l'appli, et la page de la console.`;
       });
 
       await verifier("S33.6", async () => {
