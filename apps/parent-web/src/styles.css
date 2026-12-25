@@ -721,6 +721,13 @@ button.ghost, .btn.ghost {
   background: transparent; color: var(--c-ink); border-color: var(--c-ink); box-shadow: none;
 }
 button.ghost:hover, .btn.ghost:hover { background: var(--c-sunken); color: var(--c-ink); }
+.presets > button { flex-wrap: wrap; row-gap: 4px; padding-block: 8px; max-width: 100%; }
+.preset-advised { padding: 2px 8px; border-radius: var(--r-pill); background: var(--c-good-soft); color: var(--c-good); font-size: var(--fs-caption); font-weight: 600; }
+/* Niveau en cours sans bouton (réglages personnalisés) : même allure qu'un niveau choisi, sans être cliquable. */
+.preset-current {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: var(--r-ctl);
+  background: var(--c-accent); color: var(--c-accent-ink); font-size: 14.5px; font-weight: 600;
+}
 button.soft { background: var(--c-sunken); color: var(--c-ink); border-color: var(--c-border); box-shadow: none; }
 button.soft:hover { background: var(--c-track); }
 button.soft.on, button.ghost.on { background: var(--c-ink); color: var(--c-bg); border-color: var(--c-ink); }
@@ -1028,6 +1035,8 @@ body, .modal-layer { transition: none !important; }
 .window-times input { width: 100%; }
 /* Champ + aide juste en dessous (formulaires en ligne). */
 .field-with-hint { gap: 4px; }
+/* L'aide sous le champ ne compte pas dans la ligne : ses voisins (liste, bouton) restent à la hauteur du champ. */
+.inline:has(> .field-with-hint) { align-items: flex-start; }
 .field-hint { font-size: var(--fs-caption); font-weight: 500; color: var(--c-muted); }
 /* Règles par catégorie (mobile) : libellés et champs alignés sur la ligne de base. */
 @media (max-width: 640px) { table.tbl.rules-cat tr { align-items: baseline; } }

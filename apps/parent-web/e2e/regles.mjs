@@ -462,6 +462,10 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     assert.equal(serveur.ligne("app_rules", { target_value: "com.duolingo" }).daily_limit_minutes, 30);
 
     const planning = plannings(page);
+    // L'aide sous le nom poussait la liste du type plus bas que le champ (parent, 25/12/2026).
+    const [champ, type] = await Promise.all([planning.getByPlaceholder("Nom du planning"), planning.getByLabel("Type de planning")].map((l) => l.boundingBox()));
+    assert.ok(Math.abs(champ.y - type.y) < 1 || type.y >= champ.y + champ.height, `nom à ${champ.y}, type à ${type.y}`);
+    ok("planning : la liste du type est à la hauteur du champ du nom");
     const attribue = planning.getByRole("checkbox").first();
     const creneaux = serveur.tables.schedule_windows.length;
     await dansLaCarte(attribue, () => attribue.click(), "planning attribué ou non");
@@ -480,13 +484,20 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
 
 essai("Un réglage n'en annule pas un autre : l'écran montre ce que le serveur a", async () => {
   const politiques = [{ ...TABLES.access_policies[0], vacation_from: "2027-02-06", vacation_until: "2027-02-20" }];
-  const serveur = new ServeurRegles({ tables: { access_policies: politiques } });
+  // Lundi a sa propre limite (cas d'un parent, 25/12/2026) : elle l'emportait sur le repère choisi.
+  const serveur = new ServeurRegles({ tables: { access_policies: politiques, screen_time_limits: [limite(1, 10), limite(6, 60), limite(0, 60)] } });
   await avecPage(serveur, async (page) => {
-    // Préréglage : trois écritures, dont des champs que le parent n'a pas touchés.
+    // Préréglage : plusieurs écritures, dont des champs que le parent n'a pas touchés.
     const jeune = temps(page).getByRole("button", { name: /Jeune enfant/ });
+    assert.equal(await temps(page).getByTestId("time-preset-current").innerText(), "Personnalisé");
+    assert.match(await jeune.innerText(), /Conseillé/);
     await sansBouger(page, serveur, jeune, () => jeune.click(), "préréglage");
     assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 6 }).limit_minutes, 60);
     assert.equal(serveur.ligne("app_rules", { target_value: "game" }).daily_limit_minutes, 20);
+    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 1 }), null);
+    assert.equal(await jeune.getAttribute("aria-pressed"), "true");
+    assert.equal(await temps(page).getByTestId("time-preset-current").count(), 0);
+    ok("préréglage : le repère en vigueur est toujours visible, « Personnalisé » si aucun ne correspond");
     await commeLeServeur(page, serveur);
     ok("préréglage : « Sam », « Dim » et les quotas affichent les valeurs du serveur sans recharger la page");
 

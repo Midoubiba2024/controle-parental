@@ -353,6 +353,25 @@ export const AGE_PRESETS: Record<AgeProfile, AgePreset> = {
   },
 };
 
+/**
+ * Repère d'âge dont TOUTES les valeurs sont celles enregistrées, sinon null. L'heure de coucher
+ * conseillée n'est pas comparée : appliquer un repère ne l'enregistre pas (elle se règle au planning).
+ */
+export function matchingAgePreset(
+  policy: { daily_limit_minutes: number | null } | null,
+  limits: readonly { day_of_week: number | null; limit_minutes: number }[],
+  appRules: readonly { target_type: string; target_value: string; action: string; daily_limit_minutes: number | null }[],
+): AgeProfile | null {
+  const days = limits.filter((l) => l.day_of_week != null);
+  return (Object.keys(AGE_PRESETS) as AgeProfile[]).find((k) => {
+    const p = AGE_PRESETS[k];
+    return policy?.daily_limit_minutes === p.dailyMinutes
+      && days.length === 2 && [6, 0].every((d) => days.some((l) => l.day_of_week === d && l.limit_minutes === p.weekendMinutes))
+      && p.categoryLimits.every((c) => appRules.some((r) => r.target_type === "category" && r.target_value === c.category
+        && r.action === "limit" && r.daily_limit_minutes === c.minutes));
+  }) ?? null;
+}
+
 /* --------------------------- Limite effective du jour -------------------- */
 // Limite du jour = (limite du jour de semaine, sinon défaut global) + bonus
 // « pour tout » du jour. null = aucune limite globale. (Un bonus accordé sur

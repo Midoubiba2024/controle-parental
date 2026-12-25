@@ -362,6 +362,47 @@ cas("Filtrage : préréglage appliqué tout de suite, les gestes suivants parten
   egal([politique(s).age_preset, politique(s).log_allowed], ["teen", !avant], "réglages sur le serveur");
 });
 
+/* Demande du parent du 25/12/2026 : à l'ouverture de la page, aucun niveau n'était choisi ; et le
+   niveau « Jeune enfant » se lisait à côté de « Profil « Préado » » (la tranche d'âge). */
+const niveaux = (page) => page.locator(".presets");
+const niveau = (page, nom) => niveaux(page).getByRole("button", { name: nom });
+const enfonces = (page) => niveaux(page).locator('[aria-pressed="true"]').allInnerTexts();
+const preado = (t) => { t.children = [{ ...t.children[0], age_profile: "preteen" }]; };
+
+cas("Filtrage : un niveau est toujours montré, « Personnalisé » si aucun ne correspond", "filter", preado, async ({ s, page }) => {
+  verifier(await niveaux(page).getByTestId("preset-current").getByText("Personnalisé").isVisible(), "« Personnalisé » affiché à l'ouverture");
+  egal(await enfonces(page), [], "aucun des trois niveaux enfoncé");
+  egal(await niveaux(page).getByText("Conseillé").count(), 1, "un seul niveau conseillé");
+  verifier(await niveau(page, /^Préado.*Conseillé/).isVisible(), "« Conseillé » sur le niveau de la tranche d'âge de l'enfant");
+  await niveau(page, /^Préado/).click();
+  await jusquA(() => politique(s).age_preset === "preteen", "niveau enregistré");
+  await repos(page);
+  egal((await enfonces(page)).length, 1, "le niveau choisi est enfoncé");
+  egal(await niveaux(page).getByTestId("preset-current").count(), 0, "« Personnalisé » a disparu");
+  egal(await page.getByTestId("preset-differs").count(), 0, "rien à signaler : c'est le niveau conseillé");
+});
+
+cas("Filtrage : « Jeune enfant » demande confirmation, puis dit en quoi il diffère de la tranche d'âge", "filter", preado, async ({ s, page }) => {
+  const jeune = niveau(page, /^Jeune enfant/);
+  await jeune.click();
+  const question = page.locator(".confirm-box");
+  verifier(await question.getByText(/Google et YouTube seront bloqués/).isVisible(), "conséquence dite avant");
+  verifier(await question.getByText(/Seuls 2 sites autorisés/).isVisible(), "nombre de sites autorisés");
+  await question.getByRole("button", { name: "Annuler" }).click();
+  await repos(page);
+  egal(s.ecritures("filter_policy").length, 0, "rien d'écrit après « Annuler »");
+  verifier(await jeune.evaluate((b) => b === document.activeElement), "le focus revient au bouton");
+  await jeune.click();
+  await question.getByRole("button", { name: "Appliquer" }).click();
+  await jusquA(() => politique(s).whitelist_only === true, "liste blanche seule enregistrée");
+  await repos(page);
+  egal(await jeune.getAttribute("aria-pressed"), "true", "niveau enfoncé");
+  const ecart = (await page.getByTestId("preset-differs").innerText()).replace(/\s+/g, " ");
+  verifier(/Niveau choisi : « Jeune enfant \(~6 ans\) »/.test(ecart) && /« Préado »/.test(ecart), `écart expliqué (${ecart})`);
+  const entete = (await page.locator("header, .header-top").first().innerText()).replace(/\s+/g, " ");
+  verifier(!/Profil «/.test(entete), "plus de « Profil » en haut de page");
+});
+
 /** 1 100 lignes de journal : 400 sites, une ligne toutes les 5 minutes. */
 const grandJournal = (t) => {
   t.domain_events = Array.from({ length: 1_100 }, (_, i) => ({

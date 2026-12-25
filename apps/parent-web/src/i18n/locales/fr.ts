@@ -130,8 +130,9 @@ const fr = {
     headerDate: "{date}",
     // Profil de l’enfant : à la suite de la date sur ordinateur (`headerProfile`) ; à toutes les
     // largeurs, pour les lecteurs d’écran, dans le nom de la liste des enfants (`headerProfileInline`).
-    headerProfile: "Profil « {profile} »",
-    headerProfileInline: "\u00A0· Profil « {profile} »",
+    // « Tranche d’âge », pas « Profil » : on la confondait avec le niveau de filtrage choisi.
+    headerProfile: "Tranche d’âge\u00A0: {profile}",
+    headerProfileInline: "\u00A0· Tranche d’âge\u00A0: {profile}",
     childLabel: "Enfant",
     familyLabel: "Famille",
     navLabel: "Navigation principale",
@@ -661,7 +662,7 @@ const fr = {
         usageOfLimit: "{used} / {limit}",
         bonusToday: "+{minutes} min de bonus aujourd’hui",
         presetsTitle: "Préréglages par âge",
-        presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment.",
+        presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment. Un repère remplace la limite quotidienne, celles de chaque jour et celles des catégories conseillées.",
         // {error} = phrase d'erreur complète.
         presetPartial: "Préréglage appliqué en partie seulement : vérifiez les limites, ou recommencez. {error}",
         dailyLimitTitle: "Limite quotidienne (tous les jours)",
@@ -884,6 +885,13 @@ const fr = {
         emptyHint: "Créez un premier planning (par exemple : coucher du soir), puis appliquez-le.",
         assigned: "Appliqué à cet enfant",
         noWindows: "Aucun créneau.",
+        // Ce que font les créneaux, sous chaque planning (« Plages autorisées » se lisait à l'envers).
+        effect: {
+          downtime: "Pendant ces horaires, le téléphone est en pause, sauf les applications « Toujours autoriser ». L’appel d’urgence (112) reste possible.",
+          allowed: "Le téléphone ne s’utilise QUE pendant ces horaires : il est en pause tout le reste du temps, sauf les applications « Autoriser » ou « Toujours autoriser ». L’appel d’urgence (112) reste possible.",
+          blocked: "Pendant ces horaires, le téléphone est en pause, sauf les applications « Toujours autoriser ». L’appel d’urgence (112) reste possible.",
+          school: "Pendant ces horaires, seules les applications que vous autorisez s’ouvrent. L’appel d’urgence (112) reste possible.",
+        },
         addWindowTitle: "Ajouter un créneau",
         // {days} = jours (ex. « Lun–Ven »), {start}/{end} = heures HH:MM.
         window: "{days}\u00A0· {start}\u202F→\u202F{end}",
@@ -993,9 +1001,24 @@ const fr = {
         silentSince: "aucune nouvelle depuis {ago}",
         lastSeen: "dernier signal {when}",
         antiBypass: "<b>En toute transparence</b> : ce qui s’affiche ici est ce que le téléphone a lui-même signalé. Une coupure, une suspension ou un contournement qu’il détecte sont montrés ici et à l’enfant, jamais en cachette. Un téléphone éteint, en veille ou hors connexion ne peut rien signaler : après 45 minutes sans nouvelles, l’état est dit incertain. Certains contournements ne sont pas détectables (une appli qui interroge elle-même un serveur de noms, par exemple).",
-        presetsTitle: "Préréglages par âge",
+        presetsTitle: "Niveau de filtrage",
+        // Repère sur le niveau de la tranche d’âge de l’enfant (dans le bouton).
+        presetAdvised: "Conseillé",
+        // Niveau en cours quand aucun des trois ne correspond ; et avant tout réglage.
+        presetCustomName: "Personnalisé",
+        presetStartName: "Réglages de départ",
         // Aucun préréglage ne correspond exactement aux réglages enregistrés (LOT 15, W1).
-        presetCustom: "Réglages personnalisés : aucun préréglage ne correspond exactement aux réglages ci-dessous. Choisissez-en un pour l’appliquer en entier.",
+        presetCustom: "Vous avez vos propres réglages : ils ne correspondent exactement à aucun des trois niveaux. Choisissez-en un pour l’appliquer en entier.",
+        presetDiffers: "Niveau choisi : « {chosen} ». Tranche d’âge de {name} : « {age} », pour laquelle nous conseillons « {advised} ». C’est votre choix, vous pouvez le garder.",
+        presetConfirm: {
+          question: "Appliquer « {level} » au téléphone de {name} ?",
+          effect: {
+            one: "Seuls {count} site autorisé et les services essentiels s’ouvriront. Google et YouTube seront bloqués s’ils ne sont pas dans votre liste blanche.",
+            other: "Seuls {count} sites autorisés et les services essentiels s’ouvriront. Google et YouTube seront bloqués s’ils ne sont pas dans votre liste blanche.",
+          },
+          apply: "Appliquer",
+          cancel: "Annuler",
+        },
         presetsHint: "Jeune enfant : seulement les sites autorisés. Préado et ado : catégories bloquées et demandes d’accès. Chaque réglage reste ajustable.",
       },
 
@@ -2605,7 +2628,12 @@ const fr = {
         minutesIssue: "Indiquez une durée entre 15 et 720 minutes par jour.",
         minutesLabel: "Minutes par jour",
         filteringLabel: "Filtrer les sites inadaptés",
-        filteringHint: "Bloque les sites pour adultes. Vous voyez le nom des sites bloqués, jamais les pages consultées.",
+        // Le niveau conseillé pour l’âge est appliqué à la création (page Filtrage).
+        filteringHint: {
+          young_child: "Niveau conseillé à cet âge : seuls les sites que vous autorisez s’ouvrent. Google et YouTube restent bloqués tant que vous ne les ajoutez pas, page Filtrage. Vous voyez le nom des sites bloqués, jamais les pages consultées.",
+          preteen: "Niveau conseillé à cet âge : sites pour adultes, violents, de jeux d’argent et réseaux sociaux bloqués ; l’enfant peut demander l’accès à un site. Vous voyez le nom des sites bloqués, jamais les pages consultées.",
+          teen: "Niveau conseillé à cet âge : sites pour adultes, de jeux d’argent et dangereux bloqués ; l’enfant peut demander l’accès à un site. Vous voyez le nom des sites bloqués, jamais les pages consultées.",
+        },
         locationLabel: "Pouvoir demander sa position",
         locationHint: "Vous pourrez demander « où es-tu ? ». Votre enfant sait que c’est possible (son écran « Mes données » l’indique) et une notification sur son téléphone lui dit à chaque fois que vous avez demandé où il ou elle est. Désactivé si vous ne cochez pas.",
         zonesLabel: "Être prévenu des arrivées dans une zone",

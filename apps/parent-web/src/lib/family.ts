@@ -3,9 +3,10 @@
 import { supabase } from "./supabase";
 import { LEGAL_VERSION, legalVersionOk } from "./legal";
 import { errorMessage, t } from "../i18n";
-import { sensitiveViewFor } from "./accountLogic";
+import { ageProfileFor, sensitiveViewFor } from "./accountLogic";
+import { FILTER_PRESET_SETTINGS } from "./filterJournal";
 import type {
-  AuditEntry, ChildNotice, Consent, DataRequest, FamilyInvitation, FamilyMember,
+  AuditEntry, Child, ChildNotice, Consent, DataRequest, FamilyInvitation, FamilyMember,
 } from "./types";
 
 type Result<T> = { data?: T; error?: string };
@@ -162,10 +163,19 @@ export async function attestChild(childId: string, attestation: Record<string, u
 export async function createChild(
   familyId: string, name: string, birth: string, attestation: Record<string, unknown>, setup: Record<string, unknown>,
 ): Promise<string | null> {
-  const { error } = await supabase.rpc("child_create", {
+  const { data, error } = await supabase.rpc("child_create", {
     p_family_id: familyId, p_display_name: name, p_birth_date: birth, p_attestation: attestation, p_setup: setup,
   });
-  return error ? errorMessage(error) : null;
+  if (error) return errorMessage(error);
+  // La fonction du serveur note la tranche d'âge sans appliquer le niveau de filtrage qui va avec :
+  // la page Filtrage n'en montrait alors aucun. Un échec ici n'est pas celui de la création : les
+  // réglages de départ, protecteurs, restent en place et la page les dit « Personnalisé ».
+  const child = data as Partial<Child> | null;
+  if (child?.id && setup.filtering !== false) {
+    const profile = child.age_profile ?? ageProfileFor(birth);
+    await supabase.from("filter_policy").update({ age_preset: profile, ...FILTER_PRESET_SETTINGS[profile] }).eq("child_id", child.id);
+  }
+  return null;
 }
 
 export async function updateChildProfile(childId: string, name: string, birth: string | null): Promise<string | null> {

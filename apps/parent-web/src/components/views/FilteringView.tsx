@@ -26,6 +26,9 @@ import {
 import { EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { SettingCheck } from "../SettingCheck";
+import { ConfirmBox } from "../ConfirmBox";
+import { useReturnFocus } from "../../lib/focus";
+import { ageProfileLabel } from "../../lib/labels";
 import { filterCategoryIcon, ic, icSm } from "../icons";
 import { Trans, errorMessage, fmt, useI18n } from "../../i18n";
 import type {
@@ -101,6 +104,17 @@ function StatusCard({ f, child }: Base & { child: Child }) {
   // Préréglage RÉELLEMENT en vigueur (les cinq réglages), pas seulement age_preset.
   const inForce = matchingPreset(policy);
   const enabled = effectivePolicy(policy).enabled;
+  const advised = child.age_profile;
+  /** Niveau « liste blanche seule » en attente d'une confirmation. */
+  const [asking, setAsking] = useState<AgeProfile | null>(null);
+  const opener = useReturnFocus<HTMLButtonElement>(asking !== null);
+  const allowedSites = f.rules.filter((r) => r.action === "allow").length;
+
+  /** Presque tout Internet se coupe avec la liste blanche seule : jamais d'un seul geste. */
+  function choose(profile: AgeProfile) {
+    if (FILTER_PRESETS[profile].whitelist_only && !policy?.whitelist_only) setAsking(profile);
+    else { setAsking(null); applyPreset(profile); }
+  }
 
   function applyPreset(profile: AgeProfile) {
     const p = FILTER_PRESETS[profile];
@@ -149,16 +163,46 @@ function StatusCard({ f, child }: Base & { child: Child }) {
       </p>
 
       <h3 style={{ marginTop: 18 }}>{t("views.filtering.status.presetsTitle")}</h3>
-      <div className="row" style={{ gap: 8 }}>
+      {/* Un niveau est TOUJOURS montré (demande du parent du 25/12/2026). LOT 15 (W1) : enfoncé
+          seulement si les réglages réels correspondent ; sinon, c'est « Personnalisé » qui l'est. */}
+      <div className="row presets" style={{ gap: 8 }}>
         {(Object.keys(FILTER_PRESETS) as AgeProfile[]).map((k) => (
           <button key={k} type="button" className={inForce === k ? "" : "ghost"} aria-pressed={inForce === k}
-            aria-busy={inForce === k ? f.busy("preset") : undefined} onClick={() => applyPreset(k)}>{FILTER_PRESETS[k].label}</button>
+            ref={FILTER_PRESETS[k].whitelist_only ? opener : undefined} aria-expanded={FILTER_PRESETS[k].whitelist_only ? asking === k : undefined}
+            aria-busy={inForce === k ? f.busy("preset") : undefined} onClick={() => choose(k)}>
+            {FILTER_PRESETS[k].label}
+            {k === advised && <span className="preset-advised">{t("views.filtering.status.presetAdvised")}</span>}
+          </button>
         ))}
+        {!inForce && (
+          <span className="preset-current" data-testid="preset-current">
+            <CircleCheck {...icSm} size={16} />{t(policy ? "views.filtering.status.presetCustomName" : "views.filtering.status.presetStartName")}
+          </span>
+        )}
       </div>
       <ActionError text={f.errorOf("preset")} />
-      {/* LOT 15 (W1) : enfoncé seulement si les réglages réels correspondent. */}
+      {asking && (
+        <ConfirmBox key={asking} question={t("views.filtering.status.presetConfirm.question", { level: FILTER_PRESETS[asking].label, name: child.display_name })}
+          style={{ marginTop: 10 }}
+          actions={<>
+            <button type="button" className="btn-danger solid" onClick={() => { applyPreset(asking); setAsking(null); }}>
+              {t("views.filtering.status.presetConfirm.apply")}
+            </button>
+            <button type="button" className="ghost" onClick={() => setAsking(null)}>{t("views.filtering.status.presetConfirm.cancel")}</button>
+          </>}>
+          <p style={{ margin: 0 }}>{t("views.filtering.status.presetConfirm.effect", { count: allowedSites })}</p>
+        </ConfirmBox>
+      )}
       {policy && !inForce && (
         <p className="small" style={{ marginTop: 6 }} data-testid="preset-custom">{t("views.filtering.status.presetCustom")}</p>
+      )}
+      {inForce && inForce !== advised && (
+        <p className="note" style={{ marginTop: 10 }} data-testid="preset-differs">
+          <Info {...icSm} size={16} />
+          <span>{t("views.filtering.status.presetDiffers", {
+            name: child.display_name, age: ageProfileLabel(advised), chosen: FILTER_PRESETS[inForce].label, advised: FILTER_PRESETS[advised].label,
+          })}</span>
+        </p>
       )}
       <p className="muted small" style={{ marginTop: 6 }}>
         {t("views.filtering.status.presetsHint")}

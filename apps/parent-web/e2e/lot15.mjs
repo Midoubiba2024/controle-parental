@@ -742,6 +742,9 @@ try {
     expect(cc?.p_display_name === "Inès" && cc?.p_birth_date === `${y - 12}-01-15`, "assistant : prénom et date envoyés");
     expect(JSON.stringify(cc?.p_setup) === JSON.stringify({ filtering: true, location: "off", geofence_alerts: false, screen_time_minutes: 120 }),
       `assistant : réglages envoyés (${JSON.stringify(cc?.p_setup)})`);
+    const niveau = st.calls.find((c) => c.name === "PATCH filter_policy")?.body;
+    expect(niveau?.age_preset === "preteen" && niveau?.whitelist_only === false && niveau?.ask_to_browse === true
+      && niveau?.blocked_categories?.includes("social"), `assistant : niveau de filtrage conseillé appliqué (${JSON.stringify(niveau)})`);
     expect(cc?.p_attestation?.parental_authority === true && cc?.p_attestation?.child_informed === true, "assistant : attestation envoyée");
     await shot(page, "H-famille");
     expect(errors.length === 0, `aucune erreur JavaScript (${errors.join(" | ")})`);

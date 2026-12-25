@@ -3,20 +3,20 @@ import { supabase } from "../../lib/supabase";
 import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
-  isNotCountedToday, isVacationActive, minutesToHHMM, saveCategoryLimits, saveDayLimits, savePolicy, saveQuota,
+  isNotCountedToday, isVacationActive, matchingAgePreset, minutesToHHMM, saveCategoryLimits, saveDayLimits, savePolicy, saveQuota,
   saveRule, validateNewApp, type RuleScope } from "../../lib/rules";
 import { settleInput, type FieldRules } from "../../lib/settingsForm";
 import { inventoryBaselines, installedAfterBaseline } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtDuration, shiftDay } from "../../lib/format";
 import type { CSSProperties } from "react";
-import { CalendarDays, Check, Plus, Smartphone, X } from "lucide-react";
+import { CalendarDays, Check, CircleCheck, Plus, Smartphone, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { InstantControlCard } from "../rules/InstantControlCard";
 import { SavedField, useEmptiedField } from "../rules/SavedField";
 import { SettingNotes } from "../rules/SettingNotes";
 import { usePendingValue, useSettingsWriter, type SettingsWriter, type WriteResult } from "../rules/useSettingsWriter";
-import { ic } from "../icons";
+import { ic, icSm } from "../icons";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import type { AgeProfile, AppRule, Child, RuleAction, Schedule, ScheduleKind } from "../../lib/types";
 import { steadyOrder } from "../../lib/pageLogic";
@@ -88,7 +88,7 @@ export function RulesView({ familyId, child, obs }: {
           Pause & verrouillage d'abord (action immédiate), puis limites, garde-fous… */}
       <div className="stack">
         <div className="rs rs-time">
-          <TimeLimitsCard {...card} usageTodayTotal={usageTodayTotal} usageTodayExempt={usageTodayExempt} />
+          <TimeLimitsCard {...card} advised={child.age_profile} usageTodayTotal={usageTodayTotal} usageTodayExempt={usageTodayExempt} />
         </div>
         <div className="rs rs-categories">
           <CategoryRulesCard {...card} usageByCat={usageTodayByCat} />
@@ -136,7 +136,9 @@ function SettingCheck({ w, spot, saved, save, children, className, style }: {
 }
 
 /* ------------------------- Limites de temps + préréglages ---------------- */
-function TimeLimitsCard({ r, w, familyId, childId, usageTodayTotal, usageTodayExempt }: CardBase & {
+function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usageTodayExempt }: CardBase & {
+  /** Tranche d'âge de l'enfant : son repère porte « Conseillé ». */
+  advised: AgeProfile;
   usageTodayTotal: number; usageTodayExempt: number;
 }) {
   const { t } = useI18n();
@@ -151,13 +153,17 @@ function TimeLimitsCard({ r, w, familyId, childId, usageTodayTotal, usageTodayEx
   const [grace, setGrace] = usePendingValue(policy?.grace_enabled ?? true, w.reads, (on: boolean) =>
     w.save({ spot: "time:grace", control: "delai-de-grace" }, () => savePolicy(familyId, childId, { grace_enabled: on })));
 
-  /** Trois écritures : la première qui échoue arrête tout, et la carte dit ce qui est resté. */
+  const inForce = matchingAgePreset(policy, r.limits, r.appRules);
+
+  /** Quatre écritures : la première qui échoue arrête tout, et la carte dit ce qui est resté. */
   async function applyPreset(profile: AgeProfile): Promise<WriteResult> {
     const p = AGE_PRESETS[profile];
     const steps = [
       () => savePolicy(familyId, childId, { daily_limit_minutes: p.dailyMinutes }),
       // Week-end (samedi=6, dimanche=0) surchargé.
       () => saveDayLimits(familyId, childId, [6, 0], p.weekendMinutes),
+      // Une limite propre au lundi, par exemple, resterait sinon plus forte que le repère choisi.
+      () => saveDayLimits(familyId, childId, [1, 2, 3, 4, 5], null),
       // Catégories conseillées (action 'limit').
       () => saveCategoryLimits(familyId, childId, p.categoryLimits),
     ];
@@ -186,11 +192,19 @@ function TimeLimitsCard({ r, w, familyId, childId, usageTodayTotal, usageTodayEx
       {usageTodayExempt > 0 && <p className="muted small" style={{ marginTop: 6 }}>{t("views.rules.timeLimits.exemptToday", { duration: fmtDuration(usageTodayExempt) })}</p>}
 
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.presetsTitle")}</h3>
-      <div className="row" style={{ gap: 8 }}>
+      <div className="row presets" style={{ gap: 8 }}>
         {(Object.keys(AGE_PRESETS) as AgeProfile[]).map((k) => (
-          <button key={k} type="button" className="soft" disabled={w.busy}
-            onClick={() => void w.save({ spot: "time:preset", resets: true }, () => applyPreset(k))}>{AGE_PRESETS[k].label}</button>
+          <button key={k} type="button" className={inForce === k ? "" : "ghost"} aria-pressed={inForce === k} disabled={w.busy}
+            onClick={() => void w.save({ spot: "time:preset", resets: true }, () => applyPreset(k))}>
+            {AGE_PRESETS[k].label}
+            {k === advised && <span className="preset-advised">{t("views.filtering.status.presetAdvised")}</span>}
+          </button>
         ))}
+        {!inForce && (
+          <span className="preset-current" data-testid="time-preset-current">
+            <CircleCheck {...icSm} size={16} />{t("views.filtering.status.presetCustomName")}
+          </span>
+        )}
       </div>
       <SettingNotes w={w} spot="time:preset" />
       <p className="muted small" style={{ marginTop: 6 }}>
@@ -644,6 +658,7 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle }: {
           </span>
         ))}
       </div>
+      {windows.length > 0 && <p className="muted small" style={{ margin: "6px 0 0" }}>{t(`views.rules.schedules.effect.${schedule.kind}`)}</p>}
       <SettingNotes w={w} spot={spot} />
 
       <div className="add-window">
