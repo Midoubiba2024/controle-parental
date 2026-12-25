@@ -55,8 +55,12 @@ const fr = {
     footerPrivacy: "Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
     // Pied de barre latérale et de l'écran de connexion (phrase de transparence).
     footerNote: "Contrôle parental transparent. Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
-    // LOT 24 — numéro de version de la console, en pied du menu (même numérotation que l'appli enfant).
+    // LOT 24 — numéro de version de la console. Compteur PROPRE à la console (numéro de sa
+    // publication) : l'appli enfant a le sien, les deux ne se comparent pas. D'où le mot
+    // « Console », toujours écrit à côté. LOT 31 — formes courtes : `consoleVersion` (haut de
+    // page sur téléphone, connexion) et `consoleVersionBare`, sous « Console parent » (ordinateur).
     consoleVersion: "Console v{build}",
+    consoleVersionBare: "v{build}",
     consoleVersionDated: "Console v{build} · {date} {time}",
     consoleVersionDev: "Console : version de développement",
     viewTitle: {
@@ -105,8 +109,9 @@ const fr = {
     },
     // Ligne au-dessus des commandes : {date} = date du jour en toutes lettres.
     headerDate: "{date}",
-    // Profil de l’enfant à la suite de la date (masqué sur petit écran ; repris, pour
-    // les lecteurs d’écran, dans le nom accessible du sélecteur d’enfant).
+    // Profil de l’enfant : à la suite de la date sur ordinateur (`headerProfile`) ; à toutes les
+    // largeurs, pour les lecteurs d’écran, dans le nom de la liste des enfants (`headerProfileInline`).
+    headerProfile: "Profil « {profile} »",
     headerProfileInline: "\u00A0· Profil « {profile} »",
     childLabel: "Enfant",
     familyLabel: "Famille",

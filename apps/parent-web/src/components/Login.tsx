@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabase";
 import { errorMessage, useI18n } from "../i18n";
 import { emailRedirectUrl, requestPasswordReset } from "../lib/account";
 import { passwordIssue, PASSWORD_MIN } from "../lib/accountLogic";
+import { ConsoleVersionShort } from "./ConsoleVersion";
 import { ic, Logo } from "./icons";
 
 type Mode = "signin" | "signup" | "forgot";
@@ -68,8 +69,12 @@ export function Login({ notice }: { notice?: string | null }) {
         <span className="auth-deco" aria-hidden="true"><Logo size={240} /></span>
         <div className="brand">
           <span className="brand-logo"><Logo size={26} /></span>
-          {/* Sous-titre « Console parent » omis : c'est déjà le titre du formulaire. */}
-          <span className="brand-name">{t("dashboard.brand")}</span>
+          <span className="brand-text">
+            {/* Sous-titre « Console parent » omis : c'est déjà le titre du formulaire. */}
+            <span className="brand-name">{t("dashboard.brand")}</span>
+            {/* LOT 31 — « Console v312 » : le numéro se lit aussi avant de se connecter. */}
+            <ConsoleVersionShort className="brand-sub" />
+          </span>
         </div>
         <p id="auth-headline" className="auth-headline">{t("login.headline")}</p>
         <p className="auth-lead">{t("login.lead")}</p>
