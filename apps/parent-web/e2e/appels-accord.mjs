@@ -351,9 +351,17 @@ try {
     etat.accords[HUGO].request = { id: "demande-hugo", status: "pending", requested_at: iso(), received_at: iso(), answered_at: null };
     const c = await ouvrir(etat);
     await c.statut.getByText("Léa n’a pas encore choisi").waitFor();
+    // La réponse pour Hugo tarde : l'état de Léa ne doit pas passer pour le sien en attendant.
+    let lacher;
+    const retenue = new Promise((r) => { lacher = r; });
+    etat.avant = () => (etat.appels.at(-1).enfant === HUGO ? retenue : undefined);
+    const partie = c.page.waitForRequest((r) => r.url().endsWith("/calls_consent_view") && r.postData().includes(HUGO));
     await c.page.locator("#child-picker").selectOption(HUGO);
+    await partie;
+    await c.carte.getByRole("heading", { name: "Accord de Hugo" }).waitFor();
+    assert.deepEqual([await c.statut.count(), await c.carte.getByRole("button").count()], [0, 0], "l'état de Léa est affiché sous le nom de Hugo");
+    lacher();
     await c.statut.getByText("Hugo n’a pas encore répondu à votre demande.").waitFor();
-    assert.ok(await c.carte.getByRole("heading", { name: "Accord de Hugo" }).isVisible());
     await c.page.locator("#child-picker").selectOption(LEA);
     await c.statut.getByText("Léa n’a pas encore choisi").waitFor();
     assert.doesNotMatch(await c.statut.innerText(), /Hugo|Demande envoyée/);

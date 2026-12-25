@@ -60,6 +60,7 @@ test("partage en cours : le parent peut l'arrêter, pas le redemander", () => {
   const sans = resume(etat({ phones: [partage({ can_read: false })] }));
   assert.deepEqual([sans.status, sans.at], ["noPermission", MATIN], "accepté, mais Android ne laisse rien lire");
   assert.equal(resume(etat({ phones: [partage({ can_read: null })] })).status, "shared", "pas encore dit : ne pas alarmer");
+  assert.equal(resume(etat({ phones: [partage({ can_read: false }), partage({ device_id: "b" })] })).status, "shared", "des appels arrivent de l'autre téléphone");
 });
 
 test("la pastille dit « Partagé » seulement si des appels peuvent arriver", () => {
@@ -104,6 +105,7 @@ test("refus, retrait, arrêt : la dernière décision, avec sa date", () => {
   const deux = [tel({ decision: "stopped", decided_at: MATIN }), tel({ device_id: "b", decision: "refused", decided_at: SOIR })];
   assert.equal(resume(etat({ phones: deux })).status, "refused");
   assert.equal(resume(etat({ phones: deux.reverse() })).status, "refused", "quel que soit l'ordre des téléphones");
+  assert.equal(resume(etat({ phones: [tel({ decision: "accepted", decided_at: SOIR })] })).status, "off", "un accord qui n'a plus d'effet n'est pas annoncé");
 });
 
 test("ancien accord périmé : l'enfant choisit de nouveau", () => {
