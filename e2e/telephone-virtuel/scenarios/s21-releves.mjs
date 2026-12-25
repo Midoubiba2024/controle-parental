@@ -33,6 +33,13 @@ export default {
     const laisserAppliquer = () => dormir(20_000);
 
     try {
+      // Ce scénario juge la fréquence CHOISIE par le parent. Console ouverte, le relevé part de
+      // toute façon chaque minute (LOT 30, jugé par S31) : elle est quittée le temps de l'essai.
+      etape("la console est quittée : le téléphone suit la fréquence choisie");
+      await ctx.console?.page.goto("about:blank");
+      await jusqua(async () => await base.compter("app.parent_watch", `child_id = '${cible.enfantId}' and live_until > now()`) === 0,
+        { delai: 100_000, pas: 3_000, quoi: "la fin du mode direct (90 secondes au plus après avoir quitté la console)" });
+
       await verifier("S21.1", async () => {
         etape("le parent règle la fréquence des relevés à 1 minute");
         await regler(1);
@@ -174,6 +181,7 @@ export default {
     } finally {
       // Retour au défaut (15 min) pour les scénarios suivants.
       await regler(15).catch(() => {});
+      await ctx.console?.page.goto(ctx.console.adresse);
       // Aucune commande laissée en suspens.
       const ouvertes = await base.lignes(`select id from public.commands where device_id = '${appareil}' and status::text in ('pending','delivered')`);
       for (const { id } of ouvertes) {
