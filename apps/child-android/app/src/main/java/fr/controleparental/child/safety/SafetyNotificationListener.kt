@@ -74,13 +74,14 @@ class SafetyNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connected = true
         if (!Config.featureSafetySignals) return
         // Construit le store : initialise SupervisionStore.current dans ce processus.
         if (!runCatching { store.isEnrolled }.getOrDefault(false)) return
         scope.launch {
             syncSnapshot()
             lastRefreshAt = System.currentTimeMillis()
-            client.reportStatus(snapActive && !snapPaused)
+            SafetyPauses.reportStatus(applicationContext)
         }
     }
 
@@ -91,8 +92,10 @@ class SafetyNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        // L'ado (ou le système) a retiré l'accès : rendre l'arrêt VISIBLE au parent.
-        if (store.isEnrolled) scope.launch { client.reportStatus(false) }
+        connected = false
+        // L'ado (ou le système) a retiré l'accès : rendre l'arrêt VISIBLE au parent. L'envoi ne
+        // dépend pas de ce service, souvent détruit juste après (LOT 36).
+        if (store.isEnrolled) SafetyPauses.reportStatus(applicationContext, stopped = true)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -235,6 +238,16 @@ class SafetyNotificationListener : NotificationListenerService() {
         private const val FORCED_REFRESH_MIN_MS = 30_000L
         private const val RECENT_MESSAGES = 3
         private const val MAX_SEEN = 500
+
+        /** Écouteur relié en ce moment. */
+        @Volatile private var connected = false
+
+        /**
+         * L'analyse a-t-elle accès aux notifications ? Juste après l'accord, Android relie l'écouteur
+         * AVANT d'écrire le réglage que lit [isEnabled] : l'écouteur relié en est la preuve directe,
+         * sans quoi les parents liraient « inactive » jusqu'à la connexion suivante (LOT 36).
+         */
+        fun hasAccess(context: Context): Boolean = connected || isEnabled(context)
 
         /** L'accès aux notifications est-il accordé à notre app ? (pour l'UI). */
         fun isEnabled(context: Context): Boolean =

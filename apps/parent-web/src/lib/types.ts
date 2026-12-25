@@ -214,6 +214,7 @@ export interface CommEvent {
   // du contact n'est jamais stocké (métadonnées/agrégats uniquement).
   duration_ms: number | null;
   occurred_at: string;
+  created_at?: string;   // arrivée sur le serveur (LOT 30)
 }
 
 /* --- LOT 2 — Règles d'accès --------------------------------------------- */

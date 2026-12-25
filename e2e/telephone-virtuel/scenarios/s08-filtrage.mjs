@@ -1,6 +1,6 @@
 import { APPLI } from "../lib/telephone.mjs";
 import { jusqua, dormir, normaliser, contient, NonVerifiable } from "../lib/outils.mjs";
-import { exiger, ouvrirOnglet, carteAutorisation } from "./commun.mjs";
+import { exiger, activerFiltrage, carteAutorisation } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 const SITE_INTERDIT = "example.org";      // mis en liste noire par le parent pour l'essai
@@ -68,17 +68,8 @@ export default {
       const actif = await verifier("S08.1", async () => {
         exiger(internet, `L'émulateur ne résout pas les noms de domaine avant même d'activer le filtre (${avant[SITE_TEMOIN].message}) : essai impossible.`);
         etape("consentement VPN accordé (comme en acceptant la demande de connexion d'Android), puis « Activer le filtrage »");
-        await tel.shell(`appops set ${APPLI} ACTIVATE_VPN allow`);
         await tel.lancerAppli();
-        // LOT 16 : les autorisations sont dans l'onglet « Réglages » (à corriger en premier).
-        await ouvrirOnglet(tel, "nav_settings");
-        const bouton = await tel.defilerJusqua(T("permission_filter_action"), { paquet: APPLI });
-        await tel.toucherPoint(bouton.x, bouton.y);
-        await dormir(1_500);
-        // Demande de connexion d'Android (si le consentement n'était pas déjà acquis).
-        const [accepter] = await tel.chercher(null, { identifiant: "android:id/button1", paquet: "com.android.vpndialogs" });
-        if (accepter) await tel.toucherPoint(accepter.x, accepter.y);
-        await jusqua(() => tel.tunnelVpn(), { delai: 20_000, quoi: "l'ouverture du tunnel local du filtre" });
+        await activerFiltrage(tel);
         const s = await jusqua(async () => { const l = await statut(); return l?.vpn_active ? l : null; }, { delai: 45_000, pas: 3_000, quoi: "l'état « filtre actif » dans la base" });
         exiger(!s.contournement, `Le parent voit le filtre actif mais contourné (${s.contournement}).`);
         return `Filtre local démarré sur le téléphone ; le parent voit « actif » (depuis ${String(s.last_active_at).slice(11, 19)} UTC).`;
@@ -132,7 +123,7 @@ export default {
           // résolveur, second essai, état du DNS privé et du VPN, journal Android filtré.
           await diagnosticDns(tel, journal, resultats.filter(([, r]) => !r.resolu));
           const temoin = await resolu(SITE_TEMOIN).catch(() => null);
-          throw new Error(`Avec le filtre actif (recherche sécurisée par défaut), ne se résolvent plus : ${injoignables.join(", ")}. Le témoin ${SITE_TEMOIN} ${temoin === null ? "est illisible" : temoin ? "reste joignable" : "ne répond plus non plus"}. Échec vu une fois sur Android 15 (9 décembre 2026), rattaché au LOT 23 (amont interrogé en série, docs/09 §7.3) : s'il revient malgré la course échelonnée et les réponses gardées, voir journaux/s08-5-dns.txt et journaux/s28-*.txt.`);
+          throw new Error(`Avec le filtre actif (recherche sécurisée par défaut), ne se résolvent plus : ${injoignables.join(", ")}. Le témoin ${SITE_TEMOIN} ${temoin === null ? "est illisible" : temoin ? "reste joignable" : "ne répond plus non plus"}. Déjà vu 7 fois sur Android 15 en décembre 2026, sur le seul premier nom (docs/16, § 4) : le Jeu fictif est depuis dispensé de la coupure du réseau en arrière-plan. Si l'échec revient, cette piste ne suffit pas : lire plus haut la raison et la durée données par Android, puis journaux/s08-5-dns.txt et journaux/s28-*.txt.`);
         }
         return `Tous joignables avec le filtre actif : ${resultats.map(([d, r]) => `${d} → ${r.adresse}`).join(", ")}.`;
       });

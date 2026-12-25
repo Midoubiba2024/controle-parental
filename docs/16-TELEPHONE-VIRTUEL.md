@@ -22,17 +22,22 @@ Il n'y a rien à installer : l'essai tourne sur les machines de GitHub.
   bouton **Run workflow**, en choisissant la branche, la version d'Android et, au besoin,
   quelques scénarios seulement (essai partiel, ci-dessous).
 
-Deux téléphones virtuels sont essayés en parallèle : **Android 14** et **Android 15**.
-Comptez environ **une heure et demie** : une dizaine de minutes de préparation, puis
-environ 80 minutes de parcours (décembre 2026). Au-delà de 120 minutes de parcours, les
-derniers scénarios ne sont pas lancés et l'essai est rouge.
+Trois téléphones virtuels sont essayés en parallèle : **Android 14**, **Android 15** et
+**Android 16**. Comptez **1 h 20 à 1 h 30** par téléphone : cinq à dix minutes de
+préparation, puis environ 80 minutes de parcours (décembre 2026). Au-delà de 120 minutes
+de parcours, les derniers scénarios ne sont pas lancés et l'essai est rouge.
 
 **Essai partiel (pour les développeurs).** Pour mettre au point un scénario sans attendre
 tout le parcours :
 
-- `lea,S10` joue l'installation, l'appairage et l'accord de Léa, puis S10 ;
+- `lea,S02,S03` joue l'installation, l'appairage et l'accord de Léa, puis S02 et S03 ;
 - `hugo,S20` va jusqu'au téléphone de Hugo, puis joue S20 ;
-- la liste exacte convient aussi, dans n'importe quel ordre : `S00,S01,S25:accord,S10`. Un
+- un scénario compte sur ce que les précédents ont laissé, surtout les autorisations
+  d'Android : S02 donne « temps d'écran » et « par-dessus les autres applis », S09 donne la
+  position (un SOS se demande donc `lea,S09,S10`) ;
+- ne pas demander S23 juste après S07 : pendant les deux minutes qui suivent un appui sur
+  « Appel d'urgence », l'appli retient les messages en grand et la sonnerie, et c'est voulu ;
+- la liste exacte convient aussi, dans n'importe quel ordre : `S00,S01,S25:accord,S02`. Un
   scénario en plusieurs temps se demande en entier (`S25`) ou temps par temps
   (`S25:droits`, `S11:preado`). Un nom inconnu arrête l'essai et donne la liste possible.
 
@@ -40,11 +45,13 @@ En ligne de commande, sur une branche déjà poussée :
 
 ```
 gh api -X POST repos/{owner}/{repo}/actions/workflows/telephone-virtuel.yml/dispatches \
-  -f ref=<branche> -f 'inputs[scenarios]=lea,S10' -f 'inputs[android]=15'
+  -f ref=<branche> -f 'inputs[scenarios]=lea,S02,S03' -f 'inputs[android]=15'
 ```
 
-Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport le
-disent. Une pull request n'est fusionnée qu'avec un parcours complet vert.
+Comptez cinq minutes de préparation, puis la durée des scénarios : un quart d'heure en
+général. Relancer la même liste, sur la même branche et le même Android, annule l'essai encore
+en cours. Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport
+le disent. Une pull request n'est fusionnée qu'avec un parcours complet vert.
 
 ## 2. Lire le rapport
 
@@ -52,7 +59,7 @@ Dans l'onglet **Actions**, ouvrez la dernière exécution de « Téléphone virt
 
 1. le **résumé** (en bas de la page) affiche le tableau « fonction par fonction » pour
    chaque version d'Android ;
-2. l'**artefact** `telephone-virtuel-android-14-…` (ou `-15-…`) contient
+2. l'**artefact** `telephone-virtuel-android-14-…` (ou `-15-…`, `-16-…`) contient
    `rapport.html` — le même tableau **avec les captures d'écran** — à ouvrir dans un
    navigateur, ainsi que les journaux techniques.
 
@@ -80,15 +87,15 @@ rappelés en avertissement, sans rendre le job rouge.
 | S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
-| S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, message, commande périmée |
+| S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, arrêtée depuis le volet (LOT 37, S06.9), message, commande périmée |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |
-| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : un échec isolé (google.com non résolu, Android 15, 9 décembre 2026), rattaché au LOT 23 (même famille que l'incident du 10 décembre : amont interrogé en série, voir docs/09 §7.3) ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
+| S08 | Filtrage web (jugé par une vraie appli, le « Jeu fictif ») : site interdit, catégorie interdite, Google / Bing / YouTube toujours joignables, liste blanche, coupure signalée à l'enfant (S08.7) et au parent (S08.8). S08.5 : ses 7 échecs de décembre 2026, tous sur Android 15, venaient très probablement de l'essai et non du filtre (§ 4, « Le réseau du Jeu fictif ») ; à l'échec, S08 écrit `journaux/s08-5-dns.txt` (réponse du résolveur, second essai, DNS privé, VPN, journal Android filtré) |
 | S09 | Localisation : sans autorisation, « Où es-tu ? », mode régulier (téléphone déplacé), partage désactivé, zones (GPS gardé allumé par le « Jeu fictif ») |
 | S10 | SOS : alerte (le 112 reste proposé avant et après ; l'appli ne prétend jamais les parents prévenus quand aucun de leurs téléphones ne peut recevoir l'alerte), position en direct même partage désactivé, clôture par le parent |
-| S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité |
+| S11 | Bien-être : rien pour un jeune enfant ; pour un préado, un signal **sans jamais le texte** ; pause de confidentialité ; LOT 36 : bouton de pause sur un serveur ralenti — « Envoi… » dès l'appui, second appui sans effet, état changé en moins de 5 s, dans les deux sens, sans fausse alerte « protection coupée » |
 | S12 | Transparence : notifications coupées → plus rien n'est collecté, le parent est prévenu, le SOS passe quand même ; au retour, rien n'est rattrapé (avec un témoin : le jeu d'après le retour remonte) |
 | S13 | Redémarrage du téléphone |
-| S14 | Android 15 : durée maximale des services (6 heures, raccourcie pour l'essai) |
+| S14 | Android 15 et plus : durée maximale des services (6 heures, raccourcie pour l'essai) |
 | S15 | Retrait de l'appareil par le parent (depuis la console), puis nouvel appairage |
 | S16 | Cloisonnement : autre famille, autre enfant, visiteur sans compte |
 | S17 | Garde-fous de l'APK livré : ni caméra, ni micro, ni accessibilité, ni trafic en clair ; liste d'autorisations approuvée ; un numéro distinct par notification |
@@ -97,12 +104,14 @@ rappelés en avertissement, sans rendre le job rouge.
 | S25 | **LOT 21** — conformité côté enfant, en trois temps : écran d'accord juste après l'appairage de Léa (notice 6-10 ans ; refus puis accord enregistrés par le serveur ; LOT 24, S25.9 : après chaque réponse, confirmation et « Retour à l'accueil » sans les deux gros boutons, « Changer ma réponse » pour changer d'avis), puis après celui de Hugo (notice 11 ans et plus) ; demande de position notifiée et visible dans « Mon journal » ; demande d'effacement créée puis retirée ; inventaire sans date antérieure à l'appairage ; en tout dernier, fin de la supervision à 18 ans (`app.end_supervision`) et message « Tu as 18 ans » |
 | S20 | SOS et appel d'urgence à un appui depuis **chaque onglet** de l'appli enfant (Accueil, Mes règles, Mes données, Réglages) ; composeur ouvert avec le 112 pré-rempli (**sans jamais appeler**) ; SOS lancé depuis « Mes règles » ; accueil défilé |
 | S21 | Relevés (LOT 17, joué juste après S06) : fréquence d'une minute (relevé en ≤ 90 s, puis chaque minute), fréquence et dernier envoi visibles par l'enfant, « Actualiser maintenant » (≤ 30 s), autorisation retirée puis remise (≤ 30 s), relevé complet dès l'accès au temps d'écran redonné, commandes toujours rapides à 60 min, règle appliquée écran éteint en < 15 s, notifications coupées : « Actualiser » échoue sans aucun relevé complet |
-| S22 | Mise à jour automatique (LOT 18) : version N installée, N+1 publiée sur un serveur local (même clé, même exécution de CI, manifeste du script de production) → sans l'autorisation « Installer des applis inconnues » rien ne s'installe (notification + état chez le parent) ; autorisation accordée → N+1 installée **sans aucun appui en ≤ 2 min** (point d'essai : la variante e2e réduit le délai aléatoire de démarrage à 0–10 s ; l'APK livré garde 3–30 min, couvert par `UpdatePolicyTest`), supervision relancée, appairage conservé, version remontée, enfant prévenu ; **LOT 24 (S22.6)** : la fiche de l'appareil dans la console affiche « Appli enfant : vN · à jour » avec le **même numéro** que l'APK installé (`dumpsys package`), l'enfant lit « Version N » en bas de Réglages, le pied du menu de la console porte son propre numéro |
+| S22 | Mise à jour automatique (LOT 18) : version N installée, N+1 publiée sur un serveur local (même clé, même exécution de CI, manifeste du script de production) → sans l'autorisation « Installer des applis inconnues » rien ne s'installe (notification + état chez le parent) ; autorisation accordée → N+1 installée **sans aucun appui en ≤ 2 min** (point d'essai : la variante e2e réduit le délai aléatoire de démarrage à 0–10 s ; l'APK livré garde 3–30 min, couvert par `UpdatePolicyTest`), supervision relancée, appairage conservé, version remontée, enfant prévenu ; **LOT 24 (S22.6)** : la fiche de l'appareil dans la console affiche « Appli enfant : vN · à jour » avec le **même numéro** que l'APK installé (`dumpsys package`), l'enfant lit « Version N » en bas de Réglages, le pied du menu de la console porte son propre numéro ; **LOT 37** : l'autorisation retirée, Réglages montre la carte « Mises à jour automatiques », dont le bouton ouvre le bon écran d'Android, puis la carte est rangée (S22.8) ; toutes les autorisations accordées, « Tout fonctionne » doit s'afficher (S22.7) |
 | S23 | LOT 19 : message des parents en grand (écran allumé ; écran éteint, texte caché tant que verrouillé ; pendant un appel fictif ; bouton 112 de la carte sans rien par-dessus pendant 2 min ; message de 500 caractères à 200 % sur 360 × 640 dp, 112 visible sans défiler), « J’ai lu » → « Lu à … » en console ; « Arrêter la sonnerie » sans déverrouiller, depuis la console, par la touche volume, par le bouton 112 (son coupé avant le composeur) ; volume d’alarme rétabli (joué après S08) |
 | S24 | SOS enrichi (LOT 20) : relais SMS / WhatsApp vers un **prestataire simulé local** (aucun message ne sort du banc), numéro du parent vérifié dans la console, SOS jamais retardé, message de l'enfant et photo fictive (reçue **sans EXIF**) sur la fiche du SOS, « Appeler Papa » (composeur pré-rempli, aucun appel) |
 | S26 | Inscriptions sur invitation (LOT 22, joué juste après S01 et l'accord de S25) : fenêtre d'inscription fermée → la création de compte d'un adulte sans invitation est refusée par le serveur (403 « signup_closed », aucun compte) ; l'appairage (session anonyme) marche toujours — le téléphone de Léa s'est appairé **après** la fermeture de la fenêtre ; une invitation créée par le parent permet à l'adresse invitée (casse différente) de créer son compte ; une session anonyme ne peut pas devenir un compte adulte en se donnant une adresse sans invitation ; la console affiche le refus traduit et annonce, sous le bouton, que la création de compte est réservée aux invités |
 | S27 | **LOT 24** — ergonomie du SOS (joué juste après S24) : trois appuis rapprochés sur « SOS » → **un seul** épisode, les appuis de plus y sont **comptés** (×2) avec **une seule** nouvelle alerte aux parents, l'enfant lit que son appui est compté (jamais « prévenus » sans téléphone de parent abonné), la console affiche « a appuyé de nouveau sur SOS (×2, dernier à …) », SOS et 112 restent utilisables ; relance **au plus une alerte par 2 min**, y compris après « Aide en route » (S27.4) ; cinq appuis rapides sur « Je suis perdu(e) », clavier ouvert → retour « ✓ » sur le bouton, **un seul** message, clavier refermé, « Tes messages » à l'écran ; SOS clos par le parent → un nouvel appui crée bien un **nouvel** épisode. (L'écran d'accord après la réponse est vérifié en S25.9.) |
+| S30 | **LOT 36** — appli de Léa, 6 ans (joué juste après S27) : message « En grand » ou « En petit », « Avec son » ou « Sans son » (carte sans son ; notification sur le canal silencieux ; son d'alarme lancé ; « au plus un son toutes les 5 minutes » pour les deux tailles) et ce que le téléphone en dit au parent ; sur les quatre onglets, avec l'accueil du jeune enfant, numéro de version qui ne touche ni au SOS ni au 112 (S20 le vérifie aussi pour le préado) ; composeur ouvert sur le 112 (**sans jamais appeler**) : les messages en petit arrivent sans son ni bandeau |
 | S28 | LOT 23 — fiabilité du filtre DNS (juste après S08) : amont du filtre rendu muet → notre appli résout encore (hors du tunnel), puis filtrage SUSPENDU visiblement (alerte de l'enfant, « suspendu » chez le parent, Internet qui marche) et reprise toute seule quand l'amont revient ; erreurs de lecture du tunnel → la boucle continue ; boucle figée → relancée par la veille sur le même tunnel (réseau VPN inchangé) ; témoins mesurés après chaque (re)mise en service ; jamais de redémarrage. Journaux du filtre : `journaux/s28-*.txt` |
+| S31 | **LOT 30** — direct (joué juste après S21, environ 5 min) : fréquence choisie de 60 min ; console ouverte → « Mes données » dit « En ce moment… » et l'appli déclare qu'elle connaît le mode direct ; console quittée → aucun relevé pendant 90 s ; console rouverte → premier relevé en < 90 s, puis environ chaque minute, relu tout seul par la console ; page « Règles d'accès » → commandes exécutées en < 5 s ; « Arrêter la sonnerie » depuis la console → silence en < 3 s ; délai écran éteint mesuré et rapporté, **sans seuil**. Le journal donne le poids des relectures et des relevés |
 | S29 | Effacement des historiques (LOT 25, joué juste après S24) : depuis la **vraie console**, les SOS clos de Léa sont sélectionnés puis effacés après confirmation (nombre, « définitif », ce qui part avec) — en base, plus aucun message, photo (image comprise), position SOS, relais ni alerte liés ; consents intacts, une ligne « history.erased » au journal ; ses positions sont effacées jour par jour ; après relance de l'appli, relecture des règles et demande de position, rien d'effacé ne revient ; « Mon journal » de Léa affiche « Ton parent a effacé des éléments de l'historique » avec le nombre et le type |
 
 ## 4. Comment c'est fait (pour les développeurs)
@@ -114,7 +123,7 @@ Tout est dans `e2e/telephone-virtuel/` et dans le workflow
 |---|---|
 | Serveur | Supabase **local** : `supabase start` (CLI + Docker) avec `supabase/config.toml` et toutes les migrations du dépôt, sur une base neuve à chaque exécution |
 | Parent | La vraie console (`apps/parent-web`, construite pour le serveur local) pilotée par Playwright pour l'appairage et le retrait ; l'API du serveur (mêmes écritures que la console, sous le jeton du parent — jamais de clé de service) pour les réglages et commandes |
-| Enfant | Émulateur Android (API 34 et 35, image *Google APIs*, accélération KVM) piloté par `adb` : toucher, saisir, lancer une appli, changer l'heure, simuler une position |
+| Enfant | Émulateur Android (API 34, 35 et 36, image *Google APIs*, accélération KVM) piloté par `adb` : toucher, saisir, lancer une appli, changer l'heure, simuler une position |
 | Œil | `apps/child-android/essais/robot` : lit l'écran, toutes fenêtres confondues (UI Automator, **code de test uniquement**) |
 | Applis à bloquer | `apps/child-android/essais/jeufictif` : « Jeu fictif » et « Vidéo fictive », qui savent aussi publier une notification de test, résoudre un nom de domaine comme une appli ordinaire (essais du filtre) et garder le GPS simulé allumé (essais des zones) |
 | Juge | Lecture directe de la base : lignes attendues, et surtout lignes **absentes** quand rien ne doit être collecté |
@@ -136,6 +145,23 @@ la limite d'inscriptions anonymes par heure (10 en production) est relevée, par
 l'essai appaire plusieurs appareils depuis une seule machine ; et si le résolveur DNS
 public de l'appli (Quad9) n'est pas joignable depuis la machine d'essai, la variante
 d'essai utilise celui de l'émulateur.
+
+**Le réseau du « Jeu fictif » (LOT 37).** Depuis Android 15, une appli perd le réseau quelques
+secondes après avoir quitté l'écran
+([Android](https://developer.android.com/about/versions/15/behavior-changes-all)). Or c'est
+en arrière-plan que le Jeu fictif cherche les noms demandés par les essais du filtre. Mesuré
+le 25 décembre 2026 sur Android 15 : il est bien coupé (`effective=APP_BACKGROUND`). C'est la
+cause très probable des échecs de S08.5 en décembre 2026 : 7 sur Android 15, aucun sur
+Android 14, toujours sur le premier nom demandé. Le banc dispense donc le Jeu fictif de cette
+coupure (`cmd deviceidle whitelist`) et écrit au journal son état avant et après. Seule cette
+appli d'essai est dispensée, jamais l'appli enfant, dont le service visible garde le réseau.
+Une vraie panne du filtre reste vue : S28.1 rend muet le serveur amont et exige que la même
+recherche échoue.
+
+**Émulateur sans réseau (LOT 37).** Avant d'installer l'appli, le lanceur vérifie que le
+téléphone atteint la machine d'essai. Sinon il relance le Wi-Fi une fois, puis s'arrête en
+disant que la machine est en panne : l'appli n'est pas accusée à tort (vu une fois, sur
+Android 15). Il suffit alors de relancer le job.
 
 **Inscriptions sur invitation (LOT 22).** La pile locale applique le même hook
 « Before User Created » que la production : un compte e-mail sans invitation est refusé.
@@ -192,6 +218,15 @@ ajoutée, en connaissance de cause, à `apps/child-android/autorisations-attendu
 `executer`), l'ajouter à `parcours.mjs`. Rejouer une partie seulement : essai partiel (§ 1),
 c'est-à-dire la variable `SCENARIOS` du lanceur (choix des étapes : `lib/selection.mjs`,
 essayé sans émulateur par `essais/selection.test.mjs`).
+
+**Vérifier une page qui défile** : le robot ne voit que ce qui est à l'écran, et le dernier
+bouton d'une page peut se trouver juste sous le bord. Utiliser `tel.reperesVus([...])`, qui
+descend tant qu'un repère attendu manque, plutôt qu'une seule lecture (essayé sans émulateur
+par `essais/reperes.test.mjs`).
+
+**Quand le robot ne voit rien** : il arrive qu'une lecture revienne sans aucun élément, même
+pas la barre d'état. Ce n'est pas un écran vide. `tel.lireEcran()` relit alors l'écran, jusqu'à
+trois fois, et l'écrit au journal (essayé sans émulateur par `essais/lecture.test.mjs`).
 
 ## 5. Ce que le téléphone virtuel ne peut pas prouver
 

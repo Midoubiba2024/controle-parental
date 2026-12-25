@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -29,6 +30,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import fr.controleparental.child.R
+import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.SosBar
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
@@ -63,7 +66,9 @@ private val TABS = listOf(
  * Invariant : le SOS et l'appel d'urgence (112) sont à UN appui depuis chaque onglet,
  * jamais masqués ni recouverts — gros bloc SOS en tête de l'accueil, barre SOS + 112
  * épinglée en haut des autres onglets, et sur l'accueil dès que le bloc SOS sort de
- * l'écran. [topBanner] : bandeau « notifications coupées » (MainActivity).
+ * l'écran. Le numéro de version (LOT 36) ne les déplace jamais : sous la barre épinglée, ou
+ * première ligne du contenu qui défile sur l'accueil. [topBanner] : bandeau « notifications
+ * coupées » (MainActivity).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -142,7 +147,10 @@ fun ChildApp(
             val page = state.compliance.page
             // Hors de l'accueil (ou page ouverte) : barre épinglée (dans la mise en page,
             // rien ne la recouvre).
-            if (tab != ChildTab.HOME || page != MyDataPage.NONE) SosBar(state.sos.busy, actions)
+            if (tab != ChildTab.HOME || page != MyDataPage.NONE) {
+                SosBar(state.sos.busy, actions)
+                ShortVersionLine(state.settings.versionCode, Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = 4.dp))
+            }
             Box(Modifier.weight(1f)) {
                 if (page != MyDataPage.NONE) CompliancePage(state.compliance, actions) else when (tab) {
                     ChildTab.HOME ->

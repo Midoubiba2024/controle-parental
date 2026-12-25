@@ -33,10 +33,20 @@ chaque itération. En cas d'écart, l'application fait foi :
   réellement — à aligner avec ce que l'enfant lit dans « Mes données » (app
   enfant, PR #24) — la liste écrite
   dans `vue-ensemble.dc.html` n'est qu'une illustration antérieure ;
+- **en-tête** (LOT 31) : les boutons du haut — menu, clair/sombre, notifications,
+  « Déconnexion » — forment un bandeau **fixe**, sur toutes les pages. L'alerte SOS,
+  puis les messages, se collent dessous. Une seule exception : pendant un SOS, sur un
+  écran minuscule (texte très grossi), le bandeau défile pour laisser la place à
+  l'alerte et à la fiche du SOS. Le reste défile avec la page : nom de la
+  famille, choix de l'enfant, titre, « Actualiser » à droite du titre et la ligne du
+  prochain relevé juste dessous, toujours haute de deux lignes : son texte change sans
+  déplacer la page. Le numéro de version se lit sous « Console parent » sur
+  ordinateur, en tête de la ligne de date sur téléphone et tablette ;
 - **jetons** (couleurs, rayons, ombres, polices) : `apps/parent-web/src/themes/cocon.css` (jetons communs dans `src/styles.css`).
-- **mise en page** : la carte de transparence occupe désormais toute la largeur,
-  sous les rangées de graphiques, en deux colonnes (une seule sous 760 px), et
-  la liste complète reste visible sur mobile.
+- **mise en page** : la carte de transparence occupe toute la largeur, sous les
+  rangées de graphiques, et ne montre que son titre ; un appui dessus ouvre la
+  liste complète dans une fenêtre qui défile, en deux colonnes (une seule sous
+  760 px). Décision du parent du 25/12/2026 (LOT 33).
 
 ## Jetons (résumé)
 

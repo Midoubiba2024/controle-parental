@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { Blocks, Search } from "lucide-react";
 import { byApp, dailyTotals, totalInRange, type ObservationData } from "../../lib/observation";
+import { holdPage } from "../../lib/pageActions";
+import { steadyOrder } from "../../lib/pageLogic";
 import {
   appInitials, appLabelOf, categoryColor, categoryLabel, dayLabelFor, dayTick, dayTickMin, fmtDateTime, 
   fmtDuration, shiftDay,
@@ -20,6 +22,7 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef<HTMLDivElement | null>(null);
   // Sur mobile (détail SOUS la liste), choisir une application amène son détail à l'écran.
   function select(pkg: string) {
     setSelected(pkg);
@@ -39,17 +42,23 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
     return m;
   }, [usage, from, to]);
 
+  // Relue à chaque relevé pendant que le parent la lit : l'ordre ne change que par son geste (recherche,
+  // période), ou une fois si les durées arrivent après la liste.
+  const [steady] = useState(steadyOrder);
   const apps = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return [...inventory]
+    const sorted = [...inventory]
       .filter((a) => !a.removed_at)
       .filter((a) => !q || appLabelOf(a.app_label, a.package_name).toLowerCase().includes(q)
         || a.package_name.toLowerCase().includes(q))
       .sort((a, b) => (usageByPkg.get(b.package_name) ?? 0) - (usageByPkg.get(a.package_name) ?? 0)
         || appLabelOf(a.app_label, a.package_name).localeCompare(appLabelOf(b.app_label, b.package_name)));
-  }, [inventory, query, usageByPkg]);
+    return steady(`${period} ${usageByPkg.size > 0} ${q}`, sorted, (a) => a.package_name);
+  }, [inventory, query, usageByPkg, period, steady]);
 
   const { visible, button, truncated } = useShowMore(apps);
+  // La fiche suit une application, jamais un rang : la première à l'ouverture, puis celle que le parent choisit.
+  if (selected === null && apps.length > 0) setSelected(apps[0].package_name);
   const current = apps.find((a) => a.package_name === selected) ?? apps[0] ?? null;
 
   if (inventory.length === 0) {
@@ -59,7 +68,7 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
   }
 
   return (
-    <div className="stack" style={{ gap: 20 }}>
+    <div className="stack" ref={pageRef} style={{ gap: 20 }}>
       <div className="row">
         <div className="seg" role="group" aria-label={t("views.applications.listPeriod", { count: period })}>
           {PERIODS.map((p) => (
@@ -77,7 +86,7 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
           <div style={{ position: "relative", marginBottom: 10 }}>
             <Search {...icSm} size={18} style={{ position: "absolute", insetInlineStart: 14, insetBlockStart: 14, color: "var(--c-muted)" }} />
             <input type="search" aria-label={t("views.applications.searchPlaceholder")} placeholder={t("views.applications.searchPlaceholder")} value={query}
-              onChange={(e) => setQuery(e.target.value)} style={{ width: "100%", paddingInlineStart: 42 }} />
+              onChange={(e) => { holdPage(pageRef.current); setQuery(e.target.value); }} style={{ width: "100%", paddingInlineStart: 42 }} />
           </div>
           <div className={truncated ? "truncated" : undefined}>
             {visible.map((a) => {

@@ -12,8 +12,8 @@ verts, téléphone virtuel compris), elle est publiée et arrive d'elle-même :
   la mise à jour » le demande. Jamais pendant un SOS, un appel ou un appel d'urgence
   (l'attente s'allonge jusqu'à leur fin, puis 3 à 30 min encore) ;
 - dans la **console parent**, même déjà ouverte (onglet laissé ouvert, appli de l'écran
-  d'accueil de l'iPhone), sans jamais perdre une saisie ni recharger pendant un SOS affiché
-  (la mise à jour attend ; sans `sessionStorage`, elle est seulement signalée).
+  d'accueil de l'iPhone), sans jamais perdre une saisie, ni recharger pendant un SOS que l'on
+  suit encore, ni sans réseau (la mise à jour attend ; voir le § 3).
 
 Procédure pour le parent (une seule fois) : [`10-INSTALLATION.md` §7](10-INSTALLATION.md).
 
@@ -73,14 +73,15 @@ Décision pure et testée (`UpdatePolicy.decide`, `UpdatePolicyTest`) :
 | Situation (dans cet ordre) | Décision |
 |---|---|
 | Notification de supervision **non visible** (service arrêté, notifications ou canal « supervision » coupés, notification balayée) | **rien** : ni lecture du manifeste, ni installation, ni compte rendu (invariant b) |
-| « Installer des applis inconnues » non accordé | notification « Autoriser les mises à jour » (`needs_permission`) |
+| « Installer des applis inconnues » non accordé | carte « Mises à jour automatiques » à corriger dans Réglages (LOT 37) et notification « Autoriser les mises à jour » (`needs_permission`) |
 | Notifications de l'app ou canaux « Mises à jour » / « Mise à jour à confirmer » coupés | **pas d'installation** (l'enfant ne serait pas prévenu, invariant a) ; parent : `needs_permission` / `update_notifications_off` |
 | Installation lancée il y a moins de 10 min, ou attente après un échec / un appui demandé | on attend ; état inchangé |
+| Installation lancée il y a 10 min ou plus, sans réponse d'Android (LOT 37) | essai perdu, et **dit** : `failed` / `install_timeout`, nouvel essai après l'attente (avant : « installation en cours » sans fin) |
 | Essai dû (nouvelle version, essai après échec, commande du parent) | instant « pas avant » tiré au hasard : **3 à 30 min** (gardé, survit à un redémarrage) ; état précédent remonté, à la même cadence |
 | Avant cet instant, ou SOS en cours, appel en cours (sonnerie, appel téléphonique, filtrage, appel par Internet — 112 compris), ou l'un d'eux fini depuis moins de 3 à 30 min (tirage par épisode) | attente — **exactement la même chose remontée qu'au calme** (état précédent, même cadence) |
 | **LOT 19b** — le téléphone **sonne** (« Faire sonner »), **retenue « urgence »** (bouton 112 touché, composeur ou écran d'appel vu au premier plan : tant qu'un appel dure et **2 min** ensuite), ou **carte « message Important » à l'écran** (superposition ou plein écran) — ou l'un d'eux fini depuis moins de 3 à 30 min | attente — même règle que ci-dessus : **report seulement**, même chose remontée qu'au calme |
-| Échec réseau / place / installation | nouvel essai avec attente croissante (1, 2, 4… 30 min) ; état remonté |
-| Android demande une confirmation (`STATUS_PENDING_USER_ACTION`, et toujours sous Android 8–11) | notification « Touche pour installer la mise à jour » (`pending_user_action`) ; nouvel essai après 30 min, 1 h, 2 h, 4 h puis 8 h au plus, avec l'APK **déjà vérifié** (pas de nouveau téléchargement) ; les sessions d'installation précédentes sont abandonnées |
+| Échec réseau / place / installation | nouvel essai avec attente croissante (1, 2, 4… 30 min ; plus longue après un refus, voir « Une raison précise ») ; état remonté |
+| Android demande une confirmation (`STATUS_PENDING_USER_ACTION`, et toujours sous Android 8–11) | notification « Touche pour installer la mise à jour » (`pending_user_action`) ; nouvel essai après 30 min, 1 h, 2 h, 4 h puis 8 h au plus, avec l'APK **déjà vérifié** (pas de nouveau téléchargement) ; les sessions d'installation précédentes sont abandonnées, et leurs réponses ignorées (LOT 37) |
 
 **Invariant (b) — rien sur les appels.** Les appels ne sont pas supervisés
 (docs/02) : rien qui en dérive ne sort du téléphone — ni dans ce qui part, ni dans
@@ -119,6 +120,32 @@ testé) :
   La retenue « urgence », qui dérive du 112 et des appels, est traitée exactement comme
   un appel (même état remonté, même cadence — `whatLeavesThePhoneIsTheSameDuringACall`).
 
+### Une session à la fois, une raison précise (LOT 37)
+
+Avant chaque essai, l'app abandonne ses sessions d'installation précédentes. Android répond
+alors « session abandonnée » — pour l'ANCIENNE session. Jusqu'à la v345, l'app comptait cette
+réponse comme un échec de l'essai EN COURS. Désormais elle mémorise l'identifiant de la
+session avant de la confier à Android, et **ignore** le compte rendu de toute autre session.
+
+Quand la session en cours échoue, l'app envoie **un code pris dans une liste fermée**
+(`UpdatePolicy`, bloc « Raisons »), jamais le texte d'Android : celui-ci reste dans le journal
+du téléphone (`adb logcat -s MiseAJour`). La console a un libellé pour chaque code
+(`check-updates` contrôle les deux sens).
+
+| Code | Ce qu'Android a répondu | Nouvel essai (+ 3 à 30 min) |
+|---|---|---|
+| `install_verifier_rejected` | « Install not allowed » : la protection du téléphone (Play Protect, par exemple) a refusé | 30 min |
+| `install_verifier_timeout` | « Verification timed out » : cette protection n'a pas répondu à temps | 1, 2, 4… 30 min |
+| `install_user_declined` | « User rejected permissions » : « non » à la confirmation, sur le téléphone | 30 min, 1 h, 2 h… 8 h |
+| `install_session_abandoned` | « Session was abandoned », pour la session en cours | 1, 2, 4… 30 min |
+| `install_developer_verification` | la vérification du développeur n'a pas abouti (Android 17) | 30 min |
+| `install_blocked` | statut « bloqué », sans plus de précision | 30 min |
+| `install_timeout` | aucune réponse en 10 min | 1, 2, 4… 30 min |
+| `install_aborted` | statut « abandonné » avec un autre texte : la raison reste **inconnue** | 1, 2, 4… 30 min |
+
+Textes relevés dans le code d'Android 14, 16 et 17. Un constructeur peut écrire autre chose :
+l'app regarde alors le code interne d'Android, puis se rabat sur `install_aborted`.
+
 Le parent peut forcer un nouvel essai : bouton **« Mettre à jour maintenant »**
 (commande `update_app`), proposé **seulement après un échec** (`failed`,
 `check_failed`) ; le téléphone ne l'honore que dans ces états (sinon accusé sans effet),
@@ -130,7 +157,12 @@ demi-heure environ ».
 - Notification après chaque mise à jour : « Supervision familiale a été mise à jour
   (version …) ». Version et date de la mise à jour affichées dans « Mes données » ;
   « Partagé » (et son jumeau dans la console) dit que le parent voit la version de
-  l'appli et l'état de ses mises à jour.
+  l'appli, l'état de ses mises à jour et la raison d'un blocage, y compris si la confirmation
+  a été refusée sur le téléphone (LOT 37).
+- Quand la protection du téléphone refuse une version (`install_verifier_rejected`,
+  `install_blocked`, `install_developer_verification`), l'enfant voit **une fois par version**
+  « Mise à jour refusée par ton téléphone », dans le canal « Mises à jour » (LOT 37). Rien
+  pour un délai dépassé, une raison inconnue ou un « non » donné sur le téléphone.
 - Côté console : fiche de l'appareil « Version installée · mise à jour installée le … »,
   état (à jour / en cours / en attente d'un appui / échec), alerte « protection
   désactivée : mises à jour automatiques » si l'appareil reste en retard plus de 24 h.
@@ -152,30 +184,99 @@ demi-heure environ ».
 - Export RGPD : la partie `app_update_status` est inscrite au registre
   `app.rgpd_export_parts` du LOT 17 (fonction `app.export_app_update_status`, 0063) ;
   `export_child_data` n'est pas redéfinie.
+- **LOT 37 : aucune migration.** Le serveur contrôle le FORMAT d'une raison (code court en
+  minuscules ; un texte libre est refusé), pas sa valeur : les nouveaux codes passent, et ceux
+  d'une version future passeront. Un code refusé ferait perdre au parent l'état et l'alerte.
 - 0064 durcit le contrôle du registre (`app.rgpd_export_parts_check`) : une partie qui
   renvoie un ensemble (`setof`) ou que le rôle `authenticated` ne peut pas exécuter est
   refusée.
 - Ordre d'installation : 0062 → 0063 → 0064, après les migrations du LOT 17.
 
-## 3. Console parent (#42)
+## 3. Console parent (#42, LOT 35)
 
-- La construction écrit `version.json` (identifiant du commit + date) et injecte le même
-  identifiant dans le code (`__APP_VERSION__`).
-- La console vérifie `version.json` (`cache: "no-store"` + paramètre anti-cache) chaque
-  minute, au retour au premier plan et au retour du réseau.
-- Nouvelle version → `registration.update()` du service worker (enregistré avec
-  `updateViaCache: "none"`) puis rechargement vers `./?v=<version>` (contourne le cache de
-  10 min de GitHub Pages).
-- **Attente** tant qu'une saisie est en cours (champ modifié et non envoyé ; brouillon
-  gardé dans `sessionStorage`, restauré au besoin), qu'un formulaire est modifié (cases,
-  boutons radio et curseurs d'un `<form>` compris), qu'un écran est **retenu**
-  (`lib/reloadHold.ts` : inscription à la double authentification, **codes de secours**
-  affichés jusqu'à « J'ai noté mes codes », zone en édition — centre choisi sur la carte
-  compris) ou qu'un SOS est affiché.
-- Après rechargement : message discret « Console mise à jour (version …) » ; version
-  visible dans Réglages.
+La console se met à jour toute seule, sur ordinateur, iPhone et Android, dans un onglet comme
+depuis l'écran d'accueil. Le parent n'a rien à faire : il voit au plus un petit message.
+
+### Savoir qu'une version est publiée (`lib/appUpdate.ts`)
+
+- La construction écrit `version.json` (identifiant du commit, numéro, date) et injecte le
+  même identifiant dans le code (`__APP_VERSION__`).
+- La console relit `version.json` chaque minute, au retour au premier plan, au retour du
+  réseau, et quand le navigateur ressort la page de sa mémoire (iPhone). Une lecture qui
+  n'aboutit pas est abandonnée après 10 secondes : elle ne bloque pas les suivantes.
+
+### Passer à la nouvelle version
+
+- **Jamais sans réseau** : la page d'erreur du navigateur ferait disparaître une alerte SOS.
+  La console relit d'abord la nouvelle page, vérifie qu'elle a changé, et reçoit en entier
+  les fichiers de son démarrage. Sinon, elle attend la vérification suivante.
+- Elle demande ensuite au service worker de se mettre à jour (3 secondes au plus), puis se
+  recharge vers `./?v=<version>`, ce qui contourne le cache de 10 minutes de GitHub Pages.
+- Même règle pour une page dont le code a disparu du site après une publication : passage à
+  la nouvelle version si elle répond, sinon « Réessayer ».
+- Deux essais au plus en 10 minutes vers une même version. Ensuite, une ligne dit que la
+  version n'a pas pu s'installer, avec le bouton « Mettre à jour maintenant ».
+
+### Attendre le bon moment
+
+Une ligne discrète, en bas de l'écran, dit ce que la mise à jour attend.
+
+| Motif | Ce qui retient la mise à jour | « Mettre à jour maintenant » |
+|---|---|---|
+| SOS | **Sans réponse** : toujours, même ancien, car un rechargement couperait la sonnerie. **Pris en charge** : jusqu'à 2 heures après son déclenchement. | Jamais tant qu'une alerte SOS est affichée |
+| Étape en cours (`lib/reloadHold.ts`) | Double authentification et codes de secours, code d'appairage jusqu'à son expiration, code d'invitation jusqu'à « J'ai noté le code », zone en édition, jours d'une plage horaire. | Jamais : le code serait perdu |
+| Saisie (`lib/inputGuard.ts`) | Texte modifié et pas envoyé ; case, curseur ou liste modifiés **dans un formulaire**. Choisir un enfant dans l'en-tête, ou une liste hors formulaire, ne compte pas. | Oui, en prévenant que le texte peut se perdre |
+| Navigateur sans `sessionStorage` | Pas de mise à jour toute seule : ni brouillon, ni limite des essais. | Oui |
+
+### Ce qui survit au rechargement
+
+Gardé dans la mémoire de l'onglet (`sessionStorage`), effacée à sa fermeture ; la famille,
+l'enfant et les textes le sont aussi à la déconnexion.
+
+- **La famille et l'enfant affichés** (`lib/selectionMemory.ts`), remis seulement s'ils
+  figurent encore dans les listes relues sur le serveur. L'enfant désigné par une
+  notification ou un lien de SOS passe avant.
+- **Un texte pas encore envoyé** (`lib/inputDrafts.ts`, 2 heures au plus), remis sur la même
+  page et pour le même enfant seulement. Jamais un mot de passe ni un code. Il est effacé dès
+  que le champ est envoyé, enregistré ou vidé. Une vue qui garde la valeur à l'écran après
+  l'avoir enregistrée le signale par l'événement `cp:saisie-enregistree`, émis sur le champ
+  ou le formulaire.
+- **Le message « Console mise à jour : v313 »**, jusqu'à être resté 8 secondes à l'écran,
+  page visible.
+
+### Publication (`.github/workflows/deploy-parent-web.yml`)
+
+- La mise à jour automatique est essayée avant chaque publication : une console incapable de
+  se mettre à jour ne pourrait plus être réparée à distance.
+- Ensuite, le job « Version en ligne » relit le site (`scripts/verifier-publication.mjs`) :
+  il échoue si, après 10 minutes, celui-ci ne sert pas le commit publié.
 - Ordre de déploiement inchangé : les migrations sont appliquées en production AVANT la
   fusion.
+
+### Essais automatiques
+
+- `e2e/mise-a-jour.mjs` (Playwright) : deux consoles construites, v312 puis v313, un cas par
+  motif d'attente et par panne, dont une mise à jour en temps réel sans aucun geste (moins
+  de 70 secondes).
+- `scripts/check-updates.mjs` (décision et ligne d'attente), `scripts/test-logic-saisie.mjs`
+  (saisie en cours, brouillons sans aucun champ secret, enfant gardé),
+  `scripts/test-logic-notifications.mjs` (notifications affichées dans leur ordre d'arrivée)
+  et `scripts/test-logic-publication.mjs` (contrôle d'après publication).
+
+### À vérifier sur de vrais appareils
+
+La mise à jour **vers** le LOT 35 se fait encore avec l'ancien code : commencer à la
+publication **suivante**. Le numéro de la console est dans **Réglages**.
+
+| # | Appareil | À faire | Attendu |
+|---|---|---|---|
+| 1 | iPhone, écran d'accueil | Laisser la console en arrière-plan au moins une heure, pendant une publication, puis la rouvrir | En moins d'une minute : « Console mise à jour : v… », visible 8 secondes, et le nouveau numéro dans Réglages |
+| 2 | Android, écran d'accueil | Idem | Idem |
+| 3 | Ordinateur, onglet ouvert | Afficher le **second** enfant avant la publication, et ne plus toucher à rien | La console se recharge seule ; le second enfant est toujours affiché |
+| 4 | iPhone | Commencer un message sans l'envoyer avant la publication | Une ligne dit que la mise à jour attend la saisie. Message envoyé : la console se met à jour, le champ est vide |
+| 5 | iPhone ou Android | Mode avion juste après la publication, puis rouvrir la console restée ouverte | La console reste affichée (jamais de page d'erreur) ; réseau remis, elle se met à jour |
+| 6 | Deux téléphones | SOS d'essai convenu avec l'enfant, laissé sans réponse pendant la publication | La sonnerie continue, aucun rechargement. SOS terminé : la console se met à jour |
+| 7 | Tous | Créer une invitation avant la publication | Le code reste affiché jusqu'à « J'ai noté le code », puis la console se met à jour |
 
 ## 4. Essais
 
@@ -183,12 +284,17 @@ demi-heure environ ».
   états × âge du dernier compte rendu × forcé ou non × « pas avant » ; délai aléatoire,
   retrait du « pas avant » après tout blocage, forçage après échec ; attente croissante,
   SHA-256, manifeste, `STATUS_PENDING_USER_ACTION` et autres codes de PackageInstaller) ;
-  `UpdateBuildConfigTest` (3 à 30 min dans les APK livrés) ;
+  `UpdateBuildConfigTest` (3 à 30 min dans les APK livrés ; API cible d'au moins 35, LOT 37) ;
+  `UpdateSessionTest` (LOT 37, avec le vrai `AppUpdater` : la réponse d'une ancienne session ne
+  compte pas, réponse tardive, avis à l'enfant une fois par version) ; `UpdateReasonsTest`
+  (LOT 37 : texte d'Android → code, liste fermée, attentes) ; `PermissionGroupsTest` (carte
+  « Mises à jour automatiques ») ;
   `UpdateWaitsForAttentionTest` (LOT 19b : sonnerie, carte Important, retenue de 2 min
   après le 112 → attente puis reprise d'elle-même une fois libre ; un seul épisode pour
   des causes enchaînées ; plafond de 2 h pour une carte oubliée).
-- Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 24 h une seule fois, échec d'alerte non perdu, rien d'avant l'appairage, aucune raison de report, commande).
-- Console : `scripts/check-updates.mjs` (conditions de rechargement) et
+- Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 24 h une seule fois, échec d'alerte non perdu, rien d'avant l'appairage, aucune raison de report, commande) ;
+  `37_maj_raisons_test.sql` (LOT 37 : chaque raison acceptée, code inconnu jamais refusé, texte libre refusé).
+- Console : `scripts/check-updates.mjs` (conditions de rechargement ; un libellé par raison, dans les deux sens) et
   `e2e/mise-a-jour.mjs` (Playwright : rechargement ≤ 70 s ; aucune perte de saisie).
 - Téléphone virtuel : **S22** — version N installée, N+1 publiée sur un serveur local
   (même clé, même exécution de CI) → N+1 installée **sans aucun appui** en ≤ 2 min,
@@ -201,7 +307,7 @@ demi-heure environ ».
 - **Pas de retour arrière** : Android n'installe jamais une version plus ancienne. Une
   version qui planterait au démarrage ne se corrige que par une version suivante —
   qu'elle ne pourrait recevoir que si sa propre boucle de mise à jour tourne encore.
-- Le téléphone virtuel ne teste que **Android 14 et 15** : un plantage propre à Android
+- Le téléphone virtuel ne teste que **Android 14, 15 et 16** : un plantage propre à Android
   8–13 passerait la CI et serait installé partout.
 - **Ce qui reste, exactement** (règle du produit : aucune collecte PASSIVE liée aux
   appels — ni raison, ni horodatage, ni alerte, ni cadence ; une action du parent qui ne
@@ -227,14 +333,45 @@ demi-heure environ ».
   explicite, alerte au parent) tant qu'elle n'est pas nulle. À compléter par un essai sur
   un émulateur Android 8 ou 9 dans le téléphone virtuel.
 
-## LOT 24 — Un seul numéro de version, lisible
+### Limites connues (sources lues le 25 décembre 2026)
 
-Demande du parent : distinguer les versions d'un coup d'œil, partout.
+La mise à jour automatique n'a **encore jamais abouti sur un vrai téléphone**, et la cause de
+l'échec du 12 décembre (`install_aborted`) n'est **pas établie**. La raison précise (§1) doit
+permettre de la nommer au prochain essai. Ce que l'on sait des obstacles possibles :
+
+- **Google Play Protect** bloque sans recours une app qui déclare l'accès aux notifications
+  quand elle vient d'un navigateur, d'une messagerie ou d'un gestionnaire de fichiers
+  ([Google](https://developers.google.com/android/play-protect/warning-dev-guidance?hl=fr)). Le
+  24 décembre, il a bloqué l'installation à la main. Google ne dit pas si cela vise aussi une
+  mise à jour que l'app s'applique à elle-même.
+- **Samsung, Bloqueur automatique** : activé, il refuse l'installation et la mise à jour de toute
+  app venue d'ailleurs que du Galaxy Store ou du Play Store
+  ([Samsung](https://www.samsung.com/fr/support/mobile-devices/proteger-votre-appareil-mobile-samsung-galaxy-avec-le-bloqueur-automatique-de-samsung/)).
+  Depuis One UI 8.5, il peut se réactiver seul 30 min après avoir été coupé
+  ([Galaxy Store](https://galaxystore.samsung.com/detail/com.samsung.android.rampart)). L'app ne
+  peut pas savoir s'il est activé, et la réponse qu'il donne à une installation n'est pas connue.
+- **Vérification des développeurs** : Google annonce, à partir de janvier 2027 et « sur
+  plusieurs mois », que toute app devra être enregistrée par son développeur pour être
+  installée ou mise à jour
+  ([Google](https://developer.android.com/blog/posts/android-developer-verification-2027)).
+  Aucune date pour la France. À faire par le propriétaire du projet avant cette échéance :
+  décision n° 7 du ticket #59.
+- **API cible** : Android relève à chaque version l'API minimale d'une mise à jour sans appui
+  (34 sous Android 16, 35 sous Android 17). L'app cible 35 ; `UpdateBuildConfigTest` empêche de
+  descendre, mais il faudra **monter** avant la version qui suivra Android 17.
+- **Aucun essai automatique ne couvre Play Protect ni Samsung** : le téléphone virtuel n'a ni
+  l'un ni l'autre. Seul un essai sur un vrai téléphone peut le faire.
+
+## LOT 24 — Deux numéros de version, toujours nommés
+
+Demande du parent : distinguer les versions d'un coup d'œil, partout. L'appli enfant et la console
+ont **chacune leur compteur** (deux workflows, donc deux numéros d'exécution) : les deux numéros
+avancent séparément et ne se comparent pas. Chaque numéro dit donc de quoi il parle.
 
 | Où | Ce qui s'affiche |
 |---|---|
-| Appli enfant | « Version 295 » en bas de Réglages et sur l'écran d'appairage : le `versionCode` (numéro d'exécution de la CI), celui du fichier `controle-parental-enfant-v295.apk`. Le détail « 0.1.0 (build 295) » reste dans la carte « Ton téléphone ». |
+| Appli enfant | « Version 295 » en bas de Réglages et sur l'écran d'appairage, et « Appli enfant v295 » en haut des quatre onglets (« v295 » si la place manque ; LOT 36) : le `versionCode` (numéro d'exécution de la CI), celui du fichier `controle-parental-enfant-v295.apk`. Le détail « 0.1.0 (build 295) » reste dans la carte « Ton téléphone ». |
 | Console, fiche de l'appareil (Famille) | « Appli enfant : v295 · à jour », ou « mise à jour en attente (v301 disponible) », ou « dernière version publiée pas encore lue par le téléphone ». Source : `app_update_status` (version installée + dernière version lue dans `latest.json`, envoyées par le téléphone avec chaque compte rendu). **Aucune migration** : ces colonnes existent depuis 0062–0063. |
-| Console elle-même | « Console v312 » en pied du menu latéral et dans Réglages (numéro d'exécution du workflow de publication, `GITHUB_RUN_NUMBER`), le commit court en détail secondaire ; aussi dans `version.json` (`build`). |
+| Console elle-même | Le numéro court en haut de chaque page (« Console v312 » avant la date sur téléphone et tablette, « v312 » sous « Console parent » sur ordinateur) et sur l'écran de connexion ; avec sa date d'édition en pied du menu latéral et dans Réglages, qui donne aussi le commit court. C'est le numéro d'exécution du workflow de publication (`GITHUB_RUN_NUMBER`), un compteur **distinct** de celui de l'appli enfant : les deux ne se comparent pas. Aussi dans `version.json` (`build`). |
 
 Vérifié par `check-updates` (console), `ErgonomieEnfantTest` (appli) et S22.6 (téléphone virtuel).

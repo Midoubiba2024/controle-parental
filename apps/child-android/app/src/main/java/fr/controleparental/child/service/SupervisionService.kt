@@ -18,6 +18,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import fr.controleparental.child.BuildConfig
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.location.LocationClient
 import fr.controleparental.child.MainActivity
@@ -25,6 +26,8 @@ import fr.controleparental.child.R
 import fr.controleparental.child.compliance.CallConsentSync
 import fr.controleparental.child.data.AppInventoryCollector
 import fr.controleparental.child.data.DeviceStatusCollector
+import fr.controleparental.child.data.DirectAckClient
+import fr.controleparental.child.data.DirectMode
 import fr.controleparental.child.data.LocationAckClient
 import fr.controleparental.child.data.ReportAckClient
 import fr.controleparental.child.data.ReportPrefs
@@ -45,6 +48,7 @@ import fr.controleparental.child.enforce.NetworkCadence
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
+import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.location.LocationAckMemo
 import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.location.LocationRepository
@@ -83,6 +87,9 @@ import java.util.concurrent.atomic.AtomicReference
  *             accordée ou retirée, démarrage, retour du réseau, ouverture de
  *             l'appli, « Actualiser maintenant ») ; le SOS et les commandes n'y
  *             sont jamais soumis
+ *   * MODE DIRECT (LOT 30) : console d'un parent ouverte → relevé chaque minute ;
+ *             page « Règles d'accès » ouverte ou téléphone qui sonne → commandes
+ *             relevées toutes les 2 à 3 s, dans leur propre coroutine
  * Filet de secours sous Doze / service arrêté : WorkManager horaire (MetricsWorker).
  *
  * LOT 13d — tenue du service : type `specialUse` (+ `location`, essayé en premier
@@ -244,6 +251,7 @@ class SupervisionService : Service() {
         if (enforcement === manager) enforcement = null
         locationAccessEffective = false
         scope.cancel()
+        DirectMode.clear()
         runCatching { overlay.hide() }
         // LOT 19 : plus de boucle pour surveiller la carte du message / l'écran de
         // sonnerie : ils sont retirés, et le premier plan devient inconnu.
@@ -333,6 +341,7 @@ class SupervisionService : Service() {
                 localSlowWork(store)
                 planReport(store)
             }
+            planFastPull()
 
             // LOT 13a — boucle LOCALE (aucun réseau), chaque seconde : l'appli au
             // premier plan est réévaluée (lecture incrémentale, rien écran éteint).
@@ -419,12 +428,40 @@ class SupervisionService : Service() {
             }
         }
         if (reason == null) {
-            val intervalMs = NetworkCadence.reportIntervalMs(reportPrefs.intervalMin(deviceId))
+            // LOT 30 — console d'un parent ouverte : une minute, sinon la fréquence choisie.
+            val direct = DirectMode.window.value?.reportsEachMinute(deviceId, now) == true
+            val intervalMs = NetworkCadence.effectiveReportIntervalMs(
+                NetworkCadence.reportIntervalMs(reportPrefs.intervalMin(deviceId)), direct,
+            )
             if (NetworkCadence.reportDue(now, lastSuccess, lastAttempt, intervalMs)) reason = ReportTrigger.Reason.CADENCE
         }
         val chosen = reason ?: return
         if (!store.isEnrolled) return
         reportJob = scope.launch { runCatching { ReportRunner.run(this@SupervisionService, chosen) } }
+    }
+
+    private var fastPullJob: Job? = null
+    private var lastFastPullAt: Long? = null
+
+    /**
+     * LOT 30 — Relève RAPIDE des commandes, en plus du cycle de 15 s : toutes les 2 s
+     * tant que le téléphone sonne (« Arrêter la sonnerie »), toutes les 3 s tant qu'un
+     * parent est sur « Règles d'accès ». Coroutine À PART, jamais deux à la fois ; elle ne
+     * fait QUE relever les commandes (processPending, sous son propre verrou). Elle cesse
+     * dès que l'échéance donnée par le serveur est passée.
+     */
+    private fun planFastPull() {
+        val deviceId = SupervisionStore.current.value?.deviceId ?: return
+        val now = SystemClock.elapsedRealtime()
+        val due = NetworkCadence.fastPullDue(
+            now, lastFastPullAt,
+            running = fastPullJob?.isActive == true,
+            ringing = RingController.session.value != null,
+            fastCommands = DirectMode.window.value?.fastCommands(deviceId, now) == true,
+        )
+        if (!due) return
+        lastFastPullAt = now
+        fastPullJob = scope.launch { runCatching { executor.processPending() } }
     }
 
     // Cadences du réseau (horloge monotone ; null = jamais fait → tout de suite).
@@ -494,12 +531,24 @@ class SupervisionService : Service() {
     private var lastRulesVersion: Long? = null
     private val syncHintClient by lazy { SyncHintClient(SupervisionStore(this)) }
     private val reportAckClient by lazy { ReportAckClient(SupervisionStore(this)) }
+    private val directAckClient by lazy { DirectAckClient(this, SupervisionStore(this)) }
 
-    /** Lit le signal ; mémorise la fréquence des relevés. Vrai si les règles ont changé. */
+    /**
+     * Lit le signal ; mémorise la fréquence des relevés et les échéances du mode direct
+     * (LOT 30). Vrai si les règles ont changé.
+     */
     private suspend fun checkSyncHint(now: Long): Boolean {
-        val hint = syncHintClient.fetch(now) ?: return false
+        // Appareil et instant lus AVANT la demande : réponse d'un ancien appairage ignorée,
+        // temps restant du mode direct jamais plus long que celui donné par le serveur.
         val deviceId = SupervisionStore.current.value?.deviceId ?: return false
-        Unenrollment.ifStillEnrolled(deviceId) { reportPrefs.setInterval(deviceId, hint.reportIntervalMin) }
+        val askedAt = SystemClock.elapsedRealtime()
+        val hint = syncHintClient.fetch(now) ?: return false
+        Unenrollment.ifStillEnrolled(deviceId) {
+            reportPrefs.setInterval(deviceId, hint.reportIntervalMin)
+            DirectMode.update(DirectMode.Window.of(deviceId, hint, askedAt))
+        } ?: return false
+        // Le serveur connaît le mode direct : l'appli dit, une seule fois, qu'elle aussi.
+        if (hint.liveReportMs != null) runCatching { directAckClient.ackOnce(deviceId, BuildConfig.VERSION_CODE) }
         // Revue N2 — accusé de la fréquence APPLIQUÉE (la console n'affiche « appliqué »
         // qu'après lui). Une fois par changement.
         if (reportPrefs.ackedInterval(deviceId) != hint.reportIntervalMin &&

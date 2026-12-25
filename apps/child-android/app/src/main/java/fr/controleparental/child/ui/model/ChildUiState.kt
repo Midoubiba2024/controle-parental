@@ -131,6 +131,8 @@ data class SharedUi(
     val nowMs: Long,
     /** Analyse de bien-être : profils préado / ado seulement (null sinon). */
     val safety: SafetyUi?,
+    /** LOT 30 — la console d'un parent est ouverte en ce moment : relevé environ chaque minute. */
+    val directNow: Boolean = false,
     /** LOT 17 — fréquence des relevés choisie par les parents (minutes, 1 à 240). */
     val reportIntervalMin: Int = 15,
     /** LOT 17 — le relevé contient aussi le journal d'appels (accord de l'enfant ET autorisation, LOT 38). */
@@ -141,7 +143,10 @@ data class SafetyUi(
     val analysisEnabled: Boolean,
     val listenerEnabled: Boolean,
     val pauseActive: Boolean,
+    /** Pause ou reprise en cours d'envoi : « Envoi… », un autre appui ne relance rien. */
     val busy: Boolean = false,
+    /** LOT 36 — la pause (ou la reprise) n'a pas pu être enregistrée : à dire, avec l'état réel. */
+    @StringRes val failure: Int? = null,
     val signals: List<SignalUi> = emptyList(),
 )
 
@@ -149,7 +154,12 @@ data class SignalUi(@StringRes val category: Int, @StringRes val severity: Int, 
 
 // --- Réglages -----------------------------------------------------------------
 
-enum class PermissionKind { USAGE, OVERLAY, DEVICE_ADMIN, BATTERY, LOCATION, BACKGROUND_LOCATION, FILTER, CALL_LOG }
+enum class PermissionKind {
+    USAGE, OVERLAY, DEVICE_ADMIN, BATTERY,
+    /** LOT 37 — « Installer des applis inconnues » : l'app installe elle-même ses mises à jour. */
+    INSTALL_UPDATES,
+    LOCATION, BACKGROUND_LOCATION, FILTER, CALL_LOG,
+}
 
 data class PermissionUi(
     val kind: PermissionKind,

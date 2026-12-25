@@ -145,7 +145,8 @@ class ErgonomieEnfantTest {
     fun `numéro de version - « Version 295 » en bas de Réglages`() {
         val base = ScreenFixtures.state()
         afficher(base.copy(settings = base.settings.copy(versionCode = 295)), Gestes(), ChildTab.SETTINGS)
-        val textes = compose.onAllNodesWithTag("version-appli", useUnmergedTree = true).fetchSemanticsNodes()
+        // LOT 36 — « version-appli » est la ligne courte des quatre onglets (LigneVersionTest).
+        val textes = compose.onAllNodesWithTag("version-appli-detail", useUnmergedTree = true).fetchSemanticsNodes()
             .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { t -> t.text } }
         assertEquals(listOf("Version 295"), textes)
     }

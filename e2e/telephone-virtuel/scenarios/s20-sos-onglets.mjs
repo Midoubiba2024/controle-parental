@@ -3,15 +3,19 @@
 // L'essai ne compose JAMAIS le 112 : il vérifie seulement que le composeur s'ouvre avec le
 // numéro pré-rempli, puis le referme.
 import { APPLI } from "../lib/telephone.mjs";
-import { jusqua, dormir } from "../lib/outils.mjs";
+import { jusqua, dormir, normaliser } from "../lib/outils.mjs";
 import { exiger, refuserSiDemande, attendreEcranPrincipal, ouvrirOnglet, ONGLETS, cibleActive } from "./commun.mjs";
 import { texteAppli as T, motifParmi, egal, estTexte } from "../lib/textes.mjs";
 import { SOS_PARTI, cloreSos } from "./s10-sos.mjs";
 
-const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paquet);
+export const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paquet);
 
-/** Boutons SOS et 112 lisibles à l'écran (sans défiler), avec leur état. */
-async function boutonsDUrgence(tel) {
+/**
+ * Boutons SOS et 112 lisibles à l'écran (sans défiler), avec leur état. `cadres` : la place que
+ * prennent ces deux boutons entiers (`sos` et `urgence` sont leurs textes) ; `versions` : les
+ * lignes de version (LOT 36). Le tout d'une SEULE lecture de l'écran.
+ */
+export async function boutonsDUrgence(tel) {
   const { hauteur } = await tel.taille();
   const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI && e.y > hauteur * 0.03 && e.y < hauteur * 0.9);
   // Gros bouton de l'accueil (« Alerter mes parents ») ou barre épinglée (« SOS ») : le plus
@@ -19,14 +23,71 @@ async function boutonsDUrgence(tel) {
   const premier = (liste) => liste.sort((a, b) => a.y - b.y)[0];
   const sos = premier(ecran.filter((e) => e.cliquable && (estTexte(e.texte, "sos_button") || egal(e.texte, "sos_button_big"))));
   const urgence = premier(ecran.filter((e) => e.cliquable && estTexte(e.texte, "sos_call_emergency") && /112/.test(e.texte)));
-  return { sos, urgence, hauteur };
+  const reperes = (motif) => ecran.filter((e) => motif.test(e.identifiant));
+  return { sos, urgence, cadres: reperes(/(sos|urgence)-bouton$/), versions: reperes(/version-appli$/) };
+}
+
+/** Numéro de l'appli installée, d'après Android. */
+export async function versionInstallee(tel) {
+  const m = /versionCode=(\d+)/.exec(await tel.shell(`dumpsys package ${APPLI} | grep -m1 versionCode=`, { tolere: true }));
+  exiger(m, "Numéro de l'appli installée illisible (dumpsys package).");
+  return Number(m[1]);
+}
+
+/**
+ * Ouvre l'onglet `nom` et vérifie, sans faire défiler : le SOS et le 112 sont à l'écran, utilisables,
+ * et rien ne les recouvre ; le numéro de version (LOT 36) est écrit UNE fois, à gauche, sans les
+ * toucher — sous la barre SOS, ou au-dessus du bloc SOS sur l'accueil. Rend ce qui a été lu.
+ */
+export async function verifierOnglet(tel, nom, version, capture) {
+  const onglet = `Onglet « ${T(nom)} »`;
+  await ouvrirOnglet(tel, nom);
+  const { sos, urgence, cadres, versions } = await boutonsDUrgence(tel);
+  await tel.capture(`${capture}-${nom.replace("nav_", "").replace("mydata_title", "mes-donnees")}`, `${onglet} : le SOS et l'appel d'urgence ${T("sos_call_emergency", "112")} sont à l'écran, avec le numéro de version`);
+  exiger(sos, `${onglet} : aucun bouton SOS à l'écran sans défiler. Textes : ${tel.textesAffiches(APPLI).slice(0, 20).join(" | ")}`);
+  exiger(urgence, `${onglet} : l'appel d'urgence (112) n'est pas à l'écran sans défiler.`);
+  exiger(sos.cliquable && sos.actif, `${onglet} : le bouton SOS n'est pas utilisable.`);
+  exiger(urgence.cliquable && urgence.actif, `${onglet} : l'appel d'urgence n'est pas utilisable.`);
+  exiger(!(await tel.ecranPause()), `${onglet} : l'écran de pause recouvre l'appli.`);
+  exiger(versions.length === 1, `${onglet} : ${versions.length} ligne(s) de version à l'écran sans défiler (attendu : 1).`);
+  const [ligne] = versions;
+  exiger([T("app_version_named", version), T("app_version_short", version)].map(normaliser).includes(normaliser(ligne.texte)),
+    `${onglet} : la ligne de version dit « ${ligne.texte} » alors que l'appli installée est la ${version}.`);
+  const { largeur } = await tel.taille();
+  exiger(ligne.gauche < largeur * 0.15, `${onglet} : la ligne de version n'est pas à gauche (${ligne.gauche} px sur ${largeur}).`);
+  exiger(cadres.length === 2 && cadres.every((b) => (nom === "nav_home" ? ligne.bas <= b.haut : ligne.haut >= b.bas)),
+    `${onglet} : la ligne de version [${ligne.haut}–${ligne.bas}] touche le SOS ou l'appel d'urgence, ou n'est pas à sa place : ${cadres.map((b) => `${b.identifiant} [${b.haut}–${b.bas}]`).join(", ")}.`);
+  return `${T(nom)} (« ${sos.texte} » à ${sos.y} px, « ${urgence.texte} » à ${urgence.y} px, « ${ligne.texte} » à ${ligne.y} px)`;
+}
+
+/**
+ * Touche « Appel d'urgence 112 » et attend le composeur, « 112 » saisi ; fait `pendant` tant qu'il
+ * est ouvert, puis le referme TOUJOURS. Règle n° 3 : l'essai n'appelle JAMAIS le 112, et vérifie
+ * que l'appli ne lance pas l'appel non plus. Rend le nom du composeur.
+ */
+export async function ouvrirComposeur(tel, urgence, capture, legende, pendant = async () => {}) {
+  await tel.toucherPoint(urgence.x, urgence.y);
+  const composeur = await jusqua(async () => { const p = await tel.premierPlan(); return estComposeur(p) ? p : null; },
+    { delai: 15_000, quoi: "l'ouverture du composeur téléphonique" });
+  try {
+    const numero = await jusqua(async () => (await tel.lireEcran()).find((e) => estComposeur(e.paquet) && e.texte.replace(/\D/g, "") === "112"),
+      { delai: 12_000, pas: 1_000, quoi: "le numéro 112 dans le composeur" }).catch(() => null);
+    await tel.capture(capture, legende);
+    const appel = await tel.appelEnCours();
+    exiger(numero, `Le 112 n'est pas pré-rempli dans le composeur. Textes : ${tel.textesAffiches().slice(0, 12).join(" | ")}`);
+    exiger(!appel, "Un appel a été lancé automatiquement : l'appli ne doit qu'ouvrir le composeur.");
+    await pendant(composeur);
+  } finally {
+    await tel.shell(`am force-stop ${composeur}`, { tolere: true });   // on ne laisse pas « 112 » saisi
+  }
+  return composeur;
 }
 
 export default {
   id: "S20",
   titre: "SOS et appel d'urgence à un appui depuis chaque onglet",
   fonctions: {
-    "S20.1": "Sur chaque onglet (Accueil, Mes règles, Mes données, Réglages), le bouton SOS et l'appel d'urgence (112) sont à l'écran sans faire défiler, utilisables, et rien ne les recouvre",
+    "S20.1": "Sur chaque onglet (Accueil, Mes règles, Mes données, Réglages), le bouton SOS et l'appel d'urgence (112) sont à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; le numéro de version de l'appli y est écrit une fois, en haut à gauche, sans les toucher",
     "S20.2": "Depuis un autre onglet que l'accueil, l'appel d'urgence ouvre le composeur avec le 112 pré-rempli, sans appeler",
     "S20.3": "Depuis un autre onglet que l'accueil, un seul appui sur SOS envoie l'alerte, et l'accueil montre aussitôt où elle en est",
     "S20.4": "Accueil défilé jusqu'en bas : le SOS et l'appel d'urgence restent à l'écran (barre épinglée)",
@@ -39,42 +100,26 @@ export default {
     await attendreEcranPrincipal(tel);
 
     await verifier("S20.1", async () => {
+      const version = await versionInstallee(tel);
       const lus = [];
       for (const nom of ONGLETS) {
-        await ouvrirOnglet(tel, nom);
-        const { sos, urgence } = await boutonsDUrgence(tel);
-        await tel.capture(`sos-onglet-${nom.replace("nav_", "").replace("mydata_title", "mes-donnees")}`, `Onglet « ${T(nom)} » : le SOS et l'appel d'urgence ${T("sos_call_emergency", "112")} sont à l'écran`);
-        exiger(sos, `Onglet « ${T(nom)} » : aucun bouton SOS à l'écran sans défiler. Textes : ${tel.textesAffiches(APPLI).slice(0, 20).join(" | ")}`);
-        exiger(urgence, `Onglet « ${T(nom)} » : l'appel d'urgence (112) n'est pas à l'écran sans défiler.`);
-        exiger(sos.cliquable && sos.actif, `Onglet « ${T(nom)} » : le bouton SOS n'est pas utilisable.`);
-        exiger(urgence.cliquable && urgence.actif, `Onglet « ${T(nom)} » : l'appel d'urgence n'est pas utilisable.`);
-        exiger(!(await tel.ecranPause()), `Onglet « ${T(nom)} » : l'écran de pause recouvre l'appli.`);
+        lus.push(await verifierOnglet(tel, nom, version, "sos-onglet"));
         // « Mes données » (nom des notices légales et de la console) : l'écran de transparence.
         if (nom === "mydata_title") {
           exiger(await tel.visible(T("shared_screen_title"), { paquet: APPLI }), `L'onglet « ${T(nom)} » n'affiche pas « ${T("shared_screen_title")} ».`);
           const ligne = await tel.defilerJusqua(T("shared_item_usage"), { paquet: APPLI, tentatives: 4 }).catch(() => null);
           exiger(ligne, `L'onglet « ${T(nom)} » n'annonce pas « ${T("shared_item_usage")} ».`);
         }
-        lus.push(`${T(nom)} (« ${sos.texte} » à ${sos.y} px, « ${urgence.texte} » à ${urgence.y} px)`);
       }
-      return `SOS et 112 à l'écran, utilisables, sur les 4 onglets : ${lus.join(" ; ")}.`;
+      return `SOS et 112 à l'écran, utilisables, numéro de version à sa place, sur les 4 onglets : ${lus.join(" ; ")}.`;
     });
 
     await verifier("S20.2", async () => {
       await ouvrirOnglet(tel, "nav_settings");
       const { urgence } = await boutonsDUrgence(tel);
       exiger(urgence, "Onglet « Réglages » : l'appel d'urgence n'est pas à l'écran.");
-      await tel.toucherPoint(urgence.x, urgence.y);
-      const devant = await jusqua(async () => { const p = await tel.premierPlan(); return estComposeur(p) ? p : null; },
-        { delai: 15_000, quoi: "l'ouverture du composeur téléphonique" });
-      const numero = await jusqua(async () => (await tel.lireEcran()).find((e) => estComposeur(e.paquet) && e.texte.replace(/\D/g, "") === "112"),
-        { delai: 12_000, pas: 1_000, quoi: "le numéro 112 dans le composeur" }).catch(() => null);
-      await tel.capture("sos-onglet-composeur", "Depuis « Réglages » : le composeur s'ouvre avec 112 pré-rempli (l'essai n'appelle jamais)");
-      const appel = await tel.appelEnCours();
-      await tel.shell(`am force-stop ${devant}`, { tolere: true });   // on ne laisse pas « 112 » saisi
-      exiger(numero, `Le 112 n'est pas pré-rempli dans le composeur. Textes : ${tel.textesAffiches().slice(0, 12).join(" | ")}`);
-      exiger(!appel, "Un appel a été lancé automatiquement : l'appli ne doit qu'ouvrir le composeur.");
-      return `Depuis « ${T("nav_settings")} » : composeur (${devant}) ouvert avec « 112 » saisi, aucun appel lancé.`;
+      const composeur = await ouvrirComposeur(tel, urgence, "sos-onglet-composeur", "Depuis « Réglages » : le composeur s'ouvre avec 112 pré-rempli (l'essai n'appelle jamais)");
+      return `Depuis « ${T("nav_settings")} » : composeur (${composeur}) ouvert avec « 112 » saisi, aucun appel lancé.`;
     });
 
     const t0 = await base.maintenant();

@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.controleparental.child.R
+import fr.controleparental.child.attention.AttentionCoordinator
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -318,6 +319,7 @@ private fun quickText(code: String): String = stringResource(
 /** Ouvre le composeur, numéro pré-rempli (ACTION_DIAL). Rend faux si rien n'a pu s'ouvrir. */
 private fun dial(context: Context, phone: String): Boolean {
     val uri = SosCall.dialUri(phone) ?: return false
+    AttentionCoordinator.onDialerOpening()   // aucun message ne sonne ni ne recouvre l'appel (LOT 36)
     return try {
         context.startActivity(Intent(SosCall.ACTION, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

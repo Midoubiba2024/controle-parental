@@ -107,14 +107,37 @@ téléphone (navigateur), ou copiez-le par câble USB / Google Drive.
 2. Android demande d'**autoriser l'installation d'applis inconnues** pour l'application
    qui ouvre le fichier (Chrome, Fichiers, Drive…) : appuyez sur **Paramètres** → activez
    **Autoriser cette source** → revenez → **Installer**.
-   Après l'installation, vous pouvez **désactiver** à nouveau cette autorisation
-   (Paramètres → Applications → Accès spécial → Installer des applis inconnues).
-3. **Google Play Protect** peut afficher « Application non reconnue » ou proposer
-   d'**analyser** l'app : c'est normal, l'app ne vient pas du Play Store et Google ne la
-   connaît pas. Choisissez **Plus de détails → Installer quand même** (ou **Envoyer pour
-   analyse / Installer sans analyse**). Play Protect peut aussi la signaler plus tard :
-   l'app demande des autorisations de supervision (c'est son rôle), et elle reste visible.
-   Ne désactivez **pas** Play Protect globalement.
+   Après l'installation, vous pouvez **désactiver** à nouveau cette autorisation pour
+   l'application qui a ouvert le fichier (Paramètres → Applications → Accès spécial →
+   Installer des applis inconnues). Supervision familiale garde la sienne (§7).
+3. **Google Play Protect** ne connaît pas l'app, qui ne vient pas du Play Store. S'il affiche
+   « **Cette appli est inconnue de Play Protect** », choisissez **Analyser l'appli** (ou
+   **Envoyer cette fois**), puis installez. S'il affiche « **Appli bloquée pour protéger votre
+   appareil** », ou si un **Samsung** refuse l'installation, suivez l'encadré ci-dessous.
+
+### Si le téléphone bloque l'installation
+
+| Message ou téléphone | Ce qui se passe |
+|---|---|
+| « **Appli bloquée pour protéger votre appareil** — Cette appli peut demander l'accès à des données sensibles… » (Play Protect) | Aucun bouton ne permet de continuer. Google bloque d'office une app ouverte depuis un navigateur, une messagerie ou un gestionnaire de fichiers quand elle déclare l'accès aux notifications. La nôtre le déclare pour l'analyse de bien-être de l'ado (§5), coupée par défaut : c'est la cause la plus probable. Ce n'est pas un virus détecté |
+| **Samsung** : une fenêtre du **Bloqueur automatique** (le nom varie selon la version ; *Auto Blocker* en anglais) | Il refuse l'installation **et les mises à jour** de toute app qui ne vient ni du Galaxy Store ni du Play Store. Il est activé d'origine sur les modèles sortis avec One UI 6.1.1. Réglage : **Paramètres → Sécurité et confidentialité → Bloqueur automatique** |
+| **Samsung**, One UI 7 et plus : un avertissement (en anglais : « *Installing this app isn't recommended* ») | Un simple avertissement : le bouton pour installer quand même (*Install Anyway*) continue, l'autre annule |
+
+**Ce que vous pouvez faire** : couper la protection qui bloque **le temps d'installer l'app, pas
+plus**, le téléphone en main.
+
+1. Terminez tout appel en cours : Play Protect ne peut pas être coupé pendant un appel.
+2. Téléchargez l'APK **d'abord** (§1) : il ne restera qu'à l'ouvrir.
+3. Coupez la protection en cause :
+   - Play Protect : **Play Store** → icône du profil → **Play Protect** → **Paramètres** ⚙ →
+     désactivez **Analyser les applications avec Play Protect** ;
+   - Samsung : désactivez le **Bloqueur automatique**.
+4. Ouvrez l'APK → **Installer**.
+5. **Réactivez aussitôt** ce que vous avez coupé. **Ne laissez jamais Play Protect coupé** : il
+   protège le téléphone de votre enfant contre toutes les autres apps.
+
+Si Play Protect signale l'app après coup, ne le coupez pas une seconde fois : notez le texte
+exact et signalez-le dans un ticket du projet.
 
 ---
 
@@ -193,6 +216,7 @@ dans les Paramètres Android, voir le tableau).
 | **Accès aux notifications** (profil **ado** uniquement, optionnel) | Analyse de **bien-être / sécurité SUR L'APPAREIL** : repère des situations de danger (harcèlement, mal-être, contact suspect). Le parent ne reçoit qu'une **alerte de catégorie** — **jamais** le texte des notifications. Désactivé par défaut ; l'ado le voit et peut le couper/mettre en pause (K8). Rien pour le jeune enfant | Depuis « mes données » (section ado) → bouton → **Réglages → Accès aux notifications → Supervision familiale → activer** (voir §3 : **paramètre restreint** sur app sideloadée) |
 | **Verrouillage de l'écran à distance** (« administrateur de l'appareil », recommandé) | Verrouiller réellement l'écran quand vous appuyez sur « Verrouiller ». Sans elle, « Verrouiller » affiche seulement l'écran de pause (la console vous le dit). Ne donne accès à rien d'autre | Bouton **Activer le verrouillage** → écran Android → **Activer** (voir §3 si grisé) |
 | **Fonctionnement en arrière-plan** (batterie, recommandé) | Permet à la supervision de **redémarrer toute seule** si Android l'arrête (indispensable sur Android 12 et plus, hors mode Renforcé) | Bouton **Autoriser en arrière-plan** → **Autoriser** |
+| **Mises à jour automatiques** (« Installer des applis inconnues », pour Supervision familiale seulement) | Permet à l'app d'installer **ses propres** nouvelles versions sans rien demander. Elle n'installe rien d'autre : nom, version et signature de chaque fichier sont vérifiés avant | Onglet **Réglages**, carte **Mises à jour automatiques** → **Activer dans les réglages** → **Autoriser cette source**. À laisser activée (§7) |
 
 Conseils :
 - **Batterie** : le bouton « Fonctionnement en arrière-plan » fait ce réglage. Sur
@@ -274,13 +298,20 @@ personne. Détails : [`22-MISES-A-JOUR-AUTO.md`](22-MISES-A-JOUR-AUTO.md).
    Tant qu'une version DEBUG est installée, la console l'indique sur la fiche de
    l'appareil (« impossibles avec la version installée ») : elle ne peut pas recevoir les
    mises à jour (clé de signature différente).
-3. **Autoriser « Installer des applis inconnues » pour Supervision familiale** : à la
-   première nouvelle version, une notification « Autoriser les mises à jour » apparaît sur
-   le téléphone ; touchez-la, puis activez **Autoriser cette source**. (Ou dès maintenant :
-   Paramètres → Applications → Accès spécial → **Installer des applis inconnues** →
-   Supervision familiale → Autoriser.) **Laissez cette autorisation activée** : elle ne
+3. **Autoriser les mises à jour, le jour de l'installation** : dans l'app, onglet
+   **Réglages** → carte **Mises à jour automatiques** → **Activer dans les réglages** →
+   **Autoriser cette source**. C'est le réglage d'Android « Installer des applis inconnues »,
+   pour Supervision familiale seulement. **Laissez cette autorisation activée** : elle ne
    permet à l'app que de se mettre à jour elle-même (elle vérifie le nom, la version et la
-   signature de chaque fichier avant de l'installer).
+   signature de chaque fichier avant de l'installer). Si vous l'oubliez, la carte reste à
+   corriger et une notification « Autoriser les mises à jour » le rappelle à la première
+   nouvelle version.
+4. **Samsung : regarder le Bloqueur automatique** (§2). Tant qu'il est activé, Samsung refuse
+   **toutes** les mises à jour de l'app. À vous de choisir : le garder activé, et installer
+   chaque version à la main (« En cas de problème », ci-dessous) ; ou le laisser désactivé,
+   pour que les mises à jour se fassent toutes seules, mais le téléphone perd alors cette
+   barrière contre les autres apps hors boutique. Play Protect, lui, reste activé dans les deux
+   cas.
 
 ### Ensuite, tout est automatique
 
@@ -309,6 +340,25 @@ personne. Détails : [`22-MISES-A-JOUR-AUTO.md`](22-MISES-A-JOUR-AUTO.md).
 
 ### En cas de problème
 
+- **La console dit « La protection du téléphone … a refusé la mise à jour »** ou « Installation
+  bloquée par Android » (l'enfant, lui, voit une fois par version « Mise à jour refusée par ton
+  téléphone ») : l'app continue de marcher dans sa version actuelle et réessaie toute seule,
+  une demi-heure à une heure plus tard. Si le refus dure, regardez d'abord le **Bloqueur
+  automatique** d'un Samsung (§2). Puis installez la nouvelle version **à la main, par-dessus
+  l'ancienne, sans désinstaller** (l'appairage et les réglages sont gardés) : fichier
+  `controle-parental-enfant-vN.apk` de la Release **« App enfant — dernière version
+  validée »**, en suivant « Si le téléphone bloque l'installation » (§2). C'est plus sûr que de
+  couper une protection puis d'appuyer sur « Mettre à jour maintenant » : cet essai ne part que
+  3 à 30 min plus tard, et la protection resterait coupée tout ce temps. De plus, depuis
+  One UI 8.5, le Bloqueur automatique peut se réactiver seul au bout de 30 min.
+- **La console dit « La confirmation a été refusée sur le téléphone »** : Android a demandé une
+  confirmation et la réponse a été « non ». Parlez-en avec votre enfant ; la demande reviendra
+  d'elle-même (au bout d'une demi-heure à une heure, puis de moins en moins souvent), ou plus
+  tôt avec « Mettre à jour maintenant ».
+- **La console dit « Android n'a pas pu vérifier l'éditeur de l'application »** : c'est la
+  vérification des développeurs de Google. Elle doit s'étendre à tous les pays à partir de 2027,
+  sans date annoncée pour la France. La solution est du côté du propriétaire du projet, pas du
+  téléphone : voir « Limites connues » dans [`22-MISES-A-JOUR-AUTO.md`](22-MISES-A-JOUR-AUTO.md), §5.
 - « **Application non installée** » / « conflit de package » lors d'une installation à la
   main : l'APK n'est pas signé avec la même clé (ex. passage DEBUG → release, ou clé
   perdue) : désinstaller l'ancienne version puis réinstaller (et refaire l'appairage). Si
@@ -369,6 +419,36 @@ npm ci && npm run build && npm run preview   # → http://localhost:4173
 
 Après mise en ligne, ajoutez l'URL du site dans Supabase → **Authentication → URL
 Configuration** (*Site URL* / *Redirect URLs*) pour que la connexion par e-mail fonctionne.
+
+### Mettre la console sur l'écran d'accueil (iPhone, Android)
+
+La console s'ouvre alors comme une application, avec son icône « Supervision ». Sur iPhone,
+c'est **nécessaire pour recevoir les alertes** (iOS 16.4 ou plus récent).
+
+**iPhone et iPad**, dans **Safari** :
+
+1. Ouvrez l'adresse de la console.
+2. Touchez **Partager** (le carré avec une flèche vers le haut ; il peut être rangé dans le
+   menu « … »), puis **« Sur l'écran d'accueil »**. Si Safari propose d'ouvrir la page comme
+   une app web, laissez cette option activée.
+3. Touchez **Ajouter**, puis ouvrez la console **depuis sa nouvelle icône**.
+4. Connectez-vous (la connexion faite dans Safari n'est pas reprise), puis activez les
+   alertes dans **Réglages**.
+
+**Android**, dans **Chrome** :
+
+1. Ouvrez l'adresse de la console.
+2. Touchez le menu **⋮**, puis **« Ajouter à l'écran d'accueil »** (ou « Installer
+   l'application »), et confirmez.
+3. Ouvrez la console depuis sa nouvelle icône et activez les alertes dans **Réglages**.
+
+**Rien à réinstaller ensuite.** La console se met à jour toute seule, sur ordinateur comme
+sur téléphone, et le signale par un petit message : « Console mise à jour : v313 ». Elle
+garde la famille et l'enfant affichés. S'il y a un SOS, un texte pas encore envoyé ou un code
+affiché une seule fois, elle attend et une ligne en bas de l'écran le dit
+([détail](22-MISES-A-JOUR-AUTO.md#3-console-parent-42-lot-35)). Si elle semble rester sur une
+ancienne version, fermez-la complètement (dans la liste des applications ouvertes) puis
+rouvrez-la.
 
 **Création des comptes parents (LOT 22)** : les inscriptions se font **sur invitation**
 (hook « Before User Created » de la base). Le tout premier compte, celui du propriétaire, se

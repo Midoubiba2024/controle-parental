@@ -26,6 +26,9 @@ const fr = {
     showLess: "Afficher moins",
     // Préfixe d'une cellule de tableau en vue mobile (« Durée : 4 min »).
     cellLabel: "{label} :",
+    // Le message nomme ce qui a échoué : une demande qui a quitté la liste, un bouton du SOS.
+    // {what} = résumé de la demande ou nom du bouton ; {message} = phrase complète.
+    failedFor: "«\u00A0{what}\u00A0» — {message}",
   },
 
   nav: {
@@ -55,8 +58,12 @@ const fr = {
     footerPrivacy: "Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
     // Pied de barre latérale et de l'écran de connexion (phrase de transparence).
     footerNote: "Contrôle parental transparent. Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
-    // LOT 24 — numéro de version de la console, en pied du menu (même numérotation que l'appli enfant).
+    // LOT 24 — numéro de version de la console. Compteur PROPRE à la console (numéro de sa
+    // publication) : l'appli enfant a le sien, les deux ne se comparent pas. D'où le mot
+    // « Console », toujours écrit à côté. LOT 31 — formes courtes : `consoleVersion` (haut de
+    // page sur téléphone, connexion) et `consoleVersionBare`, sous « Console parent » (ordinateur).
     consoleVersion: "Console v{build}",
+    consoleVersionBare: "v{build}",
     consoleVersionDated: "Console v{build} · {date} {time}",
     consoleVersionDev: "Console : version de développement",
     viewTitle: {
@@ -80,15 +87,29 @@ const fr = {
     retry: "Réessayer",
     loadingData: "Chargement des données…",
     familyBadgeTitle: "Famille",
-    // Pastille d'état : {name} = prénom, {ago} = temps relatif (« il y a 5 min »).
-    deviceFreshness: "Appareil de {name} · relevé {ago}",
+    // Pastille d'état, TOUJOURS deux lignes. Première : {name} = prénom (coupé s'il est long),
+    // {ago} = temps relatif (« il y a 5 min »), jamais coupé.
+    deviceFreshness: "<who>Appareil de {name}</who><age> · relevé {ago}</age>",
     // Seule une ligne d'état RÉDUITE existe (aucun relevé complet) : jamais présentée
     // comme un relevé, jamais en vert.
-    deviceSignalOnly: "Appareil de {name} · aucun relevé, dernier signal {ago}",
-    // LOT 17 : {time} = heure prévue du prochain relevé (« 14:35 »).
-    deviceFreshnessNext: "Appareil de {name} · relevé {ago} · prochain vers {time}",
-    // LOT 17 : le relevé attendu n'est pas arrivé ; {interval} = « 15 min », « 2 h ».
-    deviceFreshnessLate: "Appareil de {name} · relevé {ago} · en retard (prévu toutes les {interval})",
+    deviceSignalOnly: "<who>Appareil de {name}</who><age> · aucun relevé</age>",
+    // Seconde ligne : UNE phrase courte (42 signes au plus : elle tient sur 320 px de large).
+    deviceSignal: "Dernier signal {ago}",
+    // LOT 17 : {time} = heure prévue du prochain relevé (« 14:35 »), jamais une heure passée.
+    deviceFreshnessNext: "Prochain relevé vers {time}",
+    deviceFreshnessSoon: "Prochain relevé attendu maintenant",
+    // LOT 17 : le relevé attendu n'est pas arrivé ; {interval} = « 15 min », « 2 h ».
+    deviceFreshnessLate: "Relevé en retard (prévu toutes les {interval})",
+    // LOT 30 : console ouverte. On dit ce que l’on sait, jamais une cause supposée.
+    deviceFreshnessLive: "Nouveau relevé environ chaque minute",
+    // Même moment, page « Localisation » : le relevé ne contient pas la position.
+    deviceFreshnessPosition: "La position garde son propre rythme",
+    // Demandé, rien reçu depuis l’ouverture.
+    deviceFreshnessWaiting: "Relevé demandé, rien reçu pour l’instant",
+    // Des relevés arrivaient, plus rien depuis (en veille, sans réseau : on ne sait pas).
+    deviceFreshnessSilent: "Plus aucun relevé reçu pour l’instant",
+    deviceFreshnessTooOld: "Appli enfant trop ancienne pour le direct",
+    deviceFreshnessPaused: "En pause : touchez l’écran pour reprendre",
     // LOT 17 : « Actualiser maintenant » (relevé complet immédiat, par le canal des commandes).
     refresh: {
       button: "Actualiser maintenant",
@@ -105,8 +126,9 @@ const fr = {
     },
     // Ligne au-dessus des commandes : {date} = date du jour en toutes lettres.
     headerDate: "{date}",
-    // Profil de l’enfant à la suite de la date (masqué sur petit écran ; repris, pour
-    // les lecteurs d’écran, dans le nom accessible du sélecteur d’enfant).
+    // Profil de l’enfant : à la suite de la date sur ordinateur (`headerProfile`) ; à toutes les
+    // largeurs, pour les lecteurs d’écran, dans le nom de la liste des enfants (`headerProfileInline`).
+    headerProfile: "Profil « {profile} »",
     headerProfileInline: "\u00A0· Profil « {profile} »",
     childLabel: "Enfant",
     familyLabel: "Famille",
@@ -338,6 +360,8 @@ const fr = {
       // {pct} = variation déjà formatée avec son signe (« +32 % »).
       deltaVsPrevious: "{pct} par rapport à la période précédente",
     },
+    // LOT 33 — fenêtre (components/Modal.tsx).
+    modal: { close: "Fermer" },
   },
 
   units: {
@@ -377,6 +401,8 @@ const fr = {
   errors: {
     generic: "Une erreur est survenue.",
     network: "Connexion au serveur impossible. Vérifiez votre accès à Internet.",
+    // LOT 34 : le serveur n'a pas répondu à temps ; l'action a pu aboutir quand même.
+    noAnswer: "Pas de réponse du serveur : ce n’est pas confirmé. Réessayez.",
     unauthenticated: "Session expirée ou absente : reconnectez-vous.",
     sessionExpired: "Votre session a expiré : reconnectez-vous.",
     forbidden: "Accès refusé : autorité parentale requise sur cette famille.",
@@ -398,6 +424,8 @@ const fr = {
     notFound: "Élément introuvable (il a peut-être été supprimé).",
     invalidInput: "Valeur invalide ou hors limites : vérifiez la saisie.",
     serviceUnavailable: "Service momentanément indisponible. Réessayez dans quelques instants.",
+    // LOT 33 : la console est en ligne avant la mise à jour du serveur (action inconnue de lui).
+    serverOutdated: "Cette action n’est pas encore disponible : le serveur n’est pas à jour. Réessayez plus tard.",
     samePassword: "Le nouveau mot de passe doit être différent de l’ancien.",
     emailInvalid: "Adresse e-mail invalide.",
     emailNotAuthorized: "L’envoi d’e-mail vers cette adresse est refusé par le service (configuration de l’envoi d’e-mails).",
@@ -439,6 +467,7 @@ const fr = {
     callsRequestTooSoon: "Votre enfant a refusé ou arrêté ce partage il y a moins de 7 jours : attendez avant de redemander.",
     familyMismatch: "Cet enfant ou cet appareil n’appartient pas à cette famille : l’action est refusée.",
     commandImmutable: "Une commande déjà envoyée ne peut plus être modifiée. Annulez-la, puis envoyez-en une nouvelle.",
+    commandAlreadyPending: "Cette même commande attend déjà le téléphone : inutile de l’envoyer une seconde fois.",
     nameTaken: "Ce nom est déjà porté par un autre adulte de la famille : choisissez-en un autre.",
     birthDateRequired: "La date de naissance est nécessaire : elle adapte les protections à l’âge et arrête la supervision à 18 ans. Elle peut être corrigée, pas effacée.",
     fullHistoryNotAllowed: "Le journal de tous les sites visités n’est pas proposé pour un jeune enfant : seuls les sites bloqués sont notés.",
@@ -599,6 +628,12 @@ const fr = {
   views: {
     rules: {
       loading: "Chargement des règles…",
+      // LOT 29 — {error} = phrase d'erreur complète.
+      savedNotReread: "Enregistré, mais la page n’a pas pu être relue : elle montre peut-être d’anciennes valeurs. {error}",
+      ruleChanged: "Cette règle vient d’être changée ailleurs : le nouveau quota n’est pas enregistré.",
+      // LOT 29 — Texte remis dans son champ après un rechargement de la page. {field} = libellé du champ.
+      recovered: "Pas encore enregistré : « {field} ». La page s’est rechargée avant. Touchez ce champ, puis un autre, pour l’enregistrer.",
+      recoveredButton: "Pas encore enregistré : « {field} ». La page s’est rechargée avant. Touchez « Enregistrer ».",
 
       // Actions possibles d'une règle (catégorie ou application).
       // Type d'une commande envoyée à l'appareil (liste « Dernières commandes »).
@@ -630,6 +665,8 @@ const fr = {
         bonusToday: "+{minutes} min de bonus aujourd’hui",
         presetsTitle: "Préréglages par âge",
         presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment.",
+        // {error} = phrase d'erreur complète.
+        presetPartial: "Préréglage appliqué en partie seulement : vérifiez les limites, ou recommencez. {error}",
         dailyLimitTitle: "Limite quotidienne (tous les jours)",
         dailyLimitPlaceholder: "aucune",
         minutesPerDay: "minutes / jour",
@@ -653,16 +690,63 @@ const fr = {
         resume: "Reprendre",
         lock: "Verrouiller",
         ring: "Faire sonner",
+        // LOT 29 — choix du téléphone (plusieurs appareils), et lecture de leur liste.
+        deviceChoice: "Téléphone concerné",
+        readingDevices: "Lecture des téléphones…",
+        devicesUnread: "La liste des téléphones n’a pas pu être lue. Nouvel essai dans une minute.",
+        // Ligne sous chaque bouton : où en est la commande, puis ce qui s'est passé.
+        // {when} = « à 07:43 », « hier à 18:12 », « le 2 oct. à 18:12 » ; {expiry} aussi.
+        state: {
+          sending: "Envoi…",
+          waiting: "Envoyé, en attente du téléphone…",
+          silent: "Envoyé, mais ce téléphone ne donne plus signe de vie : il risque de ne pas répondre.",
+          noAnswer: "Toujours pas de réponse du téléphone. La commande reste valable et expire {expiry}.",
+          received: "Reçu par le téléphone, résultat attendu…",
+          noReport: "Reçu par le téléphone, mais toujours pas de résultat.",
+          locked: "Écran verrouillé {when}.",
+          paused: "Pause posée {when}.",
+          pauseEnded: "Pause terminée {when}.",
+          resumed: "Reprise {when}.",
+          cancelled: "Commande annulée : le téléphone ne la recevra pas.",
+        },
+        lockNote: "Si l’écran était déjà éteint, rien ne change à l’écran.",
+        pausedUntil: "En pause jusqu’à {time}.",
+        pausedUntilResume: "En pause jusqu’à « Reprendre ».",
+        // Suivi du lien « Reprendre » (état de la pause inconnu).
+        maybePaused: "Le téléphone est déjà en pause ?",
+        ringingDevice: "Le téléphone qui sonne : {device}.",
+        cancel: "Annuler",
+        // {command} = « Pause », « Arrêt de la sonnerie »…
+        cancelAria: "Annuler : {command}",
+        cancelTooLate: "Trop tard pour annuler : la commande n’attendait plus.",
+        moreInfo: "En savoir plus sur ces boutons",
         messagePlaceholder: "Message à afficher",
-        messageHint: "Par exemple : « À table ! ». Écrit avant « Pause » ou « Verrouiller », il part juste après, dans un message séparé qui a son propre compte rendu.",
-        messageLevel: "Comment l’afficher sur le téléphone",
+        messageHint: "Message : par exemple « À table ! ». Écrit avant « Pause » ou « Verrouiller », il part juste après, dans un message séparé qui a son propre compte rendu.",
+        emptyMessage: "Écrivez d’abord le message.",
+        // {error} = phrase d'erreur complète.
+        messageNotSent: "Le message n’est pas parti, il reste dans le champ. {error}",
+        sameMessagePending: "Ce même message attend déjà le téléphone.",
+        messageLevel: "Taille sur le téléphone",
         messageLevels: {
-          important: "Important",
-          normal: "Normal",
+          important: "En grand",
+          normal: "En petit",
+        },
+        messageSound: "Son à l’arrivée",
+        messageSounds: {
+          on: "Avec son",
+          off: "Sans son",
         },
         messageLevelHints: {
-          important: "En grand au milieu de l’écran, avec un son court (même en silencieux), et un bouton « J’ai lu » : vous voyez quand l’enfant l’a lu. Écran éteint, il s’affiche par-dessus l’écran verrouillé si l’autorisation « Notifications plein écran » est accordée sur le téléphone (sur Android 14 et plus, l’enfant l’accorde avec le bouton « Autoriser » de la carte ou de la notification du message ; sinon, une notification prioritaire), sans le texte tant que le téléphone n’est pas déverrouillé. Il n’est jamais posé par-dessus certains écrans du téléphone (urgence, SOS) : il s’affiche alors plus tard, jusqu’à 2 minutes après. Au plus un son toutes les 5 minutes.",
-          normal: "Dans une notification, comme les autres applications (son habituel, discret en silencieux).",
+          important: "« En grand » : au milieu de l’écran, avec un bouton « J’ai lu » : vous voyez quand l’enfant l’a lu. Écran éteint, il s’affiche par-dessus l’écran verrouillé si l’autorisation « Notifications plein écran » est accordée sur le téléphone (sur Android 14 et plus, l’enfant l’accorde avec le bouton « Autoriser » de la carte ou de la notification du message ; sinon, une notification prioritaire), sans le texte tant que le téléphone n’est pas déverrouillé. Il n’est jamais posé par-dessus certains écrans du téléphone (urgence, SOS) : il s’affiche alors plus tard, jusqu’à 2 minutes après.",
+          normal: "« En petit » : dans une notification, comme les autres applications, sans bouton « J’ai lu ».",
+        },
+        messageSoundHint: "« Avec son » : un son court quand le message arrive, au plus un toutes les 5 minutes, et jamais si le téléphone est occupé. « En grand », il s’entend même en mode silencieux ; « En petit », seulement si le téléphone n’est pas en silencieux. « Sans son » : le message s’affiche sans bruit.",
+        // Ce que le téléphone a décidé en recevant le message : jamais « son joué ».
+        soundResult: {
+          on: "Avec son : accepté par le téléphone.",
+          off: "Sans son, comme demandé.",
+          limited: "Le son n’a pas été joué à l’arrivée du message (un son toutes les 5 minutes au plus, téléphone occupé ou silencieux, ou message pas encore affiché).",
+          unsupported: "Cette version de l’appli enfant ne tient pas encore compte du choix du son.",
         },
         readAt: "Lu à {time}",
         notReadYet: "Pas encore lu",
@@ -760,6 +844,7 @@ const fr = {
         from: "Du",
         until: "Au",
         clear: "Effacer",
+        datesOrder: "La date de fin est avant la date de début : rien n’est enregistré. Corrigez l’autre date.",
         installTitle: "Validation d’installation",
         blockNewApps: "Bloquer toute <b>nouvelle application</b> jusqu’à validation du parent",
         systemLockTitle: "Verrouillage des réglages système",
@@ -863,6 +948,8 @@ const fr = {
         hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
         submit: "Offrir",
+        // {name} = prénom de l'enfant.
+        done: { one: "{count}\u00A0min offerte à {name}.", other: "{count}\u00A0min offertes à {name}." },
       },
     },
     filtering: {
@@ -1179,6 +1266,8 @@ const fr = {
         // {duration} = durée de suivi du SOS par l'app de l'enfant (« 2 h »).
         notFollowed: "Ce SOS date de plus de {duration} : le téléphone de {name} ne le suit plus. Appelez {name}.",
         resolveButton: "Clôturer",
+        // Réponse enregistrée par le serveur, mais l'état affiché ici date d'avant (lecture impossible).
+        notReread: "Reçu par le serveur, mais cette page n’a pas pu se mettre à jour.",
         // Popups de carte
         sosPositionLabel: "Position SOS · {date}",
         lastKnownBeforeSosLabel: "Dernière position connue avant le SOS · {date}",
@@ -1457,10 +1546,65 @@ const fr = {
     },
 
     settings: {
+      // LOT 32 — six parties repliables et leurs lignes d'état ; explications repliées.
+      howTitle: "Comment ça marche",
+      parties: {
+        apparenceLangue: "Apparence et langue",
+        aPropos: "À propos",
+      },
+      // Une ligne = un fait vérifié (lib/reglagesEtat.ts). {count} numéros, dont {part} par la
+      // route gratuite ; {names} = noms des numéros concernés.
+      etat: {
+        push_active: "Notifications : actives sur cet appareil",
+        push_inactive: "Notifications : inactives sur cet appareil",
+        push_ios: "Notifications : possibles après l’installation de la console",
+        push_lockdown: "Notifications : coupées par un réglage de l’iPhone",
+        push_unsupported: "Notifications : impossibles dans ce navigateur",
+        push_server: "Notifications : en attente du serveur",
+        push_unread: "Notifications : état non lu",
+        push_denied: "Notifications : refusées dans ce navigateur",
+        push_renew: "Notifications : à réactiver sur cet appareil",
+        push_failing: "Notifications : le dernier envoi vers cet appareil a échoué",
+        relay_unread: "SMS et WhatsApp : état non lu",
+        relay_none: "SMS et WhatsApp : pas encore de numéro",
+        relay_terms: "SMS et WhatsApp : textes à accepter",
+        phones_unverified: { one: "Numéro à vérifier : {names}", other: "Numéros à vérifier : {names}" },
+        sms_free: { one: "SMS gratuit Free : actif sur {count} numéro", other: "SMS gratuit Free : actif sur {count} numéros" },
+        sms_mixed: "SMS : actif sur {count} numéros, dont {part} par Free (gratuit)",
+        sms_active: { one: "SMS : actif sur {count} numéro", other: "SMS : actif sur {count} numéros" },
+        sms_inactive: "SMS : inactif",
+        sms_unread: "SMS : état non lu",
+        sms_failed: { one: "Dernier SMS non parti : {names}", other: "Derniers SMS non partis : {names}" },
+        sms_no_route: "SMS coché, mais aucun envoi possible : {names}",
+        free_refused: "Clé Free refusée : {names}",
+        wa_callmebot: {
+          one: "WhatsApp (CallMeBot, non officiel) : actif sur {count} numéro",
+          other: "WhatsApp (CallMeBot, non officiel) : actif sur {count} numéros",
+        },
+        wa_mixed: "WhatsApp : actif sur {count} numéros, dont {part} par CallMeBot (non officiel)",
+        wa_active: { one: "WhatsApp : actif sur {count} numéro", other: "WhatsApp : actif sur {count} numéros" },
+        wa_inactive: "WhatsApp : inactif",
+        wa_unread: "WhatsApp : état non lu",
+        wa_failed: { one: "Dernier WhatsApp non parti : {names}", other: "Derniers WhatsApp non partis : {names}" },
+        wa_no_route: "WhatsApp coché, mais aucun envoi possible : {names}",
+        cmb_refused: "Clé CallMeBot refusée : {names}",
+        tg_linked: "Telegram : relié",
+        tg_not_linked: "Telegram : non relié",
+        tg_checking: "Telegram : bot en cours de vérification",
+        tg_unavailable: "Telegram : pas disponible pour l’instant",
+        tg_unread: "Telegram : état non lu",
+        tg_terms: "Telegram : textes à accepter",
+        tg_token_refused: "Telegram : jeton du bot refusé",
+        tg_blocked: "Telegram : compte bloqué",
+        mfa_on: "Double authentification : activée",
+        mfa_off: "Double authentification : non activée",
+        mfa_unread: "Double authentification : état non lu",
+        mfa_no_codes: "Plus aucun code de secours",
+        email_pending: "Changement d’adresse e-mail à confirmer",
+      },
       // LOT 14 — Alertes et notifications (préférences du parent connecté).
       notifications: {
         title: "Alertes et notifications",
-        sub: "Choisissez les alertes qui déclenchent une notification, et les appareils qui la reçoivent. Toutes les alertes restent visibles dans la page « Alertes ».",
         deviceTitle: "Sur cet appareil",
         enable: "Recevoir les alertes sur cet appareil",
         enabling: "Activation…",
@@ -1468,6 +1612,7 @@ const fr = {
         enabledHere: "Cet appareil reçoit les alertes.",
         explain: "Une notification s’affiche même quand la console est fermée. Elle ne contient ni position ni détail : par exemple « SOS de Léa ». Le détail se lit dans la console.",
         serverNotReady: "Les notifications ne sont pas encore activées sur le serveur. En attendant, les alertes s’affichent dans la console ouverte.",
+        capsUnread: "L’état des notifications n’a pas pu être lu. Vérifiez la connexion, puis rouvrez cette page.",
         unsupported: "Ce navigateur ne sait pas recevoir de notifications. Les alertes s’affichent dans la console ouverte.",
         // LOT 25 — Mode Isolement de l'iPhone / iPad : service workers coupés par Safari.
         lockdownTitle: "Le Mode Isolement de l’iPhone bloque les notifications de la console",
@@ -1495,6 +1640,7 @@ const fr = {
         reminderLater: "Plus tard",
         devicesTitle: "Appareils abonnés",
         devicesEmpty: "Aucun appareil abonné pour l’instant.",
+        devicesUnread: "La liste des appareils n’a pas pu être lue.",
         thisDevice: "Cet appareil",
         unnamedDevice: "Appareil",
         // {date} = date d'abonnement ; {ago} = temps relatif
@@ -1509,10 +1655,10 @@ const fr = {
         deviceKinds: { iphone: "iPhone", ipad: "iPad", android: "Android", mac: "Mac", windows: "Windows", linux: "Linux", other: "Appareil" },
         browsers: { chrome: "Chrome", safari: "Safari", firefox: "Firefox", edge: "Edge", samsung: "Samsung Internet", app: "Console installée", other: "Navigateur" },
         typesTitle: "Notifications par type d’alerte",
+        typesCount: { one: "{count} type d’alerte activé sur {total}", other: "{count} types d’alerte activés sur {total}" },
         typesHint: "Ces choix valent pour tous vos appareils abonnés. Une alerte sans notification reste dans la page « Alertes ».",
         sosLocked: "Toujours activé",
         emailTitle: "E-mail en cas de SOS",
-        emailUnavailable: "L’envoi d’un e-mail en cas de SOS n’est pas disponible pour l’instant.",
         emailToggle: "Recevoir aussi un e-mail quand un enfant déclenche un SOS",
         saveFailed: "Le réglage n’a pas pu être enregistré.",
         typeHints: {
@@ -1566,6 +1712,7 @@ const fr = {
         termsRequired: "Acceptez d’abord les textes mis à jour (page Famille, pour chaque enfant) : ils nomment Telegram. Rien d’autre n’est bloqué en attendant : SOS, notification, SMS et bouton « Appeler » continuent de fonctionner.",
         bot: {
           title: "1. Le bot de la famille",
+          titleDone: "Le bot de la famille",
           intro: "Un « bot » est un compte Telegram automatique. Vous le créez une fois pour toute la famille ; il ne sert qu’à vous envoyer les alertes.",
           askManager: "Aucun bot pour l’instant : demandez au parent qui gère la famille de le créer ici.",
           helpTitle: "Créer le bot, pas à pas (5 minutes)",
@@ -1596,6 +1743,7 @@ const fr = {
         },
         account: {
           title: "2. Mon compte Telegram",
+          titleDone: "Mon compte Telegram",
           waitBot: "Votre compte pourra être relié dès que le bot sera accepté par Telegram.",
           notLinked: "Non relié",
           step1: "Appuyez sur « Obtenir mon lien », puis sur « Ouvrir Telegram » (sur ordinateur, ouvrez plutôt ce lien sur votre téléphone).",
@@ -1666,11 +1814,12 @@ const fr = {
           whatsappPaid: "WhatsApp (service officiel payant)",
           telegram: "Telegram",
         },
-        whatsappFreeHint: "service gratuit NON officiel, à activer numéro par numéro si vous le choisissez ; message minimal (prénom, heure, lien).",
+        whatsappFreeHint: "Service gratuit NON officiel, à activer numéro par numéro si vous le choisissez ; message minimal (prénom, heure, lien).",
         viaCallMeBot: "(gratuit, par CallMeBot — non officiel)",
         available: "Disponible",
-        smsFreeHint: "pour un numéro Free Mobile : vous saisissez vos identifiants Free sur ce numéro, plus rien à régler côté serveur.",
-        monthFree: "Et {sms} SMS gratuits par Free.",
+        smsFreeHint: "Pour un numéro Free Mobile : vous saisissez vos identifiants Free sur ce numéro, plus rien à régler côté serveur.",
+        monthFree: { one: "Et {count} SMS gratuit par Free.", other: "Et {count} SMS gratuits par Free." },
+        monthFreeOnly: { one: "Ce mois-ci : {count} SMS gratuit par Free.", other: "Ce mois-ci : {count} SMS gratuits par Free." },
         viaFree: "(gratuit, par Free)",
         // LOT 26 — opérateur d'un numéro et SMS gratuits Free.
         carrier: {
@@ -1706,7 +1855,7 @@ const fr = {
           writeOnly: "La clé est enregistrée chiffrée et ne sera plus jamais affichée, ni ici ni par le serveur.",
           save: "Activer avec cette clé",
           saved: "WhatsApp gratuit activé pour ce numéro (CallMeBot).",
-          savedCodeSent: "WhatsApp gratuit activé. Un code de vérification part sur ce WhatsApp : saisissez-le ci-dessus (valable 10 minutes).",
+          savedCodeSent: "WhatsApp gratuit activé. Un code de vérification part sur ce WhatsApp : saisissez-le dans « Code reçu » (valable 10 minutes).",
           removed: "Clé CallMeBot retirée : plus aucun WhatsApp par ce service vers ce numéro.",
           confirmed: "Acceptée par CallMeBot",
           refused: "Refusée par CallMeBot le {date} : vérifiez la clé ou remplacez-la",
@@ -1736,7 +1885,7 @@ const fr = {
           save: "Enregistrer la clé",
           cancel: "Annuler",
           saved: "Clé Free enregistrée.",
-          savedCodeSent: "Clé Free enregistrée. Un code de vérification part gratuitement sur votre ligne Free : saisissez-le ci-dessus (valable 10 minutes).",
+          savedCodeSent: "Clé Free enregistrée. Un code de vérification part gratuitement sur votre ligne Free : saisissez-le dans « Code reçu » (valable 10 minutes).",
           savedNotYet: "Clé Free enregistrée. Le code de vérification partira par Free dès que la fonction de relais du serveur sera à jour.",
           addedWithoutKey: "Numéro enregistré. Ajoutez vos identifiants Free sur ce numéro pour recevoir le code de vérification puis les SOS gratuitement.",
           storedOn: "Clé enregistrée le {date}.",
@@ -1756,15 +1905,37 @@ const fr = {
             forbidden: "Réglage réservé aux comptes parents.",
           },
         },
-        pushHint: "sur cet appareil : voir « Alertes et notifications » ci-dessus.",
-        callHint: "l’enfant voit vos numéros cochés « montrer à l’enfant » ; son téléphone s’ouvre avec le numéro, c’est lui qui appelle.",
+        pushHint: "Sur cet appareil : voir « Alertes et notifications » ci-dessus.",
+        callHint: "L’enfant voit vos numéros cochés « montrer à l’enfant » ; son téléphone s’ouvre avec le numéro, c’est lui qui appelle.",
         configured: "Configuré",
         notConfigured: "Pas encore configuré",
         notConfiguredLong: "{channel} : pas encore configuré sur le serveur. Rien n’est envoyé tant que ce n’est pas fait.",
         caps: "Plafonds anti-dérapage : {episode} messages par SOS et {daily} par jour, pour chaque canal.",
+        // Services payants : seuls ceux qui sont prêts (ou qui ont servi ce mois-ci) sont cités.
         cost: "Coût indicatif : {sms} par SMS, {whatsapp} par message WhatsApp.",
+        costSms: "Coût indicatif : {sms} par SMS.",
+        costWhatsapp: "Coût indicatif : {whatsapp} par message WhatsApp.",
         month: "Ce mois-ci : {sms} SMS et {whatsapp} WhatsApp vers vos numéros (environ {total}).",
+        monthSms: { one: "Ce mois-ci : {count} SMS payant vers vos numéros (environ {total}).", other: "Ce mois-ci : {count} SMS payants vers vos numéros (environ {total})." },
+        monthWhatsapp: { one: "Ce mois-ci : {count} WhatsApp payant vers vos numéros (environ {total}).", other: "Ce mois-ci : {count} WhatsApp payants vers vos numéros (environ {total})." },
         phonesTitle: "Mes numéros",
+        addTitle: "Ajouter un numéro",
+        // Ce que reçoit vraiment un numéro (en-tête de sa carte).
+        numero: {
+          both: "Reçoit les SOS par SMS et WhatsApp",
+          sms: "Reçoit les SOS par SMS",
+          whatsapp: "Reçoit les SOS par WhatsApp",
+          none: "Ne reçoit ni SMS ni WhatsApp",
+          unread: "État non lu",
+          alertes: {
+            free_refused: "Clé Free refusée",
+            sms_failed: "Dernier SMS non parti",
+            sms_no_route: "SMS coché, mais aucun envoi possible",
+            cmb_refused: "Clé CallMeBot refusée",
+            wa_failed: "Dernier WhatsApp non parti",
+            wa_no_route: "WhatsApp coché, mais aucun envoi possible",
+          },
+        },
         phonesEmpty: "Aucun numéro. Ajoutez le vôtre pour recevoir les SOS par SMS ou WhatsApp.",
         phoneLabel: "Numéro (format international)",
         phonePlaceholder: "+33 6 12 34 56 78",
@@ -1774,7 +1945,7 @@ const fr = {
         contentHint: "Un SMS ou un WhatsApp de SOS contient seulement le prénom, l’heure, le message de l’enfant et un lien vers la console (connexion requise) — jamais sa position ni de photo, car il s’affiche sur un écran verrouillé.",
         invalidPhone: "Numéro invalide : indiquez-le au format international (+33…), ou un numéro français à 10 chiffres.",
         addedNotVerifiable: "Numéro enregistré. Il pourra être vérifié (code reçu par SMS) dès que le relais sera configuré ; il apparaît déjà sur le bouton « Appeler » de l’enfant si vous l’avez choisi.",
-        codeSent: "Code envoyé par {channel}. Saisissez-le ci-dessous (valable 10 minutes).",
+        codeSent: "Code envoyé par {channel}. Saisissez-le dans « Code reçu » (valable 10 minutes).",
         errors: {
           failed: "Échec, réessayez.",
           invalid_phone: "Numéro invalide.",
@@ -1800,13 +1971,14 @@ const fr = {
         codeLabel: "Code reçu",
         verify: "Vérifier",
         resend: "Renvoyer un code",
-        test: "Envoyer un test",
         testSending: "Envoi…",
         testSent: "Test {channel} envoyé : vérifiez votre téléphone.",
         testPending: "Test {channel} en cours d’envoi… revenez dans un instant.",
         testFailed: "Le test {channel} n’a pas pu partir.",
         testNotVerified: "Vérifiez d’abord ce numéro.",
         testRateLimited: "Trop d’essais : réessayez dans une heure.",
+        saving: "enregistrement…",
+        unread: "état non lu",
         needsVerification: "à vérifier avant le premier envoi",
         off: "désactivé pour ce numéro",
         active: "actif — aucun envoi pour l’instant",
@@ -1815,7 +1987,7 @@ const fr = {
         showToChild: "Montrer à l’enfant (bouton « Appeler »)",
         showToChildHint: "Le téléphone de l’enfant affiche « Appeler {label} » sous son SOS.",
         saveFailed: "Réglage non enregistré, réessayez.",
-        remove: "Retirer",
+        remove: "Retirer le numéro",
         removeLabel: "Retirer le numéro {label}",
       },
       language: {
@@ -1839,7 +2011,7 @@ const fr = {
 
       // LOT 15 — Compte et sécurité.
       account: {
-        title: "Compte et sécurité",
+        title: "Mon compte et sécurité",
         sub: "Votre compte parent ouvre l’accès aux informations de votre enfant : protégez-le.",
         signedInAs: "Connecté avec {email}",
         childrenCount: { one: "{count} enfant", other: "{count} enfants" },
@@ -2232,7 +2404,8 @@ const fr = {
       // LOT 17 — fréquence des relevés de cet enfant (0057). {name} = prénom.
       reports: {
         title: "Fréquence des relevés",
-        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Jusqu’à chaque minute quand le téléphone est actif ; en veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données ».",
+        // {minutes} = durée sans geste au bout de laquelle le relevé chaque minute s’arrête (10).
+        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Cette fréquence vaut quand votre console est fermée : tant qu’elle est ouverte sur {name}, un relevé part environ chaque minute si le téléphone est éveillé et connecté. Cela s’arrête quand la page est masquée, ou après {minutes} minutes sans geste. En veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données », et y voit aussi quand votre application est ouverte.",
         label: "Envoyer un relevé",
         saved: "Enregistré. Le téléphone le confirme en général en moins de 15 secondes.",
         // Revue N2 : « appliqué » seulement sur accusé de l'appareil.
@@ -2298,6 +2471,7 @@ const fr = {
           update_notifications_off: "Les notifications de l’appli (ou celles du canal « Mises à jour ») sont coupées sur le téléphone : la mise à jour attend, car l’enfant ne serait pas prévenu. Réactivez-les dans les réglages du téléphone.",
           signature_mismatch: "Le téléphone porte une version d’essai (signée par une autre clé) : réinstallez une fois la version release (notice d’installation, §7). Ensuite, tout se fera tout seul.",
           manifest_unreachable: "Le téléphone n’arrive pas à joindre le serveur des mises à jour (pas d’Internet ?).",
+          manifest_invalid: "L’annonce de la nouvelle version est illisible : nouvelle vérification automatique.",
           network: "Téléchargement interrompu (réseau).",
           storage: "Pas assez de place libre sur le téléphone.",
           checksum_mismatch: "Fichier reçu abîmé : il sera téléchargé à nouveau.",
@@ -2307,7 +2481,12 @@ const fr = {
           user_action_required: "Android demande une confirmation : sur le téléphone, touchez la notification « Touche pour installer la mise à jour ».",
           install_timeout: "Android n’a pas répondu à temps.",
           install_session: "Android a refusé de commencer l’installation.",
-          install_aborted: "Installation annulée sur le téléphone.",
+          install_aborted: "L’installation a été refusée ou annulée sur le téléphone, qui ne dit pas pourquoi.",
+          install_verifier_rejected: "La protection du téléphone (Play Protect, par exemple) a refusé la mise à jour. Que faire : notice d’installation, §7.",
+          install_verifier_timeout: "La protection du téléphone (Play Protect, par exemple) n’a pas répondu à temps.",
+          install_user_declined: "La confirmation a été refusée sur le téléphone.",
+          install_session_abandoned: "L’installation a été interrompue sur le téléphone avant la fin.",
+          install_developer_verification: "Android n’a pas pu vérifier l’éditeur de l’application. Que faire : notice d’installation, §7.",
           install_blocked: "Installation bloquée par Android.",
           install_invalid: "Fichier refusé par Android.",
           install_conflict: "Conflit avec l’application installée.",
@@ -2315,7 +2494,7 @@ const fr = {
           install_failed: "Installation refusée par Android.",
           download_too_large: "Fichier reçu plus gros que prévu : refusé, nouvel essai plus tard.",
         },
-        needsPermissionHelp: "Sur le téléphone, touchez la notification « Autoriser les mises à jour », puis activez « Autoriser cette source ». Une seule fois.",
+        needsPermissionHelp: "Sur le téléphone, touchez la notification « Autoriser les mises à jour » ou, dans l’application, onglet « Réglages », la carte « Mises à jour automatiques ». Activez ensuite « Autoriser cette source ». Une seule fois.",
         late: "En retard depuis {since}.",
         retry: "Mettre à jour maintenant",
         retryLabel: "Mettre à jour maintenant l’application du téléphone {name}",
@@ -2380,6 +2559,7 @@ const fr = {
         expiresAt: "Valable jusqu’au {date} · usage unique",
         copy: "Copier",
         copied: "Copié",
+        noted: "J’ai noté le code",
         pendingTitle: "Invitations en attente",
         pendingItem: "{email} · {role} · jusqu’au {date}",
         revoke: "Annuler",
@@ -2584,7 +2764,7 @@ const fr = {
         see: {
           usage: "Le temps passé et le nombre d’ouvertures par application et par jour, avec l’heure de dernière utilisation et le type d’application",
           inventory: "La liste des applications installées : leur nom, leur type, leur date d’installation, et quand une application apparaît ou disparaît",
-          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli, ainsi que la version de l’appli et l’état de ses mises à jour (faite, en attente ou bloquée) ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (seulement l’écart)",
+          device: "Le modèle de l’appareil, sa batterie, son stockage et l’état des autorisations de l’appli, ainsi que la version de l’appli, l’état de ses mises à jour (faite, en attente ou bloquée) et la raison d’un blocage (y compris si la confirmation a été refusée sur le téléphone) ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (seulement l’écart)",
           location: "La position selon le mode choisi (périodique, quand vous demandez où il ou elle est, et quand la batterie est presque vide) : sur une carte, avec la date, l’heure, la précision et la batterie à ce moment-là, le trajet d’une journée, et une alerte de batterie faible",
           sos: "La position en direct pendant un SOS déclenché par l’enfant, même si le partage de position est désactivé",
           zones: "Les arrivées dans les zones (et les départs si vous les avez choisis), si les alertes de zones sont activées — même quand le partage de position est désactivé",
@@ -2623,6 +2803,14 @@ const fr = {
         total: "Temps total ({days} jours)",
         averagePerDay: "Moyenne par jour",
         appLaunches: "Ouvertures d’apps",
+      },
+      // LOT 33 — fenêtre ouverte par la tuile « Ouvertures d’apps ».
+      launches: {
+        open: "Voir la liste",
+        period: "Sur les {days} derniers jours",
+        // {n} = le même nombre que {count}, déjà mis en forme (« 1 234 »).
+        opened: { one: "{n} ouverture", other: "{n} ouvertures" },
+        total: "Total",
       },
       dailyTrend: "Tendance quotidienne",
       noDataInPeriod: "Aucune donnée sur la période",
@@ -2741,10 +2929,15 @@ const fr = {
   // -------------------------------------------------------------------------
   // LOT 18 (#42) — mise à jour automatique de la console.
   appUpdate: {
-    updated: "Console mise à jour (version {version}).",
-    pendingInput: "Une nouvelle version de la console est prête : elle s’installera dès que votre saisie sera enregistrée ou abandonnée.",
-    pendingSos: "Une nouvelle version de la console est prête : elle s’installera après le SOS.",
-    pendingManual: "Une nouvelle version de la console est prête. Rechargez la page quand vous le souhaitez (ce navigateur ne permet pas la mise à jour automatique sans risque).",
+    updated: "Console mise à jour : v{build}",
+    pendingSos: "Nouvelle version prête : elle s’installera après le SOS.",
+    pendingHold: "Nouvelle version prête : elle s’installera une fois l’étape en cours terminée.",
+    pendingInput: "Nouvelle version prête : elle attend la fin de votre saisie. Si vous mettez à jour maintenant, un texte non envoyé peut se perdre.",
+    pendingManual: "Nouvelle version prête, mais ce navigateur ne permet pas de l’installer toute seule. Un texte non envoyé sera perdu.",
+    stopped: "La nouvelle version n’a pas pu s’installer toute seule.",
+    notReady: "La nouvelle version ne répond pas encore. Réessayez dans quelques minutes.",
+    updateNow: "Mettre à jour maintenant",
+    updating: "Mise à jour…",
     dismiss: "Fermer",
   },
   sosAlarm: {
@@ -2850,6 +3043,8 @@ const fr = {
       export: "Exporter avant d’effacer (données de {name})",
       exportDone: "Export téléchargé.",
       button: { one: "Effacer définitivement {count} élément", other: "Effacer définitivement {count} éléments" },
+      // Nombre pas encore connu (calcul en cours) ou effacement refusé : jamais « 0 élément ».
+      buttonNoCount: "Effacer définitivement",
       cancel: "Annuler",
     },
     linked: {

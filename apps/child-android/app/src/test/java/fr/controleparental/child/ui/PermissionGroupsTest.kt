@@ -1,5 +1,6 @@
 package fr.controleparental.child.ui
 
+import fr.controleparental.child.compliance.RepoFiles
 import fr.controleparental.child.ui.model.PermissionGroups
 import fr.controleparental.child.ui.model.PermissionKind
 import fr.controleparental.child.ui.model.PermissionUi
@@ -23,14 +24,15 @@ class PermissionGroupsTest {
 
     private val tout = listOf(
         perm(PermissionKind.USAGE, true), perm(PermissionKind.OVERLAY, true), perm(PermissionKind.DEVICE_ADMIN, true),
-        perm(PermissionKind.BATTERY, true), perm(PermissionKind.LOCATION, true), perm(PermissionKind.FILTER, true),
+        perm(PermissionKind.BATTERY, true), perm(PermissionKind.INSTALL_UPDATES, true),
+        perm(PermissionKind.LOCATION, true), perm(PermissionKind.FILTER, true),
         perm(PermissionKind.BACKGROUND_LOCATION, true, required = false),
     )
 
     @Test fun toutAccordeUneSeuleCarteVerte() {
         val g = PermissionGroups.of(tout)
         assertTrue("tout le nécessaire est accordé : carte « Tout fonctionne »", g.allRequiredGranted)
-        assertEquals("le compte annoncé ne porte que sur le nécessaire", 6, g.requiredCount)
+        assertEquals("le compte annoncé ne porte que sur le nécessaire", 7, g.requiredCount)
         assertTrue(g.toFix.isEmpty())
         assertTrue(g.optionalMissing.isEmpty())
         assertEquals("rien n'est caché : tout reste consultable dans le détail", tout.size, g.granted.size)
@@ -56,6 +58,32 @@ class PermissionGroupsTest {
     @Test fun ordreDesCartesACorrigerConserve() {
         val items = tout.map { if (it.kind == PermissionKind.USAGE || it.kind == PermissionKind.BATTERY) it.copy(granted = false) else it }
         assertEquals(listOf(PermissionKind.USAGE, PermissionKind.BATTERY), PermissionGroups.of(items).toFix.map { it.kind })
+    }
+
+    // --- LOT 37 — « Installer des applis inconnues » --------------------------------------
+
+    @Test fun sansLAutorisationDInstallerLesMisesAJourResteACorriger() {
+        val items = tout.map { if (it.kind == PermissionKind.INSTALL_UPDATES) it.copy(granted = false) else it }
+        val g = PermissionGroups.of(items)
+        assertFalse("jamais « Tout fonctionne » : l'appli ne se mettrait plus à jour", g.allRequiredGranted)
+        assertEquals(listOf(PermissionKind.INSTALL_UPDATES), g.toFix.map { it.kind })
+    }
+
+    /** Ce que l'écran réel (MyDataScreen) fait de cette autorisation : place, état relu, réglage ouvert. */
+    @Test fun carteDesMisesAJourPresenteDansReglages() {
+        val ecran = RepoFiles.text("apps/child-android/app/src/main/java/fr/controleparental/child/ui/MyDataScreen.kt")
+        val liste = ecran.substringAfter("val permissions = buildList {").substringBefore("val sosViewNow")
+        val ordre = Regex("PermissionKind\\.([A-Z_]+), (\\w+)[^,]*, required = (true|false)").findAll(liste).map { it.destructured.toList() }.toList()
+        val place = ordre.indexOfFirst { it[0] == "INSTALL_UPDATES" }
+        assertEquals("juste après la batterie : $ordre", "BATTERY", ordre.getOrNull(place - 1)?.get(0))
+        assertEquals("nécessaire, état lu sur le téléphone", listOf("INSTALL_UPDATES", "installUpdatesGranted", "true"), ordre[place])
+        val retour = ecran.substringAfter("LaunchedEffect(resumeTick) {").substringBefore("\n    }")
+        assertTrue("état relu à chaque retour à l'écran", "installUpdatesGranted = AppUpdater.canInstall(context)" in retour)
+        val action = ecran.substringAfter("PermissionKind.INSTALL_UPDATES -> {").substringBefore("PermissionKind.LOCATION ->")
+        assertTrue("le bouton ouvre le réglage d'Android, pour cette appli : $action",
+            "Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES" in action && "\"package:\" + context.packageName" in action)
+        val textes = RepoFiles.androidStrings()
+        assertTrue("l'explication nomme l'interrupteur d'Android", "« Autoriser cette source »" in textes.getValue("permission_updates_explanation"))
     }
 
     // --- #36 ---------------------------------------------------------------------------

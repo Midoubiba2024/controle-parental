@@ -1,6 +1,7 @@
 package fr.controleparental.child.update
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -22,6 +23,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.pm.PackageInfoCompat
 import fr.controleparental.child.BuildConfig
 import fr.controleparental.child.MainActivity
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.attention.AttentionCoordinator
@@ -177,10 +179,11 @@ object AppUpdater {
         when (decision.action) {
             UpdatePolicy.Action.UP_TO_DATE -> {
                 clearAttempts(prefs)
-                cancelActionNotification(context)
+                cancelNotification(context, NotificationIds.APP_UPDATE_ACTION)
                 deleteDownloads(context)
             }
             UpdatePolicy.Action.ASK_PERMISSION -> notifyPermissionNeeded(context)
+            UpdatePolicy.Action.INSTALL_LOST -> recordLostInstall(context, nowWall)
             // Essai dû : instant « pas avant » tiré au hasard (3 à 30 min), gardé.
             UpdatePolicy.Action.SCHEDULE_START -> {
                 val delay = UpdatePolicy.startDelayMs(
@@ -192,7 +195,7 @@ object AppUpdater {
             }
             UpdatePolicy.Action.DOWNLOAD_AND_INSTALL -> {
                 prefs.edit().remove(K_NOT_BEFORE).apply()      // un nouvel essai retirera son délai
-                cancelActionNotification(context)
+                cancelNotification(context, NotificationIds.APP_UPDATE_ACTION)
             }
             else -> Unit
         }
@@ -258,14 +261,8 @@ object AppUpdater {
         }
         if (UpdatePolicy.isBusy(observeBusy(context, nowElapsed), nowElapsed)) return
         report(context, store, deviceId, UpdatePolicy.STATE_INSTALLING, null, manifest)
-        prefs(context).edit()
-            .putInt(K_INSTALLING_VERSION, manifest.versionCode)
-            .putLong(K_INSTALL_STARTED, System.currentTimeMillis())
-            .putInt(K_PREVIOUS_VERSION, BuildConfig.VERSION_CODE)
-            .putString(K_PENDING_NAME, manifest.versionName)
-            .commit()
         try {
-            install(context, apk, manifest.versionCode)
+            install(context, apk, manifest)
             Log.i(TAG, "installation de la version ${manifest.versionCode} lancée")
         } catch (e: Exception) {
             Log.w(TAG, "session d'installation refusée : ${e.javaClass.simpleName}")
@@ -353,9 +350,17 @@ object AppUpdater {
 
     // --- Installation ------------------------------------------------------------
 
-    private fun install(context: Context, apk: File, versionCode: Int) {
+    /**
+     * Lance l'installation dans une session NEUVE, la seule dont les comptes rendus comptent
+     * ensuite ([recordInstallStatus]). Visible du module : UpdateSessionTest vérifie l'ordre
+     * des étapes, sur lequel tout repose.
+     */
+    internal fun install(context: Context, apk: File, manifest: UpdatePolicy.Manifest) {
         val installer = context.packageManager.packageInstaller
-        // Sessions laissées par un essai précédent (Android attendait un appui) : abandonnées.
+        beginAttempt(context, manifest)
+        // Sessions laissées par un essai précédent (Android attendait un appui, ou n'a jamais
+        // répondu) : abandonnées. Android en rend compte aussi, tout de suite ou plus tard :
+        // plus aucune d'elles n'est « en cours », ces comptes rendus sont donc ignorés.
         runCatching {
             for (old in installer.mySessions) {
                 if (old.appPackageName == null || old.appPackageName == context.packageName) {
@@ -374,6 +379,7 @@ object AppUpdater {
         }
         val sessionId = installer.createSession(params)
         try {
+            setCurrentSession(context, sessionId)      // AVANT `commit` : la réponse peut arriver aussitôt
             installer.openSession(sessionId).use { session ->
                 session.openWrite("base.apk", 0, apk.length()).use { out ->
                     apk.inputStream().use { it.copyTo(out, 64 * 1024) }
@@ -382,7 +388,7 @@ object AppUpdater {
                 val intent = Intent(context, UpdateStatusReceiver::class.java)
                     .setAction(ACTION_INSTALL_STATUS)
                     .setPackage(context.packageName)
-                    .putExtra(EXTRA_VERSION, versionCode)
+                    .putExtra(EXTRA_VERSION, manifest.versionCode)
                 // MUTABLE obligatoire : Android y ajoute le statut et, s'il faut un appui,
                 // l'écran de confirmation. Intention EXPLICITE (composant fixé).
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -391,31 +397,90 @@ object AppUpdater {
                 session.commit(pending.intentSender)
             }
         } catch (e: Exception) {
+            setCurrentSession(context, null)           // échec compté une fois, par l'appelant : pas par cet abandon
             runCatching { installer.abandonSession(sessionId) }
             throw e
         }
     }
 
-    /** Compte rendu d'Android sur une installation (UpdateStatusReceiver). */
-    suspend fun onInstallStatus(context: Context, status: Int, versionCode: Int, confirm: Intent?, message: String? = null) {
+    /**
+     * Compte rendu d'Android sur une session d'installation (UpdateStatusReceiver). Celui d'une
+     * autre session que celle en cours est ignoré : il ne change rien, et rien ne part.
+     */
+    suspend fun onInstallStatus(context: Context, versionCode: Int, report: UpdatePolicy.InstallReport, confirm: Intent?) {
         val app = context.applicationContext
-        val p = prefs(app)
-        val failures = if (status == UpdatePolicy.STATUS_SUCCESS || status == UpdatePolicy.STATUS_PENDING_USER_ACTION) {
-            p.getInt(K_FAILURES, 0)
-        } else p.getInt(K_FAILURES, 0) + 1
-        val prompts = if (status == UpdatePolicy.STATUS_PENDING_USER_ACTION) p.getInt(K_USER_ACTION_PROMPTS, 0) + 1
-        else p.getInt(K_USER_ACTION_PROMPTS, 0)
-        val outcome = UpdatePolicy.installOutcome(status, failures, prompts)
-        Log.i(TAG, "compte rendu d'installation (version $versionCode) : statut $status → ${outcome.state} ${outcome.detail ?: ""} — Android : ${message?.take(300) ?: "?"}")
-        val e = p.edit().putInt(K_FAILURES, failures).putInt(K_USER_ACTION_PROMPTS, prompts)
-            .remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED)
-        outcome.retryInMs?.let { e.putLong(K_RETRY_AT, System.currentTimeMillis() + it) }
-        e.commit()
+        val outcome = recordInstallStatus(app, versionCode, report) ?: return
         if (outcome.askUser && confirm != null) notifyTapToInstall(app, confirm)
-        if (status == UpdatePolicy.STATUS_SUCCESS) return
+        if (report.status == UpdatePolicy.STATUS_SUCCESS) return
+        if (!outcome.askUser) {
+            cancelNotification(app, NotificationIds.APP_UPDATE_ACTION)   // session finie : l'appui n'ouvrirait plus rien
+            notifyBlocked(app, versionCode, outcome.detail)
+        }
         val store = store(app)
         val deviceId = store.load()?.deviceId ?: return
         report(app, store, deviceId, outcome.state, outcome.detail, null, availableOverride = versionCode)
+    }
+
+    // Mémoire de l'essai en cours. Une fonction à la fois (@Synchronized) : la réponse d'Android
+    // arrive sur un autre fil que celui qui lance l'essai.
+
+    /** Nouvel essai : ses marques et, d'un seul bloc, plus aucune session « en cours » avant la sienne. */
+    @Synchronized
+    private fun beginAttempt(context: Context, manifest: UpdatePolicy.Manifest) {
+        prefs(context).edit()
+            .remove(K_SESSION_ID).remove(K_FAILURE_COUNTED)
+            .putInt(K_INSTALLING_VERSION, manifest.versionCode)
+            .putLong(K_INSTALL_STARTED, System.currentTimeMillis())
+            .putInt(K_PREVIOUS_VERSION, BuildConfig.VERSION_CODE)
+            .putString(K_PENDING_NAME, manifest.versionName)
+            .commit()
+    }
+
+    @Synchronized
+    private fun setCurrentSession(context: Context, sessionId: Int?) {
+        val e = prefs(context).edit()
+        if (sessionId == null) e.remove(K_SESSION_ID) else e.putInt(K_SESSION_ID, sessionId)
+        e.commit()
+    }
+
+    /** Suite à donner au compte rendu, mémorisée ; null : il ne concerne pas l'essai en cours. */
+    @Synchronized
+    private fun recordInstallStatus(context: Context, versionCode: Int, report: UpdatePolicy.InstallReport): UpdatePolicy.InstallOutcome? {
+        val p = prefs(context)
+        val current = if (p.contains(K_SESSION_ID)) p.getInt(K_SESSION_ID, 0) else null
+        val said = "statut ${report.status} — Android : ${report.message?.take(300) ?: "?"}"
+        if (!UpdatePolicy.concernsCurrentSession(report, current)) {
+            Log.i(TAG, "compte rendu ignoré : session ${report.sessionId ?: "?"}, en cours ${current ?: "aucune"}, $said")
+            return null
+        }
+        val asked = report.status == UpdatePolicy.STATUS_PENDING_USER_ACTION
+        val failed = !asked && report.status != UpdatePolicy.STATUS_SUCCESS
+        val failures = p.getInt(K_FAILURES, 0) + (if (failed && !p.getBoolean(K_FAILURE_COUNTED, false)) 1 else 0)
+        val prompts = p.getInt(K_USER_ACTION_PROMPTS, 0) + (if (asked) 1 else 0)
+        val outcome = UpdatePolicy.installOutcome(report, failures, prompts)
+        Log.i(TAG, "compte rendu d'installation (version $versionCode, session $current) : ${outcome.state} ${outcome.detail ?: ""}, $said")
+        val e = p.edit().putInt(K_FAILURES, failures).putInt(K_USER_ACTION_PROMPTS, prompts)
+            .remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED)
+        // Confirmation demandée : la réponse de la personne viendra de la MÊME session. Sinon,
+        // Android n'a plus rien à en dire.
+        if (!asked) e.remove(K_SESSION_ID)
+        outcome.retryInMs?.let { e.putLong(K_RETRY_AT, System.currentTimeMillis() + it) }
+        e.commit()
+        return outcome
+    }
+
+    /**
+     * Android n'a pas répondu à temps (UpdatePolicy.Action.INSTALL_LOST) : un échec de plus. La
+     * session reste « en cours » jusqu'au prochain essai : une réponse tardive dira la vraie
+     * raison, sans compter un second échec pour le même essai. Visible du module : UpdateSessionTest.
+     */
+    @Synchronized
+    internal fun recordLostInstall(context: Context, nowWall: Long) {
+        val p = prefs(context)
+        val failures = p.getInt(K_FAILURES, 0) + 1
+        Log.w(TAG, "aucune réponse d'Android à l'installation (essai n° $failures)")
+        p.edit().putInt(K_FAILURES, failures).putLong(K_RETRY_AT, nowWall + UpdatePolicy.backoffMs(failures))
+            .putBoolean(K_FAILURE_COUNTED, true).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).commit()
     }
 
     // --- Après la mise à jour ----------------------------------------------------
@@ -433,11 +498,12 @@ object AppUpdater {
         p.edit()
             .putInt(K_LAST_RUNNING_VERSION, current)
             .putLong(K_UPDATED_AT, System.currentTimeMillis())
-            .remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).remove(K_RETRY_AT).remove(K_FAILURES)
+            .remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).remove(K_SESSION_ID).remove(K_RETRY_AT).remove(K_FAILURES)
             .remove(K_USER_ACTION_PROMPTS).remove(K_NOT_BEFORE).remove(K_STATE).remove(K_DETAIL)
             .commit()
         deleteDownloads(app)
-        cancelActionNotification(app)
+        cancelNotification(app, NotificationIds.APP_UPDATE_ACTION)
+        cancelNotification(app, NotificationIds.APP_UPDATE_BLOCKED)
         if (seen != current) notifyUpdated(app)
         // Nouveau processus : vérification et compte rendu tout de suite.
         lastCheckElapsed = 0L
@@ -633,18 +699,38 @@ object AppUpdater {
         runCatching {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             ensureChannels(nm, context)
-            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val text = context.getString(R.string.update_installed_text, BuildConfig.VERSION_NAME)
-            val n = NotificationCompat.Builder(context, CHANNEL_INFO)
-                .setContentTitle(context.getString(R.string.update_installed_title))
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .build()
-            nm.notify(NotificationIds.APP_UPDATED, n)
+            nm.notify(NotificationIds.APP_UPDATED, information(context, context.getString(R.string.update_installed_title), text))
         }
+    }
+
+    /**
+     * La protection du téléphone a refusé [version] : l'enfant l'apprend sans bruit, une fois par
+     * version. Mémorisé seulement si l'avis a pu s'afficher ; sinon il partira au refus suivant.
+     */
+    private fun notifyBlocked(context: Context, version: Int, reason: String?) {
+        val p = prefs(context)
+        val last = p.getInt(K_BLOCKED_NOTICE_VERSION, 0).takeIf { it > 0 }
+        if (!UpdatePolicy.blockedNoticeDue(reason, version, last) || !updateNoticeAllowed(context)) return
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val text = context.getString(R.string.update_blocked_text)
+            nm.notify(NotificationIds.APP_UPDATE_BLOCKED, information(context, context.getString(R.string.update_blocked_title), text))
+            p.edit().putInt(K_BLOCKED_NOTICE_VERSION, version).commit()
+        }
+    }
+
+    /** Information discrète (canal « Mises à jour ») ; un appui ouvre l'application. */
+    private fun information(context: Context, title: String, text: String): Notification {
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(context, CHANNEL_INFO)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
     }
 
     private fun notifyPermissionNeeded(context: Context) {
@@ -664,6 +750,7 @@ object AppUpdater {
                 .setContentIntent(tap)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
+                .setGroup(NotificationGroups.alert(NotificationIds.APP_UPDATE_ACTION))
                 .build()
             nm.notify(NotificationIds.APP_UPDATE_ACTION, n)
         }
@@ -688,15 +775,14 @@ object AppUpdater {
                 .setContentIntent(tap)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
+                .setGroup(NotificationGroups.alert(NotificationIds.APP_UPDATE_ACTION))
                 .build()
             nm.notify(NotificationIds.APP_UPDATE_ACTION, n)
         }
     }
 
-    private fun cancelActionNotification(context: Context) {
-        runCatching {
-            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NotificationIds.APP_UPDATE_ACTION)
-        }
+    private fun cancelNotification(context: Context, id: Int) {
+        runCatching { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id) }
     }
 
     // --- Mémoire --------------------------------------------------------------------
@@ -711,7 +797,8 @@ object AppUpdater {
     )
 
     private fun clearAttempts(p: SharedPreferences) {
-        p.edit().remove(K_RETRY_AT).remove(K_FAILURES).remove(K_USER_ACTION_PROMPTS).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED).remove(K_NOT_BEFORE).apply()
+        p.edit().remove(K_RETRY_AT).remove(K_FAILURES).remove(K_USER_ACTION_PROMPTS).remove(K_INSTALLING_VERSION).remove(K_INSTALL_STARTED)
+            .remove(K_SESSION_ID).remove(K_NOT_BEFORE).apply()
     }
 
     private fun deleteDownloads(context: Context) {
@@ -727,6 +814,12 @@ object AppUpdater {
     private const val K_MANIFEST_FAILURES = "manifest_failures"
     private const val K_INSTALLING_VERSION = "installing_version"
     private const val K_INSTALL_STARTED = "install_started"
+    /** Session d'installation en cours : la seule dont les comptes rendus comptent. */
+    private const val K_SESSION_ID = "session_id"
+    /** L'échec de cet essai est déjà compté (aucune réponse à temps). Remis à zéro à chaque essai. */
+    private const val K_FAILURE_COUNTED = "failure_counted"
+    /** Dernière version dont l'enfant sait qu'elle a été refusée par la protection du téléphone. */
+    private const val K_BLOCKED_NOTICE_VERSION = "blocked_notice_version"
     private const val K_PREVIOUS_VERSION = "previous_version"
     private const val K_PENDING_NAME = "pending_name"
     private const val K_LAST_AVAILABLE = "last_available"

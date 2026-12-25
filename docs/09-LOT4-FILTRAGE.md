@@ -398,17 +398,19 @@ par le réservoir de fils partagé du reste de l'appli. Désormais :
   de l'appli (dont les coroutines attendaient elles-mêmes une résolution DNS servie par ce
   tunnel : risque d'auto-famine).
 
-Le défaut S08.5 (google.com non résolu une fois sur Android 15, cause non établie) est
-très probablement de la même famille : google.com est une réécriture « recherche
-sécurisée » dont la cible (`forcesafesearch.google.com`) était résolue par la chaîne en
-série ; une perte de paquet vers Quad9 suffisait à dépasser le délai et à renvoyer
-SERVFAIL. Course échelonnée et réponses gardées le couvrent ; S08.5 reste au socle et
-garde son diagnostic (`journaux/s08-5-dns.txt`). Revu sur Android 15 pendant le LOT 23
-(refus immédiat, résolu 2 s après) : le résolveur d'Android interroge A et AAAA en
-parallèle et peut abandonner tout le nom si l'une échoue. Une cible de réécriture sans
-adresse IPv6 joignable reçoit donc « pas d'adresse IPv6 » (jamais l'adresse non filtrée ;
-l'IPv4 sécurisée suffit), et chaque échec d'amont est journalisé serveur par serveur, sans
-aucun nom demandé (tag `FiltreDns`, recopié dans le journal du job à l'échec de S08.5).
+Le défaut S08.5 (google.com non résolu, sur Android 15 seulement) avait d'abord été rattaché
+à cette famille : google.com est une réécriture « recherche sécurisée » dont la cible
+(`forcesafesearch.google.com`) était résolue par la chaîne en série ; une perte de paquet
+vers Quad9 suffisait à dépasser le délai et à renvoyer SERVFAIL. Course échelonnée et
+réponses gardées couvrent ce cas. Mais S08.5 a encore échoué ensuite : le LOT 37 a trouvé
+une cause plus probable, **du côté de l'essai et non du filtre** (réseau coupé par Android 15
+aux applis en arrière-plan, docs/16 § 4). S08.5 reste au socle et garde son diagnostic
+(`journaux/s08-5-dns.txt`). Constat du LOT 23, toujours utile : le résolveur d'Android
+interroge A et AAAA en parallèle et peut abandonner tout le nom si l'une échoue. Une cible de
+réécriture sans adresse IPv6 joignable reçoit donc « pas d'adresse IPv6 » (jamais l'adresse
+non filtrée ; l'IPv4 sécurisée suffit), et chaque échec d'amont est journalisé serveur par
+serveur, sans aucun nom demandé (tag `FiltreDns`, recopié dans le journal du job à l'échec de
+S08.5).
 
 **Ce qui reste impossible ou non couvert** (à dire, pas à cacher) :
 

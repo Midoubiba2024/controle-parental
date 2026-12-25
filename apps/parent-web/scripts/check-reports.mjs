@@ -1,7 +1,8 @@
 // Test unitaire (sans dépendance de test) de src/lib/reports.ts — LOT 17 (#40, #37).
 // Fréquence des relevés (choix, personnalisé, bornes du serveur), consommation,
 // « dernier relevé · prochain vers … », âge de l'état affiché, autorisation
-// « pas encore accordée » vs « retirée ». Données fictives.
+// « pas encore accordée » vs « retirée ». LOT 30 : « direct » (console ouverte).
+// Données fictives.
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import assert from "node:assert/strict";
@@ -114,5 +115,148 @@ assert.equal(r.lastReportAt("2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z"), "20
 assert.equal(r.lastReportAt("2026-12-01T10:06:00Z", "2026-12-01T10:05:00Z"), "2026-12-01T10:06:00Z");
 assert.equal(r.lastReportAt(null, null), null);
 assert.equal(r.reportTiming(r.lastReportAt("2026-12-01T13:00:00Z", "2026-12-01T14:20:00Z"), 15, read).late, false, "relevé inchangé : pas « en retard »");
+
+// --- LOT 30 : « direct » (console ouverte, relevé environ chaque minute) ----------------
+assert.equal(r.BEAT_MS, 30_000, "un battement toutes les 30 s (valable 90 s sur le serveur)");
+assert.equal(r.DIRECT_IDLE_MS, 600_000, "arrêt après 10 min sans geste");
+const T = Date.parse("2026-12-25T10:00:00Z");
+const at = (sec) => new Date(T + sec * 1000).toISOString();
+/** Battement [sec] secondes après l'ouverture ; relevé, signe de vie et déclaration de l'appareil A en secondes. */
+const beat = (sec, { report = null, seen = null, ack = -900 } = {}) => ({
+  valid_ms: 90_000, server_now: at(sec),
+  devices: [{
+    device_id: A, last_report_at: report == null ? null : at(report), last_seen_at: seen == null ? null : at(seen),
+    ...(ack === undefined ? {} : { direct_ack_at: ack == null ? null : at(ack) }),
+  }],
+});
+
+// Réponses inutilisables : fonction absente, réseau simulé, autre forme.
+for (const vide of [null, undefined, [], {}, "", 0, { valid_ms: 90_000 }, { valid_ms: 90_000, server_now: "?", devices: [] }]) {
+  assert.equal(r.parseBeat(vide), null, `réponse inutilisable : ${JSON.stringify(vide)}`);
+}
+assert.ok(r.parseBeat(beat(0)));
+
+// L'horloge du navigateur est fausse de 3 h : elle ne change rien à ce que l'on dit.
+const NAV = 3 * 3600_000;
+let d = r.DIRECT_OFF;
+const recu = (sec, o) => { d = r.afterBeat(d, beat(sec, o), T + sec * 1000 + NAV); };
+const vue = () => r.directView(d, A);
+assert.equal(vue(), "none", "aucun battement : la pastille garde son texte");
+
+// Appli à jour : demandé, puis en direct dès qu'un relevé arrive, puis plus rien n'arrive.
+recu(0, { report: -480, seen: -20 });
+assert.equal(vue(), "waiting", "à l'ouverture : le relevé d'il y a 8 min n'est pas du direct");
+recu(30, { report: -480, seen: -20 });
+assert.equal(vue(), "waiting");
+recu(60, { report: 41, seen: 41 });
+assert.equal(vue(), "live", "premier relevé arrivé depuis l'ouverture");
+for (let s = 90; s <= 270; s += 30) recu(s, { report: 41, seen: 41 });
+assert.equal(vue(), "live", "3 min 49 s : dans la marge (1 min + 3 min)");
+recu(300, { report: 41, seen: 41 });
+assert.equal(vue(), "silent", "des relevés arrivaient, plus rien depuis 4 min : jamais « rien reçu », jamais « chaque minute »");
+assert.equal(r.directView(d, B), "none", "autre appareil : rien à en dire");
+
+// Appli trop ancienne : rien de déclaré ET signe de vie depuis l'ouverture, vu à un battement précédent.
+d = r.DIRECT_OFF;
+recu(0, { report: -480, seen: -20, ack: null });
+recu(30, { report: -480, seen: -20, ack: null });
+assert.equal(vue(), "waiting", "aucun signe de vie depuis l'ouverture : on n'accuse pas l'appli");
+recu(60, { report: -480, seen: 55, ack: null });
+assert.equal(vue(), "waiting", "signe de vie tout juste vu : l'appli a le temps de se déclarer");
+recu(90, { report: -480, seen: 55, ack: null });
+assert.equal(vue(), "too_old");
+recu(120, { report: 110, seen: 110, ack: null });
+assert.equal(vue(), "too_old", "un relevé à la fréquence habituelle n'est pas du direct");
+recu(150, { report: 110, seen: 110, ack: 140 });
+assert.equal(vue(), "live", "appli mise à jour pendant ce temps : elle s'est déclarée");
+recu(180, { report: 110, seen: 110, ack: undefined });
+assert.notEqual(vue(), "too_old", "déclaration absente de la réponse : rien sur la version");
+
+// Téléphone appairé console ouverte : il se déclare après son premier relevé, sans être accusé.
+d = r.DIRECT_OFF;
+recu(0, { ack: null });
+recu(30, { report: 25, seen: 22, ack: null });
+assert.equal(vue(), "waiting");
+recu(60, { report: 25, seen: 22, ack: 38 });
+assert.equal(vue(), "live");
+
+// Page cachée plus longtemps que la validité : nouveau direct. Moins longtemps : il continue.
+d = r.DIRECT_OFF;
+recu(0, { report: -480 }); recu(30, { report: 20 });
+recu(100, { report: 20 });
+assert.equal(d.since, T, "70 s sans battement : encore valable, le direct continue");
+recu(300, { report: 20 });
+assert.equal(d.since, T + 300_000, "200 s sans battement : le téléphone est revenu à sa fréquence");
+assert.equal(vue(), "waiting");
+
+// Battements qui échouent (réseau du parent) : au-delà de la validité, plus rien n'est affirmé.
+const dernier = T + 300_000 + NAV;
+assert.equal(r.expireDirect(d, dernier + 90_000), d);
+assert.equal(r.expireDirect(d, dernier + 90_001), r.DIRECT_OFF);
+assert.equal(r.expireDirect(r.DIRECT_PAUSED, dernier), r.DIRECT_OFF, "reprise après une pause, réseau coupé");
+assert.equal(r.directView(r.DIRECT_PAUSED, A), "paused");
+
+// --- Ce que dit la pastille : âge, couleur, seconde ligne ---------------------------------
+/** [lu] : lecture des données, [heure] : heure du navigateur (secondes après T) ; relevé d'il y a 8 min, toutes les 15 min. */
+const pastille = ({ dernier = -480, toutes = 15, lu = 0, heure = lu } = {}) =>
+  r.pillState(d, A, at(dernier), toutes, T + lu * 1000, T + heure * 1000);
+d = r.DIRECT_OFF;
+assert.deepEqual(pastille(), { reportAtMs: T - 480_000, fresh: true, line: "next", nextAtMs: T + 420_000 });
+assert.deepEqual(pastille({ heure: 419 }).nextAtMs, T + 420_000);
+assert.deepEqual(pastille({ heure: 420 }), { reportAtMs: T - 480_000, fresh: true, line: "soon", nextAtMs: null },
+  "données pas encore relues, heure prévue passée : aucune heure annoncée");
+assert.deepEqual([pastille({ heure: 601 }).line, pastille({ heure: 601 }).fresh], ["soon", false],
+  "relevé d'il y a 18 min à l'écran, pour 15 : plus vert, sans dire que le téléphone est en retard (pas relu)");
+assert.deepEqual(pastille({ dernier: -1081 }), { reportAtMs: T - 1_081_000, fresh: false, line: "late", nextAtMs: null });
+
+// Battement valable : seules comptent SES deux heures, pas les données lues à l'ouverture ni l'horloge du navigateur.
+recu(0, { report: -480 });
+assert.deepEqual([pastille().line, pastille().fresh], ["waiting", true], "demandé à l'instant, relevé pas en retard");
+recu(30, { report: -480 }); recu(60, { report: 41 });
+assert.deepEqual(pastille({ dernier: -1200 }), { reportAtMs: T + 41_000 + NAV, fresh: true, line: "live", nextAtMs: null },
+  "relevé arrivé il y a 19 s, dit à l'heure du navigateur (fausse de 3 h)");
+for (let s = 90; s <= 300; s += 30) recu(s, { report: 41 });
+assert.deepEqual([pastille().line, pastille().fresh], ["silent", false], "plus rien ne vient : jamais vert, même si 15 min ne sont pas passées");
+// Rien reçu depuis l'ouverture : plus vert au bout de 4 min (1 min demandée, 3 min de marge)…
+d = r.DIRECT_OFF;
+for (let s = 0; s <= 240; s += 30) recu(s, { report: -480 });
+assert.deepEqual([pastille().line, pastille().fresh], ["waiting", true]);
+recu(270, { report: -480 });
+assert.deepEqual([pastille().line, pastille().fresh], ["waiting", false]);
+// … ni quand le relevé était déjà en retard.
+d = r.DIRECT_OFF;
+recu(0, { report: -1081 });
+assert.deepEqual([pastille().line, pastille().fresh], ["waiting", false]);
+// Appli trop ancienne : elle garde sa fréquence, la couleur aussi.
+d = r.DIRECT_OFF;
+recu(0, { report: -480, seen: 0, ack: null }); recu(30, { report: -480, seen: 20, ack: null }); recu(60, { report: -480, seen: 50, ack: null });
+assert.deepEqual([pastille().line, pastille().fresh], ["too_old", true]);
+for (let s = 90; s <= 630; s += 30) recu(s, { report: -480, seen: 50, ack: null });
+assert.deepEqual([pastille().line, pastille().fresh], ["too_old", false], "18 min 30 pour 15 : en retard");
+// En pause : plus de battement, l'âge et la couleur viennent des données lues.
+d = r.DIRECT_PAUSED;
+assert.deepEqual(pastille(), { reportAtMs: T - 480_000, fresh: true, line: "paused", nextAtMs: null });
+assert.equal(pastille({ dernier: -1081 }).fresh, false);
+assert.equal(pastille({ heure: 7200 }).fresh, false, "en pause depuis 2 h : plus vert");
+
+// Relire les données ? Seulement si un relevé est plus récent que la dernière lecture.
+const recuA = T + 60_000 + NAV;
+assert.equal(r.hasNewReport(beat(60, { report: 41 }), recuA - 60_000, recuA), true, "relevé d'il y a 19 s, lecture d'il y a 60 s");
+assert.equal(r.hasNewReport(beat(60, { report: 41 }), recuA - 10_000, recuA), false, "déjà lu il y a 10 s");
+assert.equal(r.hasNewReport(beat(60), recuA - 60_000, recuA), false, "aucun relevé connu");
+assert.equal(r.hasNewReport(beat(60), null, recuA), true, "rien de lu, ou lecture en échec : à lire");
+
+// Relecture légère : les jours relus remplacent les mêmes jours, les plus anciens restent.
+const jour = (j, ms) => ({ day: j, total_foreground_ms: ms });
+assert.deepEqual(
+  r.mergeRecentDays([jour("2026-12-25", 1), jour("2026-12-24", 2), jour("2026-12-23", 3), jour("2026-12-22", 4)],
+    [jour("2026-12-26", 9), jour("2026-12-25", 8)], "2026-12-23"),
+  [jour("2026-12-26", 9), jour("2026-12-25", 8), jour("2026-12-22", 4)]);
+// Seules les lignes arrivées après la plus récente déjà lue sont demandées (heures du serveur, précision variable).
+assert.equal(r.newestArrival([{ created_at: at(5) }, {}, { created_at: "2026-12-25T10:00:07.12+00:00" }, { created_at: "2026-12-25T10:00:07.123+00:00" }, { created_at: "2026-12-25T10:00:07+00:00" }]),
+  "2026-12-25T10:00:07.123+00:00");
+assert.equal(r.newestArrival([]), "", "rien de lu : tout est demandé");
+assert.deepEqual(r.mergeNewest([{ id: "b", v: 1 }, { id: "a", v: 1 }], [{ id: "c", v: 2 }, { id: "b", v: 2 }], 2),
+  [{ id: "c", v: 2 }, { id: "b", v: 2 }], "lignes nouvelles en tête, sans doublon, nombre borné");
 
 console.log("check-reports : OK");

@@ -13,7 +13,10 @@ import { MfaOffer } from "./components/auth/MfaOffer";
 import { ResetPassword } from "./components/auth/ResetPassword";
 import { useI18n } from "./i18n";
 import { useAccountAppearanceSync } from "./lib/appearanceSync";
+import type { Flash } from "./lib/flash";
 import { UpdateNotice } from "./components/UpdateNotice";
+import { clearSelection } from "./lib/selectionMemory";
+import { clearDrafts } from "./lib/inputGuard";
 import { loadMfaState, markMfaOfferSeen, mfaOfferSeen, recordMfaChange, type MfaState } from "./lib/account";
 
 /* =============================================================================
@@ -52,8 +55,8 @@ export function App() {
   const [offer, setOffer] = useState<{ userId: string; show: boolean } | null>(null);
   const [linkError, setLinkError] = useState(() => INITIAL_AUTH_CALLBACK.kind === "error");
   // Message affiché en haut de la console à l'arrivée (mot de passe changé, code
-  // de secours utilisé).
-  const [notice, setNotice] = useState<string | null>(null);
+  // de secours utilisé). LOT 31 : seul un message `ok` s'efface sans « Fermer ».
+  const [notice, setNotice] = useState<Flash | null>(null);
 
   useEffect(() => {
     if (INITIAL_AUTH_CALLBACK.kind === "error" || INITIAL_AUTH_CALLBACK.kind === "email_change_partial") clearAuthCallbackFromUrl();
@@ -72,9 +75,9 @@ export function App() {
       // plutôt que rien (changement d'adresse terminé, à moitié fait, lien périmé).
       if (data.session) {
         const cb = INITIAL_AUTH_CALLBACK;
-        if (cb.kind === "error") setNotice(t("auth.callback.linkInvalid"));
-        else if (cb.kind === "email_change_partial") setNotice(t("auth.callback.emailChangePartial"));
-        else if (cb.kind === "email_change") setNotice(t("auth.callback.emailChanged", { email: data.session.user.email ?? "" }));
+        if (cb.kind === "error") setNotice({ tone: "error", text: t("auth.callback.linkInvalid") });
+        else if (cb.kind === "email_change_partial") setNotice({ tone: "info", text: t("auth.callback.emailChangePartial") });
+        else if (cb.kind === "email_change") setNotice({ tone: "ok", text: t("auth.callback.emailChanged", { email: data.session.user.email ?? "" }) });
       }
       setSession(data.session);
       setReady(true);
@@ -85,6 +88,9 @@ export function App() {
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "SIGNED_OUT") {
         setRecoveryPending(false); setRecovery(false); setSetupOpen(false); setEnrolling(false); setOffer(null); setNotice(null);
+        // LOT 35 — seul point commun à toutes les déconnexions : rien de ce que ce compte
+        // affichait ou écrivait ne reste pour le suivant.
+        clearSelection(); clearDrafts();
       }
       setSession(s);
     });
@@ -152,9 +158,9 @@ export function App() {
     );
   }
 
-  const endRecovery = () => { setRecoveryPending(false); setRecovery(false); setNotice(t("auth.reset.done")); };
+  const endRecovery = () => { setRecoveryPending(false); setRecovery(false); setNotice({ tone: "ok", text: t("auth.reset.done") }); };
   const challengeDone = (via: "totp" | "recovery") => {
-    if (via === "recovery") setNotice(t("auth.recovery.done"));
+    if (via === "recovery") setNotice({ tone: "info", text: t("auth.recovery.done") });
     void reloadMfa();
   };
   let screen: JSX.Element;

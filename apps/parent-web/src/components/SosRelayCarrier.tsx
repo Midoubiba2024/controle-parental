@@ -4,7 +4,7 @@ import { useI18n } from "../i18n";
 import {
   CARRIERS, clearCallMeBotKey, clearFreeCredentials, formatPhone, isCarrier, resendCode, sendCodeVia, sendRelayTest,
   setCallMeBotKey, setFreeCredentials, setPhoneCarrier,
-  type Carrier, type ParentPhone, type RelayOverview, type RelayTestResult,
+  type Carrier, type ParentPhone, type RelayChannel, type RelayOverview, type RelayTestResult,
 } from "../lib/sosRelay";
 import { ic } from "./icons";
 
@@ -30,15 +30,25 @@ type FreeError = (typeof FREE_ERRORS)[number] | "failed";
 const freeError = (code: string | undefined): FreeError =>
   (FREE_ERRORS as readonly string[]).includes(code ?? "") ? (code as FreeError) : "failed";
 
-/** Liste déroulante de l'opérateur (ajout d'un numéro, ou numéro existant). */
-export function CarrierSelect({ value, onChange, disabled, testId }: {
-  value: Carrier; onChange: (c: Carrier) => void; disabled?: boolean; testId: string;
+/**
+ * Clé personnelle (Free, CallMeBot) enregistrée et employée : l'essai se fait à côté d'elle.
+ * Refusée et remplacée par le service payant (0085), c'est l'essai de celui-ci qui compte.
+ */
+export const essaiGratuit = (p: ParentPhone, ch: RelayChannel): boolean =>
+  (ch === "sms" ? p.carrier === "free" && !!p.free && p.sms_route !== "twilio" : !!p.callmebot && p.whatsapp_route !== "twilio");
+
+/**
+ * Liste déroulante de l'opérateur (ajout d'un numéro, ou numéro existant). `enCours` : le
+ * choix s'enregistre ; la liste n'est JAMAIS désactivée pour cela, elle perdrait le focus.
+ */
+export function CarrierSelect({ value, onChange, disabled, enCours = false, testId }: {
+  value: Carrier; onChange: (c: Carrier) => void; disabled?: boolean; enCours?: boolean; testId: string;
 }) {
   const { t } = useI18n();
   return (
     <label className="fld">
       {t("views.settings.sosRelay.carrier.label")}
-      <select value={value} disabled={disabled} data-testid={testId}
+      <select value={value} disabled={disabled} aria-busy={enCours} data-testid={testId}
         onChange={(e) => { if (isCarrier(e.target.value)) onChange(e.target.value); }}>
         {CARRIERS.map((c) => <option key={c} value={c}>{t(`views.settings.sosRelay.carrier.names.${c}`)}</option>)}
       </select>
@@ -87,7 +97,7 @@ export function FreeCredentialsFields({ user, setUser, secret, setSecret, idPref
   );
 }
 
-/** Notice d'un essai d'envoi (mêmes résultats que « Envoyer un test »). */
+/** Réponse à un message d'essai. */
 export function testNotice(t: ReturnType<typeof useI18n>["t"], result: RelayTestResult, channel: string): Notice {
   const text: Record<RelayTestResult, string> = {
     sent: t("views.settings.sosRelay.testSent", { channel }),
@@ -105,9 +115,12 @@ export function testNotice(t: ReturnType<typeof useI18n>["t"], result: RelayTest
  * identifiants (écriture seule), l'aide et l'essai ; pour les autres, ce qui se passe
  * vraiment.
  */
-export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
+export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh, enCours, choisir }: {
   p: ParentPhone; o: RelayOverview; busy: string | null;
   setBusy: (b: string | null) => void; setNotice: (n: Notice) => void; refresh: () => Promise<void>;
+  /** LOT 32 : l'opérateur choisi est affiché, mais pas encore enregistré. */
+  enCours: boolean;
+  choisir: (champ: "carrier", valeur: Carrier, envoyer: () => Promise<string | null>) => void;
 }) {
   const { t, fmt } = useI18n();
   const carrier: Carrier = p.carrier ?? "other";
@@ -119,15 +132,13 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
   // Serveur antérieur au LOT 26 : rien à régler ici.
   if (p.carrier === undefined) return null;
 
-  async function changeCarrier(c: Carrier) {
-    setBusy(`carrier-${p.id}`); setNotice(null);
-    const r = await setPhoneCarrier(p.id, c);
-    setBusy(null);
-    if (r.error !== null || r.data.error) {
-      setNotice({ tone: "error", text: r.error ?? t(`views.settings.sosRelay.free.errors.${freeError(r.data?.error)}`) });
-    }
+  function changeCarrier(c: Carrier) {
     setEditing(false);
-    await refresh();
+    choisir("carrier", c, async () => {
+      const r = await setPhoneCarrier(p.id, c);
+      if (r.error === null && !r.data.error) return null;
+      return r.error ?? t(`views.settings.sosRelay.free.errors.${freeError(r.data?.error)}`);
+    });
   }
 
   async function save() {
@@ -176,8 +187,8 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
 
   return (
     <div className="relay-carrier" data-testid="relay-carrier">
-      <CarrierSelect value={carrier} disabled={busy !== null} testId={`relay-carrier-${p.id}`}
-        onChange={(c) => { void changeCarrier(c); }} />
+      <CarrierSelect value={carrier} disabled={busy !== null} enCours={enCours} testId={`relay-carrier-${p.id}`}
+        onChange={changeCarrier} />
 
       {carrier === "free" ? (
         <div className="free-block" data-testid="free-block">
@@ -196,16 +207,20 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
                     : null}
               </p>
               <div className="row free-actions">
-                <button type="button" className="ghost" disabled={busy !== null || !o.free_available} onClick={() => { void test(); }}
-                  data-testid="free-test">
-                  <Send {...ic} size={16} />{busy === `free-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.free.test")}
-                </button>
-                <button type="button" className="ghost" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="free-replace">
-                  <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
-                </button>
-                <button type="button" className="ghost" disabled={busy !== null} onClick={() => { void remove(); }} data-testid="free-remove">
-                  <Trash2 {...ic} size={16} />{t("views.settings.sosRelay.free.remove")}
-                </button>
+                {essaiGratuit(p, "sms") && (
+                  <button type="button" className="ghost" disabled={busy !== null || !o.free_available} onClick={() => { void test(); }}
+                    data-testid="free-test">
+                    <Send {...ic} size={16} />{busy === `free-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.free.test")}
+                  </button>
+                )}
+                <div className="reglages-liens">
+                  <button type="button" className="link" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="free-replace">
+                    <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
+                  </button>
+                  <button type="button" className="link" disabled={busy !== null} onClick={() => { void remove(); }} data-testid="free-remove">
+                    <Trash2 {...ic} size={16} />{t("views.settings.sosRelay.free.remove")}
+                  </button>
+                </div>
               </div>
             </>
           ) : (
@@ -215,7 +230,8 @@ export function PhoneCarrier({ p, o, busy, setBusy, setNotice, refresh }: {
               <FreeCredentialsFields user={user} setUser={setUser} secret={secret} setSecret={setSecret} idPrefix={`relay-${p.id}`} />
               <p className="pref-hint">{t("views.settings.sosRelay.free.writeOnly")}</p>
               <div className="row free-actions">
-                <button type="button" disabled={busy !== null || user.length < 6 || secret.trim().length < 6}
+                {/* Quitter Free efface la clé : l'opérateur doit être enregistré avant elle. */}
+                <button type="button" disabled={busy !== null || enCours || user.length < 6 || secret.trim().length < 6}
                   onClick={() => { void save(); }} data-testid="free-save">
                   <KeyRound {...ic} size={16} />{t("views.settings.sosRelay.free.save")}
                 </button>
@@ -321,15 +337,19 @@ export function CallMeBotBlock({ p, o, busy, setBusy, setNotice, refresh }: {
               : stored.last_ok_at ? <span className="badge good">{t("views.settings.sosRelay.callmebot.confirmed")}</span> : null}
           </p>
           <div className="row free-actions">
-            <button type="button" className="ghost" disabled={busy !== null || !o.callmebot_available} onClick={() => { void test(); }} data-testid="cmb-test">
-              <Send {...ic} size={16} />{busy === `cmb-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.callmebot.test")}
-            </button>
-            <button type="button" className="ghost" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="cmb-replace">
-              <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
-            </button>
-            <button type="button" className="ghost" disabled={busy !== null} onClick={() => { void remove(); }} data-testid="cmb-remove">
-              <Trash2 {...ic} size={16} />{t("views.settings.sosRelay.free.remove")}
-            </button>
+            {essaiGratuit(p, "whatsapp") && (
+              <button type="button" className="ghost" disabled={busy !== null || !o.callmebot_available} onClick={() => { void test(); }} data-testid="cmb-test">
+                <Send {...ic} size={16} />{busy === `cmb-test-${p.id}` ? t("views.settings.sosRelay.testSending") : t("views.settings.sosRelay.callmebot.test")}
+              </button>
+            )}
+            <div className="reglages-liens">
+              <button type="button" className="link" disabled={busy !== null} onClick={() => setEditing(true)} data-testid="cmb-replace">
+                <RefreshCw {...ic} size={16} />{t("views.settings.sosRelay.free.replace")}
+              </button>
+              <button type="button" className="link" disabled={busy !== null} onClick={() => { void remove(); }} data-testid="cmb-remove">
+                <Trash2 {...ic} size={16} />{t("views.settings.sosRelay.free.remove")}
+              </button>
+            </div>
           </div>
         </>
       ) : (

@@ -40,6 +40,11 @@ export default {
     const vue = async (v) => {
       await page.evaluate((x) => localStorage.setItem("cp.view", x), v);
       await page.reload();
+      // LOT 32 : les parties de Réglages sont fermées à l'arrivée.
+      if (v === "settings") {
+        const { ouvrirReglages } = await import("../../../apps/parent-web/e2e/lib/reglages.mjs");
+        await ouvrirReglages(page, "sos");
+      }
     };
     const tick = () => base.executer("select app.relay_tick()").catch(() => {});
     // LOT 16 : la carte des compléments est dans la section SOS de l'onglet Accueil ;
@@ -133,9 +138,10 @@ export default {
       await verifier("S24.4", async () => {
         exiger(sos, "Pas de SOS (S24.3).");
         const t0 = Date.now();
-        await tel.toucher(M("sos_extras_add_message"), { paquet: APPLI, delai: 20_000 }).catch(async () => {
-          await tel.defilerJusqua(M("sos_extras_add_message"), { paquet: APPLI });
-          await tel.toucher(M("sos_extras_add_message"), { paquet: APPLI });
+        const ajout = await tel.toucherImmobile(M("sos_extras_add_message"), { paquet: APPLI });
+        await tel.attendreDisparition(M("sos_extras_add_message"), { paquet: APPLI, delai: 8_000 }).catch(async () => {
+          const [reste] = await tel.chercher(M("sos_extras_add_message"), { paquet: APPLI });
+          throw new Error(`Le doigt a touché « ${T("sos_extras_add_message")} » en (${ajout.x}, ${ajout.y}), mais les messages rapides ne s'ouvrent pas ; bouton maintenant en (${reste?.x}, ${reste?.y}).`);
         });
         await tel.defilerJusqua(M("sos_quick_lost"), { paquet: APPLI });
         await tel.toucher(M("sos_quick_lost"), { paquet: APPLI });
@@ -198,20 +204,30 @@ export default {
         await accueil();
         await tel.defilerJusqua(M("sos_photos_choose"), { paquet: APPLI });
         await tel.toucher(M("sos_photos_choose"), { paquet: APPLI });
-        // Sélecteur de photos DU SYSTÈME : l'enfant touche la photo, puis « Ajouter ».
+        // Sélecteur de photos DU SYSTÈME : l'enfant touche la photo, puis « Ajouter » (« Terminé » sur Android 16).
         const estSelecteur = (e) => /providers\.media|photopicker|documentsui/.test(e.paquet);
+        // En cas d'échec seulement : resté ouvert, il recouvrirait l'appli dans tous les scénarios suivants.
+        const fermerSelecteur = async () => {
+          const ouvert = async () => estSelecteur({ paquet: await tel.premierPlan().catch(() => "") });
+          const reste = await ouvert();
+          for (let i = 0; i < 3 && (await ouvert()); i++) await tel.retour();
+          return reste;
+        };
         const vignette = await jusqua(async () => (await tel.lireEcran()).find((e) => estSelecteur(e) &&
-          (/icon_thumbnail|thumbnail/.test(e.identifiant) || /^(Photo|Image)\b/i.test(e.description))), { delai: 30_000, quoi: "une vignette dans le sélecteur de photos du système" });
+          (/icon_thumbnail|thumbnail/.test(e.identifiant) || /^(Photo|Image)\b/i.test(e.description))), { delai: 30_000, quoi: "une vignette dans le sélecteur de photos du système" })
+          .catch(async (e) => { await fermerSelecteur(); throw e; });
         await tel.capture("selecteur-photos", "Sélecteur de photos du système (aucune autorisation demandée à l'appli)");
         await tel.toucherPoint(vignette.x, vignette.y);
         const ajouter = await jusqua(async () => (await tel.lireEcran()).find((e) => estSelecteur(e) &&
-          (/button_add/.test(e.identifiant) || /^(Add|Ajouter)\b/i.test(e.texte))), { delai: 8_000, quoi: "le bouton « Ajouter » du sélecteur" }).catch(() => null);
+          (/button_add/.test(e.identifiant) || /^(Add|Ajouter|Done|Terminé|OK)(\W|$)/i.test(e.texte))), { delai: 8_000, quoi: "le bouton « Ajouter » du sélecteur" }).catch(() => null);
         if (ajouter) await tel.toucherPoint(ajouter.x, ajouter.y);
+        else ctx.journal(`      sélecteur de photos : aucun bouton de validation reconnu — écran : ${tel.resumeEcran(30)}`);
         const photo = await jusqua(async () => (await base.lignes(`select id, width, height from public.sos_photos
             where sos_id = '${sos.id}'`))[0], { delai: 60_000, pas: 2_000, quoi: "la photo dans la base" })
           .catch(async (e) => {
+            const reste = await fermerSelecteur();
             const illisible = await tel.visible(M("sos_photos_unreadable"), { paquet: APPLI }).catch(() => false);
-            throw new Error(`${e.message} — l'appli dit « photo illisible » : ${illisible}`);
+            throw new Error(`${e.message} — ${reste ? "le sélecteur de photos était encore ouvert ; " : ""}l'appli dit « photo illisible » : ${illisible}`);
           });
         // Lecture par le parent (RPC : autorité parentale vérifiée, consultation journalisée).
         const lue = await etat.parent.rpc("sos_photo_get", { p_photo: photo.id });
@@ -246,7 +262,12 @@ export default {
         relais.lignesFree.set(FREE_USER, { pass: FREE_KEY, numero: NUMERO_FREE });
         const [c] = await base.lignes("select free_ready from app.relay_config");
         exiger(c?.free_ready, "La sonde de la fonction n'annonce pas la route Free.");
+        // La page est prête quand sa première lecture des numéros est revenue : arrivée après l'ajout,
+        // cette lecture trop ancienne effacerait de l'écran le numéro qui vient d'être ajouté.
+        const numerosLus = page.waitForResponse((r) => r.url().includes("/rpc/sos_relay_overview"), { timeout: 30_000 });
+        numerosLus.catch(() => {});   // un échec est signalé plus bas, jamais en promesse perdue
         await vue("settings");
+        await numerosLus;
         const t0 = Date.now();
         await page.getByTestId("relay-new-phone").fill("06 39 98 00 26");
         await page.getByTestId("relay-new-label").fill("Papa Free");
@@ -261,6 +282,11 @@ export default {
         }, { delai: 45_000, pas: 1_500, quoi: "le code de vérification par la fausse API Free" });
         const ligne = page.getByTestId("relay-phone").filter({ hasText: "Papa Free" });
         await ligne.getByTestId("relay-code").fill(code);
+        // Dans les 30 s qui suivent un chargement, la console remet les brouillons dans les champs vides.
+        // Le code déjà utilisé en S24.2 revenait ainsi, parfois, à la place de celui qu'on tape, et le
+        // numéro restait « non vérifié » (cause trouvée par le LOT 37, corrigée dans inputGuard.ts, LOT 35).
+        const saisi = await ligne.getByTestId("relay-code").inputValue();
+        exiger(saisi === code, `La console a remis dans le champ du code un ancien brouillon (${saisi}) à la place du code tapé (${code}) : défaut d'inputGuard.ts, LOT 35.`);
         await ligne.getByTestId("relay-verify").click();
         // « free-stored » signifie « identifiants enregistrés » (affiché dès l'ajout du numéro),
         // pas « numéro vérifié » : on attend la fin de la vérification EN BASE avant l'essai,

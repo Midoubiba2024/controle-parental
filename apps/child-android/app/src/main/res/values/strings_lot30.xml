@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LOT 30 — Mode direct : quand un parent a sa console ouverte, le relevé part environ chaque
+  minute. L'enfant le lit dans « Mes données » (carte « Dernier envoi »). Fichier séparé de
+  strings.xml (un lot = un fichier).
+-->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- Toujours affichée -->
+    <string name="report_direct_rule">Quand tes parents ont leur application ouverte, le relevé part environ chaque minute.</string>
+    <!-- Seulement pendant que c'est vrai (DirectMode.SHOW_LIVE_LINE = false la retire) -->
+    <string name="report_direct_now">En ce moment, tes parents ont leur application ouverte : le relevé part environ chaque minute.</string>
+</resources>

@@ -1,9 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { errorMessage, useI18n } from "../i18n";
-import { cadenceApplication, REPORT_MAX_MINUTES, REPORT_MIN_MINUTES, reportIntervalOf } from "../lib/reports";
+import { cadenceApplication, DIRECT_IDLE_MS, REPORT_MAX_MINUTES, REPORT_MIN_MINUTES, reportIntervalOf } from "../lib/reports";
 import { useDeviceReportState } from "../lib/refreshReport";
+import { useSaving } from "../lib/pageActions";
+import { chosenColumns, latestReads } from "../lib/pageLogic";
+import { ActionError } from "./ActionError";
 import { CadencePicker, intervalShort } from "./CadencePicker";
+
+interface ReportSettings { interval_min: number }
 
 /**
  * LOT 17 — Réglage « Fréquence des relevés » d'un enfant (fiche de l'enfant).
@@ -16,10 +21,34 @@ export function ReportCadenceCard({ childId, childName, deviceIds }: {
   deviceIds: readonly string[];
 }) {
   const { t } = useI18n();
-  const [minutes, setMinutes] = useState<number | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // undefined : pas encore lue ; null : aucun réglage enregistré.
+  const [row, setRow] = useState<ReportSettings | null | undefined | "unavailable">(undefined);
+  const unavailable = row === "unavailable";
+  const [saved, setSaved] = useState(false);
+  const [reads] = useState(latestReads);
+  const [chosen] = useState(() => chosenColumns<ReportSettings>());
+
+  const load = useCallback(() => reads.run(async () => supabase.from("report_settings")
+    .select("interval_min").eq("child_id", childId).maybeSingle(),
+  ({ data, error }, n) => {
+    // Table absente : migration 0057 pas encore appliquée (42P01 / PGRST205).
+    if (error) { setRow((cur) => (cur === undefined ? "unavailable" : cur)); return false; }
+    setRow(data as ReportSettings | null); chosen.read(n);
+    return true;
+  }), [childId, reads, chosen]);
+  useEffect(() => { void load(); }, [load]);
+
+  const write = useCallback(async ({ interval_min }: Partial<ReportSettings>) => {
+    setSaved(false);
+    const { error } = await supabase.rpc("set_report_interval", { p_child: childId, p_minutes: interval_min });
+    const missing = error?.code === "PGRST202" || error?.code === "42883";
+    if (missing) setRow("unavailable");
+    setSaved(!error);
+    return { error: missing ? t("views.family.reports.unavailable") : error ? errorMessage(error) : null };
+  }, [childId, t]);
+  const saving = useSaving(chosen, reads, write, load);
+  const minutes = row === undefined ? null : reportIntervalOf(chosen.over(unavailable ? null : row, {}));
+
   // Revue N2 : « appliqué » seulement sur accusé du téléphone (device_report_ack, 0060).
   const [tick, setTick] = useState(0);
   const states = useDeviceReportState(childId, tick);
@@ -34,44 +63,18 @@ export function ReportCadenceCard({ childId, childName, deviceIds }: {
     return () => window.clearInterval(id);
   }, [application, minutes]);
 
-  useEffect(() => {
-    let active = true;
-    setMinutes(null); setMsg(null); setUnavailable(false);
-    void (async () => {
-      const { data, error } = await supabase.from("report_settings")
-        .select("interval_min").eq("child_id", childId).maybeSingle();
-      if (!active) return;
-      // Table absente : migration 0057 pas encore appliquée (42P01 / PGRST205).
-      if (error) { setUnavailable(true); setMinutes(reportIntervalOf(null)); return; }
-      setMinutes(reportIntervalOf(data as { interval_min: number } | null));
-    })();
-    return () => { active = false; };
-  }, [childId]);
-
-  async function save(value: number) {
-    setBusy(true); setMsg(null);
-    const { error } = await supabase.rpc("set_report_interval", { p_child: childId, p_minutes: value });
-    setBusy(false);
-    if (error) {
-      const missing = error.code === "PGRST202" || error.code === "42883";
-      if (missing) setUnavailable(true);
-      setMsg({ ok: false, text: missing ? t("views.family.reports.unavailable") : errorMessage(error) });
-      return;
-    }
-    setMinutes(value);
-    setMsg({ ok: true, text: t("views.family.reports.saved") });
-  }
-
   return (
     <div className="stack" style={{ gap: 8 }}>
       <h4 className="sub-title">{t("views.family.reports.title")}</h4>
-      <p className="card-sub" style={{ margin: 0 }}>{t("views.family.reports.hint", { name: childName })}</p>
+      <p className="card-sub" style={{ margin: 0 }}>{t("views.family.reports.hint", { name: childName, minutes: DIRECT_IDLE_MS / 60_000 })}</p>
       {minutes != null && (
         <CadencePicker label={t("views.family.reports.label")} minutes={minutes}
-          min={REPORT_MIN_MINUTES} max={REPORT_MAX_MINUTES} disabled={busy || unavailable} onSave={save} />
+          min={REPORT_MIN_MINUTES} max={REPORT_MAX_MINUTES} disabled={unavailable}
+          busy={saving.busy("interval_min")} onSave={(m, field) => saving.save("interval_min", { interval_min: m }, field)} />
       )}
-      {unavailable && !msg && <p className="muted small" style={{ margin: 0 }}>{t("views.family.reports.unavailable")}</p>}
-      {msg && <p className={`msg ${msg.ok ? "ok" : "error"}`} role="status" style={{ margin: 0 }}>{msg.text}</p>}
+      <ActionError text={saving.errorOf("interval_min")} />
+      {unavailable && !saving.errorOf("interval_min") && <p className="muted small" style={{ margin: 0 }}>{t("views.family.reports.unavailable")}</p>}
+      {saved && <p className="msg ok" role="status" style={{ margin: 0 }}>{t("views.family.reports.saved")}</p>}
       {!unavailable && minutes != null && application === "applied" && (
         <p className="msg ok" style={{ margin: 0 }}>{t("views.family.reports.applied", { interval: intervalShort(minutes) })}</p>
       )}

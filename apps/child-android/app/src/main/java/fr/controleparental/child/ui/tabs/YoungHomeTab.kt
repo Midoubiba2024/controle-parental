@@ -28,8 +28,8 @@ import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.SosSection
-import fr.controleparental.child.ui.components.VersionLine
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.model.UiText
@@ -55,6 +55,8 @@ fun YoungHomeTab(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
+        // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
+        ShortVersionLine(state.settings.versionCode)
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppLogo(52.dp)
             Spacer(Modifier.width(14.dp))
@@ -67,8 +69,6 @@ fun YoungHomeTab(
                 )
             }
         }
-        // LOT 24 — version et date d'édition, discrètes (même ligne que l'accueil préado / ado).
-        VersionLine(state.settings.versionCode, state.settings.buildTime)
         SosSection(state.sos, actions, young = true, modifier = Modifier.trackSosCard(onSosCardVisible))
 
         val today = state.today

@@ -47,6 +47,7 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | profil d'un enfant **devenu majeur** | **90 j après l'arrêt** | LOT 15 (K11) : arrêt automatique de la supervision le jour des 18 ans, puis effacement du profil et de toutes ses données. |
 | `parent_alerts` (centre d'alertes) | **90 j** ; SOS et fin de SOS : **365 j** | LOT 14 (`app.run_alert_retention`, 0044). Type, heure, court détail (zone, applications, batterie, catégorie et gravité), état de la notification ; jamais le texte d'un message. Incluses dans l'export de l'enfant (0051). |
 | `parent_alert_reads` | **avec l'alerte** | LOT 14. Qui a lu quelle alerte, et quand. |
+| `app.parent_watch` (console ouverte sur un enfant) | **1 jour** | LOT 30. Deux échéances par enfant, réécrites tant que la console est ouverte ; ni auteur, ni historique. |
 | `app.push_outbox` (file d'envoi) | **7 j** | LOT 14. Contient le prénom de l'enfant et le type d'alerte (charge utile de la notification). |
 | `app.push_subscriptions` | **jusqu'au retrait** ; **30 j** après l'expiration | LOT 14. Adresse d'abonnement du navigateur du parent, clés de chiffrement, nom d'appareil. |
 | `alert_preferences` | **tant que le compte existe** | LOT 14. Choix de notification par type d'alerte. |

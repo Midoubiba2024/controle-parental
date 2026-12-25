@@ -216,7 +216,7 @@ fun PairingScreen(
         ChildCard(color = ChildThemeColors.current.successSoft, contentColor = ChildThemeColors.current.successInk, borderColor = null, radius = 18.dp) {
             Text(stringResource(R.string.pairing_transparency), style = MaterialTheme.typography.bodySmall)
         }
-        // LOT 24 — numéro de version, pour le dépannage (même numéro que la console et l'APK).
+        // LOT 24 — version, pour le dépannage : celle de l'APK (la console a son propre numéro).
         Spacer(Modifier.height(16.dp))
         VersionLine(BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME.takeIf { it.isNotEmpty() })
     }

@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 
@@ -49,6 +50,7 @@ object LocateNotice {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setTimeoutAfter(TIMEOUT_MS)
             .setAutoCancel(true)
+            .setGroup(NotificationGroups.alert(NotificationIds.LOCATE_REQUESTED))
             .build()
         nm.notify(NotificationIds.LOCATE_REQUESTED, n)
     }

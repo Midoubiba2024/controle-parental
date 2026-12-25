@@ -56,11 +56,13 @@ export function SosAlarm({ userId, obscured, onOpen }: {
   const nameOf = (s: OpenSos) => s.children?.display_name ?? t("sosAlarm.unknownChild");
   useSosTabTitle(open.length > 0 ? t("sosAlarm.tabTitle", { name: nameOf(open[0]) }) : null);
 
-  // LOT 18 : jamais de mise à jour automatique (rechargement) pendant un SOS affiché.
-  useEffect(() => {
-    setSosShown(open.length > 0);
-    return () => setSosShown(false);
-  }, [open.length]);
+  // LOT 18, LOT 35 : un SOS sans réponse retient TOUJOURS la mise à jour automatique (un
+  // rechargement couperait la sonnerie jusqu'au prochain geste). Pris en charge, il ne la
+  // retient plus quand le téléphone de l'enfant ne le suit plus (relu par le tic ci-dessous).
+  const holdsUpdate = open.some((s) => s.status === "active" || !sosNoLongerFollowed(s.started_at));
+  const onScreen = open.length > 0;
+  useEffect(() => { setSosShown(holdsUpdate, onScreen); }, [holdsUpdate, onScreen]);
+  useEffect(() => () => setSosShown(false), []);
 
   // « Déclenché il y a … » reste juste.
   useEffect(() => {

@@ -27,9 +27,12 @@ export function chaines(fichier = FICHIER) {
   const xml = [fichier, ...autres].map((f) => readFileSync(f, "utf8")).join("\n").replace(/<!--[\s\S]*?-->/g, "");
   const table = new Map();
   for (const m of xml.matchAll(/<string\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/string>/g)) table.set(m[1], desechapper(m[2]));
+  // Pluriel : le texte est la forme « other » ; un motif reconnaît toutes les formes (« 1 réglage », « 4 réglages »).
+  table.formes = new Map();
   for (const m of xml.matchAll(/<plurals\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/plurals>/g)) {
-    const autre = /<item\s+quantity="other"\s*>([\s\S]*?)<\/item>/.exec(m[2]);
-    if (autre) table.set(m[1], desechapper(autre[1]));
+    const formes = [...m[2].matchAll(/<item\s+quantity="(\w+)"\s*>([\s\S]*?)<\/item>/g)].map(([, quantite, texte]) => [quantite, desechapper(texte)]);
+    const autre = formes.find(([quantite]) => quantite === "other");
+    if (autre) { table.set(m[1], autre[1]); table.formes.set(m[1], formes.map(([, texte]) => texte)); }
   }
   if (fichier === FICHIER) cache = table;
   return table;
@@ -44,12 +47,12 @@ export function texteAppli(nom, ...args) {
   return modele.replace(/%(\d+)\$[-0-9]*[sd]/g, (_, n) => String(args[Number(n) - 1] ?? ""));
 }
 
-/** Motif (RegExp) qui reconnaît le texte affiché, quels que soient ses paramètres. */
+/** Motif (RegExp) qui reconnaît le texte affiché, quels que soient ses paramètres et, pour un pluriel, la quantité. */
 export function motifAppli(nom) {
   const modele = chaines().get(nom);
   if (modele === undefined) throw new Error(`Le texte « ${nom} » n'existe plus dans l'appli (strings.xml).`);
-  const morceaux = normaliser(modele).split(/%\d+\$[-0-9]*[sd]/);
-  return new RegExp(morceaux.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+?"));
+  const motif = (texte) => normaliser(texte).split(/%\d+\$[-0-9]*[sd]/).map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+?");
+  return new RegExp([...new Set((chaines().formes.get(nom) ?? [modele]).map(motif))].join("|"));
 }
 
 /** Le texte affiché `texte` correspond-il au texte de l'appli `nom` (paramètres compris) ? */

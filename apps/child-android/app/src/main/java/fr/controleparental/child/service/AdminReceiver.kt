@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
@@ -104,6 +105,7 @@ class AdminReceiver : DeviceAdminReceiver() {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(open)
             .setAutoCancel(true)
+            .setGroup(NotificationGroups.alert(NOTIF_ID))
             .build()
         nm.notify(NOTIF_ID, n)
     }

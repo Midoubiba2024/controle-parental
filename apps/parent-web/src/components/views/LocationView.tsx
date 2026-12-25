@@ -13,6 +13,8 @@ import type { Child, LocationFix } from "../../lib/types";
 import { latestActiveDevice } from "../../lib/devices";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { localDayPeriod, useEraseSelection } from "../../lib/historyErase";
+import { useErased } from "../../lib/pageActions";
+import { dayStillThere } from "../../lib/pageLogic";
 
 /* =============================================================================
    LOT 3 — Vue « Localisation » : carte (Leaflet + OpenStreetMap), dernière
@@ -31,7 +33,7 @@ interface TrackedLocate { childId: string; cmd: LocateCommand; fetchedAt: number
 
 export function LocationView({ familyId, child }: { familyId: string; child: Child }) {
   const { t, fmt, locale } = useI18n();
-  const loc = useLocation(child.id);
+  const loc = useLocation(familyId, child.id);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -83,6 +85,10 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     }
     return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [loc.fixes]);
+  const dayKeys = useMemo(() => days.map(([d]) => d), [days]);
+  // Jour effacé : retour à « Récent » pour de bon (il ne se rouvre pas tout seul si une position arrive).
+  const chosenDay = dayStillThere(selectedDay, dayKeys);
+  if (chosenDay !== selectedDay) setSelectedDay(chosenDay);
 
   // Relevés du jour sélectionné (sinon les 60 plus récents, tous confondus).
   const shown: LocationFix[] = useMemo(() => {
@@ -144,9 +150,11 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   }
 
   // LOT 25 — effacement : positions par JOUR (période locale), entrées et sorties par ligne.
-  const daySel = useEraseSelection(useMemo(() => days.map(([d]) => d), [days]));
+  const daySel = useEraseSelection(dayKeys);
   const eventsShown = loc.events.slice(0, 20);
   const zoneSel = useEraseSelection(eventsShown.map((e) => e.id));
+  const positions = useErased(loc.reload);
+  const passages = useErased(loc.reload);
 
   if (loc.loading) return <ViewSkeleton compact />;
 
@@ -206,7 +214,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
           value={loc.live ? t("views.location.tiles.connected") : t("views.location.tiles.pollingFallback")} />
       </div>
 
-      <div className="card">
+      <div className="card" ref={positions.kept}>
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
           <h2 style={{ margin: 0 }}>{t("views.location.map.title")}</h2>
           <div className="row" style={{ gap: 8 }}>
@@ -266,12 +274,12 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         )}
       </div>
 
-      {days.length > 0 && (
-        <div className="card" id="positions-history">
-          <h2>{t("erase.positionsTitle")} <span className="muted small">{t("erase.positionsSub")}</span></h2>
+      {(days.length > 0 || positions.erased) && (
+        <div className="card" id="positions-history" {...positions.page}>
+          <h2>{t("erase.positionsTitle")} <span className="muted small" style={{ whiteSpace: "normal" }}>{t("erase.positionsSub")}</span></h2>
           <EraseBar kind="locations" familyId={familyId} child={child} sel={daySel} itemLabel="days"
-            toScope={(ids) => ({ periods: ids.map(localDayPeriod) })} onErased={loc.reload} />
-          <div className="tbl-wrap"><table className="tbl compact">
+            toScope={(ids) => ({ periods: ids.map(localDayPeriod) })} onErased={positions.onErased} />
+          {days.length > 0 && <div className="tbl-wrap"><table className="tbl compact">
             <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
               <th>{t("erase.colDay")}</th><th>{t("erase.colCount")}</th></tr></thead>
             <tbody>
@@ -286,18 +294,19 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
                 );
               })}
             </tbody>
-          </table></div>
+          </table></div>}
         </div>
       )}
 
-      <div className="card">
+      <div className="card" {...passages.page}>
         <h2>{t("views.location.events.title")} <span className="muted small">{t("views.location.events.titleHint")}</span></h2>
+        {(loc.events.length > 0 || passages.erased) && (
+          <EraseBar kind="zones" familyId={familyId} child={child} sel={zoneSel} onErased={passages.onErased} />
+        )}
         {loc.events.length === 0 ? (
           <EmptyState icon={DoorOpen} title={t("views.location.events.emptyTitle")}
             hint={t("views.location.events.emptyHint")} />
         ) : (
-          <>
-          <EraseBar kind="zones" familyId={familyId} child={child} sel={zoneSel} onErased={loc.reload} />
           <div className="tbl-wrap"><table className="tbl compact">
             <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th><th>{t("views.location.events.colEvent")}</th><th>{t("views.location.events.colZone")}</th><th>{t("views.location.events.colWhen")}</th></tr></thead>
             <tbody>
@@ -314,7 +323,6 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
               ))}
             </tbody>
           </table></div>
-          </>
         )}
       </div>
     </div>

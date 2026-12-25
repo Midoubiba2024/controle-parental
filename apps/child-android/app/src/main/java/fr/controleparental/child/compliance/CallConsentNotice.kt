@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.MainActivity
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 
@@ -40,6 +41,7 @@ object CallConsentNotice {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setSmallIcon(R.drawable.ic_notification)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setGroup(NotificationGroups.alert(NotificationIds.CALLS_REQUESTED))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

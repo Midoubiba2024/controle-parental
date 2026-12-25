@@ -31,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
+import { ouvrirReglages } from "./lib/reglages.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-lot26.supabase.co";
@@ -183,6 +184,7 @@ async function open(st, vp = DESKTOP) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base);
+  await ouvrirReglages(page, "sos");
   await page.getByTestId("sos-relay-settings").waitFor();
   return { context, page, errors };
 }
@@ -230,7 +232,9 @@ try {
     const { context, page, errors } = await open(st);
     const settings = page.getByTestId("sos-relay-settings");
     expect(await page.getByTestId("relay-channel-free").isVisible(), "ligne « SMS gratuits Free » dans les moyens d'être prévenu");
-    expect((await page.getByTestId("relay-channel-sms").textContent()).includes("service payant"), "le SMS du prestataire est dit « service payant »");
+    // LOT 32 : sans prestataire configuré, rien de payant n'est montré (« service payant » : voir D).
+    expect(await page.getByTestId("relay-channel-sms").count() === 0 && await page.getByTestId("relay-channel-whatsapp").count() === 0,
+           "aucune ligne payante (SMS, WhatsApp) tant que le prestataire n'est pas configuré");
     await page.getByTestId("relay-new-phone").fill("06 00 00 00 01");
     await page.getByTestId("relay-new-label").fill("Papa");
     const options = await page.getByTestId("relay-new-carrier").locator("option").allTextContents();
@@ -270,6 +274,7 @@ try {
     expect(await settings.getByTestId("free-replace").isVisible() && await settings.getByTestId("free-remove").isVisible(),
            "B boutons « Remplacer » et « Retirer »");
     await page.reload();
+    await ouvrirReglages(page, "sos");
     await settings.getByTestId("free-stored").waitFor();
     expect(!(await keyVisibleInPage(page)), "B toujours absente après rechargement de la page");
     await settings.getByTestId("free-replace").click();
@@ -307,6 +312,7 @@ try {
     const r2 = await open(st2);
     const t2 = await r2.page.getByTestId("carrier-paid-hint").textContent();
     expect(/service SMS payant du serveur, qui est configuré/.test(t2), "service payant configuré : les SMS passent par lui");
+    expect((await r2.page.getByTestId("relay-channel-sms").textContent()).includes("service payant"), "le SMS du prestataire est dit « service payant »");
     // Changer l'opérateur en Free fait apparaître le bloc Free.
     await r2.page.getByTestId("relay-carrier-ph-or").selectOption("free");
     await r2.page.getByTestId("free-block").waitFor();
@@ -322,6 +328,8 @@ try {
       ] });
       st.secrets.set("ph-a", { stored_at: now() });
       const { context, page } = await open(st, vp);
+      // LOT 32 : « Maman », à vérifier, se déplie d'office ; la clé Free est sur la carte de « Papa ».
+      await ouvrirReglages(page, "sos", { numero: "Papa" });
       await page.getByTestId("free-stored").waitFor();
       for (const d of ["33600000001", "33600000003"]) {
         const lines = await numberLines(page, d);

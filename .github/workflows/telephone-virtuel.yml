@@ -29,13 +29,13 @@ on:
   workflow_dispatch:
     inputs:
       scenarios:
-        description: "Scénarios à jouer (ex. « lea,S10 » ou « hugo,S20 ») ; vide = parcours complet"
+        description: "Scénarios à jouer (ex. « lea,S02,S03 » ou « hugo,S20 ») ; vide = parcours complet"
         type: string
         default: ""
       android:
         description: "Version d'Android"
         type: choice
-        options: [toutes, "14", "15"]
+        options: [toutes, "14", "15", "16"]
         default: toutes
 
 permissions:
@@ -76,8 +76,8 @@ jobs:
           ./gradlew :app:assembleWithBgLocationE2e -PsupabaseUrl=http://10.0.2.2:54321
           find app/build/outputs/apk -name '*.apk' | sort
 
-      - name: Choix des scénarios (parcours complet ou partiel)
-        run: node --test e2e/telephone-virtuel/essais/selection.test.mjs
+      - name: Outils du parcours (choix des scénarios, pages qui défilent, réseau du téléphone)
+        run: node --test e2e/telephone-virtuel/essais/*.test.mjs
 
       - name: Le workflow du téléphone virtuel n'utilise aucun secret
         run: node e2e/telephone-virtuel/garde-fous-workflow.mjs
@@ -111,13 +111,13 @@ jobs:
       fail-fast: false
       matrix:
         # Une version d'Android par téléphone ; à la demande, « android » n'en garde qu'une.
-        android: ${{ fromJSON((!inputs.android || inputs.android == 'toutes') && '["14", "15"]' || format('["{0}"]', inputs.android)) }}
+        android: ${{ fromJSON((!inputs.android || inputs.android == 'toutes') && '["14", "15", "16"]' || format('["{0}"]', inputs.android)) }}
     env:
       SCENARIOS: ${{ inputs.scenarios }}
       DOSSIER_SORTIE: ${{ github.workspace }}/sortie-telephone
       # Hors du dossier publié : codes d'appairage générés, à caviarder.
       SECRETS_ESSAI: ${{ github.workspace }}/../secrets-essai.txt
-      NIVEAU_API: "${{ fromJSON('{\"14\":34,\"15\":35}')[matrix.android] }}"
+      NIVEAU_API: "${{ fromJSON('{\"14\":34,\"15\":35,\"16\":36}')[matrix.android] }}"
       SUPABASE_URL: http://127.0.0.1:54321
       # LOT 18 — version N+1 et son latest.json, servis par le scénario S22.
       MAJ_DOSSIER: ${{ github.workspace }}/../mise-a-jour

@@ -11,6 +11,7 @@ import {
   type DeletionChoice, type DeletionFamily,
 } from "../../lib/accountLogic";
 import { roleLabel } from "../../lib/labels";
+import { etatCompte, type Ligne } from "../../lib/reglagesEtat";
 import { ic } from "../icons";
 import { Feedback, PasswordField } from "../auth/AuthParts";
 import { ReauthFields, useReauth } from "../auth/Reauth";
@@ -18,15 +19,21 @@ import { ConfirmBox } from "../ConfirmBox";
 import { useReturnFocus } from "../../lib/focus";
 import { holdReload } from "../../lib/reloadHold";
 import { MfaSetup, RecoveryCodes } from "../auth/MfaSetup";
+import { useDonnerEtat } from "./parties";
 
 /* =============================================================================
    LOT 15 — Réglages › Compte et sécurité : double authentification (activer,
    désactiver, codes de secours), mot de passe, adresse e-mail, suppression du
    compte avec ses conséquences famille par famille.
+   LOT 32 — contenu de la partie « Mon compte et sécurité » (son titre est celui de
+   la partie) ; ce qu'il faut voir sans l'ouvrir remonte par `onEtat`.
    ============================================================================= */
 const B = { b: (c: ReactNode) => <b>{c}</b> };
 
-export function AccountSection() {
+/** Ce que le serveur a dit de la double authentification ; null = pas lu. */
+type Protection = { mfa: boolean | null; codes: number | null };
+
+export function AccountSection({ tour, onEtat }: { tour: number; onEtat: (lignes: Ligne[]) => void }) {
   const { t } = useI18n();
   // Adresse EN COURS, tenue à jour : changement confirmé (USER_UPDATED), nouvelle
   // connexion, jeton renouvelé. Un changement en attente (new_email) se termine
@@ -50,26 +57,27 @@ export function AccountSection() {
     return () => document.removeEventListener("visibilitychange", wake);
   }, [pending]);
   const email = user.email;
+  const [protection, setProtection] = useState<Protection>({ mfa: null, codes: null });
+  useDonnerEtat(etatCompte({ ...protection, adresseEnAttente: !!pending && pending !== email }), onEtat);
 
   return (
-    <section className="card stack" style={{ gap: 22 }} aria-labelledby="settings-account">
+    <div className="stack" style={{ gap: 22 }}>
       <div>
-        <h2 id="settings-account">{t("views.settings.account.title")}</h2>
-        <p className="card-sub">{t("views.settings.account.sub")}</p>
+        <p className="card-sub" style={{ margin: 0 }}>{t("views.settings.account.sub")}</p>
         {email && <p className="small muted" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>{t("views.settings.account.signedInAs", { email })}</p>}
       </div>
-      <MfaBlock />
+      <MfaBlock tour={tour} onLu={setProtection} />
       <hr className="divider" />
       <PasswordBlock email={email} />
       <hr className="divider" />
       <EmailBlock email={email} pending={pending} />
       <hr className="divider" />
       <DeleteBlock email={email} />
-    </section>
+    </div>
   );
 }
 
-function MfaBlock() {
+function MfaBlock({ tour, onLu }: { tour: number; onLu: (p: Protection) => void }) {
   const { t } = useI18n();
   const [mfa, setMfa] = useState<MfaState | null>(null);
   const [rec, setRec] = useState<RecoveryStatus | null>(null);
@@ -88,8 +96,9 @@ function MfaBlock() {
   const reload = useCallback(async () => {
     const [m, r] = await Promise.all([loadMfaState(), recoveryStatus()]);
     setMfa(m); setRec(r);
-  }, []);
-  useEffect(() => { void reload(); }, [reload]);
+    onLu({ mfa: m ? m.enabled : null, codes: r ? r.codes_remaining : null });
+  }, [onLu]);
+  useEffect(() => { void reload(); }, [reload, tour]);
 
   // La console demande un NOUVEAU code avant de désactiver (comme une suppression).
   // Supabase Auth, lui, n'exige qu'une session aal2 : un retrait fait hors de la

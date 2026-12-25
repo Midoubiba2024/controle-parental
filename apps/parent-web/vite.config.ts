@@ -100,8 +100,9 @@ function commitTime(): string {
 const APP_BUILT_AT = (process.env.VITE_APP_BUILT_AT || commitTime()).trim();
 /**
  * LOT 24 — Numéro de version LISIBLE de la console : numéro d'exécution du workflow de
- * publication (GITHUB_RUN_NUMBER, VITE_APP_BUILD pour forcer), affiché « Console v312 »,
- * comme l'appli enfant (« v295 », versionCode = numéro d'exécution). Vide hors CI.
+ * publication (GITHUB_RUN_NUMBER, VITE_APP_BUILD pour forcer), affiché « Console v312 ».
+ * L'appli enfant a son PROPRE compteur (« Appli enfant : v295 », numéro d'exécution d'un autre
+ * workflow) : les deux ne se comparent pas. Vide hors CI.
  */
 const APP_BUILD = (process.env.VITE_APP_BUILD || process.env.GITHUB_RUN_NUMBER || "").trim();
 const APP_BUILD_SAFE = /^[0-9]{1,9}$/.test(APP_BUILD) ? APP_BUILD : "";

@@ -1,22 +1,27 @@
 import { Fragment, useEffect, useState } from "react";
+import { useFocusOnMount, useReturnFocus } from "../../lib/focus";
 import { useReloadHold } from "../../lib/reloadHold";
 import {
-  useLocation, saveGeofence, deleteGeofence, saveLocationSettings, saveGeofenceAlerts,
+  useLocation, saveGeofence, deleteGeofence, enableGeofence,
   ackSos, resolveSos, acknowledgeAlert, GEOFENCE_TYPE_LABEL, geofenceColor,
 } from "../../lib/location";
+import { useActions, useErased } from "../../lib/pageActions";
+import { atMost, newId } from "../../lib/pageLogic";
 import { fmtAgo, fmtDateTime, fmtDuration } from "../../lib/format";
 import { SOS_FOLLOW_MAX_MS, sosNoLongerFollowed } from "../../lib/sosWatch";
 import { isSosFixOf, sosPositionState } from "../../lib/commands";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { BatteryLow, Check, House, LifeBuoy, MapPin, Plus, School, Siren, Trash2 } from "lucide-react";
 import { EmptyState, ViewSkeleton, useClockTick } from "../Ui";
+import { ActionError } from "../ActionError";
+import { SettingCheck } from "../SettingCheck";
 import { ic } from "../icons";
 import { Trans, useI18n, t as tr } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
 import { SosDetails } from "../SosDetails";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection } from "../../lib/historyErase";
-import type { Child, Geofence, GeofenceType, LocationMode, SosEvent } from "../../lib/types";
+import type { Child, Geofence, GeofenceType, LocationMode, LocationSettings, SosEvent } from "../../lib/types";
 import { CadencePicker } from "../CadencePicker";
 import { LOCATION_BATTERY_WARN_SEC, LOCATION_DEFAULT_SEC, LOCATION_MAX_SEC, LOCATION_MIN_SEC, locationCadenceApplication, minutesToSec, secToMinutes } from "../../lib/reports";
 import { useDeviceReportState } from "../../lib/refreshReport";
@@ -29,21 +34,15 @@ import { useDeviceReportState } from "../../lib/refreshReport";
 
 export function SecurityView({ familyId, child, focusSos }: { familyId: string; child: Child; focusSos?: string | null }) {
   const { t, fmt } = useI18n();
-  const loc = useLocation(child.id);
-  const [msg, setMsg] = useState<string | null>(null);
+  const loc = useLocation(familyId, child.id);
   // LOT 20 — fiche d'un SOS de l'historique ouverte (lien d'un SMS / WhatsApp : ?sos=…).
   const [detailsId, setDetailsId] = useState<string | null>(focusSos ?? null);
   useEffect(() => { if (focusSos) setDetailsId(focusSos); }, [focusSos]);
 
-  async function run(fn: () => Promise<{ error: string | null }>) {
-    setMsg(null);
-    const { error } = await fn();
-    if (error) setMsg(error); else loc.reload();
-  }
-
   // LOT 25 — sélection de l'historique SOS (seuls les épisodes clos sont effaçables).
   const closedSosIds = loc.sos.filter((s) => s.status === "resolved").map((s) => s.id);
   const sosSel = useEraseSelection(closedSosIds);
+  const { erased, onErased, page: history } = useErased(loc.reload);
 
   if (loc.loading) return <ViewSkeleton compact />;
 
@@ -52,20 +51,19 @@ export function SecurityView({ familyId, child, focusSos }: { familyId: string; 
   return (
     <div className="stack" style={{ gap: 20 }}>
       {loc.error && <p className="msg error">{loc.error}</p>}
-      {msg && <p className="msg error">{msg}</p>}
 
-      {openSos.map((s) => <SosBanner key={s.id} sos={s} loc={loc} run={run} childName={child.display_name} />)}
+      {openSos.map((s) => <SosBanner key={s.id} sos={s} loc={loc} childName={child.display_name} />)}
 
-      <SettingsCard familyId={familyId} child={child} loc={loc} run={run} />
+      <SettingsCard child={child} loc={loc} />
 
-      <ZonesCard familyId={familyId} child={child} loc={loc} run={run} />
+      <ZonesCard familyId={familyId} child={child} loc={loc} />
 
-      <AlertsCard familyId={familyId} child={child} loc={loc} run={run} />
+      <AlertsCard familyId={familyId} child={child} loc={loc} />
 
-      <div className="card" id="sos-history">
+      <div className="card" id="sos-history" {...history}>
         <h2>{t("views.security.history.title")}</h2>
-        {loc.sos.length > 0 && (
-          <EraseBar kind="sos" familyId={familyId} child={child} sel={sosSel} onErased={loc.reload} />
+        {(loc.sos.length > 0 || erased) && (
+          <EraseBar kind="sos" familyId={familyId} child={child} sel={sosSel} onErased={onErased} />
         )}
         {loc.sos.length === 0 ? (
           <EmptyState icon={LifeBuoy} title={t("views.security.history.emptyTitle")}
@@ -113,13 +111,41 @@ function sosStatusLabel(s: SosEvent): string {
 }
 
 /* ------------------------------ Bandeau SOS actif ----------------------- */
-function SosBanner({ sos, loc, run, childName }: {
+/** Relecture du SOS après une réponse : au-delà, la page dit ce qu'elle sait déjà. */
+const REREAD_MAX_MS = 5_000;
+
+type SosButton = "ackButton" | "resolveButton";
+
+function SosBanner({ sos, loc, childName }: {
   sos: SosEvent;
   loc: ReturnType<typeof useLocation>;
-  run: (fn: () => Promise<{ error: string | null }>) => void;
   childName: string;
 }) {
   const { t, fmt } = useI18n();
+  // Propre à ce SOS, un suivi par bouton : « Appeler », l'autre bouton et les autres SOS restent utilisables.
+  const sending = useActions();
+  const [notReread, setNotReread] = useState<SosButton | null>(null);   // envoi accepté, relecture en échec
+  /**
+   * « Envoi… » s'arrête dès la réponse à l'écriture, ou après 10 s. L'état affiché vient toujours
+   * d'une relecture, jamais du bouton. Refusé : déjà fait (`done`) par quelqu'un d'autre n'est pas une erreur.
+   */
+  function send(button: SosButton, write: typeof ackSos, done: (status: SosEvent["status"]) => boolean) {
+    const reread = () => atMost(loc.refresh(), REREAD_MAX_MS, null);
+    let accepted = false;
+    void sending.run(button, async () => {
+      const { error } = await write(sos.id);
+      accepted = !error;
+      if (accepted) return { error: null };
+      const now = (await reread())?.find((s) => s.id === sos.id);
+      return { error: now && done(now.status) ? null : error };
+    }, () => { void reread().then((read) => setNotReread(accepted && !read ? button : null)); });   // sans retenir « Envoi… »
+  }
+  // Un échec part avec son bouton : « Aide en route » n'est plus proposé une fois l'accusé relu.
+  const buttons: SosButton[] = sos.status === "active" ? ["ackButton", "resolveButton"] : ["resolveButton"];
+  const failed = buttons.flatMap((button) => {
+    const message = sending.errorOf(button) ?? (notReread === button ? t("views.security.banner.notReread") : null);
+    return message ? [t("common.failedFor", { what: t(`views.security.banner.${button}`), message })] : [];
+  });
   // L'heure avance (« aucune position depuis … ») même sans nouvelle donnée.
   useClockTick(15_000, true);
   // Positions diffusées pendant CET épisode (source sos, même appareil, après son démarrage).
@@ -156,14 +182,22 @@ function SosBanner({ sos, loc, run, childName }: {
             : t("views.security.banner.triggered", { ago: fmtAgo(sos.started_at), date: fmtDateTime(sos.started_at) })}</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {sos.status === "active" && (
-            <button onClick={() => run(() => ackSos(sos.id))} title={t("views.security.banner.ackTitle")}>
+          {buttons.includes("ackButton") && (
+            <button aria-busy={sending.busy("ackButton")} title={t("views.security.banner.ackTitle")}
+              onClick={() => send("ackButton", ackSos, (status) => status !== "active")}>
               <Check {...ic} size={18} />{t("views.security.banner.ackButton")}
             </button>
           )}
-          <button className="ghost" onClick={() => run(() => resolveSos(sos.id))}>{t("views.security.banner.resolveButton")}</button>
+          <button className="ghost" aria-busy={sending.busy("resolveButton")}
+            onClick={() => send("resolveButton", resolveSos, (status) => status === "resolved")}>{t("views.security.banner.resolveButton")}</button>
+          {/* Place gardée : rien ne se décale sous le doigt pendant l'envoi. */}
+          <span className="muted small" aria-live="off"
+            style={{ visibility: buttons.some(sending.busy) ? undefined : "hidden" }}>
+            {t("views.security.extras.status.sending")}
+          </span>
         </div>
       </div>
+      {failed.map((text) => <p key={text} className="msg error action-error">{text}</p>)}
       {/* LOT 14 — état RÉEL : notification partie ? « Aide en route » apparu sur l'écran
           allumé de l'enfant ? Sinon, conseil d'appeler (SOS de plus de 2 h : plus suivi). */}
       <p className="muted small" style={{ margin: "10px 0 0" }}>
@@ -213,11 +247,7 @@ function SosBanner({ sos, loc, run, childName }: {
 }
 
 /* ------------------------------ Réglage du partage ---------------------- */
-function SettingsCard({ familyId, child, loc, run }: {
-  familyId: string; child: Child;
-  loc: ReturnType<typeof useLocation>;
-  run: (fn: () => Promise<{ error: string | null }>) => void;
-}) {
+function SettingsCard({ child, loc }: { child: Child; loc: ReturnType<typeof useLocation> }) {
   const { t } = useI18n();
   const s = loc.settings;
   // LOT 15 (W2) : sans réglage, la position est désactivée (défaut serveur, 0052).
@@ -248,24 +278,25 @@ function SettingsCard({ familyId, child, loc, run }: {
           : t("views.security.settings.teenAdvice")}
       </p>
       <div className="row settings-row" style={{ gap: 18, flexWrap: "wrap" }}>
-        <label className="fld">
-          {t("views.security.settings.modeLabel")}
-          <select value={mode} onChange={(e) =>
-            run(() => saveLocationSettings(familyId, child.id, { mode: e.target.value as LocationMode }))}>
-            <option value="off">{t("views.security.settings.modeOff")}</option>
-            <option value="on_demand">{t(!suggestPeriodic ? "views.security.settings.modeOnDemandRecommended" : "views.security.settings.modeOnDemand")}</option>
-            <option value="periodic">{t(suggestPeriodic ? "views.security.settings.modePeriodicRecommended" : "views.security.settings.modePeriodic")}</option>
-          </select>
-        </label>
+        <SettingSelect loc={loc} column="mode" label={t("views.security.settings.modeLabel")} value={mode}
+          patch={(v) => ({ mode: v as LocationMode })}>
+          <option value="off">{t("views.security.settings.modeOff")}</option>
+          <option value="on_demand">{t(!suggestPeriodic ? "views.security.settings.modeOnDemandRecommended" : "views.security.settings.modeOnDemand")}</option>
+          <option value="periodic">{t(suggestPeriodic ? "views.security.settings.modePeriodicRecommended" : "views.security.settings.modePeriodic")}</option>
+        </SettingSelect>
 
         {mode === "periodic" && (
           // LOT 17 : mêmes choix que les relevés (1 à 60 min, personnalisé jusqu'à 6 h) ;
           // plancher serveur 60 s (0057), avertissement batterie sous 5 min.
-          <CadencePicker label={t("views.security.settings.frequencyLabel")}
-            minutes={secToMinutes(s?.periodic_interval_sec ?? LOCATION_DEFAULT_SEC)}
-            min={secToMinutes(LOCATION_MIN_SEC)} max={secToMinutes(LOCATION_MAX_SEC)}
-            batteryWarnBelow={secToMinutes(LOCATION_BATTERY_WARN_SEC)}
-            onSave={(m) => run(() => saveLocationSettings(familyId, child.id, { periodic_interval_sec: minutesToSec(m) }))} />
+          <div className="stack" style={{ gap: 8 }}>
+            <CadencePicker label={t("views.security.settings.frequencyLabel")}
+              minutes={secToMinutes(s?.periodic_interval_sec ?? LOCATION_DEFAULT_SEC)}
+              min={secToMinutes(LOCATION_MIN_SEC)} max={secToMinutes(LOCATION_MAX_SEC)}
+              batteryWarnBelow={secToMinutes(LOCATION_BATTERY_WARN_SEC)}
+              busy={loc.busy("periodic_interval_sec")}
+              onSave={(m, field) => loc.save("periodic_interval_sec", { periodic_interval_sec: minutesToSec(m) }, field)} />
+            <ActionError text={loc.errorOf("periodic_interval_sec")} />
+          </div>
         )}
         {application === "applied" && (
           <p className="msg ok" style={{ margin: 0, alignSelf: "center" }}>{t("views.security.settings.frequencyApplied")}</p>
@@ -274,63 +305,70 @@ function SettingsCard({ familyId, child, loc, run }: {
           <p className="muted small" role="status" style={{ margin: 0, alignSelf: "center" }}>{t("views.security.settings.frequencyPending")}</p>
         )}
 
-        <label className="fld">
-          {t("views.security.settings.retentionLabel")}
-          <select value={s?.retention_days ?? 30} onChange={(e) =>
-            run(() => saveLocationSettings(familyId, child.id, { retention_days: Number(e.target.value) }))}>
-            <option value={7}>{t("views.security.settings.retentionDays", { days: 7 })}</option>
-            <option value={30}>{t("views.security.settings.retentionDays", { days: 30 })}</option>
-            <option value={90}>{t("views.security.settings.retentionDays", { days: 90 })}</option>
-          </select>
-        </label>
+        <SettingSelect loc={loc} column="retention_days" label={t("views.security.settings.retentionLabel")} value={s?.retention_days ?? 30}
+          patch={(v) => ({ retention_days: Number(v) })}>
+          <option value={7}>{t("views.security.settings.retentionDays", { days: 7 })}</option>
+          <option value={30}>{t("views.security.settings.retentionDays", { days: 30 })}</option>
+          <option value={90}>{t("views.security.settings.retentionDays", { days: 90 })}</option>
+        </SettingSelect>
 
-        <label className="fld">
-          {t("views.security.settings.accuracyLabel")}
-          <select value={s?.high_accuracy ? "high" : "balanced"} onChange={(e) =>
-            run(() => saveLocationSettings(familyId, child.id, { high_accuracy: e.target.value === "high" }))}>
-            <option value="balanced">{t("views.security.settings.accuracyBalanced")}</option>
-            <option value="high">{t("views.security.settings.accuracyHigh")}</option>
-          </select>
-        </label>
+        <SettingSelect loc={loc} column="high_accuracy" label={t("views.security.settings.accuracyLabel")} value={s?.high_accuracy ? "high" : "balanced"}
+          patch={(v) => ({ high_accuracy: v === "high" })}>
+          <option value="balanced">{t("views.security.settings.accuracyBalanced")}</option>
+          <option value="high">{t("views.security.settings.accuracyHigh")}</option>
+        </SettingSelect>
       </div>
     </div>
   );
 }
 
+/** Liste d'un réglage de position : change tout de suite, s'enregistre seule, échec juste dessous. */
+function SettingSelect({ loc, column, label, value, patch, children }: {
+  loc: ReturnType<typeof useLocation>;
+  column: keyof LocationSettings;
+  label: string;
+  value: string | number;
+  patch: (value: string) => Partial<LocationSettings>;
+  children: ReactNode;
+}) {
+  return (
+    <div className="fld">
+      <label className="fld">
+        {label}
+        <select value={value} aria-busy={loc.busy(column)} onChange={(e) => loc.save(column, patch(e.target.value), e.target)}>
+          {children}
+        </select>
+      </label>
+      <ActionError text={loc.errorOf(column)} />
+    </div>
+  );
+}
+
 /* ------------------------------ Zones de sécurité ----------------------- */
-function ZonesCard({ familyId, child, loc, run }: {
+function ZonesCard({ familyId, child, loc }: {
   familyId: string; child: Child;
   loc: ReturnType<typeof useLocation>;
-  run: (fn: () => Promise<{ error: string | null }>) => void;
 }) {
   const { t } = useI18n();
-  const [editing, setEditing] = useState<Geofence | "new" | null>(null);
-  // Réglage « Alertes de zones » : indisponible tant que la colonne n'existe pas
-  // (ligne lue SANS le champ, ou écriture refusée pour colonne inconnue).
-  const [alertsUnavailable, setAlertsUnavailable] = useState(false);
+  const [editing, setEditing] = useState<{ zone: Geofence | null } | null>(null);   // zone nulle : nouvelle zone
+  const zones = useActions();
+  // Formulaire fermé : le focus et l'écran reviennent en haut de la carte.
+  const opener = useReturnFocus<HTMLButtonElement>(editing !== null);
+  // Réglage « Alertes de zones » : indisponible tant que la colonne n'existe pas (ligne lue SANS le champ).
   const s = loc.settings;
-  const columnMissing = alertsUnavailable || (s != null && !("geofence_alerts_enabled" in s));
+  const columnMissing = s != null && !("geofence_alerts_enabled" in s);
   const alertsOn = s?.geofence_alerts_enabled ?? true;
 
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>{t("views.security.zones.title")} <span className="muted small">{t("views.security.zones.titleHint")}</span></h2>
-        {editing === null && <button onClick={() => setEditing("new")}><Plus {...ic} size={18} strokeWidth={2} />{t("views.security.zones.addButton")}</button>}
+        {editing === null && <button ref={opener} onClick={() => setEditing({ zone: null })}><Plus {...ic} size={18} strokeWidth={2} />{t("views.security.zones.addButton")}</button>}
       </div>
 
-      <label className="check">
-        <input type="checkbox" checked={alertsOn} disabled={columnMissing} aria-describedby="zone-alerts-help"
-          onChange={(e) => {
-            const enabled = e.target.checked;
-            run(async () => {
-              const res = await saveGeofenceAlerts(familyId, child.id, enabled);
-              if (res.unavailable) setAlertsUnavailable(true);
-              return res;
-            });
-          }} />
-        <span><Trans k="views.security.zones.alertsToggle" tags={{ b: (c) => <b>{c}</b> }} /></span>
-      </label>
+      <SettingCheck saving={loc} column="geofence_alerts_enabled" checked={alertsOn} disabled={columnMissing} describedBy="zone-alerts-help">
+        <Trans k="views.security.zones.alertsToggle" tags={{ b: (c) => <b>{c}</b> }} />
+      </SettingCheck>
       <p id="zone-alerts-help" className="muted small" style={{ marginTop: -2 }}>
         {columnMissing
           ? t("views.security.zones.alertsUnavailable")
@@ -340,8 +378,9 @@ function ZonesCard({ familyId, child, loc, run }: {
       {editing !== null ? (
         <ZoneForm
           familyId={familyId} child={child} loc={loc}
-          zone={editing === "new" ? null : editing}
-          onDone={() => { setEditing(null); loc.reload(); }}
+          zone={editing.zone}
+          // Réponse tardive : un formulaire ouvert depuis reste ouvert.
+          onDone={() => { setEditing((now) => (now === editing ? null : now)); void loc.reload(); }}
           onCancel={() => setEditing(null)}
         />
       ) : loc.geofences.length === 0 ? (
@@ -370,20 +409,18 @@ function ZonesCard({ familyId, child, loc, run }: {
                 </div>
               </div>
               <div className="zone-actions">
-              <button className="soft" onClick={() =>
-                run(() => saveGeofence(familyId, child.id, {
-                  id: g.id, name: g.name, type: g.type, center_lat: g.center_lat,
-                  center_lng: g.center_lng, radius_m: g.radius_m, enabled: !g.enabled,
-                  notify_enter: g.notify_enter, notify_exit: g.notify_exit,
-                }))}>
+              <button className="soft" aria-busy={zones.busy(`on ${g.id}`)}
+                onClick={() => zones.run(`on ${g.id}`, () => enableGeofence(g.id, !g.enabled), loc.reload)}>
                 {g.enabled ? t("views.security.zones.disable") : t("views.security.zones.enable")}
               </button>
-              <button className="soft" onClick={() => setEditing(g)}>{t("views.security.zones.edit")}</button>
-              <button className="link zone-delete" aria-label={t("views.security.zones.delete")}
-                onClick={() => { if (confirm(t("views.security.zones.confirmDelete", { name: g.name }))) run(() => deleteGeofence(g.id)); }}>
+              <button className="soft" onClick={() => setEditing({ zone: g })}>{t("views.security.zones.edit")}</button>
+              <button className="link zone-delete" aria-label={t("views.security.zones.delete")} aria-busy={zones.busy(`delete ${g.id}`)}
+                onClick={() => { if (confirm(t("views.security.zones.confirmDelete", { name: g.name }))) void zones.run(`delete ${g.id}`, () => deleteGeofence(g.id), loc.reload); }}>
                 <Trash2 {...ic} size={18} /><span className="lbl" aria-hidden="true">{t("views.security.zones.delete")}</span>
               </button>
               </div>
+              <ActionError text={zones.errorOf(`on ${g.id}`)} />
+              <ActionError text={zones.errorOf(`delete ${g.id}`)} />
             </div>
           ))}
         </div>
@@ -408,8 +445,9 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
   const [radius, setRadius] = useState<number>(zone?.radius_m ?? 150);
   const [notifyEnter, setNotifyEnter] = useState(zone?.notify_enter ?? true);
   const [notifyExit, setNotifyExit] = useState(zone?.notify_exit ?? false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [id] = useState(() => zone?.id ?? newId());   // le même si l'envoi est refait : jamais deux zones
+  const saving = useActions();
+  const start = useFocusOnMount<HTMLParagraphElement>();   // « Modifier » touché en bas de liste : le formulaire s'ouvre au-dessus
   // LOT 18 : zone modifiée (y compris le centre choisi sur la carte, que la garde de
   // saisie ne voit pas) → aucune mise à jour automatique de la console avant
   // « Enregistrer » ou « Annuler ».
@@ -420,20 +458,21 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
   const circles: MapCircle[] = [{ id: "edit", lat, lng, radiusM: radius, color: geofenceColor(type) }];
   const markers: MapMarker[] = [{ id: "center", lat, lng, color: geofenceColor(type), kind: "position", label: t("views.security.zoneForm.centerMarker") }];
 
-  async function submit(e: React.FormEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setErr(null);
-    const { error } = await saveGeofence(familyId, child.id, {
-      id: zone?.id, name: name.trim(), type, center_lat: lat, center_lng: lng,
-      radius_m: radius, enabled: zone?.enabled ?? true, notify_enter: notifyEnter, notify_exit: notifyExit,
+    void saving.run("zone", async () => {
+      const res = await saveGeofence(familyId, child.id, {
+        id, name: name.trim(), type, center_lat: lat, center_lng: lng,
+        radius_m: radius, notify_enter: notifyEnter, notify_exit: notifyExit,
+      });
+      if (!res.error) onDone();
+      return res;
     });
-    setBusy(false);
-    if (error) setErr(error); else onDone();
   }
 
   return (
     <form onSubmit={submit}>
-      <p className="muted small" style={{ marginTop: 0 }}>
+      <p ref={start} tabIndex={-1} className="muted small" style={{ marginTop: 0 }}>
         {t("views.security.zoneForm.mapHint")}
       </p>
       <div className="map-frame"><MapCanvas markers={markers} circles={circles} height={300}
@@ -470,9 +509,9 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
       <div className="muted small" style={{ marginTop: 8 }}>
         {t("views.security.zoneForm.center", { lat: lat.toFixed(5), lng: lng.toFixed(5) })}
       </div>
-      {err && <p className="msg error">{err}</p>}
+      <ActionError text={saving.errorOf("zone")} />
       <div className="row" style={{ gap: 8, marginTop: 12 }}>
-        <button type="submit" disabled={busy || !name.trim()}>{busy ? t("common.busy") : zone ? t("views.security.zoneForm.save") : t("views.security.zoneForm.create")}</button>
+        <button type="submit" disabled={!name.trim()} aria-busy={saving.busy("zone")}>{saving.busy("zone") ? t("common.busy") : zone ? t("views.security.zoneForm.save") : t("views.security.zoneForm.create")}</button>
         <button type="button" className="ghost" onClick={onCancel}>{t("views.security.zoneForm.cancel")}</button>
       </div>
     </form>
@@ -480,21 +519,22 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
 }
 
 /* ------------------------------ Alertes de sécurité --------------------- */
-function AlertsCard({ familyId, child, loc, run }: {
+function AlertsCard({ familyId, child, loc }: {
   familyId: string;
   child: Child;
   loc: ReturnType<typeof useLocation>;
-  run: (fn: () => Promise<{ error: string | null }>) => void;
 }) {
   const { t, fmt } = useI18n();
   const unseen = loc.alerts.filter((a) => !a.acknowledged_at);
   const shown = loc.alerts.slice(0, 20);
   const sel = useEraseSelection(shown.map((a) => a.id));
-  if (loc.alerts.length === 0) return null;
+  const marking = useActions();
+  const { erased, onErased, page } = useErased(loc.reload);
+  if (loc.alerts.length === 0 && !erased) return null;
   return (
-    <div className="card">
+    <div className="card" {...page}>
       <h2>{t("views.security.alerts.title")}{unseen.length > 0 && <> <span className="muted small">{t("views.security.alerts.unseen", { count: unseen.length })}</span></>}</h2>
-      <EraseBar kind="battery" familyId={familyId} child={child} sel={sel} onErased={loc.reload} />
+      <EraseBar kind="battery" familyId={familyId} child={child} sel={sel} onErased={onErased} />
       <div className="tbl-wrap"><table className="tbl compact">
         <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th><th>{t("views.security.alerts.colAlert")}</th><th>{t("views.security.alerts.colWhen")}</th><th>{t("views.security.alerts.colState")}</th></tr></thead>
         <tbody>
@@ -505,7 +545,9 @@ function AlertsCard({ familyId, child, loc, run }: {
               <td className="muted" data-label={t("common.cellLabel", { label: t("views.security.alerts.colWhen") })}>{fmtDateTime(a.created_at)}</td>
               <td className="t-badge" data-label={t("common.cellLabel", { label: t("views.security.alerts.colState") })}>{a.acknowledged_at
                 ? <span className="badge good">{t("views.security.alerts.seen")}</span>
-                : <button className="link" onClick={() => run(() => acknowledgeAlert(a.id))}>{t("views.security.alerts.markSeen")}</button>}
+                : <button className="link" aria-busy={marking.busy(a.id)}
+                    onClick={() => marking.run(a.id, () => acknowledgeAlert(a.id), loc.reload)}>{t("views.security.alerts.markSeen")}</button>}
+                <ActionError text={marking.errorOf(a.id)} />
               </td>
             </tr>
           ))}
