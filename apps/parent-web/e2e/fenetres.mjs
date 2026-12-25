@@ -63,8 +63,11 @@ await build({ root, logLevel: "warn", build: { outDir: dist, emptyOutDir: true }
 const server = await preview({ root, logLevel: "warn", build: { outDir: dist }, preview: { port: 4186, strictPort: false, open: false } });
 const base = server.resolvedUrls.local[0];
 const executablePath = process.env.PW_CHROMIUM || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+// Playwright cesse de simuler le réseau juste avant de fermer une page : les requêtes en cours à cet
+// instant partaient pour de vrai. Le navigateur ne connaît donc aucun autre hôte que cette machine.
+const SANS_RESEAU = ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"];
 // Playwright cache les barres de défilement : ici, elles font partie de ce qu'on vérifie.
-const browser = await chromium.launch({ executablePath, args: ["--lang=fr-FR"], ignoreDefaultArgs: ["--hide-scrollbars"] });
+const browser = await chromium.launch({ executablePath, args: ["--lang=fr-FR", ...SANS_RESEAU], ignoreDefaultArgs: ["--hide-scrollbars"] });
 
 const TELEPHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 const PETIT = { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true };
