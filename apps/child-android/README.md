@@ -29,9 +29,9 @@ Collecte d'**agrégats / métadonnées uniquement** (jamais le contenu), remont�
 - **Inventaire des apps** — `LauncherApps` (apps lançables) + `<queries>` ciblé, pour
   **éviter** `QUERY_ALL_PACKAGES`.
 - **Batterie & stockage** — `BatteryManager` + `StatFs`.
-- **Appels** — type, date, heure, durée et correspondant **masqué** (le serveur remplace le
-  numéro par un code), jamais le contenu. Rien sans l'accord de l'enfant dans l'application
-  ([`docs/26`](../../docs/26-APPELS-ACCORD.md)). Fonction **sensible** : `READ_CALL_LOG`.
+- **Appels** — type, date, heure, durée et les **4 derniers chiffres** du numéro (le serveur ne
+  garde jamais le numéro entier), jamais le contenu. Rien sans l'accord de l'enfant dans
+  l'application ([`docs/26`](../../docs/26-APPELS-ACCORD.md)). Fonction **sensible** : `READ_CALL_LOG`.
 
 La collecte est planifiée par `MetricsWorker` (WorkManager, ~horaire + passage immédiat au
 démarrage du service `dataSync`), résistant à Doze.

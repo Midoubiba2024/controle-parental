@@ -21,7 +21,7 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `location_fixes` | **réglable par enfant** (`location_settings.retention_days`, défaut **30 j**) | Données sensibles ; durée choisie par le parent, courte par défaut. |
 | `domain_events` | **réglable par enfant** (`filter_policy.retention_days`, défaut **30 j**) | Journal de domaines (métadonnées de filtrage). |
 | `device_status` | **30 j** | Relevés batterie/stockage, fort volume, faible valeur dans le temps. |
-| `comm_events` | **90 j** | Métadonnées d'appels (les SMS ne sont jamais collectés ; jamais de contenu, ni de nom en clair). |
+| `comm_events` | **90 j** | Métadonnées d'appels, avec les 4 derniers chiffres du numéro (docs/26 §3). Les SMS ne sont jamais collectés ; jamais de contenu, de nom, ni de numéro entier. |
 | `call_consent_requests` (traitées / annulées) | **365 j** | LOT 38 (docs/26). Demandes d'accord du parent pour le détail des appels. Une demande **en attente** n'est jamais purgée. |
 | `call_sharing` | **365 j** après le retrait du téléphone | LOT 38 (docs/26). Choix de l'enfant pour le détail de ses appels, par téléphone appairé. |
 | `geofence_events` | **90 j** | Transitions de zones. |

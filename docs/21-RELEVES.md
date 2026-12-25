@@ -1,8 +1,9 @@
 # 21 — Relevés : fréquence réglable, « Actualiser maintenant », envois immédiats (LOT 17)
 
 Tickets #40 (spécification) et #37. Un **relevé** regroupe le temps d'écran agrégé, la
-liste des applications, les appels (type, date, heure, durée, si l'enfant a accepté :
-[`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md)) et l'état de l'appareil (`device_status` : batterie, stockage, autorisations, supervision).
+liste des applications, les appels (type, date, heure, durée et fin du numéro, si l'enfant a
+accepté : [`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md)) et l'état de l'appareil (`device_status` :
+batterie, stockage, autorisations, supervision).
 
 ## 1. Ce que choisit le parent
 

@@ -5,7 +5,8 @@
 > collecter toutes les infos possibles et légales de ses appels ; […] il peut accepter ou
 > refuser » ; « que ce bouton d'acceptation soit présent aussi par défaut dans l'application
 > enfant, dans l'onglet Mes réglages, et que l'enfant puisse l'activer ou le désactiver à
-> volonté, même sans la demande de son parent ».
+> volonté, même sans la demande de son parent ». Et, le 25/12/2026, un historique avec « les 4
+> derniers numéros de l'appelé ou l'appelant, la date, l'heure et la durée ».
 
 **État.** Serveur (migrations 0096 à 0098), application de l'enfant, page Appels de la console
 et textes légaux. La fonction est présente dans l'application et **coupée** tant que l'enfant
@@ -17,7 +18,7 @@ n'a pas accepté lui-même.
 |---|---|
 | type d'appel : reçu, passé, manqué, refusé, bloqué | ce qui se dit pendant un appel, un enregistrement |
 | date, heure et durée | le nom d'un contact, le carnet d'adresses |
-| un correspondant **masqué mais stable** : on voit que deux appels concernent la même personne, pas qui elle est | son numéro : il n'est gardé nulle part (base, journaux, export, console) |
+| les **4 derniers chiffres** du numéro, quand le §3 le permet | le numéro entier : il n'est gardé nulle part (base, journaux, export, console) |
 | | un appel d'urgence ou d'aide (§2), ni le fait qu'il y en a eu un |
 | | les appels d'avant l'accord, ou passés entre un retrait et un nouvel accord |
 
@@ -55,7 +56,11 @@ appel d'urgence. *À confirmer par le parent.*
 
 La page B cite aussi le 3117 (sécurité dans les transports), le 3133 (maltraitance des
 personnes âgées ou handicapées), le 3040 et le 0 809 104 104 (étudiants), le 0 800 06 66 66
-(canicule) et le 0 800 121 123 (spéléo secours). Ils ne sont pas dans la liste.
+(canicule) et le 0 800 121 123 (spéléo secours). Ils ne sont pas dans la liste : le parent
+voit un appel vers eux, sans aucun chiffre (« Numéro court ou spécial », §3).
+
+**Cette liste compte plus depuis que 4 chiffres sont montrés.** Une ligne d'aide qui n'y est pas
+et qui a un numéro ordinaire (01 à 07, ou 09) peut être reconnue à ses 4 derniers chiffres.
 
 Sources officielles, consultées en décembre 2026 :
 
@@ -73,43 +78,62 @@ pareil. **Pour ajouter un numéro** : les deux listes, cette table et le banc SQ
 permettra au parent de nommer un correspondant devra refuser ces numéros avec la même
 fonction.
 
-## 3. Du numéro au code
+## 3. Ce que le serveur garde du numéro
 
 Le numéro part du téléphone dans le **corps** d'une requête chiffrée (HTTPS), jamais dans
-son adresse. Le serveur le remplace par un code avant l'enregistrement, puis l'oublie :
+son adresse. Le serveur n'enregistre qu'un code et 4 chiffres, puis l'oublie :
 
 1. **Une seule écriture** (`app.call_number_normalize`) : `06 39 98 00 01`, `+33 6 39 98 00 01`
    et `0033639980001` donnent le même texte ; espaces, points, préfixe `#31#` et chiffres
    composés pendant l'appel sont retirés. Règles de la France, outre-mer compris.
 2. **Un code** (`app.call_counterparty_code`) : HMAC-SHA256 de la famille et du numéro, avec
    un secret tiré au hasard par la migration, propre à chaque base. Le même numéro donne
-   toujours le même code dans une famille, et un autre dans une autre famille.
-3. **Une seule porte** : la fonction `public.calls_report`. L'écriture directe dans
-   `comm_events` est fermée, et la colonne n'accepte qu'un code (64 caractères) ou rien
-   (numéro masqué).
+   toujours le même code dans une famille, et un autre dans une autre famille. Il sert à
+   regrouper et à effacer ; la console ne l'affiche pas, sauf le petit repère ci-dessous.
+3. **Les 4 derniers chiffres** (`app.call_number_last4`), dans la colonne `counterparty_last4`.
+4. **Une seule porte** : la fonction `public.calls_report`. L'écriture directe dans
+   `comm_events` est fermée. Le code a 64 caractères, ou n'existe pas (numéro masqué) ; la fin
+   du numéro a 4 chiffres, ou n'existe pas, et jamais sans code.
+
+Ce que montre la page Appels :
+
+| Correspondant | À l'écran |
+|---|---|
+| numéro de 8 chiffres ou plus, français ou étranger | « •• •• 00 01 » |
+| numéro de moins de 8 chiffres, numéro en 08, appel par Internet | « Numéro court ou spécial », sans aucun chiffre |
+| numéro caché par l'appelant | « Numéro masqué » |
+| urgence ou aide (§2) | rien : l'appel n'est pas enregistré |
+
+4 chiffres d'un numéro court le donneraient presque en entier, et ceux d'un numéro en 08
+trahiraient un service connu. Si deux correspondants de la liste s'affichent pareil, un petit
+repère les distingue, tiré du début de leur code (« •• •• 00 01 · a91f »).
 
 Avant ce lot, le téléphone calculait lui-même une empreinte avec un secret placé dans
 l'application : toute personne ayant l'APK pouvait retrouver le numéro en essayant tous les
 numéros possibles. Ce secret a disparu ; `garde-fous-apk.mjs` le vérifie à chaque exécution.
 
 **Ce que cela garantit.** Avec l'application, la console, l'export d'un enfant ou une copie
-de la table des appels, personne ne retrouve un numéro. Aucun compte (parent, enfant, clé de
-service) ne peut lire le secret par l'API. Aucun message d'erreur ne cite le numéro.
+de la table des appels, personne ne retrouve un numéro entier qu'il n'a pas déjà. Aucun compte
+(parent, enfant, clé de service) ne peut lire le secret par l'API. Aucun message d'erreur ne
+cite le numéro.
 
 **Ce que cela ne garantit pas.**
 
+- Avec les 4 derniers chiffres, un parent **reconnaît** une personne dont il a déjà le numéro.
+  C'est l'effet de cette demande ; l'enfant le lit avant d'accepter.
 - La personne qui **administre la base** (le compte du projet Supabase, souvent un parent)
   peut lire le secret, aussi présent dans les sauvegardes. Avec lui, elle peut essayer tous
   les numéros. Contre elle, aucun calcul fait sur le serveur ne protège.
-- Le code est stable, c'est son but : qui a lui-même appelé l'enfant à une heure connue
-  reconnaît son propre code, donc ses autres appels.
+- Le code est stable, c'est son but : dans l'export de l'enfant, où il figure, qui a lui-même
+  appelé à une heure connue reconnaît son propre code, donc ses autres appels.
 - Le numéro passe un instant dans la mémoire du serveur. Le corps des requêtes n'est pas
   écrit dans les journaux par défaut ; un administrateur qui activerait la journalisation
   complète des requêtes l'y verrait.
 - Un numéro étranger écrit au format de son pays peut donner un autre code que le même numéro
   écrit avec son indicatif : la personne apparaît alors deux fois.
 - La liste du §2 est française, le 112 excepté. À l'étranger, le téléphone écarte de lui-même
-  les numéros d'urgence du pays, qu'Android connaît, mais pas les numéros d'aide.
+  les numéros d'urgence du pays, qu'Android connaît, mais pas les numéros d'aide : leurs 4
+  derniers chiffres sont montrés s'ils ont 8 chiffres ou plus.
 - Un rappel des secours en **numéro masqué** ne se distingue pas d'un autre appel masqué : il
   apparaît « Numéro masqué ».
 
@@ -181,9 +205,12 @@ l'enfant ; durées de conservation : docs/12.
   refuse » ont la même taille. La barre SOS et 112 reste au-dessus.
 - **L'autorisation d'Android** est demandée après son accord, jamais avant. S'il la refuse,
   rien n'est partagé et l'écran le dit.
-- **L'interrupteur** de « Réglages » est toujours là. L'activer ouvre l'écran d'accord : on ne
-  dit pas oui sans avoir lu. Le couper agit tout de suite, même hors réseau, et la carte se
-  place entière à l'écran : l'enfant voit que c'est coupé.
+- **L'interrupteur** de « Réglages » est toujours là, avec une phrase qui dit ce que voient les
+  parents. L'activer ouvre l'écran d'accord : on ne dit pas oui sans avoir lu. Le couper agit
+  tout de suite, même hors réseau, et la carte se place entière à l'écran : l'enfant voit que
+  c'est coupé.
+- **« Mes données »** dit la même chose que la page Appels : quels renseignements, et quand aucun
+  chiffre n'est montré.
 
 L'interrupteur est accompagné d'une phrase : coupé ; accepté, en attente de réseau ; accepté
 sans l'autorisation d'Android ; activé depuis telle date ; arrêté par un parent ; ancien accord
@@ -197,6 +224,10 @@ phrase qui l'explique avec sa date, et un seul geste possible à la fois (demand
 demande, arrêter le partage). Elle prévient quand l'application de l'enfant est trop ancienne
 pour lire une demande. Une tablette sans téléphone n'envoie pas d'appels : elle ne compte pas
 comme un refus.
+
+**La liste** : correspondant (§3), type, durée à la seconde, date et heure. **Quand elle est
+vide**, la page dit pourquoi : l'enfant n'a pas encore accepté (la carte le dit, avec le bouton
+pour demander) ou il partage déjà et aucun appel n'est encore arrivé.
 
 ## 5. Ce que le téléphone envoie
 
@@ -258,7 +289,7 @@ Noms donnés par le parent à des numéros qu'il connaît, totaux et tendances.
 
 | Où | Quoi |
 |---|---|
-| `supabase/tests/38_appels_accord_test.sql` | écritures d'un numéro, liste fermée, secret illisible, écriture directe refusée, demande, accord, refus, retrait, âge, textes, délais, droits entre familles, envoi, export, conservation |
+| `supabase/tests/38_appels_accord_test.sql` | écritures d'un numéro, 4 derniers chiffres (français, étranger, court, 08, Internet, masqué) et dans une seule colonne, liste fermée, secret illisible, écriture directe refusée, demande, accord, refus, retrait, âge, textes, délais, droits entre familles, envoi, export, conservation |
 | `supabase/tests/25_effacer_historique_test.sql` | l'effacement manuel, avec les appels envoyés par la nouvelle porte |
 | `supabase/tests/28_telegram_test.sql` | les alertes SOS par Telegram et CallMeBot continuent avec les nouveaux textes |
 | `ProtectedNumbersTest`, `CounterpartyNumberTest`, `CallLogEntryTest` | ce qui part d'une ligne du journal |
@@ -267,6 +298,6 @@ Noms donnés par le parent à des numéros qu'il connaît, totaux et tendances.
 | `CallConsentUiTest`, `CallConsentPageTest` | phrase de chaque état, SOS et 112 au-dessus, réponses de même taille, grands textes et petits écrans |
 | `AppelsDansLeReleveTest` | batterie et protections partent quelle que soit la réponse du serveur sur les appels |
 | `garde-fous-apk.mjs` | aucun secret dans l'application livrée |
-| `scripts/test-logic-appels-accord.mjs` | phrases et boutons de la carte du parent ; chaque numéro promis dans les textes est vraiment protégé par le serveur |
-| `e2e/appels-accord.mjs` (console) | la carte dans un navigateur : demande, refus, arrêt, réponses qui se croisent, changement d'enfant, petits écrans |
-| S33 (téléphone virtuel) | les vrais boutons des deux côtés, appels simulés, numéro cherché partout sans être trouvé |
+| `scripts/test-logic-appels-accord.mjs` | phrases et boutons de la carte du parent ; affichage d'un correspondant ; « 4 derniers chiffres » annoncés partout, des deux côtés ; chaque numéro promis dans les textes est vraiment protégé par le serveur |
+| `e2e/appels-accord.mjs` (console) | la carte dans un navigateur : demande, refus, arrêt, réponses qui se croisent, changement d'enfant, petits écrans ; la liste, le petit repère et les pages vides |
+| S33 (téléphone virtuel) | les vrais boutons des deux côtés, appels simulés, numéro entier cherché partout sans être trouvé, ses 4 derniers chiffres dans une seule colonne |

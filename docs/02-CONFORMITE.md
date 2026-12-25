@@ -165,9 +165,10 @@ la notification, Free, CallMeBot ni le 112.
 ## 2 quinquies. Détail des appels : l'accord de l'enfant (LOT 38)
 
 À la demande du parent, l'enfant peut partager le type, la date, l'heure et la durée de ses
-appels, avec un correspondant masqué. Ce n'est ni un enregistrement ni une lecture du contenu
-(§2) : ni le numéro, ni le nom, ni ce qui se dit. Tout est dans
-[`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md).
+appels, avec les 4 derniers chiffres du numéro. Ce n'est ni un enregistrement ni une lecture du
+contenu (§2) : ni le numéro entier, ni le nom, ni ce qui se dit. Ces 4 chiffres permettent à un
+parent de reconnaître une personne dont il a déjà le numéro : l'enfant le lit avant d'accepter.
+Tout est dans [`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md).
 
 **Pour les appels, un refus ou un retrait arrête tout.** C'est l'inverse de la supervision, où
 le refus de l'enfant est montré aux parents sans rien arrêter (§4). Raison : la supervision
