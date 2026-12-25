@@ -235,6 +235,6 @@ Demande du parent : distinguer les versions d'un coup d'œil, partout.
 |---|---|
 | Appli enfant | « Version 295 » en bas de Réglages et sur l'écran d'appairage : le `versionCode` (numéro d'exécution de la CI), celui du fichier `controle-parental-enfant-v295.apk`. Le détail « 0.1.0 (build 295) » reste dans la carte « Ton téléphone ». |
 | Console, fiche de l'appareil (Famille) | « Appli enfant : v295 · à jour », ou « mise à jour en attente (v301 disponible) », ou « dernière version publiée pas encore lue par le téléphone ». Source : `app_update_status` (version installée + dernière version lue dans `latest.json`, envoyées par le téléphone avec chaque compte rendu). **Aucune migration** : ces colonnes existent depuis 0062–0063. |
-| Console elle-même | « Console v312 » en pied du menu latéral et dans Réglages (numéro d'exécution du workflow de publication, `GITHUB_RUN_NUMBER`), le commit court en détail secondaire ; aussi dans `version.json` (`build`). |
+| Console elle-même | Le numéro court en haut de chaque page (« Console v312 » avant la date sur téléphone et tablette, « v312 » sous « Console parent » sur ordinateur) et sur l'écran de connexion ; avec sa date d'édition en pied du menu latéral et dans Réglages, qui donne aussi le commit court. C'est le numéro d'exécution du workflow de publication (`GITHUB_RUN_NUMBER`), un compteur **distinct** de celui de l'appli enfant : les deux ne se comparent pas. Aussi dans `version.json` (`build`). |
 
 Vérifié par `check-updates` (console), `ErgonomieEnfantTest` (appli) et S22.6 (téléphone virtuel).
