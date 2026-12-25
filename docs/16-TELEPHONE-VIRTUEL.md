@@ -35,6 +35,8 @@ tout le parcours :
 - un scénario compte sur ce que les précédents ont laissé, surtout les autorisations
   d'Android : S02 donne « temps d'écran » et « par-dessus les autres applis », S09 donne la
   position (un SOS se demande donc `lea,S09,S10`) ;
+- ne pas demander S23 juste après S07 : pendant les deux minutes qui suivent un appui sur
+  « Appel d'urgence », l'appli retient les messages en grand et la sonnerie, et c'est voulu ;
 - la liste exacte convient aussi, dans n'importe quel ordre : `S00,S01,S25:accord,S02`. Un
   scénario en plusieurs temps se demande en entier (`S25`) ou temps par temps
   (`S25:droits`, `S11:preado`). Un nom inconnu arrête l'essai et donne la liste possible.
@@ -47,7 +49,8 @@ gh api -X POST repos/{owner}/{repo}/actions/workflows/telephone-virtuel.yml/disp
 ```
 
 Comptez cinq minutes de préparation, puis la durée des scénarios : un quart d'heure en
-général. Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport
+général. Relancer la même liste, sur la même branche et le même Android, annule l'essai encore
+en cours. Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport
 le disent. Une pull request n'est fusionnée qu'avec un parcours complet vert.
 
 ## 2. Lire le rapport
