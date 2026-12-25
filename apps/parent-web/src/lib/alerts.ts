@@ -61,6 +61,10 @@ export const isRead = (a: ParentAlert): boolean => {
   });
 };
 
+/** Lecture enregistrée par le serveur : montrée sans attendre la relecture. */
+const withRead = (a: ParentAlert, read_at: string): ParentAlert =>
+  ({ ...a, parent_alert_reads: [...(a.parent_alert_reads ?? []), { read_at }] });
+
 /** Page de la console concernée par une alerte. */
 export function alertView(type: AlertType): View {
   switch (type) {
@@ -87,9 +91,9 @@ export interface AlertsData {
   live: boolean;
   reload: () => void;
   /** Marque lue l'alerte TELLE QU'AFFICHÉE (jusqu'à sa dernière occurrence vue). */
-  markRead: (alert: ParentAlert) => Promise<void>;
+  markRead: (alert: ParentAlert) => Promise<{ error: string | null }>;
   /** Marque lues les alertes vues : dernière occurrence <= la plus récente chargée. */
-  markAllRead: () => Promise<void>;
+  markAllRead: () => Promise<{ error: string | null }>;
 }
 
 /**
@@ -170,17 +174,20 @@ export function useAlerts(familyId: string | null): AlertsData {
     const { error: e } = await supabase.rpc("alerts_mark_read", {
       p_ids: [alert.id], p_seen_last: alert.last_occurred_at,
     });
-    if (e) { setError(errorMessage(e)); return; }
+    if (e) return { error: errorMessage(e) };
+    setAlerts((cur) => cur.map((a) => (a.id === alert.id ? withRead(a, alert.last_occurred_at) : a)));
     reload();
+    return { error: null };
   }, [reload]);
 
   const markAllRead = useCallback(async () => {
-    if (!familyId) return;
     const seenUntil = latestOccurrence(alerts);
-    if (!seenUntil) return;                 // rien d'affiché : rien à marquer
+    if (!familyId || !seenUntil) return { error: null };   // rien d'affiché : rien à marquer
     const { error: e } = await supabase.rpc("alerts_mark_all_read", { p_family: familyId, p_seen_until: seenUntil });
-    if (e) { setError(errorMessage(e)); return; }
+    if (e) return { error: errorMessage(e) };
+    setAlerts((cur) => cur.map((a) => withRead(a, seenUntil)));
     reload();
+    return { error: null };
   }, [familyId, alerts, reload]);
 
   return { alerts, unread, loading, error, live, reload, markRead, markAllRead };

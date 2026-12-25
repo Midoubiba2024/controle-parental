@@ -1340,6 +1340,7 @@ button[aria-busy="true"], input[aria-busy="true"], select[aria-busy="true"] { op
 .sos-alarm-sound { margin: 10px 0 0; font-size: var(--fs-small); }
 
 .alerts-filters { align-items: flex-end; margin-bottom: 8px; }
+.alerts-filters .fld, .alerts-filters select { max-width: 100%; }
 .alerts-live { margin-inline-start: auto; align-self: center; }
 .alert-list { list-style: none; margin: 0; padding: 0; }
 .alert-item { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--c-divider); }
@@ -1354,10 +1355,12 @@ button[aria-busy="true"], input[aria-busy="true"], select[aria-busy="true"] { op
 .alert-item.unread .alert-text { font-weight: 600; }
 .alert-meta { margin-top: 4px !important; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--fs-small); color: var(--c-muted); }
 .alert-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.alert-actions .action-error { max-width: 220px; margin: 0; }
 @media (max-width: 640px) {
   .alert-item { flex-wrap: wrap; }
   .alert-body { flex-basis: calc(100% - 54px); }
-  .alert-actions { flex-direction: row; align-items: center; flex-basis: 100%; padding-inline-start: 54px; }
+  .alert-actions { flex-flow: row wrap; align-items: center; flex-basis: 100%; padding-inline-start: 54px; }
+  .alert-actions .action-error { max-width: none; flex-basis: 100%; }
 }
 
 .settings-h3 {
