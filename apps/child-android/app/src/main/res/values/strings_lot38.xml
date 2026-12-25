@@ -1,6 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- LOT 38 — Appels : accord de l'enfant pour le détail de ses appels. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- Notification : une par demande des parents -->
+    <string name="calls_channel">Demandes sur tes appels</string>
+    <string name="calls_channel_description">Quand tes parents te demandent de partager le détail de tes appels.</string>
+    <string name="calls_notice_title">Partager le détail de tes appels ?</string>
+    <string name="calls_notice_text">Tes parents te le demandent. Tu peux accepter ou refuser. Touche ici pour lire et répondre.</string>
+
+    <!-- Écran d'accord. L'empreinte de ces textes part avec l'accord : ce sont eux que l'enfant a lus. -->
+    <string name="calls_title">Partager le détail de tes appels ?</string>
+    <string name="calls_intro">C\'est toi qui choisis. Tu peux changer d\'avis quand tu veux.</string>
+    <string name="calls_intro_asked">Tes parents te le demandent, mais c\'est toi qui choisis. Tu peux accepter ou refuser, et changer d\'avis quand tu veux.</string>
+    <string name="calls_seen_title">Avec ton accord, tes parents voient</string>
+    <string-array name="calls_seen_lines">
+        <item>si tu as reçu, passé, manqué, refusé ou bloqué l\'appel ;</item>
+        <item>la date, l\'heure et la durée ;</item>
+        <item>si plusieurs appels viennent de la même personne, sans son nom ni son numéro.</item>
+    </string-array>
+    <string name="calls_never_title">Même avec ton accord, ils ne voient jamais</string>
+    <string-array name="calls_never_lines">
+        <item>ce qui se dit : rien n\'est écouté ni enregistré ;</item>
+        <item>le nom ou le numéro des personnes ;</item>
+        <item>tes appels d\'avant ton accord ;</item>
+        <item>tes appels aux secours et aux numéros d\'aide (112, 15, 17, 18, 114, 115, 119, 3018, 3114…) : ils ne savent même pas que tu as appelé.</item>
+    </string-array>
+    <string name="calls_know_title">Bon à savoir</string>
+    <string-array name="calls_know_lines">
+        <item>Tu peux arrêter dans «\u00A0Réglages\u00A0» : c\'est tout de suite, et rien d\'autre ne change dans l\'application.</item>
+        <item>Tes parents voient ce que tu as choisi. Eux aussi peuvent arrêter le partage, mais jamais l\'activer à ta place.</item>
+        <item>Les appels déjà partagés restent visibles 90 jours au plus, même si tu arrêtes.</item>
+        <item>Le numéro passe par le serveur de l\'application, qui le remplace aussitôt par un code et ne le garde pas. Tes parents peuvent parfois deviner qui c\'est, par exemple s\'ils connaissent l\'heure de l\'appel.</item>
+    </string-array>
+    <!-- Deux réponses de même importance. -->
+    <string name="calls_accept">J\'accepte</string>
+    <string name="calls_refuse">Je refuse</string>
+    <string name="calls_stop">Arrêter le partage</string>
+    <string name="calls_refused">C\'est noté : aucun appel n\'est envoyé à tes parents.</string>
+    <string name="calls_permission_action">Donner l\'autorisation d\'Android</string>
+    <string name="calls_permission_blocked">Si Android ne te pose pas la question, ouvre les infos de l\'application, puis «\u00A0Autorisations\u00A0» et «\u00A0Journaux d\'appels\u00A0».</string>
+
+    <!-- Où en est le partage : même phrase sur l'écran d'accord et dans « Réglages » -->
+    <string name="calls_state_off">Coupé : aucun appel n\'est envoyé à tes parents.</string>
+    <string name="calls_state_stopped">Tes parents ont arrêté le partage le %1$s. Tu peux le réactiver si tu veux.</string>
+    <string name="calls_state_age">Ton âge a changé : ton ancien accord ne compte plus. C\'est toi qui choisis.</string>
+    <string name="calls_state_new_texts">Les explications ont changé : ton ancien accord ne compte plus. Lis-les, puis choisis.</string>
+    <string name="calls_state_terms">Un de tes parents doit d\'abord accepter les nouveaux textes dans son application. Tu pourras choisir ensuite.</string>
+    <string name="calls_state_too_many">Ton accord n\'est pas enregistré : tu as changé d\'avis trop de fois aujourd\'hui. Réessaie demain.</string>
+    <string name="calls_state_update">Ton accord n\'est pas enregistré : l\'application doit d\'abord se mettre à jour. Réessaie plus tard.</string>
+    <string name="calls_state_waiting">Ton accord part dès que le téléphone a du réseau. Rien n\'est partagé avant.</string>
+    <string name="calls_state_no_permission">Tu as accepté, mais il manque l\'autorisation d\'Android. Rien n\'est partagé.</string>
+    <string name="calls_state_shared">Activé depuis le %1$s. Tes parents voient le type, la date, l\'heure et la durée de tes appels.</string>
+
+    <!-- Interrupteur de « Réglages », et ligne de « Tes droits » dans « Mes données » -->
+    <string name="calls_card_title">Partager le détail de mes appels</string>
+    <string name="calls_asked">Tes parents te demandent de le partager.</string>
+    <string name="calls_read_and_answer">Lire et répondre</string>
+    <string name="calls_read_more">Lire les explications</string>
+    <string name="calls_entry_title">Le détail de tes appels</string>
+    <string name="calls_entry_asked">Tes parents attendent ta réponse.</string>
+    <string name="calls_entry_on">Tu as accepté de le partager.</string>
+    <string name="calls_entry_off">Tu ne le partages pas.</string>
+
     <!-- « Mon journal » (ui/mydata/JournalLabels.kt) : une ligne par action du serveur. -->
     <string name="journal_action_calls_requested">Tes parents t\'ont demandé de partager le détail de tes appels</string>
     <string name="journal_action_calls_cancelled">Tes parents ont annulé leur demande sur tes appels</string>
