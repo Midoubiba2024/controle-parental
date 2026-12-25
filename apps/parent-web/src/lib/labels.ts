@@ -48,6 +48,8 @@ export const AUDIT_ACTIONS = [
   "child_created", "child_profile_updated", "child_age_profile_changed", "child_purged_after_majority",
   "supervision_ended",
   "consent_parent_attested", "consent_child_recorded",
+  // LOT 38 — accord de l'enfant pour le détail de ses appels.
+  "calls_requested", "calls_cancelled", "calls_accepted", "calls_refused", "calls_withdrawn", "calls_stopped",
   "rights_requested", "rights_handled", "rights_cancelled",
   "account_mfa_recovery_codes_generated", "account_mfa_recovery_used",
   // LOT 17 : fréquence des relevés, « Actualiser maintenant » (journal du LOT 15 : command.<type>).

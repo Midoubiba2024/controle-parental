@@ -1928,6 +1928,9 @@ const fr = {
           app_inventory: "Applications installées",
           device_status: "État de l’appareil",
           comm_events: "Appels (sans contenu)",
+          // LOT 38 — accord de l'enfant pour le détail de ses appels.
+          call_consent_requests: "Appels : demandes d’accord des parents",
+          call_sharing: "Appels : accord de l’enfant, par téléphone",
           access_policies: "Règles générales",
           screen_time_limits: "Limites de temps d’écran",
           app_rules: "Règles par application",
@@ -1978,6 +1981,9 @@ const fr = {
           created_at: "Créé le", updated_at: "Modifié le", platform: "Système", mode: "Mode", label: "Nom",
           model: "Modèle", os_version: "Version du système", enrolled_at: "Appairé le", last_seen_at: "Vu le", revoked_at: "Retiré le",
           purpose: "Objet", basis: "Donné par", granted: "Accord", version: "Version du texte", source: "Origine",
+          // LOT 38 — accord de l'enfant pour le détail de ses appels.
+          requested_at: "Demandée le", received_at: "Reçue par le téléphone le", answered_at: "Réponse le",
+          active: "Partage en cours", since: "Depuis le", decision: "Dernier choix",
           day: "Jour", package_name: "Application (identifiant)", app_label: "Application", category: "Catégorie",
           total_foreground_ms: "Durée", launch_count: "Ouvertures", last_used_at: "Dernière utilisation",
           installed_at: "Installée le", first_seen_at: "Vue la première fois le", removed_at: "Désinstallée le", is_system: "Application du système",
@@ -2031,6 +2037,12 @@ const fr = {
             approved: "Acceptée", denied: "Refusée", done: "Traitée", declined: "Refusée",
             // LOT 20 — photos et SMS / WhatsApp des SOS.
             ready: "Envoyée", sending: "Envoi en cours", sent: "Envoyé", failed: "Échec", capped: "Plafond atteint", skipped: "Non envoyé",
+            // LOT 38 — demandes d'accord pour les appels.
+            accepted: "Acceptée", refused: "Refusée",
+          },
+          decision: {
+            accepted: "Accepté par l’enfant", refused: "Refusé par l’enfant",
+            withdrawn: "Coupé par l’enfant", stopped: "Arrêté par un parent",
           },
           statusSos: { active: "En cours", acked: "Vue par un parent", resolved: "Terminée" },
           // LOT 20 — SOS enrichi (messages rapides, canal des relais).
@@ -2097,6 +2109,7 @@ const fr = {
           wellbeing_analysis: "Analyse de bien-être",
           full_web_history: "Journal complet des sites",
           location_tracking: "Suivi régulier de la position",
+          call_details: "Détail des appels (choix de l’enfant)",
           other: "Autre",
         },
         who: {
@@ -2931,6 +2944,13 @@ const fr = {
       // Consentements et droits.
       consent_parent_attested: "Attestation du parent enregistrée",
       consent_child_recorded: "Réponse de l’enfant enregistrée",
+      // LOT 38 — accord de l'enfant pour le détail de ses appels.
+      calls_requested: "Appels : accord demandé à l’enfant",
+      calls_cancelled: "Appels : demande d’accord annulée",
+      calls_accepted: "Appels : partage accepté par l’enfant",
+      calls_refused: "Appels : partage refusé par l’enfant",
+      calls_withdrawn: "Appels : partage coupé par l’enfant",
+      calls_stopped: "Appels : partage arrêté par un parent",
       rights_requested: "Demande de l’enfant sur ses données",
       rights_handled: "Réponse à une demande de l’enfant",
       rights_cancelled: "Demande retirée par l’enfant",
