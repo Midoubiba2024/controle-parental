@@ -7,7 +7,7 @@
        échec remet la valeur d'avant, la relecture du serveur fait foi.
    Données fictives : famille DURAND, numéros de la plage réservée à la fiction.
    ============================================================================= */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -258,6 +258,17 @@ test("Telegram : « relié » se gagne, une alerte passe avant, le reste se dit"
   for (const [nom, plus, attendu] of cas) assert.deepEqual(codes(E.etatTelegram(telegram(plus))), attendu, nom);
   assert.deepEqual(codes(E.etatTelegram(null)), ["tg_unread"]);
   for (const champ of ["available", "terms_ok", "bot", "link"]) assert.deepEqual(codes(E.etatTelegram(telegram({ [champ]: undefined }))), ["tg_unread"], `${champ} absent`);
+});
+
+test("lien Telegram : la console le retire après la durée fixée par le serveur", () => {
+  const migrations = join(root, "../../supabase/migrations");
+  const definition = "create or replace function public.telegram_link_start(";
+  const derniere = readdirSync(migrations).sort().map((f) => readFileSync(join(migrations, f), "utf8")).filter((sql) => sql.includes(definition)).at(-1);
+  const corps = derniere.slice(derniere.lastIndexOf(definition));
+  const minutes = /v_exp\s+timestamptz := now\(\) \+ interval '(\d+) minutes'/.exec(corps)?.[1];
+  const console_ = /const LIEN_MS = (\d+) \* 60_000;/.exec(readFileSync(join(root, "src/components/TelegramSettings.tsx"), "utf8"))?.[1];
+  assert.ok(minutes && console_, "durée introuvable (serveur ou console)");
+  assert.equal(console_, minutes);
 });
 
 /* --- Mon compte et sécurité -------------------------------------------------------- */

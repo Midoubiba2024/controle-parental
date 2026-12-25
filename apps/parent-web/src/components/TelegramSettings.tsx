@@ -32,13 +32,12 @@ const LINK_ERRORS = ["bot_not_ready", "not_configured", "terms_required", "forbi
 const pick = <T extends string>(list: readonly T[], code: string | undefined): T | "failed" =>
   (list as readonly string[]).includes(code ?? "") ? (code as T) : "failed";
 
-/** Durée de vie d'un lien (0087) : borne du calcul fait avec l'horloge de l'appareil. */
-const LIEN_MAX_MS = 10 * 60_000;
-function finDuLien(expiresAt: string): number {
-  const reste = Date.parse(expiresAt) - Date.now();
-  // Horloge du téléphone fausse : on compte la durée entière à partir de maintenant.
-  return Date.now() + (reste > 0 && reste <= LIEN_MAX_MS ? reste : LIEN_MAX_MS);
-}
+/**
+ * Durée de vie d'un lien (0087, telegram_link_start). `expires_at` est à l'heure du SERVEUR :
+ * comparé à l'horloge d'un téléphone en avance, il ferait retirer un lien encore bon. La même
+ * échéance, à l'heure de l'appareil, se compte depuis la réception du lien.
+ */
+const LIEN_MS = 10 * 60_000;
 
 export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
   familyId: string | null; familyName?: string | null; ouverte: boolean; onEtat: (lignes: Ligne[]) => void;
@@ -51,7 +50,7 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
   const [token, setToken] = useState("");
   const [editing, setEditing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [link, setLink] = useState<{ url: string; expires_at: string } | null>(null);
+  const [link, setLink] = useState<{ url: string; expires_at: string; fin: number } | null>(null);
   const polls = useRef(0);
 
   // Relectures concurrentes (action, lecture du nom du bot) : seule la plus récente s'affiche.
@@ -72,10 +71,9 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
   useReloadHold(link !== null);
   useEffect(() => {
     if (!link) return;
-    const fin = finDuLien(link.expires_at);
     // Une vérification par seconde : exacte aussi au retour de Telegram (page mise en pause).
     const id = setInterval(() => {
-      if (Date.now() < fin) return;
+      if (Date.now() < link.fin) return;
       setLink(null);
       setNotice({ tone: "error", text: t("views.settings.telegram.check.code_expired") });
     }, 1000);
@@ -132,7 +130,7 @@ export function TelegramSettings({ familyId, familyName, ouverte, onEtat }: {
       setNotice({ tone: "error", text: t(`views.settings.telegram.errors.${pick(LINK_ERRORS, r.data.error)}`) });
       return;
     }
-    setLink({ url: r.data.url, expires_at: r.data.expires_at });
+    setLink({ url: r.data.url, expires_at: r.data.expires_at, fin: Date.now() + LIEN_MS });
   }
   async function verify() {
     if (!familyId) return;

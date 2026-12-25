@@ -103,7 +103,6 @@ function etat() {
     secours: 6,              // codes de secours restants
     protege: true,           // double authentification active
     utilisateur: {},         // champs du compte à changer (new_email…)
-    lienExpire: 10 * MIN,    // durée du prochain lien Telegram
     verifications: 0,        // « Vérifier » : relié à la 2ᵉ
     sosActif: false,
     portes: {},              // nom de RPC → porte()
@@ -129,7 +128,7 @@ const REPONSES = {
     return { ok: true };
   },
   telegram_overview: (_a, st) => st.telegram,
-  telegram_link_start: (_a, st) => ({ url: "https://t.me/alertes_durand_bot?start=0123456789abcdef0123456789abcdef", bot_username: "alertes_durand_bot", expires_at: iso(st.lienExpire) }),
+  telegram_link_start: (_a, st) => ({ url: "https://t.me/alertes_durand_bot?start=0123456789abcdef0123456789abcdef", bot_username: "alertes_durand_bot", expires_at: iso(10 * MIN) }),
   telegram_link_check: (_a, st) => ({ job_id: `lien-${++st.verifications}` }),
   telegram_job_status: (a, st) => {
     if (a.p_job === "lien-1") return { kind: "link", status: "done", result: "not_found", linked: false };
@@ -208,14 +207,19 @@ const PUSH_FACTICE = `(() => {
   Object.defineProperty(Notification, "permission", { configurable: true, get: () => globalThis.__permission ?? "granted" });
 })();`;
 
-/** Ouvre la console sur Réglages, sans rien déplier. */
-async function ouvrir(st, { viewport = ORDINATEUR, echelle = 1, permission = "granted", tactile = false } = {}) {
+/** Ouvre la console sur Réglages, sans rien déplier. `avance` : horloge de l'appareil, en avance de tant de ms. */
+async function ouvrir(st, { viewport = ORDINATEUR, echelle = 1, permission = "granted", tactile = false, avance = 0 } = {}) {
   const serveur = { st, publiee: "e2e-1", polices: null, policesRetenues: 0 };
   const context = await browser.newContext({
     locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", colorScheme: "light", viewport, deviceScaleFactor: echelle, hasTouch: tactile,
   });
   await simulerReseau(context, serveur);
   await context.addInitScript(PUSH_FACTICE);
+  await context.addInitScript((avance) => {
+    const vraie = Date.now;
+    globalThis.__avance = avance;
+    Date.now = () => vraie() + globalThis.__avance;
+  }, avance);
   await context.addInitScript(([cle, s, p]) => {
     globalThis.__permission = p;
     localStorage.setItem(cle, s);
@@ -251,6 +255,9 @@ const ouvertes = (page) => page.evaluate((ids) => ids.filter((id) => document.qu
 const lignes = (page, id) => tete(page, id).locator(".reglages-ligne").allInnerTexts();
 const recharger = async (page) => { await page.reload(); await partie(page, "prevenu").waitFor(); };
 const appels = (st, fn) => st.appels.filter((a) => a.fn === fn);
+/** Le temps passe d'un coup sur l'appareil ; la page regarde l'heure chaque seconde. */
+const avancer = (page, ms) => page.evaluate((plus) => { globalThis.__avance += plus; }, ms);
+const uneSeconde = (page) => page.evaluate(() => new Promise((r) => { setTimeout(r, 1300); }));
 
 const NOTIF = "Notifications : actives sur cet appareil";
 const FREE_2 = "SMS gratuit Free : actif sur 2 numéros";
@@ -594,11 +601,10 @@ section("6. Lien Telegram montré une seule fois", async () => {
     serveur.publiee = version;
     await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
   }
-  async function avecLien(plus = {}) {
+  async function avecLien(options = {}) {
     const st = etat();
-    Object.assign(st, plus);
     st.telegram.bot = bot();
-    const r = await ouvrir(st);
+    const r = await ouvrir(st, options);
     await ouvrirReglages(r.page);
     await r.page.getByTestId("tg-get-link").click();
     await r.page.getByTestId("tg-open").waitFor();
@@ -621,7 +627,10 @@ section("6. Lien Telegram montré une seule fois", async () => {
     await fermer();
   }
   {
-    const { page, serveur, fermer } = await avecLien({ lienExpire: 2500 });
+    const { page, serveur, fermer } = await avecLien();
+    await avancer(page, 9 * MIN); await uneSeconde(page);
+    assert.ok(await page.getByTestId("tg-open").isVisible());
+    await avancer(page, MIN);
     await page.getByTestId("tg-notice").waitFor();
     assert.match(await page.getByTestId("tg-notice").innerText(), /expiré/);
     assert.equal(await page.getByTestId("tg-open").count(), 0);
@@ -630,14 +639,16 @@ section("6. Lien Telegram montré une seule fois", async () => {
     await page.getByTestId("tg-get-link").click();
     await page.getByTestId("tg-open").waitFor();
     await publier(page, serveur, "e2e-3");
+    await page.locator(".update-notice").waitFor();
+    await avancer(page, 10 * MIN);
     await page.waitForURL(/v=e2e-3/, { timeout: 15_000, waitUntil: "commit" });
     ok("à l'expiration, la mise à jour retenue reprend toute seule");
     await fermer();
   }
   {
-    // Téléphone en avance d'une heure : le lien paraît déjà expiré, il est pourtant bon.
-    const { page, fermer } = await avecLien({ lienExpire: -60 * MIN });
-    await page.evaluate(() => new Promise((r) => { setTimeout(r, 2200); }));
+    // Téléphone en avance de neuf minutes : à son heure, le lien n'aurait plus qu'une minute.
+    const { page, fermer } = await avecLien({ avance: 9 * MIN });
+    await avancer(page, 5 * MIN); await uneSeconde(page);
     assert.ok(await page.getByTestId("tg-open").isVisible());
     ok("horloge du téléphone fausse : le lien n'est pas retiré trop tôt");
     await fermer();
