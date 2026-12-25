@@ -29,7 +29,7 @@ class SharedListsTwinTest {
     private val everything = SharedItems.Facts(
         location = SharedItems.LocationFacts(off = false, periodicMinutes = 15, geofenceAlertsEnabled = true),
         sosLiveMinutes = 15, zoneCount = 2, zonesActive = true,
-        callLogFeature = true, callLogGranted = true,
+        callLogFeature = true, callLogShared = true,
         filterFeature = true, filterOn = true, filterLogsAllSites = true,
         showSafety = true, analysisEnabled = true, listenerEnabled = true, pauseActive = false,
     )

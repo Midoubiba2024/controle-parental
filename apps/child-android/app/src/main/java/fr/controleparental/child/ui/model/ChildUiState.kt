@@ -5,6 +5,7 @@ import fr.controleparental.child.R
 import androidx.annotation.StringRes
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.location.SosCard
+import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.mydata.ComplianceUi
 
 /**
@@ -132,7 +133,7 @@ data class SharedUi(
     val safety: SafetyUi?,
     /** LOT 17 — fréquence des relevés choisie par les parents (minutes, 1 à 240). */
     val reportIntervalMin: Int = 15,
-    /** LOT 17 — le relevé contient aussi le journal d'appels (fonction activée ET autorisée). */
+    /** LOT 17 — le relevé contient aussi le journal d'appels (accord de l'enfant ET autorisation, LOT 38). */
     val reportIncludesCalls: Boolean = false,
 )
 
@@ -166,6 +167,8 @@ data class SettingsUi(
     val permissions: List<PermissionUi>,
     /** #36 — carte « Un réglage est grisé ? » (voir [RestrictedSettings]). */
     val showRestrictedSettings: Boolean,
+    /** LOT 38 — interrupteur « Partager le détail de mes appels » ; null : fonction absente. */
+    val calls: CallConsentUi? = null,
     val versionName: String,
     /** LOT 24 — numéro de build (versionCode), affiché « Version 295 » en bas de Réglages. */
     val versionCode: Int = 0,

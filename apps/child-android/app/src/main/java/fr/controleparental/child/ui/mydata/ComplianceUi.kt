@@ -11,7 +11,7 @@ import java.time.OffsetDateTime
  * « Mon journal », « Mes demandes ») et des notes sur l'âge. PUR (sans Android) :
  * construit par ComplianceController, affiché par CompliancePages, testé sur JVM.
  */
-enum class MyDataPage { NONE, ASSENT, JOURNAL, REQUESTS }
+enum class MyDataPage { NONE, ASSENT, JOURNAL, REQUESTS, CALLS }
 
 /** Notice montrée : 6-10 ans (jeune enfant) ou 11 ans et plus (préado, ado). */
 enum class NoticeDoc { CHILD6, CHILD11 }
@@ -107,9 +107,11 @@ data class ComplianceUi(
     val journal: JournalUi = JournalUi(),
     val requests: RequestsUi = RequestsUi(),
     val notices: List<NoticeUi> = emptyList(),
+    /** LOT 38 — accord sur les appels ; null : application sans la fonction, ou tablette sans téléphone. */
+    val calls: CallConsentUi? = null,
 ) {
     /** Pastille sur l'onglet « Mes données » : réponse attendue de l'enfant. */
-    val badge: Boolean get() = assent?.needed == true
+    val badge: Boolean get() = assent?.needed == true || calls?.asked == true
 }
 
 object ComplianceTexts {

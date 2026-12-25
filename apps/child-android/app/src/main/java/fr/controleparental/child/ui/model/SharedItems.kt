@@ -27,7 +27,8 @@ object SharedItems {
         /** Zones réellement surveillées sur ce téléphone (GeofencePolicy). */
         val zonesActive: Boolean,
         val callLogFeature: Boolean,
-        val callLogGranted: Boolean,
+        /** Accord de l'enfant ET autorisation d'Android (LOT 38). */
+        val callLogShared: Boolean,
         val filterFeature: Boolean,
         val filterOn: Boolean,
         val filterLogsAllSites: Boolean,
@@ -81,7 +82,7 @@ object SharedItems {
             else -> out += item(SharedIcon.ZONES, R.string.shared_item_zones, R.string.shared_item_zones_summary, R.string.shared_zones)
         }
         if (f.callLogFeature) {
-            out += if (f.callLogGranted) {
+            out += if (f.callLogShared) {
                 item(SharedIcon.CALLS, R.string.shared_item_calls, R.string.shared_item_calls_summary, R.string.shared_call_log)
             } else {
                 item(SharedIcon.CALLS, R.string.shared_item_calls, R.string.shared_item_calls_pending_summary, R.string.shared_call_log_pending)

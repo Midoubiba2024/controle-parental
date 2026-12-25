@@ -80,6 +80,7 @@ fun CompliancePage(compliance: ComplianceUi, actions: ChildActions) {
             MyDataPage.ASSENT -> compliance.assent?.let { AssentPage(it, actions) }
             MyDataPage.JOURNAL -> JournalPage(compliance.journal, actions)
             MyDataPage.REQUESTS -> RequestsPage(compliance.requests, actions)
+            MyDataPage.CALLS -> compliance.calls?.let { CallConsentPage(it, actions) }
             MyDataPage.NONE -> Unit
         }
     }
@@ -338,6 +339,15 @@ fun RightsSection(compliance: ComplianceUi, actions: ChildActions) {
                 highlight = a.needed,
                 tag = "droits-avis",
             ) { actions.openPage(MyDataPage.ASSENT) }
+        }
+        compliance.calls?.let {
+            EntryRow(
+                ChildIcons.Phone,
+                stringResource(R.string.calls_entry_title),
+                stringResource(if (it.asked) R.string.calls_entry_asked else if (it.on) R.string.calls_entry_on else R.string.calls_entry_off),
+                highlight = it.asked,
+                tag = "droits-appels",
+            ) { actions.openPage(MyDataPage.CALLS) }
         }
         EntryRow(ChildIcons.Rules, stringResource(R.string.rights_journal_title), stringResource(R.string.rights_journal_summary), tag = "droits-journal") {
             actions.openPage(MyDataPage.JOURNAL)

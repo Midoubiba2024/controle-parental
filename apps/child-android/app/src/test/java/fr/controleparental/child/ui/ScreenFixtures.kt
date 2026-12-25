@@ -24,6 +24,7 @@ import fr.controleparental.child.ui.model.SignalUi
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.model.TodayUi
 import fr.controleparental.child.ui.model.UiText
+import fr.controleparental.child.ui.mydata.CallConsentUi
 
 /**
  * Données FICTIVES des captures d'écran de référence (famille DURAND, enfant Léa) :
@@ -101,7 +102,7 @@ object ScreenFixtures {
             SharedItems.Facts(
                 location = SharedItems.LocationFacts(off = false, periodicMinutes = 15, geofenceAlertsEnabled = true),
                 sosLiveMinutes = 60, zoneCount = 2, zonesActive = true,
-                callLogFeature = false, callLogGranted = false,
+                callLogFeature = true, callLogShared = false,
                 filterFeature = true, filterOn = true, filterLogsAllSites = false,
                 showSafety = teen, analysisEnabled = teen, listenerEnabled = teen, pauseActive = false,
             ),
@@ -123,6 +124,7 @@ object ScreenFixtures {
         allPermissionsOk: Boolean = true,
         sos: SosUi = SosUi(),
         restricted: Boolean = false,
+        calls: CallConsentUi = CallConsentUi(),
     ): ChildUiState {
         val young = profile == AgeProfile.YOUNG_CHILD
         return ChildUiState(
@@ -138,7 +140,7 @@ object ScreenFixtures {
             extraTime = ExtraTimeUi(RequestState.NONE),
             rules = RulesSummary.of(rules, appLabel = { labels[it] }, filter = filter),
             shared = shared(teen = !young),
-            settings = SettingsUi(permissions(allPermissionsOk), showRestrictedSettings = restricted, versionName = "0.1.0 (build 42)", versionCode = 42),
+            settings = SettingsUi(permissions(allPermissionsOk), showRestrictedSettings = restricted, calls = calls, versionName = "0.1.0 (build 42)", versionCode = 42),
         )
     }
 
