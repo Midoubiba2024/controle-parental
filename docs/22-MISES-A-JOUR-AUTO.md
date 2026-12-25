@@ -218,6 +218,15 @@ l'enfant et les textes le sont aussi à la déconnexion.
 - Ordre de déploiement inchangé : les migrations sont appliquées en production AVANT la
   fusion.
 
+### Essais automatiques
+
+- `e2e/mise-a-jour.mjs` (Playwright) : deux consoles construites, v312 puis v313, un cas par
+  motif d'attente et par panne, dont une mise à jour en temps réel sans aucun geste (moins
+  de 70 secondes).
+- `scripts/check-updates.mjs` (décision et ligne d'attente), `scripts/test-logic-saisie.mjs`
+  (saisie en cours, brouillons, enfant gardé) et `scripts/test-logic-publication.mjs`
+  (contrôle d'après publication).
+
 ### À vérifier sur de vrais appareils
 
 La mise à jour **vers** le LOT 35 se fait encore avec l'ancien code : commencer à la
@@ -244,11 +253,8 @@ publication **suivante**. Le numéro de la console est dans **Réglages**.
   après le 112 → attente puis reprise d'elle-même une fois libre ; un seul épisode pour
   des causes enchaînées ; plafond de 2 h pour une carte oubliée).
 - Banc SQL : `09_app_update_test.sql` (RPC, cloisonnement, alerte après 24 h une seule fois, échec d'alerte non perdu, rien d'avant l'appairage, aucune raison de report, commande).
-- Console : `scripts/check-updates.mjs` (conditions de rechargement, ligne d'attente),
-  `scripts/test-logic-saisie.mjs` (saisie en cours, brouillons, enfant gardé),
-  `scripts/test-logic-publication.mjs` (contrôle d'après publication) et
-  `e2e/mise-a-jour.mjs` (Playwright : deux consoles construites, v312 puis v313, un cas par
-  motif d'attente et par panne ; rechargement ≤ 70 s sans aucun geste).
+- Console : `scripts/check-updates.mjs` (conditions de rechargement) et
+  `e2e/mise-a-jour.mjs` (Playwright : rechargement ≤ 70 s ; aucune perte de saisie).
 - Téléphone virtuel : **S22** — version N installée, N+1 publiée sur un serveur local
   (même clé, même exécution de CI) → N+1 installée **sans aucun appui** en ≤ 2 min,
   supervision relancée, appairage conservé, version remontée. **Point d'essai** : la
