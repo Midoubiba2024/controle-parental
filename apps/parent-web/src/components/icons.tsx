@@ -35,7 +35,8 @@ const APP_CATEGORY_ICON: Record<string, LucideIcon> = {
   productivity: Briefcase, maps: Map, news: Newspaper, image: Image,
 };
 export function appCategoryIcon(cat: string | null): LucideIcon {
-  return (cat && APP_CATEGORY_ICON[cat]) || Shapes;
+  // Texte libre envoyé par le téléphone : « constructor » désignerait une fonction d'Object et casserait la page.
+  return (cat && Object.prototype.hasOwnProperty.call(APP_CATEGORY_ICON, cat) && APP_CATEGORY_ICON[cat]) || Shapes;
 }
 
 /* --- Catégories de filtrage web (LOT 4) ----------------------------------- */

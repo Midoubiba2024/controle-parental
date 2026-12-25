@@ -40,6 +40,31 @@ async function carteBienEtre(tel, journal) {
   return null;
 }
 
+/** Le bouton de pause (LOT 36), ce qu'il dit, et l'heure où cela a été lu. */
+async function boutonPause(tel) {
+  const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
+  const bouton = ecran.find((e) => e.identifiant.endsWith("pause-bouton"));
+  exiger(bouton, `Le bouton de pause n'est pas à l'écran : ${tel.textesComplets()}`);
+  const libelle = ecran.find((e) => e.texte && e.x > bouton.gauche && e.x < bouton.droite && e.y > bouton.haut && e.y < bouton.bas);
+  return { ...bouton, libelle: libelle?.texte ?? "", luA: Date.now() };
+}
+
+/**
+ * Un serveur LENT, comme avec un mauvais réseau : pendant 6 s la base n'enregistre aucune pause, et
+ * pendant 12 s aucun état de l'analyse (tables fermées en écriture, rouvertes toutes seules). Rend
+ * la main une fois les deux tables fermées ; `reponse` : l'heure où la pause s'enregistre enfin ;
+ * `fin` : l'état de l'analyse peut partir à son tour.
+ */
+async function ralentirServeur(base) {
+  const fermer = (table, secondes) => base.executer(`begin; lock table public.${table} in exclusive mode; select pg_sleep(${secondes}); commit;`);
+  const fermees = "granted and mode = 'ExclusiveLock' and relation in ('public.privacy_pauses'::regclass, 'public.safety_status'::regclass)";
+  const reponse = fermer("privacy_pauses", 6).then(() => Date.now());
+  const fin = fermer("safety_status", 12);
+  for (const attente of [reponse, fin]) attente.catch(() => {});   // une panne est dite par celui qui attend
+  await jusqua(async () => (await base.compter("pg_locks", fermees)) === 2, { delai: 4_000, pas: 100, quoi: "le ralentissement du serveur d'essai" });
+  return { reponse, fin };
+}
+
 /** L'ado (ou le parent) accorde « Accès aux notifications » dans les réglages d'Android. */
 async function accorderAccesNotifications(tel) {
   await tel.shell(`cmd notification disallow_listener ${ECOUTEUR}`, { tolere: true });
@@ -58,6 +83,7 @@ export default {
     "S11.4": "L'ado voit dans son appli que l'analyse est active et peut la mettre en pause",
     "S11.5": "Pendant la pause de confidentialité, rien n'est analysé ; le parent voit seulement qu'une pause est en cours",
     "S11.6": "Quand l'ado revient sur l'onglet « Mes données » sans fermer l'appli, l'état de l'analyse affiché est à jour",
+    "S11.7": "« Mettre en pause » puis « Reprendre l'analyse », serveur lent : « Envoi… » s'affiche aussitôt, un second appui ne relance rien, l'écran change moins de 5 secondes après la réponse du serveur sans attendre que l'état soit envoyé aux parents, et ceux-ci ne reçoivent aucune fausse alerte « protection coupée »",
   },
 
   async executer({ tel, base, verifier, etat, journal }, phase) {
@@ -207,6 +233,52 @@ export default {
         await tel.accueil();
       }
     });
+    // LOT 36 — Le bouton répond tout de suite. Le serveur d'essai répond en quelques millièmes de
+    // seconde : sans le ralentir, « Envoi… » serait déjà effacé à la première lecture de l'écran.
+    await verifier("S11.7", async () => {
+      const pauses = (condition) => base.compter("public.privacy_pauses", `child_id = '${hugo.enfantId}' and ${condition}`);
+      const etatAnalyse = async () => (await base.lignes(`select analysis_active from public.safety_status where device_id = '${hugo.appareilId}'`))[0]?.analysis_active;
+      const depart = await base.maintenant();
+      await tel.lancerAppli();
+      await ouvrirOnglet(tel, "mydata_title");
+      await tel.defilerJusqua(T("safety_pause"), { paquet: APPLI });
+      const delais = [];
+      for (const [appui, ensuite, enPause] of [["safety_pause", "safety_resume", true], ["safety_resume", "safety_pause", false]]) {
+        const avant = await boutonPause(tel);
+        exiger(egal(avant.libelle, appui), `Le bouton dit « ${avant.libelle} » (attendu : « ${T(appui)} »).`);
+        const serveur = await ralentirServeur(base);
+        try {
+          await tel.shell(`input tap ${avant.x} ${avant.y}; sleep 0.4; input tap ${avant.x} ${avant.y}`);   // l'enfant insiste
+          const pendant = await boutonPause(tel);
+          await tel.capture(enPause ? "pause-envoi" : "reprise-envoi", `Appui sur « ${T(appui)} », serveur lent : « ${T("safety_pause_sending")} », bouton grisé`);
+          exiger(egal(pendant.libelle, "safety_pause_sending") && !pendant.actif, `Après l'appui, le bouton dit « ${pendant.libelle} »${pendant.actif ? "" : " (grisé)"} au lieu de « ${T("safety_pause_sending")} » (grisé).`);
+          const reponse = await serveur.reponse;
+          const apres = await jusqua(async () => { const b = await boutonPause(tel); return egal(b.libelle, "safety_pause_sending") ? null : b; },
+            { delai: 20_000, pas: 200, quoi: `« ${T(ensuite)} » après la réponse du serveur` });
+          await tel.capture(enPause ? "pause-confirmee" : "reprise-confirmee", `Réponse reçue : le bouton propose « ${T(ensuite)} »`);
+          exiger(egal(apres.libelle, ensuite) && apres.actif, `Après la réponse du serveur, le bouton dit « ${apres.libelle} » (attendu : « ${T(ensuite)} »).`);
+          // L'état de l'analyse, lui, ne peut partir chez les parents que 6 s après cette réponse.
+          const secondes = (apres.luA - reponse) / 1000;
+          exiger(secondes < 5, `L'écran n'a changé que ${secondes.toFixed(1)} s après la réponse du serveur : il attend l'envoi de l'état aux parents.`);
+          delais.push(`« ${T(ensuite)} » en ${secondes.toFixed(1)} s au plus`);
+        } finally {
+          await serveur.fin.catch(() => {});
+        }
+        // Le second appui n'a rien relancé : une seule pause, ouverte puis close.
+        const [creees, ouvertes] = [await pauses(`created_at > '${depart}'`), await pauses("ended_at is null")];
+        exiger(creees === 1 && ouvertes === (enPause ? 1 : 0), `Pauses en base : ${creees} créée(s), ${ouvertes} ouverte(s) (attendu : 1 et ${enPause ? 1 : 0}).`);
+        await jusqua(async () => (await etatAnalyse()) === !enPause, { delai: 10_000, pas: 500, quoi: `l'état « analyse ${enPause ? "inactive" : "active"} » chez les parents` });
+      }
+      const alertes = await base.compter("public.parent_alerts", `device_id = '${hugo.appareilId}' and type = 'protection_off' and last_occurred_at > '${depart}'`);
+      exiger(alertes === 0, "Les parents ont reçu une alerte « protection coupée » pour une pause que l'ado a posée puis levée lui-même.");
+      return `« ${T("safety_pause_sending")} » dès l'appui dans les deux sens, second appui sans effet (1 seule pause) ; après la réponse du serveur : ${delais.join(", ")}, sans attendre l'envoi de l'état aux parents ; il est ensuite exact chez eux, sans alerte « protection coupée ».`;
+    });
+    // S11.7 en échec : aucune pause laissée à S12, où « aucun signal » passerait à tort pour une preuve.
+    const restantes = `child_id = '${hugo.enfantId}' and ended_at is null`;
+    if (await base.compter("public.privacy_pauses", restantes)) {
+      await base.executer(`update public.privacy_pauses set ended_at = now() where ${restantes}`);
+      await tel.relancerAppli();   // le téléphone relit l'état au serveur
+    }
     journal("      (bien-être : fin)");
   },
 };

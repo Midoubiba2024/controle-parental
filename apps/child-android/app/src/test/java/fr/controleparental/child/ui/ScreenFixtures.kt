@@ -85,6 +85,7 @@ object ScreenFixtures {
                 statusLabel = UiText.Res(R.string.permission_battery_restricted_status),
             )
         },
+        perm(PermissionKind.INSTALL_UPDATES, allOk, R.string.permission_updates_title, R.string.permission_updates_explanation, R.string.permission_enable_in_settings),
         perm(PermissionKind.LOCATION, true, R.string.permission_location_title, R.string.permission_location_explanation, R.string.permission_location_action),
         perm(PermissionKind.BACKGROUND_LOCATION, allOk, R.string.permission_bg_location_title, R.string.permission_bg_location_explanation,
             R.string.permission_bg_location_action, required = false),
@@ -114,6 +115,9 @@ object ScreenFixtures {
                 signals = listOf(SignalUi(R.string.safety_category_harassment, R.string.safety_severity_medium, "2026-12-07")),
             )
         } else null,
+        // LOT 30 : console d'un parent ouverte pour le profil préado, fermée pour le jeune enfant
+        // (les deux états de la carte « Dernier envoi » sont capturés).
+        directNow = teen,
     )
 
     const val NOW = 1_796_000_000_000L
@@ -140,6 +144,11 @@ object ScreenFixtures {
             shared = shared(teen = !young),
             settings = SettingsUi(permissions(allPermissionsOk), showRestrictedSettings = restricted, versionName = "0.1.0 (build 42)", versionCode = 42),
         )
+    }
+
+    /** LOT 36 — analyse de bien-être : « Envoi… » de la pause ou de la reprise, puis échec affiché. */
+    fun pause(active: Boolean, busy: Boolean = false, failure: Int? = null): ChildUiState = state().let { s ->
+        s.copy(shared = s.shared.copy(safety = s.shared.safety!!.copy(pauseActive = active, busy = busy, failure = failure)))
     }
 
     val sosEnvoye = SosUi(stage = R.string.sos_stage_recorded, advice = R.string.sos_advice_no_device, showCallSomeone = true)

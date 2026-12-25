@@ -66,19 +66,34 @@ export class Telephone {
 
   // --- Regarder l'écran ---------------------------------------------------------
 
-  /** Tous les éléments affichés, toutes fenêtres confondues (appli, écran de pause, volet, dialogues). */
-  async lireEcran() {
+  /** Une lecture par le robot : la description XML de l'écran, ou `null` s'il n'a rien rendu (`sortie` dit pourquoi). */
+  async lectureDuRobot() {
+    const { sortie } = await lancer("adb", ["shell", "am", "instrument", "-w", "-r", "-e", "class", `${ROBOT}.Robot#lireEcran`,
+      `${ROBOT}.test/androidx.test.runner.AndroidJUnitRunner`], { delai: 90_000, tolere: true });
+    const m = /INSTRUMENTATION_STATUS: ecran=(\S+)/.exec(sortie);
+    return { xml: m ? Buffer.from(m[1], "base64").toString("utf8") : null, sortie };
+  }
+
+  /**
+   * Tous les éléments affichés, toutes fenêtres confondues (appli, écran de pause, volet, dialogues).
+   * Une lecture sans AUCUN élément n'est pas un écran vide : un téléphone allumé montre au moins
+   * sa barre d'état. Le robot n'a rien vu, on relit. Sinon un essai accuse l'appli à tort (S18.2),
+   * ou pire, un essai « rien ne doit s'afficher » réussit à l'aveugle.
+   */
+  async lireEcran({ pas = 2_000 } = {}) {
+    const debut = Date.now();
     for (let essai = 1; ; essai++) {
-      const { sortie } = await lancer("adb", ["shell", "am", "instrument", "-w", "-r", "-e", "class", `${ROBOT}.Robot#lireEcran`,
-        `${ROBOT}.test/androidx.test.runner.AndroidJUnitRunner`], { delai: 90_000, tolere: true });
-      const m = /INSTRUMENTATION_STATUS: ecran=(\S+)/.exec(sortie);
-      if (m) {
-        this.dernierEcranXml = Buffer.from(m[1], "base64").toString("utf8");
-        this.dernierEcran = analyserEcran(this.dernierEcranXml);
-        return this.dernierEcran;
+      const { xml, sortie } = await this.lectureDuRobot();
+      const ecran = xml === null ? [] : analyserEcran(xml);
+      if (ecran.length || (xml !== null && essai >= 3)) {
+        this.dernierEcranXml = xml;
+        this.dernierEcran = ecran;
+        this.dureeLecture = Date.now() - debut;
+        return ecran;
       }
       if (essai >= 3) throw new Error(`Le robot n'a pas pu lire l'écran : ${sortie.slice(-600)}`);
-      await dormir(2_000);
+      if (xml !== null) this.journal(`      (le robot n'a vu aucun élément à l'écran, lecture ${essai} : nouvelle lecture)`);
+      await dormir(pas);
     }
   }
 
@@ -136,6 +151,12 @@ export class Telephone {
     return fichier;
   }
 
+  /** Dernières lignes du journal d'Android qui contiennent `motif`, pour expliquer un échec dans le journal du job. */
+  async traces(motif, lignes = 20) {
+    const brut = await this.shell(`logcat -d -v time -b main,system,events | grep -E '${motif}' | tail -${lignes}`, { tolere: true, delai: 30_000 });
+    return brut.split("\n").map((l) => l.trim().slice(0, 240)).filter(Boolean).join("\n        ") || "(aucune trace)";
+  }
+
   /** Note de diagnostic : état de l'écran + fenêtres, écrit dans journaux/. */
   async diagnostic(nom) {
     try {
@@ -152,6 +173,23 @@ export class Telephone {
 
   async toucher(motif, options = {}) {
     const element = await this.attendreTexte(motif, options);
+    await this.toucherPoint(element.x, element.y);
+    return element;
+  }
+
+  /**
+   * Comme `toucher`, mais attend que l'élément soit loin des bords et ne bouge plus. Une carte qui se
+   * complète (« Appeler Papa » s'ajoute au-dessus du bouton) le pousse entre la lecture de l'écran et
+   * l'appui : le doigt tombe à côté. UN seul appui : un bouton qui ne répond pas reste un échec.
+   */
+  async toucherImmobile(motif, options = {}) {
+    let avant = null;
+    const element = await jusqua(async () => {
+      const vu = await this.defilerJusqua(motif, options);
+      const immobile = avant && avant.x === vu.x && avant.y === vu.y;
+      avant = vu;
+      return immobile ? vu : null;
+    }, { delai: 20_000, pas: 300, quoi: `« ${motif} » immobile à l'écran` });
     await this.toucherPoint(element.x, element.y);
     return element;
   }
@@ -292,7 +330,8 @@ export class Telephone {
       const titre = /android\.title=\w+ \((.*)\)/.exec(bloc);
       const texte = /android\.text=\w+ \((.*)\)/.exec(bloc);
       const canal = /channel=(\S+)/.exec(bloc);
-      liste.push({ numero: Number(entete[2]), titre: titre ? titre[1] : "", texte: texte ? texte[1] : "", canal: canal ? canal[1] : "" });
+      liste.push({ numero: Number(entete[2]), titre: titre ? titre[1] : "", texte: texte ? texte[1] : "", canal: canal ? canal[1] : "",
+        drapeaux: /^\s*flags=(\S+)/m.exec(bloc)?.[1] ?? "?", groupe: /^\s*groupKey=(\S+)/m.exec(bloc)?.[1] ?? "?" });
     }
     return liste;
   }
@@ -440,6 +479,26 @@ export class Telephone {
         .catch(async () => `⚠ TOUJOURS COUPÉ ${await reseau()}`);
       this.journal(`      réseau du Jeu fictif en arrière-plan : ${avant} ; dispensé de la coupure (${reponse || "sans réponse"}) : ${apres}`);
     } catch (e) { this.journal(`      ⚠ Jeu fictif non dispensé de la coupure du réseau en arrière-plan : ${e.message}`); }
+  }
+
+  /**
+   * L'émulateur atteint-il la machine d'essai (10.0.2.2), donc le serveur local ? Demandé AVANT
+   * d'installer l'appli : aucun de ses défauts ne peut être caché ici. Vu une fois (Android 15,
+   * 25 décembre 2026) : Wi-Fi « sans Internet » dès le démarrage, et 19 vérifications accusaient
+   * l'appli. Le Wi-Fi est relancé une fois. « injoignable » seulement si l'erreur le dit clairement.
+   */
+  async reseauDuTelephone({ port = 54321, delai = 40_000, pas = 2_000 } = {}) {
+    const sonder = async () => {
+      const brut = (await this.shell(`echo | timeout 8 toybox nc -w 4 10.0.2.2 ${port} 2>&1 >/dev/null; echo sonde=$?`, { tolere: true, delai: 15_000 })).trim();
+      if (/sonde=(0|124|143)$/.test(brut)) return "joignable";
+      return /time(d )?out|unreachable|refused|no route/i.test(brut) ? "" : `état illisible (${brut.replace(/\s+/g, " ").slice(0, 120)})`;
+    };
+    const attendre = () => jusqua(sonder, { delai, pas }).catch(() => "injoignable");
+    const etat = await attendre();
+    if (etat !== "injoignable") return etat;
+    await this.shell("svc wifi disable; sleep 3; svc wifi enable", { tolere: true, delai: 20_000 });
+    const apres = await attendre();
+    return apres === "injoignable" ? apres : `${apres}, après avoir relancé le Wi-Fi de l'émulateur`;
   }
 
   /** Le Jeu fictif s'ouvre et garde le GPS simulé allumé (comme une appli de cartes ouverte). */

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { labelMap, t, errorMessage } from "../i18n";
+import { useSaving, type Saving } from "./pageActions";
+import { chosenColumns, latestReads } from "./pageLogic";
 import type {
   PrivacyPause, SafetyCategory, SafetySettings, SafetySignal, SafetySeverity, SafetyStatus,
 } from "./types";
@@ -17,15 +19,19 @@ import type {
    qu'une pause est active, jamais ce qu'elle masque.
    ============================================================================= */
 
-export interface SafetyData {
+export interface SafetyData extends Saving<SafetySettings> {
   signals: SafetySignal[];
-  settings: SafetySettings | null;
+  settings: SafetySettings | null; // réglages affichés : dernière lecture + choix du parent
   status: SafetyStatus[];          // état de l'analyse par appareil (on/off transparent)
   openPauses: PrivacyPause[];      // pauses de confidentialité ACTIVES (K8)
   loading: boolean;
   error: string | null;
-  reload: () => void;
+  /** Relit tout ; la promesse dit si la page est à jour. */
+  reload: () => Promise<boolean>;
 }
+
+/** Valeurs par défaut de la table (migration 0019), tant que rien n'est enregistré. */
+const DEFAULT_SETTINGS = { analysis_enabled: false, mutual_visibility: true };
 
 export function useSafety(familyId: string | null, childId: string | null): SafetyData {
   const [signals, setSignals] = useState<SafetySignal[]>([]);
@@ -37,29 +43,39 @@ export function useSafety(familyId: string | null, childId: string | null): Safe
   // #9 — ne montrer le loader plein écran qu'au PREMIER chargement ; un reload
   // (acquittement, événement Realtime) ne doit pas faire clignoter toute la vue.
   const loadedOnce = useRef(false);
+  const [reads] = useState(latestReads);
+  const [chosen] = useState(() => chosenColumns<SafetySettings>());
 
   const load = useCallback(async () => {
-    if (!familyId || !childId) { setLoading(false); return; }
+    if (!familyId || !childId) { setLoading(false); return false; }
     if (!loadedOnce.current) setLoading(true);
-    setError(null);
-
-    const [sg, se, st, pa] = await Promise.all([
+    return reads.run(() => Promise.all([
       supabase.from("safety_signals").select("*").eq("child_id", childId)
         .order("occurred_at", { ascending: false }).limit(500),
       supabase.from("safety_settings").select("*").eq("child_id", childId).maybeSingle(),
       supabase.from("safety_status").select("*").eq("child_id", childId),
       supabase.from("privacy_pauses").select("*").eq("child_id", childId)
         .is("ended_at", null).order("started_at", { ascending: false }),
-    ]);
+    ]), ([sg, se, st, pa], n) => {
+      setError(sg.error ? errorMessage(sg.error) : null);
+      if (!sg.error) setSignals(sg.data as SafetySignal[]);
+      if (!se.error) { setSettings((se.data as SafetySettings) ?? null); chosen.read(n); }
+      if (!st.error) setStatus(st.data as SafetyStatus[]);
+      if (!pa.error) setOpenPauses(pa.data as PrivacyPause[]);
+      loadedOnce.current = true;
+      setLoading(false);
+      return !sg.error && !se.error;
+    });
+  }, [familyId, childId, reads, chosen]);
 
-    if (sg.error) setError(errorMessage(sg.error)); else setSignals(sg.data as SafetySignal[]);
-    if (!se.error) setSettings((se.data as SafetySettings) ?? null);
-    if (!st.error) setStatus(st.data as SafetyStatus[]);
-    if (!pa.error) setOpenPauses(pa.data as PrivacyPause[]);
-
-    loadedOnce.current = true;
-    setLoading(false);
+  // Seulement les colonnes touchées : réécrire toute la ligne d'après la dernière lecture
+  // rallumait un réglage que le parent venait de couper. Sans ligne, la table met ses défauts.
+  const write = useCallback(async (patch: Partial<SafetySettings>) => {
+    const { error: e } = await supabase.from("safety_settings")
+      .upsert({ family_id: familyId, child_id: childId, ...patch }, { onConflict: "child_id" });
+    return { error: e ? errorMessage(e) : null };
   }, [familyId, childId]);
+  const saving = useSaving(chosen, reads, write, load);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -83,15 +99,9 @@ export function useSafety(familyId: string | null, childId: string | null): Safe
     return () => { void supabase.removeChannel(channel); };
   }, [childId, load]);
 
-  return { signals, settings, status, openPauses, loading, error, reload: load };
-}
-
-export function toSafetySettingsUpsert(s: SafetySettings | null, familyId: string, childId: string) {
   return {
-    family_id: familyId,
-    child_id: childId,
-    analysis_enabled: s?.analysis_enabled ?? false,
-    mutual_visibility: s?.mutual_visibility ?? true,
+    signals, settings: chosen.over(settings, DEFAULT_SETTINGS), status, openPauses, loading, error,
+    reload: load, ...saving,
   };
 }
 

@@ -9,10 +9,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.takahirom.roborazzi.captureRoboImage
+import fr.controleparental.child.R
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.enforce.BlockReason
 import fr.controleparental.child.enforce.PauseScreenModel
@@ -21,6 +24,7 @@ import fr.controleparental.child.enforce.RequestAction
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
+import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Rule
 import org.junit.Test
@@ -41,7 +45,10 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], qualifiers = "fr-rFR-w400dp-h860dp-xhdpi")
 class ChildScreenshotsTest(private val scenario: Scenario) {
 
-    class Scenario(val name: String, val dark: Boolean, val fontScale: Float, val content: @Composable () -> Unit) {
+    /** [scrollTo] : repère amené à l'écran avant la capture (carte plus bas que l'écran). */
+    class Scenario(
+        val name: String, val dark: Boolean, val fontScale: Float, val content: @Composable () -> Unit, val scrollTo: String? = null,
+    ) {
         override fun toString() = name
     }
 
@@ -59,6 +66,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             }
         }
         compose.waitForIdle()
+        scenario.scrollTo?.let { compose.onNodeWithTag(it).performScrollTo() }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/${scenario.name}.png")
     }
 
@@ -142,6 +150,18 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             out += Scenario("mon-journal-sombre-200", true, 2f, app(c.with(preado, c.journalPage), ChildTab.SHARED))
             out += Scenario("mes-demandes-clair-100", false, 1f, app(c.with(preado, c.requestsPage), ChildTab.SHARED))
             out += Scenario("partage-tes-droits-clair-100", false, 1f, app(c.with(preado, c.rights), ChildTab.SHARED))
+            // LOT 36 — bouton de pause de l'analyse : envoi en cours, échec, pause active.
+            val pause = "pause-bouton"
+            out += Scenario("partage-pause-envoi-clair-100", false, 1f, app(ScreenFixtures.pause(active = false, busy = true), ChildTab.SHARED), pause)
+            out += Scenario("partage-pause-active-sombre-100", true, 1f, app(ScreenFixtures.pause(active = true), ChildTab.SHARED), pause)
+            val echec = ScreenFixtures.pause(active = true, failure = R.string.safety_resume_failed)
+            out += Scenario("partage-pause-echec-clair-100", false, 1f, app(echec, ChildTab.SHARED), pause)
+            out += Scenario("partage-pause-echec-sombre-200", true, 2f, app(echec, ChildTab.SHARED), pause)
+            // LOT 36 — SOS en cours d'envoi : « Envoi… » à la place de « SOS », sans toucher au 112.
+            val envoi = ScreenFixtures.state(sos = SosUi(busy = true))
+            out += Scenario("regles-sos-envoi-clair-100", false, 1f, app(envoi, ChildTab.RULES))
+            out += Scenario("regles-sos-envoi-clair-200", false, 2f, app(envoi, ChildTab.RULES))
+            out += Scenario("accueil-sos-envoi-clair-200", false, 2f, app(envoi, ChildTab.HOME))
             return out.map { arrayOf<Any>(it) }
         }
     }

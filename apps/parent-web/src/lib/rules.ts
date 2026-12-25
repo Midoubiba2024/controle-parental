@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { dayKey } from "./format";
 import { errorMessage, labelMap, t } from "../i18n";
+import { PAUSE_RESULT_CODES } from "./commands";
 import type {
-  AccessPolicy, AccessRequest, AgeProfile, AppRule, ChildSchedule, Command,
+  AccessPolicy, AccessRequest, AgeProfile, AppRule, ChildSchedule, Command, RuleAction,
   Schedule, ScheduleWindow, ScreenTimeLimit, TimeGrant,
 } from "./types";
 
@@ -27,11 +28,15 @@ export interface RulesData {
   // Heure (ms) de la dernière LECTURE réussie des commandes (début de la requête) :
   // le statut affiché se calcule par rapport à elle (lib/commands.ts commandView).
   commandsFetchedAt: number | null;
-  loading: boolean;
-  error: string | null;
-  reload: () => void;
-  /** Relecture LÉGÈRE des seules commandes (sans squelette) ; rien si l'enfant a changé. */
-  refreshCommands: () => Promise<void>;
+  loading: boolean;                // PREMIER chargement d'un enfant seulement (squelette)
+  error: string | null;            // échec de ce premier chargement
+  /**
+   * Relecture complète, en arrière-plan : la page garde ce qu'elle affiche. Rend le
+   * message d'erreur (null = relue), une fois l'écran à jour.
+   */
+  reload: () => Promise<string | null>;
+  /** Relecture LÉGÈRE des seules commandes ; rend false si elle a échoué. */
+  refreshCommands: () => Promise<boolean>;
 }
 
 /**
@@ -61,77 +66,177 @@ export function useRules(familyId: string | null, childId: string | null): Rules
   const [commandsFetchedAt, setCommandsFetchedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // Garde des lectures de commandes : seule la PLUS RÉCENTE est appliquée, et
-  // jamais pour un enfant qui n'est plus affiché (vie privée).
+  // LOT 29 — Squelette au PREMIER chargement d'un enfant seulement. Une relecture après
+  // un réglage le remettait : la page raccourcissait et l'écran remontait tout en haut.
+  const loadedFor = useRef<string | null>(null);
+  // Relectures qui se croisent : seule la PLUS RÉCENTE est appliquée, jamais pour un
+  // enfant qui n'est plus affiché (vie privée). Une lecture dépassée rend le résultat de
+  // la plus récente : qui l'attend sait ainsi que l'écran est à jour.
+  const rulesSeq = useRef(0);
+  const latestRules = useRef<Promise<string | null>>(Promise.resolve(null));
   const commandsSeq = useRef(0);
+  const latestCommands = useRef<Promise<boolean>>(Promise.resolve(true));
   const childRef = useRef(childId);
   childRef.current = childId;
 
-  const load = useCallback(async () => {
-    if (!familyId || !childId) { setLoading(false); return; }
-    setLoading(true);
-    setError(null);
-    const today = dayKey(0);
+  const readCommands = useCallback(async (): Promise<boolean> => {
+    if (!childId) return true;
     const seq = ++commandsSeq.current;
     const startedAt = Date.now();
+    const { data, error: e } = await commandsQuery(childId);
+    if (childRef.current !== childId) return true;
+    if (seq !== commandsSeq.current) return latestCommands.current;
+    if (e) return false;
+    setCommands(data as unknown as Command[]);
+    setCommandsFetchedAt(startedAt);
+    return true;
+  }, [childId]);
 
-    const [pol, lim, ar, sch, cs, gr, cmd, val] = await Promise.all([
+  const refreshCommands = useCallback(() => {
+    const reading = readCommands();
+    latestCommands.current = reading;
+    return reading;
+  }, [readCommands]);
+
+  const readRules = useCallback(async (): Promise<string | null> => {
+    if (!familyId || !childId) { setLoading(false); return null; }
+    const first = loadedFor.current !== childId;
+    if (first) { setLoading(true); setError(null); }
+    const seq = ++rulesSeq.current;
+    const today = dayKey(0);
+
+    const [pol, lim, ar, sch, cs, gr, val] = await Promise.all([
       supabase.from("access_policies").select("*").eq("child_id", childId).maybeSingle(),
       supabase.from("screen_time_limits").select("*").eq("child_id", childId),
       supabase.from("app_rules").select("*").eq("child_id", childId).order("created_at"),
       supabase.from("schedules").select("*").eq("family_id", familyId).order("created_at"),
       supabase.from("child_schedules").select("*").eq("child_id", childId),
       supabase.from("time_grants").select("*").eq("child_id", childId).eq("grant_date", today),
-      commandsQuery(childId),
       supabase.from("requests").select("payload").eq("child_id", childId)
         .eq("kind", "unblock_app").eq("status", "approved").eq("payload->>reason", NEW_APP_REASON)
         .order("created_at", { ascending: false }).limit(500),
+      refreshCommands(),
     ]);
+    // Fenêtres de tous les plannings de la famille (une seule requête).
+    const scheduleIds = ((sch.data ?? []) as Schedule[]).map((s) => s.id);
+    const win = scheduleIds.length > 0
+      ? await supabase.from("schedule_windows").select("*").in("schedule_id", scheduleIds) : null;
 
-    if (pol.error) setError(errorMessage(pol.error)); else setPolicy((pol.data as AccessPolicy) ?? null);
+    if (childRef.current !== childId) return null;
+    if (seq !== rulesSeq.current) return latestRules.current;
+
+    // Tout est appliqué d'un coup. Une lecture en échec GARDE ce qui est affiché : la vider
+    // ferait croire que le réglage n'existe plus.
+    if (!pol.error) setPolicy((pol.data as AccessPolicy) ?? null);
     if (!lim.error) setLimits(lim.data as ScreenTimeLimit[]);
     if (!ar.error) setAppRules(ar.data as AppRule[]);
     if (!cs.error) setChildSchedules(cs.data as ChildSchedule[]);
     if (!gr.error) setGrantsToday(gr.data as TimeGrant[]);
-    if (!cmd.error && seq === commandsSeq.current && childRef.current === childId) {
-      setCommands(cmd.data as unknown as Command[]);
-      setCommandsFetchedAt(startedAt);
+    if (!sch.error && !win?.error) {
+      setSchedules(sch.data as Schedule[]);
+      setWindows((win?.data ?? []) as ScheduleWindow[]);
     }
-    if (!val.error && childRef.current === childId) {
+    if (!val.error) {
       setValidatedApps(new Set((val.data as { payload: AccessRequest["payload"] }[])
         .map((v) => v.payload?.package_name).filter((x): x is string => typeof x === "string")));
     }
 
-    const scheduleList = (sch.error ? [] : (sch.data as Schedule[]));
-    setSchedules(scheduleList);
-    // Fenêtres de tous les plannings de la famille (une seule requête).
-    if (scheduleList.length > 0) {
-      const ids = scheduleList.map((s) => s.id);
-      const w = await supabase.from("schedule_windows").select("*").in("schedule_id", ids);
-      if (!w.error) setWindows(w.data as ScheduleWindow[]);
-    } else {
-      setWindows([]);
-    }
-
+    const failure = [pol, lim, ar, sch, win, cs, gr, val].find((res) => res?.error)?.error;
+    const message = failure ? errorMessage(failure) : null;
+    // En tête de page au premier chargement seulement. Ensuite, c'est la carte touchée qui
+    // le dit (useSettingsWriter) : un message en tête décalerait la page, hors de l'écran.
+    if (first || message == null) setError(message);
+    loadedFor.current = childId;
     setLoading(false);
-  }, [familyId, childId]);
+    return message;
+  }, [familyId, childId, refreshCommands]);
 
-  useEffect(() => { void load(); }, [load]);
+  const reload = useCallback(() => {
+    const reading = readRules();
+    latestRules.current = reading;
+    return reading;
+  }, [readRules]);
 
-  const refreshCommands = useCallback(async () => {
-    if (!childId) return;
-    const seq = ++commandsSeq.current;
-    const startedAt = Date.now();
-    const { data, error: e } = await commandsQuery(childId);
-    if (e || seq !== commandsSeq.current || childRef.current !== childId) return;
-    setCommands(data as unknown as Command[]);
-    setCommandsFetchedAt(startedAt);
-  }, [childId]);
+  useEffect(() => { void reload(); }, [reload]);
 
   return {
     policy, limits, appRules, schedules, windows, childSchedules, grantsToday,
-    validatedApps, commands, commandsFetchedAt, loading, error, reload: load, refreshCommands,
+    validatedApps, commands, commandsFetchedAt, loading, error, reload, refreshCommands,
   };
+}
+
+/* --------------------------- Enregistrement d'un réglage ----------------- */
+/**
+ * LOT 29 — N'écrit QUE les colonnes modifiées. Avant, chaque réglage récrivait toute la
+ * ligne telle que la page l'avait lue : il annulait ce qu'un autre parent, ou un autre
+ * champ, venait d'enregistrer. Première ligne d'un enfant : les autres colonnes prennent
+ * les valeurs par défaut de la base (migration 0007), les mêmes que celles affichées.
+ */
+export async function savePolicy(
+  familyId: string, childId: string,
+  patch: Partial<Omit<AccessPolicy, "id" | "family_id" | "child_id">>,
+): Promise<{ error: string | null }> {
+  const { error } = await supabase.from("access_policies")
+    .upsert({ family_id: familyId, child_id: childId, ...patch }, { onConflict: "child_id" });
+  return { error: error ? errorMessage(error) : null };
+}
+
+/** Limite d'un ou de plusieurs jours de la semaine (0 = dimanche … 6 = samedi) ; null = plus de limite. */
+export async function saveDayLimits(
+  familyId: string, childId: string, days: readonly number[], minutes: number | null,
+): Promise<{ error: string | null }> {
+  const { error } = minutes == null
+    ? await supabase.from("screen_time_limits").delete().eq("child_id", childId).in("day_of_week", [...days])
+    : await supabase.from("screen_time_limits").upsert(
+      days.map((day) => ({ family_id: familyId, child_id: childId, day_of_week: day, limit_minutes: minutes })),
+      { onConflict: "child_id,day_of_week" });
+  return { error: error ? errorMessage(error) : null };
+}
+
+/** Une catégorie ou une application de l'enfant. */
+export interface RuleScope {
+  familyId: string; childId: string;
+  type: AppRule["target_type"]; value: string;
+}
+
+/** Quota proposé quand une règle devient « Limiter ». */
+export const DEFAULT_QUOTA_MINUTES = 30;
+
+/** Règle d'une catégorie ou d'une application ; null = « Libre » (plus de règle). */
+export async function saveRule(target: RuleScope, action: RuleAction | null): Promise<{ error: string | null }> {
+  const { error } = action == null
+    ? await supabase.from("app_rules").delete().eq("child_id", target.childId)
+      .eq("target_type", target.type).eq("target_value", target.value)
+    : await supabase.from("app_rules").upsert(
+      { family_id: target.familyId, child_id: target.childId, target_type: target.type, target_value: target.value,
+        action, daily_limit_minutes: action === "limit" ? DEFAULT_QUOTA_MINUTES : null },
+      { onConflict: "child_id,target_type,target_value" });
+  return { error: error ? errorMessage(error) : null };
+}
+
+/** Quotas conseillés de plusieurs catégories (préréglage), en une seule écriture. */
+export async function saveCategoryLimits(
+  familyId: string, childId: string, limits: readonly { category: string; minutes: number }[],
+): Promise<{ error: string | null }> {
+  const { error } = await supabase.from("app_rules").upsert(
+    limits.map((l) => ({
+      family_id: familyId, child_id: childId, target_type: "category", target_value: l.category,
+      action: "limit", daily_limit_minutes: l.minutes,
+    })),
+    { onConflict: "child_id,target_type,target_value" });
+  return { error: error ? errorMessage(error) : null };
+}
+
+/**
+ * Quota d'une règle « Limiter », et de lui seul. `gone` : la règle n'est plus « Limiter »
+ * sur le serveur (changée ailleurs) ; l'enregistrer quand même annulerait ce changement.
+ */
+export async function saveQuota(target: RuleScope, minutes: number): Promise<{ error: string | null; gone?: boolean }> {
+  const { data, error } = await supabase.from("app_rules").update({ daily_limit_minutes: minutes })
+    .eq("child_id", target.childId).eq("target_type", target.type).eq("target_value", target.value)
+    .eq("action", "limit").select("id");
+  if (error) return { error: errorMessage(error) };
+  return (data ?? []).length > 0 ? { error: null } : { error: t("views.rules.ruleChanged"), gone: true };
 }
 
 /* --------------------------- Limites quotidiennes (lecture seule) -------- */
@@ -414,6 +519,32 @@ export async function sendCommand(
   // Pas de réveil par push : le téléphone relève ses commandes toutes les ~15 s
   // (LOT 14 : l'Edge Function dispatch-push, qui ne pouvait rien envoyer, est retirée).
   return { error: error ? errorMessage(error) : null };
+}
+
+/**
+ * LOT 29 — Dernière commande exécutée qui dit si CE téléphone est en pause, au-delà des 20
+ * dernières commandes affichées. `error` : rien n'a pu être lu (à ne pas confondre avec
+ * « aucune », commandes effacées ou purgées).
+ */
+export async function lastPauseReport(
+  childId: string, deviceId: string,
+): Promise<{ command: Command | null; error: boolean }> {
+  const { data, error } = await supabase.from("commands").select("*")
+    .eq("child_id", childId).eq("device_id", deviceId).eq("status", "acked")
+    .in("result_code", [...PAUSE_RESULT_CODES])
+    .order("created_at", { ascending: false }).limit(1);
+  return { command: ((data ?? []) as Command[])[0] ?? null, error: error != null };
+}
+
+/**
+ * Annule une commande que le téléphone n'a pas encore reçue. `tooLate` : il l'a relevée
+ * (ou elle a expiré) entre-temps, elle ne peut plus être annulée.
+ */
+export async function cancelCommand(id: string): Promise<{ error: string | null; tooLate: boolean }> {
+  const { data, error } = await supabase.from("commands")
+    .update({ status: "cancelled" }).eq("id", id).eq("status", "pending").select("id");
+  if (error) return { error: errorMessage(error), tooLate: false };
+  return { error: null, tooLate: (data ?? []).length === 0 };
 }
 
 export const SCHEDULE_KIND_LABEL: Readonly<Record<Schedule["kind"], string>> = labelMap(

@@ -1,6 +1,6 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import {
-  ArrowRight, Battery, BatteryCharging, Check, Clock3, Database, EyeOff, LayoutGrid, ShieldCheck,
+  ArrowRight, Battery, BatteryCharging, Check, ChevronRight, Clock3, Database, EyeOff, LayoutGrid, ShieldCheck,
 } from "lucide-react";
 import {
   byApp, byCategory, dailyTotals, totalForDay, type ObservationData,
@@ -10,9 +10,11 @@ import {
   fmtDuration, fmtDurationShort, shiftDay,
 } from "../../lib/format";
 import { useDailyLimits } from "../../lib/rules";
+import { useReturnFocus } from "../../lib/focus";
 import { Trans, useI18n } from "../../i18n";
 import { Bars, CategoryList, Donut, type Slice } from "../charts/ChartKit";
 import { CardHead, EmptyState, Meter, Tile } from "../Ui";
+import { Modal } from "../Modal";
 import { appCategoryIcon, ic, icSm } from "../icons";
 import type { Child } from "../../lib/types";
 import type { View } from "../Dashboard";
@@ -189,11 +191,15 @@ export function OverviewView({ obs, child, onNavigate }: {
  * Carte de transparence : ce que le parent voit / ne voit JAMAIS. MÊME liste, dans
  * le même ordre, que « Mes données » côté enfant (app enfant, strings.xml : une
  * ligne shared_* par clé see.*, never_shared pour never.*). Côté enfant, chaque
- * ligne suit les réglages réels. Pleine largeur, deux colonnes ; TOUTE la liste
- * reste visible, sur mobile comme sur grand écran (puces compactes).
+ * ligne suit les réglages réels. Pleine largeur. Décision du parent (25/12/2026,
+ * LOT 33) : seul le titre est affiché ; un appui dessus ouvre TOUTE la liste dans
+ * une fenêtre qui défile.
  */
 function TransparencyCard({ name, active, onPrivacy }: { name: string; active: boolean; onPrivacy: () => void }) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const opener = useReturnFocus<HTMLButtonElement>(open, { preventScroll: true });
+  const title = active ? t("views.overview.transparency.title", { name }) : t("views.overview.transparency.titleNoDevice", { name });
   const see = [
     "usage", "inventory", "device", "location", "sos", "zones", "calls", "filter", "safety",
     "requests", "messages", "alerts", "export", "retention",
@@ -201,39 +207,44 @@ function TransparencyCard({ name, active, onPrivacy }: { name: string; active: b
   const never = ["content", "contacts", "notifications", "pages", "passwords", "media"] as const;
   return (
     <section className="transparency" aria-labelledby="ov-transparency">
-      <div className="t-head">
-        <span className="t-ic"><ShieldCheck {...ic} size={22} /></span>
-        <div>
-          <h2 id="ov-transparency">
-            {active ? t("views.overview.transparency.title", { name }) : t("views.overview.transparency.titleNoDevice", { name })}
-          </h2>
-          <p className="t-sub">{t("views.overview.transparency.subtitle", { name })}</p>
-        </div>
-      </div>
-      <div className="t-cols">
-        <div>
-          <p className="t-kicker yes">{t("views.overview.transparency.youSee")}</p>
-          <ul>
-            {see.map((k) => (
-              <li key={k} className="yes"><Check {...icSm} size={18} />{t(`views.overview.transparency.see.${k}`)}</li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <p className="t-kicker no">{t("views.overview.transparency.youNeverSee")}</p>
-          <ul>
-            {never.map((k) => (
-              <li key={k} className="no"><EyeOff {...icSm} size={18} />{t(`views.overview.transparency.never.${k}`)}</li>
-            ))}
-          </ul>
-        </div>
-      </div>
-      <div className="t-foot">
-        <p className="t-same">{t("views.overview.transparency.sameList", { name })}</p>
-        <button type="button" className="link" onClick={onPrivacy}>
-          {t("views.overview.transparency.link")}<ArrowRight {...icSm} className="flip-rtl" />
+      <h2 id="ov-transparency">
+        <button type="button" className="t-open" ref={opener} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <span className="t-ic"><ShieldCheck {...ic} size={22} /></span>
+          <span className="t-title">{title}</span>
+          <ChevronRight {...ic} className="flip-rtl" />
         </button>
-      </div>
+      </h2>
+      {open && (
+        <Modal title={title} opener={opener} onClose={() => setOpen(false)} tone="sage">
+          <div className="transparency t-text">
+            <p className="t-sub">{t("views.overview.transparency.subtitle", { name })}</p>
+            <div className="t-cols">
+              <div>
+                <p className="t-kicker yes">{t("views.overview.transparency.youSee")}</p>
+                <ul>
+                  {see.map((k) => (
+                    <li key={k} className="yes"><Check {...icSm} size={18} />{t(`views.overview.transparency.see.${k}`)}</li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <p className="t-kicker no">{t("views.overview.transparency.youNeverSee")}</p>
+                <ul>
+                  {never.map((k) => (
+                    <li key={k} className="no"><EyeOff {...icSm} size={18} />{t(`views.overview.transparency.never.${k}`)}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <div className="t-foot">
+              <p className="t-same">{t("views.overview.transparency.sameList", { name })}</p>
+              <button type="button" className="link" onClick={onPrivacy}>
+                {t("views.overview.transparency.link")}<ArrowRight {...icSm} className="flip-rtl" />
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }

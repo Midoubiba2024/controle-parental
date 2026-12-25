@@ -54,8 +54,8 @@ import fr.controleparental.child.ui.components.CardTitle
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.SosSection
-import fr.controleparental.child.ui.components.VersionLine
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.ExtraTimeUi
 import fr.controleparental.child.ui.model.ParentMessageUi
@@ -90,6 +90,8 @@ fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Float
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
+        // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
+        ShortVersionLine(state.settings.versionCode)
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppLogo(44.dp)
             Spacer(Modifier.width(12.dp))
@@ -108,8 +110,6 @@ fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Float
                 )
             }
         }
-        // LOT 24 — version et date d'édition, discrètes, sous l'en-tête.
-        VersionLine(state.settings.versionCode, state.settings.buildTime)
         SosSection(state.sos, actions, young = false, modifier = Modifier.trackSosCard(onSosCardVisible))
         TodayCard(state.today, state.rules.known)
         // LOT 24 — seul le dernier message, de moins de 24 h, est mis en avant ; les autres

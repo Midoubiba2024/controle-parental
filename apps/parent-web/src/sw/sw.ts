@@ -108,11 +108,17 @@ async function show(payload: AlertPayload): Promise<void> {
   await sw.registration.showNotification(template ? fill(template, name) : m.genericTitle, options);
 }
 
+// LOT 35 — Un message après l'autre, dans l'ordre d'arrivée. Traités ensemble (deux messages
+// reçus au réveil du téléphone), « SOS » pouvait s'afficher après « SOS terminé » et rester.
+let queue: Promise<void> = Promise.resolve();
+
 sw.addEventListener("push", (e) => {
   let payload: AlertPayload = {};
   try { payload = (e.data?.json() ?? {}) as AlertPayload; } catch { payload = {}; }
   // Toujours afficher quelque chose : un push silencieux ferait retirer l'abonnement.
-  e.waitUntil(show(payload && typeof payload === "object" ? payload : {}));
+  const shown = queue.then(() => show(payload && typeof payload === "object" ? payload : {}));
+  queue = shown.catch(() => undefined);      // un échec n'arrête pas les suivants
+  e.waitUntil(shown);
 });
 
 sw.addEventListener("notificationclick", (e) => {

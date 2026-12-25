@@ -13,6 +13,12 @@ package fr.controleparental.child.enforce
  * dans sa PROPRE coroutine : il ne retarde jamais le cycle des commandes (~15 s,
  * [COMMANDS_MS]), ni la localisation (SOS en direct ~12 s), dont les cadences ne
  * dépendent pas de cette fréquence.
+ *
+ * LOT 30 — console du parent ouverte (DirectMode) : relevé chaque minute
+ * ([effectiveReportIntervalMs]) ; page « Règles d'accès » ouverte, ou téléphone qui
+ * sonne : relève RAPIDE des commandes ([fastPullDue]), en plus du cycle de 15 s, dans sa
+ * propre coroutine. [COMMANDS_MS] ne change pas : cette échéance porte aussi la veille du
+ * filtrage, la mise à jour, les messages, les demandes et le signal léger.
  */
 object NetworkCadence {
 
@@ -67,6 +73,17 @@ object NetworkCadence {
         return now - lastAttempt >= minOf(intervalMs, REPORT_RETRY_MS)
     }
 
+    /** LOT 30 — console du parent ouverte : un relevé par minute. */
+    const val DIRECT_REPORT_MS = 60_000L
+
+    /**
+     * LOT 30 — intervalle du relevé MAINTENANT : une minute tant que la console d'un
+     * parent est ouverte ([direct]), sinon la fréquence choisie ([chosenMs]) — retour tout
+     * seul à la fin de l'échéance. Jamais plus lent que la fréquence choisie.
+     */
+    fun effectiveReportIntervalMs(chosenMs: Long, direct: Boolean): Long =
+        if (direct) minOf(chosenMs, DIRECT_REPORT_MS) else chosenMs
+
     /** Instant (monotone) du prochain relevé prévu, selon la même règle que [reportDue]. */
     fun nextReportAt(lastSuccess: Long?, lastAttempt: Long?, intervalMs: Long): Long? {
         if (lastAttempt == null) return null
@@ -90,4 +107,27 @@ object NetworkCadence {
         fullSync = lastFullSync == null || now - lastFullSync >= fullSyncMs,
         commands = lastCommands == null || now - lastCommands >= commandsMs,
     )
+
+    /** LOT 30 — le téléphone sonne (une minute au plus) : « Arrêter la sonnerie » est attendu. */
+    const val RING_PULL_MS = 2_000L
+    /** LOT 30 — page « Règles d'accès » ouverte chez le parent. */
+    const val FAST_PULL_MS = 3_000L
+
+    /** Rythme de la relève rapide des commandes ; null = aucune (cycle normal de 15 s seulement). */
+    fun fastPullMs(ringing: Boolean, fastCommands: Boolean): Long? = when {
+        ringing -> RING_PULL_MS
+        fastCommands -> FAST_PULL_MS
+        else -> null
+    }
+
+    /**
+     * Lancer une relève rapide à ce passage de la boucle ? Horloge monotone.
+     * @param lastStart début de la relève rapide précédente (null = aucune → tout de suite)
+     * @param running la précédente tourne encore : jamais deux à la fois
+     */
+    fun fastPullDue(now: Long, lastStart: Long?, running: Boolean, ringing: Boolean, fastCommands: Boolean): Boolean {
+        if (running) return false
+        val every = fastPullMs(ringing, fastCommands) ?: return false
+        return lastStart == null || now - lastStart >= every
+    }
 }

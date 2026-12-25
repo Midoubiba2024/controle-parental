@@ -23,12 +23,14 @@ import s18 from "./scenarios/s18-renforce.mjs";
 import s19 from "./scenarios/s19-changement-heure.mjs";
 import s20 from "./scenarios/s20-sos-onglets.mjs";
 import s21 from "./scenarios/s21-releves.mjs";
+import s31 from "./scenarios/s31-direct.mjs";
 import s25 from "./scenarios/s25-conformite-enfant.mjs";
 import s22 from "./scenarios/s22-mise-a-jour.mjs";
 import s23 from "./scenarios/s23-messages-sonnerie.mjs";
 import s24 from "./scenarios/s24-sos-enrichi.mjs";
 import s26 from "./scenarios/s26-inscriptions.mjs";
 import s27 from "./scenarios/s27-ergonomie-sos.mjs";
+import s30 from "./scenarios/s30-interface-enfant.mjs";
 import s28 from "./scenarios/s28-dns-fiabilite.mjs";
 import s29 from "./scenarios/s29-effacer-historique.mjs";
 
@@ -50,10 +52,12 @@ export const PARCOURS = [
   s17,                                 // garde-fous de l'APK
   s02, s03, s04, s05, s06,             // téléphone de Léa (6 ans) : collecte, règles, commandes
   s21,                                 // relevés : fréquence, « Actualiser maintenant », envois immédiats (LOT 17)
+  s31,                                 // direct : console ouverte, relevé chaque minute, commandes rapides (LOT 30)
   s07,                                 // appels
   s16,                                 // cloisonnement (par l'API)
   s09, s10, s24,                       // localisation, SOS, SOS enrichi (LOT 20)
   s27,                                 // LOT 24 : appuis répétés sur SOS et sur un message rapide
+  s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa)
   s29,                                 // LOT 25 : effacement des SOS clos et des positions de Léa (après S24)
   s08,                                 // filtrage web
   s28,                                 // LOT 23 : fiabilité du filtre DNS (amont muet, panne de lecture) — juste après S08

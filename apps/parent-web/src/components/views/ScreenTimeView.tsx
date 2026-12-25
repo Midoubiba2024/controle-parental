@@ -1,19 +1,25 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import {
   byApp, byCategory, dailyTotals, pctDelta, totalInRange, type ObservationData,
 } from "../../lib/observation";
 import {
   appLabelOf, categoryColor, categoryLabel, dayLabelFor, dayTick, dayTickMin, fmtDuration, fmtDurationShort, shiftDay,
 } from "../../lib/format";
+import { appLaunches } from "../../lib/appLaunches";
+import { useReturnFocus } from "../../lib/focus";
 import { useI18n } from "../../i18n";
 import { CalendarDays, ChartColumn, ChartPie, MousePointerClick, Timer } from "lucide-react";
 import { Bars, CategoryList, Donut, HBars, type Slice } from "../charts/ChartKit";
 import { EmptyState, Tile } from "../Ui";
+import { Modal } from "../Modal";
+import { appCategoryIcon, ic } from "../icons";
 
 export function ScreenTimeView({ obs }: { obs: ObservationData }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
   const { usage, anchorDay } = obs;
   const [period, setPeriod] = useState<7 | 30>(7);
+  const [listOpen, setListOpen] = useState(false);
+  const opener = useReturnFocus<HTMLButtonElement>(listOpen, { preventScroll: true });
 
   // Plages dérivées du jour de référence (données), pas du fuseau navigateur.
   const to = anchorDay;
@@ -42,7 +48,9 @@ export function ScreenTimeView({ obs }: { obs: ObservationData }) {
   const appSlices: Slice[] = apps.slice(0, 10).map((a) => ({
     key: a.packageName, label: appLabelOf(a.label, a.packageName), value: a.ms, color: categoryColor(a.category),
   }));
-  const totalLaunches = apps.reduce((s, a) => s + a.launches, 0);
+  // La tuile et sa fenêtre : mêmes lignes, même total, écrit de la même façon.
+  const launches = appLaunches(apps, (a) => appLabelOf(a.label, a.packageName));
+  const launchesTotal = fmt.number(launches.total);
 
   const hasData = total > 0;
 
@@ -60,9 +68,31 @@ export function ScreenTimeView({ obs }: { obs: ObservationData }) {
           tone="accent" delta={{ pct: delta }} />
         <Tile label={t("views.screenTime.tiles.averagePerDay")} value={fmtDuration(avgPerDay)} icon={CalendarDays}
           tone="plum" />
-        <Tile label={t("views.screenTime.tiles.appLaunches")} value={totalLaunches || t("common.none")} icon={MousePointerClick}
-          tone="sand" />
+        <Tile label={t("views.screenTime.tiles.appLaunches")} value={launches.total > 0 ? launchesTotal : t("common.none")}
+          icon={MousePointerClick} tone="sand"
+          open={launches.total > 0 ? { label: t("views.screenTime.launches.open"), onOpen: () => setListOpen(true), ref: opener } : undefined} />
       </div>
+      {listOpen && (
+        <Modal title={t("views.screenTime.tiles.appLaunches")} opener={opener} onClose={() => setListOpen(false)}>
+          <p className="launches-period">{t("views.screenTime.launches.period", { days: period })}</p>
+          <ul className="launches">
+            {launches.rows.map((a) => {
+              const Icon = appCategoryIcon(a.category);
+              return (
+                <li key={a.packageName}>
+                  <span className="app-ic" style={{ "--ic-color": categoryColor(a.category) } as CSSProperties}><Icon {...ic} /></span>
+                  <span className="l-app"><b>{appLabelOf(a.label, a.packageName)}</b><span>{categoryLabel(a.category)}</span></span>
+                  <span className="l-use">
+                    <b>{t("views.screenTime.launches.opened", { count: a.launches, n: fmt.number(a.launches) })}</b>
+                    <span>{fmtDuration(a.ms)}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="launches-total"><span>{t("views.screenTime.launches.total")}</span><b>{launchesTotal}</b></p>
+        </Modal>
+      )}
 
       <div className="card">
         <h2>{t("views.screenTime.dailyTrend")}</h2>

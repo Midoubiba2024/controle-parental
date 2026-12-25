@@ -11,9 +11,11 @@ import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.attention.AttentionCoordinator
 import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,10 +97,11 @@ class PauseScreenController(
     }
 
     override fun onEmergency(model: PauseScreenModel) {
-        // D'abord l'attente (la boucle ne recouvrira pas le composeur), puis le
-        // composeur — TOUJOURS tenté, quel que soit le libellé du bouton —, puis le
-        // retrait de l'écran de pause dans le même geste.
+        // D'abord l'attente (ni la boucle ni un message des parents ne recouvrira le
+        // composeur), puis le composeur — TOUJOURS tenté, quel que soit le libellé du
+        // bouton —, puis le retrait de l'écran de pause dans le même geste.
         manager.onDismissRequested(model.pkg, DismissHold.Kind.EMERGENCY)
+        AttentionCoordinator.onDialerOpening()
         val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Config.EMERGENCY_NUMBER}"))
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (start(dial)) {
@@ -169,6 +172,7 @@ class PauseScreenController(
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setAutoCancel(true)
                 .setTimeoutAfter(WARNING_TIMEOUT_MS)
+                .setGroup(NotificationGroups.alert(WARNING_NOTIF_ID))
                 .build()
             nm.notify(WARNING_NOTIF_ID, n)
         }.onFailure { toast(text) }

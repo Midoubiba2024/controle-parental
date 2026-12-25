@@ -40,6 +40,33 @@ const DEGRADED: readonly CommandResultCode[] = [
   "paused_no_device_admin", "paused_supervision_stopped", "message_priority_notification",
   "message_notification_fallback"];
 
+/** Comptes rendus d'un message affiché : les seuls qui portent un suffixe de son. */
+const MESSAGE_SHOWN_CODES: readonly string[] = [
+  "message_fullscreen", "message_waiting", "message_priority_notification",
+  "message_notification_fallback", "message_shown"];
+
+/**
+ * LOT 29 — Ce que le téléphone a décidé pour le son EN RECEVANT le message (son compte
+ * rendu part avant le son : la console ne dit jamais « son joué ») :
+ *   - on      : son demandé et autorisé ;
+ *   - off     : sans son, comme demandé ;
+ *   - limited : son demandé, mais pas à l'arrivée du message. Le téléphone ne dit jamais
+ *               pourquoi : la raison pourrait révéler un appel.
+ */
+export type MessageSoundResult = "on" | "off" | "limited";
+
+/**
+ * Sépare le suffixe de son (`_sound_on`, `_sound_off`, `_sound_limited`) du compte rendu
+ * d'un message. SEUL endroit qui le connaît : toute comparaison et toute traduction se
+ * font sur `code`, et un code suffixé n'entre ni dans COMMAND_RESULT_CODES ni au catalogue.
+ */
+export function splitResult(result: string | null | undefined): { code: string | null; sound: MessageSoundResult | null } {
+  const found = /^(.+)_sound_(on|off|limited)$/.exec(result ?? "");
+  return found && MESSAGE_SHOWN_CODES.includes(found[1])
+    ? { code: found[1], sound: found[2] as MessageSoundResult }
+    : { code: result ?? null, sound: null };
+}
+
 /**
  * Statut AFFICHÉ : celui de la base, ou `awaiting_report` = date limite passée
  * depuis la dernière lecture, compte rendu pas encore relu.
@@ -55,6 +82,16 @@ export interface CommandView {
   tone: "ok" | "warn" | "wait" | "muted";
 }
 
+/**
+ * LOT 29 — Heure du résultat d'une commande terminée : celle où le téléphone l'a reçue, ou sa
+ * date limite si elle a expiré. Heures du serveur ; faute de mieux, celle de l'envoi.
+ */
+export function resultTimeMs(
+  c: Pick<Command, "created_at" | "delivered_at" | "expires_at">, view: Pick<CommandView, "status">,
+): number {
+  return Date.parse(view.status === "expired" ? c.expires_at : c.delivered_at ?? c.created_at);
+}
+
 /** La commande peut-elle encore changer (attente du téléphone ou de son compte rendu) ? */
 export function isOpenCommand(status: CommandDisplayStatus): boolean {
   return status === "pending" || status === "delivered" || status === "awaiting_report";
@@ -68,8 +105,9 @@ export function isOpenCommand(status: CommandDisplayStatus): boolean {
 export function commandView(
   c: Pick<Command, "status" | "expires_at" | "result_code">, nowMs: number, fetchedAtMs: number = nowMs,
 ): CommandView {
-  const known = (COMMAND_RESULT_CODES as readonly string[]).includes(c.result_code ?? "")
-    ? (c.result_code as CommandResultCode) : null;
+  const { code } = splitResult(c.result_code);
+  const known = (COMMAND_RESULT_CODES as readonly string[]).includes(code ?? "")
+    ? (code as CommandResultCode) : null;
   const open = c.status === "pending" || c.status === "delivered";
   const expiresAt = Date.parse(c.expires_at);
   if (open && !Number.isNaN(expiresAt)) {
@@ -99,10 +137,16 @@ export function commandView(
   }
 }
 
-/** Relève rapide juste après l'envoi, puis plus espacée. */
-export const COMMAND_POLL_FAST_MS = 5_000;
+/**
+ * LOT 29 — Un bouton attend le téléphone 2 minutes au plus. La commande, elle, vit plus
+ * longtemps (téléphone éteint : 2 heures pour « Pause », 7 jours pour « Reprendre »).
+ */
+export const COMMAND_WAIT_MS = 2 * 60_000;
+
+/** Relève rapide tant que les boutons attendent, puis plus espacée. */
+export const COMMAND_POLL_FAST_MS = 2_000;
 export const COMMAND_POLL_SLOW_MS = 10_000;
-export const COMMAND_POLL_FAST_FOR_MS = 2 * 60_000;
+export const COMMAND_POLL_FAST_FOR_MS = COMMAND_WAIT_MS;
 
 /**
  * Délai avant la prochaine relecture des commandes, ou null = plus rien à suivre.
@@ -150,20 +194,25 @@ export function pausePayload(minutes: number | null): Record<string, unknown> {
 export const MESSAGE_MAX = 500;
 
 /**
- * LOT 19 — Niveau d'un message : « important » = en grand au milieu de l'écran du
- * téléphone, avec un son court et « J'ai lu » ; « normal » = notification, comme
- * avant. Important par défaut (le parent veut être vu).
+ * LOT 19 — Taille d'un message : « important » = « En grand », au milieu de l'écran du
+ * téléphone, avec « J'ai lu » ; « normal » = « En petit », une notification. En grand par
+ * défaut (le parent veut être vu). Les valeurs envoyées n'ont pas changé, seuls les
+ * libellés de la console ont changé (LOT 29).
  */
 export const MESSAGE_LEVELS = ["important", "normal"] as const;
 export type MessageLevel = (typeof MESSAGE_LEVELS)[number];
 export const DEFAULT_MESSAGE_LEVEL: MessageLevel = "important";
+/** LOT 29 — « Avec son » / « Sans son » : réglage à part de la taille, avec son par défaut. */
+export const DEFAULT_MESSAGE_SOUND = true;
 
-/** Charge utile d'une commande `message`, ou null si le texte est vide. */
+export type MessagePayload = { message: string; level: MessageLevel; sound: boolean };
+
+/** Charge utile d'une commande `message` (taille et son toujours écrits), ou null si le texte est vide. */
 export function messagePayload(
-  text: string, level: MessageLevel = DEFAULT_MESSAGE_LEVEL,
-): { message: string; level: MessageLevel } | null {
+  text: string, level: MessageLevel = DEFAULT_MESSAGE_LEVEL, sound: boolean = DEFAULT_MESSAGE_SOUND,
+): MessagePayload | null {
   const clean = text.trim();
-  return clean ? { message: clean.slice(0, MESSAGE_MAX), level } : null;
+  return clean ? { message: clean.slice(0, MESSAGE_MAX), level, sound } : null;
 }
 
 /** Niveau d'une commande `message` envoyée (sans niveau : « normal », consoles d'avant le LOT 19). */
@@ -201,8 +250,24 @@ export function messageReadView(
   const readAt = receiptOf(c)?.read_at;
   if (readAt) return { state: "read", at: readAt };
   if (c.status !== "acked") return null;
-  if (c.result_code === "message_notification_fallback") return { state: "fallback" };
-  return IMPORTANT_MESSAGE_CODES.includes(c.result_code ?? "") ? { state: "unread" } : { state: "legacy" };
+  const { code, sound } = splitResult(c.result_code);
+  if (IMPORTANT_MESSAGE_CODES.includes(code ?? "")) return { state: "unread" };
+  // Un suffixe de son prouve une appli à jour : jamais « à mettre à jour » dans ce cas.
+  return code === "message_notification_fallback" || sound ? { state: "fallback" } : { state: "legacy" };
+}
+
+/**
+ * LOT 29 — Son d'un message AFFICHÉ : ce que le téléphone a décidé, ou `unsupported` =
+ * appli enfant trop ancienne pour tenir compte du choix (elle ne le dit pas dans son compte
+ * rendu ; la console ne promet alors ni son ni silence). null : rien à dire (message d'avant
+ * ce choix, pas encore affiché, ou échec).
+ */
+export function messageSoundView(
+  c: Pick<Command, "type" | "payload" | "status" | "result_code">,
+): MessageSoundResult | "unsupported" | null {
+  if (c.type !== "message" || c.status !== "acked" || typeof c.payload?.sound !== "boolean") return null;
+  const { code, sound } = splitResult(c.result_code);
+  return sound ?? (MESSAGE_SHOWN_CODES.includes(code ?? "") ? "unsupported" : null);
 }
 
 /** Durée maximale d'une sonnerie (RingPolicy.MAX_MS côté appareil). */
@@ -215,15 +280,23 @@ const RING_END_SLACK_MS = 20_000;
 export const RING_END_REASONS = ["child_button", "child_key", "parent", "timeout", "other"] as const;
 export type RingEndReason = (typeof RING_END_REASONS)[number];
 
+/** Remise au téléphone il y a plus d'une minute (marge comprise) : une sonnerie s'arrête toujours seule. */
+function ringTimeOver(c: Pick<Command, "delivered_at">, nowMs: number): boolean {
+  const started = c.delivered_at ? Date.parse(c.delivered_at) : NaN;
+  return Number.isNaN(started) || nowMs - started > RING_MAX_MS + RING_END_SLACK_MS;
+}
+
 /**
- * État d'une commande « Faire sonner » (LOT 19) :
+ * État d'une commande « Faire sonner » (LOT 19). Le début est l'heure à laquelle le
+ * SERVEUR a remis la commande au téléphone (`delivered_at`, il sonne aussitôt), jamais
+ * `acked_at` : l'horloge d'un téléphone peut être fausse (LOT 29, 40 s d'écart mesurées).
  *   - ringing : le téléphone sonne (lancée, pas encore d'accusé de fin, moins d'une minute) ;
  *   - stopped : arrêtée, avec la raison rapportée par le téléphone ;
  *   - ended   : plus d'une minute sans accusé (la sonnerie s'arrête toujours seule) ;
  *   - null    : pas une sonnerie lancée (en attente, refusée, expirée…).
  */
 export function ringView(
-  c: Pick<Command, "type" | "status" | "result_code" | "acked_at" | "command_receipts">, nowMs: number,
+  c: Pick<Command, "type" | "status" | "result_code" | "delivered_at" | "command_receipts">, nowMs: number,
 ): { state: "ringing" } | { state: "stopped"; reason: RingEndReason } | { state: "ended" } | null {
   if (c.type !== "ring" || c.status !== "acked" || c.result_code !== "ringing") return null;
   const r = receiptOf(c);
@@ -232,25 +305,25 @@ export function ringView(
       ? (r.ring_end_reason as RingEndReason) : "other";
     return { state: "stopped", reason };
   }
-  const acked = c.acked_at ? Date.parse(c.acked_at) : NaN;
-  if (Number.isNaN(acked) || nowMs - acked > RING_MAX_MS + RING_END_SLACK_MS) return { state: "ended" };
-  return { state: "ringing" };
+  return { state: ringTimeOver(c, nowMs) ? "ended" : "ringing" };
 }
 
-/** Une sonnerie demandée il y a moins de 2 min peut encore partir (relève ~15 s). */
-const RING_OPEN_FOR_MS = 2 * 60_000;
+type RingRow = Pick<Command, "type" | "device_id" | "status" | "result_code" | "delivered_at" | "created_at" | "command_receipts">;
+
+/** Le téléphone sonne, ou vient de recevoir l'ordre : il sonne aussitôt, son compte rendu suit (ou se perd). */
+function isRinging(c: RingRow, nowMs: number): boolean {
+  if (c.type === "ring" && c.status === "delivered") return !ringTimeOver(c, nowMs);
+  return ringView(c, nowMs)?.state === "ringing";
+}
 
 /**
  * Téléphone dont il faut arrêter la sonnerie (bouton « Arrêter la sonnerie »), ou
- * null. Par appareil : sa dernière commande sonnerie / arrêt ; s'il sonne, ou si une
- * sonnerie vient de lui être demandée sans compte rendu, et qu'aucun arrêt n'est déjà
- * en route pour LUI. Plusieurs : le plus récent. L'arrêt part vers CE téléphone,
- * quel que soit celui sélectionné dans la carte.
+ * null. Par appareil : sa dernière commande sonnerie / arrêt ; s'il SONNE et qu'aucun
+ * arrêt n'est déjà en route pour LUI. Une sonnerie qu'il n'a pas encore reçue ne compte
+ * pas (LOT 29) : le bouton suit l'état réel du téléphone. Plusieurs : le plus récent.
+ * L'arrêt part vers CE téléphone, quel que soit celui sélectionné dans la carte.
  */
-export function ringToStop(
-  cmds: readonly Pick<Command, "type" | "device_id" | "status" | "result_code" | "acked_at" | "created_at" | "expires_at" | "command_receipts">[],
-  nowMs: number, fetchedAtMs: number = nowMs,
-): string | null {
+export function ringToStop(cmds: readonly RingRow[], nowMs: number): string | null {
   const newestByDevice = new Map<string, (typeof cmds)[number]>();
   for (const c of cmds) {
     if (c.type !== "ring" && c.type !== "ring_stop") continue;
@@ -261,9 +334,7 @@ export function ringToStop(
   for (const [device, c] of newestByDevice) {
     if (c.type !== "ring") continue;
     const created = Date.parse(c.created_at);
-    const active = ringView(c, nowMs)?.state === "ringing"
-      || (isOpenCommand(commandView(c, nowMs, fetchedAtMs).status) && !Number.isNaN(created) && nowMs - created < RING_OPEN_FOR_MS);
-    if (active && (!best || created > best.at)) best = { device, at: created };
+    if (isRinging(c, nowMs) && (!best || created > best.at)) best = { device, at: created };
   }
   return best?.device ?? null;
 }
@@ -280,19 +351,193 @@ export const READ_POLL_FOR_MS = 30 * 60_000;
  * encore lu), ou null. Combiné avec commandPollDelay par la console.
  */
 export function receiptPollDelay(
-  cmds: readonly Pick<Command, "type" | "payload" | "status" | "result_code" | "acked_at" | "command_receipts">[],
+  cmds: readonly Pick<Command, "type" | "payload" | "status" | "result_code" | "delivered_at" | "command_receipts">[],
   nowMs: number,
 ): number | null {
   let delay: number | null = null;
   for (const c of cmds) {
     if (ringView(c, nowMs)?.state === "ringing") delay = Math.min(delay ?? RING_POLL_MS, RING_POLL_MS);
     const read = messageReadView(c);
-    const acked = c.acked_at ? Date.parse(c.acked_at) : NaN;
-    if (read?.state === "unread" && !Number.isNaN(acked) && nowMs - acked < READ_POLL_FOR_MS) {
+    const shown = c.delivered_at ? Date.parse(c.delivered_at) : NaN;
+    if (read?.state === "unread" && !Number.isNaN(shown) && nowMs - shown < READ_POLL_FOR_MS) {
       delay = Math.min(delay ?? READ_POLL_MS, READ_POLL_MS);
     }
   }
   return delay;
+}
+
+/* -----------------------------------------------------------------------------
+   LOT 29 — Boutons de « Pause & verrouillage ». Tout se calcule sur des heures
+   écrites par le SERVEUR (created_at, delivered_at, expires_at) comparées à une
+   heure courante elle-même corrigée sur le serveur (clockOffsetMs).
+   ----------------------------------------------------------------------------- */
+
+/** Aller-retour au-delà duquel la mesure ne vaut rien (page mise en veille, réseau très lent). */
+const CLOCK_MAX_ROUND_TRIP_MS = 10_000;
+
+/**
+ * Écart à AJOUTER à l'horloge du parent pour obtenir l'heure du serveur (réponse de
+ * public.server_now(), supposée écrite au milieu de l'aller-retour), ou null si la réponse
+ * est inutilisable (fonction absente du serveur, erreur, horloge changée en route) : on
+ * garde alors l'écart précédent, 0 au départ.
+ */
+export function clockOffsetMs(sentMs: number, receivedMs: number, serverTime: unknown): number | null {
+  if (typeof serverTime !== "string" || receivedMs < sentMs || receivedMs - sentMs > CLOCK_MAX_ROUND_TRIP_MS) return null;
+  const server = Date.parse(serverTime);
+  return Number.isNaN(server) ? null : Math.round(server - (sentMs + receivedMs) / 2);
+}
+
+/**
+ * Téléphone visé par la carte : celui déjà visé (choisi par le parent, ou retenu au
+ * premier affichage) tant qu'il est actif, sinon le premier. L'ordre des téléphones suit
+ * leur dernier contact et s'inverse sans cesse : il ne doit jamais déplacer la cible.
+ */
+export function pickTarget(activeIds: readonly string[], kept: string | null): string | null {
+  return kept != null && activeIds.includes(kept) ? kept : (activeIds[0] ?? null);
+}
+
+/** Ordre d'envoi, comme le serveur : created_at, puis id. Négatif : `a` a été envoyée avant `b`. */
+function bySendTime(a: Pick<Command, "id" | "created_at">, b: Pick<Command, "id" | "created_at">): number {
+  return (Date.parse(a.created_at) - Date.parse(b.created_at)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+type ButtonRow = Pick<Command, "id" | "type" | "device_id" | "status" | "result_code" | "created_at" | "expires_at">;
+
+export interface ButtonCommand<C> {
+  /** Dernière commande envoyée avec ce bouton à ce téléphone. */
+  command: C;
+  view: CommandView;
+  /** Le téléphone n'a pas encore répondu : bouton désactivé (COMMAND_WAIT_MS au plus). */
+  waiting: boolean;
+  /** Toujours pas de réponse après COMMAND_WAIT_MS : bouton rendu, on le dit au parent. */
+  overdue: boolean;
+}
+
+/** Dernière commande d'un bouton (types `types`) envoyée au téléphone `deviceId`, ou null. */
+export function lastCommandOf<C extends ButtonRow>(
+  cmds: readonly C[], deviceId: string, types: readonly Command["type"][], nowMs: number, fetchedAtMs: number,
+): ButtonCommand<C> | null {
+  let command: C | null = null;
+  for (const c of cmds) {
+    if (c.device_id === deviceId && types.includes(c.type) && (!command || bySendTime(c, command) > 0)) command = c;
+  }
+  if (!command) return null;
+  const view = commandView(command, nowMs, fetchedAtMs);
+  const open = isOpenCommand(view.status);
+  // Heure illisible : jamais un bouton bloqué pour autant.
+  const waiting = open && nowMs - Date.parse(command.created_at) < COMMAND_WAIT_MS;
+  return { command, view, waiting, overdue: open && !waiting };
+}
+
+/** Message IDENTIQUE (texte, taille, son) encore en attente du téléphone : le serveur refuserait le second. */
+export function samePendingMessage<C extends ButtonRow & Pick<Command, "payload">>(
+  cmds: readonly C[], deviceId: string, payload: MessagePayload | null, nowMs: number, fetchedAtMs: number,
+): C | null {
+  if (!payload) return null;
+  return cmds.find((c) => c.type === "message" && c.device_id === deviceId
+    && commandView(c, nowMs, fetchedAtMs).status === "pending"
+    && c.payload?.message === payload.message && c.payload?.level === payload.level && c.payload?.sound === payload.sound) ?? null;
+}
+
+/** Comptes rendus qui disent si le téléphone est en pause (« écran verrouillé » n'y change rien). */
+export const PAUSE_RESULT_CODES = ["paused", "paused_supervision_stopped", "paused_no_device_admin", "resumed"] as const;
+
+/**
+ * Le téléphone est-il en pause ? Il ne le dit pas : on le DÉDUIT de ses comptes rendus.
+ *   - paused  : `until` = fin d'une pause minutée, null = jusqu'à « Reprendre » ;
+ *   - running : pas de pause ;
+ *   - unknown : plus aucun compte rendu (commandes effacées, ou purgées après 30 jours), ou
+ *               une commande reçue sans compte rendu a pu changer l'état.
+ */
+export type PauseView = { state: "paused"; until: string | null } | { state: "running" } | { state: "unknown" };
+
+type PauseRow = Pick<Command, "id" | "type" | "device_id" | "status" | "result_code" | "payload" | "created_at" | "expires_at">;
+
+/** État après l'exécution d'une commande qui met en pause (« Pause », ou « Verrouiller » sans autorisation). */
+function pausedBy(c: PauseRow, nowMs: number): PauseView {
+  // Seule une pause minutée finit à `expires_at` ; sinon ce n'est que la limite d'envoi.
+  if (c.type !== "pause" || c.payload?.duration_minutes == null) return { state: "paused", until: null };
+  const end = Date.parse(c.expires_at);
+  if (Number.isNaN(end)) return { state: "unknown" };
+  return end <= nowMs ? { state: "running" } : { state: "paused", until: c.expires_at };
+}
+
+export function pauseView(cmds: readonly PauseRow[], deviceId: string, nowMs: number): PauseView {
+  const own = cmds.filter((c) => c.device_id === deviceId && (c.type === "pause" || c.type === "resume" || c.type === "lock_now"));
+  let view: PauseView = { state: "unknown" };
+  for (const c of own.sort(bySendTime)) {
+    if (c.status === "acked") {
+      if (c.result_code === "resumed") view = { state: "running" };
+      else if ((PAUSE_RESULT_CODES as readonly string[]).includes(c.result_code ?? "")) view = pausedBy(c, nowMs);
+      continue;
+    }
+    // Reçue par le téléphone, sans compte rendu : peut-être exécutée. L'état n'est plus sûr,
+    // sauf si l'exécution n'aurait rien changé.
+    if (c.status !== "delivered" && c.result_code !== "expired_before_execution") continue;
+    const executed: PauseView = c.type === "resume" ? { state: "running" } : pausedBy(c, nowMs);
+    const same = executed.state === view.state
+      && (executed.state !== "paused" || view.state !== "paused" || executed.until === view.until);
+    if (!same) view = { state: "unknown" };
+  }
+  return view;
+}
+
+export interface PauseButton<C> {
+  /** Ce que fera (ou ce que vient de demander) le bouton. */
+  action: "pause" | "resume";
+  pause: PauseView;
+  last: ButtonCommand<C> | null;
+  /** État inconnu : « Reprendre » reste accessible, un téléphone en pause doit toujours pouvoir être libéré. */
+  resumeLink: boolean;
+}
+
+/** Bouton « Pause » ↔ « Reprendre » : suit l'état du téléphone, pas le dernier appui. */
+export function pauseButton<C extends PauseRow>(
+  cmds: readonly C[], deviceId: string | null, nowMs: number, fetchedAtMs: number,
+): PauseButton<C> {
+  if (deviceId == null) return { action: "pause", pause: { state: "unknown" }, last: null, resumeLink: false };
+  const last = lastCommandOf(cmds, deviceId, ["pause", "resume"], nowMs, fetchedAtMs);
+  const pause = pauseView(cmds, deviceId, nowMs);
+  if (last?.waiting) return { action: last.command.type === "resume" ? "resume" : "pause", pause, last, resumeLink: false };
+  return { action: pause.state === "paused" ? "resume" : "pause", pause, last, resumeLink: pause.state === "unknown" };
+}
+
+export interface RingButton<C> {
+  action: "ring" | "stop";
+  /** Téléphone concerné : celui qui sonne pour un arrêt, sinon celui visé par la carte. */
+  device: string | null;
+  last: ButtonCommand<C> | null;
+}
+
+/** Bouton « Faire sonner » ↔ « Arrêter la sonnerie » : suit la sonnerie réelle (ringToStop). */
+export function ringButton<C extends ButtonRow & Pick<Command, "delivered_at" | "command_receipts">>(
+  cmds: readonly C[], target: string | null, nowMs: number, fetchedAtMs: number,
+): RingButton<C> {
+  const lastOf = (device: string) => lastCommandOf(cmds, device, ["ring", "ring_stop"], nowMs, fetchedAtMs);
+  const ringing = ringToStop(cmds, nowMs);
+  if (ringing) {
+    // Son compte rendu n'est peut-être pas arrivé : le parent peut déjà l'arrêter.
+    const last = lastOf(ringing);
+    return { action: "stop", device: ringing, last: last && { ...last, waiting: false } };
+  }
+  // Arrêt demandé, téléphone qui sonne encore : le bouton attend cette réponse.
+  for (const c of cmds) {
+    if (!isRinging(c, nowMs)) continue;
+    const last = lastOf(c.device_id);
+    if (last?.waiting && last.command.type === "ring_stop") return { action: "stop", device: c.device_id, last };
+  }
+  return { action: "ring", device: target, last: target == null ? null : lastOf(target) };
+}
+
+/** Nombre de commandes récentes affichées sous les boutons. */
+export const COMMANDS_SHOWN = 6;
+
+/**
+ * Commandes affichées : les plus récentes, PLUS celles que le parent a cochées pour les
+ * effacer. Une commande qui arrive (relecture toutes les 2 s) ne vide plus sa sélection.
+ */
+export function shownCommands<C extends Pick<Command, "id">>(cmds: readonly C[], checked: ReadonlySet<string>): C[] {
+  return cmds.filter((c, i) => i < COMMANDS_SHOWN || checked.has(c.id));
 }
 
 /** Au-delà, un appareil qui relève ses commandes toutes les 15 s est « silencieux ». */

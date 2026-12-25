@@ -1,5 +1,6 @@
 import { RefreshCw } from "lucide-react";
 import { useI18n } from "../i18n";
+import type { Flash } from "../lib/flash";
 import type { RefreshState, useRefreshReport } from "../lib/refreshReport";
 import { ic } from "./icons";
 
@@ -12,32 +13,32 @@ export type RefreshHandle = ReturnType<typeof useRefreshReport>;
 export function RefreshReportButton({ refresh }: { refresh: RefreshHandle }) {
   const { t } = useI18n();
   return (
-    <button type="button" className="ghost" disabled={refresh.busy} onClick={() => { void refresh.start(); }}
+    // Même libellé pendant l'attente (la zone des messages dit où elle en est) : un « … » plus court
+    // ferait remonter le bouton à côté du titre sur petit écran, et bouger toute la page.
+    <button type="button" className="ghost" disabled={refresh.busy} aria-busy={refresh.busy}
+      onClick={() => { void refresh.start(); }}
       title={t("dashboard.refresh.button")} aria-label={t("dashboard.refresh.button")}>
       <RefreshCw {...ic} size={18} />
-      <span>{refresh.busy ? t("common.busy") : t("dashboard.refresh.buttonShort")}</span>
+      <span>{t("dashboard.refresh.buttonShort")}</span>
     </button>
   );
 }
 
-/** Où en est la dernière demande d'actualisation (annoncé aux lecteurs d'écran). */
-export function RefreshReportStatus({ state }: { state: RefreshState }) {
-  const { t } = useI18n();
-  if (state.phase === "idle") return null;
-  let text: string;
-  let cls = "msg";
+/** Où en est la dernière demande d'actualisation : message de la zone fixe (null : rien à dire). */
+export function refreshMessage(state: RefreshState, t: ReturnType<typeof useI18n>["t"]): Flash | null {
   switch (state.phase) {
-    case "sending": text = t("dashboard.refresh.sending"); break;
-    case "waiting": text = t("dashboard.refresh.waiting"); break;
+    case "idle": return null;
+    case "sending": return { tone: "info", text: t("dashboard.refresh.sending") };
+    case "waiting": return { tone: "info", text: t("dashboard.refresh.waiting") };
     default:
-      if (state.ok) { text = t("dashboard.refresh.done"); cls = "msg ok"; }
-      else if (state.reason === "timeout") text = t("dashboard.refresh.timeout");
-      else if (state.reason === "send_failed") { text = t("dashboard.refresh.sendFailed"); cls = "msg error"; }
-      else if (state.reason === "supervision_not_visible" || state.reason === "supervision_stopped") {
-        text = t(`dashboard.refresh.${state.reason}`); cls = "msg error";
+      if (state.ok) return { tone: "ok", text: t("dashboard.refresh.done") };
+      // Téléphone éteint ou sans réseau : pas une panne, le relevé arrivera plus tard.
+      if (state.reason === "timeout") return { tone: "info", text: t("dashboard.refresh.timeout") };
+      if (state.reason === "send_failed") return { tone: "error", text: t("dashboard.refresh.sendFailed") };
+      if (state.reason === "supervision_not_visible" || state.reason === "supervision_stopped") {
+        return { tone: "error", text: t(`dashboard.refresh.${state.reason}`) };
       }
-      else if (state.reason) { text = t(`views.rules.instantControl.result.${state.reason}`); cls = "msg error"; }
-      else { text = t("dashboard.refresh.failed"); cls = "msg error"; }
+      if (state.reason) return { tone: "error", text: t(`views.rules.instantControl.result.${state.reason}`) };
+      return { tone: "error", text: t("dashboard.refresh.failed") };
   }
-  return <p className={cls} role="status" aria-live="polite" style={{ margin: "0 0 12px" }}>{text}</p>;
 }

@@ -401,9 +401,10 @@ export interface SubscribedDevice {
   endpoint_hash: string;
 }
 
-export async function listSubscribedDevices(): Promise<SubscribedDevice[]> {
+/** null = la liste n'a pas pu être lue (à ne pas confondre avec « aucun appareil »). */
+export async function listSubscribedDevices(): Promise<SubscribedDevice[] | null> {
   const { data, error } = await supabase.rpc("push_subscriptions_list");
-  return error ? [] : ((data ?? []) as SubscribedDevice[]);
+  return error ? null : ((data ?? []) as SubscribedDevice[]);
 }
 
 export async function removeSubscribedDevice(id: string): Promise<void> {

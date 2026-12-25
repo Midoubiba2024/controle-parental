@@ -85,9 +85,21 @@ export default {
           }
           await tel.capture("appel-entrant-pendant-pause", "Appel entrant (numéro fictif) pendant une pause : le bouton « Répondre » reste accessible");
           exiger(repondre, `Bouton « Répondre » introuvable pendant la sonnerie. Écran : ${tel.resumeEcran(30)}`);
+          // Le bandeau d'appel glisse à l'écran : le doigt attend que le bouton soit immobile, comme un enfant.
+          const vus = [repondre];
+          repondre = await jusqua(async () => {
+            const b = await chercherRepondre();
+            if (b) vus.push(b);
+            const [avant, apres] = vus.slice(-2);
+            return b && avant !== apres && avant.x === apres.x && avant.y === apres.y ? b : null;
+          }, { delai: 8_000, pas: 300, quoi: "le bouton « Répondre » immobile" }).catch(() => vus.at(-1));
           await tel.toucherPoint(repondre.x, repondre.y);
-          const pris = await jusqua(async () => (await tel.etatAppel()) === 2, { delai: 12_000, quoi: "l'appel décroché" }).catch(() => false);
-          if (!pris) ctx.journal(`      appel entrant non décroché — écran : ${tel.resumeEcran(30)} ; modem : ${(await tel.appelsDuModem()).join(" ¦ ")}`);
+          const etats = [];
+          const pris = await jusqua(async () => { etats.push(await tel.etatAppel()); return etats.at(-1) === 2; }, { delai: 12_000, pas: 700, quoi: "l'appel décroché" }).catch(() => false);
+          if (!pris) {
+            ctx.journal(`      appel entrant non décroché — bouton vu en ${vus.map((b) => `(${b.x}, ${b.y})`).join(" puis ")} ; états d'appel : ${etats.join(", ")} ; écran : ${tel.resumeEcran(30)} ; modem : ${(await tel.appelsDuModem()).join(" ¦ ")}`);
+            ctx.journal(`      appel entrant non décroché — événements d'Android :\n        ${(await tel.shell("dumpsys telecom | grep -E '^ *[0-9:.]+ - ' | tail -28", { tolere: true, delai: 30_000 })).trim().replace(/\n\s*/g, "\n        ")}`);
+          }
           exiger(pris, `Le doigt a touché « ${repondre.texte || repondre.description} », mais l'appel n'a pas été pris (état d'appel : ${await tel.etatAppel()}).`);
           const libre = await resteAbsent(() => tel.ecranPause(), { duree: 12_000, pas: 2_000 });
           exiger(libre, "Pendant l'appel décroché, l'écran de pause est revenu par-dessus.");

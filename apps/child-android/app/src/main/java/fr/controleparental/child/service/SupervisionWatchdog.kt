@@ -14,6 +14,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
@@ -252,6 +253,7 @@ object SupervisionWatchdog {
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
+            .setGroup(NotificationGroups.alert(NOTIF_ID))
             .build()
         nm.notify(NOTIF_ID, n)
     }

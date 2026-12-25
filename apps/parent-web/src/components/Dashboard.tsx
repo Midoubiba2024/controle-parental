@@ -8,12 +8,16 @@ import {
 import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
-import { FLASH_EVENT } from "../lib/flash";
+import { FLASH_EVENT, type Flash } from "../lib/flash";
+import { useShowSosCard } from "../lib/sosCard";
+import { useStickyHeights } from "../lib/stickyHeights";
 import { useObservation } from "../lib/observation";
+import { useWatchBeat } from "../lib/watchBeat";
 import { latestActiveDevice } from "../lib/devices";
-import { grantedEver, permissionLoss, statusAge, type PermissionKey } from "../lib/reports";
-import { useDeviceReportState, useRefreshReport, useReportInterval } from "../lib/refreshReport";
-import { RefreshReportButton, RefreshReportStatus, type RefreshHandle } from "./RefreshReport";
+import { grantedEver, lastReportAt, permissionLoss, statusAge, type PermissionKey } from "../lib/reports";
+import { useDeviceReportState, useRefreshReport, useReportInterval, type RefreshState } from "../lib/refreshReport";
+import { RefreshReportButton, refreshMessage, type RefreshHandle } from "./RefreshReport";
+import { MessageZone, ZoneMessage } from "./MessageZone";
 import { ReportPill } from "./ReportPill";
 import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
@@ -22,20 +26,24 @@ import { SosAlarm } from "./SosAlarm";
 import { ClockShiftNotice } from "./ClockShiftNotice";
 import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
-import { clearChunkReloadFlag } from "../lib/chunkReload";
+import { updateForMissingCode } from "../lib/appUpdate";
 import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
+import { pickId, readSelection, rememberedChild, rememberSelection } from "../lib/selectionMemory";
+import { useDraftScope } from "../lib/inputGuard";
+import { ChildrenLoad } from "./ChildrenLoad";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
-import { useConsoleVersionLabel } from "./ConsoleVersion";
+import { ConsoleVersionShort, useConsoleVersionLabel } from "./ConsoleVersion";
 import { ic, Logo } from "./icons";
+import { demanderPartie } from "./settings/parties";
 import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../lib/types";
 
 /* --- Vues chargées À LA DEMANDE (un chunk par vue) ------------------------ */
 // Le premier écran ne télécharge que la coquille + la vue active ; Leaflet n'est
 // chargé que par Localisation / Sécurité.
-// Un échec réseau ponctuel est retenté une fois ; un chunk réellement disparu
-// (nouvelle version publiée) est traité par `vite:preloadError` (main.tsx) puis,
-// à défaut, par ViewErrorBoundary (« Réessayer » / « Recharger »).
+// Un chunk disparu (nouvelle version publiée) fait passer la console à cette version,
+// si elle répond ; un échec réseau ponctuel est retenté une fois ; à défaut,
+// ViewErrorBoundary propose « Réessayer » / « Recharger ».
 // Chaque vue est un composant STABLE qui rend un React.lazy interne ; après un
 // échec, `resetFailedViews()` (bouton « Réessayer ») recrée ce lazy — React.lazy
 // mémorise sinon sa promesse rejetée et l'échec serait définitif.
@@ -45,11 +53,10 @@ export function resetFailedViews() {
   failedResets.clear();
 }
 function named<K extends string, P extends object>(load: () => Promise<Record<K, ComponentType<P>>>, name: K) {
-  const make = () => lazy(() => load().catch(() => load())
+  const make = () => lazy(() => load().catch(() => updateForMissingCode().then(load))
     .then((m) => {
       const C: ComponentType<P> | undefined = (m as Partial<Record<K, ComponentType<P>>> | undefined)?.[name];
       if (!C) throw new Error(`Vue introuvable dans le module : ${name}`);
-      clearChunkReloadFlag();          // vue chargée : un futur échec pourra recharger
       return { default: C };
     })
     .catch((e: unknown) => { failedResets.add(reset); throw e; }));
@@ -110,17 +117,27 @@ const ALL_VIEWS = NAV.flatMap((s) => s.items.map((i) => i.key));
 // Même seuil que le tiroir dans styles.css (dont iPhone en paysage).
 const MOBILE_QUERY = "(max-width: 900px), (max-height: 500px)";
 const MINUTE = 60_000;
+/** Même liste à chaque rendu tant que les enfants ne sont pas lus. */
+const NO_CHILDREN: Child[] = [];
 
 /** `onEnableMfa` : présent tant que la double authentification n'est pas activée (rappel discret). */
 export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   session: Session; onEnableMfa?: () => void;
   /** Message à afficher en haut de la console à l'arrivée (LOT 15). */
-  notice?: string | null; onNoticeShown?: () => void;
+  notice?: Flash | null; onNoticeShown?: () => void;
 }) {
   const { t, fmt, locale } = useI18n();
+  // LOT 24 — numéro et date d'édition de la console (pied du menu). Lu ici, avec les autres
+  // crochets : jamais après un retour anticipé (« Chargement… », erreur, première famille).
+  const consoleVersion = useConsoleVersionLabel();
   const [families, setFamilies] = useState<Family[]>([]);
   const [familyId, setFamilyId] = useState<string | null>(null);
-  const [children, setChildren] = useState<Child[]>([]);
+  // LOT 35 — enfants LUS, avec leur famille : tant que ceux de la famille affichée ne le
+  // sont pas, la liste est vide mais on ne sait pas s'il y en a (≠ « aucun enfant »).
+  const [childrenOf, setChildrenOf] = useState<{ family: string; list: Child[] } | null>(null);
+  const [childrenFailure, setChildrenFailure] = useState<{ family: string; message: string } | null>(null);
+  const childrenRead = childrenOf !== null && childrenOf.family === familyId;
+  const children = childrenRead ? childrenOf.list : NO_CHILDREN;
   const [childId, setChildId] = useState<string | null>(null);
   // Onglet mémorisé entre rafraîchissements (évite de « perdre » la vue Famille au
   // rechargement — les données ne sont jamais perdues, seul l'onglet actif change).
@@ -138,6 +155,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
+  // LOT 31 — bandeau du haut : sa hauteur (et celle de l'alerte SOS) cale ce qui est fixe.
+  const [topbar, setTopbar] = useState<HTMLElement | null>(null);
+  useStickyHeights(topbar);
+  const [sosRequest, setSosRequest] = useState(0);
+  useShowSosCard(sosRequest, topbar);
   // Horloge de la coquille : « relevé il y a X min » et fraîcheur restent justes.
   const [now, setNow] = useState(() => Date.now());
   const [pendingCount, setPendingCount] = useState(0);
@@ -165,35 +187,65 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     familiesLoaded.current = true;
     setFamilies(list);
     // Famille demandée (famille rejointe) si elle existe ; sinon la courante si elle
-    // existe encore ; sinon (adresse d'une notification, famille quittée) la première.
-    setFamilyId((cur) => (select && list.some((f) => f.id === select)) ? select
-      : (cur && list.some((f) => f.id === cur)) ? cur : list[0]?.id ?? null);
+    // existe encore ; sinon (adresse d'une notification, famille quittée) celle affichée
+    // avant un rechargement (LOT 35), ou la première.
+    const asked = select && list.some((f) => f.id === select) ? select : null;
+    const kept = readSelection()?.family;
+    setFamilyId((cur) => asked ?? pickId(cur, kept, list));
     setError(null);
     setLoading(false);
   }, []);
-  // Message éphémère en haut de la console (famille rejointe, mot de passe changé…).
-  const [flash, setFlash] = useState<string | null>(notice ?? null);
-  useEffect(() => { if (notice) { setFlash(notice); onNoticeShown?.(); } }, [notice, onNoticeShown]);
+  // Messages éphémères en haut de la console (famille rejointe, mot de passe changé, effacement…).
+  // Une réussite remplace la précédente, jamais une erreur encore ouverte ; le même texte redit est
+  // un message NOUVEAU (`id`) : annoncé, et affiché 8 s de plus.
+  const [notes, setNotes] = useState<(Flash & { id: number })[]>([]);
+  const lastNote = useRef(0);
+  const showMessage = useCallback((m: Flash) => {
+    const id = ++lastNote.current;
+    setNotes((cur) => [...cur.filter((x) => x.tone !== "ok" && x.text !== m.text), { ...m, id }]);
+  }, []);
+  useEffect(() => { if (notice) { showMessage(notice); onNoticeShown?.(); } }, [notice, onNoticeShown, showMessage]);
   useEffect(() => {
-    const on = (e: Event) => { const m = (e as CustomEvent<string>).detail; if (typeof m === "string" && m) setFlash(m); };
+    const on = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      if (typeof text === "string" && text) showMessage({ tone: "ok", text });
+    };
     window.addEventListener(FLASH_EVENT, on);
     return () => window.removeEventListener(FLASH_EVENT, on);
-  }, []);
+  }, [showMessage]);
   const onJoined = useCallback((id: string, name: string) => {
-    setFlash(t("views.family.join.done", { name }));
+    showMessage({ tone: "ok", text: t("views.family.join.done", { name }) });
     void loadFamilies(id);
-  }, [loadFamilies, t]);
+  }, [loadFamilies, showMessage, t]);
   const refreshFamilies = useCallback(() => { void loadFamilies(); }, [loadFamilies]);
 
+  const childrenOfRef = useRef(childrenOf);
+  childrenOfRef.current = childrenOf;
+  const childrenRequest = useRef(0);
   const loadChildren = useCallback(async () => {
-    if (!familyId) { setChildren([]); return; }
+    const request = ++childrenRequest.current;
+    if (!familyId) return;
     const { data, error } = await supabase.from("children").select("*").eq("family_id", familyId).order("created_at");
-    if (error) { setError(errorMessage(error)); return; }
+    // Famille changée ou relecture plus récente entre-temps : cette réponse ne vaut plus.
+    if (request !== childrenRequest.current) return;
+    if (error) {
+      // Enfants déjà lus : la page reste affichée, avec un message ; sinon l'échec prend sa place.
+      const known = childrenOfRef.current;
+      if (known?.family !== familyId) { setChildrenFailure({ family: familyId, message: errorMessage(error) }); return; }
+      setChildId((cur) => pickId(cur, null, known.list));
+      setError(errorMessage(error));
+      return;
+    }
     const list = (data ?? []) as Child[];
-    setChildren(list);
-    setChildId((cur) => (cur && list.some((c) => c.id === cur)) ? cur : list[0]?.id ?? null);
+    setChildrenOf({ family: familyId, list });
+    setChildrenFailure(null);
+    // Enfant choisi ou désigné par une notification ; sinon celui affiché avant un
+    // rechargement (LOT 35) ; sinon le premier. Toujours un enfant de CETTE liste.
+    const kept = rememberedChild(familyId);
+    setChildId((cur) => pickId(cur, kept, list));
     setError(null);
   }, [familyId]);
+  const retryChildren = () => { setChildrenFailure(null); void loadChildren(); };
 
   // --- LOT 14 : alertes de la famille (cloche + page), service worker ---------
   const alerts = useAlerts(familyId);
@@ -215,6 +267,9 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     }
     if (targetChild) setChildId(targetChild);
     setView(v);
+    // Comme go(). Pour un SOS, sa fiche passe en premier : la page descend jusqu'à elle si elle ne se voit pas.
+    window.scrollTo(0, 0);
+    if (v === "security") setSosRequest((n) => n + 1);
   }, []);
   useEffect(() => {
     void registerServiceWorker()
@@ -258,7 +313,15 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   }, [view, childId, viewerId, children]);
   useEffect(() => () => resetSensitiveViews(), [viewerId]);
   useEffect(() => { void loadChildren(); }, [loadChildren]);
+  // Enfant demandé absent de la liste déjà lue (ajouté depuis par l'autre parent, ou
+  // retiré) : elle est relue, puis loadChildren choisit un enfant qui y figure.
+  const unknownChild = childrenRead && childId !== null && !children.some((c) => c.id === childId);
+  useEffect(() => { if (unknownChild) void loadChildren(); }, [unknownChild, loadChildren]);
   useEffect(() => { try { localStorage.setItem("cp.view", view); } catch { /* ignore */ } }, [view]);
+  // LOT 35 — gardés d'un rechargement à l'autre de cet onglet (mise à jour automatique) :
+  // la famille et l'enfant affichés, et un texte non envoyé, rendu à cet enfant seulement.
+  useEffect(() => { rememberSelection(familyId, childId); }, [familyId, childId]);
+  useDraftScope(view, familyId, childId);
   // Changer de vue relance aussi les vues paresseuses en échec (nouvel import).
   useEffect(() => { resetFailedViews(); }, [view]);
 
@@ -292,7 +355,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     // Lever `inert` AVANT de rendre le focus : un élément inerte ne le reçoit pas.
     mainRef.current?.removeAttribute("inert");
     setDrawerOpen(false);
-    menuBtnRef.current?.focus();
+    // Bouton du bandeau fixe, donc toujours à l'écran : lui rendre le focus ne fait rien défiler.
+    menuBtnRef.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
     if (!drawerOpen) return;
@@ -332,6 +396,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   }, [drawerOpen, closeDrawer]);
 
   const obs = useObservation(childId);
+  // LOT 30 — console ouverte : relevé du téléphone chaque minute, données relues à chaque relevé.
+  const direct = useWatchBeat(childId, view === "rules", obs);
   const reloadObs = obs.reload;
   // LOT 17 — fréquence des relevés de l'enfant (relue à chaque relecture) et
   // « Actualiser maintenant » (appareil actif le plus récent de l'enfant affiché).
@@ -344,9 +410,31 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     [familyId, childId, refreshDevice],
   );
   const refresh = useRefreshReport(refreshTarget, reloadObs);
+  // Réponse d'« Actualiser » fermée, ou réussite effacée : l'état change à chaque étape, la
+  // suivante s'affiche donc.
+  const [closedRefresh, setClosedRefresh] = useState<RefreshState | null>(null);
 
-  // Tic d'une minute + retour au premier plan (iPhone : onglet repris, page
-  // restaurée depuis le cache) : on rafraîchit l'heure ET les données.
+  // LOT 31 — `obs.error` s'efface au début de CHAQUE relecture : affiché tel quel, le message
+  // clignoterait. Il reste donc jusqu'à une lecture réussie, et un échec déjà fermé par le parent
+  // ne revient pas à la relecture suivante. Un autre enfant repart de zéro.
+  const [readError, setReadError] = useState<{ text: string; closed: boolean } | null>(null);
+  useEffect(() => { setReadError(null); }, [childId]);
+  useEffect(() => {
+    const text = obs.error;
+    if (text) setReadError((cur) => (cur?.text === text ? cur : { text, closed: false }));
+    else if (!obs.loading && !obs.refreshing) setReadError(null);
+  }, [obs.error, obs.loading, obs.refreshing]);
+  // Réseau coupé : la famille et l'enfant échouent souvent avec le même texte, dit une seule fois.
+  const failures = [...new Set([error, readError?.closed ? null : readError?.text])].filter((e): e is string => !!e);
+  const closeFailure = (text: string) => {
+    setError((cur) => (cur === text ? null : cur));
+    setReadError((cur) => (cur?.text === text ? { ...cur, closed: true } : cur));
+  };
+
+  // Tic d'une minute : l'heure seulement (« il y a X min »). Retour au premier plan
+  // (iPhone : onglet repris, page restaurée depuis le cache) : l'heure ET les données,
+  // relecture complète. Entre les deux, les données sont relues à chaque nouveau relevé
+  // du téléphone (lib/watchBeat.ts).
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), MINUTE);
     // Relecture EN ARRIÈRE-PLAN (obs.refreshing) : aucune vue n'est démontée,
@@ -401,12 +489,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   // Vues sans enfant sélectionné : Famille, Demandes (toute la famille), Réglages.
   const familyWide = view === "family" || view === "requests" || view === "settings" || view === "alerts";
   const showChildPicker = children.length > 0 && !familyWide;
+  const unreadFailure = !childrenRead && childrenFailure?.family === familyId ? childrenFailure.message : null;
 
   const youngChild = currentChild?.age_profile === "young_child";
+  const refreshNote = refreshMessage(refresh.state, t);
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
-  // LOT 24 — numéro et date d'édition de la console (pied du menu, haut de la Vue d'ensemble).
-  const consoleVersion = useConsoleVersionLabel();
   const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
 
   /**
@@ -422,22 +510,29 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     await supabase.auth.signOut();
   }
 
+  /**
+   * Ouvre une page, TOUJOURS par le haut : sans cela, un lien touché en bas d'une page ouvrait la
+   * suivante au même niveau de défilement. Ici et dans openTarget, pas dans un effet sur `view` :
+   * redemander la page affichée ramène aussi en haut, et rien ne bouge sans geste du parent.
+   */
   function go(v: View, forChild?: string) {
     if (forChild) setChildId(forChild);
     setView(v);
     if (drawerOpen) closeDrawer();
+    window.scrollTo(0, 0);
   }
 
   return (
     <div className={`shell${drawerOpen ? " drawer-open" : ""}`}>
       <aside className="sidebar" id="sidebar" ref={sidebarRef}
         {...(drawerOpen ? { role: "dialog", "aria-modal": true, "aria-label": t("dashboard.navLabel") } : {})}>
-        <div className="row between" style={{ flexWrap: "nowrap", gap: 8 }}>
+        <div className="row between sidebar-head" style={{ flexWrap: "nowrap", gap: 8 }}>
           <div className="brand">
             <span className="brand-logo"><Logo /></span>
             <span className="brand-text">
               <span className="brand-name">{t("dashboard.brand")}</span>
               <span className="brand-sub">{t("dashboard.brandSub")}</span>
+              <ConsoleVersionShort bare className="brand-version" />
             </span>
           </div>
           {drawerOpen && (
@@ -502,7 +597,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
       <div className="scrim" aria-hidden="true" onClick={closeDrawer} />
 
       <main className="main" id="main" ref={mainRef}>
-        <header className="header">
+        {/* LOT 31 — bandeau du haut, FIXE sur toutes les pages : les boutons et la ligne de date.
+            Rien d'autre : tout ce qui est ici reste à l'écran. L'alerte SOS vient juste après, EN
+            DEHORS du bandeau (plan 5, posée sous lui) ; les choix de famille et d'enfant, le titre
+            et « Actualiser » défilent avec la page. */}
+        <div className="topbar" ref={setTopbar}>
           <div className="header-top">
             <button type="button" ref={menuBtnRef} className="icon-btn menu-btn"
               aria-label={pendingCount > 0 ? t("dashboard.openMenuPending", { count: pendingCount }) : t("dashboard.openMenu")}
@@ -512,10 +611,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               {pendingCount > 0 && <span className="menu-count" aria-hidden="true">{fmt.number(pendingCount)}</span>}
             </button>
             <p className="header-date">
-              <span className="nowrap-date">{t("dashboard.headerDate", { date: todayCap })}</span>
-              {view === "overview" && <span className="profile" data-testid="header-console-version">{consoleVersion}</span>}
+              {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
+              <ConsoleVersionShort className="header-version" />{" "}
+              <span className="nowrap-date">{t("dashboard.headerDate", { date: todayCap })}</span>{" "}
               {currentChild && !familyWide && (
-                <span className="profile" aria-hidden="true">{t("dashboard.headerProfileInline", { profile: ageProfileLabel(currentChild.age_profile) })}</span>
+                <span className="profile" aria-hidden="true">{t("dashboard.headerProfile", { profile: ageProfileLabel(currentChild.age_profile) })}</span>
               )}
             </p>
             {/* Ordre du DOM = ordre visuel sur mobile (thème / déconnexion sur la 1re ligne). */}
@@ -537,73 +637,79 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 <span className="signout-label">{t("dashboard.signOut")}</span>
               </button>
             </div>
-            <div className="header-ctl">
-              {families.length > 1 && (
-                <div className="picker">
-                  <label htmlFor="family-picker">{t("dashboard.familyLabel")}</label>
-                  <select id="family-picker" value={familyId ?? ""}
-                    onChange={(e) => { setFamilyId(e.target.value); setChildId(null); }}>
-                    {families.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                  </select>
-                </div>
-              )}
-              {showChildPicker && (
-                <div className="picker">
-                  <span className="avatar" aria-hidden="true">{initial(currentChild?.display_name)}</span>
-                  <label htmlFor="child-picker">
-                    {t("dashboard.childLabel")}
-                    {currentChild && (
-                      <span className="visually-hidden">
-                        {t("dashboard.headerProfileInline", { profile: ageProfileLabel(currentChild.age_profile) })}
-                      </span>
-                    )}
-                  </label>
-                  <select id="child-picker" value={childId ?? ""} onChange={(e) => setChildId(e.target.value)}>
-                    {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
-                  </select>
-                </div>
-              )}
-              {showChildPicker && currentChild && (
-                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} now={now} />
-              )}
-              {showChildPicker && refreshTarget && currentChild && (
-                <RefreshReportButton refresh={refresh} />
-              )}
-            </div>
           </div>
-          <div className="header-title">
-            <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
-            {currentFamily && (
+        </div>
+        <SosAlarm userId={session.user.id} obscured={drawerOpen}
+          onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
+        <MessageZone>
+          {notes.map((m) => (
+            <ZoneMessage key={m.id} tone={m.tone} text={m.text} onClose={() => setNotes((cur) => cur.filter((x) => x.id !== m.id))} />
+          ))}
+          {failures.map((text) => <ZoneMessage key={text} tone="error" text={text} onClose={() => closeFailure(text)} />)}
+          {refreshNote && refresh.state !== closedRefresh && (
+            <ZoneMessage key={refresh.state.phase} tone={refreshNote.tone} text={refreshNote.text}
+              onClose={() => setClosedRefresh(refresh.state)} />
+          )}
+        </MessageZone>
+
+        <header className="header">
+          {/* La famille d'abord, à la même place sur toutes les pages, puis l'enfant s'il se choisit. */}
+          <div className="header-ctl">
+            {families.length > 1 ? (
+              <div className="picker">
+                <label htmlFor="family-picker">{t("dashboard.familyLabel")}</label>
+                <select id="family-picker" value={familyId ?? ""}
+                  onChange={(e) => { setFamilyId(e.target.value); setChildId(null); }}>
+                  {families.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              </div>
+            ) : currentFamily && (
               <span className="family-tag" title={t("dashboard.familyBadgeTitle")}>
                 <span className="ic" aria-hidden="true"><House {...ic} size={18} strokeWidth={2} /></span>
                 <span className="visually-hidden">{t("dashboard.familyBadgeTitle")} : </span>
                 <span className="name">{currentFamily.name}</span>
               </span>
             )}
+            {showChildPicker && (
+              <div className="picker">
+                <span className="avatar" aria-hidden="true">{initial(currentChild?.display_name)}</span>
+                <label htmlFor="child-picker">
+                  {t("dashboard.childLabel")}
+                  {currentChild && (
+                    <span className="visually-hidden">
+                      {t("dashboard.headerProfileInline", { profile: ageProfileLabel(currentChild.age_profile) })}
+                    </span>
+                  )}
+                </label>
+                <select id="child-picker" value={childId ?? ""} onChange={(e) => setChildId(e.target.value)}>
+                  {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
+          <div className="header-title">
+            <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
+            {/* « Actualiser » à droite du titre, la ligne du prochain relevé juste dessous. */}
+            {showChildPicker && refreshTarget && currentChild && (
+              <RefreshReportButton refresh={refresh} />
+            )}
+            {showChildPicker && currentChild && (
+              <div className="report-line">
+                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} direct={direct}
+                  position={view === "location"} now={now} />
+              </div>
+            )}
           </div>
         </header>
 
-        {flash && (
-          <div className="banner info" role="status" data-testid="dashboard-flash">
-            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
-              <span>{flash}</span>
-              <button type="button" className="ghost" onClick={() => setFlash(null)}>{t("dashboard.flashClose")}</button>
-            </div>
-          </div>
-        )}
-        <SosAlarm userId={session.user.id} obscured={drawerOpen}
-          onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
         {pushHint.show && view !== "settings" && (
           <p className="note push-hint" style={{ display: "block", margin: 0 }}>
             {t("views.settings.notifications.reminder")}{" "}
-            <button type="button" className="link" onClick={() => go("settings")}>{t("views.settings.notifications.reminderOpen")}</button>
+            <button type="button" className="link" onClick={() => { demanderPartie("notifications"); go("settings"); }}>{t("views.settings.notifications.reminderOpen")}</button>
             {" · "}
             <button type="button" className="link" onClick={pushHint.later}>{t("views.settings.notifications.reminderLater")}</button>
           </p>
         )}
-        {error && <p className="msg error">{error}</p>}
-        {obs.error && <p className="msg error">{obs.error}</p>}
-        {showChildPicker && <RefreshReportStatus state={refresh.state} />}
         <ProtectionBanner childId={childId} status={obs.status} devices={obs.devices}
           readAtMs={obs.fetchedAt} refresh={refreshTarget ? refresh : null} serverStates={reportStates} />
         <ClockShiftNotice status={obs.status} devices={obs.devices} />
@@ -625,26 +731,34 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           </div>
         )}
 
+        {/* LOT 35 : noms des enfants non lus. Demandes et Alertes restent utilisables. */}
+        {unreadFailure && (view === "requests" || view === "alerts") && (
+          <div className="card"><ChildrenLoad failure={unreadFailure} onRetry={retryChildren} /></div>
+        )}
         {/* Clé = vue ET enfant : changer d'enfant remonte la vue (état neuf). Jamais
             les données (commandes, règles, validations) de l'enfant précédent.
             Page Famille seule exceptée (elle a sa propre clé, la famille) : y créer le
             premier enfant ou retirer l'enfant sélectionné change childId et ne doit
-            pas la remonter (ticket d'invitation, focus). Demandes et Réglages gardent
-            l'enfant dans la clé : remontées au changement de famille et au premier
+            pas la remonter (ticket d'invitation, focus). Réglages et Alertes ne dépendent
+            d'aucun enfant : leur clé est la famille, l'arrivée de la liste des enfants ne les
+            remonte plus (saisie et focus perdus, tout relu deux fois). Demandes garde
+            l'enfant dans la clé : remontée au changement de famille et au premier
             chargement des enfants (bonus manuel jamais adressé à un enfant périmé). */}
-        <ViewErrorBoundary key={`${view}:${view === "family" ? "" : childId ?? ""}`} onRetry={resetFailedViews}>
+        <ViewErrorBoundary key={`${view}:${view === "family" ? "" : view === "settings" || view === "alerts" ? familyId ?? "" : childId ?? ""}`} onRetry={resetFailedViews}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
             <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}
               onFamiliesChanged={refreshFamilies} onJoined={onJoined} onNavigate={go} onNoticesChanged={onNoticesChanged} />
           ) : view === "settings" ? (
-            <SettingsView userId={session.user.id} familyId={familyId} familyName={currentFamily?.name ?? null} />
+            <SettingsView userId={session.user.id} familyId={familyId} familyName={currentFamily?.name ?? null} luLe={obs.fetchedAt} />
           ) : view === "alerts" ? (
             <AlertsView data={alerts} children={children} familyId={familyId!}
               onNavigate={(v, c) => openTarget(v, null, c)} />
           ) : view === "requests" ? (
             <RequestsView familyId={familyId!} children={children} onChanged={onRequestsChanged} />
-          ) : !childId || !currentChild ? (
+          ) : !currentChild && (children.length > 0 || !childrenRead) ? (
+            <div className="card"><ChildrenLoad failure={unreadFailure} onRetry={retryChildren} /></div>
+          ) : !currentChild ? (
             <div className="card"><p className="empty"><Trans k="dashboard.noChild" tags={{ b: (c) => <b>{c}</b> }} /></p></div>
           ) : view === "rules" ? (
             <RulesView familyId={familyId!} child={currentChild} obs={obs} />
@@ -737,7 +851,8 @@ function ProtectionBanner({ childId, status, devices, readAtMs, refresh, serverS
   for (const s of status) {
     const dev = liveDevices.get(s.device_id);
     if (!dev) continue;                       // appareil révoqué / inconnu → ignoré
-    const ever = grantedEver(s.perm_ever_granted, serverStates?.find((r) => r.device_id === s.device_id));
+    const state = serverStates?.find((r) => r.device_id === s.device_id);
+    const ever = grantedEver(s.perm_ever_granted, state);
     const mark = (k: PermissionKey) =>
       (permissionLoss(k, ever) === "removed" ? removed : pending).add(k);
     if (s.perm_usage_access === false) mark("perm_usage_access");
@@ -749,8 +864,8 @@ function ProtectionBanner({ childId, status, devices, readAtMs, refresh, serverS
     if (s.perm_overlay === false && pauseScreenNeeded) mark("perm_overlay");
     if (s.device_admin_removed) removed.add("perm_device_admin");
     if (s.supervision_state != null && s.supervision_state !== "active") removed.add("supervision_stopped");
-    const at = s.signal_at ?? s.captured_at;
-    if (at && (!signalAt || at > signalAt)) signalAt = at;
+    // LOT 30 : un relevé réussi sans changement ne crée aucune ligne d'état, il confirme la dernière.
+    signalAt = lastReportAt(signalAt, lastReportAt(s.signal_at ?? s.captured_at, state?.last_report_at));
   }
   if (removed.size === 0 && pending.size === 0) return null;
   const label = (keys: Set<ProtectionKey>) => [...keys].map((k) => t(`enums.protection.${k}`)).join(t("dashboard.protection.separator"));

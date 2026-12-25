@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.MainActivity
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import java.util.concurrent.ConcurrentHashMap
@@ -118,6 +119,7 @@ object SosNotifier {
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setContentIntent(open)
                 .setAutoCancel(true)
+                .setGroup(NotificationGroups.alert(NOTIF_ID))
             // « Aide en route » lisible aussi sur l'écran verrouillé : le texte ne contient
             // ni position ni donnée personnelle (titre et phrase fixes, strings.xml).
             if (help) builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

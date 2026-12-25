@@ -10,9 +10,9 @@ import { createServer } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
-import { dormir, jusqua, NonVerifiable } from "../lib/outils.mjs";
-import { exiger, notificationSupervision, cibleActive, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
-import { motifAppli as M, texteAppli as T, estTexte } from "../lib/textes.mjs";
+import { dormir, jusqua } from "../lib/outils.mjs";
+import { exiger, notificationSupervision, cibleActive, attendreEcranPrincipal, ouvrirOnglet, activerFiltrage } from "./commun.mjs";
+import { motifAppli as M, texteAppli as T, egal, estTexte } from "../lib/textes.mjs";
 
 const PORT = 8099;
 const NOTIF_MISE_A_JOUR = 2030;     // NotificationIds.APP_UPDATED
@@ -20,6 +20,10 @@ const NOTIF_ACTION = 2031;          // NotificationIds.APP_UPDATE_ACTION
 // 2 min dans la variante e2e, dont le délai aléatoire de démarrage est réduit à 0–10 s
 // (point d'essai, build.gradle.kts) ; l'APK livré attend 3 à 30 min (UpdatePolicyTest).
 const LIMITE_MS = 120_000;
+const ADMIN = `${APPLI}/.service.AdminReceiver`;
+const REGLAGES = "com.android.settings";
+/** Interrupteur de l'écran d'Android « Installer des applis inconnues ». */
+const AUTORISER_SOURCE = /^(Allow from this source|Autoriser cette source)$/i;
 
 /** Serveur de mise à jour local : latest.json + APK N+1 ; journalise chaque requête. */
 function servir(dossier, journal) {
@@ -52,6 +56,24 @@ async function tracesMiseAJour(tel) {
   return (await tel.shell("logcat -d -v time -s MiseAJour:* | tail -12", { tolere: true })).trim().replace(/\s+/g, " ").slice(0, 1500) || "(aucune trace MiseAJour)";
 }
 
+/** Bouton de la carte « Mises à jour automatiques » (Réglages) : le premier du genre sous son titre. */
+async function boutonDesMisesAJour(tel) {
+  const titre = T("permission_updates_title");
+  const { hauteur } = await tel.taille();
+  const sous = (haut) => tel.dernierEcran
+    .filter((e) => e.paquet === APPLI && egal(e.texte, "permission_enable_in_settings") && e.y > haut && e.y < hauteur * 0.9)
+    .sort((a, b) => a.y - b.y)[0];
+  const carte = await tel.defilerJusqua(titre, { paquet: APPLI, tentatives: 8 });
+  let bouton = sous(carte.y);
+  if (!bouton) {   // carte coupée par le bas de l'écran
+    await tel.glisserVersLeBas();
+    const [encore] = await tel.chercher(titre, { paquet: APPLI });
+    bouton = sous(encore?.y ?? 0);
+  }
+  exiger(bouton, `Carte « ${titre} » sans bouton « ${T("permission_enable_in_settings")} » : ${tel.textesComplets()}`);
+  return bouton;
+}
+
 export default {
   id: "S22",
   titre: "Mise à jour automatique de l'application, sans aucun appui",
@@ -61,8 +83,9 @@ export default {
     "S22.3": "Une nouvelle version validée s'installe toute seule, sans aucun appui, en 2 minutes au plus",
     "S22.4": "Après la mise à jour, la supervision repart seule et l'appairage est conservé",
     "S22.5": "La nouvelle version est remontée au parent, et l'enfant est prévenu par une notification",
-    "S22.6": "LOT 24 — Un seul numéro de version : la console affiche « Appli enfant : vN · à jour » avec le MÊME numéro que l'APK installé, que l'enfant lit aussi (« Version N », bas de Réglages) ; le numéro de la console est en pied du menu",
+    "S22.6": "LOT 24 — Deux numéros, toujours nommés : celui de l'appli enfant est le MÊME dans la console (« Appli enfant : vN · à jour »), sur l'APK installé et pour l'enfant (« Version N », bas de Réglages) ; la console a le sien, en pied du menu",
     "S22.7": "LOT 24 — Toutes les autorisations nécessaires accordées : sous « Tout fonctionne », aucune carte orange « Un réglage est grisé ? » (au plus un lien discret replié)",
+    "S22.8": "LOT 37 — L'autorisation « Installer des applis inconnues » se règle depuis Réglages : une carte à corriger tant qu'elle manque, dont le bouton ouvre le bon écran d'Android",
   },
 
   async executer(ctx) {
@@ -199,31 +222,61 @@ export default {
         return `APK installé : ${installee} (${vn?.version_name ?? "?"}) ; console : « ${lu} » ; enfant : « ${v.texte} » ; pied du menu : « ${pied} ».`;
       });
 
+      // Avant S22.7, qui accorde tout : ici, l'autorisation manque, et c'est la carte qui la donne.
+      await verifier("S22.8", async () => {
+        const accordee = async () => /REQUEST_INSTALL_PACKAGES: allow/.test(await tel.shell(`appops get ${APPLI} REQUEST_INSTALL_PACKAGES`));
+        await tel.shell(`appops set ${APPLI} REQUEST_INSTALL_PACKAGES deny`);
+        exiger(!(await accordee()), "L'autorisation d'installer n'a pas pu être retirée : l'essai ne prouverait rien.");
+        await tel.relancerAppli();   // Android ferme l'appli à qui l'on retire cette autorisation
+        await attendreEcranPrincipal(tel, { delai: 30_000 });
+        await ouvrirOnglet(tel, "nav_settings");
+        const bouton = await boutonDesMisesAJour(tel);
+        await tel.capture("carte-mises-a-jour", "Réglages : la carte « Mises à jour automatiques », à corriger");
+        await tel.toucherPoint(bouton.x, bouton.y);
+        const interrupteur = await tel.attendreTexte(AUTORISER_SOURCE, { paquet: REGLAGES, delai: 15_000 })
+          .catch((e) => { throw new Error(`${e.message} — à l'écran : ${tel.resumeEcran()}`); });
+        exiger(await tel.visible(T("app_name"), { paquet: REGLAGES }), `L'écran d'Android n'est pas celui de notre appli : ${tel.resumeEcran()}`);
+        await tel.toucherPoint(interrupteur.x, interrupteur.y);
+        await jusqua(accordee, { delai: 10_000, pas: 1_000, quoi: "l'autorisation donnée par l'interrupteur d'Android" });
+        await tel.capture("autoriser-cette-source", "Android : « Autoriser cette source », ouvert par la carte");
+        await tel.retour();
+        await attendreEcranPrincipal(tel, { delai: 15_000 });
+        await tel.attendreDisparition(T("permission_updates_title"), { paquet: APPLI, delai: 10_000 });
+        return "Sans l'autorisation : une carte à corriger ; son bouton ouvre l'écran d'Android de notre appli ; interrupteur activé, la carte est rangée dès le retour.";
+      });
+
       await verifier("S22.7", async () => {
         // Toutes les autorisations nécessaires accordées, comme le ferait le parent à
         // l'installation (le parcours en a retiré certaines plus tôt) ; puis Réglages.
+        // L'administrateur reste actif ensuite : l'appli le rend à la fin de la supervision (S25).
         for (const cmd of [
           `appops set ${APPLI} GET_USAGE_STATS allow`, `appops set ${APPLI} SYSTEM_ALERT_WINDOW allow`,
           `pm grant ${APPLI} android.permission.POST_NOTIFICATIONS`, `pm grant ${APPLI} android.permission.ACCESS_FINE_LOCATION`,
           `pm grant ${APPLI} android.permission.ACCESS_BACKGROUND_LOCATION`, `dumpsys deviceidle whitelist +${APPLI}`,
-          `cmd appops set ${APPLI} RUN_ANY_IN_BACKGROUND allow`,
+          `cmd appops set ${APPLI} RUN_ANY_IN_BACKGROUND allow`, `appops set ${APPLI} REQUEST_INSTALL_PACKAGES allow`,
+          `dpm set-active-admin ${ADMIN}`,
         ]) await tel.shell(cmd, { tolere: true });
-        await tel.relancerAppli();
-        await attendreEcranPrincipal(tel, { delai: 30_000 });
-        await ouvrirOnglet(tel, "nav_settings");
-        const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
-        const toutVa = ecran.some((e) => estTexte(e.texte, "settings_all_ok_title"));
-        if (!toutVa) {
-          await tel.capture("reglages-autorisations", "Réglages : une autorisation nécessaire manque encore sur ce téléphone virtuel");
-          throw new NonVerifiable(`Une autorisation nécessaire manque sur le téléphone virtuel à ce stade : « ${T("settings_all_ok_title")} » n'est pas affiché. Textes : ${tel.textesAffiches(APPLI).slice(0, 15).join(" | ")}`);
+        try {
+          await tel.relancerAppli();
+          await attendreEcranPrincipal(tel, { delai: 30_000 });
+          if (!(await tel.tunnelVpn())) await activerFiltrage(tel);   // la dernière se donne dans l'appli
+          await ouvrirOnglet(tel, "nav_settings");
+          const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
+          if (!ecran.some((e) => estTexte(e.texte, "settings_all_ok_title"))) {
+            await tel.capture("reglages-autorisations", "Réglages : une autorisation nécessaire manque encore");
+            throw new Error(`« ${T("settings_all_ok_title")} » n'est pas affiché alors que toutes les autorisations nécessaires viennent d'être accordées. Textes : ${tel.textesAffiches(APPLI).slice(0, 15).join(" | ")}`);
+          }
+          const carte = ecran.some((e) => e.identifiant.endsWith("reglage-grise-carte"));
+          const lien = (await tel.lireEcran()).some((e) => e.paquet === APPLI && e.identifiant.endsWith("reglage-grise-lien"))
+            || await tel.defilerJusqua(T("restricted_settings_title"), { paquet: APPLI, tentatives: 8 }).then(() => true).catch(() => false);
+          await tel.capture("reglages-tout-fonctionne", "Réglages : « Tout fonctionne », sans carte orange « Un réglage est grisé ? »");
+          exiger(!carte, "La carte orange « Un réglage est grisé ? » est affichée sous « Tout fonctionne » alors que toutes les autorisations nécessaires sont accordées.");
+          return `« ${T("settings_all_ok_title")} » affiché, aucune carte orange ; aide sur les paramètres restreints : ${lien ? "lien discret replié" : "absente (rien à régler)"}.`;
+        } finally {
+          await tel.accueil();
+          await tel.shell(`appops set ${APPLI} ACTIVATE_VPN default`, { tolere: true });
+          if (await tel.tunnelVpn().catch(() => false)) await tel.relancerAppli().catch((e) => journal(`      ⚠ ${e.message}`));   // ferme le tunnel
         }
-        const carte = ecran.some((e) => e.identifiant.endsWith("reglage-grise-carte"));
-        const lien = (await tel.lireEcran()).some((e) => e.paquet === APPLI && e.identifiant.endsWith("reglage-grise-lien"))
-          || await tel.defilerJusqua(T("restricted_settings_title"), { paquet: APPLI, tentatives: 8 }).then(() => true).catch(() => false);
-        await tel.capture("reglages-tout-fonctionne", "Réglages : « Tout fonctionne », sans carte orange « Un réglage est grisé ? »");
-        await tel.accueil();
-        exiger(!carte, "La carte orange « Un réglage est grisé ? » est affichée sous « Tout fonctionne » alors que toutes les autorisations nécessaires sont accordées.");
-        return `« ${T("settings_all_ok_title")} » affiché, aucune carte orange ; aide sur les paramètres restreints : ${lien ? "lien discret replié" : "absente (rien à régler)"}.`;
       });
       if (installeeEnMs != null) journal(`      durée totale publication → installation : ${Math.round(installeeEnMs / 1000)} s`);
     } finally {

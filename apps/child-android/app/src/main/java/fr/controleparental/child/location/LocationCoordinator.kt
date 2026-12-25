@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.Config
 import fr.controleparental.child.MainActivity
@@ -452,6 +453,7 @@ class LocationCoordinator(context: Context) {
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
+            .setGroup(NotificationGroups.alert(SOS_NOTICE_ID))
             .build()
         nm.notify(SOS_NOTICE_ID, n)
     }

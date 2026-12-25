@@ -1,6 +1,9 @@
 package fr.controleparental.child.safety
 
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Pause de confidentialité (K8) CONNUE DU PROCESSUS, en mémoire.
@@ -13,16 +16,20 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Toute écriture de [SafetyCache.pauseActive] (pause posée ou levée par l'ado, état
  * relu du serveur) met cet état à jour dans le même processus, à l'instant même ; il
- * prime sur l'instantané de l'écouteur.
+ * prime sur l'instantané de l'écouteur. L'écran suit le même état ([state], LOT 36) :
+ * ce que l'enfant lit est ce que l'écouteur applique.
  */
 object PrivacyPauseState {
 
-    @Volatile private var known: Boolean? = null
+    private val known = MutableStateFlow<Boolean?>(null)
     private val changes = AtomicLong()
+
+    /** La pause connue du processus ; null tant que rien n'a été lu ni écrit. */
+    val state: StateFlow<Boolean?> = known.asStateFlow()
 
     /** Nouvel état de la pause, à l'instant où il change. */
     fun update(active: Boolean) {
-        known = active
+        known.value = active
         changes.incrementAndGet()
     }
 
@@ -37,10 +44,10 @@ object PrivacyPauseState {
     fun unchangedSince(version: Long): Boolean = changes.get() == version
 
     /** Désenrôlement : plus rien de connu, l'instantané redevient la seule source. */
-    fun forget() { known = null }
+    fun forget() { known.value = null }
 
     /** La pause est-elle active ? L'état connu en mémoire prime sur l'instantané périodique. */
-    fun isActive(snapshot: Boolean): Boolean = known ?: snapshot
+    fun isActive(snapshot: Boolean): Boolean = known.value ?: snapshot
 
     /**
      * Garde de l'écouteur avant toute analyse : config synchronisée pour CET enrôlement,

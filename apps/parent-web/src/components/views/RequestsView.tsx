@@ -1,7 +1,9 @@
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection } from "../../lib/historyErase";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
+import { markSaved, useActions, useErased } from "../../lib/pageActions";
+import { latestReads, newId } from "../../lib/pageLogic";
 import {
   REQUEST_KIND_LABEL, approvalStuckMessage, decidePendingRequest, isNewAppRequest, reopenApprovedRequest,
 } from "../../lib/rules";
@@ -9,6 +11,7 @@ import { appLabelOf, dayKey, fmtDateTime } from "../../lib/format";
 import { errorMessage, t, Trans, useI18n } from "../../i18n";
 import { Check, Gift, Hand, Info, X } from "lucide-react";
 import { EmptyState, useShowMore } from "../Ui";
+import { ActionError } from "../ActionError";
 import { ic, icSm } from "../icons";
 import { browseApproval } from "../../lib/filterJournal";
 import type { AccessRequest, Child, FilterRule } from "../../lib/types";
@@ -29,8 +32,9 @@ export function RequestsView({ familyId, children, onChanged }: {
 }) {
   const { t } = useI18n();
   const [requests, setRequests] = useState<AccessRequest[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);   // lecture impossible
+  const [reads] = useState(latestReads);
+  const deciding = useActions();
 
   const childName = useMemo(() => {
     const m = new Map(children.map((c) => [c.id, c.display_name]));
@@ -48,31 +52,34 @@ export function RequestsView({ familyId, children, onChanged }: {
   const [blockRules, setBlockRules] = useState<BlockRule[] | null>([]);
   const [confirming, setConfirming] = useState<string | null>(null);   // id de la demande en conflit
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => reads.run(async () => {
     const { data, error } = await supabase.from("requests").select("*")
       .eq("family_id", familyId).order("created_at", { ascending: false }).limit(100);
-    if (error) { setErr(errorMessage(error)); return; }
+    if (error) return { list: null, rules: null, error: errorMessage(error) };
     const list = data as AccessRequest[];
     // Lues AVANT d'afficher les demandes : jamais d'« Approuver » sur la foi de règles pas encore chargées.
     const browseKids = [...new Set(list.filter((r) => r.kind === "browse" && r.status === "pending").map((r) => r.child_id))];
-    let rules: BlockRule[] | null = [];
-    let rulesErr: string | null = null;
-    if (browseKids.length > 0) {
-      const fr = await supabase.from("filter_rules").select("id, child_id, domain, action")
-        .in("child_id", browseKids).eq("action", "block");
-      if (fr.error) { rules = null; rulesErr = errorMessage(fr.error); } else rules = fr.data as BlockRule[];
-    }
-    setRequests(list); setBlockRules(rules); setErr(rulesErr);
+    if (browseKids.length === 0) return { list, rules: [], error: null };
+    const fr = await supabase.from("filter_rules").select("id, child_id, domain, action")
+      .in("child_id", browseKids).eq("action", "block");
+    return { list, rules: fr.error ? null : fr.data as BlockRule[], error: fr.error ? errorMessage(fr.error) : null };
+  }, ({ list, rules, error }) => {
+    setErr(error);
+    if (!list) return false;
+    setRequests(list); setBlockRules(rules);
+    void readAppNames(list);
+    return true;
+  }), [familyId, reads]);
+
+  async function readAppNames(list: AccessRequest[]) {
     const pkgs = [...new Set(list.map((r) => r.payload?.package_name).filter((p): p is string => typeof p === "string"))];
-    if (pkgs.length > 0) {
-      const inv = await supabase.from("app_inventory").select("child_id,package_name,app_label")
-        .eq("family_id", familyId).in("package_name", pkgs);
-      if (!inv.error) {
-        setAppNames(new Map((inv.data as { child_id: string; package_name: string; app_label: string | null }[])
-          .filter((a) => a.app_label).map((a) => [`${a.child_id}:${a.package_name}`, a.app_label as string])));
-      }
-    }
-  }, [familyId]);
+    if (pkgs.length === 0) return;
+    const inv = await supabase.from("app_inventory").select("child_id,package_name,app_label")
+      .eq("family_id", familyId).in("package_name", pkgs);
+    if (inv.error) return;
+    setAppNames(new Map((inv.data as { child_id: string; package_name: string; app_label: string | null }[])
+      .filter((a) => a.app_label).map((a) => [`${a.child_id}:${a.package_name}`, a.app_label as string])));
+  }
   const appName = useCallback((childId: string, pkg: string) =>
     appLabelOf(appNames.get(`${childId}:${pkg}`) ?? null, pkg), [appNames]);
 
@@ -89,14 +96,16 @@ export function RequestsView({ familyId, children, onChanged }: {
       const minutes = Math.max(0, Number(req.payload?.minutes ?? 0));
       if (minutes > 0) {
         const scope_package = req.payload?.scope === "app" ? (req.payload?.package_name ?? null) : null;
+        // Un seul bonus par demande : même identifiant qu'elle. S'il existe déjà (23505), un essai
+        // précédent l'avait créé et sa réponse s'était perdue.
         const { error: gErr } = await supabase.from("time_grants").insert({
-          family_id: familyId, child_id: req.child_id, bonus_minutes: minutes,
+          id: req.id, family_id: familyId, child_id: req.child_id, bonus_minutes: minutes,
           // Jour LOCAL (le défaut du serveur est le jour UTC : un bonus accordé
           // peu après minuit serait daté de la veille).
           grant_date: dayKey(0),
           scope_package, source: req.kind === "reward" ? "reward" : "request", request_id: req.id,
         });
-        if (gErr) return errorMessage(gErr);
+        if (gErr && gErr.code !== "23505") return errorMessage(gErr);
       }
     } else if (isNewAppRequest(req)) {
       // Validation d'une nouvelle application (B2, LOT 13a) : l'accord suffit,
@@ -129,37 +138,42 @@ export function RequestsView({ familyId, children, onChanged }: {
   }
 
   /** [blockers] : règles « Bloquer » à retirer d'abord (demande d'accès), après confirmation du parent. */
-  async function decide(req: AccessRequest, approve: boolean, note?: string, blockers: BlockRule[] = []) {
-    setBusy(true); setErr(null);
+  async function decide(req: AccessRequest, approve: boolean, blockers: BlockRule[]) {
     // 0) Demande d'accès à un site (LOT 13b) : vérifications SANS rien modifier —
     //    jamais une adresse protégée en un clic, conflit confirmé par le parent.
     if (approve && req.kind === "browse") {
-      if (blockRules === null) { setBusy(false); return; }   // bouton désactivé ; garde en plus
+      if (blockRules === null) return { error: null };   // bouton désactivé ; garde en plus
       const a = approvalOf(req);
       if (a.kind === "invalid" || a.kind === "protected") {
-        setErr(t(a.kind === "protected" ? "views.filtering.askToBrowse.protectedRequest" : "views.filtering.lists.invalidDomain"));
-        setBusy(false); return;
+        return { error: t(a.kind === "protected" ? "views.filtering.askToBrowse.protectedRequest" : "views.filtering.lists.invalidDomain") };
       }
-      if (a.kind === "conflict" && blockers.length === 0) { setConfirming(req.id); setBusy(false); return; }
+      if (a.kind === "conflict" && blockers.length === 0) { setConfirming(req.id); return { error: null }; }
     }
     const { data: auth } = await supabase.auth.getUser();
     // 1) Décision GARDÉE : seulement la demande TELLE QU'AFFICHÉE (toujours en
     //    attente, même type, même contenu). Sinon rien n'est modifié ni accordé.
     const res = await decidePendingRequest(req, {
-      status: approve ? "approved" : "denied", decidedBy: auth.user?.id ?? null, parentNote: note ?? null,
+      status: approve ? "approved" : "denied", decidedBy: auth.user?.id ?? null, parentNote: null,
     });
-    if (res.error) { setErr(res.error); setBusy(false); return; }
-    if (!res.decided) { setErr(t("views.requests.changedError")); setBusy(false); void refresh(); return; }
+    if (res.error) return { error: res.error };
+    // La demande peut quitter la liste : le message, gardé, dit laquelle.
+    const failed = (message: string) => ({ error: t("common.failedFor", {
+      what: describe(req, (pkg) => appName(req.child_id, pkg)), message }) });
+    if (!res.decided) { void refresh(); return failed(t("views.requests.changedError")); }
     // 2) Ensuite seulement : l'effet de l'accord (bonus, règle, site).
     const effectErr = approve ? await applyApproval(req, blockers) : null;
     // Effet en échec : la demande repasse en attente. Si même cela échoue, elle
     // reste « acceptée » sans effet → on le dit (et elle quitte la file d'attente).
     const reopen = effectErr ? await reopenApprovedRequest(req.id) : null;
-    setBusy(false);
-    if (effectErr && reopen?.error) { setErr(approvalStuckMessage(req, effectErr)); void refresh(); onChanged?.(); }
-    else if (effectErr) { setErr(effectErr); void refresh(); }
-    else { void refresh(); onChanged?.(); }
+    if (effectErr && !reopen?.error) { void refresh(); return { error: effectErr }; }
+    // 3) Tranchée : dans l'historique tout de suite, même si la relecture échoue.
+    setRequests((cur) => cur.map((r) => (r.id !== req.id ? r
+      : { ...r, status: approve ? "approved" : "denied", decided_at: new Date().toISOString() })));
+    void refresh(); onChanged?.();
+    return effectErr ? failed(approvalStuckMessage(req, effectErr)) : { error: null };
   }
+  const answer = (req: AccessRequest, approve: boolean, blockers: BlockRule[] = []) =>
+    void deciding.run(req.id, () => decide(req, approve, blockers));
 
   const pending = requests.filter((r) => r.status === "pending");
   const history = requests.filter((r) => r.status !== "pending");
@@ -170,13 +184,15 @@ export function RequestsView({ familyId, children, onChanged }: {
     r.kind === "unblock_app" && r.status === "approved" && r.payload?.reason === "new_app";
   const sel = useEraseSelection(useMemo(() => history.filter((r) => !isLiveApproval(r)).map((r) => r.id), [history]));
   const eraseChild = children.length === 1 ? children[0] : null;
+  const { erased, onErased, page } = useErased(refresh);
 
   return (
-    <div className="grid dash">
+    <div className="grid dash" {...page}>
       <div className="card">
         <h2><Trans k="views.requests.pendingTitle" params={{ count: pending.length }}
           tags={{ count: (c) => <span className="muted small">{c}</span> }} /></h2>
         {err && <p className="msg error">{err}</p>}
+        {deciding.lost(pending.map((r) => r.id)).map((text) => <ActionError key={text} text={text} />)}
         {pending.length === 0 && <EmptyState icon={Hand} title={t("views.requests.emptyPendingTitle")}
           hint={t("views.requests.emptyPendingHint")} />}
         {pending.map((req) => {
@@ -198,20 +214,21 @@ export function RequestsView({ familyId, children, onChanged }: {
               </div>
             )}
             {confirming === req.id && a?.kind === "conflict" ? (
-              <ConflictBox site={a.domain} blockers={a.blockers} busy={busy}
-                onConfirm={() => { setConfirming(null); void decide(req, true, undefined, a.blockers); }}
+              <ConflictBox site={a.domain} blockers={a.blockers}
+                onConfirm={() => { setConfirming(null); answer(req, true, a.blockers); }}
                 onCancel={() => setConfirming(null)} />
             ) : (
               <div className="row" style={{ gap: 8, marginTop: 8 }}>
                 {a?.kind !== "protected" && (
-                  <button disabled={busy || (a !== null && blockRules === null)}
-                    onClick={() => (a?.kind === "conflict" ? setConfirming(req.id) : decide(req, true))}>
+                  <button disabled={a !== null && blockRules === null} aria-busy={deciding.busy(req.id)}
+                    onClick={() => (a?.kind === "conflict" ? setConfirming(req.id) : answer(req, true))}>
                     <Check {...ic} size={18} />{t("views.requests.approve")}
                   </button>
                 )}
-                <button className="ghost" disabled={busy} onClick={() => decide(req, false)}><X {...ic} size={18} />{t("views.requests.deny")}</button>
+                <button className="ghost" aria-busy={deciding.busy(req.id)} onClick={() => answer(req, false)}><X {...ic} size={18} />{t("views.requests.deny")}</button>
               </div>
             )}
+            <ActionError text={deciding.errorOf(req.id)} />
           </div>
           );
         })}
@@ -221,10 +238,10 @@ export function RequestsView({ familyId, children, onChanged }: {
         <GrantBonusCard familyId={familyId} children={children} onDone={refresh} />
         <div className="card">
           <h2>{t("views.requests.historyTitle")}</h2>
-          {history.length === 0 && <EmptyState title={t("views.requests.emptyHistory")} />}
-          {history.length > 0 && (
-            <EraseBar kind="requests" familyId={familyId} child={eraseChild} sel={sel} onErased={() => { void refresh(); }} />
+          {(history.length > 0 || erased) && (
+            <EraseBar kind="requests" familyId={familyId} child={eraseChild} sel={sel} onErased={onErased} />
           )}
+          {history.length === 0 && <EmptyState title={t("views.requests.emptyHistory")} />}
           <ul className={`plain${truncated ? " truncated" : ""}`}>
             {visible.map((req) => (
               <li key={req.id} style={{ fontSize: 14 }}>
@@ -250,8 +267,8 @@ export function RequestsView({ familyId, children, onChanged }: {
  * site qu'une règle « Bloquer » couvre encore resterait sans effet : on MONTRE ces
  * règles et on propose de les retirer, après confirmation.
  */
-function ConflictBox({ site, blockers, busy, onConfirm, onCancel }: {
-  site: string; blockers: readonly Pick<FilterRule, "domain">[]; busy: boolean; onConfirm: () => void; onCancel: () => void;
+function ConflictBox({ site, blockers, onConfirm, onCancel }: {
+  site: string; blockers: readonly Pick<FilterRule, "domain">[]; onConfirm: () => void; onCancel: () => void;
 }) {
   const { t } = useI18n();
   const id = useId();
@@ -262,33 +279,45 @@ function ConflictBox({ site, blockers, busy, onConfirm, onCancel }: {
       <p id={id} style={{ margin: 0, overflowWrap: "anywhere" }}>{t("views.filtering.conflict.body", { count, site, rules })}</p>
       <p style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>{t("views.filtering.conflict.question", { count, site })}</p>
       <div className="row" style={{ gap: 8, marginTop: 10 }}>
-        <button type="button" className="btn-danger solid" disabled={busy} onClick={onConfirm}>
+        <button type="button" className="btn-danger solid" onClick={onConfirm}>
           {t("views.filtering.conflict.confirm", { count })}
         </button>
-        <button type="button" className="ghost" disabled={busy} onClick={onCancel}>{t("views.filtering.conflict.cancel")}</button>
+        <button type="button" className="ghost" onClick={onCancel}>{t("views.filtering.conflict.cancel")}</button>
       </div>
     </div>
   );
 }
 
 function GrantBonusCard({ familyId, children, onDone }: {
-  familyId: string; children: Child[]; onDone: () => void;
+  familyId: string; children: Child[]; onDone: () => Promise<unknown>;
 }) {
   const { t } = useI18n();
   const [childId, setChildId] = useState(children[0]?.id ?? "");
   const [minutes, setMinutes] = useState("15");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const giving = useActions();
+  const [done, setDone] = useState<string | null>(null);
+  // Bonus pas encore confirmé : le même essai, refait après une réponse perdue, reprend son
+  // identifiant et n'en crée pas un second.
+  const unconfirmed = useRef<{ id: string; of: string } | null>(null);
 
-  async function grant(e: React.FormEvent) {
+  function grant(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setBusy(true); setErr(null);
-    const m = Math.max(0, parseInt(minutes, 10) || 0);
-    const { error } = await supabase.from("time_grants").insert({
-      family_id: familyId, child_id: childId, bonus_minutes: m, source: "manual", grant_date: dayKey(0),
-    });
-    setBusy(false);
-    if (error) setErr(errorMessage(error)); else onDone();
+    const fields = Array.from(e.currentTarget.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select"),
+      (field) => [field, field.value] as const);
+    const row = { child_id: childId, bonus_minutes: Math.max(0, parseInt(minutes, 10) || 0), grant_date: dayKey(0) };
+    void giving.run("bonus", async () => {
+      setDone(null);
+      const of = Object.values(row).join("|");
+      if (unconfirmed.current?.of !== of) unconfirmed.current = { id: newId(), of };
+      const { error } = await supabase.from("time_grants")
+        .insert({ id: unconfirmed.current.id, family_id: familyId, source: "manual", ...row });
+      if (error && error.code !== "23505") return { error: errorMessage(error) };   // 23505 : déjà créé
+      unconfirmed.current = null;
+      setDone(t("views.requests.grantBonus.done", {
+        count: row.bonus_minutes, name: children.find((c) => c.id === row.child_id)?.display_name ?? "" }));
+      fields.forEach(([field, value]) => markSaved(field, value));
+      return { error: null };
+    }, onDone);
   }
 
   if (children.length === 0) return null;
@@ -304,9 +333,10 @@ function GrantBonusCard({ familyId, children, onDone }: {
         )}
         <input type="number" inputMode="numeric" min={0} aria-label={t("views.requests.grantBonus.unit")} value={minutes} onChange={(e) => setMinutes(e.target.value)} style={{ width: 96 }} />
         <span className="muted small" style={{ alignSelf: "center" }}>{t("views.requests.grantBonus.unit")}</span>
-        <button disabled={busy} type="submit">{t("views.requests.grantBonus.submit")}</button>
+        <button aria-busy={giving.busy("bonus")} type="submit">{t("views.requests.grantBonus.submit")}</button>
       </form>
-      {err && <p className="msg error">{err}</p>}
+      <ActionError text={giving.errorOf("bonus")} />
+      {done && <p className="msg ok" role="status" style={{ marginTop: 8 }}>{done}</p>}
     </div>
   );
 }

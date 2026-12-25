@@ -91,6 +91,15 @@
    ============================================================================= */
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--c-bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* LOT 31 — hauteur de ce qui reste FIXE en haut de la console, mesurée par lib/stickyHeights.ts :
+   le bandeau des boutons, sous lui l'alerte SOS, puis les messages (0 quand il n'y en a pas, et à la
+   connexion). Un champ ou une ancre atteints au clavier ou par un lien s'arrêtent dessous : ni les
+   vues ni les ancres n'ont de marge à prévoir. */
+:root { --h-bandeau: 0px; --h-alerte: 0px; --h-messages: 0px; }
+html { scroll-padding-top: calc(var(--h-bandeau) + var(--h-alerte) + var(--h-messages) + 12px); }
+/* Le clavier est DANS cette zone fixe (bouton du bandeau, de l'alerte, d'un message) : rien à
+   réserver, sinon chaque appui sur Tab ferait remonter la page de plusieurs centaines de pixels. */
+html:has(:is(.topbar, .sos-alarm, .message-zone):focus-within) { scroll-padding-top: 0; }
 html, body, #root { min-height: 100%; }
 body {
   margin: 0;
@@ -158,13 +167,14 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
   min-height: 100vh; min-height: 100dvh; max-width: 1480px; margin: 0 auto;
 }
 .sidebar {
+  --menu-haut: 24px;
   position: sticky; top: 16px; align-self: start;
   height: calc(100vh - 32px); height: calc(100dvh - 32px);
   margin: 16px; margin-inline-end: 0;
   /* Zones sûres (iPhone en paysage : encoche / Dynamic Island côté latéral). */
   margin-inline-start: max(16px, env(safe-area-inset-left));
   margin-block-end: max(16px, env(safe-area-inset-bottom));
-  padding: 24px 14px 20px;
+  padding: var(--menu-haut) 14px 20px;
   background: var(--c-side); color: var(--c-side-ink);
   border-radius: var(--r-card); box-shadow: var(--shadow-side);
   border: 1px solid var(--c-side-border);
@@ -183,7 +193,19 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
 .brand-name { font-family: var(--font-display); font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
-.brand-sub { font-size: var(--fs-caption); color: var(--c-side-foot); font-weight: 500; margin-top: 2px; }
+.brand-sub, .brand-version { font-size: var(--fs-caption); color: var(--c-side-foot); font-weight: 500; margin-top: 2px; }
+.brand-version { font-variant-numeric: tabular-nums; }
+/* LOT 31 — ordinateur portable : le menu, plus haut que l'écran, défile ; la marque et le numéro de
+   version restent en haut. Ce bloc va jusqu'aux bords du menu : aucune entrée ne se voit au travers,
+   et une entrée atteinte au clavier s'arrête dessous. */
+@media (min-width: 901px) and (min-height: 501px) {
+  .sidebar { scroll-padding-block-start: calc(var(--menu-haut) + 72px); }
+  .sidebar-head {
+    position: sticky; inset-block-start: calc(-1 * var(--menu-haut)); z-index: 1; flex: none;
+    margin-block: calc(-1 * var(--menu-haut)) -8px; margin-inline: -14px;
+    padding-block: var(--menu-haut) 8px; padding-inline: 14px; background: var(--c-side);
+  }
+}
 
 .nav { display: flex; flex-direction: column; gap: 18px; }
 .nav-section { display: flex; flex-direction: column; gap: 2px; }
@@ -229,32 +251,82 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 }
 .sidebar-signout:hover { background: var(--c-side-hover); }
 .sidebar-note { margin: 6px 0 0; font-size: var(--fs-caption); line-height: 1.5; color: var(--c-side-foot); }
-/* LOT 24 — numéro de version de la console, toujours visible (dépannage). */
+/* LOT 24 — numéro de version de la console ET sa date d'édition (dépannage). Le numéro court,
+   lui, se lit sans ouvrir le menu : .brand-version (ordinateur), .header-version (téléphone). */
 .sidebar-version { margin: 6px 0 0; font-size: var(--fs-caption); font-weight: 600; color: var(--c-side-foot); font-variant-numeric: tabular-nums; }
 /* Sélecteur de langue (page Réglages). */
 label.lang-switch { display: flex; flex-direction: row; align-items: center; gap: 12px; color: var(--c-ink-2); font-size: var(--fs-small); font-weight: 600; }
 .lang-switch select { min-height: 44px; max-width: 260px; }
 
 .main {
-  min-width: 0; display: flex; flex-direction: column; gap: 24px;
-  padding-block: 28px max(48px, env(safe-area-inset-bottom));
-  padding-inline: 24px 28px;
-  padding-inline-end: max(28px, env(safe-area-inset-right));
+  /* Marges de côté et écart entre deux blocs : repris par le bandeau fixe, qui va d'un bord à
+     l'autre. Pas de marge en haut : c'est le bandeau qui la porte (et la zone de l'encoche). */
+  --marge-debut: 24px; --marge-fin: max(28px, env(safe-area-inset-right)); --ecart: 24px;
+  min-width: 0; display: flex; flex-direction: column; gap: var(--ecart);
+  padding-block: 0 max(48px, env(safe-area-inset-bottom));
+  padding-inline: var(--marge-debut) var(--marge-fin);
 }
 /* RTL, grand écran seulement (sur mobile, le tiroir et .main ont leurs propres marges). */
 @media (min-width: 901px) and (min-height: 501px) {
-  [dir="rtl"] .main { padding-inline-end: max(28px, env(safe-area-inset-left)); }
+  [dir="rtl"] .main { --marge-fin: max(28px, env(safe-area-inset-left)); }
   [dir="rtl"] .sidebar { margin-inline-start: max(16px, env(safe-area-inset-right)); }
 }
 
-/* --- En-tête sur deux niveaux ------------------------------------------- */
-.header { display: flex; flex-direction: column; gap: 18px; }
-.header-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
-.header-date { margin: 0; font-size: var(--fs-small); font-weight: 500; color: var(--c-muted); }
-.header-date .profile, .nowrap-date { white-space: nowrap; }
-.header-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-inline-start: auto; }
-.header-title { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+/* --- Bandeau du haut, FIXE sur toutes les pages (LOT 31) ------------------
+   Premier enfant de <main> : il colle en haut tant que la page défile. Plans, du dessous
+   au-dessus : bandeau et zone des messages 3, fenêtre 4, alerte SOS 5, voile du menu 40,
+   menu 50, message de mise à jour 55, infobulle 60. */
+.topbar {
+  position: sticky; inset-block-start: 0; z-index: 3;
+  margin-inline: calc(-1 * var(--marge-debut)) calc(-1 * var(--marge-fin));
+  padding-block: 16px 11px; padding-inline: var(--marge-debut) var(--marge-fin);
+  background: var(--c-bg); border-block-end: 1px solid var(--c-divider);
+}
+/* Ligne des boutons : sans marge interne, « Déconnexion » en touche le bord. */
+.header-top { display: flex; align-items: center; gap: 16px; }
+.header-date { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--fs-small); font-weight: 500; color: var(--c-muted); }
+/* La ligne se coupe entre deux morceaux, jamais dedans ; le « · » reste au bout du premier. */
+.header-date > * { white-space: nowrap; }
+.header-date > :not(:last-child)::after { content: "\00A0·"; }
+.header-version { display: none; font-variant-numeric: tabular-nums; }
+.header-actions { display: flex; flex: none; gap: 10px; }
 .menu-btn { display: none; }
+
+/* --- Messages de la console, collés sous le bandeau et sous l'alerte SOS ----
+   Hauteur nulle, et des marges qui annulent l'écart de .main : la zone ne prend aucune place,
+   le contenu ne bouge ni à l'arrivée ni au départ d'un message. Entre les messages, les appuis
+   passent au travers (pointer-events). */
+.message-zone {
+  position: sticky; inset-block-start: calc(var(--h-bandeau) + var(--h-alerte) + 8px); z-index: 3;
+  height: 0; margin-block: calc(8px - var(--ecart)) -8px;
+}
+.message-stack {
+  position: absolute; inset-block-start: 0; inset-inline: 0; pointer-events: none;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+}
+.zone-message {
+  pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(560px, 100%);
+  padding-block: 3px; padding-inline: 14px 4px; border-radius: var(--r-lg);
+  background: var(--ton-fond); border: 1px solid color-mix(in srgb, var(--ton) 35%, transparent); box-shadow: var(--shadow-pop);
+}
+.zone-message.info { --ton: var(--c-plum); --ton-fond: var(--c-plum-soft); }
+.zone-message.ok { --ton: var(--c-good); --ton-fond: var(--c-good-soft); }
+.zone-message.error { --ton: var(--c-danger); --ton-fond: var(--c-danger-soft); }
+.zone-message > svg { flex: none; color: var(--ton); }
+.zone-message p { flex: 1 1 auto; min-width: 0; margin: 0; padding-block: 8px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.zone-message .icon-btn { flex: none; border-color: transparent; background: transparent; }
+@media (max-width: 580px) { .message-stack { align-items: stretch; } }
+
+/* --- En-tête qui défile avec la page : famille et enfant, puis titre ------ */
+.header { display: flex; flex-direction: column; gap: 18px; }
+.header-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* « Actualiser » à droite du titre, la ligne du prochain relevé juste dessous. Écran trop étroit
+   pour le titre et le bouton côte à côte : le bouton passe sous le titre. */
+.header-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.header-title h1 { flex: 1 1 180px; max-width: 100%; overflow-wrap: break-word; }
+.header-title > button { flex: none; margin-inline-start: auto; }
+.report-line { flex: 1 1 100%; display: flex; justify-content: flex-end; }
+.report-line:empty { display: none; }
 
 .picker {
   display: flex; align-items: center; gap: 10px; min-height: 48px; padding-block: 0; padding-inline: 6px 4px;
@@ -275,15 +347,24 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 }
 .avatar.lg { width: 56px; height: 56px; font-size: 26px; font-weight: 500; }
 
+/* Haute de deux lignes (2 × 1,35) même quand une suffit : son texte change à tout moment, et la page
+   ne doit pas bouger sous le doigt. */
 .status-pill {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px;
-  border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 600;
+  display: inline-flex; align-items: center; gap: 10px; min-height: calc(2.7em + 10px); padding: 5px 14px;
+  border-radius: var(--r-lg); font-size: var(--fs-small); font-weight: 600; line-height: 1.35;
   background: var(--c-good-soft); color: var(--c-sage-ink);
 }
 .status-pill .dot { width: 9px; height: 9px; border-radius: var(--r-round); background: var(--c-status-dot); box-shadow: 0 0 0 4px var(--c-status-halo); flex: none; }
 .status-pill.stale { background: var(--c-sand); color: var(--c-sand-ink); }
 .status-pill.stale .dot { background: var(--c-sand-3); box-shadow: 0 0 0 4px var(--c-status-stale-halo); }
 .status-pill .sep { opacity: .55; }
+/* LOT 30 : toujours deux lignes, jamais de retour à la ligne : son texte change tout seul, la page
+   ne doit pas bouger. Un prénom long est coupé (« … »), jamais l'âge du relevé. */
+.status-pill .txt { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; white-space: nowrap; }
+.status-pill .report { display: flex; }
+.status-pill .who, .status-pill .next { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status-pill .age { flex: none; white-space: pre; }
+.status-pill .next { font-size: var(--fs-caption); font-weight: 500; }
 
 .family-tag {
   display: inline-flex; align-items: center; gap: 12px; min-height: 48px;
@@ -373,6 +454,14 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 }
 .tile-foot { margin-top: auto; padding-top: 12px; min-height: 0; font-size: var(--fs-small); color: var(--c-muted); display: flex; flex-direction: column; gap: 8px; }
 .tile-foot .meter { margin-top: 2px; }
+/* LOT 33 — tuile qui ouvre une fenêtre : un bouton, avec l'aspect des autres tuiles. */
+button.tile {
+  align-items: stretch; justify-content: flex-start; gap: 0; text-align: start;
+  font-size: inherit; font-weight: inherit; line-height: inherit; color: inherit;
+}
+button.tile:hover { background: var(--c-surface); color: inherit; border-color: var(--c-control); }
+.tile-open { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--c-accent-text); }
+button.tile:hover .tile-open { text-decoration: underline; }
 
 .tone-accent { background: var(--c-accent-soft); color: var(--c-accent-text); }
 .tone-plum   { background: var(--c-plum-soft);   color: var(--c-plum); }
@@ -423,7 +512,8 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
   .app-list li { flex-wrap: wrap; row-gap: 6px; padding-block: 10px; }
   .app-list li .bar-track { display: block; order: 3; flex: 1 1 100%; margin-inline-start: 54px; }
 }
-.scroll-anchor { min-width: 0; scroll-margin-top: max(12px, env(safe-area-inset-top)); }
+/* Ancre : la place de ce qui est fixe en haut est réservée par scroll-padding-top (html). */
+.scroll-anchor { min-width: 0; }
 
 .app-ic {
   width: 40px; height: 40px; border-radius: var(--r-ctl); flex: none;
@@ -673,6 +763,10 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .msg { font-size: 14px; color: var(--c-ink-2); margin: 0; }
 .msg.error { color: var(--c-danger); font-weight: 500; }
 .msg.ok { color: var(--c-good); font-weight: 500; }
+/* LOT 34 — envoi en cours : le contrôle garde sa place, son nom et le focus (jamais « disabled »). */
+button[aria-busy="true"], input[aria-busy="true"], select[aria-busy="true"] { opacity: .6; cursor: progress; }
+/* LOT 34 — échec d'une action, sous le contrôle touché (components/ActionError.tsx). */
+.action-error { margin-block: 4px 8px; white-space: normal; overflow-wrap: anywhere; }
 
 .note {
   display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: var(--r-lg);
@@ -756,26 +850,41 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
    ============================================================================= */
 .transparency {
   background: var(--c-sage-soft); border: 1px solid var(--c-sage-border); border-radius: var(--r-card);
-  padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0;
+  display: flex; flex-direction: column; gap: 16px; min-width: 0;
 }
-/* Pleine largeur : « Vous voyez » / « Vous ne voyez jamais » côte à côte. */
+/* LOT 33 — la carte ne montre que son titre : un bouton qui l'occupe tout entière, bords
+   compris, et ouvre la liste complète dans une fenêtre, sur le même fond. */
+.transparency .t-open {
+  display: flex; justify-content: flex-start; gap: 12px; width: 100%; padding: 22px 24px; border: 0; border-radius: var(--r-card);
+  background: none; box-shadow: none; font: inherit; color: inherit; text-align: start;
+}
+.transparency .t-open:hover { background: none; color: inherit; }
+.transparency .t-open:hover .t-title { text-decoration: underline; }
+.transparency .t-title { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 300px) {
+  /* Écran minuscule (texte à 200 %) : le titre a sa propre ligne, sinon il est coupé. */
+  .transparency .t-open { flex-wrap: wrap; justify-content: space-between; }
+  .transparency .t-title { order: 1; flex-basis: 100%; }
+}
+.transparency.t-text { border: 0; border-radius: 0; background: none; }
+/* Dans la fenêtre : « Vous voyez » / « Vous ne voyez jamais » côte à côte. */
 .transparency .t-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px 32px; }
 @media (max-width: 760px) { .transparency .t-cols { grid-template-columns: minmax(0, 1fr); } }
 .transparency .t-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
-.transparency .t-head { display: flex; align-items: flex-start; gap: 12px; }
 .transparency .t-ic {
   width: 44px; height: 44px; border-radius: var(--r-lg); flex: none;
   background: var(--c-transparency-ic-bg); color: var(--c-transparency-ic-ink);
   display: inline-flex; align-items: center; justify-content: center;
 }
 .transparency h2 { margin: 0; line-height: 1.3; color: var(--c-sage-title); }
-.transparency .t-sub { margin: 6px 0 0; font-size: var(--fs-small); color: var(--c-sage-ink); }
+.transparency .t-sub { margin: 0; font-size: var(--fs-small); color: var(--c-sage-ink); }
 .transparency .t-kicker { margin: 0 0 6px; font-size: var(--fs-caption); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .transparency .t-kicker.yes { color: var(--c-sage-ink); }
 .transparency .t-kicker.no { color: var(--c-brick); }
 .transparency ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--c-ink); }
 @media (max-width: 900px), (max-height: 500px) {
-  /* Mobile : puces compactes, toute la liste reste visible. */
+  .transparency .t-open { padding: 18px 16px; }
+  /* Puces compactes : toute la liste est dans la fenêtre. */
   .transparency ul { gap: 4px; font-size: 13.5px; line-height: 1.4; }
   .transparency li svg { width: 16px; height: 16px; }
 }
@@ -788,12 +897,107 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .transparency .t-same { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--c-sage-ink); }
 
 /* =============================================================================
+   LOT 33 — Fenêtre (components/Modal.tsx). Plan 4 : au-dessus de la page, SOUS
+   l'alerte SOS (5). Le composant pose --modal-top (bas de l'alerte SOS) et
+   --modal-bottom (haut du clavier du téléphone).
+   ============================================================================= */
+/* « Mouvement réduit » (plus bas) donne une transition de 0,01 ms à toute propriété : la page figée
+   et la fenêtre prendraient leur place une image trop tard, d'où un saut. */
+body, .modal-layer { transition: none !important; }
+.modal-layer {
+  position: fixed; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center;
+  background: var(--c-scrim); touch-action: pinch-zoom;
+  padding-block: max(16px, env(safe-area-inset-top), var(--modal-top, 0px))
+                 max(16px, env(safe-area-inset-bottom), calc(var(--modal-bottom, 0px) + 8px));
+  padding-inline: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+.modal {
+  --modal-bg: var(--c-surface);
+  position: relative; display: flex; flex-direction: column; width: min(100%, 760px); max-height: 100%; overflow: hidden;
+  background: var(--modal-bg); overflow-wrap: anywhere;
+  border: 1px solid var(--c-border); border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
+}
+.modal.sage { --modal-bg: var(--c-sage-soft); border-color: var(--c-sage-border); }
+.modal.sage .modal-head { border-color: var(--c-sage-border); }
+.modal.sage .modal-head h2 { color: var(--c-sage-title); }
+.modal-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px; padding-inline-start: 20px; border-bottom: 1px solid var(--c-border); }
+.modal-head h2 { margin: 0; padding-block: 10px; min-width: 0; }
+.modal-close { flex: none; padding-inline: 12px; }
+/* Barre de défilement toujours visible quand le contenu dépasse. Sur un téléphone, seule
+   ::-webkit-scrollbar le permet, et scrollbar-width / -color l'annulent : pas les deux. */
+.modal-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
+.modal-scroll:focus-visible { outline-offset: -2px; }
+.modal-scroll::-webkit-scrollbar { width: 12px; }
+.modal-scroll::-webkit-scrollbar-track { background: var(--c-sunken); }
+.modal-scroll::-webkit-scrollbar-thumb { background: var(--c-control); border: 2px solid var(--c-sunken); border-radius: var(--r-pill); }
+@supports not selector(::-webkit-scrollbar) {
+  .modal-scroll { scrollbar-width: auto; scrollbar-color: var(--c-control) var(--c-sunken); }
+}
+/* Il reste du texte plus bas : fondu et flèche (à côté de la barre), retirés à la fin. */
+.modal-more {
+  position: absolute; inset-inline: 0 12px; inset-block-end: 0; height: 56px; pointer-events: none;
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+  background: linear-gradient(to bottom, transparent, var(--modal-bg) 75%);
+}
+.modal-scroll:focus-visible + .modal-more { inset-inline: 2px 14px; inset-block-end: 2px; }  /* l'anneau de focus reste entier */
+/* Très petit écran ou texte très agrandi : « Fermer » garde sa croix, le mot reste lu à voix haute. */
+@media (max-width: 300px) {
+  .modal-layer { padding-inline: max(8px, env(safe-area-inset-left), env(safe-area-inset-right)); padding-block-end: max(8px, env(safe-area-inset-bottom), calc(var(--modal-bottom, 0px) + 8px)); }
+  .modal-head { gap: 4px; padding: 6px; padding-inline-start: 12px; }
+  .modal-head h2 { font-size: var(--fs-body); }
+  .modal-close { width: 44px; padding: 0; }
+  .modal-close span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .modal-scroll { padding: 12px; }
+}
+
+/* LOT 33 — « Ouvertures d'apps » (page Temps d'écran). */
+.launches-period { margin: 0 0 4px; font-size: var(--fs-small); color: var(--c-muted); }
+.launches { list-style: none; margin: 0; padding: 0; }
+.launches li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--c-divider); }
+.launches b { font-size: 14.5px; font-weight: 600; }
+.launches span span { font-size: 12.5px; color: var(--c-muted); }
+.launches .l-app, .launches .l-use { display: flex; flex-direction: column; line-height: 1.35; min-width: 0; }
+.launches .l-app { flex: 1 1 120px; }
+.launches .l-use { margin-inline-start: auto; text-align: end; font-variant-numeric: tabular-nums; }
+.launches-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding-top: 14px; font-weight: 600; }
+.launches-total b { font-size: var(--fs-h2); font-variant-numeric: tabular-nums; }
+
+/* =============================================================================
    Famille — fiche enfant, ticket d'appairage, frise d'audit
    ============================================================================= */
 .child-card { border: 1px solid var(--c-border); border-radius: var(--r-panel); padding: 20px; display: flex; flex-direction: column; gap: 18px; }
 .child-card h3.child-name { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 600; line-height: 1.2; }
-.actions-2x2 { gap: 10px; }
-.actions-2x2 button { width: 100%; }
+/* LOT 29 — « Pause & verrouillage » : chaque bouton avec son réglage, puis l'état de sa commande. */
+.instant-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
+.instant-grid > .wide, .instant-message { grid-column: 1 / -1; }
+.instant-slot { display: flex; flex-direction: column; min-width: 0; }
+.instant-slot > button:not(.link) { width: 100%; }
+.instant-slot > button.link { align-self: flex-start; }
+.instant-slot > :not(:first-child, .instant-state, button.link) { margin-top: 8px; }
+/* Zone toujours présente (lecteurs d'écran) : elle ne prend de la place qu'une fois remplie. */
+.instant-state:not(:empty) {
+  margin-top: 10px; padding-inline-start: 10px; border-inline-start: 3px solid var(--c-border);
+  font-size: var(--fs-small); color: var(--c-ink);
+}
+.instant-state.ok { border-color: var(--c-good); }
+.instant-state.warn { border-color: var(--c-danger); }
+.instant-state p { margin: 0; }
+.instant-state p:first-child { font-weight: 600; }
+.instant-state p + p { margin-top: 2px; }
+.instant-duration { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+.instant-duration select { flex: 1 1 150px; }
+.instant-resume .link { display: inline; min-height: 0; padding-block: 12px; }
+.instant-message { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--c-divider); }
+.instant-message > input { width: 100%; }
+.instant-choices { display: flex; flex-wrap: wrap; gap: 4px 28px; }
+.instant-choices fieldset { display: flex; flex-wrap: wrap; gap: 0 18px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.instant-choices legend { padding: 0; font-weight: 600; }
+.instant-help { margin-top: 14px; font-size: var(--fs-small); color: var(--c-muted); }
+.instant-help summary { cursor: pointer; padding-block: 12px; font-weight: 600; color: var(--c-ink); }
+.instant-help p { margin: 0 0 8px; }
+/* LOT 29 — réglage refusé : le champ garde la saisie, bordée comme une erreur ; message juste dessous. */
+.saved-field[aria-invalid="true"] { border-color: var(--c-danger); }
+.setting-note { margin-top: 8px; white-space: normal; }
 .rule-cell { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .unit-field { display: inline-flex; align-items: center; gap: 6px; color: var(--c-muted); font-size: var(--fs-small); }
 .unit-field input { width: 76px; }
@@ -816,6 +1020,11 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .field-hint { font-size: var(--fs-caption); font-weight: 500; color: var(--c-muted); }
 /* Règles par catégorie (mobile) : libellés et champs alignés sur la ligne de base. */
 @media (max-width: 640px) { table.tbl.rules-cat tr { align-items: baseline; } }
+/* LOT 29 — (ordinateur) la liste se réduit au lieu d'être coupée au bord de la carte. */
+@media (min-width: 641px) {
+  table.tbl.rules-cat :is(th, td) { padding-inline: 8px; }
+  table.tbl.rules-cat td:last-child { width: 100%; min-width: 130px; max-width: 0; }
+}
 /* Règles d'accès en une colonne : ordre d'importance, « Pause & verrouillage » d'abord. */
 @media (max-width: 1100px), (max-height: 500px) {
   .rules-cols > .stack { display: contents; }
@@ -828,6 +1037,17 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 }
 .rs { min-width: 0; }
 .dow-grid button { min-width: 0; }
+/* LOT 29 — texte agrandi à 200 % sur un téléphone (195 px de large) : rien ne sort des cartes. */
+.rules-cols :is(.fld, .rule-cell, .unit-field) { min-width: 0; max-width: 100%; }
+@media (max-width: 280px) {
+  .rules-cols .weekday-grid, .rules-cols .dow-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rules-cols .window-times { grid-template-columns: minmax(0, 1fr); }
+  .rules-cols .add-window, .rules-cols .add-window .ghost { padding-inline: 10px; }
+  .rules-cols .unit-field { flex-wrap: wrap; }
+  .rules-cols .badge, .rules-cols h2 .small { white-space: normal; overflow-wrap: anywhere; }
+  .rules-cols :is(input:not([type="checkbox"], [type="radio"]), select) { padding-inline-start: 10px; }
+  .rules-cols input[type="date"] { padding-inline: 8px; }
+}
 .sub-title { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--c-ink); }
 /* Formulaire d'ajout : bouton aligné en bas des champs seulement en multi-colonnes. */
 .add-child { container-type: inline-size; }
@@ -947,6 +1167,7 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(1.4); } }
 
 .zone-row { flex-wrap: wrap; }
+.zone-row .action-error { flex-basis: 100%; margin: 0; }
 .zone-ic {
   width: 36px; height: 36px; border-radius: var(--r-md); flex: none; display: inline-flex; align-items: center; justify-content: center;
   background: color-mix(in srgb, var(--ic-color) 15%, var(--c-surface)); color: color-mix(in srgb, var(--ic-color) 60%, var(--c-ink));
@@ -1079,31 +1300,36 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
     box-shadow: 0 0 0 2px var(--c-bg);
   }
   .main {
-    padding-top: max(14px, env(safe-area-inset-top));
+    --marge-debut: max(16px, env(safe-area-inset-left)); --marge-fin: max(16px, env(safe-area-inset-right)); --ecart: 18px;
     padding-bottom: max(32px, env(safe-area-inset-bottom));
-    padding-inline-start: max(16px, env(safe-area-inset-left));
-    padding-inline-end: max(16px, env(safe-area-inset-right));
-    gap: 18px;
   }
-  .header { gap: 14px; }
+  /* L'encoche est prise par le bandeau, qui reste à l'écran (plus par .main, qui défile). */
+  .topbar { padding-block: max(10px, env(safe-area-inset-top)) 8px; }
   .header-top { gap: 10px; }
-  /* Ligne 1 : menu · date · thème/déconnexion ; puis sélecteur et pastille. */
-  .header-ctl { display: contents; }
-  .header-date { flex: 1 1 0; min-width: 0; font-size: var(--fs-caption); line-height: 1.35; }
-  .header-actions { display: flex; gap: 8px; }
-  .header-ctl .picker { flex: 1 1 100%; min-width: 0; }
+  /* « Console v312 · date » : le numéro se voit sans ouvrir le menu ; le profil de l'enfant est
+     dans la liste des enfants (nom accessible). */
+  .header-version { display: inline; }
+  .header-date .profile, .brand-version { display: none; }
+  .header-date > .nowrap-date::after { content: none; }
+  .header-date { font-size: var(--fs-caption); line-height: 1.35; }
+  .header-actions { gap: 8px; }
+  .header { gap: 14px; }
+  /* Famille et enfant sur la même ligne quand ils y tiennent, sinon l'un sous l'autre. */
+  .header-ctl .picker { flex: 1 1 auto; max-width: 420px; min-width: 0; }
   .header-ctl .picker select { flex: 1; max-width: none; }
-  .status-pill { flex: 1 1 100%; justify-content: flex-start; }
+  .header-title { gap: 8px 10px; }
+  .header-title > button { padding: 0 12px; }
+  .status-pill { gap: 9px; padding-inline: 11px 12px; font-size: var(--fs-caption); }
   /* Déconnexion : libellé VISIBLE aussi sur téléphone (une icône seule n'était pas reconnue). */
   .header-actions .ghost { min-width: 44px; padding: 0 12px; gap: 6px; border-color: var(--c-control); border-radius: var(--r-lg); white-space: nowrap; }
   h1 { font-size: 28px; }
-  .family-tag { min-height: 40px; padding-inline: 5px 14px; gap: 10px; }
+  /* Même hauteur que la liste des enfants : le nom reste à la même place sur les pages sans liste. */
+  .family-tag { padding-inline: 8px 16px; gap: 10px; }
   .family-tag .ic { width: 30px; height: 30px; }
   .family-tag .name { font-size: 18px; }
   .card { padding: 18px 16px; border-radius: var(--r-panel); }
   .tile { padding: 16px; }
   .tile-value { font-size: 26px; }
-  .transparency { padding: 18px 16px; }
   .app-list .bar-track { display: none; }
   .ticket .digits { font-size: 28px; letter-spacing: .06em; }
   /* Tiroir : sections resserrées + ombre de défilement en bas si le pied déborde. */
@@ -1141,43 +1367,58 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   /* Tiroir large en paysage : sections sur deux colonnes. */
   .sidebar { width: min(560px, 80vw); }
   .sidebar .nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; align-content: start; }
-  /* En-tête : sélecteur et pastille sur une seule ligne. */
-  .header-ctl { display: flex; flex: 1 1 100%; flex-wrap: nowrap; gap: 10px; }
-  .header-ctl .picker { flex: 0 1 320px; max-width: 320px; }
-  .header-ctl .status-pill { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   h1 { font-size: 24px; }
 }
 @media (max-height: 500px) and (min-width: 700px) {
   .grid.dash-wide { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 }
-/* Petits écrans : la date seule (le profil est déjà dans le sélecteur d'enfant), et
-   sur sa propre ligne sous le menu et les boutons : la place va au libellé
-   « Déconnexion » plutôt que de le masquer. */
-@media (max-width: 480px) {
-  .header-date .profile { display: none; }
+/* Téléphone : « Console v312 · date » ne tient plus à côté des boutons. Elle passe sur sa propre
+   ligne, juste dessous, fixe elle aussi : la place va au libellé « Déconnexion » plutôt que de le
+   masquer. Écran minuscule (texte grossi à 200 %) : les boutons vont eux-mêmes à la ligne. */
+@media (max-width: 580px) {
+  .header-top { flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
+  .header-actions { display: contents; }
+  .menu-btn { margin-inline-end: auto; }
   .header-date { order: 1; flex: 1 1 100%; }
-  .header-actions { margin-inline-start: auto; }
-  .header-ctl > * { order: 2; }
 }
 @media (max-width: 340px) {
-  .header-actions { gap: 6px; }
+  .header-top { gap: 6px; }
   .header-actions .ghost { padding: 0 10px; }
 }
+/* LOT 30 — texte à 200 % sur un petit téléphone : la pastille passe à la ligne au lieu de se
+   couper, dans une hauteur réservée (6 lignes) pour que la page ne bouge pas non plus. */
+@media (max-width: 299px) {
+  .status-pill { min-height: calc(8.1em + 10px); }
+  .status-pill .txt { white-space: normal; overflow-wrap: anywhere; }
+  .status-pill .report { display: block; }
+  .status-pill .age { white-space: normal; }
+}
+/* Texte grossi à 200 % sur téléphone (195 px de large) : le menu prend tout l'écran, ses libellés
+   vont à la ligne au lieu d'être coupés, et la croix qui le ferme reste visible. La pastille de
+   l'enfant (décorative) laisse la place à son prénom. Dans les bannières communes à toutes les
+   pages, le texte et le bouton passent sous l'icône. */
+@media (max-width: 240px) {
+  .header-ctl .avatar { display: none; }
+  .main > .banner { flex-wrap: wrap; padding: 14px; }
+  .main > .banner .ghost { padding-inline: 10px; }
+  .sidebar { width: 100vw; border-radius: 0; padding-inline: 8px; }
+  .sidebar .brand-logo { display: none; }
+  .sidebar .brand-name { font-size: 18px; }
+  .nav-item { flex-wrap: wrap; }
+  .nav-item .nav-label { flex-basis: 60px; white-space: normal; }
+  .nav-tag { margin-inline-start: 32px; margin-block-end: 8px; }
+}
 @media (min-width: 901px) and (min-height: 501px) {
-  /* Bureau : grille à trois zones. Thème / cloche / déconnexion TOUJOURS sur la
-     1re ligne, en haut à droite (à gauche en RTL), quelle que soit la largeur des
-     sélecteurs et de la pastille d'état : ce sont eux qui passent à la ligne,
-     dans leur propre colonne. */
-  .header-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "date ctl actions"; align-items: start; }
-  .header-date { grid-area: date; align-self: start; min-height: 44px; display: flex; align-items: center; }
-  .header-ctl { grid-area: ctl; justify-content: flex-end; margin-inline-start: 0; min-width: 0; }
-  .header-actions { grid-area: actions; display: flex; gap: 10px; }
   .mobile-only { display: none !important; }
 }
 @media (max-width: 420px) {
   .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .tile-value { font-size: 23px; }
   .tile-ic { width: 32px; height: 32px; border-radius: var(--r-md); }
+}
+@media (max-width: 300px) {
+  /* Texte à 200 % : une tuile par ligne, sinon le libellé pousse l'icône hors de l'écran. */
+  .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Écrans tactiles : cibles confortables même pour les petits boutons. */
@@ -1197,16 +1438,21 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 @media (min-width: 901px) and (min-height: 501px) and (pointer: fine) {
   .nav-item { min-height: 40px; }
   .nav { gap: 10px; }
-  .sidebar { gap: 14px; padding-block: 18px 12px; }
-  .sidebar-foot { padding-top: 12px; }
+  /* Le numéro de version ajoute une ligne à la marque : ces marges la compensent (LOT 31). */
+  .sidebar { --menu-haut: 14px; gap: 12px; padding-block-end: 10px; }
+  .sidebar .brand { padding-block: 0; }
+  .sidebar-foot { padding-top: 11px; }
   .nav-title { margin-bottom: 4px; }
 }
 
 /* Mouvements réduits : aucune animation ni transition décorative. */
 @media (prefers-reduced-motion: reduce) {
+  /* 0 s, et pas « presque zéro » : une durée non nulle, posée ici sur TOUS les éléments, anime aussi la
+     visibilité dont ils héritent. Le menu du téléphone s'ouvrait alors sans pouvoir donner le focus à son
+     bouton de fermeture, et restait défilé là où on l'avait quitté. */
   *, *::before, *::after {
     animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+    transition-duration: 0s !important; scroll-behavior: auto !important;
   }
   .skeleton .sk::after { display: none; }
 }
@@ -1228,7 +1474,7 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .settings-note { margin: 0; }
 
 .palette-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-@media (max-width: 1100px) { .palette-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); } }
+@media (max-width: 1100px) { .palette-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); } }
 .palette-option {
   position: relative; display: flex; flex-direction: column; gap: 12px; padding: 11px 11px 15px;
   background: var(--c-surface); border: 2px solid var(--c-control-soft); border-radius: var(--r-panel);
@@ -1303,6 +1549,125 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 }
 
 /* =============================================================================
+   LOT 32 — Réglages : parties et numéros repliables (<details>), lignes d'état.
+   ============================================================================= */
+/* Un en-tête repliable n'est ni flex ni grille : des Safari encore en service l'ignorent sur <summary>. */
+.depliant > summary { display: block; position: relative; padding: 13px 16px; padding-inline-end: 52px; list-style: none; cursor: pointer; }
+.depliant > summary::-webkit-details-marker { display: none; }
+.depliant > summary:focus-visible { outline-offset: -3px; }
+.reglages-chevron {
+  position: absolute; inset-block-start: 9px; inset-inline-end: 12px; box-sizing: content-box; padding: 6px;
+  border-radius: var(--r-round); background: var(--c-sunken); color: var(--c-ink-2);
+  transition: transform var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+.depliant > summary:hover > .reglages-chevron { background: var(--c-track); color: var(--c-ink); }
+.depliant[open] > summary > .reglages-chevron { transform: rotate(180deg); }
+
+.card.reglages-partie { padding: 0; }
+.reglages-partie > summary { padding-block: 20px; padding-inline: 74px 24px; border-radius: var(--r-card); }
+.reglages-partie > summary > .tile-ic { position: absolute; inset-block-start: 20px; inset-inline-start: 24px; width: 36px; height: 36px; }
+.reglages-partie > summary > h2 { margin: 0; padding-block: 5px; padding-inline-end: 46px; font-size: 20px; line-height: 26px; }
+.reglages-partie > summary > .reglages-chevron { inset-block-start: 22px; inset-inline-end: 22px; }
+.reglages-corps { padding: 22px 24px 24px; border-top: 1px solid var(--c-divider); }
+.reglages-corps .card-sub { margin: 0 0 16px; }
+/* Avertissement en tête d'une partie (textes à accepter, lecture en échec). */
+.reglages-corps > div > :is(.msg, .note) { margin-block-end: 16px; }
+
+.reglages-etat {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); justify-items: start;
+  gap: 6px 24px; margin-top: 6px;
+}
+.reglages-ligne {
+  display: inline-flex; align-items: flex-start; gap: 7px; min-width: 0;
+  font-size: 14px; line-height: 1.45; color: var(--c-ink-2); overflow-wrap: anywhere;
+}
+.reglages-ligne > svg { flex: none; margin-top: 2px; color: var(--c-muted); }
+.reglages-ligne.ton-actif { color: var(--c-ink); }
+.reglages-ligne.ton-actif > svg { color: var(--c-good); }
+.reglages-ligne.ton-alerte {
+  padding: 4px 10px; border-radius: var(--r-md); background: var(--c-danger-soft); color: var(--c-danger); font-weight: 600;
+}
+.reglages-ligne.ton-alerte > svg { color: inherit; }
+.reglages-resume { display: block; font-size: 14px; line-height: 1.45; color: var(--c-muted); overflow-wrap: anywhere; }
+
+/* Explications et réglages rares, repliés dans une partie. */
+.repli { border: 1px solid var(--c-border); border-radius: var(--r-panel); }
+.repli > summary { font-weight: 600; }
+.repli-corps { padding: 4px 16px 16px; }
+.repli-corps > :last-child { margin-bottom: 0; }
+.settings-group + .repli { margin-top: 24px; }
+/* Rien ne force la largeur : champs, textes et pastilles (« Refusée par CallMeBot le … ») se replient. */
+.reglages-corps { overflow-wrap: anywhere; }
+.reglages-corps :is(.fld, .pref-row > span) { min-width: 0; }
+.reglages-corps .badge { white-space: normal; border-radius: 14px; }
+.reglages-corps .pref-name { text-wrap: balance; }
+/* Beaucoup d'actions sur cette page : contour plus calme que l'encre ; remplacer et retirer
+   sont de simples liens, à côté de l'essai. Un bouton sur deux lignes garde de l'air. */
+.reglages-corps button { padding-block: 6px; text-align: start; }
+.reglages-corps .settings-hint + button { margin-top: 12px; }
+.reglages-corps button.ghost:not(:disabled) { border-color: var(--c-control); }
+.reglages-corps .free-actions { gap: 8px 16px; }
+.reglages-liens { display: flex; flex-wrap: wrap; gap: 0 18px; }
+
+/* Un numéro = une ligne qui se déplie ; sur grand écran, ses réglages sont sur deux colonnes. */
+.relay-phones { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 12px; }
+.relay-phone, .relay-new { min-width: 0; overflow: hidden; border: 1px solid var(--c-control-soft); border-radius: var(--r-panel); background: var(--c-surface); }
+.relay-new { border-style: dashed; border-color: var(--c-control); }
+.relay-phone > .depliant[open] > summary { background: var(--c-sunken); border-bottom: 1px solid var(--c-control-soft); }
+.relay-phone-corps {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 14px 32px; padding: 16px;
+}
+.relay-phone-corps > * { min-width: 0; }
+.relay-phone-tete { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.relay-phone-name { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; overflow-wrap: anywhere; }
+.relay-phone-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.relay-phone-number { white-space: nowrap; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+.relay-phone-state { font-size: 14px; font-weight: 600; color: var(--c-ink-2); }
+.relay-phone-state.ton-actif { color: var(--c-good); }
+.relay-phone-state.ton-alerte { color: var(--c-danger); }
+.relay-phone-code, .relay-new-fields { gap: 12px; align-items: flex-end; }
+.relay-phone-code { margin-bottom: 14px; }
+.relay-new-fields > .fld { flex: 1 1 200px; }
+.relay-phone-code > .fld, .relay-phone .free-fields > .fld { flex: 1 1 150px; }
+/* Case et message d'essai : côte à côte s'il y a la place, sinon l'un sous l'autre. */
+.relay-phone .pref-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.relay-phone .pref-list > li > .pref-row, .relay-phone .cmb-block { flex: 1 1 210px; min-width: 0; }
+.relay-remove { justify-self: start; }
+.relay-notice { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--c-good-soft); }
+.relay-notice.error { background: var(--c-danger-soft); }
+.relay-phone > .relay-notice { margin: 12px 16px 16px; }
+.relay-new-titre { display: inline-flex; align-items: center; gap: 8px; }
+.relay-new > :not(summary) { margin: 4px 16px 16px; }
+.relay-new + .relay-notice { margin-top: 12px; }
+.reglages-colonnes > li > .pref-name { display: inline-flex; margin-inline-end: 4px; }
+
+@media (min-width: 901px) and (min-height: 501px) {
+  .reglages-colonnes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; }
+  /* Séparateurs entre les LIGNES de la grille, jamais sous la dernière. */
+  ul.reglages-colonnes > li { border-bottom: 0; border-top: 1px solid var(--c-divider); }
+  ul.reglages-colonnes > li:nth-child(-n + 2) { border-top: 0; }
+}
+@media (max-width: 900px), (max-height: 500px) {
+  .reglages-partie > summary { padding-block: 16px; padding-inline: 62px 14px; }
+  .reglages-partie > summary > .tile-ic { inset-block-start: 16px; inset-inline-start: 14px; }
+  .reglages-partie > summary > .reglages-chevron { inset-block-start: 18px; inset-inline-end: 12px; }
+  .reglages-corps { padding: 18px 16px 20px; }
+}
+/* Texte à 200 % sur un téléphone : la page ne fait plus que 195 px, les marges se resserrent. */
+@media (max-width: 280px) {
+  .reglages-partie > summary { padding-inline: 12px; }
+  .reglages-partie > summary > .tile-ic { position: static; margin-bottom: 6px; }
+  .reglages-partie > summary > h2 { padding-inline-end: 0; }
+  .reglages-corps { padding-inline: 10px; }
+  .reglages-corps button { padding-inline: 8px; }
+  .depliant:not(.reglages-partie) > summary { padding-inline: 10px 44px; }
+  .depliant:not(.reglages-partie) > summary > .reglages-chevron { inset-inline-end: 6px; }
+  .relay-phone-corps, .repli-corps { padding-inline: 10px; }
+  .relay-new > :not(summary) { margin-inline: 10px; }
+  .relay-phone-number { white-space: normal; }
+}
+
+/* =============================================================================
    LOT 14 — Alertes : cloche d'en-tête, bandeau SOS persistant, page « Alertes »,
    réglages des notifications. Jetons des palettes uniquement (aucune couleur en dur).
    ============================================================================= */
@@ -1315,11 +1680,17 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
   box-shadow: 0 0 0 2px var(--c-bg);
 }
 
+/* LOT 31 — collée juste SOUS le bandeau fixe, et jamais plus haute que la place qui reste : avec
+   plusieurs SOS, la suite défile dans l'alerte (sinon ses derniers boutons sortiraient de l'écran).
+   60 px : 8 au-dessus d'elle, et au-dessous la place d'un bouton de la page (« Aide en route » et
+   « Clôturer » sont sur la fiche du SOS). */
 .sos-alarm {
-  position: sticky; inset-block-start: 8px; z-index: 5; margin-bottom: 16px; padding: 14px 16px;
+  position: sticky; inset-block-start: calc(var(--h-bandeau) + 8px); z-index: 5; margin-bottom: 16px; padding: 14px 16px;
+  max-height: calc(100vh - var(--h-bandeau) - 60px); overflow-y: auto;
   border: 2px solid var(--c-danger); border-radius: var(--r-lg);
   background: var(--c-danger-soft); color: var(--c-ink); box-shadow: var(--shadow-card);
 }
+@supports (height: 100dvh) { .sos-alarm { max-height: calc(100dvh - var(--h-bandeau) - 60px); } }
 .sos-alarm-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .sos-alarm-row + .sos-alarm-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--c-danger) 35%, transparent); }
 .sos-alarm-ic {
@@ -1333,8 +1704,21 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .sos-alarm-text span { font-size: var(--fs-small); }
 .sos-alarm-actions { display: flex; align-items: center; gap: 8px; }
 .sos-alarm-sound { margin: 10px 0 0; font-size: var(--fs-small); }
+/* Texte grossi à 150-200 % sur téléphone : le bandeau et l'alerte prendraient tout l'écran. Pendant un
+   SOS, le bandeau défile donc avec la page (--h-bandeau vaut alors 0) et l'alerte se resserre, sans
+   l'icône qui y occupait une ligne entière : deux SOS restent visibles, et leurs fiches utilisables. */
+@media (max-width: 340px) and (max-height: 540px) {
+  .main:has(> .sos-alarm) > .topbar { position: static; }
+  .sos-alarm { padding: 8px 12px; }
+  .sos-alarm-ic { display: none; }
+  .sos-alarm-row { gap: 6px; }
+  .sos-alarm-row + .sos-alarm-row { margin-top: 8px; padding-top: 8px; }
+  /* Une mise à jour en attente reste lisible en fin de page, au lieu de se coller sur « Voir le SOS ». */
+  body:has(.sos-alarm) .update-notice-zone { position: static; }
+}
 
 .alerts-filters { align-items: flex-end; margin-bottom: 8px; }
+.alerts-filters .fld, .alerts-filters select { max-width: 100%; }
 .alerts-live { margin-inline-start: auto; align-self: center; }
 .alert-list { list-style: none; margin: 0; padding: 0; }
 .alert-item { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--c-divider); }
@@ -1349,10 +1733,12 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .alert-item.unread .alert-text { font-weight: 600; }
 .alert-meta { margin-top: 4px !important; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--fs-small); color: var(--c-muted); }
 .alert-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.alert-actions .action-error { max-width: 220px; margin: 0; }
 @media (max-width: 640px) {
   .alert-item { flex-wrap: wrap; }
   .alert-body { flex-basis: calc(100% - 54px); }
-  .alert-actions { flex-direction: row; align-items: center; flex-basis: 100%; padding-inline-start: 54px; }
+  .alert-actions { flex-flow: row wrap; align-items: center; flex-basis: 100%; padding-inline-start: 54px; }
+  .alert-actions .action-error { max-width: none; flex-basis: 100%; }
 }
 
 .settings-h3 {
@@ -1361,34 +1747,23 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 }
 /* LOT 26 — opérateur d'un numéro, SMS gratuits Free (identifiants en écriture seule). */
 .settings-h4 { margin: 10px 0 6px; font-family: var(--font-body); font-size: var(--fs-small); font-weight: 700; color: var(--c-ink); }
-.relay-carrier { margin: 8px 0; }
+.relay-carrier { margin: 0; }
 .free-block { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: var(--r-lg); }
 .free-block .pref-hint { display: block; margin: 4px 0; }
+/* Dans la carte d'un numéro : pas de cadre dans le cadre. */
+.relay-phone .free-block { margin: 12px 0 0; padding: 0; border: 0; }
+.relay-phone .cmb-block { margin: 0; }
 .free-fields, .free-actions { gap: 8px; flex-wrap: wrap; align-items: flex-end; margin: 6px 0; }
 .free-help { margin: 6px 0; font-size: var(--fs-small); color: var(--c-ink-2); }
 .free-help summary { cursor: pointer; font-weight: 600; color: var(--c-ink); }
 .free-help ol { margin: 6px 0; padding-inline-start: 20px; }
 .free-help li { margin: 2px 0; }
-.cmb-warning { margin: 6px 0; padding: 8px 10px; border-inline-start: 4px solid var(--c-danger); border-radius: var(--r-lg);
-  background: var(--c-surface); color: var(--c-ink); font-size: var(--fs-small); font-weight: 600; }
+.cmb-warning { margin: 6px 0; padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--c-warning-soft); color: var(--c-ink); font-size: var(--fs-small); font-weight: 600; }
 .device-list, .pref-list { list-style: none; margin: 0; padding: 0; }
 .device-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--c-divider); }
 .device-list li:last-child { border-bottom: 0; }
 .device-list strong { margin-inline-end: 8px; }
-/* LOT 25 — numéros des parents (Réglages → « Être prévenu d'un SOS »). */
-.device-list > li.relay-phone { align-items: flex-start; }
-.relay-phone-body { flex: 1 1 260px; min-width: 0; }
-.relay-phone-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.relay-phone-head strong { margin-inline-end: 0; }
-.relay-phone-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.relay-phone-number { white-space: nowrap; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) {
-  /* Téléphone : le nom sur sa ligne, « numéro + pastille » dessous, « Retirer » SOUS
-     le bloc (plus de colonne à droite qui écrase le numéro). */
-  .device-list > li.relay-phone { flex-direction: column; align-items: stretch; }
-  .relay-phone-head { flex-direction: column; align-items: flex-start; }
-  .relay-remove { align-self: flex-start; }
-}
 .pref-list li { padding: 10px 0; border-bottom: 1px solid var(--c-divider); }
 .pref-list li:last-child { border-bottom: 0; }
 label.pref-row { flex-direction: row; align-items: flex-start; gap: 12px; font-weight: 400; cursor: pointer; }
@@ -1401,17 +1776,21 @@ label.pref-row input[type="checkbox"] { width: 22px; height: 22px; min-height: 0
    (« Console mise à jour », « nouvelle version prête… »). Discrets, en bas de
    l'écran, jamais par-dessus le bandeau SOS (en haut).
    ============================================================================= */
+/* Collée au bas de l'écran, mais avec sa propre place en fin de page : elle ne cache
+   jamais pour de bon un champ ou un bouton (« Envoyer »). */
 .update-notice-zone {
-  position: fixed; inset-inline: 16px; inset-block-end: 16px; z-index: 55;
+  position: sticky; inset-block-end: 0; z-index: 55;
   display: flex; justify-content: center; pointer-events: none;
 }
 .update-notice {
-  pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 560px;
+  pointer-events: auto; max-width: 560px; margin-inline: 16px; margin-block-end: max(16px, env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
   padding: 10px 14px; border-radius: var(--r-lg); background: var(--c-surface); color: var(--c-ink);
   border: 1px solid var(--c-border); box-shadow: var(--shadow-card); font-size: 14px;
 }
-.update-notice > svg { flex: none; color: var(--c-plum); }
-.update-notice > span { flex: 1 1 auto; }
+.update-notice > svg { color: var(--c-plum); }
+/* « Mettre à jour maintenant » : sous le texte, aligné sur lui. */
+.update-notice > .update-now { grid-column: 2 / -1; justify-self: start; }
 .update-info { margin: 2px 0 0; padding-inline-start: 36px; font-size: var(--fs-small); color: var(--c-ink-2); }
 .update-info p { margin: 2px 0; }
 .update-info .tone-warn { color: var(--c-danger); font-weight: 600; }
@@ -1427,6 +1806,11 @@ label.pref-row input[type="checkbox"] { width: 22px; height: 22px; min-height: 0
 .erase-bar { margin: 4px 0 12px; }
 .erase-tools { gap: 10px 14px; flex-wrap: wrap; align-items: center; outline: none; }
 .erase-bar label.erase-all { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-size: 14px; margin: 0; width: auto; }
+/* Une partie des lignes cochée : un tiret (la case restait vide). */
+.erase-all input:indeterminate { background: linear-gradient(var(--c-check-mark), var(--c-check-mark)) center / 10px 2.5px no-repeat var(--c-accent); border-color: var(--c-accent); }
+.erase-all-text { display: grid; align-items: center; }
+.erase-all-text > * { grid-area: 1 / 1; }
+.erase-all-text > .covered { visibility: hidden; }
 .erase-clear { gap: 8px; margin-inline-start: auto; flex-wrap: wrap; }
 .erase-keep { margin: 6px 0 0; }
 .erase-linked { margin: 4px 0 0; padding-inline-start: 20px; }

@@ -11,7 +11,10 @@ import {
   sendTestNotification, sha256Hex, subscribeThisDevice, subscriptionKey, syncSubscription, unsubscribeThisDevice,
   type SubscribedDevice, type TestResult,
 } from "../lib/push";
+import { etatNotifications, type Ligne } from "../lib/reglagesEtat";
 import { ic } from "./icons";
+import { Repli } from "./settings/PartieReglages";
+import { useDonnerEtat } from "./settings/parties";
 
 /* =============================================================================
    LOT 14 — Réglages « Alertes et notifications » du parent connecté :
@@ -20,20 +23,31 @@ import { ic } from "./icons";
    - notification par type d'alerte (le SOS ne se coupe pas) ;
    - e-mail en cas de SOS : proposé seulement si le serveur sait l'envoyer.
    L'interface n'affiche QUE ce que le serveur sait faire (alerts_capabilities).
+   LOT 32 — contenu de la partie « Alertes et notifications » (son état est dans
+   l'en-tête de la partie) ; les types d'alerte sont repliés, leur compte reste visible.
    ============================================================================= */
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
 
-export function NotificationSettings({ userId }: { userId: string }) {
+/** Refus enregistré dans le navigateur : aucun abonnement n'est possible avant qu'il soit levé. */
+const refusees = () => "Notification" in window && Notification.permission === "denied";
+
+const TYPES = ALERT_TYPES.filter((type) => type !== "sos_ended");
+
+export function NotificationSettings({ userId, tour, onEtat }: {
+  userId: string; tour: number; onEtat: (lignes: Ligne[]) => void;
+}) {
   const { t, fmt } = useI18n();
   const support = pushSupport();
   const [caps, setCaps] = useState<AlertCapabilities | null>(null);
-  const [devices, setDevices] = useState<SubscribedDevice[]>([]);
+  // undefined = lecture en cours ; null = lecture en échec.
+  const [devices, setDevices] = useState<SubscribedDevice[] | null | undefined>(undefined);
   const [hereHash, setHereHash] = useState<string | null>(null);
   // Clé du serveur avec laquelle CE navigateur est abonné (rotation VAPID : un
   // abonnement fait avec l'ancienne clé ne reçoit plus rien → « non activé »).
   const [hereKey, setHereKey] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<AlertPreference[]>([]);
+  const [prefsLues, setPrefsLues] = useState(false);
   const [busy, setBusy] = useState<"subscribe" | "test" | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [prefError, setPrefError] = useState<string | null>(null);
@@ -50,30 +64,47 @@ export function NotificationSettings({ userId }: { userId: string }) {
     setHereKey(sub ? subscriptionKey(sub) : null);
   }, []);
 
+  // Un choix fait (ou enregistré) pendant une lecture des préférences : elle ne l'a pas vu,
+  // on relit, au lieu de faire sauter la case.
+  const choixFaits = useRef(0);
   useEffect(() => {
     let active = true;
+    void loadCapabilities().then((c) => { if (active) setCaps(c); });
     void (async () => {
-      const [c, p] = await Promise.all([loadCapabilities(), loadAlertPreferences(userId)]);
-      if (!active) return;
-      setCaps(c);
-      setPrefs(p.data);
+      let p: Awaited<ReturnType<typeof loadAlertPreferences>>;
+      let avant: number;
+      do {
+        avant = choixFaits.current;
+        p = await loadAlertPreferences(userId);
+        if (!active) return;
+      } while (avant !== choixFaits.current);
       setPrefError(p.error);
+      if (p.error === null) { setPrefs(p.data); setPrefsLues(true); }
     })();
     void refresh();
     return () => { active = false; };
-  }, [userId, refresh]);
+  }, [userId, refresh, tour]);
   // Abonnement remplacé ou retiré au démarrage (lib/push) : liste relue.
   useEffect(() => onSubscriptionChange(() => { void refresh(); }), [refresh]);
 
   const here = (caps?.vapid_public_key && hereKey === caps.vapid_public_key)
-    ? devices.find((d) => d.endpoint_hash === hereHash && !d.disabled_at) ?? null
+    ? devices?.find((d) => d.endpoint_hash === hereHash && !d.disabled_at) ?? null
     : null;
   // L'adresse de CET appareil est « expirée » dans la liste : à remplacer, pas à réenregistrer.
-  const hereExpired = hereHash !== null && devices.some((d) => d.endpoint_hash === hereHash && !!d.disabled_at);
+  const hereExpired = hereHash !== null && !!devices?.some((d) => d.endpoint_hash === hereHash && !!d.disabled_at);
+  // Abonnement fait avec une ancienne clé du serveur : il ne reçoit plus rien non plus.
+  const cleChangee = !!caps?.vapid_public_key && hereKey !== null && hereKey !== caps.vapid_public_key
+    && !!devices?.some((d) => d.endpoint_hash === hereHash);
   const locked = (type: AlertType) => LOCKED_TYPES.includes(type);
   const pushOn = (type: AlertType) => locked(type) || (prefs.find((p) => p.alert_type === type)?.push_enabled ?? true);
   const failing = (d: SubscribedDevice) => !!d.last_failure_at && (!d.last_success_at || d.last_failure_at > d.last_success_at);
   const sosEmail = prefs.find((p) => p.alert_type === "sos")?.email_enabled ?? false;
+
+  const lignes = etatNotifications({
+    support, serveur: caps && !caps.failed ? caps.push_ready : null, lu: !!devices,
+    ici: here !== null, enEchec: here !== null && failing(here), expire: hereExpired || cleChangee, refusees: refusees(),
+  });
+  useDonnerEtat(lignes, onEtat);
 
   async function enable() {
     if (!caps?.vapid_public_key) return;
@@ -113,21 +144,16 @@ export function NotificationSettings({ userId }: { userId: string }) {
   async function setPref(type: AlertType, patch: { push_enabled?: boolean; email_enabled?: boolean }) {
     const current = prefs.find((p) => p.alert_type === type) ?? { alert_type: type, push_enabled: true, email_enabled: false };
     const next = { ...current, ...patch };
+    choixFaits.current += 1;
     setPrefs((cur) => [...cur.filter((p) => p.alert_type !== type), next]);   // retour immédiat
     const { error } = await saveAlertPreference(userId, type, { push_enabled: next.push_enabled, email_enabled: next.email_enabled });
+    choixFaits.current += 1;
     setPrefError(error ? t("views.settings.notifications.saveFailed") : null);
     if (error) setPrefs((cur) => [...cur.filter((p) => p.alert_type !== type), current]);
   }
 
   return (
-    <section className="card" aria-labelledby="settings-notifications">
-      <div className="card-head">
-        <div>
-          <h2 id="settings-notifications">{t("views.settings.notifications.title")}</h2>
-          <p className="card-sub">{t("views.settings.notifications.sub")}</p>
-        </div>
-      </div>
-
+    <>
       {/* --- Cet appareil ---------------------------------------------------- */}
       <div className="settings-group">
         <h3 className="settings-h3">{t("views.settings.notifications.deviceTitle")}</h3>
@@ -145,11 +171,12 @@ export function NotificationSettings({ userId }: { userId: string }) {
           </div>
         ) : support === "unsupported" ? (
           <p className="note">{t("views.settings.notifications.unsupported")}</p>
+        ) : caps.failed ? (
+          <p className="note">{t("views.settings.notifications.capsUnread")}</p>
         ) : !caps.push_ready ? (
           <p className="note">{t("views.settings.notifications.serverNotReady")}</p>
         ) : (
           <>
-            <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.explain")}</p>
             {here ? (
               <>
                 <p className="msg ok" style={{ marginBottom: 12 }}>{t("views.settings.notifications.enabledHere")}</p>
@@ -164,10 +191,13 @@ export function NotificationSettings({ userId }: { userId: string }) {
                 </div>
               </>
             ) : (
-              <button type="button" disabled={busy !== null} onClick={() => { void enable(); }}>
-                <BellRing {...ic} size={18} />
-                {busy === "subscribe" ? t("views.settings.notifications.enabling") : t("views.settings.notifications.enable")}
-              </button>
+              <>
+                <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.explain")}</p>
+                <button type="button" disabled={busy !== null} onClick={() => { void enable(); }}>
+                  <BellRing {...ic} size={18} />
+                  {busy === "subscribe" ? t("views.settings.notifications.enabling") : t("views.settings.notifications.enable")}
+                </button>
+              </>
             )}
           </>
         )}
@@ -177,7 +207,11 @@ export function NotificationSettings({ userId }: { userId: string }) {
       {/* --- Appareils abonnés ----------------------------------------------- */}
       <div className="settings-group">
         <h3 className="settings-h3">{t("views.settings.notifications.devicesTitle")}</h3>
-        {devices.length === 0 ? (
+        {!devices ? (
+          <p className="settings-hint" style={{ marginTop: 0 }}>
+            {devices === null ? t("views.settings.notifications.devicesUnread") : t("common.busy")}
+          </p>
+        ) : devices.length === 0 ? (
           <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.devicesEmpty")}</p>
         ) : (
           <ul className="device-list">
@@ -220,42 +254,46 @@ export function NotificationSettings({ userId }: { userId: string }) {
       </div>
 
       {/* --- Par type d'alerte ------------------------------------------------ */}
-      <fieldset className="settings-group">
-        <legend>{t("views.settings.notifications.typesTitle")}</legend>
-        <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.typesHint")}</p>
-        <ul className="pref-list">
-          {ALERT_TYPES.filter((type) => type !== "sos_ended").map((type) => (
-            <li key={type}>
-              <label className="pref-row">
-                <input type="checkbox" checked={pushOn(type)} disabled={locked(type)}
-                  onChange={(e) => { void setPref(type, { push_enabled: e.target.checked }); }} />
-                <span>
-                  <span className="pref-name">
-                    {t(`enums.alertType.${type}`)}
-                    {type === "sos" && <span className="badge">{t("views.settings.notifications.sosLocked")}</span>}
-                  </span>
-                  <span className="pref-hint">{t(`views.settings.notifications.typeHints.${type}`)}</span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-        {prefError && <p className="msg error" role="status">{prefError}</p>}
-      </fieldset>
-
-      {/* --- E-mail du SOS (seulement si le serveur sait l'envoyer) ------------- */}
       <div className="settings-group">
-        <h3 className="settings-h3">{t("views.settings.notifications.emailTitle")}</h3>
-        {caps?.email_available ? (
+        {/* Le compte n'est dit qu'une fois les choix lus. */}
+        <Repli data-testid="types-alerte" titre={prefsLues
+          ? t("views.settings.notifications.typesCount", { count: TYPES.filter(pushOn).length, total: TYPES.length })
+          : t("views.settings.notifications.typesTitle")}>
+          <fieldset className="settings-group" aria-label={t("views.settings.notifications.typesTitle")}>
+            <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.typesHint")}</p>
+            <ul className="pref-list reglages-colonnes">
+              {TYPES.map((type) => (
+                <li key={type}>
+                  <label className="pref-row">
+                    <input type="checkbox" checked={pushOn(type)} disabled={locked(type)}
+                      onChange={(e) => { void setPref(type, { push_enabled: e.target.checked }); }} />
+                    <span>
+                      <span className="pref-name">
+                        {t(`enums.alertType.${type}`)}
+                        {type === "sos" && <span className="badge">{t("views.settings.notifications.sosLocked")}</span>}
+                      </span>
+                      <span className="pref-hint">{t(`views.settings.notifications.typeHints.${type}`)}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        </Repli>
+        {prefError && <p className="msg error" role="status">{prefError}</p>}
+      </div>
+
+      {/* --- E-mail du SOS : la rubrique n'existe que si le serveur sait l'envoyer ------ */}
+      {caps?.email_available && (
+        <div className="settings-group">
+          <h3 className="settings-h3">{t("views.settings.notifications.emailTitle")}</h3>
           <label className="pref-row">
             <input type="checkbox" checked={sosEmail}
               onChange={(e) => { void setPref("sos", { push_enabled: true, email_enabled: e.target.checked }); }} />
             <span><span className="pref-name">{t("views.settings.notifications.emailToggle")}</span></span>
           </label>
-        ) : (
-          <p className="settings-hint" style={{ marginTop: 0 }}>{t("views.settings.notifications.emailUnavailable")}</p>
-        )}
-      </div>
-    </section>
+        </div>
+      )}
+    </>
   );
 }

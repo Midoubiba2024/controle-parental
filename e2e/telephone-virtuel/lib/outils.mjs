@@ -64,6 +64,12 @@ export async function jusqua(essai, { delai = 20_000, pas = 1_500, quoi = "la co
   throw new Error(`Délai dépassé (${Math.round(delai / 1000)} s) en attendant ${quoi}${derniere ? ` — ${derniere.message}` : ""}`);
 }
 
+/** Dernières positions connues d'Android (GPS et position fusionnée), lues dans `dumpsys location`. */
+export function positionsDuSysteme(dumpsys) {
+  return [...dumpsys.matchAll(/Location\[(?:gps|fused) (-?\d+\.\d+),\s*(-?\d+\.\d+)/g)]
+    .map(([, latitude, longitude]) => ({ latitude: Number(latitude), longitude: Number(longitude) }));
+}
+
 /** Vrai si `essai` reste « faux » pendant toute la durée (rien ne doit se produire). */
 export async function resteAbsent(essai, { duree = 20_000, pas = 2_000 } = {}) {
   const fin = Date.now() + duree;

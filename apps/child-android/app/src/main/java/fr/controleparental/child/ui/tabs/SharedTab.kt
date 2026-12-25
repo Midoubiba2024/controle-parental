@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,8 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -105,8 +109,16 @@ fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi 
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
-            // LOT 17 — fréquence des relevés choisie par les parents, et ce qui part tout de suite.
-            Text(SharedItems.reportCadenceText(shared.reportIntervalMin).text(), style = MaterialTheme.typography.bodyMedium)
+            // UNE seule fréquence à la fois, celle du moment. LOT 17 : celle choisie par les parents ;
+            // LOT 30 : pendant que la console d'un parent est ouverte, « environ chaque minute » la
+            // remplace (DirectMode.SHOW_LIVE_LINE).
+            Text(
+                if (shared.directNow) stringResource(R.string.report_direct_now)
+                else SharedItems.reportCadenceText(shared.reportIntervalMin).text(),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            // LOT 30 — toujours affichée : l'enfant sait que le rythme change, console ouverte ou non.
+            Text(stringResource(R.string.report_direct_rule), style = MaterialTheme.typography.bodyMedium)
             // Contenu EXACT de ce qui part (journal d'appels seulement s'il est collecté).
             Text(
                 stringResource(if (shared.reportIncludesCalls) R.string.report_cadence_contents_calls else R.string.report_cadence_contents),
@@ -223,18 +235,38 @@ private fun SafetySection(safety: SafetyUi, actions: ChildActions) {
             )
         }
         if (safety.analysisEnabled) {
+            // LOT 36 — la réponse à l'appui (nouvel état, ou échec) est aussi lue par le lecteur d'écran.
+            val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             Text(
                 stringResource(if (safety.pauseActive) R.string.safety_pause_active else R.string.safety_pause_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.inkSecondary,
+                modifier = live,
             )
+            // Au-dessus du bouton : là où l'enfant regarde, même s'il est tout en bas de l'écran.
+            safety.failure?.let {
+                Text(
+                    stringResource(it),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = live.testTag("pause-echec"),
+                )
+            }
             Button(
                 onClick = { actions.toggleSafetyPause() },
                 enabled = !safety.busy,
-                modifier = Modifier.heightIn(min = 48.dp),
+                // « Envoi… » se lit bien (le gris habituel d'un bouton désactivé est trop pâle).
+                colors = ButtonDefaults.buttonColors(disabledContainerColor = c.neutralBg, disabledContentColor = c.neutralInk),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("pause-bouton"),
             ) {
                 Text(
-                    stringResource(if (safety.pauseActive) R.string.safety_resume else R.string.safety_pause),
+                    stringResource(
+                        when {
+                            safety.busy -> R.string.safety_pause_sending
+                            safety.pauseActive -> R.string.safety_resume
+                            else -> R.string.safety_pause
+                        },
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
