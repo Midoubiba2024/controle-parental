@@ -2303,7 +2303,7 @@ const fr = {
           install_failed: "Installation refusée par Android.",
           download_too_large: "Fichier reçu plus gros que prévu : refusé, nouvel essai plus tard.",
         },
-        needsPermissionHelp: "Sur le téléphone, touchez la notification « Autoriser les mises à jour » ou, dans l'application, onglet « Réglages », la carte « Mises à jour automatiques ». Activez ensuite « Autoriser cette source ». Une seule fois.",
+        needsPermissionHelp: "Sur le téléphone, touchez la notification « Autoriser les mises à jour » ou, dans l’application, onglet « Réglages », la carte « Mises à jour automatiques ». Activez ensuite « Autoriser cette source ». Une seule fois.",
         late: "En retard depuis {since}.",
         retry: "Mettre à jour maintenant",
         retryLabel: "Mettre à jour maintenant l’application du téléphone {name}",
