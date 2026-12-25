@@ -17,7 +17,7 @@ import {
   type SiteGroup,
   matchingPreset,
 } from "../../lib/filterJournal";
-import { fmtAgo, fmtAt, fmtDateTime, fmtDayLabel, localDayKey } from "../../lib/format";
+import { fmtAgo, fmtAt, fmtDateTime, localDayKey } from "../../lib/format";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import {
   Ban, BellRing, CircleCheck, CirclePause, FolderOpen, Hand, Info, Plus, Search, ShieldAlert, ShieldCheck,
@@ -809,7 +809,8 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
         f.eventsError ? <p className="msg error">{f.eventsError}</p> : emptyState
       ) : (
         <>
-          <div ref={kept}>
+          {/* flow-root : la marge du dernier texte reste dedans, que la hauteur soit gardée ou non. */}
+          <div ref={kept} style={{ display: "flow-root" }}>
             {view === "sites" && (
               <div className="inline" style={{ marginBottom: 8 }}>
                 <input type="search" value={queryInput} onChange={(e) => setQueryInput(e.target.value)}
@@ -890,9 +891,7 @@ function PeriodNote({ events, hasMore }: { events: DomainEvent[]; hasMore: boole
   if (!period) return null;
   const from = new Date(period.from);
   const to = new Date(period.to);
-  const thisYear = new Date().getFullYear();
-  const day = (d: Date) => fmt.date(d, d.getFullYear() === thisYear
-    ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  const day = (d: Date) => fmt.date(d, { day: "numeric", month: "long", year: "numeric" });
   const text = localDayKey(period.from) === localDayKey(period.to)
     ? t("views.filtering.journal.periodSameDay", { day: day(from), fromTime: fmt.time(from), toTime: fmt.time(to) })
     : t("views.filtering.journal.periodRange", { fromDay: day(from), fromTime: fmt.time(from), toDay: day(to), toTime: fmt.time(to) });
@@ -924,7 +923,7 @@ function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
   const cell = (k: "colReason" | "colCount" | "colWhen") => t("common.cellLabel", { label: t(`views.filtering.journal.${k}`) });
   return (
     <section style={{ marginTop: 14 }}>
-      <h3>{fmtDayLabel(day)} <span className="muted small">{t("views.filtering.journal.daySites", { count: sites.length })}</span></h3>
+      <h3>{fmt.dayFull(day)} <span className="muted small">{t("views.filtering.journal.daySites", { count: sites.length })}</span></h3>
       <div className={`tbl-wrap${truncated ? " truncated" : ""}`}><table className="tbl compact">
         <thead><tr>
           <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
@@ -948,7 +947,7 @@ function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
             return (
               <Fragment key={s.site}>
                 <tr>
-                  <td className="col-check"><RowCheck sel={sel} id={key} label={`${s.site} — ${fmtDayLabel(day)}`} /></td>
+                  <td className="col-check"><RowCheck sel={sel} id={key} label={`${s.site} — ${fmt.dayFull(day)}`} /></td>
                   <td>
                     {/* Un seul bloc : sur mobile, la cellule est une ligne flexible (nom, adresses
                         et conflit s'empileraient côte à côte). Les adresses vont à la ligne. */}
@@ -976,7 +975,7 @@ function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
                     {s.blocked > 0 && s.allowed > 0 && " · "}
                     {s.allowed > 0 && t("views.filtering.journal.openedCount", { count: s.allowed })}
                   </td>
-                  <td className="muted small" data-label={cell("colWhen")}>{fmtDateTime(s.lastAt)}</td>
+                  <td className="muted small t-line" data-label={cell("colWhen")}>{fmt.dateTimeFull(s.lastAt)}</td>
                   <td className="t-actions">
                     {prot ? (
                       <span className="muted small">{t("views.filtering.journal.protectedShort")}</span>
@@ -1030,7 +1029,7 @@ function ServiceList({ icon, items, intro, empty, partial, safeLabel }: {
               <span>
                 <strong>{u.label}</strong>
                 <span className="muted small" style={{ marginInlineStart: 8 }}>
-                  {t("views.filtering.journal.serviceSeen", { count: u.days, when: fmtDateTime(u.lastAt) })}
+                  {t("views.filtering.journal.serviceSeen", { count: u.days, when: fmt.dateTimeFull(u.lastAt) })}
                 </span>
               </span>
               <span className="row" style={{ gap: 4 }}>

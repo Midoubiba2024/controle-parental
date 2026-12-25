@@ -153,6 +153,21 @@ export function dayLabel(day: string): string {
   return date(new Date(day + "T00:00:00"), { weekday: "short", day: "numeric" });
 }
 
+const FULL_DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
+
+/** Jour en toutes lettres, seul sur sa ligne : day = YYYY-MM-DD → « Vendredi 25 décembre 2026 ». */
+export function dayFull(day: string): string {
+  const text = date(new Date(day + "T00:00:00"), { weekday: "long", ...FULL_DAY });
+  return text.charAt(0).toLocaleUpperCase(getLocale()) + text.slice(1);
+}
+
+/** Date complète et heure, même aujourd'hui : « 25 décembre 2026 à 17:24 ». */
+export function dateTimeFull(d: DateInput): string {
+  const value = toDate(d);
+  if (!isValidDate(value)) return t("common.none");
+  return t("units.when.dated", { date: date(value, FULL_DAY), time: date(value, HM) });
+}
+
 /** Nom d'une langue dans SA propre langue (« français », « العربية »). */
 export function languageName(code: string): string {
   try {
@@ -163,5 +178,5 @@ export function languageName(code: string): string {
   }
 }
 
-export const fmt = { date, dateTime, at, time, number, percent, duration, durationShort, bytes, ago, dayLabel, languageName };
+export const fmt = { date, dateTime, at, time, number, percent, duration, durationShort, bytes, ago, dayLabel, dayFull, dateTimeFull, languageName };
 export type Fmt = typeof fmt;

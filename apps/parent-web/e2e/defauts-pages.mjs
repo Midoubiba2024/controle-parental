@@ -417,6 +417,20 @@ async function deuxPages(page) {
   await jusquA(async () => (await lignesChargees(page)) === 1_000, "deuxième page du journal");
 }
 
+// Demande du parent du 25/12/2026 : « ven. 25 » ne disait ni le mois ni l'année.
+cas("Filtrage : le journal des sites écrit ses dates en entier", "filter", grandJournal, async ({ page }) => {
+  const propre = (x) => x.replace(/\s+/g, " ").trim();
+  const MOIS = "(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)";
+  const jours = (await page.locator("section h3").allInnerTexts()).map(propre).filter((x) => /site/.test(x));
+  verifier(jours.length > 1, "plusieurs jours affichés");
+  for (const x of jours) verifier(new RegExp(`^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche) \\d{1,2} ${MOIS} \\d{4} \\(`).test(x), `jour en entier (${x})`);
+  const fois = (await page.locator('section table.tbl td[data-label^="Dernière fois"]').allInnerTexts()).map(propre);
+  verifier(fois.length > 0, "colonne « Dernière fois » remplie");
+  for (const x of fois) verifier(new RegExp(`\\d{1,2} ${MOIS} \\d{4} à \\d{2}:\\d{2}$`).test(x), `date et heure en entier (${x})`);
+  const periode = propre(await page.getByText(/^Lignes chargées/).innerText());
+  verifier(new RegExp(`${MOIS} \\d{4} à`).test(periode), `période en entier (${periode})`);
+});
+
 cas("Filtrage : après un effacement, le journal garde autant de lignes, sans se vider ni bouger", "filter", grandJournal, async ({ s, page }) => {
   await deuxPages(page);
   const outils = barre(page, "web");

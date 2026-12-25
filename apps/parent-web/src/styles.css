@@ -604,6 +604,8 @@ table.tbl td.wrap { white-space: normal; min-width: 180px; }
   table.tbl.compact td.t-badge { order: 1; }
   table.tbl.compact td.t-none { display: none; }
   table.tbl.compact td.t-actions { order: 4; flex-basis: 100%; }
+  /* .t-line : méta longue (date en entier), seule sur sa ligne. */
+  table.tbl.compact td.t-line { flex-basis: 100%; }
   table.tbl.compact tr::after { content: ""; flex-basis: 100%; order: 2; }
   table.tbl.compact td:not(:first-child):not(.t-badge) { order: 3; gap: 0; }
   table.tbl.compact td[data-label]:not(:first-child)::before {
@@ -611,7 +613,7 @@ table.tbl td.wrap { white-space: normal; min-width: 180px; }
   }
   /* Séparateur « · » seulement si une AUTRE cellule méta suit (jamais orphelin
      devant une pastille ou une action finale). */
-  table.tbl.compact td:not(:first-child):not(.t-badge):not(.t-actions):has(~ td:not(.t-badge):not(.t-actions):not(.t-none):not(:empty))::after {
+  table.tbl.compact td:not(:first-child):not(.t-badge):not(.t-actions):has(~ td:not(.t-badge):not(.t-actions):not(.t-none):not(.t-line):not(:empty))::after {
     content: "·"; content: "·" / ""; margin-inline-start: 10px; color: var(--c-muted);
   }
   /* Tableau à 2 colonnes (libellé / valeur) : pas de préfixe, valeurs alignées. */
