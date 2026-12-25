@@ -177,11 +177,18 @@ reset role;
 -- =============================================================================
 select t.act(:'PD', false); set role authenticated;
 insert into public.commands (family_id, child_id, device_id, type) values (:'fd', :'lea', :'dev_a', 'ring') returning id as r_fail \gset
+reset role;
+select t.act(:'DA', true); set role authenticated;
+select jsonb_array_length(public.commands_pull(:'dev_a')) as n_pull2a \gset
+update public.commands set status = 'failed', result_code = 'ring_in_call' where id = :'r_fail';
+reset role;
+-- LOT 29 (0090) : deux sonneries identiques n'attendent plus ensemble ; la seconde part
+-- une fois la première relevée.
+select t.act(:'PD', false); set role authenticated;
 insert into public.commands (family_id, child_id, device_id, type) values (:'fd', :'lea', :'dev_a', 'ring') returning id as r2 \gset
 reset role;
 select t.act(:'DA', true); set role authenticated;
-select jsonb_array_length(public.commands_pull(:'dev_a')) as n_pull2 \gset
-update public.commands set status = 'failed', result_code = 'ring_in_call' where id = :'r_fail';
+select jsonb_array_length(public.commands_pull(:'dev_a')) as n_pull2b \gset
 select t.errstate(format('select public.command_receipt(%L, %L, 0, %L)', :'r2', 'ring_end', 'timeout'),
             '55000', 'M4 sonnerie pas encore lancée : pas de fin à rapporter');
 update public.commands set status = 'acked', acked_at = now(), result_code = 'ringing' where id = :'r2';
@@ -201,7 +208,7 @@ select public.command_receipt(:'r1', 'ring_end', 2000, 'child_button') ->> 'ring
 select public.command_receipt(:'r1', 'ring_end', 0, 'timeout') ->> 'ring_end_reason' as why1b \gset
 select public.command_receipt(:'r2', 'ring_end', 0, 'parent') ->> 'ring_end_reason' as why2 \gset
 reset role;
-select t.ok(:n_pull2 = 2, 'M4 deux nouvelles sonneries relevées');
+select t.ok(:n_pull2a = 1 and :n_pull2b = 1, 'M4 deux nouvelles sonneries relevées, une par relève');
 select t.ok(:'why1' = 'child_button' and :'why1b' = 'child_button',
             'M4 « arrêtée par l''enfant » ; un second accusé ne réécrit pas la première raison');
 select t.ok(:'why2' = 'parent', 'M4 « arrêtée par vous » (commande ring_stop)');
