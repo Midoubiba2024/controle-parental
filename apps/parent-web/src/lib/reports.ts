@@ -161,7 +161,7 @@ export type DirectView = "none" | "live" | "waiting" | "too_old" | "paused";
 /**
  * Ce que la pastille peut dire du direct pour un téléphone, sans rien supposer :
  *  - « live » : un relevé est arrivé depuis l'ouverture, et le suivant n'est pas en retard ;
- *  - « waiting » : demandé, rien reçu (on n'affirme aucune cause) ;
+ *  - « waiting » : demandé, pas (ou plus) de nouveau relevé ; on n'affirme aucune cause ;
  *  - « too_old » : l'appli n'a pas déclaré qu'elle connaît le mode direct ALORS que le
  *    téléphone a donné signe de vie depuis l'ouverture (vu au battement précédent : elle a
  *    eu le temps de le faire). Jamais déduit d'une absence de relevé.

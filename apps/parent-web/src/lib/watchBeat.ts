@@ -54,6 +54,8 @@ export function useWatchBeat(
       paused = Date.now() - lastGesture >= DIRECT_IDLE_MS;
       if (paused) { update(() => DIRECT_PAUSED); return; }
       timer = window.setTimeout(beat, BEAT_MS);
+      // Dernière réponse trop vieille (erreurs, ou aucune réponse du tout) : plus rien n'est affirmé.
+      update((d) => expireDirect(d, Date.now()));
       const n = ++sent;
       const { data, error } = await supabase.rpc("parent_watch_beat", { p_child: childId, p_fast: fast });
       // Autre enfant, pause, ou réponse plus récente déjà reçue : celle-ci ne compte plus.
@@ -70,14 +72,13 @@ export function useWatchBeat(
       if (!error || error.code === "PGRST202" || error.code === "42883") {
         unavailable.current = true;
         window.clearTimeout(timer);
+        update(() => DIRECT_OFF);
       }
-      update((d) => (unavailable.current ? DIRECT_OFF : expireDirect(d, receivedAt)));
     };
 
     const wake = () => {
       if (document.visibilityState !== "visible") return;
       lastGesture = Date.now();
-      update((d) => expireDirect(d, Date.now()));
       void beat();
     };
     // pageshow : page restaurée du cache du navigateur (iPhone), sans visibilitychange.

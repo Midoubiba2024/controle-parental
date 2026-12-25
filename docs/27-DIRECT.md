@@ -90,10 +90,10 @@ suivant, donc moins d'une minute après l'ouverture. Ensuite, un relevé par min
 | Situation | La pastille ajoute ou dit |
 |---|---|
 | Des relevés arrivent | « relevé il y a … · en direct, environ chaque minute » |
-| Demandé, rien reçu encore | le téléphone n'a pas encore répondu (aucune cause affirmée) |
+| Demandé, mais le téléphone n'a encore rien envoyé, ou n'envoie plus rien | « Direct demandé : pas encore de nouveau relevé. » (aucune cause affirmée) |
 | L'appli enfant n'a jamais déclaré le mode direct **alors que** le téléphone a donné signe de vie depuis l'ouverture | appli enfant trop ancienne pour le mode direct |
 | 10 minutes sans geste | direct en pause ; il reprend au premier geste |
-| Serveur sans le mode direct, réseau du parent coupé | rien : texte habituel |
+| Serveur sans le mode direct, ou sans réponse depuis 90 s (réseau du parent) | rien : texte habituel |
 
 ## 5. Heure du serveur
 

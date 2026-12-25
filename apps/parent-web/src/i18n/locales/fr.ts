@@ -92,7 +92,8 @@ const fr = {
     // LOT 30 : console ouverte, les relevés arrivent vraiment environ chaque minute.
     deviceFreshnessLive: "Appareil de {name} · relevé {ago} · en direct, environ chaque minute",
     // LOT 30 : seconde ligne de la pastille. On dit ce que l’on sait, jamais une cause supposée.
-    deviceFreshnessWaiting: "Direct demandé : le téléphone n’a pas encore répondu.",
+    // Vrai dès l’ouverture, et aussi quand le téléphone a répondu puis s’est tu (en veille…).
+    deviceFreshnessWaiting: "Direct demandé : pas encore de nouveau relevé.",
     deviceFreshnessTooOld: "Appli enfant trop ancienne pour le mode direct.",
     // {minutes} = durée sans geste au bout de laquelle le direct s’arrête (10).
     deviceFreshnessPaused: "Direct en pause : {minutes} min sans geste. Il reprend au premier geste.",

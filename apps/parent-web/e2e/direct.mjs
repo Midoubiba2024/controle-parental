@@ -12,8 +12,8 @@
      4. 10 minutes sans geste : le battement s'arrête, la pastille le dit ; il
         reprend au premier geste (une page qui bouge sous la souris n'en est pas un).
      5. Appli enfant trop ancienne : dit seulement après un signe de vie.
-     6. Fonction absente du serveur, réponse vide, panne : aucun message, la pastille
-        garde son texte habituel ; une panne est réessayée, une absence non.
+     6. Fonction absente du serveur, réponse vide, panne ou serveur muet : aucun message,
+        la pastille garde son texte habituel ; une panne est réessayée, une absence non.
      7. Lecture des données en échec (réseau pas encore revenu) : le battement suivant
         les relit EN ENTIER, et le message d'erreur part seul, sans clignoter.
      8. La pastille tient sans défilement horizontal à 320 px, texte à 200 % et de
@@ -65,7 +65,8 @@ function session() {
 
 /**
  * Serveur simulé, avec sa propre horloge (avancée en même temps que celle de la page).
- * [battement] : « ok » | « vide » | « absent » | « panne ». [enPanne] : tables (parmi DONNEES,
+ * [battement] : « ok » | « vide » | « absent » | « panne » | « muet » (la demande part, aucune
+ * réponse n'arrive : Wi-Fi sans Internet). [enPanne] : tables (parmi DONNEES,
  * lues ensemble pour un enfant) qui répondent par une erreur.
  */
 const DONNEES = ["usage_daily", "device_status", "app_inventory", "comm_events", "devices"];
@@ -118,6 +119,7 @@ async function simulerReseau(context, etat) {
         if (etat.battement === "vide") return json(null);
         if (etat.battement === "absent") return json({ code: "PGRST202", message: "Could not find the function public.parent_watch_beat" }, 404);
         if (etat.battement === "panne") return json({ message: "indisponible" }, 503);
+        if (etat.battement === "muet") return;
         return json({
           valid_ms: 90_000, server_now: etat.iso(),
           devices: args.p_child === LEA
@@ -199,8 +201,8 @@ try {
     const { context, page, erreurs, pastille } = await ouvrir(etat);
     assert.deepEqual(etat.battements, [{ enfant: LEA, rapide: false }]);
     ok("ouverture : un battement tout de suite, pour l'enfant affiché, sans commandes rapides");
-    assert.equal(await texte(pastille), "Appareil de Léa · relevé il y a 8 min Direct demandé : le téléphone n’a pas encore répondu.");
-    ok("la pastille dit « demandé, pas encore répondu », sans heure annoncée ni cause supposée");
+    assert.equal(await texte(pastille), "Appareil de Léa · relevé il y a 8 min Direct demandé : pas encore de nouveau relevé.");
+    ok("la pastille dit « demandé, pas encore de nouveau relevé », sans heure annoncée ni cause supposée");
     await pastille.screenshot({ path: join(shots, "1-demande.png") });
 
     etat.lectures.length = 0;
@@ -228,6 +230,11 @@ try {
     ok("relecture légère : 3 derniers jours, lignes d'état nouvelles, appareils ; ni inventaire ni appels");
     assert.notEqual(await total(), avant);
     ok(`le temps d'écran affiché suit (${avant} → ${await total()})`);
+
+    // Le téléphone s'endort après avoir répondu : la pastille ne dit pas qu'il n'a « pas répondu ».
+    await avancer(page, etat, 5 * MIN);
+    assert.match(await texte(pastille), /^Appareil de Léa · relevé il y a \d+ min Direct demandé : pas encore de nouveau relevé\.$/);
+    ok("plus aucun relevé après une réponse : même phrase, toujours vraie");
 
     // Règles d'accès : battement immédiat avec les commandes rapides.
     let n = etat.battements.length;
@@ -353,6 +360,25 @@ try {
     assert.equal(await page.locator(".msg.error").count(), 0);
     assert.deepEqual(erreurs, []);
     ok("panne passagère : nouvel essai à chaque battement, en silence ; battement périmé, plus rien sur le direct");
+    await context.close();
+  }
+  {
+    const etat = serveur();
+    const { context, page, erreurs, pastille } = await ouvrir(etat);
+    etat.releve();
+    await avancer(page, etat, 30 * S);
+    await attendre(async () => /en direct/.test(await texte(pastille)), "pastille « en direct »");
+    etat.battement = "muet";
+    const n = etat.battements.length;
+    await avancer(page, etat, 2 * MIN);
+    assert.equal(etat.battements.length, n + 4);
+    await attendre(async () => !/[Dd]irect/.test(await texte(pastille)), "plus rien sur le direct, serveur muet");
+    etat.battement = "ok";
+    await avancer(page, etat, 30 * S);
+    assert.match(await texte(pastille), /Direct demandé/);
+    assert.equal(await page.locator(".msg.error").count(), 0);
+    assert.deepEqual(erreurs, []);
+    ok("serveur muet (aucune réponse) : la pastille ne reste pas « en direct », puis tout reprend");
     await context.close();
   }
 

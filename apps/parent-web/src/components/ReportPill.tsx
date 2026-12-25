@@ -12,8 +12,8 @@ import { intervalShort } from "./CadencePicker";
  * affiché n'a jamais rien envoyé.
  *
  * LOT 30 — console ouverte : « en direct » seulement quand des relevés arrivent vraiment.
- * Sinon une ligne dit ce que l'on sait, sans cause supposée : pas encore de réponse du
- * téléphone, appli enfant trop ancienne (déclarée par elle, jamais devinée), direct en pause.
+ * Sinon une ligne dit ce que l'on sait, sans cause supposée : pas encore de nouveau relevé,
+ * appli enfant trop ancienne (déclarée par elle, jamais devinée), direct en pause.
  */
 export function ReportPill({ child, obs, reportInterval, reportStates, direct, now }: {
   /** Enfant affiché (jamais le précédent pendant un chargement). */
