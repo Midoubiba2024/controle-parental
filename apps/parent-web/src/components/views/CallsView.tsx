@@ -3,6 +3,7 @@ import type { ObservationData } from "../../lib/observation";
 import { fmtDateTime, fmtDuration } from "../../lib/format";
 import { Info, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Timer } from "lucide-react";
 import { Tile, EmptyState } from "../Ui";
+import { CallConsentCard } from "../calls/CallConsentCard";
 import { ic } from "../icons";
 import type { Child, CommDirection, CommEvent } from "../../lib/types";
 import { EraseBar, RowCheck } from "../EraseBar";
@@ -33,6 +34,7 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
 
   return (
     <div className="stack" style={{ gap: 20 }}>
+      <CallConsentCard key={child.id} child={child} refreshKey={obs.fetchedAt} />
       <div className="banner info">
         <span className="banner-ic"><Info {...ic} /></span>
         <div style={{ paddingTop: 8 }}>
