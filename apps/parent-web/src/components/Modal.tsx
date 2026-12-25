@@ -131,7 +131,7 @@ export function Modal({ title, opener, onClose, tone, children }: {
       views.forEach((v) => { v.removeEventListener("resize", place); v.removeEventListener("scroll", place); });
       Object.assign(body.style, { overflow, padding });
       const from = opener.current;
-      if (!from?.isConnected) return;      // la vue a changé (« Voir le SOS », lien) : rien à remettre en place
+      if (!from) return;      // la vue a changé (« Voir le SOS », lien) : rien à remettre en place
       window.scrollBy({ top: from.getBoundingClientRect().top - startTop, behavior: "instant" });
       const sos = document.querySelector(SOS_ALARM);
       const hidden = sos ? sos.getBoundingClientRect().bottom + GAP - from.getBoundingClientRect().top : 0;
@@ -141,7 +141,7 @@ export function Modal({ title, opener, onClose, tone, children }: {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) close.current();
+      if (e.key === "Escape") close.current();
     };
     // Après le gestionnaire de l'alerte (React écoute plus bas, sur #root).
     const onClick = (e: MouseEvent) => {

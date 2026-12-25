@@ -39,7 +39,7 @@ export function useFocusTrap(zones: () => HTMLElement[], home: RefObject<HTMLEle
   current.current = zones;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
       const stops = current.current().flatMap((z) => [...z.querySelectorAll<HTMLElement>(FOCUSABLE)])
         .filter((el) => el.getClientRects().length > 0);
       if (stops.length === 0) return;

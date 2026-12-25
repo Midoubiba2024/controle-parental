@@ -354,6 +354,14 @@ try {
       await shot(page, "fenetre-vous-voyez-bas", format);
       ok("au clavier : le texte défile jusqu'au bout, le repère disparaît à la fin");
 
+      // Texte replié qu'on ouvre, police qui arrive : la fin du texte grandit sans nouvel élément ni défilement.
+      const grandir = (px) => z.locator("p").last().evaluate((el, h) => { el.style.paddingBottom = h; }, px);
+      await grandir("300px");
+      await suite.waitFor();
+      await grandir("");
+      await suite.waitFor({ state: "hidden" });
+      ok("le repère suit un contenu qui grandit ou rétrécit fenêtre ouverte");
+
       if (format.hasTouch) {
         const f = await rect(fenetre(page));
         const milieu = (f.gauche + f.droite) / 2;
@@ -405,35 +413,41 @@ try {
 
       // Voile : l'appui doit commencer ET finir dehors (un texte sélectionné trop loin ne ferme rien).
       const f = await rect(fenetre(page));
-      const dehors = [Math.max(3, f.gauche / 2), Math.round((f.haut + f.bas) / 2)];
-      await page.mouse.move(f.gauche + 60, (f.haut + f.bas) / 2);
-      await page.mouse.down();
-      await page.mouse.move(...dehors);
-      await page.mouse.up();
-      await image(page);
-      assert.equal(await fenetre(page).count(), 1, "un glissement parti de la fenêtre l'a fermée");
+      const [dedans, dehors] = [f.gauche + 60, Math.max(3, f.gauche / 2)].map((x) => [x, Math.round((f.haut + f.bas) / 2)]);
+      for (const [de, a, quoi] of [[dedans, dehors, "commencé"], [dehors, dedans, "fini"]]) {
+        await page.evaluate(() => getSelection().removeAllRanges());      // sinon le navigateur déplace le texte sélectionné
+        await page.mouse.move(...de);
+        await page.mouse.down();
+        await page.mouse.move(...a);
+        await page.mouse.up();
+        await image(page);
+        assert.equal(await fenetre(page).count(), 1, `un glissement ${quoi} dans la fenêtre l'a fermée`);
+      }
       await page.mouse.click(...dehors);
       await fenetre(page).waitFor({ state: "detached" });
       await attendreActif(page, titre, "le titre de la carte");
       assert.equal(await scrollY(page), avant.y);
       assert.equal(await styleDuCorps(page), avant.style);
-      ok("un appui sur le voile ferme, pas un glissement commencé dans la fenêtre");
+      ok("un appui sur le voile ferme, pas un glissement commencé ou fini dans la fenêtre");
 
       const bord = await rect(c);
       await page.mouse.click(bord.gauche + 8, bord.haut + 8);
       await fenetre(page).waitFor();
       ok("toute la carte répond à l'appui, jusqu'à son bord");
 
-      const tours = [];
-      for (let i = 0; i < 7; i++) {
-        await page.keyboard.press(i < 5 ? "Tab" : "Shift+Tab");
-        tours.push(await page.evaluate(() => document.activeElement.closest("[role=dialog]") !== null));
+      const tour = [];
+      for (const appui of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+        await page.keyboard.press(appui);
+        tour.push(await page.evaluate(() => {
+          const a = document.activeElement;
+          return a.closest("[role=dialog]") ? a.getAttribute("role") ?? a.textContent.trim() : "PAGE";
+        }));
       }
-      assert.ok(tours.every(Boolean), `Tab sort de la fenêtre : ${tours}`);
+      assert.deepEqual(tour, [T.link, FERMER, "region", FERMER, T.link, "region"]);
       // Le focus revenu dans la page (barre d'adresse, raccourci) est ramené dans la fenêtre.
       await page.evaluate(() => document.querySelector("header.header button").focus());
       assert.ok(await page.evaluate(() => document.activeElement.closest("[role=dialog]") !== null), "le focus reste derrière la fenêtre");
-      ok("Tab et Maj+Tab tournent dans la fenêtre ; un focus parti dans la page y est ramené");
+      ok("Tab et Maj+Tab tournent dans la fenêtre, chacun dans son sens ; un focus parti dans la page y est ramené");
 
       await fenetre(page).getByRole("button", { name: T.link }).click();
       await page.waitForFunction((t) => document.querySelector("header.header h1")?.textContent === t, fr.dashboard.viewTitle.privacy);
@@ -858,6 +872,38 @@ try {
     assert.equal(await fenetre(page).getAttribute("aria-modal"), "true");
     assert.ok((await rect(fenetre(page))).haut < seul);
     ok("fin de l'alerte : la fenêtre reprend sa place et garde le focus");
+
+    // Une fenêtre ouverte depuis la page « Sécurité & SOS » elle-même (aucune aujourd'hui) : « Voir le SOS » n'y
+    // change pas de page. Imité avec une copie du bouton, que la console ne connaît pas : rien ne change derrière.
+    state.sos.push(sosActif("sos-live-3"));
+    await relire(page);
+    await voir(page).evaluate((b) => b.replaceWith(b.cloneNode(true)));
+    await voir(page).click();
+    await fenetre(page).waitFor({ state: "detached" });
+    assert.equal(await page.locator("header.header h1").innerText(), fr.dashboard.viewTitle.overview);
+    assert.equal(await styleDuCorps(page), "");
+    ok("« Voir le SOS » ferme la fenêtre même quand la page derrière ne change pas");
+    await fermer();
+  });
+
+  partie("4 quater. SOS — l'élément qui a ouvert était tout en haut de l'écran", async () => {
+    const state = etat();
+    const { page, fermer } = await openConsole(state, "screen", TELEPHONE);
+    const o = tuile(page);
+    await o.waitFor();
+    await o.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 10));
+    await o.evaluate((el) => el.click());
+    await fenetre(page).waitFor();
+    state.sos.push(sosActif());
+    await relire(page);
+    await alarme(page).waitFor();
+    await image(page);
+    await page.keyboard.press("Escape");
+    await fenetre(page).waitFor({ state: "detached" });
+    await attendreActif(page, o, "la tuile");
+    const [a, b] = [await rect(alarme(page)), await rect(o)];
+    assert.ok(b.haut >= a.bas, `la tuile, qui a le focus, reste sous l'alerte (${b.haut} < ${a.bas})`);
+    ok("à la fermeture, la page descend juste assez pour que la tuile ne reste pas sous l'alerte");
     await fermer();
   });
 
