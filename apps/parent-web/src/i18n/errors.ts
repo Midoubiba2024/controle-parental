@@ -72,6 +72,7 @@ const CODE_KEYS = new Map<string, ErrorKey>(Object.entries({
   attestation_required: "errors.attestationRequired",
   family_mismatch: "errors.familyMismatch",
   command_immutable: "errors.commandImmutable",
+  command_already_pending: "errors.commandAlreadyPending",
   name_taken: "errors.nameTaken",
   invalid_birth_date: "errors.invalidBirthDate",
   child_is_adult: "errors.childIsAdult",

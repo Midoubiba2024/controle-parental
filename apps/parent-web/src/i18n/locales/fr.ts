@@ -434,6 +434,7 @@ const fr = {
     wellbeingNotAllowed: "L’analyse de bien-être n’est pas proposée pour un jeune enfant.",
     familyMismatch: "Cet enfant ou cet appareil n’appartient pas à cette famille : l’action est refusée.",
     commandImmutable: "Une commande déjà envoyée ne peut plus être modifiée. Annulez-la, puis envoyez-en une nouvelle.",
+    commandAlreadyPending: "Cette même commande attend déjà le téléphone : inutile de l’envoyer une seconde fois.",
     nameTaken: "Ce nom est déjà porté par un autre adulte de la famille : choisissez-en un autre.",
     birthDateRequired: "La date de naissance est nécessaire : elle adapte les protections à l’âge et arrête la supervision à 18 ans. Elle peut être corrigée, pas effacée.",
     fullHistoryNotAllowed: "Le journal de tous les sites visités n’est pas proposé pour un jeune enfant : seuls les sites bloqués sont notés.",
@@ -594,6 +595,9 @@ const fr = {
   views: {
     rules: {
       loading: "Chargement des règles…",
+      // LOT 29 — {error} = phrase d'erreur complète.
+      savedNotReread: "Enregistré, mais la page n’a pas pu être relue : elle montre peut-être d’anciennes valeurs. {error}",
+      ruleChanged: "Cette règle vient d’être changée ailleurs : le nouveau quota n’est pas enregistré.",
 
       // Actions possibles d'une règle (catégorie ou application).
       // Type d'une commande envoyée à l'appareil (liste « Dernières commandes »).
@@ -625,6 +629,8 @@ const fr = {
         bonusToday: "+{minutes} min de bonus aujourd’hui",
         presetsTitle: "Préréglages par âge",
         presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment.",
+        // {error} = phrase d'erreur complète.
+        presetPartial: "Préréglage appliqué en partie seulement : vérifiez les limites, ou recommencez. {error}",
         dailyLimitTitle: "Limite quotidienne (tous les jours)",
         dailyLimitPlaceholder: "aucune",
         minutesPerDay: "minutes / jour",
@@ -648,16 +654,63 @@ const fr = {
         resume: "Reprendre",
         lock: "Verrouiller",
         ring: "Faire sonner",
+        // LOT 29 — choix du téléphone (plusieurs appareils), et lecture de leur liste.
+        deviceChoice: "Téléphone concerné",
+        readingDevices: "Lecture des téléphones…",
+        devicesUnread: "La liste des téléphones n’a pas pu être lue. Nouvel essai dans une minute.",
+        // Ligne sous chaque bouton : où en est la commande, puis ce qui s'est passé.
+        // {when} = « à 07:43 », « hier à 18:12 », « le 2 oct. à 18:12 » ; {expiry} aussi.
+        state: {
+          sending: "Envoi…",
+          waiting: "Envoyé, en attente du téléphone…",
+          silent: "Envoyé, mais ce téléphone ne donne plus signe de vie : il risque de ne pas répondre.",
+          noAnswer: "Toujours pas de réponse du téléphone. La commande reste valable et expire {expiry}.",
+          received: "Reçu par le téléphone, résultat attendu…",
+          noReport: "Reçu par le téléphone, mais toujours pas de résultat.",
+          locked: "Écran verrouillé {when}.",
+          paused: "Pause posée {when}.",
+          pauseEnded: "Pause terminée {when}.",
+          resumed: "Reprise {when}.",
+          cancelled: "Commande annulée : le téléphone ne la recevra pas.",
+        },
+        lockNote: "Si l’écran était déjà éteint, rien ne change à l’écran.",
+        pausedUntil: "En pause jusqu’à {time}.",
+        pausedUntilResume: "En pause jusqu’à « Reprendre ».",
+        // Suivi du lien « Reprendre » (état de la pause inconnu).
+        maybePaused: "Le téléphone est déjà en pause ?",
+        ringingDevice: "Le téléphone qui sonne : {device}.",
+        cancel: "Annuler",
+        // {command} = « Pause », « Arrêt de la sonnerie »…
+        cancelAria: "Annuler : {command}",
+        cancelTooLate: "Trop tard pour annuler : la commande n’attendait plus.",
+        moreInfo: "En savoir plus sur ces boutons",
         messagePlaceholder: "Message à afficher",
-        messageHint: "Par exemple : « À table ! ». Écrit avant « Pause » ou « Verrouiller », il part juste après, dans un message séparé qui a son propre compte rendu.",
-        messageLevel: "Comment l’afficher sur le téléphone",
+        messageHint: "Message : par exemple « À table ! ». Écrit avant « Pause » ou « Verrouiller », il part juste après, dans un message séparé qui a son propre compte rendu.",
+        emptyMessage: "Écrivez d’abord le message.",
+        // {error} = phrase d'erreur complète.
+        messageNotSent: "Le message n’est pas parti, il reste dans le champ. {error}",
+        sameMessagePending: "Ce même message attend déjà le téléphone.",
+        messageLevel: "Taille sur le téléphone",
         messageLevels: {
-          important: "Important",
-          normal: "Normal",
+          important: "En grand",
+          normal: "En petit",
+        },
+        messageSound: "Son à l’arrivée",
+        messageSounds: {
+          on: "Avec son",
+          off: "Sans son",
         },
         messageLevelHints: {
-          important: "En grand au milieu de l’écran, avec un son court (même en silencieux), et un bouton « J’ai lu » : vous voyez quand l’enfant l’a lu. Écran éteint, il s’affiche par-dessus l’écran verrouillé si l’autorisation « Notifications plein écran » est accordée sur le téléphone (sur Android 14 et plus, l’enfant l’accorde avec le bouton « Autoriser » de la carte ou de la notification du message ; sinon, une notification prioritaire), sans le texte tant que le téléphone n’est pas déverrouillé. Il n’est jamais posé par-dessus certains écrans du téléphone (urgence, SOS) : il s’affiche alors plus tard, jusqu’à 2 minutes après. Au plus un son toutes les 5 minutes.",
-          normal: "Dans une notification, comme les autres applications (son habituel, discret en silencieux).",
+          important: "« En grand » : au milieu de l’écran, avec un bouton « J’ai lu » : vous voyez quand l’enfant l’a lu. Écran éteint, il s’affiche par-dessus l’écran verrouillé si l’autorisation « Notifications plein écran » est accordée sur le téléphone (sur Android 14 et plus, l’enfant l’accorde avec le bouton « Autoriser » de la carte ou de la notification du message ; sinon, une notification prioritaire), sans le texte tant que le téléphone n’est pas déverrouillé. Il n’est jamais posé par-dessus certains écrans du téléphone (urgence, SOS) : il s’affiche alors plus tard, jusqu’à 2 minutes après.",
+          normal: "« En petit » : dans une notification, comme les autres applications, sans bouton « J’ai lu ».",
+        },
+        messageSoundHint: "« Avec son » : un son court quand le message arrive, au plus un toutes les 5 minutes, et jamais si le téléphone est occupé. « En grand », il s’entend même en mode silencieux ; « En petit », seulement si le téléphone n’est pas en silencieux. « Sans son » : le message s’affiche sans bruit.",
+        // Ce que le téléphone a décidé en recevant le message : jamais « son joué ».
+        soundResult: {
+          on: "Avec son : accepté par le téléphone.",
+          off: "Sans son, comme demandé.",
+          limited: "Le son n’a pas été joué à l’arrivée du message (un son toutes les 5 minutes au plus, téléphone occupé ou silencieux, ou message pas encore affiché).",
+          unsupported: "Cette version de l’appli enfant ne tient pas encore compte du choix du son.",
         },
         readAt: "Lu à {time}",
         notReadYet: "Pas encore lu",
@@ -755,6 +808,7 @@ const fr = {
         from: "Du",
         until: "Au",
         clear: "Effacer",
+        datesOrder: "La date de fin est avant la date de début : rien n’est enregistré. Corrigez l’autre date.",
         installTitle: "Validation d’installation",
         blockNewApps: "Bloquer toute <b>nouvelle application</b> jusqu’à validation du parent",
         systemLockTitle: "Verrouillage des réglages système",
