@@ -1020,6 +1020,24 @@ try {
     });
   }
 
+  partie("5 quater. Tuiles — l'icône reste dans sa tuile", async () => {
+    // À 200 %, deux tuiles par ligne ne laissaient plus de place : le libellé poussait l'icône hors de l'écran.
+    for (const [format, rtl] of [[LOUPE, false], [LOUPE, true], [PETIT, false]]) for (const vue of ["overview", "screen", "location", "calls"]) {
+      const { page, fermer } = await openConsole(etat(), vue, format, { rtl });
+      await page.locator(".tile").first().waitFor();
+      const dehors = await page.locator(".tile").evaluateAll((tuiles) => tuiles.flatMap((t) => {
+        const c = t.getBoundingClientRect();
+        return [...t.querySelectorAll(".tile-label, .tile-ic, .tile-value")].filter((el) => {
+          const b = el.getBoundingClientRect();
+          return b.left < c.left || b.right > c.right || c.left < 0 || c.right > document.documentElement.clientWidth || el.scrollWidth > el.clientWidth + 1;
+        }).map((el) => `${el.className} : ${el.textContent || t.querySelector(".tile-label").textContent}`);
+      }));
+      assert.deepEqual(dehors, [], `${taille(format)}${rtl ? ", droite à gauche" : ""}, ${vue}`);
+      await fermer();
+    }
+    ok("libellé, icône et chiffre tiennent dans chaque tuile, sur les quatre pages qui en ont");
+  });
+
   partie("5 bis. Clavier du téléphone affiché", async () => {
     // Chromium n'ouvre pas de clavier ici : on réduit la zone visible annoncée au navigateur.
     const avant = () => {

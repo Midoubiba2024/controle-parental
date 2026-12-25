@@ -1267,6 +1267,10 @@ body, .modal-layer { transition: none !important; }
   .tile-value { font-size: 23px; }
   .tile-ic { width: 32px; height: 32px; border-radius: var(--r-md); }
 }
+@media (max-width: 300px) {
+  /* Texte à 200 % : une tuile par ligne, sinon le libellé pousse l'icône hors de l'écran. */
+  .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* Écrans tactiles : cibles confortables même pour les petits boutons. */
 @media (pointer: coarse) {
