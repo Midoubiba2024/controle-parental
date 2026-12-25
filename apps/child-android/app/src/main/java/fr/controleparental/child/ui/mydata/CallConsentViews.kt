@@ -17,8 +17,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -42,7 +46,6 @@ import fr.controleparental.child.ui.mydata.CallConsentUi.State
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import java.time.ZoneId
-import kotlinx.coroutines.launch
 
 /**
  * LOT 38 — Écran d'accord sur les appels : ce que les parents verraient, ce qu'ils ne verront
@@ -144,7 +147,14 @@ private fun Explanation() {
 fun CallConsentCard(calls: CallConsentUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     val inView = remember { BringIntoViewRequester() }
-    val scope = rememberCoroutineScope()
+    var cut by remember { mutableStateOf(false) }
+    // Au toucher, puis avec le texte de la carte coupée : il est plus long, et n'est mesuré qu'à l'image suivante.
+    LaunchedEffect(cut, calls.on) {
+        if (!cut) return@LaunchedEffect
+        withFrameNanos {}
+        inView.bringIntoView()
+        if (!calls.on) cut = false
+    }
     ChildCard {
         Column(
             Modifier.fillMaxWidth().bringIntoViewRequester(inView).testTag("appels-interrupteur").toggleable(calls.on, role = Role.Switch) { on ->
@@ -152,7 +162,7 @@ fun CallConsentCard(calls: CallConsentUi, actions: ChildActions) {
                     actions.openPage(MyDataPage.CALLS)
                 } else {
                     actions.answerCalls(false)
-                    scope.launch { inView.bringIntoView() }
+                    cut = true
                 }
             },
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -165,6 +175,9 @@ fun CallConsentCard(calls: CallConsentUi, actions: ChildActions) {
                 )
                 Spacer(Modifier.width(12.dp))
                 Switch(checked = calls.on, onCheckedChange = null)
+            }
+            if (!calls.on) {
+                Text(stringResource(R.string.calls_card_detail), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
             }
         }
         if (calls.asked) {

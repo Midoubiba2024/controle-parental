@@ -50,8 +50,9 @@ class CallConsentPageTest {
     val compose = createComposeRule()
 
     private val gestes = mutableListOf<String>()
+    private var apresLaReponse: () -> Unit = {}
     private val actions = object : ChildActions {
-        override fun answerCalls(accept: Boolean) { gestes += if (accept) "oui" else "non" }
+        override fun answerCalls(accept: Boolean) { gestes += if (accept) "oui" else "non"; apresLaReponse() }
         override fun allowCallLog() { gestes += "autorisation" }
         override fun openPage(page: MyDataPage) { gestes += "page $page" }
         override fun closePageToHome() { gestes += "accueil" }
@@ -87,6 +88,11 @@ class CallConsentPageTest {
     private fun present(repere: String) = compose.onAllNodesWithTag(repere).fetchSemanticsNodes().isNotEmpty()
     private fun toucher(repere: String) = compose.onNodeWithTag(repere).performSemanticsAction(SemanticsActions.OnClick)
 
+    private fun textes() = compose.onRoot(useUnmergedTree = true).fetchSemanticsNode().let { racine ->
+        generateSequence(listOf(racine)) { niveau -> niveau.flatMap { it.children }.ifEmpty { null } }.flatten()
+            .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }.toList()
+    }
+
     @Test fun ouiEtNonOntLaMemeImportance() {
         for (demande in listOf(true, false)) {
             page(CallConsentUi(asked = demande))
@@ -101,12 +107,20 @@ class CallConsentPageTest {
 
     @Test fun toutEstDitAvantLesDeuxReponses() {
         page(CallConsentUi(asked = true))
-        val textes = compose.onRoot(useUnmergedTree = true).fetchSemanticsNode().let { racine ->
-            generateSequence(listOf(racine)) { niveau -> niveau.flatMap { it.children }.ifEmpty { null } }.flatten()
-                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }.toList()
+        val lus = textes()
+        for (mots in listOf(
+            "les 4 derniers chiffres du numéro", "reconnaître quelqu'un", "rien n'est écouté", "le numéro entier ou le nom",
+            "112, 15, 17, 18, 114, 115, 119, 3018, 3114", "jamais l'activer à ta place",
+        )) {
+            assertTrue("« $mots » doit se lire sur l'écran", lus.any { mots in it })
         }
-        for (mots in listOf("rien n'est écouté", "le nom ou le numéro", "112, 15, 17, 18, 114, 115, 119, 3018, 3114", "jamais l'activer à ta place")) {
-            assertTrue("« $mots » doit se lire sur l'écran", textes.any { mots in it })
+    }
+
+    /** « Réglages » suffit pour savoir ce que voient les parents, partage coupé ou non. */
+    @Test fun laCarteDitCeQueVoientLesParents() {
+        for (appels in listOf(CallConsentUi(), CallConsentUi(on = true, state = State.SHARED, dateMs = ScreenFixtures.NOW))) {
+            reglages(appels)
+            assertTrue("partage ${appels.on}", textes().any { "la date, l'heure, la durée et les 4 derniers chiffres du numéro" in it })
         }
     }
 
@@ -143,21 +157,25 @@ class CallConsentPageTest {
         assertEquals("couper : tout de suite", listOf("non"), gestes)
     }
 
-    /** Page arrêtée au pire endroit : le titre dépasse de la barre d'onglets, pas l'interrupteur. */
-    @Test fun couperSeVoitMemeQuandSeulLeTitreDepassait() {
-        val partage = CallConsentUi(on = true, state = State.SHARED, dateMs = ScreenFixtures.NOW)
-        afficher(ScreenFixtures.state(allPermissionsOk = false, calls = partage), ChildTab.SETTINGS)
+    /** Page arrêtée au pire endroit : seul le titre dépasse de la barre d'onglets, ou la carte y tient tout juste. */
+    @Test fun couperSeVoitSansDefiler() {
+        val etat = { appels: CallConsentUi -> ScreenFixtures.state(allPermissionsOk = false, calls = appels) }
         val carte = { compose.onNodeWithTag("appels-interrupteur").fetchSemanticsNode() }
-        val page = compose.onNode(hasScrollAction())
-        val titre = 20 * compose.density.density
-        val trajet = carte().positionInRoot.y + titre - page.fetchSemanticsNode().boundsInRoot.bottom
-        page.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, trajet) }
-        compose.waitForIdle()
-        assertEquals("mise en place : seul le titre dépasse", titre, carte().boundsInRoot.height, 1f)
+        for (seulLeTitre in listOf(true, false)) {
+            afficher(etat(CallConsentUi(on = true, state = State.SHARED, dateMs = ScreenFixtures.NOW)), ChildTab.SETTINGS)
+            val page = compose.onNode(hasScrollAction())
+            val visible = if (seulLeTitre) 20 * compose.density.density else carte().size.height.toFloat()
+            val trajet = carte().positionInRoot.y + visible - page.fetchSemanticsNode().boundsInRoot.bottom
+            page.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, trajet) }
+            compose.waitForIdle()
+            assertEquals("mise en place", visible, carte().boundsInRoot.height, 1f)
 
-        compose.onNodeWithTag("appels-interrupteur").performTouchInput { click(Offset(centerX, titre / 2)) }
-        compose.waitForIdle()
-        assertEquals(listOf("non"), gestes)
-        assertEquals("l'interrupteur et son état se voient sans défiler", carte().size.height.toFloat(), carte().boundsInRoot.height, 1f)
+            // Coupée, la carte change de texte, donc de hauteur.
+            apresLaReponse = { affiche = etat(CallConsentUi()) to ChildTab.SETTINGS }
+            compose.onNodeWithTag("appels-interrupteur").performTouchInput { click(Offset(centerX, 10 * compose.density.density)) }
+            compose.waitForIdle()
+            assertEquals(listOf("non"), gestes)
+            assertEquals("seul le titre dépassait : $seulLeTitre ; la carte coupée se voit entière", carte().size.height.toFloat(), carte().boundsInRoot.height, 1f)
+        }
     }
 }
