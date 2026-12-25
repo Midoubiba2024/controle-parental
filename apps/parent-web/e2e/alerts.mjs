@@ -50,7 +50,9 @@ await build({ root, logLevel: "warn", build: { outDir, emptyOutDir: true } });
 const server = await preview({ root, logLevel: "warn", build: { outDir }, preview: { port: 4183, strictPort: false, open: false } });
 const base = server.resolvedUrls.local[0];
 const executablePath = process.env.PW_CHROMIUM || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const browser = await chromium.launch({ executablePath, args: ["--lang=fr-FR"] });
+// Chromium COMPLET : la version allégée que Playwright lance par défaut n'affiche pas les
+// notifications d'un service worker (section 1).
+const browser = await chromium.launch({ executablePath, channel: executablePath ? undefined : "chromium", args: ["--lang=fr-FR"] });
 
 let passed = 0;
 const ok = (msg) => { passed++; console.log(`  ✓ ${msg}`); };
