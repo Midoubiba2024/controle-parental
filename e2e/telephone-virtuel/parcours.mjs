@@ -55,9 +55,12 @@ export const PARCOURS = [
   s31,                                 // direct : console ouverte, relevé chaque minute, commandes rapides (LOT 30)
   s07,                                 // appels
   s16,                                 // cloisonnement (par l'API)
-  s09, s10, s24,                       // localisation, SOS, SOS enrichi (LOT 20)
+  s09,                                 // localisation
+  s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa) —
+                                       // avant tout SOS : la carte d'un SOS récent, même clos, peut dépasser l'écran
+                                       // de l'accueil, et la barre SOS recouvre alors la ligne de version (S30.6)
+  s10, s24,                            // SOS, SOS enrichi (LOT 20)
   s27,                                 // LOT 24 : appuis répétés sur SOS et sur un message rapide
-  s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa)
   s29,                                 // LOT 25 : effacement des SOS clos et des positions de Léa (après S24)
   s08,                                 // filtrage web
   s28,                                 // LOT 23 : fiabilité du filtre DNS (amont muet, panne de lecture) — juste après S08

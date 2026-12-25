@@ -42,7 +42,8 @@ export async function versionInstallee(tel) {
  * Ouvre l'onglet `nom` et vérifie, sans faire défiler : le SOS et le 112 sont à l'écran, utilisables,
  * et rien ne les recouvre ; le numéro de version (LOT 36) est écrit UNE fois, à gauche, sans les
  * toucher — sous la barre SOS, ou au-dessus du bloc SOS sur l'accueil. L'écran est jugé une fois
- * immobile (S30.6 : lu trop tôt après l'ouverture de l'appli). Rend ce qui a été lu.
+ * immobile. Un SOS récent, même clos, laisse sa carte sur l'accueil : si elle dépasse l'écran, la
+ * barre SOS se pose par-dessus la ligne de version, et l'échec le dit (S30.6). Rend ce qui a été lu.
  */
 export async function verifierOnglet(tel, nom, version, capture) {
   const onglet = `Onglet « ${T(nom)} »`;
@@ -56,6 +57,8 @@ export async function verifierOnglet(tel, nom, version, capture) {
   exiger(urgence.cliquable && urgence.actif, `${onglet} : l'appel d'urgence n'est pas utilisable.`);
   exiger(!(await tel.ecranPause()), `${onglet} : l'écran de pause recouvre l'appli.`);
   exiger(stable, `${onglet} : le SOS, l'appel d'urgence ou la ligne de version changent encore de place après 10 s.`);
+  exiger(nom !== "nav_home" || !cadres.some((c) => c.identifiant.endsWith("barre-sos-bouton")),
+    `${onglet} : la barre SOS est posée sur l'accueil sans défilement et recouvre la ligne de version (le bloc SOS dépasse l'écran : un SOS récent, même clos ?).`);
   exiger(versions.length === 1, `${onglet} : ${versions.length} ligne(s) de version à l'écran sans défiler (attendu : 1).`);
   const [ligne] = versions;
   exiger([T("app_version_named", version), T("app_version_short", version)].map(normaliser).includes(normaliser(ligne.texte)),

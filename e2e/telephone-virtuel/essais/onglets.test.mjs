@@ -22,6 +22,11 @@ test("lecture stable : un écran qui bouge toujours est signalé", async () => {
 
 /** Téléphone fictif : l'accueil est lu une fois avec chaque position de la ligne de version, puis avec la dernière. */
 function telephone(...gauches) {
+  return telephoneAvec([], ...gauches);
+}
+
+/** Pareil, avec d'autres éléments posés sur l'accueil : [repère, haut]. */
+function telephoneAvec(poses, ...gauches) {
   const lire = suite(...gauches);
   const element = (texte, identifiant, gauche, haut, cliquable = false) => ({
     texte, identifiant: `${APPLI}:id/${identifiant}`, paquet: APPLI, cliquable, actif: true,
@@ -33,6 +38,7 @@ function telephone(...gauches) {
       element(T("app_version_named", 100), "version-appli", await lire(), 120),
       element(T("sos_button_big"), "sos-bouton", 60, 330, true),
       element(T("sos_call_emergency", "112"), "urgence-bouton", 60, 640, true),
+      ...poses.map(([repere, haut]) => element("", repere, 60, haut, true)),
       element(T("nav_home"), "nav_home", 0, 1200, true),
       element(T("nav_rules"), "nav_rules", 200, 1200, true),
     ],
@@ -47,4 +53,9 @@ test("écran lu trop tôt : la bonne place, relue, est acceptée", async () => {
 
 test("ligne de version durablement mal placée : échec", async () => {
   await assert.rejects(verifierOnglet(telephone(247), "nav_home", 100, "essai"), /n'est pas à gauche \(247 px sur 720\)/);
+});
+
+test("barre SOS posée sur l'accueil : l'échec dit pourquoi la ligne de version est recouverte", async () => {
+  const tel = telephoneAvec([["barre-sos-bouton", 90], ["urgence-bouton", 90]], 247);
+  await assert.rejects(verifierOnglet(tel, "nav_home", 100, "essai"), /barre SOS est posée sur l'accueil sans défilement/);
 });
