@@ -75,6 +75,117 @@ class ReportCadenceTest {
         assertEquals("après un échec", 50_000L + 2 * MIN, NetworkCadence.nextReportAt(10_000L, 50_000L, 15 * MIN))
     }
 
+    // --- LOT 30 : console d'un parent ouverte, un relevé par minute -----------------------
+
+    /** Comme [simulate], avec une console ouverte pendant les instants [ouverte]. */
+    private fun simulateDirect(minutes: Int, dureeMs: Long, ouverte: (Long) -> Boolean, echoue: (Int) -> Boolean = { false }): List<Long> {
+        var lastSuccess: Long? = null
+        var lastAttempt: Long? = null
+        val sent = mutableListOf<Long>()
+        var essais = 0
+        var now = 0L
+        while (now <= dureeMs) {
+            val interval = NetworkCadence.effectiveReportIntervalMs(NetworkCadence.reportIntervalMs(minutes), ouverte(now))
+            if (NetworkCadence.reportDue(now, lastSuccess, lastAttempt, interval)) {
+                lastAttempt = now
+                if (!echoue(essais++)) { lastSuccess = now; sent += now }
+            }
+            now += 3_000L
+        }
+        return sent
+    }
+
+    @Test fun consoleOuverteUnReleveParMinutePuisRetourALaFrequenceChoisie() {
+        // 15 min choisies ; console ouverte de 20 à 30 min.
+        val ouverte = { t: Long -> t in 20 * MIN until 30 * MIN }
+        val sent = simulateDirect(15, 60 * MIN, ouverte)
+        assertEquals("avant l'ouverture : la fréquence choisie", listOf(0L, 15 * MIN), sent.filter { it < 20 * MIN })
+        val pendant = sent.filter(ouverte)
+        assertEquals("dès l'ouverture : premier relevé tout de suite", 20 * MIN, pendant.first())
+        assertEquals("un par minute", 10, pendant.size)
+        assertTrue(pendant.zipWithNext { a, b -> b - a }.all { it == 1 * MIN })
+        val apres = sent.filter { it >= 30 * MIN }
+        assertEquals("console fermée : 15 min après le dernier relevé, sans rien faire", listOf(29 * MIN + 15 * MIN, 29 * MIN + 30 * MIN), apres)
+    }
+
+    @Test fun consoleOuverteJusteApresUnReleveUneMinuteAuPlus() {
+        // Dernier relevé à 0 ; console ouverte 20 s après : le suivant part à 1 min, pas avant.
+        val sent = simulateDirect(60, 3 * MIN, { it >= 20_000L })
+        assertEquals(listOf(0L, 1 * MIN, 2 * MIN, 3 * MIN), sent)
+    }
+
+    @Test fun modeDirectJamaisPlusLentNiAutrementQueChoisi() {
+        for (m in CHOICES + listOf(240)) {
+            val choisi = NetworkCadence.reportIntervalMs(m)
+            assertEquals("$m min, console fermée", choisi, NetworkCadence.effectiveReportIntervalMs(choisi, direct = false))
+            assertEquals("$m min, console ouverte", 1 * MIN, NetworkCadence.effectiveReportIntervalMs(choisi, direct = true))
+        }
+        // Relevé échoué pendant le mode direct : nouvel essai une minute après, pas plus souvent.
+        assertEquals(listOf(1 * MIN, 2 * MIN), simulateDirect(60, 2 * MIN, { true }) { it == 0 })
+    }
+
+    // --- LOT 30 : relève rapide des commandes -------------------------------------------------
+
+    /** Boucle du service : un passage par seconde ; chaque relève rapide dure [dureeMs]. */
+    private fun simulateFast(pendantMs: Long, dureeMs: Long, sonne: (Long) -> Boolean, rapide: (Long) -> Boolean): List<Long> {
+        var last: Long? = null
+        var finie = 0L
+        val lancees = mutableListOf<Long>()
+        var now = 0L
+        while (now <= pendantMs) {
+            if (NetworkCadence.fastPullDue(now, last, running = now < finie, ringing = sonne(now), fastCommands = rapide(now))) {
+                last = now; finie = now + dureeMs; lancees += now
+            }
+            now += 1_000L
+        }
+        return lancees
+    }
+
+    @Test fun releveRapidePendantLaSonnerieEtSurLaPageDesRegles() {
+        val non = { _: Long -> false }
+        val sonnerie = simulateFast(60_000L, 200L, sonne = { it in 10_000L until 40_000L }, rapide = non)
+        assertEquals("première relève dès que le téléphone sonne", 10_000L, sonnerie.first())
+        assertEquals("toutes les 2 s", 15, sonnerie.size)
+        assertTrue("arrêtée avec la sonnerie", sonnerie.last() < 40_000L)
+        val regles = simulateFast(60_000L, 200L, sonne = non, rapide = { it < 30_000L })
+        assertEquals("toutes les 3 s", (0L until 30_000L step 3_000L).toList(), regles)
+        assertEquals("ni l'un ni l'autre : aucune relève de plus", emptyList<Long>(), simulateFast(600_000L, 200L, non, non))
+    }
+
+    @Test fun jamaisDeuxRelevesRapidesALaFois() {
+        // Réseau lent : chaque relève dure 7,5 s. La suivante attend la fin.
+        val lancees = simulateFast(120_000L, 7_500L, sonne = { true }, rapide = { true })
+        assertTrue("$lancees", lancees.zipWithNext { a, b -> b - a }.all { it >= 7_500L })
+    }
+
+    @Test fun laSonneriePasseAvantLeModeRapide() {
+        assertEquals(2_000L, NetworkCadence.fastPullMs(ringing = true, fastCommands = true))
+        assertEquals(3_000L, NetworkCadence.fastPullMs(ringing = false, fastCommands = true))
+        assertNull(NetworkCadence.fastPullMs(ringing = false, fastCommands = false))
+    }
+
+    @Test fun laReleveRapideNeReleveQueLesCommandes() {
+        val service = source("service/SupervisionService.kt")
+        val corps = service.substringAfter("private fun planFastPull() {").substringBefore("\n    }\n")
+        assertTrue(corps.contains("fastPullJob = scope.launch { runCatching { executor.processPending() } }"))
+        for (autre in listOf("processMessages", "flushReceipts", "pollRequests", "checkSyncHint", "syncRules", "FilterWatchdog", "AppUpdater", "ReportRunner")) {
+            assertFalse("la relève rapide ne doit pas lancer $autre", corps.contains(autre))
+        }
+        // À chaque passage de la boucle (~1 s), hors de la condition « travaux lents » (~3 s).
+        assertTrue(service.contains("            }\n            planFastPull()\n"))
+    }
+
+    @Test fun leModeDirectNeChangeNiLaFrequenceAccuseeNiLeFiletDeSecours() {
+        // L'accusé et la tâche horaire lisent la fréquence CHOISIE (ReportPrefs) ; le mode
+        // direct ne s'y écrit jamais et ne touche ni au SOS ni à la localisation.
+        assertTrue(source("data/ReportRunner.kt").contains("val minutes = prefs.intervalMin(deviceId)"))
+        for (file in listOf("data/ReportRunner.kt", "data/ReportPrefs.kt", "service/MetricsWorker.kt",
+            "location/LocationCoordinator.kt", "location/LocationRepository.kt", "location/SosDelivery.kt")) {
+            assertFalse("$file ne doit pas dépendre du mode direct", source(file).contains("DirectMode"))
+        }
+        assertFalse("échéance en mémoire seulement", source("data/DirectMode.kt").contains("SharedPreferences"))
+    }
+
     // --- Filet de secours WorkManager (horaire) -------------------------------------
 
     @Test fun filetDeSecoursNeDoublePasLeService() {

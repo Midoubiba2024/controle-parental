@@ -12,8 +12,9 @@ import { FLASH_EVENT, type Flash } from "../lib/flash";
 import { useShowSosCard } from "../lib/sosCard";
 import { useStickyHeights } from "../lib/stickyHeights";
 import { useObservation } from "../lib/observation";
+import { useWatchBeat } from "../lib/watchBeat";
 import { latestActiveDevice } from "../lib/devices";
-import { grantedEver, permissionLoss, statusAge, type PermissionKey } from "../lib/reports";
+import { grantedEver, lastReportAt, permissionLoss, statusAge, type PermissionKey } from "../lib/reports";
 import { useDeviceReportState, useRefreshReport, useReportInterval, type RefreshState } from "../lib/refreshReport";
 import { RefreshReportButton, refreshMessage, type RefreshHandle } from "./RefreshReport";
 import { MessageZone, ZoneMessage } from "./MessageZone";
@@ -394,6 +395,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   }, [drawerOpen, closeDrawer]);
 
   const obs = useObservation(childId);
+  // LOT 30 — console ouverte : relevé du téléphone chaque minute, données relues à chaque relevé.
+  const direct = useWatchBeat(childId, view === "rules", obs);
   const reloadObs = obs.reload;
   // LOT 17 — fréquence des relevés de l'enfant (relue à chaque relecture) et
   // « Actualiser maintenant » (appareil actif le plus récent de l'enfant affiché).
@@ -427,8 +430,10 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     setReadError((cur) => (cur?.text === text ? { ...cur, closed: true } : cur));
   };
 
-  // Tic d'une minute + retour au premier plan (iPhone : onglet repris, page
-  // restaurée depuis le cache) : on rafraîchit l'heure ET les données.
+  // Tic d'une minute : l'heure seulement (« il y a X min »). Retour au premier plan
+  // (iPhone : onglet repris, page restaurée depuis le cache) : l'heure ET les données,
+  // relecture complète. Entre les deux, les données sont relues à chaque nouveau relevé
+  // du téléphone (lib/watchBeat.ts).
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), MINUTE);
     // Relecture EN ARRIÈRE-PLAN (obs.refreshing) : aucune vue n'est démontée,
@@ -689,7 +694,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             )}
             {showChildPicker && currentChild && (
               <div className="report-line">
-                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} now={now} />
+                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} direct={direct}
+                  position={view === "location"} now={now} />
               </div>
             )}
           </div>
@@ -844,7 +850,8 @@ function ProtectionBanner({ childId, status, devices, readAtMs, refresh, serverS
   for (const s of status) {
     const dev = liveDevices.get(s.device_id);
     if (!dev) continue;                       // appareil révoqué / inconnu → ignoré
-    const ever = grantedEver(s.perm_ever_granted, serverStates?.find((r) => r.device_id === s.device_id));
+    const state = serverStates?.find((r) => r.device_id === s.device_id);
+    const ever = grantedEver(s.perm_ever_granted, state);
     const mark = (k: PermissionKey) =>
       (permissionLoss(k, ever) === "removed" ? removed : pending).add(k);
     if (s.perm_usage_access === false) mark("perm_usage_access");
@@ -856,8 +863,8 @@ function ProtectionBanner({ childId, status, devices, readAtMs, refresh, serverS
     if (s.perm_overlay === false && pauseScreenNeeded) mark("perm_overlay");
     if (s.device_admin_removed) removed.add("perm_device_admin");
     if (s.supervision_state != null && s.supervision_state !== "active") removed.add("supervision_stopped");
-    const at = s.signal_at ?? s.captured_at;
-    if (at && (!signalAt || at > signalAt)) signalAt = at;
+    // LOT 30 : un relevé réussi sans changement ne crée aucune ligne d'état, il confirme la dernière.
+    signalAt = lastReportAt(signalAt, lastReportAt(s.signal_at ?? s.captured_at, state?.last_report_at));
   }
   if (removed.size === 0 && pending.size === 0) return null;
   const label = (keys: Set<ProtectionKey>) => [...keys].map((k) => t(`enums.protection.${k}`)).join(t("dashboard.protection.separator"));
