@@ -24,13 +24,19 @@ export const UPDATE_STATES = [
 ] as const;
 export type UpdateState = (typeof UPDATE_STATES)[number];
 
-/** Raisons connues (codes courts du téléphone) ; une raison inconnue n'est jamais affichée brute. */
+/**
+ * Raisons connues (codes courts du téléphone, bloc « Raisons » d'UpdatePolicy.kt : mêmes listes,
+ * contrôlées dans les deux sens par check-updates.mjs) ; une raison inconnue n'est jamais affichée
+ * brute.
+ */
 export const UPDATE_REASONS = [
   // Aucune raison de report « occupé » : le téléphone n'en envoie jamais (invariant b).
-  "update_notifications_off", "signature_mismatch", "manifest_unreachable",
+  "update_notifications_off", "signature_mismatch", "manifest_unreachable", "manifest_invalid",
   "network", "storage", "checksum_mismatch", "package_mismatch", "version_mismatch", "archive_unreadable",
   "user_action_required", "install_timeout", "install_session", "install_aborted", "install_blocked",
   "install_invalid", "install_conflict", "install_incompatible", "install_failed", "download_too_large",
+  "install_verifier_rejected", "install_verifier_timeout", "install_user_declined", "install_session_abandoned",
+  "install_developer_verification",
 ] as const;
 export type UpdateReason = (typeof UPDATE_REASONS)[number];
 

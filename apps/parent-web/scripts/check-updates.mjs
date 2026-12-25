@@ -105,6 +105,20 @@ for (const r of UPDATE_REASONS) {
   assert.ok(kt.includes(`"${r}"`), `raison ${r} émise par le téléphone`);
   assert.match(r, /^[a-z][a-z0-9_]{0,63}$/);
 }
+// LOT 37 — Contrôle inverse : le téléphone déclare toutes ses raisons dans un seul bloc ; chacune
+// est connue de la console ET a son libellé (sinon le parent ne lirait qu'« échec », sans savoir
+// pourquoi).
+const ktReasons = [...(kt.split("// --- Raisons")[1] ?? "").split("// --- ")[0].matchAll(/const val \w+ = "([^"]+)"/g)].map((m) => m[1]);
+assert.ok(ktReasons.length >= 25, `bloc « Raisons » d'UpdatePolicy.kt introuvable ou incomplet (${ktReasons.length} lues)`);
+const labels = (await load("../i18n/locales/fr.ts")).default.views.family.update.reason;
+for (const r of ktReasons) {
+  assert.ok(UPDATE_REASONS.includes(r), `raison ${r} du téléphone inconnue de la console (UPDATE_REASONS)`);
+  assert.ok(labels[r]?.trim(), `raison ${r} du téléphone sans libellé (views.family.update.reason)`);
+}
+assert.deepEqual(Object.keys(labels).filter((r) => !ktReasons.includes(r)), [], "aucun libellé pour une raison que le téléphone n'a pas");
+assert.equal(new Set(Object.values(labels)).size, Object.keys(labels).length, "deux raisons différentes ne se lisent pas pareil");
+// Une confirmation refusée : dite telle quelle, sans désigner l'enfant (un adulte a pu la refuser).
+assert.doesNotMatch(labels.install_user_declined ?? "", /enfant/i);
 
 // --- LOT 24 — numéro de version lisible ------------------------------------------
 {
