@@ -84,6 +84,8 @@ export interface SettingsWriter {
   failed: (control: string) => boolean;
   /** Le champ montre de nouveau la valeur enregistrée : son message s'en va. */
   forget: (control: string) => void;
+  /** Le champ montre un texte que la page n'a pas enregistré : `message` le dit, comme après un refus. */
+  unsaved: (spot: string, control: string, message: string) => void;
   /** Change quand les champs d'une carte doivent revenir aux valeurs du serveur. */
   round: (card: string) => number;
   /** Nombre de relectures réussies. */
@@ -94,6 +96,8 @@ export interface SettingsWriter {
 export function useSettingsWriter(reload: () => Promise<string | null>): SettingsWriter {
   const { t } = useI18n();
   const { begin, written, read, forget, messagesAt, failed } = useCardNotes();
+  const unsaved = useCallback((spot: string, control: string, message: string) =>
+    written(begin(spot, control, true), message), [begin, written]);
   const [running, setRunning] = useState<readonly { id: number; control: string }[]>([]);
   const [rounds, setRounds] = useState<Readonly<Record<string, number>>>({});
   const [reads, setReads] = useState(0);
@@ -132,10 +136,11 @@ export function useSettingsWriter(reload: () => Promise<string | null>): Setting
     messagesAt,
     failed,
     forget,
+    unsaved,
     round: (card) => rounds[card] ?? 0,
     reads,
     save,
-  }), [busy, running, messagesAt, failed, forget, rounds, reads, save]);
+  }), [busy, running, messagesAt, failed, forget, unsaved, rounds, reads, save]);
 }
 
 /**

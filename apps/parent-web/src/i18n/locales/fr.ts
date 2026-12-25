@@ -598,6 +598,9 @@ const fr = {
       // LOT 29 — {error} = phrase d'erreur complète.
       savedNotReread: "Enregistré, mais la page n’a pas pu être relue : elle montre peut-être d’anciennes valeurs. {error}",
       ruleChanged: "Cette règle vient d’être changée ailleurs : le nouveau quota n’est pas enregistré.",
+      // LOT 29 — Texte remis dans son champ après un rechargement de la page. {field} = libellé du champ.
+      recovered: "Pas encore enregistré : « {field} ». La page s’est rechargée avant. Touchez ce champ, puis un autre, pour l’enregistrer.",
+      recoveredButton: "Pas encore enregistré : « {field} ». La page s’est rechargée avant. Touchez « Enregistrer ».",
 
       // Actions possibles d'une règle (catégorie ou application).
       // Type d'une commande envoyée à l'appareil (liste « Dernières commandes »).
