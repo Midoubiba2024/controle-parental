@@ -162,6 +162,46 @@ l'enfant à la mise à jour. Trois niveaux :
 La nouvelle attestation ne bloque **que** l'activation et les envois Telegram — jamais le SOS,
 la notification, Free, CallMeBot ni le 112.
 
+## 2 quinquies. Détail des appels : l'accord de l'enfant (LOT 38)
+
+À la demande du parent, l'enfant peut partager le type, la date, l'heure et la durée de ses
+appels, avec un correspondant masqué. Ce n'est ni un enregistrement ni une lecture du contenu
+(§2) : ni le numéro, ni le nom, ni ce qui se dit. Tout est dans
+[`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md).
+
+**Pour les appels, un refus ou un retrait arrête tout.** C'est l'inverse de la supervision, où
+le refus de l'enfant est montré aux parents sans rien arrêter (§4). Raison : la supervision
+relève de l'autorité parentale, alors que les appels concernent aussi des tiers qui n'ont rien
+demandé, et dire oui n'a de sens que si l'on peut dire non.
+
+- **coupé par défaut**, à chaque appairage ; un parent peut demander, jamais activer lui-même ;
+- « J'accepte » et « Je refuse » de même taille ; après un refus, pas de nouvelle demande avant
+  7 jours ; l'enfant coupe d'un geste, sans explication à donner ;
+- les appels aux secours et aux numéros d'aide aux enfants ne sont ni envoyés, ni comptés, ni
+  montrés, et les deux côtés le lisent avant de choisir ;
+- rien d'antérieur à l'accord n'est envoyé ; rien sans notification de supervision visible.
+
+**Âge** (*règle à faire valider par le parent*) : avant 15 ans, l'accord de l'enfant **et**
+l'attestation d'un parent sur les textes qui décrivent les appels ; à partir de 15 ans, le
+consentement du jeune, qui remplace un accord donné plus tôt.
+
+### Textes légaux : version 2026-12-26, quatre niveaux
+
+La politique de confidentialité et les **deux notices enfant** décrivent ce partage. Versions
+montées au **2026-12-26** (`LEGAL_VERSION`, `CHILD_NOTICE_VERSION`, `app.legal_version()`,
+migration 0098) ; l'application enfant redemande l'avis de l'enfant à la mise à jour.
+
+| Attestation | Ce qu'elle garde |
+|---|---|
+| 2026-12-09 (base) | tout l'existant : appairage, SOS, notification, SMS Free / payant, WhatsApp officiel, 112 |
+| 2026-12-11 | + CallMeBot (`app.legal_callmebot_version()`, **inchangé**) |
+| 2026-12-12 | + Telegram (`app.legal_telegram_version()`, **inchangé**) |
+| 2026-12-26 | + détail des appels (`app.legal_calls_version()`, `app.calls_terms_ok`) |
+
+Ne jamais monter les versions de CallMeBot ni de Telegram pour une autre raison qu'un
+changement de ces services : les alertes SOS par ces canaux s'arrêteraient jusqu'à une nouvelle
+attestation du parent.
+
 ## 3. Contraintes réglementaires structurantes
 
 ### France / UE (RGPD, CNIL)
@@ -231,7 +271,7 @@ la notification, Free, CallMeBot ni le 112.
 | Garde-fou | État |
 |---|---|
 | 1. Rôles séparés + attestation d'autorité parentale | ✅ attestation enregistrée, datée, versionnée, exigée avant tout appairage (0048). Vérification d'identité / VPC (US) : **non faite** |
-| 2. Co-consentement / consentement ≥ 15 ans | 🟡 côté serveur (`child_record_assent`, base `child_consent` dès 15 ans) ; écran Android **à venir** ; un refus est montré aux parents mais **n'arrête rien automatiquement** (choix assumé, écrit dans la notice 11 ans et plus) |
+| 2. Co-consentement / consentement ≥ 15 ans | 🟡 côté serveur (`child_record_assent`, base `child_consent` dès 15 ans) ; écran Android **à venir** ; un refus est montré aux parents mais **n'arrête rien automatiquement** (choix assumé, écrit dans la notice 11 ans et plus), sauf pour le détail des appels, où il arrête tout (§2 quinquies) |
 | 4. Privacy by default | ✅ position désactivée par défaut pour tout nouvel enfant, assistant sans rien d'intrusif coché ; bien-être refusé par le serveur pour un jeune enfant |
 | 6. Rétention écrite et publiée | ✅ purge complète, y compris le journal (0050) et les alertes du LOT 14 (lancées par la même passe surveillée) ; politique dans la console |
 | 7. MFA parent, journal de sécurité | ✅ double authentification fortement proposée, **exigée par le serveur** une fois activée (0045) ; journal complet (0049) |

@@ -162,14 +162,42 @@ valoir ce jour-là, le jeune choisit lui-même. Dans tous les cas, un refus ou u
 arrête tout : c'est différent de la supervision, où un refus est montré aux parents sans rien
 arrêter.
 
-**Textes.** Un accord ne vaut que pour des textes qui décrivent ce partage
-(`app.legal_calls_version()`). La première partie du lot fixe cette version **au-dessus** de
-la version en vigueur : personne ne peut accepter avant la publication des textes.
+**Textes.** Un accord ne vaut que pour des textes qui décrivent ce partage : la version du
+2026-12-26 ou une suivante (`app.legal_calls_version()`). La migration 0098 la met en
+vigueur ; un parent la lit et l'accepte dans la carte de la page Appels avant sa première
+demande. Les alertes SOS par Telegram et CallMeBot gardent leur propre version : elles
+continuent sans nouvelle attestation (docs/02 §2 quinquies).
 
 **Traces.** Chaque décision ajoute une ligne au registre des accords (`consents`, finalité
 `call_details`) et au journal : `calls.requested`, `calls.cancelled`, `calls.accepted`,
 `calls.refused`, `calls.withdrawn`, `calls.stopped`. Les deux tables sont dans l'export de
 l'enfant ; durées de conservation : docs/12.
+
+### Ce que voit l'enfant
+
+- **Une demande** arrive par une notification, en une minute environ ; elle attend la fin d'un
+  SOS ou d'un appel. Rien ne s'ouvre par-dessus ce qu'il fait : c'est lui qui ouvre l'écran
+  d'accord, depuis la notification ou par « Lire et répondre » dans « Réglages ».
+- **L'écran d'accord** dit ce que les parents verront, ce qu'ils ne verront jamais, et que les
+  appels aux secours et aux numéros d'aide restent invisibles. En bas, « J'accepte » et « Je
+  refuse » ont la même taille. La barre SOS et 112 reste au-dessus.
+- **L'autorisation d'Android** est demandée après son accord, jamais avant. S'il la refuse,
+  rien n'est partagé et l'écran le dit.
+- **L'interrupteur** de « Réglages » est toujours là. L'activer ouvre l'écran d'accord : on ne
+  dit pas oui sans avoir lu. Le couper agit tout de suite, même hors réseau.
+
+L'interrupteur est accompagné d'une phrase : coupé ; accepté, en attente de réseau ; accepté
+sans l'autorisation d'Android ; activé depuis telle date ; arrêté par un parent ; ancien accord
+sans valeur parce que l'âge ou les explications ont changé ; un parent doit d'abord accepter les
+nouveaux textes ; l'application doit d'abord se mettre à jour ; trop de changements aujourd'hui.
+
+### Ce que voit le parent
+
+Dans la page Appels, une carte par enfant : « Partagé », « En attente » ou « Coupé », la
+phrase qui l'explique avec sa date, et un seul geste possible à la fois (demander, annuler la
+demande, arrêter le partage). Elle prévient quand l'application de l'enfant est trop ancienne
+pour lire une demande. Une tablette sans téléphone n'envoie pas d'appels : elle ne compte pas
+comme un refus.
 
 ## 5. Ce que le téléphone envoie
 
@@ -234,7 +262,13 @@ Noms donnés par le parent à des numéros qu'il connaît, totaux et tendances.
 |---|---|
 | `supabase/tests/38_appels_accord_test.sql` | écritures d'un numéro, liste fermée, secret illisible, écriture directe refusée, demande, accord, refus, retrait, âge, textes, délais, droits entre familles, envoi, export, conservation |
 | `supabase/tests/25_effacer_historique_test.sql` | l'effacement manuel, avec les appels envoyés par la nouvelle porte |
+| `supabase/tests/28_telegram_test.sql` | les alertes SOS par Telegram et CallMeBot continuent avec les nouveaux textes |
 | `ProtectedNumbersTest`, `CounterpartyNumberTest`, `CallLogEntryTest` | ce qui part d'une ligne du journal |
 | `CallReporterTest`, `CallLogCollectorTest` | conditions, point de départ, retrait, coupures, heure changée |
+| `CallConsentTest`, `CallConsentSyncTest` | réponses gardées hors réseau, demande annulée, arrêt par un parent, échange avec un serveur ancien |
+| `CallConsentUiTest`, `CallConsentPageTest` | phrase de chaque état, SOS et 112 au-dessus, réponses de même taille, grands textes et petits écrans |
 | `AppelsDansLeReleveTest` | batterie et protections partent quelle que soit la réponse du serveur sur les appels |
 | `garde-fous-apk.mjs` | aucun secret dans l'application livrée |
+| `scripts/test-logic-appels-accord.mjs` | phrases et boutons de la carte du parent ; chaque numéro promis dans les textes est vraiment protégé par le serveur |
+| `e2e/appels-accord.mjs` (console) | la carte dans un navigateur : demande, refus, arrêt, réponses qui se croisent, changement d'enfant, petits écrans |
+| S33 (téléphone virtuel) | les vrais boutons des deux côtés, appels simulés, numéro cherché partout sans être trouvé |

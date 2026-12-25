@@ -1,8 +1,8 @@
 # 21 — Relevés : fréquence réglable, « Actualiser maintenant », envois immédiats (LOT 17)
 
 Tickets #40 (spécification) et #37. Un **relevé** regroupe le temps d'écran agrégé, la
-liste des applications, le journal d'appels (MÉTADONNÉES, si la fonction est activée) et
-l'état de l'appareil (`device_status` : batterie, stockage, autorisations, supervision).
+liste des applications, les appels (type, date, heure, durée, si l'enfant a accepté :
+[`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md)) et l'état de l'appareil (`device_status` : batterie, stockage, autorisations, supervision).
 
 ## 1. Ce que choisit le parent
 
@@ -59,7 +59,7 @@ messages, pause, verrouillage, réponses aux demandes).
   Serveur sans 0058 : comportement d'avant (synchro légère ~1 min, complète ~5 min).
 - **Transparence** : onglet « Mes données » (LOT 16), carte « Dernier envoi » : la
   fréquence (« Tes parents reçoivent un relevé environ toutes les 5 minutes »), son
-  contenu EXACT (journal d'appels cité seulement s'il est activé et autorisé), ce qui
+  contenu EXACT (appels cités seulement s'ils sont vraiment partagés), ce qui
   part tout de suite et l'effet de la veille. Le dernier envoi a UNE seule source (`LastUpload`, LOT
   16), écrite par `ReportRunner` quel que soit le chemin (service, tâche de secours,
   « Actualiser maintenant »).
