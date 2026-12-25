@@ -37,7 +37,7 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
 
   return (
     <div className="stack" style={{ gap: 20 }}>
-      <CallConsentCard key={child.id} child={child} refreshKey={obs.fetchedAt} />
+      <CallConsentCard child={child} refreshKey={obs.fetchedAt} />
       <div className="banner info">
         <span className="banner-ic"><Info {...ic} /></span>
         <div style={{ paddingTop: 8 }}>
