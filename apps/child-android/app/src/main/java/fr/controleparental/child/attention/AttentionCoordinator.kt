@@ -61,7 +61,9 @@ import org.json.JSONObject
  *     chaque seconde) l'affiche quand c'est fini, et RETIRE la carte dès que la
  *     situation l'exige.
  * Son court sur le flux alarme au premier affichage (au plus un toutes les 5 min,
- * jamais pendant un appel, « Ne pas déranger » respecté, volume non modifié).
+ * jamais pendant un appel, « Ne pas déranger » respecté, volume non modifié), sauf si le
+ * parent a choisi « Sans son » (LOT 36). Le message en petit est une notification envoyée
+ * par CommandExecutor ; le canal et le son se décident ici ([decideSmall]).
  *
  * Sonnerie : tant que RingController sonne, l'écran « Arrêter la sonnerie » est posé
  * en superposition si l'écran est allumé et déverrouillé (sinon c'est la notification
@@ -92,7 +94,8 @@ object AttentionCoordinator {
     /** Fil principal : appui sur « Appel d'urgence 112 » (null : aucun) et dernier appel vu depuis. */
     @Volatile private var emergencyPressedElapsed: Long? = null
     @Volatile private var lastCallSeenElapsed: Long? = null
-    @Volatile private var lastChimeElapsed: Long? = null
+    /** Dernier son d'un message, en grand ou en petit. */
+    private val chimes = AttentionPolicy.ChimeCounter()
 
     /** Écran plein écran au premier plan : "ring" ou l'id du message (AttentionActivity). */
     @Volatile var activityShowing: String? = null
@@ -124,26 +127,50 @@ object AttentionCoordinator {
     }
 
     /**
-     * Nouveau message Important (commande `message`, n'importe quel fil). Mis en file,
+     * Nouveau message Important (commande `message`, HORS du fil principal). Mis en file,
      * affiché aussitôt si possible. Rien d'affichable : le message n'est pas gardé.
+     * [sound] : choix du parent ([AttentionPolicy.soundOf]), gardé avec le message.
      */
-    fun deliverImportant(context: Context, id: String, text: String): Delivery {
+    fun deliverImportant(context: Context, id: String, text: String, sound: Boolean? = null): Delivery {
         val app = context.applicationContext ?: context
         val now = System.currentTimeMillis()
+        val firstInLine: Boolean
         synchronized(lock) {
             val prefs = prefs(app) ?: return Delivery.StorageUnavailable
             checkPairing(app, prefs)
-            val json = AttentionPolicy.enqueue(prefs.getString(KEY_QUEUE, null), AttentionPolicy.Pending(id, text, now), now)
+            val json = AttentionPolicy.enqueue(prefs.getString(KEY_QUEUE, null), AttentionPolicy.Pending(id, text, now, sound), now)
             prefs.edit().putString(KEY_QUEUE, json).commit()
-            pendingCount = AttentionPolicy.queue(json, now).size
+            val queue = AttentionPolicy.queue(json, now)
+            pendingCount = queue.size
+            firstInLine = queue.firstOrNull()?.id == id
         }
-        val code = AttentionPolicy.messageResultCode(AttentionPolicy.decide(readScreen(app)))
+        val display = AttentionPolicy.decide(readScreenOffMain(app))
+        val code = AttentionPolicy.messageResultCode(display)
         if (code == null) {
             remove(app, id)
             return Delivery.NotDisplayable
         }
+        val decided = AttentionPolicy.largeSound(sound, display, firstInLine, canChime(app, id))
+        if (decided == AttentionPolicy.Sound.ON) chimes.take(id, SystemClock.elapsedRealtime())
         main.post { tick(app) }
-        return Delivery.Accepted(code)
+        return Delivery.Accepted(AttentionPolicy.withSound(code, decided))
+    }
+
+    /**
+     * LOT 36 — Message en petit (HORS du fil principal) : silencieux ou non, et que dire du son
+     * au parent ? [channel] : canal « avec son » des messages.
+     */
+    fun decideSmall(context: Context, id: String, sound: Boolean?, channel: String): AttentionPolicy.Small {
+        val app = context.applicationContext ?: context
+        val now = SystemClock.elapsedRealtime()
+        val small = AttentionPolicy.small(
+            sound,
+            mustDefer = readScreenOffMain(app).mustDefer,
+            canChime = RingController.session.value == null && AttentionPolicy.chimeSpaced(chimes.lastFor(id), now),
+            audible = notificationAudible(app, channel),
+        )
+        if (small.sound == AttentionPolicy.Sound.ON) chimes.take(id, now)
+        return small
     }
 
     /**
@@ -285,7 +312,7 @@ object AttentionCoordinator {
             AttentionPolicy.Display.OVERLAY -> {
                 if (activityShowing == head.id) return
                 if (ov.showMessage(head, onRead = { markRead(app, head.id) }, onEmergency = { openEmergency(app, locked = false) })) {
-                    if (first) chime(app)
+                    if (first) chime(app, head)
                     displayed[head.id] = display
                     runCatching { notificationManager(app).cancel(NOTIF_ID) }
                 }
@@ -294,7 +321,7 @@ object AttentionCoordinator {
                 if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
                 if (first) {
                     // Jamais vu : la notification plein écran allume l'écran et ouvre la carte.
-                    if (notifyMessage(app, head, fullScreen = true)) { chime(app); displayed[head.id] = display }
+                    if (notifyMessage(app, head, fullScreen = true)) { chime(app, head); displayed[head.id] = display }
                 } else if (displayed[head.id] == AttentionPolicy.Display.OVERLAY) {
                     // Déjà vu, écran verrouillé depuis : rappel discret, sans rallumer l'écran.
                     if (notifyMessage(app, head, fullScreen = false)) displayed[head.id] = AttentionPolicy.Display.PRIORITY_NOTIFICATION
@@ -302,7 +329,7 @@ object AttentionCoordinator {
             }
             AttentionPolicy.Display.PRIORITY_NOTIFICATION -> {
                 if (ov.kind == AttentionOverlay.Kind.MESSAGE) ov.hide()
-                if (first && notifyMessage(app, head, fullScreen = false)) { chime(app); displayed[head.id] = display }
+                if (first && notifyMessage(app, head, fullScreen = false)) { chime(app, head); displayed[head.id] = display }
             }
         }
     }
@@ -482,6 +509,12 @@ object AttentionCoordinator {
 
     // --- État de l'appareil ----------------------------------------------------------
 
+    /** [readScreen], stockage ouvert d'abord (lent) : sans lui, l'écran SOS serait supposé ouvert. */
+    private fun readScreenOffMain(app: Context): AttentionPolicy.Screen {
+        store(app)
+        return readScreen(app)
+    }
+
     /**
      * État de l'appareil. Tout ce qui est illisible penche vers la prudence : mode
      * audio illisible = en appel ; écran illisible = allumé ; verrou illisible =
@@ -605,13 +638,11 @@ object AttentionCoordinator {
     // --- Son court -------------------------------------------------------------------
 
     /**
-     * Son court (≤ [AttentionPolicy.CHIME_MAX_MS]) sur le flux ALARME : il s'entend en
-     * silencieux. Volume du téléphone NON modifié. Jamais pendant un appel ni pendant
-     * une sonnerie ; « Ne pas déranger » respecté ; au plus un toutes les 5 minutes.
+     * Le message en grand [id] peut-il sonner maintenant ? Jamais pendant un appel ni pendant
+     * une sonnerie ; « Ne pas déranger » respecté ; au plus un son toutes les 5 minutes.
      */
-    private fun chime(app: Context) {
-        if (RingController.session.value != null) return
-        val now = SystemClock.elapsedRealtime()
+    private fun canChime(app: Context, id: String): Boolean {
+        if (RingController.session.value != null) return false
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val nm = notificationManager(app)
         val mode = runCatching { am.mode }.getOrDefault(RingPolicy.MODE_IN_CALL)
@@ -619,7 +650,32 @@ object AttentionCoordinator {
         val categories = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching { nm.notificationPolicy.priorityCategories }.getOrNull()
         } else null
-        if (!AttentionPolicy.chimeAllowed(lastChimeElapsed, now, mode, filter, categories)) return
+        return AttentionPolicy.chimeAllowed(chimes.lastFor(id), SystemClock.elapsedRealtime(), mode, filter, categories)
+    }
+
+    /**
+     * Une notification sur [channel] s'entendrait-elle maintenant ? Non si l'enfant a mis le
+     * téléphone en silencieux ou en vibreur, activé « Ne pas déranger », ou coupé le son de ces
+     * messages. Illisible : non (on n'annonce jamais un son sans en être sûr).
+     */
+    private fun notificationAudible(app: Context, channel: String): Boolean = runCatching {
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val nm = notificationManager(app)
+        val ch = nm.getNotificationChannel(channel)   // null : pas encore créé, il aura le son par défaut
+        am.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+            am.getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0 &&
+            nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL &&
+            nm.areNotificationsEnabled() &&
+            (ch == null || (ch.importance >= NotificationManager.IMPORTANCE_DEFAULT && ch.sound != null))
+    }.getOrDefault(false)
+
+    /**
+     * Son court (≤ [AttentionPolicy.CHIME_MAX_MS]) sur le flux ALARME : il s'entend en
+     * silencieux. Volume du téléphone NON modifié. Rien si le parent a choisi « Sans son »,
+     * même pour un message affiché plus tard, ni quand [canChime] l'interdit.
+     */
+    private fun chime(app: Context, p: AttentionPolicy.Pending) {
+        if (p.sound == false || !canChime(app, p.id)) return
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
         val mp = MediaPlayer()
         try {
@@ -638,7 +694,7 @@ object AttentionCoordinator {
                 runCatching { player.start() }
                 main.postDelayed({ runCatching { if (player.isPlaying) player.stop() }; runCatching { player.release() } }, AttentionPolicy.CHIME_MAX_MS)
             }
-            lastChimeElapsed = now
+            chimes.take(p.id, SystemClock.elapsedRealtime())
             mp.prepareAsync()
         } catch (_: Exception) {
             runCatching { mp.release() }

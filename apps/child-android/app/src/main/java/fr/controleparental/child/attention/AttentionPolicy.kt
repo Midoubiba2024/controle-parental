@@ -22,8 +22,11 @@ import org.json.JSONObject
  *     de la remise ; après le bouton « 112 » de la carte, plus rien n'est posé
  *     tant qu'un appel dure et pendant [EMERGENCY_HOLD_MS] ensuite ;
  *   * l'enfant peut toujours fermer la carte (« J'ai lu ») et appeler le 112 ;
- *   * un message Important ne sonne qu'une fois toutes les 5 minutes au plus
- *     ([chimeAllowed]) : pas de harcèlement par sonneries ;
+ *   * un message ne sonne qu'une fois toutes les 5 minutes au plus ([chimeAllowed],
+ *     [ChimeCounter]) : pas de harcèlement par sonneries ;
+ *   * LOT 36 — la taille et le son sont deux choix séparés du parent ([levelOf],
+ *     [soundOf]) ; un message en petit reçu pendant un appel ou un SOS arrive sans
+ *     bruit ni bandeau ([small]) ;
  *   * la sonnerie s'arrête par le bouton à l'écran, un bouton physique (volume,
  *     marche/arrêt), la commande du parent, au bout d'une minute ou quand un appel
  *     commence — et le volume d'alarme est rétabli DANS TOUS LES CAS ([ringStopPlan]).
@@ -37,6 +40,59 @@ object AttentionPolicy {
     /** Niveau d'une commande `message` ; absent ou inconnu : Normal (consoles d'avant le LOT 19). */
     fun levelOf(payload: JSONObject?): Level =
         if (payload?.optString("level") == "important") Level.IMPORTANT else Level.NORMAL
+
+    // --- Son demandé (LOT 36) ---------------------------------------------------
+
+    /** « Avec son » ou « Sans son » ; null : le parent n'a rien dit (console d'avant) → comme avant. */
+    fun soundOf(payload: JSONObject?): Boolean? = payload?.opt("sound") as? Boolean
+
+    /**
+     * Ce que le téléphone DÉCIDE pour le son en recevant le message : suffixe du code de
+     * résultat, seulement quand le parent a choisi ([soundOf]). Le compte rendu part avant le
+     * son : jamais « son joué ». La raison n'est JAMAIS dite : elle pourrait révéler un appel.
+     */
+    enum class Sound(val suffix: String) {
+        /** Demandé et permis. */
+        ON("_sound_on"),
+        /** Sans son, comme demandé. */
+        OFF("_sound_off"),
+        /** Demandé, mais pas à l'arrivée du message. */
+        LIMITED("_sound_limited"),
+    }
+
+    /** Code rapporté au parent : [code] seul si le parent n'a pas choisi le son. */
+    fun withSound(code: String, sound: Sound?): String = code + (sound?.suffix ?: "")
+
+    /**
+     * Son d'un message en grand, à sa réception. [firstInLine] : aucun message plus ancien ne
+     * s'affiche avant lui ; [canChime] : [chimeAllowed], sans sonnerie en cours. Un message pas
+     * encore affiché pourra sonner quand il le sera : [Sound.LIMITED] en attendant.
+     */
+    fun largeSound(sound: Boolean?, display: Display, firstInLine: Boolean, canChime: Boolean): Sound? = when {
+        sound == null -> null
+        !sound -> Sound.OFF
+        canChime && firstInLine && display != Display.DEFER -> Sound.ON
+        else -> Sound.LIMITED
+    }
+
+    /** Message en petit : canal silencieux ou non, et son décidé (null : le parent n'a rien dit). */
+    data class Small(val silent: Boolean, val sound: Sound?)
+
+    /**
+     * Message en petit (notification). Règle n° 3 : pendant un appel, devant le composeur ou
+     * l'écran SOS et 2 minutes après ([Screen.mustDefer]), TOUJOURS sur le canal silencieux (ni
+     * son, ni vibration, ni bandeau), même si le parent n'a rien dit du son. [canChime] : ni
+     * sonnerie en cours, ni son il y a moins de 5 minutes. [audible] : une notification
+     * s'entendrait ; sinon (téléphone en silencieux, « Ne pas déranger ») le système la tait
+     * lui-même, comme l'enfant l'a réglé.
+     */
+    fun small(sound: Boolean?, mustDefer: Boolean, canChime: Boolean, audible: Boolean): Small = when {
+        sound == false -> Small(silent = true, Sound.OFF)
+        mustDefer -> Small(silent = true, sound?.let { Sound.LIMITED })
+        sound == null -> Small(silent = false, null)
+        !canChime -> Small(silent = true, Sound.LIMITED)
+        else -> Small(silent = false, if (audible) Sound.ON else Sound.LIMITED)
+    }
 
     // --- Où et comment afficher -------------------------------------------------
 
@@ -200,7 +256,7 @@ object AttentionPolicy {
      */
     fun receiptAllowed(supervisionVisible: Boolean): Boolean = supervisionVisible
 
-    /** Code de résultat rapporté au parent pour un message Important (null = non affichable). */
+    /** Code de résultat d'un message Important, sans le son ([withSound]) ; null = non affichable. */
     fun messageResultCode(d: Display): String? = when (d) {
         Display.DEFER -> MESSAGE_WAITING
         Display.OVERLAY, Display.FULL_SCREEN -> MESSAGE_FULLSCREEN
@@ -251,19 +307,38 @@ object AttentionPolicy {
     /**
      * Le message Important peut-il sonner ? Jamais pendant un appel, jamais quand
      * « Ne pas déranger » coupe les alarmes (réglage jamais modifié), et au plus un
-     * son toutes les [CHIME_MIN_INTERVAL_MS] (horloge monotone ; null = jamais sonné).
+     * son toutes les [CHIME_MIN_INTERVAL_MS] ([chimeSpaced]).
      */
-    fun chimeAllowed(lastChimeElapsed: Long?, nowElapsed: Long, audioMode: Int, interruptionFilter: Int, priorityCategories: Int?): Boolean {
-        if (RingPolicy.callInProgress(audioMode)) return false
-        if (RingPolicy.blockedByDoNotDisturb(interruptionFilter, priorityCategories)) return false
+    fun chimeAllowed(lastChimeElapsed: Long?, nowElapsed: Long, audioMode: Int, interruptionFilter: Int, priorityCategories: Int?): Boolean =
+        !RingPolicy.callInProgress(audioMode) &&
+            !RingPolicy.blockedByDoNotDisturb(interruptionFilter, priorityCategories) &&
+            chimeSpaced(lastChimeElapsed, nowElapsed)
+
+    /** Dernier son il y a [CHIME_MIN_INTERVAL_MS] ou plus (horloge monotone ; null = jamais sonné). */
+    fun chimeSpaced(lastChimeElapsed: Long?, nowElapsed: Long): Boolean {
         if (lastChimeElapsed == null) return true
         val since = nowElapsed - lastChimeElapsed
         return since < 0 || since >= CHIME_MIN_INTERVAL_MS   // < 0 : redémarrage, horloge repartie de zéro
     }
 
+    /**
+     * LOT 36 — Dernier son d'un message, en grand ou en petit : UN seul compteur. Il est pris dès
+     * la décision, au nom du message : le son part un peu après, sur un autre fil, et deux
+     * messages reçus coup sur coup ne sonnent pas tous les deux.
+     */
+    class ChimeCounter {
+        private var last: Pair<String, Long>? = null
+
+        /** Dernier son, vu du message [id] : ce qu'il a pris lui-même ne le bloque pas. */
+        @Synchronized fun lastFor(id: String): Long? = last?.takeIf { it.first != id }?.second
+
+        @Synchronized fun take(id: String, nowElapsed: Long) { last = id to nowElapsed }
+    }
+
     // --- Messages Importants en attente (pas encore lus) -------------------------
 
-    data class Pending(val id: String, val text: String, val receivedWallMs: Long)
+    /** [sound] : choix du parent, gardé pour qu'un message affiché plus tard respecte « Sans son ». */
+    data class Pending(val id: String, val text: String, val receivedWallMs: Long, val sound: Boolean? = null)
 
     const val QUEUE_MAX = 5
     const val QUEUE_MAX_AGE_MS = 24 * 60 * 60_000L
@@ -275,7 +350,7 @@ object AttentionPolicy {
             val id = o.optString("id").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val at = o.optLong("at", 0L)
             if (nowWall - at > QUEUE_MAX_AGE_MS) return@mapNotNull null
-            Pending(id, o.optString("text"), at)
+            Pending(id, o.optString("text"), at, soundOf(o))
         }
     }
 
@@ -289,7 +364,8 @@ object AttentionPolicy {
         queueToJson(queue(json, nowWall).filter { it.id != id })
 
     private fun queueToJson(list: List<Pending>): String = JSONArray().apply {
-        list.forEach { put(JSONObject().put("id", it.id).put("text", it.text).put("at", it.receivedWallMs)) }
+        // put(…, null) n'écrit rien : pas de champ quand le parent n'a rien dit du son.
+        list.forEach { put(JSONObject().put("id", it.id).put("text", it.text).put("at", it.receivedWallMs).put("sound", it.sound)) }
     }.toString()
 
     // --- Accusés à envoyer (réessayés tant que le réseau manque) ----------------
@@ -467,7 +543,7 @@ object AttentionPolicy {
     fun volumeChangeIsChildKey(streamType: Int, newVolume: Int, alarmMax: Int): Boolean =
         !(streamType == STREAM_ALARM && newVolume == alarmMax)
 
-    /** Codes de résultat du LOT 19 tels que rapportés (et connus de la console). */
+    /** Codes de résultat du LOT 19 (connus de la console), sans le son ajouté par [withSound]. */
     val RESULT_CODES = setOf(
         MESSAGE_FULLSCREEN, MESSAGE_WAITING, MESSAGE_PRIORITY_NOTIFICATION, RING_STOPPED, RING_NOT_RINGING,
         MESSAGE_NOTIFICATION_FALLBACK,

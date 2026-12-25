@@ -45,9 +45,10 @@ import kotlinx.coroutines.sync.withLock
  *                         avec un grand écran « Arrêter la sonnerie » (LOT 19) ;
  *                         jamais pendant un appel ni depuis la tâche de fond (RingPolicy) ;
  *   * ring_stop         → arrête la sonnerie en cours (LOT 19) ;
- *   * message           → Normal : notification visible avec le message du parent ;
- *                         Important (LOT 19) : en grand au milieu de l'écran, son
- *                         court, « J'ai lu » (AttentionCoordinator) ;
+ *   * message           → en petit (niveau Normal) : notification visible avec le
+ *                         message du parent ; en grand (Important, LOT 19) : au milieu
+ *                         de l'écran, « J'ai lu » (AttentionCoordinator) ; avec ou sans
+ *                         son, au choix du parent (LOT 36) ;
  *   * locate            → check-in de position ponctuel (LOT 3, D2), jamais sans
  *                         notification de supervision visible ;
  *   * refresh_report    → relevé complet immédiat (LOT 17), jamais sans
@@ -142,21 +143,27 @@ class CommandExecutor(
      */
     suspend fun processMessages() {
         if (!store.isEnrolled) return
-        if (!canNotify()) return
+        if (!canNotify(CHANNEL)) return
         val msgs = policyClient.newParentMessages(store.messageWatermark)
         if (msgs.isEmpty()) return
-        for (m in msgs) notifyMessage(m.body, messageNotifId(m.id))
+        // LOT 36 — pendant un appel ou un SOS : sans bruit ni bandeau, comme la commande `message`.
+        val channel = smallChannel(AttentionCoordinator.decideSmall(context, msgs.last().id, sound = null, CHANNEL))
+        if (!canNotify(channel)) return
+        for (m in msgs) notifyMessage(m.body, messageNotifId(m.id), channel)
         if (policyClient.markMessagesRead(msgs.map { it.id })) {
             store.messageWatermark = msgs.last().createdAt
         }
     }
 
-    /** Les notifications sont-elles réellement affichables (app + canal) ? */
-    private fun canNotify(): Boolean {
+    /** Canal d'un message en petit. */
+    private fun smallChannel(small: AttentionPolicy.Small): String = if (small.silent) CHANNEL_SILENT else CHANNEL
+
+    /** Les notifications sont-elles réellement affichables (app + [channel], celui qui servira) ? */
+    private fun canNotify(channel: String): Boolean {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val ch = nm.getNotificationChannel(CHANNEL)
+            val ch = nm.getNotificationChannel(channel)
             if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) return false
         }
         return true
@@ -221,27 +228,34 @@ class CommandExecutor(
             }
             "message" -> Unenrollment.ifStillEnrolled(deviceId) {
                 val text = message ?: context.getString(R.string.parent_message_default)
+                val sound = AttentionPolicy.soundOf(c.payload)
                 // Disponible pour l'écran de pause si une pause est en cours (LOT 13a).
                 cache.setPauseMessage(text)
                 // En grand (superposition / plein écran), différé pendant un appel ou
                 // l'écran d'urgence. Stockage chiffré indisponible : notification normale.
                 val important = if (AttentionPolicy.levelOf(c.payload) == AttentionPolicy.Level.IMPORTANT) {
-                    AttentionCoordinator.deliverImportant(context, c.id, text)
+                    AttentionCoordinator.deliverImportant(context, c.id, text, sound)
                 } else null
                 if (important is AttentionCoordinator.Delivery.Accepted) {
                     CommandPolicy.Outcome.done(important.code)
                 } else if (important is AttentionCoordinator.Delivery.NotDisplayable) {
                     CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
-                } else if (canNotify()) {
-                    notifyMessage(text, CMD_MSG_NOTIF_ID)
-                    // Message Important dont la file sécurisée n'a pas pu s'ouvrir : simple
-                    // notification, code propre (le parent ne lit pas « appli à mettre à jour »).
-                    CommandPolicy.Outcome.done(
-                        if (important is AttentionCoordinator.Delivery.StorageUnavailable) AttentionPolicy.MESSAGE_NOTIFICATION_FALLBACK
-                        else CommandPolicy.MESSAGE_SHOWN,
-                    )
                 } else {
-                    CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
+                    val small = AttentionCoordinator.decideSmall(context, c.id, sound, CHANNEL)
+                    val channel = smallChannel(small)
+                    if (canNotify(channel)) {
+                        notifyMessage(text, CMD_MSG_NOTIF_ID, channel)
+                        // Message Important dont la file sécurisée n'a pas pu s'ouvrir : simple
+                        // notification, code propre (le parent ne lit pas « appli à mettre à jour »).
+                        val code = if (important is AttentionCoordinator.Delivery.StorageUnavailable) {
+                            AttentionPolicy.MESSAGE_NOTIFICATION_FALLBACK
+                        } else {
+                            CommandPolicy.MESSAGE_SHOWN
+                        }
+                        CommandPolicy.Outcome.done(AttentionPolicy.withSound(code, small.sound))
+                    } else {
+                        CommandPolicy.Outcome.failed(CommandPolicy.NOTIFICATIONS_OFF)
+                    }
                 }
             }
             // Supervision non visible : AUCUNE position. Le résultat dit pourquoi
@@ -326,18 +340,27 @@ class CommandExecutor(
     private fun notificationManager(): NotificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    private fun ensureChannel(nm: NotificationManager) {
+    private fun ensureChannel(nm: NotificationManager, channel: String = CHANNEL) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, context.getString(R.string.parent_messages_channel), NotificationManager.IMPORTANCE_HIGH),
+                if (channel == CHANNEL_SILENT) {
+                    // LOT 36 — ni son, ni vibration, ni bandeau : le message attend dans le volet.
+                    NotificationChannel(channel, context.getString(R.string.parent_messages_silent_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                        description = context.getString(R.string.parent_messages_silent_channel_description)
+                        setSound(null, null)
+                        enableVibration(false)
+                    }
+                } else {
+                    NotificationChannel(channel, context.getString(R.string.parent_messages_channel), NotificationManager.IMPORTANCE_HIGH)
+                },
             )
         }
     }
 
-    private fun notifyMessage(message: String, notifId: Int) {
+    private fun notifyMessage(message: String, notifId: Int, channel: String) {
         val nm = notificationManager()
-        ensureChannel(nm)
-        val n = NotificationCompat.Builder(context, CHANNEL)
+        ensureChannel(nm, channel)
+        val n = NotificationCompat.Builder(context, channel)
             .setContentTitle(context.getString(R.string.parent_message_title))
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -356,6 +379,8 @@ class CommandExecutor(
         val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         const val CHANNEL = "parent_messages"
+        /** LOT 36 — « Sans son », et tout message en petit reçu pendant un appel ou un SOS. */
+        const val CHANNEL_SILENT = "parent_messages_silent"
         // Plages d'ID DISJOINTES : la commande `message` (one-shot) a son ID dédié,
         // les messages sondés occupent [3000,3999] via un hash stable de leur id.
         const val CMD_MSG_NOTIF_ID = NotificationIds.PARENT_MESSAGE_COMMAND

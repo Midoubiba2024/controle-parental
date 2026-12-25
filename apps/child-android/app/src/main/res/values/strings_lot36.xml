@@ -13,6 +13,10 @@
     <string name="app_version_named">Appli enfant v%1$d</string>
     <string name="app_version_short">v%1$d</string>
 
+    <!-- Canal des messages « En petit » sans son (réglages Android) -->
+    <string name="parent_messages_silent_channel">Messages des parents, sans son</string>
+    <string name="parent_messages_silent_channel_description">Messages que tes parents envoient sans son, ou qui arrivent pendant un appel, un SOS, ou juste après un autre message.</string>
+
     <!-- Barre SOS pendant l'envoi : ce que dit le lecteur d'écran, après « SOS : alerter mes parents ». -->
     <string name="sos_bar_sending">envoi en cours</string>
 </resources>
