@@ -1,19 +1,21 @@
-import { useState } from "react";
 import { supabase } from "../../lib/supabase";
 import {
   HELP_RESOURCES, SAFETY_CATEGORIES, SEVERITY_LABEL, SEVERITY_ORDER,
-  safetyCategoryColor, safetyCategoryLabel, toSafetySettingsUpsert, useSafety,
+  safetyCategoryColor, safetyCategoryLabel, useSafety,
 } from "../../lib/safety";
+import { useActions, useErased } from "../../lib/pageActions";
 import { fmtAgo, fmtAt, fmtDateTime } from "../../lib/format";
-import type { CSSProperties } from "react";
+import type { CSSProperties, RefObject } from "react";
 import { CalendarClock, CirclePause, CloudSun, ExternalLink, FolderOpen, Funnel, HeartHandshake, MapPin, TriangleAlert, UserRoundCheck } from "lucide-react";
 import { EmptyState, ViewSkeleton } from "../Ui";
+import { ActionError } from "../ActionError";
+import { SettingCheck } from "../SettingCheck";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection } from "../../lib/historyErase";
 import type { View } from "../Dashboard";
 import { ic, icSm, safetyCategoryIcon } from "../icons";
 import { Trans, errorMessage, useI18n } from "../../i18n";
-import type { Child, SafetyCategory, SafetySettings } from "../../lib/types";
+import type { Child, SafetyCategory } from "../../lib/types";
 
 /* =============================================================================
    LOT 6 — Sécurité ado : tableau par CATÉGORIES (G6) + réglages « mode ado »
@@ -31,8 +33,7 @@ export function SafetyView({ familyId, child, onNavigate }: {
   familyId: string; child: Child; onNavigate: (v: View) => void;
 }) {
   const s = useSafety(familyId, child.id);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const { erased, onErased, page, kept } = useErased(s.reload);
 
   if (s.loading) return <ViewSkeleton compact />;
 
@@ -40,44 +41,27 @@ export function SafetyView({ familyId, child, onNavigate }: {
   // young_child, elle est totalement OFF (ni service, ni analyse) → on ne propose rien.
   if (child.age_profile === "young_child") return <YoungChildNotice child={child} onNavigate={onNavigate} />;
 
-  async function run(fn: () => Promise<{ error?: string | null } | void>) {
-    setBusy(true); setMsg(null);
-    const res = await fn();
-    setBusy(false);
-    if (res && res.error) setMsg(res.error);
-    else s.reload();
-  }
-
-  async function saveSettings(patch: Partial<SafetySettings>) {
-    const base = toSafetySettingsUpsert(s.settings, familyId, child.id);
-    const { error } = await supabase.from("safety_settings")
-      .upsert({ ...base, ...patch }, { onConflict: "child_id" });
-    return { error: error ? errorMessage(error) : null };
-  }
-
-  async function acknowledge(id: string) {
-    const { data: auth } = await supabase.auth.getUser();
-    const { error } = await supabase.from("safety_signals")
-      .update({ acknowledged_at: new Date().toISOString(), acknowledged_by: auth.user?.id ?? null })
-      .eq("id", id);
-    return { error: error ? errorMessage(error) : null };
-  }
-
   return (
-    <div className="grid dash">
+    <div className="grid dash" {...page}>
       {s.error && <p className="msg error" style={{ gridColumn: "1 / -1" }}>{s.error}</p>}
-      {msg && <p className="msg error" style={{ gridColumn: "1 / -1" }}>{msg}</p>}
 
-      <SettingsCard s={s} child={child} busy={busy} run={run} saveSettings={saveSettings} />
-      <CategoriesCard s={s} />
-      <SignalsCard s={s} busy={busy} run={run} acknowledge={acknowledge} familyId={familyId} child={child} />
+      <SettingsCard s={s} child={child} />
+      <CategoriesCard s={s} kept={kept} />
+      <SignalsCard s={s} erased={erased} onErased={onErased} familyId={familyId} child={child} />
       <ResourcesCard />
     </div>
   );
 }
 
-type RunFn = (fn: () => Promise<{ error?: string | null } | void>) => void;
 type SafetyHook = ReturnType<typeof useSafety>;
+
+async function acknowledge(id: string) {
+  const { data: auth } = await supabase.auth.getUser();
+  const { error } = await supabase.from("safety_signals")
+    .update({ acknowledged_at: new Date().toISOString(), acknowledged_by: auth.user?.id ?? null })
+    .eq("id", id);
+  return { error: error ? errorMessage(error) : null };
+}
 
 /* ------------------------- Notice profil jeune enfant -------------------- */
 function YoungChildNotice({ child, onNavigate }: { child: Child; onNavigate: (v: View) => void }) {
@@ -105,10 +89,7 @@ function YoungChildNotice({ child, onNavigate }: { child: Child; onNavigate: (v:
 }
 
 /* ------------------------- Réglages « mode ado » (K6) + état + pause (K8) - */
-function SettingsCard({ s, child, busy, run, saveSettings }: {
-  s: SafetyHook; child: Child; busy: boolean; run: RunFn;
-  saveSettings: (p: Partial<SafetySettings>) => Promise<{ error: string | null }>;
-}) {
+function SettingsCard({ s, child }: { s: SafetyHook; child: Child }) {
   const { t } = useI18n();
   const enabled = s.settings?.analysis_enabled ?? false;
   const mutual = s.settings?.mutual_visibility ?? true;
@@ -120,20 +101,16 @@ function SettingsCard({ s, child, busy, run, saveSettings }: {
         <Trans k="views.wellbeing.settings.intro" tags={{ b: (c) => <b>{c}</b> }} params={{ name: child.display_name }} />
       </p>
 
-      <label className="check" style={{ marginTop: 8 }}>
-        <input type="checkbox" checked={enabled} disabled={busy}
-          onChange={(e) => run(() => saveSettings({ analysis_enabled: e.target.checked }))} />
-        <span><Trans k="views.wellbeing.settings.enableToggle" tags={{ b: (c) => <b>{c}</b> }} /></span>
-      </label>
+      <SettingCheck saving={s} column="analysis_enabled" checked={enabled} style={{ marginTop: 8 }}>
+        <Trans k="views.wellbeing.settings.enableToggle" tags={{ b: (c) => <b>{c}</b> }} />
+      </SettingCheck>
       <p className="muted small" style={{ marginTop: -2 }}>
         {t("views.wellbeing.settings.enableHint")}
       </p>
 
-      <label className="check">
-        <input type="checkbox" checked={mutual} disabled={busy}
-          onChange={(e) => run(() => saveSettings({ mutual_visibility: e.target.checked }))} />
-        <span><Trans k="views.wellbeing.settings.mutualToggle" tags={{ b: (c) => <b>{c}</b> }} /></span>
-      </label>
+      <SettingCheck saving={s} column="mutual_visibility" checked={mutual}>
+        <Trans k="views.wellbeing.settings.mutualToggle" tags={{ b: (c) => <b>{c}</b> }} />
+      </SettingCheck>
 
       {s.openPauses.length > 0 && (
         <div className="note warn" role="status" style={{ marginTop: 14 }}>
@@ -188,7 +165,7 @@ function SettingsCard({ s, child, busy, run, saveSettings }: {
 }
 
 /* ------------------------- Tableau par CATÉGORIES (G6) ------------------- */
-function CategoriesCard({ s }: { s: SafetyHook }) {
+function CategoriesCard({ s, kept }: { s: SafetyHook; kept: RefObject<HTMLDivElement> }) {
   const { t } = useI18n();
   // Agrégation par catégorie / gravité (métadonnées) — JAMAIS de contenu.
   const agg = new Map<SafetyCategory, { total: number; high: number; medium: number; low: number }>();
@@ -201,7 +178,7 @@ function CategoriesCard({ s }: { s: SafetyHook }) {
   const anySignal = s.signals.length > 0;
 
   return (
-    <div className="card">
+    <div className="card" ref={kept}>
       <h2>{t("views.wellbeing.categories.title")} <span className="muted small">{t("views.wellbeing.categories.subtitle")}</span></h2>
       <p className="muted small" style={{ marginTop: -8 }}>
         <Trans k="views.wellbeing.categories.intro" tags={{ b: (c) => <b>{c}</b> }} />
@@ -244,11 +221,11 @@ function CategoriesCard({ s }: { s: SafetyHook }) {
 }
 
 /* ------------------------- Journal des signaux (sans contenu) ------------ */
-function SignalsCard({ s, busy, run, acknowledge, familyId, child }: {
-  s: SafetyHook; busy: boolean; run: RunFn; acknowledge: (id: string) => Promise<{ error: string | null }>;
-  familyId: string; child: Child;
+function SignalsCard({ s, erased, onErased, familyId, child }: {
+  s: SafetyHook; erased: boolean; onErased: () => void; familyId: string; child: Child;
 }) {
   const { t } = useI18n();
+  const marking = useActions();
   const sel = useEraseSelection(s.signals.map((x) => x.id));
   return (
     <div className="card" style={{ gridColumn: "1 / -1" }}>
@@ -256,11 +233,12 @@ function SignalsCard({ s, busy, run, acknowledge, familyId, child }: {
       <p className="muted small" style={{ marginTop: -8 }}>
         <Trans k="views.wellbeing.signals.intro" tags={{ b: (c) => <b>{c}</b> }} />
       </p>
+      {(s.signals.length > 0 || erased) && (
+        <EraseBar kind="wellbeing" familyId={familyId} child={child} sel={sel} onErased={onErased} />
+      )}
       {s.signals.length === 0 ? (
         <EmptyState icon={FolderOpen} title={t("views.wellbeing.signals.emptyTitle")} hint={t("views.wellbeing.signals.emptyHint")} />
       ) : (
-        <>
-        <EraseBar kind="wellbeing" familyId={familyId} child={child} sel={sel} onErased={s.reload} />
         <div className="tbl-wrap"><table className="tbl compact">
           <thead><tr>
             <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
@@ -286,13 +264,14 @@ function SignalsCard({ s, busy, run, acknowledge, familyId, child }: {
                 <td className="t-actions">
                   {sig.acknowledged_at
                     ? <span className="muted small">{t("views.wellbeing.signals.seen")}</span>
-                    : <button className="link" disabled={busy} onClick={() => run(() => acknowledge(sig.id))}>{t("views.wellbeing.signals.markSeen")}</button>}
+                    : <button className="link" aria-busy={marking.busy(sig.id)}
+                        onClick={() => marking.run(sig.id, () => acknowledge(sig.id), s.reload)}>{t("views.wellbeing.signals.markSeen")}</button>}
+                  <ActionError text={marking.errorOf(sig.id)} />
                 </td>
               </tr>
             ))}
           </tbody>
         </table></div>
-        </>
       )}
     </div>
   );

@@ -26,6 +26,9 @@ const fr = {
     showLess: "Afficher moins",
     // Préfixe d'une cellule de tableau en vue mobile (« Durée : 4 min »).
     cellLabel: "{label} :",
+    // Le message nomme ce qui a échoué : une demande qui a quitté la liste, un bouton du SOS.
+    // {what} = résumé de la demande ou nom du bouton ; {message} = phrase complète.
+    failedFor: "«\u00A0{what}\u00A0» — {message}",
   },
 
   nav: {
@@ -384,6 +387,8 @@ const fr = {
   errors: {
     generic: "Une erreur est survenue.",
     network: "Connexion au serveur impossible. Vérifiez votre accès à Internet.",
+    // LOT 34 : le serveur n'a pas répondu à temps ; l'action a pu aboutir quand même.
+    noAnswer: "Pas de réponse du serveur : ce n’est pas confirmé. Réessayez.",
     unauthenticated: "Session expirée ou absente : reconnectez-vous.",
     sessionExpired: "Votre session a expiré : reconnectez-vous.",
     forbidden: "Accès refusé : autorité parentale requise sur cette famille.",
@@ -867,6 +872,8 @@ const fr = {
         hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
         submit: "Offrir",
+        // {name} = prénom de l'enfant.
+        done: { one: "{count}\u00A0min offerte à {name}.", other: "{count}\u00A0min offertes à {name}." },
       },
     },
     filtering: {
@@ -1183,6 +1190,8 @@ const fr = {
         // {duration} = durée de suivi du SOS par l'app de l'enfant (« 2 h »).
         notFollowed: "Ce SOS date de plus de {duration} : le téléphone de {name} ne le suit plus. Appelez {name}.",
         resolveButton: "Clôturer",
+        // Réponse enregistrée par le serveur, mais l'état affiché ici date d'avant (lecture impossible).
+        notReread: "Reçu par le serveur, mais cette page n’a pas pu se mettre à jour.",
         // Popups de carte
         sosPositionLabel: "Position SOS · {date}",
         lastKnownBeforeSosLabel: "Dernière position connue avant le SOS · {date}",

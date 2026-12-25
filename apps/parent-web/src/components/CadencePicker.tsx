@@ -7,14 +7,18 @@ import { CADENCE_CHOICES, consumptionOf, parseCustomMinutes } from "../lib/repor
  * (bornes [min]..[max] minutes), avec l'indication de consommation de chaque
  * choix. Utilisé pour les relevés et pour la position périodique.
  */
-export function CadencePicker({ label, minutes, min, max, disabled, onSave, batteryWarnBelow }: {
+export function CadencePicker({ label, minutes, min, max, disabled, busy, onSave, batteryWarnBelow }: {
   label: string;
   /** Valeur enregistrée (minutes). */
   minutes: number;
   min: number;
   max: number;
+  /** Réglage indisponible, jamais « envoi en cours ». */
   disabled?: boolean;
-  onSave: (minutes: number) => void;
+  /** Envoi en cours : les contrôles restent utilisables (désactivés, ils perdraient le focus). */
+  busy?: true;
+  /** `field` : la liste, quand le choix vient d'elle. */
+  onSave: (minutes: number, field?: HTMLSelectElement) => void;
   /** Avertissement batterie sous ce nombre de minutes (position). */
   batteryWarnBelow?: number;
 }) {
@@ -34,11 +38,11 @@ export function CadencePicker({ label, minutes, min, max, disabled, onSave, batt
     <div className="stack" style={{ gap: 8 }}>
       <label className="fld" htmlFor={`${id}-select`}>
         {label}
-        <select id={`${id}-select`} disabled={disabled} value={custom ? "custom" : String(minutes)}
+        <select id={`${id}-select`} disabled={disabled} aria-busy={busy} value={custom ? "custom" : String(minutes)}
           onChange={(e) => {
             if (e.target.value === "custom") { setCustom(true); return; }
             setCustom(false);
-            onSave(Number(e.target.value));
+            onSave(Number(e.target.value), e.target);
           }}>
           {CADENCE_CHOICES.map((m) => (
             <option key={m} value={m}>
@@ -55,7 +59,7 @@ export function CadencePicker({ label, minutes, min, max, disabled, onSave, batt
             <input id={`${id}-custom`} inputMode="numeric" value={draft} disabled={disabled}
               aria-invalid={parsed == null} onChange={(e) => setDraft(e.target.value)} style={{ maxWidth: 120 }} />
           </label>
-          <button type="button" disabled={disabled || parsed == null || parsed === minutes}
+          <button type="button" disabled={disabled || parsed == null || parsed === minutes} aria-busy={busy}
             onClick={() => { if (parsed != null) onSave(parsed); }}>
             {t("cadence.apply")}
           </button>

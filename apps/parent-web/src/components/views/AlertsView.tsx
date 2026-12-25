@@ -11,7 +11,9 @@ import {
 } from "../../lib/alerts";
 import type { Child } from "../../lib/types";
 import type { View } from "../Dashboard";
+import { useActions, useErased } from "../../lib/pageActions";
 import { EmptyState, useShowMore, ViewSkeleton } from "../Ui";
+import { ActionError } from "../ActionError";
 import { ic } from "../icons";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection } from "../../lib/historyErase";
@@ -46,6 +48,8 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   const more = useShowMore(filtered, 20);
   // LOT 25 — « Tout sélectionner (sur ce filtre) » : toutes les alertes du filtre.
   const sel = useEraseSelection(useMemo(() => filtered.map((a) => a.id), [filtered]));
+  const marking = useActions();
+  const { erased, onErased, page } = useErased(data.reload);
   const eraseChild = child ? children.find((c) => c.id === child) ?? null : children.length === 1 ? children[0] : null;
 
   if (data.loading) return <ViewSkeleton compact />;
@@ -54,16 +58,18 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   return (
     <div className="stack" style={{ gap: 20 }}>
       {data.error && <p className="msg error">{data.error}</p>}
-      <section className="card" aria-labelledby="alerts-title">
+      <section className="card" aria-labelledby="alerts-title" {...page}>
         <div className="card-head">
           <div>
             <h2 id="alerts-title">{t("views.alerts.title")}</h2>
             <p className="card-sub">{t("views.alerts.sub")}</p>
           </div>
-          <button type="button" className="ghost" disabled={data.unread === 0} onClick={() => { void data.markAllRead(); }}>
+          <button type="button" className="ghost" disabled={data.unread === 0} aria-busy={marking.busy("all")}
+            onClick={() => marking.run("all", data.markAllRead)}>
             <CheckCheck {...ic} size={18} />{t("views.alerts.markAllRead")}
           </button>
         </div>
+        <ActionError text={marking.errorOf("all")} />
 
         <div className="row alerts-filters" style={{ gap: 14, flexWrap: "wrap" }}>
           <label className="fld">
@@ -92,8 +98,8 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
           {data.live && <span className="badge good alerts-live"><span className="sw" style={{ background: "currentColor" }} />{t("views.alerts.live")}</span>}
         </div>
 
-        {data.alerts.length > 0 && (
-          <EraseBar kind="alerts" familyId={familyId} child={eraseChild} sel={sel} onErased={data.reload} />
+        {(data.alerts.length > 0 || erased) && (
+          <EraseBar kind="alerts" familyId={familyId} child={eraseChild} sel={sel} onErased={onErased} />
         )}
         {filtered.length === 0 ? (
           <EmptyState icon={BellRing}
@@ -129,10 +135,12 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
                         {t("views.alerts.open")}
                       </button>
                       {!read && (
-                        <button type="button" className="link" onClick={() => { void data.markRead(a); }}>
+                        <button type="button" className="link" aria-busy={marking.busy(a.id)}
+                          onClick={() => marking.run(a.id, () => data.markRead(a))}>
                           {t("views.alerts.markRead")}
                         </button>
                       )}
+                      <ActionError text={marking.errorOf(a.id)} />
                     </div>
                   </li>
                 );

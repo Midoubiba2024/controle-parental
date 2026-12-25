@@ -7,6 +7,7 @@ import { ic } from "../icons";
 import type { Child, CommDirection, CommEvent } from "../../lib/types";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection } from "../../lib/historyErase";
+import { useErased } from "../../lib/pageActions";
 
 const DIR_LABEL: Readonly<Record<CommDirection, string>> = labelMap(
   ["incoming", "outgoing", "missed", "rejected", "blocked"] as const,
@@ -17,6 +18,7 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
   const { t } = useI18n();
   const { comms } = obs;
   const sel = useEraseSelection(comms.map((c) => c.id));
+  const { erased, onErased, page } = useErased(obs.reload);
 
   // « non aboutis » = manqués + rejetés + bloqués (aucune durée). On les regroupe
   // explicitement et on affiche la tuile (plutôt que de les diluer en silence).
@@ -29,6 +31,7 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
     return acc;
   }, { total: 0, in: 0, out: 0, unanswered: 0, duration: 0 });
 
+  const emptyState = <EmptyState icon={Phone} title={t("views.calls.emptyTitle")} hint={t("views.calls.emptyHint")} />;
   const connected = (c: CommEvent) => c.direction === "incoming" || c.direction === "outgoing";
 
   return (
@@ -43,11 +46,8 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
         </div>
       </div>
 
-      {comms.length === 0 ? (
-        <div className="card">
-          <EmptyState icon={Phone} title={t("views.calls.emptyTitle")}
-            hint={t("views.calls.emptyHint")} />
-        </div>
+      {comms.length === 0 && !erased ? (
+        <div className="card">{emptyState}</div>
       ) : (
         <>
           <div className="grid cols-4">
@@ -57,11 +57,11 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
             <Tile label={t("views.calls.tiles.totalDuration")} value={fmtDuration(counts.duration)} icon={Timer} tone="sand" />
           </div>
 
-          <div className="card">
+          <div className="card" {...page}>
             <h2><Trans k="views.calls.logTitle" params={{ total: counts.total }}
               tags={{ muted: (c) => <span className="muted small">{c}</span> }} /></h2>
-            <EraseBar kind="calls" familyId={familyId} child={child} sel={sel} onErased={obs.reload} />
-            <div className="tbl-wrap"><table className="tbl compact">
+            <EraseBar kind="calls" familyId={familyId} child={child} sel={sel} onErased={onErased} />
+            {comms.length === 0 ? emptyState : <div className="tbl-wrap"><table className="tbl compact">
               <thead>
                 <tr>
                   <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
@@ -86,7 +86,7 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
                   </tr>
                 ))}
               </tbody>
-            </table></div>
+            </table></div>}
           </div>
         </>
       )}
