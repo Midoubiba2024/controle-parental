@@ -98,9 +98,13 @@ const ctx = {
       else {
         statut = "echoue";
         detail = e.message;
+        // La lecture sur laquelle l'essai a jugé : Android peut la rendre incomplète (il renonce au bout de 5 s).
+        const lu = `en ${tel.dureeLecture} ms : ${tel.resumeEcran() || "(vide)"}`;
         await tel.capture(`echec-${id}`, `Écran au moment de l'échec de ${id}`).catch(() => {});
         await tel.premierPlan().catch(() => { tel.dernierPremierPlan = "illisible"; });
         await tel.lireEcran().then(() => journal(`      écran à l'échec de ${id} (premier plan : ${tel.dernierPremierPlan ?? "?"}) : ${tel.resumeEcran()}`)).catch(() => {});
+        journal(`      écran lu par l'essai juste avant l'échec de ${id}, ${lu}`);
+        journal(`      lectures incomplètes signalées par le robot : ${await tel.traces("(UiDevice|AccessibilityNodeInfoDumper|AccessibilityInteraction).*([Nn]ull (root|child)|not found|[Tt]ime|interrupt)", 6).catch((x) => x.message)}`);
         await tel.diagnostic(`echec-${id}`).catch(() => {});
       }
     }

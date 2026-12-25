@@ -78,12 +78,14 @@ async function ecranAccord(tel) {
 /**
  * LOT 24 — Attend la fin de l'envoi de la réponse : le bouton « Retour à l'accueil » à l'écran
  * (la base peut avoir la réponse avant que l'appli n'ait lu la sienne). Sans lui au bout de
- * 20 s, on fait défiler ; s'il n'existe pas, S25.9 le dira.
+ * 20 s, on fait défiler ; s'il n'existe pas, S25.9 le dira. « Changer ma réponse » est juste
+ * dessous, dernier de la page : selon l'élan du défilement précédent, il est hors de l'écran.
  */
 async function attendreConfirmation(tel) {
   const vu = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.identifiant.endsWith("accord-retour-accueil")) ?? null,
     { delai: 20_000, pas: 1_000, quoi: "« Retour à l'accueil »" }).catch(() => null);
   if (!vu) await tel.defilerJusqua(T("assent_back_home"), { paquet: APPLI, tentatives: 6 }).catch(() => null);
+  await tel.defilerJusqua(T("assent_change"), { paquet: APPLI, tentatives: 3 }).catch(() => null);
 }
 
 async function accord({ tel, base, verifier, etat, etape }) {

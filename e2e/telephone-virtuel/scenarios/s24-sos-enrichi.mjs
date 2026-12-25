@@ -133,9 +133,10 @@ export default {
       await verifier("S24.4", async () => {
         exiger(sos, "Pas de SOS (S24.3).");
         const t0 = Date.now();
-        await tel.toucher(M("sos_extras_add_message"), { paquet: APPLI, delai: 20_000 }).catch(async () => {
-          await tel.defilerJusqua(M("sos_extras_add_message"), { paquet: APPLI });
-          await tel.toucher(M("sos_extras_add_message"), { paquet: APPLI });
+        const ajout = await tel.toucherImmobile(M("sos_extras_add_message"), { paquet: APPLI });
+        await tel.attendreDisparition(M("sos_extras_add_message"), { paquet: APPLI, delai: 8_000 }).catch(async () => {
+          const [reste] = await tel.chercher(M("sos_extras_add_message"), { paquet: APPLI });
+          throw new Error(`Le doigt a touché « ${T("sos_extras_add_message")} » en (${ajout.x}, ${ajout.y}), mais les messages rapides ne s'ouvrent pas ; bouton maintenant en (${reste?.x}, ${reste?.y}).`);
         });
         await tel.defilerJusqua(M("sos_quick_lost"), { paquet: APPLI });
         await tel.toucher(M("sos_quick_lost"), { paquet: APPLI });

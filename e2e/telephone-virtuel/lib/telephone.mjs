@@ -68,6 +68,7 @@ export class Telephone {
 
   /** Tous les éléments affichés, toutes fenêtres confondues (appli, écran de pause, volet, dialogues). */
   async lireEcran() {
+    const debut = Date.now();
     for (let essai = 1; ; essai++) {
       const { sortie } = await lancer("adb", ["shell", "am", "instrument", "-w", "-r", "-e", "class", `${ROBOT}.Robot#lireEcran`,
         `${ROBOT}.test/androidx.test.runner.AndroidJUnitRunner`], { delai: 90_000, tolere: true });
@@ -75,6 +76,7 @@ export class Telephone {
       if (m) {
         this.dernierEcranXml = Buffer.from(m[1], "base64").toString("utf8");
         this.dernierEcran = analyserEcran(this.dernierEcranXml);
+        this.dureeLecture = Date.now() - debut;
         return this.dernierEcran;
       }
       if (essai >= 3) throw new Error(`Le robot n'a pas pu lire l'écran : ${sortie.slice(-600)}`);
@@ -158,6 +160,23 @@ export class Telephone {
 
   async toucher(motif, options = {}) {
     const element = await this.attendreTexte(motif, options);
+    await this.toucherPoint(element.x, element.y);
+    return element;
+  }
+
+  /**
+   * Comme `toucher`, mais attend que l'élément soit loin des bords et ne bouge plus. Une carte qui se
+   * complète (« Appeler Papa » s'ajoute au-dessus du bouton) le pousse entre la lecture de l'écran et
+   * l'appui : le doigt tombe à côté. UN seul appui : un bouton qui ne répond pas reste un échec.
+   */
+  async toucherImmobile(motif, options = {}) {
+    let avant = null;
+    const element = await jusqua(async () => {
+      const vu = await this.defilerJusqua(motif, options);
+      const immobile = avant && avant.x === vu.x && avant.y === vu.y;
+      avant = vu;
+      return immobile ? vu : null;
+    }, { delai: 20_000, pas: 300, quoi: `« ${motif} » immobile à l'écran` });
     await this.toucherPoint(element.x, element.y);
     return element;
   }
@@ -281,7 +300,8 @@ export class Telephone {
       const titre = /android\.title=\w+ \((.*)\)/.exec(bloc);
       const texte = /android\.text=\w+ \((.*)\)/.exec(bloc);
       const canal = /channel=(\S+)/.exec(bloc);
-      liste.push({ numero: Number(entete[2]), titre: titre ? titre[1] : "", texte: texte ? texte[1] : "", canal: canal ? canal[1] : "" });
+      liste.push({ numero: Number(entete[2]), titre: titre ? titre[1] : "", texte: texte ? texte[1] : "", canal: canal ? canal[1] : "",
+        drapeaux: /^\s*flags=(\S+)/m.exec(bloc)?.[1] ?? "?", groupe: /^\s*groupKey=(\S+)/m.exec(bloc)?.[1] ?? "?" });
     }
     return liste;
   }
