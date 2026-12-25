@@ -30,11 +30,12 @@ derniers scénarios ne sont pas lancés et l'essai est rouge.
 **Essai partiel (pour les développeurs).** Pour mettre au point un scénario sans attendre
 tout le parcours :
 
-- `lea,S10` joue l'installation, l'appairage et l'accord de Léa, puis S10 ; ajouter `S02`
-  (`lea,S02,S03`) si le scénario a besoin des autorisations « temps d'écran » et « par-dessus
-  les autres applis », que S02 donne ;
-- `hugo,S20` va jusqu'au téléphone de Hugo (autorisations comprises), puis joue S20 ;
-- la liste exacte convient aussi, dans n'importe quel ordre : `S00,S01,S25:accord,S10`. Un
+- `lea,S02,S03` joue l'installation, l'appairage et l'accord de Léa, puis S02 et S03 ;
+- `hugo,S20` va jusqu'au téléphone de Hugo, puis joue S20 ;
+- un scénario compte sur ce que les précédents ont laissé, surtout les autorisations
+  d'Android : S02 donne « temps d'écran » et « par-dessus les autres applis », S09 donne la
+  position (un SOS se demande donc `lea,S09,S10`) ;
+- la liste exacte convient aussi, dans n'importe quel ordre : `S00,S01,S25:accord,S02`. Un
   scénario en plusieurs temps se demande en entier (`S25`) ou temps par temps
   (`S25:droits`, `S11:preado`). Un nom inconnu arrête l'essai et donne la liste possible.
 
@@ -42,11 +43,12 @@ En ligne de commande, sur une branche déjà poussée :
 
 ```
 gh api -X POST repos/{owner}/{repo}/actions/workflows/telephone-virtuel.yml/dispatches \
-  -f ref=<branche> -f 'inputs[scenarios]=lea,S10' -f 'inputs[android]=15'
+  -f ref=<branche> -f 'inputs[scenarios]=lea,S02,S03' -f 'inputs[android]=15'
 ```
 
-Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport le
-disent. Une pull request n'est fusionnée qu'avec un parcours complet vert.
+Comptez cinq minutes de préparation, puis la durée des scénarios : un quart d'heure en
+général. Un essai partiel ne remplace **jamais** le parcours complet : son nom et son rapport
+le disent. Une pull request n'est fusionnée qu'avec un parcours complet vert.
 
 ## 2. Lire le rapport
 

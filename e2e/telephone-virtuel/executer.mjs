@@ -56,7 +56,7 @@ const reglages = {
 const defauts = JSON.parse(readFileSync(join(ici, "defauts-connus.json"), "utf8")).defauts;
 // Un défaut peut ne concerner que certaines versions d'Android (champ "api").
 const defautsPourCetAndroid = Object.fromEntries(Object.entries(defauts).filter(([, d]) => !d.api || d.api.map(String).includes(String(env("NIVEAU_API", "?")))));
-// Parcours complet, ou essai PARTIEL : SCENARIOS="lea,S10", "hugo,S20"… (docs/16, § 1).
+// Parcours complet, ou essai PARTIEL : SCENARIOS="lea,S02,S03", "hugo,S20"… (docs/16, § 1).
 const choix = choisirEtapes(PARCOURS, PREALABLES, env("SCENARIOS", ""));
 const { etapes } = choix;
 const scenarios = [...new Set(etapes.map((e) => e.scenario))];

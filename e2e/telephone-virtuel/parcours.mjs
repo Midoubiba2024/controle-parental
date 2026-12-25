@@ -34,9 +34,9 @@ import s29 from "./scenarios/s29-effacer-historique.mjs";
 
 /**
  * Essai PARTIEL à la demande (docs/16-TELEPHONE-VIRTUEL.md, § 1) : ce qu'il faut jouer avant un
- * scénario isolé, selon l'enfant à qui appartient le téléphone. Ex. « lea,S10 », « hugo,S20 ».
- * S02 donne les autorisations « temps d'écran » et « par-dessus les autres applis » : S15 en a
- * besoin (pause) ; à ajouter après « lea » quand un scénario en a besoin (« lea,S02,S03 »).
+ * scénario isolé, selon l'enfant à qui appartient le téléphone. Ex. « lea,S02,S03 », « hugo,S20 ».
+ * Les autorisations d'Android viennent d'autres scénarios : S02 donne « temps d'écran » et
+ * « par-dessus les autres applis » (S15 en a besoin pour la pause), S09 donne la position.
  */
 export const PREALABLES = {
   lea: ["S00", "S01", "S25:accord"],
