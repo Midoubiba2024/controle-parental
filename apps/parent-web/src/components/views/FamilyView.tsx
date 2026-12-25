@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Clock3, Copy, KeyRound, Smartphone, Users } from "lucide-react";
-import { errorMessage, t as tr, useI18n } from "../../i18n";
+import { Trans, errorMessage, t as tr, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import { pairingDisplay, pairingGroups, type PairingStartResult } from "../../lib/pairing";
 import { deviceModeState } from "../../lib/commands";
@@ -166,6 +166,8 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
   const rows = deviceRows(devices, new Map([...updates].map(([id, u]) => [id, u.reported_at])), now, deviceName);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const ended = !!child.supervision_ended_at;
+  const active = devices.filter((d) => !d.revoked_at);
+  const currentModes = [...new Set(active.map((d) => deviceModeLabel(d.mode, owners.get(d.id) ?? null)))];
 
   async function genCode() {
     setBusy(true); setErr(null);
@@ -194,14 +196,12 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
             </div>
           </div>
         </div>
-        {!ended && (
-          <label className="row" htmlFor={`mode-${child.id}`} style={{ gap: 10, fontWeight: 600, fontSize: 13 }}>
-            {t("views.family.pairing.modeLabel")}
-            <select id={`mode-${child.id}`} value={mode} onChange={(e) => setMode(e.target.value as DeviceMode)}>
-              <option value="standard">{t("views.family.pairing.modeStandard")}</option>
-              <option value="reinforced">{t("views.family.pairing.modeReinforced")}</option>
-            </select>
-          </label>
+        {/* Le mode RÉEL du téléphone relié. Le choix, plus bas, ne vaut que pour le prochain appairage : placé
+            ici, il se lisait comme un réglage, et revenait à « Standard » (parent, 25/12/2026). */}
+        {!ended && currentModes.length === 1 && (
+          <p className="small" style={{ margin: 0 }} data-testid="current-mode">
+            <Trans k="views.family.pairing.currentMode" params={{ mode: currentModes[0] }} tags={{ b: (c) => <b>{c}</b> }} />
+          </p>
         )}
         {!ended && <ChildEdit child={child} onSaved={onChanged} />}
       </div>
@@ -222,14 +222,27 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
       {!ended && !!child.birth_date && !needsAttestation && textsUpdated && <AttestBox child={child} onDone={onChanged} refresh />}
 
       {!ended && !!child.birth_date && !needsAttestation && (
-        <div className="row between">
-          <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+        <div className="stack" style={{ gap: 10 }}>
+          <div>
             <p style={{ margin: 0, fontWeight: 700, fontSize: 14.5 }}>{t("views.family.pairing.title")}</p>
             <p className="card-sub" style={{ marginTop: 2 }}>{t("views.family.pairing.hint")}</p>
           </div>
-          <button type="button" className="ghost" disabled={busy} onClick={genCode}>
-            <KeyRound {...ic} size={18} />{busy ? t("common.busy") : t("views.family.pairing.generate")}
-          </button>
+          <div className="inline">
+            <label className="fld" htmlFor={`mode-${child.id}`}>
+              {t("views.family.pairing.modeLabel")}
+              <select id={`mode-${child.id}`} value={mode} aria-describedby={`mode-hint-${child.id}`} onChange={(e) => setMode(e.target.value as DeviceMode)}>
+                <option value="standard">{t("views.family.pairing.modeStandard")}</option>
+                <option value="reinforced">{t("views.family.pairing.modeReinforced")}</option>
+              </select>
+            </label>
+            <button type="button" className="ghost" disabled={busy} onClick={genCode}>
+              <KeyRound {...ic} size={18} />{busy ? t("common.busy") : t("views.family.pairing.generate")}
+            </button>
+          </div>
+          <div id={`mode-hint-${child.id}`} className="stack" style={{ gap: 6 }}>
+            {active.length > 0 && <p className="card-sub" style={{ margin: 0 }}>{t("views.family.pairing.modeOnlyNew")}</p>}
+            {mode === "reinforced" && <p className="note" style={{ margin: 0 }} role="status">{t("views.family.pairing.modeReinforcedNote")}</p>}
+          </div>
         </div>
       )}
 

@@ -273,7 +273,7 @@ class Console {
 
   /** Console affichée ET page chargée : son code n'est plus à demander au site. */
   async attendreConsole() {
-    await this.page.locator("header.header h1").waitFor();
+    await this.page.locator("main h1").waitFor();
     await this.page.waitForLoadState("networkidle").catch(() => {});
   }
   ligne() { return this.page.locator(LIGNE); }
@@ -407,7 +407,7 @@ cas("temps-reel", "Page laissée ouverte, personne devant : la console se met à
   p.verifie(s > 0, `rechargée toute seule en moins de 70 s, sans aucun geste${s ? ` (${s} s)` : ""}`);
   p.verifie(/[?&]v=e2e-2/.test(p.page.url()), "adresse ?v=<version> : le cache de GitHub Pages est contourné");
   await p.ligne().waitFor();
-  p.verifie((await p.ligne().innerText()).trim().startsWith("Console mise à jour : v313"), "petit message : « Console mise à jour : v313 »");
+  p.verifie((await p.ligne().innerText()).trim().startsWith("Application mise à jour : version 313"), "petit message : « Application mise à jour : version 313 »");
   p.verifie(p.erreurs.length === 0, `aucune erreur JavaScript (${p.erreurs.join(" | ")})`);
 });
 
@@ -878,7 +878,7 @@ cas("page-cachee", "Mise à jour pendant que la page est cachée : le message at
   p.publier();
   p.verifie(await p.seMetAJour(), "page cachée : la mise à jour part");
   await p.attendreConsole();
-  const message = p.page.locator(LIGNE, { hasText: "Console mise à jour : v313" });
+  const message = p.page.locator(LIGNE, { hasText: "Application mise à jour : version 313" });
   await pause(10 * SEC);
   p.verifie(await message.count() === 1, "10 secondes plus tard, page toujours cachée : le message attend");
   await p.page.reload();

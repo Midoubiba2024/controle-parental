@@ -378,6 +378,7 @@ export function CallMeBotBlock({ p, o, busy, setBusy, setNotice, refresh }: {
                   <li>{t("views.settings.sosRelay.callmebot.step3")}</li>
                   <li>{t("views.settings.sosRelay.callmebot.step4")}</li>
                 </ol>
+                <p className="pref-hint" data-testid="cmb-full">{t("views.settings.sosRelay.callmebot.full")}</p>
                 <p className="pref-hint">{t("views.settings.sosRelay.callmebot.sameNumber")}</p>
               </details>
               <div className="row free-fields">

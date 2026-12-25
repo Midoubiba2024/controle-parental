@@ -264,7 +264,7 @@ async function openConsole(state, { view = "settings", contextOptions = {}, fake
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base);
-  await page.waitForSelector("header.header h1");
+  await page.waitForSelector("main h1");
   await page.waitForLoadState("networkidle").catch(() => {});
   if (view === "settings") await ouvrirReglages(page, "notifications");
   return { context, page, errors };
@@ -384,7 +384,7 @@ try {
       const n = (await self.registration.getNotifications()).find((x) => x.tag === "cp-alert-a-sos");
       self.dispatchEvent(new NotificationEvent("notificationclick", { notification: n }));
     });
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Sécurité & SOS", null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Sécurité & SOS", null, { timeout: 5000 });
     assert.equal((await notifications()).some((n) => n.tag === "cp-alert-a-sos"), false);
     ok("clic sur la notification → la console affiche « Sécurité & SOS » et la notification se ferme");
     assert.deepEqual(errors, []);
@@ -399,7 +399,7 @@ try {
     await context.addInitScript(([k, s]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", "overview"); }, [STORAGE_KEY, JSON.stringify(session())]);
     const page = await context.newPage();
     await page.goto(`${base}?alert=request&alert_id=a1&family=${FAM}&child=${CHILD}`);
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Demandes", null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Demandes", null, { timeout: 5000 });
     assert.equal(new URL(page.url()).search, "");
     ok("console ouverte par une notification → bonne page, adresse nettoyée");
     await context.close();
@@ -665,7 +665,7 @@ try {
     await page.waitForTimeout(400);
     assert.equal(state.calls.some((c) => c.fn === "push_unsubscribe"), false);
     assert.equal(await browserEndpoint(page), E1);
-    assert.equal(await page.locator("header.header h1").count(), 1);
+    assert.equal(await page.locator("main h1").count(), 1);
     ok("déconnexion d'un appareil qui reçoit les alertes → confirmation ; « Annuler » ne coupe rien");
     page.once("dialog", (d) => { void d.accept(); });
     await page.getByRole("button", { name: "Déconnexion" }).click();
@@ -732,7 +732,7 @@ try {
     assert.equal(await hint.innerText(), "Les notifications sont autorisées sur cet appareil, mais il ne reçoit pas les alertes de ce compte. Activer dans Réglages · Plus tard");
     assert.equal(state.calls.some((c) => c.fn === "push_subscribe"), false);
     await hint.getByRole("button", { name: "Activer dans Réglages" }).click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Réglages");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Réglages");
     // LOT 32 : le lien ouvre lui-même la bonne partie, à l'écran, et y place le focus.
     await page.getByRole("button", ENABLE).waitFor();
     assert.equal(await page.getByTestId("reglages-notifications").evaluate((d) => d.open), true);
@@ -760,7 +760,7 @@ try {
     assert.ok(Date.now() - at < 60_000);
     const before = state.calls.filter((c) => c.fn === "alerts_capabilities").length;
     await page.reload();
-    await page.waitForSelector("header.header h1");
+    await page.waitForSelector("main h1");
     await until(page, () => state.calls.filter((c) => c.fn === "alerts_capabilities").length > before);
     await page.waitForTimeout(800);
     assert.equal(await hint.count(), 0);
@@ -777,7 +777,7 @@ try {
     await page.getByRole("button", ENABLE).click();
     await page.getByText("Cet appareil reçoit les alertes.").waitFor();
     await page.locator(".nav-item", { hasText: "Vue d’ensemble" }).first().click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Vue d’ensemble");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Vue d’ensemble");
     await page.waitForTimeout(600);
     assert.equal(await page.locator(".push-hint").count(), 0);
     ok("abonnement fait dans Réglages puis retour à la vue d'ensemble → pas de rappel faux");
@@ -818,7 +818,7 @@ try {
     assert.equal(await bell.getAttribute("aria-label"), "Alertes : 4 non lues");
     ok("cloche d'en-tête : 4 alertes non lues");
     await bell.click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Alertes");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Alertes");
     const items = page.locator(".alert-item");
     await items.first().waitFor();          // vue chargée à la demande
     assert.equal(await items.count(), 5);
@@ -853,7 +853,7 @@ try {
 
     await page.getByLabel("Afficher").selectOption("all");
     await page.locator(".alert-item", { hasText: "École" }).getByRole("button", { name: "Ouvrir la page" }).click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Localisation");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Localisation");
     ok("« Ouvrir la page » → page concernée (zone → Localisation)");
     assert.deepEqual(errors, []);
     await context.close();
@@ -964,7 +964,7 @@ try {
     }
     ok("le bandeau reste sur toutes les pages");
     await banner.getByRole("button", { name: "Voir le SOS" }).click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Sécurité & SOS");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Sécurité & SOS");
     await page.getByText("Notification envoyée aux parents à", { exact: false }).waitFor();
     ok("« Voir le SOS » → page Sécurité, avec l'heure réelle d'envoi de la notification");
     // SOS clos → le bandeau disparaît et le titre revient.

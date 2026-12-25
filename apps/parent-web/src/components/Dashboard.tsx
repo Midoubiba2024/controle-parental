@@ -587,7 +587,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <span className="brand-text">
               <span className="brand-name">{t("dashboard.brand")}</span>
               <span className="brand-sub">{t("dashboard.brandSub")}</span>
-              <ConsoleVersionShort bare className="brand-version" />
+              <ConsoleVersionShort released className="brand-version" />
             </span>
           </div>
           {drawerOpen && (
@@ -653,9 +653,9 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
 
       <main className="main" id="main" ref={mainRef}>
         {/* LOT 31 — bandeau du haut, FIXE sur toutes les pages, sur UNE ligne : le menu, la version et
-            la date, puis « Actualiser » et les autres boutons. Tout ce qui est ici reste à l'écran. Sur
+            la date, puis « Actualiser » et les autres boutons ; et le nom de la page. Tout ce qui est ici reste à l'écran. Sur
             ordinateur (`wide`), il porte aussi la famille, l'enfant et la ligne du relevé (parent, 25/12/2026). L'alerte SOS vient juste après, EN DEHORS du bandeau (plan 5, posée sous lui) ;
-            ailleurs, les choix de famille et d'enfant défilent avec la page, comme le titre. */}
+            ailleurs, les choix de famille et d'enfant défilent avec la page. */}
         <div className="topbar" ref={setTopbar}>
           <div className={wide ? "header-top wide" : "header-top"}>
             <button type="button" ref={menuBtnRef} className="icon-btn menu-btn"
@@ -666,12 +666,16 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               {pendingCount > 0 && <span className="menu-count" aria-hidden="true">{fmt.number(pendingCount)}</span>}
             </button>
             {wide && <div className="header-ctl">{identity}</div>}
-            <p className="header-date">
-              {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
-              <ConsoleVersionShort className="header-version" />{" "}
-              <span className="nowrap-date date-courte">{t("dashboard.headerDate", { date: capitalize(todayShort) })}</span>{" "}
-              <span className="nowrap-date date-longue">{t("dashboard.headerDate", { date: capitalize(today) })}</span>
-            </p>
+            <div className="header-where">
+              {/* Le nom de la page reste à l'écran, lui aussi (parent, 25/12/2026). */}
+              <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
+              <p className="header-date">
+                {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
+                <ConsoleVersionShort className="header-version" />{" "}
+                <span className="nowrap-date date-courte">{t("dashboard.headerDate", { date: capitalize(todayShort) })}</span>{" "}
+                <span className="nowrap-date date-longue">{t("dashboard.headerDate", { date: capitalize(today) })}</span>
+              </p>
+            </div>
             {/* Ordre du DOM = ordre visuel sur mobile (thème / déconnexion sur la 1re ligne). */}
             <div className="header-actions">
               {/* En premier : quand il manque (aucun téléphone relié), les autres ne bougent pas. */}
@@ -711,13 +715,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           )}
         </MessageZone>
 
-        <header className="header">
-          {/* La famille d'abord, à la même place sur toutes les pages, puis l'enfant s'il se choisit. */}
-          {!wide && <div className="header-ctl">{identity}{reportLine}</div>}
-          <div className="header-title">
-            <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
-          </div>
-        </header>
+        {/* La famille d'abord, à la même place sur toutes les pages, puis l'enfant s'il se choisit. */}
+        {!wide && <header className="header"><div className="header-ctl">{identity}{reportLine}</div></header>}
 
         {pushHint.show && view !== "settings" && (
           <p className="note push-hint" style={{ display: "block", margin: 0 }}>

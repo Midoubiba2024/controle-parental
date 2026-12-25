@@ -42,7 +42,7 @@ chaque itération. En cas d'écart, l'application fait foi :
   l'alerte et à la fiche du SOS. **Sur ordinateur** (fenêtre de 1024 px et plus), le bandeau
   porte aussi, sur toutes les pages, le nom de la famille et le choix de l'enfant (à la
   hauteur de « Déconnexion », la date dessous) et la ligne du prochain relevé, juste sous
-  « Actualiser » ; seul le titre défile. Ailleurs, la famille, l'enfant et cette ligne
+  « Actualiser », et le nom de la page avec la date juste sous la famille. Sur téléphone et tablette, le nom de la page est fixe lui aussi : sous les boutons (téléphone debout), entre le menu et « Actualiser » sinon. Ailleurs, la famille, l'enfant et cette ligne
   défilent avec la page. Cette ligne est toujours haute de deux lignes : son texte change
   sans déplacer la page. Le numéro de version se lit sous « Console parent » sur
   ordinateur, en tête de la ligne de date sur téléphone et tablette. En haut, à côté de la

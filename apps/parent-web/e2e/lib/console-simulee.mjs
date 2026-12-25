@@ -446,7 +446,7 @@ export async function demarrer({ nom, port }) {
       const erreurs = [];
       page.on("pageerror", (e) => erreurs.push(String(e)));
       await page.goto(base);
-      await page.waitForSelector("header.header h1");
+      await page.waitForSelector("main h1");
       if (style) await page.addStyleTag({ content: style });
       if (rtl) await page.evaluate(() => { document.documentElement.dir = "rtl"; });
       await page.waitForLoadState("networkidle").catch(() => {});

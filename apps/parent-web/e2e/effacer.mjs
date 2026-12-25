@@ -167,7 +167,7 @@ async function openConsole(state, view, viewport = { width: 1280, height: 900 },
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base + hash);
-  await page.waitForSelector("header.header h1");
+  await page.waitForSelector("main h1");
   await page.waitForLoadState("networkidle").catch(() => {});
   if (view === "settings") await ouvrirReglages(page, "sos");
   return { context, page, errors };

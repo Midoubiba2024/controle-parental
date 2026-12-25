@@ -59,12 +59,12 @@ const fr = {
     // Pied de barre latérale et de l'écran de connexion (phrase de transparence).
     footerNote: "Contrôle parental transparent. Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
     // LOT 24 — numéro de version de la console. Compteur PROPRE à la console (numéro de sa
-    // publication) : l'appli enfant a le sien, les deux ne se comparent pas. D'où le mot
-    // « Console », toujours écrit à côté. LOT 31 — formes courtes : `consoleVersion` (haut de
-    // page sur téléphone, connexion) et `consoleVersionBare`, sous « Console parent » (ordinateur).
-    consoleVersion: "Console v{build}",
-    consoleVersionBare: "v{build}",
-    consoleVersionDated: "Console v{build} · {date} {time}",
+    // publication) : l'appli enfant a le sien, les deux ne se comparent pas. « Version » en
+    // toutes lettres et la date de sortie : demande du parent du 25/12/2026. `consoleVersion` :
+    // haut de page sur téléphone, connexion. `consoleReleased` : dessous, dans le menu.
+    consoleVersion: "Version {build}",
+    consoleReleased: "sortie le {date}",
+    consoleVersionDated: "Version {build}, sortie le {date} à {time}",
     consoleVersionDev: "Console : version de développement",
     viewTitle: {
       overview: "Vue d’ensemble",
@@ -1879,6 +1879,8 @@ const fr = {
           step3: "Attendez la réponse du bot : elle contient votre clé (apikey).",
           step4: "Recopiez cette clé ci-dessous.",
           officialPage: "callmebot.com (page officielle)",
+          // La page officielle affiche cette phrase anglaise quand le service ne prend plus de nouveaux numéros (vu le 25/12/2026).
+          full: "Si cette page indique « The bot is currently full », CallMeBot est complet : aucune clé n’est possible pour l’instant, réessayez quelques jours plus tard. Vos autres moyens d’être prévenu continuent de fonctionner.",
           sameNumber: "La clé est propre à CE numéro WhatsApp : CallMeBot n’envoie qu’à lui. Le code de vérification arrivera sur ce WhatsApp.",
           keyLabel: "Clé CallMeBot (apikey)",
           writeOnly: "La clé est enregistrée chiffrée et ne sera plus jamais affichée, ni ici ni par le serveur.",
@@ -2016,6 +2018,9 @@ const fr = {
         showToChild: "Montrer à l’enfant (bouton « Appeler »)",
         showToChildHint: "Le téléphone de l’enfant affiche « Appeler {label} » sous son SOS.",
         saveFailed: "Réglage non enregistré, réessayez.",
+        // Champ « Nom vu par l'enfant » dans la fiche d'un numéro déjà enregistré.
+        rename: "Enregistrer le nom",
+        renamed: "Nom enregistré : {label}.",
         remove: "Retirer le numéro",
         removeLabel: "Retirer le numéro {label}",
       },
@@ -2029,9 +2034,7 @@ const fr = {
         value: "Version {version}",
         built: "Version {version}, publiée le {date}",
         dev: "Version de développement (pas de mise à jour automatique)",
-        // LOT 24 — numéro lisible (numéro de publication), le commit en détail secondaire.
-        build: "Console v{build}",
-        buildOn: "Console v{build}, publiée le {date}",
+        // LOT 24 — le commit, en détail sous le numéro lisible (`dashboard.consoleVersionDated`).
         commit: "Détail technique : commit {commit}",
         auto: "La console passe toute seule à la nouvelle version dès sa publication, même ouverte. Elle attend la fin d’une saisie en cours et ne se recharge jamais pendant un SOS affiché.",
       },
@@ -2697,7 +2700,12 @@ const fr = {
         generate: "Générer un code d’appairage",
         title: "Appairage de l’appareil",
         hint: "Un code à usage unique de 10 caractères (chiffres et lettres) relie l’appli enfant à cette famille.",
-        modeLabel: "Mode",
+        // Mode du téléphone déjà relié, tel qu'il est vraiment (en haut de la fiche de l'enfant).
+        currentMode: "Mode du téléphone : <b>{mode}</b>",
+        // Choix qui ne vaut que pour le code à générer.
+        modeLabel: "Mode du téléphone à relier",
+        modeOnlyNew: "Ce choix ne change pas le téléphone déjà relié : le mode se décide au moment de l’appairage.",
+        modeReinforcedNote: "Le mode Renforcé demande de remettre le téléphone à zéro (toutes ses données sont effacées), puis de le préparer avec un ordinateur. Sans cette préparation, il fonctionnera comme en Standard.",
         kicker: "Code d’appairage",
         // {time} = heure d'expiration (« 10:42 »).
         expiresAt: "Expire à {time} · usage unique",
@@ -2911,7 +2919,7 @@ const fr = {
   // -------------------------------------------------------------------------
   // LOT 18 (#42) — mise à jour automatique de la console.
   appUpdate: {
-    updated: "Console mise à jour : v{build}",
+    updated: "Application mise à jour : version {build}",
     pendingSos: "Nouvelle version prête : elle s’installera après le SOS.",
     pendingHold: "Nouvelle version prête : elle s’installera une fois l’étape en cours terminée.",
     pendingInput: "Nouvelle version prête : elle attend la fin de votre saisie. Si vous mettez à jour maintenant, un texte non envoyé peut se perdre.",

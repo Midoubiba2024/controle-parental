@@ -242,6 +242,22 @@ const conservation = (page) => page.getByLabel("Conservation (jours)");
 const categorie = (page, nom) => page.getByRole("checkbox", { name: new RegExp(nom) });
 const politique = (s) => s.tables.filter_policy[0];
 
+// Demande du parent du 25/12/2026 : « Renforcé » choisi dans la fiche de l'enfant redevenait « Standard » en
+// revenant sur la page. Ce n'était pas un réglage, seulement le mode du prochain code d'appairage.
+cas("Famille : la fiche dit le vrai mode du téléphone, le choix ne concerne que le prochain appairage", "family", null, async ({ s, page }) => {
+  const reel = page.getByTestId("current-mode");
+  egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "mode du téléphone relié");
+  const choix = page.getByLabel("Mode du téléphone à relier");
+  verifier(await page.getByText(/Ce choix ne change pas le téléphone déjà relié/).isVisible(), "portée du choix, dite à côté");
+  egal(await page.getByText(/remettre le téléphone à zéro/).count(), 0, "avertissement seulement pour « Renforcé »");
+  await choix.selectOption("reinforced");
+  verifier(await page.getByText(/remettre le téléphone à zéro/).isVisible(), "ce que « Renforcé » demande");
+  egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "le vrai mode n'a pas changé");
+  await page.getByRole("button", { name: "Générer un code d’appairage" }).click();
+  await jusquA(() => s.recues("RPC pairing_start").length === 1, "code demandé");
+  egal(s.recues("RPC pairing_start")[0].corps.p_mode, "reinforced", "mode envoyé avec le code");
+});
+
 cas("Filtrage : « recherche sécurisée » puis « consigner » pendant la relecture → les deux réglages restent", "filter", null, async ({ s, page }) => {
   const relecture = s.retenir("GET filter_policy");
   await sure(page).click();
