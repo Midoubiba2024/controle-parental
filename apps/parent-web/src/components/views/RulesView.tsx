@@ -262,22 +262,25 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
   const policy = r.policy;
   const vac = isVacationActive(policy);
 
-  // La base refuse une fin avant le début. Une date tapée la première attend donc l'autre :
-  // les deux partent ensemble dès qu'elles vont dans le bon ordre.
+  // La base refuse une fin avant le début. Une date tapée la première attend donc l'autre
+  // (`waiting`) : les deux partent ensemble dès qu'elles vont dans le bon ordre.
   const saved = useRef<VacationDates>({ vacation_from: "", vacation_until: "" });
   const waiting = useRef<Partial<VacationDates>>({});
   useEffect(() => {
     saved.current = { vacation_from: policy?.vacation_from ?? "", vacation_until: policy?.vacation_until ?? "" };
   }, [policy]);
 
-  async function saveDate(changed: Partial<VacationDates>): Promise<WriteResult> {
-    waiting.current = { ...waiting.current, ...changed };
-    const next = { ...saved.current, ...waiting.current };
+  function saveTyped(typed: Partial<VacationDates>): Promise<WriteResult> {
+    waiting.current = { ...waiting.current, ...typed };
+    return saveDates(waiting.current);
+  }
+  async function saveDates(changed: Partial<VacationDates>): Promise<WriteResult> {
+    const next = { ...saved.current, ...changed };
     if (next.vacation_from && next.vacation_until && next.vacation_until < next.vacation_from) {
       return { error: t("views.rules.guards.datesOrder") };
     }
     const patch: { vacation_from?: string | null; vacation_until?: string | null } = {};
-    for (const key of Object.keys(waiting.current) as (keyof VacationDates)[]) patch[key] = next[key] || null;
+    for (const key of Object.keys(changed) as (keyof VacationDates)[]) patch[key] = next[key] || null;
     const result = await savePolicy(familyId, childId, patch);
     if (!result.error) { saved.current = next; waiting.current = {}; }
     return result;
@@ -295,18 +298,18 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
       <div className="inline">
         <label className="fld">{t("views.rules.guards.from")}
           <SavedField w={w} spot="guards:dates" name={`vacances-du-${childId}`} rules={DATE}
-            saved={policy?.vacation_from ?? ""} write={(text) => saveDate({ vacation_from: text })}
+            saved={policy?.vacation_from ?? ""} write={(text) => saveTyped({ vacation_from: text })}
             onRestored={() => { delete waiting.current.vacation_from; }} />
         </label>
         <label className="fld">{t("views.rules.guards.until")}
           <SavedField w={w} spot="guards:dates" name={`vacances-au-${childId}`} rules={DATE}
-            saved={policy?.vacation_until ?? ""} write={(text) => saveDate({ vacation_until: text })}
+            saved={policy?.vacation_until ?? ""} write={(text) => saveTyped({ vacation_until: text })}
             onRestored={() => { delete waiting.current.vacation_until; }} />
         </label>
         {(policy?.vacation_from || policy?.vacation_until) && (
           <button type="button" className="link" disabled={w.busy}
             onClick={() => void w.save({ spot: "guards:dates", control: "effacer-dates", resets: true },
-              () => saveDate({ vacation_from: "", vacation_until: "" }))}>{t("views.rules.guards.clear")}</button>
+              () => saveDates({ vacation_from: "", vacation_until: "" }))}>{t("views.rules.guards.clear")}</button>
         )}
       </div>
       <SettingNotes w={w} spot="guards:dates" />
@@ -586,6 +589,9 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle }: {
   // mise à jour automatique de la console tant qu'ils diffèrent du réglage de départ.
   useReloadHold(mask !== 127);
 
+  // Ce que le formulaire montre maintenant, relu à la fin d'un envoi.
+  const shown = useRef({ mask, start, end });
+  shown.current = { mask, start, end };
   // Créneau ajouté : ses heures sont enregistrées, ce n'est plus une saisie en cours.
   const times = useRef<HTMLDivElement>(null);
   const [added, setAdded] = useState(0);
@@ -596,6 +602,9 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle }: {
       schedule_id: schedule.id, dow_mask: mask,
       start_minute: hhmmToMinutes(start), end_minute: hhmmToMinutes(end),
     });
+    const now = shown.current;
+    // Le parent prépare déjà le créneau suivant : ses choix restent.
+    if (now.mask !== mask || now.start !== start || now.end !== end) return toResult(error);
     if (!error) setMask(127);   // plage ajoutée : jours remis par défaut (retenue levée)
     if (!error) { setStart(WINDOW_START); setEnd(WINDOW_END); setAdded((n) => n + 1); }
     return toResult(error);

@@ -1,8 +1,9 @@
 // LOT 29 — Champ enregistré à la sortie (nombre ou date), et outils des champs de la page.
 //
 // Le navigateur garde la saisie (champ « non contrôlé »). Le champ suit le serveur en se
-// RECRÉANT, seul, quand sa valeur a été enregistrée ou a changé sur le serveur, et jamais
-// pendant qu'il a le focus : ni la saisie en cours ni le champ touché ensuite ne sautent.
+// RECRÉANT, seul, quand sa valeur a été enregistrée ou a changé sur le serveur. Jamais
+// pendant qu'il a le focus, ni tant qu'il montre un texte que le serveur n'a pas (refusé, ou
+// tapé pendant l'enregistrement précédent) : ni la saisie ni le champ touché ensuite ne sautent.
 import { useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type MutableRefObject } from "react";
 import { decideField, settleInput, type FieldRules } from "../../lib/settingsForm";
 import type { SettingsWriter, WriteResult } from "./useSettingsWriter";
@@ -54,12 +55,17 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
   // Après chaque affichage, avant que l'écran ne soit peint : le champ a-t-il pris du retard ?
   useLayoutEffect(() => {
     const m = memory.current;
+    const text = el.current?.value;
     if (m.sending > 0 || document.activeElement === el.current) return;
     // Remise à zéro de la carte : seul un champ qui montre autre chose est à recréer.
-    const behind = saved !== m.seen || (round !== m.round && el.current?.value !== saved);
+    const reset = round !== m.round && text !== saved;
+    const behind = reset || saved !== m.seen;
+    const unsaved = text !== m.base && text !== saved;
     m.round = round;
+    if (behind) { m.base = saved; m.seen = saved; }
+    if (unsaved && !reset) return;           // ce texte n'est nulle part ailleurs : il reste au parent
     if (!behind && !m.renew) return;
-    if (behind) { m.base = saved; m.seen = saved; forget(name); }
+    if (behind) forget(name);
     m.renew = false;
     setVersion((v) => v + 1);
   });
@@ -74,8 +80,10 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
     m.sending -= 1;
     if (turn === m.turn) m.sent = null;
     if (!mounted.current) return;
-    if (outcome === "gone") { m.renew = true; }
-    else if (outcome !== "failed") {
+    if (outcome === "gone") {
+      if (input?.value === text) input.value = m.base;   // plus rien à enregistrer
+      m.renew = true;
+    } else if (outcome !== "failed") {
       // Deux saisies de suite : la fin de la première peut être connue après celle de la seconde.
       if (turn > m.baseTurn) { m.base = text; m.baseTurn = turn; }
       m.renew = true;
