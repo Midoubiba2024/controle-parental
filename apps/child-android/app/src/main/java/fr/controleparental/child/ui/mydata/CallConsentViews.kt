@@ -1,5 +1,6 @@
 package fr.controleparental.child.ui.mydata
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +17,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -37,6 +42,7 @@ import fr.controleparental.child.ui.mydata.CallConsentUi.State
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 /**
  * LOT 38 — Écran d'accord sur les appels : ce que les parents verraient, ce qu'ils ne verront
@@ -130,14 +136,24 @@ private fun Explanation() {
 /**
  * « Réglages » : l'interrupteur, toujours là, coupé tant que l'enfant ne l'a pas activé. Couper
  * agit tout de suite ; activer ouvre l'écran d'accord, car on ne dit pas oui sans avoir lu.
+ * Le titre se touche aussi : s'il dépasse seul de la barre d'onglets, couper fait remonter la
+ * carte, pour que l'enfant voie que c'est fait.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CallConsentCard(calls: CallConsentUi, actions: ChildActions) {
     val c = ChildThemeColors.current
+    val inView = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
     ChildCard {
         Column(
-            Modifier.fillMaxWidth().testTag("appels-interrupteur").toggleable(calls.on, role = Role.Switch) { on ->
-                if (on) actions.openPage(MyDataPage.CALLS) else actions.answerCalls(false)
+            Modifier.fillMaxWidth().bringIntoViewRequester(inView).testTag("appels-interrupteur").toggleable(calls.on, role = Role.Switch) { on ->
+                if (on) {
+                    actions.openPage(MyDataPage.CALLS)
+                } else {
+                    actions.answerCalls(false)
+                    scope.launch { inView.bringIntoView() }
+                }
             },
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {

@@ -318,6 +318,8 @@ export default {
         await attendreEcranPrincipal(tel);
         await ouvrirOnglet(tel, "nav_settings");
         await tel.toucherImmobile(T("calls_card_title"), { paquet: APPLI });
+        // Selon les cartes du dessus, le titre dépasse seul de la barre d'onglets : l'enfant doit
+        // quand même voir que c'est coupé, sans défiler (échec réel sur Android 14 et 15).
         await tel.attendreTexte(T("calls_state_off"), { paquet: APPLI });
         await tel.capture("appels-coupe", "« Réglages » : partage coupé par l'enfant, d'un seul geste");
         await jusqua(async () => { const p = await partage(); return !p.active && p.decision === "withdrawn"; }, { delai: 90_000, pas: 2_000, quoi: "l'arrêt enregistré par le serveur" });

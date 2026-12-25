@@ -1,18 +1,27 @@
 package fr.controleparental.child.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.mydata.CallConsentUi
@@ -48,6 +57,13 @@ class CallConsentPageTest {
         override fun closePageToHome() { gestes += "accueil" }
     }
 
+    /** Écran touché au doigt : contrairement au clavier, un appui ne ramène pas l'élément à l'écran. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    private object AuDoigt : InputModeManager {
+        override val inputMode = InputMode.Touch
+        override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Touch
+    }
+
     // Un seul setContent par essai : les affichages suivants changent l'état affiché.
     private var affiche by mutableStateOf<Pair<ChildUiState, ChildTab>?>(null)
 
@@ -57,7 +73,9 @@ class CallConsentPageTest {
         gestes.clear()
         if (premier) {
             compose.setContent {
-                ChildTheme { affiche?.let { (e, o) -> ChildApp(e, actions, o, onTab = {}, sosCardFraction = 0f, onSosCardVisible = {}) } }
+                CompositionLocalProvider(LocalInputModeManager provides AuDoigt) {
+                    ChildTheme { affiche?.let { (e, o) -> ChildApp(e, actions, o, onTab = {}, sosCardFraction = 0f, onSosCardVisible = {}) } }
+                }
             }
         }
         compose.waitForIdle()
@@ -123,5 +141,23 @@ class CallConsentPageTest {
         reglages(CallConsentUi(on = true, state = State.SHARED, dateMs = ScreenFixtures.NOW))
         toucher("appels-interrupteur")
         assertEquals("couper : tout de suite", listOf("non"), gestes)
+    }
+
+    /** Page arrêtée au pire endroit : le titre dépasse de la barre d'onglets, pas l'interrupteur. */
+    @Test fun couperSeVoitMemeQuandSeulLeTitreDepassait() {
+        val partage = CallConsentUi(on = true, state = State.SHARED, dateMs = ScreenFixtures.NOW)
+        afficher(ScreenFixtures.state(allPermissionsOk = false, calls = partage), ChildTab.SETTINGS)
+        val carte = { compose.onNodeWithTag("appels-interrupteur").fetchSemanticsNode() }
+        val page = compose.onNode(hasScrollAction())
+        val titre = 20 * compose.density.density
+        val trajet = carte().positionInRoot.y + titre - page.fetchSemanticsNode().boundsInRoot.bottom
+        page.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, trajet) }
+        compose.waitForIdle()
+        assertEquals("mise en place : seul le titre dépasse", titre, carte().boundsInRoot.height, 1f)
+
+        compose.onNodeWithTag("appels-interrupteur").performTouchInput { click(Offset(centerX, titre / 2)) }
+        compose.waitForIdle()
+        assertEquals(listOf("non"), gestes)
+        assertEquals("l'interrupteur et son état se voient sans défiler", carte().size.height.toFloat(), carte().boundsInRoot.height, 1f)
     }
 }

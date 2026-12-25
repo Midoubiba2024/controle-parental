@@ -182,7 +182,8 @@ l'enfant ; durées de conservation : docs/12.
 - **L'autorisation d'Android** est demandée après son accord, jamais avant. S'il la refuse,
   rien n'est partagé et l'écran le dit.
 - **L'interrupteur** de « Réglages » est toujours là. L'activer ouvre l'écran d'accord : on ne
-  dit pas oui sans avoir lu. Le couper agit tout de suite, même hors réseau.
+  dit pas oui sans avoir lu. Le couper agit tout de suite, même hors réseau, et la carte se
+  place entière à l'écran : l'enfant voit que c'est coupé.
 
 L'interrupteur est accompagné d'une phrase : coupé ; accepté, en attente de réseau ; accepté
 sans l'autorisation d'Android ; activé depuis telle date ; arrêté par un parent ; ancien accord
