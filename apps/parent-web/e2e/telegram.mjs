@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
+import { ouvrirReglages } from "./lib/reglages.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-lot28.supabase.co";
@@ -169,6 +170,7 @@ async function open(st, vp = DESKTOP) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base);
+  await ouvrirReglages(page, "telegram");
   await page.getByTestId("telegram-settings").waitFor();
   return { context, page, errors };
 }
@@ -231,6 +233,7 @@ try {
            "aucune autre requête ne transporte le jeton");
     expect(!st.calls.some((c) => c.name.startsWith("EXTERNE")), "la console ne contacte jamais Telegram elle-même");
     await page.reload();
+    await ouvrirReglages(page, "telegram");
     await page.getByTestId("tg-bot-state").waitFor();
     expect(!(await tokenVisibleInPage(page)), "toujours absent après rechargement de la page");
     expect(errors.length === 0, `aucune erreur JavaScript (${errors.join(" | ")})`);

@@ -1474,7 +1474,7 @@ body, .modal-layer { transition: none !important; }
 .settings-note { margin: 0; }
 
 .palette-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-@media (max-width: 1100px) { .palette-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); } }
+@media (max-width: 1100px) { .palette-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); } }
 .palette-option {
   position: relative; display: flex; flex-direction: column; gap: 12px; padding: 11px 11px 15px;
   background: var(--c-surface); border: 2px solid var(--c-control-soft); border-radius: var(--r-panel);
@@ -1546,6 +1546,125 @@ body, .modal-layer { transition: none !important; }
 @media (max-width: 480px) {
   .mode-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mode-option { flex-direction: column; justify-content: center; gap: 4px; min-height: 64px; padding: 8px 4px; font-size: 14px; text-align: center; }
+}
+
+/* =============================================================================
+   LOT 32 — Réglages : parties et numéros repliables (<details>), lignes d'état.
+   ============================================================================= */
+/* Un en-tête repliable n'est ni flex ni grille : des Safari encore en service l'ignorent sur <summary>. */
+.depliant > summary { display: block; position: relative; padding: 13px 16px; padding-inline-end: 52px; list-style: none; cursor: pointer; }
+.depliant > summary::-webkit-details-marker { display: none; }
+.depliant > summary:focus-visible { outline-offset: -3px; }
+.reglages-chevron {
+  position: absolute; inset-block-start: 9px; inset-inline-end: 12px; box-sizing: content-box; padding: 6px;
+  border-radius: var(--r-round); background: var(--c-sunken); color: var(--c-ink-2);
+  transition: transform var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+.depliant > summary:hover > .reglages-chevron { background: var(--c-track); color: var(--c-ink); }
+.depliant[open] > summary > .reglages-chevron { transform: rotate(180deg); }
+
+.card.reglages-partie { padding: 0; }
+.reglages-partie > summary { padding-block: 20px; padding-inline: 74px 24px; border-radius: var(--r-card); }
+.reglages-partie > summary > .tile-ic { position: absolute; inset-block-start: 20px; inset-inline-start: 24px; width: 36px; height: 36px; }
+.reglages-partie > summary > h2 { margin: 0; padding-block: 5px; padding-inline-end: 46px; font-size: 20px; line-height: 26px; }
+.reglages-partie > summary > .reglages-chevron { inset-block-start: 22px; inset-inline-end: 22px; }
+.reglages-corps { padding: 22px 24px 24px; border-top: 1px solid var(--c-divider); }
+.reglages-corps .card-sub { margin: 0 0 16px; }
+/* Avertissement en tête d'une partie (textes à accepter, lecture en échec). */
+.reglages-corps > div > :is(.msg, .note) { margin-block-end: 16px; }
+
+.reglages-etat {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); justify-items: start;
+  gap: 6px 24px; margin-top: 6px;
+}
+.reglages-ligne {
+  display: inline-flex; align-items: flex-start; gap: 7px; min-width: 0;
+  font-size: 14px; line-height: 1.45; color: var(--c-ink-2); overflow-wrap: anywhere;
+}
+.reglages-ligne > svg { flex: none; margin-top: 2px; color: var(--c-muted); }
+.reglages-ligne.ton-actif { color: var(--c-ink); }
+.reglages-ligne.ton-actif > svg { color: var(--c-good); }
+.reglages-ligne.ton-alerte {
+  padding: 4px 10px; border-radius: var(--r-md); background: var(--c-danger-soft); color: var(--c-danger); font-weight: 600;
+}
+.reglages-ligne.ton-alerte > svg { color: inherit; }
+.reglages-resume { display: block; font-size: 14px; line-height: 1.45; color: var(--c-muted); overflow-wrap: anywhere; }
+
+/* Explications et réglages rares, repliés dans une partie. */
+.repli { border: 1px solid var(--c-border); border-radius: var(--r-panel); }
+.repli > summary { font-weight: 600; }
+.repli-corps { padding: 4px 16px 16px; }
+.repli-corps > :last-child { margin-bottom: 0; }
+.settings-group + .repli { margin-top: 24px; }
+/* Rien ne force la largeur : champs, textes et pastilles (« Refusée par CallMeBot le … ») se replient. */
+.reglages-corps { overflow-wrap: anywhere; }
+.reglages-corps :is(.fld, .pref-row > span) { min-width: 0; }
+.reglages-corps .badge { white-space: normal; border-radius: 14px; }
+.reglages-corps .pref-name { text-wrap: balance; }
+/* Beaucoup d'actions sur cette page : contour plus calme que l'encre ; remplacer et retirer
+   sont de simples liens, à côté de l'essai. Un bouton sur deux lignes garde de l'air. */
+.reglages-corps button { padding-block: 6px; text-align: start; }
+.reglages-corps .settings-hint + button { margin-top: 12px; }
+.reglages-corps button.ghost:not(:disabled) { border-color: var(--c-control); }
+.reglages-corps .free-actions { gap: 8px 16px; }
+.reglages-liens { display: flex; flex-wrap: wrap; gap: 0 18px; }
+
+/* Un numéro = une ligne qui se déplie ; sur grand écran, ses réglages sont sur deux colonnes. */
+.relay-phones { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 12px; }
+.relay-phone, .relay-new { min-width: 0; overflow: hidden; border: 1px solid var(--c-control-soft); border-radius: var(--r-panel); background: var(--c-surface); }
+.relay-new { border-style: dashed; border-color: var(--c-control); }
+.relay-phone > .depliant[open] > summary { background: var(--c-sunken); border-bottom: 1px solid var(--c-control-soft); }
+.relay-phone-corps {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 14px 32px; padding: 16px;
+}
+.relay-phone-corps > * { min-width: 0; }
+.relay-phone-tete { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.relay-phone-name { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; overflow-wrap: anywhere; }
+.relay-phone-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.relay-phone-number { white-space: nowrap; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+.relay-phone-state { font-size: 14px; font-weight: 600; color: var(--c-ink-2); }
+.relay-phone-state.ton-actif { color: var(--c-good); }
+.relay-phone-state.ton-alerte { color: var(--c-danger); }
+.relay-phone-code, .relay-new-fields { gap: 12px; align-items: flex-end; }
+.relay-phone-code { margin-bottom: 14px; }
+.relay-new-fields > .fld { flex: 1 1 200px; }
+.relay-phone-code > .fld, .relay-phone .free-fields > .fld { flex: 1 1 150px; }
+/* Case et message d'essai : côte à côte s'il y a la place, sinon l'un sous l'autre. */
+.relay-phone .pref-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.relay-phone .pref-list > li > .pref-row, .relay-phone .cmb-block { flex: 1 1 210px; min-width: 0; }
+.relay-remove { justify-self: start; }
+.relay-notice { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--c-good-soft); }
+.relay-notice.error { background: var(--c-danger-soft); }
+.relay-phone > .relay-notice { margin: 12px 16px 16px; }
+.relay-new-titre { display: inline-flex; align-items: center; gap: 8px; }
+.relay-new > :not(summary) { margin: 4px 16px 16px; }
+.relay-new + .relay-notice { margin-top: 12px; }
+.reglages-colonnes > li > .pref-name { display: inline-flex; margin-inline-end: 4px; }
+
+@media (min-width: 901px) and (min-height: 501px) {
+  .reglages-colonnes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; }
+  /* Séparateurs entre les LIGNES de la grille, jamais sous la dernière. */
+  ul.reglages-colonnes > li { border-bottom: 0; border-top: 1px solid var(--c-divider); }
+  ul.reglages-colonnes > li:nth-child(-n + 2) { border-top: 0; }
+}
+@media (max-width: 900px), (max-height: 500px) {
+  .reglages-partie > summary { padding-block: 16px; padding-inline: 62px 14px; }
+  .reglages-partie > summary > .tile-ic { inset-block-start: 16px; inset-inline-start: 14px; }
+  .reglages-partie > summary > .reglages-chevron { inset-block-start: 18px; inset-inline-end: 12px; }
+  .reglages-corps { padding: 18px 16px 20px; }
+}
+/* Texte à 200 % sur un téléphone : la page ne fait plus que 195 px, les marges se resserrent. */
+@media (max-width: 280px) {
+  .reglages-partie > summary { padding-inline: 12px; }
+  .reglages-partie > summary > .tile-ic { position: static; margin-bottom: 6px; }
+  .reglages-partie > summary > h2 { padding-inline-end: 0; }
+  .reglages-corps { padding-inline: 10px; }
+  .reglages-corps button { padding-inline: 8px; }
+  .depliant:not(.reglages-partie) > summary { padding-inline: 10px 44px; }
+  .depliant:not(.reglages-partie) > summary > .reglages-chevron { inset-inline-end: 6px; }
+  .relay-phone-corps, .repli-corps { padding-inline: 10px; }
+  .relay-new > :not(summary) { margin-inline: 10px; }
+  .relay-phone-number { white-space: normal; }
 }
 
 /* =============================================================================
@@ -1628,34 +1747,23 @@ body, .modal-layer { transition: none !important; }
 }
 /* LOT 26 — opérateur d'un numéro, SMS gratuits Free (identifiants en écriture seule). */
 .settings-h4 { margin: 10px 0 6px; font-family: var(--font-body); font-size: var(--fs-small); font-weight: 700; color: var(--c-ink); }
-.relay-carrier { margin: 8px 0; }
+.relay-carrier { margin: 0; }
 .free-block { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: var(--r-lg); }
 .free-block .pref-hint { display: block; margin: 4px 0; }
+/* Dans la carte d'un numéro : pas de cadre dans le cadre. */
+.relay-phone .free-block { margin: 12px 0 0; padding: 0; border: 0; }
+.relay-phone .cmb-block { margin: 0; }
 .free-fields, .free-actions { gap: 8px; flex-wrap: wrap; align-items: flex-end; margin: 6px 0; }
 .free-help { margin: 6px 0; font-size: var(--fs-small); color: var(--c-ink-2); }
 .free-help summary { cursor: pointer; font-weight: 600; color: var(--c-ink); }
 .free-help ol { margin: 6px 0; padding-inline-start: 20px; }
 .free-help li { margin: 2px 0; }
-.cmb-warning { margin: 6px 0; padding: 8px 10px; border-inline-start: 4px solid var(--c-danger); border-radius: var(--r-lg);
-  background: var(--c-surface); color: var(--c-ink); font-size: var(--fs-small); font-weight: 600; }
+.cmb-warning { margin: 6px 0; padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--c-warning-soft); color: var(--c-ink); font-size: var(--fs-small); font-weight: 600; }
 .device-list, .pref-list { list-style: none; margin: 0; padding: 0; }
 .device-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--c-divider); }
 .device-list li:last-child { border-bottom: 0; }
 .device-list strong { margin-inline-end: 8px; }
-/* LOT 25 — numéros des parents (Réglages → « Être prévenu d'un SOS »). */
-.device-list > li.relay-phone { align-items: flex-start; }
-.relay-phone-body { flex: 1 1 260px; min-width: 0; }
-.relay-phone-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.relay-phone-head strong { margin-inline-end: 0; }
-.relay-phone-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.relay-phone-number { white-space: nowrap; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) {
-  /* Téléphone : le nom sur sa ligne, « numéro + pastille » dessous, « Retirer » SOUS
-     le bloc (plus de colonne à droite qui écrase le numéro). */
-  .device-list > li.relay-phone { flex-direction: column; align-items: stretch; }
-  .relay-phone-head { flex-direction: column; align-items: flex-start; }
-  .relay-remove { align-self: flex-start; }
-}
 .pref-list li { padding: 10px 0; border-bottom: 1px solid var(--c-divider); }
 .pref-list li:last-child { border-bottom: 0; }
 label.pref-row { flex-direction: row; align-items: flex-start; gap: 12px; font-weight: 400; cursor: pointer; }

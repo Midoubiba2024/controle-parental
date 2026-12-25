@@ -35,6 +35,7 @@ import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
 import { ConsoleVersionShort, useConsoleVersionLabel } from "./ConsoleVersion";
 import { ic, Logo } from "./icons";
+import { demanderPartie } from "./settings/parties";
 import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../lib/types";
 
 /* --- Vues chargées À LA DEMANDE (un chunk par vue) ------------------------ */
@@ -704,7 +705,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
         {pushHint.show && view !== "settings" && (
           <p className="note push-hint" style={{ display: "block", margin: 0 }}>
             {t("views.settings.notifications.reminder")}{" "}
-            <button type="button" className="link" onClick={() => go("settings")}>{t("views.settings.notifications.reminderOpen")}</button>
+            <button type="button" className="link" onClick={() => { demanderPartie("notifications"); go("settings"); }}>{t("views.settings.notifications.reminderOpen")}</button>
             {" · "}
             <button type="button" className="link" onClick={pushHint.later}>{t("views.settings.notifications.reminderLater")}</button>
           </p>
@@ -749,7 +750,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}
               onFamiliesChanged={refreshFamilies} onJoined={onJoined} onNavigate={go} onNoticesChanged={onNoticesChanged} />
           ) : view === "settings" ? (
-            <SettingsView userId={session.user.id} familyId={familyId} familyName={currentFamily?.name ?? null} />
+            <SettingsView userId={session.user.id} familyId={familyId} familyName={currentFamily?.name ?? null} luLe={obs.fetchedAt} />
           ) : view === "alerts" ? (
             <AlertsView data={alerts} children={children} familyId={familyId!}
               onNavigate={(v, c) => openTarget(v, null, c)} />

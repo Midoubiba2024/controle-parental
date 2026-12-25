@@ -342,9 +342,17 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
 - **Page « Alertes »** : lu / non lu par parent, filtres (état, type, enfant), lien vers
   la page concernée, état d'envoi, mise à jour en direct (Realtime ; relecture chaque
   minute et au retour au premier plan en repli).
-- **Réglages → Alertes et notifications** : « Recevoir les alertes sur cet appareil »,
-  « Envoyer une notification d'essai », appareils abonnés et retrait, notification par
-  type, e-mail du SOS seulement si le serveur sait l'envoyer.
+- **Page « Réglages »** (LOT 32) : six parties fermées à l'arrivée (« Alertes et
+  notifications », « Être prévenu d'un SOS », « Telegram (gratuit) », « Apparence », « Mon
+  compte et sécurité », « À propos ») ; en ouvrir une referme l'autre. Une partie montre ses
+  **lignes d'état** (« SMS gratuit Free : actif sur 2 numéros », « Telegram : non relié »…)
+  et toutes les alertes à traiter : clé refusée, numéro à vérifier, abonnement expiré,
+  textes à accepter… Un état qui n'a pas pu être lu s'affiche « état non lu », jamais
+  « actif » ni « non relié ». Règles : `src/lib/reglagesEtat.ts`. La partie ouverte le
+  reste tant que l'onglet n'est pas fermé (`sessionStorage`, clé `cp.settings.open`).
+- **Réglages → « Alertes et notifications »** : « Recevoir les alertes sur
+  cet appareil », « Envoyer une notification d'essai », appareils abonnés et retrait,
+  notification par type, e-mail du SOS seulement si le serveur sait l'envoyer.
 - **Abonnement expiré** (le service de push a répondu 404 / 410 : `push_subscribe`
   répond `{"error":"gone"}`, rafraîchissement compris, ou — serveur antérieur — renvoie
   la ligne avec `disabled: true`) : l'adresse est morte, la réenregistrer ne servirait à
@@ -460,7 +468,8 @@ d'une famille ou d'un compte parent supprime alertes, envois et abonnements en c
    secrets `FCM_*` s'ils existent.
 8. **Realtime** : vérifier que `parent_alerts` est dans la publication `supabase_realtime`.
 9. **Recette** (un téléphone parent, un téléphone enfant) :
-   - console installée → Réglages → activer les alertes → notification d'essai reçue ;
+   - console installée → Réglages → « Alertes et notifications » → activer → notification
+     d'essai reçue ;
    - SOS sur le téléphone de l'enfant → notification « SOS de … » ; l'enfant lit « l'alerte
      est partie » ; console ouverte : ni l'ouverture seule, ni un défilement, ni un clic
      dans les 2 premières secondes du bandeau, ni un appui commencé avant son apparition
