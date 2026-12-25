@@ -304,7 +304,7 @@ avancent séparément et ne se comparent pas. Chaque numéro dit donc de quoi il
 
 | Où | Ce qui s'affiche |
 |---|---|
-| Appli enfant | « Version 295 » en bas de Réglages et sur l'écran d'appairage : le `versionCode` (numéro d'exécution de la CI), celui du fichier `controle-parental-enfant-v295.apk`. Le détail « 0.1.0 (build 295) » reste dans la carte « Ton téléphone ». |
+| Appli enfant | « Version 295 » en bas de Réglages et sur l'écran d'appairage, et « Appli enfant v295 » en haut des quatre onglets (« v295 » si la place manque ; LOT 36) : le `versionCode` (numéro d'exécution de la CI), celui du fichier `controle-parental-enfant-v295.apk`. Le détail « 0.1.0 (build 295) » reste dans la carte « Ton téléphone ». |
 | Console, fiche de l'appareil (Famille) | « Appli enfant : v295 · à jour », ou « mise à jour en attente (v301 disponible) », ou « dernière version publiée pas encore lue par le téléphone ». Source : `app_update_status` (version installée + dernière version lue dans `latest.json`, envoyées par le téléphone avec chaque compte rendu). **Aucune migration** : ces colonnes existent depuis 0062–0063. |
 | Console elle-même | « Console v312 » en pied du menu latéral et dans Réglages (numéro d'exécution du workflow de publication, `GITHUB_RUN_NUMBER`), le commit court en détail secondaire ; aussi dans `version.json` (`build`). |
 

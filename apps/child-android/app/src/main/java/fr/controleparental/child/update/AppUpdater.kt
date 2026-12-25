@@ -713,10 +713,8 @@ object AppUpdater {
         if (!UpdatePolicy.blockedNoticeDue(reason, version, last) || !updateNoticeAllowed(context)) return
         runCatching {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(
-                NotificationIds.APP_UPDATE_BLOCKED,
-                information(context, context.getString(R.string.update_blocked_title), context.getString(R.string.update_blocked_text)),
-            )
+            val text = context.getString(R.string.update_blocked_text)
+            nm.notify(NotificationIds.APP_UPDATE_BLOCKED, information(context, context.getString(R.string.update_blocked_title), text))
             p.edit().putInt(K_BLOCKED_NOTICE_VERSION, version).commit()
         }
     }
