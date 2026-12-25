@@ -68,11 +68,16 @@ export default {
   },
 };
 
-/** LOT 24 — Ce que montre l'écran d'accord (repères testTag de CompliancePages). */
-async function ecranAccord(tel) {
-  const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
-  const a = (id) => ecran.some((e) => e.identifiant.endsWith(id));
-  return { oui: a("accord-oui"), non: a("accord-non"), resultat: a("accord-resultat"), retour: a("accord-retour-accueil"), changer: a("accord-changer") };
+const APRES_REPONSE = ["accord-resultat", "accord-retour-accueil", "accord-changer"];
+const LES_DEUX_CHOIX = ["accord-oui", "accord-non"];
+
+/**
+ * LOT 24 — Ce que montre l'écran d'accord (repères testTag de CompliancePages). La page défile :
+ * on descend tant qu'un des repères attendus n'a pas été vu.
+ */
+async function ecranAccord(tel, attendus) {
+  const vu = await tel.reperesVus(attendus);
+  return { oui: vu("accord-oui"), non: vu("accord-non"), resultat: vu("accord-resultat"), retour: vu("accord-retour-accueil"), changer: vu("accord-changer") };
 }
 
 /**
@@ -116,12 +121,12 @@ async function accord({ tel, base, verifier, etat, etape }) {
       `Refus mal enregistré : ${JSON.stringify(refus)} (attendu : refus, child_assent, version ${version}).`);
     // LOT 24 — après la réponse : confirmation + « Retour à l'accueil », plus les deux gros boutons.
     await attendreConfirmation(tel);
-    ergonomie.apresRefus = await ecranAccord(tel);
+    ergonomie.apresRefus = await ecranAccord(tel, APRES_REPONSE);
     await tel.capture("accord-refus", "Le refus est enregistré tel quel (rien ne s'arrête) : confirmation et « Retour à l'accueil », plus les deux gros boutons");
     etape("puis elle change d'avis : « Changer ma réponse », puis « J'ai compris, d'accord »");
     await toucherIdentifiant(tel, "accord-changer", T("assent_change"));
     await tel.defilerJusqua(T("assent_accept"), { paquet: APPLI, tentatives: 10 }).catch(() => null);
-    ergonomie.changer = await ecranAccord(tel);
+    ergonomie.changer = await ecranAccord(tel, LES_DEUX_CHOIX);
     await tel.capture("accord-changer-reponse", "« Changer ma réponse » : les deux choix reviennent");
     const reponsesAvantAccord = (await reponses(base, etat.lea.enfantId)).length;
     ergonomie.aucuneReponseEnPlus = reponsesAvantAccord === avant + 1;
@@ -130,7 +135,7 @@ async function accord({ tel, base, verifier, etat, etape }) {
     const ok = await jusqua(async () => { const r = await reponses(base, etat.lea.enfantId); return r.length > avant + 1 ? r[r.length - 1] : null; },
       { delai: 30_000, pas: 2_000, quoi: "l'accord de Léa dans la base" });
     await attendreConfirmation(tel);
-    ergonomie.apresAccord = await ecranAccord(tel);
+    ergonomie.apresAccord = await ecranAccord(tel, APRES_REPONSE);
     await tel.capture("accord-accepte", "L'accord est enregistré : confirmation et « Retour à l'accueil »");
     exiger(ok.granted === true && ok.version === version, `Accord mal enregistré : ${JSON.stringify(ok)}`);
     // LOT 24 — « Retour à l'accueil » referme l'écran d'accord et montre l'accueil.

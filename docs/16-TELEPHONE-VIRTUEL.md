@@ -217,6 +217,11 @@ ajoutée, en connaissance de cause, à `apps/child-android/autorisations-attendu
 c'est-à-dire la variable `SCENARIOS` du lanceur (choix des étapes : `lib/selection.mjs`,
 essayé sans émulateur par `essais/selection.test.mjs`).
 
+**Vérifier une page qui défile** : le robot ne voit que ce qui est à l'écran, et le dernier
+bouton d'une page peut se trouver juste sous le bord. Utiliser `tel.reperesVus([...])`, qui
+descend tant qu'un repère attendu manque, plutôt qu'une seule lecture (essayé sans émulateur
+par `essais/reperes.test.mjs`).
+
 ## 5. Ce que le téléphone virtuel ne peut pas prouver
 
 Un émulateur est un téléphone idéal : pas de constructeur, pas d'opérateur, pas de
