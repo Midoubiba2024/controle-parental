@@ -1,6 +1,7 @@
 package fr.controleparental.child.update
 
 import fr.controleparental.child.update.UpdatePolicy.Action
+import fr.controleparental.child.update.UpdatePolicy.InstallReport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -284,10 +285,27 @@ class UpdatePolicyTest {
     @Test fun doesNotRestartAnInstallationAlreadyInProgress() {
         val inFlight = noAttempts.copy(installingVersion = 101, installStartedWallMs = wall - 60_000L)
         assertEquals(Action.WAIT_INSTALL, decide(attempts = inFlight).action)
-        val stale = inFlight.copy(installStartedWallMs = wall - UpdatePolicy.INSTALL_TIMEOUT_MS)
-        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = stale).action)
         // Une version encore plus récente publiée entre-temps : on la prend.
         assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(m = manifest(102), attempts = inFlight).action)
+    }
+
+    @Test fun anUnansweredInstallationIsReportedInsteadOfStayingInProgressForever() {
+        val inFlight = noAttempts.copy(installingVersion = 101, installStartedWallMs = wall - UpdatePolicy.INSTALL_TIMEOUT_MS)
+        val lost = decide(attempts = inFlight)
+        assertEquals(Action.INSTALL_LOST, lost.action)
+        // Le parent lit « Android n'a pas répondu à temps », plus « installation en cours ».
+        assertEquals(
+            UpdatePolicy.Report(UpdatePolicy.STATE_FAILED, UpdatePolicy.INSTALL_TIMEOUT, 101),
+            UpdatePolicy.outgoing(lost, UpdatePolicy.Report(UpdatePolicy.STATE_INSTALLING, null, 101), 101),
+        )
+        // Même réponse pendant un SOS ou un appel (invariant b) : rien n'en transparaît.
+        assertEquals(lost, decide(attempts = inFlight, busy = calm.copy(callActive = true)))
+        assertEquals(lost, decide(attempts = inFlight, busy = calm.copy(sosLive = true)))
+        // Horloge reculée : âge de l'essai inconnu, on n'attend pas des jours.
+        assertEquals(Action.INSTALL_LOST, decide(attempts = inFlight.copy(installStartedWallMs = wall + 86_400_000L)).action)
+        // Une fois les marques retirées (AppUpdater) : attente, puis nouvel essai.
+        assertEquals(Action.WAIT_RETRY, decide(attempts = noAttempts.copy(retryAtWallMs = wall + UpdatePolicy.backoffMs(1))).action)
+        assertEquals(Action.DOWNLOAD_AND_INSTALL, decide(attempts = noAttempts.copy(retryAtWallMs = wall)).action)
     }
 
     @Test fun backoffGrowsThenCaps() {
@@ -301,13 +319,13 @@ class UpdatePolicyTest {
     // --- PackageInstaller -----------------------------------------------------------
 
     @Test fun pendingUserActionAsksTheChildAndRetriesLessAndLessOften() {
-        val o = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, failures = 0, userActionPrompts = 1)
+        val o = UpdatePolicy.installOutcome(InstallReport(UpdatePolicy.STATUS_PENDING_USER_ACTION), failures = 0, userActionPrompts = 1)
         assertEquals(UpdatePolicy.STATE_PENDING_USER_ACTION, o.state)
         assertEquals(UpdatePolicy.USER_ACTION_REQUIRED, o.detail)
         assertTrue("notification « Touche pour installer la mise à jour »", o.askUser)
         assertEquals(30 * 60_000L, o.retryInMs)
         // Attente croissante : 30 min, 1 h, 2 h, 4 h, puis 8 h au plus.
-        val waits = (1..7).map { UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, 0, it).retryInMs }
+        val waits = (1..7).map { UpdatePolicy.installOutcome(InstallReport(UpdatePolicy.STATUS_PENDING_USER_ACTION), 0, it).retryInMs }
         assertEquals(listOf(30L, 60L, 120L, 240L, 480L, 480L, 480L).map { it * 60_000L }, waits)
     }
 
@@ -318,7 +336,7 @@ class UpdatePolicyTest {
         assertTrue(UpdatePolicy.silentInstallSupported(31))
         assertTrue(UpdatePolicy.silentInstallSupported(35))
         // Android demande un appui → notification « Touche pour installer » + nouvel essai dans 30 min.
-        val o = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_PENDING_USER_ACTION, failures = 0, userActionPrompts = 1)
+        val o = UpdatePolicy.installOutcome(InstallReport(UpdatePolicy.STATUS_PENDING_USER_ACTION), failures = 0, userActionPrompts = 1)
         assertTrue(o.askUser)
         val retryAt = wall + o.retryInMs!!
         // Pendant ces 30 minutes : rien n'est retéléchargé ni réinstallé (pas de boucle de notifications)…
@@ -337,20 +355,20 @@ class UpdatePolicyTest {
     }
 
     @Test fun installFailuresAreReportedAndRetried() {
-        val storage = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_FAILURE_STORAGE, failures = 2)
+        val storage = UpdatePolicy.installOutcome(InstallReport(UpdatePolicy.STATUS_FAILURE_STORAGE), failures = 2)
         assertEquals(UpdatePolicy.STATE_FAILED, storage.state)
         assertEquals(UpdatePolicy.STORAGE, storage.detail)
         assertEquals(UpdatePolicy.backoffMs(2), storage.retryInMs)
         assertFalse(storage.askUser)
-        val unknown = UpdatePolicy.installOutcome(42, failures = 1)
+        val unknown = UpdatePolicy.installOutcome(InstallReport(42), failures = 1)
         assertEquals("install_failed", unknown.detail)
         assertNotNull(unknown.retryInMs)
         for (s in listOf(1, 2, 3, 4, 5, 6, 7, 8)) {
-            val o = UpdatePolicy.installOutcome(s, failures = 1)
+            val o = UpdatePolicy.installOutcome(InstallReport(s), failures = 1)
             assertEquals(UpdatePolicy.STATE_FAILED, o.state)
             assertTrue("code court : ${o.detail}", Regex("^[a-z][a-z0-9_]{0,63}$").matches(o.detail!!))
         }
-        val success = UpdatePolicy.installOutcome(UpdatePolicy.STATUS_SUCCESS, failures = 0)
+        val success = UpdatePolicy.installOutcome(InstallReport(UpdatePolicy.STATUS_SUCCESS), failures = 0)
         assertNull(success.retryInMs)
     }
 

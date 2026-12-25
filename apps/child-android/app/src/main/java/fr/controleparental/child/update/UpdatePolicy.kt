@@ -46,6 +46,9 @@ object UpdatePolicy {
     const val STATE_CHECK_FAILED = "check_failed"
 
     // --- Raisons (codes courts, format vérifié par le serveur) -----------------
+    // LISTE FERMÉE : toute raison remontée au parent est déclarée ici, en toutes lettres, et
+    // nulle part ailleurs. La console a un libellé pour chacune : son contrôle
+    // (apps/parent-web/scripts/check-updates.mjs) lit ce bloc, jusqu'au titre suivant.
     /** Notifications de l'app ou canal « Mises à jour » coupés : pas d'installation silencieuse. */
     const val UPDATE_NOTICE_OFF = "update_notifications_off"
     const val SIGNATURE_MISMATCH = "signature_mismatch"
@@ -58,9 +61,27 @@ object UpdatePolicy {
     const val VERSION_MISMATCH = "version_mismatch"
     const val ARCHIVE_UNREADABLE = "archive_unreadable"
     const val USER_ACTION_REQUIRED = "user_action_required"
+    /** Android n'a pas répondu à temps ([INSTALL_TIMEOUT_MS]), ou dit lui-même avoir trop attendu. */
     const val INSTALL_TIMEOUT = "install_timeout"
     const val INSTALL_SESSION = "install_session"
     const val DOWNLOAD_TOO_LARGE = "download_too_large"
+    /** Refus d'Android sans plus de précision (voir [installFailureReason]). */
+    const val INSTALL_ABORTED = "install_aborted"
+    /** La protection du téléphone (le vérificateur d'Android, par exemple Play Protect) a refusé. */
+    const val INSTALL_VERIFIER_REJECTED = "install_verifier_rejected"
+    /** Cette protection n'a pas répondu à temps. */
+    const val INSTALL_VERIFIER_TIMEOUT = "install_verifier_timeout"
+    /** La confirmation demandée par Android a été refusée sur le téléphone. */
+    const val INSTALL_USER_DECLINED = "install_user_declined"
+    /** La session EN COURS a été abandonnée (pas par l'app : ses propres abandons sont ignorés). */
+    const val INSTALL_SESSION_ABANDONED = "install_session_abandoned"
+    /** La vérification du développeur, demandée par les Android récents, n'a pas abouti. */
+    const val INSTALL_DEVELOPER_VERIFICATION = "install_developer_verification"
+    const val INSTALL_BLOCKED = "install_blocked"
+    const val INSTALL_INVALID = "install_invalid"
+    const val INSTALL_CONFLICT = "install_conflict"
+    const val INSTALL_INCOMPATIBLE = "install_incompatible"
+    const val INSTALL_FAILED = "install_failed"
 
     // --- Cadences ----------------------------------------------------------------
     /** Lecture du manifeste : chaque minute (quelques centaines d'octets). */
@@ -82,7 +103,7 @@ object UpdatePolicy {
     const val USER_ACTION_RETRY_MAX_MS = 8 * 60 * 60_000L
     /** Manifeste : quelques centaines d'octets ; au-delà de 16 Kio, refusé sans être lu. */
     const val MAX_MANIFEST_BYTES = 16L * 1024
-    /** Installation lancée sans nouvelles (pas de compte rendu d'Android) : abandon. */
+    /** Installation lancée sans nouvelles (pas de compte rendu d'Android) : essai perdu ([Action.INSTALL_LOST]). */
     const val INSTALL_TIMEOUT_MS = 10 * 60_000L
     /** Manifeste injoignable : « vérification impossible » au bout de ~30 essais (30 min). */
     const val CHECK_FAILED_AFTER = 30
@@ -172,6 +193,8 @@ object UpdatePolicy {
         WAIT_RETRY,
         /** Installation déjà lancée, Android n'a pas encore répondu. */
         WAIT_INSTALL,
+        /** Installation lancée il y a plus de [INSTALL_TIMEOUT_MS], toujours sans réponse : un échec, dit au parent. */
+        INSTALL_LOST,
         /** Essai dû : tirer l'instant « pas avant » (3 à 30 min), puis attendre. */
         SCHEDULE_START,
         /** Avant l'instant « pas avant », ou SOS / appel (ou juste après) : attendre. */
@@ -389,12 +412,12 @@ object UpdatePolicy {
         if (!canInstall) return Decision(Action.ASK_PERMISSION, STATE_NEEDS_PERMISSION, null)
         if (!updateNoticeAllowed) return Decision(Action.NOTICE_OFF, STATE_NEEDS_PERMISSION, UPDATE_NOTICE_OFF)
         // Installation de CETTE version lancée récemment : Android répond (ou l'app est
-        // remplacée et relancée). Au-delà du délai, on considère l'essai perdu.
+        // remplacée et relancée). Au-delà du délai, l'essai est perdu : on le DIT (sinon le
+        // parent lirait « installation en cours » sans fin), puis nouvel essai après l'attente.
         val started = attempts.installStartedWallMs
-        if (attempts.installingVersion == manifest.versionCode && started != null &&
-            nowWallMs - started in 0 until INSTALL_TIMEOUT_MS
-        ) {
-            return Decision(Action.WAIT_INSTALL, null, null)
+        if (attempts.installingVersion == manifest.versionCode && started != null) {
+            return if (nowWallMs - started in 0 until INSTALL_TIMEOUT_MS) Decision(Action.WAIT_INSTALL, null, null)
+            else Decision(Action.INSTALL_LOST, STATE_FAILED, INSTALL_TIMEOUT)
         }
         val retryAt = attempts.retryAtWallMs
         if (!forced && retryAt != null && nowWallMs < retryAt && retryAt - nowWallMs <= USER_ACTION_RETRY_MAX_MS) {
@@ -470,6 +493,77 @@ object UpdatePolicy {
     const val STATUS_FAILURE_INCOMPATIBLE = 7
     const val STATUS_FAILURE_TIMEOUT = 8
 
+    // Codes internes d'Android (android.content.pm.PackageManager, INSTALL_FAILED_VERIFICATION_*).
+    private const val LEGACY_VERIFICATION_TIMEOUT = -21
+    private const val LEGACY_VERIFICATION_FAILURE = -22
+
+    /**
+     * Compte rendu d'Android sur UNE session d'installation, tel que reçu
+     * (UpdateStatusReceiver). [message] et [legacyStatus] servent à trouver la raison et au
+     * journal du téléphone ; ils ne partent JAMAIS au serveur (le message contient des
+     * chemins de fichiers) : seule la raison fermée part.
+     */
+    data class InstallReport(
+        val status: Int,
+        /** Session dont parle Android ; null : non précisée. */
+        val sessionId: Int? = null,
+        /** « CODE_ANDROID: texte ». */
+        val message: String? = null,
+        /** Code interne d'Android, plus précis que [status]. */
+        val legacyStatus: Int? = null,
+        /** Android joint une raison d'échec de la vérification du développeur. */
+        val developerVerificationFailed: Boolean = false,
+    )
+
+    /**
+     * Ce compte rendu parle-t-il de l'essai EN COURS ? Android rend compte de chaque session, y
+     * compris de celles que l'app abandonne avant un nouvel essai, et parfois bien après
+     * (abandon pendant une vérification). Rien de tout cela ne dit quoi que ce soit de l'essai
+     * en cours.
+     * @param currentSession session mémorisée avant `commit` ; null : aucun essai en cours
+     */
+    fun concernsCurrentSession(report: InstallReport, currentSession: Int?): Boolean =
+        currentSession != null && (report.sessionId == null || report.sessionId == currentSession)
+
+    /** Raison fermée d'un échec d'installation ; null : ce compte rendu n'est pas un échec. */
+    fun installFailureReason(report: InstallReport): String? = when {
+        report.status == STATUS_SUCCESS || report.status == STATUS_PENDING_USER_ACTION -> null
+        // Avant le texte : Android écrit alors, lui aussi, « Verification timed out… ».
+        report.developerVerificationFailed -> INSTALL_DEVELOPER_VERIFICATION
+        report.status == STATUS_FAILURE_ABORTED -> abortedReason(report)
+        else -> REASON_BY_STATUS[report.status] ?: INSTALL_FAILED
+    }
+
+    private val REASON_BY_STATUS = mapOf(
+        STATUS_FAILURE_BLOCKED to INSTALL_BLOCKED,
+        STATUS_FAILURE_INVALID to INSTALL_INVALID,
+        STATUS_FAILURE_CONFLICT to INSTALL_CONFLICT,
+        STATUS_FAILURE_STORAGE to STORAGE,
+        STATUS_FAILURE_INCOMPATIBLE to INSTALL_INCOMPATIBLE,
+        STATUS_FAILURE_TIMEOUT to INSTALL_TIMEOUT,
+    )
+
+    /**
+     * STATUS_FAILURE_ABORTED mélange le refus de la protection du téléphone, celui d'une
+     * personne et l'abandon d'une session. Android les distingue dans son message, lu APRÈS les
+     * deux-points : le code placé avant ne suffit pas (un délai dépassé porte le même code qu'un
+     * refus). Textes relevés dans le code d'Android 14, 16 et 17. À défaut de texte connu
+     * (constructeur, version future), le code interne ; à défaut encore, « annulée » sans plus.
+     */
+    private fun abortedReason(report: InstallReport): String {
+        val text = report.message.orEmpty().let { it.substringAfter(": ", it) }.trim()
+        fun says(start: String) = text.startsWith(start, ignoreCase = true)
+        return when {
+            says("Install not allowed") -> INSTALL_VERIFIER_REJECTED
+            says("Verification timed out") -> INSTALL_VERIFIER_TIMEOUT
+            says("User rejected permissions") -> INSTALL_USER_DECLINED
+            says("Session was abandoned") -> INSTALL_SESSION_ABANDONED
+            report.legacyStatus == LEGACY_VERIFICATION_TIMEOUT -> INSTALL_VERIFIER_TIMEOUT
+            report.legacyStatus == LEGACY_VERIFICATION_FAILURE -> INSTALL_VERIFIER_REJECTED
+            else -> INSTALL_ABORTED
+        }
+    }
+
     /**
      * Suite à donner à un compte rendu d'installation.
      * @param retryInMs nouvel essai automatique dans ce délai (null = aucun : succès)
@@ -477,21 +571,26 @@ object UpdatePolicy {
      */
     data class InstallOutcome(val state: String, val detail: String?, val retryInMs: Long?, val askUser: Boolean)
 
-    fun installOutcome(status: Int, failures: Int, userActionPrompts: Int = 1): InstallOutcome = when (status) {
+    fun installOutcome(report: InstallReport, failures: Int, userActionPrompts: Int = 1): InstallOutcome = when (report.status) {
         // Android veut une confirmation (toujours sous Android < 12 ; sinon si une
         // condition de l'installation silencieuse manque) : on le dit à l'enfant par
         // une notification, et on retentera plus tard, de moins en moins souvent.
         STATUS_PENDING_USER_ACTION -> InstallOutcome(STATE_PENDING_USER_ACTION, USER_ACTION_REQUIRED, userActionRetryMs(userActionPrompts), askUser = true)
         // Normalement jamais reçu : l'app est remplacée (et relancée) avant.
         STATUS_SUCCESS -> InstallOutcome(STATE_INSTALLING, null, null, askUser = false)
-        STATUS_FAILURE_STORAGE -> InstallOutcome(STATE_FAILED, STORAGE, backoffMs(failures), askUser = false)
-        STATUS_FAILURE_ABORTED -> InstallOutcome(STATE_FAILED, "install_aborted", backoffMs(failures), askUser = false)
-        STATUS_FAILURE_BLOCKED -> InstallOutcome(STATE_FAILED, "install_blocked", RETRY_MAX_MS, askUser = false)
-        STATUS_FAILURE_INVALID -> InstallOutcome(STATE_FAILED, "install_invalid", backoffMs(failures), askUser = false)
-        STATUS_FAILURE_CONFLICT -> InstallOutcome(STATE_FAILED, "install_conflict", RETRY_MAX_MS, askUser = false)
-        STATUS_FAILURE_INCOMPATIBLE -> InstallOutcome(STATE_FAILED, "install_incompatible", RETRY_MAX_MS, askUser = false)
-        STATUS_FAILURE_TIMEOUT -> InstallOutcome(STATE_FAILED, "install_timeout", backoffMs(failures), askUser = false)
-        else -> InstallOutcome(STATE_FAILED, "install_failed", backoffMs(failures), askUser = false)
+        else -> installFailureReason(report).let { reason ->
+            InstallOutcome(STATE_FAILED, reason, retryAfterMs(reason, failures, userActionPrompts), askUser = false)
+        }
+    }
+
+    /** Attente avant un nouvel essai, selon la raison de l'échec. */
+    private fun retryAfterMs(reason: String?, failures: Int, userActionPrompts: Int): Long = when (reason) {
+        // Refus qui ne changera pas dans la minute : on n'insiste pas (chaque essai peut faire
+        // réapparaître un avertissement d'Android sur le téléphone).
+        INSTALL_BLOCKED, INSTALL_CONFLICT, INSTALL_INCOMPATIBLE, INSTALL_VERIFIER_REJECTED, INSTALL_DEVELOPER_VERIFICATION -> RETRY_MAX_MS
+        // Quelqu'un a dit non : même attente, de plus en plus longue, qu'après une demande de confirmation.
+        INSTALL_USER_DECLINED -> userActionRetryMs(userActionPrompts)
+        else -> backoffMs(failures)
     }
 
     // --- Vérifications de l'APK téléchargé ----------------------------------------
