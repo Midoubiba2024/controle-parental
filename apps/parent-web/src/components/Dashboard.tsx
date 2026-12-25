@@ -24,6 +24,9 @@ import { errorMessage, Trans, useI18n } from "../i18n";
 import { ViewErrorBoundary } from "./ErrorBoundary";
 import { updateForMissingCode } from "../lib/appUpdate";
 import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
+import { pickId, readSelection, rememberedChild, rememberSelection } from "../lib/selectionMemory";
+import { useDraftScope } from "../lib/inputGuard";
+import { ChildrenLoad } from "./ChildrenLoad";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
 import { useConsoleVersionLabel } from "./ConsoleVersion";
@@ -109,6 +112,8 @@ const ALL_VIEWS = NAV.flatMap((s) => s.items.map((i) => i.key));
 // Même seuil que le tiroir dans styles.css (dont iPhone en paysage).
 const MOBILE_QUERY = "(max-width: 900px), (max-height: 500px)";
 const MINUTE = 60_000;
+/** Même liste à chaque rendu tant que les enfants ne sont pas lus. */
+const NO_CHILDREN: Child[] = [];
 
 /** `onEnableMfa` : présent tant que la double authentification n'est pas activée (rappel discret). */
 export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
@@ -119,7 +124,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const { t, fmt, locale } = useI18n();
   const [families, setFamilies] = useState<Family[]>([]);
   const [familyId, setFamilyId] = useState<string | null>(null);
-  const [children, setChildren] = useState<Child[]>([]);
+  // LOT 35 — enfants LUS, avec leur famille : tant que ceux de la famille affichée ne le
+  // sont pas, la liste est vide mais on ne sait pas s'il y en a (≠ « aucun enfant »).
+  const [childrenOf, setChildrenOf] = useState<{ family: string; list: Child[] } | null>(null);
+  const [childrenFailure, setChildrenFailure] = useState<{ family: string; message: string } | null>(null);
+  const childrenRead = childrenOf !== null && childrenOf.family === familyId;
+  const children = childrenRead ? childrenOf.list : NO_CHILDREN;
   const [childId, setChildId] = useState<string | null>(null);
   // Onglet mémorisé entre rafraîchissements (évite de « perdre » la vue Famille au
   // rechargement — les données ne sont jamais perdues, seul l'onglet actif change).
@@ -164,9 +174,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     familiesLoaded.current = true;
     setFamilies(list);
     // Famille demandée (famille rejointe) si elle existe ; sinon la courante si elle
-    // existe encore ; sinon (adresse d'une notification, famille quittée) la première.
-    setFamilyId((cur) => (select && list.some((f) => f.id === select)) ? select
-      : (cur && list.some((f) => f.id === cur)) ? cur : list[0]?.id ?? null);
+    // existe encore ; sinon (adresse d'une notification, famille quittée) celle affichée
+    // avant un rechargement (LOT 35), ou la première.
+    const asked = select && list.some((f) => f.id === select) ? select : null;
+    const kept = readSelection()?.family;
+    setFamilyId((cur) => asked ?? pickId(cur, kept, list));
     setError(null);
     setLoading(false);
   }, []);
@@ -184,15 +196,33 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   }, [loadFamilies, t]);
   const refreshFamilies = useCallback(() => { void loadFamilies(); }, [loadFamilies]);
 
+  const childrenOfRef = useRef(childrenOf);
+  childrenOfRef.current = childrenOf;
+  const childrenRequest = useRef(0);
   const loadChildren = useCallback(async () => {
-    if (!familyId) { setChildren([]); return; }
+    const request = ++childrenRequest.current;
+    if (!familyId) return;
     const { data, error } = await supabase.from("children").select("*").eq("family_id", familyId).order("created_at");
-    if (error) { setError(errorMessage(error)); return; }
+    // Famille changée ou relecture plus récente entre-temps : cette réponse ne vaut plus.
+    if (request !== childrenRequest.current) return;
+    if (error) {
+      // Enfants déjà lus : la page reste affichée, avec un message ; sinon l'échec prend sa place.
+      const known = childrenOfRef.current;
+      if (known?.family !== familyId) { setChildrenFailure({ family: familyId, message: errorMessage(error) }); return; }
+      setChildId((cur) => pickId(cur, null, known.list));
+      setError(errorMessage(error));
+      return;
+    }
     const list = (data ?? []) as Child[];
-    setChildren(list);
-    setChildId((cur) => (cur && list.some((c) => c.id === cur)) ? cur : list[0]?.id ?? null);
+    setChildrenOf({ family: familyId, list });
+    setChildrenFailure(null);
+    // Enfant choisi ou désigné par une notification ; sinon celui affiché avant un
+    // rechargement (LOT 35) ; sinon le premier. Toujours un enfant de CETTE liste.
+    const kept = rememberedChild(familyId);
+    setChildId((cur) => pickId(cur, kept, list));
     setError(null);
   }, [familyId]);
+  const retryChildren = () => { setChildrenFailure(null); void loadChildren(); };
 
   // --- LOT 14 : alertes de la famille (cloche + page), service worker ---------
   const alerts = useAlerts(familyId);
@@ -257,7 +287,15 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   }, [view, childId, viewerId, children]);
   useEffect(() => () => resetSensitiveViews(), [viewerId]);
   useEffect(() => { void loadChildren(); }, [loadChildren]);
+  // Enfant demandé absent de la liste déjà lue (ajouté depuis par l'autre parent, ou
+  // retiré) : elle est relue, puis loadChildren choisit un enfant qui y figure.
+  const unknownChild = childrenRead && childId !== null && !children.some((c) => c.id === childId);
+  useEffect(() => { if (unknownChild) void loadChildren(); }, [unknownChild, loadChildren]);
   useEffect(() => { try { localStorage.setItem("cp.view", view); } catch { /* ignore */ } }, [view]);
+  // LOT 35 — gardés d'un rechargement à l'autre de cet onglet (mise à jour automatique) :
+  // la famille et l'enfant affichés, et un texte non envoyé, rendu à cet enfant seulement.
+  useEffect(() => { rememberSelection(familyId, childId); }, [familyId, childId]);
+  useDraftScope(view, familyId, childId);
   // Changer de vue relance aussi les vues paresseuses en échec (nouvel import).
   useEffect(() => { resetFailedViews(); }, [view]);
 
@@ -400,6 +438,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   // Vues sans enfant sélectionné : Famille, Demandes (toute la famille), Réglages.
   const familyWide = view === "family" || view === "requests" || view === "settings" || view === "alerts";
   const showChildPicker = children.length > 0 && !familyWide;
+  const unreadFailure = !childrenRead && childrenFailure?.family === familyId ? childrenFailure.message : null;
 
   const youngChild = currentChild?.age_profile === "young_child";
 
@@ -624,6 +663,10 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           </div>
         )}
 
+        {/* LOT 35 : noms des enfants non lus. Demandes et Alertes restent utilisables. */}
+        {unreadFailure && (view === "requests" || view === "alerts") && (
+          <div className="card"><ChildrenLoad failure={unreadFailure} onRetry={retryChildren} /></div>
+        )}
         {/* Clé = vue ET enfant : changer d'enfant remonte la vue (état neuf). Jamais
             les données (commandes, règles, validations) de l'enfant précédent.
             Page Famille seule exceptée (elle a sa propre clé, la famille) : y créer le
@@ -643,7 +686,9 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               onNavigate={(v, c) => openTarget(v, null, c)} />
           ) : view === "requests" ? (
             <RequestsView familyId={familyId!} children={children} onChanged={onRequestsChanged} />
-          ) : !childId || !currentChild ? (
+          ) : !currentChild && (children.length > 0 || !childrenRead) ? (
+            <div className="card"><ChildrenLoad failure={unreadFailure} onRetry={retryChildren} /></div>
+          ) : !currentChild ? (
             <div className="card"><p className="empty"><Trans k="dashboard.noChild" tags={{ b: (c) => <b>{c}</b> }} /></p></div>
           ) : view === "rules" ? (
             <RulesView familyId={familyId!} child={currentChild} obs={obs} />

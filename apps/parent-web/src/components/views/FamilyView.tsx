@@ -11,6 +11,7 @@ import { fmtAgo, fmtDateTime } from "../../lib/format";
 import type { Child, ChildNotice, Device, DeviceMode, FamilyMember } from "../../lib/types";
 import { ageProfileLabel } from "../../lib/labels";
 import { attestedChildIds, listNotices, type AttestationStatus } from "../../lib/family";
+import { ChildrenLoad } from "../ChildrenLoad";
 import { CardHead, EmptyState } from "../Ui";
 import { ic, icSm } from "../icons";
 import { JoinByCode, MembersCard } from "../family/Members";
@@ -43,6 +44,8 @@ function ageYears(birth: string | null): number | null {
   return y >= 0 ? y : null;
 }
 
+const NO_CHILDREN: Child[] = [];
+
 export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJoined, onNavigate, onNoticesChanged }: {
   familyId: string;
   onChildrenChanged?: () => void;
@@ -56,7 +59,9 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   onNoticesChanged?: () => void;
 }) {
   const { t } = useI18n();
-  const [children, setChildren] = useState<Child[]>([]);
+  // null : pas encore lus. La page est propre à une famille (sa clé, dans Dashboard).
+  const [known, setKnown] = useState<Child[] | null>(null);
+  const children = known ?? NO_CHILDREN;
   const [devices, setDevices] = useState<Device[]>([]);
   const [notices, setNotices] = useState<ChildNotice[]>([]);
   // null : inconnu (lecture en échec) → on ne demande pas l'attestation à tort.
@@ -84,7 +89,7 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
       supabase.from("app_update_status").select("*").eq("family_id", familyId),
     ]);
     if (!u.error) setUpdates(new Map((u.data as AppUpdateStatus[]).map((r) => [r.device_id, r])));
-    if (c.error) setErr(errorMessage(c.error)); else { setChildren(c.data as Child[]); setErr(null); onChildrenChanged?.(); }
+    if (c.error) setErr(errorMessage(c.error)); else { setKnown(c.data as Child[]); setErr(null); onChildrenChanged?.(); }
     if (!d.error) setDevices(d.data as Device[]);
     setNotices(n);
     onNoticesChanged?.();
@@ -111,13 +116,14 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
       <div className="grid dash-wide top">
         <section className="card stack" style={{ gap: 20 }} aria-labelledby="fam-children">
           <CardHead id="fam-children" title={t("views.family.childrenTitle")}
-            sub={t("views.family.summary", {
+            sub={known && t("views.family.summary", {
               children: t("views.family.childrenCount", { count: children.length }),
               devices: paired > 0 ? t("views.family.devicesCount", { count: paired }) : t("views.family.noDevicePaired"),
             })} />
           <ChildWizard familyId={familyId} onCreated={refresh} />
-          {err && <p className="msg error">{err}</p>}
-          {children.length === 0 && <EmptyState icon={Users} title={t("views.family.noChildTitle")}
+          {!known ? <ChildrenLoad failure={err} onRetry={() => { setErr(null); void refresh(); }} />
+            : err && <p className="msg error">{err}</p>}
+          {known?.length === 0 && <EmptyState icon={Users} title={t("views.family.noChildTitle")}
             hint={t("views.family.noChildHint")} />}
           {children.map((ch) => (
             <ChildCard key={ch.id} child={ch} devices={devices.filter((d) => d.child_id === ch.id)}
