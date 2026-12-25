@@ -105,10 +105,14 @@ fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi 
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
-            // LOT 30 — en direct : seulement quand la console d'un parent est ouverte (DirectMode.SHOW_LIVE_LINE).
-            if (shared.directNow) Text(stringResource(R.string.report_direct_now), style = MaterialTheme.typography.bodyMedium)
-            // LOT 17 — fréquence des relevés choisie par les parents, et ce qui part tout de suite.
-            Text(SharedItems.reportCadenceText(shared.reportIntervalMin).text(), style = MaterialTheme.typography.bodyMedium)
+            // UNE seule fréquence à la fois, celle du moment. LOT 17 : celle choisie par les parents ;
+            // LOT 30 : pendant que la console d'un parent est ouverte, « environ chaque minute » la
+            // remplace (DirectMode.SHOW_LIVE_LINE).
+            Text(
+                if (shared.directNow) stringResource(R.string.report_direct_now)
+                else SharedItems.reportCadenceText(shared.reportIntervalMin).text(),
+                style = MaterialTheme.typography.bodyMedium,
+            )
             // LOT 30 — toujours affichée : l'enfant sait que le rythme change, console ouverte ou non.
             Text(stringResource(R.string.report_direct_rule), style = MaterialTheme.typography.bodyMedium)
             // Contenu EXACT de ce qui part (journal d'appels seulement s'il est collecté).

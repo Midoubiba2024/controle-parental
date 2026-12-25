@@ -29,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * LOT 30 — L'enfant SAIT que le relevé part chaque minute quand ses parents ont leur
  * application ouverte : phrase permanente dans « Mes données », et ligne « En ce moment… »
- * seulement pendant que c'est vrai.
+ * seulement pendant que c'est vrai, à la place de la fréquence choisie (jamais les deux).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -44,8 +44,15 @@ class DirectTransparenceTest {
 
     private fun phrase(texte: Int): String = ApplicationProvider.getApplicationContext<Context>().getString(texte)
 
-    private fun nombre(texte: Int): Int =
-        compose.onAllNodesWithText(phrase(texte), useUnmergedTree = true).fetchSemanticsNodes().size
+    private fun nombre(texte: Int): Int = nombre(phrase(texte))
+
+    private fun nombre(phrase: String): Int =
+        compose.onAllNodesWithText(phrase, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    /** « Tes parents reçoivent un relevé environ toutes les 15 minutes. » */
+    private val frequenceChoisie: String
+        get() = ApplicationProvider.getApplicationContext<Context>().resources
+            .getQuantityString(R.plurals.report_cadence_every_minutes, 15, 15)
 
     private fun afficher(enDirect: Boolean) {
         val base = ScreenFixtures.state()
@@ -60,16 +67,18 @@ class DirectTransparenceTest {
         compose.waitForIdle()
     }
 
-    @Test fun consoleFermeeLaPhrasePermanenteSeule() {
+    @Test fun consoleFermeeLaFrequenceChoisieEtLaPhrasePermanente() {
         afficher(enDirect = false)
+        assertEquals("fréquence choisie par les parents", 1, nombre(frequenceChoisie))
         assertEquals("phrase permanente", 1, nombre(R.string.report_direct_rule))
         assertEquals("rien n'est affirmé sur le moment présent", 0, nombre(R.string.report_direct_now))
     }
 
-    @Test fun consoleOuverteLaLigneEnDirectEnPlus() {
+    @Test fun consoleOuverteUneSeuleFrequenceCelleDuMoment() {
         afficher(enDirect = true)
-        assertEquals(1, nombre(R.string.report_direct_rule))
-        assertEquals(1, nombre(R.string.report_direct_now))
+        assertEquals("« En ce moment… chaque minute »", 1, nombre(R.string.report_direct_now))
+        assertEquals("« toutes les 15 minutes » serait faux en ce moment", 0, nombre(frequenceChoisie))
+        assertEquals("phrase permanente", 1, nombre(R.string.report_direct_rule))
     }
 
     /** Les deux phrases s'atteignent en faisant défiler ; captures jointes à celles du LOT 16. */
