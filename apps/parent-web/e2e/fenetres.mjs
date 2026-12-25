@@ -748,6 +748,40 @@ try {
     await fermer();
   });
 
+  for (const format of [TELEPHONE, PETIT, LOUPE, BUREAU]) {
+    partie(`3 quater. Effacement — cocher ne déplace pas la liste (${taille(format)})`, async () => {
+      // Le compteur prenait une ligne de plus : la liste descendait sous le doigt, et l'appui suivant cochait une autre ligne.
+      const positions = Array.from({ length: 12 }, (_, i) => ({ ...TABLES.location_fixes[0], id: `pos-${i}`, captured_at: iso(i * 24 * H) }));
+      for (const [vue, sorte] of [["alerts", "alerts"], ["location", "locations"]]) {
+        const { page, fermer } = await openConsole(etat({ tables: { ...alertes, location_fixes: positions } }), vue, format);
+        const barre = page.locator(`.erase-bar[data-erase="${sorte}"]`);
+        const lignes = barre.locator("xpath=..").locator("input.row-check:enabled");
+        await lignes.nth(1).waitFor();
+        // Place de chaque commande dans la barre, et de la première ligne sous elle.
+        const places = async () => JSON.stringify(await barre.evaluate((el, ligne) => {
+          const haut = el.getBoundingClientRect();
+          return [...el.querySelectorAll("input, button, select"), ligne].map((c) => {
+            const b = c.getBoundingClientRect();
+            return [b.left - haut.left, b.top - haut.top].map(Math.round);
+          });
+        }, await lignes.first().elementHandle()));
+        const avant = await places();
+        await lignes.nth(0).check();
+        assert.equal(await places(), avant, `${vue} : une ligne cochée`);
+        const fond = (c) => c.evaluate((el) => getComputedStyle(el).backgroundColor);
+        assert.equal(await fond(barre.getByRole("checkbox")), await fond(page.locator(".row-check:checked")), `${vue} : la case du haut paraît vide`);
+        await lignes.nth(1).check();
+        assert.equal(await places(), avant, `${vue} : deux lignes cochées`);
+        await barre.getByRole("checkbox").check();
+        assert.equal(await places(), avant, `${vue} : tout coché`);
+        const n = await lignes.count();
+        assert.ok(lisse(await barre.innerText()).includes(texte(sorte === "locations" ? fr.erase.selectedDays : fr.erase.selected, { count: n })));
+        await fermer();
+      }
+      ok("une, deux, toutes les lignes cochées : ni les boutons ni la liste ne bougent, et le compte est affiché");
+    });
+  }
+
   // =============================================================================
   // 4. SOS au-dessus de la fenêtre
   // =============================================================================

@@ -102,14 +102,17 @@ export function EraseBar({ kind, familyId, child, sel, toScope, onErased, itemLa
     <div className="erase-bar" data-erase={kind}>
       <div className="row erase-tools" ref={opener} tabIndex={-1}>
         <label className="erase-all">
-          <input type="checkbox" checked={sel.all} disabled={sel.selectable.length === 0}
+          <input type="checkbox" checked={sel.all} disabled={sel.selectable.length === 0} aria-label={t("erase.selectAll")}
             ref={(el) => { if (el) el.indeterminate = sel.some; }}
             onChange={sel.toggleAll} />
-          {t("erase.selectAll")}
+          {/* Le compte prend la place du libellé : ajouté à côté, il faisait descendre la liste sous le doigt. */}
+          <span className="erase-all-text">
+            <span className={count > 0 ? "covered" : undefined}>{t("erase.selectAll")}</span>
+            <span aria-live="polite">
+              {count > 0 ? t(itemLabel === "days" ? "erase.selectedDays" : "erase.selected", { count }) : ""}
+            </span>
+          </span>
         </label>
-        <span className="muted small" aria-live="polite">
-          {count > 0 ? t(itemLabel === "days" ? "erase.selectedDays" : "erase.selected", { count }) : ""}
-        </span>
         <button type="button" className="btn-danger" disabled={count === 0 || pending !== null}
           onClick={() => void ask({ child, familyId, scope: toScope ? toScope([...sel.selected]) : { ids: [...sel.selected] } })}>
           <Trash2 {...ic} size={16} />{t("erase.deleteSelection")}
