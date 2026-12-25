@@ -1,7 +1,8 @@
 // LOT 18 — Test unitaire (sans dépendance de test) des mises à jour automatiques :
-//   * console (#42) : src/lib/appUpdate.ts — lecture de version.json, conditions de
-//     rechargement (saisie en cours, SOS affiché, version identique, développement,
-//     garde anti-boucle), adresse de rechargement, message « Console mise à jour » ;
+//   * console (#42, LOT 35) : src/lib/appUpdate.ts — lecture de version.json, conditions de
+//     rechargement (SOS, retenue, saisie en cours, stockage indisponible, version identique,
+//     développement, garde anti-boucle), ligne d'attente et bouton « Mettre à jour
+//     maintenant », adresse de rechargement, message « Console mise à jour » ;
 //   * app enfant (#41) : src/lib/deviceUpdate.ts — état affiché d'un appareil,
 //     retard de plus de 24 h, bouton « Mettre à jour maintenant ».
 // Données fictives.
@@ -19,7 +20,7 @@ async function load(file, defines = "") {
 
 // Version de construction fictive (comme en CI : identifiant du commit).
 const u = await load("appUpdate.ts", 'const __APP_VERSION__ = "abc1234def5678"; const __APP_BUILT_AT__ = "2026-12-09T08:00:00.000Z";\n');
-const { parseVersionFile, reloadDecision, reloadUrl, recentAttempts, updatedNotice, shortVersion, APP_VERSION, VERSION_CHECK_MS } = u;
+const { parseVersionFile, reloadDecision, pendingUpdate, reloadUrl, recentAttempts, updatedNotice, shortVersion, APP_VERSION, VERSION_CHECK_MS } = u;
 
 // --- version.json -------------------------------------------------------------
 assert.equal(APP_VERSION, "abc1234def5678", "version injectée à la construction");
@@ -33,25 +34,51 @@ assert.equal(parseVersionFile({ version: 42 }), null);
 assert.equal(parseVersionFile("abc"), null);
 
 // --- Conditions de rechargement -----------------------------------------------
-const base = { current: "v1", remote: "v2", dirtyInput: false, sosShown: false };
+const base = { current: "v1", remote: "v2", sosHolds: false, held: false, dirtyInput: false };
 assert.deepEqual(reloadDecision(base), { kind: "reload", version: "v2" }, "nouvelle version, rien en cours → rechargement");
 assert.deepEqual(reloadDecision({ ...base, remote: "v1" }), { kind: "none" }, "même version → rien");
 assert.deepEqual(reloadDecision({ ...base, remote: null }), { kind: "none" }, "version.json illisible / hors ligne → rien");
 assert.deepEqual(reloadDecision({ ...base, current: "dev" }), { kind: "none" }, "développement → jamais");
 assert.deepEqual(reloadDecision({ ...base, dirtyInput: true }), { kind: "wait", version: "v2", blockers: ["input"] },
   "saisie en cours → attente (aucune perte de saisie)");
-assert.deepEqual(reloadDecision({ ...base, sosShown: true }), { kind: "wait", version: "v2", blockers: ["sos"] },
-  "SOS affiché → attente");
-assert.deepEqual(reloadDecision({ ...base, sosShown: true, dirtyInput: true }).blockers, ["sos", "input"]);
-assert.deepEqual(reloadDecision({ ...base, recentAttempts: 2 }), { kind: "none" }, "déjà tenté deux fois : pas de boucle");
+assert.deepEqual(reloadDecision({ ...base, sosHolds: true }), { kind: "wait", version: "v2", blockers: ["sos"] },
+  "SOS que l'on suit encore → attente");
+assert.deepEqual(reloadDecision({ ...base, held: true }), { kind: "wait", version: "v2", blockers: ["hold"] },
+  "écran retenu (code affiché une seule fois) → attente");
+assert.deepEqual(reloadDecision({ ...base, sosHolds: true, held: true, dirtyInput: true, storageAvailable: false }).blockers,
+  ["sos", "hold", "input", "storage"], "tous les motifs, du plus important au moins important");
+assert.deepEqual(reloadDecision({ ...base, recentAttempts: 2 }), { kind: "stopped", version: "v2" }, "déjà tenté deux fois : pas de boucle");
+assert.deepEqual(reloadDecision({ ...base, recentAttempts: 2, dirtyInput: true }).kind, "wait", "un motif d'attente passe avant l'arrêt");
 assert.deepEqual(reloadDecision({ ...base, recentAttempts: 1 }), { kind: "reload", version: "v2" }, "une seconde tentative reste permise");
 assert.deepEqual(reloadDecision({ ...base, storageAvailable: false }), { kind: "wait", version: "v2", blockers: ["storage"] },
   "sessionStorage indisponible : jamais de rechargement automatique (ni garde anti-boucle ni brouillon)");
+
+// --- Ligne d'attente et bouton « Mettre à jour maintenant » -----------------------
+{
+  const ligne = (args, sosAffiche = false) => pendingUpdate(reloadDecision({ ...base, ...args }), sosAffiche);
+  assert.equal(ligne({}), null, "rien n'attend : pas de ligne");
+  assert.equal(ligne({ remote: "v1" }), null);
+  assert.deepEqual(ligne({ sosHolds: true }, true), { version: "v2", reason: "sos", canUpdateNow: false }, "SOS : jamais de bouton");
+  assert.deepEqual(ligne({ held: true }), { version: "v2", reason: "hold", canUpdateNow: false }, "code affiché une seule fois : jamais de bouton");
+  assert.deepEqual(ligne({ dirtyInput: true }), { version: "v2", reason: "input", canUpdateNow: true }, "saisie : le parent peut décider");
+  assert.deepEqual(ligne({ storageAvailable: false }), { version: "v2", reason: "storage", canUpdateNow: true });
+  assert.deepEqual(ligne({ recentAttempts: 2 }), { version: "v2", reason: "stopped", canUpdateNow: true }, "deux essais sans effet : une ligne le dit, avec le bouton");
+  assert.equal(ligne({ held: true, dirtyInput: true }).canUpdateNow, false, "saisie ET retenue : la retenue l'emporte");
+  for (const args of [{ dirtyInput: true }, { storageAvailable: false }, { recentAttempts: 2 }]) {
+    assert.equal(ligne(args, true).canUpdateNow, false, "alerte SOS affichée, même ancienne : pas de bouton");
+  }
+}
 
 // --- Adresse de rechargement ----------------------------------------------------
 assert.equal(reloadUrl({ pathname: "/controle-parental/", search: "", hash: "" }, "v2"), "/controle-parental/?v=v2");
 assert.equal(reloadUrl({ pathname: "/controle-parental/", search: "?v=v1&x=1", hash: "#alertes" }, "v2"),
   "/controle-parental/?x=1&v=v2#alertes", "paramètre v remplacé, autres paramètres et ancre gardés");
+{
+  // Second essai, puis suivants : l'adresse change toujours, sinon rien ne serait relu.
+  const essai = (search) => reloadUrl({ pathname: "/", search, hash: "#a" }, "v2");
+  assert.equal(essai("?v=v2"), "/?v=v2.2#a");
+  assert.equal(essai("?v=v2.2"), "/?v=v2#a");
+}
 
 // --- Garde anti-boucle ----------------------------------------------------------
 const now = Date.parse("2026-12-09T10:00:00Z");
@@ -152,7 +179,8 @@ console.log("check-updates : OK (rechargement automatique de la console, état d
   const sec = readFileSync(new URL("../src/components/views/SecurityView.tsx", import.meta.url), "utf8");
   assert.match(sec, /useReloadHold\(zone === null \|\|/, "zone en édition retenue");
   const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
-  assert.match(main, /hasDirtyInput\(\) \|\| hasReloadHold\(\)/, "retenues prises en compte par la mise à jour automatique");
+  assert.match(main, /isDirty: hasDirtyInput,\s*isHeld: hasReloadHold,/, "saisies et retenues prises en compte par la mise à jour automatique");
+  assert.match(main, /onInputSettled\(fn\); onReloadHoldReleased\(fn\);/, "saisie ou retenue terminée : la mise à jour en attente repart");
   const acct = readFileSync(new URL("../src/components/settings/AccountSection.tsx", import.meta.url), "utf8");
   assert.match(acct, /const release = holdReload\(\);\s*const r = await generateRecoveryCodes\(\)/, "nouveaux codes de secours : retenue pendant leur création");
   const rules = readFileSync(new URL("../src/components/views/RulesView.tsx", import.meta.url), "utf8");

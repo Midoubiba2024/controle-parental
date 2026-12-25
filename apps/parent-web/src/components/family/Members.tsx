@@ -10,8 +10,11 @@ import { roleLabel } from "../../lib/labels";
 import type { FamilyInvitation, FamilyMember } from "../../lib/types";
 import { CardHead } from "../Ui";
 import { ConfirmBox } from "../ConfirmBox";
-import { useReturnFocus } from "../../lib/focus";
+import { useFocusOnMount, useReturnFocus } from "../../lib/focus";
+import { inputSaved } from "../../lib/inputGuard";
+import { useReloadHold } from "../../lib/reloadHold";
 import { ic } from "../icons";
+import { useExpired } from "./useExpired";
 
 /* =============================================================================
    LOT 15 — Adultes de la famille (fonction J3) : liste et rôles, invitation par
@@ -45,13 +48,6 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
   const isOwner = me?.role === "owner";
   const nameOf = (m: FamilyMember) => m.display_name || m.email || roleLabel(m.role);
 
-  async function changeRole(m: FamilyMember, role: string) {
-    setBusy(true);
-    const error = await setMemberRole(familyId, m.user_id, role);
-    setBusy(false);
-    setErr(error);
-    void refresh();
-  }
   async function remove(m: FamilyMember) {
     setBusy(true);
     const error = await removeMember(familyId, m.user_id);
@@ -66,11 +62,11 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
       <CardHead id="fam-members" icon={Users} title={t("views.family.members.title")} sub={t("views.family.members.sub")} />
       <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0, gap: 10 }}>
         {members.map((m) => (
-          <MemberRow key={m.user_id} m={m} name={nameOf(m)} isOwner={isOwner} busy={busy}
+          <MemberRow key={m.user_id} familyId={familyId} m={m} name={nameOf(m)} isOwner={isOwner} busy={busy}
             canRemove={m.is_self ? members.length > 1 : isOwner}
             confirming={confirming === m.user_id}
             onConfirm={(open) => { setConfirming(open ? m.user_id : null); setErr(null); }}
-            onRemove={() => void remove(m)} onRole={(r) => void changeRole(m, r)} />
+            onRemove={() => void remove(m)} onChanged={refresh} />
         ))}
       </ul>
       <p className="small muted" style={{ margin: 0 }}>
@@ -84,17 +80,32 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
 }
 
 /** Un adulte : identité, rôle (propriétaire : liste + bouton « Changer le rôle »), retrait. */
-function MemberRow({ m, name, isOwner, busy, canRemove, confirming, onConfirm, onRemove, onRole }: {
-  m: FamilyMember; name: string; isOwner: boolean; busy: boolean; canRemove: boolean; confirming: boolean;
-  onConfirm: (open: boolean) => void; onRemove: () => void; onRole: (role: string) => void;
+function MemberRow({ familyId, m, name, isOwner, busy, canRemove, confirming, onConfirm, onRemove, onChanged }: {
+  familyId: string; m: FamilyMember; name: string; isOwner: boolean; busy: boolean; canRemove: boolean; confirming: boolean;
+  onConfirm: (open: boolean) => void; onRemove: () => void; onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
   // Le rôle n'est appliqué qu'au bouton : parcourir la liste au clavier ne doit
   // pas changer le rôle à chaque flèche.
   const [role, setRole] = useState<string>(m.role);
   useEffect(() => { setRole(m.role); }, [m.role]);
+  // LOT 35 — la liste reste utilisable pendant l'enregistrement (gelée, elle perdait le
+  // focus) ; refusé, elle revient au rôle réel et le motif reste affiché à côté.
+  const [saving, setSaving] = useState(false);
+  const [roleErr, setRoleErr] = useState<string | null>(null);
+  const roleList = useRef<HTMLSelectElement | null>(null);
   const opener = useReturnFocus<HTMLButtonElement>(confirming);
   const roleId = `role-${m.user_id}`;
+
+  async function applyRole() {
+    setSaving(true); setRoleErr(null);
+    roleList.current?.focus();                 // le bouton cliqué disparaît
+    const error = await setMemberRole(familyId, m.user_id, role);
+    if (error) { setRole(m.role); setRoleErr(error); } else inputSaved(roleList.current);
+    await onChanged();
+    setSaving(false);
+  }
+
   return (
     <li className="stack" style={{ gap: 6 }}>
       {/* Passe à la ligne dans une colonne étroite : identité d'abord, actions dessous. */}
@@ -113,12 +124,12 @@ function MemberRow({ m, name, isOwner, busy, canRemove, confirming, onConfirm, o
         <span className="row" style={{ gap: 8, flex: "1 1 100%", justifyContent: "flex-end", flexWrap: "wrap" }}>
           {isOwner ? (
             <>
-              <select id={roleId} aria-label={t("views.family.members.roleLabel", { name })} value={role} disabled={busy}
-                onChange={(e) => setRole(e.target.value)}>
+              <select id={roleId} ref={roleList} aria-label={t("views.family.members.roleLabel", { name })} value={role} aria-busy={saving}
+                onChange={(e) => { setRole(e.target.value); setRoleErr(null); }}>
                 {ADULT_ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
               </select>
-              {role !== m.role && (
-                <button type="button" disabled={busy} onClick={() => onRole(role)}
+              {role !== m.role && !saving && (
+                <button type="button" disabled={busy} onClick={() => void applyRole()}
                   aria-label={t("views.family.members.applyRoleLabel", { name, role: roleLabel(role) })}>
                   {t("views.family.members.applyRole")}
                 </button>
@@ -134,6 +145,7 @@ function MemberRow({ m, name, isOwner, busy, canRemove, confirming, onConfirm, o
           )}
         </span>
       </div>
+      {roleErr && <p className="msg error" role="alert">{roleErr}</p>}
       {confirming && (
         <ConfirmBox question={m.is_self ? t("views.family.members.leaveConfirm") : t("views.family.members.removeConfirm", { name })}
           actions={<>
@@ -153,20 +165,23 @@ function MyName({ familyId, current, onSaved }: { familyId: string; current: str
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { setName(current); }, [current]);
-  async function save(e: React.FormEvent) {
+  async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
     setBusy(true);
     const error = await setMyName(familyId, name);
     setBusy(false);
     setMsg(error ? { text: error, error: true } : { text: t("views.family.members.nameSaved"), error: false });
-    if (!error) onSaved();
+    if (error) return;
+    inputSaved(form);
+    onSaved();
   }
   return (
     <form onSubmit={save} className="panel stack" style={{ gap: 10 }}>
       <div className="fld">
         <label htmlFor="member-name">{t("views.family.members.nameLabel")}</label>
         <div className="row" style={{ gap: 8 }}>
-          <input id="member-name" value={name} maxLength={60} placeholder={t("views.family.members.namePlaceholder")}
+          <input id="member-name" value={name} readOnly={busy} maxLength={60} placeholder={t("views.family.members.namePlaceholder")}
             aria-describedby="member-name-hint" autoComplete="off" style={{ flex: "1 1 200px" }}
             onChange={(e) => { setName(e.target.value); setMsg(null); }} />
           <button type="submit" className="ghost" disabled={busy || name.trim() === current}>{busy ? t("common.busy") : t("views.family.members.nameSave")}</button>
@@ -181,44 +196,47 @@ function MyName({ familyId, current, onSaved }: { familyId: string; current: str
 function InviteForm({ familyId, invitations, onChanged }: {
   familyId: string; invitations: FamilyInvitation[]; onChanged: () => void;
 }) {
-  const { t, fmt } = useI18n();
+  const { t } = useI18n();
+  const when = useExpiryLabel();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"parent" | "guardian">("parent");
-  const [busy, setBusy] = useState(false);
+  /** Adresse dont l'invitation est en cours de création (null : aucune). */
+  const [inviting, setInviting] = useState<string | null>(null);
+  const busy = inviting !== null;
+  // LOT 35 : aucune mise à jour de la console entre la création d'un code et son affichage
+  // (InviteTicket prend le relais).
+  useReloadHold(busy);
   const [err, setErr] = useState<string | null>(null);
-  const [created, setCreated] = useState<InviteResult | null>(null);
-  const [copied, setCopied] = useState(false);
-  // Le code créé n'est affiché qu'une fois : le ticket reçoit le focus (annoncé par
-  // un lecteur d'écran) ; la zone « Copié » est annoncée poliment.
-  const ticketRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => { if (created) ticketRef.current?.focus(); }, [created]);
-  const when = (iso: string) => fmt.date(iso, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  // Codes créés ici, affichés UNE seule fois : chacun reste à l'écran jusqu'à « J'ai noté le
+  // code » ou l'annulation de l'invitation, même si une autre est créée entre-temps.
+  const [tickets, setTickets] = useState<InviteResult[]>([]);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setBusy(true); setErr(null); setCreated(null);
+    const form = e.currentTarget;
+    setInviting(email.trim().toLowerCase()); setErr(null);
     const r = await createInvitation(familyId, email.trim(), role);
-    setBusy(false);
-    if (r.error || !r.data) { setErr(r.error ?? t("errors.generic")); return; }
-    setCreated(r.data); setEmail("");
+    setInviting(null);
+    const created = r.data;
+    if (r.error || !created) { setErr(r.error ?? t("errors.generic")); return; }
+    // Une seule invitation par adresse : le serveur vient d'annuler la précédente.
+    setTickets((list) => [...list.filter((i) => i.email !== created.email), created]);
+    setEmail("");
+    inputSaved(form);
     onChanged();
-  }
-  async function copy() {
-    if (!created) return;
-    try { await navigator.clipboard.writeText(created.code_display); setCopied(true); window.setTimeout(() => setCopied(false), 2200); }
-    catch { /* le code reste sélectionnable */ }
   }
   async function revoke(id: string) {
     const error = await revokeInvitation(id);
     setErr(error);
-    if (created?.invitation_id === id) setCreated(null);
+    if (!error) setTickets((list) => list.filter((i) => i.invitation_id !== id));
     onChanged();
   }
 
   return (
     <div className="stack" style={{ gap: 12 }}>
       <form onSubmit={submit} className="panel stack" style={{ gap: 12 }} aria-labelledby="invite-title">
-        <h3 id="invite-title" style={{ margin: 0 }}>{t("views.family.invite.title")}</h3>
+        <h3 id="invite-title" style={{ margin: 0 }} tabIndex={-1} ref={titleRef}>{t("views.family.invite.title")}</h3>
         <p className="card-sub" style={{ margin: 0 }}>{t("views.family.invite.intro")}</p>
         <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "14px 16px", alignItems: "end" }}>
           <label htmlFor="invite-email">{t("views.family.invite.emailLabel")}
@@ -235,21 +253,14 @@ function InviteForm({ familyId, invitations, onChanged }: {
         </div>
         {err && <p className="msg error" role="alert">{err}</p>}
       </form>
-      {created && (
-        <div className="ticket" data-testid="invite-ticket" tabIndex={-1} ref={ticketRef}
-          role="group" aria-label={t("views.family.invite.ticketLabel", { email: created.email })}>
-          <div style={{ minWidth: 0 }}>
-            <p className="kicker" style={{ overflowWrap: "anywhere" }}>{t("views.family.invite.kicker", { email: created.email })}</p>
-            <p className="digits" translate="no" style={{ fontSize: 26, whiteSpace: "nowrap" }}>{created.code_display}</p>
-            <p className="exp">{t("views.family.invite.howTo")}</p>
-            <p className="exp">{t("views.family.invite.expiresAt", { date: when(created.expires_at) })}</p>
-          </div>
-          <button type="button" className={`copy${copied ? " done" : ""}`} onClick={copy}>
-            {copied ? <Check {...ic} /> : <Copy {...ic} />}
-            <span aria-live="polite">{copied ? t("views.family.invite.copied") : t("views.family.invite.copy")}</span>
-          </button>
-        </div>
-      )}
+      {/* Même adresse invitée de nouveau : son ancien code, que le serveur annule, n'est plus
+          affiché dès la demande. Il revient si la création échoue. */}
+      {tickets.filter((i) => i.email !== inviting).map((i) => (
+        <InviteTicket key={i.invitation_id} invite={i} onNoted={() => {
+          setTickets((list) => list.filter((x) => x !== i));
+          titleRef.current?.focus();           // le bouton cliqué disparaît
+        }} />
+      ))}
       {invitations.length > 0 && (
         <div className="stack" style={{ gap: 8 }}>
           <h4 className="sub-title">{t("views.family.invite.pendingTitle")}</h4>
@@ -265,6 +276,45 @@ function InviteForm({ familyId, invitations, onChanged }: {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function useExpiryLabel(): (iso: string) => string {
+  const { fmt } = useI18n();
+  return (iso) => fmt.date(iso, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+}
+
+/** Code d'une invitation. Tant qu'il peut servir, la console ne se met pas à jour (LOT 35). */
+function InviteTicket({ invite, onNoted }: { invite: InviteResult; onNoted: () => void }) {
+  const { t } = useI18n();
+  const when = useExpiryLabel();
+  const [copied, setCopied] = useState(false);
+  const expired = useExpired(invite.expires_at);
+  useReloadHold(!expired);
+  // Le ticket reçoit le focus (annoncé par un lecteur d'écran) ; « Copié » est annoncé poliment.
+  const ref = useFocusOnMount<HTMLDivElement>();
+
+  async function copy() {
+    try { await navigator.clipboard.writeText(invite.code_display); setCopied(true); window.setTimeout(() => setCopied(false), 2200); }
+    catch { /* le code reste sélectionnable */ }
+  }
+  return (
+    <div className={`ticket${expired ? " expired" : ""}`} data-testid="invite-ticket" tabIndex={-1} ref={ref}
+      role="group" aria-label={t("views.family.invite.ticketLabel", { email: invite.email })}>
+      <div style={{ minWidth: 0 }}>
+        <p className="kicker" style={{ overflowWrap: "anywhere" }}>{t("views.family.invite.kicker", { email: invite.email })}</p>
+        <p className="digits" translate="no" style={{ fontSize: 26, whiteSpace: "nowrap" }}>{invite.code_display}</p>
+        <p className="exp">{t("views.family.invite.howTo")}</p>
+        <p className="exp">{expired ? t("views.family.pairing.expired") : t("views.family.invite.expiresAt", { date: when(invite.expires_at) })}</p>
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        <button type="button" className={`copy${copied ? " done" : ""}`} onClick={copy} disabled={expired}>
+          {copied ? <Check {...ic} /> : <Copy {...ic} />}
+          <span aria-live="polite">{copied ? t("views.family.invite.copied") : t("views.family.invite.copy")}</span>
+        </button>
+        <button type="button" className="copy" onClick={onNoted}>{t("views.family.invite.noted")}</button>
+      </div>
     </div>
   );
 }

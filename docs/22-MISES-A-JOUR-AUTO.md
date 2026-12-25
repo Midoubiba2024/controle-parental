@@ -12,8 +12,8 @@ verts, téléphone virtuel compris), elle est publiée et arrive d'elle-même :
   la mise à jour » le demande. Jamais pendant un SOS, un appel ou un appel d'urgence
   (l'attente s'allonge jusqu'à leur fin, puis 3 à 30 min encore) ;
 - dans la **console parent**, même déjà ouverte (onglet laissé ouvert, appli de l'écran
-  d'accueil de l'iPhone), sans jamais perdre une saisie ni recharger pendant un SOS affiché
-  (la mise à jour attend ; sans `sessionStorage`, elle est seulement signalée).
+  d'accueil de l'iPhone), sans jamais perdre une saisie, ni recharger pendant un SOS que l'on
+  suit encore, ni sans réseau (la mise à jour attend ; voir le § 3).
 
 Procédure pour le parent (une seule fois) : [`10-INSTALLATION.md` §7](10-INSTALLATION.md).
 
@@ -157,25 +157,91 @@ demi-heure environ ».
   refusée.
 - Ordre d'installation : 0062 → 0063 → 0064, après les migrations du LOT 17.
 
-## 3. Console parent (#42)
+## 3. Console parent (#42, LOT 35)
 
-- La construction écrit `version.json` (identifiant du commit + date) et injecte le même
-  identifiant dans le code (`__APP_VERSION__`).
-- La console vérifie `version.json` (`cache: "no-store"` + paramètre anti-cache) chaque
-  minute, au retour au premier plan et au retour du réseau.
-- Nouvelle version → `registration.update()` du service worker (enregistré avec
-  `updateViaCache: "none"`) puis rechargement vers `./?v=<version>` (contourne le cache de
-  10 min de GitHub Pages).
-- **Attente** tant qu'une saisie est en cours (champ modifié et non envoyé ; brouillon
-  gardé dans `sessionStorage`, restauré au besoin), qu'un formulaire est modifié (cases,
-  boutons radio et curseurs d'un `<form>` compris), qu'un écran est **retenu**
-  (`lib/reloadHold.ts` : inscription à la double authentification, **codes de secours**
-  affichés jusqu'à « J'ai noté mes codes », zone en édition — centre choisi sur la carte
-  compris) ou qu'un SOS est affiché.
-- Après rechargement : message discret « Console mise à jour (version …) » ; version
-  visible dans Réglages.
+La console se met à jour toute seule, sur ordinateur, iPhone et Android, dans un onglet comme
+depuis l'écran d'accueil. Le parent n'a rien à faire : il voit au plus un petit message.
+
+### Savoir qu'une version est publiée (`lib/appUpdate.ts`)
+
+- La construction écrit `version.json` (identifiant du commit, numéro, date) et injecte le
+  même identifiant dans le code (`__APP_VERSION__`).
+- La console relit `version.json` chaque minute, au retour au premier plan, au retour du
+  réseau, et quand le navigateur ressort la page de sa mémoire (iPhone). Une lecture qui
+  n'aboutit pas est abandonnée après 10 secondes : elle ne bloque pas les suivantes.
+
+### Passer à la nouvelle version
+
+- **Jamais sans réseau** : la page d'erreur du navigateur ferait disparaître une alerte SOS.
+  La console relit d'abord la nouvelle page, vérifie qu'elle a changé, et reçoit en entier
+  les fichiers de son démarrage. Sinon, elle attend la vérification suivante.
+- Elle demande ensuite au service worker de se mettre à jour (3 secondes au plus), puis se
+  recharge vers `./?v=<version>`, ce qui contourne le cache de 10 minutes de GitHub Pages.
+- Même règle pour une page dont le code a disparu du site après une publication : passage à
+  la nouvelle version si elle répond, sinon « Réessayer ».
+- Deux essais au plus en 10 minutes vers une même version. Ensuite, une ligne dit que la
+  version n'a pas pu s'installer, avec le bouton « Mettre à jour maintenant ».
+
+### Attendre le bon moment
+
+Une ligne discrète, en bas de l'écran, dit ce que la mise à jour attend.
+
+| Motif | Ce qui retient la mise à jour | « Mettre à jour maintenant » |
+|---|---|---|
+| SOS | **Sans réponse** : toujours, même ancien, car un rechargement couperait la sonnerie. **Pris en charge** : jusqu'à 2 heures après son déclenchement. | Jamais tant qu'une alerte SOS est affichée |
+| Étape en cours (`lib/reloadHold.ts`) | Double authentification et codes de secours, code d'appairage jusqu'à son expiration, code d'invitation jusqu'à « J'ai noté le code », zone en édition, jours d'une plage horaire. | Jamais : le code serait perdu |
+| Saisie (`lib/inputGuard.ts`) | Texte modifié et pas envoyé ; case, curseur ou liste modifiés **dans un formulaire**. Choisir un enfant dans l'en-tête, ou une liste hors formulaire, ne compte pas. | Oui, en prévenant que le texte peut se perdre |
+| Navigateur sans `sessionStorage` | Pas de mise à jour toute seule : ni brouillon, ni limite des essais. | Oui |
+
+### Ce qui survit au rechargement
+
+Gardé dans la mémoire de l'onglet (`sessionStorage`), effacée à sa fermeture ; la famille,
+l'enfant et les textes le sont aussi à la déconnexion.
+
+- **La famille et l'enfant affichés** (`lib/selectionMemory.ts`), remis seulement s'ils
+  figurent encore dans les listes relues sur le serveur. L'enfant désigné par une
+  notification ou un lien de SOS passe avant.
+- **Un texte pas encore envoyé** (`lib/inputDrafts.ts`, 2 heures au plus), remis sur la même
+  page et pour le même enfant seulement. Jamais un mot de passe ni un code. Il est effacé dès
+  que le champ est envoyé, enregistré ou vidé. Une vue qui garde la valeur à l'écran après
+  l'avoir enregistrée le signale par l'événement `cp:saisie-enregistree`, émis sur le champ
+  ou le formulaire.
+- **Le message « Console mise à jour : v313 »**, jusqu'à être resté 8 secondes à l'écran,
+  page visible.
+
+### Publication (`.github/workflows/deploy-parent-web.yml`)
+
+- La mise à jour automatique est essayée avant chaque publication : une console incapable de
+  se mettre à jour ne pourrait plus être réparée à distance.
+- Ensuite, le job « Version en ligne » relit le site (`scripts/verifier-publication.mjs`) :
+  il échoue si, après 10 minutes, celui-ci ne sert pas le commit publié.
 - Ordre de déploiement inchangé : les migrations sont appliquées en production AVANT la
   fusion.
+
+### Essais automatiques
+
+- `e2e/mise-a-jour.mjs` (Playwright) : deux consoles construites, v312 puis v313, un cas par
+  motif d'attente et par panne, dont une mise à jour en temps réel sans aucun geste (moins
+  de 70 secondes).
+- `scripts/check-updates.mjs` (décision et ligne d'attente), `scripts/test-logic-saisie.mjs`
+  (saisie en cours, brouillons sans aucun champ secret, enfant gardé),
+  `scripts/test-logic-notifications.mjs` (notifications affichées dans leur ordre d'arrivée)
+  et `scripts/test-logic-publication.mjs` (contrôle d'après publication).
+
+### À vérifier sur de vrais appareils
+
+La mise à jour **vers** le LOT 35 se fait encore avec l'ancien code : commencer à la
+publication **suivante**. Le numéro de la console est dans **Réglages**.
+
+| # | Appareil | À faire | Attendu |
+|---|---|---|---|
+| 1 | iPhone, écran d'accueil | Laisser la console en arrière-plan au moins une heure, pendant une publication, puis la rouvrir | En moins d'une minute : « Console mise à jour : v… », visible 8 secondes, et le nouveau numéro dans Réglages |
+| 2 | Android, écran d'accueil | Idem | Idem |
+| 3 | Ordinateur, onglet ouvert | Afficher le **second** enfant avant la publication, et ne plus toucher à rien | La console se recharge seule ; le second enfant est toujours affiché |
+| 4 | iPhone | Commencer un message sans l'envoyer avant la publication | Une ligne dit que la mise à jour attend la saisie. Message envoyé : la console se met à jour, le champ est vide |
+| 5 | iPhone ou Android | Mode avion juste après la publication, puis rouvrir la console restée ouverte | La console reste affichée (jamais de page d'erreur) ; réseau remis, elle se met à jour |
+| 6 | Deux téléphones | SOS d'essai convenu avec l'enfant, laissé sans réponse pendant la publication | La sonnerie continue, aucun rechargement. SOS terminé : la console se met à jour |
+| 7 | Tous | Créer une invitation avant la publication | Le code reste affiché jusqu'à « J'ai noté le code », puis la console se met à jour |
 
 ## 4. Essais
 

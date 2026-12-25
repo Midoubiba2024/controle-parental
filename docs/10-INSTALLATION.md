@@ -370,6 +370,36 @@ npm ci && npm run build && npm run preview   # → http://localhost:4173
 Après mise en ligne, ajoutez l'URL du site dans Supabase → **Authentication → URL
 Configuration** (*Site URL* / *Redirect URLs*) pour que la connexion par e-mail fonctionne.
 
+### Mettre la console sur l'écran d'accueil (iPhone, Android)
+
+La console s'ouvre alors comme une application, avec son icône « Supervision ». Sur iPhone,
+c'est **nécessaire pour recevoir les alertes** (iOS 16.4 ou plus récent).
+
+**iPhone et iPad**, dans **Safari** :
+
+1. Ouvrez l'adresse de la console.
+2. Touchez **Partager** (le carré avec une flèche vers le haut ; il peut être rangé dans le
+   menu « … »), puis **« Sur l'écran d'accueil »**. Si Safari propose d'ouvrir la page comme
+   une app web, laissez cette option activée.
+3. Touchez **Ajouter**, puis ouvrez la console **depuis sa nouvelle icône**.
+4. Connectez-vous (la connexion faite dans Safari n'est pas reprise), puis activez les
+   alertes dans **Réglages**.
+
+**Android**, dans **Chrome** :
+
+1. Ouvrez l'adresse de la console.
+2. Touchez le menu **⋮**, puis **« Ajouter à l'écran d'accueil »** (ou « Installer
+   l'application »), et confirmez.
+3. Ouvrez la console depuis sa nouvelle icône et activez les alertes dans **Réglages**.
+
+**Rien à réinstaller ensuite.** La console se met à jour toute seule, sur ordinateur comme
+sur téléphone, et le signale par un petit message : « Console mise à jour : v313 ». Elle
+garde la famille et l'enfant affichés. S'il y a un SOS, un texte pas encore envoyé ou un code
+affiché une seule fois, elle attend et une ligne en bas de l'écran le dit
+([détail](22-MISES-A-JOUR-AUTO.md#3-console-parent-42-lot-35)). Si elle semble rester sur une
+ancienne version, fermez-la complètement (dans la liste des applications ouvertes) puis
+rouvrez-la.
+
 **Création des comptes parents (LOT 22)** : les inscriptions se font **sur invitation**
 (hook « Before User Created » de la base). Le tout premier compte, celui du propriétaire, se
 crée pendant une courte **fenêtre d'ouverture** que vous ouvrez puis refermez depuis le SQL
