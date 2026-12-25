@@ -18,18 +18,21 @@ import { exiger, commander, etatCommande, STATUTS_FINAUX, attendreEcranPrincipal
 const virgule = (n) => String(n).replace(".", ",");
 const ko = (octets) => `${virgule((octets / 1024).toFixed(1))} Ko`;
 
-/** Octets échangés par l'appli depuis le démarrage du téléphone (compteurs d'Android) ; null si illisibles. */
+/** Octets échangés par l'appli depuis le démarrage du téléphone (compteurs d'Android) ; [illisible] : ce qu'Android a répondu. */
 async function octetsAppli(tel) {
   const uid = /uid:(\d+)/.exec(await tel.shell(`cmd package list packages -U ${APPLI}`, { tolere: true }))?.[1];
   const brut = await tel.shell("dumpsys netstats", { tolere: true, delai: 30_000 });
-  // « mAppUidStatsMap: » puis une ligne par appli : uid rxBytes rxPackets txBytes txPackets.
-  const m = uid && new RegExp(`^\\s*${uid}\\s+(\\d+)\\s+\\d+\\s+(\\d+)\\s+\\d+\\s*$`, "m").exec(brut.split("mAppUidStatsMap:")[1] ?? "");
-  return m ? { recus: Number(m[1]), envoyes: Number(m[2]), a: Date.now() } : null;
+  // Table « mAppUidStatsMap », une ligne par appli : uid rxBytes rxPackets txBytes txPackets. Son nom
+  // peut paraître avant, avec son seul état (« OK ») : la dernière fois est la bonne.
+  const table = brut.split("mAppUidStatsMap").at(-1);
+  const m = uid && new RegExp(`^\\s*${uid}\\s+(\\d+)\\s+\\d+\\s+(\\d+)\\s+\\d+\\s*$`, "m").exec(table);
+  return m ? { recus: Number(m[1]), envoyes: Number(m[2]), a: Date.now() }
+    : { illisible: `uid ${uid} ; ${brut.length} caractères ; ${table.slice(0, 200).replace(/\s+/g, " ")}` };
 }
 
 /** Trafic par minute entre deux lectures d'octetsAppli. */
 function parMinute(avant, apres) {
-  if (!avant || !apres) return null;
+  if (!avant || !apres || avant.illisible || apres.illisible) return null;
   const minutes = (apres.a - avant.a) / 60_000;
   return { recus: (apres.recus - avant.recus) / minutes, envoyes: (apres.envoyes - avant.envoyes) / minutes, minutes };
 }
@@ -138,7 +141,7 @@ export default {
         exiger(etatFinal.applied_interval_min === 60, `Fréquence appliquée par le téléphone : ${etatFinal.applied_interval_min} min au lieu de 60.`);
         await tel.attendreTexte(M("report_direct_rule"), { paquet: APPLI, delai: 5_000 });
         exiger(!(await tel.visible(M("report_direct_now"), { paquet: APPLI })), "« En ce moment, tes parents ont leur application ouverte » reste affiché alors que la console est quittée.");
-        return `Direct terminé ${secondes(quittee, fin)} s après avoir quitté la console ; aucun relevé pendant la minute et demie suivante ; fréquence appliquée : 60 min.`;
+        return `Direct terminé ${virgule(secondes(quittee, fin))} s après avoir quitté la console ; aucun relevé pendant la minute et demie suivante ; fréquence appliquée : 60 min.`;
       });
 
       let ouverte = null;
@@ -163,7 +166,8 @@ export default {
         await pastille.getByText(/en direct, environ chaque minute/).waitFor({ timeout: 45_000 });
         const affiche = Math.round((Date.now() - ouverte) / 1000);
         const second = await jusqua(() => releveApres(premier), { delai: 90_000, pas: 2_000, quoi: "le relevé suivant (une minute plus tard)" });
-        const enDirect = parMinute(avant, await octetsAppli(tel));
+        const apres = await octetsAppli(tel);
+        const enDirect = parMinute(avant, apres);
         const ecart = secondes(premier, second);
         exiger(ecart >= 45 && ecart <= 90, `Deux relevés à ${ecart} s d'écart au lieu d'environ une minute.`);
         const texte = (await pastille.innerText()).replace(/\s+/g, " ").trim();
@@ -182,7 +186,7 @@ export default {
           ? { envoyes: (enDirect.envoyes - repos.envoyes) * enDirect.minutes, recus: (enDirect.recus - repos.recus) * enDirect.minutes } : null;
         journal(releve
           ? `      poids, téléphone (compteurs d'Android) : console quittée ${ko(repos.envoyes)} envoyés et ${ko(repos.recus)} reçus par minute ; en direct ${ko(enDirect.envoyes)} et ${ko(enDirect.recus)} ; soit pour un relevé environ ${ko(releve.envoyes)} envoyés et ${ko(releve.recus)} reçus`
-          : "      poids, téléphone : compteurs d'Android illisibles (dumpsys netstats, mAppUidStatsMap)");
+          : `      poids, téléphone : compteurs d'Android illisibles (${avant.illisible ?? apres.illisible ?? "console quittée"})`);
         return `Relevé suivant ${virgule(ecart)} s après le premier ; premier relevé affiché dans la console ${affiche} s après son ouverture, sans rien toucher : « ${texte} ».`;
       });
 
