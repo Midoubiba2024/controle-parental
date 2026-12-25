@@ -338,6 +338,8 @@ const fr = {
       // {pct} = variation déjà formatée avec son signe (« +32 % »).
       deltaVsPrevious: "{pct} par rapport à la période précédente",
     },
+    // LOT 33 — fenêtre (components/Modal.tsx).
+    modal: { close: "Fermer" },
   },
 
   units: {

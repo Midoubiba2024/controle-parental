@@ -788,6 +788,60 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .transparency .t-same { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--c-sage-ink); }
 
 /* =============================================================================
+   LOT 33 — Fenêtre (components/Modal.tsx). Plan 4 : au-dessus de la page, SOUS
+   l'alerte SOS (5). Le composant pose --modal-top (bas de l'alerte SOS) et
+   --modal-bottom (haut du clavier du téléphone).
+   ============================================================================= */
+/* « Mouvement réduit » (plus bas) donne une transition de 0,01 ms à toute propriété : la page figée
+   et la fenêtre prendraient leur place une image trop tard, d'où un saut. */
+body, .modal-layer { transition: none !important; }
+.modal-layer {
+  position: fixed; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center;
+  background: var(--c-scrim); touch-action: pinch-zoom;
+  padding-block: max(16px, env(safe-area-inset-top), var(--modal-top, 0px))
+                 max(16px, env(safe-area-inset-bottom), calc(var(--modal-bottom, 0px) + 8px));
+  padding-inline: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+.modal {
+  --modal-bg: var(--c-surface);
+  position: relative; display: flex; flex-direction: column; width: min(100%, 760px); max-height: 100%; overflow: hidden;
+  background: var(--modal-bg); color: var(--c-ink); overflow-wrap: anywhere;
+  border: 1px solid var(--c-border); border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
+}
+.modal.sage { --modal-bg: var(--c-sage-soft); border-color: var(--c-sage-border); }
+.modal.sage .modal-head { border-color: var(--c-sage-border); }
+.modal.sage .modal-head h2 { color: var(--c-sage-title); }
+.modal-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px; padding-inline-start: 20px; border-bottom: 1px solid var(--c-border); }
+.modal-head h2 { margin: 0; padding-block: 10px; min-width: 0; }
+.modal-close { flex: none; padding-inline: 12px; }
+/* Barre de défilement toujours visible quand le contenu dépasse. Sur un téléphone, seule
+   ::-webkit-scrollbar le permet, et scrollbar-width / -color l'annulent : pas les deux. */
+.modal-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
+.modal-scroll:focus-visible { outline-offset: -2px; }
+.modal-scroll::-webkit-scrollbar { width: 12px; }
+.modal-scroll::-webkit-scrollbar-track { background: var(--c-sunken); }
+.modal-scroll::-webkit-scrollbar-thumb { background: var(--c-control); border: 2px solid var(--c-sunken); border-radius: var(--r-pill); }
+@supports not selector(::-webkit-scrollbar) {
+  .modal-scroll { scrollbar-width: auto; scrollbar-color: var(--c-control) var(--c-sunken); }
+}
+/* Il reste du texte plus bas : fondu et flèche (à côté de la barre), retirés à la fin. */
+.modal-more {
+  position: absolute; inset-inline: 0 12px; inset-block-end: 0; height: 56px; pointer-events: none;
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+  background: linear-gradient(to bottom, transparent, var(--modal-bg) 75%);
+}
+.modal-scroll:focus-visible + .modal-more { inset-inline: 2px 14px; inset-block-end: 2px; }  /* l'anneau de focus reste entier */
+/* Très petit écran ou texte très agrandi : « Fermer » garde sa croix, le mot reste lu à voix haute. */
+@media (max-width: 300px) {
+  .modal-layer { padding-inline: max(8px, env(safe-area-inset-left), env(safe-area-inset-right)); padding-block-end: max(8px, env(safe-area-inset-bottom), calc(var(--modal-bottom, 0px) + 8px)); }
+  .modal-head { gap: 4px; padding: 6px; padding-inline-start: 12px; }
+  .modal-head h2 { font-size: var(--fs-body); }
+  .modal-close { width: 44px; padding: 0; }
+  .modal-close span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .modal-scroll { padding: 12px; }
+}
+
+/* =============================================================================
    Famille — fiche enfant, ticket d'appairage, frise d'audit
    ============================================================================= */
 .child-card { border: 1px solid var(--c-border); border-radius: var(--r-panel); padding: 20px; display: flex; flex-direction: column; gap: 18px; }
