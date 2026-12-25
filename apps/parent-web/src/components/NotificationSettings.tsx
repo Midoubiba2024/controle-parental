@@ -67,6 +67,13 @@ export function NotificationSettings({ userId, tour, onEtat }: {
   // Un choix fait (ou enregistré) pendant une lecture des préférences : elle ne l'a pas vu,
   // on relit, au lieu de faire sauter la case.
   const choixFaits = useRef(0);
+  // Choix pas encore confirmés par le serveur : ils passent devant toute lecture. Le numéro dit
+  // lequel est le dernier, quand la même case est touchée deux fois de suite.
+  const enAttente = useRef(new Map<AlertType, { n: number; choix: AlertPreference }>());
+  // Dernier état confirmé par le serveur : c'est lui qui revient si l'enregistrement échoue.
+  const confirmees = useRef(new Map<AlertType, AlertPreference>());
+  // Un enregistrement à la fois : deux envois croisés pourraient laisser l'ancien choix au serveur.
+  const envois = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     let active = true;
     void loadCapabilities().then((c) => { if (active) setCaps(c); });
@@ -79,7 +86,13 @@ export function NotificationSettings({ userId, tour, onEtat }: {
         if (!active) return;
       } while (avant !== choixFaits.current);
       setPrefError(p.error);
-      if (p.error === null) { setPrefs(p.data); setPrefsLues(true); }
+      if (p.error === null) {
+        confirmees.current = new Map(p.data.map((x) => [x.alert_type, x]));
+        const affichees = new Map(confirmees.current);
+        for (const [type, { choix }] of enAttente.current) affichees.set(type, choix);
+        setPrefs([...affichees.values()]);
+        setPrefsLues(true);
+      }
     })();
     void refresh();
     return () => { active = false; };
@@ -142,14 +155,23 @@ export function NotificationSettings({ userId, tour, onEtat }: {
   }
 
   async function setPref(type: AlertType, patch: { push_enabled?: boolean; email_enabled?: boolean }) {
-    const current = prefs.find((p) => p.alert_type === type) ?? { alert_type: type, push_enabled: true, email_enabled: false };
-    const next = { ...current, ...patch };
+    const defaut: AlertPreference = { alert_type: type, push_enabled: true, email_enabled: false };
+    const next = { ...(prefs.find((p) => p.alert_type === type) ?? defaut), ...patch };
+    const afficher = (choix: AlertPreference) => setPrefs((cur) => [...cur.filter((p) => p.alert_type !== type), choix]);
+    const n = ++choixFaits.current;
+    enAttente.current.set(type, { n, choix: next });
+    afficher(next);   // retour immédiat
+    const envoi = envois.current.then(() =>
+      saveAlertPreference(userId, type, { push_enabled: next.push_enabled, email_enabled: next.email_enabled }));
+    envois.current = envoi.catch(() => undefined);
+    const { error } = await envoi;
     choixFaits.current += 1;
-    setPrefs((cur) => [...cur.filter((p) => p.alert_type !== type), next]);   // retour immédiat
-    const { error } = await saveAlertPreference(userId, type, { push_enabled: next.push_enabled, email_enabled: next.email_enabled });
-    choixFaits.current += 1;
+    if (!error) confirmees.current.set(type, next);
+    // Case touchée de nouveau entre-temps : c'est l'enregistrement suivant qui conclura.
+    if (enAttente.current.get(type)?.n !== n) return;
+    enAttente.current.delete(type);
     setPrefError(error ? t("views.settings.notifications.saveFailed") : null);
-    if (error) setPrefs((cur) => [...cur.filter((p) => p.alert_type !== type), current]);
+    if (error) afficher(confirmees.current.get(type) ?? defaut);
   }
 
   return (

@@ -185,6 +185,8 @@ async function mockNetwork(context, state) {
         state.calls.push({ table, method: req.method(), body: body() });
         if (table === "alert_preferences") {
           const b = body();
+          const reponse = await state.enregistrer?.(b);
+          if (reponse) return json({ message: "simulé" }, reponse);
           state.prefs = [...state.prefs.filter((p) => p.alert_type !== b.alert_type), b];
         }
         return json([], 201);
@@ -441,6 +443,28 @@ try {
     const pref = state.calls.find((c) => c.table === "alert_preferences");
     assert.deepEqual({ t: pref.body.alert_type, p: pref.body.push_enabled, u: pref.body.user_id }, { t: "new_app", p: false, u: USER.id });
     ok("préférences : le SOS ne se coupe pas ; « Nouvelle application » coupée est enregistrée");
+    {
+      // Deux appuis rapides, réponse lente : la case suit le parent, le serveur garde le dernier choix.
+      const enCours = [];
+      state.enregistrer = () => new Promise((suite) => { enCours.push(suite); });
+      const attendre = async (n) => { for (let i = 0; i < 50 && enCours.length < n; i++) await page.waitForTimeout(50); assert.equal(enCours.length, n); };
+      await app.check();
+      await attendre(1);
+      await app.uncheck();
+      await page.waitForTimeout(200);
+      assert.equal(enCours.length, 1, "le second enregistrement attend la fin du premier");
+      enCours[0]();
+      await attendre(2);
+      assert.equal(await app.isChecked(), false, "la fin du premier enregistrement ne fait pas sauter la case");
+      enCours[1](500);
+      await page.getByTestId("reglages-notifications").locator("p.msg.error").waitFor();
+      assert.equal(await app.isChecked(), true, "échec du second : retour au dernier choix enregistré, le premier");
+      state.enregistrer = undefined;
+      await app.uncheck();
+      await page.waitForTimeout(300);
+      assert.equal(state.prefs.find((p) => p.alert_type === "new_app").push_enabled, false);
+      ok("préférences : deux appuis pendant un enregistrement → jamais de case qui saute, le dernier choix gagne");
+    }
     // LOT 32 : le serveur ne sait pas l'envoyer → la rubrique n'existe pas (ni titre, ni phrase, ni case).
     assert.equal(await page.getByTestId("reglages-notifications").getByText(/e-mail/i).count(), 0);
     assert.equal(await page.getByRole("checkbox", { name: /e-mail/i }).count(), 0);
