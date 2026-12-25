@@ -33,6 +33,7 @@ import s27 from "./scenarios/s27-ergonomie-sos.mjs";
 import s30 from "./scenarios/s30-interface-enfant.mjs";
 import s28 from "./scenarios/s28-dns-fiabilite.mjs";
 import s29 from "./scenarios/s29-effacer-historique.mjs";
+import s33 from "./scenarios/s33-appels-accord.mjs";
 
 /**
  * Essai PARTIEL à la demande (docs/16-TELEPHONE-VIRTUEL.md, § 1) : ce qu'il faut jouer avant un
@@ -69,6 +70,7 @@ export const PARCOURS = [
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
   s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
   [s25, "droits"],                     // LOT 21 : accord préado, demande de position notifiée, journal, demandes, inventaire
+  s33,                                 // LOT 38 : accord de l'enfant pour le détail de ses appels (Hugo, 12 ans)
   [s11, "préado"],                     // bien-être : profil préado
   s20,                                 // LOT 16 : SOS et 112 à un appui depuis chaque onglet (profil préado)
   s12, s13, s14,                       // transparence, redémarrage, limite Android 15

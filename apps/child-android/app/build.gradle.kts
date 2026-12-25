@@ -170,6 +170,8 @@ android {
             // tienne en 2 min. Les APK livrés gardent 3–30 min (tirage couvert par UpdatePolicyTest).
             buildConfigField("long", "UPDATE_START_MIN_MS", "0L")
             buildConfigField("long", "UPDATE_START_JITTER_MS", "10000L")
+            // LOT 38 : S33 joue le partage des appels avant qu'il ne soit livré.
+            buildConfigField("boolean", "FEATURE_CALL_LOG", "true")
         }
     }
 
