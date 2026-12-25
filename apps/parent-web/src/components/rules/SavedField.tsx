@@ -5,11 +5,12 @@
 // pendant qu'il a le focus, ni tant qu'il montre un texte que le serveur n'a pas (refusé, ou
 // tapé pendant l'enregistrement précédent) : ni la saisie ni le champ touché ensuite ne sautent.
 import { useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type MutableRefObject } from "react";
+import { useI18n } from "../../i18n";
 import { decideField, settleInput, type FieldRules } from "../../lib/settingsForm";
 import type { SettingsWriter, WriteResult } from "./useSettingsWriter";
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>,
-  "name" | "type" | "value" | "defaultValue" | "max" | "min" | "onBlur" | "onKeyDown">;
+  "name" | "type" | "value" | "defaultValue" | "max" | "min" | "onInput" | "onBlur" | "onKeyDown">;
 
 export function SavedField({ w, spot, name, saved, rules, write, onRestored, submit, className, ...input }: InputProps & {
   w: SettingsWriter;
@@ -30,6 +31,7 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
    */
   submit?: MutableRefObject<(() => void) | null>;
 }) {
+  const { t } = useI18n();
   const el = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
   const [version, setVersion] = useState(0);
@@ -110,6 +112,17 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
     rerender((n) => n + 1);                  // quitté : il peut maintenant suivre le serveur
   }
 
+  /**
+   * Texte arrivé sans que le parent soit dans le champ : la garde de saisie l'a remis après un
+   * rechargement de la page. Rien n'est parti : le dire, sinon il passerait pour enregistré.
+   */
+  function recovered() {
+    const input = el.current;
+    if (!input || document.activeElement === input || input.value === memory.current.base) return;
+    const field = input.getAttribute("aria-label") ?? input.labels?.[0]?.textContent?.trim() ?? "";
+    w.unsaved(spot, name, t(submit ? "views.rules.recoveredButton" : "views.rules.recovered", { field }));
+  }
+
   /** Champ enregistré par un bouton : le quitter n'écrit rien. */
   function quit() {
     if (el.current?.value === memory.current.base) forget(name);
@@ -134,6 +147,7 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
       min={rules.type === "number" ? 0 : undefined} max={rules.max}
       className={["saved-field", className].filter(Boolean).join(" ")}
       aria-invalid={w.failed(name) || undefined}
+      onInput={recovered}
       onBlur={submit ? quit : leave}
       onKeyDown={submit ? undefined : (e) => { if (e.key === "Enter") leave(); }} />
   );

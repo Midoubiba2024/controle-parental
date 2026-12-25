@@ -75,6 +75,26 @@ async function avancer(page, serveur, ms, enVie = null) {
   await page.clock.fastForward(ms);
 }
 
+/** Page chargée ou rechargée : ancrage du défilement coupé ; à partir d'ici, plus aucun squelette. */
+async function pageChargee(page, serveur, chargee = true) {
+  await page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
+  await page.getByRole("button", { name: "Verrouiller", exact: true }).waitFor();
+  if (chargee) await serveur.calme(page);
+  await page.evaluate(() => {
+    window.squelettes = 0;
+    new MutationObserver((changements) => {
+      for (const c of changements) for (const n of c.addedNodes) {
+        if (n instanceof Element && (n.matches(".skeleton") || n.querySelector(".skeleton"))) window.squelettes += 1;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+}
+/** Le téléphone ferme la page sans prévenir, puis le parent revient : même onglet, page neuve. */
+async function fermerPuisRevenir(page, serveur) {
+  await page.reload();
+  await pageChargee(page, serveur);
+}
+
 /**
  * Ouvre « Règles d'accès », donne la page à `essai`, puis vérifie qu'aucun squelette n'est
  * revenu et qu'aucune erreur n'a eu lieu. `chargee: false` : sans attendre toutes les lectures.
@@ -95,18 +115,7 @@ async function avecPage(serveur, essai, { largeur = 390, hauteur = 844, echelle 
   const erreurs = [];
   page.on("pageerror", (e) => erreurs.push(String(e)));
   await page.goto(base);
-  await page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
-  await page.getByRole("button", { name: "Verrouiller", exact: true }).waitFor();
-  if (chargee) await serveur.calme(page);
-  // À partir d'ici, plus aucun squelette ne doit apparaître.
-  await page.evaluate(() => {
-    window.squelettes = 0;
-    new MutationObserver((changements) => {
-      for (const c of changements) for (const n of c.addedNodes) {
-        if (n instanceof Element && (n.matches(".skeleton") || n.querySelector(".skeleton"))) window.squelettes += 1;
-      }
-    }).observe(document.body, { childList: true, subtree: true });
-  });
+  await pageChargee(page, serveur, chargee);
   await essai(page);
   assert.equal(await page.evaluate(() => window.squelettes), 0, "un squelette est réapparu");
   assert.deepEqual(erreurs, [], "erreur dans la page");
@@ -312,6 +321,80 @@ essai("Une saisie faite pendant un enregistrement reste au parent", async () => 
     assert.deepEqual([second.start_minute, second.dow_mask], [13 * 60 + 30, 0b1111001]);
     assert.equal(await debut.inputValue(), "21:00");
     ok("créneau suivant préparé pendant l'envoi du premier : heures et jours choisis restent, puis le formulaire repart à zéro");
+  });
+});
+
+essai("Page fermée pendant une saisie : le texte revient dans son champ, et se dit non enregistré", async () => {
+  const politiques = [{ ...TABLES.access_policies[0], daily_limit_minutes: null }];
+  const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)], access_policies: politiques } });
+  await avecPage(serveur, async (page) => {
+    const brouillons = () => page.evaluate(() => sessionStorage.getItem("cp.drafts"));
+    const jours = () => page.locator(".weekday-grid input").evaluateAll((champs) => champs.map((c) => c.value));
+    const pasEnregistre = (zone, nom) => zone.getByRole("alert").getByText(`Pas encore enregistré : « ${nom} »`);
+
+    await jour(page, "Lun").click();
+    await page.keyboard.type("45");
+    await fermerPuisRevenir(page, serveur);
+    await pasEnregistre(temps(page), "Lun").waitFor();
+    assert.deepEqual(await jours(), ["45", "", "", "", "", "60", ""]);
+    assert.equal(await jour(page, "Lun").getAttribute("aria-invalid"), "true");
+    assert.equal(await page.locator("[aria-invalid=true]").count(), 1);
+    assert.deepEqual(serveur.ecritures, []);
+    if (captures) await temps(page).screenshot({ path: join(captures, "saisie-retrouvee-390.png") });
+    ok("« Lun » : 45 revient dans ce seul jour, la page dit qu'il n'est pas enregistré, et rien n'est parti tout seul");
+
+    await jour(page, "Mar").fill("50");
+    await jour(page, "Mer").click();
+    await serveur.calme(page);
+    assert.equal(await pasEnregistre(temps(page), "Lun").count(), 1);
+    await jour(page, "Lun").click();
+    await jour(page, "Mer").click();
+    await serveur.calme(page);
+    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 1 }).limit_minutes, 45);
+    assert.equal(await temps(page).getByRole("alert").count(), 0);
+    ok("« Mar » enregistré ne dit rien de « Lun » ; « Lun » touché puis quitté est enregistré, le message s'en va");
+    await fermerPuisRevenir(page, serveur);
+    assert.equal(await brouillons(), null);
+    await commeLeServeur(page, serveur);
+    ok("déjà enregistré : rien ne revient au chargement suivant");
+
+    // Une date, que le parent abandonne ; puis la limite quotidienne, qu'un bouton enregistre.
+    const du = verrous(page).getByLabel("Du", { exact: true });
+    await du.fill("2027-02-06");
+    await fermerPuisRevenir(page, serveur);
+    await pasEnregistre(verrous(page), "Du").waitFor();
+    assert.equal(await du.inputValue(), "2027-02-06");
+    const envois = serveur.ecritures.length;
+    await du.fill("");
+    await du.blur();
+    await serveur.calme(page);
+    assert.equal(await verrous(page).getByRole("alert").count(), 0);
+    assert.equal(serveur.ecritures.length, envois);
+    ok("date retrouvée, puis effacée par le parent : le message s'en va, rien n'est écrit");
+
+    const quotidienne = "Limite quotidienne (tous les jours)";
+    await temps(page).getByLabel(quotidienne).fill("90");
+    await fermerPuisRevenir(page, serveur);
+    await pasEnregistre(temps(page), quotidienne).getByText("Touchez « Enregistrer ».").waitFor();
+    await bouton(temps(page), "Enregistrer").click();
+    await serveur.calme(page);
+    assert.equal(serveur.ligne("access_policies").daily_limit_minutes, 90);
+    assert.equal(await temps(page).getByRole("alert").count(), 0);
+    ok("limite quotidienne retrouvée : la page renvoie au bouton « Enregistrer », qui l'enregistre");
+
+    // Un message : pas envoyé, il revient ; envoyé, il ne revient pas (sinon il partirait deux fois).
+    const message = instant(page).getByPlaceholder("Message à afficher");
+    await message.fill("À table !");
+    await fermerPuisRevenir(page, serveur);
+    await page.waitForFunction((el) => el.value === "À table !", await message.elementHandle());
+    await bouton(instant(page), "Envoyer").click();
+    await jusqua(() => serveur.lignes("commands", { type: "message" }).length === 1, "message envoyé");
+    await serveur.calme(page);
+    await fermerPuisRevenir(page, serveur);
+    assert.equal(await brouillons(), null);
+    assert.equal(await message.inputValue(), "");
+    assert.equal(serveur.lignes("commands", { type: "message" }).length, 1);
+    ok("message pas encore envoyé : il revient dans son champ ; envoyé : le champ reste vide");
   });
 });
 
