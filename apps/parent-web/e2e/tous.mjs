@@ -72,7 +72,13 @@ for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 
 /** Lance un parcours ; rend sa durée et, s'il a échoué, la raison. */
 function lancer(nom) {
-  const env = { ...process.env };
+  // Le navigateur ne joint que cette machine : une requête qui échappe aux réponses simulées
+  // échoue aussitôt, au lieu de partir vers une vraie adresse (le port 9 n'écoute pas).
+  const coupe = "http://127.0.0.1:9";
+  const env = {
+    ...process.env, http_proxy: coupe, https_proxy: coupe, HTTP_PROXY: coupe, HTTPS_PROXY: coupe,
+    no_proxy: "127.0.0.1,localhost", NO_PROXY: "127.0.0.1,localhost",
+  };
   if (base) {
     // Deux noms de variable cohabitent dans les parcours existants.
     env.E2E_CAPTURES = env.SHOTS_DIR = join(base, nom);
