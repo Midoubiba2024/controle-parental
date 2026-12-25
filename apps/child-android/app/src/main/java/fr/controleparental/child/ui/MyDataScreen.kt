@@ -41,6 +41,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.data.AppMeta
 import fr.controleparental.child.data.ChildProfileStore
 import fr.controleparental.child.data.DeviceStatusCollector
+import fr.controleparental.child.data.DirectMode
 import fr.controleparental.child.data.LastUpload
 import fr.controleparental.child.data.ReportPrefs
 import fr.controleparental.child.data.SupervisionStore
@@ -534,6 +535,13 @@ fun MyDataScreen(
     val reportPrefs = remember { ReportPrefs(context) }
     val lastUploadAt = remember(nowMs, reportWritten) { LastUpload.read(context, enrollment.deviceId) }
     val reportIntervalMin = remember(nowMs, reportWritten) { reportPrefs.intervalMin(enrollment.deviceId) }
+    // LOT 30 — console d'un parent ouverte en ce moment (échéance en mémoire, horloge monotone).
+    val directWindow by DirectMode.window.collectAsState()
+    val directNow = remember(nowMs, directWindow) {
+        DirectMode.showsLiveLine(
+            directWindow, enrollment.deviceId, BootClock.elapsedMs(), SupervisionService.supervisionVisible(context),
+        )
+    }
 
     // « Demander du temps en plus » : la demande « pour tout » du moteur de règles (même
     // registre que l'écran de pause : une seule à la fois, statut relu par le service).
@@ -725,6 +733,7 @@ fun MyDataScreen(
         shared = SharedUi(
             items = sharedItems,
             lastUploadAtMs = lastUploadAt,
+            directNow = directNow,
             reportIntervalMin = reportIntervalMin,
             // Même condition que la collecte (CallLogCollector.isEnabledAndGranted).
             reportIncludesCalls = Config.featureCallLog && callLogGranted,

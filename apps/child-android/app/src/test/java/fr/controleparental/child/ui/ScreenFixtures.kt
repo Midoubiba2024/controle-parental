@@ -114,6 +114,9 @@ object ScreenFixtures {
                 signals = listOf(SignalUi(R.string.safety_category_harassment, R.string.safety_severity_medium, "2026-12-07")),
             )
         } else null,
+        // LOT 30 : console d'un parent ouverte pour le profil préado, fermée pour le jeune enfant
+        // (les deux états de la carte « Dernier envoi » sont capturés).
+        directNow = teen,
     )
 
     const val NOW = 1_796_000_000_000L
