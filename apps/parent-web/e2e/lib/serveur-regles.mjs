@@ -13,6 +13,43 @@ const VALIDITE = { lock_now: 15 * MIN, pause: 2 * H, resume: 7 * 24 * H, ring: 1
 /** Commandes qui se remplacent l'une l'autre : seule la DERNIÈRE du groupe compte pour un doublon. */
 const GROUPES = [["ring", "ring_stop"], ["pause", "resume", "lock_now"]];
 
+/**
+ * Dans la page, avant ses propres scripts : suit chaque requête, de son départ à la lecture de
+ * sa réponse. `window.calme()` attend qu'il n'y en ait plus et que l'écran soit redessiné. Tout
+ * se mesure au rythme de la PAGE : une machine lente allonge l'attente au lieu de la tromper.
+ */
+function suivreLesRequetes() {
+  const { fetch, setTimeout, requestAnimationFrame } = window;   // avant l'horloge simulée
+  let enCours = 0;
+  let mouvements = 0;
+  const compter = (n) => { enCours += n; mouvements += 1; };
+  window.fetch = async (...demande) => {
+    compter(1);
+    try {
+      const reponse = await fetch(...demande);
+      const lue = () => compter(-1);
+      reponse.clone().arrayBuffer().then(lue, lue);
+      return reponse;
+    } catch (e) {
+      compter(-1);
+      throw e;
+    }
+  };
+  window.calme = () => new Promise((fin, rater) => {
+    let vus = mouvements;
+    let tranquilles = 0;
+    let restants = 2_000;                                       // 30 secondes au moins
+    const tour = () => {
+      tranquilles = enCours > 0 || mouvements !== vus ? 0 : tranquilles + 1;
+      vus = mouvements;
+      if (tranquilles > 8) return requestAnimationFrame(() => requestAnimationFrame(() => fin()));
+      if (--restants === 0) return rater(new Error(`la page n'est jamais au calme : ${enCours} requête(s) en cours`));
+      setTimeout(tour, 15);
+    };
+    tour();
+  });
+}
+
 export class ServeurRegles {
   constructor({ tables = {}, rpc = {}, decalageMs = 0 } = {}) {
     this.tables = structuredClone({ ...TABLES, commands: [], ...tables });
@@ -28,7 +65,6 @@ export class ServeurRegles {
     /** Retard de chaque réponse : (requete) => millisecondes, ou promesse à attendre. */
     this.retard = () => 0;
     this.suivant = 1;
-    this.enCours = 0;
   }
 
   maintenant() { return Date.now() + this.decalageMs; }
@@ -145,7 +181,9 @@ export class ServeurRegles {
   }
 
   // --- Branchement au navigateur -----------------------------------------------------
+  /** À appeler avant d'installer l'horloge simulée. */
   async brancher(context, { base, supabase, session }) {
+    await context.addInitScript(suivreLesRequetes);
     await context.route("**/*", async (route) => {
       const req = route.request();
       const url = new URL(req.url());
@@ -162,9 +200,7 @@ export class ServeurRegles {
       if (chemin.startsWith("/auth/v1/user")) return json(USER);
       if (chemin.startsWith("/auth/v1/token")) return json(session());
       const table = chemin.split("/").pop();
-      const requete = { methode, table, url, corps };
-      this.enCours += 1;
-      try { return await this.repondre(route, requete, { chemin, json, entetes }); } finally { this.enCours -= 1; }
+      return this.repondre(route, { methode, table, url, corps }, { chemin, json, entetes });
     });
     await context.routeWebSocket(/\/realtime\/v1\//, () => {});
   }
@@ -204,12 +240,6 @@ export class ServeurRegles {
     return json(lignes);
   }
 
-  /** Plus aucune requête depuis un court moment, et la page a été redessinée. */
-  async calme(page, pendantMs = 120) {
-    for (let depuis = Date.now(); Date.now() - depuis < pendantMs;) {
-      if (this.enCours > 0) depuis = Date.now();
-      await new Promise((fin) => setTimeout(fin, 15));
-    }
-    await page.evaluate(() => new Promise((fin) => requestAnimationFrame(() => requestAnimationFrame(fin))));
-  }
+  /** La page n'a plus rien à envoyer, à lire ni à redessiner. */
+  async calme(page) { await page.evaluate(() => window.calme()); }
 }

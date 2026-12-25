@@ -67,8 +67,11 @@ async function jusqua(condition, quoi) {
 }
 
 /** Le temps passe d'un coup, pour le serveur comme pour la page : aucune attente réelle. */
-async function avancer(page, serveur, ms) {
+async function avancer(page, serveur, ms, enVie = null) {
   serveur.decalageMs += ms;
+  // `enVie` : ce téléphone donne signe de vie jusqu'au bout, sans relever ses commandes. Sans
+  // cela, il devient « silencieux » au bout de 30 minutes, dès que la page relit les appareils.
+  if (enVie) serveur.contact(enVie);
   await page.clock.fastForward(ms);
 }
 
@@ -244,6 +247,74 @@ essai("Deux saisies de suite dans le même champ : la dernière reste", async ()
   });
 });
 
+essai("Une saisie faite pendant un enregistrement reste au parent", async () => {
+  const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
+  await avecPage(serveur, async (page) => {
+    // Écritures retenues : le parent continue de taper avant que la première soit finie.
+    let laisserPasser;
+    const retenir = (table) => {
+      const passage = new Promise((fin) => { laisserPasser = fin; });
+      serveur.retard = (r) => (r.table === table && r.methode !== "GET" ? passage : 0);
+    };
+    const quotidienne = temps(page).getByPlaceholder("aucune");
+    const enregistrer = bouton(temps(page), "Enregistrer");
+    retenir("access_policies");
+    await quotidienne.fill("60");
+    await enregistrer.click();
+    await quotidienne.fill("90");
+    laisserPasser();
+    await jusqua(() => serveur.ligne("access_policies").daily_limit_minutes === 60, "première limite enregistrée");
+    await serveur.calme(page);
+    await quotidienne.blur();
+    await serveur.calme(page);
+    assert.equal(await quotidienne.inputValue(), "90");
+    await enregistrer.click();
+    await serveur.calme(page);
+    assert.equal(serveur.ligne("access_policies").daily_limit_minutes, 90);
+    await commeLeServeur(page, serveur);
+    ok("limite quotidienne : 90 tapé pendant l'enregistrement de 60 reste dans le champ, puis s'enregistre");
+
+    // « Entrée » garde le clavier dans le champ : la saisie suivante, refusée, reste aussi.
+    const sam = jour(page, "Sam");
+    await sam.fill("45");
+    await sam.press("Enter");
+    await jusqua(() => serveur.ligne("screen_time_limits", { day_of_week: 6 }).limit_minutes === 45, "« Sam » à 45 minutes");
+    await serveur.calme(page);
+    serveur.refus = (r) => (r.table === "screen_time_limits" && r.methode !== "GET" ? { code: "42501", message: "permission denied", statut: 403 } : null);
+    await sam.fill("50");
+    await sam.blur();
+    await serveur.calme(page);
+    assert.equal(await sam.inputValue(), "50");
+    assert.equal(await sam.getAttribute("aria-invalid"), "true");
+    serveur.refus = null;
+    ok("« Sam » enregistré avec « Entrée », puis nouvelle valeur refusée : elle reste dans le champ, en erreur");
+
+    // Créneau suivant préparé pendant l'envoi du premier.
+    const planning = plannings(page);
+    const jourDuCreneau = (nom) => planning.getByRole("button", { name: nom, exact: true });
+    const debut = planning.getByLabel("Début du créneau");
+    const creneaux = serveur.tables.schedule_windows.length;
+    retenir("schedule_windows");
+    await jourDuCreneau("Lun").click();
+    await bouton(planning, "Ajouter le créneau").click();
+    await debut.fill("13:30");
+    await jourDuCreneau("Mar").click();
+    laisserPasser();
+    await jusqua(() => serveur.tables.schedule_windows.length === creneaux + 1, "premier créneau ajouté");
+    await serveur.calme(page);
+    assert.equal(serveur.tables.schedule_windows.at(-1).start_minute, 21 * 60);
+    assert.equal(await debut.inputValue(), "13:30");
+    assert.equal(await jourDuCreneau("Mar").getAttribute("aria-pressed"), "false");
+    await bouton(planning, "Ajouter le créneau").click();
+    await jusqua(() => serveur.tables.schedule_windows.length === creneaux + 2, "second créneau ajouté");
+    await serveur.calme(page);
+    const second = serveur.tables.schedule_windows.at(-1);
+    assert.deepEqual([second.start_minute, second.dow_mask], [13 * 60 + 30, 0b1111001]);
+    assert.equal(await debut.inputValue(), "21:00");
+    ok("créneau suivant préparé pendant l'envoi du premier : heures et jours choisis restent, puis le formulaire repart à zéro");
+  });
+});
+
 essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () => {
   const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
   serveur.retard = () => 40;
@@ -373,6 +444,20 @@ essai("Dates de vacances : la base refuse une fin avant le début", async () => 
     await commeLeServeur(page, serveur);
     assert.equal(await alerte(page).count(), 0);
     ok("dès que la fin est corrigée, les deux dates partent ensemble et le message s'en va");
+
+    // « Effacer » n'aboutit pas : changer ensuite une date ne doit pas supprimer l'autre.
+    serveur.refus = (r) => (r.table === "access_policies" && r.methode !== "GET" ? { code: "42501", message: "permission denied", statut: 403 } : null);
+    await bouton(verrous(page), "Effacer").click();
+    await alerte(page).first().waitFor();
+    await serveur.calme(page);
+    serveur.refus = null;
+    await au.fill("2027-04-25");
+    await au.blur();
+    await serveur.calme(page);
+    assert.equal(serveur.ligne("access_policies").vacation_from, "2027-04-03");
+    assert.equal(serveur.ligne("access_policies").vacation_until, "2027-04-25");
+    await commeLeServeur(page, serveur);
+    ok("« Effacer » refusé, puis fin des vacances changée : la date de début est toujours là");
   });
 });
 
@@ -432,6 +517,21 @@ essai("Un échec se lit là où le parent vient d'appuyer", async () => {
     assert.equal(await installer.isChecked(), false);
     assert.equal(serveur.ligne("access_policies").block_new_apps, false);
     ok("enregistré mais pas relu : la case garde le nouveau choix, et la carte le dit");
+    serveur.refus = null;
+
+    // L'autre parent bloque « Vidéo » pendant que celui-ci en change le quota.
+    const video = categorie(page, "Vidéo");
+    await video.locator("input").fill("50");
+    const regle = serveur.ligne("app_rules", { target_value: "video" });
+    const quota = regle.daily_limit_minutes;
+    regle.action = "block";
+    await video.locator("input").blur();
+    await video.getByRole("alert").getByText(/Cette règle vient d’être changée ailleurs/).waitFor();
+    await serveur.calme(page);
+    assert.equal(await video.locator("select").inputValue(), "block");
+    assert.equal(await video.locator("input").count(), 0);
+    assert.equal(regle.daily_limit_minutes, quota);
+    ok("quota d'une règle changée ailleurs : c'est dit, la règle de l'autre parent reste et s'affiche");
   });
 });
 
@@ -525,7 +625,7 @@ essai("Bascule « Pause » / « Reprendre »", async () => {
     await etat(page, "Pause").getByText("Envoyé, en attente du téléphone…").waitFor();
     serveur.repond(serveur.derniere("pause"), "paused");
     await zone.getByText("En pause jusqu’à « Reprendre ».").waitFor();
-    await avancer(page, serveur, 3 * H);
+    await avancer(page, serveur, 3 * H, TEL);
     await serveur.calme(page);
     assert.equal(await bouton(zone, "Reprendre").count(), 1);
     ok("pause sans durée : toujours en pause 3 heures après, la date limite de la commande passée");
@@ -549,9 +649,11 @@ essai("Bascule « Pause » / « Reprendre »", async () => {
 
 essai("Bascule « Faire sonner » / « Arrêter la sonnerie », et téléphone visé", async () => {
   const DEUX = "d0a1b2c3-0000-4000-8000-0000000000b2";
+  // Les deux heures partent du même instant : le premier est toujours le dernier vu.
+  const vuIlYA = (ms) => new Date(Date.now() - ms).toISOString();
   const serveur = new ServeurRegles({ tables: { devices: [
-    { ...TABLES.devices[0], label: "Téléphone de Léa" },
-    { ...TABLES.devices[0], id: DEUX, label: "Tablette du salon", model: "SM-E2E01", last_seen_at: new Date(Date.now() - 6 * MIN).toISOString() },
+    { ...TABLES.devices[0], label: "Téléphone de Léa", last_seen_at: vuIlYA(5 * MIN) },
+    { ...TABLES.devices[0], id: DEUX, label: "Tablette du salon", model: "SM-E2E01", last_seen_at: vuIlYA(6 * MIN) },
   ] } });
   await avecPage(serveur, async (page) => {
     const zone = instant(page);
@@ -706,6 +808,88 @@ essai("Le téléphone ne répond pas : le dire, et pouvoir annuler", async () =>
     await zone.getByRole("button", { name: "Annuler : Verrouillage" }).click();
     await zone.getByRole("alert").getByText("Trop tard pour annuler : la commande n’attendait plus.").waitFor();
     ok("téléphone silencieux : c'est dit tout de suite, avec « Annuler » ; trop tard, c'est dit aussi");
+  });
+});
+
+essai("Rappuyer quand le téléphone ne répond pas : la nouvelle commande remplace l'ancienne", async () => {
+  const serveur = new ServeurRegles();
+  await avecPage(serveur, async (page) => {
+    const zone = instant(page);
+    await zone.getByLabel("Durée de la pause").selectOption("30");
+    await bouton(zone, "Pause").click();
+    const premiere = await attendreCommande(serveur, "pause");
+    await avancer(page, serveur, 25 * MIN, TEL);
+    await etat(page, "Pause").getByText(/^Toujours pas de réponse du téléphone/).waitFor();
+    await bouton(zone, "Pause").click();
+    await etat(page, "Pause").getByText("Envoyé, en attente du téléphone…").waitFor();
+    assert.equal(await zone.getByRole("alert").count(), 0);
+    assert.equal(premiere.status, "cancelled");
+    const nouvelle = serveur.derniere("pause");
+    assert.equal(nouvelle.status, "pending");
+    assert.ok(Date.parse(nouvelle.expires_at) - serveur.maintenant() > 29 * MIN);
+    ok("« Pause » 30 minutes redemandée 25 minutes plus tard : l'ancienne est annulée, la nouvelle dure bien 30 minutes");
+
+    // Le téléphone relève la première au moment du second appui : trop tard pour la remplacer.
+    await bouton(zone, "Verrouiller").click();
+    const verrou = await attendreCommande(serveur, "lock_now");
+    await avancer(page, serveur, 3 * MIN);
+    await etat(page, "Verrouiller").getByText(/^Toujours pas de réponse du téléphone/).waitFor();
+    serveur.releve(verrou);
+    await bouton(zone, "Verrouiller").click();
+    await jusqua(() => serveur.lignes("commands", { type: "lock_now" }).length === 2, "second verrouillage");
+    await serveur.calme(page);
+    assert.equal(verrou.status, "delivered");
+    assert.equal(await zone.getByRole("alert").count(), 0);
+    ok("relevée au moment du second appui : rien n'est annulé, la nouvelle part quand même, sans message d'erreur");
+  });
+});
+
+essai("Commande envoyée il y a longtemps : son résultat s'affiche quand même", async () => {
+  const serveur = new ServeurRegles();
+  serveur.contact(TEL);
+  const pause = serveur.commande("pause", { ilYaMs: 40 * MIN });
+  serveur.commande("message", { ilYaMs: 30 * MIN, payload: { message: "À table !", level: "important", sound: true } });
+  // Relevée une minute avant l'ouverture de la page.
+  serveur.commande("lock_now", { ilYaMs: 14 * MIN, statut: "acked", resultat: "screen_locked", relevee: Date.now() - MIN });
+  await avecPage(serveur, async (page) => {
+    const zone = instant(page);
+    await etat(page, "Verrouiller").getByText(/^Écran verrouillé (hier )?à \d\d:\d\d\.$/).waitFor();
+    ok("exécutée juste avant l'ouverture de la page : son résultat est sous le bouton");
+    await etat(page, "Pause").getByText(/^Toujours pas de réponse du téléphone/).waitFor();
+    serveur.repond(pause, "paused");
+    await avancer(page, serveur, 10_000);
+    await etat(page, "Reprendre").getByText(/^Pause posée à \d\d:\d\d\.$/).waitFor();
+    ok("envoyée 40 minutes avant l'ouverture de la page : la réponse du téléphone s'affiche sous le bouton");
+    await zone.getByRole("button", { name: "Annuler : Message" }).click();
+    await etat(page, "Envoyer").getByText("Commande annulée : le téléphone ne la recevra pas.").waitFor();
+    ok("annulée 30 minutes après son envoi : c'est confirmé sous le bouton");
+  });
+});
+
+essai("« Faire sonner » par erreur : l'annuler aussitôt, ou l'arrêter dès que le téléphone l'a reçu", async () => {
+  const serveur = new ServeurRegles();
+  await avecPage(serveur, async (page) => {
+    const zone = instant(page);
+    await bouton(zone, "Faire sonner").click();
+    await zone.getByRole("button", { name: "Annuler : Sonnerie" }).click();
+    await etat(page, "Faire sonner").getByText("Commande annulée : le téléphone ne la recevra pas.").waitFor();
+    assert.equal(serveur.derniere("ring").status, "cancelled");
+    assert.ok(await bouton(zone, "Faire sonner").isEnabled());
+    ok("« Annuler » est là tout de suite : le téléphone ne sonnera pas");
+
+    // Reçue, sans compte rendu (réseau perdu juste après) : il sonne peut-être déjà.
+    await bouton(zone, "Faire sonner").click();
+    await jusqua(() => serveur.derniere("ring").status === "pending", "nouvelle sonnerie demandée");
+    serveur.releve(serveur.derniere("ring"));
+    await etat(page, "Arrêter la sonnerie").getByText("Reçu par le téléphone, résultat attendu…").waitFor();
+    assert.equal(await zone.getByRole("button", { name: /^Annuler/ }).count(), 0);
+    await bouton(zone, "Arrêter la sonnerie").click();
+    await etat(page, "Arrêter la sonnerie").getByText("Envoyé, en attente du téléphone…").waitFor();
+    assert.equal(serveur.derniere("ring_stop").device_id, TEL);
+    assert.ok(await bouton(zone, "Arrêter la sonnerie").isDisabled());
+    serveur.repond(serveur.derniere("ring_stop"), "ring_stopped");
+    await bouton(zone, "Faire sonner").waitFor();
+    ok("reçue par le téléphone sans compte rendu : « Arrêter la sonnerie » marche déjà");
   });
 });
 
@@ -885,6 +1069,10 @@ if (captures) essai("Captures pour le parent", async () => {
       await etat(page, "Pause").getByText(/en attente/).waitFor();
       await avancer(page, s, 2 * MIN + 5_000);
       await etat(page, "Pause").getByText(/Toujours pas de réponse/).waitFor();
+    });
+    await prendre("9-sonnerie-demandee", async (s, page) => {
+      await bouton(instant(page), "Faire sonner").click();
+      await instant(page).getByRole("button", { name: "Annuler : Sonnerie" }).waitFor();
     });
     ok(`captures en ${suffixe}`);
   }
