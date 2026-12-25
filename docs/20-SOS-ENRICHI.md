@@ -300,7 +300,7 @@ Demande du parent : court et compréhensible. Un SOS tient en **un seul SMS** (1
 ```
 SOS de Lea (14:32)
 En cas de danger : appelez le 112.
-Ouvrir : https://<compte>.github.io/controle-parental/?alert=sos&sos=2d8c66ed
+Ouvrir : https://<compte>.github.io/controle-parental/?alert=sos&sos=1a2b3c4d
 ```
 
 - **Lien court** (`shortLink`) : le début de l'identifiant du SOS seulement, plus celui de la famille ni

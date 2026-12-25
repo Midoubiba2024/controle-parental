@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 export interface LinkedSos { id: string; family_id: string; child_id: string }
 
 /**
- * Le lien d'un message ne porte que le DÉBUT de l'identifiant du SOS (« sos=2d8c66ed ») : le SMS
+ * Le lien d'un message ne porte que le DÉBUT de l'identifiant du SOS (« sos=1a2b3c4d ») : le SMS
  * reste court, et ne contient ni la famille ni l'enfant. La RLS borne la recherche aux SOS du
  * parent connecté. null : SOS effacé, ou lecture impossible (la page SOS s'ouvre quand même).
  */

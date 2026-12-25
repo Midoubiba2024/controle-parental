@@ -407,13 +407,13 @@ try {
 
   // Lien court d'un SMS de SOS : rien que le début de l'identifiant. Léa est affichée, le SOS est
   // celui de Hugo : sa page et sa fiche s'ouvrent. SOS effacé depuis : la page SOS quand même.
-  for (const [debut, attendu] of [["2d8c66ed", "hugo"], ["00000000", CHILD]]) {
+  for (const [debut, attendu] of [["1a2b3c4d", "hugo"], ["00000000", CHILD]]) {
     const HUGO = "c0a1b2c3-0000-4000-8000-000000000004";
     const enfant = { hugo: HUGO }[attendu] ?? attendu;
     const state = serverState();
     const clos = { family_id: FAM, device_id: DEV, status: "resolved", message: null, acked_by: null, acked_at: null,
       notified_at: iso(90_000), seen_at: null, seen_by: null, ack_shown_at: null, started_at: iso(100_000), ended_at: iso(10_000) };
-    state.sos.push({ ...clos, id: "2d8c66ed-0000-4000-8000-000000000001", child_id: HUGO }, { ...clos, id: "7a000000-0000-4000-8000-000000000002", child_id: CHILD });
+    state.sos.push({ ...clos, id: "1a2b3c4d-0000-4000-8000-000000000001", child_id: HUGO }, { ...clos, id: "7a000000-0000-4000-8000-000000000002", child_id: CHILD });
     const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 390, height: 844 } });
     await mockNetwork(context, state);
     await context.route("**/rest/v1/children?*", (route) => (route.request().method() !== "GET" ? route.fallback() : route.fulfill({

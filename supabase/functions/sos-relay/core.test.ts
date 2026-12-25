@@ -162,8 +162,8 @@ test("code de vérification par WhatsApp sans modèle dédié : refusé, canal t
 });
 
 test("lien court : seul le lien d'un SOS est raccourci, jamais un autre", () => {
-  const id = "2d8c66ed-0000-4000-8000-000000000001";
-  assert.equal(shortLink(`https://e.fr/c/?alert=sos&family=a&child=b&sos=${id}`), "https://e.fr/c/?alert=sos&sos=2d8c66ed");
+  const id = "1a2b3c4d-0000-4000-8000-000000000001";
+  assert.equal(shortLink(`https://e.fr/c/?alert=sos&family=a&child=b&sos=${id}`), "https://e.fr/c/?alert=sos&sos=1a2b3c4d");
   for (const autre of ["", "https://e.fr/c/", SOS.link!, `https://e.fr/c/?x=1&alert=sos&sos=${id}`, `https://e.fr/c/?alert=sos&sos=${id}&y=1`]) assert.equal(shortLink(autre), autre);
 });
 

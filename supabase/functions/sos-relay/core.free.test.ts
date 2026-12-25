@@ -100,10 +100,10 @@ test("SMS Free : aucune lettre accentuée ne part, donc aucune ne disparaît", a
 
 test("un SOS tient en UN SMS, avec le lien réel : qui, quand, quoi faire, où regarder", async () => {
   const link = "https://exemple2026.github.io/controle-parental/?alert=sos&family=11111111-2222-4333-8444-555555555555" +
-    "&child=66666666-7777-4888-8999-aaaaaaaaaaaa&sos=2d8c66ed-0000-4000-8000-000000000001";
+    "&child=66666666-7777-4888-8999-aaaaaaaaaaaa&sos=1a2b3c4d-0000-4000-8000-000000000001";
   const r = await call(await signedFree({ payload: JSON.stringify({ ...SOS, child: "Léa", link }) }));
   const msg = String(r.sent[0].body.msg);
-  assert.equal(msg, "SOS de Lea (14:32)\nEn cas de danger : appelez le 112.\nOuvrir : https://exemple2026.github.io/controle-parental/?alert=sos&sos=2d8c66ed");
+  assert.equal(msg, "SOS de Lea (14:32)\nEn cas de danger : appelez le 112.\nOuvrir : https://exemple2026.github.io/controle-parental/?alert=sos&sos=1a2b3c4d");
   assert.ok(msg.length <= 160, `${msg.length} caractères`);
 });
 
