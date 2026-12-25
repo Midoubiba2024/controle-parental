@@ -303,7 +303,7 @@ jobs:
           if-no-files-found: error
 
   # LOT 15 : banc SQL complet (Postgres 16 jetable : stubs Supabase + toutes les
-  # migrations + tests des lots) et parcours console du LOT 15 sur réseau simulé.
+  # migrations + tests des lots) et parcours de la console sur réseau simulé.
   # Aucune connexion à un projet Supabase, aucun secret.
   sql:
     name: Banc SQL (Postgres 16)
@@ -319,8 +319,9 @@ jobs:
         run: sudo bash supabase/tests/run.sh
 
   web-e2e:
-    name: Console — parcours du LOT 15 (Playwright, réseau simulé)
+    name: Console — tous les parcours (Playwright, réseau simulé)
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: apps/parent-web
@@ -334,23 +335,19 @@ jobs:
       - run: npm ci
       - name: Chromium pour Playwright
         run: npx playwright-core install --with-deps chromium
-      - run: npm run e2e:lot15
-      # LOT 26 : SMS par opérateur (Free gratuit) — clé en écriture seule, numéro sur une ligne.
-      - run: npm run e2e:sms-operateurs
-      # LOT 28 : Telegram — étapes BotFather, jeton en écriture seule, liaison t.me / Vérifier.
-      - run: npm run e2e:telegram
-      # LOT 25 : effacer tout ou partie d'un historique (sélection partielle, tout effacer,
-      # refus pour un SOS en cours), famille DURAND fictive.
-      - name: Parcours du LOT 25 (effacement des historiques)
-        run: npm run e2e:effacer
+      # Tous les fichiers e2e/*.mjs (sauf fixtures.mjs et visual.mjs) : un nouveau parcours
+      # est pris en compte tout seul, sans toucher à ce fichier ni à package.json
+      # (voir e2e/tous.mjs). Famille DURAND fictive ; réseau simulé, rien ne sort.
+      - name: Tous les parcours de la console
+        run: npm run e2e:tous
         env:
-          E2E_CAPTURES: ${{ runner.temp }}/captures-effacer
-      - name: Captures du LOT 25
+          E2E_CAPTURES: ${{ runner.temp }}/captures-console
+      - name: Captures des parcours
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: console-effacer-captures
-          path: ${{ runner.temp }}/captures-effacer
+          name: console-parcours-captures
+          path: ${{ runner.temp }}/captures-console
           if-no-files-found: ignore
 
   # Sur un tag v* (ex. v0.1.0) : Release GitHub avec l'APK release SIGNÉ (jamais

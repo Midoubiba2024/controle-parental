@@ -73,4 +73,5 @@ Suite de contrôle parental **100 % transparente et légale** pour une famille (
 | Tests JVM de l'app enfant (CI) | `./gradlew :app:testWithBgLocationDebugUnitTest` |
 | APK d'essai pour l'émulateur (jamais livré) | `./gradlew :app:assembleWithBgLocationE2e -PsupabaseUrl=http://10.0.2.2:54321 -PsupabaseAnonKey=<clé locale>` |
 | Banc SQL des migrations | `supabase/tests/run.sh` |
+| Parcours Playwright de la console (un fichier `e2e/<sujet>.mjs` de plus est pris en compte tout seul) | `cd apps/parent-web && npm run e2e:tous` |
 | Téléphone virtuel | workflow « Téléphone virtuel (E2E) » (pull request, `main`, ou à la demande) |
