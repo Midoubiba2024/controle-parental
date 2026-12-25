@@ -23,6 +23,10 @@ import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, USER } from "./fixtures.mjs";
 import { ServeurRegles } from "./lib/serveur-regles.mjs";
+import { fuseauDeMidi } from "./lib/fuseau.mjs";
+
+/** Un seul fuseau pour tout le parcours. */
+const FUSEAU = fuseauDeMidi();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -115,7 +119,7 @@ async function choisirDate(champ, date) {
  */
 async function avecPage(serveur, essai, { largeur = 390, hauteur = 844, echelle = 1, chargee = true } = {}) {
   const context = await browser.newContext({
-    locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce",
+    locale: "fr-FR", timezoneId: FUSEAU, reducedMotion: "reduce",
     viewport: { width: largeur, height: hauteur }, deviceScaleFactor: echelle,
   });
   await serveur.brancher(context, { base, supabase: SUPABASE_URL, session });
@@ -719,7 +723,7 @@ essai("« Verrouiller » : envoyé, en attente, puis ce qui s'est passé", async
     // L'horloge du téléphone avance de 3 heures : l'heure affichée est celle du serveur.
     serveur.repond(serveur.derniere("lock_now"), "screen_locked", { horloge: 3 * H });
     const heure = new Date(serveur.derniere("lock_now").delivered_at)
-      .toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+      .toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: FUSEAU });
     await etat(page, "Verrouiller").getByText(`Écran verrouillé à ${heure}.`).waitFor();
     await etat(page, "Verrouiller").getByText("Si l’écran était déjà éteint, rien ne change à l’écran.").waitFor();
     assert.ok(await bouton(zone, "Verrouiller").isEnabled());

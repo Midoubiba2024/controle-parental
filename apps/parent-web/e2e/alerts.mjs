@@ -33,6 +33,10 @@ import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
 import { ouvrirReglages } from "./lib/reglages.mjs";
+import { fuseauDeMidi } from "./lib/fuseau.mjs";
+
+/** Un seul fuseau pour tout le parcours. */
+const FUSEAU = fuseauDeMidi();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -250,7 +254,7 @@ const LOCK_LOG = `(() => {
 })();`;
 
 async function openConsole(state, { view = "settings", contextOptions = {}, fakePush = true, grant = true, seedKey = null, storage = {} } = {}) {
-  const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, ...contextOptions });
+  const context = await browser.newContext({ locale: "fr-FR", timezoneId: FUSEAU, reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, ...contextOptions });
   if (grant) await context.grantPermissions(["notifications"], { origin: new URL(base).origin });
   await mockNetwork(context, state);
   await context.addInitScript(([k, s, v, extra]) => {

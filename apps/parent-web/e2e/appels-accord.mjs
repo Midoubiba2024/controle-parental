@@ -26,6 +26,10 @@ import assert from "node:assert/strict";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
+import { fuseauDeMidi } from "./lib/fuseau.mjs";
+
+/** Un seul fuseau pour tout le parcours. */
+const FUSEAU = fuseauDeMidi();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -143,7 +147,7 @@ async function simulerReseau(context, etat) {
 }
 
 async function ouvrir(etat, { vue = "calls", viewport = { width: 1280, height: 800 }, options = {}, horloge = false } = {}) {
-  const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport, ...options });
+  const context = await browser.newContext({ locale: "fr-FR", timezoneId: FUSEAU, reducedMotion: "reduce", viewport, ...options });
   await simulerReseau(context, etat);
   await context.addInitScript(([k, s, v]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", v); }, [STORAGE_KEY, JSON.stringify(session()), vue]);
   const page = await context.newPage();
