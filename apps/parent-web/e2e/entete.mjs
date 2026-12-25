@@ -176,19 +176,26 @@ async function ouvrir(viewport, { etat = nouvelEtat(), vue = "overview", connect
   return { context, page, erreurs, etat };
 }
 
-/** Page posée : plus de lecture en cours, plus de squelette, mise en page immobile dix images de suite. */
+/** Page posée : plus de lecture en cours, plus de squelette, menu fermé pour de bon (il glisse 0,2 s), et
+    mise en page immobile dix images de suite, pendant un quart de seconde au moins. */
 async function posee(page, etat, delai = 30_000) {
   const fin = Date.now() + delai;
   for (;;) {
     await page.waitForFunction(() => !document.querySelector("main .skeleton"));
     await page.evaluate(() => new Promise((fini) => {
-      let avant = ""; let calme = 0;
+      let avant = ""; let calme = 0; let depuis = performance.now();
+      const menuOuvert = !!document.querySelector(".shell.drawer-open");
       const lire = () => {
         const h = document.documentElement;
         const vue = document.querySelector("main")?.lastElementChild?.getBoundingClientRect();
+        const menu = document.querySelector(".sidebar");
         const m = [h.scrollHeight, h.scrollWidth, vue?.top, vue?.height, h.style.cssText].join("|");
-        calme = m === avant ? calme + 1 : 0; avant = m;
-        if (calme >= 10) fini(); else requestAnimationFrame(lire);
+        // Tiroir du téléphone : fermé, il reste visible le temps de glisser hors de l'écran.
+        const menuEnRoute = !menuOuvert && !!menu && getComputedStyle(menu).position === "fixed" && getComputedStyle(menu).visibility !== "hidden"
+          && document.querySelector(".menu-btn")?.getClientRects().length > 0;
+        if (m === avant && !menuEnRoute) calme++; else { calme = 0; depuis = performance.now(); }
+        avant = m;
+        if (calme >= 10 && performance.now() - depuis >= 250) fini(); else requestAnimationFrame(lire);
       };
       lire();
     }));
