@@ -615,8 +615,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <p className="header-date">
               {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
               <ConsoleVersionShort className="header-version" />{" "}
-              <span className="nowrap-date date-longue">{t("dashboard.headerDate", { date: capitalize(today) })}</span>{" "}
               <span className="nowrap-date date-courte">{t("dashboard.headerDate", { date: capitalize(todayShort) })}</span>{" "}
+              <span className="nowrap-date date-longue">{t("dashboard.headerDate", { date: capitalize(today) })}</span>{" "}
               {currentChild && !familyWide && (
                 <span className="profile" aria-hidden="true">{t("dashboard.headerProfile", { profile: ageProfileLabel(currentChild.age_profile) })}</span>
               )}

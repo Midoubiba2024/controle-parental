@@ -326,7 +326,7 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 /* --- En-tête qui défile avec la page : famille et enfant, puis titre ------ */
 .header { display: flex; flex-direction: column; gap: 18px; }
 .header-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-/* La ligne du prochain relevé : à droite du titre sur ordinateur, dessous sur téléphone. */
+/* La ligne du prochain relevé : à droite du titre sur ordinateur et tablette, dessous sur téléphone. */
 .header-title { display: flex; align-items: center; gap: 8px 16px; }
 .header-title h1 { flex: 1 1 180px; max-width: 100%; overflow-wrap: break-word; }
 .report-line { flex: 0 1 auto; min-width: 0; display: flex; justify-content: flex-end; }
@@ -1320,8 +1320,6 @@ body, .modal-layer { transition: none !important; }
   /* Famille et enfant sur la même ligne quand ils y tiennent, sinon l'un sous l'autre. */
   .header-ctl .picker { flex: 1 1 auto; max-width: 420px; min-width: 0; }
   .header-ctl .picker select { flex: 1; max-width: none; }
-  .header-title { flex-wrap: wrap; }
-  .report-line { flex: 1 1 100%; }
   .status-pill { gap: 9px; padding-inline: 11px 12px; font-size: var(--fs-caption); }
   .header-actions .ghost { padding: 0 11px; gap: 6px; }
   h1 { font-size: 28px; }
@@ -1385,6 +1383,8 @@ body, .modal-layer { transition: none !important; }
   .header-date > :not(:last-child)::after { content: none; }
   .header-date .date-longue { display: none; }
   .header-date .date-courte { display: block; }
+  .header-title { flex-wrap: wrap; }
+  .report-line { flex: 1 1 100%; }
 }
 @media (max-width: 379px) {
   .header-top { gap: 6px; }
