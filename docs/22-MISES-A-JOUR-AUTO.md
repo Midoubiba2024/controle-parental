@@ -224,7 +224,7 @@ Une ligne discrète, en bas de l'écran, dit ce que la mise à jour attend.
 | Motif | Ce qui retient la mise à jour | « Mettre à jour maintenant » |
 |---|---|---|
 | SOS | **Sans réponse** : toujours, même ancien, car un rechargement couperait la sonnerie. **Pris en charge** : jusqu'à 2 heures après son déclenchement. | Jamais tant qu'une alerte SOS est affichée |
-| Étape en cours (`lib/reloadHold.ts`) | Double authentification et codes de secours, code d'appairage jusqu'à son expiration, code d'invitation jusqu'à « J'ai noté le code », zone en édition, jours d'une plage horaire. | Jamais : le code serait perdu |
+| Étape en cours (`lib/reloadHold.ts`) | Double authentification et codes de secours, code d'appairage jusqu'à son expiration, code d'invitation jusqu'à « C'est envoyé », zone en édition, jours d'une plage horaire. | Jamais : le code serait perdu |
 | Saisie (`lib/inputGuard.ts`) | Texte modifié et pas envoyé ; case, curseur ou liste modifiés **dans un formulaire**. Choisir un enfant dans l'en-tête, ou une liste hors formulaire, ne compte pas. | Oui, en prévenant que le texte peut se perdre |
 | Navigateur sans `sessionStorage` | Pas de mise à jour toute seule : ni brouillon, ni limite des essais. | Oui |
 
@@ -276,7 +276,7 @@ publication **suivante**. Le numéro de la console est dans **Réglages**.
 | 4 | iPhone | Commencer un message sans l'envoyer avant la publication | Une ligne dit que la mise à jour attend la saisie. Message envoyé : la console se met à jour, le champ est vide |
 | 5 | iPhone ou Android | Mode avion juste après la publication, puis rouvrir la console restée ouverte | La console reste affichée (jamais de page d'erreur) ; réseau remis, elle se met à jour |
 | 6 | Deux téléphones | SOS d'essai convenu avec l'enfant, laissé sans réponse pendant la publication | La sonnerie continue, aucun rechargement. SOS terminé : la console se met à jour |
-| 7 | Tous | Créer une invitation avant la publication | Le code reste affiché jusqu'à « J'ai noté le code », puis la console se met à jour |
+| 7 | Tous | Créer une invitation avant la publication | Le code reste affiché jusqu'à « C'est envoyé », puis la console se met à jour |
 
 ## 4. Essais
 

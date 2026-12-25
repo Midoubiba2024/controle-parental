@@ -46,6 +46,22 @@ export function formatCode(code: string): string {
   return raw.length === 10 ? `${raw.slice(0, 5)}-${raw.slice(5)}` : raw;
 }
 
+/* ------------------------- Lien d'une invitation ------------------------- */
+
+export interface InviteLink { code: string; email: string }
+/** Adresse à envoyer à l'adulte invité : le code et l'adresse e-mail sont dans le fragment. */
+export function inviteUrl(base: string, invite: InviteLink): string {
+  return `${base}#${new URLSearchParams({ invitation: normalizeCode(invite.code), adresse: invite.email })}`;
+}
+/** Lit ce lien ; null si ce n'en est pas un, ou si le code n'en est pas un. */
+export function parseInviteLink(hash: string): InviteLink | null {
+  const p = new URLSearchParams(hash.replace(/^#/, ""));
+  const code = normalizeCode(p.get("invitation") ?? "");
+  if (!isCode(code)) return null;
+  const email = (p.get("adresse") ?? "").trim();
+  return { code, email: /^[^\s@]+@[^\s@]+$/.test(email) && email.length <= 254 ? email : "" };
+}
+
 /* ----------------------- Retour depuis un e-mail ------------------------ */
 
 export type AuthCallback =

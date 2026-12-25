@@ -1147,6 +1147,7 @@ body, .modal-layer { transition: none !important; }
   border: 1px solid var(--c-ticket-border); box-shadow: none; padding: 0 16px;
 }
 .ticket .copy:hover { background: var(--c-sunken); color: var(--c-ink); }
+a.copy { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; text-decoration: none; }
 .ticket .copy.done { background: var(--c-good-soft); color: var(--c-good); border-color: transparent; }
 
 .device-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--c-sunken); }

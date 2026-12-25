@@ -63,6 +63,12 @@ test("code à 6 chiffres", () => {
 
 test("codes de 10 caractères : même normalisation que le serveur", () => {
   assert.equal(L.normalizeCode("oa-Ib OC-lD 2e"), "0A1B0C1D2E");
+  // Lien d'invitation : relu à l'identique, rien d'autre n'est pris pour une invitation.
+  const lien = L.inviteUrl("https://exemple.fr/app/", { code: "7KQ2M-X9D4F", email: "parent2+famille@exemple.fr" });
+  assert.equal(new URL(lien).search, "", "code et adresse dans le fragment, jamais envoyés au serveur");
+  assert.deepEqual(L.parseInviteLink(new URL(lien).hash), { code: "7KQ2MX9D4F", email: "parent2+famille@exemple.fr" });
+  assert.deepEqual(L.parseInviteLink("#invitation=7KQ2MX9D4F&adresse=pas-une-adresse"), { code: "7KQ2MX9D4F", email: "" });
+  for (const h of ["", "#", "#invitation=trop-court", "#access_token=abc&refresh_token=def"]) assert.equal(L.parseInviteLink(h), null, h);
   assert.equal(L.normalizeCode("7kq2m x9d4f"), "7KQ2MX9D4F");
   assert.equal(L.normalizeCode("7KQ2M–X9D4F"), "7KQ2MX9D4F", "tiret demi-cadratin");
   assert.equal(L.normalizeCode("7KQ2M​X9D4F"), "7KQ2MX9D4F", "espace de largeur nulle");

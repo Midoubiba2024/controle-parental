@@ -240,6 +240,8 @@ const fr = {
     },
     signInSubtitle: "Connectez-vous à votre espace parent.",
     signUpSubtitle: "Créez votre compte parent.",
+    // Écran ouvert par un lien d'invitation.
+    invited: "Vous êtes invité(e) à rejoindre une famille. Créez votre compte avec l’adresse qui a reçu l’invitation, ou connectez-vous si vous en avez déjà un : le code est gardé sur cet appareil.",
     // LOT 22 : inscriptions sur invitation (hook serveur « Before User Created », 0075).
     signUpInviteOnly: "La création de compte est réservée aux adultes invités par un parent de la famille : utilisez l’adresse e-mail indiquée dans l’invitation.",
     showPassword: "Afficher le mot de passe",
@@ -426,7 +428,7 @@ const fr = {
     serverOutdated: "Cette action n’est pas encore disponible : le serveur n’est pas à jour. Réessayez plus tard.",
     samePassword: "Le nouveau mot de passe doit être différent de l’ancien.",
     emailInvalid: "Adresse e-mail invalide.",
-    emailNotAuthorized: "L’envoi d’e-mail vers cette adresse est refusé par le service (configuration de l’envoi d’e-mails).",
+    emailNotAuthorized: "L’e-mail n’a pas pu partir : l’envoi d’e-mails n’est pas encore réglé sur le serveur. Prévenez le parent qui a installé l’application.",
     signupDisabled: "Les inscriptions sont actuellement fermées.",
     // LOT 22 : refus du hook serveur (aucune invitation vivante pour cette adresse).
     signupClosed: "Les inscriptions sont réservées aux adultes invités par un parent de la famille. Demandez une invitation, puis créez votre compte avec l’adresse e-mail indiquée.",
@@ -2568,17 +2570,24 @@ const fr = {
       },
       invite: {
         title: "Inviter un adulte",
-        intro: "Indiquez l’adresse e-mail de son compte. Vous recevrez un code à lui transmettre : il ne fonctionne qu’avec ce compte, une seule fois, pendant 24 heures.",
+        intro: "Indiquez l’adresse e-mail de son compte. Vous aurez une invitation à lui envoyer, avec un code : il ne fonctionne qu’avec ce compte, une seule fois, pendant 24 heures.",
         emailLabel: "Adresse e-mail de la personne",
         roleLabel: "Rôle",
         submit: "Créer l’invitation",
         ticketLabel: "Code d’invitation pour {email} (affiché une seule fois)",
         kicker: "Code d’invitation pour {email}",
-        howTo: "Cette personne crée son compte (ou se connecte) avec cette adresse, puis saisit le code dans « J’ai reçu un code d’invitation ».",
+        // En gras, avant `howTo` : le parent attendait un e-mail automatique (25/12/2026).
+        noMail: "Rien ne part tout seul : envoyez-lui l’invitation.",
+        howTo: "Elle contient le lien, son adresse et ce code, à utiliser avec cette adresse seulement.",
+        byMail: "Par e-mail",
+        byWhatsapp: "Par WhatsApp",
+        subject: "Invitation à rejoindre la famille",
+        // Message envoyé par le parent (e-mail, WhatsApp, ou copié). \n = retour à la ligne.
+        message: "Bonjour,\nVous êtes invité(e) à rejoindre la famille dans l’application de contrôle parental.\n\n1. Ouvrez ce lien : {url}\n2. Créez votre compte avec cette adresse : {email}\n3. Ouvrez l’e-mail de confirmation, puis connectez-vous.\n4. Appuyez sur « Rejoindre la famille » (code : {code}).\n\nInvitation valable jusqu’au {date}.",
         expiresAt: "Valable jusqu’au {date} · usage unique",
-        copy: "Copier",
+        copy: "Copier le message",
         copied: "Copié",
-        noted: "J’ai noté le code",
+        noted: "C’est envoyé",
         pendingTitle: "Invitations en attente",
         pendingItem: "{email} · {role} · jusqu’au {date}",
         revoke: "Annuler",

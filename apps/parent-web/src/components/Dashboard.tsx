@@ -31,6 +31,7 @@ import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
 import { pickId, readSelection, rememberedChild, rememberSelection } from "../lib/selectionMemory";
 import { useDraftScope } from "../lib/inputGuard";
 import { ChildrenLoad } from "./ChildrenLoad";
+import { pendingInvite } from "../lib/inviteLink";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
 import { ConsoleVersionShort, useConsoleVersionLabel } from "./ConsoleVersion";
@@ -133,6 +134,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   // LOT 24 — numéro et date d'édition de la console (pied du menu). Lu ici, avec les autres
   // crochets : jamais après un retour anticipé (« Chargement… », erreur, première famille).
   const consoleVersion = useConsoleVersionLabel();
+  const [invited] = useState(() => pendingInvite() !== null);
   const [families, setFamilies] = useState<Family[]>([]);
   const [familyId, setFamilyId] = useState<string | null>(null);
   // LOT 35 — enfants LUS, avec leur famille : tant que ceux de la famille affichée ne le
@@ -488,9 +490,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     return (
       <div className="center" style={{ padding: "24px 16px" }}>
         <div className="stack" style={{ gap: 20, width: "min(420px, 100%)" }}>
+          {/* LOT 15 : un second parent invité rejoint une famille existante. Venu par un lien
+              d'invitation : en premier, pour ne pas créer une autre famille par erreur. */}
+          {invited && <div className="card"><JoinByCode onJoined={onJoined} /></div>}
           <CreateFamily onCreated={refreshFamilies} />
-          {/* LOT 15 : un second parent invité rejoint une famille existante. */}
-          <div className="card"><JoinByCode onJoined={onJoined} /></div>
+          {!invited && <div className="card"><JoinByCode onJoined={onJoined} /></div>}
         </div>
       </div>
     );

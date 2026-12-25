@@ -717,7 +717,7 @@ cas("reglages", "Réglages : numéro, nom, code et adresse déjà envoyés ne re
   p.verifie(await code.inputValue() === "246802", "le nouveau code reste celui que le parent a tapé");
 });
 
-cas("invitation", "Code d'invitation affiché une seule fois : la mise à jour attend « J'ai noté le code »", async (c) => {
+cas("invitation", "Code d'invitation affiché une seule fois : la mise à jour attend « C'est envoyé »", async (c) => {
   const p = await ouvrir(c, { vue: "family", donnees: { rpc: {
     family_invite_create: async (a) => {
       await pause(1_500);
@@ -735,8 +735,8 @@ cas("invitation", "Code d'invitation affiché une seule fois : la mise à jour a
   p.verifie(/étape en cours/.test(await p.ligne().innerText().catch(() => "")), "la ligne dit que la mise à jour attend la fin de l'étape en cours");
   p.verifie(await p.boutonMaintenant().count() === 0, "aucun bouton « Mettre à jour maintenant » : le code serait perdu");
   await p.capture("invitation-code");
-  await billet.getByRole("button", { name: "J’ai noté le code" }).click();
-  p.verifie(await p.seMetAJour({ reveil: null }), "« J'ai noté le code » : la mise à jour part");
+  await billet.getByRole("button", { name: "C’est envoyé" }).click();
+  p.verifie(await p.seMetAJour({ reveil: null }), "« C'est envoyé » : la mise à jour part");
   await p.page.locator("#invite-email").waitFor();
   await pause(2 * SEC);
   p.verifie(await p.page.locator("#invite-email").inputValue() === "", "l'adresse déjà invitée ne revient pas dans son champ");
@@ -771,10 +771,10 @@ cas("deux-invitations", "Deux invitations de suite : le premier code n'est pas p
   p.verifie(await billets.count() === 2 && await billets.filter({ hasText: codes[0] }).count() === 0,
     "même adresse invitée de nouveau : son ancien code, annulé par le serveur, est remplacé");
   p.publier();
-  await billets.filter({ hasText: codes[1] }).getByRole("button", { name: "J’ai noté le code" }).click();
-  p.verifie(await p.page.locator("#invite-title").evaluate((e) => document.activeElement === e), "« J'ai noté le code » : le focus revient au titre de la carte");
+  await billets.filter({ hasText: codes[1] }).getByRole("button", { name: "C’est envoyé" }).click();
+  p.verifie(await p.page.locator("#invite-title").evaluate((e) => document.activeElement === e), "« C'est envoyé » : le focus revient au titre de la carte");
   p.verifie(await p.resteEnPlace() && await billets.count() === 1, "un code reste à noter : aucun rechargement");
-  await billets.getByRole("button", { name: "J’ai noté le code" }).click();
+  await billets.getByRole("button", { name: "C’est envoyé" }).click();
   p.verifie(await p.seMetAJour({ reveil: null }), "tous les codes notés : la mise à jour part");
 });
 
