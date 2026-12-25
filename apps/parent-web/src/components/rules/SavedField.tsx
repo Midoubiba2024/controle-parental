@@ -39,8 +39,8 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
     base: saved,
     /** Dernière valeur du serveur, et dernière remise à zéro, déjà montrées. */
     seen: saved, round,
-    /** Enregistrements en cours, rang du dernier, et texte qu'il envoie. */
-    sending: 0, turn: 0, sent: null as string | null,
+    /** Enregistrements en cours, rang du dernier, texte qu'il envoie, et rang de celui que `base` montre. */
+    sending: 0, turn: 0, sent: null as string | null, baseTurn: 0,
     /** À recréer dès que possible (enregistré : nouveau départ pour la garde de saisie). */
     renew: false,
   });
@@ -76,7 +76,8 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
     if (!mounted.current) return;
     if (outcome === "gone") { m.renew = true; }
     else if (outcome !== "failed") {
-      m.base = text;
+      // Deux saisies de suite : la fin de la première peut être connue après celle de la seconde.
+      if (turn > m.baseTurn) { m.base = text; m.baseTurn = turn; }
       m.renew = true;
       if (input?.isConnected && input.value === text) settleInput(input);
     }

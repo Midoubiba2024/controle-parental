@@ -38,8 +38,9 @@ export function RecentCommands({ familyId, child, commands, now, readAt, onErase
           const view = commandView(c, now, readAt);
           const name = commandName(c);
           const level = messageLevelOf(c);
-          const result = resultText(c, view.reason);
+          // Sonnerie lancée : son état suffit (« Le téléphone a sonné » contredirait « sonne… »).
           const ring = ringText(c, now);
+          const result = ring ? null : resultText(c, view.reason);
           const sound = soundText(c);
           const read = readText(c);
           return (

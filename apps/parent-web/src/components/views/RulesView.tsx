@@ -441,7 +441,7 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
       <h2>{t("views.rules.appRules.title")}</h2>
       <div className="inline" style={{ marginBottom: 10 }}>
         <input type="search" aria-label={t("views.rules.appRules.searchPlaceholder")} placeholder={t("views.rules.appRules.searchPlaceholder")} value={query}
-          onChange={(e) => setQuery(e.target.value)} style={{ flex: 1, minWidth: 200 }} />
+          onChange={(e) => setQuery(e.target.value)} style={{ flex: "1 1 200px" }} />
         <label className="check" style={{ paddingBlock: 0, alignItems: "center" }}>
           <input type="checkbox" checked={onlyRecent} onChange={(e) => setOnlyRecent(e.target.checked)} />
           <span className="small">{newCount > 0

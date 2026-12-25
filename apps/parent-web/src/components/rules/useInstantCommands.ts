@@ -97,9 +97,10 @@ export function useInstantCommands({ familyId, childId, commands, commandsFetche
     setFlights((all) => ({ ...all, [button]: flight }));
     const { error } = await sendCommand({ familyId, childId, deviceId, type, payload })
       .catch((e: unknown) => ({ error: errorMessage(e) }));
+    const sentAt = Date.now();   // avant la relecture ci-dessous : elle montre donc cette commande
     written(gesture, error == null ? null : refusal(error));
     setFlights((all) => (all[button]?.id !== flight.id ? all
-      : { ...all, [button]: error == null ? { ...flight, sentAt: Date.now() } : undefined }));
+      : { ...all, [button]: error == null ? { ...flight, sentAt } : undefined }));
     // Même refusée : la même commande attend peut-être déjà, envoyée d'un autre appareil.
     void read();
     return error == null;

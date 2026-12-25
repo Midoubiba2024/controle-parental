@@ -800,12 +800,15 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .instant-slot > button.link { align-self: flex-start; }
 .instant-slot > :not(:first-child, .instant-state, button.link) { margin-top: 8px; }
 /* Zone toujours présente (lecteurs d'écran) : elle ne prend de la place qu'une fois remplie. */
-.instant-state { font-size: var(--fs-small); font-weight: 600; }
-.instant-state p { margin: 8px 0 0; }
-.instant-state p + p { margin-top: 2px; font-weight: 400; }
-.instant-state.ok p:first-child { color: var(--c-good); }
-.instant-state.warn p:first-child { color: var(--c-danger); }
-.instant-state:is(.wait, .muted) p:first-child { color: var(--c-ink-2); }
+.instant-state:not(:empty) {
+  margin-top: 10px; padding-inline-start: 10px; border-inline-start: 3px solid var(--c-border);
+  font-size: var(--fs-small); color: var(--c-ink);
+}
+.instant-state.ok { border-color: var(--c-good); }
+.instant-state.warn { border-color: var(--c-danger); }
+.instant-state p { margin: 0; }
+.instant-state p:first-child { font-weight: 600; }
+.instant-state p + p { margin-top: 2px; }
 .instant-duration { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
 .instant-duration select { flex: 1 1 150px; }
 .instant-resume .link { display: inline; min-height: 0; padding-block: 12px; }
@@ -819,7 +822,7 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .instant-help p { margin: 0 0 8px; }
 /* LOT 29 — réglage refusé : le champ garde la saisie, bordée comme une erreur ; message juste dessous. */
 .saved-field[aria-invalid="true"] { border-color: var(--c-danger); }
-.setting-note { margin-top: 8px; }
+.setting-note { margin-top: 8px; white-space: normal; }
 .rule-cell { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .unit-field { display: inline-flex; align-items: center; gap: 6px; color: var(--c-muted); font-size: var(--fs-small); }
 .unit-field input { width: 76px; }
@@ -842,6 +845,11 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 .field-hint { font-size: var(--fs-caption); font-weight: 500; color: var(--c-muted); }
 /* Règles par catégorie (mobile) : libellés et champs alignés sur la ligne de base. */
 @media (max-width: 640px) { table.tbl.rules-cat tr { align-items: baseline; } }
+/* LOT 29 — (ordinateur) la liste se réduit au lieu d'être coupée au bord de la carte. */
+@media (min-width: 641px) {
+  table.tbl.rules-cat :is(th, td) { padding-inline: 8px; }
+  table.tbl.rules-cat td:last-child { width: 100%; min-width: 130px; max-width: 0; }
+}
 /* Règles d'accès en une colonne : ordre d'importance, « Pause & verrouillage » d'abord. */
 @media (max-width: 1100px), (max-height: 500px) {
   .rules-cols > .stack { display: contents; }
@@ -854,6 +862,17 @@ form.inline, .inline { display: flex; flex-direction: row; flex-wrap: wrap; alig
 }
 .rs { min-width: 0; }
 .dow-grid button { min-width: 0; }
+/* LOT 29 — texte agrandi à 200 % sur un téléphone (195 px de large) : rien ne sort des cartes. */
+.rules-cols :is(.fld, .rule-cell, .unit-field) { min-width: 0; max-width: 100%; }
+@media (max-width: 280px) {
+  .rules-cols .weekday-grid, .rules-cols .dow-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rules-cols .window-times { grid-template-columns: minmax(0, 1fr); }
+  .rules-cols .add-window, .rules-cols .add-window .ghost { padding-inline: 10px; }
+  .rules-cols .unit-field { flex-wrap: wrap; }
+  .rules-cols .badge, .rules-cols h2 .small { white-space: normal; overflow-wrap: anywhere; }
+  .rules-cols :is(input:not([type="checkbox"], [type="radio"]), select) { padding-inline-start: 10px; }
+  .rules-cols input[type="date"] { padding-inline: 8px; }
+}
 .sub-title { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--c-ink); }
 /* Formulaire d'ajout : bouton aligné en bas des champs seulement en multi-colonnes. */
 .add-child { container-type: inline-size; }
