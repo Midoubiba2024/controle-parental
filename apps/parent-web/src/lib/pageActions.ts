@@ -49,10 +49,10 @@ export function useActions() {
   const running = useRef(new Set<string>());
   /**
    * Écrit, puis relit (même après un échec : l'écriture a pu passer en partie). Écriture
-   * réussie : « en cours » dure jusqu'à la fin de la relecture.
+   * réussie : « en cours » dure jusqu'à la fin de la relecture, si `reread` rend sa promesse.
    */
   const run = useCallback(async (
-    key: string, write: () => Promise<{ error: string | null }>, reread?: () => Promise<unknown>,
+    key: string, write: () => Promise<{ error: string | null }>, reread?: () => unknown,
   ) => {
     if (running.current.has(key)) return;
     running.current.add(key);

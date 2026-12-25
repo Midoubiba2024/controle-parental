@@ -982,6 +982,19 @@ cas("SOS sans réponse du serveur : le reste du bandeau sert toujours, puis « p
   await alerte.waitFor({ state: "detached" });
 });
 
+cas("SOS enregistré mais réponse perdue : relu dès les 10 s, la page dit alors la vérité", "security", unSos, async ({ s, page }) => {
+  await bandeau(page).waitFor();
+  s.retenir("PATCH sos_events");   // l'écriture est faite, sa réponse n'arrive jamais
+  const debut = Date.now();
+  await aide(bandeau(page)).click();
+  await jusquA(() => etatSos(s, "sos-a").status === "acked", "écriture faite");
+  await jusquA(async () => (await titreSos(bandeau(page))) === "SOS — Aide en route", "état relu", 25_000);
+  const attente = Date.now() - debut;
+  // Sans cette relecture, il faudrait attendre la suivante (toutes les 15 s pendant un SOS).
+  verifier(attente <= 13_000, `état relu après ${attente} ms`);
+  egal(await page.getByText(/pas confirmé/).count(), 0, "message « pas confirmé » une fois l'état relu");
+});
+
 cas("SOS : écriture refusée → l'erreur reste dans le bandeau de ce SOS, pas dans l'autre", "security", deuxSos, async ({ s, page }) => {
   const [a, b] = [bandeau(page, 0), bandeau(page, 1)];
   s.refuser((r) => r.nom === "PATCH sos_events" && r.params.get("id") === "eq.sos-a", { ...REFUS, fois: 1 });
@@ -997,6 +1010,27 @@ cas("SOS : écriture refusée → l'erreur reste dans le bandeau de ce SOS, pas 
   await aide(bandeau(page)).click();
   await jusquA(async () => (await titreSos(bandeau(page))) === "SOS — Aide en route", "nouvel essai accepté");
   egal(await page.getByText(TEXTE_REFUS).count(), 0, "erreurs après un nouvel essai réussi");
+});
+
+cas("SOS : « Reçu par le serveur » quand la page n'a pas pu se relire, jamais après un refus", "security", unSos, async ({ s, page }) => {
+  const recu = bandeau(page).getByText(/Reçu par le serveur, mais cette page/);
+  await bandeau(page).waitFor();
+  s.refuser("PATCH sos_events", { ...REFUS, fois: 1 });
+  const panne = s.refuser(relectureSos, REFUS);
+  await aide(bandeau(page)).click();
+  await bandeau(page).getByText(TEXTE_REFUS).waitFor();
+  await repos(page);
+  const envoi = s.retenir("PATCH sos_events", { moment: "avant", fois: 1 });
+  await aide(bandeau(page)).click();
+  await envoi.attendre();
+  egal(await recu.count(), 0, "« Reçu par le serveur » alors que l'essai précédent a été refusé");
+  envoi.ouvrir();
+  await recu.waitFor();   // cette fois l'écriture est faite, seule la relecture échoue
+  egal([etatSos(s, "sos-a").status, await titreSos(bandeau(page))], ["acked", "SOS — Actif"], "serveur, page");
+  panne.retirer();
+  await aide(bandeau(page)).click();
+  await jusquA(async () => (await titreSos(bandeau(page))) === "SOS — Aide en route", "état relu");
+  egal(await recu.count(), 0, "message après la relecture réussie");
 });
 
 cas("SOS déjà clos par l'autre parent : « Clôturer » n'est pas une erreur, le bandeau s'en va", "security", unSos, async ({ s, page }) => {
@@ -1039,6 +1073,22 @@ cas("SOS effacé par l'autre parent, page ouverte : sa ligne s'en va, la page co
     verifier(await aide(bandeau(page)).isVisible(), "le SOS en cours n'est plus affiché");
   }, { avant: (s) => { s.tempsReel = true; } });
 
+cas("SOS effacé par l'autre parent pendant une relecture : il ne revient pas", "security", unSos, async ({ s, page }) => {
+  await bandeau(page).waitFor();
+  await jusquA(() => s.abonnes("sos_events") > 0, "temps réel branché");
+  const relecture = s.retenir(relectureSos, { moment: "avant", fois: 1 });
+  await partage(page).getByLabel("Mode de partage").selectOption("on_demand");   // enregistré : toute la page est relue
+  await relecture.attendre();
+  await aide(bandeau(page)).click();
+  await jusquA(async () => (await titreSos(bandeau(page))) === "SOS — Aide en route", "état relu");
+  s.tables.sos_events = s.tables.sos_events.filter((x) => x.id !== "sos-a");
+  s.diffuser("DELETE", "sos_events", {}, { id: "sos-a", child_id: CHILD });
+  await bandeau(page).waitFor({ state: "detached" });
+  relecture.ouvrir();
+  await repos(page);
+  egal(await bandeau(page).count(), 0, "bandeaux après la relecture");
+}, { avant: (s) => { s.tempsReel = true; } });
+
 cas("SOS : « Aide en route » ne s'affiche qu'une fois relu du serveur", "security", unSos, async ({ s, page }) => {
   await bandeau(page).waitFor();
   const relecture = s.retenir(relectureSos);
@@ -1050,6 +1100,18 @@ cas("SOS : « Aide en route » ne s'affiche qu'une fois relu du serveur", "secur
   relecture.ouvrir();
   await jusquA(async () => (await titreSos(bandeau(page))) === "SOS — Aide en route", "titre après la relecture");
   verifier(!(await bandeau(page).getByText("Envoi…").isVisible()), "« Envoi… » est resté affiché");
+});
+
+cas("SOS : une relecture partie avant « Aide en route » et arrivée après ne réaffiche pas « Actif »", "security", unSos, async ({ s, page }) => {
+  await bandeau(page).waitFor();
+  const ancienne = s.retenir(relectureSos, { fois: 1 });   // lue maintenant (« actif »), reçue plus tard
+  await partage(page).getByLabel("Mode de partage").selectOption("on_demand");   // enregistré : toute la page est relue
+  await ancienne.attendre();
+  await aide(bandeau(page)).click();
+  await jusquA(async () => (await titreSos(bandeau(page))) === "SOS — Aide en route", "état relu");
+  ancienne.ouvrir();
+  await repos(page);
+  egal(await titreSos(bandeau(page)), "SOS — Aide en route", "titre après la relecture périmée");
 });
 
 /* ------------------------- Fréquence des relevés (Famille) ----------------- */

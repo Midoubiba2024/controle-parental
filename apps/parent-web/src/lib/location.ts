@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { errorMessage, labelMap, t } from "../i18n";
 import { useSaving, type Saving } from "./pageActions";
@@ -63,7 +63,10 @@ export function useLocation(familyId: string, childId: string | null): LocationD
   const [fixes, setFixes] = useState<LocationFix[]>([]);
   const [geofences, setGeofences] = useState<Geofence[]>([]);
   const [events, setEvents] = useState<GeofenceEvent[]>([]);
-  const [sos, setSos] = useState<SosEvent[]>([]);
+  const [sosRead, setSos] = useState<SosEvent[]>([]);
+  // Effacés pendant que la page est ouverte : une réponse partie avant ne les fait pas revenir.
+  const [erasedSos, setErasedSos] = useState<readonly string[]>([]);
+  const sos = useMemo(() => sosRead.filter((s) => !erasedSos.includes(s.id)), [sosRead, erasedSos]);
   const [alerts, setAlerts] = useState<SafetyAlert[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
   const [loading, setLoading] = useState(true);
@@ -151,7 +154,7 @@ export function useLocation(familyId: string, childId: string | null): LocationD
           // Suppression (effacement, durée de conservation) : `new` est vide, seul l'identifiant est connu.
           if (payload.eventType === "DELETE") {
             const { id } = payload.old as Partial<SosEvent>;
-            setSos((cur) => cur.filter((s) => s.id !== id));
+            if (id) setErasedSos((cur) => [...cur, id]);
             return;
           }
           const row = payload.new as SosEvent;
@@ -191,7 +194,11 @@ export function useLocation(familyId: string, childId: string | null): LocationD
     // Une relecture complète a commencé depuis : elle fera foi (sinon des lignes effacées reviendraient).
     if (reads.started === before) {
       if (!fx.error) setFixes((cur) => mergeFixes(cur, fx.data as LocationFix[]));
-      if (rows) setSos((cur) => withSos(cur, rows));
+      if (rows) {
+        // Gardés aussi pour une relecture complète encore en route : elle a pu partir avant eux.
+        received.current.sos = withSos(received.current.sos, rows);
+        setSos((cur) => withSos(cur, rows));
+      }
     }
     return rows;
   }, [childId, reads]);

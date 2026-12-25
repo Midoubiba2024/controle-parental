@@ -124,26 +124,26 @@ function SosBanner({ sos, loc, childName }: {
   const { t, fmt } = useI18n();
   // Propre à ce SOS, un suivi par bouton : « Appeler », l'autre bouton et les autres SOS restent utilisables.
   const sending = useActions();
+  const [notReread, setNotReread] = useState<SosButton | null>(null);   // envoi accepté, relecture en échec
   /**
-   * « Envoi… » s'arrête dès la réponse à l'écriture. L'état affiché vient toujours d'une
-   * relecture, jamais du bouton. Refusé : déjà fait (`done`) par quelqu'un d'autre n'est pas une erreur.
+   * « Envoi… » s'arrête dès la réponse à l'écriture, ou après 10 s. L'état affiché vient toujours
+   * d'une relecture, jamais du bouton. Refusé : déjà fait (`done`) par quelqu'un d'autre n'est pas une erreur.
    */
   function send(button: SosButton, write: typeof ackSos, done: (status: SosEvent["status"]) => boolean) {
+    const reread = () => atMost(loc.refresh(), REREAD_MAX_MS, null);
+    let accepted = false;
     void sending.run(button, async () => {
       const { error } = await write(sos.id);
-      const read = atMost(loc.refresh(), REREAD_MAX_MS, null);
-      if (!error) {
-        void sending.run(`${button} relu`, async () => ({ error: await read ? null : t("views.security.banner.notReread") }));
-        return { error: null };
-      }
-      const now = (await read)?.find((s) => s.id === sos.id);
+      accepted = !error;
+      if (accepted) return { error: null };
+      const now = (await reread())?.find((s) => s.id === sos.id);
       return { error: now && done(now.status) ? null : error };
-    });
+    }, () => { void reread().then((read) => setNotReread(accepted && !read ? button : null)); });   // sans retenir « Envoi… »
   }
   // Un échec part avec son bouton : « Aide en route » n'est plus proposé une fois l'accusé relu.
   const buttons: SosButton[] = sos.status === "active" ? ["ackButton", "resolveButton"] : ["resolveButton"];
   const failed = buttons.flatMap((button) => {
-    const message = sending.errorOf(button) ?? sending.errorOf(`${button} relu`);
+    const message = sending.errorOf(button) ?? (notReread === button ? t("views.security.banner.notReread") : null);
     return message ? [t("common.failedFor", { what: t(`views.security.banner.${button}`), message })] : [];
   });
   // L'heure avance (« aucune position depuis … ») même sans nouvelle donnée.
