@@ -10,13 +10,11 @@ import { useTheme } from "../lib/theme";
 import { flushAppearance } from "../lib/appearanceSync";
 import { FLASH_EVENT } from "../lib/flash";
 import { useObservation } from "../lib/observation";
-import { deviceReportBadge } from "../lib/commands";
 import { latestActiveDevice } from "../lib/devices";
-import { cadenceApplication, grantedEver, lastReportAt, permissionLoss, reportTiming, statusAge, type PermissionKey } from "../lib/reports";
+import { grantedEver, permissionLoss, statusAge, type PermissionKey } from "../lib/reports";
 import { useDeviceReportState, useRefreshReport, useReportInterval } from "../lib/refreshReport";
-import { intervalShort } from "./CadencePicker";
 import { RefreshReportButton, RefreshReportStatus, type RefreshHandle } from "./RefreshReport";
-import { fmtAgo } from "../lib/format";
+import { ReportPill } from "./ReportPill";
 import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
 import { receivingHere, registerServiceWorker, syncSubscription, unsubscribeThisDevice, usePushReminder } from "../lib/push";
@@ -404,25 +402,6 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const familyWide = view === "family" || view === "requests" || view === "settings" || view === "alerts";
   const showChildPicker = children.length > 0 && !familyWide;
 
-  // Pastille d'appareil : uniquement si un relevé RÉEL existe pour un appareil
-  // actif DE L'ENFANT AFFICHÉ (jamais celui de l'enfant précédent pendant un chargement).
-  const liveIds = new Set(obs.devices.filter((d) => !d.revoked_at).map((d) => d.id));
-  const st = !obs.loading && currentChild
-    ? obs.status.find((s) => liveIds.has(s.device_id) && (s.child_id == null || s.child_id === currentChild.id)) ?? null
-    : null;
-  // Date d'un RELEVÉ COMPLET (jamais d'une ligne réduite) ; sans relevé complet :
-  // « aucun relevé, dernier signal … », jamais en vert (lib/commands.ts).
-  const badge = st ? deviceReportBadge(st, now) : null;
-  // LOT 17 — « relevé il y a 2 min · prochain vers 14:35 » (ou « en retard »),
-  // mesuré à l'heure de LECTURE des données.
-  // Revue N2 : dernier relevé RÉUSSI (même sans nouvelle ligne d'état) et retard jugé
-  // sur la fréquence APPLIQUÉE par le téléphone (accusé), jamais sur celle demandée.
-  const devState = st ? reportStates?.find((r) => r.device_id === st.device_id) ?? null : null;
-  const lastAt = st && badge?.kind === "report" ? lastReportAt(st.captured_at, devState?.last_report_at) : null;
-  const effectiveInterval = reportStates == null ? reportInterval
-    : cadenceApplication(reportInterval, devState?.applied_interval_min).effective;
-  const timing = lastAt ? reportTiming(lastAt, effectiveInterval, obs.fetchedAt ?? now) : null;
-  const pillFresh = timing ? !timing.late : !!badge?.fresh;
   const youngChild = currentChild?.age_profile === "young_child";
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
@@ -584,17 +563,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                   </select>
                 </div>
               )}
-              {showChildPicker && badge && currentChild && (
-                <div className={`status-pill${pillFresh ? "" : " stale"}`}>
-                  <span className="dot" aria-hidden="true" />
-                  {badge.kind !== "report"
-                    ? t("dashboard.deviceSignalOnly", { name: currentChild.display_name, ago: fmtAgo(badge.at) })
-                    : timing?.nextAtMs != null
-                      ? t("dashboard.deviceFreshnessNext", { name: currentChild.display_name, ago: fmtAgo(timing.lastAt ?? badge.at), time: fmt.time(timing.nextAtMs) })
-                      : timing?.late
-                        ? t("dashboard.deviceFreshnessLate", { name: currentChild.display_name, ago: fmtAgo(timing.lastAt ?? badge.at), interval: intervalShort(effectiveInterval) })
-                        : t("dashboard.deviceFreshness", { name: currentChild.display_name, ago: fmtAgo(badge.at) })}
-                </div>
+              {showChildPicker && currentChild && (
+                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} now={now} />
               )}
               {showChildPicker && refreshTarget && currentChild && (
                 <RefreshReportButton refresh={refresh} />

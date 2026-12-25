@@ -103,9 +103,11 @@ class DnsUpstreamTest {
     @Test
     fun everythingSilentGivesUpWithinTheDeadline() {
         val fake = Fake(mapOf(quad9 to (10_000L to null), quad9b to (10_000L to null), box to (10_000L to null)))
-        val (win, ms) = timed { UpstreamRace(fake, pool, deadlineMs = 600).exchange(q, listOf(quad9, quad9b, box), ::valid) }
+        // Le troisième serveur est interrogé à 600 ms (deux échelons de 300 ms) : la limite est plus
+        // loin, sinon la course peut se terminer avant que son fil d'exécution ait démarré.
+        val (win, ms) = timed { UpstreamRace(fake, pool, deadlineMs = 900).exchange(q, listOf(quad9, quad9b, box), ::valid) }
         assertNull(win)
-        assertTrue("$ms ms", ms in 550..1_200)
+        assertTrue("$ms ms", ms in 850..1_500)
         assertEquals("tous les serveurs ont été essayés", setOf(quad9, quad9b, box), fake.asked.toSet())
     }
 

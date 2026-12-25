@@ -2233,7 +2233,7 @@ const fr = {
       // sortir DÉFINITIVEMENT de ce mode.
       deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra refaire toute son installation (réinitialisation du téléphone comprise). Pour recevoir ce retrait, le téléphone doit être allumé et connecté à Internet dans les 30 jours ; au-delà, il reste dans ce mode et l’application ne pourra être retirée qu’en réinitialisant le téléphone.",
       deviceRevokeConfirmButton: "Retirer l’appareil",
-      // LOT 24 — appareils distinguables (incident du 10/12/2026 : deux « SM-A176B », le
+      // LOT 24 — appareils distinguables (incident du 10/12/2026 : deux téléphones du même modèle, le
       // mauvais retiré). {date} = date et heure d'appairage ; {ago} = « il y a 3 min ».
       device: {
         dateAt: "{date} à {time}",

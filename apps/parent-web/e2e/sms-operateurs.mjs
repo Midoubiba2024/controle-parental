@@ -286,7 +286,9 @@ try {
     await settings.getByTestId("free-remove").click();
     await page.getByTestId("relay-notice").filter({ hasText: "Clé Free retirée" }).waitFor();
     expect(calls(st, "parent_phone_clear_free_credentials").length === 1, "C « Retirer » efface la clé côté serveur");
-    expect(await settings.getByTestId("free-save").isVisible(), "C après retrait : on peut saisir une nouvelle clé");
+    // Le message s'affiche avant la relecture des numéros : on attend le champ, sans le supposer déjà là.
+    expect(await settings.getByTestId("free-save").waitFor({ timeout: 10_000 }).then(() => true, () => false),
+           "C après retrait : on peut saisir une nouvelle clé");
     await context.close();
   });
 

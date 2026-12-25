@@ -177,6 +177,23 @@ export class Telephone {
     throw new Error(`« ${motif} » introuvable en faisant défiler l'écran. Textes visibles : ${this.textesAffiches().slice(0, 25).join(" | ")}`);
   }
 
+  /**
+   * Repères (testTag) d'une page qui défile, en descendant tant qu'un repère ATTENDU manque.
+   * Le robot ne voit que ce qui est à l'écran : selon l'endroit où le défilement s'est arrêté, le
+   * dernier bouton d'une page peut se trouver juste sous le bord (S25.9, une fois sur 34). Les
+   * lectures sont réunies : un bouton qui n'existe pas reste introuvable, et un bouton qui ne
+   * devrait plus être là est signalé dès qu'une seule lecture le montre.
+   */
+  async reperesVus(attendus, { paquet = APPLI, descentes = 3 } = {}) {
+    const vus = new Set();
+    const vu = (repere) => [...vus].some((identifiant) => identifiant.endsWith(repere));
+    for (let i = 0; ; i++) {
+      for (const e of await this.lireEcran()) if (e.paquet === paquet && e.identifiant) vus.add(e.identifiant);
+      if (i >= descentes || attendus.every(vu)) return vu;
+      await this.glisserVersLeBas();
+    }
+  }
+
   async taille() {
     if (!this.tailleEcran) {
       // « Override size » (taille imposée pour les essais) l'emporte sur la taille physique.
@@ -390,6 +407,7 @@ export class Telephone {
    * c'est ce que vit un navigateur. Une réponse illisible n'est jamais prise pour un blocage.
    */
   async resoudreCommeAppli(domaine) {
+    await (this.jeuDispense ??= this.dispenserJeuDeLaCoupure());
     const { sortie, erreur } = await lancer("adb", ["shell",
       `am broadcast -f 0x20 -n ${JEU}/fr.controleparental.essais.jeufictif.ResolutionReceiver --es nom ${domaine}`], { tolere: true, delai: 45_000 });
     const m = /Broadcast completed: result=(-?\d+), data="([^"]*)"/.exec(sortie);
@@ -400,6 +418,28 @@ export class Telephone {
     if (!r && !/^ECHEC (UnknownHostException|aucune adresse IPv4)/.test(m[2])) throw new Error(`Résolution par le Jeu fictif non concluante : ${m[2]}`);
     const adresse = r && !estTrouNoir(r[1]) ? r[1] : null;
     return { resolu: Boolean(adresse), adresse, message: m[2] };
+  }
+
+  /**
+   * Android 15 et suivants coupent le réseau d'une appli quelques secondes après son passage en
+   * arrière-plan, et une diffusion la réveille sans attendre la réouverture : la PREMIÈRE résolution
+   * après une pause échouait parfois tout de suite, filtre ou pas (S08.5 : docs/16, § 4). Le Jeu
+   * fictif joue ici un navigateur, qui est à l'écran quand il cherche un nom : il est dispensé de
+   * cette coupure. Seule cette appli d'essai l'est, jamais l'appli enfant.
+   */
+  async dispenserJeuDeLaCoupure() {
+    try {
+      const liste = await this.shell(`cmd package list packages -U ${JEU}`, { tolere: true });
+      const uid = liste.split("\n").map((l) => /^package:(\S+) uid:(\d+)/.exec(l)).find((m) => m?.[1] === JEU)?.[2];
+      const reseau = async () => /blocked_state=\{[^}]*\}/.exec(
+        await this.shell(`dumpsys netpolicy | grep 'UID=${uid} ' | grep blocked_state`, { tolere: true }))?.[0] ?? "état non affiché";
+      const avant = await reseau();
+      const reponse = (await this.shell(`cmd deviceidle whitelist +${JEU}`, { tolere: true })).trim();
+      // Android applique la dispense avec un léger retard : on l'attend avant la première résolution.
+      const apres = await jusqua(async () => { const e = await reseau(); return /effective=NONE|non affiché/.test(e) && e; }, { delai: 8_000, pas: 500 })
+        .catch(async () => `⚠ TOUJOURS COUPÉ ${await reseau()}`);
+      this.journal(`      réseau du Jeu fictif en arrière-plan : ${avant} ; dispensé de la coupure (${reponse || "sans réponse"}) : ${apres}`);
+    } catch (e) { this.journal(`      ⚠ Jeu fictif non dispensé de la coupure du réseau en arrière-plan : ${e.message}`); }
   }
 
   /** Le Jeu fictif s'ouvre et garde le GPS simulé allumé (comme une appli de cartes ouverte). */

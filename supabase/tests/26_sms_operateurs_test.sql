@@ -296,7 +296,7 @@ update app.relay_config set free_ready = true, sms_ready = false;
 
 -- Essai AVANT vérification : possible par Free seulement (n'atteint que la ligne du titulaire).
 select t.act(:'P', false); set role authenticated;
-select (public.parent_phone_add('+33600000004', 'Papa perso', 'free') ->> 'id') as ph_free2 \gset
+select (public.parent_phone_add('+33600000004', 'Papa portable', 'free') ->> 'id') as ph_free2 \gset
 select public.parent_phone_set_free_credentials(:'ph_free2', '87654321', 'AutreCleFictive') \g /dev/null
 select public.sos_relay_test(:'ph_free2', 'sms') as test3 \gset
 select t.ok((:'test3'::jsonb ->> 'route') = 'free', 'B14 essai d''un numéro Free pas encore vérifié : accepté (route Free)');

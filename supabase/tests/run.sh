@@ -25,6 +25,9 @@
 #      (0085 rejouée deux fois ; 26_sms_operateurs_test.sql : SMS par opérateur, Free) ; puis LOT 25
 #      (0086 rejouée deux fois ; 25_effacer_historique_test.sql : effacement des historiques) ; puis
 #      LOT 28 (0087 rejouée deux fois ; 28_telegram_test.sql : alertes SOS par Telegram) ;
+#      À PARTIR DU LOT 29, rien à écrire ici : les migrations 0088 et suivantes et tout nouveau
+#      fichier <…>_test.sql sont découverts tout seuls (section 4c terdecies) ; un fichier .sql
+#      qui n'a rien vérifié fait échouer le banc ;
 #   5. arrêt du serveur (toujours, même en cas d'échec).
 #
 # Usage : supabase/tests/run.sh            (PGBIN, PGDIR, PGPORT surchargeables)
@@ -96,6 +99,22 @@ chown postgres:postgres "$PGDIR"
   -o "-p $PGPORT -k $PGSOCK -c listen_addresses=''" start >/dev/null
 echo "== Postgres jetable démarré (port $PGPORT, données $PGDIR/data)"
 
+# Noms : NNNN_<sujet>.sql, un numéro par fichier (clé du registre de migrations de Supabase).
+if ls "$MIGRATIONS" | grep -vE '^[0-9]{4}_[a-z0-9_]+\.sql$'; then echo "!! nom de migration inattendu (attendu : NNNN_<sujet>.sql, en minuscules, chiffres et « _ »)"; exit 1; fi
+DOUBLES="$(ls "$MIGRATIONS" | cut -c1-4 | sort | uniq -d)"
+if [ -n "$DOUBLES" ]; then echo "!! numéro de migration pris deux fois : $DOUBLES"; exit 1; fi
+# Un rejeu ancien remet d'anciens corps de fonctions : les migrations 0088 et suivantes
+# repassent aussitôt, pour que le test qui suit voie le comportement de production.
+repasser_recentes() {
+  local f n
+  for f in "$MIGRATIONS"/*.sql; do
+    n="$(basename "$f")"
+    if [ "$((10#${n:0:4}))" -lt 88 ]; then continue; fi
+    "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $n n'est pas rejouable"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+}
+
 # --- 2) Stubs + 3) migrations -------------------------------------------------
 "${PSQL[@]}" -d postgres -f "$HERE/stubs.sql" >/dev/null
 for f in "$MIGRATIONS"/*.sql; do
@@ -116,6 +135,7 @@ for f in "$MIGRATIONS"/004[5-9]_*.sql "$MIGRATIONS"/005[0-4]_*.sql; do
     echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 done
 echo "== migrations du LOT 15 (0045 à 0054) rejouées sans erreur (idempotentes)"
+repasser_recentes
 
 # --- 4a) Tests principaux -------------------------------------------------------
 OUT="$PGDIR/test.out"
@@ -209,6 +229,7 @@ SQL
 # 0053 redéfinit (W12, fin « majority » lisible par l'application installée).
 "${PSQL[@]}" -d postgres -f "$MIGRATIONS/0053_l15_fin_appareil_majorite.sql" >/dev/null 2>"$PGDIR/migration.err" || {
   echo "!! 0053 ne se réapplique pas après le rejeu LOT 13d"; cat "$PGDIR/migration.err"; exit 1; }
+repasser_recentes
 
 # --- 4c septies) LOT 15 : compte, second parent, âge, consentements, journal, purge
 "${PSQL[@]}" -d postgres -f "$HERE/15_compte_conformite_test.sql" >>"$OUT" 2>&1 || {
@@ -230,6 +251,7 @@ for f in "$MIGRATIONS/0051_l15_droits_rgpd.sql" "$MIGRATIONS/0054_l15_alertes.sq
   "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
     echo "!! $(basename "$f") ne se réapplique pas après le rejeu LOT 14"; cat "$PGDIR/migration.err"; exit 1; }
 done
+repasser_recentes
 "${PSQL[@]}" -d postgres -f "$HERE/04_alerts_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests d'alertes (LOT 14)"; exit 1; }
 # LOT 15 × LOT 14 : double authentification des abonnements, export, effacement.
@@ -250,8 +272,13 @@ for f in "${L17[@]}"; do
   done
   echo "OK  L17 $(basename "$f") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
 done
+repasser_recentes
 "${PSQL[@]}" -d postgres -At >>"$OUT" 2>&1 <<'SQL' || { cat "$OUT"; echo "!! ÉCHEC après rejeu LOT 17"; exit 1; }
-select t.ok((select count(*) from pg_trigger where tgname = 'trg_l17_sync_bump') = 10
+select t.ok((select count(*) from pg_trigger where tgname = 'trg_l17_sync_bump' and tgrelid in (
+             'public.access_policies'::regclass, 'public.screen_time_limits'::regclass, 'public.app_rules'::regclass,
+             'public.child_schedules'::regclass, 'public.time_grants'::regclass, 'public.location_settings'::regclass,
+             'public.geofences'::regclass, 'public.report_settings'::regclass, 'public.schedules'::regclass,
+             'public.schedule_windows'::regclass)) = 10
             and (select count(*) from pg_policy where polrelid = 'public.report_settings'::regclass and polname like 'report_settings_%') = 4
             and (select count(*) from pg_trigger where tgname in ('trg_l17_track_granted', 'trg_report_settings_audit')) = 2
             and (select count(*) from pg_policy where polname = 'mfa_required'
@@ -270,6 +297,7 @@ for f in "$MIGRATIONS"/006[234]_l18_*.sql; do
     echo "!! $(basename "$f") n'est pas idempotente"; cat "$PGDIR/migration.err"; exit 1; }
 done
 echo "OK  L18 migrations 0062–0064 rejouées sans erreur (idempotentes)" >>"$OUT"
+repasser_recentes
 "${PSQL[@]}" -d postgres -f "$HERE/09_app_update_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests de mise à jour automatique (LOT 18)"; exit 1; }
 # --- 4c nonies) LOT 20 : rejeu de 0070–0072 APRÈS celui de 0040–0044 (sos_delivery_state
@@ -281,6 +309,7 @@ for f in "$MIGRATIONS"/007[0-4]_l20_*.sql; do
   done
 done
 echo "OK  L20 migrations 0070–0074 rejouées deux fois sans erreur (idempotentes)" >>"$OUT"
+repasser_recentes
 "${PSQL[@]}" -d postgres -f "$HERE/09_sos_enrichi_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests du SOS enrichi (LOT 20)"; exit 1; }
 # Schéma FINAL (0074 en dernier : attestation exigée sur la version en vigueur) : les
@@ -309,6 +338,7 @@ for f in "$MIGRATIONS"/006[5-7]_l19_*.sql; do
   done
   echo "OK  L19 $(basename "$f") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
 done
+repasser_recentes
 "${PSQL[@]}" -d postgres -f "$HERE/09_l19_messages_sonnerie_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT"; echo "!! ÉCHEC des tests LOT 19 (messages, sonnerie)"; exit 1; }
 
@@ -323,6 +353,7 @@ for pass in 1 2; do
     echo "!! $(basename "${L22[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
 done
 echo "OK  L22 $(basename "${L22[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+repasser_recentes
 "${PSQL[@]}" -d postgres -f "$HERE/22_inscriptions_invitation_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des inscriptions sur invitation (LOT 22)"; exit 1; }
 
@@ -338,6 +369,7 @@ for pass in 1 2; do
     echo "!! $(basename "${L24[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
 done
 echo "OK  L24 $(basename "${L24[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+repasser_recentes
 "${PSQL[@]}" -d postgres -f "$HERE/24_sos_relance_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests du SOS répété (LOT 24)"; exit 1; }
 
@@ -354,6 +386,7 @@ for pass in 1 2; do
     echo "!! $(basename "${L26[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
 done
 echo "OK  L26 $(basename "${L26[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+repasser_recentes
 "${PSQL[@]}" -d postgres -f "$HERE/26_sms_operateurs_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des SMS par opérateur (LOT 26)"; exit 1; }
 # Le SOS répété (LOT 24) fonctionne toujours avec les fonctions du relais redéfinies par 0085.
@@ -372,6 +405,7 @@ for pass in 1 2; do
     echo "!! $(basename "${L25[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
 done
 echo "OK  L25 $(basename "${L25[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+repasser_recentes
 "${PSQL[@]}" -d postgres -f "$HERE/25_effacer_historique_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests de l'effacement des historiques (LOT 25)"; exit 1; }
 
@@ -388,6 +422,7 @@ for pass in 1 2; do
     echo "!! $(basename "${L28[0]}") n'est pas idempotente (passe $pass)"; cat "$PGDIR/migration.err"; exit 1; }
 done
 echo "OK  L28 $(basename "${L28[0]}") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+repasser_recentes
 "${PSQL[@]}" -d postgres -f "$HERE/28_telegram_test.sql" >>"$OUT" 2>&1 || {
   cat "$OUT" | tail -40; echo "!! ÉCHEC des tests des alertes Telegram (LOT 28)"; exit 1; }
 # Non-régression : les parcours du LOT 20 (SMS / WhatsApp officiels), du LOT 24 (relance) et du LOT 26 (Free,
@@ -398,6 +433,48 @@ for f in 09_sos_enrichi_test.sql 24_sos_relance_test.sql 26_sms_operateurs_test.
     cat "$OUT" | tail -40; echo "!! ÉCHEC de $f sur les fonctions du relais du LOT 28"; exit 1; }
 done
 echo "OK  L28 parcours des LOT 20, 24 et 26 rejoués sur les fonctions du relais du LOT 28 (aucune régression)" >>"$OUT"
+
+# --- 4c terdecies) À PARTIR DU LOT 29 : RIEN À AJOUTER DANS CE FICHIER -------------------
+# Plusieurs lots avancent en parallèle : une section écrite à la main par lot, au même
+# endroit, les mettrait en conflit. Sont donc pris en compte tout seuls :
+#   1. les migrations 0088 et suivantes, rejouées DANS L'ORDRE, chacune DEUX FOIS DE SUITE
+#      (idempotence). Les rejeux des sections précédentes ont remis d'anciennes versions de
+#      certaines fonctions (ex. 0066 remet app.commands_before_insert) : l'ordre de
+#      production est ainsi rétabli avant les tests ;
+#   2. les tests supabase/tests/<…>_test.sql qu'aucune section plus haut n'a lancés, dans
+#      l'ordre, à la suite des précédents (mêmes aides t.act / t.ok / t.err / t.leftovers) ;
+#   3. les tests des lots précédents dont les fonctions sont souvent redéfinies (commandes,
+#      relevés, mises à jour, messages et sonnerie, effacement) : ils repassent sur le
+#      schéma final, pour qu'une nouvelle migration ne casse pas un lot déjà livré.
+rejouer_deux_fois() { # $1 = fichier de migration
+  local passe
+  for passe in 1 2; do
+    "${PSQL[@]}" -d postgres -f "$1" >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! $(basename "$1") n'est pas idempotente (passe $passe)"; cat "$PGDIR/migration.err"; exit 1; }
+  done
+  echo "OK  $(basename "$1") rejouée deux fois de suite sans erreur (idempotente)" >>"$OUT"
+}
+for f in "$MIGRATIONS"/[0-9][0-9][0-9][0-9]_*.sql; do
+  n="$(basename "$f")"; n="${n%%_*}"
+  if [ "$((10#$n))" -ge 88 ]; then rejouer_deux_fois "$f"; fi
+done
+for f in "$HERE"/*_test.sql; do
+  if grep -q "/$(basename "$f"):" "$OUT"; then continue; fi   # déjà lancé par une section plus haut
+  "${PSQL[@]}" -d postgres -f "$f" >>"$OUT" 2>&1 || {
+    tail -40 "$OUT"; echo "!! ÉCHEC de $(basename "$f")"; exit 1; }
+done
+for f in 08_commands_test.sql 09_releves_test.sql 09_app_update_test.sql \
+         09_l19_messages_sonnerie_test.sql 25_effacer_historique_test.sql; do
+  "${PSQL[@]}" -d postgres -f "$HERE/$f" >>"$OUT" 2>&1 || {
+    tail -40 "$OUT"; echo "!! ÉCHEC de $f sur le schéma final (une migration récente casse un lot livré)"; exit 1; }
+done
+for f in "$HERE"/*.sql; do
+  n="$(basename "$f")"
+  if [ "$n" = stubs.sql ]; then continue; fi
+  grep -q "/$n:[0-9]*: NOTICE:  OK " "$OUT" || {
+    echo "!! $n n'a rien vérifié (nom attendu : NN_<sujet>_test.sql, avec au moins un t.ok)"; exit 1; }
+done
+echo "OK  schéma final : commandes, relevés, mises à jour, messages et effacement repassent (aucune régression)" >>"$OUT"
 
 # --- 4d) Edge Functions retirées (revue L12 #4) : bouchons 410, sans clé ni base --
 FUNCS="$(cd "$HERE/../functions" && pwd)"

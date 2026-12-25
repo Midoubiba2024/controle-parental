@@ -17,6 +17,7 @@ for (const r of resultats) {
     console.log(`::error title=Socle ${r.id} (${contexte.android})::${r.fonction} — ${r.detail}`);
   }
 }
+if (contexte.partiel) console.log(`::notice title=Essai partiel::Seulement ${contexte.partiel} : ce résultat ne remplace pas le parcours complet.`);
 if (!resultats.length) { console.log("::error title=Téléphone virtuel::Aucune vérification exécutée."); process.exit(1); }
 console.log(verdict.vert ? `Socle vert (${verdict.reussis}/${verdict.total}).` : `Socle ROUGE : ${verdict.bloquants.join(", ")}`);
 process.exit(verdict.vert ? 0 : 1);

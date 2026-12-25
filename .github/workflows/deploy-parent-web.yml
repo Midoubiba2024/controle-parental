@@ -56,6 +56,9 @@ jobs:
           path: apps/parent-web/dist
 
   deploy:
+    # Jamais depuis une branche : lancé à la main ailleurs que sur main, ce workflow s'arrête
+    # après la construction, sans rien mettre en ligne.
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     environment:
