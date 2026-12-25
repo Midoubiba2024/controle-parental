@@ -44,6 +44,10 @@ composeur d'urgence.
 | Notifications coupées et rien d'affichable | Le message n'est **pas** gardé ; le parent lit « notifications coupées » |
 | Stockage chiffré du téléphone indisponible | Repli sur la notification normale ; la console lit « affiché en simple notification : l'affichage en grand n'a pas pu être préparé », jamais « appli à mettre à jour » ni « Pas encore lu » |
 
+* **Juste après un démarrage de l'appli** (téléphone rallumé, mise à jour), un message peut arriver
+  avant la première lecture de l'écran. S'il ne manque que cette lecture pour l'afficher en grand,
+  l'appli l'attend, 8 secondes au plus. Le parent lit alors ce que l'enfant voit vraiment, et non
+  « en notification » pour un message affiché en grand aussitôt après.
 * **Son en grand** : flux ALARME (s'entend en silencieux), jamais pendant un appel, respecte
   « Ne pas déranger » qui coupe les alarmes (réglage jamais modifié), volume du
   téléphone non modifié.

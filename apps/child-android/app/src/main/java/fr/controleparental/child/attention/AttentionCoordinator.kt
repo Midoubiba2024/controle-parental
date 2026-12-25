@@ -30,6 +30,7 @@ import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.enforce.RingPolicy
 import fr.controleparental.child.location.BootClock
@@ -37,6 +38,7 @@ import fr.controleparental.child.service.SupervisionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -128,6 +130,18 @@ object AttentionCoordinator {
         data object NotDisplayable : Delivery
         /** Stockage chiffré indisponible : repli sur la notification normale. */
         data object StorageUnavailable : Delivery
+    }
+
+    /**
+     * À appeler avant [deliverImportant], HORS du fil principal et de tout verrou. Juste après un
+     * démarrage, la boucle n'a pas encore lu l'appli au premier plan : sans cette courte attente, le
+     * parent lirait « en notification » alors que la carte s'affiche en grand aussitôt après
+     * (S23.1). Sans l'accès aux données d'usage, elle n'est jamais lue : aucune attente.
+     */
+    suspend fun awaitForeground(context: Context) {
+        val app = context.applicationContext ?: context
+        if (!UsageStatsCollector(app).hasUsageAccess()) return
+        AttentionPolicy.awaitForeground(read = { readScreenOffMain(app) }, pause = { delay(it) })
     }
 
     /**
