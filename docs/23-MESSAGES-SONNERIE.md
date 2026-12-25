@@ -43,6 +43,12 @@ composeur d'urgence.
   est jeté. La ligne sous « J'ai lu » le dit honnêtement : « Tes parents verront que tu
   l'as lu » seulement si l'accusé partira, sinon « La supervision n'est pas visible en
   ce moment : tes parents ne verront pas que tu l'as lu ».
+* **Console** (LOT 29) : la taille (« En grand », « En petit ») et le son (« Avec son »,
+  « Sans son ») se choisissent à part ; au départ, « En grand » et « Avec son ». Sous
+  « Envoyer » : « Envoyé, en attente du téléphone… », puis ce que le téléphone en a fait,
+  son compris. La console n'écrit jamais « son joué » : elle rapporte la décision du
+  téléphone, et le dit quand l'appli enfant est trop ancienne pour en tenir compte.
+  « Envoyer » n'est bloqué que par un message **identique** encore en attente.
 * **Disposition (règle n° 3)** : **« Appel d'urgence 112 » EN TÊTE** puis « J'ai lu »
   (ou « Lire le message ») sont **épinglés en bas**, hors de la zone qui défile : toujours
   entiers et cliquables sans défiler, quels que soient la longueur du message
@@ -65,10 +71,13 @@ composeur d'urgence.
   d'alarme à plein volume pendant un appel d'urgence) ; le parent lit « arrêtée par
   l'enfant ».
 * **Boutons physiques** : volume (+ ou −) ou marche/arrêt arrêtent la sonnerie.
-* **Console** : bouton **« Arrêter la sonnerie »** tant que le téléphone sonne (nouvelle
-  commande `ring_stop`, relevée par le canal existant ~15 s) et état de la sonnerie :
-  « sonne », « arrêtée par l'enfant », « arrêtée par vous », « arrêtée seule après
-  1 minute », « arrêtée » (autre arrêt, raison neutre).
+* **Console** : un seul bouton, « Faire sonner », qui devient **« Arrêter la sonnerie »**
+  tant que le téléphone sonne (nouvelle commande `ring_stop`, relevée par le canal existant
+  ~15 s) et état de la sonnerie : « sonne », « arrêtée par l'enfant », « arrêtée par vous »,
+  « arrêtée seule après 1 minute », « arrêtée » (autre arrêt, raison neutre). Le bouton suit
+  l'état réel du téléphone, pas le dernier appui ; l'arrêt part vers le téléphone qui sonne,
+  même si un autre est choisi. Le début de la sonnerie est l'heure de remise écrite par le
+  serveur (`delivered_at`), jamais celle du téléphone (`acked_at`) (LOT 29).
 * **Téléphone occupé** : pas de sonnerie pendant un appel, quand le composeur ou l'écran
   d'appel est au premier plan, ni pendant les **2 minutes** qui suivent (retenue
   « urgence », aussi armée par le bouton 112) — refus avec le code existant
@@ -96,7 +105,7 @@ rapport dérivé d'un appel. En particulier :
 * seule l'inférence « occupé » d'une action du parent impossible à exécuter
   (`ring_in_call`, préexistante) subsiste, divulguée par le LOT 21.
 
-## 2. Serveur (migrations 0065–0067)
+## 2. Serveur (migrations 0065–0067, 0090 et 0091)
 
 * `0065` : valeur `ring_stop` ajoutée au type `app.command_type` (migration séparée : une
   valeur d'énumération ne peut pas servir dans la transaction qui l'ajoute).
@@ -119,6 +128,17 @@ rapport dérivé d'un appel. En particulier :
   (`app.rgpd_export_parts`) : les accusés figurent dans l'export RGPD des données de
   l'enfant (titre lisible : « Accusés du téléphone ») ; conservation 30 jours dans
   `app.retention_rules` (LOT 15), comme les commandes.
+* `0090` (LOT 29) : `app.commands_before_insert()`, dont les règles de 0066 sont gardées.
+  * `commands.payload.sound` (vrai ou faux), seulement pour `message` ; absent (console
+    d'avant) : comportement inchangé ;
+  * une commande **identique à la dernière de son groupe** (« Pause » / « Reprendre » /
+    « Verrouiller », ou sonnerie / arrêt), encore en attente et pas échue, est refusée :
+    `command_already_pending` (SQLSTATE 23505). Pour un message, tout message identique
+    encore en attente compte. « Reprendre », « Pause », « Reprendre » reste accepté : le
+    téléphone ne finit jamais en pause contre le dernier ordre du parent.
+* `0091` (LOT 29) : `public.server_now()`, l'heure du serveur, pour les comptes connectés.
+  La console corrige ainsi l'horloge de l'appareil du parent ; sans cette fonction, elle
+  garde cette horloge, comme avant.
 
 ## 3. Application enfant (nouveau paquet `attention/`)
 
@@ -149,7 +169,10 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
   retenue armée par le composeur), `RingStopTest`, `AttentionUrgenceVisibleTest`
   (Robolectric : 112 et « J'ai lu » entiers, cliquables, hors défilement — message de
   500 caractères, texte à 200 %, 320 / 360 × 640 dp et paysage ; écran de sonnerie).
-* Banc SQL : `supabase/tests/09_l19_messages_sonnerie_test.sql`.
+* Banc SQL : `supabase/tests/09_l19_messages_sonnerie_test.sql` et, pour 0090 et 0091,
+  `supabase/tests/29_commandes_test.sql`.
+* Console : `apps/parent-web/e2e/regles.mjs` (boutons, attente, message, sonnerie) et
+  `apps/parent-web/scripts/check-commands.mjs` (horloges décalées, comptes rendus du son).
 * Téléphone virtuel : scénario `S23` (message Important écran allumé / éteint — texte
   caché tant que verrouillé —, « J'ai lu » → « Lu à » en console, report pendant un appel
   fictif, bouton 112 de la carte : composeur ouvert avec 112 pré-rempli SANS appeler et
