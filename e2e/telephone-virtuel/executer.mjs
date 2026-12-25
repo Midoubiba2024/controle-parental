@@ -135,6 +135,9 @@ async function principal() {
   journal(`Correction de l'historique d'usage au changement d'heure : ${await tel.correctionHeureNormale().catch((e) => `!! ${e.message}`)}.`);
   // Téléphone toujours allumé, sans écran de verrouillage ; écran réduit pour des captures légères.
   await preparerEcran();
+  const reseau = await tel.reseauDuTelephone();
+  journal(`Réseau du téléphone : machine d'essai ${reseau}.`);
+  if (reseau === "injoignable") throw new Error("l'émulateur n'a aucun réseau, même après avoir relancé son Wi-Fi : panne de la machine d'essai, l'application n'est pas en cause. Relancer le job.");
   // Fuseau choisi pour qu'il soit le matin sur le téléphone (loin de minuit). L'heure elle-même
   // n'est jamais changée, sauf par S19 (dernier scénario).
   try {

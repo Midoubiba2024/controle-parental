@@ -431,6 +431,26 @@ export class Telephone {
     } catch (e) { this.journal(`      ⚠ Jeu fictif non dispensé de la coupure du réseau en arrière-plan : ${e.message}`); }
   }
 
+  /**
+   * L'émulateur atteint-il la machine d'essai (10.0.2.2), donc le serveur local ? Demandé AVANT
+   * d'installer l'appli : aucun de ses défauts ne peut être caché ici. Vu une fois (Android 15,
+   * 25 décembre 2026) : Wi-Fi « sans Internet » dès le démarrage, et 19 vérifications accusaient
+   * l'appli. Le Wi-Fi est relancé une fois. « injoignable » seulement si l'erreur le dit clairement.
+   */
+  async reseauDuTelephone({ port = 54321, delai = 40_000, pas = 2_000 } = {}) {
+    const sonder = async () => {
+      const brut = (await this.shell(`echo | timeout 8 toybox nc -w 4 10.0.2.2 ${port} 2>&1 >/dev/null; echo sonde=$?`, { tolere: true, delai: 15_000 })).trim();
+      if (/sonde=(0|124|143)$/.test(brut)) return "joignable";
+      return /time(d )?out|unreachable|refused|no route/i.test(brut) ? "" : `état illisible (${brut.replace(/\s+/g, " ").slice(0, 120)})`;
+    };
+    const attendre = () => jusqua(sonder, { delai, pas }).catch(() => "injoignable");
+    const etat = await attendre();
+    if (etat !== "injoignable") return etat;
+    await this.shell("svc wifi disable; sleep 3; svc wifi enable", { tolere: true, delai: 20_000 });
+    const apres = await attendre();
+    return apres === "injoignable" ? apres : `${apres}, après avoir relancé le Wi-Fi de l'émulateur`;
+  }
+
   /** Le Jeu fictif s'ouvre et garde le GPS simulé allumé (comme une appli de cartes ouverte). */
   async garderGpsActif() {
     for (const p of ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"]) await this.shell(`pm grant ${JEU} android.permission.${p}`, { tolere: true });

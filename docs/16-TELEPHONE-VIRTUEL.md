@@ -149,6 +149,11 @@ appli d'essai est dispensée, jamais l'appli enfant, dont le service visible gar
 Une vraie panne du filtre reste vue : S28.1 rend muet le serveur amont et exige que la même
 recherche échoue.
 
+**Émulateur sans réseau (LOT 37).** Avant d'installer l'appli, le lanceur vérifie que le
+téléphone atteint la machine d'essai. Sinon il relance le Wi-Fi une fois, puis s'arrête en
+disant que la machine est en panne : l'appli n'est pas accusée à tort (vu une fois, sur
+Android 15). Il suffit alors de relancer le job.
+
 **Inscriptions sur invitation (LOT 22).** La pile locale applique le même hook
 « Before User Created » que la production : un compte e-mail sans invitation est refusé.
 Les parents fictifs (`parent@exemple.fr` en S01, `autre.parent@exemple.fr` en S16) n'ont

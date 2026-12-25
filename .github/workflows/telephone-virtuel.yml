@@ -76,8 +76,8 @@ jobs:
           ./gradlew :app:assembleWithBgLocationE2e -PsupabaseUrl=http://10.0.2.2:54321
           find app/build/outputs/apk -name '*.apk' | sort
 
-      - name: Choix des scénarios (parcours complet ou partiel)
-        run: node --test e2e/telephone-virtuel/essais/selection.test.mjs
+      - name: Essais du lanceur (choix des scénarios, réseau du téléphone)
+        run: node --test e2e/telephone-virtuel/essais/*.test.mjs
 
       - name: Le workflow du téléphone virtuel n'utilise aucun secret
         run: node e2e/telephone-virtuel/garde-fous-workflow.mjs
