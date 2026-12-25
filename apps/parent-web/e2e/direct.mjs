@@ -39,6 +39,7 @@ const S = 1000;
 const MIN = 60 * S;
 
 const outDir = mkdtempSync(join(tmpdir(), "cocon-direct-"));
+// Captures gardées si E2E_CAPTURES désigne un dossier ; sinon jetées avec le build.
 const shots = process.env.E2E_CAPTURES || outDir;
 mkdirSync(shots, { recursive: true });
 process.env.VITE_SUPABASE_URL = SUPABASE_URL;
@@ -145,8 +146,8 @@ async function simulerReseau(context, etat) {
   await context.routeWebSocket(/\/realtime\/v1\//, () => {});
 }
 
-async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height: 900 }, rtl = false } = {}) {
-  const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport });
+async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height: 800 }, rtl = false } = {}) {
+  const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport, deviceScaleFactor: 2 });
   await simulerReseau(context, etat);
   await context.addInitScript(([k, s, v, droite]) => {
     localStorage.setItem(k, s);
@@ -212,6 +213,7 @@ try {
     assert.doesNotMatch(await pastille.getAttribute("class"), /stale/);
     ok("un relevé arrive : la pastille passe « en direct »");
     await pastille.screenshot({ path: join(shots, "2-en-direct.png") });
+    await page.screenshot({ path: join(shots, "2-en-direct-ordinateur.png") });
     const lues = tables(etat);
     for (const t of ["usage_daily", "device_status", "devices"]) assert.ok(lues.has(t), `${t} relue`);
     for (const t of ["app_inventory", "comm_events"]) assert.ok(!lues.has(t), `${t} : pas dans la relecture légère`);
@@ -372,7 +374,7 @@ try {
       });
       assert.ok(m.avec <= (dejaLa ? m.sans : 0), `${nom}, ${cas} : défilement horizontal de ${m.avec} px (${m.sans} sans la pastille)`);
       assert.ok(m.coupe <= 0 && m.haut >= 0 && m.bas >= 0, `${nom}, ${cas} : texte hors de la pastille ${JSON.stringify(m)}`);
-      await page.screenshot({ path: join(shots, `5-${nom}-${cas}.png`), clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, 420) } });
+      await page.screenshot({ path: join(shots, `5-${nom}-${cas}.png`) });
     };
     await verifier("demande");
     etat.releve();
