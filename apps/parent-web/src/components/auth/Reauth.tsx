@@ -57,13 +57,13 @@ export function useReauth(): Reauth {
   return { prepare, reset, ready, loadError, confirm, withCode, password, setPassword, code, setCode };
 }
 
-/** Champs de confirmation d'identité (avec leur phrase d'introduction). */
-export function ReauthFields({ r, idPrefix }: { r: Reauth; idPrefix: string }) {
+/** Champs de confirmation d'identité (avec leur phrase d'introduction ; `intro` : autre action qu'une suppression). */
+export function ReauthFields({ r, idPrefix, intro }: { r: Reauth; idPrefix: string; intro?: { code: string; password: string } }) {
   const { t } = useI18n();
   if (r.loadError) return <p className="msg error" role="alert" style={{ margin: 0 }}>{t("auth.reauth.unavailable")}</p>;
   return (
     <>
-      <p className="small" style={{ margin: 0 }}>{t(r.withCode ? "auth.reauth.introCode" : "auth.reauth.introPassword")}</p>
+      <p className="small" style={{ margin: 0 }}>{r.withCode ? intro?.code ?? t("auth.reauth.introCode") : intro?.password ?? t("auth.reauth.introPassword")}</p>
       {r.withCode
         ? <TotpField id={`${idPrefix}-code`} value={r.code} onChange={r.setCode} autoFocus={false} />
         : <PasswordField id={`${idPrefix}-pw`} label={t("auth.reauth.password")} value={r.password}

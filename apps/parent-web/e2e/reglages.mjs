@@ -148,8 +148,14 @@ const REPONSES = {
     return { kind: "link", status: "done", result: "linked", linked: true };
   },
   push_subscriptions_list: (_a, st) => st.appareils,
+  account_secret_status: (_a, st) => ({ stored_at: st.coffre ? iso() : null }),
+  account_secret_set: (a, st) => { st.coffre = a.p_secret; return { stored_at: a.p_secret ? iso() : null }; },
+  account_secret_reveal: (_a, st) => (appels(st, "identite").length ? { secret: st.coffre } : { error: "reauth_required" }),
   mfa_recovery_status: (_a, st) => ({ mfa_mode: "opt_in", mfa_enabled: st.protege, codes_remaining: st.secours, generated_at: iso(-JOUR) }),
 };
+
+/** Mot de passe fictif du compte de démonstration. */
+const MOT_DE_PASSE = "mot-de-passe-du-compte";
 
 function compteJson(st) {
   return { ...USER, ...st.utilisateur, factors: st.protege ? [{ id: "facteur-1", factor_type: "totp", status: "verified" }] : [] };
@@ -193,7 +199,12 @@ async function simulerReseau(context, serveur) {
       return json(compteJson(st));
     }
     if (path === "/auth/v1/user") return st.pannes.has("compte") ? json({ message: "panne simulée" }, 500) : json(compteJson(st));
-    if (path === "/auth/v1/token") return json(session(st));
+    if (path === "/auth/v1/token") {
+      const { password } = JSON.parse(req.postData() ?? "{}");
+      if (password !== undefined && password !== MOT_DE_PASSE) return json({ code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" }, 400);
+      if (password !== undefined) st.appels.push({ fn: "identite", args: {} });
+      return json(session(st));
+    }
     if (path.startsWith("/auth/v1/")) return json({});
     if (path.startsWith("/rest/v1/rpc/")) {
       const fn = path.split("/").pop();
@@ -828,6 +839,56 @@ section("5 ter. Adresse d'envoi des e-mails : notée, retrouvée, et sa boîte o
   await attendre(() => boite.count(), 0);
   assert.equal(await champ.inputValue(), "envoi@exemple.fr");
   ok("autre fournisseur : l'adresse est notée, sans bouton Gmail");
+  await fermer();
+});
+
+// Demande du parent du 26/12/2026 : il oublie le mot de passe de cette boîte et veut le relire.
+section("5 quater. Coffre : rangé, relu après une preuve d'identité, caché tout seul", async () => {
+  const st = etat();
+  st.protege = false;
+  const { page, fermer } = await ouvrir(st);
+  await page.clock.install();
+  await ouvrirReglages(page, "compte");
+  const bloc = page.getByTestId("account-vault");
+  const bouton = (name) => bloc.getByRole("button", { name, exact: true });
+  const secret = page.getByTestId("vault-secret");
+  await bloc.getByLabel("Mot de passe à ranger").fill("Secret-Fictif-1");
+  await bouton("Ranger dans le coffre").click();
+  await bloc.getByText("Mot de passe rangé.").waitFor();
+  assert.equal(st.coffre, "Secret-Fictif-1");
+  assert.ok(!(await page.content()).includes("Secret-Fictif"), "le secret ne reste pas dans la page");
+  const garde = () => page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  assert.ok(!(await garde()).includes("Secret-Fictif"), "ni dans un brouillon du navigateur");
+  ok("rangé, et plus rien dans la page ni dans le navigateur");
+
+  await bouton("Afficher le mot de passe").click();
+  await bloc.getByLabel("Mot de passe actuel", { exact: true }).fill("mauvais");
+  await bouton("Ouvrir le coffre").click();
+  await bloc.getByRole("alert").waitFor();
+  assert.equal(appels(st, "account_secret_reveal").length, 0, "rien n'est demandé au coffre sans preuve d'identité");
+  assert.equal(await secret.count(), 0);
+  ok("mauvais mot de passe du compte : le coffre reste fermé");
+  await bloc.getByLabel("Mot de passe actuel", { exact: true }).fill(MOT_DE_PASSE);
+  if (captures) await bloc.screenshot({ path: `${captures}/coffre-identite.png` });
+  await bouton("Ouvrir le coffre").click();
+  await secret.waitFor();
+  assert.equal(await secret.innerText(), "Secret-Fictif-1");
+  if (captures) await bloc.screenshot({ path: `${captures}/coffre-ouvert.png` });
+  await page.clock.fastForward(29_000);
+  assert.equal(await secret.count(), 1);
+  await page.clock.fastForward(1_500);
+  await attendre(() => secret.count(), 0);
+  ok("bonne identité : affiché, puis caché tout seul après 30 secondes");
+
+  await bouton("Retirer du coffre").click();
+  await bouton("Annuler").click();
+  assert.equal(st.coffre, "Secret-Fictif-1");
+  await bouton("Retirer du coffre").click();
+  await bouton("Retirer du coffre").click();
+  await bloc.getByText("Mot de passe retiré du coffre.").waitFor();
+  assert.equal(st.coffre, "");
+  await bloc.getByLabel("Mot de passe à ranger").waitFor();
+  ok("retiré seulement après confirmation");
   await fermer();
 });
 

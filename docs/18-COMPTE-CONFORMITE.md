@@ -405,3 +405,18 @@ GoTrue et sont à rejouer de bout en bout :
 6. **18 ans** : enfant dont la date de naissance donne 18 ans aujourd'hui → après
    `select app.run_data_retention();`, l'appareil reçoit une liste vide / un 403
    (révoqué), `pairing_start` refuse `supervision_ended`.
+
+## Coffre du mot de passe de la boîte d'envoi (0107, 26/12/2026)
+
+Demande du parent : il oublie le mot de passe de la boîte Gmail qui envoie les e-mails de
+l'application et veut pouvoir le relire. Réglages › Mon compte et sécurité.
+
+- **Un secret par compte, visible de ce compte seulement** : ni l'autre parent, ni l'enfant.
+- **Chiffré** sur le serveur (Supabase Vault, sinon pgcrypto) dans `app.account_secrets`, table
+  illisible par un client. Effacé avec le compte. Le serveur ne s'en sert jamais.
+- **Relu après une nouvelle preuve d'identité** : `account_secret_reveal` exige une authentification
+  de moins de 2 minutes (`app.recent_auth`). Une session restée ouverte ne suffit pas.
+- **Caché tout seul** après 30 secondes, ou dès que la page passe en arrière-plan. Le champ de saisie
+  n'est jamais gardé en brouillon dans le navigateur (`test-logic-saisie.mjs`).
+- L'adresse elle-même est un aide-mémoire (`user_metadata.app_sender_email`). L'envoi se règle dans
+  Supabase, avec un « mot de passe d'application » Google qui n'est pas celui du coffre.
