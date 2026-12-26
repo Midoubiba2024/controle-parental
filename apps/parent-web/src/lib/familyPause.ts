@@ -54,10 +54,14 @@ export function useFamilyPause(familyId: string, offset: number) {
   const waiting = devices?.some((d) => d.waiting) ?? false;
 
   useEffect(() => { void load(); }, [load]);
+  // Rien en cours : aucune relecture périodique (la page relit déjà les appareils de l'enfant affiché).
+  const watched = devices?.some((d) => d.late || d.pause.state === "paused") ?? false;
+  const every = waiting ? FAST_MS : watched ? SLOW_MS : null;
   useEffect(() => {
-    const id = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, waiting ? FAST_MS : SLOW_MS);
+    if (every == null) return;
+    const id = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, every);
     return () => window.clearInterval(id);
-  }, [load, waiting]);
+  }, [load, every]);
   useOnReturn(() => { void load(); });
 
   const send = useCallback(async (rpc: "family_pause" | "family_resume", args: Record<string, unknown>) => {
