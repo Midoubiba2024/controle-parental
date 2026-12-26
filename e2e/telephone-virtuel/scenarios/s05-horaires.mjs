@@ -9,7 +9,8 @@ export default {
   fonctions: {
     "S05.1": "Avant l'heure du coucher, le jeu reste utilisable",
     "S05.2": "À l'heure du coucher, l'écran de pause s'affiche",
-    "S05.3": "Le mode vacances suspend l'heure du coucher",
+    "S05.5": "Mode vacances, réglage d'origine : l'heure du coucher reste",
+    "S05.3": "Mode vacances sans « Garder l'heure du coucher » : le coucher est suspendu",
     "S05.4": "Une plage réservée (devoirs, repas) met le jeu en pause pendant le créneau",
   },
 
@@ -40,16 +41,24 @@ export default {
       return `À l'heure fixée : écran de pause « ${pause.textes.find((t) => estTexte(t, "block_reason_schedule_downtime"))} », sans demande possible, appel d'urgence toujours proposé.`;
     });
 
-    await verifier("S05.3", async () => {
+    await verifier("S05.5", async () => {
       await parent.politique(cible, { vacation_from: await tel.jour(0), vacation_until: await tel.jour(1) });
       await relireLesRegles(tel);
+      const pause = await ouvrirEtAttendrePause(tel);
+      exiger(pause.textes.some((t) => estTexte(t, "block_reason_schedule_downtime")), `Explication inattendue : ${pause.textes.join(" | ")}`);
+      return "Vacances activées, coucher gardé (réglage d'origine) : l'écran de pause du coucher s'affiche encore.";
+    });
+
+    await verifier("S05.3", async () => {
+      await parent.politique(cible, { vacation_keep_bedtime: false });
+      await relireLesRegles(tel);
       await ouvrirSansPause(tel, { duree: 10_000 });
-      return "Mode vacances activé pour aujourd'hui et demain : l'heure du coucher ne bloque plus le jeu.";
+      return "Vacances aujourd'hui et demain, coucher non gardé : l'heure du coucher ne bloque plus le jeu.";
     });
 
     } finally {
       // Jamais de coucher ni de vacances laissés aux scénarios suivants.
-      await parent.politique(cible, { vacation_from: null, vacation_until: null }).catch(() => {});
+      await parent.politique(cible, { vacation_from: null, vacation_until: null, vacation_keep_bedtime: true }).catch(() => {});
       await parent.retirerPlanning(coucher.id).catch(() => {});
     }
 

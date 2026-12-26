@@ -90,7 +90,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S02 | Collecte : applications, temps d'écran (filet de secours horaire programmé, collecte au redémarrage de la supervision), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
 | S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, accord pour la journée seulement, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
-| S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
+| S05 | Heure du coucher (atteinte en temps réel), mode vacances (coucher gardé, puis suspendu), plage réservée |
 | S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, arrêtée depuis le volet (LOT 37, S06.9), message, commande périmée ; « À table ! » pour toute la famille (S06.10) |
 | S34 | Deux applis côte à côte (écran partagé, courant sur tablette) : le jeu bloqué par le parent à côté d'une vidéo autorisée → écran de pause ; composeur (vide, **sans jamais appeler**) à côté du jeu bloqué → jamais recouvert. Joué juste après S06 |
 | S07 | Appels sortant et entrant (numéro fictif) pendant une pause ; bouton « Appel d'urgence » (le composeur s'ouvre avec 112, **sans jamais appeler**) |

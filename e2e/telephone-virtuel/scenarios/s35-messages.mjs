@@ -77,7 +77,11 @@ export default {
     });
 
     await verifier("S35.5", async () => {
+      // Assez long pour que la lecture dure plus que deux relevés de l'écran (environ une seconde chacun).
+      const texte = "Rendez-vous ce soir devant la grande porte, prends bien ton sac, ton manteau, ta gourde et ton livre";
+      await etat.parent.message(lea, texte);
       await ouvrirOnglet(tel, "nav_messages");
+      await jusqua(() => affiche(texte), { delai: 20_000, pas: 1_000, quoi: "le message à écouter" });
       await tel.toucherImmobile(T("message_listen"), { paquet: APPLI });
       const suite = await jusqua(async () => (await affiche(T("message_listen_unavailable"))) ? "indisponible" : (await affiche(T("message_listen_stop"))) ? "lecture" : null,
         { delai: 20_000, pas: 300, quoi: "la réponse du bouton « Écouter »" });
