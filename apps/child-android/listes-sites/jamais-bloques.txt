@@ -1,0 +1,62 @@
+# GARDE-FOU : domaines qu'aucune liste IMPORTÉE ne peut bloquer, ni eux ni leurs
+# sous-domaines (hébergeurs de pages personnelles, services courants, école,
+# santé, aide aux jeunes). Une entrée importée couverte par l'un d'eux est
+# retirée. Les listes tenues à la main (base/) n'y sont pas soumises.
+#
+# --- aide, santé, école
+onsexprime.fr
+filsantejeunes.com
+planning-familial.org
+e-enfance.org
+119.gouv.fr
+gouv.fr
+service-public.fr
+ameli.fr
+doctolib.fr
+sida-info-service.org
+lumni.fr
+pronote.net
+index-education.net
+ecoledirecte.com
+monbureaunumerique.fr
+wikipedia.org
+wikimedia.org
+vikidia.org
+archive.org
+# --- hébergeurs partagés : une page douteuse n'y condamne pas les autres
+free.fr
+over-blog.com
+canalblog.com
+skyrock.com
+blogspot.com
+blogger.com
+wordpress.com
+wix.com
+wixsite.com
+weebly.com
+github.io
+github.com
+netlify.app
+vercel.app
+herokuapp.com
+appspot.com
+app.link
+branch.io
+sites.google.com
+# --- messageries et opérateurs
+whatsapp.com
+whatsapp.net
+telegram.org
+signal.org
+orange.fr
+sfr.fr
+bouyguestelecom.fr
+laposte.net
+# --- magasins d'applications, système et constructeurs de téléphones
+googleapis.com
+gstatic.com
+android.com
+samsungapps.com
+samsungcloud.com
+intl.miui.com
+intl.xiaomi.com

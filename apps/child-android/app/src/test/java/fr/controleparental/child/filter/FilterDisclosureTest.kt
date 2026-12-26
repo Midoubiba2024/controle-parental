@@ -42,10 +42,10 @@ class FilterDisclosureTest {
 
     @Test
     fun categoriesWithoutAListAreNotCounted() {
-        // AVANT : « 3 catégories bloquées » pour adult + weapons + hate, dont deux ne
-        // bloquent rien.
+        // Une liste absente ou illisible ne bloque rien : ne pas l'annoncer « bloquée ».
+        val lists = CategoryLists(mapOf("adult" to DomainSet.of("exemple.com"), "hate" to DomainSet.EMPTY))
         val p = default.copy(blockedCategories = setOf("adult", "weapons", "hate"))
-        assertEquals(1, FilterDisclosure.effectiveBlockedCategories(p))
-        assertEquals(0, FilterDisclosure.effectiveBlockedCategories(default.copy(blockedCategories = setOf("weapons"))))
+        assertEquals(1, FilterDisclosure.effectiveBlockedCategories(p, lists))
+        assertEquals("toutes les listes embarquées sont lues", 3, FilterDisclosure.effectiveBlockedCategories(p))
     }
 }

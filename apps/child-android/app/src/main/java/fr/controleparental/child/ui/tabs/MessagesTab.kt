@@ -38,6 +38,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.components.ListenButton
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
@@ -96,6 +97,7 @@ private fun LastFromParents(chat: ChatUi) {
             Text(meta(last), style = MaterialTheme.typography.labelMedium, color = c.messageTitle)
         }
         Text(last.body, style = MaterialTheme.typography.headlineSmall)
+        ListenButton(last.id, last.body)
     }
 }
 
@@ -154,6 +156,7 @@ private fun Bubble(m: ChatMessageUi) {
     val content: @Composable ColumnScope.() -> Unit = {
         Text(meta(m), style = MaterialTheme.typography.labelSmall)
         Text(m.body, style = MaterialTheme.typography.bodyLarge)
+        if (!m.mine) ListenButton(m.id, m.body)
     }
     val side = if (m.mine) Modifier.padding(start = 32.dp) else Modifier.padding(end = 32.dp)
     if (m.mine) ChildCard(modifier = side, color = c.brandSoft, content = content)

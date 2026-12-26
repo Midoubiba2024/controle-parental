@@ -59,6 +59,8 @@ class LocationRepository(private val store: SupervisionStore) {
         val id: String, val name: String, val type: String,
         val lat: Double, val lng: Double, val radiusM: Float,
         val notifyEnter: Boolean, val notifyExit: Boolean,
+        /** Arrivée attendue (minutes depuis minuit) : les parents sont prévenus si elle n'est pas signalée. */
+        val expectedMinute: Int? = null,
     )
 
     /**
@@ -106,8 +108,8 @@ class LocationRepository(private val store: SupervisionStore) {
      *  zone » et « réseau indisponible »). */
     suspend fun geofencesOrNull(): List<Geofence>? {
         val e = store.load() ?: return null
-        val res = client.get("geofences",
-            "child_id=eq.${e.childId}&enabled=is.true&select=id,name,type,center_lat,center_lng,radius_m,notify_enter,notify_exit")
+        // select=* : tolère une base où la colonne expected_minute n'existe pas encore.
+        val res = client.get("geofences", "child_id=eq.${e.childId}&enabled=is.true&select=*")
         val arr = asArray(res) ?: return null
         val out = mutableListOf<Geofence>()
         for (i in 0 until arr.length()) {
@@ -121,6 +123,7 @@ class LocationRepository(private val store: SupervisionStore) {
                 radiusM = o.optDouble("radius_m", 150.0).toFloat(),
                 notifyEnter = o.optBoolean("notify_enter", true),
                 notifyExit = o.optBoolean("notify_exit", false),
+                expectedMinute = if (o.isNull("expected_minute")) null else o.optInt("expected_minute"),
             )
         }
         return out

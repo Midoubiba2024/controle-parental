@@ -8,6 +8,7 @@ import s03 from "./scenarios/s03-blocage.mjs";
 import s04 from "./scenarios/s04-limite.mjs";
 import s34 from "./scenarios/s34-ecran-partage.mjs";
 import s35 from "./scenarios/s35-messages.mjs";
+import s36 from "./scenarios/s36-limite-commune.mjs";
 import s05 from "./scenarios/s05-horaires.mjs";
 import s06 from "./scenarios/s06-commandes.mjs";
 import s07 from "./scenarios/s07-appels.mjs";
@@ -64,6 +65,7 @@ export const PARCOURS = [
   s09,                                 // localisation
   s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa) —
                                        // avant tout SOS : l'accueil est jugé sans la carte d'un SOS récent
+  s36,                                 // limite commune au téléphone et à une tablette jouée par l'API (avant S35)
   s35,                                 // onglet « Messages » : ouvrir, lire et répondre (avant le SOS, comme S30)
   s10, s24,                            // SOS, SOS enrichi (LOT 20)
   s27,                                 // LOT 24 : appuis répétés sur SOS et sur un message rapide

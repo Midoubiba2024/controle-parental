@@ -4,6 +4,9 @@ import fr.controleparental.child.data.BatchRows
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.Unenrollment
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,9 +37,15 @@ class FilterClient(private val store: SupervisionStore) {
         if (pol == null && lastWasNetworkError) return null
         val rulesArr = rows(client.get("filter_rules", "child_id=eq.$cid&select=domain,action")) ?: return null
 
+        // Sites autorisés « pour aujourd'hui seulement » : accordés depuis minuit, heure du téléphone.
+        val midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toString()
+        val todayArr = rows(client.get("time_grants",
+            "child_id=eq.$cid&allow_domain=not.is.null&created_at=gte.$midnight&select=allow_domain,created_at")) ?: return null
+
         val combined = JSONObject()
         if (pol != null) combined.put("policy", pol)
         combined.put("rules", rulesArr)
+        combined.put("today", todayArr)
         // Jamais réécrit après (ou pendant) un démontage (LOT 12b).
         return Unenrollment.ifStillEnrolled(deviceId) {
             cache.configJson = combined.toString()
@@ -175,7 +184,7 @@ class FilterClient(private val store: SupervisionStore) {
     private fun nowIso(): String = java.time.Instant.now().toString()
 
     companion object {
-        fun parseConfig(o: JSONObject): FilterConfig {
+        fun parseConfig(o: JSONObject, zone: ZoneId = ZoneId.systemDefault()): FilterConfig {
             val policy = o.optJSONObject("policy")?.let { p ->
                 FilterPolicyData(
                     enabled = p.optBoolean("enabled", true),
@@ -198,7 +207,21 @@ class FilterClient(private val store: SupervisionStore) {
                 }
             }
             // Normalisation (« www. » retiré, adresses annexes) : FilterConfig.of.
-            return FilterConfig.of(policy, rules)
+            val today = ArrayList<String>()
+            var until = 0L
+            o.optJSONArray("today")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val r = arr.optJSONObject(i) ?: continue
+                    val end = runCatching {
+                        OffsetDateTime.parse(r.optString("created_at")).atZoneSameInstant(zone).toLocalDate()
+                            .plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                    }.getOrNull() ?: continue
+                    today.add(r.optString("allow_domain"))
+                    // Tous datent du même jour (relevé depuis minuit).
+                    until = maxOf(until, end)
+                }
+            }
+            return FilterConfig.of(policy, rules, today, until)
         }
 
         /** [arr] trié du plus récent au plus ancien : la première ligne d'un site l'emporte. */

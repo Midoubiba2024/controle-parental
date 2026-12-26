@@ -6,19 +6,22 @@ package fr.controleparental.child.filter
  * « m.exemple.fr », jamais « monexemple.fr »). Pur, testé en JVM.
  *
  * La recherche coûte un accès par étiquette du nom demandé, quelle que soit la
- * taille de la liste : le format est prêt pour des listes de plusieurs centaines
- * de milliers de domaines (lot suivant, listes de catégories maintenues).
+ * taille de la liste. Les grandes listes embarquées (catégories) sont tenues en
+ * empreintes ([DomainPrints]) ; les listes du parent, en clair.
  */
-class DomainSet private constructor(private val domains: Set<String>) {
+class DomainSet private constructor(
+    private val domains: Set<String>,
+    private val prints: DomainPrints = DomainPrints.EMPTY,
+) {
 
-    val size: Int get() = domains.size
-    fun isEmpty(): Boolean = domains.isEmpty()
+    val size: Int get() = domains.size + prints.size
+    fun isEmpty(): Boolean = size == 0
 
     /** Le domaine le plus précis de l'ensemble qui couvre [host], ou null. */
     fun match(host: String): String? {
         var h = host
         while (true) {
-            if (h in domains) return h
+            if (h in domains || h in prints) return h
             val dot = h.indexOf('.')
             if (dot < 0) return null
             h = h.substring(dot + 1)
@@ -35,6 +38,7 @@ class DomainSet private constructor(private val domains: Set<String>) {
             return if (set.isEmpty()) EMPTY else DomainSet(set)
         }
         fun of(vararg domains: String): DomainSet = of(domains.asIterable())
+        fun of(prints: DomainPrints): DomainSet = if (prints.size == 0) EMPTY else DomainSet(emptySet(), prints)
     }
 }
 
@@ -61,7 +65,7 @@ class CategoryLists(lists: Map<String, DomainSet>) {
 }
 
 /**
- * FORMAT DE LISTE (prêt pour les listes maintenues du lot suivant). Fichier
+ * FORMAT DE LISTE en clair (listes-sites/base/, tenues à la main). Fichier
  * texte UTF-8, un domaine par ligne :
  *
  *     # commentaire (ligne entière ou fin de ligne)

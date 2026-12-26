@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent, dormir, positionsDuSysteme, NonVerifiable } from "../lib/outils.mjs";
-import { exiger, commander, relireLesRegles } from "./commun.mjs";
+import { motifAppli as M } from "../lib/textes.mjs";
+import { attendreEcranPrincipal, exiger, commander, ouvrirOnglet, relireLesRegles } from "./commun.mjs";
+
+const MIGRATION = new URL("../../../supabase/migrations/0102_arrivee_attendue.sql", import.meta.url);
 
 // Positions FICTIVES (lieux publics parisiens, sans rapport avec la famille).
 const PLACE = { latitude: 48.8656, longitude: 2.3212 };
@@ -21,6 +25,7 @@ export default {
     "S09.4": "Partage désactivé par le parent : plus aucune position, même sur demande",
     "S09.5": "Entrée dans une zone (« École ») signalée au parent",
     "S09.6": "Sortie de la zone signalée au parent",
+    "S09.7": "Arrivée attendue : l'enfant voit la zone et l'heure dans « Mes données » ; le serveur la vérifie toutes les 5 minutes",
   },
 
   async executer(ctx) {
@@ -174,6 +179,31 @@ export default {
           throw new NonVerifiable(`Le service de zones de Google n'a signalé aucune sortie en 3 minutes sur l'émulateur (GPS ${d.gpsDemande ? "allumé" : "non vu allumé"} ; détails au journal) : à vérifier sur le vrai téléphone.`);
         }
         return `Le téléphone « quitte » la zone : événement « sortie — ${e.geofence_name} » reçu par le parent.`;
+      });
+
+      await verifier("S09.7", async () => {
+        // Ce serveur d'essai active pg_cron APRÈS les migrations (S00.3) ; le serveur hébergé l'avait déjà.
+        // On rejoue donc le bloc de planification de la migration, tel quel, puis la vérification elle-même.
+        await base.executer("create extension if not exists pg_cron");
+        const planification = readFileSync(MIGRATION, "utf8").match(/^do \$\$[\s\S]*?^end \$\$;/gm)?.find((b) => b.includes("'alerts-arrivals'"));
+        exiger(planification, "Bloc de planification introuvable dans la migration 0102.");
+        await base.executer(planification);
+        await base.executer("select app.alerts_scan_arrivals()");
+        const tache = (await base.lignes("select schedule from cron.job where jobname = 'alerts-arrivals'"))[0];
+        exiger(tache?.schedule === "*/5 * * * *", `La vérification des arrivées n'est pas planifiée sur le serveur (${JSON.stringify(tache)}).`);
+        await parent.supprimer("geofences", `child_id=eq.${cible.enfantId}`);
+        await parent.rest("geofences", { methode: "POST", corps: {
+          family_id: cible.familleId, child_id: cible.enfantId, name: "École (essai)", type: "school",
+          center_lat: ECOLE.latitude, center_lng: ECOLE.longitude, radius_m: 200, expected_minute: 510 } });
+        await tel.accueil();
+        await tel.lancerAppli();
+        await attendreEcranPrincipal(tel);
+        await ouvrirOnglet(tel, "mydata_title");
+        const ligne = await tel.defilerJusqua(M("shared_item_expected_summary"), { paquet: APPLI });
+        exiger(ligne.texte.includes("École (essai)"), `Ligne inattendue : ${ligne.texte}`);
+        await tel.capture("arrivee-attendue", "Mes données : l'enfant voit l'arrivée attendue par ses parents");
+        await tel.accueil();
+        return `L'enfant lit « ${ligne.texte} » ; vérification planifiée toutes les 5 minutes.`;
       });
     } finally {
       await parent.supprimer("geofences", `child_id=eq.${cible.enfantId}`).catch(() => {});

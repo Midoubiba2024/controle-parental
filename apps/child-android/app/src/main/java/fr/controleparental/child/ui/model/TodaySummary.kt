@@ -30,7 +30,11 @@ object TodaySummary {
             val leftMs = limit * 60_000L - snapshot!!.usedMs
             ((leftMs + 59_999L) / 60_000L).toInt().coerceIn(0, limit)
         } else null
-        return TodayUi(limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(rules, dow, minute))
+        val others = if (remaining == null) 0 else (snapshot!!.othersMs / 60_000L).toInt()
+        return TodayUi(
+            limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(rules?.forVacation(local.toLocalDate().toString()), dow, minute),
+            otherDevicesMinutes = others.takeIf { it > 0 },
+        )
     }
 
     /** Début de la prochaine « pause du soir » aujourd'hui (après [minute]), ou null. */

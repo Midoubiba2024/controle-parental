@@ -10,6 +10,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,10 +82,14 @@ class AttentionUrgenceVisibleTest {
         val (_, racine) = monter(fontScale) { ctx ->
             AttentionViews.message(
                 ctx, messageLong, receivedWallMs = 0L, onRead = {}, onEmergency = {},
-                guide = {}, onUnlock = if (verrouille) ({}) else null, receiptSent = accusePart,
+                guide = {}, onUnlock = if (verrouille) ({}) else null, receiptSent = accusePart, listenKey = "m1",
             )
         }
         entierementVisible(racine, AttentionViews.TAG_EMERGENCY, "« Appel d'urgence 112 »")
+        // « Écouter » défile avec le texte (le 112 garde sa place) ; jamais écran verrouillé : le texte y est caché.
+        val ecouter = racine.findViewWithTag<View>(AttentionViews.TAG_LISTEN)
+        if (verrouille) assertNull("pas de lecture à voix haute écran verrouillé", ecouter)
+        else assertTrue("« Écouter » est dans la zone qui défile", dansUnDefilement(ecouter))
         // Le 112 est EN TÊTE du bandeau épinglé : si la place manque, ce n'est jamais lui qui est rogné.
         val urgence = racine.findViewWithTag<View>(AttentionViews.TAG_EMERGENCY)
         val bandeau = urgence.parent as ViewGroup

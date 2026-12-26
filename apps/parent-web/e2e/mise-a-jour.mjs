@@ -271,9 +271,14 @@ class Console {
     return this.encoreLa();
   }
 
-  /** Console affichée ET page chargée : son code n'est plus à demander au site. */
+  /**
+   * Console affichée ET page chargée : son code n'est plus à demander au site. Sans la
+   * deuxième attente, une machine lente demandait ce code APRÈS la publication : la console
+   * se mettait alors à jour pour l'obtenir, même pendant un SOS (updateForMissingCode).
+   */
   async attendreConsole() {
     await this.page.locator("main h1").waitFor();
+    await this.page.waitForFunction(() => document.querySelector("main .skeleton") === null);
     await this.page.waitForLoadState("networkidle").catch(() => {});
   }
   ligne() { return this.page.locator(LIGNE); }

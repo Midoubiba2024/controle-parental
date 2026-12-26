@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.controleparental.child.R
 import fr.controleparental.child.ui.ChildActions
+import fr.controleparental.child.ui.components.ListenButton
 import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.ChildCard
@@ -87,6 +88,9 @@ fun YoungHomeTab(
                         )
                     }
                 }
+                today.otherDevicesMinutes?.let {
+                    Text(stringResource(R.string.home_other_devices, durationText(it).text()), style = MaterialTheme.typography.bodyMedium, color = c.inkSecondary)
+                }
             }
         }
         today.nextPauseMinuteOfDay?.let { minute ->
@@ -110,6 +114,7 @@ fun YoungHomeTab(
                     Text(stringResource(R.string.parent_message_title), style = MaterialTheme.typography.labelMedium, color = c.messageTitle)
                 }
                 Text(m.body, style = MaterialTheme.typography.bodyLarge)
+                ListenButton(m.id, m.body)
                 OpenMessagesButton(actions)
             }
         }

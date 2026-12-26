@@ -54,6 +54,30 @@ class TodaySummaryTest {
         assertEquals(75f / 120f, TodaySummary.ringFraction(t)!!, 0.001f)
     }
 
+    @Test fun vacancesLeCoucherResteSaufSiLesParentsLeSuspendent() {
+        val coucher = ScheduleData("s1", "downtime", listOf(ScheduleWindowData(tousLesJours, 21 * 60, 23 * 60)))
+        val ecole = ScheduleData("s2", "school", listOf(ScheduleWindowData(tousLesJours, 8 * 60, 16 * 60)))
+        fun regles(garde: Boolean) = RuleSet(
+            policy(null).copy(vacationFrom = "2026-12-01", vacationUntil = "2026-12-08", vacationKeepBedtime = garde),
+            emptyMap(), emptyList(), listOf(coucher, ecole), emptyList(),
+        )
+        assertEquals(listOf("downtime"), regles(true).forVacation("2026-12-08").schedules.map { it.kind })
+        assertEquals(emptyList<String>(), regles(false).forVacation("2026-12-08").schedules.map { it.kind })
+        assertEquals("vacances finies", 2, regles(false).forVacation("2026-12-09").schedules.size)
+        assertEquals("pas encore commencées", 2, regles(false).forVacation("2026-11-30").schedules.size)
+        assertEquals(21 * 60, TodaySummary.of(regles(true), null, now, zone).nextPauseMinuteOfDay)
+        assertNull("coucher suspendu : pas annoncé", TodaySummary.of(regles(false), null, now, zone).nextPauseMinuteOfDay)
+    }
+
+    @Test fun tempsPasseSurLAutreAppareilDitALEnfant() {
+        val avec = TodaySummary.of(rules(120), snapshot(45, 120).copy(othersMs = 25 * 60_000L), now, zone)
+        assertEquals(75, avec.remainingMinutes)
+        assertEquals(25, avec.otherDevicesMinutes)
+        assertNull("un seul appareil : rien à dire", TodaySummary.of(rules(120), snapshot(45, 120), now, zone).otherDevicesMinutes)
+        val vieux = snapshot(45, 120, at = now - TodaySummary.FRESH_MS - 1).copy(othersMs = 25 * 60_000L)
+        assertNull("calcul trop ancien", TodaySummary.of(rules(120), vieux, now, zone).otherDevicesMinutes)
+    }
+
     @Test fun calculTropAncienOuDHierPasDAnneauMaisLaLimite() {
         val vieux = TodaySummary.of(rules(120), snapshot(45, 120, at = now - TodaySummary.FRESH_MS - 1), now, zone)
         assertEquals(120, vieux.limitMinutes)

@@ -22,6 +22,8 @@ object TodayStatus {
         val atWallMs: Long,
         /** Début du jour local du calcul (epoch ms). */
         val dayStartMs: Long,
+        /** Part de [usedMs] passée sur les autres appareils de l'enfant (limite commune). */
+        val othersMs: Long = 0L,
     )
 
     private val _state = MutableStateFlow<Snapshot?>(null)

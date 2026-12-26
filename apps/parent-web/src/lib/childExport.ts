@@ -15,6 +15,16 @@ export function slug(s: string): string {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase().replace(/^-+|-+$/g, "") || "enfant";
 }
 
+/** Enregistre un fichier sur l'appareil du parent (rien n'est envoyé ailleurs). */
+export function downloadFile(name: string, content: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export async function downloadChildExport(child: Child, locale: Locale, readable: boolean): Promise<{ error: string | null }> {
   const { data, error } = await supabase.rpc("export_child_data", { p_child_id: child.id });
   if (error) return { error: errorMessage(error) };
@@ -22,12 +32,7 @@ export async function downloadChildExport(child: Child, locale: Locale, readable
   const content = readable
     ? renderExportHtml((data ?? {}) as Record<string, unknown>, exportLabels(child.display_name, locale))
     : JSON.stringify(data, null, 2);
-  const blob = new Blob([content], { type: readable ? "text/html;charset=utf-8" : "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `export-${slug(child.display_name)}-${stamp}.${readable ? "html" : "json"}`;
-  document.body.appendChild(a); a.click(); a.remove();
-  URL.revokeObjectURL(url);
+  downloadFile(`export-${slug(child.display_name)}-${stamp}.${readable ? "html" : "json"}`, content,
+    readable ? "text/html;charset=utf-8" : "application/json");
   return { error: null };
 }

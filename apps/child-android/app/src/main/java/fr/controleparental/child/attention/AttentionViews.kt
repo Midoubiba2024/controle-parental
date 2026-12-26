@@ -22,6 +22,10 @@ import fr.controleparental.child.Config
 import fr.controleparental.child.R
 import fr.controleparental.child.ui.ReadableColumn
 import java.util.Date
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * LOT 19 — Écrans « Message de tes parents » et « Arrêter la sonnerie », fidèles aux
@@ -49,6 +53,7 @@ object AttentionViews {
      * (confidentialité), seulement « Déverrouille pour le lire » et « Lire le message ».
      * [receiptSent] : l'accusé « J'ai lu » partira réellement (supervision visible) ;
      * sinon la ligne sous le bouton le dit honnêtement.
+     * [listenKey] non null : bouton « Écouter » sous le texte (jamais écran verrouillé).
      *
      * Disposition (règle n° 3) : l'APPEL D'URGENCE (en tête) et le bouton d'action sont
      * ÉPINGLÉS en bas, hors de la zone qui défile — toujours visibles sans défiler, quelles que soient
@@ -64,6 +69,7 @@ object AttentionViews {
         guide: (() -> Unit)? = null,
         onUnlock: (() -> Unit)? = null,
         receiptSent: Boolean = true,
+        listenKey: String? = null,
     ): View {
         val bg = c(context, R.color.attention_message_fond)
         val column = column(context, bg, top = 20, bottom = 16)
@@ -111,6 +117,7 @@ object AttentionViews {
                 setPadding(0, dp(context, 16), 0, 0)
                 setLineSpacing(0f, 1.1f)
             }, matchWrap())
+            if (listenKey != null) card.addView(listenButton(context, listenKey, text), wrap().apply { topMargin = dp(context, 16) })
         }
         column.addView(card, matchWrap())
 
@@ -216,6 +223,7 @@ object AttentionViews {
     const val TAG_READ_HINT = "attention-lu-indication"
     const val TAG_MESSAGE_TEXT = "attention-texte"
     const val TAG_STOP = "attention-arreter"
+    const val TAG_LISTEN = "attention-ecouter"
     private const val LARGE_FONT_SCALE = 1.3f
     private const val MAX_STOP_SCALE = 1.3f
 
@@ -225,6 +233,27 @@ object AttentionViews {
         outlinedButton(context, context.getString(R.string.attention_emergency_call, Config.EMERGENCY_NUMBER), R.drawable.ic_attention_phone) {
             onEmergency()
         }.apply { tag = TAG_EMERGENCY }
+
+    /** « Écouter » ↔ « Arrêter la lecture » : suit la voix, tant que la vue est à l'écran. */
+    private fun listenButton(context: Context, key: String, text: String): View {
+        val button = label(context, context.getString(R.string.message_listen), 18f, c(context, R.color.attention_marque_survol), bold = true).apply {
+            background = rounded(c(context, R.color.attention_marque_doux), dp(context, 14).toFloat())
+            minHeight = dp(context, 48)
+            setPadding(dp(context, 24), dp(context, 10), dp(context, 24), dp(context, 10))
+            isClickable = true
+            isFocusable = true
+            tag = TAG_LISTEN
+            setOnClickListener { MessageReader.toggle(context, key, text) }
+        }
+        button.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            private var scope: CoroutineScope? = null
+            override fun onViewAttachedToWindow(v: View) {
+                scope = MainScope().also { s -> s.launch { MessageReader.state.collect { button.setText(MessageReader.labelRes(it.of(key))) } } }
+            }
+            override fun onViewDetachedFromWindow(v: View) { scope?.cancel(); scope = null }
+        })
+        return button
+    }
 
     /** Bandeau du bas, hors défilement : toujours entièrement à l'écran. */
     private fun pinnedBar(context: Context, bg: Int) = column(context, bg, top = 8, bottom = 16)

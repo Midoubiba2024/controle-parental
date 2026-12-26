@@ -237,7 +237,12 @@ export interface GeofenceInput {
   radius_m: number;
   notify_enter: boolean;
   notify_exit: boolean;
+  expected_minute: number | null;
+  expected_days: number;
 }
+
+/** Jours attendus par défaut : du lundi au vendredi (défaut de la table). */
+export const EXPECTED_DAYS_DEFAULT = 62;
 
 /** Crée (identifiant neuf : newId) ou modifie une zone de sécurité. Une zone neuve est active (défaut de la table). */
 export async function saveGeofence(
@@ -248,6 +253,7 @@ export async function saveGeofence(
     name: g.name, type: g.type,
     center_lat: g.center_lat, center_lng: g.center_lng, radius_m: g.radius_m,
     notify_enter: g.notify_enter, notify_exit: g.notify_exit,
+    expected_minute: g.expected_minute, expected_days: g.expected_days,
   };
   const { error } = await supabase.from("geofences").upsert(row);
   return { error: error ? errorMessage(error) : null };

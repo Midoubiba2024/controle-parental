@@ -399,7 +399,11 @@ export default {
           }
           const fin = await jusqua(async () => (await accuse(base, r.id))?.ring_end_reason, { delai: 45_000, quoi: "l'arrêt de la sonnerie demandé par le parent" });
           exiger(fin === "parent", `Raison rapportée : ${fin} (attendu : parent).`);
-          const [arret] = await base.lignes(`select status::text as statut, result_code from public.commands where device_id = '${cible.appareilId}' and type = 'ring_stop' order by created_at desc limit 1`);
+          // Le téléphone rapporte la fin de la sonnerie, PUIS le compte rendu de « Arrêter » : deux envois
+          // distincts. Lu entre les deux, « Arrêter » est encore « reçue » (Android 14, une fois).
+          const lireArret = async () => (await base.lignes(`select status::text as statut, result_code from public.commands where device_id = '${cible.appareilId}' and type = 'ring_stop' order by created_at desc limit 1`))[0];
+          const arret = await jusqua(async () => { const c = await lireArret(); return c && c.statut !== "pending" && c.statut !== "delivered" ? c : null; },
+            { delai: 20_000, pas: 500, quoi: "le compte rendu de la commande « Arrêter »" });
           exiger(arret?.statut === "acked" && arret?.result_code === "ring_stopped", `Commande « Arrêter » : ${arret?.statut} (${arret?.result_code}).`);
           if (ctx.console) {
             await ctx.console.page.getByText("Sonnerie arrêtée par vous.").first().waitFor({ timeout: 30_000 });

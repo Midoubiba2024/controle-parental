@@ -30,19 +30,27 @@ export const DEFAULT_POLICY: {
   retention_days: 30,
 };
 
-// Catégories SANS liste de sites dans l'app enfant : les cocher ne bloque rien
-// pour l'instant. Miroir de DomainLists (test Android categoriesWithoutAListBlockNothing).
-export const CATEGORIES_WITHOUT_LIST: readonly FilterCategory[] = ["weapons", "hate"];
+/* ------------------------ Étendue des listes de sites -------------------- */
+/** En dessous, la liste est annoncée « courte » : quelques sites très connus. */
+export const SHORT_LIST_MAX = 999;
 
-/** Retire les catégories sans liste (le téléphone les compterait comme « bloquées »). */
-export function withoutListlessCategories(cats: readonly FilterCategory[]): FilterCategory[] {
-  return cats.filter((c) => !CATEGORIES_WITHOUT_LIST.includes(c));
+export interface ListExtent { kind: "large" | "short"; count: number }
+
+/**
+ * Ce que la console dit d'une liste (lib/filterLists.ts) : « plus de 47 000 sites »
+ * (arrondi vers le BAS, jamais plus que la réalité) ou « liste courte : 28 sites ».
+ */
+export function listExtent(size: number): ListExtent {
+  if (size <= SHORT_LIST_MAX) return { kind: "short", count: size };
+  const step = size >= 10_000 ? 1_000 : 100;
+  return { kind: "large", count: Math.floor(size / step) * step };
 }
 
 /* --------------------------- Préréglages par âge (C5) --------------------- */
 // Repères d'aide à la décision, ajustables. « adult » (C7) est dans TOUS les
-// préréglages ; « weapons » et « hate » n'y sont PAS tant qu'elles n'ont pas de
-// liste (sinon le téléphone les annoncerait bloquées sans rien bloquer).
+// préréglages ; « weapons » et « hate » n'y sont pas (listes courtes) : le parent
+// les coche s'il le souhaite. Les ajouter ferait passer pour « personnalisés » les
+// réglages déjà enregistrés par les familles (matchingPreset compare tout).
 // Libellés traduits : lib/filter.ts (FILTER_PRESETS).
 export interface PresetSettings {
   blocked_categories: FilterCategory[];

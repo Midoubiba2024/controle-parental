@@ -77,8 +77,9 @@ class PermissionGroupsTest {
         val place = ordre.indexOfFirst { it[0] == "INSTALL_UPDATES" }
         assertEquals("juste après la batterie : $ordre", "BATTERY", ordre.getOrNull(place - 1)?.get(0))
         assertEquals("nécessaire, état lu sur le téléphone", listOf("INSTALL_UPDATES", "installUpdatesGranted", "true"), ordre[place])
-        val retour = ecran.substringAfter("LaunchedEffect(resumeTick) {").substringBefore("\n    }")
-        assertTrue("état relu à chaque retour à l'écran", "installUpdatesGranted = AppUpdater.canInstall(context)" in retour)
+        // Plusieurs lectures suivent le retour à l'écran : l'une d'elles doit être celle-ci.
+        val retours = ecran.split("LaunchedEffect(resumeTick) {").drop(1).map { it.substringBefore("\n    }") }
+        assertTrue("état relu à chaque retour à l'écran", retours.any { "installUpdatesGranted = AppUpdater.canInstall(context)" in it })
         val action = ecran.substringAfter("PermissionKind.INSTALL_UPDATES -> {").substringBefore("PermissionKind.LOCATION ->")
         assertTrue("le bouton ouvre le réglage d'Android, pour cette appli : $action",
             "Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES" in action && "\"package:\" + context.packageName" in action)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { errorMessage, t } from "../i18n";
 import { fmtAgo } from "./format";
+import { minutesToHHMM } from "./rules";
 import type { View } from "../components/Dashboard";
 import type { Child } from "./types";
 
@@ -14,7 +15,7 @@ import type { Child } from "./types";
 
 export const ALERT_TYPES = [
   "sos", "sos_ended", "zone_enter", "zone_exit", "request", "message", "low_battery",
-  "protection_off", "wellbeing", "new_app", "device_silent", "device_removed",
+  "protection_off", "wellbeing", "new_app", "device_silent", "device_removed", "not_arrived",
 ] as const;
 /** Types que le parent ne peut pas couper (SOS et sa fin). */
 export const LOCKED_TYPES: readonly AlertType[] = ["sos", "sos_ended"];
@@ -70,7 +71,7 @@ export function alertView(type: AlertType): View {
   switch (type) {
     case "sos": case "sos_ended": case "low_battery": return "security";
     case "message": return "messages";
-    case "zone_enter": case "zone_exit": return "location";
+    case "zone_enter": case "zone_exit": case "not_arrived": return "location";
     case "request": return "requests";
     case "wellbeing": return "wellbeing";
     case "new_app": return "apps";
@@ -219,6 +220,11 @@ export function alertText(a: ParentAlert, children: Child[]): string {
     case "zone_exit": {
       const zone = typeof d.zone === "string" ? d.zone.trim() : "";
       return zone ? t(`views.alerts.text.${a.type}`, { name, zone }) : t(`views.alerts.text.${a.type}_unnamed`, { name });
+    }
+    case "not_arrived": {
+      const params = { name, zone: typeof d.zone === "string" ? d.zone.trim() : "",
+        time: typeof d.expected_minute === "number" ? minutesToHHMM(d.expected_minute) : t("common.none") };
+      return t(d.silent === true ? "views.alerts.text.not_arrived_silent" : "views.alerts.text.not_arrived", params);
     }
     case "low_battery":
       return typeof d.battery_level === "number"

@@ -104,11 +104,13 @@ import fr.controleparental.child.ui.model.SosTexts
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.model.UiText
+import fr.controleparental.child.ui.model.WeekSummary
 import fr.controleparental.child.compliance.ComplianceModels
 import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.mydata.ComplianceTexts
 import fr.controleparental.child.ui.mydata.MyDataPage
 import fr.controleparental.child.ui.mydata.rememberComplianceController
+import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -256,7 +258,7 @@ fun MyDataScreen(
     // Réglage de partage actuel (affiché à l'enfant — transparence). Hors ligne : le
     // dernier réglage lu avec succès ; jamais lu → null → texte PRUDENT (rien minimisé).
     var locSettings by remember { mutableStateOf(locationRepo.cachedSettings()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(resumeTick) {
         runCatching { locationRepo.settings() }.getOrNull()?.let { locSettings = it }
     }
 
@@ -266,9 +268,17 @@ fun MyDataScreen(
     // (hors ligne) OU la base (zones pas encore synchronisées).
     val geofenceManager = remember { GeofenceManager(context) }
     var zoneCount by remember { mutableStateOf(geofenceManager.registeredZoneCount()) }
-    LaunchedEffect(Unit) {
-        val remote = runCatching { locationRepo.geofences().size }.getOrDefault(0)
-        zoneCount = maxOf(zoneCount, remote)
+    var expectedArrivals by remember { mutableStateOf(emptyList<Pair<String, Int>>()) }
+    LaunchedEffect(resumeTick) {
+        val remote = runCatching { locationRepo.geofencesOrNull() }.getOrNull() ?: return@LaunchedEffect
+        zoneCount = maxOf(zoneCount, remote.size)
+        expectedArrivals = remote.filter { it.notifyEnter }.mapNotNull { z -> z.expectedMinute?.let { z.name to it } }
+    }
+
+    // Bilan de la semaine : relu à chaque retour ; hors ligne, le dernier affiché reste.
+    var week by remember { mutableStateOf(emptyList<UiText>()) }
+    LaunchedEffect(resumeTick) {
+        runCatching { PolicyClient(store).weekSummary() }.getOrNull()?.let { week = WeekSummary.sentences(it) }
     }
 
     // --- Messages : conversation avec les parents ----------------------------
@@ -629,6 +639,7 @@ fun MyDataScreen(
             sosLiveMinutes = sosMinutes,
             zoneCount = zoneCount,
             zonesActive = zonesActive,
+            expectedArrivals = expectedArrivals,
             callLogFeature = calls != null,
             callLogShared = callsShared,
             filterFeature = Config.featureNetworkFilter,
@@ -657,8 +668,9 @@ fun MyDataScreen(
     val filterUi = if (Config.featureNetworkFilter) FilterUi(on = filterOn, hint = filterDetails) else null
 
     val pm = context.packageManager
-    val rulesUi = remember(rules, filterUi) {
-        RulesSummary.of(rules, appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi)
+    val dayStart = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).let { it.toLocalDate().atStartOfDay(it.zone).toInstant().toEpochMilli() }
+    val rulesUi = remember(rules, filterUi, dayStart) {
+        RulesSummary.of(rules?.forDay(dayStart), appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi)
     }
     val today = TodaySummary.of(rules, todaySnapshot, nowMs, ZoneId.systemDefault())
 
@@ -799,6 +811,7 @@ fun MyDataScreen(
             reportIntervalMin = reportIntervalMin,
             // Même condition que la collecte (CallLogCollector.isEnabledAndGranted).
             reportIncludesCalls = callsShared,
+            week = week,
             nowMs = nowMs,
             safety = if (showSafety) {
                 SafetyUi(

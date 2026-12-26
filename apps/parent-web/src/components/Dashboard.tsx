@@ -797,7 +797,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               onChanged={() => { void loadFamilies(); void loadChildren(); }} />
           ) : obs.loading ? (
             <ViewSkeleton />
-          ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} onNavigate={go} />
+          ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} children={children} onNavigate={go} />
             : view === "screen" ? <ScreenTimeView obs={obs} />
             : view === "apps" ? <ApplicationsView obs={obs} />
             : <CallsView obs={obs} familyId={familyId!} child={currentChild} />}

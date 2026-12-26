@@ -324,6 +324,33 @@ class EnforcementLogicTest {
         assertEquals(3, r.forDay(midnight - 10).grantsToday.size)
     }
 
+    @Test fun anAppAllowedForTodayReplacesItsRuleUntilMidnightOnly() {
+        val midnight = 1_000_000L
+        val r = RuleSet(
+            null, emptyMap(),
+            listOf(AppRuleData("package", "com.jeu", "block", null), AppRuleData("category", "game", "block", null)),
+            emptyList(),
+            listOf(TimeGrantData(0, null, createdAtMs = midnight + 5, allowPackage = "com.jeu")),
+        )
+        val today = r.forDay(midnight)
+        assertEquals("allow", PolicyEngine.appRuleFor(today, "com.jeu")?.action)
+        assertEquals("sa catégorie reste bloquée pour les autres", "block", PolicyEngine.categoryRuleFor(today, "game")?.action)
+        assertEquals("idempotent", today, today.forDay(midnight))
+        // Lendemain, téléphone resté hors ligne : la règle durable reprend toute seule.
+        val tomorrow = r.forDay(midnight + 86_400_000L)
+        assertEquals("block", PolicyEngine.appRuleFor(tomorrow, "com.jeu")?.action)
+        assertTrue(tomorrow.grantsToday.isEmpty())
+    }
+
+    @Test fun anAppAllowedForTodayIsParsedAndAddsNoTime() {
+        val json = org.json.JSONObject("""{"grants":[
+            {"bonus_minutes":0,"scope_package":null,"allow_package":"com.jeu","created_at":"2026-12-01T10:00:00+00:00"},
+            {"bonus_minutes":5,"scope_package":null,"allow_package":null}]}""")
+        val rules = PolicyClient.parseRuleSet(json)
+        assertEquals(listOf("com.jeu", null), rules.grantsToday.map { it.allowPackage })
+        assertEquals(5, rules.grantsToday.sumOf { it.bonusMinutes })
+    }
+
     @Test fun grantCreationDateIsParsedFromTheServerFormat() {
         val json = org.json.JSONObject("""{"grants":[
             {"bonus_minutes":15,"scope_package":null,"created_at":"2026-12-01T10:00:00.123456+00:00"},

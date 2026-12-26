@@ -3,7 +3,7 @@ import { useFocusOnMount, useReturnFocus } from "../../lib/focus";
 import { useReloadHold } from "../../lib/reloadHold";
 import {
   useLocation, saveGeofence, deleteGeofence, enableGeofence,
-  ackSos, resolveSos, acknowledgeAlert, GEOFENCE_TYPE_LABEL, geofenceColor,
+  ackSos, resolveSos, acknowledgeAlert, EXPECTED_DAYS_DEFAULT, GEOFENCE_TYPE_LABEL, geofenceColor,
 } from "../../lib/location";
 import { useActions, useErased } from "../../lib/pageActions";
 import { atMost, newId } from "../../lib/pageLogic";
@@ -24,6 +24,7 @@ import { useEraseSelection } from "../../lib/historyErase";
 import type { Child, Geofence, GeofenceType, LocationMode, LocationSettings, SosEvent } from "../../lib/types";
 import { CadencePicker } from "../CadencePicker";
 import { LOCATION_BATTERY_WARN_SEC, LOCATION_DEFAULT_SEC, LOCATION_MAX_SEC, LOCATION_MIN_SEC, locationCadenceApplication, minutesToSec, secToMinutes } from "../../lib/reports";
+import { DOW_LABELS, DOW_ORDER, dowBit, dowMaskHas, dowMaskLabel, hhmmToMinutes, minutesToHHMM } from "../../lib/rules";
 import { useDeviceReportState } from "../../lib/refreshReport";
 
 /* =============================================================================
@@ -407,6 +408,10 @@ function ZonesCard({ familyId, child, loc }: {
                       : g.notify_exit ? t("views.security.zones.notifyExit") : "",
                   })}
                 </div>
+                {g.expected_minute != null && g.notify_enter && (
+                  <div className="muted small">{t("views.security.zones.expected", {
+                    time: minutesToHHMM(g.expected_minute), days: dowMaskLabel(g.expected_days ?? EXPECTED_DAYS_DEFAULT) })}</div>
+                )}
               </div>
               <div className="zone-actions">
               <button className="soft" aria-busy={zones.busy(`on ${g.id}`)}
@@ -445,15 +450,19 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
   const [radius, setRadius] = useState<number>(zone?.radius_m ?? 150);
   const [notifyEnter, setNotifyEnter] = useState(zone?.notify_enter ?? true);
   const [notifyExit, setNotifyExit] = useState(zone?.notify_exit ?? false);
+  const [expected, setExpected] = useState(zone?.expected_minute != null);
+  const [time, setTime] = useState(minutesToHHMM(zone?.expected_minute ?? 8 * 60 + 30));
+  const [days, setDays] = useState(zone?.expected_days ?? EXPECTED_DAYS_DEFAULT);
   const [id] = useState(() => zone?.id ?? newId());   // le même si l'envoi est refait : jamais deux zones
   const saving = useActions();
   const start = useFocusOnMount<HTMLParagraphElement>();   // « Modifier » touché en bas de liste : le formulaire s'ouvre au-dessus
   // LOT 18 : zone modifiée (y compris le centre choisi sur la carte, que la garde de
   // saisie ne voit pas) → aucune mise à jour automatique de la console avant
   // « Enregistrer » ou « Annuler ».
-  const [initial] = useState(() => ({ name, type, lat, lng, radius, notifyEnter, notifyExit }));
+  const [initial] = useState(() => ({ name, type, lat, lng, radius, notifyEnter, notifyExit, expected, time, days }));
   useReloadHold(zone === null || name !== initial.name || type !== initial.type || lat !== initial.lat
-    || lng !== initial.lng || radius !== initial.radius || notifyEnter !== initial.notifyEnter || notifyExit !== initial.notifyExit);
+    || lng !== initial.lng || radius !== initial.radius || notifyEnter !== initial.notifyEnter || notifyExit !== initial.notifyExit
+    || expected !== initial.expected || time !== initial.time || days !== initial.days);
 
   const circles: MapCircle[] = [{ id: "edit", lat, lng, radiusM: radius, color: geofenceColor(type) }];
   const markers: MapMarker[] = [{ id: "center", lat, lng, color: geofenceColor(type), kind: "position", label: t("views.security.zoneForm.centerMarker") }];
@@ -464,6 +473,7 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
       const res = await saveGeofence(familyId, child.id, {
         id, name: name.trim(), type, center_lat: lat, center_lng: lng,
         radius_m: radius, notify_enter: notifyEnter, notify_exit: notifyExit,
+        expected_minute: expected ? hhmmToMinutes(time) : null, expected_days: days,
       });
       if (!res.error) onDone();
       return res;
@@ -498,14 +508,40 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
       </div>
       <div className="row" style={{ gap: 18, marginTop: 10 }}>
         <label className="row" style={{ gap: 6 }}>
-          <input type="checkbox" checked={notifyEnter} onChange={(e) => setNotifyEnter(e.target.checked)} />
+          <input type="checkbox" checked={notifyEnter} onChange={(e) => {
+            setNotifyEnter(e.target.checked);
+            if (!e.target.checked) setExpected(false);   // sans arrivées signalées, rien à attendre
+          }} />
           {t("views.security.zoneForm.notifyEnter")}
         </label>
         <label className="row" style={{ gap: 6 }}>
           <input type="checkbox" checked={notifyExit} onChange={(e) => setNotifyExit(e.target.checked)} />
           {t("views.security.zoneForm.notifyExit")}
         </label>
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={expected} aria-describedby={expected ? "zone-expected-help" : undefined} onChange={(e) => {
+            setExpected(e.target.checked);
+            if (e.target.checked) setNotifyEnter(true);   // le téléphone doit signaler les arrivées
+          }} />
+          {t("views.security.zoneForm.expected")}
+        </label>
       </div>
+      {expected && (
+        <div className="stack" style={{ gap: 10, marginTop: 12 }}>
+          <label className="fld">{t("views.security.zoneForm.expectedTime")}
+            <input type="time" required value={time} onChange={(e) => setTime(e.target.value)} />
+          </label>
+          <div className="dow-grid" role="group" aria-label={t("views.security.zoneForm.expectedDays")}>
+            {DOW_ORDER.map((d) => (
+              <button key={d} type="button" className={dowMaskHas(days, d) ? "soft on" : "soft"} aria-pressed={dowMaskHas(days, d)}
+                style={{ padding: 0, fontSize: 13 }}
+                // Au moins un jour : le dernier ne se retire pas.
+                onClick={() => setDays((m) => (m ^ dowBit(d)) || m)}>{DOW_LABELS[d]}</button>
+            ))}
+          </div>
+          <p id="zone-expected-help" className="muted small" style={{ margin: 0 }}>{t("views.security.zoneForm.expectedHint")}</p>
+        </div>
+      )}
       <div className="muted small" style={{ marginTop: 8 }}>
         {t("views.security.zoneForm.center", { lat: lat.toFixed(5), lng: lng.toFixed(5) })}
       </div>

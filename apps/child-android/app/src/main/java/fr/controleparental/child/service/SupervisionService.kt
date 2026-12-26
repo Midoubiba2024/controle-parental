@@ -507,6 +507,7 @@ class SupervisionService : Service() {
             // écran allumé ou non (signal léger, une petite requête sans contenu).
             val rulesChanged = runCatching { checkSyncHint(now) }.getOrDefault(false)
             if (approved || rulesChanged || manager.syncDue()) runCatching { syncRules(full = false) }
+            runCatching { manager.shareUsage(policyClient, now, force = rulesChanged) }   // limite commune téléphone + tablette
             if (rulesChanged) {
                 runCatching { location.onSync() }   // réglages de position, zones
                 runCatching { ackLocationCadence() }

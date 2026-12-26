@@ -402,8 +402,95 @@ const fr = {
     weekdayMin: { mon: "L", tue: "Ma", wed: "Me", thu: "J", fri: "V", sat: "S", sun: "D" },
   },
 
+  // Bilan de la semaine dernière (Vue d'ensemble) ; l'enfant lit les mêmes chiffres.
+  weekSummary: {
+    title: "La semaine dernière de {name}",
+    since: "Semaine du lundi {date}",
+    average: {
+      alone: "{name} a passé en moyenne {avg} par jour sur ses écrans.",
+      same: "{name} a passé en moyenne {avg} par jour sur ses écrans, comme la semaine d’avant.",
+      less: "{name} a passé en moyenne {avg} par jour sur ses écrans : {diff} de moins que la semaine d’avant.",
+      more: "{name} a passé en moyenne {avg} par jour sur ses écrans : {diff} de plus que la semaine d’avant.",
+    },
+    topApp: "Application la plus utilisée : {app}, {duration} en tout.",
+    days: "Jour le plus long : {longest} ({longestTime}). Le plus court : {shortest} ({shortestTime}).",
+    same: "{name} lit le même bilan dans son application.",
+    dow: { d0: "dimanche", d1: "lundi", d2: "mardi", d3: "mercredi", d4: "jeudi", d5: "vendredi", d6: "samedi" },
+  },
+
+  // Réglages d'un enfant dans un fichier (Règles d'accès).
+  settingsFile: {
+    title: "Sauvegarde des réglages",
+    sub: "Enregistrez les réglages de {name} dans un fichier sur cet appareil, pour les remettre plus tard ou les donner à un autre enfant.",
+    save: "Enregistrer dans un fichier",
+    saved: "Fichier enregistré dans vos téléchargements. Il contient l’adresse de vos lieux : gardez-le pour vous.",
+    choose: "Remettre depuis un fichier",
+    unreadable: "Ce n’est pas un fichier de réglages enregistré par cette application.",
+    question: "Remettre pour {name} les réglages de {from}, enregistrés le {date} ?",
+    questionNoDate: "Remettre pour {name} les réglages de {from} ?",
+    apps: { one: "{count} règle d’application", other: "{count} règles d’applications" },
+    schedules: { one: "{count} planning", other: "{count} plannings" },
+    sites: { one: "{count} site autorisé ou bloqué", other: "{count} sites autorisés ou bloqués" },
+    places: { one: "{count} lieu", other: "{count} lieux" },
+    replaces: "Ils remplacent les réglages actuels de {name}. Vous pourrez revenir en arrière tant que cette page reste ouverte.",
+    restore: "Remettre ces réglages",
+    cancel: "Annuler",
+    restored: "Réglages remis. Les appareils de {name} les appliquent dès leur prochaine connexion.",
+    undo: "Revenir aux réglages d’avant",
+    undone: "Les réglages d’avant sont de retour.",
+    notIncluded: "Le fichier contient les limites de temps, les règles d’applications, les plannings, le filtrage et les lieux. La localisation, l’analyse de bien-être, l’historique des sites, les appels et les numéros de téléphone n’y sont pas : ils restent comme vous les avez réglés.",
+  },
+
+  // Réponse à une demande de l'enfant (Demandes et Filtrage).
+  familyPause: {
+    title: "À table !",
+    hint: "Met en pause tous les appareils de tous vos enfants, avec votre message en grand. Le SOS et le 112 restent accessibles.",
+    defaultMessage: "À table !",
+    duration: "Durée", minutes: "{minutes} min", message: "Message",
+    start: "Mettre tout le monde en pause", resume: "Fin de la pause pour tous",
+    line: "{child} · {device} : {state}",
+    waiting: "en attente de l’appareil…", late: "l’appareil n’a pas encore répondu", running: "pas en pause",
+    paused: "en pause", pausedUntil: "en pause jusqu’à {time}",
+  },
+  requestAnswer: {
+    noteLabel: "Raison (facultatif, votre enfant la lira)",
+    notePlaceholder: "Ex. : d’abord les devoirs",
+    minutesLabel: "Minutes accordées",
+    minutes: "{minutes}\u00A0min",
+    approve: "Approuver",
+    allowToday: "Autoriser aujourd’hui",
+    allowAlways: "Autoriser toujours",
+    deny: "Refuser",
+    withdraw: "Retirer cet accord",
+    // Historique : ce qui a été accordé.
+    detail: {
+      minutes: "{minutes}\u00A0min accordées",
+      today: "Aujourd’hui seulement",
+      withdrawn: "Aujourd’hui seulement, puis retiré",
+      reason: "Raison\u00A0: «\u00A0{note}\u00A0»",
+    },
+    // Message envoyé à l'ENFANT : tutoiement, mots simples.
+    told: {
+      yes: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: oui.",
+      yesMinutes: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: oui, {minutes}\u00A0min.",
+      yesToday: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: oui, pour aujourd’hui seulement.",
+      no: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: non.",
+      withReason: "{answer} {note}",
+      what: {
+        time: "du temps en plus",
+        timeApp: "du temps en plus sur {app}",
+        reward: "une récompense",
+        app: "utiliser {app}",
+        anyApp: "utiliser une application",
+        site: "aller sur {site}",
+      },
+    },
+  },
+
   errors: {
     generic: "Une erreur est survenue.",
+    settingsFileInvalid: "Ce fichier est abîmé ou incomplet : aucun réglage n’a été changé.",
+    settingsFileVersion: "Ce fichier vient d’une autre version de l’application : aucun réglage n’a été changé.",
     network: "Connexion au serveur impossible. Vérifiez votre accès à Internet.",
     // LOT 34 : le serveur n'a pas répondu à temps ; l'action a pu aboutir quand même.
     noAnswer: "Pas de réponse du serveur : ce n’est pas confirmé. Réessayez.",
@@ -571,9 +658,10 @@ const fr = {
       drugs: { label: "Drogues", hint: "Vente / promotion de stupéfiants." },
       weapons: { label: "Armes", hint: "Vente d’armes." },
       hate: { label: "Haine", hint: "Discours de haine, extrémisme." },
-      dating: { label: "Rencontres", hint: "Sites et applications de rencontre." },
-      social: { label: "Réseaux sociaux", hint: "Plateformes sociales (médiation par âge)." },
-      piracy: { label: "Piratage", hint: "Téléchargement illégal, torrents." },
+      dating: { label: "Rencontres", hint: "Sites de rencontre et tchats vidéo avec des inconnus." },
+      social: { label: "Réseaux sociaux", hint: "TikTok, Instagram, Snapchat, Discord… mais pas WhatsApp." },
+      ai_assistants: { label: "Assistants IA", hint: "ChatGPT, Gemini, Claude, Character.AI… sur Internet et dans leurs applications. L’IA intégrée à WhatsApp, Snapchat ou Google n’est pas bloquée." },
+      piracy: { label: "Piratage", hint: "Téléchargement illégal, torrents. Ces sites changent souvent d’adresse." },
       malware: { label: "Sites malveillants", hint: "Hameçonnage, logiciels malveillants." },
       ads_trackers: { label: "Pubs & traceurs", hint: "Publicités et pisteurs." },
     },
@@ -600,6 +688,7 @@ const fr = {
       new_app: "Nouvelle application",
       device_silent: "Téléphone silencieux",
       device_removed: "Appareil retiré",
+      not_arrived: "Arrivée pas encore signalée",
     },
     // Autorisations Android surveillées (bannière de protection, LOT 8b).
     protection: {
@@ -678,6 +767,9 @@ const fr = {
         weekdayTitle: "Par jour de la semaine (remplace la limite quotidienne)",
         // {duration} = durée formatée.
         exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — hors limite",
+        sharedTitle: "Téléphone et tablette",
+        sharedToggle: "Compter ensemble le temps de tous les appareils de l’enfant",
+        sharedHint: "Avec une limite de 2 h, une heure sur le téléphone et une heure sur la tablette font 2 h. Cela vaut aussi pour les limites par catégorie et par application. Décoché : chaque appareil a sa propre limite. Sans effet si l’enfant n’a qu’un appareil.",
         graceTitle: "Délai de grâce « encore quelques minutes »",
         graceToggle: "Autoriser une courte prolongation quand une limite de temps est atteinte",
         graceHint: "L’enfant reçoit une notification environ 5 minutes puis 1 minute avant d’atteindre une limite de temps, avec le temps qu’il lui reste vraiment, et avant un horaire, avec l’heure de début. Quand une limite est atteinte, il peut appuyer sur « Encore X minutes » pour cette application seulement (durée et nombre de fois par jour réglés ici). Jamais pour un horaire, le coucher, une pause ou une limite fixée à 0.",
@@ -842,7 +934,12 @@ const fr = {
       guards: {
         title: "Mode vacances & verrous",
         vacationTitle: "Mode vacances / pause de planning",
-        vacationHint: "Suspend temporairement les plannings (horaires, coucher, école). Reprise automatique à la fin.",
+        vacationHint: "Suspend les plannings (école, plages horaires) pendant les vacances. Reprise automatique à la fin.",
+        schoolZone: "Zone scolaire", schoolZoneNone: "Choisir…",
+        schoolZones: { A: "Zone A (Bordeaux, Lyon…)", B: "Zone B (Lille, Marseille…)", C: "Zone C (Paris, Toulouse…)" },
+        holiday: "{name} : {from} – {until}",
+        holidays: { autumn: "Toussaint", christmas: "Noël", winter: "Hiver", spring: "Printemps", summer: "Été" },
+        keepBedtime: "Garder l’heure du coucher pendant les vacances",
         vacationActive: "actif",
         // Libellés « Du [date] » / « Au [date] ».
         from: "Du",
@@ -929,23 +1026,11 @@ const fr = {
       emptyPendingHint: "Les demandes de temps ou de déblocage de l’enfant apparaissent ici.",
       // Commentaire libre de l'enfant, cité.
       childNote: "« {note} »",
-      approve: "Approuver",
-      deny: "Refuser",
       historyTitle: "Historique",
       // Ligne d'historique : <b>…</b> = prénom ; {kind} = type ; {detail} = résumé.
       historyLine: "<b>{child}</b>\u00A0· {kind}\u00A0· {detail}",
       emptyHistory: "Aucune décision pour l’instant.",
       changedError: "Cette demande a changé entre-temps. Vérifiez-la avant de répondre.",
-      // L'accord n'a modifié aucune ligne en la remettant en attente.
-      reopenNotApplied: "La demande n’a pas pu être remise en attente.",
-      // Accord enregistré, mais l'effet a échoué ET la demande n'a pas pu être
-      // remise en attente. {error} = erreur traduite de l'effet (phrase complète).
-      approvalStuck: {
-        bonus: "La demande est marquée acceptée, mais le bonus n’a pas pu être créé et la demande n’a pas pu être remise en attente : aucune minute n’a été ajoutée. Pour en donner, utilisez « Octroyer un bonus ». Détail : {error}",
-        app: "La demande est marquée acceptée, mais l’application n’a pas pu être autorisée et la demande n’a pas pu être remise en attente : la règle « Autoriser » n’a pas été enregistrée. Pour l’autoriser, ajoutez cette règle dans « Règles d’accès ». Détail : {error}",
-        site: "La demande est marquée acceptée, mais le site n’a pas pu être autorisé et la demande n’a pas pu être remise en attente : il n’a pas été ajouté à la liste blanche. Pour l’autoriser, ajoutez-le à la liste blanche dans « Filtrage ». Détail : {error}",
-      },
-
       status: {
         pending: "En attente",
         approved: "Approuvée",
@@ -1071,10 +1156,12 @@ const fr = {
       categories: {
         title: "Catégories bloquées",
         intro: "Le contenu adulte est bloqué dans tous les préréglages.",
-        samplesNotice: "Pour l’instant, chaque catégorie ne couvre que quelques sites très connus : ce n’est pas un blocage complet. Les listes complètes arriveront dans une prochaine version. La liste noire ci-dessous bloque à coup sûr les sites que vous y ajoutez.",
+        listsNotice: "Aucune liste n’est complète : de nouveaux sites apparaissent chaque jour. Pour bloquer à coup sûr un site précis, ajoutez-le à la liste noire ci-dessous.",
         whitelistOnlyNotice: "Le mode « seulement les sites autorisés » est actif : tout ce qui n’est pas dans la liste blanche est déjà bloqué, quelles que soient les catégories cochées.",
-        noListBadge: "liste à venir",
-        noListHint: "Aucune liste de sites pour cette catégorie pour l’instant : elle ne bloquerait rien, elle n’est donc pas proposée.",
+        extent: {
+          large: "Plus de {sites} sites connus.",
+          short: "Liste courte : {sites} sites très connus.",
+        },
       },
 
       // File d'approbation Ask-to-Browse
@@ -1087,8 +1174,6 @@ const fr = {
         badge: "Demande d’accès",
         // Note libre écrite par l'enfant, entre guillemets
         childNote: "« {note} »",
-        allowButton: "Autoriser le site",
-        denyButton: "Refuser",
         // Demande sur une adresse protégée : pas de bouton « Autoriser » (carte et page « Demandes »).
         protectedRequest: "Adresse protégée : le téléphone en a besoin (notifications, Play Store, connexion au compte Google) ou c’est un site public de santé ou d’urgence. Pas d’autorisation en un clic : elle pourrait ouvrir bien plus que le site demandé. Pour agir quand même, passez par « Listes de sites », dans « Filtrage ».",
       },
@@ -1396,6 +1481,8 @@ const fr = {
         notifyEnter: "alerte arrivée",
         notifyExit: "alerte départ",
         notifyBoth: "alerte arrivée + alerte départ",
+        // {days} = « lun→ven », « tous les jours »…
+        expected: "arrivée attendue à {time} ({days})",
         disable: "Désactiver",
         enable: "Activer",
         edit: "Modifier",
@@ -1414,6 +1501,10 @@ const fr = {
         radiusLabel: "Rayon : {radius} m",
         notifyEnter: "Alerte « bien arrivé »",
         notifyExit: "Alerte au départ",
+        expected: "Me prévenir si l’arrivée n’est pas signalée",
+        expectedTime: "Heure d’arrivée attendue",
+        expectedDays: "Jours attendus",
+        expectedHint: "Vous recevez une alerte environ 10 minutes après cette heure. Jamais les jours fériés, ni pendant les vacances réglées dans « Règles d’accès ». Un téléphone éteint ou sans réseau ne peut rien signaler. Votre enfant voit ce réglage sur son téléphone.",
         center: "Centre : {lat}, {lng}",
         save: "Enregistrer",
         create: "Créer la zone",
@@ -1560,6 +1651,9 @@ const fr = {
         new_app: "Nouvelle application sur le téléphone de {name} : {apps}.",
         device_silent: "Le téléphone de {name} n’a rien envoyé depuis {since}.",
         device_removed: "Un appareil de {name} n’est plus relié à la famille.",
+        // Jamais « {name} est absent » : le téléphone a pu ne rien signaler.
+        not_arrived: "L’arrivée de {name} dans la zone « {zone} », attendue à {time}, n’est pas encore signalée.",
+        not_arrived_silent: "L’arrivée de {name} dans la zone « {zone} », attendue à {time}, n’est pas signalée. Son téléphone ne donnait plus de nouvelles : il est peut-être éteint ou sans réseau.",
       },
       // Protections signalées par le téléphone, en plus des autorisations Android.
       protections: {
@@ -1714,6 +1808,7 @@ const fr = {
           new_app: "Application installée après la mise en service.",
           device_silent: "Aucune nouvelle du téléphone depuis une journée.",
           device_removed: "Un appareil n’est plus relié à la famille.",
+          not_arrived: "Arrivée dans une zone pas signalée dix minutes après l’heure que vous avez choisie.",
         },
       },
       appearance: {
@@ -2157,7 +2252,7 @@ const fr = {
           child_schedules: "Plannings",
           commands: "Commandes envoyées à l’appareil",
           requests: "Demandes de l’enfant",
-          time_grants: "Bonus de temps",
+          time_grants: "Bonus de temps et accords pour la journée",
           messages: "Messages entre parent et enfant",
           location_settings: "Réglages de position",
           location_fixes: "Positions",
@@ -2230,6 +2325,7 @@ const fr = {
           severity: "Gravité", occurrence_count: "Nombre", source_app: "Application",
           analysis_enabled: "Analyse activée", analysis_active: "Analyse en cours", mutual_visibility: "Visibilité mutuelle",
           enforcement_mode: "Mode d’application", daily_limit_minutes: "Limite (minutes par jour)",
+          shared_limit: "Limite commune à tous les appareils", vacation_keep_bedtime: "Coucher gardé pendant les vacances",
           grace_enabled: "Délai de grâce", grace_minutes: "Délai de grâce (minutes)", grace_uses_per_day: "Délais de grâce par jour",
           block_new_apps: "Nouvelles applications bloquées", max_content_rating: "Classification maximale",
           lock_system_settings: "Réglages du système verrouillés", vacation_from: "Vacances du", vacation_until: "Vacances jusqu’au",
@@ -2834,7 +2930,7 @@ const fr = {
           safety: "Les alertes de sécurité (préado et ado) : catégorie, gravité, appli concernée, nombre et heure, calculées sur l’appareil — jamais le texte ; ainsi que l’état de l’analyse et les pauses",
           requests: "Ses demandes de temps supplémentaire",
           messages: "La lecture de vos messages et la bonne réception de vos actions (pause, sonnerie, demande de position…) ; si vous faites sonner ou verrouillez le téléphone pendant un appel, il ne sonne pas ou il attend la fin de l’appel, et vous voyez qu’il était occupé — jamais avec qui l’enfant parle ni ce qu’il dit",
-          alerts: "Une alerte sur vos appareils abonnés et dans la page « Alertes » : SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré — la notification ne montre que le prénom et le type d’alerte",
+          alerts: "Une alerte sur vos appareils abonnés et dans la page « Alertes » : SOS et fin du SOS, arrivée ou départ d’une zone, arrivée attendue pas signalée, demande ou message, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré — la notification ne montre que le prénom et le type d’alerte",
           export: "Un export de toutes ces informations dans un fichier",
           retention: "Ces informations pendant une durée limitée, puis effacement automatique : en général de 1 mois à 1 an selon le type ; positions et sites visités : la durée que vous choisissez, jusqu’à 1 an. La liste des applis installées reste tant que son profil existe ; une appli désinstallée est effacée 90 jours après, une demande de temps traitée 180 jours après, une demande sur ses données 1 an après la réponse ; le journal des actions est gardé 2 ans (vous pouvez tout effacer en supprimant son profil). À ses 18 ans, plus rien n’est recueilli et son profil est effacé 90 jours plus tard",
         },
@@ -3055,6 +3151,7 @@ const fr = {
       new_app: "{name} : nouvelle application",
       device_silent: "{name} : téléphone silencieux",
       device_removed: "{name} : appareil retiré",
+      not_arrived: "{name} : arrivée pas encore signalée",
     },
     body: "Ouvrez la console pour voir le détail.",
     sosBody: "Ouvrez la console tout de suite.",
@@ -3206,9 +3303,9 @@ const fr = {
       geofences_insert: "Zone créée",
       geofences_update: "Zone modifiée",
       geofences_delete: "Zone supprimée",
-      time_grants_insert: "Bonus de temps accordé",
-      time_grants_update: "Bonus de temps modifié",
-      time_grants_delete: "Bonus de temps retiré",
+      time_grants_insert: "Bonus de temps ou accord pour la journée donné",
+      time_grants_update: "Bonus de temps ou accord pour la journée modifié",
+      time_grants_delete: "Bonus de temps ou accord pour la journée retiré",
       schedules_insert: "Planning horaire créé",
       schedules_update: "Planning horaire modifié",
       schedules_delete: "Planning horaire supprimé",

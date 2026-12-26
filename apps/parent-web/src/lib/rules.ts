@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { dayKey } from "./format";
 import { errorMessage, labelMap, t } from "../i18n";
 import { PAUSE_RESULT_CODES } from "./commands";
+import type { RequestAnswerChoice } from "./requestAnswer";
 import type {
   AccessPolicy, AccessRequest, AgeProfile, AppRule, ChildSchedule, Command, RuleAction,
   Schedule, ScheduleWindow, ScreenTimeLimit, TimeGrant,
@@ -472,59 +473,51 @@ export async function validateNewApp(
   return { error: error ? errorMessage(error) : null };
 }
 
-/* --------------------------- Décision GARDÉE d'une demande (K16) --------- */
-// Le parent ne tranche que la demande TELLE QU'AFFICHÉE : toujours en attente,
-// même type, mêmes champs du payload. L'effet (bonus, règle, domaine) n'est créé
-// qu'ENSUITE, et seulement si la décision a porté sur une ligne. Côté serveur,
-// la migration 0032 interdit déjà à l'appareil de réécrire une demande en attente.
-const GUARDED_PAYLOAD_KEYS = ["package_name", "minutes", "scope", "reason", "domain"] as const;
-
-export async function decidePendingRequest(
-  req: Pick<AccessRequest, "id" | "kind" | "payload">,
-  decision: { status: "approved" | "denied"; decidedBy: string | null; parentNote?: string | null },
-): Promise<{ decided: boolean; error: string | null }> {
-  let update = supabase.from("requests")
-    .update({
-      status: decision.status, decided_by: decision.decidedBy, decided_at: new Date().toISOString(),
-      ...(decision.parentNote !== undefined ? { parent_note: decision.parentNote } : {}),
-    })
-    .eq("id", req.id).eq("status", "pending").eq("kind", req.kind);
-  // Champ absent de la demande affichée → il doit l'être encore (aucun ajout).
-  for (const key of GUARDED_PAYLOAD_KEYS) {
-    const value = req.payload?.[key];
-    update = value == null
-      ? update.is(`payload->>${key}`, null)
-      : update.eq(`payload->>${key}`, String(value));
+/* --------------------------- Répondre à une demande ---------------------- */
+/** Ce que l'enfant demande, dans des mots pour lui (message de réponse). */
+function askedInChildWords(req: Pick<AccessRequest, "kind" | "payload">, app: string | null): string {
+  if (req.kind === "reward") return t("requestAnswer.told.what.reward");
+  if (req.kind === "browse") return t("requestAnswer.told.what.site", { site: String(req.payload?.domain ?? "") });
+  if (req.kind === "extra_time") {
+    return req.payload?.scope === "app" && app ? t("requestAnswer.told.what.timeApp", { app }) : t("requestAnswer.told.what.time");
   }
-  const { data, error } = await update.select("id");
+  return app ? t("requestAnswer.told.what.app", { app }) : t("requestAnswer.told.what.anyApp");
+}
+
+/** La phrase complète que l'enfant lira (notification et onglet « Messages »). */
+export function answerMessage(req: Pick<AccessRequest, "kind" | "payload">, choice: RequestAnswerChoice, app: string | null): string {
+  const what = askedInChildWords(req, app);
+  const answer = !choice.approve ? t("requestAnswer.told.no", { what })
+    : choice.minutes != null ? t("requestAnswer.told.yesMinutes", { what, minutes: choice.minutes })
+    : choice.today ? t("requestAnswer.told.yesToday", { what })
+    : t("requestAnswer.told.yes", { what });
+  return choice.note ? t("requestAnswer.told.withReason", { answer, note: choice.note }) : answer;
+}
+
+/**
+ * Répond à une demande : décision, effet (bonus, règle, site) et message à l'enfant, en UNE
+ * transaction du serveur (0099) — jamais de demande « acceptée » sans effet. Seule une demande
+ * encore en attente est tranchée ; l'appareil ne peut pas en réécrire le contenu (0032).
+ * [unblock] : règles « Bloquer » du site à retirer d'abord (accord durable, confirmé).
+ */
+export async function answerRequest(
+  req: Pick<AccessRequest, "id" | "kind" | "payload">, choice: RequestAnswerChoice,
+  options: { app?: string | null; unblock?: string[] } = {},
+): Promise<{ decided: boolean; error: string | null }> {
+  const { data, error } = await supabase.rpc("request_answer", {
+    p_request: req.id, p_approve: choice.approve, p_minutes: choice.minutes ?? null, p_today: choice.today ?? false,
+    p_note: choice.note || null, p_message: answerMessage(req, choice, options.app ?? null),
+    // Jour LOCAL : le jour du serveur (UTC) daterait de la veille un bonus donné peu après minuit.
+    p_day: dayKey(0), p_unblock: options.unblock ?? [],
+  });
   if (error) return { decided: false, error: errorMessage(error) };
-  return { decided: (data ?? []).length > 0, error: null };
+  return { decided: (data as { decided?: boolean } | null)?.decided === true, error: null };
 }
 
-/**
- * L'effet d'un accord n'a pas pu être créé : la demande repasse en attente (comme
- * avant, quand l'effet était créé d'abord), pour que le parent puisse réessayer.
- * Erreur aussi si aucune ligne n'a été remise en attente : la demande reste alors
- * « acceptée » sans effet, l'appelant doit le dire (approvalStuckMessage).
- */
-export async function reopenApprovedRequest(id: string): Promise<{ error: string | null }> {
-  const { data, error } = await supabase.from("requests")
-    .update({ status: "pending", decided_by: null, decided_at: null, parent_note: null })
-    .eq("id", id).eq("status", "approved")
-    .select("id");
-  if (error) return { error: errorMessage(error) };
-  if ((data ?? []).length === 0) return { error: t("views.requests.reopenNotApplied") };
-  return { error: null };
-}
-
-/**
- * Accord enregistré, mais ni l'effet ({effectError}) ni la remise en attente
- * n'ont abouti : message honnête selon l'effet manquant (bonus, règle, site).
- */
-export function approvalStuckMessage(req: Pick<AccessRequest, "kind">, effectError: string): string {
-  if (req.kind === "browse") return t("views.requests.approvalStuck.site", { error: effectError });
-  if (req.kind === "unblock_app") return t("views.requests.approvalStuck.app", { error: effectError });
-  return t("views.requests.approvalStuck.bonus", { error: effectError });
+/** Retire un accord donné pour la journée. */
+export async function withdrawTodayAnswer(id: string): Promise<{ error: string | null }> {
+  const { error } = await supabase.rpc("request_withdraw_today", { p_request: id });
+  return { error: error ? errorMessage(error) : null };
 }
 
 export function isVacationActive(policy: AccessPolicy | null): boolean {

@@ -77,6 +77,7 @@ class AttentionActivity : Activity() {
     }
 
     override fun onPause() {
+        MessageReader.stop()
         super.onPause()
         handler.removeCallbacks(ringTicker)
         AttentionCoordinator.activityShowing = null
@@ -144,6 +145,7 @@ class AttentionActivity : Activity() {
                     finish()
                 },
                 onEmergency = { emergency() },
+                listenKey = p.id,
                 guide = guide,
                 onUnlock = unlock,
                 receiptSent = AttentionCoordinator.receiptWillBeSent(this),

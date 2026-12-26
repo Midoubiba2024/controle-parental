@@ -1109,6 +1109,7 @@ body, .modal-layer { transition: none !important; }
   .rules-cols .rs-categories { order: 4; }
   .rules-cols .rs-apps { order: 5; }
   .rules-cols .rs-schedules { order: 6; }
+  .rules-cols .rs-file { order: 7; }
 }
 .rs { min-width: 0; }
 .dow-grid button { min-width: 0; }

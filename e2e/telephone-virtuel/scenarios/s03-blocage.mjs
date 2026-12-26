@@ -17,6 +17,7 @@ export default {
     "S03.2": "La demande proposée par l'écran de pause (plus de temps ou déblocage) arrive chez le parent",
     "S03.3": "L'écran de pause est toujours là 45 secondes plus tard",
     "S03.4": "L'écran de pause n'enferme pas l'enfant : « Retour à l'accueil » fonctionne, l'appel d'urgence est proposé",
+    "S03.6": "« Autoriser aujourd'hui » : le jeu s'ouvre, l'enfant reçoit la réponse et sa raison ; accord retiré, l'écran de pause revient",
     "S03.5": "Règle retirée : le jeu s'ouvre de nouveau sans écran de pause",
   },
 
@@ -77,6 +78,27 @@ export default {
         const devant = await tel.premierPlan();
         exiger(devant !== JEU, "Après « Retour à l'accueil », le jeu est toujours au premier plan.");
         return `« ${T("block_go_home")} » ramène à l'accueil (${devant}) ; le bouton « ${T("block_emergency_call", "112")} » est présent.`;
+      });
+
+      await verifier("S03.6", async () => {
+        const demande = (await base.lignes(
+          `select id from public.requests where child_id = '${cible.enfantId}' and kind = 'unblock_app' and status = 'pending' and payload->>'package_name' = '${JEU}' order by created_at desc limit 1`))[0];
+        exiger(demande, "Aucune demande de déblocage en attente (voir S03.2).");
+        const raison = "Bravo pour tes devoirs";
+        const reponse = await etat.parent.rpc("request_answer", { p_request: demande.id, p_approve: true, p_today: true, p_note: raison, p_message: `Oui, pour aujourd'hui seulement. ${raison}` });
+        exiger(reponse.decided && reponse.told, `Réponse non enregistrée : ${JSON.stringify(reponse)}`);
+        const regle = (await base.lignes(`select action from public.app_rules where child_id = '${cible.enfantId}' and target_value = '${JEU}'`))[0];
+        exiger(regle?.action === "block", "La règle « Bloquer » a été modifiée : l'accord ne serait pas limité à la journée.");
+        await relireLesRegles(tel);
+        await ouvrirSansPause(tel);
+        await tel.capture("autorise-aujourdhui", "« Autoriser aujourd'hui » : le jeu bloqué s'ouvre, la règle durable n'a pas changé");
+        const message = await jusqua(async () => (await base.lignes(
+          `select status from public.commands where device_id = '${cible.appareilId}' and type = 'message' and payload->>'message' like '%${raison}' and status = 'acked' limit 1`))[0],
+          { delai: 60_000, pas: 3_000, quoi: "la réponse affichée sur le téléphone de l'enfant" });
+        exiger(await etat.parent.rpc("request_withdraw_today", { p_request: demande.id }) === true, "L'accord de la journée n'a pas pu être retiré.");
+        await relireLesRegles(tel);
+        await ouvrirEtAttendrePause(tel);
+        return `Jeu ouvert pour la journée, règle « Bloquer » intacte, réponse reçue par l'enfant (${message.status}) ; accord retiré : l'écran de pause revient.`;
       });
 
       await verifier("S03.5", async () => {

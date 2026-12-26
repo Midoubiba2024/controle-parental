@@ -110,6 +110,7 @@
     <string name="filter_category_hate">haine</string>
     <string name="filter_category_dating">rencontres</string>
     <string name="filter_category_social">réseaux sociaux</string>
+    <string name="filter_category_ai">assistants IA</string>
     <string name="filter_category_piracy">piratage</string>
     <string name="filter_category_other">autre</string>
 
@@ -346,7 +347,7 @@
     <!-- LOT 16 : aligné sur la carte jumelle de la console (views.overview.transparency.see.retention, LOT 15 / 0050). -->
     <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : en général entre 1 mois et 1 an selon le type (tes positions et les sites visités : la durée choisie par tes parents, jusqu\'à 1 an). La liste de tes applications reste tant que ton profil existe ; une application désinstallée est effacée 90 jours après, une demande de temps traitée 180 jours après, une demande sur tes données 1 an après la réponse ; le journal des actions est gardé 2 ans (tes parents peuvent tout effacer en supprimant ton profil). À tes 18 ans, plus rien n\'est recueilli et ton profil est effacé 90 jours plus tard.</string>
     <!-- LOT 16 : ligne jumelle de views.overview.transparency.see.alerts (console, LOT 14 / 15). -->
-    <string name="shared_alerts">Les alertes envoyées à tes parents. Tes parents reçoivent une alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle application est installée, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d\'alerte.</string>
+    <string name="shared_alerts">Les alertes envoyées à tes parents. Tes parents reçoivent une alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle application est installée, si ton arrivée dans une zone n\'est pas signalée à l\'heure prévue, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d\'alerte.</string>
     <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro : l\'application ne s\'en sert jamais. Seule exception : jusqu\'à 3 photos que tu choisis toi-même dans ta galerie, ou que tu prends avec l\'appareil photo du téléphone, pour les joindre à ton SOS. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
     <string name="rules_title">Mes règles en ce moment</string>
     <string name="rules_card_label">Règles d\'accès définies par mes parents</string>
@@ -430,6 +431,7 @@
     <string name="rule_blocked_slots">Des créneaux réservés (devoirs, repas…).</string>
     <string name="rule_allowed_slots">Des plages d\'utilisation autorisées.</string>
     <string name="rule_school_mode">Un mode École (seules les apps pour apprendre).</string>
+    <string name="rule_vacation_bedtime">Mode vacances du %1$s au %2$s : seule l\'heure du coucher reste.</string>
     <string name="rule_vacation">Un mode vacances est programmé (du %1$s au %2$s).</string>
     <string name="rule_block_new_apps">Les nouvelles applications attendent l\'accord de tes parents.</string>
     <string name="rule_lock_settings">Certains réglages du téléphone sont verrouillés.</string>
@@ -506,6 +508,7 @@
     <!-- %1$s = durée (ex. « 2 h »). -->
     <string name="home_limit">Limite : %1$s</string>
     <string name="home_remaining">restantes</string>
+    <string name="home_other_devices">Tu as déjà utilisé %1$s sur ton autre appareil : ce temps compte aussi.</string>
     <!-- Lecteur d'écran : %1$s = temps restant, %2$s = limite du jour. -->
     <string name="home_remaining_a11y">%1$s restantes sur %2$s aujourd\'hui</string>
     <string name="home_usage_unknown">Le temps déjà utilisé n\'est pas encore connu.</string>
@@ -543,6 +546,7 @@
     <string name="rules_app_blocked">En pause</string>
     <string name="rules_app_limited">Temps limité</string>
     <string name="rules_app_allowed">Autorisée</string>
+    <string name="rules_app_allowed_today">Autorisée aujourd\'hui</string>
     <string name="rules_always_title">Toujours permis</string>
     <string name="rules_other_title">Autres règles</string>
     <string name="rules_filter_on">Actif</string>
@@ -583,6 +587,18 @@
     <string name="shared_item_zones">Zones (maison, école…)</string>
     <string name="shared_item_zones_summary">arrivées et départs des zones</string>
     <string name="shared_item_zones_inactive_summary">inactives sur ce téléphone pour l\'instant</string>
+    <!-- Bilan de la semaine (mêmes chiffres que l'application des parents) -->
+    <string name="week_title">Ta semaine dernière</string>
+    <string name="week_average">Tu as passé en moyenne %1$s par jour sur tes écrans.</string>
+    <string name="week_average_same">Tu as passé en moyenne %1$s par jour sur tes écrans, comme la semaine d\'avant.</string>
+    <string name="week_average_less">Tu as passé en moyenne %1$s par jour sur tes écrans : %2$s de moins que la semaine d\'avant.</string>
+    <string name="week_average_more">Tu as passé en moyenne %1$s par jour sur tes écrans : %2$s de plus que la semaine d\'avant.</string>
+    <string name="week_top_app">Ton application la plus utilisée : %1$s, %2$s en tout.</string>
+    <string name="week_days">Ton jour le plus long : %1$s (%2$s). Le plus court : %3$s (%4$s).</string>
+    <string name="week_same">Tes parents lisent le même bilan.</string>
+    <string name="shared_item_expected">Arrivée attendue</string>
+    <string name="shared_item_expected_summary">%1$s, vers %2$s</string>
+    <string name="shared_expected">Tes parents t\'attendent dans la zone « %1$s » vers %2$s, les jours qu\'ils ont choisis. Si ton téléphone n\'a pas signalé ton arrivée 10 minutes après, ils reçoivent une alerte. Rien de plus n\'est relevé pour cela.</string>
     <string name="shared_item_zones_disabled_summary">alertes désactivées par tes parents</string>
     <string name="shared_item_calls">Appels</string>
     <string name="shared_item_calls_summary">type, heure, durée et fin du numéro, jamais ce qui est dit</string>

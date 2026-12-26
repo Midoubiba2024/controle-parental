@@ -65,8 +65,8 @@ export function Donut({
   }) : [];
 
   return (
-    <div className="donut" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="chart" role="img"
+    <div className="donut" style={{ width: size, maxWidth: "100%", aspectRatio: "1" }}>
+      <svg viewBox={`0 0 ${size} ${size}`} width="100%" height="100%" className="chart" role="img"
         aria-label={t("views.charts.donutAriaLabel", { total: center?.primary ?? fmt(total) })}>
         <circle cx={cx} cy={cx} r={r} fill="none" stroke="var(--c-track)" strokeWidth={thickness} />
         {segs.map((s) => (

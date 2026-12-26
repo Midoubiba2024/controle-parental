@@ -365,6 +365,7 @@ private fun categoryLabel(category: String?): Int = when (category) {
     "hate" -> R.string.filter_category_hate
     "dating" -> R.string.filter_category_dating
     "social" -> R.string.filter_category_social
+    "ai_assistants" -> R.string.filter_category_ai
     "piracy" -> R.string.filter_category_piracy
     else -> R.string.filter_category_other
 }

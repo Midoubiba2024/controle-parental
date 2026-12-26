@@ -53,7 +53,14 @@ data class FilterConfig(
      * domaine absent de la table est lui-même la règle.
      */
     val blockOrigins: Map<String, String> = emptyMap(),
+    /** Sites que les parents ont autorisés « pour aujourd'hui seulement » (0099)… */
+    val todayAllow: DomainSet = DomainSet.EMPTY,
+    /** … jusqu'à cet instant (fin de la journée, heure du téléphone), même hors ligne. */
+    val todayUntilMs: Long = 0L,
 ) {
+    /** [host] est-il ouvert pour la journée ? Passe avant la liste noire et les catégories. */
+    fun allowedToday(host: String, nowMs: Long): Boolean = nowMs < todayUntilMs && todayAllow.matches(host)
+
     /**
      * Règle du parent qui bloque [host] (normalisé), ou null s'il n'est pas sur la
      * liste noire. C'est le domaine de liste noire le plus précis qui couvre l'hôte,
@@ -65,7 +72,12 @@ data class FilterConfig(
         val EMPTY = FilterConfig(FilterPolicyData.SAFE_DEFAULT, DomainSet.EMPTY, DomainSet.EMPTY)
 
         /** Construit la configuration à partir des règles brutes du parent. */
-        fun of(policy: FilterPolicyData, rules: List<FilterRuleData>): FilterConfig {
+        fun of(
+            policy: FilterPolicyData,
+            rules: List<FilterRuleData>,
+            today: List<String> = emptyList(),
+            todayUntilMs: Long = 0L,
+        ): FilterConfig {
             val allow = ArrayList<String>()
             val block = ArrayList<String>()
             val origins = HashMap<String, String>()
@@ -81,7 +93,8 @@ data class FilterConfig(
                     for (c in companions) DomainRules.normalizeHost(c)?.let { origins.putIfAbsent(it, d) }
                 }
             }
-            return FilterConfig(policy, DomainSet.of(allow), DomainSet.of(block), origins)
+            val open = today.mapNotNull { DomainRules.normalizeRule(it) }.flatMap { listOf(it) + DomainLists.COMPANIONS[it].orEmpty() }
+            return FilterConfig(policy, DomainSet.of(allow), DomainSet.of(block), origins, DomainSet.of(open), todayUntilMs)
         }
     }
 }

@@ -1,0 +1,30 @@
+{
+  "depot": "https://github.com/StevenBlack/hosts",
+  "revision": "8066d290cd6a2e677e9f1540dc717a7f66a8ddf0",
+  "date": "2026-12-22",
+  "categories": {
+    "adult": [
+      { "chemin": "extensions/porn/sinfonietta/hosts", "auteur": "Sinfonietta/hostfiles", "licence": "MIT" },
+      { "chemin": "extensions/porn/clefspeare13/hosts", "auteur": "Clefspeare13/pornhosts", "licence": "MIT" },
+      { "chemin": "extensions/porn/bigdargon/hosts", "auteur": "bigdargon/hostsVN", "licence": "MIT" },
+      { "chemin": "extensions/porn/tiuxo/hosts", "auteur": "tiuxo/hosts", "licence": "CC BY 4.0" }
+    ],
+    "violence": [
+      { "chemin": "extensions/porn/sinfonietta-snuff/hosts", "auteur": "Sinfonietta/hostfiles", "licence": "MIT" }
+    ],
+    "gambling": [
+      { "chemin": "extensions/gambling/sinfonietta/hosts", "auteur": "Sinfonietta/hostfiles", "licence": "MIT" },
+      { "chemin": "extensions/gambling/bigdargon/hosts", "auteur": "bigdargon/hostsVN", "licence": "MIT" }
+    ],
+    "malware": [
+      { "chemin": "data/add.Risk/hosts", "auteur": "FadeMind/hosts.extras", "licence": "MIT" },
+      { "chemin": "data/add.Spam/hosts", "auteur": "FadeMind/hosts.extras", "licence": "MIT" },
+      { "chemin": "data/Badd-Boyz-Hosts/hosts", "auteur": "mitchellkrogza/Badd-Boyz-Hosts", "licence": "MIT" }
+    ],
+    "ads_trackers": [
+      { "chemin": "data/adaway.org/hosts", "auteur": "AdAway", "licence": "CC BY 3.0" },
+      { "chemin": "data/StevenBlack/hosts", "auteur": "StevenBlack/hosts", "licence": "MIT" },
+      { "chemin": "data/add.2o7Net/hosts", "auteur": "FadeMind/hosts.extras", "licence": "MIT" }
+    ]
+  }
+}
