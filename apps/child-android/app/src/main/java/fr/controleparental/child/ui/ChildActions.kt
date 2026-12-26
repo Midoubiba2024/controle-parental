@@ -19,6 +19,12 @@ interface ChildActions {
     /** « Demander du temps en plus » (demande « pour tout » de l'écran de pause). */
     fun requestExtraTime() {}
 
+    /** Affiche l'onglet « Messages » (depuis la carte d'un message, sur l'accueil). */
+    fun openMessages() {}
+
+    /** Envoie [text] aux parents ; l'issue se lit dans ChatUi. */
+    fun sendMessage(text: String) {}
+
     fun permissionAction(kind: PermissionKind) {}
 
     /** Infos de l'application (« paramètres restreints », batterie « Restreinte »). */

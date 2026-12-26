@@ -64,4 +64,7 @@ object NotificationIds {
     /** Premier identifiant de la plage ; un message = PARENT_MESSAGES_FIRST + (hash % COUNT). */
     const val PARENT_MESSAGES_FIRST = 3000
     const val PARENT_MESSAGES_COUNT = 1000
+
+    /** Identifiant STABLE de la notification du message [id] : ni doublon au re-sondage, ni collision. */
+    fun parentMessage(id: String): Int = PARENT_MESSAGES_FIRST + ((id.hashCode() and 0x7fffffff) % PARENT_MESSAGES_COUNT)
 }

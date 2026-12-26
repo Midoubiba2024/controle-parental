@@ -116,6 +116,8 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             val ecrans = listOf(
                 "accueil-preado" to app(preado, ChildTab.HOME),
                 "accueil-jeune-enfant" to app(petite, ChildTab.HOME),
+                "messages-preado" to app(preado, ChildTab.MESSAGES),
+                "messages-jeune-enfant" to app(petite, ChildTab.MESSAGES),
                 "regles" to app(preado, ChildTab.RULES),
                 "partage-preado" to app(preado, ChildTab.SHARED),
                 "partage-jeune-enfant" to app(petite, ChildTab.SHARED),

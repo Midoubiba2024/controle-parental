@@ -29,9 +29,11 @@ data class ChildUiState(
     val compliance: ComplianceUi = ComplianceUi(),
     /** LOT 24 — message mis en avant sur l'accueil (le dernier, de moins de 24 h) ; null = aucun. */
     val highlightedMessageId: String? = null,
+    /** Onglet « Messages » : toute la conversation avec les parents. */
+    val chat: ChatUi = ChatUi(),
 )
 
-enum class ChildTab { HOME, RULES, SHARED, SETTINGS }
+enum class ChildTab { HOME, MESSAGES, RULES, SHARED, SETTINGS }
 
 /** Profil d'âge choisi par le parent (children.age_profile) ; UNKNOWN tant qu'il n'est pas synchronisé. */
 enum class AgeProfile {

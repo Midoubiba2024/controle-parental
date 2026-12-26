@@ -15,6 +15,9 @@ import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.theme.ChildTheme
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import androidx.activity.result.contract.ActivityResultContracts
+import android.app.PendingIntent
+import android.content.Context
+import android.os.SystemClock
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -29,6 +32,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -62,6 +66,14 @@ class MainActivity : ComponentActivity() {
     /** Change à chaque retour au premier plan : l'écran « mes données » relit ses états. */
     private var resumeTick by mutableIntStateOf(0)
 
+    /** Notification d'un message touchée : instant de l'appui (0 : aucun) ; l'onglet « Messages » s'ouvre. */
+    private var messagesAskedAt by mutableLongStateOf(0L)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_MESSAGES) messagesAskedAt = SystemClock.elapsedRealtime()
+    }
+
     override fun onResume() {
         super.onResume()
         notificationsAllowed = SupervisionService.notificationsAllowed(this)
@@ -94,6 +106,9 @@ class MainActivity : ComponentActivity() {
             requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        // Écran recréé (rotation) : l'onglet affiché est déjà gardé, la demande ne compte qu'une fois.
+        if (savedInstanceState == null && intent?.action == ACTION_MESSAGES) messagesAskedAt = SystemClock.elapsedRealtime()
+
         val store = SupervisionStore(this)
         if (store.isEnrolled) {
             // Vérifier que le parent n'a pas retiré l'appareil entre-temps
@@ -124,6 +139,7 @@ class MainActivity : ComponentActivity() {
                         MyDataScreen(
                             enrollment = enrollment,
                             resumeTick = resumeTick,
+                            messagesAskedAt = messagesAskedAt,
                             topBanner = {
                                 // Transparence (LOT 12b) : sans notification, la supervision
                                 // ne se voit plus — collecte et analyse sont suspendues (seul
@@ -174,5 +190,17 @@ private fun NotificationsOffBanner(onOpenSettings: () -> Unit) {
                 Text(stringResource(R.string.notifications_off_button), style = MaterialTheme.typography.labelMedium)
             }
         }
+    }
+
+    companion object {
+        private const val ACTION_MESSAGES = "fr.controleparental.child.OUVRIR_MESSAGES"
+
+        /** Ouvre l'application sur l'onglet « Messages », sans empiler un second écran. */
+        fun openMessages(context: Context): PendingIntent = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).setAction(ACTION_MESSAGES)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 }

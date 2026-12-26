@@ -32,8 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withStarted
 import fr.controleparental.child.BuildConfig
 import fr.controleparental.child.Config
@@ -80,6 +82,8 @@ import fr.controleparental.child.safety.SafetyPauses
 import fr.controleparental.child.service.AdminReceiver
 import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
+import fr.controleparental.child.ui.model.ChatUi
+import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
@@ -105,7 +109,6 @@ import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.mydata.ComplianceTexts
 import fr.controleparental.child.ui.mydata.MyDataPage
 import fr.controleparental.child.ui.mydata.rememberComplianceController
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -133,13 +136,14 @@ private const val HOME_REFRESH_MS = 20_000L
  *
  * LOT 16 : ce fichier garde TOUS les états et mécanismes de l'écran d'origine (SOS et son
  * suivi, autorisations, filtre, bien-être, messages…) ; l'affichage passe à l'interface
- * en 4 onglets ([ChildApp], ui/tabs), qui ne fait que lire [ChildUiState] et appeler
+ * en onglets ([ChildApp], ui/tabs), qui ne fait que lire [ChildUiState] et appeler
  * [ChildActions]. [topBanner] : bandeau « notifications coupées » de MainActivity.
  */
 @Composable
 fun MyDataScreen(
     enrollment: SupervisionStore.Enrollment,
     resumeTick: Int = 0,
+    messagesAskedAt: Long = 0L,
     topBanner: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -267,18 +271,42 @@ fun MyDataScreen(
         zoneCount = maxOf(zoneCount, remote)
     }
 
-    // --- LOT 5 — Messages des parents (repli consultable, cf. revue #2) -------
-    // Si les notifications sont coupées, le service ne notifie pas ; l'enfant
-    // retrouve ici les messages. L'ouverture de l'écran POSE l'accusé de lecture
-    // et avance le filigrane (seulement si le PATCH read_at réussit).
+    // --- Messages : conversation avec les parents ----------------------------
+    // Relue tant que l'application est à l'écran (avant : une seule fois, à la création de
+    // l'écran — un message arrivé ensuite n'y paraissait jamais). « Lu » n'est posé que quand
+    // l'onglet « Messages » est affiché. Notifications coupées : la pastille de l'onglet prévient.
     val messageClient = remember { PolicyClient(store) }
-    var parentMessages by remember { mutableStateOf<List<PolicyClient.MessageRow>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        runCatching {
-            val msgs = messageClient.newParentMessages(null)
-            parentMessages = msgs
-            if (msgs.isNotEmpty() && messageClient.markMessagesRead(msgs.map { it.id })) {
-                store.messageWatermark = msgs.last().createdAt
+    var chat by remember { mutableStateOf(ChatUi()) }
+    var unsent by remember { mutableStateOf<Pair<String, String>?>(null) }   // identifiant et texte pas encore partis
+    var messagesOpenedAt by rememberSaveable { mutableLongStateOf(0L) }
+    LaunchedEffect(messagesAskedAt) {
+        if (messagesAskedAt > 0 && messagesAskedAt != messagesOpenedAt) {
+            messagesOpenedAt = messagesAskedAt
+            tab = ChildTab.MESSAGES
+            compliance.close()
+        }
+    }
+    val chatLifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    suspend fun readMessages() {
+        val items = runCatching { messageClient.conversation() }.getOrNull()
+        if (items == null) { chat = chat.copy(offline = true); return }
+        chat = chat.copy(items = items, loaded = true, offline = false)
+        if (tab != ChildTab.MESSAGES) return
+        val unread = items.filter { !it.mine && !it.read }
+        if (unread.isEmpty() || !runCatching { messageClient.markMessagesRead(unread.map { it.id }) }.getOrDefault(false)) return
+        val ids = unread.map { it.id }.toSet()
+        chat = chat.copy(items = chat.items.map { if (it.id in ids) it.copy(read = true) else it })
+        // Lus : ils ne seront plus notifiés (+ 1 ms : le serveur date au millionième), et leurs notifications s'en vont.
+        val newest = unread.maxOf { it.sentAtMs }
+        if (newest > (store.messageWatermark?.let(ParentMessages::epochMs) ?: 0L)) store.messageWatermark = ParentMessages.iso(newest + 1)
+        val notifications = NotificationManagerCompat.from(context)
+        ids.forEach { notifications.cancel(NotificationIds.parentMessage(it)) }
+    }
+    LaunchedEffect(chatLifecycle, tab) {
+        chatLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                readMessages()
+                delay(if (tab == ChildTab.MESSAGES) 5_000 else 15_000)
             }
         }
     }
@@ -734,11 +762,9 @@ fun MyDataScreen(
     val sosAdvice = sosViewNow?.advice ?: SosDelivery.Advice.NONE
     val sosShowsStage = sosFailedId == null && sosActive != null && sosViewNow != null && !sosBusy && sosConfirmed
     // LOT 24 — messages de l'appairage courant (PolicyClient), avec jour et heure d'envoi.
-    val parentMessageUi = parentMessages.takeLast(20).map {
-        val sent = ParentMessages.epochMs(it.createdAt)
-        ParentMessageUi(it.id, it.body, minuteOfDay(it.createdAt), sent,
-            sent?.let { ms -> ParentMessages.whenOf(ms, nowMs, ZoneId.systemDefault()) })
-    }
+    val chatShown = chat.copy(items = chat.items.map { it.copy(sentWhen = ParentMessages.whenOf(it.sentAtMs, nowMs, ZoneId.systemDefault())) })
+    val parentMessageUi = chatShown.items.filter { !it.mine }.asReversed()
+        .map { ParentMessageUi(it.id, it.body, null, it.sentAtMs, it.sentWhen) }
     val sosUi = SosUi(
         busy = sosBusy,
         failed = sosFailedId != null,
@@ -762,6 +788,7 @@ fun MyDataScreen(
         sos = sosUi,
         today = today,
         messages = parentMessageUi,
+        chat = chatShown,
         highlightedMessageId = ParentMessages.highlightedId(parentMessageUi, nowMs),
         extraTime = if (today.limitMinutes != null) ExtraTimeUi(extraState, extraSending, extraFailed) else null,
         rules = rulesUi,
@@ -951,6 +978,23 @@ fun MyDataScreen(
             }
         }
 
+        override fun openMessages() { tab = ChildTab.MESSAGES; compliance.close() }
+
+        override fun sendMessage(text: String) {
+            if (chat.sending) return
+            // Même texte après un échec : même identifiant, le serveur n'en garde qu'un.
+            val id = unsent?.takeIf { it.second == text }?.first ?: UUID.randomUUID().toString()
+            unsent = id to text
+            chat = chat.copy(sending = true, sendFailed = false)
+            scope.launch {
+                val ok = runCatching { messageClient.sendMessage(id, text) }.getOrDefault(false)
+                if (ok) unsent = null
+                chat = if (ok) chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
+                else chat.copy(sending = false, sendFailed = true)
+                if (ok) readMessages()
+            }
+        }
+
         override fun permissionAction(kind: PermissionKind) {
             when (kind) {
                 PermissionKind.USAGE -> runCatching { usageSettings.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
@@ -1066,12 +1110,6 @@ private fun openDialer(context: Context, number: String?): Boolean {
         false
     }
 }
-
-/** Heure locale (minutes depuis minuit) d'un horodatage ISO du serveur, ou null. */
-private fun minuteOfDay(iso: String): Int? = runCatching {
-    val local = OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
-    local.hour * 60 + local.minute
-}.getOrNull()
 
 /** Activité qui affiche cet écran (le contexte Compose peut l'envelopper). */
 private tailrec fun Context.findActivity(): Activity? = when (this) {

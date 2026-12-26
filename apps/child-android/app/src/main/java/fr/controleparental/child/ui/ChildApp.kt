@@ -36,6 +36,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import fr.controleparental.child.R
+import fr.controleparental.child.ui.tabs.MessagesTab
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalConfiguration
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.readableWidth
@@ -57,6 +61,7 @@ private data class TabSpec(val tab: ChildTab, val label: Int, val icon: ImageVec
 
 private val TABS = listOf(
     TabSpec(ChildTab.HOME, R.string.nav_home, ChildIcons.Home, "onglet-accueil"),
+    TabSpec(ChildTab.MESSAGES, R.string.nav_messages, ChildIcons.Message, "onglet-messages"),
     TabSpec(ChildTab.RULES, R.string.nav_rules, ChildIcons.Rules, "onglet-regles"),
     // « Mes données » : le nom donné à cet écran par les notices légales et par la console.
     TabSpec(ChildTab.SHARED, R.string.mydata_title, ChildIcons.Eye, "onglet-partage"),
@@ -64,7 +69,7 @@ private val TABS = listOf(
 )
 
 /**
- * LOT 16 — Interface enfant en 4 onglets (Accueil, Mes règles, Partagé, Réglages),
+ * LOT 16 — Interface enfant en onglets (Accueil, Messages, Mes règles, Mes données, Réglages),
  * SANS ÉTAT : tout vient de [state] et chaque geste passe par [actions].
  *
  * Invariant : le SOS et l'appel d'urgence (112) sont sur l'Accueil, UNE seule fois (demande du
@@ -86,9 +91,22 @@ fun ChildApp(
 ) {
     val c = ChildThemeColors.current
     // Libellés des onglets : 14 sp, agrandis au plus de 20 % avec la taille du texte du
-    // téléphone (quatre onglets sur la largeur d'un téléphone), comme la barre d'Android.
-    val fontScale = LocalDensity.current.fontScale
-    val labelSize = (14f * minOf(fontScale, 1.2f) / fontScale).sp
+    // téléphone, comme la barre d'Android. À cinq onglets sur un petit téléphone, le plus long
+    // libellé ne tient plus : ils rétrécissent ensemble, juste assez pour rester entiers.
+    val density = LocalDensity.current
+    val wantedSize = (14f * minOf(density.fontScale, 1.2f) / density.fontScale).sp
+    val labelStyle = MaterialTheme.typography.labelSmall
+    val labels = TABS.map { stringResource(it.label) }
+    val measurer = rememberTextMeasurer()
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val labelSize = remember(labels, wantedSize, labelStyle, density, screenWidth) {
+        // 8 dp séparent deux onglets ; un libellé peut en prendre 6.
+        val room = with(density) { ((screenWidth - 8.dp * (TABS.size - 1)) / TABS.size + 6.dp).toPx() }
+        val longest = labels.maxOf { measurer.measure(it, labelStyle.copy(fontSize = wantedSize), softWrap = false, maxLines = 1).size.width }
+        if (longest > room) (wantedSize.value * room / longest).sp else wantedSize
+    }
+    val unread = state.chat.unread
+    val unreadDescription = pluralStringResource(R.plurals.messages_badge_description, unread, unread)
     // Pastille sur « Réglages » : nombre d'autorisations nécessaires à corriger.
     val toFix = PermissionGroups.of(state.settings.permissions).toFix.size
     val badgeDescription = pluralStringResource(R.plurals.settings_badge_description, toFix, toFix)
@@ -123,6 +141,12 @@ fun ChildApp(
                                     BadgedBox(badge = { Badge(Modifier.semantics { contentDescription = assentBadge }) }) {
                                         Icon(spec.icon, contentDescription = null)
                                     }
+                                } else if (spec.tab == ChildTab.MESSAGES && unread > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(Modifier.semantics { contentDescription = unreadDescription }) { Text(unread.toString()) }
+                                        },
+                                    ) { Icon(spec.icon, contentDescription = null) }
                                 } else if (spec.tab == ChildTab.SETTINGS && toFix > 0) {
                                     BadgedBox(
                                         badge = {
@@ -136,7 +160,7 @@ fun ChildApp(
                             label = {
                                 Text(
                                     stringResource(spec.label),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = labelSize),
+                                    style = labelStyle.copy(fontSize = labelSize),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Visible,
@@ -172,6 +196,7 @@ fun ChildApp(
                         } else {
                             HomeTab(state, actions, homeScroll, onSosCardVisible)
                         }
+                    ChildTab.MESSAGES -> MessagesTab(state.chat, actions)
                     ChildTab.RULES -> RulesTab(state.rules, actions)
                     ChildTab.SHARED -> SharedTab(state.shared, actions, state.compliance)
                     ChildTab.SETTINGS -> SettingsTab(state.settings, state.reinforced, actions)

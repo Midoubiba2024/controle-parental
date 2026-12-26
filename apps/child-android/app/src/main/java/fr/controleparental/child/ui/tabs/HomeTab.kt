@@ -38,10 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import fr.controleparental.child.ui.components.readableWidth
@@ -52,6 +48,7 @@ import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.CardTitle
+import fr.controleparental.child.ui.components.CardButton
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenPadding
@@ -98,11 +95,11 @@ fun HomeTab(state: ChildUiState, actions: ChildActions, scroll: ScrollState, onS
         if (sosFirst) Greeting(state)
         TodayCard(state.today, state.rules.known)
         // LOT 24 — seul le dernier message, de moins de 24 h, est mis en avant ; les autres
-        // (de cet appairage) restent consultables, repliés.
-        state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it) }
+        // (de cet appairage) se lisent dans l'onglet « Messages ».
+        state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it, actions) }
         state.extraTime?.let { ExtraTimeBlock(it, actions) }
         val older = state.messages.filter { it.id != state.highlightedMessageId }
-        if (older.isNotEmpty()) OlderMessages(older)
+        if (older.isNotEmpty()) OlderMessages(older.size, actions)
     }
 }
 
@@ -218,7 +215,7 @@ fun TimeRing(
 }
 
 @Composable
-private fun LastMessageCard(message: ParentMessageUi) {
+private fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     ChildCard(color = c.messageBg, borderColor = c.messageBorder) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,6 +228,7 @@ private fun LastMessageCard(message: ParentMessageUi) {
             )
         }
         Text(message.body, style = MaterialTheme.typography.bodyLarge)
+        OpenMessagesButton(actions)
     }
 }
 
@@ -255,22 +253,24 @@ fun messageHeader(message: ParentMessageUi): String {
     }
 }
 
-/** Messages de cet appairage qui ne sont plus mis en avant : repliés, consultables d'un appui. */
+/** « Ouvrir et répondre » : mène à l'onglet « Messages ». */
 @Composable
-private fun OlderMessages(messages: List<ParentMessageUi>) {
-    var open by rememberSaveable { mutableStateOf(false) }
+fun OpenMessagesButton(actions: ChildActions) {
+    CardButton(
+        stringResource(R.string.home_open_messages), onClick = actions::openMessages,
+        modifier = Modifier.fillMaxWidth().testTag("messages-ouvrir"),
+    )
+}
+
+/** Messages de cet appairage qui ne sont plus mis en avant : un appui ouvre l'onglet « Messages ». */
+@Composable
+private fun OlderMessages(count: Int, actions: ChildActions) {
     ChildCard(modifier = Modifier.testTag("messages-precedents")) {
-        TextButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        TextButton(onClick = actions::openMessages, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(
-                pluralStringResource(R.plurals.home_older_messages, messages.size, messages.size),
+                pluralStringResource(R.plurals.home_older_messages, count, count),
                 style = MaterialTheme.typography.labelMedium,
             )
-        }
-        if (open) {
-            messages.asReversed().forEach { m ->
-                Text(messageHeader(m), style = MaterialTheme.typography.labelSmall)
-                Text(m.body, style = MaterialTheme.typography.bodyMedium)
-            }
         }
     }
 }

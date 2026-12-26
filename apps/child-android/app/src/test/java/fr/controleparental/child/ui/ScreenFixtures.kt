@@ -1,5 +1,8 @@
 package fr.controleparental.child.ui
 
+import fr.controleparental.child.ui.model.ParentMessages
+import fr.controleparental.child.ui.model.ChatUi
+import fr.controleparental.child.ui.model.ChatMessageUi
 import fr.controleparental.child.R
 import fr.controleparental.child.enforce.AccessPolicyData
 import fr.controleparental.child.enforce.AppRuleData
@@ -141,6 +144,7 @@ object ScreenFixtures {
                 sentAtMs = 1L, sentWhen = fr.controleparental.child.ui.model.ParentMessages.When(
                     fr.controleparental.child.ui.model.ParentMessages.Day.TODAY, 10, 12, 18 * 60 + 42))),
             highlightedMessageId = "m1",
+            chat = conversation,
             extraTime = ExtraTimeUi(RequestState.NONE),
             rules = RulesSummary.of(rules, appLabel = { labels[it] }, filter = filter),
             shared = shared(teen = !young),
@@ -152,6 +156,19 @@ object ScreenFixtures {
     fun pause(active: Boolean, busy: Boolean = false, failure: Int? = null): ChildUiState = state().let { s ->
         s.copy(shared = s.shared.copy(safety = s.shared.safety!!.copy(pauseActive = active, busy = busy, failure = failure)))
     }
+
+    /** Onglet « Messages » : un message pas encore ouvert, la réponse de Léa et un message de la veille. */
+    val conversation = ChatUi(
+        loaded = true,
+        items = listOf(
+            message("m1", "Pense à finir tes devoirs avant de jouer.", mine = false, read = false, day = ParentMessages.Day.TODAY, minute = 18 * 60 + 42),
+            message("c1", "Tout va bien", mine = true, read = true, day = ParentMessages.Day.TODAY, minute = 17 * 60 + 5),
+            message("m0", "Tu es bien rentrée ?", mine = false, read = true, day = ParentMessages.Day.YESTERDAY, minute = 17 * 60),
+        ),
+    )
+
+    private fun message(id: String, body: String, mine: Boolean, read: Boolean, day: ParentMessages.Day, minute: Int) =
+        ChatMessageUi(id, body, mine, sentAtMs = 1L, read = read, sentWhen = ParentMessages.When(day, 10, 12, minute))
 
     val sosEnvoye = SosUi(stage = R.string.sos_stage_recorded, advice = R.string.sos_advice_no_device, showCallSomeone = true)
     /** LOT 20 — SOS envoyé, avec la carte des compléments (message, photos, « Appeler papa »). */

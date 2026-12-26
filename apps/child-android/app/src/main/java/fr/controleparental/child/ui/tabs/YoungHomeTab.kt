@@ -110,6 +110,7 @@ fun YoungHomeTab(
                     Text(stringResource(R.string.parent_message_title), style = MaterialTheme.typography.labelMedium, color = c.messageTitle)
                 }
                 Text(m.body, style = MaterialTheme.typography.bodyLarge)
+                OpenMessagesButton(actions)
             }
         }
         state.extraTime?.let { ExtraTimeBlock(it, actions) }

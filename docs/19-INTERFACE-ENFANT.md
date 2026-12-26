@@ -7,7 +7,8 @@ le 9 décembre 2026 ([`maquettes/app-enfant/`](maquettes/app-enfant/)) — ticke
 
 | Onglet | Contenu |
 |---|---|
-| **Accueil** | Gros bouton **SOS** et **appel d'urgence 112** juste dessous ; état VRAI de l'alerte (LOT 14) ; « Aujourd'hui » (anneau du temps restant **seulement si une limite existe**, prochaine pause du soir) ; dernier message des parents ; « Demander du temps en plus » |
+| **Accueil** | Gros bouton **SOS** et **appel d'urgence 112** juste dessous ; état VRAI de l'alerte (LOT 14) ; « Aujourd'hui » (anneau du temps restant **seulement si une limite existe**, prochaine pause du soir) ; dernier message des parents, avec « Ouvrir et répondre » ; « Demander du temps en plus » |
+| **Messages** | Le dernier message des parents, en grand ; « Écrire à mes parents » (texte, ou réponse en un appui) ; toute la conversation depuis l'appairage, messages « En grand » compris. Pastille : nombre de nouveaux messages |
 | **Mes règles** | Temps d'écran (par jour), horaires, applications et catégories, toujours permis, autres règles, filtrage du web (avec l'écran dédié) |
 | **Mes données** | « Ce que voient tes parents » (nom repris des notices légales et de la console) : chaque donnée partagée (titre, résumé vrai, détail complet dépliable), la liste « Jamais », le **dernier envoi**, l'analyse de bien-être et son bouton de pause (préado / ado seulement) |
 | **Réglages** | Autorisations **regroupées** (carte verte « Tout fonctionne » ou, d'abord, les seules cartes à corriger), « Un réglage est grisé ? » seulement s'il sert (#36), mode, version, affichage, aide |
@@ -17,13 +18,19 @@ de mots, gros pictogrammes ; les autres onglets restent les mêmes. Le profil et
 relus par la synchro existante des réglages (`SafetyClient.syncSettings`), sans migration ;
 tant qu'ils ne sont pas connus, l'accueil complet s'affiche.
 
-**Numéro de version (LOT 36)** : une ligne courte en haut à gauche des quatre onglets, « Appli
+**Numéro de version (LOT 36)** : une ligne courte en haut à gauche des onglets, « Appli
 enfant v345 », ou « v345 » si la place manque. La forme longue, avec la date, reste dans Réglages et
 sur l'écran d'appairage. C'est le numéro de l'appli enfant ; la console a le sien.
 
 **Bouton « Mettre en pause » / « Reprendre l'analyse » (LOT 36)** : « Envoi… » dès l'appui, et le
 bouton attend ; un second appui ne relance rien. L'écran change dès que le serveur a enregistré.
 Sinon un message le dit, et le bouton permet de réessayer.
+
+**Messages** (demande du parent du 26/12/2026). Toucher la notification d'un message ouvre cet onglet
+(avant, elle disparaissait sans rien ouvrir) ; l'appli ouverte relit les messages toutes les 15 s, 5 s
+dans l'onglet. « Lu » ne se pose que quand l'enfant ouvre l'onglet, jamais à la notification. Un
+message de l'enfant alerte ses parents (type `message`). Il s'agit de la messagerie de l'appli :
+aucun message d'une autre application n'est lu. « Un message me gêne » n'envoie que cette phrase.
 
 **Tablettes** (demande du parent du 25/12/2026). L'application est la même sur téléphone et sur
 tablette. Sur un écran large, debout ou couché, le contenu reste centré, dans 640 dp au plus
