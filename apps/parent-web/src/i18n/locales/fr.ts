@@ -1074,8 +1074,8 @@ const fr = {
         listsNotice: "Aucune liste n’est complète : de nouveaux sites apparaissent chaque jour. Pour bloquer à coup sûr un site précis, ajoutez-le à la liste noire ci-dessous.",
         whitelistOnlyNotice: "Le mode « seulement les sites autorisés » est actif : tout ce qui n’est pas dans la liste blanche est déjà bloqué, quelles que soient les catégories cochées.",
         extent: {
-          large: "Plus de {count} sites connus.",
-          short: "Liste courte : {count} sites très connus.",
+          large: "Plus de {sites} sites connus.",
+          short: "Liste courte : {sites} sites très connus.",
         },
       },
 

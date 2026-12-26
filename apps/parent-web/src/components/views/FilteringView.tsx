@@ -430,7 +430,7 @@ function CategoriesCard({ f }: Base) {
             </span>
             <span style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 600 }}>{c.label}</div>
-              <div className="muted small">{c.hint} {t(`views.filtering.categories.extent.${extent.kind}`, { count: extent.count })}</div>
+              <div className="muted small">{c.hint} {t(`views.filtering.categories.extent.${extent.kind}`, { sites: fmt.number(extent.count) })}</div>
             </span>
           </label>
           <ActionError text={f.errorOf(`category-${c.key}`)} />
