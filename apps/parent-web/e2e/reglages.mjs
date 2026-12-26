@@ -900,16 +900,21 @@ section("7. La vignette d'identité visuelle ne bouge pas", async () => {
       serveur.polices = porte();
       serveur.policesRetenues = 0;
       const depart = await vignette.evaluate((el) => {
-        // Relevé après chaque image AFFICHÉE (et non au milieu de sa préparation).
+        // Place de la vignette dans chaque image AFFICHÉE : l'observateur la donne telle que cette image la dessine.
+        // Une mesure prise entre deux images verrait la police arrivée AVANT que la page soit recalée, ce que
+        // personne ne voit à l'écran.
         const haut = el.getBoundingClientRect().top;
-        const suivi = { ecart: 0, defile: 0, y: scrollY, actif: true };
-        const relais = new MessageChannel();
-        relais.port1.onmessage = () => {
-          suivi.ecart = Math.max(suivi.ecart, Math.abs(el.getBoundingClientRect().top - haut));
-          suivi.defile = Math.max(suivi.defile, Math.abs(scrollY - suivi.y));
-          if (suivi.actif) requestAnimationFrame(() => relais.port2.postMessage(0));
+        const suivi = { ecart: 0, defile: 0, y: scrollY, images: 0, actif: true };
+        const image = () => {
+          new IntersectionObserver(([vu], observateur) => {
+            observateur.disconnect();
+            suivi.images++;
+            suivi.ecart = Math.max(suivi.ecart, Math.abs(vu.boundingClientRect.top - haut));
+            suivi.defile = Math.max(suivi.defile, Math.abs(scrollY - suivi.y));
+          }).observe(el);
+          if (suivi.actif) requestAnimationFrame(image);
         };
-        requestAnimationFrame(() => relais.port2.postMessage(0));
+        requestAnimationFrame(image);
         globalThis.__suivi = suivi;
         const r = el.getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -922,6 +927,7 @@ section("7. La vignette d'identité visuelle ne bouge pas", async () => {
       serveur.polices = null;
       await page.evaluate(async () => { await document.fonts.ready; await new Promise((r) => { setTimeout(r, 300); }); await document.fonts.ready; });
       const suivi = await page.evaluate(() => { globalThis.__suivi.actif = false; return { ...globalThis.__suivi }; });
+      assert.ok(suivi.images > auChangement.images && auChangement.images > 0, `${id} : aucune image relevée`);
       assert.ok(auChangement.ecart <= 2, `${id}, au changement : ${auChangement.ecart} px`);
       assert.ok(suivi.ecart <= 2, `${id}, à l'arrivée de la police : ${suivi.ecart} px`);
       ok(`${nom}, ${id} : écart ${suivi.ecart.toFixed(1)} px (page compensée de ${Math.round(suivi.defile)} px, ${serveur.policesRetenues} police(s) arrivée(s) après coup)`);
