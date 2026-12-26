@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { KeyRound, Mail, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
+import { ExternalLink, KeyRound, Mail, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 import { Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import {
-  changePassword, deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, loadMfaState, recoveryStatus,
+  changePassword, deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, gmailUrl, loadMfaState, recoveryStatus,
+  saveSenderEmail, senderEmail,
   updateEmail, type MfaState, type RecoveryStatus,
 } from "../../lib/account";
 import {
@@ -39,10 +40,10 @@ export function AccountSection({ tour, onEtat }: { tour: number; onEtat: (lignes
   // connexion, jeton renouvelé. Un changement en attente (new_email) se termine
   // souvent dans un autre onglet (liens reçus par e-mail) : au retour sur la page,
   // le jeton est renouvelé pour relire le compte.
-  const [user, setUser] = useState<{ email: string | null; newEmail: string | null }>({ email: null, newEmail: null });
+  const [user, setUser] = useState<{ email: string | null; newEmail: string | null; sender: string }>({ email: null, newEmail: null, sender: "" });
   useEffect(() => {
-    const take = (u: { email?: string | null; new_email?: string | null } | null | undefined) =>
-      setUser({ email: u?.email ?? null, newEmail: u?.new_email ?? null });
+    const take = (u: { email?: string | null; new_email?: string | null; user_metadata?: Record<string, unknown> } | null | undefined) =>
+      setUser({ email: u?.email ?? null, newEmail: u?.new_email ?? null, sender: senderEmail(u?.user_metadata) });
     void supabase.auth.getSession().then(({ data }) => take(data.session?.user));
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "USER_UPDATED" || event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") take(s?.user);
@@ -71,6 +72,8 @@ export function AccountSection({ tour, onEtat }: { tour: number; onEtat: (lignes
       <PasswordBlock email={email} />
       <hr className="divider" />
       <EmailBlock email={email} pending={pending} />
+      <hr className="divider" />
+      <SenderBlock saved={user.sender} />
       <hr className="divider" />
       <DeleteBlock email={email} />
     </div>
@@ -281,6 +284,45 @@ function EmailBlock({ email, pending }: { email: string | null; pending: string 
           autoCorrect="off" spellCheck={false} autoComplete="email" onChange={(e) => setValue(e.target.value)} />
       </label>
       <div><button type="submit" className="ghost" disabled={busy || !value.trim()}><Mail {...ic} size={18} />{busy ? t("common.busy") : t("views.settings.account.email.submit")}</button></div>
+      <Feedback error={err} info={info} />
+    </form>
+  );
+}
+
+/** Aide-mémoire : l'adresse qui envoie les e-mails de l'application, et le chemin vers sa boîte. */
+function SenderBlock({ saved }: { saved: string }) {
+  const { t } = useI18n();
+  const [value, setValue] = useState<string | null>(null);   // null : pas modifié ici
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const url = gmailUrl(saved);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); setErr(null); setInfo(null);
+    const error = await saveSenderEmail((value ?? saved).trim());
+    setBusy(false);
+    if (error) { setErr(error); return; }
+    setValue(null); setInfo(t("views.settings.account.sender.saved"));
+  }
+  return (
+    <form onSubmit={submit} className="stack" style={{ gap: 12 }} aria-labelledby="acc-sender-title" data-testid="account-sender">
+      <h3 id="acc-sender-title" style={{ margin: 0 }}>{t("views.settings.account.sender.title")}</h3>
+      <p className="small muted" id="acc-sender-hint" style={{ margin: 0 }}>{t("views.settings.account.sender.hint")}</p>
+      <label htmlFor="acc-sender" style={{ maxWidth: 420 }}>{t("views.settings.account.sender.label")}
+        <input id="acc-sender" type="email" value={value ?? saved} inputMode="email" autoCapitalize="none" autoCorrect="off"
+          spellCheck={false} autoComplete="off" aria-describedby="acc-sender-hint" onChange={(e) => setValue(e.target.value)} />
+      </label>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <button type="submit" className="ghost" aria-busy={busy} disabled={(value ?? saved).trim() === saved && !busy}>{busy ? t("common.busy") : t("views.settings.account.sender.submit")}</button>
+        {url && (
+          <a className="btn" href={url} target="_blank" rel="noopener noreferrer" data-testid="account-sender-open">
+            {t("views.settings.account.sender.open")}<ExternalLink {...ic} size={16} />
+          </a>
+        )}
+      </div>
       <Feedback error={err} info={info} />
     </form>
   );

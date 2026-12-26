@@ -185,6 +185,13 @@ async function simulerReseau(context, serveur) {
     if (url.origin !== SUPABASE_URL) return route.abort();
     if (req.method() === "OPTIONS") return json({});
     const path = url.pathname;
+    if (path === "/auth/v1/user" && req.method() === "PUT") {
+      if (st.pannes.has("compte")) return json({ message: "panne simulée" }, 500);
+      const { data = {} } = JSON.parse(req.postData() ?? "{}");
+      st.appels.push({ fn: "compte", args: data });
+      st.utilisateur = { ...st.utilisateur, user_metadata: { ...USER.user_metadata, ...st.utilisateur.user_metadata, ...data } };
+      return json(compteJson(st));
+    }
     if (path === "/auth/v1/user") return st.pannes.has("compte") ? json({ message: "panne simulée" }, 500) : json(compteJson(st));
     if (path === "/auth/v1/token") return json(session(st));
     if (path.startsWith("/auth/v1/")) return json({});
@@ -792,6 +799,38 @@ section("5. Relais SOS : un choix se voit tout de suite", async () => {
 });
 
 /* ===== 6. Lien Telegram montré une seule fois ===== */
+// Demande du parent du 26/12/2026 : ne pas oublier l'adresse qui envoie les e-mails.
+section("5 ter. Adresse d'envoi des e-mails : notée, retrouvée, et sa boîte ouverte d'un appui", async () => {
+  const st = etat();
+  const { page, fermer } = await ouvrir(st);
+  await ouvrirReglages(page, "compte");
+  const bloc = page.getByTestId("account-sender");
+  const champ = bloc.getByLabel("Adresse d’envoi", { exact: true });
+  const noter = bloc.getByRole("button", { name: "Enregistrer" });
+  const boite = page.getByTestId("account-sender-open");
+  assert.equal(await champ.inputValue(), "");
+  assert.ok(await noter.isDisabled());
+  assert.equal(await boite.count(), 0);
+  st.pannes.add("compte");
+  await champ.fill("envoi@gmail.com");
+  await noter.click();
+  await bloc.getByRole("alert").waitFor();
+  assert.equal(await champ.inputValue(), "envoi@gmail.com");
+  st.pannes.delete("compte");
+  await noter.click();
+  await bloc.getByText("Adresse notée.").waitFor();
+  assert.deepEqual(st.appels.filter((a) => a.fn === "compte" && "app_sender_email" in a.args).map((a) => a.args), [{ app_sender_email: "envoi@gmail.com" }]);
+  assert.equal(await boite.getAttribute("href"), "https://mail.google.com/mail/?authuser=envoi%40gmail.com");
+  assert.equal(await boite.getAttribute("target"), "_blank");
+  ok("panne : la saisie reste ; enregistrée : « Adresse notée. » et « Ouvrir la boîte Gmail »");
+  await champ.fill("envoi@exemple.fr");
+  await noter.click();
+  await attendre(() => boite.count(), 0);
+  assert.equal(await champ.inputValue(), "envoi@exemple.fr");
+  ok("autre fournisseur : l'adresse est notée, sans bouton Gmail");
+  await fermer();
+});
+
 // Demande du parent du 25/12/2026 : changer le nom d'un numéro quand il le veut.
 section("5 bis. Nom d'un numéro modifiable à tout moment", async () => {
   const st = etat();

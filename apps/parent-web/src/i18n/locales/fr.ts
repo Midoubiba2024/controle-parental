@@ -2191,6 +2191,15 @@ const fr = {
           current: "Adresse actuelle : <b>{email}</b>",
           pending: "Changement en attente vers <b>{email}</b> : cliquez sur le lien reçu à CHACUNE des deux adresses (l’ancienne et la nouvelle), dans l’heure.",
         },
+        // Aide-mémoire du parent : l'envoi lui-même se règle dans Supabase.
+        sender: {
+          title: "Adresse d’envoi des e-mails",
+          hint: "Pour ne pas l’oublier : l’adresse qui envoie les invitations et les confirmations. La noter ici ne change pas l’envoi. N’écrivez jamais son mot de passe.",
+          label: "Adresse d’envoi",
+          submit: "Enregistrer",
+          saved: "Adresse notée.",
+          open: "Ouvrir la boîte Gmail",
+        },
         delete: {
           title: "Supprimer mon compte",
           intro: "Supprime <b>définitivement</b> votre compte parent. Voici ce que cela entraîne pour chaque famille.",
