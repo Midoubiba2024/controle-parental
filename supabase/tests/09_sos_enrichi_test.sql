@@ -464,9 +464,13 @@ select t.ok((select (detail ->> 'photos')::int from public.parent_alerts where s
 update app.sos_relay_outbox set next_attempt_at = now() where sos_id = :'sos7' and kind = 'update' and status = 'pending';
 select app.relay_dispatch(null, :'sos7', 10) \g /dev/null
 select o.request_id as ph_req from app.sos_relay_outbox o where o.sos_id = :'sos7' and o.kind = 'update' and o.status = 'sending' limit 1 \gset
-select t.ok(((t.relay_body(:'ph_req') ->> 'payload')::jsonb ->> 'photos')::int = 3
-            and t.relay_body(:'ph_req')::text !~ 'ffd8|/9j/',
-            'G10 le relais porte le NOMBRE de photos, jamais l''image');
+select t.ok(((t.relay_body(:'ph_req') ->> 'payload')::jsonb ->> 'photos')::int = 3,
+            'G10 le relais porte le NOMBRE de photos');
+-- Signature et identifiants exclus : tirés au hasard en hexadécimal, ils contiennent parfois « ffd8 »
+-- (vu le 26/12/2026, sans aucune image). Tout le reste du corps est examiné.
+select t.ok(regexp_replace((t.relay_body(:'ph_req') - 'sig')::text,
+                           '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', '', 'g') !~* 'ffd8|/9j/',
+            'G10 … jamais l''image');
 -- 30 jours : la photo ET son image disparaissent (purge commune du LOT 15 si elle existe).
 update public.sos_photos set created_at = now() - interval '31 days' where id = :'ph_a';
 select (to_regprocedure('app.run_data_retention()') is not null) as purge_commune \gset
