@@ -401,3 +401,30 @@ Vérifs : `npm run typecheck` + `npm run build` OK.
   `comm_events.counterparty_label` (désormais null, drop optionnel). À faire via
   `supabase db push` / SQL Editor (les DROP timeout par le MCP).
 - Tests multi-OEM (Pixel/Samsung/Xiaomi — Doze) et déclarations Play : **L8**.
+
+## Répondre à une demande (migration 0099)
+
+Le parent choisit sa réponse, dans « Demandes » comme dans « Filtrage » :
+
+| Demande | Réponses possibles |
+|---|---|
+| Temps en plus, récompense | nombre de minutes (celles demandées sont choisies d'avance), ou refus |
+| Application bloquée, site bloqué | « Autoriser aujourd'hui », « Autoriser toujours », ou refus |
+| Nouvelle application | approuver (elle reste soumise aux limites), ou refus |
+
+Une raison facultative (200 caractères) est montrée à l'enfant. La réponse lui arrive comme
+un message (notification et onglet « Messages »), qu'il y ait une raison ou non.
+
+- **Une seule transaction** : la RPC `request_answer` enregistre la décision, son effet et le
+  message. Une demande ne peut plus être « acceptée » sans effet. Elle agit avec les droits du
+  parent appelant (`security invoker`) ; un appareil enfant ne peut ni répondre, ni s'accorder
+  quoi que ce soit.
+- **Aujourd'hui seulement** : une ligne de `time_grants` sans minutes (`allow_package` ou
+  `allow_domain`). Aucune règle durable n'est créée ni modifiée. Le téléphone l'applique
+  jusqu'à minuit, à son heure, même hors ligne. L'application autorisée reste soumise aux
+  horaires et à la limite du jour ; le site passe avant la liste noire et les catégories,
+  jamais avant les protections du filtre (résolveurs chiffrés).
+- **Retirer** : « Retirer cet accord » dans l'historique (`request_withdraw_today`), ou bloquer
+  de nouveau l'application ou le site.
+- Une version de l'application enfant antérieure à 0099 ne voit dans un accord du jour qu'un
+  bonus de 0 minute : rien ne s'ouvre.

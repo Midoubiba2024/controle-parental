@@ -17,6 +17,7 @@ import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.location.BootClock
 import fr.controleparental.child.service.Unenrollment
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import org.json.JSONObject
 
@@ -460,6 +461,7 @@ class EnforcementManager(private val context: Context) {
      */
     fun applyStaticSuspensions(reinforced: ReinforcedEnforcer, installed: Set<String>) {
         if (!reinforced.isDeviceOwner()) return
+        val rules = this.rules.forDay(LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
         val exemptions = systemPackages.exemptions()
         val toBlock = mutableListOf<String>()
         val toUnblock = mutableListOf<String>()

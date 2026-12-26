@@ -8,7 +8,9 @@ import {
   type FilterDeviceStatus,
 } from "../../lib/filter";
 import { clearSent, markSaved, useActions, useErased } from "../../lib/pageActions";
-import { approvalStuckMessage, decidePendingRequest, reopenApprovedRequest } from "../../lib/rules";
+import { answerRequest } from "../../lib/rules";
+import type { RequestAnswerChoice } from "../../lib/requestAnswer";
+import { RequestAnswer } from "../RequestAnswer";
 import {
   blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
   effectivePolicy, groupJournal, journalQueryFor, loadedPeriod, offDetail, protectedImpact, reactivationState,
@@ -58,17 +60,17 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
   if (f.loading) return <ViewSkeleton compact />;
 
   /**
-   * Autorise un site (journal ou demande d'accès). [blockers] : règles « Bloquer »
+   * Autorise un site (journal, liste blanche). [blockers] : règles « Bloquer »
    * qui le couvrent encore sous une autre forme — retirées d'abord, après
    * confirmation du parent (sinon l'autorisation resterait sans effet).
    */
-  async function allowSite(site: string, blockers: FilterRule[], note: string | null = null) {
+  async function allowSite(site: string, blockers: FilterRule[]) {
     if (blockers.length) {
       const { error } = await supabase.from("filter_rules").delete().in("id", blockers.map((r) => r.id));
       if (error) return { error: errorMessage(error) };
     }
     const { error } = await supabase.from("filter_rules").upsert(
-      { family_id: familyId, child_id: childId, domain: site, action: "allow", ...(note ? { note } : {}) },
+      { family_id: familyId, child_id: childId, domain: site, action: "allow" },
       { onConflict: "child_id,domain" });
     return { error: error ? errorMessage(error) : null };
   }
@@ -84,7 +86,7 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
       </div>
       <div className="stack">
         <SafeSearchCard f={f} />
-        <AskToBrowseCard f={f} allowSite={allowSite} />
+        <AskToBrowseCard f={f} />
       </div>
       <ListsCard f={f} familyId={familyId} childId={childId} allowSite={allowSite} />
       {/* key : recherche et vue repartent de zéro quand on change d'enfant. */}
@@ -94,7 +96,7 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
   );
 }
 
-type AllowSiteFn = (site: string, blockers: FilterRule[], note?: string | null) => Promise<{ error: string | null }>;
+type AllowSiteFn = (site: string, blockers: FilterRule[]) => Promise<{ error: string | null }>;
 type Actions = ReturnType<typeof useActions>;
 interface Base { f: ReturnType<typeof useFilter> }
 
@@ -471,48 +473,31 @@ function ConflictBox({ site, blockers, onConfirm, onCancel }: {
 }
 
 /* ------------------------- Ask-to-Browse : file d'approbation (C6) ------- */
-function AskToBrowseCard({ f, allowSite }: Base & { allowSite: AllowSiteFn }) {
+function AskToBrowseCard({ f }: Base) {
   const { t } = useI18n();
-  const [confirming, setConfirming] = useState<string | null>(null);   // id de la demande
+  // Réponse choisie, en attente du retrait confirmé des règles « Bloquer » du site.
+  const [confirming, setConfirming] = useState<{ id: string; choice: RequestAnswerChoice } | null>(null);
   const deciding = useActions();
 
-  async function decide(req: AccessRequest, approve: boolean, blockers: FilterRule[] = []) {
-    // 0) Vérification SANS rien modifier (LOT 13b) : jamais d'autorisation en un
-    //    clic d'une adresse protégée (aucun bouton ; garde en plus).
-    const a = approve ? browseApproval(req.payload?.domain, f.rules) : null;
+  async function decide(req: AccessRequest, choice: RequestAnswerChoice, blockers: FilterRule[] = []) {
+    // Vérification SANS rien modifier (LOT 13b) : jamais d'autorisation en un clic d'une
+    // adresse protégée (aucun bouton ; garde en plus).
+    const a = choice.approve ? browseApproval(req.payload?.domain, f.rules) : null;
     if (a?.kind === "protected") return { error: t("views.filtering.askToBrowse.protectedRequest") };
-    const { data: auth } = await supabase.auth.getUser();
-    // 1) Décision GARDÉE (LOT 13a) : seulement la demande TELLE QU'AFFICHÉE
-    //    (toujours en attente, même domaine). Sinon rien n'est modifié ni autorisé.
-    const res = await decidePendingRequest(req, {
-      status: approve ? "approved" : "denied", decidedBy: auth.user?.id ?? null,
-    });
+    if (a?.kind === "invalid") return { error: t("views.filtering.lists.invalidDomain") };
+    const res = await answerRequest(req, choice, { unblock: blockers.map((b) => b.id) });
     if (res.error) return { error: res.error };
-    // La demande peut quitter la liste : le message, gardé, dit laquelle.
-    const failed = (message: string) => ({ error: t("common.failedFor", {
-      what: t("views.requests.describe.browse", { domain: String(req.payload?.domain ?? "") }), message }) });
-    if (!res.decided) { void f.reload(); return failed(t("views.requests.changedError")); }
-
-    // 2) Ensuite seulement : le site rejoint la liste blanche (nom normalisé, règles
-    //    « Bloquer » en conflit retirées après confirmation — allowSite du LOT 13b).
-    if (a && a.kind !== "invalid") {
-      const allowed = await allowSite(a.domain, blockers, "ask_to_browse");
-      if (allowed.error) {
-        // Le site n'a pas été autorisé : la demande repasse en attente. Si même
-        // cela échoue, elle reste « acceptée » sans effet → on le dit et on recharge.
-        const reopen = await reopenApprovedRequest(req.id);
-        void f.reload();
-        if (!reopen.error) return { error: allowed.error };
-        f.dropRequest(req.id);
-        return failed(approvalStuckMessage(req, allowed.error));
-      }
+    if (!res.decided) {
+      void f.reload();
+      return { error: t("common.failedFor", {
+        what: t("views.requests.describe.browse", { domain: String(req.payload?.domain ?? "") }), message: t("views.requests.changedError") }) };
     }
     f.dropRequest(req.id);
     void f.reloadSettings();
     return { error: null };
   }
-  const run = (req: AccessRequest, approve: boolean, blockers?: FilterRule[]) =>
-    void deciding.run(req.id, () => decide(req, approve, blockers));
+  const run = (req: AccessRequest, choice: RequestAnswerChoice, blockers?: FilterRule[]) =>
+    void deciding.run(req.id, () => decide(req, choice, blockers));
 
   return (
     <div className="card">
@@ -539,19 +524,14 @@ function AskToBrowseCard({ f, allowSite }: Base & { allowSite: AllowSiteFn }) {
                   <span>{t("views.filtering.askToBrowse.protectedRequest")}</span>
                 </div>
               )}
-              {confirming === req.id && a.kind === "conflict" ? (
+              {confirming?.id === req.id && a.kind === "conflict" ? (
                 <ConflictBox site={a.domain} blockers={a.blockers}
-                  onConfirm={() => { setConfirming(null); run(req, true, a.blockers); }}
+                  onConfirm={() => { setConfirming(null); run(req, confirming.choice, a.blockers); }}
                   onCancel={() => setConfirming(null)} />
               ) : (
-                <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                  {a.kind !== "protected" && (
-                    <button aria-busy={deciding.busy(req.id)} onClick={() => (a.kind === "conflict" ? setConfirming(req.id) : run(req, true))}>
-                      {t("views.filtering.askToBrowse.allowButton")}
-                    </button>
-                  )}
-                  <button className="ghost" aria-busy={deciding.busy(req.id)} onClick={() => run(req, false)}>{t("views.filtering.askToBrowse.denyButton")}</button>
-                </div>
+                <RequestAnswer req={req} busy={deciding.busy(req.id)} canApprove={a.kind !== "protected"}
+                  onAnswer={(choice) => (choice.approve && !choice.today && a.kind === "conflict"
+                    ? setConfirming({ id: req.id, choice }) : run(req, choice))} />
               )}
               <ActionError text={deciding.errorOf(req.id)} />
             </div>

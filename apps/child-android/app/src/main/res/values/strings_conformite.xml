@@ -91,9 +91,9 @@
     <string name="journal_action_geofences_insert">Une zone (maison, école…) a été créée</string>
     <string name="journal_action_geofences_update">Une zone (maison, école…) a été changée</string>
     <string name="journal_action_geofences_delete">Une zone (maison, école…) a été supprimée</string>
-    <string name="journal_action_time_grants_insert">Du temps en plus t\'a été donné</string>
-    <string name="journal_action_time_grants_update">Ton temps en plus a été changé</string>
-    <string name="journal_action_time_grants_delete">Ton temps en plus a été retiré</string>
+    <string name="journal_action_time_grants_insert">Du temps en plus, ou un accord pour la journée, t\'a été donné</string>
+    <string name="journal_action_time_grants_update">Ton temps en plus, ou un accord pour la journée, a été changé</string>
+    <string name="journal_action_time_grants_delete">Ton temps en plus, ou un accord pour la journée, a été retiré</string>
     <string name="journal_action_schedules_insert">Un emploi du temps a été créé</string>
     <string name="journal_action_schedules_update">Un emploi du temps a été changé</string>
     <string name="journal_action_schedules_delete">Un emploi du temps a été supprimé</string>

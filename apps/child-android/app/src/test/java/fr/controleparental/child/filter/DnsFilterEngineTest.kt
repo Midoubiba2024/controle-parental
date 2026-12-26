@@ -308,6 +308,27 @@ class DnsFilterEngineTest {
         assertEquals(blocked(BlockReason.BYPASS, silent = true), cat.decide("dns.google"))
     }
 
+    // ------------------------------------------------------------- autorisé pour la journée
+
+    @Test
+    fun aSiteAllowedForTodayBeatsTheBlacklistAndCategoriesUntilMidnight() {
+        var now = 1_000L
+        val rules = listOf(FilterRuleData("exemple.fr", "block"), FilterRuleData("youtube.com", "block"))
+        val e = DnsFilterEngine(
+            FilterConfig.of(whitelistOnly.copy(blockedCategories = setOf("social")), rules, listOf("www.exemple.fr", "tiktok.com", "youtube.com"), todayUntilMs = 2_000L),
+            clock = { now },
+        )
+        assertEquals(Decision.Allow, e.decide("m.exemple.fr"))
+        assertEquals(Decision.Allow, e.decide("www.tiktok.com"))
+        assertEquals("les adresses annexes suivent", Decision.Allow, e.decide("r1.googlevideo.com"))
+        assertEquals("YouTube reste en mode restreint", Decision.Rewrite("restrictmoderate.youtube.com"), e.decide("www.youtube.com"))
+        assertEquals("un autre site reste fermé", blocked(BlockReason.WHITELIST_ONLY), e.decide("autre.fr"))
+        assertEquals("jamais un résolveur chiffré", blocked(BlockReason.BYPASS, silent = true), e.decide("dns.google"))
+        now = 2_000L // minuit, même hors ligne
+        assertEquals(blocked(BlockReason.BLACKLIST, rule = "exemple.fr"), e.decide("m.exemple.fr"))
+        assertEquals(blocked(BlockReason.WHITELIST_ONLY), e.decide("www.tiktok.com"))
+    }
+
     // ------------------------------------------------------------- seulement les sites autorisés
 
     @Test

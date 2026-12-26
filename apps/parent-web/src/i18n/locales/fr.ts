@@ -402,6 +402,42 @@ const fr = {
     weekdayMin: { mon: "L", tue: "Ma", wed: "Me", thu: "J", fri: "V", sat: "S", sun: "D" },
   },
 
+  // Réponse à une demande de l'enfant (Demandes et Filtrage).
+  requestAnswer: {
+    noteLabel: "Raison (facultatif, votre enfant la lira)",
+    notePlaceholder: "Ex. : d’abord les devoirs",
+    minutesLabel: "Minutes accordées",
+    minutes: "{minutes}\u00A0min",
+    approve: "Approuver",
+    allowToday: "Autoriser aujourd’hui",
+    allowAlways: "Autoriser toujours",
+    deny: "Refuser",
+    withdraw: "Retirer cet accord",
+    // Historique : ce qui a été accordé.
+    detail: {
+      minutes: "{minutes}\u00A0min accordées",
+      today: "Aujourd’hui seulement",
+      withdrawn: "Aujourd’hui seulement, puis retiré",
+      reason: "Raison\u00A0: «\u00A0{note}\u00A0»",
+    },
+    // Message envoyé à l'ENFANT : tutoiement, mots simples.
+    told: {
+      yes: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: oui.",
+      yesMinutes: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: oui, {minutes}\u00A0min.",
+      yesToday: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: oui, pour aujourd’hui seulement.",
+      no: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: non.",
+      withReason: "{answer} {note}",
+      what: {
+        time: "du temps en plus",
+        timeApp: "du temps en plus sur {app}",
+        reward: "une récompense",
+        app: "utiliser {app}",
+        anyApp: "utiliser une application",
+        site: "aller sur {site}",
+      },
+    },
+  },
+
   errors: {
     generic: "Une erreur est survenue.",
     network: "Connexion au serveur impossible. Vérifiez votre accès à Internet.",
@@ -929,23 +965,11 @@ const fr = {
       emptyPendingHint: "Les demandes de temps ou de déblocage de l’enfant apparaissent ici.",
       // Commentaire libre de l'enfant, cité.
       childNote: "« {note} »",
-      approve: "Approuver",
-      deny: "Refuser",
       historyTitle: "Historique",
       // Ligne d'historique : <b>…</b> = prénom ; {kind} = type ; {detail} = résumé.
       historyLine: "<b>{child}</b>\u00A0· {kind}\u00A0· {detail}",
       emptyHistory: "Aucune décision pour l’instant.",
       changedError: "Cette demande a changé entre-temps. Vérifiez-la avant de répondre.",
-      // L'accord n'a modifié aucune ligne en la remettant en attente.
-      reopenNotApplied: "La demande n’a pas pu être remise en attente.",
-      // Accord enregistré, mais l'effet a échoué ET la demande n'a pas pu être
-      // remise en attente. {error} = erreur traduite de l'effet (phrase complète).
-      approvalStuck: {
-        bonus: "La demande est marquée acceptée, mais le bonus n’a pas pu être créé et la demande n’a pas pu être remise en attente : aucune minute n’a été ajoutée. Pour en donner, utilisez « Octroyer un bonus ». Détail : {error}",
-        app: "La demande est marquée acceptée, mais l’application n’a pas pu être autorisée et la demande n’a pas pu être remise en attente : la règle « Autoriser » n’a pas été enregistrée. Pour l’autoriser, ajoutez cette règle dans « Règles d’accès ». Détail : {error}",
-        site: "La demande est marquée acceptée, mais le site n’a pas pu être autorisé et la demande n’a pas pu être remise en attente : il n’a pas été ajouté à la liste blanche. Pour l’autoriser, ajoutez-le à la liste blanche dans « Filtrage ». Détail : {error}",
-      },
-
       status: {
         pending: "En attente",
         approved: "Approuvée",
@@ -1089,8 +1113,6 @@ const fr = {
         badge: "Demande d’accès",
         // Note libre écrite par l'enfant, entre guillemets
         childNote: "« {note} »",
-        allowButton: "Autoriser le site",
-        denyButton: "Refuser",
         // Demande sur une adresse protégée : pas de bouton « Autoriser » (carte et page « Demandes »).
         protectedRequest: "Adresse protégée : le téléphone en a besoin (notifications, Play Store, connexion au compte Google) ou c’est un site public de santé ou d’urgence. Pas d’autorisation en un clic : elle pourrait ouvrir bien plus que le site demandé. Pour agir quand même, passez par « Listes de sites », dans « Filtrage ».",
       },
@@ -2159,7 +2181,7 @@ const fr = {
           child_schedules: "Plannings",
           commands: "Commandes envoyées à l’appareil",
           requests: "Demandes de l’enfant",
-          time_grants: "Bonus de temps",
+          time_grants: "Bonus de temps et accords pour la journée",
           messages: "Messages entre parent et enfant",
           location_settings: "Réglages de position",
           location_fixes: "Positions",
@@ -3208,9 +3230,9 @@ const fr = {
       geofences_insert: "Zone créée",
       geofences_update: "Zone modifiée",
       geofences_delete: "Zone supprimée",
-      time_grants_insert: "Bonus de temps accordé",
-      time_grants_update: "Bonus de temps modifié",
-      time_grants_delete: "Bonus de temps retiré",
+      time_grants_insert: "Bonus de temps ou accord pour la journée donné",
+      time_grants_update: "Bonus de temps ou accord pour la journée modifié",
+      time_grants_delete: "Bonus de temps ou accord pour la journée retiré",
       schedules_insert: "Planning horaire créé",
       schedules_update: "Planning horaire modifié",
       schedules_delete: "Planning horaire supprimé",

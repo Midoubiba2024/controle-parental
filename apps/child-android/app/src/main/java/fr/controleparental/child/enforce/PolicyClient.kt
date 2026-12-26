@@ -65,7 +65,7 @@ class PolicyClient(private val store: SupervisionStore) {
         // Bonus « d'aujourd'hui » = accordés depuis minuit à l'heure DU TÉLÉPHONE
         // (grant_date est le jour du serveur, en UTC : un bonus donné à 0 h 30
         // serait daté de la veille et resterait sans effet).
-        val grArr = rows(client.get("time_grants", "child_id=eq.$cid&created_at=gte.$localMidnight&select=bonus_minutes,scope_package,created_at")) ?: return null
+        val grArr = rows(client.get("time_grants", "child_id=eq.$cid&created_at=gte.$localMidnight&select=bonus_minutes,scope_package,allow_package,created_at")) ?: return null
         // Nouvelles applis VALIDÉES par le parent (B2) : demandes de validation
         // acceptées. L'appli validée reste soumise aux limites (aucune règle créée).
         // Lecture NON bloquante : en cas d'échec, les autres règles s'appliquent
@@ -357,6 +357,7 @@ class PolicyClient(private val store: SupervisionStore) {
                         createdAtMs = runCatching {
                             java.time.OffsetDateTime.parse(r.optString("created_at")).toInstant().toEpochMilli()
                         }.getOrNull(),
+                        allowPackage = if (r.isNull("allow_package")) null else r.optString("allow_package").ifBlank { null },
                     )
                 }
             }

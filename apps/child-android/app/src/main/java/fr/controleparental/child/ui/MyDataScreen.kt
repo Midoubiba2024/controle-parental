@@ -109,6 +109,7 @@ import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.mydata.ComplianceTexts
 import fr.controleparental.child.ui.mydata.MyDataPage
 import fr.controleparental.child.ui.mydata.rememberComplianceController
+import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -657,8 +658,9 @@ fun MyDataScreen(
     val filterUi = if (Config.featureNetworkFilter) FilterUi(on = filterOn, hint = filterDetails) else null
 
     val pm = context.packageManager
-    val rulesUi = remember(rules, filterUi) {
-        RulesSummary.of(rules, appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi)
+    val dayStart = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).let { it.toLocalDate().atStartOfDay(it.zone).toInstant().toEpochMilli() }
+    val rulesUi = remember(rules, filterUi, dayStart) {
+        RulesSummary.of(rules?.forDay(dayStart), appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi)
     }
     val today = TodaySummary.of(rules, todaySnapshot, nowMs, ZoneId.systemDefault())
 
