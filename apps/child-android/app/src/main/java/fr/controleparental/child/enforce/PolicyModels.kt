@@ -46,6 +46,11 @@ data class TimeGrantData(
     val scopePackage: String?,
     // Instant d'octroi (epoch ms), null si inconnu (ancien cache).
     val createdAtMs: Long? = null,
+    /**
+     * Application que les parents ont autorisée « pour aujourd'hui seulement » (0099) :
+     * [bonusMinutes] = 0. La règle durable de l'appli reprend le lendemain, même hors ligne.
+     */
+    val allowPackage: String? = null,
 )
 
 /** Jeu complet de règles applicables à un enfant/appareil, à un instant donné. */
@@ -59,11 +64,20 @@ data class RuleSet(
     /**
      * Règles valables pour le jour commençant à [dayStartMs] : un bonus accordé
      * AVANT ce jour ne compte plus (téléphone resté hors ligne à minuit : le cache
-     * contient encore les bonus de la veille).
+     * contient encore les bonus de la veille). Une appli autorisée pour la journée
+     * remplace sa règle par « Autoriser » : elle reste soumise aux horaires et à la
+     * limite du jour, comme une appli débloquée pour de bon.
      */
     fun forDay(dayStartMs: Long): RuleSet {
-        if (grantsToday.none { it.createdAtMs != null && it.createdAtMs < dayStartMs }) return this
-        return copy(grantsToday = grantsToday.filter { it.createdAtMs == null || it.createdAtMs >= dayStartMs })
+        val today = grantsToday.filter { it.createdAtMs == null || it.createdAtMs >= dayStartMs }
+        val allowed = today.mapNotNullTo(LinkedHashSet()) { it.allowPackage }
+        if (today.size == grantsToday.size && allowed.isEmpty()) return this
+        return copy(
+            grantsToday = today,
+            appRules = if (allowed.isEmpty()) appRules
+            else appRules.filterNot { it.targetType == "package" && it.targetValue in allowed } +
+                allowed.map { AppRuleData("package", it, "allow", null) },
+        )
     }
 
     companion object {

@@ -88,7 +88,7 @@ rappelés en avertissement, sans rendre le job rouge.
 | S00 | Serveur de test démarré à neuf avec toutes les migrations ; tâches d'entretien RGPD (pg_cron) ; installation de l'appli |
 | S01 | Appairage : code affiché par la **vraie console**, saisi sur le téléphone ; codes faux, expirés, déjà utilisés ; blocage après cinq essais |
 | S02 | Collecte : applications, temps d'écran (filet de secours horaire programmé, collecte au redémarrage de la supervision), état de l'appareil ; rien d'avant l'appairage ; rien sans autorisation |
-| S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, retrait de la règle |
+| S03 | Blocage d'une appli : écran de pause, demande de temps, tenue dans la durée, accord pour la journée seulement, retrait de la règle |
 | S04 | Limite d'une minute atteinte pendant l'utilisation ; bonus du parent |
 | S05 | Heure du coucher (atteinte en temps réel), mode vacances, plage réservée |
 | S06 | Commandes : pause, reprise, verrouillage (avec et sans administrateur), sonnerie en silencieux, arrêtée depuis le volet (LOT 37, S06.9), message, commande périmée |

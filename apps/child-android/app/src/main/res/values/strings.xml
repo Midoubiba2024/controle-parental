@@ -543,6 +543,7 @@
     <string name="rules_app_blocked">En pause</string>
     <string name="rules_app_limited">Temps limité</string>
     <string name="rules_app_allowed">Autorisée</string>
+    <string name="rules_app_allowed_today">Autorisée aujourd\'hui</string>
     <string name="rules_always_title">Toujours permis</string>
     <string name="rules_other_title">Autres règles</string>
     <string name="rules_filter_on">Actif</string>

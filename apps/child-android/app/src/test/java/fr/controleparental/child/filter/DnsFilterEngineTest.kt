@@ -251,10 +251,33 @@ class DnsFilterEngineTest {
     }
 
     @Test
-    fun categoriesWithoutAListBlockNothing() {
-        // La console affiche ces catégories comme « liste à venir » (lib/filter.ts,
-        // CATEGORIES_WITHOUT_LIST). Si ce test change, mettre la console à jour.
-        assertEquals(setOf("weapons", "hate"), DomainLists.ALL_CATEGORIES - DomainLists.CATEGORIES.populated)
+    fun everyCategoryHasAList() {
+        // La console propose toutes les catégories et affiche leur nombre de sites
+        // (apps/parent-web/src/lib/filterLists.ts, vérifié par check-filter.mjs).
+        assertEquals(DomainLists.ALL_CATEGORIES, DomainLists.CATEGORIES.populated)
+    }
+
+    @Test
+    fun importedListsBlockSitesFarBeyondTheWellKnownOnes() {
+        val e = engine(default.copy(blockedCategories = DomainLists.ALL_CATEGORIES))
+        // Sites présents dans les listes importées seulement (absents de listes-sites/base).
+        assertEquals(blocked(BlockReason.CATEGORY, "adult"), e.decide("fr.motherless.com"))
+        assertEquals(blocked(BlockReason.CATEGORY, "gambling"), e.decide("www.betfair.com"))
+        assertEquals(blocked(BlockReason.CATEGORY, "weapons"), e.decide("www.naturabuy.fr"))
+        assertEquals(blocked(BlockReason.CATEGORY, "social"), e.decide("api16-normal.tiktokv.com"))
+    }
+
+    @Test
+    fun noCategoryEverBlocksHelpSchoolOrTheSystem() {
+        val e = engine(default.copy(blockedCategories = DomainLists.ALL_CATEGORIES, safeSearch = false, youtubeRestriction = "off"))
+        val always = listOf(
+            "www.filsantejeunes.com", "www.onsexprime.fr", "www.planning-familial.org", "e-enfance.org", "www.119.gouv.fr",
+            "fr.wikipedia.org", "fr.vikidia.org", "www.lumni.fr", "0750001a.index-education.net", "www.ecoledirecte.com", "www.doctolib.fr",
+            "web.whatsapp.com", "mmg.whatsapp.net", "abc.supabase.co", "play.google.com", "www.google.com", "www.google.fr",
+            "www.bing.com", "duckduckgo.com", "www.qwant.com", "www.youtube.com", "i.ytimg.com", "r1.googlevideo.com",
+            "exemple.free.fr", "exemple.github.io",
+        )
+        for (h in always) assertEquals(h, Decision.Allow, e.decide(h))
     }
 
     @Test
@@ -283,6 +306,27 @@ class DnsFilterEngineTest {
         assertEquals(blocked(BlockReason.CATEGORY, "malware", silent = true), cat.decide("testsafebrowsing.appspot.com"))
         assertEquals(blocked(BlockReason.CATEGORY, "adult"), cat.decide("pornhub.com"))
         assertEquals(blocked(BlockReason.BYPASS, silent = true), cat.decide("dns.google"))
+    }
+
+    // ------------------------------------------------------------- autorisé pour la journée
+
+    @Test
+    fun aSiteAllowedForTodayBeatsTheBlacklistAndCategoriesUntilMidnight() {
+        var now = 1_000L
+        val rules = listOf(FilterRuleData("exemple.fr", "block"), FilterRuleData("youtube.com", "block"))
+        val e = DnsFilterEngine(
+            FilterConfig.of(whitelistOnly.copy(blockedCategories = setOf("social")), rules, listOf("www.exemple.fr", "tiktok.com", "youtube.com"), todayUntilMs = 2_000L),
+            clock = { now },
+        )
+        assertEquals(Decision.Allow, e.decide("m.exemple.fr"))
+        assertEquals(Decision.Allow, e.decide("www.tiktok.com"))
+        assertEquals("les adresses annexes suivent", Decision.Allow, e.decide("r1.googlevideo.com"))
+        assertEquals("YouTube reste en mode restreint", Decision.Rewrite("restrictmoderate.youtube.com"), e.decide("www.youtube.com"))
+        assertEquals("un autre site reste fermé", blocked(BlockReason.WHITELIST_ONLY), e.decide("autre.fr"))
+        assertEquals("jamais un résolveur chiffré", blocked(BlockReason.BYPASS, silent = true), e.decide("dns.google"))
+        now = 2_000L // minuit, même hors ligne
+        assertEquals(blocked(BlockReason.BLACKLIST, rule = "exemple.fr"), e.decide("m.exemple.fr"))
+        assertEquals(blocked(BlockReason.WHITELIST_ONLY), e.decide("www.tiktok.com"))
     }
 
     // ------------------------------------------------------------- seulement les sites autorisés

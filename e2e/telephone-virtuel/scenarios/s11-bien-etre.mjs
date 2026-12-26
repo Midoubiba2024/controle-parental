@@ -50,6 +50,26 @@ async function boutonPause(tel) {
 }
 
 /**
+ * Appuie sur « Mettre en pause » et vérifie que l'appli a réagi. La page peut bouger entre la lecture
+ * de l'écran et l'appui (une ligne au-dessus du bouton change, par exemple le rythme des envois quand
+ * la console se ferme) : le doigt tombe alors à côté. SEUL ce cas, constaté par la nouvelle position
+ * du bouton, autorise un second appui. Un bouton qui n'a pas bougé et n'a pas réagi est un défaut.
+ */
+async function mettreEnPause(tel, journal) {
+  for (let essai = 1; ; essai++) {
+    const avant = await boutonPause(tel);
+    exiger(egal(avant.libelle, "safety_pause"), `Le bouton dit « ${avant.libelle} » (attendu : « ${T("safety_pause")} »).`);
+    await tel.toucherPoint(avant.x, avant.y);
+    const apres = await boutonPause(tel);
+    if (!egal(apres.libelle, "safety_pause")) return;
+    const aCote = avant.y <= apres.haut || avant.y >= apres.bas;
+    const constat = `appui à ${avant.y} px, bouton lu en [${avant.haut}–${avant.bas}] avant et en [${apres.haut}–${apres.bas}] après ; textes : ${tel.textesComplets()}`;
+    exiger(aCote && essai < 3, `« ${T("safety_pause")} » n'a pas réagi : ${constat}`);
+    journal(`      la page a bougé pendant l'appui, qui est tombé à côté du bouton : ${constat}`);
+  }
+}
+
+/**
  * Un serveur LENT, comme avec un mauvais réseau : pendant 6 s la base n'enregistre aucune pause, et
  * pendant 12 s aucun état de l'analyse (tables fermées en écriture, rouvertes toutes seules). Rend
  * la main une fois les deux tables fermées ; `reponse` : l'heure où la pause s'enregistre enfin ;
@@ -208,9 +228,9 @@ export default {
 
     await verifier("S11.5", async () => {
       exiger(await ecouteurRelie(tel), "L'écouteur de notifications n'est pas relié : l'absence de signal ne prouverait rien.");
-      const bouton = await tel.defilerJusqua(T("safety_pause"), { paquet: APPLI });
-      await tel.toucherPoint(bouton.x, bouton.y);
+      await tel.defilerJusqua(T("safety_pause"), { paquet: APPLI });
       try {
+        await mettreEnPause(tel, journal);
         await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 1, { delai: 20_000, quoi: "la pause de confidentialité dans la base" });
         await tel.accueil();
         t0 = await base.maintenant();

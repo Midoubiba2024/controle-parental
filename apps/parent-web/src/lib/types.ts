@@ -326,6 +326,8 @@ export interface AccessRequest {
   status: RequestStatus;
   child_note: string | null;
   parent_note: string | null;
+  /** Ce que le parent a accordé (0099) ; absent pour une réponse plus ancienne. */
+  answer?: { minutes?: number; today?: boolean; withdrawn?: boolean } | null;
   decided_by: string | null;
   decided_at: string | null;
   created_at: string;
@@ -340,6 +342,9 @@ export interface TimeGrant {
   grant_date: string;             // YYYY-MM-DD
   bonus_minutes: number;
   scope_package: string | null;
+  /** Accord « aujourd'hui seulement » : application ou site (0099), sans minutes. */
+  allow_package?: string | null;
+  allow_domain?: string | null;
   source: GrantSource;
   request_id: string | null;
   created_at: string;
