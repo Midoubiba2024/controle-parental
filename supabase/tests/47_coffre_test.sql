@@ -27,7 +27,7 @@ select public.account_secret_set('Autre-Fictif-2') \g /dev/null
 select t.ok(public.account_secret_reveal() ->> 'secret' = 'Autre-Fictif-2', '47 secret remplacé');
 select t.err('select * from app.account_secrets', 'permission denied', '47 table illisible par un client');
 reset role;
-select t.ok((select count(*) = 1 and bool_and(coalesce(convert_from(ciphertext, 'LATIN1'), '') !~ 'Fictif') from app.account_secrets where user_id = :'P'), '47 un seul secret par compte, jamais en clair dans la table');
+select t.ok((select count(*) = 1 and bool_and(coalesce(position('Fictif'::bytea in ciphertext), 0) = 0) from app.account_secrets where user_id = :'P'), '47 un seul secret par compte, jamais en clair dans la table');
 
 select t.act3(:'P', false, 'aal1', interval '121 seconds') \g /dev/null
 set role authenticated;
