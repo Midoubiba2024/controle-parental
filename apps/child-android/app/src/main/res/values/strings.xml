@@ -430,6 +430,7 @@
     <string name="rule_blocked_slots">Des créneaux réservés (devoirs, repas…).</string>
     <string name="rule_allowed_slots">Des plages d\'utilisation autorisées.</string>
     <string name="rule_school_mode">Un mode École (seules les apps pour apprendre).</string>
+    <string name="rule_vacation_bedtime">Mode vacances du %1$s au %2$s : seule l\'heure du coucher reste.</string>
     <string name="rule_vacation">Un mode vacances est programmé (du %1$s au %2$s).</string>
     <string name="rule_block_new_apps">Les nouvelles applications attendent l\'accord de tes parents.</string>
     <string name="rule_lock_settings">Certains réglages du téléphone sont verrouillés.</string>

@@ -16,6 +16,7 @@ export default {
     "S35.1": "Toucher la notification d'un message ouvre l'onglet « Messages » : l'enfant lit le texte, et seulement alors le parent le voit « lu »",
     "S35.2": "Onglet « Messages » ouvert : un nouveau message du parent apparaît tout seul en moins de 20 secondes",
     "S35.3": "L'enfant répond en un appui et écrit un message : les deux arrivent chez ses parents, qui reçoivent une alerte",
+    "S35.5": "« Écouter » : le téléphone lit le message à voix haute, ou dit franchement qu'il ne sait pas le faire",
     "S35.4": "Depuis l'accueil, « Ouvrir et répondre » mène au message",
   },
 
@@ -70,6 +71,16 @@ export default {
       const [alerte] = await base.lignes(`select count(*)::int as n from public.parent_alerts where child_id = '${lea.enfantId}' and type = 'message' and last_occurred_at > now() - interval '3 minutes'`);
       exiger(alerte.n > 0, "Le parent n'a reçu aucune alerte pour les messages de l'enfant.");
       return `« ${rapide} » en un appui et « BonjourS35 » au clavier sont arrivés ; le parent en est alerté.`;
+    });
+
+    await verifier("S35.5", async () => {
+      await ouvrirOnglet(tel, "nav_messages");
+      await tel.toucherImmobile(T("message_listen"), { paquet: APPLI });
+      const suite = await jusqua(async () => (await affiche(T("message_listen_unavailable"))) ? "indisponible" : (await affiche(T("message_listen_stop"))) ? "lecture" : null,
+        { delai: 20_000, pas: 300, quoi: "la réponse du bouton « Écouter »" });
+      await tel.capture("message-ecouter", "« Écouter » : la lecture du message à voix haute");
+      if (suite === "lecture") await jusqua(async () => (await affiche(T("message_listen"))) || (await affiche(T("message_listen_unavailable"))), { delai: 40_000, quoi: "la fin de la lecture" });
+      return suite === "lecture" ? "Le message a été lu, puis le bouton est revenu à « Écouter »." : "Cette image d'Android n'a pas de voix française hors ligne : l'appli le dit à l'enfant.";
     });
 
     await verifier("S35.4", async () => {

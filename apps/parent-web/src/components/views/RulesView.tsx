@@ -8,7 +8,8 @@ import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SC
 import { settleInput, type FieldRules } from "../../lib/settingsForm";
 import { inventoryBaselines, installedAfterBaseline } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
-import { appInitials, appLabelOf, categoryColor, categoryLabel, fmtDuration, shiftDay } from "../../lib/format";
+import { appInitials, appLabelOf, categoryColor, categoryLabel, dayKey, fmtDuration, shiftDay } from "../../lib/format";
+import { SCHOOL_ZONES, keepZone, nextHolidays, readZone } from "../../lib/schoolHolidays";
 import type { CSSProperties } from "react";
 import { CalendarDays, Check, CircleCheck, Plus, Smartphone, Trash2, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
@@ -283,9 +284,11 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
 type VacationDates = { vacation_from: string; vacation_until: string };
 
 function GuardsCard({ r, w, familyId, childId }: CardBase) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
   const policy = r.policy;
   const vac = isVacationActive(policy);
+  const [zone, setZone] = useState(readZone);
+  const holidays = zone ? nextHolidays(zone, dayKey(0)) : [];
 
   // La base refuse une fin avant le début. Une date tapée la première attend donc l'autre
   // (`waiting`) : les deux partent ensemble dès qu'elles vont dans le bon ordre.
@@ -338,6 +341,33 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
         )}
       </div>
       <SettingNotes w={w} spot="guards:dates" />
+      <div className="inline" style={{ marginTop: 8, alignItems: "flex-end" }}>
+        <label className="fld">{t("views.rules.guards.schoolZone")}
+          <select value={zone} onChange={(e) => {
+            const next = SCHOOL_ZONES.find((z) => z === e.target.value) ?? "";
+            setZone(next); keepZone(next);
+          }}>
+            <option value="">{t("views.rules.guards.schoolZoneNone")}</option>
+            {SCHOOL_ZONES.map((z) => <option key={z} value={z}>{t(`views.rules.guards.schoolZones.${z}`)}</option>)}
+          </select>
+        </label>
+        {holidays.map((h) => {
+          const chosen = policy?.vacation_from === h.from && policy?.vacation_until === h.until;
+          return (
+            <button key={h.from} type="button" className={chosen ? "" : "ghost"} aria-pressed={chosen} disabled={w.busy}
+              onClick={() => void w.save({ spot: "guards:dates", control: `vacances-${h.from}`, resets: true },
+                () => saveDates({ vacation_from: h.from, vacation_until: h.until }))}>
+              {t("views.rules.guards.holiday", { name: t(`views.rules.guards.holidays.${h.name}`),
+                from: fmt.date(`${h.from}T12:00:00`, { day: "numeric", month: "short" }), until: fmt.date(`${h.until}T12:00:00`, { day: "numeric", month: "short" }) })}
+            </button>
+          );
+        })}
+      </div>
+      <SettingCheck w={w} spot="guards:bedtime" saved={policy?.vacation_keep_bedtime ?? true} style={{ marginTop: 10 }}
+        save={(on) => savePolicy(familyId, childId, { vacation_keep_bedtime: on })}>
+        <span>{t("views.rules.guards.keepBedtime")}</span>
+      </SettingCheck>
+      <SettingNotes w={w} spot="guards:bedtime" />
 
       <h3 style={{ marginTop: 16 }}>{t("views.rules.guards.installTitle")}</h3>
       <SettingCheck w={w} spot="guards:install" saved={policy?.block_new_apps ?? false}

@@ -44,7 +44,7 @@ class AttentionOverlay(private val context: Context) {
     /** Affiche le message [p] (sans effet s'il est déjà affiché). Vrai si affiché. */
     fun showMessage(p: AttentionPolicy.Pending, onRead: () -> Unit, onEmergency: () -> Unit): Boolean {
         if (kind == Kind.MESSAGE && messageId == p.id) return true
-        val content = AttentionViews.message(context, p.text, p.receivedWallMs, onRead, onEmergency,
+        val content = AttentionViews.message(context, p.text, p.receivedWallMs, onRead, onEmergency, listenKey = p.id,
             receiptSent = AttentionCoordinator.receiptWillBeSent(context))
         return attach(content, Kind.MESSAGE, focusable = false, onStopKey = null).also { if (it) messageId = p.id }
     }
@@ -61,6 +61,7 @@ class AttentionOverlay(private val context: Context) {
 
     fun hide() {
         val v = root ?: return
+        MessageReader.stop()
         runCatching { wm.removeView(v) }
         root = null
         kind = null

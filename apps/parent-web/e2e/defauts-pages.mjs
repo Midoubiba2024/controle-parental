@@ -1338,6 +1338,53 @@ cas("Alertes : « Tout marquer comme lu » signale l'envoi et garde son échec �
   await jusquA(async () => (await page.getByRole("button", { name: "Marquer comme lue" }).count()) === 0, "alertes montrées lues même si la relecture échoue");
 });
 
+/* ============ « À table ! » : une pause pour toute la famille ================= */
+const carteFamille = (page) => page.locator("section", { has: page.getByRole("heading", { name: "À table !" }) });
+cas("À table : pause pour tous, réponse des appareils, puis fin de la pause", "overview", null, async ({ s, page }) => {
+  const carte = carteFamille(page);
+  const lancer = carte.getByRole("button", { name: "Mettre tout le monde en pause" });
+  await carte.getByLabel("Durée").selectOption("45");
+  await lancer.click();
+  await carte.getByText("en attente de l’appareil…").first().waitFor();
+  const envoi = s.recues("RPC family_pause");
+  egal(envoi.length, 1, "un seul envoi pour toute la famille");
+  egal([envoi[0].corps.p_minutes, envoi[0].corps.p_message], [45, "À table !"], "durée et message");
+  await enCours(lancer, "bouton en attente des appareils");
+  const repondre = (code) => { for (const c of s.tables.commands) if (c.status === "pending") Object.assign(c, { status: "acked", acked_at: new Date().toISOString(), result_code: c.type === "message" ? "shown" : code }); };
+  repondre("paused");
+  const fin = carte.getByRole("button", { name: "Fin de la pause pour tous" });
+  await fin.waitFor();
+  await carte.getByText(/en pause jusqu’à/).first().waitFor();
+  await capture(page, "a-table-en-pause");
+  await fin.click();
+  await carte.getByText("en attente de l’appareil…").first().waitFor();
+  repondre("resumed");
+  await lancer.waitFor();
+  await carte.getByText("pas en pause").first().waitFor();
+});
+cas("À table : refus du serveur affiché à côté du bouton, rien n'est en pause", "overview", null, async ({ s, page }) => {
+  const carte = carteFamille(page);
+  s.refuser("RPC family_pause", { ...REFUS, fois: 1 });
+  await carte.getByRole("button", { name: "Mettre tout le monde en pause" }).click();
+  await carte.getByText(TEXTE_REFUS).waitFor();
+  egal(await carte.getByText(/en pause jusqu’à/).count(), 0, "aucun appareil annoncé en pause");
+});
+
+/* ============ Mode vacances : dates scolaires et coucher gardé ================ */
+cas("Vacances : la zone choisie propose les prochaines vacances, un appui remplit les deux dates", "rules", null, async ({ s, page }) => {
+  await page.getByLabel("Zone scolaire").selectOption("C");
+  const premiere = page.getByRole("button", { name: /^(Toussaint|Noël|Hiver|Printemps|Été) : / }).first();
+  await premiere.click();
+  await jusquA(async () => (await premiere.getAttribute("aria-pressed")) === "true", "vacances choisies");
+  const p = s.tables.access_policies[0];
+  egal(p.vacation_from < p.vacation_until, true, "début et fin enregistrés");
+  const coucher = page.getByLabel("Garder l’heure du coucher pendant les vacances");
+  egal(await coucher.isChecked(), true, "coucher gardé par défaut");
+  await coucher.click();
+  await jusquA(async () => s.tables.access_policies[0].vacation_keep_bedtime === false, "choix du parent enregistré");
+  await capture(page, "vacances-scolaires");
+});
+
 /* ============ Petits écrans, texte agrandi, écriture de droite à gauche ====== */
 /**
  * Éléments de la page qui dépassent de l'écran (hors zones qui défilent elles-mêmes).
@@ -1369,6 +1416,8 @@ const PAGES = [
   ["messages", messages(10), async (s, page) => { s.refuser("POST messages", REFUS); await page.getByLabel("Écrire un message…").fill("Bonjour"); await page.getByRole("button", { name: "Envoyer" }).click(); }],
   ["security", unSos, async (s, page) => { s.refuser("PATCH sos_events", REFUS); await aide(bandeau(page)).click(); }],
   ["alerts", null, async (s, page) => { s.refuser("RPC alerts_mark_read", REFUS); await page.getByRole("button", { name: "Marquer comme lue" }).first().click(); }],
+  ["overview", null, async (s, page) => { s.refuser("RPC family_pause", REFUS); await carteFamille(page).getByRole("button", { name: "Mettre tout le monde en pause" }).click(); }],
+  ["rules", null, async (s, page) => { await page.getByLabel("Zone scolaire").selectOption("B"); s.refuser("POST access_policies", REFUS); await page.getByLabel("Garder l’heure du coucher pendant les vacances").click(); }],
   ["location", null, null],
   ["calls", null, null],
   ["apps", null, null],

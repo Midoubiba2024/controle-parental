@@ -87,6 +87,10 @@
          apps LANÇABLES sans permission large ; <queries> ci-dessous couvre la
          résolution de libellés/catégories des apps à interface de lancement. -->
     <queries>
+        <!-- « Écouter » : voix de synthèse d'Android (sans cette entrée, Android 11+ la cache). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

@@ -321,6 +321,7 @@ class PolicyClient(private val store: SupervisionStore) {
                     lockSystemSettings = p.optBoolean("lock_system_settings", false),
                     vacationFrom = if (p.isNull("vacation_from")) null else p.optString("vacation_from"),
                     vacationUntil = if (p.isNull("vacation_until")) null else p.optString("vacation_until"),
+                    vacationKeepBedtime = p.optBoolean("vacation_keep_bedtime", true),
                 )
             }
             val weekday = HashMap<Int, Int>()

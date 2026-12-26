@@ -17,6 +17,8 @@ data class AccessPolicyData(
     val lockSystemSettings: Boolean,
     val vacationFrom: String?,            // YYYY-MM-DD
     val vacationUntil: String?,           // YYYY-MM-DD
+    /** Mode vacances : le coucher reste en vigueur, les autres plannings sont suspendus. */
+    val vacationKeepBedtime: Boolean = true,
 )
 
 data class AppRuleData(
@@ -78,6 +80,14 @@ data class RuleSet(
             else appRules.filterNot { it.targetType == "package" && it.targetValue in allowed } +
                 allowed.map { AppRuleData("package", it, "allow", null) },
         )
+    }
+
+    /** Plannings en vigueur le jour local [day] (AAAA-MM-JJ) : le mode vacances les suspend, sauf le coucher si les parents le gardent. */
+    fun forVacation(day: String): RuleSet {
+        val from = policy?.vacationFrom ?: return this
+        val until = policy.vacationUntil ?: return this
+        if (day < from || day > until) return this
+        return copy(schedules = if (policy.vacationKeepBedtime) schedules.filter { it.kind == "downtime" } else emptyList())
     }
 
     companion object {

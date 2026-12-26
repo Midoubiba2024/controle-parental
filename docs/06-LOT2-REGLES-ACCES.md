@@ -442,3 +442,16 @@ compte ensemble, pour la limite du jour, celle d'une catégorie et celle d'une a
   ou si les parents choisissent une limite par appareil.
 - L'enfant le voit sur son accueil : « Tu as déjà utilisé 25 min sur ton autre appareil : ce
   temps compte aussi. » (invariant a).
+
+## « À table ! » et mode vacances (migration 0101)
+
+- **« À table ! »** (Vue d'ensemble) : `family_pause` crée, en une transaction, une pause minutée
+  et un message en grand pour chaque appareil actif de la famille ; un ordre pas encore reçu est
+  remplacé. `family_resume` lève la pause partout. Droits du parent appelant, rien de plus que les
+  commandes appareil par appareil. SOS et 112 restent accessibles, comme pour toute pause.
+- **Mode vacances** : `access_policies.vacation_keep_bedtime` (vrai par défaut) garde les
+  plannings « coucher » ; école et plages horaires sont suspendues (`RuleSet.forVacation`).
+  L'enfant le lit dans « Mes règles ».
+- **Dates scolaires** : la zone (A, B, C) propose les trois prochaines vacances, un appui remplit
+  les deux dates. Dates de Service-Public (fiche F31952), à compléter chaque année dans
+  `src/lib/schoolHolidays.ts`. La zone reste sur l'appareil du parent.

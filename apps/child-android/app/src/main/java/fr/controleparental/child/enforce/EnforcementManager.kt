@@ -234,10 +234,11 @@ class EnforcementManager(private val context: Context) {
         }
 
         // Bonus de la veille encore en cache (hors ligne à minuit) : ignorés.
-        val rules = this.rules.forDay(dayStart)
+        val dayRules = this.rules.forDay(dayStart)
         val exemptions = systemPackages.exemptions()
         val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
         val today = local.toLocalDate().toString()
+        val rules = dayRules.forVacation(today)
         val clock = PolicyEngine.Clock(local.dayOfWeek.value % 7, local.hour * 60 + local.minute)
         val usage = tracker.usageSnapshot(now)
         val others = otherDevices
@@ -252,7 +253,7 @@ class EnforcementManager(private val context: Context) {
                 category = category,
                 rules = rules,
                 clock = clock,
-                vacationActive = vacationActive(rules, today),
+                vacationActive = false,   // déjà appliqué par forVacation
                 pauseActive = cache.pauseActive,
                 usagePkgMs = (usage[pkg] ?: 0L) + SharedUsage.appMs(others, today, pkg),
                 usageCatMs = category?.let { totals.byCategory[it] } ?: 0L,
@@ -584,13 +585,6 @@ class EnforcementManager(private val context: Context) {
             out += ForegroundTracker.Event(type, ev.packageName, ev.className, ev.timeStamp)
         }
         return out
-    }
-
-    private fun vacationActive(rules: RuleSet, today: String): Boolean {
-        val p = rules.policy ?: return false
-        val from = p.vacationFrom ?: return false
-        val until = p.vacationUntil ?: return false
-        return from <= today && today <= until
     }
 
     /**

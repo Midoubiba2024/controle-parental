@@ -403,6 +403,16 @@ const fr = {
   },
 
   // Réponse à une demande de l'enfant (Demandes et Filtrage).
+  familyPause: {
+    title: "À table !",
+    hint: "Met en pause tous les appareils de tous vos enfants, avec votre message en grand. Le SOS et le 112 restent accessibles.",
+    defaultMessage: "À table !",
+    duration: "Durée", minutes: "{minutes} min", message: "Message",
+    start: "Mettre tout le monde en pause", resume: "Fin de la pause pour tous",
+    line: "{child} · {device} : {state}",
+    waiting: "en attente de l’appareil…", late: "l’appareil n’a pas encore répondu", running: "pas en pause",
+    paused: "en pause", pausedUntil: "en pause jusqu’à {time}",
+  },
   requestAnswer: {
     noteLabel: "Raison (facultatif, votre enfant la lira)",
     notePlaceholder: "Ex. : d’abord les devoirs",
@@ -881,7 +891,12 @@ const fr = {
       guards: {
         title: "Mode vacances & verrous",
         vacationTitle: "Mode vacances / pause de planning",
-        vacationHint: "Suspend temporairement les plannings (horaires, coucher, école). Reprise automatique à la fin.",
+        vacationHint: "Suspend les plannings (école, plages horaires) pendant les vacances. Reprise automatique à la fin.",
+        schoolZone: "Zone scolaire", schoolZoneNone: "Choisir…",
+        schoolZones: { A: "Zone A (Bordeaux, Lyon…)", B: "Zone B (Lille, Marseille…)", C: "Zone C (Paris, Toulouse…)" },
+        holiday: "{name} : {from} – {until}",
+        holidays: { autumn: "Toussaint", christmas: "Noël", winter: "Hiver", spring: "Printemps", summer: "Été" },
+        keepBedtime: "Garder l’heure du coucher pendant les vacances",
         vacationActive: "actif",
         // Libellés « Du [date] » / « Au [date] ».
         from: "Du",
@@ -2257,7 +2272,7 @@ const fr = {
           severity: "Gravité", occurrence_count: "Nombre", source_app: "Application",
           analysis_enabled: "Analyse activée", analysis_active: "Analyse en cours", mutual_visibility: "Visibilité mutuelle",
           enforcement_mode: "Mode d’application", daily_limit_minutes: "Limite (minutes par jour)",
-          shared_limit: "Limite commune à tous les appareils",
+          shared_limit: "Limite commune à tous les appareils", vacation_keep_bedtime: "Coucher gardé pendant les vacances",
           grace_enabled: "Délai de grâce", grace_minutes: "Délai de grâce (minutes)", grace_uses_per_day: "Délais de grâce par jour",
           block_new_apps: "Nouvelles applications bloquées", max_content_rating: "Classification maximale",
           lock_system_settings: "Réglages du système verrouillés", vacation_from: "Vacances du", vacation_until: "Vacances jusqu’au",

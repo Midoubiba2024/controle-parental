@@ -240,6 +240,8 @@ export interface AccessPolicy {
   lock_system_settings: boolean;
   vacation_from: string | null;   // YYYY-MM-DD
   vacation_until: string | null;  // YYYY-MM-DD
+  /** Mode vacances : les plannings « coucher » restent en vigueur (0101). */
+  vacation_keep_bedtime?: boolean;
   /** Limites de temps communes à tous les appareils de l'enfant (0100). */
   shared_limit?: boolean;
 }

@@ -73,7 +73,7 @@ object RulesSummary {
             if ("allowed" in kinds) add(UiText.Res(R.string.rule_allowed_slots))
             val from = p?.vacationFrom
             val until = p?.vacationUntil
-            if (from != null && until != null) add(UiText.Res(R.string.rule_vacation, listOf(from, until)))
+            if (from != null && until != null) add(UiText.Res(if (p.vacationKeepBedtime) R.string.rule_vacation_bedtime else R.string.rule_vacation, listOf(from, until)))
             if (p?.blockNewApps == true) add(UiText.Res(R.string.rule_block_new_apps))
             if (p?.lockSystemSettings == true) add(UiText.Res(R.string.rule_lock_settings))
         }

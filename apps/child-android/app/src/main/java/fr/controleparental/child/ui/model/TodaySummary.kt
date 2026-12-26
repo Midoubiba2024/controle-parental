@@ -32,7 +32,7 @@ object TodaySummary {
         } else null
         val others = if (remaining == null) 0 else (snapshot!!.othersMs / 60_000L).toInt()
         return TodayUi(
-            limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(rules, dow, minute),
+            limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(rules?.forVacation(local.toLocalDate().toString()), dow, minute),
             otherDevicesMinutes = others.takeIf { it > 0 },
         )
     }

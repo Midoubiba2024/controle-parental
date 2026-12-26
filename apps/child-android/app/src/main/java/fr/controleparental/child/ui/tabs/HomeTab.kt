@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
+import fr.controleparental.child.ui.components.ListenButton
 import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.R
@@ -235,6 +236,7 @@ private fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
             )
         }
         Text(message.body, style = MaterialTheme.typography.bodyLarge)
+        ListenButton(message.id, message.body)
         OpenMessagesButton(actions)
     }
 }

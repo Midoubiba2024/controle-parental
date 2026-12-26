@@ -369,6 +369,19 @@ const HISTORIQUES = {
   wellbeing: ["safety_signals", "occurred_at"],
 };
 
+/** Commande pour chaque appareil actif de la famille ; celles pas encore reçues sont remplacées (0101). */
+function pourTous(tables, famille, type, payload, message) {
+  const appareils = tables.devices.filter((d) => d.family_id === famille && !d.revoked_at);
+  for (const d of appareils) {
+    for (const c of tables.commands) if (c.device_id === d.id && ["pause", "resume"].includes(c.type) && c.status === "pending") c.status = "cancelled";
+    const commande = { family_id: famille, child_id: d.child_id, device_id: d.id, status: "pending", delivered_at: null, acked_at: null,
+      result_code: null, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + (payload.duration_minutes ?? 120) * 60_000).toISOString() };
+    tables.commands.push({ id: randomUUID(), ...commande, type, payload });
+    if (message) tables.commands.push({ id: randomUUID(), ...commande, type: "message", payload: { message, level: "important", sound: true } });
+  }
+  return appareils.length;
+}
+
 const RPC_AVEC_ETAT = {
   history_erase(args, tables) {
     const [table, date] = HISTORIQUES[args.p_kind];
@@ -406,6 +419,9 @@ const RPC_AVEC_ETAT = {
     Object.assign(r, { status: args.p_approve ? "approved" : "denied", decided_at: new Date().toISOString(), parent_note: args.p_note, answer });
     return { decided: true, told: args.p_message != null };
   },
+  /** « À table ! » et sa fin (0101) : une commande par appareil actif de la famille. */
+  family_pause(args, tables) { return pourTous(tables, args.p_family, "pause", { duration_minutes: args.p_minutes }, args.p_message); },
+  family_resume(args, tables) { return pourTous(tables, args.p_family, "resume", {}, null); },
   request_withdraw_today(args, tables) {
     const avant = tables.time_grants.length;
     tables.time_grants = tables.time_grants.filter((g) => !(g.request_id === args.p_request && (g.allow_package || g.allow_domain)));

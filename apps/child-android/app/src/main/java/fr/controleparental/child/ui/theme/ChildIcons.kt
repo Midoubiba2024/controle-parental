@@ -64,6 +64,7 @@ object ChildIcons {
     }
     val Moon by lazy { icon("moon", "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z") }
     val Message by lazy { icon("message", "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z") }
+    val Speaker by lazy { icon("speaker", "M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14") }
     val PlusCircle by lazy { icon("plus", circle(12f, 12f, 9f), "M12 8v8M8 12h8") }
     val Clock by lazy { icon("clock", circle(12f, 12f, 9f), "M12 7v5l3 2") }
     val Calendar by lazy {
