@@ -2194,7 +2194,7 @@ const fr = {
         // Aide-mémoire du parent : l'envoi lui-même se règle dans Supabase.
         sender: {
           title: "Adresse d’envoi des e-mails",
-          hint: "Pour ne pas l’oublier : l’adresse qui envoie les invitations et les confirmations. La noter ici ne change pas l’envoi. Son mot de passe va dans le coffre, juste en dessous.",
+          hint: "Pour ne pas l’oublier : l’adresse qui envoie les confirmations de compte et les « mot de passe oublié ». La noter ici ne change pas l’envoi. Son mot de passe va dans le coffre, juste en dessous.",
           label: "Adresse d’envoi",
           submit: "Enregistrer",
           saved: "Adresse notée.",
