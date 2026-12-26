@@ -430,7 +430,7 @@ section("2. Lignes d'état, parties fermées", async () => {
     await recharger(page);
     await attendre(async () => lectures.every((fn) => appels(serveur.st, fn).length > 0), true, "lectures parties");
     assert.deepEqual(await moyens(page), NON_LU);
-    assert.equal(await page.getByTestId("types-alerte").locator(":scope > summary").textContent(), "11 types d’alerte activés sur 11");
+    assert.equal(await page.getByTestId("types-alerte").locator(":scope > summary").textContent(), "12 types d’alerte activés sur 12");
     lectures.forEach((fn) => serveur.st.portes[fn].ouvrir());
     await attendre(() => moyens(page), [NOTIF, FREE_2, WA_NON, TG_NON]);
     ok("lecture en cours → « état non lu » partout ; puis le vrai état");
