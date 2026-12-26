@@ -419,6 +419,22 @@ const RPC_AVEC_ETAT = {
     Object.assign(r, { status: args.p_approve ? "approved" : "denied", decided_at: new Date().toISOString(), parent_note: args.p_note, answer });
     return { decided: true, told: args.p_message != null };
   },
+  /** Réglages dans un fichier (0102) : lus, puis remis tout ou rien. */
+  settings_export(args, tables) {
+    const a = (table) => tables[table].filter((l) => l.child_id === args.p_child);
+    const { daily_limit_minutes } = a("access_policies")[0] ?? {};
+    return { version: 1, rules: { daily_limit_minutes }, day_limits: [], schedules: [], places: [], filter: null,
+      apps: a("app_rules").map(({ target_type, target_value, action, daily_limit_minutes: limite }) => ({ target_type, target_value, action, daily_limit_minutes: limite })),
+      sites: a("filter_rules").map(({ domain, action, note }) => ({ domain, action, note })) };
+  },
+  settings_restore(args, tables) {
+    const { rules, apps } = args.p_settings;
+    Object.assign(tables.access_policies.find((p) => p.child_id === args.p_child), rules);
+    const famille = tables.children.find((c) => c.id === args.p_child).family_id;
+    tables.app_rules = [...tables.app_rules.filter((r) => r.child_id !== args.p_child),
+      ...apps.map((r) => ({ id: randomUUID(), family_id: famille, child_id: args.p_child, ...r }))];
+    return { apps: apps.length, sites: 0, schedules: 0, places: 0 };
+  },
   /** « À table ! » et sa fin (0101) : une commande par appareil actif de la famille. */
   family_pause(args, tables) { return pourTous(tables, args.p_family, "pause", { duration_minutes: args.p_minutes }, args.p_message); },
   family_resume(args, tables) { return pourTous(tables, args.p_family, "resume", {}, null); },

@@ -402,6 +402,29 @@ const fr = {
     weekdayMin: { mon: "L", tue: "Ma", wed: "Me", thu: "J", fri: "V", sat: "S", sun: "D" },
   },
 
+  // Réglages d'un enfant dans un fichier (Règles d'accès).
+  settingsFile: {
+    title: "Sauvegarde des réglages",
+    sub: "Enregistrez les réglages de {name} dans un fichier sur cet appareil, pour les remettre plus tard ou les donner à un autre enfant.",
+    save: "Enregistrer dans un fichier",
+    saved: "Fichier enregistré dans vos téléchargements. Il contient l’adresse de vos lieux : gardez-le pour vous.",
+    choose: "Remettre depuis un fichier",
+    unreadable: "Ce n’est pas un fichier de réglages enregistré par cette application.",
+    question: "Remettre pour {name} les réglages de {from}, enregistrés le {date} ?",
+    questionNoDate: "Remettre pour {name} les réglages de {from} ?",
+    apps: { one: "{count} règle d’application", other: "{count} règles d’applications" },
+    schedules: { one: "{count} planning", other: "{count} plannings" },
+    sites: { one: "{count} site autorisé ou bloqué", other: "{count} sites autorisés ou bloqués" },
+    places: { one: "{count} lieu", other: "{count} lieux" },
+    replaces: "Ils remplacent les réglages actuels de {name}. Vous pourrez revenir en arrière tant que cette page reste ouverte.",
+    restore: "Remettre ces réglages",
+    cancel: "Annuler",
+    restored: "Réglages remis. Les appareils de {name} les appliquent dès leur prochaine connexion.",
+    undo: "Revenir aux réglages d’avant",
+    undone: "Les réglages d’avant sont de retour.",
+    notIncluded: "Le fichier contient les limites de temps, les règles d’applications, les plannings, le filtrage et les lieux. La localisation, l’analyse de bien-être, l’historique des sites, les appels et les numéros de téléphone n’y sont pas : ils restent comme vous les avez réglés.",
+  },
+
   // Réponse à une demande de l'enfant (Demandes et Filtrage).
   familyPause: {
     title: "À table !",
@@ -450,6 +473,8 @@ const fr = {
 
   errors: {
     generic: "Une erreur est survenue.",
+    settingsFileInvalid: "Ce fichier est abîmé ou incomplet : aucun réglage n’a été changé.",
+    settingsFileVersion: "Ce fichier vient d’une autre version de l’application : aucun réglage n’a été changé.",
     network: "Connexion au serveur impossible. Vérifiez votre accès à Internet.",
     // LOT 34 : le serveur n'a pas répondu à temps ; l'action a pu aboutir quand même.
     noAnswer: "Pas de réponse du serveur : ce n’est pas confirmé. Réessayez.",

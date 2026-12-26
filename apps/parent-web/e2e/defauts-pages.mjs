@@ -14,6 +14,7 @@
    tous vont au bout même si l'un échoue.
    Données 100 % fictives, aucun accès réseau réel.
    ============================================================================= */
+import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { creerServeur, demarrer, jusquA, pause } from "./lib/console-simulee.mjs";
@@ -1385,6 +1386,46 @@ cas("Vacances : la zone choisie propose les prochaines vacances, un appui rempli
   await capture(page, "vacances-scolaires");
 });
 
+/* ============ Sauvegarde des réglages dans un fichier ========================= */
+const carteFichier = (page) => page.locator("section", { has: page.getByRole("heading", { name: "Sauvegarde des réglages" }) });
+cas("Sauvegarde : enregistrer, remettre après accord, puis revenir aux réglages d'avant", "rules", null, async ({ s, page }) => {
+  const carte = carteFichier(page);
+  const limite = () => s.tables.access_policies[0].daily_limit_minutes;
+  const avant = limite();
+  const [fichier] = await Promise.all([page.waitForEvent("download"), carte.getByRole("button", { name: "Enregistrer dans un fichier" }).click()]);
+  egal(/^reglages-lea-\d{4}-\d\d-\d\d\.json$/.test(fichier.suggestedFilename()), true, `nom du fichier : ${fichier.suggestedFilename()}`);
+  await carte.getByText("Fichier enregistré dans vos téléchargements").waitFor();
+  const contenu = JSON.parse(readFileSync(await fichier.path(), "utf8"));
+  egal([contenu.format, contenu.child, contenu.settings.version], ["controle-parental/reglages", "Léa", 1], "contenu du fichier");
+  contenu.settings.rules.daily_limit_minutes = 47;
+  const choisir = () => carte.locator('input[type="file"]').setInputFiles({ name: "reglages.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(contenu)) });
+  await choisir();
+  await carte.getByText(/Remettre pour Léa les réglages de Léa/).waitFor();
+  await capture(page, "sauvegarde-question");
+  await carte.getByRole("button", { name: "Annuler" }).click();
+  egal([limite(), s.recues("RPC settings_restore").length], [avant, 0], "rien n'est remis sans accord");
+  await choisir();
+  await carte.getByRole("button", { name: "Remettre ces réglages" }).click();
+  await carte.getByText(/^Réglages remis/).waitFor();
+  egal(limite(), 47, "limite du fichier remise");
+  await carte.getByRole("button", { name: "Revenir aux réglages d’avant" }).click();
+  await carte.getByText("Les réglages d’avant sont de retour.").waitFor();
+  egal(limite(), avant, "limite d'avant revenue");
+});
+cas("Sauvegarde : fichier étranger ou refusé par le serveur, rien ne change", "rules", null, async ({ s, page }) => {
+  const carte = carteFichier(page);
+  const choisir = (texte) => carte.locator('input[type="file"]').setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from(texte) });
+  for (const texte of ["pas du JSON", "{}", '{"format":"autre","settings":{}}']) {
+    await choisir(texte);
+    await carte.getByText("Ce n’est pas un fichier de réglages").waitFor();
+  }
+  s.refuser("RPC settings_restore", { statut: 400, code: "22023", message: "settings_file_invalid", fois: 1 });
+  await choisir(JSON.stringify({ format: "controle-parental/reglages", child: "Hugo", settings: { version: 1 } }));
+  await carte.getByRole("button", { name: "Remettre ces réglages" }).click();
+  await carte.getByText("Ce fichier est abîmé ou incomplet : aucun réglage n’a été changé.").waitFor();
+  egal(await carte.getByRole("button", { name: "Revenir aux réglages d’avant" }).count(), 0, "rien à annuler");
+});
+
 /* ============ Petits écrans, texte agrandi, écriture de droite à gauche ====== */
 /**
  * Éléments de la page qui dépassent de l'écran (hors zones qui défilent elles-mêmes).
@@ -1417,7 +1458,9 @@ const PAGES = [
   ["security", unSos, async (s, page) => { s.refuser("PATCH sos_events", REFUS); await aide(bandeau(page)).click(); }],
   ["alerts", null, async (s, page) => { s.refuser("RPC alerts_mark_read", REFUS); await page.getByRole("button", { name: "Marquer comme lue" }).first().click(); }],
   ["overview", null, async (s, page) => { s.refuser("RPC family_pause", REFUS); await carteFamille(page).getByRole("button", { name: "Mettre tout le monde en pause" }).click(); }],
-  ["rules", null, async (s, page) => { await page.getByLabel("Zone scolaire").selectOption("B"); s.refuser("POST access_policies", REFUS); await page.getByLabel("Garder l’heure du coucher pendant les vacances").click(); }],
+  ["rules", null, async (s, page) => {
+    await carteFichier(page).locator('input[type="file"]').setInputFiles({ name: "r.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "controle-parental/reglages", child: "Léa", saved_at: "2026-12-01T10:00:00Z", settings: { version: 1 } })) });
+    await page.getByLabel("Zone scolaire").selectOption("B"); s.refuser("POST access_policies", REFUS); await page.getByLabel("Garder l’heure du coucher pendant les vacances").click(); }],
   ["location", null, null],
   ["calls", null, null],
   ["apps", null, null],

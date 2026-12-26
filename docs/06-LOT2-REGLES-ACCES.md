@@ -455,3 +455,18 @@ compte ensemble, pour la limite du jour, celle d'une catégorie et celle d'une a
 - **Dates scolaires** : la zone (A, B, C) propose les trois prochaines vacances, un appui remplit
   les deux dates. Dates de Service-Public (fiche F31952), à compléter chaque année dans
   `src/lib/schoolHolidays.ts`. La zone reste sur l'appareil du parent.
+
+## Sauvegarde des réglages dans un fichier (migration 0102)
+
+Règles d'accès › « Sauvegarde des réglages ».
+
+- **Enregistrer** : `settings_export(enfant)` rend les réglages ; l'application parent en fait un
+  fichier sur l'appareil du parent. Rien n'est gardé sur le serveur. Aucun identifiant dans le fichier.
+- **Remettre** : `settings_restore(enfant, réglages)`, tout ou rien, avec les droits du parent et les
+  gardes habituelles. Le fichier d'un enfant peut servir à un autre. Un planning partagé avec un autre
+  enfant n'est jamais modifié ; un lieu absent du fichier est désactivé, pas effacé ; des vacances
+  passées ne reviennent pas.
+- **Revenir aux réglages d'avant** : l'état précédent est lu juste avant, et gardé tant que la page
+  reste ouverte.
+- **Jamais dans le fichier** : localisation, analyse de bien-être, historique complet des sites,
+  partage des appels, numéros de téléphone. Un fichier ne peut donc activer aucune collecte.

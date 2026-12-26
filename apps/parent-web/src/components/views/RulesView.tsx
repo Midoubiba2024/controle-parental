@@ -13,6 +13,7 @@ import { SCHOOL_ZONES, keepZone, nextHolidays, readZone } from "../../lib/school
 import type { CSSProperties } from "react";
 import { CalendarDays, Check, CircleCheck, Plus, Smartphone, Trash2, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
+import { SettingsFileCard } from "../rules/SettingsFileCard";
 import { InstantControlCard } from "../rules/InstantControlCard";
 import { SavedField, useEmptiedField } from "../rules/SavedField";
 import { SettingNotes } from "../rules/SettingNotes";
@@ -110,6 +111,9 @@ export function RulesView({ familyId, child, obs }: {
         </div>
         <div className="rs rs-schedules">
           <SchedulesCard {...card} childName={child.display_name} />
+        </div>
+        <div className="rs rs-file">
+          <SettingsFileCard child={child} reload={r.reload} />
         </div>
       </div>
     </div>
