@@ -34,19 +34,11 @@ import org.json.JSONObject
  * grande heure connue, comme avant ; seule une heure affichée ANTÉRIEURE à une heure
  * déjà observée prouve un recul et relève le plancher ([setBackFloor]).
  *
- * Tour 3 (T2) — APPELS : un appel daté pendant une coupure NON observée peut porter
- * une heure fausse (heure changée pendant l'arrêt, puis remise : même sur le même
- * démarrage, deux changements qui s'annulent ne se mesurent pas) et tomber hors de
- * la coupure. Au premier constat de TOUT nouveau processus :
- *  - le plancher des appels ([State.callsFloorAt]) est relevé au DÉBUT de la coupure
- *    (dernier battement visible) : rien d'antérieur n'est plus relu ;
- *  - le journal d'appels est consulté ([Step.callLogCheckNeeded]) : un appel daté
- *    APRÈS maintenant ne peut pas être légitime, le plancher monte à sa date ; si un
- *    recul est prouvé ([Step.callLogFloorNeeded]), il monte à la date du dernier appel
- *    quelle qu'elle soit ([withCallLogFloor]).
- * Prix connu : les appels survenus avant l'arrêt et pas encore envoyés (le relevé
- * est horaire) ne sont plus jamais remontés. La fonction « journal d'appels » est
- * désactivée par défaut (Config.featureCallLog).
+ * APPELS (LOT 38) : ils n'ont plus de plancher daté ici. Leur lecture part de la dernière
+ * ligne du journal vue par CE processus ([CallStart]) : ce qui date d'un arrêt de l'application
+ * n'est jamais relu, quelle que soit l'heure affichée. Restent à écarter les coupures vues par
+ * le processus ([excluded]) ; quand l'une d'elles est oubliée ([Step.forgottenUntil]), la
+ * lecture des appels repart du présent.
  */
 object VisibilityGaps {
 
@@ -81,8 +73,8 @@ object VisibilityGaps {
         val boot: Int = -1,
         val gaps: List<Gap> = emptyList(),
         /**
-         * Fin la plus tardive des coupures PURGÉES : les appels plus anciens ne
-         * peuvent plus être exclus, ils ne sont donc jamais relus (tour 6 V4).
+         * Fin la plus tardive des coupures PURGÉES : ce qui est plus ancien ne peut
+         * plus être exclu et n'est donc jamais relu (tour 6 V4).
          */
         val purgedThrough: Long = 0L,
         /**
@@ -97,11 +89,6 @@ object VisibilityGaps {
          */
         val lastCheckAt: Long = 0L,
         val lastCheckElapsed: Long = 0L,
-        /**
-         * Plancher PROPRE aux appels (tour 3, T2) : début d'une coupure non mesurable,
-         * ou date du dernier appel du journal après un recul prouvé (0 = aucun).
-         */
-        val callsFloorAt: Long = 0L,
         /**
          * LOT 17 — décalage CUMULÉ des heures avancées, mesuré ici jusqu'au LOT 21. Figé
          * depuis : il ne sert plus qu'à amorcer ClockRebase sur un appareil appairé avant
@@ -119,7 +106,7 @@ object VisibilityGaps {
          * LOT 21 — fin de la DERNIÈRE coupure purgée (dans le temps réel : repère le plus récent)
          * et ses repères de début et de fin. Une fois re-datées, les fins de coupure gardent
          * l'ordre du temps réel : la dernière domine, sans mêler les repères de plusieurs
-         * coupures (relecture N1). [purgedThrough] reste le maximum BRUT (appels).
+         * coupures (relecture N1). [purgedThrough] reste le maximum BRUT.
          */
         val purgedLastTo: Long = 0L,
         val purgedFromSeq: Int = 0,
@@ -138,18 +125,8 @@ object VisibilityGaps {
         )
     }
 
-    /**
-     * [callLogCheckNeeded] : premier constat d'un nouveau processus — l'appelant lit la
-     * date du dernier appel du journal et appelle [withCallLogFloor].
-     * [callLogFloorNeeded] : recul d'horloge prouvé sans mesure possible — le plancher
-     * des appels monte à cette date quelle qu'elle soit (`force`).
-     */
-    data class Step(
-        val state: State,
-        val persist: Boolean,
-        val callLogFloorNeeded: Boolean = false,
-        val callLogCheckNeeded: Boolean = false,
-    )
+    /** [forgottenUntil] : fin la plus tardive des coupures oubliées à ce constat (0 = aucune). */
+    data class Step(val state: State, val persist: Boolean, val forgottenUntil: Long = 0L)
 
     /**
      * [now] : heure murale ; [nowElapsed] : temps écoulé depuis le démarrage
@@ -168,12 +145,11 @@ object VisibilityGaps {
     ): Step {
         var st = s
         var persist = false
-        var callLogFloorNeeded = false
-        var callLogCheckNeeded = false
+        var forgottenUntil = 0L
         // LOT 21 — les changements d'heure ne sont plus appliqués ici (LOT 17 le faisait,
-        // cumul des seules avances, sur les coupures ET sur purgedThrough, partagé avec les
-        // appels) : SOURCE UNIQUE = ClockRebase, qui mesure tous les changements et décale
-        // les bornes de l'USAGE seulement. Ici, tout reste en heure murale brute.
+        // cumul des seules avances, sur les coupures ET sur purgedThrough) : SOURCE UNIQUE =
+        // ClockRebase, qui mesure tous les changements et décale les bornes de l'USAGE
+        // seulement. Ici, tout reste en heure murale brute.
         // Nouveau processus / démarrage : la continuité n'est plus garantie depuis
         // le dernier battement persisté (le service et sa notification ont disparu).
         if (st.processToken != processToken || st.boot != boot) {
@@ -182,13 +158,8 @@ object VisibilityGaps {
             }
             // Heure modifiée pendant que rien ne tournait : la coupure couvre toutes
             // les heures qu'elle a pu porter, et rien d'antérieur à sa fin n'est plus
-            // relu (échec fermé, appels compris).
+            // relu (échec fermé).
             if (st.invisibleFrom != 0L) {
-                // T2 — dates de la coupure non observée invérifiables (heure changée puis
-                // remise) : aucun appel antérieur à son début n'est plus relu ; ceux
-                // d'après sont exclus par la coupure, ceux datés du futur par le journal.
-                st = st.copy(callsFloorAt = maxOf(st.callsFloorAt, st.invisibleFrom))
-                callLogCheckNeeded = true
                 if (measurable(st, nowElapsed, boot)) {
                     unobservedClockChange(st, now, nowElapsed)?.let { (lo, hi) ->
                         st = raisePurged(
@@ -197,10 +168,7 @@ object VisibilityGaps {
                         )
                     }
                 } else {
-                    setBackFloor(st, now)?.let {
-                        st = raisePurged(st, it, seq, seq)
-                        callLogFloorNeeded = true
-                    }
+                    setBackFloor(st, now)?.let { st = raisePurged(st, it, seq, seq) }
                 }
             }
             st = st.copy(processToken = processToken, boot = boot)
@@ -248,11 +216,12 @@ object VisibilityGaps {
             st = st.copy(gaps = kept)
             // Chaque coupure purgée avec SES repères (jamais de mélange entre coupures).
             for (g in gone.sortedWith(compareBy({ it.toSeq }, { it.to }))) st = raisePurged(st, g.to, g.fromSeq, g.toSeq)
+            forgottenUntil = gone.maxOfOrNull { it.to } ?: 0L
             persist = true
         }
         // Référence du prochain processus : écrite avec chaque constat enregistré.
         if (persist) st = st.copy(lastCheckAt = now, lastCheckElapsed = nowElapsed)
-        return Step(st, persist, callLogFloorNeeded, callLogCheckNeeded)
+        return Step(st, persist, forgottenUntil)
     }
 
     /**
@@ -269,13 +238,12 @@ object VisibilityGaps {
      *  - fin = max(now, W + dE + tolérance). Heure RECULÉE : la fin dépasse now — ce
      *    qui a été daté de l'ancienne heure est POSTÉRIEUR à l'heure affichée ; un
      *    plancher à now (ou au dernier battement visible) ne l'exclurait pas.
-     * Le plancher de toute collecte (appels compris) est relevé à la fin : rien de
-     * daté avant elle n'est plus relu, même si plusieurs changements d'heure ont daté
-     * des événements hors de [début, fin]. Ce qui serait daté APRÈS la fin (heure
+     * Le plancher de toute collecte est relevé à la fin : rien de daté avant elle
+     * n'est plus relu, même si plusieurs changements d'heure ont daté des
+     * événements hors de [début, fin]. Ce qui serait daté APRÈS la fin (heure
      * avancée plusieurs fois, au-delà de l'heure affichée) n'est pas borné : limite
-     * connue, pour l'usage comme pour les appels. Quand l'heure affichée est
-     * antérieure au dernier battement visible, la fin lui est postérieure
-     * (W ≥ dernier battement visible).
+     * connue. Quand l'heure affichée est antérieure au dernier battement visible, la
+     * fin lui est postérieure (W ≥ dernier battement visible).
      */
     private fun unobservedClockChange(s: State, now: Long, nowElapsed: Long): Pair<Long, Long>? {
         val dElapsed = nowElapsed - s.lastCheckElapsed
@@ -333,27 +301,6 @@ object VisibilityGaps {
             merged.removeAt(best + 1)
         }
         return merged
-    }
-
-    /**
-     * Borne basse de lecture des appels : appairage, coupures purgées (V4) et
-     * plancher propre aux appels (coupure non mesurable, recul prouvé — T2). Jamais le
-     * décalage d'heure [State.clockShift] (LOT 21) : Android ne re-date pas le journal
-     * d'appels, ses dates restent en heure murale.
-     */
-    fun callsFloor(enrolledAt: Long, s: State): Long = maxOf(enrolledAt, s.purgedThrough, s.callsFloorAt)
-
-    /**
-     * Tour 3 (T2) — plancher des appels d'après le journal, au premier constat d'un
-     * nouveau processus : relevé à la date du dernier appel ([maxCallDate]) si elle est
-     * postérieure à [now] (au-delà de la tolérance : un appel légitime n'est jamais
-     * daté dans le futur), ou quelle qu'elle soit si [force] (recul prouvé). null =
-     * journal illisible ou vide → plancher inchangé (celui du début de la coupure reste).
-     */
-    fun withCallLogFloor(s: State, maxCallDate: Long?, now: Long, force: Boolean): State {
-        if (maxCallDate == null || maxCallDate <= s.callsFloorAt) return s
-        if (!force && maxCallDate <= now + CLOCK_TOLERANCE_MS) return s
-        return s.copy(callsFloorAt = maxCallDate)
     }
 
     /**

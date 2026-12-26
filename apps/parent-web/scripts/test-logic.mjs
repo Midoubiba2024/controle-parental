@@ -63,6 +63,12 @@ test("code à 6 chiffres", () => {
 
 test("codes de 10 caractères : même normalisation que le serveur", () => {
   assert.equal(L.normalizeCode("oa-Ib OC-lD 2e"), "0A1B0C1D2E");
+  // Lien d'invitation : relu à l'identique, rien d'autre n'est pris pour une invitation.
+  const lien = L.inviteUrl("https://exemple.fr/app/", { code: "7KQ2M-X9D4F", email: "parent2+famille@exemple.fr" });
+  assert.equal(new URL(lien).search, "", "code et adresse dans le fragment, jamais envoyés au serveur");
+  assert.deepEqual(L.parseInviteLink(new URL(lien).hash), { code: "7KQ2MX9D4F", email: "parent2+famille@exemple.fr" });
+  assert.deepEqual(L.parseInviteLink("#invitation=7KQ2MX9D4F&adresse=pas-une-adresse"), { code: "7KQ2MX9D4F", email: "" });
+  for (const h of ["", "#", "#invitation=trop-court", "#access_token=abc&refresh_token=def"]) assert.equal(L.parseInviteLink(h), null, h);
   assert.equal(L.normalizeCode("7kq2m x9d4f"), "7KQ2MX9D4F");
   assert.equal(L.normalizeCode("7KQ2M–X9D4F"), "7KQ2MX9D4F", "tiret demi-cadratin");
   assert.equal(L.normalizeCode("7KQ2M​X9D4F"), "7KQ2MX9D4F", "espace de largeur nulle");
@@ -267,8 +273,8 @@ test("attestation : version à deux niveaux, console = serveur (LOT 26)", () => 
   assert.match(legal, /version: LEGAL_VERSION/);
 });
 
-test("attestation à trois niveaux : CallMeBot garde sa version, Telegram exige la version en vigueur (LOT 28)", () => {
-  // Monter la version des textes pour Telegram ne doit couper NI l'existant NI CallMeBot :
+test("attestation par niveaux : CallMeBot et Telegram gardent chacun leur version minimale (LOTS 28 et 38)", () => {
+  // Monter la version des textes ne doit couper NI l'existant, NI CallMeBot, NI Telegram :
   // la DERNIÈRE définition serveur de chaque prédicat porte sa propre version minimale,
   // et la console connaît les mêmes valeurs.
   const legal = readFileSync(join(root, "src/lib/legal.ts"), "utf8");
@@ -283,9 +289,10 @@ test("attestation à trois niveaux : CallMeBot garde sa version, Telegram exige 
   assert.match(lastDef("app.has_telegram_attestation"), /app\.has_attestation_since\(p_child, app\.legal_telegram_version\(\)\)/);
   assert.equal((lastDef("app.has_attestation_since").match(/app\.legal_version_ok\(c\.version\) and c\.version >= p_min/g) ?? []).length, 2);
   assert.equal(legal.match(/LEGAL_CALLMEBOT_VERSION = "([^"]+)"/)?.[1], version("app.legal_callmebot_version"));
-  assert.equal(legal.match(/LEGAL_VERSION = "([^"]+)"/)?.[1], version("app.legal_telegram_version"),
-    "Telegram exige la version en vigueur des textes");
-  assert.ok(version("app.legal_callmebot_version") < version("app.legal_version"));
+  assert.equal(legal.match(/LEGAL_TELEGRAM_VERSION = "([^"]+)"/)?.[1], version("app.legal_telegram_version"));
+  assert.deepEqual([version("app.legal_callmebot_version"), version("app.legal_telegram_version")], ["2026-12-11", "2026-12-12"],
+    "les monter arrêterait des alertes SOS déjà actives, jusqu'à une nouvelle attestation du parent");
+  assert.ok(version("app.legal_telegram_version") < version("app.legal_version"));
 });
 
 test("journal : chaque action écrite par le serveur a un libellé français", () => {

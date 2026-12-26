@@ -11,7 +11,7 @@ export const JEU = "fr.controleparental.essais.jeufictif";
 export const VIDEO = "fr.controleparental.essais.jeufictif.video";
 /** Adresse « trou noir » rendue par certains filtres pour un nom bloqué. */
 const estTrouNoir = (adresse) => /^(0\.0\.0\.0|::|0:0:0:0:0:0:0:0)$/.test(adresse);
-const ACTIVITE_FICTIVE = "fr.controleparental.essais.jeufictif.JeuFictifActivity";
+export const ACTIVITE_FICTIVE = "fr.controleparental.essais.jeufictif.JeuFictifActivity";
 const ROBOT = "fr.controleparental.essais.robot";
 
 const ENTITES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
@@ -48,6 +48,41 @@ export function analyserEcran(xml) {
     if (m[2] !== "/") pile.push(propre);
   }
   return elements;
+}
+
+/** Tâches de « am stack list » : [{ id, paquet, visible, cadre }] ; cadre = [gauche, haut, droite, bas] ou null. */
+export const taches = (brut) => [...String(brut).matchAll(/taskId=(\d+):\s*([\w.]+)\/\S+(.*)/g)]
+  .map(([, id, paquet, reste]) => ({ id: Number(id), paquet, visible: /visible=true/.test(reste),
+    cadre: /bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(reste)?.slice(1).map(Number) ?? null }));
+export const tachesVisibles = (brut) => taches(brut).filter((t) => t.visible);
+/**
+ * Android a-t-il accepté l'appel entrant (« Répondre » touché) avant que le modem SIMULÉ ne le perde
+ * de lui-même ? `evenements` : ceux de « dumpsys telecom ». Vrai seulement si, pour le dernier appel,
+ * l'acceptation est suivie en moins d'une seconde d'une coupure venue du réseau, sans que l'appel ait
+ * commencé ni que quiconque ait raccroché. Un « Répondre » recouvert ou manqué ne donne jamais cela.
+ */
+export function perduParLeModem(evenements) {
+  const suite = [...evenements.matchAll(/^\s*(\d+):(\d+):(\d+)\.(\d+) - (\w+)(.*)$/gm)]
+    .map(([, h, m, s, ms, nom, detail]) => ({ t: ((+h * 60 + +m) * 60 + +s) * 1000 + +ms, nom, detail }));
+  const appel = suite.slice(suite.findLastIndex((e) => e.nom === "START_CONNECTION") + 1);
+  const accepte = appel.findIndex((e) => e.nom === "SET_ANSWERED");
+  const coupe = appel.findIndex((e, i) => i > accepte && e.nom === "SET_DISCONNECTED");
+  if (accepte < 0 || coupe < 0) return false;
+  if (appel.some((e, i) => i < coupe && /^(SET_ACTIVE|REQUEST_DISCONNECT|REQUEST_REJECT)$/.test(e.nom))) return false;
+  const attente = appel[coupe].t - appel[accepte].t;
+  return /INCOMING_MISSED/.test(appel[coupe].detail) && attente >= 0 && attente < 1_000;
+}
+
+/**
+ * Ces applis se partagent-elles VRAIMENT l'écran ? « Visibles » ne suffit pas : pendant le passage de l'une
+ * à l'autre, les deux le sont un instant, chacune en plein écran (S34.2, 25/12/2026 : le jeu était seul, et
+ * l'essai accusait à tort l'écran de pause de recouvrir le composeur). Leurs cadres ne doivent pas se recouvrir.
+ */
+export function coteACote(brut, paquets) {
+  const cadres = paquets.map((p) => tachesVisibles(brut).find((t) => t.paquet === p)?.cadre);
+  if (cadres.some((c) => !c)) return false;
+  const separes = (a, b) => a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
+  return cadres.every((a, i) => cadres.slice(i + 1).every((b) => separes(a, b)));
 }
 
 export class Telephone {
@@ -316,6 +351,44 @@ export class Telephone {
     return this.dernierPremierPlan;
   }
 
+  // --- Écran partagé ---------------------------------------------------------------
+
+  /** Tâches affichées à l'écran, d'après Android : [{ id, paquet }]. */
+  async tachesVisibles() {
+    return tachesVisibles(await this.shell("am stack list", { tolere: true }));
+  }
+
+  async ecranPartageEntre(paquets) {
+    return coteACote(await this.shell("am stack list", { tolere: true }), paquets);
+  }
+
+  /**
+   * Écran partagé : `premiere` puis, à côté, `seconde` (commandes « am start », sans leur préfixe).
+   * Deux façons de faire, essayées dans l'ordre : l'ouverture « à côté » d'Android (12L et plus), puis la
+   * commande d'essai de son interface. Rend les paquets affichés, ou null si l'écran ne se partage pas.
+   */
+  async partagerEcran(premiere, seconde, paquets) {
+    const partage = async () => ((await this.ecranPartageEntre(paquets)) ? paquets : null);
+    const attendre = (quoi) => jusqua(partage, { delai: 10_000, pas: 1_000, quoi }).catch(() => null);
+    await this.accueil();
+    await this.shell(`am start ${premiere}`);
+    await dormir(2_500);
+    await this.shell(`am start -f 0x10001000 ${seconde}`);   // NEW_TASK | LAUNCH_ADJACENT
+    const direct = await attendre("les deux applis côte à côte");
+    if (direct) return direct;
+    const tache = taches(await this.shell("am stack list", { tolere: true })).find((t) => t.paquet === paquets[0]);
+    if (tache) {
+      for (const interprete of ["wm shell", "dumpsys activity service SystemUIService WMShell"]) {
+        const reponse = await this.shell(`${interprete} splitscreen moveToSideStage ${tache.id} 0`, { tolere: true });
+        this.journal?.(`      écran partagé par « ${interprete} » : ${reponse.trim().slice(0, 160) || "(aucune réponse)"}`);
+        const force = await attendre("les deux applis côte à côte");
+        if (force) return force;
+      }
+    }
+    this.journal?.(`      écran non partagé : ${(await this.shell("am stack list", { tolere: true })).trim().slice(0, 1_500)}`);
+    return null;
+  }
+
   // --- Notifications ---------------------------------------------------------------
 
   /** Notifications ACTIVES d'une appli (d'après le système). */
@@ -511,7 +584,11 @@ export class Telephone {
   /** Place le téléphone à une position GPS simulée, et l'y maintient (un relevé toutes les 3 s). */
   async positionner(latitude, longitude) {
     this.arreterPosition();
-    const envoyer = () => lancer("adb", ["emu", "geo", "fix", String(longitude), String(latitude)], { tolere: true, delai: 10_000 }).catch(() => {});
+    const envoyer = async () => {
+      const r = await lancer("adb", ["emu", "geo", "fix", String(longitude), String(latitude)], { tolere: true, delai: 10_000 }).catch(() => null);
+      const refus = r && /^KO.*/m.exec(`${r.sortie}\n${r.erreur}`);
+      if (refus && !this.gpsRefuse) { this.gpsRefuse = true; this.journal(`      l'émulateur refuse la position simulée : ${refus[0].trim()}`); }
+    };
     await envoyer();
     this.suiviPosition = setInterval(envoyer, 3_000);
   }

@@ -327,7 +327,7 @@ function GrantBonusCard({ familyId, children, onDone }: {
       <p className="muted small" style={{ marginTop: -8 }}>{t("views.requests.grantBonus.hint")}</p>
       <form className="inline" onSubmit={grant}>
         {children.length > 1 && (
-          <select aria-label={t("dashboard.childLabel")} value={childId} onChange={(e) => setChildId(e.target.value)}>
+          <select aria-label={t("views.requests.grantBonus.childLabel")} value={childId} onChange={(e) => setChildId(e.target.value)}>
             {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
           </select>
         )}

@@ -274,7 +274,8 @@
     <string name="sos_extras_state_refused">pas envoyé : ce SOS est terminé depuis trop longtemps</string>
     <string name="sos_channels_active">Ton SOS et tes messages arrivent aussi à tes parents par : %1$s.</string>
     <string name="sos_channels_console_only">Pour l\'instant, tes parents voient ton SOS et tes messages dans leur console.</string>
-    <string name="sos_channels_separator">, </string>
+    <!-- \u0020 : Android retire les espaces en fin de texte (« téléphone,SMS »). -->
+    <string name="sos_channels_separator">,\u0020</string>
     <string name="sos_channel_push">une notification sur leur téléphone</string>
     <string name="sos_channel_sms">SMS</string>
     <string name="sos_channel_whatsapp">WhatsApp</string>
@@ -307,7 +308,7 @@
     <string name="report_cadence_every_minute">Tes parents reçoivent un relevé environ chaque minute.</string>
     <string name="report_cadence_every_hour">Tes parents reçoivent un relevé environ toutes les heures.</string>
     <string name="report_cadence_contents">Ce relevé contient ton temps d\'écran, la liste de tes applications et l\'état de l\'appareil.</string>
-    <string name="report_cadence_contents_calls">Ce relevé contient ton temps d\'écran, la liste de tes applications, l\'état de l\'appareil et ton journal d\'appels (sans ce qui a été dit).</string>
+    <string name="report_cadence_contents_calls">Ce relevé contient ton temps d\'écran, la liste de tes applications, l\'état de l\'appareil et, parce que tu l\'as accepté, le détail de tes appels (type, date, heure, durée et les 4 derniers chiffres du numéro, jamais ce qui a été dit).</string>
     <string name="report_cadence_exceptions">Un relevé part aussi tout de suite quand tes parents appuient sur « Actualiser », quand une autorisation de cette application change, quand le téléphone redémarre ou retrouve Internet, à la fin de l\'association de l\'appareil, et quand tu rouvres l\'application (si le dernier envoi date de plus de 2 minutes). Ton SOS, lui, part toujours immédiatement.</string>
     <string name="report_cadence_sleep">Quand le téléphone est en veille, Android peut espacer ces envois.</string>
     <!-- Chaque ligne : une phrase courte d'abord, les détails ensuite (lisible dès 6 ans). -->
@@ -333,8 +334,8 @@
     <string name="shared_zones_location_off">Les zones (maison, école…). Quand tu arrives dans une zone créée par tes parents (ou quand tu la quittes, si tes parents l\'ont choisi), ils voient le nom de la zone, la date et l\'heure : ils savent alors que tu es à cet endroit. Cela marche même si le partage de ta position est désactivé.</string>
     <string name="shared_zones_inactive">Les zones (maison, école…). Tes parents ont créé des zones, mais elles sont inactives sur cet appareil pour l\'instant : aucune arrivée ni aucun départ n\'est envoyé.</string>
     <string name="shared_zones_disabled">Les alertes de zones sont désactivées. Tes parents ne voient pas quand tu entres dans une zone ou que tu en sors.</string>
-    <string name="shared_call_log">Tes appels, sans ce qui a été dit. Pour chaque appel : reçu, passé, manqué, refusé ou bloqué, avec la date, l\'heure et la durée. Le numéro est remplacé par un code. Tes parents ne voient pas le numéro, mais ils peuvent reconnaître un numéro qu\'ils connaissent déjà. Un numéro masqué s\'affiche « Numéro masqué ». Jamais le nom du contact.</string>
-    <string name="shared_call_log_pending">Tes appels, seulement si tu le permets. C\'est facultatif. Si tu donnes l\'accès : le type d\'appel (reçu, passé, manqué…), la date, l\'heure et la durée, avec un code à la place du numéro (tes parents peuvent reconnaître un numéro qu\'ils connaissent déjà). Jamais ce qui a été dit.</string>
+    <string name="shared_call_log">Tes appels depuis ton accord, sans ce qui a été dit. Pour chaque appel, tes parents voient s\'il est reçu, passé, manqué, refusé ou bloqué, la date, l\'heure, la durée et les 4 derniers chiffres du numéro. Jamais le numéro entier ni le nom ; mais ils peuvent reconnaître quelqu\'un, par exemple s\'ils ont déjà son numéro. Aucun chiffre si la personne cache son numéro (« Numéro masqué »), ni pour un numéro de moins de 8 chiffres, un numéro en 08 ou un appel par Internet (« Numéro court ou spécial »). Tes appels aux secours et aux numéros d\'aide ne sont jamais montrés. Tu peux arrêter quand tu veux, dans « Réglages ».</string>
+    <string name="shared_call_log_pending">Tes appels, seulement si tu l\'acceptes, dans « Réglages ». Pour l\'instant, aucun n\'est envoyé. Si tu acceptes : le type d\'appel (reçu, passé, manqué…), la date, l\'heure, la durée et les 4 derniers chiffres du numéro. Jamais ce qui a été dit, ni le numéro entier, ni le nom. Si tu en avais déjà partagé, ils restent visibles 90 jours au plus.</string>
     <string name="shared_filter">Les sites bloqués, et les passages par la recherche sécurisée (Google, Bing…) et par YouTube rendu plus sûr (site ou appli) : tes parents voient le nom du site (ex. « exemple.fr »), son type et l\'heure. Ils voient aussi si le filtrage est actif, en pause, coupé ou contourné, et depuis quand. Jamais les pages que tu consultes, ce que tu cherches, ni les vidéos que tu regardes.</string>
     <string name="shared_filter_log_allowed">En ce moment, TOUS les sites que tu visites sont notés. Seulement leur nom et l\'heure (pas le contenu), et pas seulement les sites bloqués. Tes parents ont activé ce réglage ; tu peux leur demander de le désactiver.</string>
     <string name="shared_safety_active">L\'analyse de bien-être est active. Le texte de tes notifications EST analysé SUR CET APPAREIL pour repérer un danger (harcèlement, mal-être, contact suspect…). Tes parents reçoivent seulement une ALERTE : la catégorie (ex. « harcèlement »), sa gravité, l\'application concernée, le nombre de fois et l\'heure — JAMAIS tes messages, jamais le texte. Ils voient aussi si l\'analyse est active ou coupée, et quand tu mets une pause (pas ce qu\'elle cache). Tu peux l\'arrêter ou mettre une pause.</string>
@@ -378,9 +379,8 @@
     </plurals>
     <string name="permission_filter_safe_search">Recherche sécurisée activée.</string>
     <string name="permission_filter_action">Activer le filtrage</string>
-    <string name="permission_call_log_title">Journal d\'appels (métadonnées)</string>
-    <string name="permission_call_log_explanation">Partage le type d\'appel (reçu, passé, manqué…), la date, l\'heure et la durée, avec un code à la place du numéro — jamais le contenu. Tu peux refuser : cette fonction est facultative.</string>
-    <string name="permission_call_log_action">Autoriser</string>
+    <string name="permission_call_log_title">Journal d\'appels</string>
+    <string name="permission_call_log_explanation">Sert seulement si tu as accepté de partager le détail de tes appels. Sans ton accord, l\'application ne le lit pas.</string>
     <string name="safety_title">Analyse de bien-être (sur l\'appareil)</string>
     <string name="safety_status_not_enabled">non activée par tes parents</string>
     <string name="safety_status_paused">en pause</string>
@@ -494,9 +494,8 @@
     <string name="nav_rules">Mes règles</string>
     <string name="nav_settings">Réglages</string>
 
-    <!-- SOS (gros bouton et barre épinglée) -->
+    <!-- SOS (gros bouton de l'accueil) -->
     <string name="sos_button_big">SOS</string>
-    <string name="sos_bar_description">SOS : alerter mes parents</string>
 
     <!-- Accueil -->
     <string name="home_greeting_name">Bonjour %1$s</string>
@@ -586,8 +585,8 @@
     <string name="shared_item_zones_inactive_summary">inactives sur ce téléphone pour l\'instant</string>
     <string name="shared_item_zones_disabled_summary">alertes désactivées par tes parents</string>
     <string name="shared_item_calls">Appels</string>
-    <string name="shared_item_calls_summary">type, heure et durée, jamais ce qui est dit</string>
-    <string name="shared_item_calls_pending_summary">seulement si tu le permets</string>
+    <string name="shared_item_calls_summary">type, heure, durée et fin du numéro, jamais ce qui est dit</string>
+    <string name="shared_item_calls_pending_summary">seulement si tu l\'acceptes</string>
     <string name="shared_item_filter">Sites bloqués</string>
     <string name="shared_item_filter_summary">nom du site et heure, jamais les pages</string>
     <string name="shared_item_web_log">Tous les sites visités</string>

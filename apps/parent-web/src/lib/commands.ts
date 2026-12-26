@@ -451,7 +451,7 @@ export const PAUSE_RESULT_CODES = ["paused", "paused_supervision_stopped", "paus
  */
 export type PauseView = { state: "paused"; until: string | null } | { state: "running" } | { state: "unknown" };
 
-type PauseRow = Pick<Command, "id" | "type" | "device_id" | "status" | "result_code" | "payload" | "created_at" | "expires_at">;
+type PauseRow = Pick<Command, "id" | "type" | "device_id" | "status" | "result_code" | "payload" | "created_at" | "expires_at" | "acked_at">;
 
 /** État après l'exécution d'une commande qui met en pause (« Pause », ou « Verrouiller » sans autorisation). */
 function pausedBy(c: PauseRow, nowMs: number): PauseView {
@@ -462,10 +462,28 @@ function pausedBy(c: PauseRow, nowMs: number): PauseView {
   return end <= nowMs ? { state: "running" } : { state: "paused", until: c.expires_at };
 }
 
+/**
+ * Commandes dans l'ordre où le téléphone les a exécutées : celui de l'envoi, sauf pour
+ * « Verrouiller », que le téléphone remet à plus tard pendant un appel. Un « Reprendre » envoyé
+ * après peut donc être exécuté AVANT lui. On compare alors deux heures du même téléphone : son
+ * horloge peut être fausse, l'ordre reste juste.
+ */
+function byExecution(own: PauseRow[]): PauseRow[] {
+  const rows = [...own].sort(bySendTime);
+  const ackedAt = (c: PauseRow) => (c.status === "acked" && c.acked_at ? Date.parse(c.acked_at) : NaN);
+  for (const lock of rows.filter((c) => c.type === "lock_now" && !Number.isNaN(ackedAt(c)))) {
+    const from = rows.indexOf(lock);
+    let to = from;
+    for (let i = from + 1; i < rows.length; i++) if (ackedAt(rows[i]) < ackedAt(lock)) to = i;
+    if (to > from) { rows.splice(from, 1); rows.splice(to, 0, lock); }
+  }
+  return rows;
+}
+
 export function pauseView(cmds: readonly PauseRow[], deviceId: string, nowMs: number): PauseView {
   const own = cmds.filter((c) => c.device_id === deviceId && (c.type === "pause" || c.type === "resume" || c.type === "lock_now"));
   let view: PauseView = { state: "unknown" };
-  for (const c of own.sort(bySendTime)) {
+  for (const c of byExecution(own)) {
     if (c.status === "acked") {
       if (c.result_code === "resumed") view = { state: "running" };
       else if ((PAUSE_RESULT_CODES as readonly string[]).includes(c.result_code ?? "")) view = pausedBy(c, nowMs);

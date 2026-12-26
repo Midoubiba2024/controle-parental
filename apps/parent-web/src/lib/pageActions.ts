@@ -146,7 +146,8 @@ export function useErased(reload: () => unknown) {
     if ((e.target as Element).closest(".erase-bar .btn-danger.solid")) holdPage(ref.current);
   }, []);
   const onErased = useCallback(() => {
-    if (kept.current) kept.current.style.minHeight = `${kept.current.offsetHeight}px`;
+    // Hauteur exacte : arrondie au pixel du dessus (offsetHeight), elle déplaçait déjà la suite de la page.
+    if (kept.current) kept.current.style.minHeight = `${kept.current.getBoundingClientRect().height}px`;
     holdPage(ref.current);
     setErased(true);
     void reload();

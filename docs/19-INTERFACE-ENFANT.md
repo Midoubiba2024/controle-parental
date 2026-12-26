@@ -7,7 +7,8 @@ le 9 décembre 2026 ([`maquettes/app-enfant/`](maquettes/app-enfant/)) — ticke
 
 | Onglet | Contenu |
 |---|---|
-| **Accueil** | Gros bouton **SOS** et **appel d'urgence 112** juste dessous ; état VRAI de l'alerte (LOT 14) ; « Aujourd'hui » (anneau du temps restant **seulement si une limite existe**, prochaine pause du soir) ; dernier message des parents ; « Demander du temps en plus » |
+| **Accueil** | Gros bouton **SOS** et **appel d'urgence 112** juste dessous ; état VRAI de l'alerte (LOT 14) ; « Aujourd'hui » (anneau du temps restant **seulement si une limite existe**, prochaine pause du soir) ; dernier message des parents, avec « Ouvrir et répondre » ; « Demander du temps en plus » |
+| **Messages** | Le dernier message des parents, en grand ; « Écrire à mes parents » (texte, ou réponse en un appui) ; toute la conversation depuis l'appairage, messages « En grand » compris. Pastille : nombre de nouveaux messages |
 | **Mes règles** | Temps d'écran (par jour), horaires, applications et catégories, toujours permis, autres règles, filtrage du web (avec l'écran dédié) |
 | **Mes données** | « Ce que voient tes parents » (nom repris des notices légales et de la console) : chaque donnée partagée (titre, résumé vrai, détail complet dépliable), la liste « Jamais », le **dernier envoi**, l'analyse de bien-être et son bouton de pause (préado / ado seulement) |
 | **Réglages** | Autorisations **regroupées** (carte verte « Tout fonctionne » ou, d'abord, les seules cartes à corriger), « Un réglage est grisé ? » seulement s'il sert (#36), mode, version, affichage, aide |
@@ -17,7 +18,7 @@ de mots, gros pictogrammes ; les autres onglets restent les mêmes. Le profil et
 relus par la synchro existante des réglages (`SafetyClient.syncSettings`), sans migration ;
 tant qu'ils ne sont pas connus, l'accueil complet s'affiche.
 
-**Numéro de version (LOT 36)** : une ligne courte en haut à gauche des quatre onglets, « Appli
+**Numéro de version (LOT 36)** : une ligne courte en haut à gauche des onglets, « Appli
 enfant v345 », ou « v345 » si la place manque. La forme longue, avec la date, reste dans Réglages et
 sur l'écran d'appairage. C'est le numéro de l'appli enfant ; la console a le sien.
 
@@ -25,20 +26,38 @@ sur l'écran d'appairage. C'est le numéro de l'appli enfant ; la console a le s
 bouton attend ; un second appui ne relance rien. L'écran change dès que le serveur a enregistré.
 Sinon un message le dit, et le bouton permet de réessayer.
 
+**Messages** (demande du parent du 26/12/2026). Toucher la notification d'un message ouvre cet onglet
+(avant, elle disparaissait sans rien ouvrir) ; l'appli ouverte relit les messages toutes les 15 s, 5 s
+dans l'onglet. « Lu » ne se pose que quand l'enfant ouvre l'onglet, jamais à la notification. Un
+message de l'enfant alerte ses parents (type `message`). Il s'agit de la messagerie de l'appli :
+aucun message d'une autre application n'est lu. « Un message me gêne » n'envoie que cette phrase.
+
+**Tablettes** (demande du parent du 25/12/2026). L'application est la même sur téléphone et sur
+tablette. Sur un écran large, debout ou couché, le contenu reste centré, dans 640 dp au plus
+(`readableWidth`, posé après le défilement de chaque page). Les écrans posés par-dessus (pause, message, sonnerie) gardent 560 dp au plus et suivent
+la tablette quand elle tourne (`ReadableColumn`). Une nouvelle page doit utiliser `readableWidth` :
+`TabletteTest` le vérifie sur chaque onglet et chaque page.
+
+Ce qui change aussi sur une tablette : deux applis peuvent être affichées côte à côte (règles :
+docs/06, §2.1) ; sans téléphonie, le bouton d'urgence devient « Urgence (112) : que faire ? » ;
+sans services Google (certaines marques), la position vient des fournisseurs du système
+(docs/08), et les arrivées et départs de zones ne sont pas signalés. Une tablette partagée se
+supervise dans la session (l'utilisateur Android) où l'appli est installée.
+
 ## 2. Invariants
 
-- **SOS et 112 à un appui depuis chaque onglet, jamais masqués ni recouverts** : bloc SOS en
-  tête de l'accueil (le 112 juste dessous, même pour le jeune enfant), barre SOS + 112
-  épinglée en haut des autres onglets, et sur l'accueil dès que le bloc SOS n'est plus
-  entier à l'écran. Sur l'écran de pause, l'appel d'urgence est fixé en haut, hors de la
-  zone qui défile. Vérifié par assertions (`SosToujoursVisibleTest`) : texte à 200 %,
-  téléphone de 320 dp, paysage.
-  Un SOS lancé d'un autre onglet ramène sur l'accueil, où se lit l'état de l'alerte.
+- **SOS et 112 sur l'accueil, une seule fois, jamais masqués ni recouverts** (demande du parent du
+  25/12/2026 : la barre qui les répétait en haut de toutes les pages cachait le bonjour, elle a été
+  retirée). Le 112 est juste sous le SOS, même pour le jeune enfant. L'accueil s'ouvre toujours en
+  haut, sur ces deux boutons entiers ; l'onglet « Accueil », présent partout, les ramène en un
+  appui, même quand la page est défilée. Texte très agrandi ou téléphone couché : ils passent
+  avant le bonjour (côte à côte si l'écran est bas). Sur l'écran de pause, l'appel d'urgence reste
+  fixé en haut, hors de la zone qui défile. Vérifié par assertions (`SosToujoursVisibleTest`,
+  `PagesDroitsSosVisibleTest`) : texte à 200 %, téléphone de 320 dp, paysage.
   - Pendant l'envoi d'un SOS, « Envoi… » s'écrit à la place gardée par « SOS » : le 112 ne change
     ni de place ni de taille (`UrgencePendantEnvoiTest`, 320 et 360 dp, texte de 100 à 200 %).
-  - La ligne de version ne recouvre, ne réduit et ne décale jamais ces boutons : sur l'accueil,
-    c'est la première ligne du contenu qui défile ; ailleurs, elle est sous la barre épinglée
-    (`LigneVersionTest`).
+  - La ligne de version ne recouvre jamais ces boutons : première ligne de chaque page, ou juste
+    après le SOS et le 112 quand ils passent avant le bonjour (`LigneVersionTest`).
 - **L'interface ne promet jamais ce que le code ne fait pas** : l’onglet « Mes données » est
   calculé d'après les réglages réels (`SharedItems`, mêmes conditions que l'ancien écran
   « Mes données ») ; l'anneau du temps restant vient du moteur de règles (`TodayStatus`,
@@ -55,7 +74,7 @@ Sinon un message le dit, et le bouton permet de réessayer.
 MainActivity ─ ChildTheme ─ MyDataScreen (contrôleur : états réels, lanceurs, SOS…)
                                   │  ChildUiState (pur)        ▲ ChildActions
                                   ▼                            │
-                             ChildApp (onglets, barre SOS) ─ ui/tabs/* ─ ui/components/*
+                             ChildApp (onglets) ─ ui/tabs/* ─ ui/components/*
 ```
 
 - `ui/model/` : état d'écran et logique **pure** testée sur JVM (`PermissionGroups`,

@@ -2,7 +2,6 @@ package fr.controleparental.child.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -61,9 +60,8 @@ class ErgonomieEnfantTest {
         if (premier) {
             compose.setContent {
                 ChildTheme {
-                    var fraction by remember { mutableStateOf<Float?>(null) }
                     affiche?.let { (s, g, t) ->
-                        ChildApp(s, g, t, onTab = {}, sosCardFraction = fraction, onSosCardVisible = { fraction = it })
+                        ChildApp(s, g, t, onTab = {}, onSosCardVisible = {})
                     }
                 }
             }

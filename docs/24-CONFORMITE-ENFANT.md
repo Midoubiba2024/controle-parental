@@ -12,11 +12,12 @@ l'application enfant sur ce contrat, dans l'interface à onglets du LOT 16
 | Juste après l'appairage | **Ton avis sur cette application** : la notice adaptée à l'âge (6-10 ans pour un jeune enfant, 11 ans et plus pour un préado ou un ado), puis « J'ai compris, d'accord » / « Je ne suis pas d'accord » / « Décider plus tard ». Un ado (15 ans et plus) lit que sa réponse compte comme son consentement. |
 | « Mes données » → **Tes droits** | Ton avis (réponse actuelle, relire la notice, **changer d'avis**), **Mon journal**, **Mes demandes** ; pastille sur l'onglet tant qu'une réponse est attendue. |
 | « Mes données » → **Pour toi** | Notes sur l'âge lues sur le serveur (`child_notices`) : 18 ans qui approchent (avec la date), 15 ans, tranche d'âge changée. |
+| « Réglages » → **Partager le détail de mes appels**, et « Mes données » → **Le détail de tes appels** | LOT 38 : interrupteur toujours là, coupé au départ ; l'activer ouvre un écran d'accord propre aux appels. Ici, un refus ou un retrait **arrête tout** ([`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md) §4). |
 | Notification « Tes parents ont demandé où tu es » | À chaque demande de position exécutée ; dit si la position est partie ou non (canal dédié « Demandes de position », petite icône `ic_notification`). |
 | Écran d'appairage après les 18 ans | « Tu as 18 ans : la supervision est terminée. Tu peux désinstaller l'application. » |
 
-Toutes ces pages s'affichent **sous la barre SOS + 112 épinglée** (ChildApp) : rien ne les
-recouvre ; toucher un onglet ou « Retour » les referme. L'écran d'accord **ne bloque jamais**
+Toucher un onglet ou « Retour » referme ces pages : « Accueil », toujours à l'écran, montre le SOS
+et le 112 en un appui. L'écran d'accord **ne bloque jamais**
 l'application.
 
 **LOT 24 — après la réponse** (constat du 10/12/2026 : les deux gros boutons restaient, sans
@@ -42,7 +43,7 @@ choix (avec « Garder ma réponse » pour revenir sans rien envoyer). Rien ne ch
 - **Réponse attendue** si l'enfant n'a répondu (accord OU refus) à aucune version égale ou
   postérieure à celle embarquée, d'après le serveur (`GET consents`) ou ce téléphone.
 - **Refus** : enregistré tel quel (`p_granted: false`), ne coupe rien ; l'enfant peut changer
-  d'avis à tout moment.
+  d'avis à tout moment. Le détail des appels a son propre accord, où un refus coupe tout (LOT 38).
 - **Empreinte** : SHA-256 du titre et des lignes affichées, envoyée en `p_text_hash`.
 - **15 ans** (relecture, constat 3) : le serveur fige la base à l'enregistrement
   (`child_assent` / `child_consent`). Quand la note `age_15` arrive et que la dernière réponse
@@ -168,7 +169,7 @@ Corrigé : voir §4.
 - (a) aucune restriction nouvelle ; (b) rien n'est collecté : l'accord, la lecture du journal,
   les demandes sont des actions **déclenchées par l'enfant** (comme le SOS) ; (c) inventaire sans
   date d'avant l'appairage, mémoire de l'accord rattachée à l'appairage ; le 112 n'est jamais
-  recouvert (pages sous la barre SOS épinglée).
+  recouvert (il est sur l'accueil, à un appui de ces pages, et sur l'écran de pause).
 - Aucun texte en dur : `strings_conformite.xml` (fichier propre au lot) et `notices_enfant.xml`
   (généré).
 - Aucune nouvelle autorisation Android.

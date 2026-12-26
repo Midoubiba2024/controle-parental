@@ -91,8 +91,22 @@ jamais si l'enfant y était déjà. Désormais :
 - **heure reculée avant l'appairage** : le temps compte depuis minuit (sinon le
   compteur restait à zéro).
 
-Limites connues du modèle « une seule appli devant » : **écran partagé** (seule la
-dernière appli reprise est évaluée) et **image dans l'image** (une vidéo réduite
+**Écran partagé et fenêtres** (courants sur tablette, Android 10 et plus) : toutes les
+applis affichées sont suivies, pas seulement la dernière ouverte.
+
+- Une appli bloquée à côté d'une appli autorisée fait apparaître l'écran de pause, qui la
+  nomme ; il couvre tout l'écran, l'enfant revient à l'accueil et rouvre l'appli autorisée seule.
+- Le temps de chaque appli compte, mais une heure avec deux applis côte à côte n'est qu'UNE
+  heure de la limite du jour (et une heure de chaque catégorie présente).
+- **Règle n° 3** : tant que le composeur ou un écran d'urgence occupe une partie de l'écran,
+  rien n'est recouvert, quel que soit l'ordre d'ouverture. Conséquence assumée : à côté du
+  composeur, une appli bloquée reste visible (son temps compte). Un composeur qui disparaît
+  compte encore 5 s : Android peut le relancer en passant à l'écran partagé, et l'écran d'appel met un
+  instant à s'ouvrir. Le retour à l'accueil ou l'écran éteint y mettent fin tout de suite.
+- « Supervision familiale » à côté d'une appli bloquée : jamais recouverte pendant un SOS, ni
+  dans la minute qui suit son ouverture ; ensuite l'écran de pause (qui propose le 112) revient.
+
+Limite connue : **image dans l'image** (une vidéo réduite
 en vignette n'est pas recouverte ; l'écran de pause demande toutefois le focus
 audio, ce qui met la lecture en pause avant qu'elle ne passe en vignette). Après
 un réglage MANUEL de l'heure, le système peut décaler l'historique d'usage déjà
@@ -318,8 +332,8 @@ d'administrateur de l'appareil ; ses limites sont assumées et visibles :
   bloquée, reste affiché au-dessus de l'écran de pause et écrit dans l'appli
   cachée. La correction (fenêtre focalisable) viendra dans un lot suivant,
   testée sur émulateur.
-- **Écran partagé, image dans l'image** : seule la dernière appli reprise est
-  évaluée (voir §2.1).
+- **Image dans l'image** : la vignette n'est pas évaluée (voir §2.1). **Écran partagé** :
+  avant Android 10, seule la dernière appli reprise est évaluée.
 - **Pendant un appel téléphonique**, aucune appli n'est recouverte (règle n° 3).
 - **Retirer une autorisation** (affichage par-dessus, accès à l'usage) arrête
   l'écran de pause : c'est visible du parent (état des autorisations) et de

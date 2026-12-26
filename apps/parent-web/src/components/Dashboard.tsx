@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useTheme } from "../lib/theme";
+import { useMedia } from "../lib/media";
 import { flushAppearance } from "../lib/appearanceSync";
 import { FLASH_EVENT, type Flash } from "../lib/flash";
 import { useShowSosCard } from "../lib/sosCard";
@@ -19,7 +20,6 @@ import { useDeviceReportState, useRefreshReport, useReportInterval, type Refresh
 import { RefreshReportButton, refreshMessage, type RefreshHandle } from "./RefreshReport";
 import { MessageZone, ZoneMessage } from "./MessageZone";
 import { ReportPill } from "./ReportPill";
-import { ageProfileLabel } from "../lib/labels";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
 import { receivingHere, registerServiceWorker, syncSubscription, unsubscribeThisDevice, usePushReminder } from "../lib/push";
 import { SosAlarm } from "./SosAlarm";
@@ -31,12 +31,14 @@ import { reportSensitiveView, resetSensitiveViews } from "../lib/family";
 import { pickId, readSelection, rememberedChild, rememberSelection } from "../lib/selectionMemory";
 import { useDraftScope } from "../lib/inputGuard";
 import { ChildrenLoad } from "./ChildrenLoad";
+import { pendingInvite } from "../lib/inviteLink";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
 import { ConsoleVersionShort, useConsoleVersionLabel } from "./ConsoleVersion";
 import { ic, Logo } from "./icons";
 import { demanderPartie } from "./settings/parties";
 import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../lib/types";
+import { findLinkedSos } from "../lib/sosLink";
 
 /* --- Vues chargées À LA DEMANDE (un chunk par vue) ------------------------ */
 // Le premier écran ne télécharge que la coquille + la vue active ; Leaflet n'est
@@ -116,6 +118,8 @@ const ALL_VIEWS = NAV.flatMap((s) => s.items.map((i) => i.key));
 
 // Même seuil que le tiroir dans styles.css (dont iPhone en paysage).
 const MOBILE_QUERY = "(max-width: 900px), (max-height: 500px)";
+// Assez de place pour la barre complète (famille, enfant, « Actualiser » et sa phrase). Même seuil dans styles.css (.wide).
+const WIDE_BAR_QUERY = "(min-width: 1024px) and (min-height: 501px)";
 const MINUTE = 60_000;
 /** Même liste à chaque rendu tant que les enfants ne sont pas lus. */
 const NO_CHILDREN: Child[] = [];
@@ -130,6 +134,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   // LOT 24 — numéro et date d'édition de la console (pied du menu). Lu ici, avec les autres
   // crochets : jamais après un retour anticipé (« Chargement… », erreur, première famille).
   const consoleVersion = useConsoleVersionLabel();
+  const [invited] = useState(() => pendingInvite() !== null);
   const [families, setFamilies] = useState<Family[]>([]);
   const [familyId, setFamilyId] = useState<string | null>(null);
   // LOT 35 — enfants LUS, avec leur famille : tant que ceux de la famille affichée ne le
@@ -157,6 +162,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const mainRef = useRef<HTMLElement | null>(null);
   // LOT 31 — bandeau du haut : sa hauteur (et celle de l'alerte SOS) cale ce qui est fixe.
   const [topbar, setTopbar] = useState<HTMLElement | null>(null);
+  // Ordinateur : la barre du haut porte tout (famille, enfant, « Actualiser » et sa phrase), sur toutes les pages.
+  const wide = useMedia(WIDE_BAR_QUERY);
   useStickyHeights(topbar);
   const [sosRequest, setSosRequest] = useState(0);
   useShowSosCard(sosRequest, topbar);
@@ -289,8 +296,17 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     const params = new URLSearchParams(window.location.search);
     if (params.has("alert")) {
       // LOT 20 — lien d'un SMS / WhatsApp de SOS : la fiche de CE SOS s'ouvre.
-      if (params.get("sos")) setFocusSos(params.get("sos"));
+      const sos = params.get("sos");
+      if (sos) setFocusSos(sos);
       open(params.get("alert"), params.get("family"), params.get("child"));
+      // Lien court : la page SOS est déjà ouverte ; le SOS retrouvé, c'est celle de SON enfant.
+      if (sos && !params.get("child")) {
+        void findLinkedSos(sos).then((found) => {
+          if (!found) return;
+          setFocusSos(found.id);
+          open("sos", found.family_id, found.child_id);
+        });
+      }
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     }
     return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
@@ -474,9 +490,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     return (
       <div className="center" style={{ padding: "24px 16px" }}>
         <div className="stack" style={{ gap: 20, width: "min(420px, 100%)" }}>
+          {/* LOT 15 : un second parent invité rejoint une famille existante. Venu par un lien
+              d'invitation : en premier, pour ne pas créer une autre famille par erreur. */}
+          {invited && <div className="card"><JoinByCode onJoined={onJoined} /></div>}
           <CreateFamily onCreated={refreshFamilies} />
-          {/* LOT 15 : un second parent invité rejoint une famille existante. */}
-          <div className="card"><JoinByCode onJoined={onJoined} /></div>
+          {!invited && <div className="card"><JoinByCode onJoined={onJoined} /></div>}
         </div>
       </div>
     );
@@ -488,14 +506,55 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const currentFamily = families.find((f) => f.id === familyId) ?? null;
   // Vues sans enfant sélectionné : Famille, Demandes (toute la famille), Réglages.
   const familyWide = view === "family" || view === "requests" || view === "settings" || view === "alerts";
-  const showChildPicker = children.length > 0 && !familyWide;
+  // Sur ordinateur, l'enfant se choisit sur toutes les pages : c'est lui que « Actualiser » relève, juste à côté.
+  const showChildPicker = children.length > 0 && (wide || !familyWide);
   const unreadFailure = !childrenRead && childrenFailure?.family === familyId ? childrenFailure.message : null;
 
   const youngChild = currentChild?.age_profile === "young_child";
   const refreshNote = refreshMessage(refresh.state, t);
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
-  const todayCap = today.charAt(0).toLocaleUpperCase(locale) + today.slice(1);
+  // Téléphone : la date courte, pour que tout le bandeau tienne sur une ligne.
+  const todayShort = fmt.date(new Date(), { weekday: "short", day: "numeric", month: "short" });
+  const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+
+  // Famille et enfant : dans la barre fixe sur ordinateur, sinon en haut de la page (qui défile).
+  const identity = (
+    <>
+      {families.length > 1 ? (
+        <div className="picker">
+          <label htmlFor="family-picker">{t("dashboard.familyLabel")}</label>
+          <select id="family-picker" value={familyId ?? ""}
+            onChange={(e) => { setFamilyId(e.target.value); setChildId(null); }}>
+            {families.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+        </div>
+      ) : currentFamily && (
+        <span className="family-tag" title={t("dashboard.familyBadgeTitle")}>
+          <span className="ic" aria-hidden="true"><House {...ic} size={18} strokeWidth={2} /></span>
+          <span className="visually-hidden">{t("dashboard.familyBadgeTitle")} : </span>
+          <span className="name">{currentFamily.name}</span>
+        </span>
+      )}
+      {showChildPicker && (
+        <div className="picker">
+          <span className="avatar" aria-hidden="true">{initial(currentChild?.display_name)}</span>
+          <label htmlFor="child-picker">{t("dashboard.childLabel")}</label>
+          <select id="child-picker" value={childId ?? ""} onChange={(e) => setChildId(e.target.value)}>
+            {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
+          </select>
+        </div>
+      )}
+    </>
+  );
+  // La ligne du prochain relevé, juste sous « Actualiser ». Sur TOUTES les pages (demande du parent du
+  // 25/12/2026) : elle nomme l'enfant, même là où la liste des enfants n'est pas affichée.
+  const reportLine = currentChild && (
+    <div className="report-line">
+      <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} direct={direct}
+        position={view === "location"} now={now} />
+    </div>
+  );
 
   /**
    * Déconnexion volontaire (en-tête ET menu latéral : une seule logique). Cet appareil
@@ -532,7 +591,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <span className="brand-text">
               <span className="brand-name">{t("dashboard.brand")}</span>
               <span className="brand-sub">{t("dashboard.brandSub")}</span>
-              <ConsoleVersionShort bare className="brand-version" />
+              <ConsoleVersionShort released className="brand-version" />
             </span>
           </div>
           {drawerOpen && (
@@ -597,12 +656,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
       <div className="scrim" aria-hidden="true" onClick={closeDrawer} />
 
       <main className="main" id="main" ref={mainRef}>
-        {/* LOT 31 — bandeau du haut, FIXE sur toutes les pages : les boutons et la ligne de date.
-            Rien d'autre : tout ce qui est ici reste à l'écran. L'alerte SOS vient juste après, EN
-            DEHORS du bandeau (plan 5, posée sous lui) ; les choix de famille et d'enfant, le titre
-            et « Actualiser » défilent avec la page. */}
+        {/* LOT 31 — bandeau du haut, FIXE sur toutes les pages, sur UNE ligne : le menu, la version et
+            la date, puis « Actualiser » et les autres boutons ; et le nom de la page. Tout ce qui est ici reste à l'écran. Sur
+            ordinateur (`wide`), il porte aussi la famille, l'enfant et la ligne du relevé (parent, 25/12/2026). L'alerte SOS vient juste après, EN DEHORS du bandeau (plan 5, posée sous lui) ;
+            ailleurs, les choix de famille et d'enfant défilent avec la page. */}
         <div className="topbar" ref={setTopbar}>
-          <div className="header-top">
+          <div className={wide ? "header-top wide" : "header-top"}>
             <button type="button" ref={menuBtnRef} className="icon-btn menu-btn"
               aria-label={pendingCount > 0 ? t("dashboard.openMenuPending", { count: pendingCount }) : t("dashboard.openMenu")}
               aria-expanded={drawerOpen} aria-controls="sidebar"
@@ -610,16 +669,23 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               <Menu {...ic} />
               {pendingCount > 0 && <span className="menu-count" aria-hidden="true">{fmt.number(pendingCount)}</span>}
             </button>
-            <p className="header-date">
-              {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
-              <ConsoleVersionShort className="header-version" />{" "}
-              <span className="nowrap-date">{t("dashboard.headerDate", { date: todayCap })}</span>{" "}
-              {currentChild && !familyWide && (
-                <span className="profile" aria-hidden="true">{t("dashboard.headerProfile", { profile: ageProfileLabel(currentChild.age_profile) })}</span>
-              )}
-            </p>
+            {wide && <div className="header-ctl">{identity}</div>}
+            <div className="header-where">
+              {/* Le nom de la page reste à l'écran, lui aussi (parent, 25/12/2026). */}
+              <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
+              <p className="header-date">
+                {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
+                <ConsoleVersionShort className="header-version" />{" "}
+                <span className="nowrap-date date-courte">{t("dashboard.headerDate", { date: capitalize(todayShort) })}</span>{" "}
+                <span className="nowrap-date date-longue">{t("dashboard.headerDate", { date: capitalize(today) })}</span>
+              </p>
+            </div>
             {/* Ordre du DOM = ordre visuel sur mobile (thème / déconnexion sur la 1re ligne). */}
             <div className="header-actions">
+              {/* En premier : quand il manque (aucun téléphone relié), les autres ne bougent pas. */}
+              {currentChild && (refreshTarget || obs.loading) && (
+                <RefreshReportButton refresh={refresh} child={currentChild.display_name} ready={refreshTarget !== null} />
+              )}
               <button type="button" className="icon-btn" title={themeTitle} aria-label={themeTitle} onClick={cycleTheme}>
                 <ThemeIcon {...ic} />
               </button>
@@ -637,6 +703,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 <span className="signout-label">{t("dashboard.signOut")}</span>
               </button>
             </div>
+            {wide && reportLine}
           </div>
         </div>
         <SosAlarm userId={session.user.id} obscured={drawerOpen}
@@ -652,55 +719,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           )}
         </MessageZone>
 
-        <header className="header">
-          {/* La famille d'abord, à la même place sur toutes les pages, puis l'enfant s'il se choisit. */}
-          <div className="header-ctl">
-            {families.length > 1 ? (
-              <div className="picker">
-                <label htmlFor="family-picker">{t("dashboard.familyLabel")}</label>
-                <select id="family-picker" value={familyId ?? ""}
-                  onChange={(e) => { setFamilyId(e.target.value); setChildId(null); }}>
-                  {families.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
-              </div>
-            ) : currentFamily && (
-              <span className="family-tag" title={t("dashboard.familyBadgeTitle")}>
-                <span className="ic" aria-hidden="true"><House {...ic} size={18} strokeWidth={2} /></span>
-                <span className="visually-hidden">{t("dashboard.familyBadgeTitle")} : </span>
-                <span className="name">{currentFamily.name}</span>
-              </span>
-            )}
-            {showChildPicker && (
-              <div className="picker">
-                <span className="avatar" aria-hidden="true">{initial(currentChild?.display_name)}</span>
-                <label htmlFor="child-picker">
-                  {t("dashboard.childLabel")}
-                  {currentChild && (
-                    <span className="visually-hidden">
-                      {t("dashboard.headerProfileInline", { profile: ageProfileLabel(currentChild.age_profile) })}
-                    </span>
-                  )}
-                </label>
-                <select id="child-picker" value={childId ?? ""} onChange={(e) => setChildId(e.target.value)}>
-                  {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
-                </select>
-              </div>
-            )}
-          </div>
-          <div className="header-title">
-            <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
-            {/* « Actualiser » à droite du titre, la ligne du prochain relevé juste dessous. */}
-            {showChildPicker && refreshTarget && currentChild && (
-              <RefreshReportButton refresh={refresh} />
-            )}
-            {showChildPicker && currentChild && (
-              <div className="report-line">
-                <ReportPill child={currentChild} obs={obs} reportInterval={reportInterval} reportStates={reportStates} direct={direct}
-                  position={view === "location"} now={now} />
-              </div>
-            )}
-          </div>
-        </header>
+        {/* La famille d'abord, à la même place sur toutes les pages, puis l'enfant s'il se choisit. */}
+        {!wide && <header className="header"><div className="header-ctl">{identity}{reportLine}</div></header>}
 
         {pushHint.show && view !== "settings" && (
           <p className="note push-hint" style={{ display: "block", margin: 0 }}>

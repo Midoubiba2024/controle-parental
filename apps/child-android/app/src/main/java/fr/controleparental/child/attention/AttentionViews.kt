@@ -20,6 +20,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.ui.ReadableColumn
 import java.util.Date
 
 /**
@@ -226,19 +227,13 @@ object AttentionViews {
         }.apply { tag = TAG_EMERGENCY }
 
     /** Bandeau du bas, hors défilement : toujours entièrement à l'écran. */
-    private fun pinnedBar(context: Context, bg: Int) = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        setBackgroundColor(bg)
-        setPadding(dp(context, 24), dp(context, 8), dp(context, 24), dp(context, 16))
-    }
+    private fun pinnedBar(context: Context, bg: Int) = column(context, bg, top = 8, bottom = 16)
 
-    private fun column(context: Context, bg: Int, top: Int, bottom: Int) = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        setBackgroundColor(bg)
-        setPadding(dp(context, 24), dp(context, top), dp(context, 24), dp(context, bottom))
-    }
+    private fun column(context: Context, bg: Int, top: Int, bottom: Int): LinearLayout =
+        ReadableColumn(context, sidePx = dp(context, 24), topPx = dp(context, top), bottomPx = dp(context, bottom)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(bg)
+        }
 
     /**
      * Racine opaque (rien ne se lit dessous, aucun appui ne traverse) : contenu qui défile

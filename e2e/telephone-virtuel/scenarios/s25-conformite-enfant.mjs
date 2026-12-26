@@ -48,7 +48,7 @@ export default {
   id: "S25",
   titre: "Conformité côté enfant : accord, journal, demandes, 18 ans",
   fonctions: {
-    "S25.1": "Juste après l'appairage, l'écran d'accord s'affiche avec la notice adaptée à l'âge (6-10 ans), sans masquer le SOS ni le 112",
+    "S25.1": "Juste après l'appairage, l'écran d'accord s'affiche avec la notice adaptée à l'âge (6-10 ans) ; l'onglet « Accueil », où sont le SOS et le 112, reste à un appui",
     "S25.2": "Un refus puis un accord de l'enfant sont enregistrés tels quels par le serveur (même version que les notices), et l'écran n'est plus reproposé",
     "S25.3": "Après l'appairage d'un préado, l'écran d'accord montre la notice « 11 ans et plus » ; son accord est enregistré",
     "S25.4": "Une demande de position du parent est notifiée à l'enfant (« Tes parents ont demandé où tu es »)",
@@ -102,9 +102,9 @@ async function accord({ tel, base, verifier, etat, etape }) {
     await attendreEcranPrincipal(tel);
     await tel.attendreTexte(T("assent_title"), { paquet: APPLI, delai: 30_000 });
     await tel.attendreTexte(titreNotice("child6"), { paquet: APPLI, delai: 10_000 });
-    await tel.capture("accord-apres-appairage", "Après l'appairage : l'écran d'accord (notice 6-10 ans), SOS et 112 restent en haut");
-    exiger(await tel.visible(M("sos_call_emergency"), { paquet: APPLI }), "L'appel d'urgence (112) n'est pas à l'écran au-dessus de l'écran d'accord.");
-    return `Écran « ${T("assent_title")} » affiché avec « ${titreNotice("child6")} » ; l'appel d'urgence reste à l'écran.`;
+    await tel.capture("accord-apres-appairage", "Après l'appairage : l'écran d'accord (notice 6-10 ans), l'onglet « Accueil » reste à l'écran");
+    exiger(await tel.visible(T("nav_home"), { paquet: APPLI }), "Écran d'accord : l'onglet « Accueil », où sont le SOS et le 112, n'est pas à l'écran.");
+    return `Écran « ${T("assent_title")} » affiché avec « ${titreNotice("child6")} » ; l'onglet « ${T("nav_home")} » reste à l'écran.`;
   });
 
   await verifier("S25.2", async () => {

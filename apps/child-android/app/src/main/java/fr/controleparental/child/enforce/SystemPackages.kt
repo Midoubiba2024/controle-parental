@@ -28,6 +28,7 @@ class SystemPackages(private val context: Context) {
     @Volatile private var cached: SystemExemptions? = null
     @Volatile private var cachedNotScreenTime: Set<String> = setOf(context.packageName)
     @Volatile private var cachedHomeForButton: String? = null
+    @Volatile private var cachedHomes: Set<String> = emptySet()
     @Volatile private var cachedThirdPartyHome: String? = null
     @Volatile private var cachedAt = 0L
 
@@ -40,6 +41,12 @@ class SystemPackages(private val context: Context) {
     fun notScreenTime(): Set<String> {
         refreshIfStale()
         return cachedNotScreenTime
+    }
+
+    /** Écran d'accueil, système ou tiers : toujours seul à l'écran ([ForegroundTracker]). */
+    fun isHome(pkg: String): Boolean {
+        refreshIfStale()
+        return pkg in cachedHomes
     }
 
     /** Lanceur SYSTÈME visé par le bouton « Retour à l'accueil » (null = laisser Android choisir). */
@@ -109,6 +116,7 @@ class SystemPackages(private val context: Context) {
         )
         cachedNotScreenTime = SystemExemptions.notScreenTime(context.packageName, systemHomes)
         cachedHomeForButton = SystemExemptions.homeForButton(defaultHome, systemHomes)
+        cachedHomes = SystemExemptions.systemHomes(systemHomes) + setOfNotNull(SystemExemptions.thirdPartyHome(defaultHome, systemHomes))
         cachedThirdPartyHome = SystemExemptions.thirdPartyHome(defaultHome, systemHomes)
         cachedAt = now
     }

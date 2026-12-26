@@ -123,6 +123,7 @@ const REPONSES = {
   sos_relay_overview: (_a, st) => st.relais,
   parent_phone_update: (a, st) => {
     const p = telephone(st, a.p_id);
+    if (a.p_label) p.label = a.p_label;
     if (a.p_sms !== null) p.sms_enabled = a.p_sms;
     if (a.p_whatsapp !== null) p.whatsapp_enabled = a.p_whatsapp;
     if (a.p_show_to_child !== null) p.show_to_child = a.p_show_to_child;
@@ -251,7 +252,7 @@ async function ouvrir(st, { viewport = ORDINATEUR, echelle = 1, permission = "gr
   page.on("pageerror", (e) => erreurs.push(String(e)));
   suivre(page);
   await page.goto(base);
-  await (vue === "settings" ? partie(page, "notifications") : page.locator("header.header h1")).waitFor();
+  await (vue === "settings" ? partie(page, "notifications") : page.locator("main h1")).waitFor();
   return { context, page, serveur, erreurs, fermer: async () => { assert.deepEqual(erreurs, [], "erreurs JavaScript"); await context.close(); } };
 }
 
@@ -791,6 +792,40 @@ section("5. Relais SOS : un choix se voit tout de suite", async () => {
 });
 
 /* ===== 6. Lien Telegram montré une seule fois ===== */
+// Demande du parent du 25/12/2026 : changer le nom d'un numéro quand il le veut.
+section("5 bis. Nom d'un numéro modifiable à tout moment", async () => {
+  const st = etat();
+  const { page, fermer } = await ouvrir(st);
+  await ouvrirReglages(page, "sos", { numero: "Parent 2" });
+  const p2 = carte(page, "Parent 2");
+  const champ = p2.getByTestId("relay-name");
+  const bouton = p2.getByTestId("relay-rename");
+  assert.equal(await champ.inputValue(), "Parent 2");
+  assert.equal(await bouton.isDisabled(), true, "rien à enregistrer");
+  await champ.fill("   ");
+  assert.equal(await bouton.isDisabled(), true, "un nom vide ne s'enregistre pas");
+
+  // Refus du serveur : le texte tapé reste, le nom affiché ne change pas.
+  await champ.fill("Papa bureau");
+  st.pannes.add("parent_phone_update");
+  await bouton.click();
+  await p2.getByTestId("relay-notice").waitFor();
+  assert.equal(await p2.getByTestId("relay-notice").innerText(), "Réglage non enregistré, réessayez.");
+  assert.equal(await champ.inputValue(), "Papa bureau");
+  st.pannes.clear();
+
+  await champ.press("Enter");
+  const renomme = carte(page, "Papa bureau");
+  await renomme.waitFor();
+  assert.equal(await page.getByTestId("relay-phone").filter({ hasText: "Parent 2" }).count(), 0);
+  assert.equal(await renomme.getByTestId("relay-notice").innerText(), "Nom enregistré : Papa bureau.");
+  assert.equal(await renomme.getByTestId("relay-rename").isDisabled(), true);
+  assert.deepEqual(appels(st, "parent_phone_update").at(-1).args ?? appels(st, "parent_phone_update").at(-1),
+    { p_id: st.relais.phones[1].id, p_label: "Papa bureau", p_sms: null, p_whatsapp: null, p_show_to_child: null });
+  ok("nom changé dans la fiche, sans toucher aux SMS, à WhatsApp ni au bouton « Appeler »");
+  await fermer();
+});
+
 section("6. Lien Telegram montré une seule fois", async () => {
   /** Une nouvelle version de la console est publiée ; la page le vérifie en reprenant le focus. */
   async function publier(page, serveur, version) {
@@ -904,7 +939,10 @@ section("8. Fenêtre étroite, texte à 200 %, droite à gauche", async () => {
       .flatMap((el) => {
         const cadre = el.parentElement.closest(CADRES).getBoundingClientRect();
         const r = el.getBoundingClientRect();
-        const trop = Math.max(cadre.left - r.left, r.right - cadre.right, el.scrollWidth - el.clientWidth > 1 && getComputedStyle(el).overflowX !== "visible" ? el.scrollWidth - el.clientWidth : 0);
+        // Texte coupé DANS son élément. Pas un champ de saisie : un nom plus long que lui y défile avec le curseur, et
+        // se lit en entier dans la tête de la fiche ; que le champ lui-même sorte de son cadre reste un défaut.
+        const coupe = el.tagName !== "INPUT" && el.scrollWidth - el.clientWidth > 1 && getComputedStyle(el).overflowX !== "visible";
+        const trop = Math.max(cadre.left - r.left, r.right - cadre.right, coupe ? el.scrollWidth - el.clientWidth : 0);
         return trop > 1 ? [`${el.tagName.toLowerCase()}.${el.className} (${Math.round(trop)} px) « ${el.textContent.slice(0, 40)} »`] : [];
       });
   });

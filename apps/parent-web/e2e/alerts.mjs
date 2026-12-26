@@ -33,6 +33,10 @@ import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER } from "./fixtures.mjs";
 import { ouvrirReglages } from "./lib/reglages.mjs";
+import { fuseauDeMidi } from "./lib/fuseau.mjs";
+
+/** Un seul fuseau pour tout le parcours. */
+const FUSEAU = fuseauDeMidi();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -185,6 +189,8 @@ async function mockNetwork(context, state) {
         state.calls.push({ table, method: req.method(), body: body() });
         if (table === "alert_preferences") {
           const b = body();
+          const reponse = await state.enregistrer?.(b);
+          if (reponse) return json({ message: "simulé" }, reponse);
           state.prefs = [...state.prefs.filter((p) => p.alert_type !== b.alert_type), b];
         }
         return json([], 201);
@@ -195,6 +201,10 @@ async function mockNetwork(context, state) {
         const statuses = url.searchParams.get("status");
         rows = [...state.sos, ...rows];
         if (statuses?.startsWith("in.")) rows = rows.filter((r) => statuses.includes(r.status));
+        for (const borne of url.searchParams.getAll("id")) {
+          if (borne.startsWith("gte.")) rows = rows.filter((r) => r.id >= borne.slice(4));
+          if (borne.startsWith("lte.")) rows = rows.filter((r) => r.id <= borne.slice(4));
+        }
       }
       if (table === "alert_preferences") rows = state.prefs;
       for (const [k, v] of url.searchParams) {
@@ -244,7 +254,7 @@ const LOCK_LOG = `(() => {
 })();`;
 
 async function openConsole(state, { view = "settings", contextOptions = {}, fakePush = true, grant = true, seedKey = null, storage = {} } = {}) {
-  const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, ...contextOptions });
+  const context = await browser.newContext({ locale: "fr-FR", timezoneId: FUSEAU, reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, ...contextOptions });
   if (grant) await context.grantPermissions(["notifications"], { origin: new URL(base).origin });
   await mockNetwork(context, state);
   await context.addInitScript(([k, s, v, extra]) => {
@@ -258,7 +268,7 @@ async function openConsole(state, { view = "settings", contextOptions = {}, fake
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base);
-  await page.waitForSelector("header.header h1");
+  await page.waitForSelector("main h1");
   await page.waitForLoadState("networkidle").catch(() => {});
   if (view === "settings") await ouvrirReglages(page, "notifications");
   return { context, page, errors };
@@ -378,7 +388,7 @@ try {
       const n = (await self.registration.getNotifications()).find((x) => x.tag === "cp-alert-a-sos");
       self.dispatchEvent(new NotificationEvent("notificationclick", { notification: n }));
     });
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Sécurité & SOS", null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Sécurité & SOS", null, { timeout: 5000 });
     assert.equal((await notifications()).some((n) => n.tag === "cp-alert-a-sos"), false);
     ok("clic sur la notification → la console affiche « Sécurité & SOS » et la notification se ferme");
     assert.deepEqual(errors, []);
@@ -393,9 +403,35 @@ try {
     await context.addInitScript(([k, s]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", "overview"); }, [STORAGE_KEY, JSON.stringify(session())]);
     const page = await context.newPage();
     await page.goto(`${base}?alert=request&alert_id=a1&family=${FAM}&child=${CHILD}`);
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Demandes", null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Demandes", null, { timeout: 5000 });
     assert.equal(new URL(page.url()).search, "");
     ok("console ouverte par une notification → bonne page, adresse nettoyée");
+    await context.close();
+  }
+
+  // Lien court d'un SMS de SOS : rien que le début de l'identifiant. Léa est affichée, le SOS est
+  // celui de Hugo : sa page et sa fiche s'ouvrent. SOS effacé depuis : la page SOS quand même.
+  for (const [debut, attendu] of [["1a2b3c4d", "hugo"], ["00000000", CHILD]]) {
+    const HUGO = "c0a1b2c3-0000-4000-8000-000000000004";
+    const enfant = { hugo: HUGO }[attendu] ?? attendu;
+    const state = serverState();
+    const clos = { family_id: FAM, device_id: DEV, status: "resolved", message: null, acked_by: null, acked_at: null,
+      notified_at: iso(90_000), seen_at: null, seen_by: null, ack_shown_at: null, started_at: iso(100_000), ended_at: iso(10_000) };
+    state.sos.push({ ...clos, id: "1a2b3c4d-0000-4000-8000-000000000001", child_id: HUGO }, { ...clos, id: "7a000000-0000-4000-8000-000000000002", child_id: CHILD });
+    const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 390, height: 844 } });
+    await mockNetwork(context, state);
+    await context.route("**/rest/v1/children?*", (route) => (route.request().method() !== "GET" ? route.fallback() : route.fulfill({
+      status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify([TABLES.children[0], { ...TABLES.children[0], id: HUGO, display_name: "Hugo" }]) })));
+    await context.addInitScript(([k, s]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", "overview"); }, [STORAGE_KEY, JSON.stringify(session())]);
+    const page = await context.newPage();
+    await page.goto(`${base}?alert=sos&sos=${debut}`);
+    await page.locator("#sos-history").waitFor({ timeout: 5000 });
+    await page.waitForFunction((id) => document.querySelector("#child-picker")?.value === id, enfant, { timeout: 5000 });
+    if (attendu === "hugo") await page.locator('#sos-history button[aria-expanded="true"]').waitFor({ timeout: 5000 });
+    else assert.equal(await page.locator('#sos-history button[aria-expanded="true"]').count(), 0);
+    assert.equal(new URL(page.url()).search, "");
+    ok(attendu === "hugo" ? "lien court d'un SMS → page SOS du bon enfant, fiche ouverte, adresse nettoyée" : "lien court d'un SOS effacé → page SOS quand même");
     await context.close();
   }
 
@@ -441,6 +477,28 @@ try {
     const pref = state.calls.find((c) => c.table === "alert_preferences");
     assert.deepEqual({ t: pref.body.alert_type, p: pref.body.push_enabled, u: pref.body.user_id }, { t: "new_app", p: false, u: USER.id });
     ok("préférences : le SOS ne se coupe pas ; « Nouvelle application » coupée est enregistrée");
+    {
+      // Deux appuis rapides, réponse lente : la case suit le parent, le serveur garde le dernier choix.
+      const enCours = [];
+      state.enregistrer = () => new Promise((suite) => { enCours.push(suite); });
+      const attendre = async (n) => { for (let i = 0; i < 50 && enCours.length < n; i++) await page.waitForTimeout(50); assert.equal(enCours.length, n); };
+      await app.check();
+      await attendre(1);
+      await app.uncheck();
+      await page.waitForTimeout(200);
+      assert.equal(enCours.length, 1, "le second enregistrement attend la fin du premier");
+      enCours[0]();
+      await attendre(2);
+      assert.equal(await app.isChecked(), false, "la fin du premier enregistrement ne fait pas sauter la case");
+      enCours[1](500);
+      await page.getByTestId("reglages-notifications").locator("p.msg.error").waitFor();
+      assert.equal(await app.isChecked(), true, "échec du second : retour au dernier choix enregistré, le premier");
+      state.enregistrer = undefined;
+      await app.uncheck();
+      await page.waitForTimeout(300);
+      assert.equal(state.prefs.find((p) => p.alert_type === "new_app").push_enabled, false);
+      ok("préférences : deux appuis pendant un enregistrement → jamais de case qui saute, le dernier choix gagne");
+    }
     // LOT 32 : le serveur ne sait pas l'envoyer → la rubrique n'existe pas (ni titre, ni phrase, ni case).
     assert.equal(await page.getByTestId("reglages-notifications").getByText(/e-mail/i).count(), 0);
     assert.equal(await page.getByRole("checkbox", { name: /e-mail/i }).count(), 0);
@@ -611,7 +669,7 @@ try {
     await page.waitForTimeout(400);
     assert.equal(state.calls.some((c) => c.fn === "push_unsubscribe"), false);
     assert.equal(await browserEndpoint(page), E1);
-    assert.equal(await page.locator("header.header h1").count(), 1);
+    assert.equal(await page.locator("main h1").count(), 1);
     ok("déconnexion d'un appareil qui reçoit les alertes → confirmation ; « Annuler » ne coupe rien");
     page.once("dialog", (d) => { void d.accept(); });
     await page.getByRole("button", { name: "Déconnexion" }).click();
@@ -678,7 +736,7 @@ try {
     assert.equal(await hint.innerText(), "Les notifications sont autorisées sur cet appareil, mais il ne reçoit pas les alertes de ce compte. Activer dans Réglages · Plus tard");
     assert.equal(state.calls.some((c) => c.fn === "push_subscribe"), false);
     await hint.getByRole("button", { name: "Activer dans Réglages" }).click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Réglages");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Réglages");
     // LOT 32 : le lien ouvre lui-même la bonne partie, à l'écran, et y place le focus.
     await page.getByRole("button", ENABLE).waitFor();
     assert.equal(await page.getByTestId("reglages-notifications").evaluate((d) => d.open), true);
@@ -706,7 +764,7 @@ try {
     assert.ok(Date.now() - at < 60_000);
     const before = state.calls.filter((c) => c.fn === "alerts_capabilities").length;
     await page.reload();
-    await page.waitForSelector("header.header h1");
+    await page.waitForSelector("main h1");
     await until(page, () => state.calls.filter((c) => c.fn === "alerts_capabilities").length > before);
     await page.waitForTimeout(800);
     assert.equal(await hint.count(), 0);
@@ -723,7 +781,7 @@ try {
     await page.getByRole("button", ENABLE).click();
     await page.getByText("Cet appareil reçoit les alertes.").waitFor();
     await page.locator(".nav-item", { hasText: "Vue d’ensemble" }).first().click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Vue d’ensemble");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Vue d’ensemble");
     await page.waitForTimeout(600);
     assert.equal(await page.locator(".push-hint").count(), 0);
     ok("abonnement fait dans Réglages puis retour à la vue d'ensemble → pas de rappel faux");
@@ -764,7 +822,7 @@ try {
     assert.equal(await bell.getAttribute("aria-label"), "Alertes : 4 non lues");
     ok("cloche d'en-tête : 4 alertes non lues");
     await bell.click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Alertes");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Alertes");
     const items = page.locator(".alert-item");
     await items.first().waitFor();          // vue chargée à la demande
     assert.equal(await items.count(), 5);
@@ -799,7 +857,7 @@ try {
 
     await page.getByLabel("Afficher").selectOption("all");
     await page.locator(".alert-item", { hasText: "École" }).getByRole("button", { name: "Ouvrir la page" }).click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Localisation");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Localisation");
     ok("« Ouvrir la page » → page concernée (zone → Localisation)");
     assert.deepEqual(errors, []);
     await context.close();
@@ -910,7 +968,7 @@ try {
     }
     ok("le bandeau reste sur toutes les pages");
     await banner.getByRole("button", { name: "Voir le SOS" }).click();
-    await page.waitForFunction(() => document.querySelector("header.header h1")?.textContent === "Sécurité & SOS");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Sécurité & SOS");
     await page.getByText("Notification envoyée aux parents à", { exact: false }).waitFor();
     ok("« Voir le SOS » → page Sécurité, avec l'heure réelle d'envoi de la notification");
     // SOS clos → le bandeau disparaît et le titre revient.

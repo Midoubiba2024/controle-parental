@@ -17,7 +17,7 @@ import {
   type SiteGroup,
   matchingPreset,
 } from "../../lib/filterJournal";
-import { fmtAgo, fmtAt, fmtDateTime, fmtDayLabel, localDayKey } from "../../lib/format";
+import { fmtAgo, fmtAt, fmtDateTime, localDayKey } from "../../lib/format";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import {
   Ban, BellRing, CircleCheck, CirclePause, FolderOpen, Hand, Info, Plus, Search, ShieldAlert, ShieldCheck,
@@ -26,6 +26,9 @@ import {
 import { EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { SettingCheck } from "../SettingCheck";
+import { ConfirmBox } from "../ConfirmBox";
+import { useReturnFocus } from "../../lib/focus";
+import { ageProfileLabel } from "../../lib/labels";
 import { filterCategoryIcon, ic, icSm } from "../icons";
 import { Trans, errorMessage, fmt, useI18n } from "../../i18n";
 import type {
@@ -101,6 +104,17 @@ function StatusCard({ f, child }: Base & { child: Child }) {
   // Préréglage RÉELLEMENT en vigueur (les cinq réglages), pas seulement age_preset.
   const inForce = matchingPreset(policy);
   const enabled = effectivePolicy(policy).enabled;
+  const advised = child.age_profile;
+  /** Niveau « liste blanche seule » en attente d'une confirmation. */
+  const [asking, setAsking] = useState<AgeProfile | null>(null);
+  const opener = useReturnFocus<HTMLButtonElement>(asking !== null);
+  const allowedSites = f.rules.filter((r) => r.action === "allow").length;
+
+  /** Presque tout Internet se coupe avec la liste blanche seule : jamais d'un seul geste. */
+  function choose(profile: AgeProfile) {
+    if (FILTER_PRESETS[profile].whitelist_only && !policy?.whitelist_only) setAsking(profile);
+    else { setAsking(null); applyPreset(profile); }
+  }
 
   function applyPreset(profile: AgeProfile) {
     const p = FILTER_PRESETS[profile];
@@ -149,16 +163,46 @@ function StatusCard({ f, child }: Base & { child: Child }) {
       </p>
 
       <h3 style={{ marginTop: 18 }}>{t("views.filtering.status.presetsTitle")}</h3>
-      <div className="row" style={{ gap: 8 }}>
+      {/* Un niveau est TOUJOURS montré (demande du parent du 25/12/2026). LOT 15 (W1) : enfoncé
+          seulement si les réglages réels correspondent ; sinon, c'est « Personnalisé » qui l'est. */}
+      <div className="row presets" style={{ gap: 8 }}>
         {(Object.keys(FILTER_PRESETS) as AgeProfile[]).map((k) => (
           <button key={k} type="button" className={inForce === k ? "" : "ghost"} aria-pressed={inForce === k}
-            aria-busy={inForce === k ? f.busy("preset") : undefined} onClick={() => applyPreset(k)}>{FILTER_PRESETS[k].label}</button>
+            ref={FILTER_PRESETS[k].whitelist_only ? opener : undefined} aria-expanded={FILTER_PRESETS[k].whitelist_only ? asking === k : undefined}
+            aria-busy={inForce === k ? f.busy("preset") : undefined} onClick={() => choose(k)}>
+            {FILTER_PRESETS[k].label}
+            {k === advised && <span className="preset-advised">{t("views.filtering.status.presetAdvised")}</span>}
+          </button>
         ))}
+        {!inForce && (
+          <span className="preset-current" data-testid="preset-current">
+            <CircleCheck {...icSm} size={16} />{t(policy ? "views.filtering.status.presetCustomName" : "views.filtering.status.presetStartName")}
+          </span>
+        )}
       </div>
       <ActionError text={f.errorOf("preset")} />
-      {/* LOT 15 (W1) : enfoncé seulement si les réglages réels correspondent. */}
+      {asking && (
+        <ConfirmBox key={asking} question={t("views.filtering.status.presetConfirm.question", { level: FILTER_PRESETS[asking].label, name: child.display_name })}
+          style={{ marginTop: 10 }}
+          actions={<>
+            <button type="button" className="btn-danger solid" onClick={() => { applyPreset(asking); setAsking(null); }}>
+              {t("views.filtering.status.presetConfirm.apply")}
+            </button>
+            <button type="button" className="ghost" onClick={() => setAsking(null)}>{t("views.filtering.status.presetConfirm.cancel")}</button>
+          </>}>
+          <p style={{ margin: 0 }}>{t("views.filtering.status.presetConfirm.effect", { count: allowedSites })}</p>
+        </ConfirmBox>
+      )}
       {policy && !inForce && (
         <p className="small" style={{ marginTop: 6 }} data-testid="preset-custom">{t("views.filtering.status.presetCustom")}</p>
+      )}
+      {inForce && inForce !== advised && (
+        <p className="note" style={{ marginTop: 10 }} data-testid="preset-differs">
+          <Info {...icSm} size={16} />
+          <span>{t("views.filtering.status.presetDiffers", {
+            name: child.display_name, age: ageProfileLabel(advised), chosen: FILTER_PRESETS[inForce].label, advised: FILTER_PRESETS[advised].label,
+          })}</span>
+        </p>
       )}
       <p className="muted small" style={{ marginTop: 6 }}>
         {t("views.filtering.status.presetsHint")}
@@ -765,7 +809,8 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
         f.eventsError ? <p className="msg error">{f.eventsError}</p> : emptyState
       ) : (
         <>
-          <div ref={kept}>
+          {/* flow-root : la marge du dernier texte reste dedans, que la hauteur soit gardée ou non. */}
+          <div ref={kept} style={{ display: "flow-root" }}>
             {view === "sites" && (
               <div className="inline" style={{ marginBottom: 8 }}>
                 <input type="search" value={queryInput} onChange={(e) => setQueryInput(e.target.value)}
@@ -797,7 +842,7 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
           {view === "sites" && (!empty || erased) && (
             <EraseBar kind="web" familyId={familyId} child={child} sel={webSel}
               toScope={(keys) => ({ ids: keys.flatMap((k) => groupIds.get(k) ?? []) })}
-              onErased={onErased} />
+              onErased={onErased} filtered={searching} />
           )}
           {empty ? (
             nothing ? emptyState : (
@@ -846,9 +891,7 @@ function PeriodNote({ events, hasMore }: { events: DomainEvent[]; hasMore: boole
   if (!period) return null;
   const from = new Date(period.from);
   const to = new Date(period.to);
-  const thisYear = new Date().getFullYear();
-  const day = (d: Date) => fmt.date(d, d.getFullYear() === thisYear
-    ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  const day = (d: Date) => fmt.date(d, { day: "numeric", month: "long", year: "numeric" });
   const text = localDayKey(period.from) === localDayKey(period.to)
     ? t("views.filtering.journal.periodSameDay", { day: day(from), fromTime: fmt.time(from), toTime: fmt.time(to) })
     : t("views.filtering.journal.periodRange", { fromDay: day(from), fromTime: fmt.time(from), toDay: day(to), toTime: fmt.time(to) });
@@ -880,7 +923,7 @@ function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
   const cell = (k: "colReason" | "colCount" | "colWhen") => t("common.cellLabel", { label: t(`views.filtering.journal.${k}`) });
   return (
     <section style={{ marginTop: 14 }}>
-      <h3>{fmtDayLabel(day)} <span className="muted small">{t("views.filtering.journal.daySites", { count: sites.length })}</span></h3>
+      <h3>{fmt.dayFull(day)} <span className="muted small">{t("views.filtering.journal.daySites", { count: sites.length })}</span></h3>
       <div className={`tbl-wrap${truncated ? " truncated" : ""}`}><table className="tbl compact">
         <thead><tr>
           <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
@@ -904,7 +947,7 @@ function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
             return (
               <Fragment key={s.site}>
                 <tr>
-                  <td className="col-check"><RowCheck sel={sel} id={key} label={`${s.site} — ${fmtDayLabel(day)}`} /></td>
+                  <td className="col-check"><RowCheck sel={sel} id={key} label={`${s.site} — ${fmt.dayFull(day)}`} /></td>
                   <td>
                     {/* Un seul bloc : sur mobile, la cellule est une ligne flexible (nom, adresses
                         et conflit s'empileraient côte à côte). Les adresses vont à la ligne. */}
@@ -932,7 +975,7 @@ function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
                     {s.blocked > 0 && s.allowed > 0 && " · "}
                     {s.allowed > 0 && t("views.filtering.journal.openedCount", { count: s.allowed })}
                   </td>
-                  <td className="muted small" data-label={cell("colWhen")}>{fmtDateTime(s.lastAt)}</td>
+                  <td className="muted small t-line" data-label={cell("colWhen")}>{fmt.dateTimeFull(s.lastAt)}</td>
                   <td className="t-actions">
                     {prot ? (
                       <span className="muted small">{t("views.filtering.journal.protectedShort")}</span>
@@ -986,7 +1029,7 @@ function ServiceList({ icon, items, intro, empty, partial, safeLabel }: {
               <span>
                 <strong>{u.label}</strong>
                 <span className="muted small" style={{ marginInlineStart: 8 }}>
-                  {t("views.filtering.journal.serviceSeen", { count: u.days, when: fmtDateTime(u.lastAt) })}
+                  {t("views.filtering.journal.serviceSeen", { count: u.days, when: fmt.dateTimeFull(u.lastAt) })}
                 </span>
               </span>
               <span className="row" style={{ gap: 4 }}>

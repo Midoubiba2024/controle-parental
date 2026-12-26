@@ -75,6 +75,13 @@ l'adresse. **Un compte d'appareil ne peut jamais accepter** (claim du jeton,
 `auth.users.is_anonymous`, lien à un appareil, appartenance `child`, plus le
 déclencheur 4a de 0031).
 
+**L'application n'envoie aucun e-mail d'invitation** (aucune fonction ne détient la clé
+`service_role`). Le parent envoie lui-même le message préparé (e-mail, WhatsApp ou copie). Son
+lien porte le code et l'adresse dans le **fragment** (`#invitation=…&adresse=…`), jamais reçu par
+un serveur ; à l'ouverture ils quittent la barre d'adresse et restent 24 h au plus sur l'appareil
+(`cp.invitation`), le temps de confirmer l'e-mail, puis sont effacés dès la famille rejointe
+(`lib/inviteLink.ts`).
+
 `memberships` n'est **plus inscriptible côté client** : avant ce lot, tout adulte
 pouvait s'y nommer propriétaire ou y ajouter n'importe quel compte. Tout passe par
 les RPC (§3.2) ; un déclencheur garantit qu'une famille garde toujours un

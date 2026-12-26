@@ -50,6 +50,7 @@ import fr.controleparental.child.ui.components.Pill
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
@@ -62,15 +63,14 @@ import java.util.Date
 
 /**
  * LOT 21 — Pages ouvertes depuis « Mes données » (et l'écran d'accord après
- * l'appairage). Elles s'affichent SOUS la barre SOS + 112 épinglée (ChildApp) : jamais
- * rien ne recouvre l'appel d'urgence. « Retour » (ou le geste retour) referme la page ;
- * toucher un onglet aussi.
+ * l'appairage). « Retour » (ou le geste retour) referme la page ; toucher un onglet aussi :
+ * « Accueil », toujours à l'écran, montre le SOS et l'appel d'urgence (112) en un appui.
  */
 @Composable
 fun CompliancePage(compliance: ComplianceUi, actions: ChildActions) {
     BackHandler { actions.closePage() }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         TextButton(onClick = { actions.closePage() }, modifier = Modifier.heightIn(min = 48.dp).testTag("page-retour")) {
@@ -80,6 +80,7 @@ fun CompliancePage(compliance: ComplianceUi, actions: ChildActions) {
             MyDataPage.ASSENT -> compliance.assent?.let { AssentPage(it, actions) }
             MyDataPage.JOURNAL -> JournalPage(compliance.journal, actions)
             MyDataPage.REQUESTS -> RequestsPage(compliance.requests, actions)
+            MyDataPage.CALLS -> compliance.calls?.let { CallConsentPage(it, actions) }
             MyDataPage.NONE -> Unit
         }
     }
@@ -338,6 +339,15 @@ fun RightsSection(compliance: ComplianceUi, actions: ChildActions) {
                 highlight = a.needed,
                 tag = "droits-avis",
             ) { actions.openPage(MyDataPage.ASSENT) }
+        }
+        compliance.calls?.let {
+            EntryRow(
+                ChildIcons.Phone,
+                stringResource(R.string.calls_entry_title),
+                stringResource(if (it.asked) R.string.calls_entry_asked else if (it.on) R.string.calls_entry_on else R.string.calls_entry_off),
+                highlight = it.asked,
+                tag = "droits-appels",
+            ) { actions.openPage(MyDataPage.CALLS) }
         }
         EntryRow(ChildIcons.Rules, stringResource(R.string.rights_journal_title), stringResource(R.string.rights_journal_summary), tag = "droits-journal") {
             actions.openPage(MyDataPage.JOURNAL)

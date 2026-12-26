@@ -195,11 +195,12 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 .brand-name { font-family: var(--font-display); font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
 .brand-sub, .brand-version { font-size: var(--fs-caption); color: var(--c-side-foot); font-weight: 500; margin-top: 2px; }
 .brand-version { font-variant-numeric: tabular-nums; }
+.brand-version > span { display: block; line-height: 1.35; text-wrap: balance; }
 /* LOT 31 — ordinateur portable : le menu, plus haut que l'écran, défile ; la marque et le numéro de
    version restent en haut. Ce bloc va jusqu'aux bords du menu : aucune entrée ne se voit au travers,
    et une entrée atteinte au clavier s'arrête dessous. */
 @media (min-width: 901px) and (min-height: 501px) {
-  .sidebar { scroll-padding-block-start: calc(var(--menu-haut) + 72px); }
+  .sidebar { scroll-padding-block-start: calc(var(--menu-haut) + 94px); }
   .sidebar-head {
     position: sticky; inset-block-start: calc(-1 * var(--menu-haut)); z-index: 1; flex: none;
     margin-block: calc(-1 * var(--menu-haut)) -8px; margin-inline: -14px;
@@ -282,15 +283,67 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
   padding-block: 16px 11px; padding-inline: var(--marge-debut) var(--marge-fin);
   background: var(--c-bg); border-block-end: 1px solid var(--c-divider);
 }
-/* Ligne des boutons : sans marge interne, « Déconnexion » en touche le bord. */
-.header-top { display: flex; align-items: center; gap: 16px; }
+/* UNE ligne, boutons un peu plus petits qu'ailleurs (40 px) : « Actualiser » y tient, et la page garde
+   la place. Le doigt, lui, garde 44 px de haut (::after). « Déconnexion » touche le bord. */
+.header-top { display: flex; align-items: center; gap: 14px; }
+.header-top :is(.icon-btn, .ghost) { position: relative; height: 40px; min-height: 40px; }
+.header-top button::after { content: ""; position: absolute; inset: -3px -2px; }
+.header-top .icon-btn { width: 40px; }
+.header-top .ghost { padding: 0 13px; border-color: var(--c-control); border-radius: var(--r-lg); white-space: nowrap; }
 .header-date { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--fs-small); font-weight: 500; color: var(--c-muted); }
 /* La ligne se coupe entre deux morceaux, jamais dedans ; le « · » reste au bout du premier. */
 .header-date > * { white-space: nowrap; }
 .header-date > :not(:last-child)::after { content: "\00A0·"; }
 .header-version { display: none; font-variant-numeric: tabular-nums; }
-.header-actions { display: flex; flex: none; gap: 10px; }
+.header-date .date-courte { display: none; }
+.header-actions { display: flex; flex: none; gap: 8px; }
+/* Ordinateur : la barre porte tout, sur toutes les pages. À gauche la famille et l'enfant, la date dessous ;
+   à droite les boutons, et sous « Actualiser » (le premier) la ligne du relevé. */
+.header-top.wide { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 20px; align-items: center; }
+.header-top.wide .header-ctl { grid-area: 1 / 1; flex-wrap: nowrap; min-width: 0; }
+.header-top.wide .header-actions { grid-area: 1 / 2; }
+.header-top.wide .family-tag { flex: 0 1 auto; min-width: 0; min-height: 40px; gap: 10px; padding-inline: 5px 16px; }
+.header-top.wide .family-tag .ic { width: 30px; height: 30px; }
+.header-top.wide .family-tag .name { font-size: clamp(17px, 0.6rem + 0.7vw, 20px); }
+/* Petit ordinateur, tablette couchée : un nom en deux mots passe sur deux lignes au lieu d'être coupé. */
+@media (max-width: 1140px) {
+  .header-top.wide .family-tag .name {
+    font-size: 14px; letter-spacing: 0.06em; white-space: normal; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  }
+}
+.header-top.wide .picker { flex: none; min-height: 40px; }
+.header-top.wide .picker select { min-height: 38px; }
+.header-top.wide .picker .avatar { width: 30px; height: 30px; font-size: 14px; }
+.header-top.wide .header-where { grid-area: 2 / 1; display: flex; align-items: baseline; gap: 14px; min-width: 0; padding-inline-start: 6px; }
+.header-top.wide h1 { order: 0; flex: 0 1 auto; font-size: 24px; line-height: 1.2; }
+.header-top.wide .header-date { flex: none; }
+.header-top.wide .header-date > *::after { content: none; }
+@media (max-width: 1240px) { .header-top.wide h1 { font-size: 19px; } }
+/* Petit ordinateur : la date courte, pour que le nom de la page reste sur une ligne. */
+@media (max-width: 1140px) {
+  .header-top.wide h1 { font-size: 18px; }
+  .header-top.wide .header-date .date-longue { display: none; }
+  .header-top.wide .header-date .date-courte { display: inline; }
+}
+/* Largeur 0 : une longue phrase ne pousse pas les boutons, elle se coupe. */
+.header-top.wide .report-line { grid-area: 2 / 2; width: 0; min-width: 100%; margin: 0; justify-content: flex-start; }
+.header-top.wide .status-pill { min-height: calc(2.7em + 4px); padding-block: 2px; max-width: 100%; }
 .menu-btn { display: none; }
+/* Nom de la page, dans le bandeau. Téléphone : une ligne fine sous les boutons. Tablette et téléphone
+   couché : à côté du menu. Ordinateur : sous la famille, avec la date. */
+.header-where { display: contents; }
+.header-top h1 { order: 1; flex: 1 1 100%; min-width: 0; font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; }
+.header-top:not(.wide) { flex-wrap: wrap; row-gap: 5px; }
+/* Tablette, téléphone couché : le nom de la page et la date, l'un sous l'autre, dans la hauteur des boutons. */
+@media (min-width: 660px) {
+  .header-top:not(.wide) { flex-wrap: nowrap; }
+  .header-top:not(.wide) .header-where { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+  .header-top:not(.wide) h1 { order: 0; flex: none; white-space: nowrap; }
+  .header-top:not(.wide) .header-date { flex: none; font-size: var(--fs-caption); line-height: 1.35; }
+}
+/* De 900 à 1023 px, le menu reste ouvert à côté : la place est celle d'un téléphone couché. */
+@media (min-width: 760px) and (max-width: 899px) { .header-top:not(.wide) h1 { font-size: 19px; } }
 
 /* --- Messages de la console, collés sous le bandeau et sous l'alerte SOS ----
    Hauteur nulle, et des marges qui annulent l'écart de .main : la zone ne prend aucune place,
@@ -317,16 +370,18 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .zone-message .icon-btn { flex: none; border-color: transparent; background: transparent; }
 @media (max-width: 580px) { .message-stack { align-items: stretch; } }
 
-/* --- En-tête qui défile avec la page : famille et enfant, puis titre ------ */
-.header { display: flex; flex-direction: column; gap: 18px; }
+/* --- En-tête qui défile avec la page (téléphone, tablette) : famille et enfant ------ */
 .header-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-/* « Actualiser » à droite du titre, la ligne du prochain relevé juste dessous. Écran trop étroit
-   pour le titre et le bouton côte à côte : le bouton passe sous le titre. */
-.header-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.header-title h1 { flex: 1 1 180px; max-width: 100%; overflow-wrap: break-word; }
-.header-title > button { flex: none; margin-inline-start: auto; }
-.report-line { flex: 1 1 100%; display: flex; justify-content: flex-end; }
+/* La ligne du prochain relevé : à droite, à la hauteur de la famille et de l'enfant ; dessous s'il manque de place. */
+.report-line { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; display: flex; justify-content: flex-end; }
 .report-line:empty { display: none; }
+/* Tablette et petit ordinateur : la famille, l'enfant et cette ligne se serrent pour tenir ensemble. */
+@media (min-width: 581px) and (max-width: 1240px) {
+  .header-ctl .picker > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .header-ctl .family-tag { padding-inline: 8px 16px; gap: 10px; }
+  .header-ctl .family-tag .name { font-size: 18px; }
+  .header-ctl .status-pill { gap: 9px; padding-inline: 11px 12px; font-size: var(--fs-caption); }
+}
 
 .picker {
   display: flex; align-items: center; gap: 10px; min-height: 48px; padding-block: 0; padding-inline: 6px 4px;
@@ -571,6 +626,8 @@ table.tbl tr:last-child td { border-bottom: 0; }
 /* Cellules courtes sur une ligne (le tableau défile dans sa carte) ; .wrap pour les textes longs. */
 table.tbl td { white-space: nowrap; }
 table.tbl td.wrap { white-space: normal; min-width: 180px; }
+/* Date en entier : sur une ligne s'il y a la place, sinon l'heure passe dessous. */
+table.tbl td.t-line { white-space: normal; min-width: 8.5em; }
 /* Mobile : chaque ligne devient une « ligne-carte » — titre (1re cellule) puis
    les autres cellules en méta, préfixées par leur libellé (data-label traduit).
    Aucun défilement horizontal. */
@@ -593,6 +650,8 @@ table.tbl td.wrap { white-space: normal; min-width: 180px; }
   table.tbl.compact td.t-badge { order: 1; }
   table.tbl.compact td.t-none { display: none; }
   table.tbl.compact td.t-actions { order: 4; flex-basis: 100%; }
+  /* .t-line : méta longue (date en entier), seule sur sa ligne. */
+  table.tbl.compact td.t-line { flex-basis: 100%; min-width: 0; }
   table.tbl.compact tr::after { content: ""; flex-basis: 100%; order: 2; }
   table.tbl.compact td:not(:first-child):not(.t-badge) { order: 3; gap: 0; }
   table.tbl.compact td[data-label]:not(:first-child)::before {
@@ -600,9 +659,16 @@ table.tbl td.wrap { white-space: normal; min-width: 180px; }
   }
   /* Séparateur « · » seulement si une AUTRE cellule méta suit (jamais orphelin
      devant une pastille ou une action finale). */
-  table.tbl.compact td:not(:first-child):not(.t-badge):not(.t-actions):has(~ td:not(.t-badge):not(.t-actions):not(.t-none):not(:empty))::after {
+  table.tbl.compact td:not(:first-child):not(.t-badge):not(.t-actions):has(~ td:not(.t-badge):not(.t-actions):not(.t-none):not(.t-line):not(:empty))::after {
     content: "·"; content: "·" / ""; margin-inline-start: 10px; color: var(--c-muted);
   }
+  /* LOT 38 — Appels : le correspondant à côté de la case, comme le titre des autres listes ; les
+     autres renseignements dessous. !important : la règle du séparateur, juste au-dessus, est très précise. */
+  table.tbl.compact.calls td.col-check { flex: 0 0 auto; width: auto; }
+  table.tbl.compact.calls td.who { order: 0; flex: 1 1 0; min-width: min-content; font-size: 14.5px; font-weight: 600; color: var(--c-ink); }
+  table.tbl.compact.calls td.who bdi { white-space: nowrap; }
+  table.tbl.compact.calls td.who::after { content: none !important; }
+  .card:has(table.calls) h2 .small { white-space: normal; }
   /* Tableau à 2 colonnes (libellé / valeur) : pas de préfixe, valeurs alignées. */
   table.tbl.pairs tr { flex-wrap: nowrap; align-items: baseline; justify-content: space-between; }
   table.tbl.pairs td:first-child { flex: 1 1 auto; font-weight: 500; font-size: 14px; }
@@ -710,6 +776,13 @@ button.ghost, .btn.ghost {
   background: transparent; color: var(--c-ink); border-color: var(--c-ink); box-shadow: none;
 }
 button.ghost:hover, .btn.ghost:hover { background: var(--c-sunken); color: var(--c-ink); }
+.presets > button { flex-wrap: wrap; row-gap: 4px; padding-block: 8px; max-width: 100%; }
+.preset-advised { padding: 2px 8px; border-radius: var(--r-pill); background: var(--c-good-soft); color: var(--c-good); font-size: var(--fs-caption); font-weight: 600; }
+/* Niveau en cours sans bouton (réglages personnalisés) : même allure qu'un niveau choisi, sans être cliquable. */
+.preset-current {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: var(--r-ctl);
+  background: var(--c-accent); color: var(--c-accent-ink); font-size: 14.5px; font-weight: 600;
+}
 button.soft { background: var(--c-sunken); color: var(--c-ink); border-color: var(--c-border); box-shadow: none; }
 button.soft:hover { background: var(--c-track); }
 button.soft.on, button.ghost.on { background: var(--c-ink); color: var(--c-bg); border-color: var(--c-ink); }
@@ -1017,6 +1090,8 @@ body, .modal-layer { transition: none !important; }
 .window-times input { width: 100%; }
 /* Champ + aide juste en dessous (formulaires en ligne). */
 .field-with-hint { gap: 4px; }
+/* L'aide sous le champ ne compte pas dans la ligne : ses voisins (liste, bouton) restent à la hauteur du champ. */
+.inline:has(> .field-with-hint) { align-items: flex-start; }
 .field-hint { font-size: var(--fs-caption); font-weight: 500; color: var(--c-muted); }
 /* Règles par catégorie (mobile) : libellés et champs alignés sur la ligne de base. */
 @media (max-width: 640px) { table.tbl.rules-cat tr { align-items: baseline; } }
@@ -1079,6 +1154,7 @@ body, .modal-layer { transition: none !important; }
   border: 1px solid var(--c-ticket-border); box-shadow: none; padding: 0 16px;
 }
 .ticket .copy:hover { background: var(--c-sunken); color: var(--c-ink); }
+a.copy { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; text-decoration: none; }
 .ticket .copy.done { background: var(--c-good-soft); color: var(--c-good); border-color: transparent; }
 
 .device-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--c-sunken); }
@@ -1306,22 +1382,15 @@ body, .modal-layer { transition: none !important; }
   /* L'encoche est prise par le bandeau, qui reste à l'écran (plus par .main, qui défile). */
   .topbar { padding-block: max(10px, env(safe-area-inset-top)) 8px; }
   .header-top { gap: 10px; }
-  /* « Console v312 · date » : le numéro se voit sans ouvrir le menu ; le profil de l'enfant est
-     dans la liste des enfants (nom accessible). */
+  /* « Console v312 · date » : le numéro se voit sans ouvrir le menu. */
   .header-version { display: inline; }
-  .header-date .profile, .brand-version { display: none; }
   .header-date > .nowrap-date::after { content: none; }
   .header-date { font-size: var(--fs-caption); line-height: 1.35; }
-  .header-actions { gap: 8px; }
-  .header { gap: 14px; }
   /* Famille et enfant sur la même ligne quand ils y tiennent, sinon l'un sous l'autre. */
   .header-ctl .picker { flex: 1 1 auto; max-width: 420px; min-width: 0; }
   .header-ctl .picker select { flex: 1; max-width: none; }
-  .header-title { gap: 8px 10px; }
-  .header-title > button { padding: 0 12px; }
   .status-pill { gap: 9px; padding-inline: 11px 12px; font-size: var(--fs-caption); }
-  /* Déconnexion : libellé VISIBLE aussi sur téléphone (une icône seule n'était pas reconnue). */
-  .header-actions .ghost { min-width: 44px; padding: 0 12px; gap: 6px; border-color: var(--c-control); border-radius: var(--r-lg); white-space: nowrap; }
+  .header-actions .ghost { padding: 0 11px; gap: 6px; }
   h1 { font-size: 28px; }
   /* Même hauteur que la liste des enfants : le nom reste à la même place sur les pages sans liste. */
   .family-tag { padding-inline: 8px 16px; gap: 10px; }
@@ -1372,18 +1441,36 @@ body, .modal-layer { transition: none !important; }
 @media (max-height: 500px) and (min-width: 700px) {
   .grid.dash-wide { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 }
-/* Téléphone : « Console v312 · date » ne tient plus à côté des boutons. Elle passe sur sa propre
-   ligne, juste dessous, fixe elle aussi : la place va au libellé « Déconnexion » plutôt que de le
-   masquer. Écran minuscule (texte grossi à 200 %) : les boutons vont eux-mêmes à la ligne. */
+/* Téléphone : tout tient sur UNE ligne. Le numéro de version est au-dessus de la date courte ;
+   « Actualiser » et « Déconnexion » ont leur nom sous l'icône (une icône seule n'était pas
+   reconnue). Écran minuscule (texte grossi à 200 %) : les boutons vont à la ligne. */
 @media (max-width: 580px) {
-  .header-top { flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
+  .header-top { gap: 8px; }
+  .header-actions { gap: 4px; }
+  .header-actions .ghost { flex-direction: column; gap: 2px; padding: 0 4px; font-size: 10.5px; line-height: 1.1; }
+  .header-date > * { display: block; }
+  .header-date > :not(:last-child)::after { content: none; }
+  .header-date .date-longue { display: none; }
+  .header-date .date-courte { display: block; }
+  .report-line { flex: 1 1 100%; }
+}
+@media (max-width: 379px) {
+  .header-top { gap: 6px; }
+  .header-top .icon-btn { width: 36px; }
+  .header-top :is(.icon-btn, .ghost) { border-radius: var(--r-md); }
+  .header-actions .ghost { padding: 0 3px; font-size: 10px; letter-spacing: -0.01em; }
+}
+/* 320 px : la date laisse la place au numéro de version, qui va à la ligne si sa police est large. */
+@media (max-width: 339px) {
+  .header-date .date-courte { display: none; }
+  .header-version { white-space: normal; font-size: 11.5px; }
+}
+@media (max-width: 299px) {
+  .header-top { flex-wrap: wrap; justify-content: flex-end; }
   .header-actions { display: contents; }
   .menu-btn { margin-inline-end: auto; }
   .header-date { order: 1; flex: 1 1 100%; }
-}
-@media (max-width: 340px) {
-  .header-top { gap: 6px; }
-  .header-actions .ghost { padding: 0 10px; }
+  .header-top h1 { font-size: 13.5px; }
 }
 /* LOT 30 — texte à 200 % sur un petit téléphone : la pastille passe à la ligne au lieu de se
    couper, dans une hauteur réservée (6 lignes) pour que la page ne bouge pas non plus. */
@@ -1625,10 +1712,13 @@ body, .modal-layer { transition: none !important; }
 .relay-phone-state { font-size: 14px; font-weight: 600; color: var(--c-ink-2); }
 .relay-phone-state.ton-actif { color: var(--c-good); }
 .relay-phone-state.ton-alerte { color: var(--c-danger); }
-.relay-phone-code, .relay-new-fields { gap: 12px; align-items: flex-end; }
-.relay-phone-code { margin-bottom: 14px; }
+.relay-phone-code, .relay-phone-nom, .relay-new-fields { gap: 12px; align-items: flex-end; }
+.relay-phone-code, .relay-phone-nom { margin-bottom: 14px; }
 .relay-new-fields > .fld { flex: 1 1 200px; }
 .relay-phone-code > .fld, .relay-phone .free-fields > .fld { flex: 1 1 150px; }
+/* Le nom se lit en entier : son bouton passe dessous quand la place manque. */
+.relay-phone-nom > .fld { flex: 1 1 min(100%, 240px); min-width: 0; }
+.relay-phone-nom input { width: 100%; min-width: 0; }
 /* Case et message d'essai : côte à côte s'il y a la place, sinon l'un sous l'autre. */
 .relay-phone .pref-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .relay-phone .pref-list > li > .pref-row, .relay-phone .cmb-block { flex: 1 1 210px; min-width: 0; }

@@ -168,7 +168,7 @@ export function ChildWizard({ familyId, onCreated }: { familyId: string; onCreat
                 onChange={(e) => setSetup((s) => ({ ...s, screen_time_minutes: e.target.value === "" ? null : Number(e.target.value) }))} />
             </label>
           )}
-          {check("wiz-filter", t("views.family.wizard.filteringLabel"), t("views.family.wizard.filteringHint"),
+          {check("wiz-filter", t("views.family.wizard.filteringLabel"), t(`views.family.wizard.filteringHint.${profile}`),
             setup.filtering, (v) => setSetup((s) => ({ ...s, filtering: v })))}
           {check("wiz-location", t("views.family.wizard.locationLabel"), t("views.family.wizard.locationHint"),
             setup.location === "on_demand", (v) => setSetup((s) => ({ ...s, location: v ? "on_demand" : "off" })))}

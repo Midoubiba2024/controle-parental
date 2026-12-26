@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabase";
 import { errorMessage, useI18n } from "../i18n";
 import { emailRedirectUrl, requestPasswordReset } from "../lib/account";
 import { passwordIssue, PASSWORD_MIN } from "../lib/accountLogic";
+import { pendingInvite } from "../lib/inviteLink";
 import { ConsoleVersionShort } from "./ConsoleVersion";
 import { ic, Logo } from "./icons";
 
@@ -12,8 +13,10 @@ type Mode = "signin" | "signup" | "forgot";
 /** `notice` : message à afficher d'emblée (lien de réinitialisation expiré…). */
 export function Login({ notice }: { notice?: string | null }) {
   const { t } = useI18n();
-  const [mode, setMode] = useState<Mode>("signin");
-  const [email, setEmail] = useState("");
+  // Ouvert par un lien d'invitation : création de compte, avec l'adresse invitée.
+  const [invite] = useState(pendingInvite);
+  const [mode, setMode] = useState<Mode>(invite && !notice ? "signup" : "signin");
+  const [email, setEmail] = useState(invite?.email ?? "");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -89,6 +92,7 @@ export function Login({ notice }: { notice?: string | null }) {
         <div className="card auth-card">
           <h1>{t("login.title")}</h1>
           <p className="card-sub">{mode === "signin" ? t("login.signInSubtitle") : mode === "signup" ? t("login.signUpSubtitle") : t("login.forgotSubtitle")}</p>
+          {invite && <p className="note" style={{ margin: "0 0 14px" }} data-testid="login-invited">{t("login.invited")}</p>}
           <form onSubmit={submit}>
             <label htmlFor="login-email">{t("login.email")}
               <input id="login-email" ref={emailRef} type="email" value={email} required inputMode="email"

@@ -59,9 +59,10 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- Journal d'appels : MÉTADONNÉES uniquement (qui/quand/durée), jamais le
-         contenu. Permission SENSIBLE : la collecte est désactivée par défaut
-         (BuildConfig.FEATURE_CALL_LOG) et conditionnée au consentement explicite.
+    <!-- Journal d'appels : MÉTADONNÉES uniquement (type, date, durée, numéro remplacé
+         par un code sur le serveur), jamais le contenu ni le nom d'un contact.
+         Permission SENSIBLE : rien n'est lu sans l'accord de l'enfant, donné dans
+         l'application (LOT 38, docs/26-APPELS-ACCORD.md), et BuildConfig.FEATURE_CALL_LOG.
          Déclaration Play à fournir (usage « core » de supervision transparente). -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
 

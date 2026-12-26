@@ -25,6 +25,7 @@ import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.SosUi
+import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Rule
 import org.junit.Test
@@ -72,8 +73,8 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
 
     companion object {
 
-        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab, sosVisible: Float? = 1f): @Composable () -> Unit = {
-            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, sosCardFraction = sosVisible, onSosCardVisible = {})
+        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab): @Composable () -> Unit = {
+            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, onSosCardVisible = {})
         }
 
         /** Écran de pause (vues classiques), avec la configuration voulue (sombre, taille du texte). */
@@ -115,6 +116,8 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             val ecrans = listOf(
                 "accueil-preado" to app(preado, ChildTab.HOME),
                 "accueil-jeune-enfant" to app(petite, ChildTab.HOME),
+                "messages-preado" to app(preado, ChildTab.MESSAGES),
+                "messages-jeune-enfant" to app(petite, ChildTab.MESSAGES),
                 "regles" to app(preado, ChildTab.RULES),
                 "partage-preado" to app(preado, ChildTab.SHARED),
                 "partage-jeune-enfant" to app(petite, ChildTab.SHARED),
@@ -129,14 +132,13 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                     out += Scenario("$nom-$suffixe", dark, scale, contenu ?: pause(dark, scale))
                 }
             }
-            // États du SOS et barre épinglée (clair, 100 %).
+            // États du SOS (clair, 100 %).
             out += Scenario("accueil-sos-envoye-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye), ChildTab.HOME))
             out += Scenario("accueil-sos-echec-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEchoue), ChildTab.HOME))
             out += Scenario(
                 "accueil-jeune-enfant-sos-envoye-clair-100", false, 1f,
                 app(ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD, sos = ScreenFixtures.sosEnvoye), ChildTab.HOME),
             )
-            out += Scenario("accueil-defile-barre-sos-clair-100", false, 1f, app(preado, ChildTab.HOME, sosVisible = 0.3f))
             // LOT 21 — Tes droits : écran d'accord (jeune enfant / préado, réponse enregistrée),
             // « Mon journal », « Mes demandes », carte « Tes droits » de « Mes données ».
             val c = ComplianceFixtures
@@ -150,6 +152,19 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             out += Scenario("mon-journal-sombre-200", true, 2f, app(c.with(preado, c.journalPage), ChildTab.SHARED))
             out += Scenario("mes-demandes-clair-100", false, 1f, app(c.with(preado, c.requestsPage), ChildTab.SHARED))
             out += Scenario("partage-tes-droits-clair-100", false, 1f, app(c.with(preado, c.rights), ChildTab.SHARED))
+            // LOT 38 — appels : écran d'accord dans ses états, et interrupteur de « Réglages ».
+            val partage = CallConsentUi(on = true, state = CallConsentUi.State.SHARED, dateMs = ScreenFixtures.NOW)
+            for ((nom, appels) in listOf(
+                "demande" to CallConsentUi(asked = true),
+                "refuse" to CallConsentUi(answered = false),
+                "autorisation" to CallConsentUi(on = true, state = CallConsentUi.State.NO_PERMISSION, answered = true),
+                "partage" to partage,
+            )) {
+                out += Scenario("appels-$nom-clair-100", false, 1f, app(c.with(preado, c.calls(appels)), ChildTab.SHARED))
+                out += Scenario("appels-$nom-sombre-200", true, 2f, app(c.with(preado, c.calls(appels)), ChildTab.SHARED))
+            }
+            out += Scenario("reglages-appels-demande-clair-100", false, 1f, app(ScreenFixtures.state(calls = CallConsentUi(asked = true)), ChildTab.SETTINGS))
+            out += Scenario("reglages-appels-partage-sombre-100", true, 1f, app(ScreenFixtures.state(calls = partage), ChildTab.SETTINGS))
             // LOT 36 — bouton de pause de l'analyse : envoi en cours, échec, pause active.
             val pause = "pause-bouton"
             out += Scenario("partage-pause-envoi-clair-100", false, 1f, app(ScreenFixtures.pause(active = false, busy = true), ChildTab.SHARED), pause)
@@ -159,8 +174,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             out += Scenario("partage-pause-echec-sombre-200", true, 2f, app(echec, ChildTab.SHARED), pause)
             // LOT 36 — SOS en cours d'envoi : « Envoi… » à la place de « SOS », sans toucher au 112.
             val envoi = ScreenFixtures.state(sos = SosUi(busy = true))
-            out += Scenario("regles-sos-envoi-clair-100", false, 1f, app(envoi, ChildTab.RULES))
-            out += Scenario("regles-sos-envoi-clair-200", false, 2f, app(envoi, ChildTab.RULES))
+            out += Scenario("accueil-sos-envoi-clair-100", false, 1f, app(envoi, ChildTab.HOME))
             out += Scenario("accueil-sos-envoi-clair-200", false, 2f, app(envoi, ChildTab.HOME))
             return out.map { arrayOf<Any>(it) }
         }

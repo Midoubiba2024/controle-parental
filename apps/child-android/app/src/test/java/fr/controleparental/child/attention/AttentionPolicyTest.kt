@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import fr.controleparental.child.enforce.CommandPolicy
 import fr.controleparental.child.enforce.RingPolicy
 import fr.controleparental.child.enforce.SystemExemptions
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,8 +64,42 @@ class AttentionPolicyTest {
         assertFalse(AttentionPolicy.ringOverlay(free.copy(serviceForeground = false)))
     }
 
+    /** Lectures successives de l'état ; rend le temps attendu (la dernière lecture se répète). */
+    private fun attente(vararg lectures: AttentionPolicy.Screen): Long {
+        val suite = lectures.toMutableList()
+        var attendu = 0L
+        runBlocking {
+            AttentionPolicy.awaitForeground(read = { if (suite.size > 1) suite.removeAt(0) else suite[0] }, pause = { attendu += it })
+        }
+        return attendu
+    }
+
+    /** S23.1 — message reçu dès le démarrage de l'appli, avant la première lecture du premier plan. */
+    @Test fun messageAuDemarrageAttendLaPremiereLectureDuPremierPlan() {
+        val demarrage = free.copy(foregroundKnown = false)
+        assertEquals(2 * AttentionPolicy.FOREGROUND_STEP_MS, attente(demarrage, demarrage, free))
+        // Jamais lu : on n'attend pas plus longtemps que prévu, puis la notification part comme avant.
+        assertEquals(AttentionPolicy.FOREGROUND_WAIT_MS, attente(demarrage))
+    }
+
+    @Test fun aucuneAttenteQuandLePremierPlanNeChangeraitRien() {
+        assertEquals("déjà connu", 0L, attente(free))
+        val inconnu = free.copy(foregroundKnown = false)
+        for ((cas, etat) in mapOf(
+            "écran éteint" to off,
+            "écran verrouillé" to inconnu.copy(keyguardLocked = true),
+            "appel en cours" to inconnu.copy(inCall = true),
+            "112 touché" to inconnu.copy(emergencyHold = true),
+            "écran SOS" to inconnu.copy(sosInFront = true),
+            "écran de pause" to inconnu.copy(pauseScreenShown = true),
+            "notre appli à l'écran" to inconnu.copy(ownAppInFront = true),
+            "superposition refusée" to inconnu.copy(canOverlay = false),
+            "supervision arrêtée" to inconnu.copy(serviceForeground = false),
+        )) assertEquals(cas, 0L, attente(etat))
+    }
+
     @Test fun neverOverThePauseScreenOrTheAppItself() {
-        // LOT 16 : l'écran de pause a son bouton 112 fixé en haut, l'appli sa barre SOS —
+        // LOT 16 : l'écran de pause a son bouton 112 fixé en haut, l'appli ses boutons SOS et 112 —
         // jamais recouverts par une superposition : notification à la place.
         assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(pauseScreenShown = true)))
         assertEquals(AttentionPolicy.Display.PRIORITY_NOTIFICATION, AttentionPolicy.decide(free.copy(ownAppInFront = true)))

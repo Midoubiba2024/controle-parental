@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.NotificationGroups
+import fr.controleparental.child.MainActivity
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.R
 import fr.controleparental.child.attention.AttentionCoordinator
@@ -132,15 +133,12 @@ class CommandExecutor(
     }
 
     /**
-     * Notifie les nouveaux messages du parent (visible), puis accuse réception.
+     * Notifie les nouveaux messages du parent (visible) ; toucher la notification ouvre l'onglet
+     * « Messages ». Rien n'est marqué « lu » ici : seul l'enfant qui ouvre l'onglet a lu.
      *
      * TRANSPARENCE (#2) : si les notifications sont désactivées (POST_NOTIFICATIONS
      * refusée, canal coupé), on NE notifie PAS, on N'AVANCE PAS le filigrane et on
-     * NE marque PAS lu → le message n'est pas perdu : l'enfant le verra dans la
-     * section « Messages de mes parents » de l'écran « mes données » (repli), qui
-     * posera alors l'accusé de lecture.
-     * FIABILITÉ (#5) : le filigrane n'avance qu'après un markMessagesRead réussi
-     * (sinon re-tenté au prochain cycle ; les IDs stables évitent les doublons).
+     * le message n'est pas perdu : l'enfant le voit dans l'onglet « Messages », avec sa pastille.
      */
     suspend fun processMessages() {
         if (!store.isEnrolled) return
@@ -150,10 +148,8 @@ class CommandExecutor(
         // LOT 36 — pendant un appel ou un SOS : sans bruit ni bandeau, comme la commande `message`.
         val channel = smallChannel(AttentionCoordinator.decideSmall(context, msgs.last().id, sound = null, CHANNEL))
         if (!canNotify(channel)) return
-        for (m in msgs) notifyMessage(m.body, messageNotifId(m.id), channel)
-        if (policyClient.markMessagesRead(msgs.map { it.id })) {
-            store.messageWatermark = msgs.last().createdAt
-        }
+        for (m in msgs) notifyMessage(m.body, NotificationIds.parentMessage(m.id), channel)
+        store.messageWatermark = msgs.last().createdAt
     }
 
     /** Canal d'un message en petit. */
@@ -170,12 +166,11 @@ class CommandExecutor(
         return true
     }
 
-    /** ID de notification STABLE par message, dans une plage disjointe de la
-     *  commande `message` (#4/#8) → pas de collision ni de spam au re-sondage. */
-    private fun messageNotifId(id: String): Int = MSG_NOTIF_BASE + ((id.hashCode() and 0x7fffffff) % NotificationIds.PARENT_MESSAGES_COUNT)
-
     /** Applique la commande ; null = ne rien rapporter maintenant (transitoire). */
     private suspend fun apply(c: CommandPolicy.Command, deviceId: String, remainingMs: Long): CommandPolicy.Outcome? {
+        if (c.type == "message" && AttentionPolicy.levelOf(c.payload) == AttentionPolicy.Level.IMPORTANT) {
+            runCatching { AttentionCoordinator.awaitForeground(context) }
+        }
         val serviceRunning = SupervisionService.foregroundActive
         // Écran de pause affichable ? (mode Standard : autorisation « superposition »).
         val canShowPause = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
@@ -369,6 +364,8 @@ class CommandExecutor(
             .setSmallIcon(R.drawable.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setGroup(CHANNEL)
+            // Sans cela, toucher la notification la faisait disparaître sans rien ouvrir (26/12/2026).
+            .setContentIntent(MainActivity.openMessages(context))
             .setAutoCancel(true)
             .build()
         nm.notify(notifId, n)
@@ -388,6 +385,5 @@ class CommandExecutor(
         const val CMD_MSG_NOTIF_ID = NotificationIds.PARENT_MESSAGE_COMMAND
         /** « Tes parents ont verrouillé l'écran » (registre unique : NotificationIds). */
         const val LOCK_NOTIF_ID = NotificationIds.SCREEN_LOCKED
-        const val MSG_NOTIF_BASE = NotificationIds.PARENT_MESSAGES_FIRST
     }
 }

@@ -398,7 +398,183 @@ class ForegroundTrackerTest {
         assertEquals(Type.SCREEN_OFF, ForegroundTracker.typeOf(16))
         assertEquals(Type.SHUTDOWN, ForegroundTracker.typeOf(26))
         assertEquals(Type.STARTUP, ForegroundTracker.typeOf(27))
-        assertNull(ForegroundTracker.typeOf(23))   // ACTIVITY_STOPPED : ignoré
+        assertEquals(Type.STOPPED, ForegroundTracker.typeOf(23))   // ACTIVITY_STOPPED
+        assertEquals(Type.STOPPED, ForegroundTracker.typeOf(24))   // ACTIVITY_DESTROYED
         assertNull(ForegroundTracker.typeOf(7))    // USER_INTERACTION : ignoré
+    }
+
+    // --- Écran partagé et fenêtres (tablettes, 25/12/2026) -----------------------------------
+
+    private val CALC = "com.exemple.calculatrice"
+    private val DIALER = "com.exemple.composeur"
+    private fun stopped(pkg: String, ts: Long, cls: String = "Main") = Event(Type.STOPPED, pkg, cls, ts)
+    /** Comme sur Android 10 et plus : seul l'accueil est toujours seul à l'écran. */
+    private fun splitTracker() = ForegroundTracker(isHome = { it == HOME }, isEmergency = { it == DIALER }).apply { reset(0L) }
+
+    @Test fun appOpenedBesideAnotherStaysOnScreenAndCounts() {
+        // Le jeu, puis la calculatrice à côté : avant, le jeu n'était plus ni évalué ni compté.
+        val t = splitTracker()
+        t.apply(listOf(resumed(GAME, T0), resumed(CALC, T0 + 10 * MIN)))
+        val now = T0 + 30 * MIN
+        assertEquals(CALC, t.foregroundPackage(now))
+        assertEquals(listOf(GAME), t.besides(now))
+        assertEquals(30 * MIN, t.usageSnapshot(now)[GAME])
+        assertEquals(20 * MIN, t.usageSnapshot(now)[CALC])
+        assertEquals("30 min d'écran, pas 50", 30 * MIN, t.usageByScreen(now).values.sum())
+    }
+
+    @Test fun closingOneHalfLeavesTheOther() {
+        val t = splitTracker()
+        t.apply(listOf(resumed(GAME, T0), resumed(CALC, T0 + MIN)))
+        t.apply(listOf(paused(GAME, T0 + 5 * MIN)))              // le jeu est fermé
+        assertEquals(CALC to emptyList<String>(), t.foregroundPackage(T0 + 6 * MIN) to t.besides(T0 + 6 * MIN))
+        assertEquals(5 * MIN, t.usageSnapshot(T0 + 9 * MIN)[GAME])
+        assertEquals(8 * MIN, t.usageSnapshot(T0 + 9 * MIN)[CALC])
+
+        val u = splitTracker()
+        u.apply(listOf(resumed(GAME, T0), resumed(CALC, T0 + MIN), paused(CALC, T0 + 5 * MIN)))   // la calculatrice est fermée
+        assertEquals("le jeu, resté ouvert, redevient l'appli de devant", GAME, u.foregroundPackage(T0 + 9 * MIN))
+        assertEquals(9 * MIN, u.usageSnapshot(T0 + 9 * MIN)[GAME])
+        assertEquals(4 * MIN, u.usageSnapshot(T0 + 9 * MIN)[CALC])
+    }
+
+    @Test fun ordinarySwitchKeepsNothingBeside() {
+        val t = splitTracker()
+        t.apply(listOf(resumed(GAME, T0), paused(GAME, T0 + MIN), resumed(CALC, T0 + MIN + 20)))
+        assertEquals(emptyList<String>(), t.besides(T0 + 2 * MIN))
+        // Mise en pause signalée un instant APRÈS la reprise de la suivante : jamais vue à côté.
+        val late = splitTracker()
+        late.apply(listOf(resumed(GAME, T0), resumed(CALC, T0 + MIN)))
+        assertEquals(emptyList<String>(), late.besides(T0 + MIN + 300))
+        late.apply(listOf(paused(GAME, T0 + MIN + 400)))
+        assertEquals(emptyList<String>(), late.besides(T0 + 5 * MIN))
+        assertEquals(MIN + 400, late.usageSnapshot(T0 + 5 * MIN)[GAME])
+    }
+
+    @Test fun lostPauseNeverKeepsAnAppBesideForLong() {
+        val lost = listOf(resumed(GAME, T0), resumed(CALC, T0 + MIN))      // pause du jeu perdue
+        val after = T0 + 3 * MIN
+        fun besidesAfter(vararg next: Event) = splitTracker().apply { apply(lost); apply(next.toList()) }.besides(after)
+        assertEquals("arrêtée ou plantée", emptyList<String>(), besidesAfter(stopped(GAME, T0 + 2 * MIN)))
+        assertEquals("retour à l'accueil", emptyList<String>(), besidesAfter(paused(CALC, T0 + 2 * MIN), resumed(HOME, T0 + 2 * MIN)))
+        assertEquals("retour à l'accueil, puis une autre appli", emptyList<String>(),
+            besidesAfter(resumed(HOME, T0 + 2 * MIN), resumed(CALC, T0 + 2 * MIN + SEC)))
+        assertEquals("écran éteint puis rallumé", emptyList<String>(),
+            besidesAfter(Event(Type.SCREEN_OFF, null, null, T0 + 2 * MIN), Event(Type.SCREEN_ON, null, null, T0 + 2 * MIN + SEC), resumed(CALC, T0 + 2 * MIN + SEC)))
+        assertEquals("redémarrage", emptyList<String>(), besidesAfter(Event(Type.STARTUP, null, null, T0 + 2 * MIN), resumed(CALC, T0 + 2 * MIN + SEC)))
+    }
+
+    @Test fun dialerOnHalfTheScreenIsAlwaysSeen() {
+        // Règle n° 3 : composeur sur une moitié, quel que soit l'ordre d'ouverture → rien n'est recouvert.
+        for (apps in listOf(listOf(GAME, DIALER), listOf(DIALER, GAME))) {
+            val t = splitTracker()
+            t.apply(listOf(resumed(apps[0], T0), resumed(apps[1], T0 + MIN)))
+            assertTrue("dès l'ouverture", DIALER in t.onScreen(T0 + MIN))
+            assertTrue(DIALER in t.onScreen(T0 + 20 * MIN))
+        }
+    }
+
+    @Test fun dialerThenCallScreenBesideAGameLeavesNoGap() {
+        // Le composeur se ferme, l'écran d'appel s'ouvre un instant plus tard : entre les deux, seul
+        // le jeu est « repris ». Il ne doit pas faire apparaître l'écran de pause par-dessus l'appel.
+        val t = splitTracker()
+        t.apply(listOf(resumed(GAME, T0), resumed(DIALER, T0 + MIN), paused(DIALER, T0 + 2 * MIN)))
+        assertEquals(DIALER, t.foregroundPackage(T0 + 2 * MIN + 4_900))
+        // Composeur vraiment fermé : le jeu, resté à l'écran, est de nouveau évalué.
+        assertEquals(listOf(GAME), t.onScreen(T0 + 2 * MIN + 5_000))
+        assertEquals(3 * MIN, t.usageSnapshot(T0 + 3 * MIN)[GAME])
+    }
+
+    /** Règle n° 3 : le composeur est vu à l'écran à chaque instant de [from] à [to]. */
+    private fun assertDialerSeen(quoi: String, t: ForegroundTracker, from: Long, to: Long) {
+        for (now in from..to step 100) assertTrue("$quoi : composeur oublié à +${now - from} ms", DIALER in t.onScreen(now))
+    }
+
+    @Test fun dialerRestartedBySplitScreenIsNeverForgotten() {
+        // Le jeu bloqué est ouvert à côté du composeur. Android peut mettre le
+        // composeur en pause, puis le relancer : entre les deux, le jeu semblait seul à l'écran.
+        val split = T0 + 3 * SEC
+        val t = splitTracker()
+        t.apply(listOf(resumed(DIALER, T0), paused(DIALER, split), resumed(GAME, split + 200)))
+        assertDialerSeen("pas encore relancé", t, split + 200, split + 2 * SEC)
+        t.apply(listOf(stopped(DIALER, split + 300), resumed(DIALER, split + 2 * SEC)))
+        assertDialerSeen("relancé", t, split + 2 * SEC, split + 30 * SEC)
+        // Arrêt de l'ancien écran signalé APRÈS la reprise du nouveau (même nom d'activité).
+        t.apply(listOf(resumed(GAME, split + 2 * SEC + 50, "Autre"), stopped(DIALER, split + 2 * SEC + 100)))
+        assertDialerSeen("ancien écran arrêté", t, split + 2 * SEC + 100, split + 30 * SEC)
+    }
+
+    @Test fun dialerResumeLearnedLateStillCounts() {
+        // La reprise du composeur, un instant plus ancienne que celle du jeu, est lue après elle.
+        val t = splitTracker()
+        t.apply(listOf(resumed(DIALER, T0), paused(DIALER, T0 + SEC), resumed(GAME, T0 + 2 * SEC)))
+        t.apply(listOf(resumed(DIALER, T0 + 2 * SEC - 50)))
+        assertDialerSeen("reprise en retard", t, T0 + 2 * SEC, T0 + MIN)
+        assertEquals("le jeu reste l'appli de devant", GAME, t.foregroundPackage(T0 + MIN))
+        assertEquals("une seule période d'écran, sans doublon", MIN - SEC, t.usageByScreen(T0 + MIN).values.sum())
+        // Fermé ensuite : l'écran de pause du jeu peut revenir.
+        t.apply(listOf(paused(DIALER, T0 + 2 * MIN)))
+        assertEquals(listOf(GAME), t.onScreen(T0 + 2 * MIN + 5 * SEC))
+    }
+
+    @Test fun dialerReallyLeftNeverProtectsABlockedApp() {
+        val quit = listOf(resumed(DIALER, T0), paused(DIALER, T0 + MIN))
+        fun after(vararg next: Event) = splitTracker().apply { apply(quit); apply(next.toList()) }.onScreen(T0 + MIN + SEC)
+        assertEquals("retour à l'accueil, puis le jeu : aucun délai", listOf(GAME),
+            after(resumed(HOME, T0 + MIN + 100), paused(HOME, T0 + MIN + 400), resumed(GAME, T0 + MIN + 500)))
+        assertEquals("écran éteint entre-temps", listOf(GAME),
+            after(Event(Type.SCREEN_OFF, null, null, T0 + MIN + 100), Event(Type.SCREEN_ON, null, null, T0 + MIN + 300), resumed(GAME, T0 + MIN + 500)))
+        // Vieille reprise du composeur relue après un passage par l'accueil : il n'est plus là.
+        val t = splitTracker()
+        t.apply(listOf(resumed(HOME, T0 + MIN), paused(HOME, T0 + 2 * MIN), resumed(GAME, T0 + 2 * MIN)))
+        t.apply(listOf(resumed(DIALER, T0 + 10 * SEC)))
+        assertEquals(listOf(GAME), t.onScreen(T0 + 3 * MIN))
+        // Déjà mis en pause : sa reprise, lue en désordre, ne le ramène pas.
+        val u = splitTracker()
+        u.apply(listOf(resumed(DIALER, T0), paused(DIALER, T0 + SEC), resumed(GAME, T0 + 2 * SEC)))
+        u.apply(listOf(resumed(DIALER, T0 + 500, "Autre")))
+        assertEquals(listOf(GAME), u.onScreen(T0 + MIN))
+    }
+
+    @Test fun emergencyButtonStaysPendingWhenOneHalfCloses() {
+        // Appui sur « Appel d'urgence » : une moitié se ferme avant que le composeur n'arrive. L'autre
+        // moitié n'est pas « revenue devant » : l'attente continue, l'écran de pause ne revient pas.
+        val t = splitTracker()
+        t.apply(listOf(resumed(GAME, T0), resumed(CALC, T0 + MIN)))
+        val press = T0 + 5 * MIN
+        val hold = DismissHold().apply { start(press, GAME) }
+        t.apply(listOf(paused(CALC, press + 200)))
+        assertEquals(GAME, t.foregroundPackage(press + 900))
+        assertTrue(hold.active(press + 900, t.foregroundSince))
+    }
+
+    @Test fun screenChangeInsideOneHalfDoesNotMakeTheOtherBlink() {
+        val t = splitTracker()
+        t.apply(listOf(resumed(GAME, T0), resumed(CALC, T0 + MIN)))
+        val at = T0 + 5 * MIN
+        t.apply(listOf(paused(CALC, at)))
+        assertEquals(listOf(CALC, GAME), t.onScreen(at + 100))
+        assertEquals(listOf(GAME), t.besides(at + 100))
+        t.apply(listOf(resumed(CALC, at + 200, "Autre")))
+        assertEquals("le jeu reste vu à côté sans interruption", listOf(GAME), t.besides(at + 210))
+        assertEquals(CALC, t.foregroundPackage(at + 210))
+    }
+
+    @Test fun threeWindowsAndPauseScreen() {
+        val t = splitTracker()
+        val video = "com.exemple.video"
+        t.apply(listOf(resumed(GAME, T0), resumed(CALC, T0 + MIN), resumed(video, T0 + 2 * MIN)))
+        assertEquals(listOf(GAME, CALC), t.besides(T0 + 4 * MIN))
+        t.setBlockShown(true, T0 + 4 * MIN)
+        assertEquals("sous l'écran de pause, rien ne compte", 4 * MIN, t.usageByScreen(T0 + 20 * MIN).values.sum())
+        t.apply(listOf(resumed(GAME, T0 + 21 * MIN, "Autre")))              // le jeu repasse devant
+        assertEquals(GAME to listOf(CALC, video), t.foregroundPackage(T0 + 23 * MIN) to t.besides(T0 + 23 * MIN))
+    }
+
+    @Test fun beforeAndroid10OnlyTheLastAppIsFollowed() {
+        val t = tracker()
+        t.apply(listOf(resumed(GAME, T0), resumed(CALC, T0 + MIN)))
+        assertEquals(emptyList<String>(), t.besides(T0 + 5 * MIN))
+        assertEquals(MIN, t.usageSnapshot(T0 + 5 * MIN)[GAME])
     }
 }

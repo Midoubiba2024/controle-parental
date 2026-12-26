@@ -76,7 +76,8 @@ class NotificationGroupsTest {
     @Test fun scanIsNotVacuous() {
         val sites = sites()
         for (expected in listOf(
-            "attention/AttentionCoordinator.kt", "enforce/CommandExecutor.kt", "enforce/LocateNotice.kt",
+            "attention/AttentionCoordinator.kt", "compliance/CallConsentNotice.kt",
+            "enforce/CommandExecutor.kt", "enforce/LocateNotice.kt",
             "enforce/PauseScreenController.kt", "enforce/RingController.kt", "filter/FilterNotifications.kt",
             "location/LocationCoordinator.kt", "location/SosNotifier.kt", "service/AdminReceiver.kt",
             "service/SupervisionWatchdog.kt", "service/Unenrollment.kt", "update/AppUpdater.kt",

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Phone, Plus, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
+import { markSaved } from "../lib/pageActions";
 import { alertesNumero, dernierEnvoiEnEchec, etatNumero, etatRelais, type Ligne } from "../lib/reglagesEtat";
 import {
   addPhone, deletePhone, formatPhone, normalizePhone, phoneChannelReady, RELAY_CHANNELS, relayReady, resendCode,
@@ -266,6 +267,10 @@ function PhoneCard({ p, serveur, o, lu, deplie, onDeplie, busy, setBusy, avis, s
 }) {
   const { t } = useI18n();
   const [code, setCode] = useState("");
+  // Vide tant que rien n'est tapé : le champ suit alors le nom du serveur.
+  const [saisi, setSaisi] = useState<string | null>(null);
+  const nom = saisi ?? p.label;
+  const champNom = useRef<HTMLInputElement>(null);
   const etat = lu ? etatNumero(o, serveur) : { code: "unread" as const, ton: "inconnu" as const };
   // Ce qui attend une action ; « à vérifier » est déjà dit par la pastille.
   const alertes = lu ? alertesNumero(o, serveur).filter((a) => a !== "phones_unverified") : [];
@@ -291,6 +296,21 @@ function PhoneCard({ p, serveur, o, lu, deplie, onDeplie, busy, setBusy, avis, s
     const r = await sendRelayTest(p.id, ch);
     setBusy(null);
     setNotice(testNotice(t, r.result, t(`views.settings.sosRelay.channel.${ch}`)));
+    await refresh();
+  }
+  /** Nom vu par l'enfant, modifiable à tout moment (demande du parent, 25/12/2026). */
+  async function rename() {
+    const voulu = nom.trim();
+    setBusy(`name-${p.id}`); setNotice(null);
+    const r = await updatePhone(p.id, { label: voulu });
+    setBusy(null);
+    if (r.error !== null || r.data.error) {
+      setNotice({ tone: "error", text: t("views.settings.sosRelay.saveFailed") });
+      return;
+    }
+    if (champNom.current) markSaved(champNom.current, champNom.current.value);
+    setSaisi(null);
+    setNotice({ tone: "ok", text: t("views.settings.sosRelay.renamed", { label: voulu }) });
     await refresh();
   }
   async function remove() {
@@ -369,6 +389,17 @@ function PhoneCard({ p, serveur, o, lu, deplie, onDeplie, busy, setBusy, avis, s
                 </button>
               </div>
             )}
+            <form className="row relay-phone-nom" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
+              <label className="fld">
+                {t("views.settings.sosRelay.nameLabel")}
+                <input type="text" ref={champNom} maxLength={30} value={nom} data-testid="relay-name" autoComplete="off"
+                  onChange={(e) => setSaisi(e.target.value)} />
+              </label>
+              <button type="submit" className="ghost" data-testid="relay-rename"
+                disabled={busy !== null || !nom.trim() || nom.trim() === p.label}>
+                {busy === `name-${p.id}` ? t("views.settings.sosRelay.saving") : t("views.settings.sosRelay.rename")}
+              </button>
+            </form>
             <PhoneCarrier p={p} o={o} busy={busy} setBusy={setBusy} setNotice={setNotice} refresh={refresh}
               enCours={enCours("carrier")} choisir={choisir} />
           </div>

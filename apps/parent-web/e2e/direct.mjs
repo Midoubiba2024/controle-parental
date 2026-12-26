@@ -35,6 +35,12 @@ import assert from "node:assert/strict";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER, dayKey } from "./fixtures.mjs";
+import { fuseauDeMidi } from "./lib/fuseau.mjs";
+
+// L'essai et la page partagent le même fuseau, donc le même « aujourd'hui » : avec une machine à l'heure
+// universelle et une page à l'heure de Paris, leurs dates différaient d'un jour entre minuit et 1 h.
+const FUSEAU = fuseauDeMidi();
+process.env.TZ = FUSEAU;
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -173,7 +179,7 @@ async function simulerReseau(context, etat) {
 }
 
 async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height: 800 }, rtl = false, vu = ".status-pill" } = {}) {
-  const context = await browser.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", viewport, deviceScaleFactor: 2 });
+  const context = await browser.newContext({ locale: "fr-FR", timezoneId: FUSEAU, reducedMotion: "reduce", viewport, deviceScaleFactor: 2 });
   await simulerReseau(context, etat);
   await context.addInitScript(([k, s, v, droite]) => {
     localStorage.setItem(k, s);

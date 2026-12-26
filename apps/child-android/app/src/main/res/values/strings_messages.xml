@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Onglet « Messages » : lire les messages des parents et leur répondre, au même endroit. -->
+<resources>
+    <string name="nav_messages">Messages</string>
+    <plurals name="messages_badge_description">
+        <item quantity="one">%1$d nouveau message</item>
+        <item quantity="other">%1$d nouveaux messages</item>
+    </plurals>
+    <string name="messages_subtitle">Lis les messages de tes parents et réponds-leur ici.</string>
+    <string name="messages_offline">Pas de connexion : les derniers messages manquent peut-être.</string>
+    <string name="messages_empty">Tes parents ne t\'ont pas encore écrit.</string>
+    <string name="messages_history">Toute la conversation</string>
+
+    <string name="messages_write_title">Écrire à mes parents</string>
+    <string name="messages_write_label">Ton message</string>
+    <string name="messages_send">Envoyer</string>
+    <string name="messages_sending">Envoi…</string>
+    <string name="messages_sent">Message envoyé à tes parents.</string>
+    <string name="messages_send_failed">Le message n\'est pas parti. Vérifie ta connexion et réessaie.</string>
+    <string name="messages_quick_label">Ou réponds en un appui :</string>
+    <string name="messages_quick_ok">D\'accord</string>
+    <string name="messages_quick_coming">J\'arrive</string>
+    <string name="messages_quick_fine">Tout va bien</string>
+    <string name="messages_quick_call_me">Appelle-moi</string>
+    <string name="messages_quick_upset">Un message me gêne</string>
+
+    <string name="messages_author_me">Toi</string>
+    <string name="messages_author_parents">Tes parents</string>
+    <string name="messages_when_yesterday">hier à %1$s</string>
+    <string name="messages_when_date">le %1$s à %2$s</string>
+    <!-- %1$s = auteur, %2$s = quand. -->
+    <string name="messages_meta">%1$s · %2$s</string>
+    <string name="messages_meta_read">%1$s · %2$s · lu par tes parents</string>
+
+    <string name="home_open_messages">Ouvrir et répondre</string>
+</resources>

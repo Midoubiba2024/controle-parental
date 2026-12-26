@@ -1,5 +1,8 @@
 package fr.controleparental.child.enforce
 
+import fr.controleparental.child.ui.model.ParentMessages
+import fr.controleparental.child.ui.model.Conversation
+import fr.controleparental.child.ui.model.ChatMessageUi
 import fr.controleparental.child.data.Http
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
@@ -180,11 +183,11 @@ class PolicyClient(private val store: SupervisionStore) {
         val e = store.load() ?: return emptyList()
         // LOT 24 — jamais un message d'un appairage précédent (accueil comme notifications) :
         // borne basse = le plus tardif du filigrane et de l'appairage courant.
-        val floor = fr.controleparental.child.ui.model.ParentMessages.floorMs(sinceIso, store.enrolledAt)
-        val sinceEffective = if (sinceIso != null && fr.controleparental.child.ui.model.ParentMessages.epochMs(sinceIso) == floor) {
+        val floor = ParentMessages.floorMs(sinceIso, store.enrolledAt)
+        val sinceEffective = if (sinceIso != null && ParentMessages.epochMs(sinceIso) == floor) {
             sinceIso
         } else {
-            fr.controleparental.child.ui.model.ParentMessages.iso(floor)
+            ParentMessages.iso(floor)
         }
         // URL-encode : created_at renvoyé par PostgREST contient « +00:00 », dont le
         // '+' deviendrait un espace dans la query → le curseur casserait au 2e sondage.
@@ -203,7 +206,45 @@ class PolicyClient(private val store: SupervisionStore) {
         return out
     }
 
-    /** Accuse réception (read_at) des messages notifiés. */
+    /**
+     * Onglet « Messages » : la conversation de l'appairage courant (parents et enfant), et les
+     * messages reçus par une commande. null : lecture impossible (hors ligne). `sentWhen` reste à
+     * calculer par l'écran (il dépend de l'heure affichée).
+     */
+    suspend fun conversation(): List<ChatMessageUi>? {
+        val e = store.load() ?: return null
+        val since = URLEncoder.encode(ParentMessages.iso(ParentMessages.floorMs(null, store.enrolledAt)), "UTF-8")
+        val tail = "&created_at=gt.$since&order=created_at.desc&limit=${Conversation.MAX_SHOWN}"
+        val thread = rows(client.get("messages", "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at")) ?: return null
+        // Reçus par CET appareil seulement ; illisibles : le fil s'affiche sans eux.
+        val commands = rows(client.get(
+            "commands", "child_id=eq.${e.childId}&device_id=eq.${e.deviceId}&type=eq.message&status=eq.acked$tail&select=id,payload,created_at",
+        )) ?: JSONArray()
+        return Conversation.merge(
+            thread.objects().mapNotNull { o ->
+                val sent = ParentMessages.epochMs(o.optString("created_at")) ?: return@mapNotNull null
+                ChatMessageUi(o.optString("id"), o.optString("body"), o.optString("sender") == "child", sent, !o.isNull("read_at"))
+            },
+            commands.objects().mapNotNull { o ->
+                val sent = ParentMessages.epochMs(o.optString("created_at")) ?: return@mapNotNull null
+                val body = o.optJSONObject("payload")?.let(CommandPolicy::messageOf) ?: return@mapNotNull null
+                // Déjà affiché à sa réception, avec son propre « J'ai lu » : jamais compté comme nouveau.
+                ChatMessageUi(o.optString("id"), body, mine = false, sentAtMs = sent, read = true)
+            },
+        )
+    }
+
+    private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
+
+    /** Message de l'enfant à ses parents. [id] : généré par l'écran, un nouvel essai ne fait pas de doublon. */
+    suspend fun sendMessage(id: String, body: String): Boolean {
+        val e = store.load() ?: return false
+        val row = JSONObject().put("id", id).put("family_id", e.familyId).put("child_id", e.childId)
+            .put("sender", "child").put("body", body)
+        return client.upsert("messages", JSONArray().put(row), onConflict = "id", ignoreDuplicates = true) is SupabaseClient.Result.Ok
+    }
+
+    /** Accuse la LECTURE (read_at) des messages que l'enfant a ouverts dans l'onglet « Messages ». */
     suspend fun markMessagesRead(ids: List<String>): Boolean {
         if (ids.isEmpty()) return true
         val inList = ids.joinToString(",")

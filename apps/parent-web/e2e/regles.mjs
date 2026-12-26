@@ -23,6 +23,10 @@ import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, USER } from "./fixtures.mjs";
 import { ServeurRegles } from "./lib/serveur-regles.mjs";
+import { fuseauDeMidi } from "./lib/fuseau.mjs";
+
+/** Un seul fuseau pour tout le parcours. */
+const FUSEAU = fuseauDeMidi();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -115,7 +119,7 @@ async function choisirDate(champ, date) {
  */
 async function avecPage(serveur, essai, { largeur = 390, hauteur = 844, echelle = 1, chargee = true } = {}) {
   const context = await browser.newContext({
-    locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce",
+    locale: "fr-FR", timezoneId: FUSEAU, reducedMotion: "reduce",
     viewport: { width: largeur, height: hauteur }, deviceScaleFactor: echelle,
   });
   await serveur.brancher(context, { base, supabase: SUPABASE_URL, session });
@@ -462,6 +466,10 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     assert.equal(serveur.ligne("app_rules", { target_value: "com.duolingo" }).daily_limit_minutes, 30);
 
     const planning = plannings(page);
+    // L'aide sous le nom poussait la liste du type plus bas que le champ (parent, 25/12/2026).
+    const [champ, type] = await Promise.all([planning.getByPlaceholder("Nom du planning"), planning.getByLabel("Type de planning")].map((l) => l.boundingBox()));
+    assert.ok(Math.abs(champ.y - type.y) < 1 || type.y >= champ.y + champ.height, `nom à ${champ.y}, type à ${type.y}`);
+    ok("planning : la liste du type est à la hauteur du champ du nom");
     const attribue = planning.getByRole("checkbox").first();
     const creneaux = serveur.tables.schedule_windows.length;
     await dansLaCarte(attribue, () => attribue.click(), "planning attribué ou non");
@@ -475,18 +483,81 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     assert.equal(creneau.dow_mask, 0b1111101);
     assert.equal(await planning.getByRole("button", { name: "Lun", exact: true }).getAttribute("aria-pressed"), "true");
     ok("créneau ajouté sans le lundi ; le formulaire repart ensuite des jours par défaut");
+
+    // Demande du parent du 25/12/2026 : les créneaux ajoutés vont SOUS le rectangle, le dernier à la fin.
+    const [rectangle, liste] = await Promise.all([planning.locator(".add-window"), planning.getByTestId("schedule-windows")].map((l) => l.first().boundingBox()));
+    assert.ok(liste.y >= rectangle.y + rectangle.height, `créneaux à ${liste.y}, bas du rectangle à ${rectangle.y + rectangle.height}`);
+    const affiches = await planning.getByTestId("schedule-windows").first().locator(".badge").allInnerTexts();
+    assert.equal(affiches.length, creneaux + 1);
+    assert.match(affiches.at(-1), /21:00.*07:00/);
+    ok("créneaux affichés sous le rectangle « Ajouter un créneau », le nouveau en dernier");
+    serveur.refus = (r) => (r.table === "schedule_windows" && r.methode === "DELETE" ? { code: "42501", message: "permission denied", statut: 403 } : null);
+    await planning.getByRole("button", { name: "Supprimer ce créneau" }).last().click();
+    await serveur.calme(page);
+    const message = await planning.getByRole("alert").boundingBox();
+    assert.ok(message.y > liste.y, "message du créneau non supprimé");
+    assert.equal(serveur.tables.schedule_windows.length, creneaux + 1);
+    ok("créneau non supprimé : le message est sous la liste des créneaux");
+  });
+});
+
+essai("Supprimer un planning : confirmation, puis plus rien sur le serveur ni à l'écran", async () => {
+  const essaiPlanning = { ...TABLES.schedules[0], id: "sch-essai", name: "Essai du parent" };
+  const serveur = new ServeurRegles({ tables: {
+    schedules: [TABLES.schedules[0], essaiPlanning],
+    // Le premier planning sert aussi à un autre enfant ; l'essai n'est appliqué à personne.
+    child_schedules: [...TABLES.child_schedules, { ...TABLES.child_schedules[0], id: "cs-autre", child_id: "00000000-0000-4000-8000-0000000000aa" }],
+  } });
+  await avecPage(serveur, async (page) => {
+    const planning = plannings(page);
+    const question = planning.locator(".confirm-box");
+    const texte = async () => (await question.innerText()).replace(/\s+/g, " ");
+    await planning.getByRole("button", { name: /Supprimer le planning « Nuit en semaine/ }).click();
+    assert.match(await texte(), /appliqué à 2 enfants/);
+    ok("planning partagé : la question dit à combien d'enfants il est appliqué");
+    await bouton(question, "Annuler").click();
+    assert.equal(await question.count(), 0);
+    assert.match(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""), /Nuit en semaine/);
+    assert.deepEqual(serveur.ecritures, []);
+    ok("« Annuler » : rien n'est écrit, le clavier revient sur le bouton");
+
+    const essaye = planning.getByRole("button", { name: /Essai du parent/ });
+    serveur.refus = (r) => (r.table === "schedules" && r.methode === "DELETE" ? { code: "42501", message: "permission denied", statut: 403 } : null);
+    await essaye.click();
+    assert.match(await texte(), /appliqué à aucun enfant/);
+    await bouton(question, "Supprimer le planning").click();
+    await serveur.calme(page);
+    assert.equal(await planning.getByRole("alert").count(), 1);
+    assert.equal(await essaye.count(), 1);
+    ok("suppression refusée : le planning reste, avec le message à côté");
+    serveur.refus = null;
+    await essaye.click();
+    await bouton(question, "Supprimer le planning").click();
+    await jusqua(() => !serveur.ligne("schedules", { id: "sch-essai" }), "planning supprimé");
+    await serveur.calme(page);
+    assert.equal(await planning.getByText("Essai du parent").count(), 0);
+    assert.equal(serveur.tables.schedules.length, 1);
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), "H2");
+    ok("planning supprimé : il disparaît, l'autre reste, le clavier repart du titre de la carte");
   });
 });
 
 essai("Un réglage n'en annule pas un autre : l'écran montre ce que le serveur a", async () => {
   const politiques = [{ ...TABLES.access_policies[0], vacation_from: "2027-02-06", vacation_until: "2027-02-20" }];
-  const serveur = new ServeurRegles({ tables: { access_policies: politiques } });
+  // Lundi a sa propre limite (cas d'un parent, 25/12/2026) : elle l'emportait sur le repère choisi.
+  const serveur = new ServeurRegles({ tables: { access_policies: politiques, screen_time_limits: [limite(1, 10), limite(6, 60), limite(0, 60)] } });
   await avecPage(serveur, async (page) => {
-    // Préréglage : trois écritures, dont des champs que le parent n'a pas touchés.
+    // Préréglage : plusieurs écritures, dont des champs que le parent n'a pas touchés.
     const jeune = temps(page).getByRole("button", { name: /Jeune enfant/ });
+    assert.equal(await temps(page).getByTestId("time-preset-current").innerText(), "Personnalisé");
+    assert.match(await jeune.innerText(), /Conseillé/);
     await sansBouger(page, serveur, jeune, () => jeune.click(), "préréglage");
     assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 6 }).limit_minutes, 60);
     assert.equal(serveur.ligne("app_rules", { target_value: "game" }).daily_limit_minutes, 20);
+    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 1 }), null);
+    assert.equal(await jeune.getAttribute("aria-pressed"), "true");
+    assert.equal(await temps(page).getByTestId("time-preset-current").count(), 0);
+    ok("préréglage : le repère en vigueur est toujours visible, « Personnalisé » si aucun ne correspond");
     await commeLeServeur(page, serveur);
     ok("préréglage : « Sam », « Dim » et les quotas affichent les valeurs du serveur sans recharger la page");
 
@@ -652,7 +723,7 @@ essai("« Verrouiller » : envoyé, en attente, puis ce qui s'est passé", async
     // L'horloge du téléphone avance de 3 heures : l'heure affichée est celle du serveur.
     serveur.repond(serveur.derniere("lock_now"), "screen_locked", { horloge: 3 * H });
     const heure = new Date(serveur.derniere("lock_now").delivered_at)
-      .toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+      .toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: FUSEAU });
     await etat(page, "Verrouiller").getByText(`Écran verrouillé à ${heure}.`).waitFor();
     await etat(page, "Verrouiller").getByText("Si l’écran était déjà éteint, rien ne change à l’écran.").waitFor();
     assert.ok(await bouton(zone, "Verrouiller").isEnabled());

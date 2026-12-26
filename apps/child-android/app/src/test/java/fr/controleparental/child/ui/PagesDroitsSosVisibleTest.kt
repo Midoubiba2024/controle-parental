@@ -3,15 +3,17 @@ package fr.controleparental.child.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import fr.controleparental.child.ui.components.TAG_EMERGENCY_TEXT
@@ -19,6 +21,8 @@ import fr.controleparental.child.ui.components.TAG_SOS_TEXT
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
+import fr.controleparental.child.ui.mydata.CallConsentUi
+import fr.controleparental.child.ui.mydata.ComplianceUi
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,9 +34,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * LOT 21 — L'écran d'accord (ouvert tout seul après l'appairage), « Mon journal » et « Mes
- * demandes » ne bloquent JAMAIS l'accès au SOS ni à l'appel d'urgence (112) : la barre SOS +
- * 112 reste épinglée au-dessus, entière et lisible, texte à 200 %, téléphone étroit et paysage
- * (mêmes critères que SosToujoursVisibleTest).
+ * demandes » ne bloquent JAMAIS l'accès au SOS ni à l'appel d'urgence (112) : l'onglet « Accueil »
+ * y reste à l'écran, et un seul appui montre les deux boutons, entiers et lisibles, texte à
+ * 200 %, téléphone étroit et paysage (mêmes critères que SosToujoursVisibleTest).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,13 +46,17 @@ class PagesDroitsSosVisibleTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private var etat by mutableStateOf(ScreenFixtures.state())
+    private var onglet by mutableStateOf(ChildTab.HOME)
+
+    /** Comme dans l'appli : toucher un onglet referme la page ouverte. */
     private fun afficher(state: ChildUiState, tab: ChildTab) {
+        etat = state
+        onglet = tab
         compose.setContent {
             ChildTheme {
-                val d = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(d.density, 2f)) {
-                    var fraction by remember { mutableStateOf<Float?>(null) }
-                    ChildApp(state, ChildActions.NONE, tab, onTab = {}, sosCardFraction = fraction, onSosCardVisible = { fraction = it })
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    ChildApp(etat, ChildActions.NONE, onglet, onTab = { onglet = it; etat = etat.copy(compliance = ComplianceUi()) }, onSosCardVisible = {})
                 }
             }
         }
@@ -76,6 +84,8 @@ class PagesDroitsSosVisibleTest {
     }
 
     private fun verifierSosEt112() {
+        compose.onNodeWithTag("onglet-accueil").assertIsDisplayed().performClick()
+        compose.waitForIdle()
         entierementVisible(TAG_SOS_TEXT, "Bouton SOS")
         entierementVisible(TAG_EMERGENCY_TEXT, "Appel d'urgence 112")
     }
@@ -104,4 +114,13 @@ class PagesDroitsSosVisibleTest {
         afficher(ComplianceFixtures.with(ScreenFixtures.state(), ComplianceFixtures.requestsPage), ChildTab.SHARED)
         verifierSosEt112()
     }
+
+    // LOT 38 — l'écran d'accord sur les appels, qui peut aussi s'ouvrir tout seul.
+    private val appels = ComplianceFixtures.with(ScreenFixtures.state(), ComplianceFixtures.calls(CallConsentUi(asked = true)))
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun accordSurLesAppels() { afficher(appels, ChildTab.SHARED); verifierSosEt112() }
+
+    @Test @Config(qualifiers = "w720dp-h360dp-land")
+    fun accordSurLesAppelsEnPaysage() { afficher(appels, ChildTab.SHARED); verifierSosEt112() }
 }

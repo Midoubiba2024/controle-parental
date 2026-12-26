@@ -60,7 +60,7 @@ class DirectTransparenceTest {
         compose.setContent {
             ChildTheme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, grandTexte)) {
-                    ChildApp(state, ChildActions.NONE, ChildTab.SHARED, onTab = {}, sosCardFraction = 1f, onSosCardVisible = {})
+                    ChildApp(state, ChildActions.NONE, ChildTab.SHARED, onTab = {}, onSosCardVisible = {})
                 }
             }
         }

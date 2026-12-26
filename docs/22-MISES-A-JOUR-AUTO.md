@@ -224,7 +224,7 @@ Une ligne discrète, en bas de l'écran, dit ce que la mise à jour attend.
 | Motif | Ce qui retient la mise à jour | « Mettre à jour maintenant » |
 |---|---|---|
 | SOS | **Sans réponse** : toujours, même ancien, car un rechargement couperait la sonnerie. **Pris en charge** : jusqu'à 2 heures après son déclenchement. | Jamais tant qu'une alerte SOS est affichée |
-| Étape en cours (`lib/reloadHold.ts`) | Double authentification et codes de secours, code d'appairage jusqu'à son expiration, code d'invitation jusqu'à « J'ai noté le code », zone en édition, jours d'une plage horaire. | Jamais : le code serait perdu |
+| Étape en cours (`lib/reloadHold.ts`) | Double authentification et codes de secours, code d'appairage jusqu'à son expiration, code d'invitation jusqu'à « C'est envoyé », zone en édition, jours d'une plage horaire. | Jamais : le code serait perdu |
 | Saisie (`lib/inputGuard.ts`) | Texte modifié et pas envoyé ; case, curseur ou liste modifiés **dans un formulaire**. Choisir un enfant dans l'en-tête, ou une liste hors formulaire, ne compte pas. | Oui, en prévenant que le texte peut se perdre |
 | Navigateur sans `sessionStorage` | Pas de mise à jour toute seule : ni brouillon, ni limite des essais. | Oui |
 
@@ -276,7 +276,7 @@ publication **suivante**. Le numéro de la console est dans **Réglages**.
 | 4 | iPhone | Commencer un message sans l'envoyer avant la publication | Une ligne dit que la mise à jour attend la saisie. Message envoyé : la console se met à jour, le champ est vide |
 | 5 | iPhone ou Android | Mode avion juste après la publication, puis rouvrir la console restée ouverte | La console reste affichée (jamais de page d'erreur) ; réseau remis, elle se met à jour |
 | 6 | Deux téléphones | SOS d'essai convenu avec l'enfant, laissé sans réponse pendant la publication | La sonnerie continue, aucun rechargement. SOS terminé : la console se met à jour |
-| 7 | Tous | Créer une invitation avant la publication | Le code reste affiché jusqu'à « J'ai noté le code », puis la console se met à jour |
+| 7 | Tous | Créer une invitation avant la publication | Le code reste affiché jusqu'à « C'est envoyé », puis la console se met à jour |
 
 ## 4. Essais
 
@@ -372,6 +372,6 @@ avancent séparément et ne se comparent pas. Chaque numéro dit donc de quoi il
 |---|---|
 | Appli enfant | « Version 295 » en bas de Réglages et sur l'écran d'appairage, et « Appli enfant v295 » en haut des quatre onglets (« v295 » si la place manque ; LOT 36) : le `versionCode` (numéro d'exécution de la CI), celui du fichier `controle-parental-enfant-v295.apk`. Le détail « 0.1.0 (build 295) » reste dans la carte « Ton téléphone ». |
 | Console, fiche de l'appareil (Famille) | « Appli enfant : v295 · à jour », ou « mise à jour en attente (v301 disponible) », ou « dernière version publiée pas encore lue par le téléphone ». Source : `app_update_status` (version installée + dernière version lue dans `latest.json`, envoyées par le téléphone avec chaque compte rendu). **Aucune migration** : ces colonnes existent depuis 0062–0063. |
-| Console elle-même | Le numéro court en haut de chaque page (« Console v312 » avant la date sur téléphone et tablette, « v312 » sous « Console parent » sur ordinateur) et sur l'écran de connexion ; avec sa date d'édition en pied du menu latéral et dans Réglages, qui donne aussi le commit court. C'est le numéro d'exécution du workflow de publication (`GITHUB_RUN_NUMBER`), un compteur **distinct** de celui de l'appli enfant : les deux ne se comparent pas. Aussi dans `version.json` (`build`). |
+| Console elle-même | Sous « Console parent », en haut du menu : « Version 312 » puis « sortie le 10 décembre 2026 ». Sur téléphone et tablette, « Version 312 » aussi en haut de chaque page, avant la date ; de même sur l'écran de connexion. Avec l'heure en pied du menu et dans Réglages, qui donne aussi le commit court. C'est le numéro d'exécution du workflow de publication (`GITHUB_RUN_NUMBER`), un compteur **distinct** de celui de l'appli enfant : les deux ne se comparent pas. Aussi dans `version.json` (`build`). |
 
 Vérifié par `check-updates` (console), `ErgonomieEnfantTest` (appli) et S22.6 (téléphone virtuel).

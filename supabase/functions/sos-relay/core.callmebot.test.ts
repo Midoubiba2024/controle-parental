@@ -54,7 +54,7 @@ test("OK : GET vers CallMeBot avec le numéro E.164, le texte et la clé ; déla
   assert.ok(CALLMEBOT_TIMEOUT_MS <= 6000, "la base attend la fonction 8 s au plus");
   assert.equal(s.url.searchParams.get("phone"), "+33600000001");
   assert.equal(s.url.searchParams.get("apikey"), KEY);
-  assert.equal(s.url.searchParams.get("text"), `SOS de Léa à 14:32 — ouvrez la console : ${SOS.link}`);
+  assert.equal(s.url.searchParams.get("text"), `SOS de Léa (14:32)\nOuvrir : ${SOS.link}`);
   assert.doesNotMatch(r.raw, new RegExp(KEY), "jamais la clé dans la réponse");
 });
 
@@ -66,7 +66,7 @@ test("CONTENU MINIMAL : jamais le message de l'enfant, ni le nombre de photos, n
   const r = await call(await signedCmb({ kind: "update", payload: JSON.stringify(lourd) }));
   const text = r.sent[0].url.searchParams.get("text") ?? "";
   assert.equal(r.body.outcome, "sent");
-  assert.match(text, /^SOS de Léa à 14:32 : nouvelles informations — ouvrez la console : https:/);
+  assert.match(text, /^SOS de Léa \(14:32\) : du nouveau\nOuvrir : https:/);
   assert.doesNotMatch(text, /gymnase|cachée|danger|perdu|photo|48\.85|2\.35/i);
   for (const kind of ["sos", "update", "ended", "test", "repress"] as const) {
     const t = composeMinimal({ ...(lourd as Payload), kind, ended_time: "15:00" });

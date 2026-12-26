@@ -140,7 +140,8 @@ la permission du manifeste fusionné :
 
 > `READ_CALL_LOG` (L1, fonction d'appels) relève du même piège Play ; son retrait
 > par flavor est **reporté en L8** (éviter une 2ᵉ dimension = 4 variantes). Il reste
-> gaté au runtime par `FEATURE_CALL_LOG` (off par défaut).
+> soumis à l'accord de l'enfant dans l'application, et `-PfeatureCallLog=false` retire la
+> fonction ([`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md) §7).
 
 ## 4. Console parent (React, identité prototype)
 
@@ -191,3 +192,15 @@ la permission du manifeste fusionné :
 - **Prévenir le parent** (SOS, zones, batterie faible) : livré au **LOT 14** —
   centre d'alertes, notifications Web Push et état vrai du SOS côté enfant, voir
   [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md). `dispatch-push` est retirée.
+
+## Appareils sans services Google
+
+Certaines tablettes n'ont pas les services Google : la demande de position échoue alors aussitôt.
+L'appli interroge les fournisseurs du système, l'un après l'autre (`FixPolicy.systemProviders`) :
+GPS puis réseau pour une position précise, réseau puis GPS sinon, et jamais le GPS si l'enfant n'a
+donné que la position approximative. Les mêmes règles de fraîcheur s'appliquent. Sans GPS ni
+service de position par le réseau, aucune position n'est envoyée. Les zones
+(arrivées et départs) dépendent des services Google et ne fonctionnent pas sur ces appareils.
+
+Autre cas : une tablette **sans GPS**, mais avec les services Google, se situe par le Wi-Fi. C'est
+moins précis, et il faut que le Wi-Fi soit allumé.

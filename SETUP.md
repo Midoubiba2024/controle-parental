@@ -530,10 +530,14 @@ authentification inchangés). Faites les étapes **dans cet ordre** :
 **e) Parcours du second parent** (ou d'un tuteur) :
    1. le **propriétaire**, connecté, ouvre la page **Famille** → « Inviter un adulte », saisit
       l'adresse e-mail de la personne et crée l'invitation ; la console affiche un **code** (une
-      seule fois), à lui transmettre ;
+      seule fois) et l'envoie en un geste, « Par e-mail » ou « Par WhatsApp » (ou « Copier le
+      message »). **Rien ne part tout seul** : c'est le parent qui envoie le message, avec un lien
+      qui ouvre l'écran de création de compte, l'adresse et le code déjà remplis ;
    2. la personne ouvre la console → « Créer un compte parent » avec **cette adresse-là**, dans
       les **24 h** (une autre adresse est refusée) ;
-   3. elle **confirme son adresse** en cliquant le lien reçu par e-mail, puis se connecte ;
+   3. elle **confirme son adresse** en cliquant le lien reçu par e-mail, puis se connecte.
+      Cet e-mail-là vient de Supabase : il ne part vers elle que si un **SMTP** est réglé
+      (LOT 15, étape c) ; sinon la création du compte échoue ;
    4. elle saisit le code dans « J'ai reçu un code d'invitation » : elle rejoint la famille.
    Si l'invitation a expiré ou a été annulée avant l'étape 2, le propriétaire en crée une
    nouvelle. Une personne qui a **déjà** un compte saute l'étape 2.

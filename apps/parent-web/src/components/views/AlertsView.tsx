@@ -99,7 +99,7 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
         </div>
 
         {(data.alerts.length > 0 || erased) && (
-          <EraseBar kind="alerts" familyId={familyId} child={eraseChild} sel={sel} onErased={onErased} />
+          <EraseBar kind="alerts" familyId={familyId} child={eraseChild} sel={sel} onErased={onErased} filtered={status !== "all" || type !== ""} />
         )}
         {filtered.length === 0 ? (
           <EmptyState icon={BellRing}

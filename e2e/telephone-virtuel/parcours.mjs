@@ -6,6 +6,8 @@ import s01 from "./scenarios/s01-appairage.mjs";
 import s02 from "./scenarios/s02-collecte.mjs";
 import s03 from "./scenarios/s03-blocage.mjs";
 import s04 from "./scenarios/s04-limite.mjs";
+import s34 from "./scenarios/s34-ecran-partage.mjs";
+import s35 from "./scenarios/s35-messages.mjs";
 import s05 from "./scenarios/s05-horaires.mjs";
 import s06 from "./scenarios/s06-commandes.mjs";
 import s07 from "./scenarios/s07-appels.mjs";
@@ -33,16 +35,19 @@ import s27 from "./scenarios/s27-ergonomie-sos.mjs";
 import s30 from "./scenarios/s30-interface-enfant.mjs";
 import s28 from "./scenarios/s28-dns-fiabilite.mjs";
 import s29 from "./scenarios/s29-effacer-historique.mjs";
+import s33 from "./scenarios/s33-appels-accord.mjs";
 
 /**
  * Essai PARTIEL à la demande (docs/16-TELEPHONE-VIRTUEL.md, § 1) : ce qu'il faut jouer avant un
  * scénario isolé, selon l'enfant à qui appartient le téléphone. Ex. « lea,S02,S03 », « hugo,S20 ».
  * Les autorisations d'Android viennent d'autres scénarios : S02 donne « temps d'écran » et
  * « par-dessus les autres applis » (S15 en a besoin pour la pause), S09 donne la position.
+ * Un scénario qui échouerait toujours sans un autre l'amène avec lui (S10 : position du SOS).
  */
 export const PREALABLES = {
   lea: ["S00", "S01", "S25:accord"],
   hugo: ["S00", "S01", "S25:accord", "S02", "S15", "S25:droits"],
+  s10: ["S09", "S10"],
 };
 
 export const PARCOURS = [
@@ -51,13 +56,17 @@ export const PARCOURS = [
   s26,                                 // LOT 22 : inscriptions sur invitation (fenêtre fermée depuis S01)
   s17,                                 // garde-fous de l'APK
   s02, s03, s04, s05, s06,             // téléphone de Léa (6 ans) : collecte, règles, commandes
+  s34,                                 // deux applis côte à côte : pause, et composeur jamais recouvert (tablettes)
   s21,                                 // relevés : fréquence, « Actualiser maintenant », envois immédiats (LOT 17)
   s31,                                 // direct : console ouverte, relevé chaque minute, commandes rapides (LOT 30)
   s07,                                 // appels
   s16,                                 // cloisonnement (par l'API)
-  s09, s10, s24,                       // localisation, SOS, SOS enrichi (LOT 20)
+  s09,                                 // localisation
+  s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa) —
+                                       // avant tout SOS : l'accueil est jugé sans la carte d'un SOS récent
+  s35,                                 // onglet « Messages » : ouvrir, lire et répondre (avant le SOS, comme S30)
+  s10, s24,                            // SOS, SOS enrichi (LOT 20)
   s27,                                 // LOT 24 : appuis répétés sur SOS et sur un message rapide
-  s30,                                 // LOT 36 : messages en grand / en petit, avec / sans son ; numéro de version (Léa)
   s29,                                 // LOT 25 : effacement des SOS clos et des positions de Léa (après S24)
   s08,                                 // filtrage web
   s28,                                 // LOT 23 : fiabilité du filtre DNS (amont muet, panne de lecture) — juste après S08
@@ -66,6 +75,7 @@ export const PARCOURS = [
   [s11, "jeune enfant"],               // bien-être : rien pour un jeune enfant
   s15,                                 // retrait de l'appareil, puis nouvel appairage au profil de Hugo (12 ans)
   [s25, "droits"],                     // LOT 21 : accord préado, demande de position notifiée, journal, demandes, inventaire
+  s33,                                 // LOT 38 : accord de l'enfant pour le détail de ses appels (Hugo, 12 ans)
   [s11, "préado"],                     // bien-être : profil préado
   s20,                                 // LOT 16 : SOS et 112 à un appui depuis chaque onglet (profil préado)
   s12, s13, s14,                       // transparence, redémarrage, limite Android 15

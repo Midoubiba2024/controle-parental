@@ -124,13 +124,14 @@ export default {
         for (const m of recus) {
           const texte = RelaisSimule.texte(m);
           exiger(/Léa/.test(texte) && /\d{2}:\d{2}/.test(texte), `Message sans prénom ni heure : ${texte}`);
-          exiger(texte.includes(`sos=${sos.id}`), `Lien vers la fiche du SOS absent : ${texte}`);
+          exiger(texte.includes(`?alert=sos&sos=${sos.id.slice(0, 8)}`), `Lien court vers la fiche du SOS absent : ${texte}`);
           exiger(!/\b\d{1,2}\.\d{4,}\b/.test(texte), `Une position semble figurer dans le message : ${texte}`);
         }
         // L'enfant lit la vérité : le SMS a été accepté → « l'alerte est partie vers tes parents ».
         const etatLu = await tel.attendreTexte(M("sos_stage_notified"), { paquet: APPLI, delai: 45_000 }).catch(() => null);
         await tel.capture("sos-relaye", "SOS relayé par SMS et WhatsApp : l'enfant voit que l'alerte est partie, le 112 reste proposé");
         exiger(etatLu, `L'enfant ne lit pas « ${T("sos_stage_notified")} » alors que le SMS a été accepté.`);
+        await ouvrirOnglet(tel, "nav_home", { depuisLeHaut: false });   // ramène le SOS et le 112 à l'écran
         exiger(await tel.visible(M("sos_call_emergency"), { paquet: APPLI }), "Le bouton d'appel d'urgence n'est plus proposé.");
         return `SOS enregistré en ${retard.toFixed(1)} s ; ${recus.length} message(s) reçu(s) (SMS et WhatsApp) avec prénom, heure et lien, sans position ; l'enfant lit « ${affiche} » puis « tes parents prévenus ».`;
       });

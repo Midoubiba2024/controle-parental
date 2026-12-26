@@ -19,6 +19,12 @@ interface ChildActions {
     /** « Demander du temps en plus » (demande « pour tout » de l'écran de pause). */
     fun requestExtraTime() {}
 
+    /** Affiche l'onglet « Messages » (depuis la carte d'un message, sur l'accueil). */
+    fun openMessages() {}
+
+    /** Envoie [text] aux parents ; l'issue se lit dans ChatUi. */
+    fun sendMessage(text: String) {}
+
     fun permissionAction(kind: PermissionKind) {}
 
     /** Infos de l'application (« paramètres restreints », batterie « Restreinte »). */
@@ -58,6 +64,12 @@ interface ChildActions {
     fun submitDataRequest(kind: ComplianceModels.RequestKind, note: String?) {}
 
     fun cancelDataRequest(id: String) {}
+
+    /** LOT 38 — Détail des appels : « J'accepte » (true), « Je refuse » ou couper l'interrupteur (false). */
+    fun answerCalls(accept: Boolean) {}
+
+    /** LOT 38 — Fenêtre d'Android pour lire le journal d'appels, ou ses réglages s'il ne la montre plus. */
+    fun allowCallLog() {}
 
     companion object {
         val NONE: ChildActions = object : ChildActions {}

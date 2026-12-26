@@ -3,7 +3,7 @@
 
 # Politique de confidentialité
 
-Version du 2026-12-12. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-26. Texte affiché dans la console parent, page Confidentialité.
 
 ## 1. Qui est responsable de vos données
 
@@ -21,7 +21,7 @@ Surtout des informations générales et des totaux. Seule exception : les messag
 - Le temps d’écran : pour chaque application et chaque jour, la durée, le nombre d’ouvertures, l’heure de la dernière utilisation et le type d’application.
 - La liste des applications installées, avec leur date d’installation.
 - L’état de l’appareil : modèle, batterie, espace libre, et si les autorisations de l’application enfant sont actives ; si l’heure du téléphone a été changée de plus de 5 minutes depuis l’appairage, de combien (l’écart seulement).
-- Les appels, si l’enfant donne l’accès : type d’appel, date, heure et durée. Le numéro est remplacé par un code, qui ne l’affiche pas (un numéro déjà connu peut toutefois être reconnu) ; ni nom de contact, ni contenu.
+- Les appels, seulement si l’enfant l’accepte dans son application : type d’appel (reçu, passé, manqué, refusé ou bloqué), date, heure, durée et les 4 derniers chiffres du numéro. Le téléphone envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code, toujours le même pour un même numéro. Aucun chiffre n’est gardé pour un numéro de moins de 8 chiffres, un numéro en 08 ou un appel par Internet. Les parents ne voient jamais le numéro entier, ni un nom de contact, ni ce qui est dit. Ils peuvent toutefois reconnaître un correspondant, par exemple s’ils ont déjà son numéro, et la personne qui administre l’hébergement a les moyens techniques de retrouver un numéro à partir de son code.
 - La position, seulement si un parent l’a activée : quand un parent la demande, quand la batterie est presque vide, ou régulièrement si le suivi régulier est choisi ; et pendant un SOS déclenché par l’enfant, même si le partage est éteint. Pour un enfant ajouté avant cette version du service, la position à la demande et les alertes de zones restent actives comme avant : la console invite le parent à vérifier ce réglage.
 - Les entrées et sorties des zones créées par un parent, si les alertes de zones sont activées.
 - Le filtrage web : le nom des sites bloqués, leur type et l’heure. Tous les sites visités (nom et heure seulement) uniquement si un parent active le journal complet, jamais avant 11 ans. L’état du filtrage (actif ou coupé).
@@ -30,13 +30,14 @@ Surtout des informations générales et des totaux. Seule exception : les messag
 - Avec un SOS qu’il déclenche lui-même, et seulement s’il le choisit : un court message (message tout prêt ou texte de 200 caractères au plus) et jusqu’à 3 photos qu’il choisit dans sa galerie ou qu’il prend lui-même avec l’appareil photo du téléphone. L’application n’a pas accès à la caméra et ne prend jamais de photo elle-même. Les photos sont réduites et débarrassées de leurs informations cachées (position, date, modèle du téléphone) avant d’être envoyées.
 - Le numéro du téléphone de l’enfant, si un parent l’enregistre (pour l’appeler en un geste depuis la console).
 - Les alertes envoyées aux parents à partir de ces informations (SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message de l’enfant, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré, alerte de bien-être) : type, heure et court détail (nom de la zone ou de l’application, niveau de batterie, catégorie et gravité) ; jamais le texte d’un message, sauf le message que l’enfant joint lui-même à son SOS. Pour chaque alerte, l’état de la notification et, pour chaque parent, s’il l’a lue.
-- Les règles choisies par les parents, les accords enregistrés et le journal des actions.
+- Les règles choisies par les parents, les accords enregistrés (dont les demandes faites à l’enfant pour ses appels, et ses réponses) et le journal des actions.
 
 ## 3. Ce que le service n’enregistre jamais
 
 - Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.
 - Les pages web consultées et leur contenu.
-- Le nom des contacts.
+- Le nom des contacts, et le numéro entier des personnes que l’enfant appelle ou qui l’appellent (seulement ses 4 derniers chiffres, si l’enfant partage ses appels).
+- Les appels aux secours et aux numéros d’aide (112, 15, 17, 18, 114, 115, 119, 116 000, 116 006, 116 111, 3018, 3020, 3114, 3919…) : ils passent normalement, et l’application n’en transmet rien, pas même qu’ils ont eu lieu.
 - Les mots de passe et ce qui est tapé au clavier.
 - L’image de l’écran, de la caméra ou le son du micro. Seule exception : les photos que l’enfant choisit lui-même de joindre à son SOS (voir plus haut).
 
@@ -54,9 +55,9 @@ L’application n’est jamais cachée : une notification permanente indique à 
 
 ## 5. Pourquoi, et sur quelle base
 
-Le service aide les parents à protéger et accompagner leur enfant mineur. Il repose sur l’autorité parentale et sur l’information de l’enfant : avant tout appairage, le parent atteste exercer l’autorité parentale et avoir expliqué à l’enfant ce que fait l’application, avec la notice adaptée à son âge. À partir de 15 ans, la réponse du jeune est enregistrée comme son consentement ; un refus est montré aux parents, qui doivent en tenir compte, mais n’arrête rien automatiquement.
+Le service aide les parents à protéger et accompagner leur enfant mineur. Il repose sur l’autorité parentale et sur l’information de l’enfant : avant tout appairage, le parent atteste exercer l’autorité parentale et avoir expliqué à l’enfant ce que fait l’application, avec la notice adaptée à son âge. À partir de 15 ans, la réponse du jeune est enregistrée comme son consentement ; un refus est montré aux parents, qui doivent en tenir compte, mais n’arrête rien automatiquement. L’application demande cette réponse à l’enfant sur son appareil, après l’appairage.
 
-Le serveur sait déjà enregistrer la réponse de l’enfant depuis son appareil ; l’écran correspondant arrivera avec une prochaine mise à jour de l’application enfant. En attendant, c’est au parent de recueillir son avis.
+Le détail des appels fait exception : rien n’est recueilli sans l’accord de l’enfant, donné dans son application. Un parent peut le lui demander, ou arrêter le partage, jamais accepter à sa place. L’enfant peut refuser, ou arrêter quand il veut, sans donner de raison : plus rien n’est alors recueilli. Avant 15 ans, il faut aussi qu’un parent ait accepté ces textes ; à partir de 15 ans, l’accord du jeune suffit, il est enregistré comme son consentement, et un accord donné avant cet âge ne compte plus.
 
 Les fonctions les plus sensibles (analyse de bien-être, journal complet des sites, suivi régulier de la position) sont éteintes par défaut. Les activer enregistre l’accord du parent qui le fait ; l’enfant en est informé dans « Mes données ».
 
@@ -82,7 +83,8 @@ Les données anciennes sont effacées automatiquement par une tâche quotidienne
 
 - État de l’appareil, commandes : 30 jours.
 - Positions et sites : la durée choisie par le parent, 30 jours par défaut, un an au plus.
-- Appels, zones, alertes (dont celles de la page « Alertes » des parents, avec leur état lu ou non lu) : 90 jours.
+- Appels, zones, alertes (dont celles de la page « Alertes » des parents, avec leur état lu ou non lu) : 90 jours. Si l’enfant arrête de partager ses appels, ceux qui l’étaient déjà restent visibles jusque-là, sauf si un parent les efface avant.
+- Demandes faites à l’enfant pour ses appels : un an après sa réponse ou leur annulation. Réglage de ce partage sur un téléphone retiré : un an.
 - Temps d’écran, bonus, demandes traitées : 180 jours.
 - Messages, SOS et leurs alertes, demandes sur les données une fois traitées : un an. Les messages joints par l’enfant à son SOS et la trace des SMS / WhatsApp envoyés pour ce SOS suivent le SOS : un an.
 - Photos jointes par l’enfant à un SOS : 30 jours.
@@ -105,7 +107,7 @@ La supervision s’arrête automatiquement le jour des 18 ans de l’enfant, d�
 
 Depuis la console, un parent peut à tout moment : télécharger toutes les données d’un enfant (fichier brut et version lisible), corriger son prénom et sa date de naissance, supprimer un enfant, supprimer la famille, supprimer son propre compte. Par sécurité, ces trois suppressions demandent de confirmer son identité juste avant (mot de passe, ou code à 6 chiffres si la double authentification est active).
 
-L’enfant a les mêmes droits sur ses données : il peut demander à ses parents une copie ou un effacement. Le serveur est prêt pour qu’il le fasse aussi depuis son appareil ; cet écran arrivera avec une prochaine mise à jour de l’application enfant. Il faut lui répondre dans un délai d’un mois, et expliquer un refus.
+L’enfant a les mêmes droits sur ses données : il peut demander à ses parents une copie ou un effacement, de vive voix ou depuis son appareil, dans « Mes données ». Il faut lui répondre dans un délai d’un mois, et expliquer un refus.
 
 Vous pouvez aussi vous adresser à la CNIL (www.cnil.fr) si vous estimez que vos droits ne sont pas respectés.
 

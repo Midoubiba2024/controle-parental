@@ -60,11 +60,13 @@ object BatchRows {
             "removed_at" to null,
         )) + ("installed_at" to r.installedAt?.let { iso(it) })
 
-    /** Journal d'appels : counterparty_hash null = appel anonyme (« Numéro masqué »). */
-    fun call(base: Map<String, Any?>, r: CallLogCollector.CallRow): Map<String, Any?> = base + linkedMapOf(
-        "kind" to "call",
+    /**
+     * Un appel pour la RPC calls_report (LOT 38) : `number` null = numéro masqué. Ni enfant ni
+     * appareil : le serveur les connaît par la session.
+     */
+    fun call(r: CallLogCollector.CallRow): Map<String, Any?> = linkedMapOf(
+        "number" to r.number,
         "direction" to r.direction,
-        "counterparty_hash" to r.counterpartyHash,
         "duration_ms" to r.durationMs,
         "occurred_at" to iso(r.occurredAt),
     )

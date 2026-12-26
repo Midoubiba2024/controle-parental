@@ -50,6 +50,22 @@ class EnforcementLogicTest {
         assertEquals(10 * MIN, t.byCategory["game"])
     }
 
+    @Test fun twoAppsSideBySideCountOnceInTheDayLimit() {
+        val categories = mapOf("com.jeu" to "game", "com.jeu2" to "game", "com.video" to "video", "com.lecture" to "productivity")
+        val r = rules(AppRuleData("package", "com.lecture", "always_allow", null))
+        val t = QuotaUsage.computeByScreen(
+            mapOf(
+                setOf("com.jeu", "com.video") to 30 * MIN,        // une demi-heure d'écran, pas une heure
+                setOf("com.jeu", "com.jeu2") to 10 * MIN,         // une fois dans « jeux »
+                setOf("com.jeu", "com.lecture") to 5 * MIN,       // la lecture autorisée n'efface pas le jeu
+                setOf("com.lecture", HOME) to 60 * MIN,           // rien qui compte
+            ),
+            { categories[it] }, r, { it == HOME },
+        )
+        assertEquals(45 * MIN, t.totalMs)
+        assertEquals(mapOf("game" to 45 * MIN, "video" to 30 * MIN), t.byCategory)
+    }
+
     // --- CallGuard / DismissHold ----------------------------------------------
 
     @Test fun telephonyCallOrRingingSuspendsThePauseScreen() {

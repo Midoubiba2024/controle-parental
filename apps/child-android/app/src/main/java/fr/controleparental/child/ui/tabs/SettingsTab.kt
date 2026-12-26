@@ -44,11 +44,13 @@ import fr.controleparental.child.ui.components.PermissionCard
 import fr.controleparental.child.ui.components.RestrictedSettingsCard
 import fr.controleparental.child.ui.components.RestrictedSettingsLink
 import fr.controleparental.child.ui.components.VersionLine
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.RestrictedSettings
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.model.PermissionGroups
 import fr.controleparental.child.ui.model.SettingsUi
+import fr.controleparental.child.ui.mydata.CallConsentCard
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 
@@ -64,7 +66,7 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
     val groups = PermissionGroups.of(settings.permissions)
     var detail by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         ScreenHeader(stringResource(R.string.nav_settings))
@@ -107,6 +109,7 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         // LOT 24 — tout le nécessaire est accordé : l'aide n'est plus qu'un lien discret replié.
         if (restricted == RestrictedSettings.Display.LINK) RestrictedSettingsLink(actions)
 
+        settings.calls?.let { CallConsentCard(it, actions) }
         ChildCard {
             CardTitle(stringResource(R.string.settings_phone_title), ChildIcons.Smartphone)
             LabelValueRow(

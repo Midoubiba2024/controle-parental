@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import fr.controleparental.child.BuildConfig
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.Granularity
@@ -17,11 +18,15 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.gms.tasks.Tasks
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * LOT 3 — Récupération de position via FusedLocationProviderClient.
+ * LOT 3 — Récupération de position via FusedLocationProviderClient, ou par les fournisseurs du
+ * système sur un appareil sans services Google (certaines tablettes).
  *
  * On privilégie des relevés PONCTUELS (getCurrentLocation one-shot) plutôt qu'un
  * flux continu : plus économe en batterie, plus résistant à Doze, et surtout plus
@@ -107,9 +112,29 @@ class LocationClient(private val context: Context) {
         val cts = CancellationTokenSource()
         return try {
             Tasks.await(fused.getCurrentLocation(req, cts.token))
+        } catch (_: ExecutionException) {
+            // Refus immédiat (un délai dépassé rend null, sans exception) : services Google absents
+            // ou désactivés, comme sur certaines tablettes. Le système sait aussi se situer.
+            cts.cancel()
+            acquireFromSystem(highAccuracy)
         } catch (_: Exception) {
             cts.cancel()
             null
+        }
+    }
+
+    /** Relevé ponctuel par les fournisseurs du système, l'un après l'autre ([FixPolicy.systemProviders]). */
+    @SuppressLint("MissingPermission")  // garde-fou runtime : hasAnyLocationPermission()
+    private fun acquireFromSystem(highAccuracy: Boolean): Location? {
+        val manager = platform ?: return null
+        val usable = runCatching { manager.getProviders(true) }.getOrDefault(emptyList()).toSet()
+        return FixPolicy.systemProviders(highAccuracy, hasFine(), usable).firstNotNullOfOrNull { provider ->
+            val cancel = android.os.CancellationSignal()
+            val fix = CompletableFuture<Location?>()
+            runCatching {
+                LocationManagerCompat.getCurrentLocation(manager, provider, cancel, Runnable::run) { fix.complete(it) }
+                fix.get(SYSTEM_WAIT_S, TimeUnit.SECONDS)
+            }.onFailure { cancel.cancel() }.getOrNull()
         }
     }
 
@@ -150,6 +175,7 @@ class LocationClient(private val context: Context) {
 
     private companion object {
         const val TRACE_TAG = "CP-Position"
+        const val SYSTEM_WAIT_S = 20L
     }
 
     /** Relevé d'un SOS : position et instant de relevé à transmettre. */

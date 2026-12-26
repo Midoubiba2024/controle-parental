@@ -242,6 +242,22 @@ const conservation = (page) => page.getByLabel("Conservation (jours)");
 const categorie = (page, nom) => page.getByRole("checkbox", { name: new RegExp(nom) });
 const politique = (s) => s.tables.filter_policy[0];
 
+// Demande du parent du 25/12/2026 : « Renforcé » choisi dans la fiche de l'enfant redevenait « Standard » en
+// revenant sur la page. Ce n'était pas un réglage, seulement le mode du prochain code d'appairage.
+cas("Famille : la fiche dit le vrai mode du téléphone, le choix ne concerne que le prochain appairage", "family", null, async ({ s, page }) => {
+  const reel = page.getByTestId("current-mode");
+  egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "mode du téléphone relié");
+  const choix = page.getByLabel("Mode du téléphone à relier");
+  verifier(await page.getByText(/Ce choix ne change pas le téléphone déjà relié/).isVisible(), "portée du choix, dite à côté");
+  egal(await page.getByText(/remettre le téléphone à zéro/).count(), 0, "avertissement seulement pour « Renforcé »");
+  await choix.selectOption("reinforced");
+  verifier(await page.getByText(/remettre le téléphone à zéro/).isVisible(), "ce que « Renforcé » demande");
+  egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "le vrai mode n'a pas changé");
+  await page.getByRole("button", { name: "Générer un code d’appairage" }).click();
+  await jusquA(() => s.recues("RPC pairing_start").length === 1, "code demandé");
+  egal(s.recues("RPC pairing_start")[0].corps.p_mode, "reinforced", "mode envoyé avec le code");
+});
+
 cas("Filtrage : « recherche sécurisée » puis « consigner » pendant la relecture → les deux réglages restent", "filter", null, async ({ s, page }) => {
   const relecture = s.retenir("GET filter_policy");
   await sure(page).click();
@@ -362,6 +378,47 @@ cas("Filtrage : préréglage appliqué tout de suite, les gestes suivants parten
   egal([politique(s).age_preset, politique(s).log_allowed], ["teen", !avant], "réglages sur le serveur");
 });
 
+/* Demande du parent du 25/12/2026 : à l'ouverture de la page, aucun niveau n'était choisi ; et le
+   niveau « Jeune enfant » se lisait à côté de « Profil « Préado » » (la tranche d'âge). */
+const niveaux = (page) => page.locator(".presets");
+const niveau = (page, nom) => niveaux(page).getByRole("button", { name: nom });
+const enfonces = (page) => niveaux(page).locator('[aria-pressed="true"]').allInnerTexts();
+const preado = (t) => { t.children = [{ ...t.children[0], age_profile: "preteen" }]; };
+
+cas("Filtrage : un niveau est toujours montré, « Personnalisé » si aucun ne correspond", "filter", preado, async ({ s, page }) => {
+  verifier(await niveaux(page).getByTestId("preset-current").getByText("Personnalisé").isVisible(), "« Personnalisé » affiché à l'ouverture");
+  egal(await enfonces(page), [], "aucun des trois niveaux enfoncé");
+  egal(await niveaux(page).getByText("Conseillé").count(), 1, "un seul niveau conseillé");
+  verifier(await niveau(page, /^Préado.*Conseillé/).isVisible(), "« Conseillé » sur le niveau de la tranche d'âge de l'enfant");
+  await niveau(page, /^Préado/).click();
+  await jusquA(() => politique(s).age_preset === "preteen", "niveau enregistré");
+  await repos(page);
+  egal((await enfonces(page)).length, 1, "le niveau choisi est enfoncé");
+  egal(await niveaux(page).getByTestId("preset-current").count(), 0, "« Personnalisé » a disparu");
+  egal(await page.getByTestId("preset-differs").count(), 0, "rien à signaler : c'est le niveau conseillé");
+});
+
+cas("Filtrage : « Jeune enfant » demande confirmation, puis dit en quoi il diffère de la tranche d'âge", "filter", preado, async ({ s, page }) => {
+  const jeune = niveau(page, /^Jeune enfant/);
+  await jeune.click();
+  const question = page.locator(".confirm-box");
+  verifier(await question.getByText(/Google et YouTube seront bloqués/).isVisible(), "conséquence dite avant");
+  verifier(await question.getByText(/Seuls 2 sites autorisés/).isVisible(), "nombre de sites autorisés");
+  await question.getByRole("button", { name: "Annuler" }).click();
+  await repos(page);
+  egal(s.ecritures("filter_policy").length, 0, "rien d'écrit après « Annuler »");
+  verifier(await jeune.evaluate((b) => b === document.activeElement), "le focus revient au bouton");
+  await jeune.click();
+  await question.getByRole("button", { name: "Appliquer" }).click();
+  await jusquA(() => politique(s).whitelist_only === true, "liste blanche seule enregistrée");
+  await repos(page);
+  egal(await jeune.getAttribute("aria-pressed"), "true", "niveau enfoncé");
+  const ecart = (await page.getByTestId("preset-differs").innerText()).replace(/\s+/g, " ");
+  verifier(/Niveau choisi : « Jeune enfant \(~6 ans\) »/.test(ecart) && /« Préado »/.test(ecart), `écart expliqué (${ecart})`);
+  const entete = (await page.locator("header, .header-top").first().innerText()).replace(/\s+/g, " ");
+  verifier(!/Profil «/.test(entete), "plus de « Profil » en haut de page");
+});
+
 /** 1 100 lignes de journal : 400 sites, une ligne toutes les 5 minutes. */
 const grandJournal = (t) => {
   t.domain_events = Array.from({ length: 1_100 }, (_, i) => ({
@@ -375,6 +432,20 @@ async function deuxPages(page) {
   await page.getByRole("button", { name: "Charger les lignes plus anciennes" }).click();
   await jusquA(async () => (await lignesChargees(page)) === 1_000, "deuxième page du journal");
 }
+
+// Demande du parent du 25/12/2026 : « ven. 25 » ne disait ni le mois ni l'année.
+cas("Filtrage : le journal des sites écrit ses dates en entier", "filter", grandJournal, async ({ page }) => {
+  const propre = (x) => x.replace(/\s+/g, " ").trim();
+  const MOIS = "(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)";
+  const jours = (await page.locator("section h3").allInnerTexts()).map(propre).filter((x) => /site/.test(x));
+  verifier(jours.length > 1, "plusieurs jours affichés");
+  for (const x of jours) verifier(new RegExp(`^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche) \\d{1,2} ${MOIS} \\d{4} \\(`).test(x), `jour en entier (${x})`);
+  const fois = (await page.locator('section table.tbl td[data-label^="Dernière fois"]').allInnerTexts()).map(propre);
+  verifier(fois.length > 0, "colonne « Dernière fois » remplie");
+  for (const x of fois) verifier(new RegExp(`\\d{1,2} ${MOIS} \\d{4} à \\d{2}:\\d{2}$`).test(x), `date et heure en entier (${x})`);
+  const periode = propre(await page.getByText(/^Lignes chargées/).innerText());
+  verifier(new RegExp(`${MOIS} \\d{4} à`).test(periode), `période en entier (${periode})`);
+});
 
 cas("Filtrage : après un effacement, le journal garde autant de lignes, sans se vider ni bouger", "filter", grandJournal, async ({ s, page }) => {
   await deuxPages(page);
@@ -768,6 +839,25 @@ cas("Messages : effacer une partie du fil ne le vide pas pendant la relecture", 
   await memePlace(outils, avant, "barre d'effacement");
 });
 
+cas("Effacement : la barre juste sous le bandeau ne bouge pas quand le message de réussite s'affiche en haut", "messages", messages(30), async ({ page }) => {
+  const outils = barre(page, "messages");
+  await fil(page).locator("input.row-check").nth(28).check();
+  const bandeau = await page.locator(".topbar").evaluate((e) => e.getBoundingClientRect().bottom);
+  // Un message est déjà affiché en haut : la place réservée aux messages est prise avant l'effacement.
+  await page.locator(".refresh-btn").click();
+  await page.locator(".zone-message").getByText("En attente du téléphone", { exact: false }).waitFor();
+  await outils.getByRole("button", { name: "Supprimer la sélection" }).click();
+  const confirmer = outils.getByRole("button", { name: /^Effacer définitivement/ });
+  await jusquA(() => confirmer.isEnabled(), "aperçu de l'effacement");
+  await amener(page, outils, bandeau + 3);
+  const avant = await haut(outils);
+  verifier(Math.abs(avant - bandeau - 3) <= 1, `la barre d'effacement devait être juste sous le bandeau (${avant} px)`);
+  await confirmer.click();
+  await page.locator(".zone-message").getByText("1 élément effacé.").waitFor();
+  await repos(page);
+  await memePlace(outils, avant, "barre d'effacement");
+});
+
 cas("Messages : tout effacer garde la barre, son message et la page en place", "messages", messages(30), async ({ page }) => {
   const outils = barre(page, "messages");
   const ecrire = page.getByLabel("Écrire un message…");
@@ -787,7 +877,7 @@ cas("Appels : tout effacer garde la barre, son message et la page en place", "ca
   await amener(page, outils, 250);
   const avant = await toutEffacer(outils);
   await outils.getByText("6 éléments effacés.").waitFor();
-  await page.getByText("Aucune métadonnée d’appel").waitFor();
+  await page.getByText("Aucun appel partagé").waitFor();
   await repos(page);
   verifier(await outils.getByText("6 éléments effacés.").isVisible(), "la barre et son message ont disparu");
   await memePlace(outils, avant, "barre d'effacement");

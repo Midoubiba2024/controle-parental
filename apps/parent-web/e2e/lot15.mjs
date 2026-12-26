@@ -655,6 +655,15 @@ try {
     await page.getByRole("button", { name: "Créer l’invitation" }).click();
     await page.getByTestId("invite-ticket").waitFor();
     expect(await page.getByTestId("invite-ticket").getByText("AB12C-DE34F").isVisible(), "code d'invitation affiché groupé 5+5");
+    // « Aucun adulte n'a reçu l'invitation » (parent, 25/12/2026) : dit en clair, et envoyée en un geste.
+    const billet = page.getByTestId("invite-ticket");
+    expect(await billet.getByText("Rien ne part tout seul : envoyez-lui l’invitation.").isVisible(), "l'application dit que rien ne part tout seul");
+    const courriel = new URL(await billet.getByTestId("invite-mail").getAttribute("href"));
+    const texte = courriel.searchParams.get("body");
+    expect(courriel.protocol === "mailto:" && courriel.pathname === "parent2@exemple.fr" && !!courriel.searchParams.get("subject"), "« Par e-mail » : à la bonne adresse, avec un objet");
+    expect(texte.includes("#invitation=AB12CDE34F&adresse=parent2%40exemple.fr") && texte.includes("AB12C-DE34F") && !texte.includes("{"), `message : lien, adresse et code (${texte.slice(0, 200)})`);
+    const whatsapp = new URL(await billet.getByTestId("invite-whatsapp").getAttribute("href"));
+    expect(whatsapp.origin === "https://wa.me" && whatsapp.searchParams.get("text").replace(/\n/g, "\r\n") === texte, "« Par WhatsApp » : le même message, destinataire choisi par le parent");
     const inv = calls(st, "family_invite_create")[0]?.body;
     expect(inv?.p_family_id === FAM && inv?.p_role === "guardian", "invitation : famille et rôle envoyés");
     expect(await page.getByText("tiers@exemple.fr · Tuteur").isVisible(), "invitations en attente listées");
@@ -742,6 +751,9 @@ try {
     expect(cc?.p_display_name === "Inès" && cc?.p_birth_date === `${y - 12}-01-15`, "assistant : prénom et date envoyés");
     expect(JSON.stringify(cc?.p_setup) === JSON.stringify({ filtering: true, location: "off", geofence_alerts: false, screen_time_minutes: 120 }),
       `assistant : réglages envoyés (${JSON.stringify(cc?.p_setup)})`);
+    const niveau = st.calls.find((c) => c.name === "PATCH filter_policy")?.body;
+    expect(niveau?.age_preset === "preteen" && niveau?.whitelist_only === false && niveau?.ask_to_browse === true
+      && niveau?.blocked_categories?.includes("social"), `assistant : niveau de filtrage conseillé appliqué (${JSON.stringify(niveau)})`);
     expect(cc?.p_attestation?.parental_authority === true && cc?.p_attestation?.child_informed === true, "assistant : attestation envoyée");
     await shot(page, "H-famille");
     expect(errors.length === 0, `aucune erreur JavaScript (${errors.join(" | ")})`);
@@ -788,6 +800,37 @@ try {
     const retrait = calls(st, "PATCH devices");
     expect(retrait.length === 1 && /dev-ancien/.test(retrait[0].url), `c'est l'ANCIEN téléphone qui est retiré (${retrait.map((c) => c.url).join(" | ")})`);
     expect(!errors.length, `aucune erreur de page (${errors.join(" | ")})`);
+    await context.close();
+  });
+
+  await run("I bis — ouvrir le lien d'une invitation", async () => {
+    const hash = "#invitation=AB12CDE34F&adresse=parent2%40exemple.fr";
+    // Sans compte : l'écran de création s'ouvre, avec l'adresse invitée ; le code quitte l'adresse de la page.
+    const sans = await open(makeState(), { withSession: false, hash });
+    await sans.page.getByTestId("login-invited").waitFor();
+    expect(await sans.page.locator("#login-email").inputValue() === "parent2@exemple.fr", "adresse invitée déjà remplie");
+    expect(await sans.page.locator("#login-confirm").isVisible(), "écran de création de compte ouvert d'emblée");
+    expect(!(await sans.page.evaluate(() => location.href)).includes("invitation"), "code retiré de l'adresse de la page");
+    await sans.page.reload();
+    await sans.page.getByTestId("login-invited").waitFor();
+    expect(await sans.page.locator("#login-email").inputValue() === "parent2@exemple.fr", "gardé sur l'appareil le temps de confirmer l'e-mail");
+    await sans.context.close();
+
+    // Compte prêt, sans famille : le code est rempli, un appui suffit ; puis il est oublié.
+    const st = makeState({
+      aal: "aal2", factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }],
+      tables: { families: [] },
+      rpc: { family_invite_accept: (b, s) => { s.tables.families = clone(TABLES.families); return { family_id: FAM, family_name: "DURAND", role: "parent" }; } },
+    });
+    const { context, page } = await open(st, { hash });
+    const form = page.getByTestId("join-form");
+    await form.waitFor();
+    expect(await form.getByLabel("Code d’invitation").inputValue() === "AB12C-DE34F", "code déjà rempli");
+    expect(await form.evaluate((f) => !!(f.compareDocumentPosition([...document.querySelectorAll("h1, h2, h3")].find((h) => h.textContent.includes("Créer une famille"))) & Node.DOCUMENT_POSITION_FOLLOWING)), "« Rejoindre » avant « Créer une famille »");
+    await form.getByRole("button", { name: "Rejoindre la famille" }).click();
+    await page.locator(".shell h1").waitFor();
+    expect(calls(st, "family_invite_accept").at(-1)?.body?.p_code === "AB12CDE34F", "invitation acceptée en un appui");
+    expect(await page.evaluate(() => localStorage.getItem("cp.invitation")) === null, "invitation oubliée une fois utilisée");
     await context.close();
   });
 

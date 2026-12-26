@@ -225,7 +225,7 @@ async function openConsole(state, view, format, { rtl = false, avant = null } = 
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(base, { timeout: 30_000 });
-  await page.waitForSelector("header.header h1", { timeout: 30_000 });
+  await page.waitForSelector("main h1", { timeout: 30_000 });
   await page.waitForLoadState("networkidle").catch(() => {});
   if (rtl) await page.evaluate(() => { document.documentElement.dir = "rtl"; });
   const fermer = async () => { assert.deepEqual(errors, []); await context.close(); ouverts.delete(context); };
@@ -324,7 +324,7 @@ try {
 
       // Position de départ : la carte dépasse à moitié du bas de l'écran.
       await titre.evaluate((el) => { window.scrollTo(0, 0); window.scrollTo(0, el.getBoundingClientRect().top - window.innerHeight + 24); });
-      const avant = { y: await scrollY(page), carte: await rect(titre), h1: await rect(page.locator("header.header h1")), style: await styleDuCorps(page) };
+      const avant = { y: await scrollY(page), carte: await rect(titre), h1: await rect(page.locator("main h1")), style: await styleDuCorps(page) };
       await page.mouse.click(avant.carte.gauche + 60, avant.carte.haut + 12, TENU);
       await fenetre(page).waitFor();
       assert.equal(await fenetre(page).getAttribute("aria-modal"), "true");
@@ -385,7 +385,7 @@ try {
 
       await pageFigee(page);
       assert.deepEqual(await rect(titre), avant.carte);
-      assert.deepEqual(await rect(page.locator("header.header h1")), avant.h1);
+      assert.deepEqual(await rect(page.locator("main h1")), avant.h1);
       const caches = await page.evaluate(() => [document.documentElement, document.body, document.getElementById("root"), document.querySelector("main")]
         .filter((el) => el.hasAttribute("inert") || el.hasAttribute("aria-hidden")).length);
       assert.equal(caches, 0, "la page est cachée aux lecteurs d'écran : une alerte SOS le serait aussi");
@@ -451,12 +451,12 @@ try {
       }
       assert.deepEqual(tour, [T.link, FERMER, "region", FERMER, T.link, "region"]);
       // Le focus revenu dans la page (barre d'adresse, raccourci) est ramené dans la fenêtre.
-      await page.evaluate(() => document.querySelector("header.header button").focus());
+      await page.evaluate(() => document.querySelector(".topbar button").focus());
       assert.ok(await page.evaluate(() => document.activeElement.closest("[role=dialog]") !== null), "le focus reste derrière la fenêtre");
       ok("Tab et Maj+Tab tournent dans la fenêtre, chacun dans son sens ; un focus parti dans la page y est ramené");
 
       await fenetre(page).getByRole("button", { name: T.link }).click();
-      await page.waitForFunction((t) => document.querySelector("header.header h1")?.textContent === t, fr.dashboard.viewTitle.privacy);
+      await page.waitForFunction((t) => document.querySelector("main h1")?.textContent === t, fr.dashboard.viewTitle.privacy);
       assert.equal(await fenetre(page).count(), 0);
       assert.equal(await styleDuCorps(page), avant.style);
       ok("le lien mène à la page Confidentialité, fenêtre fermée et page de nouveau libre");
@@ -576,7 +576,7 @@ try {
   const effacer = (page) => boite(page).getByRole("button", { name: new RegExp(DEFINITIF) });
   const bouton = (page, nom) => boite(page).getByRole("button", { name: nom, exact: true });
   const definitif = (count) => texte(fr.erase.confirm.button, { count });
-  const toutEffacer = (page) => page.getByRole("button", { name: fr.erase.clearAll }).click();
+  const toutEffacer = (page) => page.getByRole("button", { name: fr.erase.clear.all }).click();
   const dansLaBoite = (page) => page.evaluate(() => document.activeElement.closest(".confirm-box") !== null);
   async function sansZero(page) {
     const t = await boite(page).innerText();
@@ -883,7 +883,7 @@ try {
           await fenetre(page).waitFor();
           await image(page);
           await voir(page).click();
-          await page.waitForFunction((t) => document.querySelector("header.header h1")?.textContent === t, fr.dashboard.viewTitle.security);
+          await page.waitForFunction((t) => document.querySelector("main h1")?.textContent === t, fr.dashboard.viewTitle.security);
           assert.equal(await fenetre(page).count(), 0);
           assert.equal(await styleDuCorps(page), "");
           await page.evaluate(() => window.scrollTo(0, 0));
@@ -938,7 +938,7 @@ try {
     await voir(page).evaluate((b) => b.replaceWith(b.cloneNode(true)));
     await voir(page).click();
     await fenetre(page).waitFor({ state: "detached" });
-    assert.equal(await page.locator("header.header h1").innerText(), fr.dashboard.viewTitle.overview);
+    assert.equal(await page.locator("main h1").innerText(), fr.dashboard.viewTitle.overview);
     assert.equal(await styleDuCorps(page), "");
     ok("« Voir le SOS » ferme la fenêtre même quand la page derrière ne change pas");
     await fermer();
@@ -994,13 +994,13 @@ try {
         const o = ouvreur(page);
         await o.scrollIntoViewIfNeeded();
         await image(page);
-        const h1 = await rect(page.locator("header.header h1"));
+        const h1 = await rect(page.locator("main h1"));
         const coupe = await o.evaluate((el) => el.scrollWidth - el.clientWidth);
         assert.ok(coupe <= 0, `${quoi}, ${vue} : le texte du bouton qui ouvre dépasse de ${coupe}px`);
         await o.evaluate((el) => el.click());
         await fenetre(page).waitFor();
         await lisible(page, `${quoi}, ${vue}`);
-        assert.deepEqual(await rect(page.locator("header.header h1")), h1, "la page se décale à l'ouverture");
+        assert.deepEqual(await rect(page.locator("main h1")), h1, "la page se décale à l'ouverture");
         await shot(page, `petit-${vue}${rtl ? "-rtl" : ""}`, format);
         state.sos.push(sosActif());
         await relire(page);

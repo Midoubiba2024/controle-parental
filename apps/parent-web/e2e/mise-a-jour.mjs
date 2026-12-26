@@ -273,7 +273,7 @@ class Console {
 
   /** Console affichée ET page chargée : son code n'est plus à demander au site. */
   async attendreConsole() {
-    await this.page.locator("header.header h1").waitFor();
+    await this.page.locator("main h1").waitFor();
     await this.page.waitForLoadState("networkidle").catch(() => {});
   }
   ligne() { return this.page.locator(LIGNE); }
@@ -407,7 +407,7 @@ cas("temps-reel", "Page laissée ouverte, personne devant : la console se met à
   p.verifie(s > 0, `rechargée toute seule en moins de 70 s, sans aucun geste${s ? ` (${s} s)` : ""}`);
   p.verifie(/[?&]v=e2e-2/.test(p.page.url()), "adresse ?v=<version> : le cache de GitHub Pages est contourné");
   await p.ligne().waitFor();
-  p.verifie((await p.ligne().innerText()).trim().startsWith("Console mise à jour : v313"), "petit message : « Console mise à jour : v313 »");
+  p.verifie((await p.ligne().innerText()).trim().startsWith("Application mise à jour : version 313"), "petit message : « Application mise à jour : version 313 »");
   p.verifie(p.erreurs.length === 0, `aucune erreur JavaScript (${p.erreurs.join(" | ")})`);
 });
 
@@ -717,7 +717,7 @@ cas("reglages", "Réglages : numéro, nom, code et adresse déjà envoyés ne re
   p.verifie(await code.inputValue() === "246802", "le nouveau code reste celui que le parent a tapé");
 });
 
-cas("invitation", "Code d'invitation affiché une seule fois : la mise à jour attend « J'ai noté le code »", async (c) => {
+cas("invitation", "Code d'invitation affiché une seule fois : la mise à jour attend « C'est envoyé »", async (c) => {
   const p = await ouvrir(c, { vue: "family", donnees: { rpc: {
     family_invite_create: async (a) => {
       await pause(1_500);
@@ -735,8 +735,8 @@ cas("invitation", "Code d'invitation affiché une seule fois : la mise à jour a
   p.verifie(/étape en cours/.test(await p.ligne().innerText().catch(() => "")), "la ligne dit que la mise à jour attend la fin de l'étape en cours");
   p.verifie(await p.boutonMaintenant().count() === 0, "aucun bouton « Mettre à jour maintenant » : le code serait perdu");
   await p.capture("invitation-code");
-  await billet.getByRole("button", { name: "J’ai noté le code" }).click();
-  p.verifie(await p.seMetAJour({ reveil: null }), "« J'ai noté le code » : la mise à jour part");
+  await billet.getByRole("button", { name: "C’est envoyé" }).click();
+  p.verifie(await p.seMetAJour({ reveil: null }), "« C'est envoyé » : la mise à jour part");
   await p.page.locator("#invite-email").waitFor();
   await pause(2 * SEC);
   p.verifie(await p.page.locator("#invite-email").inputValue() === "", "l'adresse déjà invitée ne revient pas dans son champ");
@@ -771,10 +771,10 @@ cas("deux-invitations", "Deux invitations de suite : le premier code n'est pas p
   p.verifie(await billets.count() === 2 && await billets.filter({ hasText: codes[0] }).count() === 0,
     "même adresse invitée de nouveau : son ancien code, annulé par le serveur, est remplacé");
   p.publier();
-  await billets.filter({ hasText: codes[1] }).getByRole("button", { name: "J’ai noté le code" }).click();
-  p.verifie(await p.page.locator("#invite-title").evaluate((e) => document.activeElement === e), "« J'ai noté le code » : le focus revient au titre de la carte");
+  await billets.filter({ hasText: codes[1] }).getByRole("button", { name: "C’est envoyé" }).click();
+  p.verifie(await p.page.locator("#invite-title").evaluate((e) => document.activeElement === e), "« C'est envoyé » : le focus revient au titre de la carte");
   p.verifie(await p.resteEnPlace() && await billets.count() === 1, "un code reste à noter : aucun rechargement");
-  await billets.getByRole("button", { name: "J’ai noté le code" }).click();
+  await billets.getByRole("button", { name: "C’est envoyé" }).click();
   p.verifie(await p.seMetAJour({ reveil: null }), "tous les codes notés : la mise à jour part");
 });
 
@@ -853,7 +853,8 @@ cas("role", "Changer le rôle d'un adulte : réponse immédiate, retour en arri�
   await pause(300);
   let e = await etat();
   p.verifie(e.valeur === "guardian" && !e.gelee && e.occupee, `pendant l'enregistrement : le nouveau rôle est affiché, la liste reste utilisable (${JSON.stringify(e)})`);
-  await p.page.waitForFunction((id) => document.getElementById(id)?.value === "parent", `role-${PARENT2.user_id}`, { timeout: 5 * SEC }).catch(() => {});
+  // Rôle revenu ET envoi terminé : sur une machine chargée, le premier se voit un instant avant le second.
+  await p.page.waitForFunction((id) => { const l = document.getElementById(id); return l?.value === "parent" && l.getAttribute("aria-busy") !== "true"; }, `role-${PARENT2.user_id}`, { timeout: 5 * SEC }).catch(() => {});
   e = await etat();
   p.verifie(e.valeur === "parent" && !e.occupee, `refus du serveur : la liste revient au rôle réel (${JSON.stringify(e)})`);
   p.verifie(e.focus, "le focus reste sur la liste");
@@ -877,7 +878,7 @@ cas("page-cachee", "Mise à jour pendant que la page est cachée : le message at
   p.publier();
   p.verifie(await p.seMetAJour(), "page cachée : la mise à jour part");
   await p.attendreConsole();
-  const message = p.page.locator(LIGNE, { hasText: "Console mise à jour : v313" });
+  const message = p.page.locator(LIGNE, { hasText: "Application mise à jour : version 313" });
   await pause(10 * SEC);
   p.verifie(await message.count() === 1, "10 secondes plus tard, page toujours cachée : le message attend");
   await p.page.reload();

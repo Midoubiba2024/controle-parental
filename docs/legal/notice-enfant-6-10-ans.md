@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (6-10 ans)
 
-Version du 2026-12-12. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-26. Texte affiché dans la console parent, page Confidentialité.
 
 ## Pourquoi cette application est là
 
@@ -16,7 +16,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Si la batterie de ton appareil est presque vide.
 - Si l’heure de ton appareil a été changée de plus de 5 minutes : seulement de combien.
 - Les sites qui ont été bloqués.
-- Tes appels, seulement si tu le permets : quand, et combien de temps. Jamais ce qui est dit.
+- Tes appels, seulement si tu dis oui : appel reçu, passé, manqué ou refusé, quel jour, à quelle heure, et combien de temps. Ils voient aussi les 4 derniers chiffres du numéro, jamais le numéro entier : avec ces chiffres, ils peuvent parfois reconnaître la personne. Tu peux dire non, ou changer d’avis quand tu veux, dans « Réglages » : personne ne peut dire oui à ta place.
 - Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit.
 - Si tu appuies sur SOS, ils voient où tu es.
 - Avec ton SOS, si tu le choisis, tu peux écrire un message et joindre des photos que tu choisis ou que tu prends toi-même. Ton message part aussi par SMS ou WhatsApp sur le téléphone de tes parents, s’ils l’ont choisi. Selon le choix de tes parents, l’alerte peut aussi passer par l’opérateur de leur téléphone (SMS), par un service WhatsApp non officiel ou par Telegram ; ces services ne reçoivent que ton prénom et l’heure. Tes photos, seulement dans leur console, et elles sont effacées après 30 jours.
@@ -28,7 +28,8 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 ## Ce que tes parents ne voient jamais
 
 - Ce que tu écris à tes amis et ce qu’ils t’écrivent.
-- Ce que tu dis au téléphone.
+- Ce que tu dis au téléphone, et le nom des personnes que tu appelles.
+- Si tu appelles les secours (le 112, le 15, le 17, le 18) ou un numéro d’aide (le 119, le 3018).
 - Tes photos (sauf celles que tu choisis toi-même de joindre à ton SOS).
 - Ton écran, ta caméra, ton micro.
 

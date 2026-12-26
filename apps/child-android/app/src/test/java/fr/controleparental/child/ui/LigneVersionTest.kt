@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -14,11 +13,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -28,7 +27,6 @@ import fr.controleparental.child.ui.components.VersionLine
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
-import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,10 +38,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * LOT 36 — « Appli enfant v345 » en haut à gauche des quatre onglets, sans JAMAIS recouvrir,
- * réduire ni décaler le SOS et l'appel d'urgence (112) : téléphone étroit, paysage, texte à
- * 200 % et pendant un SOS compris. (« Entiers et lisibles » : SosToujoursVisibleTest et
- * PagesDroitsSosVisibleTest, inchangés.)
+ * LOT 36 — « Appli enfant v345 » en haut à gauche des quatre onglets, sur UNE ligne, sans JAMAIS
+ * recouvrir ni décaler le SOS et l'appel d'urgence (112), qui sont sur l'accueil (« entiers et
+ * lisibles » : SosToujoursVisibleTest et PagesDroitsSosVisibleTest).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -69,8 +66,7 @@ class LigneVersionTest {
         compose.setContent {
             ChildTheme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, tailleTexte)) {
-                    var part by remember { mutableStateOf<Float?>(null) }
-                    ChildApp(etat, gestes, onglet, onTab = { onglet = it }, sosCardFraction = part, onSosCardVisible = { part = it })
+                    ChildApp(etat, gestes, onglet, onTab = { onglet = it }, onSosCardVisible = {})
                 }
             }
         }
@@ -117,46 +113,58 @@ class LigneVersionTest {
         }
     }
 
-    // --- Le SOS et le 112 ne bougent pas ---------------------------------------------------
+    // --- En haut de la page ------------------------------------------------------------------
 
-    /** Hors de l'accueil : la barre SOS + 112 est la même, avec ou sans numéro de version. */
-    private fun barreInchangee(tailleTexte: Float) {
-        val reperes = listOf("barre-sos", "barre-sos-bouton", "urgence-bouton", "texte-sos", "texte-urgence")
+    /** Hors de l'accueil : la version est la première ligne, sur une seule ligne, rien ne la recouvre. */
+    private fun premiereLigne(tailleTexte: Float) {
         val accord = ComplianceFixtures.with(ScreenFixtures.state(), ComplianceFixtures.assent(young = false))
         val ecrans = listOf(ChildTab.RULES, ChildTab.SHARED, ChildTab.SETTINGS).map { it to ScreenFixtures.state() } + (ChildTab.HOME to accord)
         afficher(tailleTexte)
-        for ((t, base) in ecrans) for (sos in listOf(SosUi(), SosUi(busy = true), ScreenFixtures.sosEnvoye)) {
+        for ((t, base) in ecrans) {
             onglet = t
-            etat = base.copy(sos = sos).version(0)
+            etat = base.version(345)
             compose.waitForIdle()
-            assertEquals(0, noeuds("version-appli").size)
-            val sans = reperes.associateWith(::cadre)
-            etat = etat.version(345)
-            compose.waitForIdle()
-            assertEquals("$t, $sos : le SOS et le 112 ont bougé", sans, reperes.associateWith(::cadre))
-            assertTrue("$t, $sos : la version est SOUS la barre", cadre("version-appli").top >= cadre("barre-sos").bottom)
-            assertEquals("$t, $sos : une seule ligne", 1, lignes("version-appli"))
-        }
-        // Un vrai appui (à cet endroit de l'écran) les atteint : rien ne les recouvre.
-        for (t in listOf(ChildTab.RULES, ChildTab.SHARED, ChildTab.SETTINGS)) {
-            onglet = t
-            etat = ScreenFixtures.state().version(345)
-            compose.waitForIdle()
-            gestes.faits.clear()
-            compose.onNodeWithTag("barre-sos-bouton").performClick()
-            compose.onNodeWithTag("urgence-bouton").performClick()
-            assertEquals("$t", listOf("sos", "composeur ${Reglages.EMERGENCY_NUMBER}"), gestes.faits)
+            assertEquals("$t : une seule ligne", 1, lignes("version-appli"))
+            val version = noeuds("version-appli").single()
+            assertTrue("$t : la version est coupée (${version.boundsInRoot}, ${version.size})", version.boundsInRoot.height >= version.size.height - 1f)
+            val hauts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
+                .filter { it.id != version.id && it.boundsInRoot.height > 0f }.map { it.boundsInRoot.top }
+            assertTrue("$t : un texte est écrit au-dessus de la version, ou dessus", hauts.all { it >= version.boundsInRoot.bottom - 1f })
         }
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp")
-    fun `téléphone étroit, texte deux fois plus grand - la barre SOS et 112 ne bouge pas`() = barreInchangee(2f)
+    fun `téléphone étroit, texte deux fois plus grand - la version en première ligne`() = premiereLigne(2f)
 
     @Test @Config(qualifiers = "w720dp-h360dp-land")
-    fun `paysage, texte deux fois plus grand - la barre SOS et 112 ne bouge pas`() = barreInchangee(2f)
+    fun `paysage, texte deux fois plus grand - la version en première ligne`() = premiereLigne(2f)
 
     @Test @Config(qualifiers = "w360dp-h740dp")
-    fun `téléphone ordinaire - la barre SOS et 112 ne bouge pas`() = barreInchangee(1f)
+    fun `téléphone ordinaire - la version en première ligne`() = premiereLigne(1f)
+
+    /** Accueil : la version ne touche jamais le SOS ni le 112, et un vrai appui les atteint. */
+    private fun accueil(tailleTexte: Float, versionDAbord: Boolean) {
+        etat = ScreenFixtures.state().version(345)
+        afficher(tailleTexte)
+        compose.waitForIdle()
+        val version = cadre("version-appli")
+        for (repere in listOf("sos-bouton", "urgence-bouton")) {
+            val bouton = cadre(repere)
+            assertTrue("$repere $bouton, version $version", if (versionDAbord) version.bottom <= bouton.top else version.top >= bouton.bottom)
+        }
+        compose.onNodeWithTag("sos-bouton").performClick()
+        compose.onNodeWithTag("urgence-bouton").performClick()
+        assertEquals(listOf("sos", "composeur ${Reglages.EMERGENCY_NUMBER}"), gestes.faits)
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp")
+    fun `accueil - la version en première ligne, puis le bonjour, le SOS et le 112`() = accueil(1f, versionDAbord = true)
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun `accueil étroit, texte deux fois plus grand - le SOS et le 112 d'abord`() = accueil(2f, versionDAbord = false)
+
+    @Test @Config(qualifiers = "w720dp-h360dp-land")
+    fun `accueil en paysage - le SOS et le 112 d'abord`() = accueil(1f, versionDAbord = false)
 
     /**
      * Accueil : la ligne courte prend la place de l'ancienne ligne, au même endroit de la page que
@@ -185,27 +193,6 @@ class LigneVersionTest {
 
     @Test @Config(qualifiers = "w360dp-h740dp")
     fun `accueil ordinaire - le bloc SOS ne descend pas`() = accueilPasPlusBas(1f, 360)
-
-    @Test @Config(qualifiers = "w360dp-h640dp")
-    fun `accueil - la version en première ligne, puis la barre SOS épinglée tout en haut une fois la page défilée`() {
-        // Un message plus ancien : la page est assez longue pour que le bloc SOS sorte de l'écran.
-        etat = ScreenFixtures.state(profile = AgeProfile.PRETEEN).version(345).let { it.copy(messages = it.messages + it.messages.first().copy(id = "m0")) }
-        afficher(1f)
-        onglet = ChildTab.RULES
-        compose.waitForIdle()
-        val placeDeLaBarre = cadre("barre-sos").topLeft
-        onglet = ChildTab.HOME
-        compose.waitForIdle()
-        assertTrue("la version vient avant le bloc SOS", cadre("version-appli").bottom <= cadre("sos-bouton").top)
-        assertEquals("bloc SOS entier : pas de barre", 0, noeuds("barre-sos").size)
-
-        compose.onNodeWithTag("messages-precedents").performScrollTo()
-        compose.waitForIdle()
-        assertEquals("barre épinglée en haut, comme sur les autres onglets", placeDeLaBarre, cadre("barre-sos").topLeft)
-        gestes.faits.clear()
-        compose.onNodeWithTag("barre-sos-bouton").performClick()
-        assertEquals(listOf("sos"), gestes.faits)
-    }
 
     // --- Place insuffisante ----------------------------------------------------------------
 

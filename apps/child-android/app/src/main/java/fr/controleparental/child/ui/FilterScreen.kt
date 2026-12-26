@@ -59,6 +59,7 @@ import fr.controleparental.child.filter.FilterState
 import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.filter.PrivateDnsProbe
 import fr.controleparental.child.filter.RecentBlocks
+import fr.controleparental.child.ui.components.readableWidth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -143,6 +144,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
             .fillMaxWidth()
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
+            .readableWidth()
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

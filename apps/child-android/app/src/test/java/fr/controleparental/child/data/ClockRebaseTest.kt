@@ -510,9 +510,11 @@ class ClockRebaseTest {
     }
 
     @Test fun leJournalDAppelsNeSuitPasLeDecalage() {
-        // Android ne re-date pas le journal d'appels : son plancher reste en heure murale,
-        // même après une avance d'heure observée par le LOT 17 (clockShift).
-        val st = VisibilityGaps.State(clockShift = 365L * 24 * 60 * min)
-        assertEquals(1_000L, VisibilityGaps.callsFloor(1_000L, st))
+        // Android ne re-date pas le journal d'appels : les coupures qui en écartent des appels
+        // restent en heure murale, même après une avance d'heure observée par le LOT 17
+        // (clockShift). Le point de départ des appels ne dépend d'aucune date (CallReporterTest).
+        val coupure = VisibilityGaps.Gap(1_000L, 2_000L)
+        val st = VisibilityGaps.State(clockShift = 365L * 24 * 60 * min, gaps = listOf(coupure))
+        assertEquals(listOf(coupure), VisibilityGaps.excluded(st, 5_000L))
     }
 }

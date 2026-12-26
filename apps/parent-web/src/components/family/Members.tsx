@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, LogOut, Mail, ShieldCheck, ShieldOff, UserPlus, UserRound, Users } from "lucide-react";
+import { Check, Copy, LogOut, Mail, MessageCircle, ShieldCheck, ShieldOff, UserPlus, UserRound, Users } from "lucide-react";
 import { useI18n } from "../../i18n";
 import {
   acceptInvitation, createInvitation, listInvitations, listMembers, removeMember, revokeInvitation,
   setMemberRole, setMyName, type InviteResult,
 } from "../../lib/family";
-import { isCode, normalizeCode } from "../../lib/accountLogic";
+import { appBaseUrl, formatCode, inviteUrl, isCode, normalizeCode } from "../../lib/accountLogic";
+import { clearPendingInvite, pendingInvite } from "../../lib/inviteLink";
 import { roleLabel } from "../../lib/labels";
 import type { FamilyInvitation, FamilyMember } from "../../lib/types";
 import { CardHead } from "../Ui";
@@ -292,11 +293,16 @@ function InviteTicket({ invite, onNoted }: { invite: InviteResult; onNoted: () =
   const [copied, setCopied] = useState(false);
   const expired = useExpired(invite.expires_at);
   useReloadHold(!expired);
+  const message = t("views.family.invite.message", {
+    url: inviteUrl(appBaseUrl(window.location), { code: invite.code, email: invite.email }),
+    email: invite.email, code: invite.code_display, date: when(invite.expires_at),
+  });
+  const mail = `mailto:${encodeURIComponent(invite.email).replace("%40", "@")}?subject=${encodeURIComponent(t("views.family.invite.subject"))}&body=${encodeURIComponent(message.replace(/\n/g, "\r\n"))}`;
   // Le ticket reçoit le focus (annoncé par un lecteur d'écran) ; « Copié » est annoncé poliment.
   const ref = useFocusOnMount<HTMLDivElement>();
 
   async function copy() {
-    try { await navigator.clipboard.writeText(invite.code_display); setCopied(true); window.setTimeout(() => setCopied(false), 2200); }
+    try { await navigator.clipboard.writeText(message); setCopied(true); window.setTimeout(() => setCopied(false), 2200); }
     catch { /* le code reste sélectionnable */ }
   }
   return (
@@ -305,10 +311,17 @@ function InviteTicket({ invite, onNoted }: { invite: InviteResult; onNoted: () =
       <div style={{ minWidth: 0 }}>
         <p className="kicker" style={{ overflowWrap: "anywhere" }}>{t("views.family.invite.kicker", { email: invite.email })}</p>
         <p className="digits" translate="no" style={{ fontSize: 26, whiteSpace: "nowrap" }}>{invite.code_display}</p>
-        <p className="exp">{t("views.family.invite.howTo")}</p>
+        <p className="exp" style={{ display: "block" }}><b>{t("views.family.invite.noMail")}</b> {t("views.family.invite.howTo")}</p>
         <p className="exp">{expired ? t("views.family.pairing.expired") : t("views.family.invite.expiresAt", { date: when(invite.expires_at) })}</p>
       </div>
       <div className="row" style={{ gap: 8 }}>
+        {!expired && (
+          <>
+            <a className="copy" href={mail} data-testid="invite-mail"><Mail {...ic} />{t("views.family.invite.byMail")}</a>
+            <a className="copy" href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer"
+              data-testid="invite-whatsapp"><MessageCircle {...ic} />{t("views.family.invite.byWhatsapp")}</a>
+          </>
+        )}
         <button type="button" className={`copy${copied ? " done" : ""}`} onClick={copy} disabled={expired}>
           {copied ? <Check {...ic} /> : <Copy {...ic} />}
           <span aria-live="polite">{copied ? t("views.family.invite.copied") : t("views.family.invite.copy")}</span>
@@ -322,7 +335,8 @@ function InviteTicket({ invite, onNoted }: { invite: InviteResult; onNoted: () =
 /** Saisie d'un code d'invitation reçu (écran sans famille, et page Famille). */
 export function JoinByCode({ onJoined }: { onJoined: (familyId: string, familyName: string) => void }) {
   const { t } = useI18n();
-  const [code, setCode] = useState("");
+  // Venu par un lien d'invitation : le code est déjà rempli.
+  const [code, setCode] = useState(() => formatCode(pendingInvite()?.code ?? ""));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -332,7 +346,7 @@ export function JoinByCode({ onJoined }: { onJoined: (familyId: string, familyNa
     const r = await acceptInvitation(normalizeCode(code));
     setBusy(false);
     if (r.error || !r.data) { setMsg({ text: r.error ?? t("errors.generic"), error: true }); return; }
-    setCode("");
+    setCode(""); clearPendingInvite();
     // Le message est affiché par la console (en haut de page) : la page change de
     // famille et ce formulaire disparaît.
     onJoined(r.data.family_id, r.data.family_name);

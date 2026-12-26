@@ -37,7 +37,7 @@ d'intrusivité adaptatif selon l'âge.
 - **Dépôt** : greenfield (vierge au démarrage — aucun legacy, architecture propre).
 - **Cible** : Android (natif Kotlin pour l'app enfant), console parent web + app parent mobile.
 - **Backend** : Supabase (Postgres + Auth + Realtime + Edge Functions + Storage).
-- **Phase actuelle** : cadrage terminé → prêt à attaquer le **LOT 0 (Socle & Conformité)**.
+- **Phase actuelle** : suite en service ; derniers lots (29 à 38) et leur état dans [`04-LOTS.md`](04-LOTS.md).
 
 ## Avertissement
 

@@ -137,8 +137,11 @@ class NotificationIdsTest {
         // Les messages du parent : même registre (ID dédié + plage).
         val exec = File(sourceRoot(), "enforce/CommandExecutor.kt").readText()
         assertTrue("CMD_MSG_NOTIF_ID → registre", "CMD_MSG_NOTIF_ID = NotificationIds.PARENT_MESSAGE_COMMAND" in exec)
-        assertTrue("MSG_NOTIF_BASE → registre", "MSG_NOTIF_BASE = NotificationIds.PARENT_MESSAGES_FIRST" in exec)
-        assertTrue("plage bornée par le registre", "% NotificationIds.PARENT_MESSAGES_COUNT" in exec)
+        assertTrue("messages du fil → registre", "NotificationIds.parentMessage(m.id)" in exec)
+        val plage = NotificationIds.PARENT_MESSAGES_FIRST until NotificationIds.PARENT_MESSAGES_FIRST + NotificationIds.PARENT_MESSAGES_COUNT
+        for (id in listOf("", "m1", "ffffffff-ffff-ffff-ffff-ffffffffffff", "polygenelubricants")) {
+            assertTrue("« $id » dans la plage", NotificationIds.parentMessage(id) in plage)
+        }
     }
 
     @Test fun scanIsNotVacuous() {

@@ -191,7 +191,7 @@ sinon                                                          ──▶ rien : 
   5 s ; le corps est lu (« Message queued / Sent » → `sent` ; clé invalide, même en 200 →
   `rejected` `callmebot_auth` ; 5xx / 429 / délai / « wait » → `retry` ; corps inconnu →
   `retry`, borné). Jamais le corps ni la clé dans la réponse.
-- **Contenu minimal** : prénom, heure, « ouvrez la console », lien — les messages de l'enfant
+- **Contenu minimal** : prénom, heure, lien — les messages de l'enfant
   et le nombre de photos sont retirés dès la base (`relay_post`) et ignorés par la fonction.
 - Débit : 20 s au moins entre deux envois CallMeBot vers un même numéro (`relay_dispatch`).
 - Aide : renvoi vers la page officielle callmebot.com (le numéro du bot change, il n'est
@@ -292,3 +292,24 @@ ne bloque **que** Telegram.
 Limite connue : l'application enfant n'affiche pas encore « Telegram » parmi les moyens par
 lesquels ses parents sont prévenus (`sos_call_contacts.channels.telegram` est déjà fourni par le
 serveur) ; sa notice et « Mon journal » le disent.
+
+## Texte du message (25/12/2026)
+
+Demande du parent : court, compréhensible, et le lien **à part** pour le toucher sans le copier. Par
+Free, deux SMS d'affilée (les autres routes gardent un seul message, le lien sur la dernière ligne) :
+
+```
+SOS de Lea (14:32)
+En cas de danger : appelez le 112.
+```
+```
+https://<compte>.github.io/controle-parental/?alert=sos&sos=1a2b3c4d
+```
+
+- L'alerte part d'abord. Lien refusé (Free limite les envois rapprochés) : un seul autre essai, et
+  jamais une seconde alerte. Un SOS terminé est annoncé sans lien.
+- **Lien court** (`shortLink`) : le début de l'identifiant du SOS seulement, plus celui de la famille ni
+  de l'enfant. L'application, une fois le parent connecté, retrouve la fiche (`lib/sosLink.ts`, bornée
+  par la RLS) ; SOS effacé depuis : la page SOS s'ouvre quand même. Le lien n'est jamais coupé.
+- **Free efface les lettres accentuées** (« appuyé » arrivait « appuy ») : `withoutAccents` les remplace
+  par la lettre simple, pour cette route seulement.

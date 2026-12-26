@@ -15,9 +15,9 @@ test("sans demande : tout le parcours, dans son ordre", () => {
   assert.deepEqual(c.inconnus, []);
 });
 
-test("« lea,S10 » : l'installation, l'appairage et l'accord de Léa, puis S10", () => {
+test("« lea,S10 » : l'installation, l'appairage et l'accord de Léa, puis S10 et S09, qui lui donne la position", () => {
   const c = choisir("lea,S10");
-  assert.deepEqual(noms(c.etapes), ["S00", "S01", "S25:accord", "S10"]);
+  assert.deepEqual(noms(c.etapes), ["S00", "S01", "S25:accord", "S09", "S10"]);
   assert.equal(c.partiel, "lea,S10");
 });
 

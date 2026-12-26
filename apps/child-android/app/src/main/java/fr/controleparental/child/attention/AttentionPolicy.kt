@@ -143,13 +143,13 @@ object AttentionPolicy {
         val notificationsAllowed: Boolean,
         /**
          * Écran de pause affiché (avec son bouton 112 fixé en haut, LOT 16), ou notre
-         * propre appli au premier plan (barre SOS, LOT 16) : jamais recouverts par une
+         * propre appli au premier plan (SOS et 112 de l'accueil) : jamais recouverts par une
          * superposition — notification à la place.
          */
         val pauseScreenShown: Boolean = false,
         val ownAppInFront: Boolean = false,
     ) {
-        /** Une superposition recouvrirait l'écran de pause ou l'appli (112, barre SOS). */
+        /** Une superposition recouvrirait l'écran de pause ou l'appli (SOS, 112). */
         val overlayWouldCoverEmergencyUi: Boolean get() = pauseScreenShown || ownAppInFront
         /** Rien ne doit être posé : appel, écran d'urgence, écran SOS, ou bouton 112 récent. */
         val mustDefer: Boolean get() = inCall || emergencyInFront || sosInFront || emergencyHold
@@ -173,6 +173,26 @@ object AttentionPolicy {
             !s.overlayWouldCoverEmergencyUi -> Display.OVERLAY
         s.notificationsAllowed -> Display.PRIORITY_NOTIFICATION
         else -> Display.NONE
+    }
+
+    /** Attente la plus longue de l'appli au premier plan, et temps entre deux lectures ([awaitForeground]). */
+    const val FOREGROUND_WAIT_MS = 8_000L
+    const val FOREGROUND_STEP_MS = 250L
+
+    /** Pour afficher en grand, ne manque-t-il que de connaître l'appli au premier plan ? */
+    fun onlyForegroundMissing(s: Screen): Boolean =
+        !s.foregroundKnown && decide(s) != Display.OVERLAY && decide(s.copy(foregroundKnown = true)) == Display.OVERLAY
+
+    /**
+     * Relit l'état tant que seule l'appli au premier plan manque, [FOREGROUND_WAIT_MS] au plus :
+     * un message reçu dès le démarrage de l'appli arrive avant le premier passage de la boucle.
+     */
+    suspend fun awaitForeground(read: () -> Screen, pause: suspend (Long) -> Unit) {
+        var waited = 0L
+        while (waited < FOREGROUND_WAIT_MS && onlyForegroundMissing(read())) {
+            pause(FOREGROUND_STEP_MS)
+            waited += FOREGROUND_STEP_MS
+        }
     }
 
     /**

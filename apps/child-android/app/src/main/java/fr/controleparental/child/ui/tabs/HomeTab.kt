@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,12 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
+import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.R
 import fr.controleparental.child.enforce.RequestState
@@ -51,11 +48,13 @@ import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.CardTitle
+import fr.controleparental.child.ui.components.CardButton
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.SosSection
+import fr.controleparental.child.ui.components.sosBeforeGreeting
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.ExtraTimeUi
 import fr.controleparental.child.ui.model.ParentMessageUi
@@ -70,7 +69,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 /**
  * Suivi de la visibilité RÉELLE de la carte SOS (au moins 60 % à l'écran, pas sortie par
  * le défilement) : « Aide en route » n'est confirmée au serveur que si l'enfant peut la
- * lire, et la barre SOS épinglée apparaît dès que la carte quitte l'écran.
+ * lire.
  */
 @Composable
 fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
@@ -85,39 +84,47 @@ fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
 
 /** Onglet « Accueil » (préado / ado, et profil pas encore connu) — maquette Main.dc.html. */
 @Composable
-fun HomeTab(state: ChildUiState, actions: ChildActions, onSosCardVisible: (Float?) -> Unit) {
+fun HomeTab(state: ChildUiState, actions: ChildActions, scroll: ScrollState, onSosCardVisible: (Float?) -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
+        Modifier.fillMaxSize().verticalScroll(scroll).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
-        // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
-        ShortVersionLine(state.settings.versionCode)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppLogo(44.dp)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    state.childName?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting),
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                Text(
-                    stringResource(
-                        R.string.home_status,
-                        stringResource(if (state.reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
-                    ),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = ChildThemeColors.current.inkSecondary,
-                )
-            }
-        }
+        val sosFirst = sosBeforeGreeting()
+        if (!sosFirst) Greeting(state)
         SosSection(state.sos, actions, young = false, modifier = Modifier.trackSosCard(onSosCardVisible))
+        if (sosFirst) Greeting(state)
         TodayCard(state.today, state.rules.known)
         // LOT 24 — seul le dernier message, de moins de 24 h, est mis en avant ; les autres
-        // (de cet appairage) restent consultables, repliés.
-        state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it) }
+        // (de cet appairage) se lisent dans l'onglet « Messages ».
+        state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it, actions) }
         state.extraTime?.let { ExtraTimeBlock(it, actions) }
         val older = state.messages.filter { it.id != state.highlightedMessageId }
-        if (older.isNotEmpty()) OlderMessages(older)
+        if (older.isNotEmpty()) OlderMessages(older.size, actions)
+    }
+}
+
+/** Numéro de version, puis « Bonjour » et l'état de la supervision. */
+@Composable
+private fun Greeting(state: ChildUiState) {
+    // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
+    ShortVersionLine(state.settings.versionCode)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AppLogo(44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(
+                state.childName?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting),
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Text(
+                stringResource(
+                    R.string.home_status,
+                    stringResource(if (state.reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
+                ),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = ChildThemeColors.current.inkSecondary,
+            )
+        }
     }
 }
 
@@ -208,7 +215,7 @@ fun TimeRing(
 }
 
 @Composable
-private fun LastMessageCard(message: ParentMessageUi) {
+private fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     ChildCard(color = c.messageBg, borderColor = c.messageBorder) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -221,6 +228,7 @@ private fun LastMessageCard(message: ParentMessageUi) {
             )
         }
         Text(message.body, style = MaterialTheme.typography.bodyLarge)
+        OpenMessagesButton(actions)
     }
 }
 
@@ -245,22 +253,24 @@ fun messageHeader(message: ParentMessageUi): String {
     }
 }
 
-/** Messages de cet appairage qui ne sont plus mis en avant : repliés, consultables d'un appui. */
+/** « Ouvrir et répondre » : mène à l'onglet « Messages ». */
 @Composable
-private fun OlderMessages(messages: List<ParentMessageUi>) {
-    var open by rememberSaveable { mutableStateOf(false) }
+fun OpenMessagesButton(actions: ChildActions) {
+    CardButton(
+        stringResource(R.string.home_open_messages), onClick = actions::openMessages,
+        modifier = Modifier.fillMaxWidth().testTag("messages-ouvrir"),
+    )
+}
+
+/** Messages de cet appairage qui ne sont plus mis en avant : un appui ouvre l'onglet « Messages ». */
+@Composable
+private fun OlderMessages(count: Int, actions: ChildActions) {
     ChildCard(modifier = Modifier.testTag("messages-precedents")) {
-        TextButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        TextButton(onClick = actions::openMessages, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(
-                pluralStringResource(R.plurals.home_older_messages, messages.size, messages.size),
+                pluralStringResource(R.plurals.home_older_messages, count, count),
                 style = MaterialTheme.typography.labelMedium,
             )
-        }
-        if (open) {
-            messages.asReversed().forEach { m ->
-                Text(messageHeader(m), style = MaterialTheme.typography.labelSmall)
-                Text(m.body, style = MaterialTheme.typography.bodyMedium)
-            }
         }
     }
 }

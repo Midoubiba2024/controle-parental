@@ -93,6 +93,15 @@ object FixPolicy {
         gps != null && freshForRequest(gps.elapsedNs, requestedAtNs, nowElapsedNs) &&
             distanceM(chosen, gps) > chosen.accuracyM + gps.accuracyM
 
+    /**
+     * Appareil sans services Google : fournisseurs du système à essayer, dans l'ordre, parmi ceux
+     * qui sont en service ([enabled]). Le GPS demande la position précise ([fine]) et n'existe pas
+     * sur beaucoup de tablettes Wi-Fi : le réseau prend alors le relais.
+     */
+    fun systemProviders(highAccuracy: Boolean, fine: Boolean, enabled: Set<String>): List<String> =
+        (if (highAccuracy) listOf("gps", "fused", "network") else listOf("network", "fused", "gps"))
+            .filter { it in enabled && (fine || it != "gps") }
+
     /** Distance orthodromique (haversine), en mètres. */
     fun distanceM(a: Fix, b: Fix): Double {
         val r = 6_371_008.8

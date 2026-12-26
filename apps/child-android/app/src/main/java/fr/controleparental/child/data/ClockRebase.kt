@@ -43,8 +43,8 @@ import org.json.JSONArray
  *    processus) ;
  *  - appareil appairé AVANT le LOT 21 (aucun ancrage) : l'état est amorcé par le décalage
  *    déjà mesuré par le LOT 17 ([legacy]) — jamais moins que ce que faisait main.
- * Le journal d'appels et la date d'installation ne sont PAS re-datés par Android : leurs
- * bornes restent en heure murale brute (VisibilityGaps.callsFloor, installedAtSince).
+ * Le journal d'appels et la date d'installation ne sont PAS re-datés par Android : ils ne
+ * suivent jamais ce décalage (VisibilityGaps.excluded, installedAtSince).
  */
 object ClockRebase {
 
