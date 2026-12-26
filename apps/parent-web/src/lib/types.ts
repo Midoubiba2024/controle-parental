@@ -468,7 +468,7 @@ export interface SafetyAlert {
 
 export type FilterCategory =
   | "adult" | "violence" | "gambling" | "drugs" | "weapons" | "hate"
-  | "dating" | "social" | "piracy" | "malware" | "ads_trackers";
+  | "dating" | "social" | "ai_assistants" | "piracy" | "malware" | "ads_trackers";
 export type FilterRuleAction = "allow" | "block";
 export type YoutubeMode = "off" | "moderate" | "strict";
 export type DomainEventAction = "blocked" | "allowed" | "rewritten";

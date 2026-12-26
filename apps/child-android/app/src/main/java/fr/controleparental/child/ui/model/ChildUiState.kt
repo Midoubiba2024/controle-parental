@@ -141,6 +141,8 @@ data class SharedUi(
     val reportIntervalMin: Int = 15,
     /** LOT 17 — le relevé contient aussi le journal d'appels (accord de l'enfant ET autorisation, LOT 38). */
     val reportIncludesCalls: Boolean = false,
+    /** Bilan de la semaine, mêmes chiffres que chez les parents (vide : pas encore de bilan). */
+    val week: List<UiText> = emptyList(),
 )
 
 data class SafetyUi(

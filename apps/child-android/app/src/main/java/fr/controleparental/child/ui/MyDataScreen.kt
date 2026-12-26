@@ -104,6 +104,7 @@ import fr.controleparental.child.ui.model.SosTexts
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.model.UiText
+import fr.controleparental.child.ui.model.WeekSummary
 import fr.controleparental.child.compliance.ComplianceModels
 import fr.controleparental.child.ui.mydata.CallConsentUi
 import fr.controleparental.child.ui.mydata.ComplianceTexts
@@ -272,6 +273,12 @@ fun MyDataScreen(
         val remote = runCatching { locationRepo.geofencesOrNull() }.getOrNull() ?: return@LaunchedEffect
         zoneCount = maxOf(zoneCount, remote.size)
         expectedArrivals = remote.filter { it.notifyEnter }.mapNotNull { z -> z.expectedMinute?.let { z.name to it } }
+    }
+
+    // Bilan de la semaine : relu à chaque retour ; hors ligne, le dernier affiché reste.
+    var week by remember { mutableStateOf(emptyList<UiText>()) }
+    LaunchedEffect(resumeTick) {
+        runCatching { PolicyClient(store).weekSummary() }.getOrNull()?.let { week = WeekSummary.sentences(it) }
     }
 
     // --- Messages : conversation avec les parents ----------------------------
@@ -804,6 +811,7 @@ fun MyDataScreen(
             reportIntervalMin = reportIntervalMin,
             // Même condition que la collecte (CallLogCollector.isEnabledAndGranted).
             reportIncludesCalls = callsShared,
+            week = week,
             nowMs = nowMs,
             safety = if (showSafety) {
                 SafetyUi(

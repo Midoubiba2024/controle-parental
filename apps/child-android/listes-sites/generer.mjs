@@ -24,7 +24,7 @@ const ADRESSES = new Set(["0.0.0.0", "127.0.0.1", "::", "::1"]);
 
 export const CATEGORIES = [
   "adult", "violence", "gambling", "drugs", "weapons", "hate",
-  "dating", "social", "piracy", "malware", "ads_trackers",
+  "dating", "social", "ai_assistants", "piracy", "malware", "ads_trackers",
 ];
 
 /** Nom de domaine nu (mêmes règles que DomainRules.normalizeRule), ou null. */

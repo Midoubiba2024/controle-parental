@@ -271,6 +271,12 @@ class PolicyClient(private val store: SupervisionStore) {
         return id.takeIf { client.upsert("requests", JSONArray().put(row)) is SupabaseClient.Result.Ok }
     }
 
+    /** Bilan de la dernière semaine complète (réponse brute de week_summary ; null : échec réseau). */
+    suspend fun weekSummary(): String? {
+        val e = store.load() ?: return null
+        return (client.rpc("week_summary", JSONObject().put("p_child", e.childId)) as? SupabaseClient.GetResult.Ok)?.body
+    }
+
     /** Dépose le temps compté aujourd'hui et reçoit celui des autres appareils (null : échec, on garde l'ancien). */
     suspend fun shareUsage(share: SharedUsage.Share): SharedUsage.Others? {
         val e = store.load() ?: return null

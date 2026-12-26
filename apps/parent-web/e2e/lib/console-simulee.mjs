@@ -419,6 +419,10 @@ const RPC_AVEC_ETAT = {
     Object.assign(r, { status: args.p_approve ? "approved" : "denied", decided_at: new Date().toISOString(), parent_note: args.p_note, answer });
     return { decided: true, told: args.p_message != null };
   },
+  /** Bilan de la semaine (0105) : chiffres fictifs. */
+  week_summary: () => ({ week_start: "2026-12-14", days: 7, avg_ms: 6_000_000, previous_avg_ms: 7_200_000,
+    top_app: { package: "com.exemple.jeu", label: "Jeu Exemple", ms: 17_400_000 },
+    longest: { day: "2026-12-19", ms: 10_200_000 }, shortest: { day: "2026-12-16", ms: 2_400_000 } }),
   /** Réglages dans un fichier (0103) : lus, puis remis tout ou rien. */
   settings_export(args, tables) {
     const a = (table) => tables[table].filter((l) => l.child_id === args.p_child);

@@ -1,0 +1,47 @@
+# Assistants et compagnons IA : le site ET les adresses qu'utilise son application.
+# L'IA intégrée à un autre service (WhatsApp, Snapchat, recherche Google) n'a pas d'adresse à
+# elle : elle n'est pas dans cette liste.
+# --- assistants généraux
+chatgpt.com
+openai.com
+oaistatic.com
+oaiusercontent.com
+sora.com
+gemini.google.com
+bard.google.com
+aistudio.google.com
+claude.ai
+claude.com
+anthropic.com
+copilot.microsoft.com
+copilot.com
+sydney.bing.com
+meta.ai
+mistral.ai
+perplexity.ai
+pplx.ai
+deepseek.com
+grok.com
+x.ai
+poe.com
+poecdn.net
+you.com
+pi.ai
+duck.ai
+lumo.proton.me
+qwen.ai
+kimi.com
+doubao.com
+# --- personnages et compagnons virtuels
+character.ai
+c.ai
+replika.com
+replika.ai
+talkie-ai.com
+polybuzz.ai
+janitorai.com
+crushon.ai
+candy.ai
+chai-research.com
+nomi.ai
+kindroid.ai

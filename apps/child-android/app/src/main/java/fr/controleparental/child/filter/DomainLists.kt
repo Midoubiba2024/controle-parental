@@ -66,10 +66,10 @@ object DomainLists {
         "commondatastorage.googleapis.com", "script.googleusercontent.com",
     )
 
-    /** Toutes les valeurs de app.filter_category (migration 0015). */
+    /** Toutes les valeurs de app.filter_category (migrations 0015 et 0104). */
     val ALL_CATEGORIES: Set<String> = setOf(
         "adult", "violence", "gambling", "drugs", "weapons", "hate",
-        "dating", "social", "piracy", "malware", "ads_trackers",
+        "dating", "social", "ai_assistants", "piracy", "malware", "ads_trackers",
     )
 
     /**

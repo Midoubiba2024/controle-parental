@@ -12,6 +12,7 @@ export const FILTER_LIST_SIZES: Readonly<Record<FilterCategory, number>> = {
   hate: 10,
   dating: 38,
   social: 40,
+  ai_assistants: 42,
   piracy: 22,
   malware: 2192,
   ads_trackers: 7174,

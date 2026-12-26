@@ -24,7 +24,7 @@ couverts, retrait des entrées du garde-fou (`jamais-bloques.txt`), conversion e
 
 ## Listes tenues à la main
 
-Drogues, armes, haine, rencontres, réseaux sociaux et piratage n'ont pas de source libre
+Drogues, armes, haine, rencontres, réseaux sociaux, assistants IA et piratage n'ont pas de source libre
 satisfaisante : elles ne contiennent que les sites de `base/`. La console les annonce comme
 des « listes courtes ». WhatsApp et les messageries familiales ne sont dans aucune liste.
 

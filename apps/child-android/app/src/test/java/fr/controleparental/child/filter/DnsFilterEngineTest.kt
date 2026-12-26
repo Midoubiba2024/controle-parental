@@ -250,6 +250,14 @@ class DnsFilterEngineTest {
         assertEquals(blocked(BlockReason.CATEGORY, "social"), e.decide("www.tiktok.com"))
     }
 
+    @Test fun assistantsIaBloquesSansToucherARechercheNiAuTelephone() {
+        val e = engine(default.copy(blockedCategories = setOf("ai_assistants"), safeSearch = false))
+        for (h in listOf("chatgpt.com", "www.chatgpt.com", "chat.openai.com", "gemini.google.com", "copilot.microsoft.com", "beta.character.ai"))
+            assertEquals(h, blocked(BlockReason.CATEGORY, "ai_assistants"), e.decide(h))
+        for (h in listOf("www.google.com", "www.bing.com", "play.google.com", "www.microsoft.com", "web.whatsapp.com"))
+            assertFalse(h, e.decide(h) == blocked(BlockReason.CATEGORY, "ai_assistants"))
+    }
+
     @Test
     fun everyCategoryHasAList() {
         // La console propose toutes les catégories et affiche leur nombre de sites
