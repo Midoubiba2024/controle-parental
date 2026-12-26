@@ -1,5 +1,5 @@
 -- =============================================================================
--- Tests de 0102 — réglages enregistrés dans un fichier, puis remis (settings_export / settings_restore).
+-- Tests de 0103 — réglages enregistrés dans un fichier, puis remis (settings_export / settings_restore).
 -- Famille DURAND, Léa et Hugo (fictifs). Lancé par run.sh.
 -- =============================================================================
 \set ON_ERROR_STOP 1
@@ -36,7 +36,7 @@ insert into public.filter_policy (family_id, child_id, enabled, age_preset, bloc
 values (:'f', :'lea', true, 'preteen', '{adult,gambling}', true, 60)
 on conflict (child_id) do update set enabled = true, age_preset = 'preteen', blocked_categories = '{adult,gambling}', log_allowed = true, retention_days = 60;
 insert into public.filter_rules (family_id, child_id, domain, action, note) values (:'f', :'lea', 'jeux.exemple.fr', 'block', 'trop long'), (:'f', :'lea', 'ecole.exemple.fr', 'allow', null);
-insert into public.geofences (family_id, child_id, name, type, center_lat, center_lng, radius_m) values (:'f', :'lea', 'École', 'school', 48.85, 2.35, 200) returning id as g1 \gset
+insert into public.geofences (family_id, child_id, name, type, center_lat, center_lng, radius_m, expected_minute, expected_days) values (:'f', :'lea', 'École', 'school', 48.85, 2.35, 200, 510, 30) returning id as g1 \gset
 insert into public.report_settings (family_id, child_id, interval_min) values (:'f', :'lea', 5) on conflict (child_id) do update set interval_min = 5;
 
 select public.settings_export(:'lea') as fichier \gset
@@ -60,13 +60,13 @@ insert into public.child_schedules (family_id, child_id, schedule_id) values (:'
 update public.filter_policy set enabled = false, blocked_categories = '{}', log_allowed = false, retention_days = 7 where child_id = :'lea';
 delete from public.filter_rules where child_id = :'lea' and domain = 'jeux.exemple.fr';
 insert into public.filter_rules (family_id, child_id, domain, action) values (:'f', :'lea', 'autre.exemple.fr', 'block');
-update public.geofences set radius_m = 900 where id = :'g1';
+update public.geofences set radius_m = 900, expected_minute = null, expected_days = 62 where id = :'g1';
 insert into public.geofences (family_id, child_id, name, center_lat, center_lng) values (:'f', :'lea', 'Piscine', 48.8, 2.3) returning id as g2 \gset
 select public.settings_export(:'lea') as avant \gset
 
 select public.settings_restore(:'lea', :'fichier'::jsonb) \g /dev/null
 select t.ok((public.settings_export(:'lea') - 'places') = (:'fichier'::jsonb - 'places'), '42 tout est revenu : règles, limites, applications, plannings, filtrage, sites, relevés');
-select t.ok((select radius_m = 200 and enabled from public.geofences where id = :'g1') and (select not enabled from public.geofences where id = :'g2'), '42 lieu remis en place ; un lieu absent du fichier est désactivé, pas effacé');
+select t.ok((select radius_m = 200 and enabled and expected_minute = 510 and expected_days = 30 from public.geofences where id = :'g1') and (select not enabled from public.geofences where id = :'g2'), '42 lieu remis en place ; un lieu absent du fichier est désactivé, pas effacé');
 select t.ok((select count(*) = 2 from public.schedules where family_id = :'f') and (select count(*) = 2 from public.schedule_windows where schedule_id = :'s1'), '42 planning remis sur place ; « Devoirs » reste dans la famille, sans être appliqué');
 select t.ok((select not log_allowed and retention_days = 7 from public.filter_policy where child_id = :'lea'), '42 l''historique complet des sites n''est JAMAIS réactivé par un fichier');
 select t.ok((select count(*) = 0 from public.location_settings where child_id = :'lea' and enabled) and (select count(*) = 0 from public.safety_settings where child_id = :'lea' and analysis_enabled), '42 … ni la localisation, ni l''analyse');

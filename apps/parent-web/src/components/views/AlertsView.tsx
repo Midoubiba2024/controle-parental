@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  BatteryLow, BellRing, Blocks, CheckCheck, CircleCheck, Inbox, MapPin, MessageCircle, ShieldOff, Siren, SmartphoneNfc, Unplug, UserRoundCheck,
+  BatteryLow, BellRing, Blocks, CheckCheck, CircleCheck, Inbox, MapPin, MapPinOff, MessageCircle, ShieldOff, Siren, SmartphoneNfc, Unplug, UserRoundCheck,
 } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
@@ -27,7 +27,7 @@ import { useEraseSelection } from "../../lib/historyErase";
 const ICONS: Record<AlertType, LucideIcon> = {
   sos: Siren, sos_ended: CircleCheck, message: MessageCircle, zone_enter: MapPin, zone_exit: MapPin, request: Inbox, low_battery: BatteryLow,
   protection_off: ShieldOff, wellbeing: UserRoundCheck, new_app: Blocks,
-  device_silent: SmartphoneNfc, device_removed: Unplug,
+  device_silent: SmartphoneNfc, device_removed: Unplug, not_arrived: MapPinOff,
 };
 const TONE: Record<ParentAlert["severity"], string> = { info: "tone-plum", warning: "tone-sand", critical: "tone-danger" };
 

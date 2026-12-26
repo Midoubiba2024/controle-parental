@@ -415,6 +415,9 @@ export interface Geofence {
   enabled: boolean;
   notify_enter: boolean;
   notify_exit: boolean;
+  /** Arrivée attendue (0102) : minutes depuis minuit ; null : aucune. Jours : bit 0 = dimanche. */
+  expected_minute?: number | null;
+  expected_days?: number;
   created_at: string;
 }
 

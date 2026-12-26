@@ -62,6 +62,15 @@ class SharedItemsTest {
         assertTrue(res(R.string.shared_zones_disabled) in details(desactivees))
     }
 
+    @Test fun arriveeAttendueDiteAvecSaZoneEtSonHeure() {
+        val f = base.copy(zoneCount = 1, zonesActive = true, expectedArrivals = listOf("École" to 510))
+        val args = listOf(UiText.Raw("École"), UiText.TimeOfDay(510))
+        assertTrue(UiText.Res(R.string.shared_expected, args) in details(f))
+        assertTrue("dite aussi si les zones sont inactives", UiText.Res(R.string.shared_expected, args) in details(f.copy(zonesActive = false)))
+        val coupees = f.copy(location = base.location!!.copy(geofenceAlertsEnabled = false))
+        assertFalse("alertes de zones coupées : aucune alerte", UiText.Res(R.string.shared_expected, args) in details(coupees))
+    }
+
     @Test fun journalDAppelsSeulementSiLaFonctionExiste() {
         assertFalse(SharedIcon.CALLS in icons(base))
         assertTrue(res(R.string.shared_call_log_pending) in details(base.copy(callLogFeature = true)))

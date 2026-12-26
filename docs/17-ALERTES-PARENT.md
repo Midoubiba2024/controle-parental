@@ -45,6 +45,7 @@ part ; la console l'affiche en direct. La notification n'est qu'un signal.
 | `sos` | `sos_events` créé par l'enfant | critique | jamais | Sécurité |
 | `sos_ended` | SOS clos (par l'enfant ou un parent) — la notification **remplace** celle du SOS (même Topic, même étiquette) | info | par épisode | Sécurité |
 | `zone_enter` / `zone_exit` | `geofence_events` (selon `geofence_alerts_enabled` et `notify_enter` / `notify_exit` de la zone) | info | même zone et même sens, 5 min | Localisation |
+| `not_arrived` | `app.alerts_scan_arrivals()`, toutes les 5 min : zone avec heure attendue, sans entrée ni position dans la zone depuis 3 h, 10 min après l'heure (0102) ; jamais en vacances ni un jour férié | à regarder | une par zone et par jour | Localisation |
 | `request` | `requests` créée par l'enfant (pas par un parent) | info | jamais | Demandes |
 | `message` | message de l'enfant à ses parents (`messages`, `sender = child`) — **jamais le texte** | info | même enfant, 5 min | Messages |
 | `low_battery` | `safety_alerts` | à regarder | même appareil, 60 min | Sécurité |

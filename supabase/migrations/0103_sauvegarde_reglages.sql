@@ -51,7 +51,8 @@ begin
                 from public.filter_rules d where d.child_id = p_child),
     'places', (select coalesce(jsonb_agg(jsonb_build_object('name', g.name, 'type', g.type, 'center_lat', g.center_lat,
                                                             'center_lng', g.center_lng, 'radius_m', g.radius_m, 'enabled', g.enabled,
-                                                            'notify_enter', g.notify_enter, 'notify_exit', g.notify_exit)
+                                                            'notify_enter', g.notify_enter, 'notify_exit', g.notify_exit,
+                                                            'expected_minute', g.expected_minute, 'expected_days', g.expected_days)
                                          order by g.name, g.id), '[]'::jsonb)
                  from public.geofences g where g.child_id = p_child),
     'report_interval_min', (select r.interval_min from public.report_settings r where r.child_id = p_child));
@@ -209,14 +210,16 @@ begin
       select g.id into v_id from public.geofences g
        where g.child_id = p_child and g.name = v_item ->> 'name' and not (g.id = any (v_kept)) order by g.created_at, g.id limit 1;
       if v_id is null then
-        insert into public.geofences (family_id, child_id, name, type, center_lat, center_lng, radius_m, enabled, notify_enter, notify_exit)
+        insert into public.geofences (family_id, child_id, name, type, center_lat, center_lng, radius_m, enabled, notify_enter, notify_exit, expected_minute, expected_days)
         values (v_family, p_child, v_item ->> 'name', (v_item ->> 'type')::app.geofence_type, (v_item ->> 'center_lat')::float8, (v_item ->> 'center_lng')::float8,
-                (v_item ->> 'radius_m')::integer, (v_item ->> 'enabled')::boolean, (v_item ->> 'notify_enter')::boolean, (v_item ->> 'notify_exit')::boolean)
+                (v_item ->> 'radius_m')::integer, (v_item ->> 'enabled')::boolean, (v_item ->> 'notify_enter')::boolean, (v_item ->> 'notify_exit')::boolean,
+                (v_item ->> 'expected_minute')::smallint, coalesce((v_item ->> 'expected_days')::smallint, 62))
         returning id into v_id;
       else
         update public.geofences g set type = (v_item ->> 'type')::app.geofence_type, center_lat = (v_item ->> 'center_lat')::float8,
                center_lng = (v_item ->> 'center_lng')::float8, radius_m = (v_item ->> 'radius_m')::integer, enabled = (v_item ->> 'enabled')::boolean,
-               notify_enter = (v_item ->> 'notify_enter')::boolean, notify_exit = (v_item ->> 'notify_exit')::boolean
+               notify_enter = (v_item ->> 'notify_enter')::boolean, notify_exit = (v_item ->> 'notify_exit')::boolean,
+               expected_minute = (v_item ->> 'expected_minute')::smallint, expected_days = coalesce((v_item ->> 'expected_days')::smallint, 62)
          where g.id = v_id;
       end if;
       v_kept := v_kept || v_id;

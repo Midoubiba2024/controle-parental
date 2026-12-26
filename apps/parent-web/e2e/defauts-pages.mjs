@@ -1082,6 +1082,29 @@ cas("Zones : zone créée mais réponse perdue → « Créer » de nouveau n'en 
   egal(s.tables.geofences.length - avant, 1, "zones créées");
 });
 
+cas("Zones : arrivée attendue, heure et jours enregistrés, puis retirée", "security", null, async ({ s, page }) => {
+  const modifier = () => zone(page, "École des Tilleuls").getByRole("button", { name: "Modifier" }).click();
+  const ligne = () => s.tables.geofences.find((g) => g.name === "École des Tilleuls");
+  const case_ = page.getByLabel("Me prévenir si l’arrivée n’est pas signalée");
+  const arrivee = page.getByLabel("Alerte « bien arrivé »");
+  await modifier();
+  await arrivee.setChecked(false);
+  await case_.check();
+  egal(await arrivee.isChecked(), true, "le téléphone doit signaler les arrivées");
+  await page.getByLabel("Heure d’arrivée attendue").fill("08:15");
+  const jours = page.getByRole("group", { name: "Jours attendus" });
+  await jours.getByRole("button", { name: "Mer" }).click();
+  await capture(page, "arrivee-attendue");
+  await page.locator("form").getByRole("button", { name: "Enregistrer" }).click();
+  await zone(page, "École des Tilleuls").getByText("arrivée attendue à 08:15 (Lun, Mar, Jeu, Ven)").waitFor();
+  egal([ligne().expected_minute, ligne().expected_days], [495, 54], "heure et jours enregistrés");
+  await modifier();
+  await arrivee.uncheck();
+  egal(await case_.count() === 1 && await case_.isChecked(), false, "sans arrivées signalées, rien n'est attendu");
+  await page.locator("form").getByRole("button", { name: "Enregistrer" }).click();
+  await jusquA(async () => ligne().expected_minute === null, "arrivée attendue retirée");
+});
+
 cas("Sécurité : « Marquer vue » signale l'envoi et garde son échec à côté", "security",
   (t) => { t.safety_alerts = [0, 1].map((i) => ({ ...t.safety_alerts[0], id: `sa-${i}`, acknowledged_at: null, acknowledged_by: null, created_at: il((i + 1) * 60 * MIN) })); },
   async ({ s, page }) => {
@@ -1455,7 +1478,10 @@ const PAGES = [
   ["filter", null, async (s, page) => { s.refuser("POST filter_policy", REFUS); await consigner(page).click(); }],
   ["requests", null, async (s, page) => { s.refuser("RPC request_answer", REFUS); await ligneDemande(page, TEMPS).getByRole("button", { name: "Refuser" }).click(); }],
   ["messages", messages(10), async (s, page) => { s.refuser("POST messages", REFUS); await page.getByLabel("Écrire un message…").fill("Bonjour"); await page.getByRole("button", { name: "Envoyer" }).click(); }],
-  ["security", unSos, async (s, page) => { s.refuser("PATCH sos_events", REFUS); await aide(bandeau(page)).click(); }],
+  ["security", unSos, async (s, page) => {
+    await zone(page, "École des Tilleuls").getByRole("button", { name: "Modifier" }).click();
+    await page.getByLabel("Me prévenir si l’arrivée n’est pas signalée").check();
+    s.refuser("PATCH sos_events", REFUS); await aide(bandeau(page)).click(); }],
   ["alerts", null, async (s, page) => { s.refuser("RPC alerts_mark_read", REFUS); await page.getByRole("button", { name: "Marquer comme lue" }).first().click(); }],
   ["overview", null, async (s, page) => { s.refuser("RPC family_pause", REFUS); await carteFamille(page).getByRole("button", { name: "Mettre tout le monde en pause" }).click(); }],
   ["rules", null, async (s, page) => {

@@ -671,6 +671,7 @@ const fr = {
       new_app: "Nouvelle application",
       device_silent: "Téléphone silencieux",
       device_removed: "Appareil retiré",
+      not_arrived: "Arrivée pas encore signalée",
     },
     // Autorisations Android surveillées (bannière de protection, LOT 8b).
     protection: {
@@ -1463,6 +1464,8 @@ const fr = {
         notifyEnter: "alerte arrivée",
         notifyExit: "alerte départ",
         notifyBoth: "alerte arrivée + alerte départ",
+        // {days} = « lun→ven », « tous les jours »…
+        expected: "arrivée attendue à {time} ({days})",
         disable: "Désactiver",
         enable: "Activer",
         edit: "Modifier",
@@ -1481,6 +1484,10 @@ const fr = {
         radiusLabel: "Rayon : {radius} m",
         notifyEnter: "Alerte « bien arrivé »",
         notifyExit: "Alerte au départ",
+        expected: "Me prévenir si l’arrivée n’est pas signalée",
+        expectedTime: "Heure d’arrivée attendue",
+        expectedDays: "Jours attendus",
+        expectedHint: "Vous recevez une alerte environ 10 minutes après cette heure. Jamais les jours fériés, ni pendant les vacances réglées dans « Règles d’accès ». Un téléphone éteint ou sans réseau ne peut rien signaler. Votre enfant voit ce réglage sur son téléphone.",
         center: "Centre : {lat}, {lng}",
         save: "Enregistrer",
         create: "Créer la zone",
@@ -1627,6 +1634,9 @@ const fr = {
         new_app: "Nouvelle application sur le téléphone de {name} : {apps}.",
         device_silent: "Le téléphone de {name} n’a rien envoyé depuis {since}.",
         device_removed: "Un appareil de {name} n’est plus relié à la famille.",
+        // Jamais « {name} est absent » : le téléphone a pu ne rien signaler.
+        not_arrived: "L’arrivée de {name} dans la zone « {zone} », attendue à {time}, n’est pas encore signalée.",
+        not_arrived_silent: "L’arrivée de {name} dans la zone « {zone} », attendue à {time}, n’est pas signalée. Son téléphone ne donnait plus de nouvelles : il est peut-être éteint ou sans réseau.",
       },
       // Protections signalées par le téléphone, en plus des autorisations Android.
       protections: {
@@ -1781,6 +1791,7 @@ const fr = {
           new_app: "Application installée après la mise en service.",
           device_silent: "Aucune nouvelle du téléphone depuis une journée.",
           device_removed: "Un appareil n’est plus relié à la famille.",
+          not_arrived: "Arrivée dans une zone pas signalée dix minutes après l’heure que vous avez choisie.",
         },
       },
       appearance: {
@@ -2902,7 +2913,7 @@ const fr = {
           safety: "Les alertes de sécurité (préado et ado) : catégorie, gravité, appli concernée, nombre et heure, calculées sur l’appareil — jamais le texte ; ainsi que l’état de l’analyse et les pauses",
           requests: "Ses demandes de temps supplémentaire",
           messages: "La lecture de vos messages et la bonne réception de vos actions (pause, sonnerie, demande de position…) ; si vous faites sonner ou verrouillez le téléphone pendant un appel, il ne sonne pas ou il attend la fin de l’appel, et vous voyez qu’il était occupé — jamais avec qui l’enfant parle ni ce qu’il dit",
-          alerts: "Une alerte sur vos appareils abonnés et dans la page « Alertes » : SOS et fin du SOS, arrivée ou départ d’une zone, demande ou message, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré — la notification ne montre que le prénom et le type d’alerte",
+          alerts: "Une alerte sur vos appareils abonnés et dans la page « Alertes » : SOS et fin du SOS, arrivée ou départ d’une zone, arrivée attendue pas signalée, demande ou message, batterie presque vide, protection coupée ou contournée, nouvelle application, appareil sans nouvelles depuis une journée ou retiré — la notification ne montre que le prénom et le type d’alerte",
           export: "Un export de toutes ces informations dans un fichier",
           retention: "Ces informations pendant une durée limitée, puis effacement automatique : en général de 1 mois à 1 an selon le type ; positions et sites visités : la durée que vous choisissez, jusqu’à 1 an. La liste des applis installées reste tant que son profil existe ; une appli désinstallée est effacée 90 jours après, une demande de temps traitée 180 jours après, une demande sur ses données 1 an après la réponse ; le journal des actions est gardé 2 ans (vous pouvez tout effacer en supprimant son profil). À ses 18 ans, plus rien n’est recueilli et son profil est effacé 90 jours plus tard",
         },
@@ -3123,6 +3134,7 @@ const fr = {
       new_app: "{name} : nouvelle application",
       device_silent: "{name} : téléphone silencieux",
       device_removed: "{name} : appareil retiré",
+      not_arrived: "{name} : arrivée pas encore signalée",
     },
     body: "Ouvrez la console pour voir le détail.",
     sosBody: "Ouvrez la console tout de suite.",

@@ -251,6 +251,7 @@ const parent_alerts = [
   palert(2, "zone_enter", 3 * H, { detail: { zone: "École" }, repeat_count: 2 }),
   palert(3, "low_battery", 2 * 24 * H + H, { severity: "warning", detail: { battery_level: 14 }, parent_alert_reads: [{ read_at: ago(2 * 24 * H) }] }),
   palert(4, "new_app", 3 * 24 * H, { detail: { apps: ["Jeu Exemple"] }, push_state: "skipped", push_skip_reason: "no_subscriber", push_targets: 0, push_sent: 0, parent_alert_reads: [{ read_at: ago(3 * 24 * H) }] }),
+  palert(6, "not_arrived", 4 * 24 * H, { device_id: null, severity: "warning", detail: { zone: "École", expected_minute: 510, silent: false }, parent_alert_reads: [{ read_at: ago(4 * 24 * H) }] }),
   palert(5, "sos", 9 * 24 * H, { severity: "critical", push_sent: 1, parent_alert_reads: [{ read_at: ago(9 * 24 * H) }] }),
 ];
 

@@ -37,6 +37,8 @@ object SharedItems {
         val analysisEnabled: Boolean,
         val listenerEnabled: Boolean,
         val pauseActive: Boolean,
+        /** Zones où une arrivée est attendue : nom, heure (minutes depuis minuit). */
+        val expectedArrivals: List<Pair<String, Int>> = emptyList(),
     )
 
     private fun item(icon: SharedIcon, title: Int, summary: Int, detail: UiText) =
@@ -80,6 +82,16 @@ object SharedItems {
             locationOff ->
                 out += item(SharedIcon.ZONES, R.string.shared_item_zones, R.string.shared_item_zones_summary, R.string.shared_zones_location_off)
             else -> out += item(SharedIcon.ZONES, R.string.shared_item_zones, R.string.shared_item_zones_summary, R.string.shared_zones)
+        }
+        // Dit même si les zones sont inactives sur ce téléphone : l'alerte part quand même.
+        if (loc?.geofenceAlertsEnabled != false) {
+            for ((zone, minute) in f.expectedArrivals) {
+                val args = listOf(UiText.Raw(zone), UiText.TimeOfDay(minute))
+                out += SharedItemUi(
+                    SharedIcon.ZONES, UiText.Res(R.string.shared_item_expected),
+                    UiText.Res(R.string.shared_item_expected_summary, args), UiText.Res(R.string.shared_expected, args),
+                )
+            }
         }
         if (f.callLogFeature) {
             out += if (f.callLogShared) {

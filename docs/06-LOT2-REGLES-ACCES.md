@@ -456,7 +456,7 @@ compte ensemble, pour la limite du jour, celle d'une catégorie et celle d'une a
   les deux dates. Dates de Service-Public (fiche F31952), à compléter chaque année dans
   `src/lib/schoolHolidays.ts`. La zone reste sur l'appareil du parent.
 
-## Sauvegarde des réglages dans un fichier (migration 0102)
+## Sauvegarde des réglages dans un fichier (migration 0103)
 
 Règles d'accès › « Sauvegarde des réglages ».
 

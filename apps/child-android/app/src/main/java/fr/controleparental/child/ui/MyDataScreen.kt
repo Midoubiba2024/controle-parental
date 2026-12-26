@@ -257,7 +257,7 @@ fun MyDataScreen(
     // Réglage de partage actuel (affiché à l'enfant — transparence). Hors ligne : le
     // dernier réglage lu avec succès ; jamais lu → null → texte PRUDENT (rien minimisé).
     var locSettings by remember { mutableStateOf(locationRepo.cachedSettings()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(resumeTick) {
         runCatching { locationRepo.settings() }.getOrNull()?.let { locSettings = it }
     }
 
@@ -267,9 +267,11 @@ fun MyDataScreen(
     // (hors ligne) OU la base (zones pas encore synchronisées).
     val geofenceManager = remember { GeofenceManager(context) }
     var zoneCount by remember { mutableStateOf(geofenceManager.registeredZoneCount()) }
-    LaunchedEffect(Unit) {
-        val remote = runCatching { locationRepo.geofences().size }.getOrDefault(0)
-        zoneCount = maxOf(zoneCount, remote)
+    var expectedArrivals by remember { mutableStateOf(emptyList<Pair<String, Int>>()) }
+    LaunchedEffect(resumeTick) {
+        val remote = runCatching { locationRepo.geofencesOrNull() }.getOrNull() ?: return@LaunchedEffect
+        zoneCount = maxOf(zoneCount, remote.size)
+        expectedArrivals = remote.filter { it.notifyEnter }.mapNotNull { z -> z.expectedMinute?.let { z.name to it } }
     }
 
     // --- Messages : conversation avec les parents ----------------------------
@@ -630,6 +632,7 @@ fun MyDataScreen(
             sosLiveMinutes = sosMinutes,
             zoneCount = zoneCount,
             zonesActive = zonesActive,
+            expectedArrivals = expectedArrivals,
             callLogFeature = calls != null,
             callLogShared = callsShared,
             filterFeature = Config.featureNetworkFilter,

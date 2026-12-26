@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 import type { Child } from "./types";
 
 /* =============================================================================
-   Réglages d'un enfant enregistrés dans un fichier, puis remis (0102). Le fichier reste
+   Réglages d'un enfant enregistrés dans un fichier, puis remis (0103). Le fichier reste
    sur l'appareil du parent. Le serveur vérifie tout et applique tout ou rien ; ici, on
    lit seulement de quoi montrer au parent ce qu'il s'apprête à remettre.
    ============================================================================= */
