@@ -60,7 +60,6 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
-    /** Notifications autorisées (app + canal « supervision ») — relu à chaque reprise. */
     companion object {
         private const val ACTION_MESSAGES = "fr.controleparental.child.OUVRIR_MESSAGES"
 
@@ -73,6 +72,7 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Notifications autorisées (app + canal « supervision ») — relu à chaque reprise. */
     private var notificationsAllowed by mutableStateOf(true)
 
     /** Change à chaque retour au premier plan : l'écran « mes données » relit ses états. */

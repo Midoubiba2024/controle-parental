@@ -102,7 +102,7 @@ export default {
   id: "S20",
   titre: "SOS et appel d'urgence : une seule fois, sur l'accueil",
   fonctions: {
-    "S20.1": "Accueil : un seul bouton SOS et un seul appel d'urgence (112), à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; Mes règles, Mes données, Réglages : aucun des deux ; sur les quatre onglets, le numéro de version de l'appli est écrit une fois, en haut à gauche",
+    "S20.1": "Accueil : un seul bouton SOS et un seul appel d'urgence (112), à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; Mes règles, Mes données, Réglages : aucun des deux ; sur les cinq onglets, le numéro de version de l'appli est écrit une fois, en haut à gauche",
     "S20.2": "Depuis « Réglages », un appui sur « Accueil » montre l'appel d'urgence, qui ouvre le composeur avec le 112 pré-rempli, sans appeler",
     "S20.3": "Depuis « Mes règles », un appui sur « Accueil » puis un sur SOS envoient l'alerte, et l'accueil montre aussitôt où elle en est",
     "S20.4": "Accueil défilé jusqu'en bas : un appui sur « Accueil » ramène le SOS et l'appel d'urgence à l'écran",
