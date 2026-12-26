@@ -381,11 +381,8 @@ elle viendra réduire la latence sans changer le contrat des tables `commands`.
   a été retirée au LOT 13a : aucune source sur l'appareil),
   règles par catégorie, règles par application (avec filtre « nouvelles apps »
   pour B2), plannings réutilisables (fenêtres par jour, Downtime/École/plages).
-- Onglet **Demandes** : approuver/refuser (crée un `time_grant`, une règle
-  `allow`, ou valide simplement une nouvelle appli — LOT 13a), octroi de bonus
-  manuel (repousse toutes les limites du jour), historique. Chaque décision ne
-  porte que sur la demande TELLE QU'AFFICHÉE (toujours en attente, même type, même
-  contenu) ; l'effet (bonus, règle, domaine) n'est créé qu'ensuite.
+- Onglet **Demandes** : répondre à l'enfant (voir « Répondre à une demande » ci-dessous),
+  octroi de bonus manuel (repousse toutes les limites du jour), historique.
 - Jauge « limite du jour » : ni les applis toujours autorisées ni les fonctions
   du téléphone (`NOT_COUNTED_SYSTEM_PACKAGES`) ne sont comptées. C'est une
   **approximation** : la jauge reprend les exclusions FIXES de `SystemExemptions`
