@@ -31,6 +31,10 @@ for (let i = 0; i < args.length; i += 2) {
     if (!await contient(apk, "FEATURE_CALL_LOG")) { console.log(`::error title=Garde-fou de livraison (${basename(apk)})::les réglages de construction (BuildConfig) sont illisibles : l'absence de secret de hachage ne serait pas prouvée.`); rouge = true; }
     else if (await contient(apk, "COMM_HASH_PEPPER") || await contient(apk, "dev-pepper")) { console.log(`::error title=Garde-fou de livraison (${basename(apk)})::le code contient un secret de hachage des numéros d'appel (COMM_HASH_PEPPER).`); rouge = true; }
     else console.log("   conforme : aucun secret de hachage des numéros d'appel.");
+    // Listes de sites par catégorie : absentes de l'APK, les catégories cochées ne bloqueraient rien.
+    const listes = (await lancer("sh", ["-c", `unzip -l "${apk}" 'listes-sites/*.bin' | grep -c '\\.bin$' || true`])).sortie.trim();
+    if (listes !== "11") { console.log(`::error title=Garde-fou de livraison (${basename(apk)})::${listes} liste(s) de sites embarquée(s) au lieu de 11.`); rouge = true; }
+    else console.log("   conforme : les 11 listes de sites par catégorie sont embarquées.");
   } else {
     if (!inspection.reseauPersonnalise) { console.log(`::error title=Variante d'essai::${basename(apk)} ne porte pas la configuration réseau des essais : le contrôle ne prouverait rien.`); rouge = true; }
     else console.log("   témoin positif : la variante d'essai porte bien la configuration réseau réservée aux essais.");

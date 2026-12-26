@@ -178,15 +178,29 @@ test("avant le premier enregistrement, la console montre ce que le téléphone a
   assert.equal(p.whitelist_only, false);
   assert.equal(m.effectivePolicy({ ...p, blocked_categories: [], id: "x" }).blocked_categories.length, 0);
 });
-test("catégories sans liste : annoncées comme telles", () => {
-  assert.deepEqual([...m.CATEGORIES_WITHOUT_LIST].sort(), ["hate", "weapons"]);
+test("étendue des listes : arrondie vers le bas, « courte » sous 1 000 sites", () => {
+  assert.deepEqual(m.listExtent(47_390), { kind: "large", count: 47_000 });
+  assert.deepEqual(m.listExtent(4_385), { kind: "large", count: 4_300 });
+  assert.deepEqual(m.listExtent(1_000), { kind: "large", count: 1_000 });
+  assert.deepEqual(m.listExtent(28), { kind: "short", count: 28 });
+});
+test("nombre de sites affiché = nombre d'empreintes embarquées dans l'application enfant", () => {
+  const src = readFileSync(join(root, "src/lib/filterLists.ts"), "utf8");
+  const sizes = Object.fromEntries([...src.matchAll(/^ {2}(\w+): (\d+),$/gm)].map((x) => [x[1], Number(x[2])]));
+  assert.equal(Object.keys(sizes).length, 11);
+  for (const [c, n] of Object.entries(sizes)) {
+    const bin = readFileSync(join(root, `../child-android/app/src/main/resources/listes-sites/${c}.bin`));
+    assert.equal(bin.toString("latin1", 0, 4), "LDS1", c);
+    assert.equal(bin.readInt32BE(4), n, `${c} : relancer listes-sites/generer.mjs`);
+    assert.equal(bin.length, 8 + 8 * n, c);
+    assert.ok(n > 0, `${c} : liste vide`);
+  }
 });
 
 // =============================================================================
 // Revue LOT 13b — chaque correctif a son test (échoue sur la version précédente).
 // =============================================================================
 
-// --- Préréglages : jamais de catégorie sans liste (le téléphone la compterait bloquée)
 // --- LOT 15 (revue W1) : préréglage affiché = préréglage RÉELLEMENT en vigueur -----
 test("W1 : un préréglage n'est « en vigueur » que si ses cinq réglages correspondent", () => {
   // Enfant créé par l'assistant : age_preset = tranche, réglages = valeurs de base.
@@ -209,12 +223,11 @@ test("W1 : FilteringView affiche le préréglage en vigueur, pas age_preset seul
   assert.ok(!/aria-pressed=\{policy\?\.age_preset === k\}/.test(src), "aria-pressed ne doit plus dépendre de age_preset seul");
 });
 
-test("préréglages : ni « armes » ni « haine », « adulte » partout", () => {
+test("préréglages : « adulte » partout, « armes » et « haine » au choix du parent", () => {
   for (const [k, p] of Object.entries(m.FILTER_PRESET_SETTINGS)) {
     assert.ok(p.blocked_categories.includes("adult"), `${k} : adult`);
-    for (const c of m.CATEGORIES_WITHOUT_LIST) assert.ok(!p.blocked_categories.includes(c), `${k} : ${c}`);
+    for (const c of ["weapons", "hate"]) assert.ok(!p.blocked_categories.includes(c), `${k} : ${c}`);
   }
-  assert.deepEqual(m.withoutListlessCategories(["adult", "weapons", "hate", "social"]), ["adult", "social"]);
 });
 test("lib/filter.ts tire ses préréglages de FILTER_PRESET_SETTINGS (aucune liste en dur)", () => {
   const src = readFileSync(join(root, "src/lib/filter.ts"), "utf8");

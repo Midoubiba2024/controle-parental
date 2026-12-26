@@ -151,6 +151,13 @@ private fun TodayCard(today: TodayUi, rulesKnown: Boolean) {
                             color = ChildThemeColors.current.inkSecondary,
                         )
                     }
+                    if (today.otherDevicesMinutes != null) {
+                        Text(
+                            stringResource(R.string.home_other_devices, durationText(today.otherDevicesMinutes).text()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ChildThemeColors.current.inkSecondary,
+                        )
+                    }
                 } else if (rulesKnown) {
                     Text(stringResource(R.string.home_no_limit), style = MaterialTheme.typography.bodyMedium)
                 }

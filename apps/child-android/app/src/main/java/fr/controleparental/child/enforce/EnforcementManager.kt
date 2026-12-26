@@ -17,6 +17,7 @@ import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.location.BootClock
 import fr.controleparental.child.service.Unenrollment
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import org.json.JSONObject
 
@@ -77,6 +78,10 @@ class EnforcementManager(private val context: Context) {
     @Volatile private var rules: RuleSet = RuleSet.EMPTY
     @Volatile private var lastSyncAt = 0L          // SystemClock.elapsedRealtime()
     @Volatile private var pauseScreenShown = false
+    // Limite commune : ce que cet appareil a compté aujourd'hui, et la somme des autres.
+    @Volatile private var ownShare: SharedUsage.Share? = null
+    @Volatile private var otherDevices: SharedUsage.Others? = SharedUsage.parse(cache.sharedUsage)
+    private var lastShareAt = 0L                   // SystemClock.elapsedRealtime(), cycle réseau seulement
 
     // --- Sans verrou (boutons de l'écran de pause) ----------------------------
     private val dismissHold = DismissHold()
@@ -235,7 +240,10 @@ class EnforcementManager(private val context: Context) {
         val today = local.toLocalDate().toString()
         val clock = PolicyEngine.Clock(local.dayOfWeek.value % 7, local.hour * 60 + local.minute)
         val usage = tracker.usageSnapshot(now)
-        val totals = QuotaUsage.computeByScreen(tracker.usageByScreen(now), ::categoryOf, rules, exemptions::isExempt)
+        val others = otherDevices
+        val totals = SharedUsage.total(
+            QuotaUsage.computeByScreen(tracker.usageByScreen(now), ::categoryOf, rules, exemptions::isExempt), others, today,
+        )
 
         fun evaluate(pkg: String, mayWarn: Boolean): Evaluation {
             val category = categoryOf(pkg)
@@ -246,7 +254,7 @@ class EnforcementManager(private val context: Context) {
                 clock = clock,
                 vacationActive = vacationActive(rules, today),
                 pauseActive = cache.pauseActive,
-                usagePkgMs = usage[pkg] ?: 0L,
+                usagePkgMs = (usage[pkg] ?: 0L) + SharedUsage.appMs(others, today, pkg),
                 usageCatMs = category?.let { totals.byCategory[it] } ?: 0L,
                 usageTotalMs = totals.totalMs,
                 emergencyAllow = exemptions.emergency,
@@ -318,13 +326,20 @@ class EnforcementManager(private val context: Context) {
             val rules = this.rules.forDay(dayStart)
             val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
             val exemptions = systemPackages.exemptions()
-            val totals = QuotaUsage.computeByScreen(tracker.usageByScreen(now), ::categoryOf, rules, exemptions::isExempt)
+            val own = QuotaUsage.computeByScreen(tracker.usageByScreen(now), ::categoryOf, rules, exemptions::isExempt)
+            val today = local.toLocalDate().toString()
+            val usage = tracker.usageSnapshot(now)
+            val limited = rules.appRules.filter { it.targetType == "package" && it.action == "limit" }.map { it.targetValue }
+            ownShare = SharedUsage.Share(today, own.totalMs, own.byCategory, limited.associateWith { usage[it] ?: 0L }.filterValues { it > 0L }, now)
+            val others = otherDevices
+            val totals = SharedUsage.total(own, others, today)
             TodayStatus.publish(
                 TodayStatus.Snapshot(
                     usedMs = totals.totalMs,
                     limitMinutes = PolicyEngine.effectiveGlobalLimitMinutes(rules, local.dayOfWeek.value % 7),
                     atWallMs = now,
                     dayStartMs = local.toLocalDate().atStartOfDay(local.zone).toInstant().toEpochMilli(),
+                    othersMs = SharedUsage.othersMs(others, today),
                 ),
             )
         }
@@ -430,6 +445,23 @@ class EnforcementManager(private val context: Context) {
     }
 
     /**
+     * Limite commune : échange du temps du jour avec les autres appareils de l'enfant, à la
+     * cadence de [SharedUsage.due]. [now] = SystemClock.elapsedRealtime(). [force] : les règles
+     * viennent de changer (le parent a pu activer ou couper la limite commune).
+     */
+    suspend fun shareUsage(client: PolicyClient, now: Long, force: Boolean) {
+        val deviceId = SupervisionStore.current.value?.deviceId ?: return
+        val share = ownShare ?: return
+        if (!force && !SharedUsage.due(now, lastShareAt, otherDevices, share, System.currentTimeMillis())) return
+        lastShareAt = now
+        val others = client.shareUsage(share) ?: return
+        Unenrollment.ifStillEnrolled(deviceId) {
+            otherDevices = others
+            cache.sharedUsage = SharedUsage.serialize(others)
+        }
+    }
+
+    /**
      * Relit le statut des demandes en attente. true = une demande vient d'être
      * acceptée → l'appelant resynchronise les règles tout de suite.
      */
@@ -460,6 +492,7 @@ class EnforcementManager(private val context: Context) {
      */
     fun applyStaticSuspensions(reinforced: ReinforcedEnforcer, installed: Set<String>) {
         if (!reinforced.isDeviceOwner()) return
+        val rules = this.rules.forDay(LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
         val exemptions = systemPackages.exemptions()
         val toBlock = mutableListOf<String>()
         val toUnblock = mutableListOf<String>()

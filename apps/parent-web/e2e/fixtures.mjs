@@ -135,7 +135,7 @@ const audit_log = [
 const access_policies = [{
   id: "pol-1", family_id: FAM, child_id: CHILD, enforcement_mode: "standard", daily_limit_minutes: 150,
   grace_enabled: true, grace_minutes: 1, grace_uses_per_day: 1, block_new_apps: true,
-  max_content_rating: "PEGI 7", lock_system_settings: false, vacation_from: null, vacation_until: null,
+  max_content_rating: "PEGI 7", lock_system_settings: false, vacation_from: null, vacation_until: null, shared_limit: true,
 }];
 const app_rules = [
   { id: "ar-1", family_id: FAM, child_id: CHILD, target_type: "category", target_value: "game", action: "limit", daily_limit_minutes: 30, created_at: ago(30 * 24 * H) },

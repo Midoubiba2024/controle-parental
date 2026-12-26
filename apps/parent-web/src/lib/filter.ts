@@ -239,7 +239,7 @@ export function filterCategoryColor(cat: FilterCategory | null): string {
 /* --------------------------- Presets par âge (C5) ------------------------ */
 // Repères d'aide à la décision — ajustables par le parent à tout moment.
 // Contenu (testé) : lib/filterJournal.ts, FILTER_PRESET_SETTINGS — adult (C7)
-// dans TOUS les presets ; jamais de catégorie sans liste (armes, haine).
+// dans TOUS les presets ; armes et haine au choix du parent.
 // Graduation : jeune enfant → liste blanche stricte ; (pré)ado → catégories + Ask-to-Browse.
 export interface FilterPreset {
   readonly label: string;    // traduit (getter : relu dans la langue active)

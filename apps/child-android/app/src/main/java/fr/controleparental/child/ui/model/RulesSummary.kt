@@ -44,6 +44,7 @@ object RulesSummary {
         }
 
         // Applications et catégories (hors « toujours permis », listé à part).
+        val allowedToday = rules.grantsToday.mapNotNull { it.allowPackage }.toSet()
         val apps = rules.appRules.filter { it.action != "always_allow" }
             .sortedWith(compareBy({ it.targetType != "category" }, { it.targetValue }))
             .mapNotNull { r ->
@@ -55,7 +56,11 @@ object RulesSummary {
                         r.dailyLimitMinutes?.let { perDay(it) } ?: UiText.Res(R.string.rules_app_limited),
                         pill = PillStyle.TEAL,
                     )
-                    "allow" -> RuleRow(label, UiText.Res(R.string.rules_app_allowed), pill = PillStyle.SUCCESS)
+                    "allow" -> RuleRow(
+                        label,
+                        UiText.Res(if (r.targetType == "package" && r.targetValue in allowedToday) R.string.rules_app_allowed_today else R.string.rules_app_allowed),
+                        pill = PillStyle.SUCCESS,
+                    )
                     else -> null
                 }
             }

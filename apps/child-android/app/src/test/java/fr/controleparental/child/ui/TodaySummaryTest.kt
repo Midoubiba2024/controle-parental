@@ -54,6 +54,15 @@ class TodaySummaryTest {
         assertEquals(75f / 120f, TodaySummary.ringFraction(t)!!, 0.001f)
     }
 
+    @Test fun tempsPasseSurLAutreAppareilDitALEnfant() {
+        val avec = TodaySummary.of(rules(120), snapshot(45, 120).copy(othersMs = 25 * 60_000L), now, zone)
+        assertEquals(75, avec.remainingMinutes)
+        assertEquals(25, avec.otherDevicesMinutes)
+        assertNull("un seul appareil : rien à dire", TodaySummary.of(rules(120), snapshot(45, 120), now, zone).otherDevicesMinutes)
+        val vieux = snapshot(45, 120, at = now - TodaySummary.FRESH_MS - 1).copy(othersMs = 25 * 60_000L)
+        assertNull("calcul trop ancien", TodaySummary.of(rules(120), vieux, now, zone).otherDevicesMinutes)
+    }
+
     @Test fun calculTropAncienOuDHierPasDAnneauMaisLaLimite() {
         val vieux = TodaySummary.of(rules(120), snapshot(45, 120, at = now - TodaySummary.FRESH_MS - 1), now, zone)
         assertEquals(120, vieux.limitMinutes)

@@ -402,6 +402,42 @@ const fr = {
     weekdayMin: { mon: "L", tue: "Ma", wed: "Me", thu: "J", fri: "V", sat: "S", sun: "D" },
   },
 
+  // Réponse à une demande de l'enfant (Demandes et Filtrage).
+  requestAnswer: {
+    noteLabel: "Raison (facultatif, votre enfant la lira)",
+    notePlaceholder: "Ex. : d’abord les devoirs",
+    minutesLabel: "Minutes accordées",
+    minutes: "{minutes}\u00A0min",
+    approve: "Approuver",
+    allowToday: "Autoriser aujourd’hui",
+    allowAlways: "Autoriser toujours",
+    deny: "Refuser",
+    withdraw: "Retirer cet accord",
+    // Historique : ce qui a été accordé.
+    detail: {
+      minutes: "{minutes}\u00A0min accordées",
+      today: "Aujourd’hui seulement",
+      withdrawn: "Aujourd’hui seulement, puis retiré",
+      reason: "Raison\u00A0: «\u00A0{note}\u00A0»",
+    },
+    // Message envoyé à l'ENFANT : tutoiement, mots simples.
+    told: {
+      yes: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: oui.",
+      yesMinutes: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: oui, {minutes}\u00A0min.",
+      yesToday: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: oui, pour aujourd’hui seulement.",
+      no: "Réponse à ta demande «\u00A0{what}\u00A0»\u00A0: non.",
+      withReason: "{answer} {note}",
+      what: {
+        time: "du temps en plus",
+        timeApp: "du temps en plus sur {app}",
+        reward: "une récompense",
+        app: "utiliser {app}",
+        anyApp: "utiliser une application",
+        site: "aller sur {site}",
+      },
+    },
+  },
+
   errors: {
     generic: "Une erreur est survenue.",
     network: "Connexion au serveur impossible. Vérifiez votre accès à Internet.",
@@ -571,9 +607,9 @@ const fr = {
       drugs: { label: "Drogues", hint: "Vente / promotion de stupéfiants." },
       weapons: { label: "Armes", hint: "Vente d’armes." },
       hate: { label: "Haine", hint: "Discours de haine, extrémisme." },
-      dating: { label: "Rencontres", hint: "Sites et applications de rencontre." },
-      social: { label: "Réseaux sociaux", hint: "Plateformes sociales (médiation par âge)." },
-      piracy: { label: "Piratage", hint: "Téléchargement illégal, torrents." },
+      dating: { label: "Rencontres", hint: "Sites de rencontre et tchats vidéo avec des inconnus." },
+      social: { label: "Réseaux sociaux", hint: "TikTok, Instagram, Snapchat, Discord… mais pas WhatsApp." },
+      piracy: { label: "Piratage", hint: "Téléchargement illégal, torrents. Ces sites changent souvent d’adresse." },
       malware: { label: "Sites malveillants", hint: "Hameçonnage, logiciels malveillants." },
       ads_trackers: { label: "Pubs & traceurs", hint: "Publicités et pisteurs." },
     },
@@ -678,6 +714,9 @@ const fr = {
         weekdayTitle: "Par jour de la semaine (remplace la limite quotidienne)",
         // {duration} = durée formatée.
         exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — hors limite",
+        sharedTitle: "Téléphone et tablette",
+        sharedToggle: "Compter ensemble le temps de tous les appareils de l’enfant",
+        sharedHint: "Avec une limite de 2 h, une heure sur le téléphone et une heure sur la tablette font 2 h. Cela vaut aussi pour les limites par catégorie et par application. Décoché : chaque appareil a sa propre limite. Sans effet si l’enfant n’a qu’un appareil.",
         graceTitle: "Délai de grâce « encore quelques minutes »",
         graceToggle: "Autoriser une courte prolongation quand une limite de temps est atteinte",
         graceHint: "L’enfant reçoit une notification environ 5 minutes puis 1 minute avant d’atteindre une limite de temps, avec le temps qu’il lui reste vraiment, et avant un horaire, avec l’heure de début. Quand une limite est atteinte, il peut appuyer sur « Encore X minutes » pour cette application seulement (durée et nombre de fois par jour réglés ici). Jamais pour un horaire, le coucher, une pause ou une limite fixée à 0.",
@@ -929,23 +968,11 @@ const fr = {
       emptyPendingHint: "Les demandes de temps ou de déblocage de l’enfant apparaissent ici.",
       // Commentaire libre de l'enfant, cité.
       childNote: "« {note} »",
-      approve: "Approuver",
-      deny: "Refuser",
       historyTitle: "Historique",
       // Ligne d'historique : <b>…</b> = prénom ; {kind} = type ; {detail} = résumé.
       historyLine: "<b>{child}</b>\u00A0· {kind}\u00A0· {detail}",
       emptyHistory: "Aucune décision pour l’instant.",
       changedError: "Cette demande a changé entre-temps. Vérifiez-la avant de répondre.",
-      // L'accord n'a modifié aucune ligne en la remettant en attente.
-      reopenNotApplied: "La demande n’a pas pu être remise en attente.",
-      // Accord enregistré, mais l'effet a échoué ET la demande n'a pas pu être
-      // remise en attente. {error} = erreur traduite de l'effet (phrase complète).
-      approvalStuck: {
-        bonus: "La demande est marquée acceptée, mais le bonus n’a pas pu être créé et la demande n’a pas pu être remise en attente : aucune minute n’a été ajoutée. Pour en donner, utilisez « Octroyer un bonus ». Détail : {error}",
-        app: "La demande est marquée acceptée, mais l’application n’a pas pu être autorisée et la demande n’a pas pu être remise en attente : la règle « Autoriser » n’a pas été enregistrée. Pour l’autoriser, ajoutez cette règle dans « Règles d’accès ». Détail : {error}",
-        site: "La demande est marquée acceptée, mais le site n’a pas pu être autorisé et la demande n’a pas pu être remise en attente : il n’a pas été ajouté à la liste blanche. Pour l’autoriser, ajoutez-le à la liste blanche dans « Filtrage ». Détail : {error}",
-      },
-
       status: {
         pending: "En attente",
         approved: "Approuvée",
@@ -1071,10 +1098,12 @@ const fr = {
       categories: {
         title: "Catégories bloquées",
         intro: "Le contenu adulte est bloqué dans tous les préréglages.",
-        samplesNotice: "Pour l’instant, chaque catégorie ne couvre que quelques sites très connus : ce n’est pas un blocage complet. Les listes complètes arriveront dans une prochaine version. La liste noire ci-dessous bloque à coup sûr les sites que vous y ajoutez.",
+        listsNotice: "Aucune liste n’est complète : de nouveaux sites apparaissent chaque jour. Pour bloquer à coup sûr un site précis, ajoutez-le à la liste noire ci-dessous.",
         whitelistOnlyNotice: "Le mode « seulement les sites autorisés » est actif : tout ce qui n’est pas dans la liste blanche est déjà bloqué, quelles que soient les catégories cochées.",
-        noListBadge: "liste à venir",
-        noListHint: "Aucune liste de sites pour cette catégorie pour l’instant : elle ne bloquerait rien, elle n’est donc pas proposée.",
+        extent: {
+          large: "Plus de {sites} sites connus.",
+          short: "Liste courte : {sites} sites très connus.",
+        },
       },
 
       // File d'approbation Ask-to-Browse
@@ -1087,8 +1116,6 @@ const fr = {
         badge: "Demande d’accès",
         // Note libre écrite par l'enfant, entre guillemets
         childNote: "« {note} »",
-        allowButton: "Autoriser le site",
-        denyButton: "Refuser",
         // Demande sur une adresse protégée : pas de bouton « Autoriser » (carte et page « Demandes »).
         protectedRequest: "Adresse protégée : le téléphone en a besoin (notifications, Play Store, connexion au compte Google) ou c’est un site public de santé ou d’urgence. Pas d’autorisation en un clic : elle pourrait ouvrir bien plus que le site demandé. Pour agir quand même, passez par « Listes de sites », dans « Filtrage ».",
       },
@@ -2157,7 +2184,7 @@ const fr = {
           child_schedules: "Plannings",
           commands: "Commandes envoyées à l’appareil",
           requests: "Demandes de l’enfant",
-          time_grants: "Bonus de temps",
+          time_grants: "Bonus de temps et accords pour la journée",
           messages: "Messages entre parent et enfant",
           location_settings: "Réglages de position",
           location_fixes: "Positions",
@@ -2230,6 +2257,7 @@ const fr = {
           severity: "Gravité", occurrence_count: "Nombre", source_app: "Application",
           analysis_enabled: "Analyse activée", analysis_active: "Analyse en cours", mutual_visibility: "Visibilité mutuelle",
           enforcement_mode: "Mode d’application", daily_limit_minutes: "Limite (minutes par jour)",
+          shared_limit: "Limite commune à tous les appareils",
           grace_enabled: "Délai de grâce", grace_minutes: "Délai de grâce (minutes)", grace_uses_per_day: "Délais de grâce par jour",
           block_new_apps: "Nouvelles applications bloquées", max_content_rating: "Classification maximale",
           lock_system_settings: "Réglages du système verrouillés", vacation_from: "Vacances du", vacation_until: "Vacances jusqu’au",
@@ -3206,9 +3234,9 @@ const fr = {
       geofences_insert: "Zone créée",
       geofences_update: "Zone modifiée",
       geofences_delete: "Zone supprimée",
-      time_grants_insert: "Bonus de temps accordé",
-      time_grants_update: "Bonus de temps modifié",
-      time_grants_delete: "Bonus de temps retiré",
+      time_grants_insert: "Bonus de temps ou accord pour la journée donné",
+      time_grants_update: "Bonus de temps ou accord pour la journée modifié",
+      time_grants_delete: "Bonus de temps ou accord pour la journée retiré",
       schedules_insert: "Planning horaire créé",
       schedules_update: "Planning horaire modifié",
       schedules_delete: "Planning horaire supprimé",

@@ -150,6 +150,11 @@ class PolicyCache(context: Context) {
         get() = prefs.getString(KEY_GRACE, null)
         set(v) { prefs.edit().putString(KEY_GRACE, v).apply() }
 
+    /** Temps du jour des AUTRES appareils de l'enfant ([SharedUsage.serialize]). */
+    var sharedUsage: String?
+        get() = prefs.getString(KEY_SHARED_USAGE, null)
+        set(v) { prefs.edit().putString(KEY_SHARED_USAGE, v).apply() }
+
     /** Demandes récentes de l'enfant et leur statut ([RequestLedger.serialize]). */
     var requestLedger: String?
         get() = prefs.getString(KEY_REQUESTS, null)
@@ -177,6 +182,7 @@ class PolicyCache(context: Context) {
 
     private companion object {
         const val KEY_RULES = "rules_json"
+        const val KEY_SHARED_USAGE = "shared_usage"
         const val KEY_APPROVED = "approved_packages"
         const val KEY_PAUSE = "pause_active"
         const val KEY_PAUSE_STARTED = "pause_started_wall"

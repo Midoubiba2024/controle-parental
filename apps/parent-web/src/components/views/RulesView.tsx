@@ -244,6 +244,14 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
       </div>
       <SettingNotes w={w} spot="time:weekday" />
 
+      <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.sharedTitle")}</h3>
+      <SettingCheck w={w} spot="time:shared" saved={policy?.shared_limit ?? true}
+        save={(on) => savePolicy(familyId, childId, { shared_limit: on })}>
+        <span>{t("views.rules.timeLimits.sharedToggle")}</span>
+      </SettingCheck>
+      <p className="muted small">{t("views.rules.timeLimits.sharedHint")}</p>
+      <SettingNotes w={w} spot="time:shared" />
+
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.graceTitle")}</h3>
       <label className="check">
         <input type="checkbox" checked={grace} onChange={(e) => setGrace(e.target.checked)} />
