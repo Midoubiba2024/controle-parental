@@ -89,7 +89,7 @@ test("canal sans secrets : « pas encore configuré », rien ne part", async () 
   assert.equal(r.sent.length, 0);
 });
 
-test("SMS du SOS : prénom, heure, lien, numéro d'urgence — jamais de position", async () => {
+test("SMS du SOS : prénom, heure, numéro d'urgence — un seul message, ni lien ni position", async () => {
   const r = await call(await signed({ payload: JSON.stringify({ ...SOS, lat: 48.85, lng: 2.35 }) }));
   assert.equal(r.body.outcome, "sent");
   assert.equal(r.body.provider_ref, "SM" + "1".repeat(32));
@@ -102,7 +102,8 @@ test("SMS du SOS : prénom, heure, lien, numéro d'urgence — jamais de positio
   const text = s.form.get("Body")!;
   assert.match(text, /^SOS de Léa \(14:32\)\n/);
   assert.match(text, /appelez le 112/);
-  assert.match(text, /https:\/\/exemple\.github\.io\/console\/\?alert=sos&sos=1/);
+  assert.match(text, /\nOuvrez l'application parent\.$/);
+  assert.doesNotMatch(text, /https?:/);
   assert.doesNotMatch(text, /48\.85|2\.35/);
 });
 

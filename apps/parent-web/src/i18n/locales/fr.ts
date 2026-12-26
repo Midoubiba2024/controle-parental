@@ -2079,7 +2079,7 @@ const fr = {
         nameLabel: "Nom vu par l’enfant",
         namePlaceholder: "Papa, Maman…",
         add: "Ajouter",
-        contentHint: "Un SMS ou un WhatsApp de SOS contient seulement le prénom, l’heure, le message de l’enfant et un lien vers la console (connexion requise) — jamais sa position ni de photo, car il s’affiche sur un écran verrouillé.",
+        contentHint: "Un SMS ou un WhatsApp de SOS contient seulement le prénom, l’heure et le message de l’enfant (le WhatsApp ajoute un lien vers l’application parent, connexion requise) — jamais sa position ni de photo, car il s’affiche sur un écran verrouillé.",
         invalidPhone: "Numéro invalide : indiquez-le au format international (+33…), ou un numéro français à 10 chiffres.",
         addedNotVerifiable: "Numéro enregistré. Il pourra être vérifié (code reçu par SMS) dès que le relais sera configuré ; il apparaît déjà sur le bouton « Appeler » de l’enfant si vous l’avez choisi.",
         codeSent: "Code envoyé par {channel}. Saisissez-le dans « Code reçu » (valable 10 minutes).",
