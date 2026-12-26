@@ -65,7 +65,7 @@ class PolicyClient(private val store: SupervisionStore) {
         // Bonus « d'aujourd'hui » = accordés depuis minuit à l'heure DU TÉLÉPHONE
         // (grant_date est le jour du serveur, en UTC : un bonus donné à 0 h 30
         // serait daté de la veille et resterait sans effet).
-        val grArr = rows(client.get("time_grants", "child_id=eq.$cid&created_at=gte.$localMidnight&select=bonus_minutes,scope_package,created_at")) ?: return null
+        val grArr = rows(client.get("time_grants", "child_id=eq.$cid&created_at=gte.$localMidnight&select=bonus_minutes,scope_package,allow_package,created_at")) ?: return null
         // Nouvelles applis VALIDÉES par le parent (B2) : demandes de validation
         // acceptées. L'appli validée reste soumise aux limites (aucune règle créée).
         // Lecture NON bloquante : en cas d'échec, les autres règles s'appliquent
@@ -271,6 +271,15 @@ class PolicyClient(private val store: SupervisionStore) {
         return id.takeIf { client.upsert("requests", JSONArray().put(row)) is SupabaseClient.Result.Ok }
     }
 
+    /** Dépose le temps compté aujourd'hui et reçoit celui des autres appareils (null : échec, on garde l'ancien). */
+    suspend fun shareUsage(share: SharedUsage.Share): SharedUsage.Others? {
+        val e = store.load() ?: return null
+        return when (val res = client.rpc("usage_share", SharedUsage.args(e.deviceId, share))) {
+            is SupabaseClient.GetResult.Ok -> SharedUsage.parseReply(res.body, share.day)
+            is SupabaseClient.GetResult.Error -> null
+        }
+    }
+
     /** Statut actuel des demandes [ids] (null en cas d'échec réseau). */
     suspend fun requestStatuses(ids: List<String>): List<RequestStatusRow>? {
         if (ids.isEmpty()) return emptyList()
@@ -312,6 +321,7 @@ class PolicyClient(private val store: SupervisionStore) {
                     lockSystemSettings = p.optBoolean("lock_system_settings", false),
                     vacationFrom = if (p.isNull("vacation_from")) null else p.optString("vacation_from"),
                     vacationUntil = if (p.isNull("vacation_until")) null else p.optString("vacation_until"),
+                    vacationKeepBedtime = p.optBoolean("vacation_keep_bedtime", true),
                 )
             }
             val weekday = HashMap<Int, Int>()
@@ -357,6 +367,7 @@ class PolicyClient(private val store: SupervisionStore) {
                         createdAtMs = runCatching {
                             java.time.OffsetDateTime.parse(r.optString("created_at")).toInstant().toEpochMilli()
                         }.getOrNull(),
+                        allowPackage = if (r.isNull("allow_package")) null else r.optString("allow_package").ifBlank { null },
                     )
                 }
             }

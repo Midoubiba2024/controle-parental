@@ -11,6 +11,7 @@ export default {
   fonctions: {
     "S06.1": "Commande « pause » : l'écran de pause s'affiche",
     "S06.2": "Commande « reprise » : l'écran de pause disparaît",
+    "S06.10": "« À table ! » : une seule demande met en pause tous les appareils de la famille, puis « Fin de la pause » les libère",
     "S06.3": "Verrouillage sans administrateur de l'appareil : remplacé par l'écran de pause, visible",
     "S06.4": "Verrouillage avec administrateur de l'appareil : l'écran se verrouille",
     "S06.5": "Commande « faire sonner » : reçue par le téléphone",
@@ -36,6 +37,27 @@ export default {
       await commander(ctx, cible, "resume");
       await ouvrirSansPause(tel);
       return "Commande « reprise » reçue : le jeu s'ouvre normalement.";
+    });
+
+    await verifier("S06.10", async () => {
+      const famille = { p_family: cible.familleId };
+      const appeler = async (rpc, corps) => {
+        const r = await etat.parent.rest(`rpc/${rpc}`, { methode: "POST", brut: true, corps });
+        exiger(r.statut < 300 && r.donnees >= 1, `${rpc} : HTTP ${r.statut} ${JSON.stringify(r.donnees)}`);
+        return r.donnees;
+      };
+      const appareils = await appeler("family_pause", { ...famille, p_minutes: 30, p_message: null });
+      try {
+        await tel.lancerJeu();
+        await jusqua(() => tel.ecranPause(), { delai: 60_000, pas: 1_000, quoi: "l'écran de pause familiale" });
+        await tel.capture("pause-familiale", "« À table ! » : le téléphone de Léa est en pause comme les autres");
+      } finally {
+        await appeler("family_resume", famille);
+      }
+      await jusqua(async () => (await base.compter("public.commands", `device_id = '${cible.appareilId}' and type = 'resume' and status = 'acked' and created_at > now() - interval '3 minutes'`)) > 0,
+        { delai: 60_000, quoi: "la fin de la pause reçue par le téléphone" });
+      await ouvrirSansPause(tel);
+      return `Une demande, ${appareils} appareil(s) en pause ; « Fin de la pause » rouvre le jeu.`;
     });
 
     await verifier("S06.3", async () => {

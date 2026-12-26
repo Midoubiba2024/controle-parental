@@ -17,6 +17,9 @@
     <string name="messages_sending">Envoi…</string>
     <string name="messages_sent">Message envoyé à tes parents.</string>
     <string name="messages_send_failed">Le message n\'est pas parti. Vérifie ta connexion et réessaie.</string>
+    <string name="message_listen">Écouter</string>
+    <string name="message_listen_stop">Arrêter la lecture</string>
+    <string name="message_listen_unavailable">Ton appareil ne sait pas lire à voix haute</string>
     <string name="messages_quick_label">Ou réponds en un appui :</string>
     <string name="messages_quick_ok">D\'accord</string>
     <string name="messages_quick_coming">J\'arrive</string>

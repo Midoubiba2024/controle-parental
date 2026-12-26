@@ -108,6 +108,7 @@ object RingController {
     fun start(context: Context, serviceForeground: Boolean, commandId: String? = null, fullScreenAllowed: Boolean = true): String {
         val app = context.applicationContext ?: context
         appContext = app
+        fr.controleparental.child.attention.MessageReader.stop()   // la voix ne couvre pas la sonnerie
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val filter = runCatching { nm.currentInterruptionFilter }.getOrDefault(RingPolicy.FILTER_ALL)

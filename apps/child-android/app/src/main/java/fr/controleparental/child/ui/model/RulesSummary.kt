@@ -44,6 +44,7 @@ object RulesSummary {
         }
 
         // Applications et catégories (hors « toujours permis », listé à part).
+        val allowedToday = rules.grantsToday.mapNotNull { it.allowPackage }.toSet()
         val apps = rules.appRules.filter { it.action != "always_allow" }
             .sortedWith(compareBy({ it.targetType != "category" }, { it.targetValue }))
             .mapNotNull { r ->
@@ -55,7 +56,11 @@ object RulesSummary {
                         r.dailyLimitMinutes?.let { perDay(it) } ?: UiText.Res(R.string.rules_app_limited),
                         pill = PillStyle.TEAL,
                     )
-                    "allow" -> RuleRow(label, UiText.Res(R.string.rules_app_allowed), pill = PillStyle.SUCCESS)
+                    "allow" -> RuleRow(
+                        label,
+                        UiText.Res(if (r.targetType == "package" && r.targetValue in allowedToday) R.string.rules_app_allowed_today else R.string.rules_app_allowed),
+                        pill = PillStyle.SUCCESS,
+                    )
                     else -> null
                 }
             }
@@ -68,7 +73,7 @@ object RulesSummary {
             if ("allowed" in kinds) add(UiText.Res(R.string.rule_allowed_slots))
             val from = p?.vacationFrom
             val until = p?.vacationUntil
-            if (from != null && until != null) add(UiText.Res(R.string.rule_vacation, listOf(from, until)))
+            if (from != null && until != null) add(UiText.Res(if (p.vacationKeepBedtime) R.string.rule_vacation_bedtime else R.string.rule_vacation, listOf(from, until)))
             if (p?.blockNewApps == true) add(UiText.Res(R.string.rule_block_new_apps))
             if (p?.lockSystemSettings == true) add(UiText.Res(R.string.rule_lock_settings))
         }

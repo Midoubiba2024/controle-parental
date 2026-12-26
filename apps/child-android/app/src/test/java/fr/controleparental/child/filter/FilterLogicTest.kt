@@ -331,6 +331,19 @@ class FilterLogicTest {
     }
 
     @Test
+    fun aSiteAllowedForTodayClosesAtLocalMidnight() {
+        val paris = java.time.ZoneId.of("Europe/Paris")
+        // 23 h 30 UTC le 26 = 0 h 30 à Paris le 27 : l'accord vaut toute la journée du 27.
+        val json = org.json.JSONObject("""{"rules":[],"today":[{"allow_domain":"exemple.fr","created_at":"2026-12-26T23:30:00+00:00"}]}""")
+        val c = FilterClient.parseConfig(json, paris)
+        assertEquals(java.time.Instant.parse("2026-12-27T23:00:00Z").toEpochMilli(), c.todayUntilMs)
+        assertTrue(c.allowedToday("www.exemple.fr", c.todayUntilMs - 1))
+        assertFalse(c.allowedToday("www.exemple.fr", c.todayUntilMs))
+        val none = FilterClient.parseConfig(org.json.JSONObject("""{"rules":[]}"""), paris)
+        assertFalse("ancien cache, sans accord du jour", none.allowedToday("exemple.fr", 0L))
+    }
+
+    @Test
     fun listFormatAcceptsPlainHostsAndWildcardLines() {
         val s = DomainListParser.parse(
             """

@@ -381,11 +381,8 @@ elle viendra réduire la latence sans changer le contrat des tables `commands`.
   a été retirée au LOT 13a : aucune source sur l'appareil),
   règles par catégorie, règles par application (avec filtre « nouvelles apps »
   pour B2), plannings réutilisables (fenêtres par jour, Downtime/École/plages).
-- Onglet **Demandes** : approuver/refuser (crée un `time_grant`, une règle
-  `allow`, ou valide simplement une nouvelle appli — LOT 13a), octroi de bonus
-  manuel (repousse toutes les limites du jour), historique. Chaque décision ne
-  porte que sur la demande TELLE QU'AFFICHÉE (toujours en attente, même type, même
-  contenu) ; l'effet (bonus, règle, domaine) n'est créé qu'ensuite.
+- Onglet **Demandes** : répondre à l'enfant (voir « Répondre à une demande » ci-dessous),
+  octroi de bonus manuel (repousse toutes les limites du jour), historique.
 - Jauge « limite du jour » : ni les applis toujours autorisées ni les fonctions
   du téléphone (`NOT_COUNTED_SYSTEM_PACKAGES`) ne sont comptées. C'est une
   **approximation** : la jauge reprend les exclusions FIXES de `SystemExemptions`
@@ -401,3 +398,60 @@ Vérifs : `npm run typecheck` + `npm run build` OK.
   `comm_events.counterparty_label` (désormais null, drop optionnel). À faire via
   `supabase db push` / SQL Editor (les DROP timeout par le MCP).
 - Tests multi-OEM (Pixel/Samsung/Xiaomi — Doze) et déclarations Play : **L8**.
+
+## Répondre à une demande (migration 0099)
+
+Le parent choisit sa réponse, dans « Demandes » comme dans « Filtrage » :
+
+| Demande | Réponses possibles |
+|---|---|
+| Temps en plus, récompense | nombre de minutes (celles demandées sont choisies d'avance), ou refus |
+| Application bloquée, site bloqué | « Autoriser aujourd'hui », « Autoriser toujours », ou refus |
+| Nouvelle application | approuver (elle reste soumise aux limites), ou refus |
+
+Une raison facultative (200 caractères) est montrée à l'enfant. La réponse lui arrive comme
+un message (notification et onglet « Messages »), qu'il y ait une raison ou non.
+
+- **Une seule transaction** : la RPC `request_answer` enregistre la décision, son effet et le
+  message. Une demande ne peut plus être « acceptée » sans effet. Elle agit avec les droits du
+  parent appelant (`security invoker`) ; un appareil enfant ne peut ni répondre, ni s'accorder
+  quoi que ce soit.
+- **Aujourd'hui seulement** : une ligne de `time_grants` sans minutes (`allow_package` ou
+  `allow_domain`). Aucune règle durable n'est créée ni modifiée. Le téléphone l'applique
+  jusqu'à minuit, à son heure, même hors ligne. L'application autorisée reste soumise aux
+  horaires et à la limite du jour ; le site passe avant la liste noire et les catégories,
+  jamais avant les protections du filtre (résolveurs chiffrés).
+- **Retirer** : « Retirer cet accord » dans l'historique (`request_withdraw_today`), ou bloquer
+  de nouveau l'application ou le site.
+- Une version de l'application enfant antérieure à 0099 ne voit dans un accord du jour qu'un
+  bonus de 0 minute : rien ne s'ouvre.
+
+## Limite commune au téléphone et à la tablette (migration 0100)
+
+`access_policies.shared_limit` (vrai par défaut) : le temps de tous les appareils d'un enfant
+compte ensemble, pour la limite du jour, celle d'une catégorie et celle d'une application.
+
+- Chaque appareil dépose le temps que SON moteur de règles a compté aujourd'hui et reçoit la
+  somme des autres (`usage_share`), toutes les minutes quand il sert. Le calcul reste sur
+  l'appareil (`SharedUsage`, `QuotaUsage`).
+- **Hors ligne**, l'appareil garde la dernière somme reçue : il ne bloque jamais sur un temps
+  supposé, et se remet à jour au retour du réseau. Deux appareils utilisés au même moment
+  peuvent donc dépasser la limite d'une minute environ.
+- **Minimisation** : que des sommes (pas de session, pas d'horaire), gardées deux jours dans un
+  schéma non exposé, effacées avec l'appareil. Rien n'est écrit si l'enfant n'a qu'un appareil
+  ou si les parents choisissent une limite par appareil.
+- L'enfant le voit sur son accueil : « Tu as déjà utilisé 25 min sur ton autre appareil : ce
+  temps compte aussi. » (invariant a).
+
+## « À table ! » et mode vacances (migration 0101)
+
+- **« À table ! »** (Vue d'ensemble) : `family_pause` crée, en une transaction, une pause minutée
+  et un message en grand pour chaque appareil actif de la famille ; un ordre pas encore reçu est
+  remplacé. `family_resume` lève la pause partout. Droits du parent appelant, rien de plus que les
+  commandes appareil par appareil. SOS et 112 restent accessibles, comme pour toute pause.
+- **Mode vacances** : `access_policies.vacation_keep_bedtime` (vrai par défaut) garde les
+  plannings « coucher » ; école et plages horaires sont suspendues (`RuleSet.forVacation`).
+  L'enfant le lit dans « Mes règles ».
+- **Dates scolaires** : la zone (A, B, C) propose les trois prochaines vacances, un appui remplit
+  les deux dates. Dates de Service-Public (fiche F31952), à compléter chaque année dans
+  `src/lib/schoolHolidays.ts`. La zone reste sur l'appareil du parent.

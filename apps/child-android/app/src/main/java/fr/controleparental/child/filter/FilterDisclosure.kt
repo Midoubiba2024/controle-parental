@@ -40,7 +40,7 @@ object FilterDisclosure {
 
     /**
      * Nombre de catégories cochées qui bloquent VRAIMENT quelque chose : une
-     * catégorie sans liste de sites (armes, haine pour l'instant) n'est pas comptée.
+     * catégorie dont la liste de sites manque ou est illisible n'est pas comptée.
      */
     fun effectiveBlockedCategories(policy: FilterPolicyData, lists: CategoryLists = DomainLists.CATEGORIES): Int =
         policy.blockedCategories.count { it in lists.populated }

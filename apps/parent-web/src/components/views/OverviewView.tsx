@@ -14,14 +14,17 @@ import { useReturnFocus } from "../../lib/focus";
 import { Trans, useI18n } from "../../i18n";
 import { Bars, CategoryList, Donut, type Slice } from "../charts/ChartKit";
 import { CardHead, EmptyState, Meter, Tile } from "../Ui";
+import { FamilyPauseCard } from "../FamilyPauseCard";
 import { Modal } from "../Modal";
 import { appCategoryIcon, ic, icSm } from "../icons";
 import type { Child } from "../../lib/types";
 import type { View } from "../Dashboard";
 
-export function OverviewView({ obs, child, onNavigate }: {
+export function OverviewView({ obs, child, children, onNavigate }: {
   obs: ObservationData;
   child: Child;
+  /** Tous les enfants de la famille (« À table ! »). */
+  children: readonly Child[];
   onNavigate: (v: View) => void;
 }) {
   const { t, fmt } = useI18n();
@@ -112,6 +115,8 @@ export function OverviewView({ obs, child, onNavigate }: {
             </>
           ) : null} />
       </section>
+
+      <FamilyPauseCard familyId={child.family_id} children={children} />
 
       <section className="card stack-card" aria-labelledby="ov-7d">
         <CardHead id="ov-7d" title={t("views.overview.last7Days")}

@@ -369,6 +369,19 @@ const HISTORIQUES = {
   wellbeing: ["safety_signals", "occurred_at"],
 };
 
+/** Commande pour chaque appareil actif de la famille ; celles pas encore reçues sont remplacées (0101). */
+function pourTous(tables, famille, type, payload, message) {
+  const appareils = tables.devices.filter((d) => d.family_id === famille && !d.revoked_at);
+  for (const d of appareils) {
+    for (const c of tables.commands) if (c.device_id === d.id && ["pause", "resume"].includes(c.type) && c.status === "pending") c.status = "cancelled";
+    const commande = { family_id: famille, child_id: d.child_id, device_id: d.id, status: "pending", delivered_at: null, acked_at: null,
+      result_code: null, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + (payload.duration_minutes ?? 120) * 60_000).toISOString() };
+    tables.commands.push({ id: randomUUID(), ...commande, type, payload });
+    if (message) tables.commands.push({ id: randomUUID(), ...commande, type: "message", payload: { message, level: "important", sound: true } });
+  }
+  return appareils.length;
+}
+
 const RPC_AVEC_ETAT = {
   history_erase(args, tables) {
     const [table, date] = HISTORIQUES[args.p_kind];
@@ -384,6 +397,37 @@ const RPC_AVEC_ETAT = {
     if (!args.p_dry_run) tables[table] = tables[table].filter((l) => !aEffacer.includes(l));
     return { kind: args.p_kind, count: aEffacer.length, kept: touchees.length - aEffacer.length, linked: {},
       dry_run: !!args.p_dry_run, deleted: args.p_dry_run ? 0 : aEffacer.length };
+  },
+  /** Réponse à une demande (0099) : tout ou rien, une demande tranchée ne l'est pas deux fois. */
+  request_answer(args, tables) {
+    const r = tables.requests.find((x) => x.id === args.p_request && x.status === "pending");
+    if (!r) return { decided: false };
+    const accord = { id: randomUUID(), family_id: r.family_id, child_id: r.child_id, grant_date: args.p_day, request_id: r.id,
+      source: "request", bonus_minutes: 0, scope_package: null, allow_package: null, allow_domain: null, created_at: new Date().toISOString() };
+    let answer = null;
+    if (args.p_approve) {
+      answer = args.p_today ? { today: true } : {};
+      if (r.kind === "extra_time") { answer = { minutes: args.p_minutes ?? r.payload.minutes }; tables.time_grants.push({ ...accord, bonus_minutes: answer.minutes }); }
+      else if (r.kind === "unblock_app" && args.p_today) tables.time_grants.push({ ...accord, allow_package: r.payload.package_name });
+      else if (r.kind === "unblock_app") tables.app_rules.push({ id: randomUUID(), family_id: r.family_id, child_id: r.child_id, target_type: "package", target_value: r.payload.package_name, action: "allow", daily_limit_minutes: null });
+      else if (args.p_today) tables.time_grants.push({ ...accord, allow_domain: r.payload.domain });
+      else {
+        tables.filter_rules = tables.filter_rules.filter((f) => !args.p_unblock.includes(f.id));
+        tables.filter_rules.push({ id: randomUUID(), family_id: r.family_id, child_id: r.child_id, domain: r.payload.domain, action: "allow", note: "ask_to_browse" });
+      }
+    }
+    Object.assign(r, { status: args.p_approve ? "approved" : "denied", decided_at: new Date().toISOString(), parent_note: args.p_note, answer });
+    return { decided: true, told: args.p_message != null };
+  },
+  /** « À table ! » et sa fin (0101) : une commande par appareil actif de la famille. */
+  family_pause(args, tables) { return pourTous(tables, args.p_family, "pause", { duration_minutes: args.p_minutes }, args.p_message); },
+  family_resume(args, tables) { return pourTous(tables, args.p_family, "resume", {}, null); },
+  request_withdraw_today(args, tables) {
+    const avant = tables.time_grants.length;
+    tables.time_grants = tables.time_grants.filter((g) => !(g.request_id === args.p_request && (g.allow_package || g.allow_domain)));
+    if (tables.time_grants.length === avant) return false;
+    tables.requests.find((r) => r.id === args.p_request).answer = { today: true, withdrawn: true };
+    return true;
   },
   alerts_unread_count: (_args, tables) => tables.parent_alerts.filter((a) => a.parent_alert_reads.length === 0).length,
   alerts_mark_read(args, tables) {

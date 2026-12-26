@@ -6,6 +6,7 @@ import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } 
 const SITE_INTERDIT = "example.org";      // mis en liste noire par le parent pour l'essai
 const SITE_TEMOIN = "example.com";        // jamais bloqué : prouve que le reste d'Internet fonctionne
 const SITE_JEUX_ARGENT = "pmu.fr";        // présent dans la liste embarquée « jeux d'argent »
+const SITE_LISTE_IMPORTEE = "betfair.com"; // seulement dans la grande liste importée : prouve qu'elle est lue sur le téléphone
 const SITE_AUTORISE = "wikipedia.org";    // seul site de la liste blanche
 // Android garde en cache les réponses DNS du réseau VPN : pour prouver un blocage APRÈS un
 // changement de règle, on interroge un nom jamais demandé auparavant sur ce réseau.
@@ -50,7 +51,7 @@ export default {
     // sans filtre, sinon un « bloqué » ne prouverait rien. (Chaque réseau a son propre cache DNS :
     // ces résolutions ne masquent rien une fois le tunnel du filtre ouvert.)
     const avant = {};
-    for (const d of [SITE_TEMOIN, SITE_INTERDIT, SITE_JEUX_ARGENT, SITE_AUTORISE, SITE_NON_LISTE, "google.com"]) {
+    for (const d of [SITE_TEMOIN, SITE_INTERDIT, SITE_JEUX_ARGENT, SITE_LISTE_IMPORTEE, SITE_AUTORISE, SITE_NON_LISTE, "google.com"]) {
       avant[d] = await tel.resoudreCommeAppli(d).catch((e) => ({ resolu: false, message: e.message }));
     }
     journal(`      résolution sans filtre (par le Jeu fictif) : ${Object.entries(avant).map(([d, r]) => `${d}=${r.resolu ? r.adresse : `ÉCHEC (${r.message})`}`).join(", ")} (résolveur amont de l'appli : ${process.env.DNS_AMONT || "9.9.9.9"})`);
@@ -111,7 +112,9 @@ export default {
         exiger(!(await resolu(SITE_JEUX_ARGENT)), `${SITE_JEUX_ARGENT} (jeux d'argent) se résout malgré la catégorie interdite.`);
         exiger(await resolu(SITE_TEMOIN), `Le site témoin ${SITE_TEMOIN} ne se résout plus.`);
         const e = await jusqua(() => bloqueSignale(SITE_JEUX_ARGENT, { categorie: "gambling" }), { delai: 60_000, pas: 4_000, quoi: "le blocage « jeux d'argent » signalé au parent" });
-        return `${SITE_JEUX_ARGENT} ne se résout pas (le témoin ${SITE_TEMOIN} oui) ; le parent voit « ${e.domain} — bloqué (catégorie ${e.category}) ».`;
+        temoinPropre(SITE_LISTE_IMPORTEE);
+        exiger(!(await resolu(SITE_LISTE_IMPORTEE)), `${SITE_LISTE_IMPORTEE} se résout : la grande liste importée n'est pas lue sur le téléphone.`);
+        return `${SITE_JEUX_ARGENT} et ${SITE_LISTE_IMPORTEE} (grande liste importée) ne se résolvent pas (le témoin ${SITE_TEMOIN} oui) ; le parent voit « ${e.domain} — bloqué (catégorie ${e.category}) ».`;
       });
 
       await verifier("S08.5", async () => {

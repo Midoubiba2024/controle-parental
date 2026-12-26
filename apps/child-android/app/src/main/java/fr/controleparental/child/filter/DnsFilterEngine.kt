@@ -14,6 +14,7 @@ package fr.controleparental.child.filter
  *   3. hôte du « DNS privé » réglé sur le téléphone → Allow (le contournement est
  *      SIGNALÉ, pas transformé en panne d'Internet — voir BypassDetector)
  *   4. découverte / résolveurs chiffrés connus → Block(BYPASS, silencieux)
+ *      (site autorisé par les parents pour la journée : 5 et 6 ne s'appliquent pas)
  *   5. liste noire du parent           → Block(BLACKLIST, rule = règle du parent)
  *   6. autorisé = (essentiel, sauf hôte YouTube réécrit et hébergement de contenu
  *      public) ou liste blanche ; sinon
@@ -44,6 +45,7 @@ package fr.controleparental.child.filter
 class DnsFilterEngine(
     initial: FilterConfig,
     private val categories: CategoryLists = DomainLists.CATEGORIES,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
     @Volatile private var config: FilterConfig = initial
@@ -94,7 +96,8 @@ class DnsFilterEngine(
             return Decision.Block(null, BlockReason.BYPASS, silent = true)
         }
 
-        cfg.blockRule(host)?.let { rule ->
+        val today = cfg.allowedToday(host, clock())
+        if (!today) cfg.blockRule(host)?.let { rule ->
             return Decision.Block(null, BlockReason.BLACKLIST, rule, silent = isSilent(categories.categoryOf(host)))
         }
 
@@ -103,7 +106,7 @@ class DnsFilterEngine(
         // hébergements de contenu public non plus : ce sont des sites comme les autres.
         val youtube = host in DomainLists.YOUTUBE_HOSTS
         val essential = !youtube && !DomainLists.USER_CONTENT_HOSTING.matches(host) && DomainLists.ESSENTIAL.matches(host)
-        val allowed = essential || cfg.allow.matches(host)
+        val allowed = today || essential || cfg.allow.matches(host)
         if (!allowed) {
             val cat = categories.categoryOf(host)
             if (p.whitelistOnly) return Decision.Block(null, BlockReason.WHITELIST_ONLY, silent = isSilent(cat))

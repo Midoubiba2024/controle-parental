@@ -88,10 +88,8 @@ Package `fr.controleparental.child.filter` :
   `PolicyEngine` en L2) : décide `Allow` / `Block(category)` / `Rewrite(target)` pour un
   nom d'hôte. Ordre : essentiels/système → filtrage désactivé → liste noire → réécriture
   SafeSearch/YouTube → liste blanche → liste blanche stricte → catégorie bloquée → défaut.
-- **`DomainLists`** : listes de domaines **embarquées** par catégorie (graines de
-  démonstration), liste blanche système/essentielle, réécritures SafeSearch (Google/Bing/
-  DuckDuckGo) et YouTube (`restrict(moderate).youtube.com`). ⚠️ Graines à compléter par
-  un flux de listes maintenu en production (reporté tranche 2) — la ligne rouge reste
+- **`DomainLists`** : listes de domaines **embarquées** par catégorie (§7.7), liste blanche système/essentielle, réécritures SafeSearch (Google/Bing/
+  DuckDuckGo) et YouTube (`restrict(moderate).youtube.com`). La ligne rouge reste
   identique quelle que soit la taille des listes.
 - **`DnsPacket` / `IpUdp`** : encodage/décodage **minimal** DNS (lecture du nom demandé,
   construction NXDOMAIN pour un blocage, CNAME pour une réécriture) et enveloppe
@@ -170,8 +168,8 @@ Package `fr.controleparental.child.filter` :
 - **Veille v2** : réglages **assistants IA** (Gemini/Siri) et **YouTube supervisé** fin
   (au-delà de la réécriture DNS « restricted ») — dépendent de réglages compte/appareil
   non pilotables au seul niveau DNS → à instruire tranche 2.
-- **Listes de domaines maintenues** : remplacer les graines embarquées par un flux de
-  listes catégorisées synchronisé périodiquement (toujours filtrage DNS, aucun MITM).
+- **Listes de domaines maintenues** : **fait**, voir §7.7 (embarquées, renouvelées avec
+  l'application).
 - **IPv6 / DNS chiffré / TCP:53** : traités au LOT 13b, voir §7.3 (ce qui est
   couvert et ce qui reste impossible).
 - **`dispatch-push`** : **retirée au LOT 14** (elle n'a jamais pu rien envoyer). Côté
@@ -429,7 +427,7 @@ S08.5).
 - un réseau qui bloque À LA FOIS Quad9 et ses propres serveurs DNS pour notre appli,
   tout en laissant Internet « validé » : le filtrage se suspend (visiblement, parent
   prévenu) au lieu de couper Internet ; c'est un choix assumé (LOT 23) ;
-- les listes de catégories sont encore des exemples (lot suivant).
+- aucune liste de catégories n'est complète, et plusieurs sont courtes (§7.7).
 
 ### 7.4 États, coupure, réactivation, « VPN permanent »
 
@@ -554,17 +552,30 @@ une demande envoyée ne peut plus être réécrite (elle reste annulable).
   un conflit avec une règle « Bloquer » plus précise (sous-domaine, ancien
   « www. », adresse annexe) est montré et peut être levé après confirmation.
 
-### 7.7 Format des listes de catégories (prêt pour le lot suivant)
+### 7.7 Listes de sites par catégorie
 
-`DomainListParser` : texte UTF-8, **un domaine par ligne**, `#` pour les
-commentaires, format « hosts » accepté (`0.0.0.0 exemple.com`), `*.` de tête
-ignoré, lignes illisibles ignorées. Un fichier par catégorie, nommé d'après la
-valeur de `app.filter_category` (`adult.txt`…). `DomainSet` cherche en un accès
-par étiquette du nom, quelle que soit la taille de la liste. Brancher de vraies
-listes = construire `CategoryLists` à partir de ces fichiers et le passer à
-`DnsFilterEngine`. Tant que « armes » et « haine » n'ont pas de liste, la console
-ne les propose pas (constante `CATEGORIES_WITHOUT_LIST`, gardée en phase par le
-test `categoriesWithoutAListBlockNothing`).
+Tout est dans `apps/child-android/listes-sites/` (voir `SOURCES.md` : origines, licences,
+renouvellement) :
+
+- `sources.json` : listes publiques importées, à une révision **figée** (résultat
+  reproductible) ;
+- `base/<catégorie>.txt` : complément tenu à la main (un domaine par ligne, `#` pour les
+  commentaires, format « hosts » accepté) ;
+- `jamais-bloques.txt` : garde-fou contre les blocages abusifs. Une entrée importée couverte
+  par un de ces domaines est retirée (aide aux jeunes, école, santé, hébergeurs partagés,
+  messageries, système) ; une entrée qui couvrirait une adresse protégée du code
+  (`INVIOLABLE`, `ESSENTIAL`, YouTube, moteurs de recherche) l'est aussi ;
+- `generer.mjs` : fabrique `app/src/main/resources/listes-sites/<catégorie>.bin` et
+  `apps/parent-web/src/lib/filterLists.ts` (nombre de sites affiché au parent).
+
+Sur le téléphone, une grande liste est un tableau trié d'empreintes de 8 octets
+(`DomainPrints`) : environ 500 Ko pour toutes les catégories, une recherche dichotomique
+par étiquette du nom demandé, aucun réseau, aucun serveur tiers. Une liste absente ou
+illisible ne bloque rien et n'est pas annoncée « bloquée » (`effectiveBlockedCategories`) ;
+la CI vérifie que les 11 listes sont dans l'APK livré.
+
+La console affiche l'étendue de chaque liste, arrondie vers le bas : « Plus de 47 000 sites
+connus », ou « Liste courte : 28 sites très connus ».
 
 ### 7.8 Scénarios à rejouer sur émulateur (LOT 13c)
 

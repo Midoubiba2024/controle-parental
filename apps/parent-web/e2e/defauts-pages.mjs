@@ -24,6 +24,8 @@ const CHILD = TABLES.children[0].id;
 const DEV = TABLES.devices[0].id;
 const AUTRE_PARENT = "8d1f5b8e-1d7b-4c3e-9a51-6f0c2b7e4a22";
 const MIN = 60_000;
+/** Texte sans espaces insécables ni doubles. */
+const propre = (x) => x.replace(/\s+/g, " ").trim();
 const il = (ms) => new Date(Date.now() - ms).toISOString();
 /** Il y a [n] jours, à [heure] h UTC : même jour en France, été comme hiver. */
 function jour(n, heure = 12, minute = 0) {
@@ -435,7 +437,6 @@ async function deuxPages(page) {
 
 // Demande du parent du 25/12/2026 : « ven. 25 » ne disait ni le mois ni l'année.
 cas("Filtrage : le journal des sites écrit ses dates en entier", "filter", grandJournal, async ({ page }) => {
-  const propre = (x) => x.replace(/\s+/g, " ").trim();
   const MOIS = "(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)";
   const jours = (await page.locator("section h3").allInnerTexts()).map(propre).filter((x) => /site/.test(x));
   verifier(jours.length > 1, "plusieurs jours affichés");
@@ -474,7 +475,7 @@ const demandesAcces = (page) => page.locator(".card", { has: page.getByRole("hea
 cas("Filtrage : demande d'accès changée entre-temps → message gardé, journal inchangé", "filter", demandeSite, async ({ s, page }) => {
   await deuxPages(page);
   s.tables.requests.find((r) => r.id === "req-site").status = "cancelled";
-  await demandesAcces(page).getByRole("button", { name: "Autoriser le site" }).click();
+  await demandesAcces(page).getByRole("button", { name: "Autoriser toujours" }).click();
   const message = demandesAcces(page).getByText(/a changé entre-temps/);
   await message.waitFor();
   await repos(page);
@@ -482,16 +483,31 @@ cas("Filtrage : demande d'accès changée entre-temps → message gardé, journa
   egal(await lignesChargees(page), 1_000, "lignes du journal");
 });
 
-cas("Filtrage : accord sans effet et demande pas rouverte → message gardé, journal inchangé", "filter", demandeSite, async ({ s, page }) => {
+cas("Filtrage : réponse refusée par le serveur → message gardé, demande et journal inchangés", "filter", demandeSite, async ({ s, page }) => {
   await deuxPages(page);
-  s.refuser("POST filter_rules", REFUS);
-  s.refuser((r) => r.nom === "PATCH requests" && r.corps.status === "pending", REFUS);
-  await demandesAcces(page).getByRole("button", { name: "Autoriser le site" }).click();
-  const message = demandesAcces(page).getByText(/La demande est marquée acceptée, mais le site n’a pas pu être autorisé/);
+  s.refuser("RPC request_answer", REFUS);
+  await demandesAcces(page).getByRole("button", { name: "Autoriser toujours" }).click();
+  const message = demandesAcces(page).getByText(TEXTE_REFUS);
   await message.waitFor();
   await repos(page);
   verifier(await message.isVisible(), "le message a disparu après la relecture");
+  egal(s.tables.requests.find((r) => r.id === "req-site").status, "pending", "la demande attend toujours");
   egal(await lignesChargees(page), 1_000, "lignes du journal");
+});
+
+cas("Filtrage : « Autoriser aujourd'hui » n'écrit aucune règle, même sur un site en liste noire", "filter", (t) => {
+  demandeSite(t);
+  t.filter_rules.push({ id: "regle-noire", family_id: FAM, child_id: CHILD, domain: "exemple.fr", action: "block", note: null, created_at: il(60 * MIN) });
+}, async ({ s, page }) => {
+  await demandesAcces(page).getByLabel(/^Raison/).fill("Pour ton exposé");
+  await capture(page, "demande-site");
+  await demandesAcces(page).getByRole("button", { name: "Autoriser aujourd’hui" }).click();
+  await jusquA(() => s.tables.time_grants.length === 1, "accord du jour enregistré");
+  egal(s.tables.time_grants[0].allow_domain, "exemple.fr", "site autorisé");
+  verifier(s.tables.filter_rules.some((r) => r.id === "regle-noire"), "la règle « Bloquer » reste");
+  verifier(!s.tables.filter_rules.some((r) => r.domain === "exemple.fr" && r.action === "allow"), "aucune règle durable");
+  const envoi = s.recues("RPC request_answer")[0].corps;
+  egal(propre(envoi.p_message), "Réponse à ta demande « aller sur exemple.fr » : oui, pour aujourd’hui seulement. Pour ton exposé", "ce que lit l'enfant");
 });
 
 cas("Filtrage : le champ de recherche du journal ne disparaît pas quand on l'efface", "filter", null, async ({ page }) => {
@@ -510,17 +526,6 @@ const ligneDemande = (page, texte) => enAttente(page).locator(".row-line", { has
 const TEMPS = "+15 min sur la journée";
 const statut = (s, id) => s.tables.requests.find((r) => r.id === id).status;
 
-cas("Demandes : « acceptée sans effet » reste affiché après la relecture", "requests", null, async ({ s, page }) => {
-  s.refuser("POST time_grants", REFUS);
-  s.refuser((r) => r.nom === "PATCH requests" && r.corps.status === "pending", REFUS);
-  await ligneDemande(page, TEMPS).getByRole("button", { name: "Approuver" }).click();
-  const message = enAttente(page).getByText(/La demande est marquée acceptée, mais le bonus n’a pas pu être créé/);
-  await message.waitFor();
-  await repos(page);
-  verifier(await message.isVisible(), "le message a disparu après la relecture");
-  await capture(page, "demandes-acceptee-sans-effet");
-});
-
 cas("Demandes : demande changée entre-temps → le message reste après la relecture", "requests", null, async ({ s, page }) => {
   s.tables.requests.find((r) => r.id === "req-1").status = "cancelled";
   await ligneDemande(page, TEMPS).getByRole("button", { name: "Approuver" }).click();
@@ -530,33 +535,56 @@ cas("Demandes : demande changée entre-temps → le message reste après la rele
   verifier(await message.isVisible(), "le message a disparu après la relecture");
 });
 
-cas("Demandes : bonus refusé, demande rouverte → l'échec reste à côté de ses boutons", "requests", null, async ({ s, page }) => {
-  s.refuser("POST time_grants", { ...REFUS, fois: 1 });
+cas("Demandes : réponse refusée par le serveur → rien n'est accordé, l'échec reste à côté de ses boutons", "requests", null, async ({ s, page }) => {
+  s.refuser("RPC request_answer", { ...REFUS, fois: 1 });
   const approuver = ligneDemande(page, TEMPS).getByRole("button", { name: "Approuver" });
   await approuver.click();
   const message = page.getByText(TEXTE_REFUS);
   await message.waitFor();
   await repos(page);
   await aCote(approuver, message, "échec de « Approuver »");
-  egal(statut(s, "req-1"), "pending", "demande rouverte");
+  egal([statut(s, "req-1"), s.tables.time_grants.length], ["pending", 0], "demande en attente, aucun bonus");
   await approuver.click();
   await jusquA(() => s.tables.time_grants.length === 1, "nouvel essai accepté");
   await message.waitFor({ state: "detached" });
 });
 
-cas("Demandes : bonus créé mais réponse perdue, demande rouverte → « Approuver » de nouveau n'en crée pas un second", "requests", null, async ({ s, page }) => {
-  s.refuser("POST time_grants", { coupee: true, traiterDAbord: true, fois: 1 });
+cas("Demandes : réponse enregistrée mais perdue en route → un second appui n'accorde pas un second bonus", "requests", null, async ({ s, page }) => {
+  s.refuser("RPC request_answer", { coupee: true, traiterDAbord: true, fois: 1 });
   const approuver = ligneDemande(page, TEMPS).getByRole("button", { name: "Approuver" });
   await approuver.click();
   await aCote(approuver, enAttente(page).getByRole("alert"), "échec de « Approuver »");
-  egal([statut(s, "req-1"), s.tables.time_grants.length], ["pending", 1], "demande rouverte, bonus déjà créé");
+  egal([statut(s, "req-1"), s.tables.time_grants.length], ["approved", 1], "enregistrée malgré la coupure");
   await approuver.click();
-  await jusquA(() => statut(s, "req-1") === "approved", "demande acceptée");
   await ligneDemande(page, TEMPS).waitFor({ state: "detached" });
   await repos(page);
-  egal(statut(s, "req-1"), "approved", "demande toujours acceptée");
   egal(s.tables.time_grants.map((g) => [g.request_id, g.bonus_minutes]), [["req-1", 15]], "bonus créés");
-  egal(await enAttente(page).getByRole("alert").count(), 0, "messages d'échec");
+});
+
+cas("Demandes : minutes choisies et raison → accordées, dites à l'enfant, gardées dans l'historique", "requests", null, async ({ s, page }) => {
+  const ligne = ligneDemande(page, TEMPS);
+  egal(await ligne.getByLabel("Minutes accordées").inputValue(), "15", "les minutes demandées sont choisies d'avance");
+  await ligne.getByLabel("Minutes accordées").selectOption("30");
+  await ligne.getByLabel(/^Raison/).fill("  Bravo pour tes devoirs ");
+  await capture(page, "demande-minutes-raison");
+  await ligne.getByRole("button", { name: "Approuver" }).click();
+  await jusquA(() => s.tables.time_grants[0]?.bonus_minutes === 30, "30 minutes accordées");
+  egal(propre(s.recues("RPC request_answer")[0].corps.p_message),
+    "Réponse à ta demande « du temps en plus » : oui, 30 min. Bravo pour tes devoirs", "ce que lit l'enfant");
+  await page.getByText(/30\smin accordées · Raison\s: «\sBravo pour tes devoirs\s»/).waitFor();
+  await capture(page, "demande-historique");
+});
+
+cas("Demandes : application « aujourd'hui seulement » → aucune règle durable ; l'accord se retire", "requests", null, async ({ s, page }) => {
+  const regles = s.tables.app_rules.length;
+  await enAttente(page).locator(".row-line").nth(1).getByRole("button", { name: "Autoriser aujourd’hui" }).click();
+  await jusquA(() => s.tables.time_grants[0]?.allow_package === "com.lego.duplo.world", "accord du jour");
+  egal(s.tables.app_rules.length, regles, "règles d'accès");
+  const retirer = page.getByRole("button", { name: "Retirer cet accord" });
+  await retirer.click();
+  await jusquA(() => s.tables.time_grants.length === 0, "accord retiré");
+  await page.getByText("Aujourd’hui seulement, puis retiré").waitFor();
+  egal(await retirer.count(), 0, "plus rien à retirer");
 });
 
 cas("Demandes : une demande tranchée n'est plus touchable pendant la relecture", "requests", null, async ({ s, page }) => {
@@ -579,7 +607,7 @@ cas("Demandes : une demande tranchée est retirée même si la relecture échoue
 });
 
 cas("Demandes : pendant l'envoi d'une décision, l'autre demande reste utilisable", "requests", null, async ({ s, page }) => {
-  const envoi = s.retenir((r) => r.nom === "PATCH requests" && r.params.get("id") === "eq.req-1", { moment: "avant" });
+  const envoi = s.retenir((r) => r.nom === "RPC request_answer" && r.corps.p_request === "req-1", { moment: "avant" });
   const approuver = ligneDemande(page, TEMPS).getByRole("button", { name: "Approuver" });
   await approuver.click();
   await envoi.attendre();
@@ -1310,6 +1338,53 @@ cas("Alertes : « Tout marquer comme lu » signale l'envoi et garde son échec �
   await jusquA(async () => (await page.getByRole("button", { name: "Marquer comme lue" }).count()) === 0, "alertes montrées lues même si la relecture échoue");
 });
 
+/* ============ « À table ! » : une pause pour toute la famille ================= */
+const carteFamille = (page) => page.locator("section", { has: page.getByRole("heading", { name: "À table !" }) });
+cas("À table : pause pour tous, réponse des appareils, puis fin de la pause", "overview", null, async ({ s, page }) => {
+  const carte = carteFamille(page);
+  const lancer = carte.getByRole("button", { name: "Mettre tout le monde en pause" });
+  await carte.getByLabel("Durée").selectOption("45");
+  await lancer.click();
+  await carte.getByText("en attente de l’appareil…").first().waitFor();
+  const envoi = s.recues("RPC family_pause");
+  egal(envoi.length, 1, "un seul envoi pour toute la famille");
+  egal([envoi[0].corps.p_minutes, envoi[0].corps.p_message], [45, "À table !"], "durée et message");
+  await enCours(lancer, "bouton en attente des appareils");
+  const repondre = (code) => { for (const c of s.tables.commands) if (c.status === "pending") Object.assign(c, { status: "acked", acked_at: new Date().toISOString(), result_code: c.type === "message" ? "shown" : code }); };
+  repondre("paused");
+  const fin = carte.getByRole("button", { name: "Fin de la pause pour tous" });
+  await fin.waitFor();
+  await carte.getByText(/en pause jusqu’à/).first().waitFor();
+  await capture(page, "a-table-en-pause");
+  await fin.click();
+  await carte.getByText("en attente de l’appareil…").first().waitFor();
+  repondre("resumed");
+  await lancer.waitFor();
+  await carte.getByText("pas en pause").first().waitFor();
+});
+cas("À table : refus du serveur affiché à côté du bouton, rien n'est en pause", "overview", null, async ({ s, page }) => {
+  const carte = carteFamille(page);
+  s.refuser("RPC family_pause", { ...REFUS, fois: 1 });
+  await carte.getByRole("button", { name: "Mettre tout le monde en pause" }).click();
+  await carte.getByText(TEXTE_REFUS).waitFor();
+  egal(await carte.getByText(/en pause jusqu’à/).count(), 0, "aucun appareil annoncé en pause");
+});
+
+/* ============ Mode vacances : dates scolaires et coucher gardé ================ */
+cas("Vacances : la zone choisie propose les prochaines vacances, un appui remplit les deux dates", "rules", null, async ({ s, page }) => {
+  await page.getByLabel("Zone scolaire").selectOption("C");
+  const premiere = page.getByRole("button", { name: /^(Toussaint|Noël|Hiver|Printemps|Été) : / }).first();
+  await premiere.click();
+  await jusquA(async () => (await premiere.getAttribute("aria-pressed")) === "true", "vacances choisies");
+  const p = s.tables.access_policies[0];
+  egal(p.vacation_from < p.vacation_until, true, "début et fin enregistrés");
+  const coucher = page.getByLabel("Garder l’heure du coucher pendant les vacances");
+  egal(await coucher.isChecked(), true, "coucher gardé par défaut");
+  await coucher.click();
+  await jusquA(async () => s.tables.access_policies[0].vacation_keep_bedtime === false, "choix du parent enregistré");
+  await capture(page, "vacances-scolaires");
+});
+
 /* ============ Petits écrans, texte agrandi, écriture de droite à gauche ====== */
 /**
  * Éléments de la page qui dépassent de l'écran (hors zones qui défilent elles-mêmes).
@@ -1337,10 +1412,12 @@ const TAILLES = [
 const PAGES = [
   ["wellbeing", signaux, async (s, page) => { s.refuser("POST safety_settings", REFUS); await analyse(page).click(); }],
   ["filter", null, async (s, page) => { s.refuser("POST filter_policy", REFUS); await consigner(page).click(); }],
-  ["requests", null, async (s, page) => { s.refuser("PATCH requests", REFUS); await ligneDemande(page, TEMPS).getByRole("button", { name: "Refuser" }).click(); }],
+  ["requests", null, async (s, page) => { s.refuser("RPC request_answer", REFUS); await ligneDemande(page, TEMPS).getByRole("button", { name: "Refuser" }).click(); }],
   ["messages", messages(10), async (s, page) => { s.refuser("POST messages", REFUS); await page.getByLabel("Écrire un message…").fill("Bonjour"); await page.getByRole("button", { name: "Envoyer" }).click(); }],
   ["security", unSos, async (s, page) => { s.refuser("PATCH sos_events", REFUS); await aide(bandeau(page)).click(); }],
   ["alerts", null, async (s, page) => { s.refuser("RPC alerts_mark_read", REFUS); await page.getByRole("button", { name: "Marquer comme lue" }).first().click(); }],
+  ["overview", null, async (s, page) => { s.refuser("RPC family_pause", REFUS); await carteFamille(page).getByRole("button", { name: "Mettre tout le monde en pause" }).click(); }],
+  ["rules", null, async (s, page) => { await page.getByLabel("Zone scolaire").selectOption("B"); s.refuser("POST access_policies", REFUS); await page.getByLabel("Garder l’heure du coucher pendant les vacances").click(); }],
   ["location", null, null],
   ["calls", null, null],
   ["apps", null, null],

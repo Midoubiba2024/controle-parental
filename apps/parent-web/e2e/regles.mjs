@@ -448,6 +448,11 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     await dansLaCarte(grace, () => grace.click(), "case du délai de grâce");
     assert.equal(politique().grace_enabled, false);
 
+    const ensemble = temps(page).getByText("Compter ensemble le temps").locator("..").locator("input");
+    assert.ok(await ensemble.isChecked(), "limite commune par défaut");
+    await dansLaCarte(ensemble, () => ensemble.click(), "limite commune à tous les appareils");
+    assert.equal(politique().shared_limit, false);
+
     const jeux = categorie(page, "Jeux");
     await dansLaCarte(jeux.locator("select"), () => choisir(jeux.locator("select"), "block"), "règle d'une catégorie");
     assert.equal(serveur.ligne("app_rules", { target_value: "game" }).action, "block");
