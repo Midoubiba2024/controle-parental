@@ -913,7 +913,7 @@ cas("Appels : tout effacer garde la barre, son message et la page en place", "ca
 });
 
 for (const [vue, sorte, texte, preparer] of [
-  ["alerts", "alerts", "5 éléments effacés.", null],
+  ["alerts", "alerts", "6 éléments effacés.", null],
   ["requests", "requests", "1 élément effacé.", null],
   ["filter", "web", "13 éléments effacés.", null],
   ["security", "sos", "1 élément effacé.", null],
