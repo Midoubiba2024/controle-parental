@@ -187,7 +187,7 @@ test("étendue des listes : arrondie vers le bas, « courte » sous 1 000 sites"
 test("nombre de sites affiché = nombre d'empreintes embarquées dans l'application enfant", () => {
   const src = readFileSync(join(root, "src/lib/filterLists.ts"), "utf8");
   const sizes = Object.fromEntries([...src.matchAll(/^ {2}(\w+): (\d+),$/gm)].map((x) => [x[1], Number(x[2])]));
-  assert.equal(Object.keys(sizes).length, 11);
+  assert.equal(Object.keys(sizes).length, 12);
   for (const [c, n] of Object.entries(sizes)) {
     const bin = readFileSync(join(root, `../child-android/app/src/main/resources/listes-sites/${c}.bin`));
     assert.equal(bin.toString("latin1", 0, 4), "LDS1", c);
