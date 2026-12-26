@@ -714,6 +714,9 @@ const fr = {
         weekdayTitle: "Par jour de la semaine (remplace la limite quotidienne)",
         // {duration} = durée formatée.
         exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — hors limite",
+        sharedTitle: "Téléphone et tablette",
+        sharedToggle: "Compter ensemble le temps de tous les appareils de l’enfant",
+        sharedHint: "Avec une limite de 2 h, une heure sur le téléphone et une heure sur la tablette font 2 h. Cela vaut aussi pour les limites par catégorie et par application. Décoché : chaque appareil a sa propre limite. Sans effet si l’enfant n’a qu’un appareil.",
         graceTitle: "Délai de grâce « encore quelques minutes »",
         graceToggle: "Autoriser une courte prolongation quand une limite de temps est atteinte",
         graceHint: "L’enfant reçoit une notification environ 5 minutes puis 1 minute avant d’atteindre une limite de temps, avec le temps qu’il lui reste vraiment, et avant un horaire, avec l’heure de début. Quand une limite est atteinte, il peut appuyer sur « Encore X minutes » pour cette application seulement (durée et nombre de fois par jour réglés ici). Jamais pour un horaire, le coucher, une pause ou une limite fixée à 0.",
@@ -2254,6 +2257,7 @@ const fr = {
           severity: "Gravité", occurrence_count: "Nombre", source_app: "Application",
           analysis_enabled: "Analyse activée", analysis_active: "Analyse en cours", mutual_visibility: "Visibilité mutuelle",
           enforcement_mode: "Mode d’application", daily_limit_minutes: "Limite (minutes par jour)",
+          shared_limit: "Limite commune à tous les appareils",
           grace_enabled: "Délai de grâce", grace_minutes: "Délai de grâce (minutes)", grace_uses_per_day: "Délais de grâce par jour",
           block_new_apps: "Nouvelles applications bloquées", max_content_rating: "Classification maximale",
           lock_system_settings: "Réglages du système verrouillés", vacation_from: "Vacances du", vacation_until: "Vacances jusqu’au",

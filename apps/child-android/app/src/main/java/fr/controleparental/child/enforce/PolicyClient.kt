@@ -271,6 +271,15 @@ class PolicyClient(private val store: SupervisionStore) {
         return id.takeIf { client.upsert("requests", JSONArray().put(row)) is SupabaseClient.Result.Ok }
     }
 
+    /** Dépose le temps compté aujourd'hui et reçoit celui des autres appareils (null : échec, on garde l'ancien). */
+    suspend fun shareUsage(share: SharedUsage.Share): SharedUsage.Others? {
+        val e = store.load() ?: return null
+        return when (val res = client.rpc("usage_share", SharedUsage.args(e.deviceId, share))) {
+            is SupabaseClient.GetResult.Ok -> SharedUsage.parseReply(res.body, share.day)
+            is SupabaseClient.GetResult.Error -> null
+        }
+    }
+
     /** Statut actuel des demandes [ids] (null en cas d'échec réseau). */
     suspend fun requestStatuses(ids: List<String>): List<RequestStatusRow>? {
         if (ids.isEmpty()) return emptyList()

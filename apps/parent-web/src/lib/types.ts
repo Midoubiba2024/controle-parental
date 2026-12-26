@@ -240,6 +240,8 @@ export interface AccessPolicy {
   lock_system_settings: boolean;
   vacation_from: string | null;   // YYYY-MM-DD
   vacation_until: string | null;  // YYYY-MM-DD
+  /** Limites de temps communes à tous les appareils de l'enfant (0100). */
+  shared_limit?: boolean;
 }
 
 export interface ScreenTimeLimit {

@@ -506,6 +506,7 @@
     <!-- %1$s = durée (ex. « 2 h »). -->
     <string name="home_limit">Limite : %1$s</string>
     <string name="home_remaining">restantes</string>
+    <string name="home_other_devices">Tu as déjà utilisé %1$s sur ton autre appareil : ce temps compte aussi.</string>
     <!-- Lecteur d'écran : %1$s = temps restant, %2$s = limite du jour. -->
     <string name="home_remaining_a11y">%1$s restantes sur %2$s aujourd\'hui</string>
     <string name="home_usage_unknown">Le temps déjà utilisé n\'est pas encore connu.</string>

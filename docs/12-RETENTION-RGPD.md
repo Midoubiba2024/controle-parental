@@ -27,6 +27,7 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `geofence_events` | **90 j** | Transitions de zones. |
 | `safety_signals` | **90 j** | Alertes de métadonnées on‑device (ado). |
 | `safety_alerts` | **90 j** | Batterie faible, etc. |
+| `app.device_day_usage` | **2 j** | Limite commune : temps compté du jour par appareil (sommes, sans horaire), seulement si l'enfant a plusieurs appareils. |
 | `usage_daily` | **180 j** | Agrégats journaliers de temps d'écran (tendances). |
 | `time_grants` | **180 j** | Bonus de temps accordés. |
 | `commands` | **30 j** | Commandes transitoires (souvent déjà expirées). |

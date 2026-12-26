@@ -425,3 +425,20 @@ un message (notification et onglet « Messages »), qu'il y ait une raison ou no
   de nouveau l'application ou le site.
 - Une version de l'application enfant antérieure à 0099 ne voit dans un accord du jour qu'un
   bonus de 0 minute : rien ne s'ouvre.
+
+## Limite commune au téléphone et à la tablette (migration 0100)
+
+`access_policies.shared_limit` (vrai par défaut) : le temps de tous les appareils d'un enfant
+compte ensemble, pour la limite du jour, celle d'une catégorie et celle d'une application.
+
+- Chaque appareil dépose le temps que SON moteur de règles a compté aujourd'hui et reçoit la
+  somme des autres (`usage_share`), toutes les minutes quand il sert. Le calcul reste sur
+  l'appareil (`SharedUsage`, `QuotaUsage`).
+- **Hors ligne**, l'appareil garde la dernière somme reçue : il ne bloque jamais sur un temps
+  supposé, et se remet à jour au retour du réseau. Deux appareils utilisés au même moment
+  peuvent donc dépasser la limite d'une minute environ.
+- **Minimisation** : que des sommes (pas de session, pas d'horaire), gardées deux jours dans un
+  schéma non exposé, effacées avec l'appareil. Rien n'est écrit si l'enfant n'a qu'un appareil
+  ou si les parents choisissent une limite par appareil.
+- L'enfant le voit sur son accueil : « Tu as déjà utilisé 25 min sur ton autre appareil : ce
+  temps compte aussi. » (invariant a).

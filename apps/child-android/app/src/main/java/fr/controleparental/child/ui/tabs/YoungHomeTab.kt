@@ -87,6 +87,9 @@ fun YoungHomeTab(
                         )
                     }
                 }
+                today.otherDevicesMinutes?.let {
+                    Text(stringResource(R.string.home_other_devices, durationText(it).text()), style = MaterialTheme.typography.bodyMedium, color = c.inkSecondary)
+                }
             }
         }
         today.nextPauseMinuteOfDay?.let { minute ->
