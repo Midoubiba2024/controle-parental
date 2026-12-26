@@ -8,6 +8,9 @@ const ECOLE = { latitude: 48.8806, longitude: 2.3212 };   // ~1,7 km plus au nor
 const TROCADERO = { latitude: 48.8616, longitude: 2.2893 };
 const proche = (p, lieu) => Math.abs(p.latitude - lieu.latitude) < 0.002 && Math.abs(p.longitude - lieu.longitude) < 0.002;
 
+/** Position que le GPS de l'émulateur donne avant d'avoir reçu celle de l'essai. */
+const POSITION_D_USINE = { latitude: 39.237255, longitude: -123.150032 };
+
 export default {
   id: "S09",
   titre: "Localisation",
@@ -81,10 +84,11 @@ export default {
         let p = recues[recues.length - 1];
         // Au premier réveil de son GPS, l'émulateur donne parfois sa position PAR DÉFAUT (hors
         // Paris) avant la position simulée (A14 : 39.23725, -123.15003). L'appli a raison de la
-        // transmettre : si c'est EXACTEMENT celle du système, on redemande une fois. L'exigence
+        // transmettre : si c'est EXACTEMENT celle du système (ou cette position d'usine, déjà remplacée
+        // dans le système le temps de vérifier), on redemande une fois. L'exigence
         // reste entière : la position reçue doit être la place simulée, et une position que le
         // système n'a pas donnée est un échec immédiat.
-        const connues = proche(p, PLACE) ? [] : positionsDuSysteme(await tel.shell("dumpsys location", { tolere: true, delai: 30_000 }));
+        const connues = proche(p, PLACE) ? [] : [POSITION_D_USINE, ...positionsDuSysteme(await tel.shell("dumpsys location", { tolere: true, delai: 30_000 }))];
         if (connues.some((c) => Math.abs(c.latitude - p.latitude) < 0.0001 && Math.abs(c.longitude - p.longitude) < 0.0001)) {
           journal(`      le GPS de l'émulateur donnait encore sa position par défaut (${p.latitude}, ${p.longitude}), transmise telle quelle par l'appli : nouvelle demande`);
           await dormir(31_000);   // au-delà des 30 s de cache admises par l'appli
