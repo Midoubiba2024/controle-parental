@@ -10,13 +10,14 @@ import {
 import { clearSent, markSaved, useActions, useErased } from "../../lib/pageActions";
 import { approvalStuckMessage, decidePendingRequest, reopenApprovedRequest } from "../../lib/rules";
 import {
-  CATEGORIES_WITHOUT_LIST, blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
+  blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
   effectivePolicy, groupJournal, journalQueryFor, loadedPeriod, offDetail, protectedImpact, reactivationState,
-  reasonKey, rulesBlockingAllow, rulesCovering, searchEnginesUsed, touchesProtected, videoServicesUsed, withoutListlessCategories,
+  reasonKey, rulesBlockingAllow, rulesCovering, searchEnginesUsed, touchesProtected, videoServicesUsed, listExtent,
   type DeviceFilterState, type EventReason, type JournalFilter, type JournalView, type ProtectedImpact, type ServiceUsage,
   type SiteGroup,
   matchingPreset,
 } from "../../lib/filterJournal";
+import { FILTER_LIST_SIZES } from "../../lib/filterLists";
 import { fmtAgo, fmtAt, fmtDateTime, localDayKey } from "../../lib/format";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import {
@@ -397,8 +398,7 @@ function CategoriesCard({ f }: Base) {
   function toggle(cat: FilterCategory, on: boolean) {
     const next = new Set(blocked);
     if (on) next.add(cat); else next.delete(cat);
-    // Une catégorie sans liste n'est jamais enregistrée : le téléphone la compterait « bloquée ».
-    f.save(`category-${cat}`, { blocked_categories: withoutListlessCategories(Array.from(next)) });
+    f.save(`category-${cat}`, { blocked_categories: Array.from(next) });
   }
 
   return (
@@ -407,9 +407,9 @@ function CategoriesCard({ f }: Base) {
       <p className="muted small" style={{ marginTop: -8 }}>
         {t("views.filtering.categories.intro")}
       </p>
-      <div className="note warn" style={{ marginTop: 8 }}>
-        <TriangleAlert {...icSm} size={16} />
-        <span>{t("views.filtering.categories.samplesNotice")}</span>
+      <div className="note" style={{ marginTop: 8 }}>
+        <Info {...icSm} size={16} />
+        <span>{t("views.filtering.categories.listsNotice")}</span>
       </div>
       {p.whitelist_only && (
         <p className="muted small" style={{ marginTop: 8 }}>{t("views.filtering.categories.whitelistOnlyNotice")}</p>
@@ -417,23 +417,20 @@ function CategoriesCard({ f }: Base) {
       <div style={{ marginTop: 8 }}>
         {FILTER_CATEGORIES.map((c) => {
           const Icon = filterCategoryIcon(c.key);
-          // Catégorie SANS liste de sites : la cocher ne protégerait de rien.
-          const empty = CATEGORIES_WITHOUT_LIST.includes(c.key);
+          // Étendue réelle de la liste du téléphone : le parent sait ce que la case couvre.
+          const extent = listExtent(FILTER_LIST_SIZES[c.key]);
           return (
           <Fragment key={c.key}>
           <label className="row"
             style={{ gap: 12, padding: "10px 4px", borderBottom: "1px solid var(--c-divider)", flexWrap: "nowrap" }}>
-            <input type="checkbox" checked={!empty && blocked.has(c.key)} disabled={empty} aria-busy={f.busy(`category-${c.key}`)}
+            <input type="checkbox" checked={blocked.has(c.key)} aria-busy={f.busy(`category-${c.key}`)}
               onChange={(e) => toggle(c.key, e.target.checked)} />
             <span className="app-ic sm" style={{ "--ic-color": filterCategoryColor(c.key) } as CSSProperties}>
               <Icon {...ic} size={18} />
             </span>
             <span style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 600 }}>
-                {c.label}
-                {empty && <span className="badge warn" style={{ marginInlineStart: 8 }}>{t("views.filtering.categories.noListBadge")}</span>}
-              </div>
-              <div className="muted small">{empty ? t("views.filtering.categories.noListHint") : c.hint}</div>
+              <div style={{ fontWeight: 600 }}>{c.label}</div>
+              <div className="muted small">{c.hint} {t(`views.filtering.categories.extent.${extent.kind}`, { count: extent.count })}</div>
             </span>
           </label>
           <ActionError text={f.errorOf(`category-${c.key}`)} />

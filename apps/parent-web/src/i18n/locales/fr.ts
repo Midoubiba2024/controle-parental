@@ -571,9 +571,9 @@ const fr = {
       drugs: { label: "Drogues", hint: "Vente / promotion de stupéfiants." },
       weapons: { label: "Armes", hint: "Vente d’armes." },
       hate: { label: "Haine", hint: "Discours de haine, extrémisme." },
-      dating: { label: "Rencontres", hint: "Sites et applications de rencontre." },
-      social: { label: "Réseaux sociaux", hint: "Plateformes sociales (médiation par âge)." },
-      piracy: { label: "Piratage", hint: "Téléchargement illégal, torrents." },
+      dating: { label: "Rencontres", hint: "Sites de rencontre et tchats vidéo avec des inconnus." },
+      social: { label: "Réseaux sociaux", hint: "TikTok, Instagram, Snapchat, Discord… mais pas WhatsApp." },
+      piracy: { label: "Piratage", hint: "Téléchargement illégal, torrents. Ces sites changent souvent d’adresse." },
       malware: { label: "Sites malveillants", hint: "Hameçonnage, logiciels malveillants." },
       ads_trackers: { label: "Pubs & traceurs", hint: "Publicités et pisteurs." },
     },
@@ -1071,10 +1071,12 @@ const fr = {
       categories: {
         title: "Catégories bloquées",
         intro: "Le contenu adulte est bloqué dans tous les préréglages.",
-        samplesNotice: "Pour l’instant, chaque catégorie ne couvre que quelques sites très connus : ce n’est pas un blocage complet. Les listes complètes arriveront dans une prochaine version. La liste noire ci-dessous bloque à coup sûr les sites que vous y ajoutez.",
+        listsNotice: "Aucune liste n’est complète : de nouveaux sites apparaissent chaque jour. Pour bloquer à coup sûr un site précis, ajoutez-le à la liste noire ci-dessous.",
         whitelistOnlyNotice: "Le mode « seulement les sites autorisés » est actif : tout ce qui n’est pas dans la liste blanche est déjà bloqué, quelles que soient les catégories cochées.",
-        noListBadge: "liste à venir",
-        noListHint: "Aucune liste de sites pour cette catégorie pour l’instant : elle ne bloquerait rien, elle n’est donc pas proposée.",
+        extent: {
+          large: "Plus de {count} sites connus.",
+          short: "Liste courte : {count} sites très connus.",
+        },
       },
 
       // File d'approbation Ask-to-Browse

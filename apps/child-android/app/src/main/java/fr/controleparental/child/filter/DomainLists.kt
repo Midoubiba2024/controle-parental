@@ -4,10 +4,10 @@ package fr.controleparental.child.filter
  * LOT 4 / 13b — Listes de domaines embarquées (données statiques, pures).
  * Approche DNS : on ne connaît QUE des noms de domaine.
  *
- * ⚠️ Les listes de CATÉGORIES sont des EXEMPLES (quelques sites très connus par
- * catégorie), pas un blocage exhaustif ; « weapons » et « hate » sont VIDES. La
- * console le dit au parent. Elles seront remplacées par des listes maintenues
- * dans un lot suivant, au format décrit par [DomainListParser].
+ * Les listes de CATÉGORIES sont des fichiers embarqués (resources/listes-sites),
+ * fabriqués par `listes-sites/generer.mjs` à partir de listes publiques et de listes
+ * tenues à la main (origines et licences : `listes-sites/SOURCES.md`). Aucune liste
+ * n'est complète ; la console dit au parent combien de sites chacune connaît.
  */
 object DomainLists {
 
@@ -66,38 +66,21 @@ object DomainLists {
         "commondatastorage.googleapis.com", "script.googleusercontent.com",
     )
 
-    /** Listes de catégories (exemples). Clé = valeur de app.filter_category. */
-    val CATEGORIES: CategoryLists = CategoryLists(
-        mapOf(
-            "adult" to DomainSet.of(
-                "pornhub.com", "xvideos.com", "xnxx.com", "youporn.com",
-                "redtube.com", "xhamster.com", "onlyfans.com",
-            ),
-            "gambling" to DomainSet.of(
-                "bet365.com", "pokerstars.com", "winamax.fr", "unibet.fr",
-                "betclic.fr", "pmu.fr", "888casino.com",
-            ),
-            "violence" to DomainSet.of("liveleak.com"),
-            "drugs" to DomainSet.of("leafly.com", "weedmaps.com"),
-            "dating" to DomainSet.of("tinder.com", "badoo.com", "meetic.fr", "adopteunmec.com"),
-            "social" to DomainSet.of(
-                "facebook.com", "instagram.com", "tiktok.com", "snapchat.com", "x.com", "twitter.com",
-            ),
-            "piracy" to DomainSet.of("thepiratebay.org", "1337x.to", "yggtorrent.wtf"),
-            "malware" to DomainSet.of("testsafebrowsing.appspot.com"),
-            "ads_trackers" to DomainSet.of(
-                "doubleclick.net", "googlesyndication.com", "adservice.google.com",
-                "ads.yahoo.com", "scorecardresearch.com",
-            ),
-            // "weapons" et "hate" : AUCUNE liste pour l'instant → ne bloquent rien.
-        ),
-    )
-
     /** Toutes les valeurs de app.filter_category (migration 0015). */
     val ALL_CATEGORIES: Set<String> = setOf(
         "adult", "violence", "gambling", "drugs", "weapons", "hate",
         "dating", "social", "piracy", "malware", "ads_trackers",
     )
+
+    /**
+     * Listes de catégories embarquées. Clé = valeur de app.filter_category ; l'ordre de
+     * [ALL_CATEGORIES] départage un site présent dans deux listes (« adult » d'abord :
+     * une régie publicitaire pornographique est un contenu adulte). Lues une seule fois,
+     * au premier usage. Une liste illisible ne bloque rien, et n'est pas annoncée bloquée.
+     */
+    val CATEGORIES: CategoryLists by lazy {
+        CategoryLists(ALL_CATEGORIES.associateWith { c -> DomainPrints.embedded(c)?.let { DomainSet.of(it) } ?: DomainSet.EMPTY })
+    }
 
     /**
      * Catégories dont on ne signale pas le blocage à l'enfant (« Site bloqué —

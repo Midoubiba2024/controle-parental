@@ -251,10 +251,33 @@ class DnsFilterEngineTest {
     }
 
     @Test
-    fun categoriesWithoutAListBlockNothing() {
-        // La console affiche ces catégories comme « liste à venir » (lib/filter.ts,
-        // CATEGORIES_WITHOUT_LIST). Si ce test change, mettre la console à jour.
-        assertEquals(setOf("weapons", "hate"), DomainLists.ALL_CATEGORIES - DomainLists.CATEGORIES.populated)
+    fun everyCategoryHasAList() {
+        // La console propose toutes les catégories et affiche leur nombre de sites
+        // (apps/parent-web/src/lib/filterLists.ts, vérifié par check-filter.mjs).
+        assertEquals(DomainLists.ALL_CATEGORIES, DomainLists.CATEGORIES.populated)
+    }
+
+    @Test
+    fun importedListsBlockSitesFarBeyondTheWellKnownOnes() {
+        val e = engine(default.copy(blockedCategories = DomainLists.ALL_CATEGORIES))
+        // Sites présents dans les listes importées seulement (absents de listes-sites/base).
+        assertEquals(blocked(BlockReason.CATEGORY, "adult"), e.decide("fr.motherless.com"))
+        assertEquals(blocked(BlockReason.CATEGORY, "gambling"), e.decide("www.betfair.com"))
+        assertEquals(blocked(BlockReason.CATEGORY, "weapons"), e.decide("www.naturabuy.fr"))
+        assertEquals(blocked(BlockReason.CATEGORY, "social"), e.decide("api16-normal.tiktokv.com"))
+    }
+
+    @Test
+    fun noCategoryEverBlocksHelpSchoolOrTheSystem() {
+        val e = engine(default.copy(blockedCategories = DomainLists.ALL_CATEGORIES, safeSearch = false, youtubeRestriction = "off"))
+        val always = listOf(
+            "www.filsantejeunes.com", "www.onsexprime.fr", "www.planning-familial.org", "e-enfance.org", "www.119.gouv.fr",
+            "fr.wikipedia.org", "fr.vikidia.org", "www.lumni.fr", "0750001a.index-education.net", "www.ecoledirecte.com", "www.doctolib.fr",
+            "web.whatsapp.com", "mmg.whatsapp.net", "abc.supabase.co", "play.google.com", "www.google.com", "www.google.fr",
+            "www.bing.com", "duckduckgo.com", "www.qwant.com", "www.youtube.com", "i.ytimg.com", "r1.googlevideo.com",
+            "exemple.free.fr", "exemple.github.io",
+        )
+        for (h in always) assertEquals(h, Decision.Allow, e.decide(h))
     }
 
     @Test
