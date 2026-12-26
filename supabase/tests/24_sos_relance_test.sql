@@ -68,8 +68,8 @@ select t.ok((select count(*) from public.parent_alerts where source_id = :'sos' 
             and (select (detail ->> 'repress')::int from public.parent_alerts
                   where source_id = :'sos' and type = 'sos' order by created_at desc limit 1) = 1,
             'R1 nouvelle alerte « sos » sur le même épisode, avec le nombre d''appuis');
-select t.ok((select count(*) from app.sos_relay_outbox where sos_id = :'sos' and kind = 'repress') = 1,
-            'R1 relance envoyée par SMS (type « repress »)');
+select t.ok((select count(*) from app.sos_relay_outbox where sos_id = :'sos' and kind = 'repress') = 0,
+            'R1 mais aucun SMS de relance dans la foulée du premier (0106)');
 select t.ok((select count(*) from public.sos_events where device_id = :'dl') = 1, 'R1 aucun nouvel épisode');
 
 select t.act(:'AL', true); set role authenticated;
@@ -80,13 +80,29 @@ select t.ok((:'r3'::jsonb ->> 'repress_count')::int = 3 and not (:'r2'::jsonb ->
             and not (:'r3'::jsonb ->> 'alerted')::boolean,
             'R2 appuis suivants dans les 2 min : comptés (×3), sans nouvelle alerte');
 select t.ok((select count(*) from public.parent_alerts where source_id = :'sos' and type = 'sos') = 2
-            and (select count(*) from app.sos_relay_outbox where sos_id = :'sos' and kind = 'repress') = 1,
+            and (select count(*) from app.sos_relay_outbox where sos_id = :'sos' and kind = 'repress') = 0,
             'R2 ni notification ni SMS de plus dans la fenêtre');
 select t.ok((select repress_count = 3 and last_repress_at is not null from public.sos_events where id = :'sos'),
             'R2 le compteur et l''heure du dernier appui sont sur l''épisode (fiche SOS de la console)');
 
+-- 0106 — les messages ont leur propre fenêtre : 2 min après le PREMIER SMS, un appui relance
+-- par SMS, même si la notification, elle, vient de repartir.
+select t.ok(not app.relay_repress_due(:'sos', (select max(created_at) from app.sos_relay_outbox where sos_id = :'sos') + interval '119 seconds')
+            and app.relay_repress_due(:'sos', (select max(created_at) from app.sos_relay_outbox where sos_id = :'sos') + interval '120 seconds')
+            and app.relay_repress_due(gen_random_uuid(), now()),
+            'R2bis relance par message : pas avant 2 min après le dernier ; due si aucun n''est parti');
+update app.sos_relay_outbox set created_at = created_at - interval '121 seconds' where sos_id = :'sos';
+select t.act(:'AL', true); set role authenticated;
+select public.sos_repress(:'sos') as r3b \gset
+select public.sos_repress(:'sos') as r3c \gset
+reset role;
+select t.ok((:'r3b'::jsonb ->> 'alerted')::boolean and not (:'r3c'::jsonb ->> 'alerted')::boolean
+            and (select count(*) from app.sos_relay_outbox where sos_id = :'sos' and kind = 'repress') = 1
+            and (select count(*) from public.parent_alerts where source_id = :'sos' and type = 'sos') = 2,
+            'R2bis 2 min après le premier SMS : UN SMS de relance, l''appui suivant n''en ajoute pas');
+
 -- Charge utile du SMS de relance : le nombre d'appuis, jamais de position.
-select t.ok((select (app.relay_payload(o.id) ->> 'repress')::int = 3 and (app.relay_payload(o.id) ->> 'kind') = 'repress'
+select t.ok((select (app.relay_payload(o.id) ->> 'repress')::int = 5 and (app.relay_payload(o.id) ->> 'kind') = 'repress'
                     and not (app.relay_payload(o.id) ? 'latitude')
                from app.sos_relay_outbox o where o.sos_id = :'sos' and o.kind = 'repress' limit 1),
             'R3 le SMS de relance porte le compteur à jour (composé à l''envoi), sans position');
@@ -105,7 +121,7 @@ select t.act(:'AL', true); set role authenticated;
 select public.sos_repress(:'sos') as r4 \gset
 reset role;
 select t.ok((:'r4'::jsonb ->> 'alerted')::boolean and (:'r4'::jsonb ->> 'after_help')::boolean
-            and (:'r4'::jsonb ->> 'repress_count')::int = 4,
+            and (:'r4'::jsonb ->> 'repress_count')::int = 6,
             'R4 après 2 min, et même après « Aide en route » : les parents sont alertés de nouveau');
 select t.ok((select (detail ->> 'after_help')::boolean from public.parent_alerts
               where source_id = :'sos' and type = 'sos' order by created_at desc limit 1),
@@ -136,7 +152,7 @@ set session_replication_role = origin;
 select t.act(:'AL', true); set role authenticated;
 select t.ok((public.sos_repress(:'sos') ->> 'error') = 'resolved', 'R7 SOS clos : « resolved » (l''appli crée un nouvel épisode)');
 reset role;
-select t.ok((select repress_count from public.sos_events where id = :'sos') = 4, 'R7 rien compté sur un SOS clos');
+select t.ok((select repress_count from public.sos_events where id = :'sos') = 6, 'R7 rien compté sur un SOS clos');
 select t.ok(not exists (select 1 from app.sos_relay_outbox where sos_id = :'sos' and kind = 'repress' and status = 'pending'),
             'R7 aucune relance laissée en attente après la clôture');
 

@@ -119,12 +119,15 @@ export default {
           const s = relais.recus({ a: NUMERO, depuis: t0 }).filter((m) => /SOS de/.test(RelaisSimule.texte(m)));
           return s.some((m) => m.canal === "sms") && s.some((m) => m.canal === "whatsapp") ? s : null;
         }, { delai: 60_000, pas: 1_500, quoi: "le SMS et le WhatsApp du SOS chez le prestataire simulé" });
+        exiger(recus.filter((m) => m.canal === "sms").length === 1, `${recus.filter((m) => m.canal === "sms").length} SMS reçus pour un SOS (attendu : 1).`);
         const [premier] = await base.lignes(`select min(created_at) as t from app.sos_relay_outbox where sos_id = '${sos.id}'`);
         exiger(Date.parse(premier.t) >= Date.parse(sos.created_at), "Un relais a été créé avant le SOS lui-même.");
         for (const m of recus) {
           const texte = RelaisSimule.texte(m);
           exiger(/Léa/.test(texte) && /\d{2}:\d{2}/.test(texte), `Message sans prénom ni heure : ${texte}`);
-          exiger(texte.includes(`?alert=sos&sos=${sos.id.slice(0, 8)}`), `Lien court vers la fiche du SOS absent : ${texte}`);
+          // SMS : un seul message, sans lien (demande du parent, 26/12/2026). WhatsApp : lien court.
+          if (m.canal === "sms") exiger(!/https?:/.test(texte) && /Ouvrez l'application parent\.$/.test(texte), `SMS du SOS avec un lien, ou sans consigne : ${texte}`);
+          else exiger(texte.includes(`?alert=sos&sos=${sos.id.slice(0, 8)}`), `Lien court vers la fiche du SOS absent : ${texte}`);
           exiger(!/\b\d{1,2}\.\d{4,}\b/.test(texte), `Une position semble figurer dans le message : ${texte}`);
         }
         // L'enfant lit la vérité : le SMS a été accepté → « l'alerte est partie vers tes parents ».
@@ -133,7 +136,7 @@ export default {
         exiger(etatLu, `L'enfant ne lit pas « ${T("sos_stage_notified")} » alors que le SMS a été accepté.`);
         await ouvrirOnglet(tel, "nav_home", { depuisLeHaut: false });   // ramène le SOS et le 112 à l'écran
         exiger(await tel.visible(M("sos_call_emergency"), { paquet: APPLI }), "Le bouton d'appel d'urgence n'est plus proposé.");
-        return `SOS enregistré en ${retard.toFixed(1)} s ; ${recus.length} message(s) reçu(s) (SMS et WhatsApp) avec prénom, heure et lien, sans position ; l'enfant lit « ${affiche} » puis « tes parents prévenus ».`;
+        return `SOS enregistré en ${retard.toFixed(1)} s ; ${recus.length} message(s) reçu(s) (SMS et WhatsApp) avec prénom et heure, sans position (un seul SMS, sans lien) ; l'enfant lit « ${affiche} » puis « tes parents prévenus ».`;
       });
 
       await verifier("S24.4", async () => {

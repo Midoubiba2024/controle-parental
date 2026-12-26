@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { KeyRound, Mail, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
+import { ExternalLink, KeyRound, Mail, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 import { Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import {
-  changePassword, deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, loadMfaState, recoveryStatus,
+  changePassword, deleteAccount, deletionPreview, disableMfa, generateRecoveryCodes, gmailUrl, loadMfaState, recoveryStatus,
+  saveSenderEmail, senderEmail, vaultReveal, vaultSave, vaultStatus,
   updateEmail, type MfaState, type RecoveryStatus,
 } from "../../lib/account";
 import {
@@ -19,6 +20,7 @@ import { ConfirmBox } from "../ConfirmBox";
 import { useReturnFocus } from "../../lib/focus";
 import { holdReload } from "../../lib/reloadHold";
 import { MfaSetup, RecoveryCodes } from "../auth/MfaSetup";
+import { fmtAt } from "../../lib/format";
 import { useDonnerEtat } from "./parties";
 
 /* =============================================================================
@@ -39,10 +41,10 @@ export function AccountSection({ tour, onEtat }: { tour: number; onEtat: (lignes
   // connexion, jeton renouvelé. Un changement en attente (new_email) se termine
   // souvent dans un autre onglet (liens reçus par e-mail) : au retour sur la page,
   // le jeton est renouvelé pour relire le compte.
-  const [user, setUser] = useState<{ email: string | null; newEmail: string | null }>({ email: null, newEmail: null });
+  const [user, setUser] = useState<{ email: string | null; newEmail: string | null; sender: string }>({ email: null, newEmail: null, sender: "" });
   useEffect(() => {
-    const take = (u: { email?: string | null; new_email?: string | null } | null | undefined) =>
-      setUser({ email: u?.email ?? null, newEmail: u?.new_email ?? null });
+    const take = (u: { email?: string | null; new_email?: string | null; user_metadata?: Record<string, unknown> } | null | undefined) =>
+      setUser({ email: u?.email ?? null, newEmail: u?.new_email ?? null, sender: senderEmail(u?.user_metadata) });
     void supabase.auth.getSession().then(({ data }) => take(data.session?.user));
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "USER_UPDATED" || event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") take(s?.user);
@@ -71,6 +73,9 @@ export function AccountSection({ tour, onEtat }: { tour: number; onEtat: (lignes
       <PasswordBlock email={email} />
       <hr className="divider" />
       <EmailBlock email={email} pending={pending} />
+      <hr className="divider" />
+      <SenderBlock saved={user.sender} />
+      <VaultBlock tour={tour} />
       <hr className="divider" />
       <DeleteBlock email={email} />
     </div>
@@ -283,6 +288,168 @@ function EmailBlock({ email, pending }: { email: string | null; pending: string 
       <div><button type="submit" className="ghost" disabled={busy || !value.trim()}><Mail {...ic} size={18} />{busy ? t("common.busy") : t("views.settings.account.email.submit")}</button></div>
       <Feedback error={err} info={info} />
     </form>
+  );
+}
+
+/** Aide-mémoire : l'adresse qui envoie les e-mails de l'application, et le chemin vers sa boîte. */
+function SenderBlock({ saved }: { saved: string }) {
+  const { t } = useI18n();
+  const [value, setValue] = useState<string | null>(null);   // null : pas modifié ici
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const url = gmailUrl(saved);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); setErr(null); setInfo(null);
+    const error = await saveSenderEmail((value ?? saved).trim());
+    setBusy(false);
+    if (error) { setErr(error); return; }
+    setValue(null); setInfo(t("views.settings.account.sender.saved"));
+  }
+  return (
+    <form onSubmit={submit} className="stack" style={{ gap: 12 }} aria-labelledby="acc-sender-title" data-testid="account-sender">
+      <h3 id="acc-sender-title" style={{ margin: 0 }}>{t("views.settings.account.sender.title")}</h3>
+      <p className="small muted" id="acc-sender-hint" style={{ margin: 0 }}>{t("views.settings.account.sender.hint")}</p>
+      <label htmlFor="acc-sender" style={{ maxWidth: 420 }}>{t("views.settings.account.sender.label")}
+        <input id="acc-sender" type="email" value={value ?? saved} inputMode="email" autoCapitalize="none" autoCorrect="off"
+          spellCheck={false} autoComplete="off" aria-describedby="acc-sender-hint" onChange={(e) => setValue(e.target.value)} />
+      </label>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <button type="submit" className="ghost" aria-busy={busy} disabled={(value ?? saved).trim() === saved && !busy}>{busy ? t("common.busy") : t("views.settings.account.sender.submit")}</button>
+        {url && (
+          <a className="btn" href={url} target="_blank" rel="noopener noreferrer" data-testid="account-sender-open">
+            {t("views.settings.account.sender.open")}<ExternalLink {...ic} size={16} />
+          </a>
+        )}
+      </div>
+      <Feedback error={err} info={info} />
+    </form>
+  );
+}
+
+const SHOWN_MS = 30_000;
+
+/** Coffre : ranger le mot de passe de la boîte d'envoi, le relire après avoir prouvé son identité. */
+function VaultBlock({ tour }: { tour: number }) {
+  const { t } = useI18n();
+  const [storedAt, setStoredAt] = useState<string | null | undefined>(undefined);   // undefined : pas lu
+  const [mode, setMode] = useState<"repos" | "saisie" | "identite" | "retrait">("repos");
+  const [value, setValue] = useState("");
+  const [secret, setSecret] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const reauth = useReauth();
+  const shownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void vaultStatus().then((r) => { if (live) { if (r.error) setErr(r.error); else { setErr(null); setStoredAt(r.stored_at ?? null); } } });
+    return () => { live = false; };
+  }, [tour]);
+  // Montré 30 s au plus, et jamais laissé derrière soi : page quittée ou téléphone verrouillé → caché.
+  useEffect(() => {
+    if (secret === null) return;
+    shownRef.current?.focus();
+    const hide = () => { setSecret(null); setCopied(false); };
+    const timer = window.setTimeout(hide, SHOWN_MS);
+    const away = () => { if (document.visibilityState !== "visible") hide(); };
+    document.addEventListener("visibilitychange", away);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", away); };
+  }, [secret]);
+
+  const go = (m: typeof mode) => { setMode(m); setErr(null); setInfo(null); setValue(""); setSecret(null); reauth.reset(); };
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || !value) return;
+    setBusy(true); setErr(null); setInfo(null);
+    const r = await vaultSave(value);
+    setBusy(false);
+    if (r.error) { setErr(r.error); return; }
+    go("repos"); setStoredAt(r.stored_at ?? null); setInfo(t("views.settings.account.vault.saved"));
+  }
+  async function remove() {
+    if (busy) return;
+    setBusy(true); setErr(null);
+    const r = await vaultSave("");
+    setBusy(false);
+    if (r.error) { setErr(r.error); return; }
+    go("repos"); setStoredAt(null); setInfo(t("views.settings.account.vault.removed"));
+  }
+  async function show(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || !reauth.ready) return;
+    setBusy(true); setErr(null);
+    const failed = await reauth.confirm();
+    const r = failed ? { error: failed } : await vaultReveal();
+    setBusy(false);
+    if (r.error || typeof r.secret !== "string") { setErr(r.error ?? t("errors.generic")); return; }
+    go("repos"); setSecret(r.secret);
+  }
+  async function copy() {
+    if (secret === null) return;
+    try { await navigator.clipboard.writeText(secret); setCopied(true); } catch { setErr(t("errors.generic")); }
+  }
+  const cancel = <button type="button" className="ghost" onClick={() => go("repos")}>{t("views.settings.account.vault.cancel")}</button>;
+
+  return (
+    <div className="stack" style={{ gap: 12 }} data-testid="account-vault">
+      <h4 style={{ margin: 0 }}>{t("views.settings.account.vault.title")}</h4>
+      <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.vault.hint")}</p>
+      {storedAt && <p style={{ margin: 0 }} data-testid="vault-stored">{t("views.settings.account.vault.stored", { when: fmtAt(storedAt) })}</p>}
+      {storedAt !== undefined && (mode === "saisie" || (!storedAt && mode === "repos")) && (
+        <form onSubmit={save} className="stack" style={{ gap: 12 }}>
+          <div style={{ maxWidth: 420 }}>
+            <PasswordField id="acc-vault" label={t("views.settings.account.vault.label")} value={value} onChange={setValue} />
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button type="submit" className="ghost" aria-busy={busy} disabled={!value && !busy}>{busy ? t("common.busy") : t("views.settings.account.vault.submit")}</button>
+            {storedAt && cancel}
+          </div>
+        </form>
+      )}
+      {storedAt && mode === "repos" && secret === null && (
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn" onClick={() => { go("identite"); void reauth.prepare(); }}><KeyRound {...ic} size={18} />{t("views.settings.account.vault.show")}</button>
+          <button type="button" className="ghost" onClick={() => go("saisie")}>{t("views.settings.account.vault.change")}</button>
+          <button type="button" className="ghost" onClick={() => go("retrait")}>{t("views.settings.account.vault.remove")}</button>
+        </div>
+      )}
+      {mode === "identite" && (
+        <form onSubmit={show} className="confirm-box stack" style={{ gap: 12 }}>
+          <ReauthFields r={reauth} idPrefix="acc-vault-id"
+            intro={{ code: t("views.settings.account.vault.introCode"), password: t("views.settings.account.vault.introPassword") }} />
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button type="submit" className="btn" aria-busy={busy} disabled={!reauth.ready && !busy}>{busy ? t("common.busy") : t("views.settings.account.vault.unlock")}</button>
+            {cancel}
+          </div>
+        </form>
+      )}
+      {mode === "retrait" && (
+        <div className="confirm-box stack" style={{ gap: 12 }}>
+          <p style={{ margin: 0 }}>{t("views.settings.account.vault.removeConfirm")}</p>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn-danger" aria-busy={busy} onClick={() => void remove()}>{busy ? t("common.busy") : t("views.settings.account.vault.remove")}</button>
+            {cancel}
+          </div>
+        </div>
+      )}
+      {secret !== null && (
+        <div className="confirm-box stack" style={{ gap: 12 }} tabIndex={-1} ref={shownRef} role="group" aria-label={t("views.settings.account.vault.secret")}>
+          <code data-testid="vault-secret" translate="no" style={{ fontSize: "1.25rem", overflowWrap: "anywhere", whiteSpace: "pre-wrap", userSelect: "all" }}>{secret}</code>
+          <p className="small muted" style={{ margin: 0 }}>{t("views.settings.account.vault.autoHide")}</p>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn" onClick={() => void copy()}>{t(copied ? "views.settings.account.vault.copied" : "views.settings.account.vault.copy")}</button>
+            <button type="button" className="ghost" onClick={() => go("repos")}>{t("views.settings.account.vault.hide")}</button>
+          </div>
+        </div>
+      )}
+      <Feedback error={err} info={info} />
+    </div>
   );
 }
 

@@ -164,6 +164,36 @@ export async function updateEmail(email: string): Promise<string | null> {
   return error ? errorMessage(error) : null;
 }
 
+// Adresse qui envoie les e-mails de l'application (réglée dans Supabase, pas ici) : un aide-mémoire du
+// parent, gardé dans SON compte (user_metadata). Son mot de passe va dans le coffre (ci-dessous), jamais ici.
+const SENDER_KEY = "app_sender_email";
+export function senderEmail(metadata: Record<string, unknown> | undefined): string {
+  const v = metadata?.[SENDER_KEY];
+  return typeof v === "string" ? v : "";
+}
+export async function saveSenderEmail(email: string): Promise<string | null> {
+  const { error } = await supabase.auth.updateUser({ data: { [SENDER_KEY]: email || null } });
+  return error ? errorMessage(error) : null;
+}
+/** Boîte Gmail de cette adresse, dans un nouvel onglet ; null pour un autre fournisseur. */
+export function gmailUrl(email: string): string | null {
+  return /^[^\s@]+@gmail\.com$/i.test(email) ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(email)}` : null;
+}
+
+/* Coffre (0107) : mot de passe de cette boîte, chiffré sur le serveur, relu par ce seul compte et
+   seulement juste après une nouvelle preuve d'identité (le serveur la vérifie). */
+type VaultReply = { stored_at?: string | null; secret?: string; error?: string };
+async function vault(fn: string, args?: Record<string, unknown>): Promise<VaultReply> {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) return { error: errorMessage(error) };
+  const r = data as VaultReply | null;
+  if (!r) return { error: t("errors.generic") };
+  return r.error ? { error: t(r.error === "reauth_required" ? "views.settings.account.vault.reauth" : "errors.generic") } : r;
+}
+export const vaultStatus = () => vault("account_secret_status");
+export const vaultSave = (secret: string) => vault("account_secret_set", { p_secret: secret });
+export const vaultReveal = () => vault("account_secret_reveal");
+
 /**
  * Confirme l'identité juste avant une action irréversible (suppression du compte :
  * le serveur exige une authentification de moins de 10 minutes). Avec la double

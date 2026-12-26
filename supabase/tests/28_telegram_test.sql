@@ -319,7 +319,9 @@ select t.ok((select status from app.sos_relay_outbox where id = :'tg_upd') = 'se
             and convert_from((select body from net.http_request_queue where id = :'upd_req'), 'UTF8') !~ 'gymnase',
             'C3 message de l''enfant ajouté : la requête Telegram ne contient NI son texte NI le nombre de photos');
 
--- LOT 24 — relance (appui répété sur SOS) : part aussi par Telegram, au contenu minimal.
+-- LOT 24 — relance (appui répété sur SOS) : part aussi par Telegram, au contenu minimal,
+-- 2 min après le premier message (0106).
+update app.sos_relay_outbox set created_at = created_at - interval '121 seconds' where sos_id = :'sos1';
 select t.act(:'AL', true); set role authenticated;
 select public.sos_repress(:'sos1') as rep1 \gset
 reset role;

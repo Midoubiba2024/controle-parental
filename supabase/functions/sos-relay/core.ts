@@ -18,7 +18,7 @@
 //   1. vérifie la signature HMAC de la requête (secret partagé avec la base,
 //      app.relay_config.hmac_secret = RELAY_HMAC_SECRET) et sa fraîcheur ;
 //   2. compose le texte (catalogue ci-dessous) à partir des VARIABLES envoyées par
-//      la base : prénom, heure, lien vers la console, messages de l'enfant —
+//      la base : prénom, heure, messages de l'enfant (et lien vers la console, sauf par SMS) —
 //      jamais de position, jamais de photo (le message s'affiche écran verrouillé) ;
 //   3. l'envoie par le prestataire (interface RelayProvider : Twilio par défaut ;
 //      Free Mobile quand la base choisit la route « free » pour ce numéro) ;
@@ -58,7 +58,8 @@ export const TEXT_CATALOG = {
     endedAt: " - {end}",
     testTitle: "Essai réussi",
     testDetail: "Vous recevrez ici les SOS de vos enfants.",
-    open: "Ouvrir : {link}",
+    // SMS : pas de lien (demande du parent, 26/12/2026) ; l'alerte de l'application ouvre la fiche.
+    openApp: "Ouvrez l'application parent.",
     code: "Votre code de vérification : {code}. Il sert à recevoir les SOS de vos enfants. Valable 10 minutes.",
     quick: {
       lost: "Je suis perdu(e)",
@@ -98,9 +99,6 @@ export const MAX_SMS_CHARS = 480;
 export const FREE_MAX_SMS_CHARS = 999;
 /** Délai court vers Free : la base reprend l'envoi (« retry ») s'il est dépassé. */
 export const FREE_TIMEOUT_MS = 4000;
-/** Route Free : le lien part SEUL, dans un second SMS (facile à toucher). Délais compris dans les 8 s de la base. */
-export const FREE_LINK_TIMEOUT_MS = 2500;
-export const FREE_LINK_RETRY_MS = 1200;
 /** CallMeBot : délai court (la base attend la fonction 8 s au plus), texte bref. */
 export const CALLMEBOT_TIMEOUT_MS = 5000;
 export const CALLMEBOT_MAX_CHARS = 400;
@@ -136,8 +134,6 @@ export interface OutboundMessage {
   /** WhatsApp : modèle approuvé et ses variables (texte en dehors de la fenêtre de 24 h interdit). */
   template?: { kind: "alert" | "code"; vars: string[] };
   idempotencyKey: string;
-  /** Délai propre à ce message (sinon celui du prestataire). */
-  timeoutMs?: number;
 }
 export interface SendResult {
   outcome: Outcome; status: number | null; ref?: string; error?: string;
@@ -257,7 +253,7 @@ export function freeMobileProvider(creds: FreeCredentials, doFetch: Fetch): Rela
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ user: creds.user, pass: creds.pass, msg: withoutAccents(m.text).slice(0, FREE_MAX_SMS_CHARS) }),
           redirect: "error",
-          signal: AbortSignal.timeout(m.timeoutMs ?? FREE_TIMEOUT_MS),
+          signal: AbortSignal.timeout(FREE_TIMEOUT_MS),
         });
       } catch {
         return { outcome: "retry", status: null, error: "network" };
@@ -641,15 +637,15 @@ export function parsePayload(raw: string, kind: string): Payload | null {
   return p as Payload;
 }
 
-/** `text` : message complet ; `head` et `link` : le même en deux parties (lien envoyé à part). */
-export interface Composed { text: string; vars: string[]; head: string; link: string }
+/** `text` : le SMS, un seul et sans lien ; `vars` : variables du modèle WhatsApp (titre, détail, lien). */
+export interface Composed { text: string; vars: string[] }
 
-/** Texte du SMS et variables du modèle WhatsApp (titre, détail, lien). */
+/** Texte du SMS et variables du modèle WhatsApp. */
 export function compose(p: Payload, emergency: string, maxChars: number = MAX_SMS_CHARS): Composed {
   const t = TEXT_CATALOG[(p.lang && p.lang in TEXT_CATALOG ? p.lang : "fr") as Lang];
   if (p.kind === "code") {
     const text = fill(t.code, { code: p.code! });
-    return { text, vars: [p.code!], head: text, link: "" };
+    return { text, vars: [p.code!] };
   }
   const name = clean(p.child, 40) || t.fallbackName;
   const time = clean(p.time, 5);
@@ -684,11 +680,11 @@ export function compose(p: Payload, emergency: string, maxChars: number = MAX_SM
     default: title = t.testTitle; detail = t.testDetail;
   }
   const body = [title, detail].filter(Boolean).join("\n");
-  // Un SOS terminé n'appelle aucun geste : pas de lien. Sinon, le lien n'est jamais coupé : c'est le
-  // message de l'enfant, au milieu, qui l'est.
-  const open = link && p.kind !== "ended" ? fill(t.open, { link }) : "";
-  const text = truncate([truncate(body, Math.max(80, maxChars - (open ? open.length + 1 : 0))), open].filter(Boolean).join("\n"), maxChars);
-  return { text, vars: [title, detail || "-", link || "-"], head: truncate(body, maxChars), link: open ? link : "" };
+  // Un SOS terminé et un essai n'appellent aucun geste. Sinon, la dernière ligne n'est jamais coupée :
+  // c'est le message de l'enfant, au milieu, qui l'est.
+  const open = p.kind === "ended" || p.kind === "test" ? "" : t.openApp;
+  const text = [truncate(body, maxChars - (open ? open.length + 1 : 0)), open].filter(Boolean).join("\n");
+  return { text, vars: [title, detail || "-", link || "-"] };
 }
 
 // --- Traitement d'une requête ---------------------------------------------------------------
@@ -748,7 +744,6 @@ export async function handle(
   let route = provider;
   let maxChars = MAX_SMS_CHARS;
   let minimal = false;
-  let linkApart = false;
   if (r.v === 2) {
     if (r.route === "free") {
       if (channel !== "sms") return json({ outcome: "rejected", provider_status: null, error: "route_channel" });
@@ -756,7 +751,6 @@ export async function handle(
       if (!creds) return json({ outcome: "rejected", provider_status: null, error: "invalid_credentials" });
       route = freeMobileProvider(creds, doFetch);
       maxChars = FREE_MAX_SMS_CHARS;
-      linkApart = true;
     } else if (r.route === "callmebot") {
       if (channel !== "whatsapp") return json({ outcome: "rejected", provider_status: null, error: "route_channel" });
       const creds = parseCallMeBotCredentials(r.cred ?? "");
@@ -773,27 +767,14 @@ export async function handle(
   if (p.kind === "code" && !route.readyForCode(channel)) {
     return json({ outcome: "rejected", provider_status: null, error: "code_not_configured" });
   }
-  const c: Composed = minimal ? { text: composeMinimal(p), vars: [], head: "", link: "" }
+  const c: Composed = minimal ? { text: composeMinimal(p), vars: [] }
     : compose(p, emergencyNumber(env.emergencyNumber), maxChars);
-  const started = Date.now();
   const res = await route.send({
-    channel, to: r.to, text: linkApart ? c.head : c.text, idempotencyKey: r.id,
+    channel, to: r.to, text: c.text, idempotencyKey: r.id,
     template: channel === "whatsapp" && !minimal ? { kind: p.kind === "code" ? "code" : "alert", vars: c.vars } : undefined,
   });
-  // L'alerte est partie : l'issue ne dépend plus du lien (la reprendre l'enverrait deux fois). Lien
-  // refusé (Free limite les envois rapprochés) : un seul autre essai, un instant plus tard.
-  let link: Outcome | undefined;
-  if (linkApart && c.link && res.outcome === "sent") {
-    const sendLink = () => route!.send({ channel, to: r.to, text: c.link, idempotencyKey: `${r.id}-lien`, timeoutMs: FREE_LINK_TIMEOUT_MS });
-    link = (await sendLink()).outcome;
-    if (link === "retry" && Date.now() - started < 3000) {
-      await new Promise((done) => setTimeout(done, FREE_LINK_RETRY_MS));
-      link = (await sendLink()).outcome;
-    }
-  }
   return json({
     outcome: res.outcome, provider_status: res.status, ...(r.v === 2 ? { route: r.route } : {}),
     ...(res.ref ? { provider_ref: res.ref } : {}), ...(res.error ? { error: res.error } : {}),
-    ...(link ? { link } : {}),
   });
 }

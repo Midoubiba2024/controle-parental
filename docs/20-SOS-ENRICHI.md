@@ -23,7 +23,7 @@ Message et relais sont des **compléments**, jamais un préalable ni un retard :
 | Appeler papa / maman | Numéros que les parents ont choisi de montrer (RPC `sos_call_contacts`), gardés sur le téléphone pour marcher hors ligne ; **composeur pré-rempli** (`ACTION_DIAL`), l'enfant appuie lui-même sur « Appeler » ; aucune autorisation `CALL_PHONE` |
 | Retour d'un message rapide (LOT 24) | Le bouton touché affiche aussitôt « ✓ Pris en compte : … (envoi en cours) » puis « ✓ Envoyé : … » (état réel de la file, annoncé au lecteur d'écran) ; le clavier se referme et « Tes messages » (placé juste sous les messages rapides) est ramené à l'écran. **Anti-rebond** : le même message rapide n'est pas renvoyé pour le même SOS dans les 30 s (`SosExtras.recentQuick`) — le premier part toujours sans délai |
 | Nouvel appui sur SOS (LOT 24) | Pendant un SOS en cours sur l'appareil (fenêtre de diffusion de 15 min, pas lu clos), l'appui **réutilise le même épisode** : renvoi immédiat sous le même identifiant (upsert idempotent — c'est aussi la reprise hors ligne), « Ton SOS est déjà lancé » sur la carte. S'il se révèle clos côté serveur, un nouveau SOS part aussitôt. Refus certain (4xx), SOS clos ou hors fenêtre : nouvel épisode (`SosRepeat`) |
-| Relance (LOT 24, migration 0084) | Chaque appui répété est **compté** sur l'épisode (RPC `sos_repress` : `repress_count`, `last_repress_at`) et les parents sont **alertés de nouveau au plus une fois par 2 min et par SOS** (notification « sos » avec le nombre d'appuis ; SMS / WhatsApp « Relance : … », type d'envoi `repress`) — la première relance alerte toujours, y compris après « Aide en route » (« relance après Aide en route »). Règle pure `SosRealert` (JVM) = `app.sos_realert_due` (SQL). L'enfant lit « Tes parents sont prévenus à nouveau » / « viennent d'être prévenus : ton nouvel appui est compté », ou seulement « ton nouvel appui est compté » si aucun téléphone de parent ne peut recevoir l'alerte. Console : « Léa a appuyé de nouveau sur SOS (×3, dernier à 21:27) ». **À appliquer en PROD : 0084 + redéploiement de `sos-relay`.** |
+| Relance (LOT 24, migration 0084) | Chaque appui répété est **compté** sur l'épisode (RPC `sos_repress` : `repress_count`, `last_repress_at`) et les parents sont **alertés de nouveau au plus une fois par 2 min et par SOS** (notification « sos » avec le nombre d'appuis) — la première relance alerte toujours, y compris après « Aide en route » (« relance après Aide en route »). Les SMS / WhatsApp / Telegram « Relance : … » (type d'envoi `repress`) attendent 2 min après le dernier message du SOS, le premier compris (0106). Règle pure `SosRealert` (JVM) = `app.sos_realert_due` (SQL). L'enfant lit « Tes parents sont prévenus à nouveau » / « viennent d'être prévenus : ton nouvel appui est compté », ou seulement « ton nouvel appui est compté » si aucun téléphone de parent ne peut recevoir l'alerte. Console : « Léa a appuyé de nouveau sur SOS (×3, dernier à 21:27) ». **À appliquer en PROD : 0084 + redéploiement de `sos-relay`.** |
 | « Tes parents ont été prévenus » | Aussi quand un SMS / WhatsApp du SOS a été **accepté par le prestataire** (`notified_at`) ; un SMS en cours compte pour `can_notify` (l'enfant ne lit plus « le téléphone de tes parents ne peut pas recevoir l'alerte » alors qu'un SMS part) |
 
 ## 3. Relais SMS / WhatsApp
@@ -41,8 +41,8 @@ base ──(pg_net, requête signée HMAC-SHA256)──▶ Edge Function sos-rel
   d'Edge Function (SETUP.md, « Déploiement du LOT 20 »).
 - **Sans secrets** : la sonde d'état signée (`channel = "status"`) répond `false` pour le
   canal, rien ne part, la console affiche « pas encore configuré ».
-- **Contenu** (catalogue `TEXT_CATALOG` de la fonction) : prénom, heure, lien vers la fiche du
-  SOS dans la console (connexion requise), message de l'enfant. **Jamais** la position en clair,
+- **Contenu** (catalogue `TEXT_CATALOG` de la fonction) : prénom, heure, message de l'enfant, et
+  hors SMS un lien vers la fiche du SOS dans la console (connexion requise). **Jamais** la position en clair,
   jamais de photo. WhatsApp : modèle approuvé à 3 variables (titre, détail, lien).
 - **Numéros vérifiés** par un code à 6 chiffres reçu dessus (10 min, 5 essais, 3 codes / h) :
   une faute de frappe enverrait sinon le prénom et le message de l'enfant à un inconnu. Le
@@ -64,7 +64,7 @@ base ──(pg_net, requête signée HMAC-SHA256)──▶ Edge Function sos-rel
 - Sécurité → **fiche du SOS** (bannière du SOS ouvert, « Messages et SMS » dans l'historique) :
   messages de l'enfant, statut de livraison par canal et par numéro (sans afficher les numéros
   des autres parents), bouton **« Appeler <prénom> »** (`tel:`, numéro de l'enfant saisi par un
-  parent, table `child_phones`). Le lien d'un SMS (`?alert=sos&…&sos=<id>`) ouvre cette fiche.
+  parent, table `child_phones`). Le lien d'un WhatsApp ou de Telegram (`?alert=sos&…&sos=<id>`) ouvre cette fiche.
 - Notification Web Push : inchangée (LOT 14), à mettre en service (SETUP.md, LOT 20 §b).
 
 ## 5. Données, droits, conservation
@@ -293,22 +293,26 @@ Limite connue : l'application enfant n'affiche pas encore « Telegram » parmi l
 lesquels ses parents sont prévenus (`sos_call_contacts.channels.telegram` est déjà fourni par le
 serveur) ; sa notice et « Mon journal » le disent.
 
-## Texte du message (25/12/2026)
+## Texte du message (26/12/2026) : un seul SMS, sans lien
 
-Demande du parent : court, compréhensible, et le lien **à part** pour le toucher sans le copier. Par
-Free, deux SMS d'affilée (les autres routes gardent un seul message, le lien sur la dernière ligne) :
+Demande du parent, après un vrai essai : 8 SMS étaient arrivés sur un seul téléphone pour un SOS.
+Désormais, par toutes les routes SMS :
 
 ```
 SOS de Lea (14:32)
 En cas de danger : appelez le 112.
-```
-```
-https://<compte>.github.io/controle-parental/?alert=sos&sos=1a2b3c4d
+Ouvrez l'application parent.
 ```
 
-- L'alerte part d'abord. Lien refusé (Free limite les envois rapprochés) : un seul autre essai, et
-  jamais une seconde alerte. Un SOS terminé est annoncé sans lien.
-- **Lien court** (`shortLink`) : le début de l'identifiant du SOS seulement, plus celui de la famille ni
+- **Pas de lien** : c'est la notification de l'application qui ouvre la fiche ; le SMS est le secours.
+  Telegram, CallMeBot et le modèle WhatsApp gardent leur lien, dans le même message.
+- **Pas de relance immédiate** (`app.relay_repress_due`, 0106) : un message de relance part au plus tôt
+  2 minutes après le dernier message de ce SOS, le premier compris. La notification de l'application,
+  elle, repart dès le premier appui répété, puis au plus une fois par 2 minutes.
+- **Pas de doublon** (`app.relay_free_line`, 0106) : deux numéros enregistrés avec les mêmes
+  identifiants Free sont une seule ligne ; seul le plus ancien est servi. Identifiants illisibles :
+  on envoie quand même, un doublon vaut mieux qu'un SOS perdu.
+- **Lien court** (`shortLink`, hors SMS) : le début de l'identifiant du SOS seulement, plus celui de la famille ni
   de l'enfant. L'application, une fois le parent connecté, retrouve la fiche (`lib/sosLink.ts`, bornée
   par la RLS) ; SOS effacé depuis : la page SOS s'ouvre quand même. Le lien n'est jamais coupé.
 - **Free efface les lettres accentuées** (« appuyé » arrivait « appuy ») : `withoutAccents` les remplace
