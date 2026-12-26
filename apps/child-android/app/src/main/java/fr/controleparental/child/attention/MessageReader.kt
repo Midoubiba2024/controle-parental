@@ -63,8 +63,9 @@ object MessageReader {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) = Unit
             override fun onDone(id: String?) = finished(tts, key)
+            // Voix en panne : le dire. Revenir à « Écouter » sans un mot ferait croire que l'appui n'a rien fait.
             @Deprecated("Remplacé par onError(id, code)")
-            override fun onError(id: String?) = finished(tts, key)
+            override fun onError(id: String?) = failed(tts, key)
         })
         if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, key) == TextToSpeech.SUCCESS) _state.value = State(Phase.SPEAKING, key)
         else unavailable(key)
@@ -89,6 +90,12 @@ object MessageReader {
         if (tts !== engine) return
         release()
         if (_state.value.key == key) _state.value = State()
+    }
+
+    /** Un arrêt voulu a déjà rendu le moteur : son erreur tardive ne change rien. */
+    @Synchronized
+    private fun failed(tts: TextToSpeech, key: String) {
+        if (tts === engine) unavailable(key)
     }
 
     private fun unavailable(key: String) {
