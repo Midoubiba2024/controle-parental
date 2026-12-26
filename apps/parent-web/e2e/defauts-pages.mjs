@@ -1409,6 +1409,20 @@ cas("Vacances : la zone choisie propose les prochaines vacances, un appui rempli
   await capture(page, "vacances-scolaires");
 });
 
+/* ============ Bilan de la semaine en trois phrases ============================ */
+cas("Bilan : trois phrases, et rien si la lecture échoue", "overview", null, async ({ s, page }) => {
+  const carte = page.locator("section", { has: page.getByRole("heading", { name: "La semaine dernière de Léa" }) });
+  await carte.getByText("Léa a passé en moyenne 1 h 40 par jour sur ses écrans : 20 min de moins que la semaine d’avant.").waitFor();
+  await carte.getByText("Application la plus utilisée : Jeu Exemple, 4 h 50 en tout.").waitFor();
+  await carte.getByText("Jour le plus long : samedi (2 h 50). Le plus court : mercredi (40 min).").waitFor();
+  await capture(page, "bilan-semaine");
+  s.refuser("RPC week_summary", REFUS);
+  await page.reload();
+  await page.getByRole("heading", { name: "7 derniers jours" }).waitFor();
+  await repos(page);
+  egal(await carte.count(), 0, "aucun bilan inventé");
+});
+
 /* ============ Sauvegarde des réglages dans un fichier ========================= */
 const carteFichier = (page) => page.locator("section", { has: page.getByRole("heading", { name: "Sauvegarde des réglages" }) });
 cas("Sauvegarde : enregistrer, remettre après accord, puis revenir aux réglages d'avant", "rules", null, async ({ s, page }) => {

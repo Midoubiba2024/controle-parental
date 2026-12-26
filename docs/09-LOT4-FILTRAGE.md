@@ -572,7 +572,7 @@ Sur le téléphone, une grande liste est un tableau trié d'empreintes de 8 octe
 (`DomainPrints`) : environ 500 Ko pour toutes les catégories, une recherche dichotomique
 par étiquette du nom demandé, aucun réseau, aucun serveur tiers. Une liste absente ou
 illisible ne bloque rien et n'est pas annoncée « bloquée » (`effectiveBlockedCategories`) ;
-la CI vérifie que les 11 listes sont dans l'APK livré.
+la CI vérifie que les 12 listes sont dans l'APK livré.
 
 La console affiche l'étendue de chaque liste, arrondie vers le bas : « Plus de 47 000 sites
 connus », ou « Liste courte : 28 sites très connus ».

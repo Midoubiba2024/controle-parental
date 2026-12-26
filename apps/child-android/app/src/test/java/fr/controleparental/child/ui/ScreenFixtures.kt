@@ -27,6 +27,7 @@ import fr.controleparental.child.ui.model.SignalUi
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.model.TodayUi
 import fr.controleparental.child.ui.model.UiText
+import fr.controleparental.child.ui.model.WeekSummary
 import fr.controleparental.child.ui.mydata.CallConsentUi
 
 /**
@@ -122,6 +123,8 @@ object ScreenFixtures {
         // LOT 30 : console d'un parent ouverte pour le profil préado, fermée pour le jeune enfant
         // (les deux états de la carte « Dernier envoi » sont capturés).
         directNow = teen,
+        week = WeekSummary.sentences("""{"avg_ms":6000000,"previous_avg_ms":7200000,"top_app":{"package":"com.exemple.jeu","label":"Jeu fictif","ms":9600000},
+            "longest":{"day":"2026-11-28","ms":10200000},"shortest":{"day":"2026-11-25","ms":2400000}}"""),
     )
 
     const val NOW = 1_796_000_000_000L

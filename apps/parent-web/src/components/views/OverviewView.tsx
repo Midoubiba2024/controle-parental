@@ -15,6 +15,7 @@ import { Trans, useI18n } from "../../i18n";
 import { Bars, CategoryList, Donut, type Slice } from "../charts/ChartKit";
 import { CardHead, EmptyState, Meter, Tile } from "../Ui";
 import { FamilyPauseCard } from "../FamilyPauseCard";
+import { WeekSummaryCard } from "../WeekSummaryCard";
 import { Modal } from "../Modal";
 import { appCategoryIcon, ic, icSm } from "../icons";
 import type { Child } from "../../lib/types";
@@ -115,6 +116,8 @@ export function OverviewView({ obs, child, children, onNavigate }: {
             </>
           ) : null} />
       </section>
+
+      <WeekSummaryCard child={child} readAt={obs.fetchedAt} />
 
       <FamilyPauseCard familyId={child.family_id} children={children} />
 

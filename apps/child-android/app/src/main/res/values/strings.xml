@@ -110,6 +110,7 @@
     <string name="filter_category_hate">haine</string>
     <string name="filter_category_dating">rencontres</string>
     <string name="filter_category_social">réseaux sociaux</string>
+    <string name="filter_category_ai">assistants IA</string>
     <string name="filter_category_piracy">piratage</string>
     <string name="filter_category_other">autre</string>
 
@@ -586,6 +587,15 @@
     <string name="shared_item_zones">Zones (maison, école…)</string>
     <string name="shared_item_zones_summary">arrivées et départs des zones</string>
     <string name="shared_item_zones_inactive_summary">inactives sur ce téléphone pour l\'instant</string>
+    <!-- Bilan de la semaine (mêmes chiffres que l'application des parents) -->
+    <string name="week_title">Ta semaine dernière</string>
+    <string name="week_average">Tu as passé en moyenne %1$s par jour sur tes écrans.</string>
+    <string name="week_average_same">Tu as passé en moyenne %1$s par jour sur tes écrans, comme la semaine d\'avant.</string>
+    <string name="week_average_less">Tu as passé en moyenne %1$s par jour sur tes écrans : %2$s de moins que la semaine d\'avant.</string>
+    <string name="week_average_more">Tu as passé en moyenne %1$s par jour sur tes écrans : %2$s de plus que la semaine d\'avant.</string>
+    <string name="week_top_app">Ton application la plus utilisée : %1$s, %2$s en tout.</string>
+    <string name="week_days">Ton jour le plus long : %1$s (%2$s). Le plus court : %3$s (%4$s).</string>
+    <string name="week_same">Tes parents lisent le même bilan.</string>
     <string name="shared_item_expected">Arrivée attendue</string>
     <string name="shared_item_expected_summary">%1$s, vers %2$s</string>
     <string name="shared_expected">Tes parents t\'attendent dans la zone « %1$s » vers %2$s, les jours qu\'ils ont choisis. Si ton téléphone n\'a pas signalé ton arrivée 10 minutes après, ils reçoivent une alerte. Rien de plus n\'est relevé pour cela.</string>

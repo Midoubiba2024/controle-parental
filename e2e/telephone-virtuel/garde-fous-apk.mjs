@@ -33,8 +33,8 @@ for (let i = 0; i < args.length; i += 2) {
     else console.log("   conforme : aucun secret de hachage des numéros d'appel.");
     // Listes de sites par catégorie : absentes de l'APK, les catégories cochées ne bloqueraient rien.
     const listes = (await lancer("sh", ["-c", `unzip -l "${apk}" 'listes-sites/*.bin' | grep -c '\\.bin$' || true`])).sortie.trim();
-    if (listes !== "11") { console.log(`::error title=Garde-fou de livraison (${basename(apk)})::${listes} liste(s) de sites embarquée(s) au lieu de 11.`); rouge = true; }
-    else console.log("   conforme : les 11 listes de sites par catégorie sont embarquées.");
+    if (listes !== "12") { console.log(`::error title=Garde-fou de livraison (${basename(apk)})::${listes} liste(s) de sites embarquée(s) au lieu de 12.`); rouge = true; }
+    else console.log("   conforme : les 12 listes de sites par catégorie sont embarquées.");
   } else {
     if (!inspection.reseauPersonnalise) { console.log(`::error title=Variante d'essai::${basename(apk)} ne porte pas la configuration réseau des essais : le contrôle ne prouverait rien.`); rouge = true; }
     else console.log("   témoin positif : la variante d'essai porte bien la configuration réseau réservée aux essais.");

@@ -1,6 +1,6 @@
 import type { LucideIcon, LucideProps } from "lucide-react";
 import {
-  Ban, Briefcase, Bug, Clapperboard, Dices, Download, FileText, Gamepad2, Globe, HeartCrack,
+  Ban, Bot, Briefcase, Bug, Clapperboard, Dices, Download, FileText, Gamepad2, Globe, HeartCrack,
   HeartHandshake, House, Image, KeyRound, Map, MessageCircle, MessageSquareWarning, Music,
   Newspaper, Pill, Shapes, ShieldAlert, Skull, Smartphone, Swords, Trash2, UserX, Users,
   VenetianMask, Megaphone, Heart,
@@ -42,7 +42,7 @@ export function appCategoryIcon(cat: string | null): LucideIcon {
 /* --- Catégories de filtrage web (LOT 4) ----------------------------------- */
 const FILTER_CATEGORY_ICON: Record<FilterCategory, LucideIcon> = {
   adult: ShieldAlert, violence: Swords, gambling: Dices, drugs: Pill, weapons: Skull,
-  hate: Megaphone, dating: Heart, social: MessageCircle, piracy: VenetianMask,
+  hate: Megaphone, dating: Heart, social: MessageCircle, ai_assistants: Bot, piracy: VenetianMask,
   malware: Bug, ads_trackers: Ban,
 };
 export function filterCategoryIcon(cat: FilterCategory): LucideIcon {

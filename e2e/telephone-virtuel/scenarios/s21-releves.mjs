@@ -17,6 +17,7 @@ export default {
     "S21.6": "Fréquence de 60 min : les commandes (message du parent) arrivent toujours en moins de 30 secondes",
     "S21.7": "Règle modifiée par le parent écran éteint : appliquée en moins de 15 secondes (écran de pause dès le réveil)",
     "S21.8": "Notifications coupées : « Actualiser maintenant » échoue avec sa raison et aucun relevé complet ne part",
+    "S21.9": "Bilan de la semaine dernière : l'enfant lit les mêmes chiffres que ses parents",
   },
 
   async executer(ctx) {
@@ -71,6 +72,28 @@ export default {
         await tel.capture("releves-transparence", "Mes données : fréquence des relevés et dernier envoi");
         await tel.accueil();
         return `« ${ligne.texte ?? "fréquence affichée"} » — « ${envoi.texte ?? "dernier envoi affiché"} ».`;
+      });
+
+      await verifier("S21.9", async () => {
+        // Trois jours fictifs de la semaine dernière : 1 h, 2 h et 3 h de jeu (moyenne 2 h).
+        const jours = "public.usage_daily where device_id = '" + appareil + "' and package_name = 'com.exemple.bilan'";
+        await base.executer(`insert into public.usage_daily (family_id, child_id, device_id, day, package_name, app_label, total_foreground_ms)
+          select '${cible.familleId}', '${cible.enfantId}', '${appareil}', date_trunc('week', (now() at time zone 'Europe/Paris'))::date - 7 + n, 'com.exemple.bilan', 'Jeu du bilan', n * 3600000 from generate_series(1, 3) n`);
+        try {
+          const bilan = await parent.rest("rpc/week_summary", { methode: "POST", corps: { p_child: cible.enfantId } });
+          exiger(bilan?.avg_ms === 7_200_000, `Bilan inattendu chez le parent : ${JSON.stringify(bilan)}`);
+          await tel.accueil();
+          await tel.lancerAppli();
+          await attendreEcranPrincipal(tel);
+          await ouvrirOnglet(tel, "mydata_title");
+          const ligne = await tel.defilerJusqua(M("week_top_app"), { paquet: APPLI });
+          exiger(ligne.texte.includes("Jeu du bilan"), `Ligne inattendue : ${ligne.texte}`);
+          await tel.capture("bilan-semaine", "Mes données : le bilan de la semaine, le même que chez les parents");
+          return `L'enfant lit « ${ligne.texte} » ; moyenne de 2 h par jour chez le parent.`;
+        } finally {
+          await base.executer(`delete from ${jours}`);
+          await tel.accueil();
+        }
       });
 
       etape("le parent repasse à 60 minutes : seuls les événements déclenchent un relevé");

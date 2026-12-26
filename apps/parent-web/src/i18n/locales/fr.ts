@@ -402,6 +402,22 @@ const fr = {
     weekdayMin: { mon: "L", tue: "Ma", wed: "Me", thu: "J", fri: "V", sat: "S", sun: "D" },
   },
 
+  // Bilan de la semaine dernière (Vue d'ensemble) ; l'enfant lit les mêmes chiffres.
+  weekSummary: {
+    title: "La semaine dernière de {name}",
+    since: "Semaine du lundi {date}",
+    average: {
+      alone: "{name} a passé en moyenne {avg} par jour sur ses écrans.",
+      same: "{name} a passé en moyenne {avg} par jour sur ses écrans, comme la semaine d’avant.",
+      less: "{name} a passé en moyenne {avg} par jour sur ses écrans : {diff} de moins que la semaine d’avant.",
+      more: "{name} a passé en moyenne {avg} par jour sur ses écrans : {diff} de plus que la semaine d’avant.",
+    },
+    topApp: "Application la plus utilisée : {app}, {duration} en tout.",
+    days: "Jour le plus long : {longest} ({longestTime}). Le plus court : {shortest} ({shortestTime}).",
+    same: "{name} lit le même bilan dans son application.",
+    dow: { d0: "dimanche", d1: "lundi", d2: "mardi", d3: "mercredi", d4: "jeudi", d5: "vendredi", d6: "samedi" },
+  },
+
   // Réglages d'un enfant dans un fichier (Règles d'accès).
   settingsFile: {
     title: "Sauvegarde des réglages",
@@ -644,6 +660,7 @@ const fr = {
       hate: { label: "Haine", hint: "Discours de haine, extrémisme." },
       dating: { label: "Rencontres", hint: "Sites de rencontre et tchats vidéo avec des inconnus." },
       social: { label: "Réseaux sociaux", hint: "TikTok, Instagram, Snapchat, Discord… mais pas WhatsApp." },
+      ai_assistants: { label: "Assistants IA", hint: "ChatGPT, Gemini, Claude, Character.AI… sur Internet et dans leurs applications. L’IA intégrée à WhatsApp, Snapchat ou Google n’est pas bloquée." },
       piracy: { label: "Piratage", hint: "Téléchargement illégal, torrents. Ces sites changent souvent d’adresse." },
       malware: { label: "Sites malveillants", hint: "Hameçonnage, logiciels malveillants." },
       ads_trackers: { label: "Pubs & traceurs", hint: "Publicités et pisteurs." },

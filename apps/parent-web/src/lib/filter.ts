@@ -205,7 +205,7 @@ export interface FilterCategoryInfo { key: FilterCategory; readonly label: strin
 
 const FILTER_CATEGORY_KEYS: FilterCategory[] = [
   "adult", "violence", "gambling", "drugs", "weapons", "hate",
-  "dating", "social", "piracy", "malware", "ads_trackers",
+  "dating", "social", "ai_assistants", "piracy", "malware", "ads_trackers",
 ];
 
 export const FILTER_CATEGORIES: FilterCategoryInfo[] = FILTER_CATEGORY_KEYS.map((key) => ({
@@ -228,7 +228,7 @@ export function reasonLabel(r: EventReason): string {
 const FILTER_CATEGORY_COLOR: Record<FilterCategory, string> = {
   adult: "var(--series-8)", violence: "var(--series-1)", gambling: "var(--series-4)",
   drugs: "var(--series-3)", weapons: "var(--series-5)", hate: "var(--series-6)",
-  dating: "var(--series-2)", social: "var(--series-7)", piracy: "var(--c-plum)",
+  dating: "var(--series-2)", social: "var(--series-7)", ai_assistants: "var(--series-5)", piracy: "var(--c-plum)",
   malware: "var(--c-sand-3)", ads_trackers: "var(--c-muted)",
 };
 export function filterCategoryColor(cat: FilterCategory | null): string {

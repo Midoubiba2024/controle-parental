@@ -85,6 +85,14 @@ fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi 
             }
         }
 
+        if (shared.week.isNotEmpty()) {
+            ChildCard {
+                CardTitle(stringResource(R.string.week_title))
+                shared.week.forEach { Text(it.text(), style = MaterialTheme.typography.bodyMedium) }
+                Text(stringResource(R.string.week_same), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+            }
+        }
+
         ChildCard {
             CardTitle(stringResource(R.string.shared_see_title), ChildIcons.Eye)
             shared.items.forEach { SharedRow(it) }
