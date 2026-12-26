@@ -61,6 +61,18 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     /** Notifications autorisées (app + canal « supervision ») — relu à chaque reprise. */
+    companion object {
+        private const val ACTION_MESSAGES = "fr.controleparental.child.OUVRIR_MESSAGES"
+
+        /** Ouvre l'application sur l'onglet « Messages », sans empiler un second écran. */
+        fun openMessages(context: Context): PendingIntent = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).setAction(ACTION_MESSAGES)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
     private var notificationsAllowed by mutableStateOf(true)
 
     /** Change à chaque retour au premier plan : l'écran « mes données » relit ses états. */
@@ -190,17 +202,5 @@ private fun NotificationsOffBanner(onOpenSettings: () -> Unit) {
                 Text(stringResource(R.string.notifications_off_button), style = MaterialTheme.typography.labelMedium)
             }
         }
-    }
-
-    companion object {
-        private const val ACTION_MESSAGES = "fr.controleparental.child.OUVRIR_MESSAGES"
-
-        /** Ouvre l'application sur l'onglet « Messages », sans empiler un second écran. */
-        fun openMessages(context: Context): PendingIntent = PendingIntent.getActivity(
-            context, 0,
-            Intent(context, MainActivity::class.java).setAction(ACTION_MESSAGES)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
     }
 }
