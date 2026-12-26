@@ -357,7 +357,7 @@ class CommandExecutor(
     private fun notifyMessage(message: String, notifId: Int, channel: String) {
         val nm = notificationManager()
         ensureChannel(nm, channel)
-        val n = NotificationCompat.Builder(context, channel)
+        fun parentMessage() = NotificationCompat.Builder(context, channel)
             .setContentTitle(context.getString(R.string.parent_message_title))
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -367,8 +367,13 @@ class CommandExecutor(
             // Sans cela, toucher la notification la faisait disparaître sans rien ouvrir (26/12/2026).
             .setContentIntent(MainActivity.openMessages(context))
             .setAutoCancel(true)
-            .build()
-        nm.notify(notifId, n)
+        nm.notify(notifId, parentMessage().build())
+        // Android 16 regroupe d'office deux messages : toucher SON groupe ouvrait l'accueil. Avec notre
+        // résumé, muet, le groupe ouvre « Messages » ; Android le retire avec le dernier message.
+        if (NotificationGroups.summaryNeeded(Build.VERSION.SDK_INT)) {
+            val summary = parentMessage().setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            nm.notify(NotificationGroups.SUMMARY_TAG, CMD_MSG_NOTIF_ID, summary.build())
+        }
     }
 
     private companion object {

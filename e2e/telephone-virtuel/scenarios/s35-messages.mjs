@@ -29,6 +29,9 @@ export default {
     await verifier("S35.1", async () => {
       const texte = "Rendez-vous devant ecole S35";
       await tel.accueil();
+      // Un premier message attend déjà : Android 16 les regroupe, et toucher le groupe doit ouvrir « Messages ».
+      await etat.parent.message(lea, "Premier message S35");
+      await jusqua(async () => (await tel.notifications(APPLI)).some((n) => n.texte.includes("Premier message S35")), { delai: 60_000, quoi: "la notification du premier message" });
       await etat.parent.message(lea, texte);
       await jusqua(async () => (await tel.notifications(APPLI)).some((n) => n.texte.includes(texte)), { delai: 60_000, quoi: "la notification du message" });
       await dormir(6_000);   // le bandeau est replié : l'enfant ouvre le volet

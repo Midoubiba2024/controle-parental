@@ -73,6 +73,15 @@ class NotificationGroupsTest {
         assertEquals("Android 14 et 15 n'en ont pas besoin", listOf(false, false, true, true), listOf(34, 35, 36, 37).map(NotificationGroups::summaryNeeded))
     }
 
+    /** Deux messages en attente : le groupe a NOTRE résumé, muet, qui ouvre « Messages » (téléphone virtuel : S35.1). */
+    @Test fun messageGroupOpensTheMessages() {
+        val src = File(sourceRoot(), "enforce/CommandExecutor.kt").readText().replace(comments, "")
+        fun has(call: String) = assertTrue("$call absent", call in src)
+        has("nm.notify(NotificationGroups.SUMMARY_TAG, CMD_MSG_NOTIF_ID, ")
+        has("parentMessage().setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)")
+        assertTrue("le résumé ouvre « Messages »", "setContentIntent(MainActivity.openMessages(context))" in src.substringAfter("fun parentMessage()").substringBefore("nm.notify("))
+    }
+
     @Test fun scanIsNotVacuous() {
         val sites = sites()
         for (expected in listOf(

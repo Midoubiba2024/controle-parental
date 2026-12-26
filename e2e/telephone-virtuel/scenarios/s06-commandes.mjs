@@ -54,7 +54,7 @@ export default {
       } finally {
         await appeler("family_resume", famille);
       }
-      await jusqua(async () => (await base.compter("public.commands", `device_id = '${cible.appareilId}' and type = 'resume' and status = 'acked' and created_at > now() - interval '3 minutes'`)) > 0,
+      await jusqua(async () => (await base.compter("public.commands", `device_id = '${cible.appareilId}' and type = 'resume' and status = 'acked' and created_at > (select max(p.created_at) from public.commands p where p.device_id = '${cible.appareilId}' and p.type = 'pause')`)) > 0,
         { delai: 60_000, quoi: "la fin de la pause reçue par le téléphone" });
       await ouvrirSansPause(tel);
       return `Une demande, ${appareils} appareil(s) en pause ; « Fin de la pause » rouvre le jeu.`;
