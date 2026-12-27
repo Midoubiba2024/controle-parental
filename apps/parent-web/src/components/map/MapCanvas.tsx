@@ -26,9 +26,14 @@ export interface MapMarker {
   color: string;        // token CSS ("var(--series-1)") ou couleur littérale
   /** Texte BRUT du popup (jamais du HTML : peut contenir une saisie utilisateur). */
   label: string;
-  kind?: "dot" | "position" | "sos";
+  /** stop : arrêt d'un trajet ; focus : anneau autour du lieu désigné dans la liste. */
+  kind?: "dot" | "position" | "sos" | "stop" | "focus";
   radiusPx?: number;
 }
+
+export interface MapPoint { lat: number; lng: number }
+/** Lieu à montrer (un point, ou tout un trajet) ; `key` change à chaque demande. */
+export interface MapFocus { key: string; points: MapPoint[] }
 
 export interface MapCircle {
   id: string;
@@ -72,11 +77,17 @@ function useThemeVersion(): number {
 }
 
 export function MapCanvas({
-  markers = [], circles = [], path, height = 420, onClick, className, refit = 0,
+  markers = [], circles = [], path, paths, focus, resetKey, height = 420, onClick, className, refit = 0,
 }: {
   markers?: MapMarker[];
   circles?: MapCircle[];
-  path?: { lat: number; lng: number }[];
+  path?: MapPoint[];
+  /** Plusieurs traits SÉPARÉS : deux suites de positions ne sont jamais reliées entre elles. */
+  paths?: MapPoint[][];
+  /** Lieu désigné par l'utilisateur : la carte s'y place, et y reste. */
+  focus?: MapFocus | null;
+  /** Change quand ce qui est affiché change de nature (autre période) : la carte se recadre. */
+  resetKey?: string;
   height?: number;
   onClick?: (lat: number, lng: number) => void;
   className?: string;
@@ -131,6 +142,12 @@ export function MapCanvas({
     };
   }, []);
 
+  // Autre période : le cadrage choisi pour la précédente ne vaut plus.
+  useEffect(() => {
+    userInteractedRef.current = false;
+    lastFitSigRef.current = null;
+  }, [resetKey]);
+
   // Redessine les couches à chaque changement de données (SANS recadrer ici).
   useEffect(() => {
     const map = mapRef.current;
@@ -157,22 +174,30 @@ export function MapCanvas({
       pts.push(b.getSouthWest(), b.getNorthEast());
     }
 
-    if (path && path.length > 1) {
-      L.polyline(path.map((p) => [p.lat, p.lng] as [number, number]), {
-        color: resolveColor("var(--primary)"), weight: 3, opacity: 0.6,
-      }).addTo(group);
+    const lines = [...(path ? [path] : []), ...(paths ?? [])];
+    for (const line of lines) {
+      if (line.length > 1) {
+        L.polyline(line.map((p) => [p.lat, p.lng] as [number, number]), {
+          color: resolveColor("var(--primary)"), weight: 3, opacity: 0.6,
+        }).addTo(group);
+      }
+      for (const p of line) pts.push(L.latLng(p.lat, p.lng));
     }
-    for (const p of path ?? []) pts.push(L.latLng(p.lat, p.lng));
 
     for (const m of markers) {
-      const r = m.radiusPx ?? (m.kind === "position" ? 9 : m.kind === "sos" ? 11 : 5);
-      L.circleMarker([m.lat, m.lng], {
+      const r = m.radiusPx ?? MARKER_RADIUS[m.kind ?? "dot"];
+      const ring = m.kind === "focus";
+      const mark = L.circleMarker([m.lat, m.lng], {
         radius: r,
-        color: resolveColor("var(--c-map-marker-ring)"),
-        weight: m.kind === "sos" ? 3 : 2,
+        color: resolveColor(ring ? m.color : "var(--c-map-marker-ring)"),
+        weight: m.kind === "sos" || ring ? 3 : 2,
         fillColor: resolveColor(m.color),
-        fillOpacity: m.kind === "dot" ? 0.7 : 1,
-      }).addTo(group).bindPopup(textContent(m.label));
+        fillOpacity: ring ? 0.15 : m.kind === "dot" ? 0.7 : 1,
+        // L'anneau entoure un lieu déjà marqué : il ne prend ni son clic ni son popup.
+        interactive: !ring,
+      }).addTo(group);
+      if (ring) continue;   // ni popup, ni cadrage : c'est un repère, pas une donnée
+      mark.bindPopup(textContent(m.label));
       pts.push(L.latLng(m.lat, m.lng));
     }
 
@@ -185,24 +210,42 @@ export function MapCanvas({
       lastFitSigRef.current = null;
     }
     if (userInteractedRef.current || pts.length === 0) return;
+    const framed = markers.filter((m) => m.kind !== "focus");
     const sig = JSON.stringify({
-      m: markers.map((m) => [round(m.lat), round(m.lng)]),
+      m: framed.map((m) => [round(m.lat), round(m.lng)]),
       c: circles.map((c) => [round(c.lat), round(c.lng)]),
-      p: (path ?? []).map((p) => [round(p.lat), round(p.lng)]),
+      p: lines.map((line) => line.map((p) => [round(p.lat), round(p.lng)])),
     });
     if (sig === lastFitSigRef.current) return;
     lastFitSigRef.current = sig;
 
     programmaticRef.current = true;
-    const onlyOnePoint = markers.length + (path?.length ?? 0) === 1 && circles.length === 0;
+    const linePoints = lines.flat();
+    const onlyOnePoint = framed.length + linePoints.length === 1 && circles.length === 0;
     if (onlyOnePoint) {
-      map.setView([markers[0]?.lat ?? path![0].lat, markers[0]?.lng ?? path![0].lng], 16);
+      map.setView([framed[0]?.lat ?? linePoints[0].lat, framed[0]?.lng ?? linePoints[0].lng], 16);
     } else {
       map.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 17 });
     }
     // Rend la main après que les événements de mouvement programmatiques soient passés.
     setTimeout(() => { programmaticRef.current = false; }, 0);
-  }, [markers, circles, path, themeVersion, refit]);
+  }, [markers, circles, path, paths, themeVersion, refit]);
+
+  // Lieu désigné dans une liste : la carte s'y place. C'est un choix de l'utilisateur :
+  // elle ne se recadre plus toute seule ensuite (jusqu'au prochain `resetKey`).
+  const focusKey = focus?.key ?? null;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focus || focus.points.length === 0) return;
+    programmaticRef.current = true;
+    userInteractedRef.current = true;
+    if (focus.points.length === 1) {
+      map.setView([focus.points[0].lat, focus.points[0].lng], Math.max(map.getZoom(), 16));
+    } else {
+      map.fitBounds(L.latLngBounds(focus.points.map((p) => L.latLng(p.lat, p.lng))).pad(0.25), { maxZoom: 17 });
+    }
+    setTimeout(() => { programmaticRef.current = false; }, 0);
+  }, [focusKey]);
 
   return (
     <div
@@ -225,3 +268,6 @@ function textContent(label: string): HTMLElement {
 }
 
 function round(v: number): number { return Math.round(v * 1e5) / 1e5; }
+
+/** Rayon en pixels de chaque sorte de marqueur (l'identité ne repose jamais sur la couleur seule : libellé du popup). */
+const MARKER_RADIUS: Record<NonNullable<MapMarker["kind"]>, number> = { dot: 5, stop: 8, position: 9, sos: 11, focus: 15 };

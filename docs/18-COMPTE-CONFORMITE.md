@@ -175,7 +175,9 @@ Tracés par déclencheurs : commandes (`command.<type>`, sans le texte d'un
 message), réglages de règles, filtrage, bien-être, position, zones (avec ce qui a
 changé, jamais les coordonnées), profil, âge, adultes, accords, droits.
 Consultations sensibles : signalées par la console (`public.audit_view`, une entrée
-par adulte, enfant et page toutes les 30 min). **Limite assumée** : une lecture
+par adulte, enfant et page toutes les 30 min). Une position lue depuis la Vue d'ensemble
+(« Demander la position », 27/12/2026) est notée comme l'ouverture de la carte
+(`location_map`) ; lire les trajets d'une période (0109) n'ajoute aucune entrée. **Limite assumée** : une lecture
 faite autrement qu'avec la console n'est pas tracée (la base ne sait pas
 déclencher sur une lecture) ; les textes le disent (« depuis la console »).
 

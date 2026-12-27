@@ -1570,6 +1570,9 @@ const fr = {
         frequencyPending: "En attente d’application sur le téléphone. Si cela dure, le téléphone est éteint ou sans réseau, ou son application doit être mise à jour (elle partage alors la position au plus toutes les 5 minutes).",
         retentionLabel: "Conservation",
         retentionDays: "{days} jours",
+        retentionHint: "Conservation : ce choix ne vaut que pour l’avenir. Garder plus longtemps ne fait pas revenir les positions déjà supprimées ; garder moins longtemps supprime les plus anciennes la nuit suivante.",
+        // {count} = positions gardées, environ, à cette fréquence et pour cette durée.
+        volumeHint: "À cette fréquence, {days} jours de conservation font environ {count} positions gardées. Une fréquence plus espacée suffit pour suivre les trajets et ménage la batterie.",
         accuracyLabel: "Précision",
         accuracyBalanced: "Équilibrée (moins de batterie)",
         accuracyHigh: "Haute (GPS précis)",
@@ -1665,6 +1668,72 @@ const fr = {
       },
       // Bouton désactivé : le téléphone répondrait « partage désactivé ».
       locateSharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Pour demander sa position, activez le partage plus bas sur cette page (« Partage de position »).",
+      // Résultat d'une demande de position, en clair. {when} = « à 14:32 », « hier à 18:12 » ;
+      // {accuracy} = « ±8 m ». Les lieux sont les zones du parent : aucune adresse n'est cherchée.
+      answer: {
+        inside: "{name} était dans la zone « {zone} » {when} (précision {accuracy}).",
+        near: "{name} était à {distance} de « {zone} » {when} (précision {accuracy}).",
+        alone: "Position de {name} reçue {when} (précision {accuracy}). Elle est entourée sur la carte.",
+        accuracyUnknown: "inconnue",
+        meters: "{value} m",
+        kilometers: "{value} km",
+        coarse: "Position peu précise : le téléphone s’est repéré sans GPS (antennes, Wi-Fi). Pour des positions plus précises, choisissez « Haute (GPS précis) » dans « Partage de position », plus bas.",
+      },
+      // Trajets par période (jour, semaine, mois, ou deux dates ; 90 jours au plus).
+      period: {
+        label: "Période affichée sur la carte",
+        day: "Jour",
+        week: "Semaine",
+        month: "Mois",
+        custom: "De… à…",
+        customFrom: "Du",
+        customTo: "Au",
+        // {from} = « 21 décembre », {to} = « 27 décembre 2026 »
+        weekLabel: "Du {from} au {to}",
+        previous: { day: "Jour précédent", week: "Semaine précédente", month: "Mois précédent" },
+        next: { day: "Jour suivant", week: "Semaine suivante", month: "Mois suivant" },
+        errors: {
+          invalid: "Choisissez deux dates.",
+          future: "Cette date n’est pas encore arrivée : choisissez aujourd’hui au plus tard.",
+          order: "La première date doit être avant la seconde.",
+          too_old: "Les positions sont gardées 90 jours au plus : choisissez une date à partir du {date}.",
+        },
+        recentHint: "Dernières positions reçues. Choisissez un jour, une semaine ou un mois pour voir les arrêts et les trajets.",
+        loading: "Lecture des positions…",
+        failed: "Les positions de cette période n’ont pas pu être lues : {error}",
+        empty: "Aucune position pendant cette période.",
+        summaryPoints: { one: "{count} position", other: "{count} positions" },
+        summaryStops: { one: "{count} arrêt", other: "{count} arrêts" },
+        summaryMoves: { one: "{count} trajet", other: "{count} trajets" },
+        // Période plus longue que la durée de conservation. {count} = jours gardés, {date} = premier jour gardé.
+        retention: {
+          one: "Vous gardez {count} jour de positions : rien avant le {date}.",
+          other: "Vous gardez {count} jours de positions : rien avant le {date}.",
+        },
+        retentionFuture: "Vous pouvez garder 7, 30 ou 90 jours. Ce choix ne vaut que pour l’avenir : les positions déjà supprimées ne reviennent pas.",
+        retentionButton: "Changer la durée de conservation",
+        // {minutes} = 5, 15 ou 45
+        thinned: "Période longue : une position toutes les {minutes} minutes est affichée. Les positions que vous avez demandées et celles d’un SOS sont toutes affichées. Choisissez un jour pour tout voir.",
+        truncated: "Il y a trop de positions pour tout afficher : seules les plus récentes de la période sont sur la carte. Choisissez une période plus courte.",
+      },
+      // Arrêts, trajets et trous d'une période, calculés dans l'application parent.
+      steps: {
+        title: "Arrêts et trajets",
+        hint: "Un arrêt : au moins 10 minutes au même endroit. Touchez une ligne pour la voir sur la carte. Quand aucune position n’est arrivée, c’est écrit, et la carte ne trace rien.",
+        stop: "Arrêt",
+        move: "Trajet",
+        point: { periodic: "Position", on_demand: "Position demandée", sos: "Position SOS" },
+        // {what} = « Arrêt », « Position demandée »… ; {zone} = nom d'une zone du parent
+        inZone: "{what} — {zone}",
+        at: "à {time}",
+        span: "de {from} à {to}",
+        // L'étape finit un autre jour : {date} = « mardi 22 décembre »
+        spanLater: "de {from} au {date} à {to}",
+        gap: "Aucune position de {from} à {to}",
+        gapLater: "Aucune position de {from} au {date} à {to}",
+        show: "— voir sur la carte",
+        otherDevice: "Autre appareil",
+      },
       transparency: {
         title: "Localisation transparente.",
         // <b> = mode de partage actuel
@@ -1711,6 +1780,7 @@ const fr = {
         // Popups de carte
         zoneLabel: "{type} · {name} ({radius} m)",
         traceDotLabel: "{date} · ±{accuracy} m",
+        requestedDotLabel: "Position demandée · {date} · ±{accuracy} m",
         positionLabel: "Position · {date} · ±{accuracy} m",
         sosPositionLabel: "SOS — Position · {date} · ±{accuracy} m",
       },
@@ -3089,6 +3159,15 @@ const fr = {
       noActivityToday: "Aucune activité aujourd’hui",
       topAppsToday: "Applications les plus utilisées aujourd’hui",
       tilesLabel: "Indicateurs du jour",
+      // « Demander la position » depuis la Vue d'ensemble : aucune position n'est lue avant la demande.
+      locate: {
+        title: "Où est {name} ?",
+        hint: "Le téléphone de {name} envoie sa position quand vous la demandez. Une notification le lui dit à chaque fois.",
+        sharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Vous pouvez l’activer dans la page Localisation (« Partage de position »).",
+        coarse: "Position peu précise : le téléphone s’est repéré sans GPS (antennes, Wi-Fi). Le réglage « Précision » est dans la page Localisation.",
+        openMap: "Voir sur la carte",
+        openLocation: "Ouvrir la page Localisation",
+      },
       topAppsSubtitle: "Durées cumulées, sans aucun contenu consulté",
       seeAllApps: "Toutes les applications",
       categorySubtitle: "Répartition du temps d’écran",
@@ -3466,6 +3545,7 @@ const fr = {
     positionsTitle: "Historique des positions",
     positionsSub: "Par jour. Effacer un jour efface toutes ses positions.",
     colDay: "Jour",
+    colHours: "Heures",
     colCount: "Positions",
   },
 

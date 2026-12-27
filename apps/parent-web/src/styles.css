@@ -1251,6 +1251,40 @@ button.emoji:hover { background: var(--c-sunken); color: var(--c-ink); }
 /* Panneau ouvert sous une ligne de champs (« À table ! ») : le bloc vide ne prend aucune place. */
 .emoji-slot:not(:empty) { margin-top: 10px; }
 
+   Trajets par période (observation n° 15) : choix de la période sous la carte,
+   puis arrêts, trajets et trous dans l'ordre du temps.
+   ============================================================================= */
+.period-picker { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.period-nav { display: flex; align-items: center; gap: 10px; max-width: 100%; }
+.period-label { min-width: 0; font-size: 15px; text-align: center; overflow-wrap: anywhere; }
+/* Flèche arrivée au bout : même aspect qu'un bouton désactivé, mais elle garde le focus du clavier. */
+.period-nav .icon-btn[aria-disabled="true"], .period-nav .icon-btn[aria-disabled="true"]:hover {
+  background: var(--c-sunken); color: var(--c-muted); border-color: var(--c-border); cursor: not-allowed; transform: none;
+}
+.period-custom { max-width: 100%; }
+.period-custom .inline { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.period-custom .msg { margin-top: 8px; }
+.period-result { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.period-result > p { margin: 0; }
+.trip-title { margin: 8px 0 0; font-size: 16px; }
+.trip-device, .trip-day { margin: 12px 0 4px; font-size: 13.5px; font-weight: 600; color: var(--c-ink-2); }
+.trip-steps { list-style: none; margin: 0; padding: 0; }
+.trip-step + .trip-step { border-top: 1px solid var(--c-divider); }
+.trip-row {
+  display: flex; align-items: flex-start; justify-content: flex-start; gap: 12px; width: 100%; min-height: 48px;
+  margin: 0; padding: 8px 6px; text-align: start; font: inherit; color: var(--c-ink);
+}
+button.trip-row { background: none; border: 0; box-shadow: none; border-radius: var(--r-md); cursor: pointer; }
+button.trip-row:hover { background: var(--c-sunken); color: var(--c-ink); }
+button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
+.trip-ic { flex: none; margin-top: 2px; color: var(--c-muted); }
+.trip-step.stop .trip-ic { color: var(--c-accent-text); }
+.trip-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.trip-what { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.trip-when { font-size: 13px; font-weight: 400; color: var(--c-muted); }
+/* Un trou n'est pas un lieu : écrit, plus discret, sans bouton. */
+.trip-step.gap .trip-what { font-weight: 500; color: var(--c-ink-2); }
+
 /* =============================================================================
    Carte Leaflet (LOT 3)
    ============================================================================= */
