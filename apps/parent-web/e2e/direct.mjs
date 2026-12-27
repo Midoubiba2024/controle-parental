@@ -35,6 +35,8 @@
     15. « Demander la position » : même chose, avec l'heure limite de la demande.
     16. Ordinateur du parent en avance sur le serveur : la demande de position n'est jamais relue
         plus lentement qu'avant (5 s).
+    17. « Verrouiller » et « À table ! » préviennent aussi le battement ; un envoi après une
+        pause ne fait partir qu'un battement.
    Réseau : Supabase est servi par des fixtures (e2e/fixtures.mjs) ; rien ne sort.
    Le temps de la page est avancé à la main (page.clock) : aucune attente réelle.
    ============================================================================= */
@@ -222,6 +224,7 @@ async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height
       const methode = appel[1]?.method ?? appel[0]?.method ?? "GET";
       if (adresse.includes("/rpc/parent_watch_beat")) window.partis.push("battement");
       else if (methode === "POST" && adresse.includes("/rest/v1/commands")) window.partis.push("commande");
+      else if (adresse.includes("/rpc/family_pause")) window.partis.push("pause familiale");
       return envoyer(...appel);
     };
     if (droite) document.addEventListener("DOMContentLoaded", () => { document.documentElement.dir = "rtl"; });
@@ -889,6 +892,50 @@ try {
     await avancer(page, etat, 6 * S);
     await ditVite(suivi, /^Reçue par le téléphone /, "6 s après la réponse du téléphone, la page ne l'a pas encore lue");
     ok("ordinateur du parent en avance de 3 minutes : la demande de position est relue toutes les 5 s au plus, comme avant");
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+
+  // --- 17. Les autres envois préviennent aussi le battement ----------------------------------
+  {
+    // Boutons de « Règles d'accès » (pause, verrouillage, sonnerie, message) : même chemin, sendCommand.
+    const etat = serveur();
+    const { context, page, erreurs } = await ouvrir(etat, { vue: "rules" });
+    await avancer(page, etat, 3 * S);
+    const avant = etat.battements.length;
+    await page.evaluate(() => { window.partis.length = 0; });
+    await page.getByRole("button", { name: "Verrouiller", exact: true }).click();
+    await attendre(() => etat.commandes.length === 1 && etat.battements.length === avant + 1, "battement et commande au moment de l'envoi");
+    assert.deepEqual(etat.commandes.map((c) => c.type), ["lock_now"]);
+    assert.deepEqual(await partis(page), ["battement", "commande"]);
+    ok("« Verrouiller » : un battement part au moment de l'envoi, avant la commande");
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+  {
+    const etat = serveur();
+    const { context, page, erreurs, pastille } = await ouvrir(etat);
+    await avancer(page, etat, 3 * S);
+    const avant = etat.battements.length;
+    await page.evaluate(() => { window.partis.length = 0; });
+    const carte = page.locator("section", { has: page.getByRole("heading", { name: "À table !" }) });
+    await carte.getByRole("button", { name: "Mettre tout le monde en pause" }).click();
+    await attendre(async () => (await partis(page)).includes("pause familiale") && etat.battements.length === avant + 1, "battement et pause familiale");
+    assert.deepEqual(await partis(page), ["battement", "pause familiale"]);
+    assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
+    ok("« À table ! » : un battement part au moment de l'envoi, avant la pause, pour l'enfant affiché");
+
+    // Après 10 minutes sans geste, plus aucun battement ne part : l'envoi suivant relance tout, une seule fois.
+    await avancer(page, etat, 11 * MIN);
+    await attendre(async () => EN_PAUSE.test(await texte(pastille)), "direct en pause");
+    const enPause = etat.battements.length;
+    await page.evaluate(() => { window.partis.length = 0; });
+    await page.locator(".topbar").getByRole("button", { name: /^Actualiser maintenant/ }).click();
+    await attendre(() => etat.commandes.length === 1, "commande « Actualiser »");
+    await page.waitForTimeout(200);
+    assert.deepEqual(etat.battements.slice(enPause), [{ enfant: LEA, rapide: true }], "un seul battement pour le geste et l'envoi");
+    assert.deepEqual(await partis(page), ["battement", "commande"]);
+    ok("« Actualiser » après une pause : un seul battement, relève rapide demandée, avant la commande");
     assert.deepEqual(erreurs, []);
     await context.close();
   }
