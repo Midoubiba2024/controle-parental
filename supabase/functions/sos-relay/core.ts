@@ -50,7 +50,7 @@ export const TEXT_CATALOG = {
     sosDetail: "En cas de danger : appelez le {emergency}.",
     updateTitle: "Message de {name} (SOS de {time})",
     updateDetail: "{notes}",
-    // LOT 24 — appui répété sur SOS pendant le même épisode (au plus un message par 2 min).
+    // LOT 24 — appui répété sur SOS pendant le même épisode (au plus un message par 30 s).
     repressTitle: "Relance : SOS de {name} ({time})",
     repressDetail: "Nouvel appui sur SOS ({count} fois). En cas de danger : appelez le {emergency}.",
     repressAfterHelpTitle: "Relance après \"Aide en route\" : SOS de {name} ({time})",
