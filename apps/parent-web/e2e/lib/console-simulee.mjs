@@ -156,7 +156,11 @@ const DEFAUTS = {
     youtube_restriction: "moderate", whitelist_only: false, ask_to_browse: false, log_allowed: false, retention_days: 30,
   },
   location_settings: { enabled: false, mode: "off", periodic_interval_sec: 900, retention_days: 30, high_accuracy: false, geofence_alerts_enabled: false },
+  // Une commande naît « en attente », avec la date limite fixée par le serveur (0035 : 10 minutes pour « locate »).
+  commands: () => ({ status: "pending", delivered_at: null, acked_at: null, result_code: null,
+    expires_at: new Date(Date.now() + 10 * 60_000).toISOString() }),
 };
+const defautsDe = (table) => (typeof DEFAUTS[table] === "function" ? DEFAUTS[table]() : DEFAUTS[table] ?? {});
 
 /** Gardes du serveur sur une modification : rend l'erreur, ou rien. */
 const GARDES = {
@@ -338,7 +342,7 @@ export function creerServeur(modifier = () => {}) {
         const deja = toutes.find((x) => cles.every((c) => ligne[c] !== undefined && x[c] === ligne[c]));
         if (deja && r.prefere.includes("resolution=merge-duplicates")) { Object.assign(deja, ligne); faites.push(deja); continue; }
         if (deja) return { statut: 409, corps: { code: "23505", message: "duplicate key value violates unique constraint" } };
-        const neuve = { id: randomUUID(), created_at: new Date().toISOString(), ...(DEFAUTS[r.table] ?? {}), ...ligne };
+        const neuve = { id: randomUUID(), created_at: new Date().toISOString(), ...defautsDe(r.table), ...ligne };
         toutes.push(neuve);
         faites.push(neuve);
       }

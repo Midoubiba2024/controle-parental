@@ -542,10 +542,11 @@ une demande envoyée ne peut plus être réécrite (elle reste annulable).
   YouTube sont rangées sous `youtube.com`), recherche et filtre bloqués/autorisés
   **côté serveur**, pagination par curseur (date, identifiant) par pages de 500
   sans plafond, période réellement couverte affichée ; vues « moteurs de
-  recherche » et « vidéo » (adresses contactées par le téléphone, y compris en
-  arrière-plan — jamais les mots recherchés ni les vidéos). Le motif d'un
-  blocage sans catégorie (liste noire ou hors liste blanche) est déduit des
-  règles actuelles, appliquées comme sur le téléphone.
+  recherche » et « réseaux sociaux et vidéo » (adresses contactées par le
+  téléphone, y compris en arrière-plan — jamais les mots recherchés, les pages ni
+  les vidéos ; détail au § 7.9). Le motif d'un blocage sans catégorie (liste
+  noire ou hors liste blanche) est déduit des règles actuelles, appliquées comme
+  sur le téléphone.
 - « Autoriser » / « Bloquer » depuis le journal : jamais en un clic sur un domaine
   qui couvre des adresses protégées (miroir `PROTECTED_DOMAINS` de
   `DomainLists`, gardé en phase par `check:filter`, qui relit le fichier Kotlin) ;
@@ -560,7 +561,9 @@ renouvellement) :
 - `sources.json` : listes publiques importées, à une révision **figée** (résultat
   reproductible) ;
 - `base/<catégorie>.txt` : complément tenu à la main (un domaine par ligne, `#` pour les
-  commentaires, format « hosts » accepté) ;
+  commentaires, format « hosts » accepté). `base/social.txt` a un miroir dans l'application
+  parent (`apps/parent-web/src/lib/knownServices.ts`, § 7.9) : une ligne ajoutée ou retirée
+  ici l'est aussi là-bas, sinon `npm run test:logic` échoue ;
 - `jamais-bloques.txt` : garde-fou contre les blocages abusifs. Une entrée importée couverte
   par un de ces domaines est retirée (aide aux jeunes, école, santé, hébergeurs partagés,
   messageries, système) ; une entrée qui couvrirait une adresse protégée du code
@@ -615,3 +618,100 @@ connus », ou « Liste courte : 28 sites très connus ».
    pause », aucun site bloqué ; coupure du VPN pendant la pause → pas de
    « Réactiver ».
 10. Autre appli VPN activée → console « autre VPN », écran enfant explicite.
+
+### 7.9 Réseaux sociaux et vidéo : ce qui se voit, ce qui ne se voit pas (observation n° 14)
+
+Demande du parent (27/12/2026) : « historique des pages de réseaux sociaux et des vidéos de
+type YouTube vues, si possible ». **Ce détail n'est pas accessible à une application
+transparente** : il faudrait lire l'écran ou le contenu (règle n° 1), les connexions sont
+chiffrées (le filtre ne voit que le nom du site) et ni YouTube, ni TikTok, ni Instagram ne
+donnent leur historique à une autre application. Ce lot ne recueille donc **rien de plus** :
+il range autrement ce qui est déjà relevé, et renvoie vers les outils officiels. Aucun texte
+légal, aucune autorisation Android, aucune migration ; application parent seule.
+
+**Ce que l'application parent montre** (données déjà remontées, rien d'autre) :
+
+- **Filtrage › Journal des sites › « Réseaux sociaux et vidéo »** (remplace la vue « Vidéo ») :
+  les noms de sites du journal, regroupés par service connu, puis par jour — adresses
+  relevées, « bloqué / contacté N fois », date et heure écrites en entier ; type du service
+  (« Réseau social », « Vidéo ») et ce qui lui est arrivé (« mode restreint », « autorisé »,
+  « bloqué »). Phrases de prudence gardées : un service contacté ne prouve pas une page
+  ouverte ni une vidéo regardée, « N fois » ne compte pas des visites. Sans « Consigner aussi
+  les sites autorisés », seuls les blocages et le mode restreint apparaissent ; pour un
+  **jeune enfant**, la vue dit que les sites simplement ouverts ne sont jamais notés (le
+  serveur refuse ce réglage, migration `0047`) au lieu de conseiller de cocher la case.
+- **Applications › « Réseaux sociaux et vidéo, jour par jour »** : pour chaque jour de la
+  période choisie (7 ou 30 jours), les applications de réseaux sociaux et de vidéo avec leur
+  durée, leur nombre d'ouvertures et leur dernière utilisation (`usage_daily`, plusieurs
+  appareils additionnés). Une application y figure si elle est dans la liste des services
+  connus, sinon si elle se déclare elle-même « réseaux sociaux » ou « vidéo » sur le
+  téléphone (type Android, souvent absent ou inexact : la liste passe avant). Dans une
+  fenêtre étroite (tablette, petit portable), le type, la durée et le nombre ne sont jamais
+  coupés : le tableau défile dans son cadre s'il manque de place ; sur téléphone, chaque
+  valeur porte son libellé.
+- **Encadré « Ce qui ne se voit pas, et pourquoi »** sous les deux, même quand il n'y a rien à
+  montrer (journal vide, aucune application de réseaux sociaux ni de vidéo) — sauf sur la page
+  Applications tant que le téléphone n'a encore remonté aucune application : elle ne montre
+  alors que son message d'attente. Il dit ce qui se voit (noms de services, jour et heure ;
+  temps, ouvertures, dernière utilisation), ce qui ne se voit pas (pages, comptes suivis,
+  vidéos, recherches, messages) et pourquoi ;
+  le temps passé sur un site ouvert dans le navigateur est compté avec le navigateur.
+
+**Liste des services connus** : un seul fichier de données, `apps/parent-web/src/lib/knownServices.ts`
+(noms de sites et noms d'applications Android ; date de relecture `KNOWN_SERVICES_REVISED`,
+affichée au parent). `filterJournal.ts` (`videoServiceOf`, `socialVideoUsed`) et
+`socialVideoApps.ts` (tableau par jour) n'utilisent que lui. Les sites de réseaux sociaux
+sont **exactement** ceux de `apps/child-android/listes-sites/base/social.txt` (ce que la
+catégorie « Réseaux sociaux » bloque) : `npm run test:logic` échoue si les deux listes
+divergent — une ligne ajoutée d'un côté s'ajoute de l'autre. Les messageries (WhatsApp…) n'y
+sont pas, comme sur le téléphone ; `ytimg.com` (vignettes) et `fbcdn.net` (images communes à
+plusieurs services) non plus. À relire quand un service change d'adresse ou d'application.
+
+**Outils officiels** (guide repris dans l'application parent, sous l'encadré ; liens dans
+`apps/parent-web/src/lib/officialTools.ts`, ouverts dans un nouvel onglet, sans référent et
+sans paramètre). Ils se lisent **sur le téléphone ou avec le compte de l'enfant, avec lui** :
+l'application parent ne s'y connecte jamais et ne demande jamais son mot de passe.
+
+1. *Voir les vidéos regardées sur YouTube* (historique du compte Google de l'enfant) :
+   1. prendre le téléphone de l'enfant, en sa présence, et vérifier qu'il est connecté à son
+      compte Google ;
+   2. sur ce téléphone, ouvrir le navigateur et taper l'adresse `myactivity.google.com`
+      (« Mon activité » de Google) ;
+   3. toucher « Historique YouTube », puis « Gérer l'historique » : la liste des vidéos
+      s'affiche ;
+   4. faire défiler : vidéos regardées et recherches, rangées par jour.
+
+   L'adresse se tape **sur le téléphone de l'enfant**. Le bouton de l'application parent
+   (« Ouvrir l'historique YouTube sur cet appareil », vers
+   <https://myactivity.google.com/product/youtube>) ouvre la page là où l'application parent
+   est ouverte : il montre l'historique du compte Google connecté sur CET appareil, donc celui
+   du parent si ce n'est pas le téléphone de l'enfant. C'est écrit juste au-dessus du bouton,
+   pour qu'un parent ne prenne pas son propre historique pour celui de son enfant.
+
+   L'historique peut être incomplet (YouTube regardé sans compte, avec un autre compte ou en
+   navigation privée ; historique mis en pause ou effacé). Aide de YouTube pour les parents
+   d'un compte supervisé : <https://support.google.com/youtube/answer/13877231>.
+2. *Voir le temps passé par application, compté par le téléphone* (« Bien-être numérique »,
+   outil d'Android et du fabricant) :
+   1. sur le téléphone de l'enfant, en sa présence, ouvrir « Paramètres » ;
+   2. toucher « Bien-être numérique et contrôle parental » (le nom varie un peu selon la marque) ;
+   3. le graphique montre le temps du jour ; le toucher pour voir chaque application et les
+      autres jours.
+
+   Ces chiffres sont comptés par le téléphone lui-même et peuvent différer un peu de ceux de
+   l'application parent. Aide d'Android : <https://support.google.com/android/answer/9346420> ;
+   compte géré avec Family Link : <https://support.google.com/families/answer/15701527>.
+
+Les écrans de Google changent : relire ce guide et ces liens (vérifiés le 27/12/2026) à
+chaque relecture de la liste des services.
+
+**Hors de ce lot** (touche les textes légaux, attend une décision du parent) : une alerte de
+durée sans blocage (« réseaux sociaux ou vidéo plus de 60 minutes dans la journée ») — nouveau
+type d'alerte, donc notices, politique de confidentialité et version des textes. **Écarté**
+(contraire à la règle n° 1) : service d'accessibilité, capture d'écran, lecture du titre du
+média dans les notifications, déchiffrement, navigateur qui noterait les adresses complètes,
+mot de passe du compte de l'enfant.
+
+Essais : `scripts/check-filter.mjs` (vue du journal), `scripts/test-logic-reseaux-video.mjs`
+(liste, tableau par jour, liens, textes), `e2e/reseaux-video.mjs` (les deux pages dans un
+navigateur, réseau simulé : rien n'est lu en plus, rien n'est envoyé).

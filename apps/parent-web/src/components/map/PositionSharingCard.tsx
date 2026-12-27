@@ -4,12 +4,13 @@ import { LOCATION_BATTERY_WARN_SEC, LOCATION_DEFAULT_SEC, LOCATION_MAX_SEC, LOCA
 import { useDeviceReportState } from "../../lib/refreshReport";
 import type { Child, LocationMode, LocationSettings } from "../../lib/types";
 import { useI18n } from "../../i18n";
+import { positionsKept, VOLUME_WARN } from "../../lib/trajets";
 import { ActionError } from "../ActionError";
 import { CadencePicker } from "../CadencePicker";
 
 /** Partage de position : réglé dans « Localisation » (demande du parent du 27/12/2026). */
 export function PositionSharingCard({ child, loc }: { child: Child; loc: ReturnType<typeof useLocation> }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
   const s = loc.settings;
   // LOT 15 (W2) : sans réglage, la position est désactivée (défaut serveur, 0052).
   const mode: LocationMode = s?.mode ?? "off";
@@ -29,6 +30,9 @@ export function PositionSharingCard({ child, loc }: { child: Child; loc: ReturnT
     const id = window.setInterval(() => { n += 1; setTick((x) => x + 1); if (n >= 12) window.clearInterval(id); }, 5_000);
     return () => window.clearInterval(id);
   }, [application, requestedSec]);
+  // Positions gardées, environ : fréquence serrée × longue conservation = beaucoup de lignes.
+  const retentionDays = s?.retention_days ?? 30;
+  const kept = mode === "periodic" ? positionsKept(retentionDays, requestedSec) : 0;
 
   return (
     <div className="card">
@@ -66,7 +70,7 @@ export function PositionSharingCard({ child, loc }: { child: Child; loc: ReturnT
           <p className="muted small" role="status" style={{ margin: 0, alignSelf: "center" }}>{t("views.security.settings.frequencyPending")}</p>
         )}
 
-        <SettingSelect loc={loc} column="retention_days" label={t("views.security.settings.retentionLabel")} value={s?.retention_days ?? 30}
+        <SettingSelect loc={loc} column="retention_days" id="location-retention" label={t("views.security.settings.retentionLabel")} value={retentionDays}
           patch={(v) => ({ retention_days: Number(v) })}>
           <option value={7}>{t("views.security.settings.retentionDays", { days: 7 })}</option>
           <option value={30}>{t("views.security.settings.retentionDays", { days: 30 })}</option>
@@ -79,14 +83,22 @@ export function PositionSharingCard({ child, loc }: { child: Child; loc: ReturnT
           <option value="high">{t("views.security.settings.accuracyHigh")}</option>
         </SettingSelect>
       </div>
+      <p className="muted small" style={{ marginBottom: 0 }}>{t("views.security.settings.retentionHint")}</p>
+      {kept >= VOLUME_WARN && (
+        <p className="muted small" data-testid="volume-hint" style={{ marginBottom: 0 }}>
+          {t("views.security.settings.volumeHint", { days: retentionDays, count: fmt.number(kept) })}
+        </p>
+      )}
     </div>
   );
 }
 
 /** Liste d'un réglage de position : change tout de suite, s'enregistre seule, échec juste dessous. */
-function SettingSelect({ loc, column, label, value, patch, children }: {
+function SettingSelect({ loc, column, id, label, value, patch, children }: {
   loc: ReturnType<typeof useLocation>;
   column: keyof LocationSettings;
+  /** Pour y mener depuis un autre endroit de la page. */
+  id?: string;
   label: string;
   value: string | number;
   patch: (value: string) => Partial<LocationSettings>;
@@ -96,7 +108,7 @@ function SettingSelect({ loc, column, label, value, patch, children }: {
     <div className="fld">
       <label className="fld">
         {label}
-        <select value={value} aria-busy={loc.busy(column)} onChange={(e) => loc.save(column, patch(e.target.value), e.target)}>
+        <select id={id} value={value} aria-busy={loc.busy(column)} onChange={(e) => loc.save(column, patch(e.target.value), e.target)}>
           {children}
         </select>
       </label>

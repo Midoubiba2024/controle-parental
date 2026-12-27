@@ -874,7 +874,7 @@ cas("Effacement : la barre juste sous le bandeau ne bouge pas quand le message d
   const bandeau = await page.locator(".topbar").evaluate((e) => e.getBoundingClientRect().bottom);
   // Un message est déjà affiché en haut : la place réservée aux messages est prise avant l'effacement.
   await page.locator(".refresh-btn").click();
-  await page.locator(".zone-message").getByText("En attente du téléphone", { exact: false }).waitFor();
+  await page.locator(".zone-message").getByText("Demande envoyée. Le téléphone la prend", { exact: false }).waitFor();
   await outils.getByRole("button", { name: "Supprimer la sélection" }).click();
   const confirmer = outils.getByRole("button", { name: /^Effacer définitivement/ });
   await jusquA(() => confirmer.isEnabled(), "aperçu de l'effacement");

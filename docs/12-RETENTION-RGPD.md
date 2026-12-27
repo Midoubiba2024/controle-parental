@@ -18,7 +18,7 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 
 | Donnée (table) | Conservation | Base / justification |
 |----------------|--------------|----------------------|
-| `location_fixes` | **réglable par enfant** (`location_settings.retention_days`, défaut **30 j**) | Données sensibles ; durée choisie par le parent, courte par défaut. |
+| `location_fixes` | **réglable par enfant** (`location_settings.retention_days`, défaut **30 j** ; l'application parent propose 7, 30 ou 90 j) | Données sensibles ; durée choisie par le parent, courte par défaut. Le réglage ne vaut que pour l'avenir (allonger ne fait rien revenir, raccourcir supprime à la passe suivante) : la page Localisation le dit, annonce « Vous gardez N jours : rien avant le … » quand la période demandée remonte plus loin, et donne l'ordre de grandeur des positions gardées dès 20 000 (fréquence serrée × longue durée). Lecture par période bornée à 92 j (0109, docs/08 §4 bis). |
 | `domain_events` | **réglable par enfant** (`filter_policy.retention_days`, défaut **30 j**) | Journal de domaines (métadonnées de filtrage). |
 | `device_status` | **30 j** | Relevés batterie/stockage, fort volume, faible valeur dans le temps. |
 | `comm_events` | **90 j** | Métadonnées d'appels, avec les 4 derniers chiffres du numéro (docs/26 §3). Les SMS ne sont jamais collectés ; jamais de contenu, de nom, ni de numéro entier. |
@@ -41,6 +41,7 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `requests` (traitées / annulées) | **180 j** | LOT 15. Une demande **en attente** n'est jamais purgée. |
 | `pairing_codes` | **30 j après usage ou expiration** | LOT 15. Empreintes seulement, jamais le code. |
 | `family_invitations` | **30 j après usage, annulation ou expiration** | LOT 15. Contient l'adresse e-mail de l'invité (tiers). |
+| `app.invitation_mails` (suivi des e-mails d'invitation) | **24 h** | Migration 0110. État de l'envoi (posté, envoyé, non envoyé), un mot court en cas d'échec, et une **empreinte** de l'adresse invitée pour le plafond (3 e-mails par adresse en 24 h). **Ni le code, ni l'adresse en clair.** Sans clé étrangère, comme `app.relay_attempts` : effacer une invitation ou une famille ne remet pas le plafond à zéro ; les lignes ne désignent plus rien et partent à la purge quotidienne. Inaccessible aux comptes. |
 | `data_requests` (closes) | **365 j** | LOT 15. Preuve de la réponse donnée à l'enfant. |
 | `child_notices` | **90 j après lecture**, 365 j sinon | LOT 15. Notes d'âge au parent. |
 | `consents` | **tant que le profil existe** | LOT 15. Registre en ajout seul (preuve des accords). |
@@ -301,3 +302,61 @@ un état :
 
 Aucune de ces remontées ne contient de contenu : seulement des booléens d'état et des
 horodatages (lignes rouges respectées).
+
+---
+
+## 6. Place sur le serveur : la jauge de la base (27/12/2026, migration 0111)
+
+La base de l'offre gratuite de l'hébergeur est limitée en taille. Les positions (jusqu'à
+90 jours), les photos jointes à un SOS, le journal des sites et les messages la remplissent
+peu à peu ; pleine, elle peut refuser d'enregistrer, y compris un SOS. Rien ne le montrait.
+
+**Serveur** — `public.database_usage(p_family)`
+([`0111_jauge_de_la_base.sql`](../supabase/migrations/0111_jauge_de_la_base.sql)) : lecture
+seule, `SECURITY DEFINER`, `search_path` fixé, réservée aux **adultes de la famille**
+(`app.is_parent_of` ; l'appareil de l'enfant, une autre famille et un visiteur sans compte
+sont refusés, SQLSTATE 42501). Elle rend :
+
+| Champ | Ce que c'est |
+|---|---|
+| `database_bytes` | Taille de **toutes** les bases du serveur, comptée comme l'hébergeur la compte (somme de `pg_database_size`). Un total : il ne dit rien de personne. |
+| `limit_bytes` | `app.database_limit_bytes()` : **500 Mo** (500 × 1024 × 1024 octets), la taille comprise dans l'offre gratuite, relevée le 27/12/2026. **Une constante documentée, pas une promesse** : si l'offre change, une migration remplace cette fonction (et l'essai `scripts/test-logic-jauge.mjs` de l'application parent, qui la relit). |
+| `family` | Part **estimée** de la famille dans les quatre grosses tables : `locations` (`location_fixes`), `sos_photos` (`sos_photos` et `app.sos_photo_blobs`, au prorata du poids des images), `web` (`domain_events`), `messages`. Place de la table, index compris, × lignes de la famille / lignes de la table. **Rien d'une autre famille** : sans ligne à soi, 0. |
+| `measured_at` | Heure de la mesure. |
+
+Rien de nouveau n'est relevé ni conservé : la fonction mesure ce qui existe déjà. Aucune
+table, donc aucune politique RLS à ajouter.
+
+**Application parent** — Réglages → « À propos » → « Place sur le serveur »
+(`src/components/settings/ServerSpace.tsx`, règles : `src/lib/databaseUsage.ts`) :
+
+* une ligne simple, « Place utilisée sur le serveur : 82 Mo sur 500 Mo », une barre, et le
+  détail de la famille (« Positions », « Photos des SOS », « Journal des sites »,
+  « Messages ») ;
+* **attention à 70 %** de la limite, **alerte à 85 %** (« limite dépassée » à 100 %) :
+  l'état est écrit en toutes lettres, avec une icône, et remonte dans l'en-tête de la partie
+  « À propos », ouverte ou fermée ; une phrase dit quoi faire — réduire la durée de
+  conservation des positions (« Localisation » → « Partage de position »), ou effacer un
+  historique (`docs/25-EFFACER-HISTORIQUES.md`) ;
+* les Mo et le pourcentage sont arrondis vers le bas : l'écran n'annonce jamais un seuil
+  qui n'est pas atteint ;
+* **serveur pas encore à jour** (fonction absente : `PGRST202`, `42883`), compte qui n'y a
+  pas droit (`42501`) ou réponse vide : rien ne s'affiche, sans erreur. Lecture en échec :
+  « pas lue pour l'instant », jamais un chiffre inventé.
+
+**À savoir — un effacement ne fait pas toujours baisser les chiffres.** PostgreSQL garde la
+place libérée pour les lignes qui s'enregistreront ensuite ; il ne la rend au système que si
+la fin de la table est vide (cas d'un « Tout effacer… », après le passage de l'autovacuum),
+et les index ne rétrécissent pas. Après une conservation réduite ou un effacement partiel, le
+chiffre du haut **cesse de monter** mais ne redescend pas. Le détail de la famille répartit
+la place de chaque table au prorata des lignes : il tombe à 0 quand il ne reste aucune ligne
+à la famille, mais une famille seule dans la base garde la même part après un effacement
+partiel. L'écran le dit (« ces chiffres ne baissent pas toujours… L'important est qu'ils
+cessent de monter ») : il ne promet aucune baisse. Rendre la place tout de suite demande un
+`VACUUM FULL` de la table, lancé par la personne qui administre le serveur (éditeur SQL de
+l'hébergeur) ; l'application ne le fait pas.
+
+**Essais** : `supabase/tests/51_jauge_test.sql` (droits, total, parts au prorata, rien
+d'une autre famille, effacement entier et partiel, lecture seule), `apps/parent-web/scripts/test-logic-jauge.mjs`
+(seuils, arrondis, réponses incomplètes), `apps/parent-web/e2e/jauge.mjs` (les trois états,
+fonction absente, lecture en échec, téléphone, texte à 200 %).

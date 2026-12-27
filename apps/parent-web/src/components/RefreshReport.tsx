@@ -8,7 +8,8 @@ export type RefreshHandle = ReturnType<typeof useRefreshReport>;
 
 /**
  * LOT 17 — Bouton « Actualiser maintenant » : demande au téléphone un relevé
- * complet immédiat (commande refresh_report, relevée en ~15 s).
+ * complet immédiat (commande refresh_report : relevée en 3 s environ tant que le parent est
+ * actif dans l'application, sinon en 15 s au plus ; téléphone en veille : à son réveil).
  * `child` : dans le bandeau fixe, présent sur toutes les pages, il dit de quel enfant il s'agit.
  * `ready` : faux tant que le téléphone de cet enfant n'est pas connu (lecture en cours).
  */
@@ -26,14 +27,17 @@ export function RefreshReportButton({ refresh, child, ready = true }: { refresh:
   );
 }
 
-/** Où en est la dernière demande d'actualisation : message de la zone fixe (null : rien à dire). */
-export function refreshMessage(state: RefreshState, t: ReturnType<typeof useI18n>["t"]): Flash | null {
+/**
+ * Où en est la dernière demande d'actualisation : message de la zone fixe (null : rien à dire).
+ * Envoyée : ce qui va se passer, sans promettre l'instant. Compte rendu arrivé : son heure.
+ */
+export function refreshMessage(state: RefreshState, { t, fmt }: Pick<ReturnType<typeof useI18n>, "t" | "fmt">): Flash | null {
   switch (state.phase) {
     case "idle": return null;
     case "sending": return { tone: "info", text: t("dashboard.refresh.sending") };
     case "waiting": return { tone: "info", text: t("dashboard.refresh.waiting") };
     default:
-      if (state.ok) return { tone: "ok", text: t("dashboard.refresh.done") };
+      if (state.ok) return { tone: "ok", text: t("dashboard.refresh.done", { time: fmt.time(state.at) }) };
       // Téléphone éteint ou sans réseau : pas une panne, le relevé arrivera plus tard.
       if (state.reason === "timeout") return { tone: "info", text: t("dashboard.refresh.timeout") };
       if (state.reason === "send_failed") return { tone: "error", text: t("dashboard.refresh.sendFailed") };

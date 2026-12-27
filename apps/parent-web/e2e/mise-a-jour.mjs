@@ -493,6 +493,9 @@ cas("enfant-retire", "Enfant mémorisé devenu inaccessible : retour propre au p
   await p.page.locator("#child-picker").selectOption(HUGO.id);
   await p.page.getByRole("heading", { name: "Conversation avec Hugo" }).waitFor();
   await p.champMessage().fill("Hugo, pense à ton sac de sport");
+  // Les lectures que la page de Hugo a encore en route se terminent AVANT le rechargement : sinon,
+  // sur une machine chargée, l'une d'elles arrive après lui et passe pour une lecture de la nouvelle page.
+  await p.page.waitForLoadState("networkidle");
   p.base.tables.children = [LEA];
   await p.page.reload();
   await p.page.getByRole("heading", { name: "Conversation avec Léa" }).waitFor();
@@ -745,6 +748,27 @@ cas("invitation", "Code d'invitation affiché une seule fois : la mise à jour a
   await p.page.locator("#invite-email").waitFor();
   await pause(2 * SEC);
   p.verifie(await p.page.locator("#invite-email").inputValue() === "", "l'adresse déjà invitée ne revient pas dans son champ");
+});
+
+cas("invitation-email", "E-mail d'invitation parti tout seul (0110) : la mise à jour attend « Fermer »", async (c) => {
+  const p = await ouvrir(c, { vue: "family", donnees: { rpc: {
+    family_invite_create: async (a) => ({ invitation_id: "inv-1", code: "AB12CDE34F", code_display: "AB12C-DE34F",
+      expires_at: new Date(Date.now() + 24 * H).toISOString(), role: a.p_role, email: a.p_email, mail: { status: "queued" } }),
+    family_invite_mail_status: async () => ({ status: "sent" }),
+  } } });
+  await p.page.locator("#invite-email").fill("tiers@exemple.fr");
+  p.publier();
+  await p.page.getByRole("button", { name: "Créer l’invitation" }).click();
+  await reveiller(p.page);
+  const billet = p.page.getByTestId("invite-ticket");
+  await billet.getByText("Envoi de l’e-mail à tiers@exemple.fr…").waitFor();
+  p.verifie(await p.resteEnPlace(), "envoi de l'e-mail en cours : aucun rechargement");
+  await billet.getByText("E-mail envoyé à tiers@exemple.fr.").waitFor();
+  p.verifie(await p.resteEnPlace(), "e-mail envoyé, code encore affiché : aucun rechargement");
+  p.verifie((await billet.innerText().catch(() => "")).includes("AB12C-DE34F"), "le code est toujours à l'écran");
+  p.verifie(await p.boutonMaintenant().count() === 0, "aucun bouton « Mettre à jour maintenant » : le code serait perdu");
+  await billet.getByRole("button", { name: "Fermer" }).click();
+  p.verifie(await p.seMetAJour({ reveil: null }), "« Fermer » : la mise à jour part");
 });
 
 cas("deux-invitations", "Deux invitations de suite : le premier code n'est pas perdu", async (c) => {

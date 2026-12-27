@@ -14,9 +14,9 @@ import { RequestAnswer } from "../RequestAnswer";
 import {
   blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
   effectivePolicy, groupJournal, journalQueryFor, loadedPeriod, offDetail, protectedImpact, reactivationState,
-  reasonKey, rulesBlockingAllow, rulesCovering, searchEnginesUsed, touchesProtected, videoServicesUsed, listExtent,
+  reasonKey, rulesBlockingAllow, rulesCovering, searchEnginesUsed, socialVideoUsed, touchesProtected, listExtent,
   type DeviceFilterState, type EventReason, type JournalFilter, type JournalView, type ProtectedImpact, type ServiceUsage,
-  type SiteGroup,
+  type SiteGroup, type SocialVideoUsage,
   matchingPreset,
 } from "../../lib/filterJournal";
 import { FILTER_LIST_SIZES } from "../../lib/filterLists";
@@ -30,6 +30,7 @@ import { EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { SettingCheck } from "../SettingCheck";
 import { ConfirmBox } from "../ConfirmBox";
+import { SocialVideoHelp } from "../SocialVideoHelp";
 import { useReturnFocus } from "../../lib/focus";
 import { ageProfileLabel } from "../../lib/labels";
 import { filterCategoryIcon, ic, icSm } from "../icons";
@@ -44,7 +45,9 @@ import type {
    résolveur DNS LOCAL côté appareil (aucun MITM, aucun déchiffrement, aucune
    inspection de contenu). Cette vue pilote : catégories (C1/C7), listes
    blanche/noire (C2), recherche sécurisée (C3/C4), préréglage par âge (C5),
-   demandes d'accès (C6), et affiche le journal de SITES (noms seulement, F4-F6)
+   demandes d'accès (C6), et affiche le journal de SITES (noms seulement, F4-F6 ;
+   vues « moteurs de recherche » et « réseaux sociaux et vidéo » : quels services
+   connus ont été contactés, jamais ce qui a été cherché ou regardé)
    + l'état de la protection (C9) par appareil en service : actif, en pause,
    coupé, suspendu (DNS privé), autre VPN, CONTOURNÉ, sans nouvelles.
    Honnêteté : la vue ne promet rien que l'app enfant ne tienne (catégories sans
@@ -739,7 +742,7 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
   }, [days]);
   const webSel = useEraseSelection(useMemo(() => [...groupIds.keys()], [groupIds]));
   const engines = useMemo(() => searchEnginesUsed(f.events), [f.events]);
-  const videos = useMemo(() => videoServicesUsed(f.events), [f.events]);
+  const socialVideo = useMemo(() => socialVideoUsed(f.events), [f.events]);
   const anyProtected = useMemo(() => days.some((d) => d.sites.some((s) => touchesProtected(s.site))), [days]);
 
   async function addBlock(site: string) {
@@ -749,8 +752,8 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
     return { error: error ? errorMessage(error) : null };
   }
 
-  // Recherche et filtre ne servent qu'à la vue « Sites » : « Moteurs » et « Vidéo »
-  // se calculent sur le journal NON filtré (rechargé : recherche vide, filtre « Tout »).
+  // Recherche et filtre ne servent qu'à la vue « Sites » : « Moteurs » et « Réseaux sociaux
+  // et vidéo » se calculent sur le journal NON filtré (rechargé : recherche vide, filtre « Tout »).
   function changeView(v: JournalView) {
     setView(v);
     if (v !== "sites") setQueryInput("");
@@ -764,7 +767,11 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
   const nothing = empty && !searching && !f.eventsLoading;   // journal vraiment vide
   const emptyState = <EmptyState icon={FolderOpen} title={t("views.filtering.journal.emptyTitle")}
     hint={t("views.filtering.journal.emptyHint")} />;
-  const views: JournalView[] = ["sites", "search", "video"];
+  const views: JournalView[] = ["sites", "search", "socialVideo"];
+  // Sites simplement ouverts non consignés : le dire, et dire comment les voir quand c'est possible
+  // (jamais pour un « jeune enfant » : le serveur refuse ce réglage, migration 0047).
+  const partial = p.log_allowed ? null
+    : t(child.age_profile === "young_child" ? "views.filtering.journal.partialHintYoung" : "views.filtering.journal.partialHint");
 
   return (
     <div className="card" style={{ gridColumn: "1 / -1" }}>
@@ -835,16 +842,16 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
                 onAllow={(key, site, blockers) => actions.run(key, () => allowSite(site, blockers), f.reloadSettings)}
                 onBlock={(key, site) => actions.run(key, () => addBlock(site), f.reloadSettings)} />
             ))
+          ) : view === "search" ? (
+            <ServiceList icon={Search} items={engines} safeLabel={t("views.filtering.journal.safeBadgeSearch")}
+              intro={t("views.filtering.journal.searchIntro")} empty={t("views.filtering.journal.searchEmpty")} partial={partial} />
           ) : (
-            <ServiceList icon={view === "search" ? Search : Video}
-              items={view === "search" ? engines : videos}
-              safeLabel={t(view === "search" ? "views.filtering.journal.safeBadgeSearch" : "views.filtering.journal.safeBadgeVideo")}
-              intro={t(view === "search" ? "views.filtering.journal.searchIntro" : "views.filtering.journal.videoIntro")}
-              empty={t(view === "search" ? "views.filtering.journal.searchEmpty" : "views.filtering.journal.videoEmpty")}
-              partial={!p.log_allowed ? t("views.filtering.journal.partialHint") : null} />
+            <SocialVideoList items={socialVideo} partial={partial} />
           )}
         </>
       )}
+      {/* Même sans aucune ligne : ce que le journal ne montre pas, et où le trouver. */}
+      {view === "socialVideo" && <SocialVideoHelp />}
 
       {!empty && (
         <div className="row" style={{ gap: 12, marginTop: 12 }}>
@@ -987,6 +994,80 @@ function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
       </table></div>
       {button}
     </section>
+  );
+}
+
+/* ------------------------- Vue « Réseaux sociaux et vidéo » ---------------- */
+/** Type d'un service et ce qui lui est arrivé : jamais la couleur seule (libellé toujours écrit). */
+function ServiceBadges({ u }: { u: SocialVideoUsage }) {
+  const { t } = useI18n();
+  return (
+    <span className="row" style={{ gap: 4 }}>
+      <span className="badge">{t(`views.filtering.journal.kind.${u.kinds[0]}`)}</span>
+      {u.safe && <span className="badge accent">{t("views.filtering.journal.safeBadgeVideo")}</span>}
+      {u.opened && !u.safe && <span className="badge good">{t("enums.domainReason.allowed")}</span>}
+      {u.blocked && <span className="badge danger">{t("views.filtering.journal.blockedBadge")}</span>}
+    </span>
+  );
+}
+
+/** Un service connu : ses jours du plus récent au plus ancien, date et heure écrites en entier. */
+function ServiceDays({ u }: { u: SocialVideoUsage }) {
+  const { t } = useI18n();
+  const { visible, button, truncated } = useShowMore(u.byDay);
+  const cell = (k: "colAddresses" | "colCount" | "colWhen") => t("common.cellLabel", { label: t(`views.filtering.journal.${k}`) });
+  return (
+    <section data-testid={`service-${u.key}`}>
+      <div className="service-head">
+        <h3>{u.label}</h3>
+        <ServiceBadges u={u} />
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        {t("views.filtering.journal.serviceSeen", { count: u.days, when: fmt.dateTimeFull(u.lastAt) })}
+      </p>
+      {/* Colonnes de même largeur d'un service à l'autre ; sur téléphone, chaque valeur garde son libellé. */}
+      <div className={`tbl-wrap${truncated ? " truncated" : ""}`}><table className="tbl cols-fixes">
+        <colgroup><col style={{ width: "27%" }} /><col style={{ width: "36%" }} /><col style={{ width: "15%" }} /><col style={{ width: "22%" }} /></colgroup>
+        <thead><tr>
+          <th>{t("views.filtering.journal.colDay")}</th><th>{t("views.filtering.journal.colAddresses")}</th>
+          <th>{t("views.filtering.journal.colCount")}</th><th>{t("views.filtering.journal.colWhen")}</th>
+        </tr></thead>
+        <tbody>
+          {visible.map((d) => (
+            <tr key={d.day}>
+              <td>{fmt.dayFull(d.day)}</td>
+              <td className="small" data-label={cell("colAddresses")} title={d.hosts.join(", ")}>
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                  {d.hosts.length > 3
+                    ? t("views.filtering.journal.addresses", { count: d.hosts.length, list: d.hosts.slice(0, 3).join(", ") })
+                    : d.hosts.join(", ")}
+                </span>
+              </td>
+              <td className="small" data-label={cell("colCount")}>
+                {d.blocked > 0 && t("views.filtering.journal.blockedCount", { count: d.blocked })}
+                {d.blocked > 0 && d.opened > 0 && " · "}
+                {d.opened > 0 && t("views.filtering.journal.openedCount", { count: d.opened })}
+              </td>
+              <td className="muted small" data-label={cell("colWhen")}>{fmt.dateTimeFull(d.lastAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      {button}
+    </section>
+  );
+}
+
+function SocialVideoList({ items, partial }: { items: SocialVideoUsage[]; partial: string | null }) {
+  const { t } = useI18n();
+  return (
+    <div data-testid="social-video-journal">
+      <p className="muted small">{t("views.filtering.journal.socialVideoIntro")}</p>
+      {partial && <p className="muted small">{partial}</p>}
+      {items.length > 0 && <p className="muted small">{t("views.filtering.journal.countNote")}</p>}
+      {items.length === 0 ? <EmptyState icon={Video} title={t("views.filtering.journal.socialVideoEmpty")} />
+        : items.map((u) => <ServiceDays key={u.key} u={u} />)}
+    </div>
   );
 }
 

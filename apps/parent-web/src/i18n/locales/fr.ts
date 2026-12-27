@@ -116,9 +116,11 @@ const fr = {
       buttonShort: "Actualiser",
       // Bandeau du haut, sur toutes les pages : dit de quel enfant le téléphone est relevé.
       buttonFor: "Actualiser maintenant : téléphone de {child}",
-      sending: "Demande envoyée au téléphone…",
-      waiting: "En attente du téléphone (moins de 30 secondes en général)…",
-      done: "Relevé reçu : les données sont à jour.",
+      sending: "Envoi…",
+      // Demande acceptée par le serveur : ce qui va se passer, sans promettre l'instant.
+      waiting: "Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil.",
+      // {time} = heure d'arrivée du compte rendu du téléphone (« 14:32 »).
+      done: "Relevé reçu à {time} : les données sont à jour.",
       timeout: "Pas encore de réponse du téléphone (éteint, sans réseau ou supervision arrêtée). Le relevé arrivera dès qu’il se reconnectera.",
       sendFailed: "Demande non envoyée. La mise à jour du serveur n’est peut-être pas encore appliquée : réessayez plus tard.",
       failed: "Le téléphone n’a pas pu envoyer son relevé.",
@@ -485,6 +487,28 @@ const fr = {
         anyApp: "utiliser une application",
         site: "aller sur {site}",
       },
+    },
+  },
+  // Panneau d'émojis des champs où le parent écrit à son enfant (Messages, « À table ! »,
+  // message de « Pause & verrouillage », raison d'une réponse). Liste : lib/emojiData.ts.
+  emoji: {
+    open: "Ajouter un émoji",
+    close: "Fermer les émojis",
+    panel: "Émojis",
+    // Lu par les lecteurs d'écran quand le panneau s'ouvre.
+    keys: "Flèches pour choisir, Entrée pour ajouter, Échap pour revenir au message.",
+    // Annoncé après un ajout ; {emoji} = l'émoji ajouté.
+    added: "{emoji} ajouté au message.",
+    full: "Le message est plein : cet émoji n’a pas été ajouté.",
+    groups: {
+      faces: "Visages",
+      gestures: "Gestes",
+      hearts: "Cœurs",
+      family: "Famille et école",
+      activities: "Activités",
+      nature: "Animaux et nature",
+      food: "Repas",
+      signs: "Signes",
     },
   },
 
@@ -1278,7 +1302,7 @@ const fr = {
         emptyTitle: "Aucun événement",
         emptyHint: "Les sites bloqués (et autorisés, si activé) remonteront ici.",
         viewsLabel: "Vue du journal",
-        view: { sites: "Sites", search: "Moteurs de recherche", video: "Vidéo" },
+        view: { sites: "Sites", search: "Moteurs de recherche", socialVideo: "Réseaux sociaux et vidéo" },
         searchLabel: "Rechercher un site",
         searchPlaceholder: "Rechercher un site…",
         filterLabel: "Afficher",
@@ -1312,15 +1336,62 @@ const fr = {
         periodMore: "Il y a des lignes plus anciennes : « Charger les lignes plus anciennes », en bas du journal.",
         periodAll: "Pas de ligne plus ancienne.",
         searchIntro: "Moteurs de recherche dont une adresse a été contactée par le téléphone, y compris en arrière-plan : le navigateur contacte parfois Google tout seul. Cela ne prouve pas une recherche, et les mots recherchés ne sont jamais connus.",
-        videoIntro: "Services de vidéo dont une adresse a été contactée par le téléphone, y compris en arrière-plan ou par une vidéo intégrée à un autre site. Cela ne prouve pas qu’une vidéo a été regardée, et les vidéos ne sont jamais connues.",
         searchEmpty: "Aucun moteur de recherche dans le journal chargé",
-        videoEmpty: "Aucun service de vidéo dans le journal chargé",
         partialHint: "Seuls les blocages et les passages par la recherche sécurisée sont consignés. Pour voir aussi les services simplement contactés, cochez « Consigner aussi les sites autorisés ».",
+        // Profil « jeune enfant » : le serveur refuse de consigner les sites autorisés.
+        partialHintYoung: "Pour un jeune enfant, seuls les blocages et les passages par la recherche sécurisée ou le mode restreint sont notés. Les sites simplement ouverts ne le sont jamais.",
+        // Vue « Réseaux sociaux et vidéo » : services connus (lib/knownServices.ts), détail par jour.
+        socialVideoIntro: "Réseaux sociaux et services de vidéo dont une adresse a été contactée ou bloquée sur le téléphone, y compris en arrière-plan ou par un contenu intégré à un autre site. Vous voyez le nom du service, le jour et l’heure. Cela ne prouve pas qu’une page a été ouverte ni qu’une vidéo a été regardée.",
+        socialVideoEmpty: "Aucun réseau social ni service de vidéo dans le journal chargé",
+        kind: { social: "Réseau social", video: "Vidéo" },
+        colDay: "Jour",
+        colAddresses: "Adresses relevées",
         // {count} = nombre de jours distincts, {when} = dernière fois
         serviceSeen: { one: "relevé sur {count} jour — dernière fois {when}", other: "relevé sur {count} jours — dernière fois {when}" },
         safeBadgeSearch: "recherche sécurisée",
         safeBadgeVideo: "mode restreint",
         blockedBadge: "bloqué",
+      },
+
+      // Observation n° 14 — encadré et guide montrés sous la vue « Réseaux sociaux et vidéo »
+      // du journal et sous le tableau de la page Applications (components/SocialVideoHelp.tsx).
+      socialVideoHelp: {
+        unseen: {
+          title: "Ce qui ne se voit pas, et pourquoi",
+          seen: "<b>Ce que vous voyez :</b> le nom des services contactés, avec le jour et l’heure (page Filtrage) ; le temps passé dans chaque application, le nombre d’ouvertures et la dernière utilisation (page Applications).",
+          hidden: "<b>Ce que vous ne voyez pas :</b> les pages ouvertes, les comptes suivis, les vidéos regardées, les recherches et les messages.",
+          why: "<b>Pourquoi :</b> l’application installée sur le téléphone de votre enfant ne lit ni l’écran ni le contenu des pages et des vidéos. Les échanges avec ces services sont chiffrés : elle n’en voit que le nom du site. Et YouTube, TikTok, Instagram ou Snapchat ne donnent leur historique à aucune autre application.",
+          browser: "Le temps passé sur un réseau social ou une vidéo ouverts dans le navigateur est compté avec le navigateur (Chrome, par exemple).",
+        },
+        official: {
+          title: "Pour en savoir plus : les outils officiels",
+          intro: "Deux outils officiels en disent plus : l’historique de YouTube, et le temps compté par le téléphone lui-même. Ils se lisent sur le téléphone de votre enfant ou avec son compte, <b>ensemble, avec votre enfant</b>. Cette application ne s’y connecte jamais et ne vous demande jamais son mot de passe.",
+          youtube: {
+            title: "Voir les vidéos regardées sur YouTube",
+            step1: "Prenez le téléphone de votre enfant, en sa présence. Vérifiez qu’il est bien connecté à son compte Google.",
+            // {address} = adresse de « Mon activité », à taper sur le téléphone de l'enfant (lib/officialTools.ts)
+            step2: "Sur ce téléphone, ouvrez le navigateur (Chrome, par exemple) et tapez l’adresse {address} : c’est la page « Mon activité » de Google.",
+            step3: "Touchez « Historique YouTube », puis « Gérer l’historique » : la liste des vidéos s’affiche.",
+            step4: "Faites défiler la page : les vidéos regardées et les recherches sont rangées par jour.",
+            // Le bouton ouvre la page là où l'application parent est ouverte : presque jamais le téléphone de l'enfant.
+            here: "Le bouton ci-dessous ouvre cet historique sur l’appareil que vous utilisez en ce moment. Il montre l’historique du compte Google connecté sur cet appareil : si ce n’est pas le téléphone de votre enfant, vous verrez votre propre historique, pas le sien.",
+            open: "Ouvrir l’historique YouTube sur cet appareil",
+            limits: "Cet historique peut être incomplet : il ne contient pas ce qui a été regardé sans compte, avec un autre compte ou en navigation privée, et il peut avoir été mis en pause ou effacé.",
+            help: "Aide de YouTube pour les parents",
+          },
+          time: {
+            title: "Voir le temps passé par application, compté par le téléphone",
+            step1: "Sur le téléphone de votre enfant, en sa présence, ouvrez « Paramètres ».",
+            step2: "Touchez « Bien-être numérique et contrôle parental ». Ce nom change un peu selon la marque du téléphone.",
+            step3: "Le graphique montre le temps d’aujourd’hui. Touchez-le pour voir chaque application et les autres jours.",
+            note: "Ces chiffres sont comptés par le téléphone lui-même : ils peuvent différer un peu de ceux de cette application.",
+            help: "Aide d’Android : Bien-être numérique",
+            familyLink: "Aide de Google, si le compte de votre enfant est géré avec Family Link",
+          },
+          // Lu par les lecteurs d'écran après le nom d'un lien.
+          newTab: "(nouvel onglet)",
+          changes: "Les écrans de Google changent souvent : si un menu ne porte plus ce nom, la page d’aide officielle fait foi.",
+        },
       },
     },
     wellbeing: {
@@ -1499,6 +1570,9 @@ const fr = {
         frequencyPending: "En attente d’application sur le téléphone. Si cela dure, le téléphone est éteint ou sans réseau, ou son application doit être mise à jour (elle partage alors la position au plus toutes les 5 minutes).",
         retentionLabel: "Conservation",
         retentionDays: "{days} jours",
+        retentionHint: "Conservation : ce choix ne vaut que pour l’avenir. Garder plus longtemps ne fait pas revenir les positions déjà supprimées ; garder moins longtemps supprime les plus anciennes la nuit suivante.",
+        // {count} = positions gardées, environ, à cette fréquence et pour cette durée.
+        volumeHint: "À cette fréquence, {days} jours de conservation font environ {count} positions gardées. Une fréquence plus espacée suffit pour suivre les trajets et ménage la batterie.",
         accuracyLabel: "Précision",
         accuracyBalanced: "Équilibrée (moins de batterie)",
         accuracyHigh: "Haute (GPS précis)",
@@ -1578,8 +1652,11 @@ const fr = {
     },
     location: {
       loading: "Chargement de la localisation…",
-      // Demande envoyée, pas encore relevée par le téléphone (suivi toutes les 5 s).
-      checkInRequested: "Position demandée — en attente du téléphone.",
+      // Demande envoyée, pas encore relevée par le téléphone : ce qui va se passer, sans promettre
+      // l'instant. {time} = heure limite de la demande (« 14:42 »).
+      checkInRequested: "Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil, jusqu’à {time} au plus tard.",
+      // Après le compte rendu du téléphone. {time} = heure de son arrivée (« 14:32 »).
+      locateAnsweredAt: "Réponse reçue à {time}.",
       // Suivi de la demande de position (statut affiché de la commande « locate »).
       locateStatus: {
         delivered: "Demande reçue par le téléphone — en attente de sa position.",
@@ -1591,6 +1668,73 @@ const fr = {
       },
       // Bouton désactivé : le téléphone répondrait « partage désactivé ».
       locateSharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Pour demander sa position, activez le partage plus bas sur cette page (« Partage de position »).",
+      // Résultat d'une demande de position, en clair. {when} = « à 14:32 », « hier à 18:12 » ;
+      // {accuracy} = « ±8 m ». Les lieux sont les zones du parent : aucune adresse n'est cherchée.
+      answer: {
+        inside: "{name} était dans la zone « {zone} » {when} (précision {accuracy}).",
+        near: "{name} était à {distance} de « {zone} » {when} (précision {accuracy}).",
+        alone: "Position de {name} reçue {when} (précision {accuracy}). Elle est entourée sur la carte.",
+        accuracyUnknown: "inconnue",
+        meters: "{value} m",
+        kilometers: "{value} km",
+        coarse: "Position peu précise : le téléphone s’est repéré sans GPS (antennes, Wi-Fi). Pour des positions plus précises, choisissez « Haute (GPS précis) » dans « Partage de position », plus bas.",
+      },
+      // Trajets par période (jour, semaine, mois, ou deux dates ; 90 jours au plus).
+      period: {
+        label: "Période affichée sur la carte",
+        day: "Jour",
+        week: "Semaine",
+        month: "Mois",
+        custom: "De… à…",
+        customFrom: "Du",
+        customTo: "Au",
+        // {from} = « 21 décembre », {to} = « 27 décembre 2026 »
+        weekLabel: "Du {from} au {to}",
+        previous: { day: "Jour précédent", week: "Semaine précédente", month: "Mois précédent" },
+        next: { day: "Jour suivant", week: "Semaine suivante", month: "Mois suivant" },
+        errors: {
+          invalid: "Choisissez deux dates.",
+          future: "Cette date n’est pas encore arrivée : choisissez aujourd’hui au plus tard.",
+          order: "La première date doit être avant la seconde.",
+          too_old: "Les positions sont gardées 90 jours au plus : choisissez une date à partir du {date}.",
+        },
+        recentHint: "Dernières positions reçues. Choisissez un jour, une semaine ou un mois pour voir les arrêts et les trajets.",
+        loading: "Lecture des positions…",
+        failed: "Les positions de cette période n’ont pas pu être lues : {error}",
+        empty: "Aucune position pendant cette période.",
+        summaryPoints: { one: "{count} position", other: "{count} positions" },
+        summaryStops: { one: "{count} arrêt", other: "{count} arrêts" },
+        summaryMoves: { one: "{count} trajet", other: "{count} trajets" },
+        // Période plus longue que la durée de conservation. {count} = jours gardés, {date} = premier jour gardé.
+        retention: {
+          one: "Vous gardez {count} jour de positions : rien avant le {date}.",
+          other: "Vous gardez {count} jours de positions : rien avant le {date}.",
+        },
+        retentionFuture: "Vous pouvez garder 7, 30 ou 90 jours. Ce choix ne vaut que pour l’avenir : les positions déjà supprimées ne reviennent pas.",
+        retentionButton: "Changer la durée de conservation",
+        // {minutes} = 5, 15 ou 45
+        thinned: "Période longue : une position toutes les {minutes} minutes est affichée. Les positions que vous avez demandées et celles d’un SOS sont toutes affichées. Choisissez un jour pour tout voir.",
+        truncated: "Il y a trop de positions pour tout afficher : seules les plus récentes de la période sont sur la carte. Choisissez une période plus courte.",
+      },
+      // Arrêts, trajets et trous d'une période, calculés dans l'application parent.
+      steps: {
+        title: "Arrêts et trajets",
+        hint: "Un arrêt : au moins 10 minutes au même endroit. Touchez une ligne pour la voir sur la carte. Quand aucune position n’est arrivée, c’est écrit, et la carte ne trace rien.",
+        // « halt », pas « stop » : le téléphone virtuel retrouve « Arrêter le partage » par le nom de sa clé.
+        halt: "Arrêt",
+        move: "Trajet",
+        point: { periodic: "Position", on_demand: "Position demandée", sos: "Position SOS" },
+        // {what} = « Arrêt », « Position demandée »… ; {zone} = nom d'une zone du parent
+        inZone: "{what} — {zone}",
+        at: "à {time}",
+        span: "de {from} à {to}",
+        // L'étape finit un autre jour : {date} = « mardi 22 décembre »
+        spanLater: "de {from} au {date} à {to}",
+        gap: "Aucune position de {from} à {to}",
+        gapLater: "Aucune position de {from} au {date} à {to}",
+        show: "— voir sur la carte",
+        otherDevice: "Autre appareil",
+      },
       transparency: {
         title: "Localisation transparente.",
         // <b> = mode de partage actuel
@@ -1637,6 +1781,7 @@ const fr = {
         // Popups de carte
         zoneLabel: "{type} · {name} ({radius} m)",
         traceDotLabel: "{date} · ±{accuracy} m",
+        requestedDotLabel: "Position demandée · {date} · ±{accuracy} m",
         positionLabel: "Position · {date} · ±{accuracy} m",
         sosPositionLabel: "SOS — Position · {date} · ±{accuracy} m",
       },
@@ -1788,6 +1933,10 @@ const fr = {
         mfa_unread: "Double authentification : état non lu",
         mfa_no_codes: "Plus aucun code de secours",
         email_pending: "Changement d’adresse e-mail à confirmer",
+        // Jauge de la base (0111). {count} = pourcentage de la place déjà utilisée.
+        db_attention: "Place sur le serveur : {count}\u00A0% utilisés, à surveiller",
+        db_alert: "Place sur le serveur : {count}\u00A0% utilisés, presque plein",
+        db_full: "Place sur le serveur : limite dépassée ({count}\u00A0%)",
       },
       // LOT 14 — Alertes et notifications (préférences du parent connecté).
       notifications: {
@@ -2196,6 +2345,34 @@ const fr = {
         // LOT 24 — le commit, en détail sous le numéro lisible (`dashboard.consoleVersionDated`).
         commit: "Détail technique : commit {commit}",
         auto: "La console passe toute seule à la nouvelle version dès sa publication, même ouverte. Elle attend la fin d’une saisie en cours et ne se recharge jamais pendant un SOS affiché.",
+      },
+      // Jauge de la base (0111) — place prise sur le serveur, dans « À propos »
+      // (components/settings/ServerSpace.tsx). {used} et {limit} : des Mo entiers.
+      database: {
+        title: "Place sur le serveur",
+        line: "Place utilisée sur le serveur : {used}\u00A0Mo sur {limit}\u00A0Mo",
+        // {percent} = pourcentage de la place déjà utilisée (attention dès 70 %, alerte dès 85 %,
+        // « full » dès 100 %).
+        level: {
+          ok: "Il reste largement de la place : rien à faire.",
+          attention: "{percent}\u00A0% de la place sont utilisés : à surveiller.",
+          alert: "{percent}\u00A0% de la place sont utilisés : le serveur est presque plein. Plein, il peut ne plus rien enregistrer de nouveau (positions, messages, SOS).",
+          full: "La limite est dépassée ({percent}\u00A0% utilisés) : le serveur peut ne plus rien enregistrer de nouveau (positions, messages, SOS). Libérez de la place sans attendre.",
+        },
+        advice: "Pour libérer de la place : réduisez la durée de conservation des positions (page « Localisation », « Partage de position »), ou effacez un historique dont vous n’avez plus besoin (« Tout effacer… », sur la page de cet historique).",
+        // Les gros historiques de la famille ; les tailles sont des estimations.
+        partsTitle: "Ce que votre famille y garde, à peu près",
+        parts: {
+          locations: "Positions",
+          sos_photos: "Photos des SOS",
+          web: "Journal des sites",
+          messages: "Messages",
+        },
+        partSize: "{size}\u00A0Mo",
+        partUnder: "moins de 1\u00A0Mo",
+        partNone: "rien",
+        note: "{limit}\u00A0Mo : la place offerte par l’hébergeur du serveur dans son offre gratuite. C’est un repère, pas une garantie. Le chiffre du haut compte tout ce que le serveur garde ; le détail ne compte que votre famille. Après un effacement, ces chiffres ne baissent pas toujours : le serveur garde la place libérée pour ce qui s’enregistrera ensuite. L’important est qu’ils cessent de monter.",
+        unread: "Place utilisée sur le serveur : pas lue pour l’instant.",
       },
       // Rappel : ces réglages ne changent RIEN à ce qui est observé chez l'enfant.
       note: "Les réglages d’apparence, de langue et de notifications ne changent que l’affichage de votre console et vos notifications : ni les données recueillies, ni ce que voit l’enfant dans « Mes données ».",
@@ -2779,7 +2956,7 @@ const fr = {
       },
       invite: {
         title: "Inviter un adulte",
-        intro: "Indiquez l’adresse e-mail de son compte. Vous aurez une invitation à lui envoyer, avec un code : il ne fonctionne qu’avec ce compte, une seule fois, pendant 24 heures.",
+        intro: "Indiquez l’adresse e-mail de son compte. L’invitation contient un code : il ne fonctionne qu’avec ce compte, une seule fois, pendant 24 heures.",
         emailLabel: "Adresse e-mail de la personne",
         roleLabel: "Rôle",
         submit: "Créer l’invitation",
@@ -2788,6 +2965,17 @@ const fr = {
         // En gras, avant `howTo` : le parent attendait un e-mail automatique (25/12/2026).
         noMail: "Rien ne part tout seul : envoyez-lui l’invitation.",
         howTo: "Elle contient le lien, son adresse et ce code, à utiliser avec cette adresse seulement.",
+        // E-mail envoyé par l'application elle-même (demande du parent, 27/12/2026). Tant que
+        // cet envoi n'est pas mis en service, ou s'il ne se confirme pas, `noMail` ou
+        // `mailMissed` et les boutons ci-dessous restent : jamais de message d'erreur.
+        mailChecking: "Envoi de l’e-mail à {email}…",
+        mailSent: "E-mail envoyé à {email}.",
+        mailSentHint: "Il contient le lien et ce code. S’il n’arrive pas, regardez dans le courrier indésirable, ou renvoyez-le.",
+        mailMissed: "L’e-mail n’est pas parti tout seul cette fois : envoyez-lui l’invitation.",
+        resend: "Renvoyer",
+        resendLabel: "Renvoyer l’invitation à {email}",
+        sendMyself: "L’envoyer moi-même",
+        close: "Fermer",
         byMail: "Par e-mail",
         byWhatsapp: "Par WhatsApp",
         subject: "Invitation à rejoindre la famille",
@@ -2972,6 +3160,15 @@ const fr = {
       noActivityToday: "Aucune activité aujourd’hui",
       topAppsToday: "Applications les plus utilisées aujourd’hui",
       tilesLabel: "Indicateurs du jour",
+      // « Demander la position » depuis la Vue d'ensemble : aucune position n'est lue avant la demande.
+      locate: {
+        title: "Où est {name} ?",
+        hint: "Le téléphone de {name} envoie sa position quand vous la demandez. Une notification le lui dit à chaque fois.",
+        sharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Vous pouvez l’activer dans la page Localisation (« Partage de position »).",
+        coarse: "Position peu précise : le téléphone s’est repéré sans GPS (antennes, Wi-Fi). Le réglage « Précision » est dans la page Localisation.",
+        openMap: "Voir sur la carte",
+        openLocation: "Ouvrir la page Localisation",
+      },
       topAppsSubtitle: "Durées cumulées, sans aucun contenu consulté",
       seeAllApps: "Toutes les applications",
       categorySubtitle: "Répartition du temps d’écran",
@@ -3084,6 +3281,25 @@ const fr = {
         usage: { one: "Usage du dernier jour", other: "Usage des {count} derniers jours" },
         noUsage: "Pas d’usage mesuré sur la période.",
         lastUsed: "Dernière utilisation : {date}",
+      },
+      // Observation n° 14 — applications de réseaux sociaux et de vidéo, jour par jour (lib/socialVideoApps.ts).
+      socialVideo: {
+        title: "Réseaux sociaux et vidéo, jour par jour",
+        // {count} = nombre de jours de la période choisie en haut de la page
+        sub: {
+          one: "Applications de réseaux sociaux et de vidéo utilisées sur {count} jour : durée, nombre d’ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
+          other: "Applications de réseaux sociaux et de vidéo utilisées sur les {count} derniers jours : durée, nombre d’ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
+        },
+        empty: "Aucune application de réseaux sociaux ou de vidéo utilisée sur la période",
+        // {duration} = durée cumulée de ces applications ce jour-là
+        dayTotal: "({duration} au total)",
+        colApp: "Application",
+        colKind: "Type",
+        colTime: "Durée",
+        colLaunches: "Ouvertures",
+        colLastUsed: "Dernière utilisation",
+        // {date} = date de la dernière relecture de la liste des services connus
+        listNote: "Une application est rangée ici si elle fait partie des services connus de l’application parent (liste revue le {date}), ou si elle se déclare elle-même « Réseaux sociaux » ou « Vidéo » sur le téléphone. Une application qui ne se déclare pas ainsi peut manquer ici : elle reste dans la liste complète, en haut de la page.",
       },
     },
     calls: {
@@ -3330,6 +3546,7 @@ const fr = {
     positionsTitle: "Historique des positions",
     positionsSub: "Par jour. Effacer un jour efface toutes ses positions.",
     colDay: "Jour",
+    colHours: "Heures",
     colCount: "Positions",
   },
 
@@ -3485,7 +3702,7 @@ const fr = {
       title: "Politique de confidentialité",
       s1: {
         title: "1. Qui est responsable de vos données",
-        body: "Ce service de contrôle parental est installé et administré par votre famille, pour votre famille. Le responsable du traitement est le parent propriétaire de la famille dans la console. Pour toute question, adressez-vous à lui, puis à la personne qui administre l’hébergement du service.\n\nLes données sont hébergées chez Supabase (société américaine), dans son centre de données de Paris (Union européenne). La console parent est une page web publiée sur GitHub Pages. Les e-mails du compte (confirmation, mot de passe oublié) passent par le service d’envoi d’e-mails choisi par la personne qui administre l’hébergement.\n\nIl n’y a ni publicité, ni mesure d’audience, ni revente, ni partage des données de l’enfant à des fins commerciales.",
+        body: "Ce service de contrôle parental est installé et administré par votre famille, pour votre famille. Le responsable du traitement est le parent propriétaire de la famille dans la console. Pour toute question, adressez-vous à lui, puis à la personne qui administre l’hébergement du service.\n\nLes données sont hébergées chez Supabase (société américaine), dans son centre de données de Paris (Union européenne). La console parent est une page web publiée sur GitHub Pages. Les e-mails du compte (confirmation, mot de passe oublié) passent par le service d’envoi d’e-mails choisi par la personne qui administre l’hébergement. L’invitation d’un adulte peut partir par ce même service : elle porte son adresse, le nom affiché de l’adulte qui invite (à défaut son adresse e-mail) et le code d’invitation, jamais le nom de la famille ni celui d’un enfant.\n\nIl n’y a ni publicité, ni mesure d’audience, ni revente, ni partage des données de l’enfant à des fins commerciales.",
       },
       s2: {
         title: "2. Ce que le service enregistre sur l’enfant",

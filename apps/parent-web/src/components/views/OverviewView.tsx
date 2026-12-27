@@ -15,17 +15,20 @@ import { Trans, useI18n } from "../../i18n";
 import { Bars, CategoryList, Donut, type Slice } from "../charts/ChartKit";
 import { CardHead, EmptyState, Meter, Tile } from "../Ui";
 import { FamilyPauseCard } from "../FamilyPauseCard";
+import { LocateCard } from "../LocateCard";
 import { WeekSummaryCard } from "../WeekSummaryCard";
 import { Modal } from "../Modal";
 import { appCategoryIcon, ic, icSm } from "../icons";
 import type { Child } from "../../lib/types";
 import type { View } from "../Dashboard";
 
-export function OverviewView({ obs, child, children, onNavigate }: {
+export function OverviewView({ obs, child, children, viewerId, onNavigate }: {
   obs: ObservationData;
   child: Child;
   /** Tous les enfants de la famille (« À table ! »). */
   children: readonly Child[];
+  /** L'adulte connecté : une position lue ici est notée au journal, comme sur la carte. */
+  viewerId: string;
   onNavigate: (v: View) => void;
 }) {
   const { t, fmt } = useI18n();
@@ -120,6 +123,8 @@ export function OverviewView({ obs, child, children, onNavigate }: {
       <WeekSummaryCard child={child} readAt={obs.fetchedAt} />
 
       <FamilyPauseCard familyId={child.family_id} children={children} />
+
+      <LocateCard child={child} devices={devices} viewerId={viewerId} onOpenMap={() => onNavigate("location")} />
 
       <section className="card stack-card" aria-labelledby="ov-7d">
         <CardHead id="ov-7d" title={t("views.overview.last7Days")}

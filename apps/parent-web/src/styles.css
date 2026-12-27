@@ -390,6 +390,11 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .zone-message.error { --ton: var(--c-danger); --ton-fond: var(--c-danger-soft); }
 .zone-message > svg { flex: none; color: var(--ton); }
 .zone-message p { flex: 1 1 auto; min-width: 0; margin: 0; padding-block: 8px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+/* Texte grossi à 200 % sur téléphone : une phrase plus haute que la place qui reste sous le bandeau
+   défile dans son message. La zone est collée : sans cela, sa fin sortirait de l'écran sans pouvoir
+   être lue. 24 px : 8 au-dessus du message, 8 de cadre, 8 au-dessous. */
+.zone-message p { max-height: max(80px, calc(100vh - var(--h-bandeau) - var(--h-alerte) - 24px)); overflow-y: auto; }
+@supports (height: 100dvh) { .zone-message p { max-height: max(80px, calc(100dvh - var(--h-bandeau) - var(--h-alerte) - 24px)); } }
 .zone-message .icon-btn { flex: none; border-color: transparent; background: transparent; }
 @media (max-width: 580px) { .message-stack { align-items: stretch; } }
 
@@ -1207,11 +1212,79 @@ a.copy { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; 
 .bubble-wrap { max-width: 78%; }
 .bubble-wrap.mine { align-self: flex-end; }
 .bubble-wrap.theirs { align-self: flex-start; }
-.bubble { border-radius: var(--r-card); padding: 10px 14px; font-size: 15px; overflow-wrap: anywhere; }
+/* pre-wrap : un retour à la ligne tapé par l'enfant reste un retour à la ligne. */
+.bubble { border-radius: var(--r-card); padding: 10px 14px; font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .mine .bubble { background: var(--c-accent); color: var(--c-accent-ink); border-end-end-radius: var(--r-sm); }
 .theirs .bubble { background: var(--c-sunken); color: var(--c-ink); border: 1px solid var(--c-border); border-end-start-radius: var(--r-sm); }
 .bubble-meta { font-size: var(--fs-caption); color: var(--c-muted); margin-top: 4px; }
 .mine .bubble-meta { text-align: end; }
+
+/* =============================================================================
+   Émojis — champ d'un message à l'enfant, son bouton et son panneau
+   (components/EmojiField.tsx). Le panneau est DANS la page, sous le champ : il ne
+   recouvre rien et ne sort jamais de l'écran, même étroit ou zoomé.
+   ============================================================================= */
+.emoji-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+/* Trop étroit pour le champ, le bouton et « Envoyer » : « Envoyer » passe à la ligne.
+   width: 0 : sans lui, la largeur « naturelle » d'un champ (une vingtaine de lettres) empêche
+   le bloc de rétrécir sur un écran étroit ou zoomé ; c'est flex qui donne sa largeur au champ. */
+.emoji-field > input { flex: 1 1 80px; width: 0; min-width: 0; }
+.emoji-toggle[aria-expanded="true"] { background: var(--c-sunken); border-color: var(--c-ink); }
+.emoji-panel {
+  flex: 1 1 100%; min-width: 0; border: 1px solid var(--c-border); border-radius: var(--r-panel);
+  background: var(--c-surface); font-weight: 400;
+}
+.emoji-scroll { max-height: min(264px, 45dvh); overflow-y: auto; overscroll-behavior: contain; padding: 2px 10px 10px; }
+.emoji-title { margin: 10px 2px 4px; font-size: var(--fs-caption); font-weight: 700; color: var(--c-ink-2); }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; }
+/* Polices d'émojis de l'appareil, nommées : la police du texte n'en dessine aucun. */
+button.emoji {
+  min-height: 44px; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; box-shadow: none; color: var(--c-ink);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif; font-size: 24px; font-weight: 400; line-height: 1;
+}
+button.emoji:hover { background: var(--c-sunken); color: var(--c-ink); }
+.emoji-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px;
+  padding: 0 12px; border-top: 1px solid var(--c-divider);
+}
+.emoji-status { flex: 1 1 160px; min-width: 0; margin: 0; font-size: var(--fs-small); color: var(--c-ink-2); }
+/* Panneau ouvert sous une ligne de champs (« À table ! ») : le bloc vide ne prend aucune place. */
+.emoji-slot:not(:empty) { margin-top: 10px; }
+
+/* =============================================================================
+   Trajets par période (observation n° 15) : choix de la période sous la carte,
+   puis arrêts, trajets et trous dans l'ordre du temps.
+   ============================================================================= */
+.period-picker { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.period-nav { display: flex; align-items: center; gap: 10px; max-width: 100%; }
+.period-label { min-width: 0; font-size: 15px; text-align: center; overflow-wrap: anywhere; }
+/* Flèche arrivée au bout : même aspect qu'un bouton désactivé, mais elle garde le focus du clavier. */
+.period-nav .icon-btn[aria-disabled="true"], .period-nav .icon-btn[aria-disabled="true"]:hover {
+  background: var(--c-sunken); color: var(--c-muted); border-color: var(--c-border); cursor: not-allowed; transform: none;
+}
+.period-custom { max-width: 100%; }
+.period-custom .inline { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.period-custom .msg { margin-top: 8px; }
+.period-result { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.period-result > p { margin: 0; }
+.trip-title { margin: 8px 0 0; font-size: 16px; }
+.trip-device, .trip-day { margin: 12px 0 4px; font-size: 13.5px; font-weight: 600; color: var(--c-ink-2); }
+.trip-steps { list-style: none; margin: 0; padding: 0; }
+.trip-step + .trip-step { border-top: 1px solid var(--c-divider); }
+.trip-row {
+  display: flex; align-items: flex-start; justify-content: flex-start; gap: 12px; width: 100%; min-height: 48px;
+  margin: 0; padding: 8px 6px; text-align: start; font: inherit; color: var(--c-ink);
+}
+button.trip-row { background: none; border: 0; box-shadow: none; border-radius: var(--r-md); cursor: pointer; }
+button.trip-row:hover { background: var(--c-sunken); color: var(--c-ink); }
+button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
+.trip-ic { flex: none; margin-top: 2px; color: var(--c-muted); }
+.trip-step.stop .trip-ic { color: var(--c-accent-text); }
+.trip-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.trip-what { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.trip-when { font-size: 13px; font-weight: 400; color: var(--c-muted); }
+/* Un trou n'est pas un lieu : écrit, plus discret, sans bouton. */
+.trip-step.gap .trip-what { font-weight: 500; color: var(--c-ink-2); }
 
 /* =============================================================================
    Carte Leaflet (LOT 3)
@@ -1701,7 +1774,30 @@ a.copy { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; 
   padding: 4px 10px; border-radius: var(--r-md); background: var(--c-danger-soft); color: var(--c-danger); font-weight: 600;
 }
 .reglages-ligne.ton-alerte > svg { color: inherit; }
+/* À surveiller (place sur le serveur à 70 %) : moins fort qu'une alerte, mais vu. */
+.reglages-ligne.ton-attention {
+  padding: 4px 10px; border-radius: var(--r-md); background: var(--c-warning-soft); color: var(--c-warning); font-weight: 600;
+}
+.reglages-ligne.ton-attention > svg { color: inherit; }
 .reglages-resume { display: block; font-size: 14px; line-height: 1.45; color: var(--c-muted); overflow-wrap: anywhere; }
+
+/* Jauge de la base (0111) — place utilisée sur le serveur, dans « À propos ». */
+.server-space { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--c-divider); }
+.server-space-line { margin: 0 0 8px; font-weight: 600; color: var(--c-ink); overflow-wrap: anywhere; }
+.server-space-bar {
+  block-size: 10px; margin-block-end: 10px; border-radius: 999px; overflow: hidden;
+  background: var(--c-sunken); border: 1px solid var(--c-border);
+}
+.server-space-bar > span { display: block; block-size: 100%; min-inline-size: 4px; border-radius: inherit; background: var(--c-good); }
+.server-space-bar.level-attention > span { background: var(--c-warning); }
+.server-space-bar.level-alert > span { background: var(--c-danger); }
+.server-space .msg { margin-block-start: 10px; }
+.server-space-parts { list-style: none; margin: 0; padding: 0; max-inline-size: 420px; }
+.server-space-parts > li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding-block: 5px;
+  border-bottom: 1px solid var(--c-divider); font-size: 14px; color: var(--c-ink-2);
+}
+.server-space-parts > li > :last-child { color: var(--c-ink); font-weight: 600; }
 
 /* Explications et réglages rares, repliés dans une partie. */
 .repli { border: 1px solid var(--c-border); border-radius: var(--r-panel); }
@@ -1951,3 +2047,42 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .adresse-liste > li > svg { flex: none; color: var(--c-accent-text); }
 .adresse-liste > li:is(:hover, .visee) { background: var(--c-accent-soft); }
 .adresse-liste[hidden] { display: none; }
+
+/* Observation n° 14 — réseaux sociaux et vidéo : services du journal (Filtrage), tableau par jour (Applications). */
+.service-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 18px 0 2px; }
+.service-head > h3 { margin: 0; }
+/* Petits tableaux empilés (un par service, un par jour) : mêmes colonnes de l'un à l'autre (<colgroup>),
+   le texte long va à la ligne au lieu d'élargir le tableau. Sur téléphone, le tableau n'a plus de colonnes. */
+@media (min-width: 641px) {
+  table.tbl.cols-fixes { table-layout: fixed; }
+  table.tbl.cols-fixes td { white-space: normal; overflow-wrap: anywhere; }
+  /* .valeurs-courtes (tableau par jour des applications) : type, durée et nombre ne se coupent jamais
+     et ne passent jamais sur la colonne voisine. Les largeurs du <colgroup> ne sont alors qu'un souhait,
+     tenu dès que la place suffit ; dans une fenêtre étroite (tablette, petit portable), chaque colonne
+     garde la largeur de son contenu et le tableau défile dans son cadre, comme les autres tableaux. */
+  table.tbl.cols-fixes.valeurs-courtes { table-layout: auto; }
+  table.tbl.cols-fixes.valeurs-courtes td { white-space: nowrap; overflow-wrap: normal; }
+  /* Le nom de l'application, la date écrite en entier et un titre de colonne de deux mots peuvent aller à la ligne. */
+  table.tbl.cols-fixes.valeurs-courtes td:is(:first-child, :last-child) { white-space: normal; min-width: 6em; }
+  table.tbl.cols-fixes.valeurs-courtes th { white-space: normal; }
+}
+@media (max-width: 640px) {
+  table.tbl.cols-fixes colgroup { display: none; }
+  /* Écran étroit, texte agrandi : la valeur passe sous son libellé au lieu de sortir de la carte. */
+  table.tbl.cols-fixes td { flex-wrap: wrap; }
+}
+
+/* Observation n° 14 — encadré « Ce qui ne se voit pas, et pourquoi » et guide des outils officiels
+   (components/SocialVideoHelp.tsx), sous le journal et sous le tableau par jour. */
+.social-video-help { margin-top: 20px; }
+.social-video-help > h3 { margin-top: 20px; }
+.social-video-help > .repli + .repli { margin-top: 10px; }
+.social-video-help > .repli + p { margin: 12px 0 0; }
+.social-video-help .repli-corps > p { margin: 0 0 8px; }
+/* Un nom de service ou une adresse très longs se replient au lieu d'élargir la page. */
+.social-video-unseen { min-width: 0; overflow-wrap: anywhere; }
+.social-video-unseen > strong { display: block; color: var(--c-ink); }
+.social-video-unseen > p { margin: 6px 0 0; }
+/* overflow-wrap : l'adresse à taper (étape 2 du guide de YouTube) se replie sur un écran étroit au texte agrandi. */
+.guide-steps { margin: 4px 0 12px; padding-inline-start: 22px; overflow-wrap: anywhere; }
+.guide-steps > li + li { margin-top: 6px; }

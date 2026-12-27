@@ -1,5 +1,6 @@
 // Lien d'invitation d'un adulte (demande du parent du 25/12/2026 : « aucun adulte n'a reçu
-// l'invitation »). L'application n'envoie aucun e-mail elle-même : le parent envoie ce lien.
+// l'invitation »). Le parent envoie ce lien lui-même ; depuis la migration 0110, le serveur
+// peut aussi l'envoyer par e-mail (même lien, fabriqué par la fonction invite-mail).
 // Code et adresse sont dans le FRAGMENT (#invitation=…), que le navigateur n'envoie à aucun
 // serveur. À l'ouverture, ils sont retirés de l'adresse et gardés sur l'appareil le temps de
 // créer le compte et de confirmer l'e-mail (24 h, durée de l'invitation), puis effacés.

@@ -4,8 +4,11 @@
    téléphone environ chaque minute).              npm run e2e:tous -- direct
    Famille fictive DURAND, enfants Léa (tablette) et Hugo (sans relevé).
      1. Battement tout de suite à l'ouverture, puis toutes les 30 s ; tout de
-        suite aussi à l'entrée dans « Règles d'accès » (commandes rapides) et au
-        changement d'enfant.
+        suite aussi au changement d'enfant. Il demande la relève rapide des commandes
+        tant que le parent est actif : sur « Règles d'accès », tant que le direct n'est
+        pas en pause ; ailleurs, 2 minutes après le dernier geste. Relève rapide
+        retombée : le premier geste, ou l'entrée dans « Règles d'accès », fait partir
+        un battement tout de suite (observation n° 2 du 27/12/2026).
      2. Un relevé arrive : relecture LÉGÈRE seulement (ce que le relevé contient, pas
         l'historique), et la pastille dit « environ chaque minute ». Aucun relevé : rien
         n'est relu. Plus rien ne vient ensuite : elle le dit, et n'est plus verte.
@@ -24,6 +27,17 @@
     10. Page « Localisation » : rien ne laisse croire que la position suit chaque minute.
     11. Bandeau des protections : il compte le dernier relevé réussi.
     12. Listes d'applications : même ordre avant et après deux relevés (LOTS 29 et 34).
+    13. Relève rapide demandée dès l'ouverture sur toutes les pages ; le battement ne porte
+        que l'enfant et ce choix, et aucun geste ne fait partir de commande.
+    14. « Actualiser » : un battement part AU MOMENT de l'envoi, avant la commande ; la
+        phrase dit ce qui va se passer sans promettre l'instant, puis l'heure d'arrivée
+        du compte rendu du téléphone.
+    15. « Demander la position » : même chose, avec l'heure limite de la demande.
+    16. Ordinateur du parent en avance sur le serveur : la demande de position n'est jamais relue
+        plus lentement qu'avant (5 s).
+    17. « Verrouiller » et « À table ! » préviennent aussi le battement ; un envoi après une
+        pause ne fait partir qu'un battement.
+    18. 320 px et texte à 200 % : les phrases se lisent jusqu'au bout.
    Réseau : Supabase est servi par des fixtures (e2e/fixtures.mjs) ; rien ne sort.
    Le temps de la page est avancé à la main (page.clock) : aucune attente réelle.
    ============================================================================= */
@@ -83,8 +97,11 @@ function session() {
  * lues ensemble pour un enfant) qui répondent par une erreur. [sos] : un SOS en cours.
  */
 const DONNEES = ["usage_daily", "device_status", "app_inventory", "comm_events", "devices"];
-function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, prenom = "Léa" } = {}) {
-  const etat = { avance: 0, battement, enPanne, battements: [], lectures: [], commandes: [] };
+function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, prenom = "Léa", avanceDuParent = 0 } = {}) {
+  // [corps] : champs de chaque battement ; [envoyees] : commandes écrites par la page, telles que le
+  // serveur les rend (l'essai y écrit ensuite la réponse du téléphone). [avanceDuParent] : de combien
+  // l'horloge de l'ordinateur du parent avance sur celle du serveur, qui date les commandes.
+  const etat = { avance: 0, battement, enPanne, avanceDuParent, battements: [], corps: [], lectures: [], commandes: [], envoyees: [] };
   etat.maintenant = () => Date.now() + etat.avance;
   etat.iso = (ilYa = 0) => new Date(etat.maintenant() - ilYa).toISOString();
   etat.dernierReleve = etat.iso(8 * MIN);
@@ -108,6 +125,7 @@ function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, 
       acked_by: null, acked_at: null, ended_at: null, children: { display_name: prenom },
     }] : TABLES.sos_events,
     usage_daily: etat.usage, device_status: etat.status, app_inventory: etat.applis, comm_events: etat.appels,
+    commands: [...TABLES.commands, ...etat.envoyees],
     devices: [{ ...TABLES.devices[0], last_seen_at: etat.dernierSignal }],
     device_report_state: [{
       device_id: DEV, child_id: LEA, applied_interval_min: 15, applied_at: etat.iso(24 * 60 * MIN),
@@ -135,6 +153,7 @@ async function simulerReseau(context, etat) {
       if (fn === "parent_watch_beat") {
         const args = JSON.parse(req.postData() || "{}");
         etat.battements.push({ enfant: args.p_child, rapide: args.p_fast });
+        etat.corps.push(Object.keys(args).sort().join(", "));
         if (etat.battement === "vide") return json(null);
         if (etat.battement === "absent") return json({ code: "PGRST202", message: "Could not find the function public.parent_watch_beat" }, 404);
         if (etat.battement === "panne") return json({ message: "indisponible" }, 503);
@@ -151,10 +170,18 @@ async function simulerReseau(context, etat) {
     }
     if (path.startsWith("/rest/v1/")) {
       const table = path.slice("/rest/v1/".length);
-      if (req.method() !== "GET" && req.method() !== "HEAD") {
-        if (table === "commands") etat.commandes.push(JSON.parse(req.postData()));
-        return json([], 201);
+      if (req.method() === "POST" && table === "commands") {
+        const envoi = JSON.parse(req.postData());
+        etat.commandes.push(envoi);
+        // Comme le serveur : en attente, valable 10 minutes.
+        const ligne = {
+          id: `cmd-envoyee-${etat.envoyees.length + 1}`, ...envoi, status: "pending", result_code: null,
+          created_at: etat.iso(etat.avanceDuParent), expires_at: etat.iso(etat.avanceDuParent - 10 * MIN), delivered_at: null, acked_at: null,
+        };
+        etat.envoyees.push(ligne);
+        return json((req.headers()["accept"] || "").includes("vnd.pgrst.object") ? ligne : [ligne], 201);
       }
+      if (req.method() !== "GET" && req.method() !== "HEAD") return json([], 201);
       etat.lectures.push({ table, params: url.searchParams });
       if (etat.enPanne.includes(table)) return json({ message: "indisponible" }, 500);
       let rows = etat.tables()[table] ?? [];
@@ -190,6 +217,17 @@ async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height
     let visible = "visible";
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visible });
     window.montrer = (oui) => { visible = oui ? "visible" : "hidden"; document.dispatchEvent(new Event("visibilitychange")); };
+    // Ordre dans lequel le battement et les commandes PARTENT de la page (avant le réseau).
+    window.partis = [];
+    const envoyer = window.fetch;
+    window.fetch = (...appel) => {
+      const adresse = String(appel[0]?.url ?? appel[0]);
+      const methode = appel[1]?.method ?? appel[0]?.method ?? "GET";
+      if (adresse.includes("/rpc/parent_watch_beat")) window.partis.push("battement");
+      else if (methode === "POST" && adresse.includes("/rest/v1/commands")) window.partis.push("commande");
+      else if (adresse.includes("/rpc/family_pause")) window.partis.push("pause familiale");
+      return envoyer(...appel);
+    };
     if (droite) document.addEventListener("DOMContentLoaded", () => { document.documentElement.dir = "rtl"; });
   }, [STORAGE_KEY, JSON.stringify(session()), vue, rtl]);
   const page = await context.newPage();
@@ -235,6 +273,15 @@ const dit = async (l, motif, quoi) => {
   await attendre(async () => motif.test(await texte(l)), quoi ?? String(motif)).catch(() => {});
   assert.match(await texte(l), motif, quoi);
 };
+/**
+ * Comme [dit], mais 1,5 s au plus : pour juger un RYTHME de relecture. L'horloge de la page continue
+ * d'avancer pendant une attente : après 5 s d'attente, une relecture deux fois plus lente passerait aussi.
+ */
+const ditVite = async (l, motif, quoi) => {
+  const fin = Date.now() + 1500;
+  while (!motif.test(await texte(l)) && Date.now() < fin) await new Promise((r) => setTimeout(r, 50));
+  assert.match(await texte(l), motif, quoi);
+};
 const tables = (etat) => new Set(etat.lectures.map((l) => l.table));
 
 try {
@@ -242,17 +289,17 @@ try {
   {
     const etat = serveur();
     const { context, page, erreurs, pastille } = await ouvrir(etat);
-    assert.deepEqual(etat.battements, [{ enfant: LEA, rapide: false }]);
-    ok("ouverture : un battement tout de suite, pour l'enfant affiché, sans commandes rapides");
+    assert.deepEqual(etat.battements, [{ enfant: LEA, rapide: true }]);
+    ok("ouverture : un battement tout de suite, pour l'enfant affiché, qui demande la relève rapide des commandes");
     assert.equal(await texte(pastille), "Appareil de Léa · relevé il y a 8 min Relevé demandé, rien reçu pour l’instant");
     ok("la pastille dit « demandé, rien reçu pour l'instant », sans heure annoncée ni cause supposée");
     await pastille.screenshot({ path: join(shots, "1-demande.png") });
 
     etat.lectures.length = 0;
     await avancer(page, etat, 30 * S);
-    assert.equal(etat.battements.length, 2);
+    assert.deepEqual(etat.battements.slice(1), [{ enfant: LEA, rapide: true }]);
     assert.equal(etat.lectures.filter((l) => ["usage_daily", "device_status", "app_inventory", "comm_events"].includes(l.table)).length, 0);
-    ok("30 s après : deuxième battement ; aucun relevé nouveau, donc rien n'est relu");
+    ok("30 s après : deuxième battement, relève rapide encore demandée ; aucun relevé nouveau, donc rien n'est relu");
 
     const total = () => page.locator(".tile-value").first().innerText();
     const avant = await total();
@@ -291,19 +338,41 @@ try {
     assert.match(await pastille.getAttribute("class"), /stale/);
     ok("des relevés arrivaient, puis plus rien : la pastille le dit, et n'est plus verte");
 
-    // Règles d'accès : battement immédiat avec les commandes rapides.
+    // 5 minutes sans geste, hors de « Règles d'accès » : la relève rapide n'est plus demandée.
+    assert.equal(etat.battements.at(-1).rapide, false);
+    assert.ok(etat.battements.filter((b) => !b.rapide).length >= 5, "plusieurs battements sans relève rapide");
+    ok("plus de 2 minutes sans geste : les battements continuent, sans demander la relève rapide");
+
+    // Règles d'accès : battement immédiat avec la relève rapide.
     let n = etat.battements.length;
     await page.locator('.sidebar .nav-item', { hasText: "Règles d’accès" }).click();
     await attendre(() => etat.battements.length > n, "battement à l'entrée dans Règles d'accès");
     assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
-    ok("entrée dans « Règles d'accès » : battement immédiat, commandes rapides demandées");
-    await avancer(page, etat, 30 * S);
-    assert.equal(etat.battements.at(-1).rapide, true);
+    await page.waitForTimeout(200);
+    assert.equal(etat.battements.length, n + 1, "un seul battement pour l'appui et le changement de page");
+    ok("entrée dans « Règles d'accès » : un battement immédiat, relève rapide demandée");
+    await avancer(page, etat, 5 * MIN);
+    assert.ok(etat.battements.slice(n).length >= 10 && etat.battements.slice(n).every((b) => b.rapide));
+    ok("« Règles d'accès », 5 minutes sans geste : la relève rapide reste demandée, comme avant");
     n = etat.battements.length;
     await page.locator('.sidebar .nav-item', { hasText: "Vue d’ensemble" }).click();
-    await attendre(() => etat.battements.length > n, "battement à la sortie");
+    await avancer(page, etat, 60 * S);
+    assert.deepEqual(etat.battements.slice(n), [{ enfant: LEA, rapide: true }, { enfant: LEA, rapide: true }]);
+    ok("en quittant la page : aucun battement de plus, et la relève rapide reste demandée tant que le parent est actif");
+    await avancer(page, etat, 2 * MIN);
     assert.equal(etat.battements.at(-1).rapide, false);
-    ok("en quittant la page, les battements ne demandent plus les commandes rapides");
+    ok("2 minutes sans geste : les battements ne demandent plus la relève rapide");
+    n = etat.battements.length;
+    await page.mouse.move(300, 300);
+    await page.mouse.move(340, 320);
+    await attendre(() => etat.battements.length === n + 1, "battement au premier geste");
+    assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
+    await page.mouse.move(380, 330);
+    await page.keyboard.press("Tab");
+    await page.mouse.wheel(0, 40);
+    await page.waitForTimeout(200);
+    assert.equal(etat.battements.length, n + 1);
+    ok("premier geste : battement immédiat, relève rapide de nouveau demandée ; les gestes suivants n'en font partir aucun");
 
     // Autre enfant : battement immédiat pour lui, et plus pour Léa.
     n = etat.battements.length;
@@ -359,10 +428,15 @@ try {
     await attendre(async () => !EN_PAUSE.test(await texte(pastille)), "ligne « en pause » retirée");
     ok("premier geste : battement immédiat, la ligne disparaît");
     await avancer(page, etat, 9 * MIN);
+    // La relève rapide est retombée depuis 7 minutes : ce geste fait aussi partir un battement.
+    const avantLeGeste = etat.battements.length;
     await page.mouse.move(200, 200);
     await page.mouse.move(260, 240);
+    await attendre(() => etat.battements.length === avantLeGeste + 1, "battement au geste, relève rapide retombée");
     const m = etat.battements.length;
-    await avancer(page, etat, 5 * MIN);
+    // Les battements suivants partent 30 s après celui du geste, quelques millisecondes après le
+    // pas de l'essai : 10 s de plus pour compter le dixième.
+    await avancer(page, etat, 5 * MIN + 10 * S);
     assert.equal(etat.battements.length, m + 10);
     ok("chaque geste repousse la pause de 10 minutes");
     await avancer(page, etat, 6 * MIN);
@@ -713,6 +787,231 @@ try {
     assert.deepEqual(erreurs, []);
     await context.close();
   }));
+
+  // --- 13. Relève rapide sur toutes les pages ; le battement ne porte rien d'autre -----------
+  await Promise.all(["apps", "location", "messages", "family", "settings"].map(async (vue) => {
+    const etat = serveur();
+    const { context, page, erreurs } = await ouvrir(etat, { vue });
+    assert.deepEqual(etat.battements, [{ enfant: LEA, rapide: true }], `page ${vue} : battement d'ouverture`);
+    await page.mouse.move(400, 300);
+    await page.mouse.move(430, 320);
+    await page.mouse.wheel(0, 60);
+    await avancer(page, etat, 3 * MIN);
+    assert.ok(etat.battements.length >= 6, `page ${vue} : ${etat.battements.length} battements en 3 minutes`);
+    assert.equal(etat.battements.at(-1).rapide, false, `page ${vue} : relève rapide arrêtée après 2 minutes sans geste`);
+    assert.deepEqual([...new Set(etat.corps)], ["p_child, p_fast"], `page ${vue} : champs du battement`);
+    assert.equal(etat.commandes.length, 0, `page ${vue} : une commande est partie sans que le parent l'envoie`);
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }));
+  ok("Applications, Localisation, Messages, Famille, Réglages : relève rapide demandée dès l'ouverture, arrêtée après 2 minutes sans geste");
+  ok("le battement ne porte que l'enfant et le choix de la relève rapide ; aucun geste ne fait partir de commande");
+
+  /** Heure affichée par la page (« 14:32 ») pour une date du serveur. */
+  const heure = (iso) => new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: FUSEAU }).format(new Date(iso));
+  const partis = (page) => page.evaluate(() => window.partis);
+
+  // --- 14. « Actualiser » : battement au moment de l'envoi, phrase vraie, heure d'arrivée ------
+  {
+    const etat = serveur();
+    const { context, page, erreurs } = await ouvrir(etat);
+    await avancer(page, etat, 3 * S);
+    assert.equal(etat.battements.length, 1, "dernier battement il y a plus de 5 s, le suivant n'est dû que dans 20 s");
+    await page.evaluate(() => { window.partis.length = 0; });
+    await page.locator(".topbar").getByRole("button", { name: /^Actualiser maintenant/ }).click();
+    await attendre(() => etat.commandes.length === 1 && etat.battements.length === 2, "battement et commande au moment de l'envoi");
+    assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
+    assert.deepEqual(etat.commandes.map((c) => c.type), ["refresh_report"]);
+    assert.deepEqual(await partis(page), ["battement", "commande"]);
+    ok("« Actualiser » : un battement part au moment de l'envoi, avant la commande, et demande la relève rapide");
+
+    const zone = page.locator(".zone-message");
+    const envoyee = zone.getByText("Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil.");
+    await envoyee.waitFor();
+    // Défaut connu, HORS de ce lot (bouton du LOT 17), signalé à la relecture du lot : pendant sa propre
+    // demande, « Actualiser » porte aria-busy ET disabled, alors que la règle de l'application est
+    // « aria-busy, jamais disabled » (lib/pageActions.ts). Un bouton désactivé perd le focus : au
+    // clavier, le parent repart du haut de la page. Mesuré et cité à chaque exécution, sans échec ;
+    // à retirer d'ici quand le bouton sera corrigé.
+    {
+      const bouton = page.locator(".topbar").getByRole("button", { name: /^Actualiser maintenant/ });
+      const occupe = await bouton.getAttribute("aria-busy");
+      const focusPerdu = await page.evaluate(() => document.activeElement === document.body);
+      console.log(await bouton.isDisabled()
+        ? `  ! hors du lot (connu) : « Actualiser » est désactivé pendant sa propre demande (aria-busy="${occupe}", focus perdu : ${focusPerdu ? "oui" : "non"})`
+        : "  ! « Actualiser » n'est plus désactivé pendant sa demande : constat à retirer de ce parcours");
+    }
+    await avancer(page, etat, 3 * S);
+    assert.ok(await envoyee.isVisible(), "sans réponse du téléphone, la phrase reste");
+    ok("demande acceptée par le serveur : la phrase dit ce qui va se passer, sans promettre l'instant");
+
+    // Le téléphone répond ; l'application ne peut le lire qu'une minute plus tard (réseau du parent).
+    const arrivee = etat.iso();
+    Object.assign(etat.envoyees[0], { status: "acked", result_code: "report_sent", delivered_at: arrivee, acked_at: arrivee });
+    etat.enPanne = ["commands"];
+    await avancer(page, etat, 63 * S);
+    assert.ok(await envoyee.isVisible(), "compte rendu pas encore lu : rien n'est affirmé");
+    etat.enPanne = [];
+    await avancer(page, etat, 3 * S);
+    await zone.getByText(`Relevé reçu à ${heure(arrivee)} : les données sont à jour.`).waitFor();
+    assert.notEqual(heure(arrivee), heure(etat.iso()), "l'essai doit lire le compte rendu à une autre minute que celle de son arrivée");
+    ok(`compte rendu du téléphone : « Relevé reçu à ${heure(arrivee)} », l'heure de son arrivée, pas celle de sa lecture`);
+    assert.ok(etat.battements.length <= 5, `${etat.battements.length} battements en 70 s`);
+    assert.deepEqual([...new Set(etat.corps)], ["p_child, p_fast"]);
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+
+  // --- 15. « Demander la position » ----------------------------------------------------------
+  {
+    const etat = serveur();
+    const { context, page, erreurs } = await ouvrir(etat, { vue: "location" });
+    await avancer(page, etat, 3 * S);
+    await page.evaluate(() => { window.partis.length = 0; });
+    await page.getByRole("button", { name: "Demander la position" }).click();
+    await attendre(() => etat.commandes.length === 1 && etat.battements.length === 2, "battement et commande au moment de l'envoi");
+    assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
+    assert.deepEqual(etat.commandes.map((c) => c.type), ["locate"]);
+    assert.deepEqual(await partis(page), ["battement", "commande"]);
+    ok("« Demander la position » : un battement part au moment de l'envoi, avant la commande");
+
+    const suivi = page.locator('p.msg[role="status"]');
+    const [demande] = etat.envoyees;
+    await dit(suivi, new RegExp(`^Envoyée Demande envoyée\\. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil, jusqu’à ${heure(demande.expires_at)} au plus tard\\.$`));
+    ok("demande envoyée : ce qui va se passer, et jusqu'à quelle heure elle reste valable");
+    // 2,5 s puis une attente courte : une relecture toutes les 5 s, comme avant, ne passerait pas.
+    Object.assign(demande, { status: "delivered", delivered_at: etat.iso() });
+    await avancer(page, etat, 2.5 * S);
+    await ditVite(suivi, /^Reçue par le téléphone Demande reçue par le téléphone — en attente de sa position\.$/);
+    ok("relue toutes les 2 secondes : « reçue par le téléphone » s'affiche sans attendre");
+    const arrivee = etat.iso();
+    Object.assign(demande, { status: "acked", result_code: "position_sent", acked_at: arrivee });
+    await avancer(page, etat, 2.5 * S);
+    await ditVite(suivi, new RegExp(`^Exécutée Position envoyée\\. Réponse reçue à ${heure(arrivee)}\\.$`));
+    ok(`compte rendu du téléphone : « Réponse reçue à ${heure(arrivee)} »`);
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+
+  // --- 16. Horloge du parent en avance sur celle du serveur ----------------------------------
+  // La demande est datée par le serveur : vue de l'ordinateur du parent, elle a déjà 3 minutes.
+  {
+    const etat = serveur({ avanceDuParent: 3 * MIN });
+    const { context, page, erreurs } = await ouvrir(etat, { vue: "location" });
+    await page.getByRole("button", { name: "Demander la position" }).click();
+    await attendre(() => etat.envoyees.length === 1, "demande de position envoyée");
+    const suivi = page.locator('p.msg[role="status"]');
+    await dit(suivi, /^Envoyée Demande envoyée\. /);
+    Object.assign(etat.envoyees[0], { status: "delivered", delivered_at: etat.iso(etat.avanceDuParent) });
+    await avancer(page, etat, 6 * S);
+    await ditVite(suivi, /^Reçue par le téléphone /, "6 s après la réponse du téléphone, la page ne l'a pas encore lue");
+    ok("ordinateur du parent en avance de 3 minutes : la demande de position est relue toutes les 5 s au plus, comme avant");
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+
+  // --- 17. Les autres envois préviennent aussi le battement ----------------------------------
+  {
+    // Boutons de « Règles d'accès » (pause, verrouillage, sonnerie, message) : même chemin, sendCommand.
+    const etat = serveur();
+    const { context, page, erreurs } = await ouvrir(etat, { vue: "rules" });
+    await avancer(page, etat, 3 * S);
+    const avant = etat.battements.length;
+    await page.evaluate(() => { window.partis.length = 0; });
+    await page.getByRole("button", { name: "Verrouiller", exact: true }).click();
+    await attendre(() => etat.commandes.length === 1 && etat.battements.length === avant + 1, "battement et commande au moment de l'envoi");
+    assert.deepEqual(etat.commandes.map((c) => c.type), ["lock_now"]);
+    assert.deepEqual(await partis(page), ["battement", "commande"]);
+    ok("« Verrouiller » : un battement part au moment de l'envoi, avant la commande");
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+  {
+    const etat = serveur();
+    const { context, page, erreurs, pastille } = await ouvrir(etat);
+    await avancer(page, etat, 3 * S);
+    const avant = etat.battements.length;
+    await page.evaluate(() => { window.partis.length = 0; });
+    const carte = page.locator("section", { has: page.getByRole("heading", { name: "À table !" }) });
+    await carte.getByRole("button", { name: "Mettre tout le monde en pause" }).click();
+    await attendre(async () => (await partis(page)).includes("pause familiale") && etat.battements.length === avant + 1, "battement et pause familiale");
+    assert.deepEqual(await partis(page), ["battement", "pause familiale"]);
+    assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
+    ok("« À table ! » : un battement part au moment de l'envoi, avant la pause, pour l'enfant affiché");
+
+    // Après 10 minutes sans geste, plus aucun battement ne part : l'envoi suivant relance tout, une seule fois.
+    await avancer(page, etat, 11 * MIN);
+    await attendre(async () => EN_PAUSE.test(await texte(pastille)), "direct en pause");
+    const enPause = etat.battements.length;
+    await page.evaluate(() => { window.partis.length = 0; });
+    await page.locator(".topbar").getByRole("button", { name: /^Actualiser maintenant/ }).click();
+    await attendre(() => etat.commandes.length === 1, "commande « Actualiser »");
+    await page.waitForTimeout(200);
+    assert.deepEqual(etat.battements.slice(enPause), [{ enfant: LEA, rapide: true }], "un seul battement pour le geste et l'envoi");
+    assert.deepEqual(await partis(page), ["battement", "commande"]);
+    ok("« Actualiser » après une pause : un seul battement, relève rapide demandée, avant la commande");
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+
+  // --- 18. Très petit écran et texte agrandi : les phrases se lisent jusqu'au bout ---------------
+  // Téléphone dont le texte est grossi à 200 % : 195 × 422. La zone des messages reste collée sous le
+  // bandeau : la fin d'un message qui dépasse le bas de l'écran ne pourrait jamais être lue.
+  await Promise.all([["320 px", { width: 320, height: 640 }], ["texte à 200 %", { width: 195, height: 422 }]].map(async ([nom, viewport]) => {
+    const large = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    /** Message de la zone : tout entier dans l'écran ; sa phrase, entière ou à faire défiler jusqu'à sa fin. */
+    const lisible = (page) => page.evaluate(async () => {
+      const m = document.querySelector(".zone-message"), p = m.querySelector("p"), b = m.getBoundingClientRect();
+      p.scrollTop = p.scrollHeight;
+      await new Promise((r) => requestAnimationFrame(r));
+      const fin = p.scrollTop + p.clientHeight >= p.scrollHeight - 1;
+      p.scrollTop = 0;
+      return { haut: Math.round(b.top), bas: Math.round(b.bottom), gauche: Math.round(b.left), droite: Math.round(b.right),
+        ecran: [window.innerWidth, window.innerHeight], largeur: p.scrollWidth <= p.clientWidth, fin };
+    });
+    const verifier = async (page, phrase) => {
+      const m = await lisible(page);
+      assert.ok(m.gauche >= 0 && m.droite <= m.ecran[0] && m.largeur, `${nom}, ${phrase} : coupée en largeur ${JSON.stringify(m)}`);
+      assert.ok(m.haut >= 0 && m.bas <= m.ecran[1] && m.fin, `${nom}, ${phrase} : sa fin sort de l'écran et ne peut pas être lue ${JSON.stringify(m)}`);
+    };
+    {
+      const etat = serveur();
+      const { context, page } = await ouvrir(etat, { viewport });
+      const sans = await large(page);
+      const zone = page.locator(".zone-message");
+      await page.locator(".refresh-btn").click();
+      await zone.getByText("Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil.").waitFor();
+      await verifier(page, "« Demande envoyée… »");
+      assert.ok(await large(page) <= sans, `${nom} : la phrase d'« Actualiser » ajoute un défilement horizontal`);
+      await page.screenshot({ path: join(shots, `7-actualiser-${viewport.width}.png`) });
+      // Le téléphone ne répond pas : la phrase d'après, la plus longue.
+      await avancer(page, etat, 95 * S);
+      await zone.getByText("Pas encore de réponse du téléphone", { exact: false }).waitFor();
+      await verifier(page, "« Pas encore de réponse… »");
+      await page.screenshot({ path: join(shots, `7-sans-reponse-${viewport.width}.png`) });
+      await context.close();
+    }
+    {
+      const etat = serveur();
+      const { context, page } = await ouvrir(etat, { vue: "location", viewport });
+      const sans = await large(page);
+      await page.getByRole("button", { name: "Demander la position" }).click();
+      const suivi = page.locator('p.msg[role="status"]');
+      await dit(suivi, /^Envoyée Demande envoyée\. .* au plus tard\.$/);
+      // Dans la page, et non dans la zone collée : elle défile avec elle.
+      const entiere = await suivi.evaluate((p) => {
+        const b = p.getBoundingClientRect();
+        return b.left >= 0 && b.right <= window.innerWidth && p.scrollWidth <= p.clientWidth && p.scrollHeight <= p.clientHeight;
+      });
+      assert.ok(entiere, `${nom} : phrase de « Demander la position » coupée ou hors de l'écran`);
+      assert.ok(await large(page) <= sans, `${nom} : la phrase de « Demander la position » ajoute un défilement horizontal`);
+      await suivi.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(shots, `7-position-${viewport.width}.png`) });
+      await context.close();
+    }
+  }));
+  ok("320 px et texte à 200 % : « Demande envoyée… » et « Pas encore de réponse… » se lisent jusqu'au bout, sans rien ajouter en largeur");
+  ok("320 px et texte à 200 % : la phrase de « Demander la position » tient dans la page");
 
   console.log(`direct : ${passed} contrôles OK`);
 } finally {

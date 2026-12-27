@@ -185,7 +185,9 @@ export default {
         const releve = repos && enDirect
           ? { envoyes: (enDirect.envoyes - repos.envoyes) * enDirect.minutes, recus: (enDirect.recus - repos.recus) * enDirect.minutes } : null;
         journal(releve
-          ? `      poids, téléphone (compteurs d'Android) : console quittée ${ko(repos.envoyes)} envoyés et ${ko(repos.recus)} reçus par minute ; en direct ${ko(enDirect.envoyes)} et ${ko(enDirect.recus)} ; soit pour un relevé environ ${ko(releve.envoyes)} envoyés et ${ko(releve.recus)} reçus`
+          // Depuis le 27/12/2026, la console ouverte depuis moins de 3 min 30 demande aussi la relève des
+          // commandes toutes les 3 s (docs/27-DIRECT.md, § 11) : cette mesure la compte avec le relevé.
+          ? `      poids, téléphone (compteurs d'Android) : console quittée ${ko(repos.envoyes)} envoyés et ${ko(repos.recus)} reçus par minute ; en direct ${ko(enDirect.envoyes)} et ${ko(enDirect.recus)} ; soit pour un relevé, relève rapide des commandes comprise, environ ${ko(releve.envoyes)} envoyés et ${ko(releve.recus)} reçus`
           : `      poids, téléphone : compteurs d'Android illisibles (${avant.illisible ?? apres.illisible ?? "console quittée"})`);
         return `Relevé suivant ${virgule(ecart)} s après le premier ; premier relevé affiché dans la console ${affiche} s après son ouverture, sans rien toucher : « ${texte} ».`;
       });

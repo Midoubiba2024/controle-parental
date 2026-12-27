@@ -413,7 +413,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   }, [drawerOpen, closeDrawer]);
 
   const obs = useObservation(childId);
-  // LOT 30 — console ouverte : relevé du téléphone chaque minute, données relues à chaque relevé.
+  // LOT 30 — application ouverte : relevé du téléphone chaque minute, données relues à chaque relevé.
+  // Parent actif, sur n'importe quelle page : le téléphone relève aussi ses commandes toutes les 3 s.
   const direct = useWatchBeat(childId, view === "rules", obs);
   const reloadObs = obs.reload;
   // LOT 17 — fréquence des relevés de l'enfant (relue à chaque relecture) et
@@ -513,7 +514,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const unreadFailure = !childrenRead && childrenFailure?.family === familyId ? childrenFailure.message : null;
 
   const youngChild = currentChild?.age_profile === "young_child";
-  const refreshNote = refreshMessage(refresh.state, t);
+  const refreshNote = refreshMessage(refresh.state, { t, fmt });
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
   // Téléphone : la date courte, pour que tout le bandeau tienne sur une ligne.
@@ -799,7 +800,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               onChanged={() => { void loadFamilies(); void loadChildren(); }} />
           ) : obs.loading ? (
             <ViewSkeleton />
-          ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} children={children} onNavigate={go} />
+          ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} children={children} viewerId={viewerId} onNavigate={go} />
             : view === "screen" ? <ScreenTimeView obs={obs} />
             : view === "apps" ? <ApplicationsView obs={obs} />
             : <CallsView obs={obs} familyId={familyId!} child={currentChild} />}

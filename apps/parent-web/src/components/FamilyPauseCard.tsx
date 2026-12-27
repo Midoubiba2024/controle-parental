@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Play, Utensils } from "lucide-react";
 import { useI18n } from "../i18n";
 import { FAMILY_MESSAGE_MAX, FAMILY_PAUSE_DEFAULT, FAMILY_PAUSE_MINUTES, familyAction, useFamilyPause, type FamilyDevice } from "../lib/familyPause";
 import { useServerClockOffset } from "../lib/serverClock";
 import type { Child } from "../lib/types";
+import { EmojiField } from "./EmojiField";
 import { ic } from "./icons";
 import { CardHead } from "./Ui";
 
@@ -14,6 +15,9 @@ export function FamilyPauseCard({ familyId, children }: { familyId: string; chil
   const family = useFamilyPause(familyId, offset);
   const [minutes, setMinutes] = useState<number>(FAMILY_PAUSE_DEFAULT);
   const [message, setMessage] = useState(() => t("familyPause.defaultMessage"));
+  const messageId = useId();
+  /** Les émojis s'ouvrent SOUS la ligne : la durée et le bouton ne bougent pas. */
+  const emojis = useRef<HTMLDivElement>(null);
   const { devices } = family;
   if (!devices || devices.length === 0) return null;   // aucun appareil : rien à mettre en pause
 
@@ -38,9 +42,10 @@ export function FamilyPauseCard({ familyId, children }: { familyId: string; chil
                 {FAMILY_PAUSE_MINUTES.map((m) => <option key={m} value={m}>{t("familyPause.minutes", { minutes: m })}</option>)}
               </select>
             </label>
-            <label className="fld" style={{ flex: "1 1 180px" }}>{t("familyPause.message")}
-              <input value={message} maxLength={FAMILY_MESSAGE_MAX} onChange={(e) => setMessage(e.target.value)} style={{ width: "100%" }} />
-            </label>
+            <div className="fld" style={{ flex: "1 1 230px" }}>
+              <label htmlFor={messageId}>{t("familyPause.message")}</label>
+              <EmojiField id={messageId} value={message} max={FAMILY_MESSAGE_MAX} onText={setMessage} panelIn={emojis} />
+            </div>
           </>
         )}
         <button type="button" aria-busy={busy}
@@ -49,6 +54,7 @@ export function FamilyPauseCard({ familyId, children }: { familyId: string; chil
           {t(action === "resume" ? "familyPause.resume" : "familyPause.start")}
         </button>
       </div>
+      <div className="emoji-slot" ref={emojis} />
       {family.error && <p className="msg error" role="alert">{family.error}</p>}
       <ul className="muted small" role="status" style={{ margin: "10px 0 0", paddingInlineStart: 18 }}>
         {devices.map((d) => (

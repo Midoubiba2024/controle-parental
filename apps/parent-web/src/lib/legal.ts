@@ -15,6 +15,9 @@ import { t } from "../i18n";
  * 27/12/2026, SANS montée de version (décision du parent) : une ligne d'information dit que les
  * adresses proposées pour placer une zone viennent du service public des adresses. Rien n'est
  * recueilli de plus sur l'enfant ; aucune nouvelle confirmation n'est demandée.
+ * 27/12/2026, SANS montée de version non plus (même précédent) : une ligne d'information dit que
+ * l'invitation d'un adulte peut partir par le service d'envoi d'e-mails du compte (migration 0110).
+ * Rien n'est recueilli ni transmis de plus sur l'enfant.
  */
 export const LEGAL_VERSION = "2026-12-26";
 

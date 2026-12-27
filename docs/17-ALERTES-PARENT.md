@@ -351,6 +351,9 @@ standard ne permet de savoir qu'elle s'est affichée. C'est pourquoi l'enfant li
   textes à accepter… Un état qui n'a pas pu être lu s'affiche « état non lu », jamais
   « actif » ni « non relié ». Règles : `src/lib/reglagesEtat.ts`. La partie ouverte le
   reste tant que l'onglet n'est pas fermé (`sessionStorage`, clé `cp.settings.open`).
+  « À propos » porte aussi la **place utilisée sur le serveur** (jauge de la base, 0111) :
+  une ligne dans son en-tête dès 70 % de la limite, une alerte dès 85 %
+  (`docs/12-RETENTION-RGPD.md` §6).
 - **Réglages → « Alertes et notifications »** : « Recevoir les alertes sur
   cet appareil », « Envoyer une notification d'essai », appareils abonnés et retrait,
   notification par type, e-mail du SOS seulement si le serveur sait l'envoyer.
