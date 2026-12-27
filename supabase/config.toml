@@ -91,3 +91,10 @@ verify_jwt = false
 # JWT, aucun accès base, aucune clé Supabase. Secrets : SETUP.md, « Relais du SOS ».
 [functions.sos-relay]
 verify_jwt = false
+
+# 0110 : e-mail d'invitation d'un adulte, envoyé par la boîte de l'application (SMTP,
+# port 465). Même modèle que push-send et sos-relay : appelée UNIQUEMENT par la base
+# (pg_net), requêtes signées HMAC, aucun JWT, aucun accès base, aucune clé Supabase.
+# Secrets : SETUP.md, « E-mail d'invitation automatique ».
+[functions.invite-mail]
+verify_jwt = false
