@@ -487,6 +487,28 @@ const fr = {
       },
     },
   },
+  // Panneau d'émojis des champs où le parent écrit à son enfant (Messages, « À table ! »,
+  // message de « Pause & verrouillage », raison d'une réponse). Liste : lib/emojiData.ts.
+  emoji: {
+    open: "Ajouter un émoji",
+    close: "Fermer les émojis",
+    panel: "Émojis",
+    // Lu par les lecteurs d'écran quand le panneau s'ouvre.
+    keys: "Flèches pour choisir, Entrée pour ajouter, Échap pour revenir au message.",
+    // Annoncé après un ajout ; {emoji} = l'émoji ajouté.
+    added: "{emoji} ajouté au message.",
+    full: "Le message est plein : cet émoji n’a pas été ajouté.",
+    groups: {
+      faces: "Visages",
+      gestures: "Gestes",
+      hearts: "Cœurs",
+      family: "Famille et école",
+      activities: "Activités",
+      nature: "Animaux et nature",
+      food: "Repas",
+      signs: "Signes",
+    },
+  },
 
   errors: {
     generic: "Une erreur est survenue.",

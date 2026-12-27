@@ -3,6 +3,7 @@ import { Check, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { ANSWER_NOTE_MAX, answerMinuteChoices, answerScope, type RequestAnswerChoice } from "../lib/requestAnswer";
 import type { AccessRequest } from "../lib/types";
+import { EmojiField } from "./EmojiField";
 import { ic } from "./icons";
 
 /**
@@ -24,10 +25,10 @@ export function RequestAnswer({ req, busy, canApprove = true, disabled = false, 
 
   return (
     <div className="stack" style={{ gap: 8, marginTop: 8 }}>
-      <label className="fld" htmlFor={id}>{t("requestAnswer.noteLabel")}
-        <input id={id} value={note} maxLength={ANSWER_NOTE_MAX} placeholder={t("requestAnswer.notePlaceholder")}
-          onChange={(e) => setNote(e.target.value)} style={{ width: "100%" }} />
-      </label>
+      <div className="fld">
+        <label htmlFor={id}>{t("requestAnswer.noteLabel")}</label>
+        <EmojiField id={id} value={note} max={ANSWER_NOTE_MAX} placeholder={t("requestAnswer.notePlaceholder")} onText={setNote} />
+      </div>
       <div className="row" style={{ gap: 8 }}>
         {canApprove && scope === "minutes" && (
           <>

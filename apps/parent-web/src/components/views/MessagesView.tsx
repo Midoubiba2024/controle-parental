@@ -7,6 +7,8 @@ import { fmtDateTime } from "../../lib/format";
 import { MessageCircle, Send } from "lucide-react";
 import { EmptyState } from "../Ui";
 import { ActionError } from "../ActionError";
+import { EmojiField } from "../EmojiField";
+import { firstGraphemes } from "../../lib/emoji";
 import { ic } from "../icons";
 import type { Child, Message } from "../../lib/types";
 import { EraseBar, RowCheck } from "../EraseBar";
@@ -20,6 +22,8 @@ import { useEraseSelection } from "../../lib/historyErase";
 
 /** Le fil montre les messages les plus RÉCENTS, dans cette limite. */
 const MESSAGES_MAX = 300;
+/** Longueur maximale d'un message. DOIT rester égale à celle de messages.body (0011). */
+const MESSAGE_BODY_MAX = 2000;
 
 /** Message reçu en direct : ajouté, ou mis à jour s'il est affiché. */
 function withRow(list: Message[], { row, added }: { row: Message; added: boolean }): Message[] {
@@ -139,7 +143,7 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
             <div key={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}`}>
               <div className="bubble">{m.body}</div>
               <div className="bubble-meta">
-                <RowCheck sel={sel} id={m.id} label={`${m.body.slice(0, 40)} — ${fmtDateTime(m.created_at)}`} />{" "}
+                <RowCheck sel={sel} id={m.id} label={`${firstGraphemes(m.body, 40)} — ${fmtDateTime(m.created_at)}`} />{" "}
                 {mine && m.read_at
                   ? t("views.messages.sentAtRead", { date: fmtDateTime(m.created_at) })
                   : fmtDateTime(m.created_at)}
@@ -151,10 +155,11 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
 
       {err && <p className="msg error">{err}</p>}
       <ActionError text={sendErr} />
-      <form onSubmit={send} className="inline" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--c-divider)", flexWrap: "nowrap", alignItems: "center" }}>
-        <input ref={field} aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")} value={body} maxLength={2000}
-          onChange={(e) => setBody(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
-        <button type="submit" disabled={busy || !body.trim()}><Send {...ic} size={18} className="flip-rtl" />{busy ? t("common.busy") : t("views.messages.send")}</button>
+      <form onSubmit={send} style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--c-divider)" }}>
+        <EmojiField ref={field} aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")}
+          value={body} max={MESSAGE_BODY_MAX} onText={setBody}>
+          <button type="submit" disabled={busy || !body.trim()}><Send {...ic} size={18} className="flip-rtl" />{busy ? t("common.busy") : t("views.messages.send")}</button>
+        </EmojiField>
       </form>
     </div>
   );

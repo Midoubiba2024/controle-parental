@@ -942,13 +942,18 @@ essai("Message : taille, son, et ce que le téléphone en a fait", async () => {
   await avecPage(serveur, async (page) => {
     const zone = instant(page);
     const champ = zone.getByPlaceholder("Message à afficher");
-    const largeurs = await champ.evaluate((el) => [el.getBoundingClientRect().width, el.parentElement.getBoundingClientRect().width]);
-    assert.ok(Math.abs(largeurs[0] - largeurs[1]) <= 1);
+    // Le champ et son bouton « Ajouter un émoji » se partagent toute la largeur du bloc, sans vide.
+    const bords = await champ.evaluate((el) => {
+      const [c, emojis, bloc] = [el, el.nextElementSibling, el.closest(".instant-message")].map((x) => x.getBoundingClientRect());
+      return { gauche: c.left - bloc.left, droite: bloc.right - emojis.right, entre: emojis.left - c.right, bouton: emojis.width };
+    });
+    assert.ok(Math.abs(bords.gauche) <= 1 && Math.abs(bords.droite) <= 1, `champ et bouton des émojis en retrait : ${JSON.stringify(bords)}`);
+    assert.ok(bords.entre >= 0 && bords.entre <= 12 && bords.bouton <= 48, `le champ ne prend pas toute la place laissée par le bouton : ${JSON.stringify(bords)}`);
     await bouton(zone, "Envoyer").click();
     await zone.getByRole("alert").getByText("Écrivez d’abord le message.").waitFor();
     assert.ok(await champ.evaluate((el) => document.activeElement === el));
     assert.equal(serveur.lignes("commands").length, 0);
-    ok("champ sur toute la largeur ; « Envoyer » sans texte dit d'écrire d'abord et y place le clavier");
+    ok("champ et bouton des émojis sur toute la largeur ; « Envoyer » sans texte dit d'écrire d'abord et y place le clavier");
 
     await champ.fill("À table !");
     assert.equal(await zone.getByRole("alert").count(), 0);
