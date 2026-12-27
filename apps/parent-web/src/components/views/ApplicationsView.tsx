@@ -3,6 +3,8 @@ import { Blocks, Search } from "lucide-react";
 import { byApp, dailyTotals, totalInRange, type ObservationData } from "../../lib/observation";
 import { holdPage } from "../../lib/pageActions";
 import { steadyOrder } from "../../lib/pageLogic";
+import { KNOWN_SERVICES_REVISED } from "../../lib/knownServices";
+import { socialVideoDays, type SocialVideoDay } from "../../lib/socialVideoApps";
 import {
   appInitials, appLabelOf, categoryColor, categoryLabel, dayLabelFor, dayTick, dayTickMin, fmtDateTime, 
   fmtDuration, shiftDay,
@@ -121,7 +123,79 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
           {current && <AppDetail app={current} usage={usage} anchorDay={anchorDay} period={period} />}
         </div>
       </div>
+
+      <SocialVideoCard usage={usage} from={from} to={to} period={period} />
     </div>
+  );
+}
+
+/* ------------------- Réseaux sociaux et vidéo, jour par jour (observation n° 14) ------------------- */
+/** Jours montrés d'emblée : une semaine ; le reste de la période se déplie. */
+const SOCIAL_VIDEO_DAYS_SHOWN = 7;
+
+/**
+ * Applications de réseaux sociaux et de vidéo, jour par jour, sur la période choisie en haut de la
+ * page : durée, ouvertures, dernière utilisation. Uniquement le temps d'écran déjà relevé, rangé
+ * autrement — jamais ce qui a été regardé.
+ */
+function SocialVideoCard({ usage, from, to, period }: { usage: ObservationData["usage"]; from: string; to: string; period: Period }) {
+  const { t, fmt } = useI18n();
+  const days = useMemo(() => socialVideoDays(usage, from, to), [usage, from, to]);
+  const { visible, button, truncated } = useShowMore(days, SOCIAL_VIDEO_DAYS_SHOWN);
+  return (
+    <div className="card" data-testid="social-video-apps">
+      <h2 style={{ marginBottom: 2 }}>{t("views.applications.socialVideo.title")}</h2>
+      <p className="card-sub" style={{ margin: "0 0 4px" }}>{t("views.applications.socialVideo.sub", { count: period })}</p>
+      {days.length === 0 ? <EmptyState icon={Blocks} title={t("views.applications.socialVideo.empty")} /> : (
+        <>
+          <div className={truncated ? "truncated" : undefined}>
+            {visible.map((d) => <SocialVideoDayTable key={d.day} day={d} />)}
+          </div>
+          {button}
+        </>
+      )}
+      <p className="muted small" style={{ marginTop: 12 }}>
+        {t("views.applications.socialVideo.listNote", {
+          date: fmt.date(new Date(`${KNOWN_SERVICES_REVISED}T00:00:00`), { day: "numeric", month: "long", year: "numeric" }),
+        })}
+      </p>
+    </div>
+  );
+}
+
+function SocialVideoDayTable({ day }: { day: SocialVideoDay }) {
+  const { t, fmt } = useI18n();
+  const cell = (k: "colTime" | "colLaunches" | "colLastUsed") => t("common.cellLabel", { label: t(`views.applications.socialVideo.${k}`) });
+  return (
+    <section style={{ marginTop: 14 }} data-testid={`social-video-day-${day.day}`}>
+      <h3>{fmt.dayFull(day.day)} <span className="muted small">{t("views.applications.socialVideo.dayTotal", { duration: fmtDuration(day.ms) })}</span></h3>
+      {/* Colonnes de même largeur d'un jour à l'autre ; sur téléphone, chaque valeur garde son libellé. */}
+      <div className="tbl-wrap"><table className="tbl cols-fixes">
+        <colgroup>
+          <col style={{ width: "26%" }} /><col style={{ width: "20%" }} /><col style={{ width: "12%" }} /><col style={{ width: "14%" }} /><col style={{ width: "28%" }} />
+        </colgroup>
+        <thead><tr>
+          <th>{t("views.applications.socialVideo.colApp")}</th><th>{t("views.applications.socialVideo.colKind")}</th>
+          <th>{t("views.applications.socialVideo.colTime")}</th><th>{t("views.applications.socialVideo.colLaunches")}</th>
+          <th>{t("views.applications.socialVideo.colLastUsed")}</th>
+        </tr></thead>
+        <tbody>
+          {day.apps.map((a) => (
+            <tr key={a.packageName}>
+              {/* isolate : un nom d'application fourni par le téléphone ne peut pas retourner le texte voisin. */}
+              <td><span style={{ minWidth: 0, overflowWrap: "anywhere", unicodeBidi: "isolate" }}>{appLabelOf(a.label, a.packageName)}</span></td>
+              {/* Le type se lit seul : sans libellé devant, la pastille tient sur un écran étroit au texte agrandi. */}
+              <td>
+                <span className="badge"><span className="sw" style={{ background: categoryColor(a.kind) }} />{categoryLabel(a.kind)}</span>
+              </td>
+              <td data-label={cell("colTime")}>{fmtDuration(a.ms)}</td>
+              <td data-label={cell("colLaunches")}>{a.launches ? fmt.number(a.launches) : t("common.none")}</td>
+              <td className="muted small" data-label={cell("colLastUsed")}>{a.lastUsedAt ? fmt.dateTimeFull(a.lastUsedAt) : t("common.none")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+    </section>
   );
 }
 

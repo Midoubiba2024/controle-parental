@@ -3,7 +3,9 @@
    Observation n° 14 — « Réseaux sociaux et vidéo » (npm run test:logic).
      * la liste UNIQUE des services connus (src/lib/knownServices.ts) : noms de
        sites et noms d'applications Android, sans doublon ni ambiguïté, en phase
-       avec la liste « réseaux sociaux » du téléphone.
+       avec la liste « réseaux sociaux » du téléphone ;
+     * le tableau par jour de la page Applications (src/lib/socialVideoApps.ts) :
+       durée, ouvertures, dernière utilisation — rien d'autre.
    La vue du journal (socialVideoUsed, src/lib/filterJournal.ts) est vérifiée par
    scripts/check-filter.mjs, lancé avant chaque build.
    Données fictives.
@@ -186,4 +188,100 @@ test("textes : la vue « Vidéo » est devenue « Réseaux sociaux et vidéo »"
   // La phrase de prudence reste : un nom de service contacté ne prouve pas une visite.
   assert.match(J.socialVideoIntro, /ne prouve pas/);
   assert.match(J.partialHintYoung, /jeune enfant/);
+});
+
+/* --------------------------- Applications, jour par jour --------------------- */
+const { socialVideoKind, socialVideoDays } = await charger("src/lib/knownServices.ts", "src/lib/socialVideoApps.ts");
+const LEA = "c0a1b2c3-0000-4000-8000-000000000002";
+let numero = 0;
+/** Une ligne de temps d'écran fictive (table usage_daily). */
+const ligne = (day, pkg, minutes, ouvertures, heure, plus = {}) => ({
+  id: `u-${++numero}`, child_id: LEA, device_id: "tablette", day, package_name: pkg, app_label: plus.nom ?? null,
+  category: plus.type ?? null, total_foreground_ms: minutes * 60_000, launch_count: ouvertures,
+  last_used_at: heure ? `${day}T${heure}:00.000Z` : null, ...(plus.appareil ? { device_id: plus.appareil } : {}),
+});
+
+test("type d'une application : la liste passe avant ce que l'application déclare sur le téléphone", () => {
+  // Connue de la liste, quel que soit le type déclaré (souvent absent ou inexact).
+  assert.deepEqual(socialVideoKind("com.zhiliaoapp.musically", null), { kind: "social", listed: true });
+  assert.deepEqual(socialVideoKind("com.zhiliaoapp.musically", "game"), { kind: "social", listed: true });
+  assert.deepEqual(socialVideoKind("com.google.android.youtube", "other"), { kind: "video", listed: true });
+  // Inconnue de la liste : le type déclaré, s'il est « réseaux sociaux » ou « vidéo ».
+  assert.deepEqual(socialVideoKind("com.exemple.films", "video"), { kind: "video", listed: false });
+  assert.deepEqual(socialVideoKind("com.exemple.messagerie", "social"), { kind: "social", listed: false });
+  for (const type of ["game", "audio", "productivity", "maps", "news", "image", "other", "", null]) {
+    assert.equal(socialVideoKind("com.exemple.dessin", type), null, String(type));
+  }
+});
+
+test("tableau par jour : seulement les réseaux sociaux et la vidéo, du jour le plus récent au plus ancien", () => {
+  const jours = socialVideoDays([
+    ligne("2026-12-25", "com.google.android.youtube", 40, 3, "17:24", { nom: "YouTube", type: "video" }),
+    ligne("2026-12-25", "com.exemple.dessin", 90, 5, "18:00", { nom: "Dessin", type: "image" }),
+    ligne("2026-12-26", "com.exemple.films", 25, 1, "20:10", { nom: "Films", type: "video" }),
+    ligne("2026-12-26", "com.zhiliaoapp.musically", 55, 9, "21:40", { nom: "TikTok" }),
+    ligne("2026-12-26", "com.exemple.calcul", 10, 1, "09:00", { nom: "Calcul", type: "productivity" }),
+  ], "2026-12-20", "2026-12-26");
+  assert.deepEqual(jours.map((j) => j.day), ["2026-12-26", "2026-12-25"]);
+  assert.deepEqual(jours[0].apps.map((a) => [a.label, a.kind, a.listed]), [["TikTok", "social", true], ["Films", "video", false]], "la plus longue d'abord");
+  assert.deepEqual(jours[1].apps.map((a) => a.label), ["YouTube"]);
+  assert.deepEqual(jours[1].apps[0], {
+    packageName: "com.google.android.youtube", label: "YouTube", kind: "video", listed: true,
+    ms: 40 * 60_000, launches: 3, lastUsedAt: "2026-12-25T17:24:00.000Z",
+  }, "durée, ouvertures, dernière utilisation — rien d'autre");
+});
+
+test("tableau par jour : le total d'un jour est la somme de ses lignes", () => {
+  const [jour] = socialVideoDays([
+    ligne("2026-12-26", "com.snapchat.android", 12, 4, "08:00"), ligne("2026-12-26", "com.netflix.mediaclient", 48, 1, "19:00"),
+    ligne("2026-12-26", "com.exemple.dessin", 500, 50, "10:00", { type: "image" }),
+  ], "2026-12-26", "2026-12-26");
+  assert.equal(jour.ms, 60 * 60_000);
+  assert.equal(jour.launches, 5);
+  assert.equal(jour.ms, jour.apps.reduce((s, a) => s + a.ms, 0));
+});
+
+test("tableau par jour : deux appareils s'additionnent, la dernière utilisation est la plus tardive", () => {
+  const [jour] = socialVideoDays([
+    ligne("2026-12-26", "com.google.android.youtube", 10, 1, "09:15", { appareil: "tablette" }),
+    ligne("2026-12-26", "com.google.android.youtube", 20, 2, "18:45", { appareil: "telephone", nom: "YouTube" }),
+    ligne("2026-12-26", "com.google.android.youtube", 5, 1, null, { appareil: "ancien" }),
+  ], "2026-12-26", "2026-12-26");
+  assert.equal(jour.apps.length, 1);
+  assert.deepEqual({ ms: jour.apps[0].ms, launches: jour.apps[0].launches, lastUsedAt: jour.apps[0].lastUsedAt, label: jour.apps[0].label },
+    { ms: 35 * 60_000, launches: 4, lastUsedAt: "2026-12-26T18:45:00.000Z", label: "YouTube" });
+});
+
+test("tableau par jour : la période est respectée, bornes comprises", () => {
+  const usage = ["2026-12-19", "2026-12-20", "2026-12-23", "2026-12-26", "2026-12-27"]
+    .map((d) => ligne(d, "com.instagram.android", 5, 1, "12:00"));
+  assert.deepEqual(socialVideoDays(usage, "2026-12-20", "2026-12-26").map((j) => j.day), ["2026-12-26", "2026-12-23", "2026-12-20"]);
+  assert.deepEqual(socialVideoDays(usage, "2026-12-21", "2026-12-22"), []);
+  assert.deepEqual(socialVideoDays([], "2026-12-20", "2026-12-26"), []);
+});
+
+test("tableau par jour : ni ligne ni jour pour une application ni ouverte ni utilisée", () => {
+  const jours = socialVideoDays([
+    ligne("2026-12-26", "com.google.android.youtube", 0, 0, null),
+    ligne("2026-12-25", "com.google.android.youtube", 0, 2, "07:30"),   // ouverte sans durée mesurée : montrée
+    ligne("2026-12-24", "com.google.android.youtube", -3, -1, null),    // relevé incohérent : jamais de durée négative
+  ], "2026-12-20", "2026-12-26");
+  assert.deepEqual(jours.map((j) => [j.day, j.apps[0].ms, j.apps[0].launches]), [["2026-12-25", 0, 2]]);
+});
+
+test("tableau par jour : à durée égale, la plus ouverte, puis un ordre qui ne change pas d'un affichage à l'autre", () => {
+  const a = ligne("2026-12-26", "com.exemple.video.a", 10, 1, "10:00", { type: "video" });
+  const b = ligne("2026-12-26", "com.exemple.video.b", 10, 1, "11:00", { type: "video" });
+  const c = ligne("2026-12-26", "com.exemple.video.c", 10, 6, "12:00", { type: "video" });
+  for (const usage of [[a, b, c], [c, b, a], [b, a, c]]) {
+    assert.deepEqual(socialVideoDays(usage, "2026-12-26", "2026-12-26")[0].apps.map((x) => x.packageName),
+      ["com.exemple.video.c", "com.exemple.video.a", "com.exemple.video.b"]);
+  }
+});
+
+test("tableau par jour : les relevés reçus ne sont pas modifiés", () => {
+  const usage = [ligne("2026-12-26", "com.google.android.youtube", 10, 1, "09:15"), ligne("2026-12-26", "com.google.android.youtube", 20, 2, "18:45")];
+  const copie = JSON.parse(JSON.stringify(usage));
+  socialVideoDays(usage, "2026-12-26", "2026-12-26");
+  assert.deepEqual(usage, copie);
 });

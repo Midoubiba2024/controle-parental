@@ -3075,6 +3075,25 @@ const fr = {
         noUsage: "Pas d’usage mesuré sur la période.",
         lastUsed: "Dernière utilisation : {date}",
       },
+      // Observation n° 14 — applications de réseaux sociaux et de vidéo, jour par jour (lib/socialVideoApps.ts).
+      socialVideo: {
+        title: "Réseaux sociaux et vidéo, jour par jour",
+        // {count} = nombre de jours de la période choisie en haut de la page
+        sub: {
+          one: "Applications de réseaux sociaux et de vidéo utilisées sur {count} jour : durée, nombre d’ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
+          other: "Applications de réseaux sociaux et de vidéo utilisées sur les {count} derniers jours : durée, nombre d’ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
+        },
+        empty: "Aucune application de réseaux sociaux ou de vidéo utilisée sur la période",
+        // {duration} = durée cumulée de ces applications ce jour-là
+        dayTotal: "({duration} au total)",
+        colApp: "Application",
+        colKind: "Type",
+        colTime: "Durée",
+        colLaunches: "Ouvertures",
+        colLastUsed: "Dernière utilisation",
+        // {date} = date de la dernière relecture de la liste des services connus
+        listNote: "Une application est rangée ici si elle fait partie des services connus de l’application parent (liste revue le {date}), ou si elle se déclare elle-même « Réseaux sociaux » ou « Vidéo » sur le téléphone. Une application qui ne se déclare pas ainsi peut manquer ici : elle reste dans la liste complète, en haut de la page.",
+      },
     },
     calls: {
       // Bandeau de transparence : <b>…</b> = en gras, <muted>…</muted> = texte atténué.
