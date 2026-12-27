@@ -828,6 +828,19 @@ try {
     const zone = page.locator(".zone-message");
     const envoyee = zone.getByText("Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil.");
     await envoyee.waitFor();
+    // Défaut connu, HORS de ce lot (bouton du LOT 17), signalé à la relecture du lot : pendant sa propre
+    // demande, « Actualiser » porte aria-busy ET disabled, alors que la règle de l'application est
+    // « aria-busy, jamais disabled » (lib/pageActions.ts). Un bouton désactivé perd le focus : au
+    // clavier, le parent repart du haut de la page. Mesuré et cité à chaque exécution, sans échec ;
+    // à retirer d'ici quand le bouton sera corrigé.
+    {
+      const bouton = page.locator(".topbar").getByRole("button", { name: /^Actualiser maintenant/ });
+      const occupe = await bouton.getAttribute("aria-busy");
+      const focusPerdu = await page.evaluate(() => document.activeElement === document.body);
+      console.log(await bouton.isDisabled()
+        ? `  ! hors du lot (connu) : « Actualiser » est désactivé pendant sa propre demande (aria-busy="${occupe}", focus perdu : ${focusPerdu ? "oui" : "non"})`
+        : "  ! « Actualiser » n'est plus désactivé pendant sa demande : constat à retirer de ce parcours");
+    }
     await avancer(page, etat, 3 * S);
     assert.ok(await envoyee.isVisible(), "sans réponse du téléphone, la phrase reste");
     ok("demande acceptée par le serveur : la phrase dit ce qui va se passer, sans promettre l'instant");
