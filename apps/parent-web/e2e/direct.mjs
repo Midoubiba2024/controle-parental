@@ -37,6 +37,7 @@
         plus lentement qu'avant (5 s).
     17. « Verrouiller » et « À table ! » préviennent aussi le battement ; un envoi après une
         pause ne fait partir qu'un battement.
+    18. 320 px et texte à 200 % : les phrases se lisent jusqu'au bout.
    Réseau : Supabase est servi par des fixtures (e2e/fixtures.mjs) ; rien ne sort.
    Le temps de la page est avancé à la main (page.clock) : aucune attente réelle.
    ============================================================================= */
@@ -939,6 +940,65 @@ try {
     assert.deepEqual(erreurs, []);
     await context.close();
   }
+
+  // --- 18. Très petit écran et texte agrandi : les phrases se lisent jusqu'au bout ---------------
+  // Téléphone dont le texte est grossi à 200 % : 195 × 422. La zone des messages reste collée sous le
+  // bandeau : la fin d'un message qui dépasse le bas de l'écran ne pourrait jamais être lue.
+  await Promise.all([["320 px", { width: 320, height: 640 }], ["texte à 200 %", { width: 195, height: 422 }]].map(async ([nom, viewport]) => {
+    const large = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    /** Message de la zone : tout entier dans l'écran ; sa phrase, entière ou à faire défiler jusqu'à sa fin. */
+    const lisible = (page) => page.evaluate(async () => {
+      const m = document.querySelector(".zone-message"), p = m.querySelector("p"), b = m.getBoundingClientRect();
+      p.scrollTop = p.scrollHeight;
+      await new Promise((r) => requestAnimationFrame(r));
+      const fin = p.scrollTop + p.clientHeight >= p.scrollHeight - 1;
+      p.scrollTop = 0;
+      return { haut: Math.round(b.top), bas: Math.round(b.bottom), gauche: Math.round(b.left), droite: Math.round(b.right),
+        ecran: [window.innerWidth, window.innerHeight], largeur: p.scrollWidth <= p.clientWidth, fin };
+    });
+    const verifier = async (page, phrase) => {
+      const m = await lisible(page);
+      assert.ok(m.gauche >= 0 && m.droite <= m.ecran[0] && m.largeur, `${nom}, ${phrase} : coupée en largeur ${JSON.stringify(m)}`);
+      assert.ok(m.haut >= 0 && m.bas <= m.ecran[1] && m.fin, `${nom}, ${phrase} : sa fin sort de l'écran et ne peut pas être lue ${JSON.stringify(m)}`);
+    };
+    {
+      const etat = serveur();
+      const { context, page } = await ouvrir(etat, { viewport });
+      const sans = await large(page);
+      const zone = page.locator(".zone-message");
+      await page.locator(".refresh-btn").click();
+      await zone.getByText("Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil.").waitFor();
+      await verifier(page, "« Demande envoyée… »");
+      assert.ok(await large(page) <= sans, `${nom} : la phrase d'« Actualiser » ajoute un défilement horizontal`);
+      await page.screenshot({ path: join(shots, `7-actualiser-${viewport.width}.png`) });
+      // Le téléphone ne répond pas : la phrase d'après, la plus longue.
+      await avancer(page, etat, 95 * S);
+      await zone.getByText("Pas encore de réponse du téléphone", { exact: false }).waitFor();
+      await verifier(page, "« Pas encore de réponse… »");
+      await page.screenshot({ path: join(shots, `7-sans-reponse-${viewport.width}.png`) });
+      await context.close();
+    }
+    {
+      const etat = serveur();
+      const { context, page } = await ouvrir(etat, { vue: "location", viewport });
+      const sans = await large(page);
+      await page.getByRole("button", { name: "Demander la position" }).click();
+      const suivi = page.locator('p.msg[role="status"]');
+      await dit(suivi, /^Envoyée Demande envoyée\. .* au plus tard\.$/);
+      // Dans la page, et non dans la zone collée : elle défile avec elle.
+      const entiere = await suivi.evaluate((p) => {
+        const b = p.getBoundingClientRect();
+        return b.left >= 0 && b.right <= window.innerWidth && p.scrollWidth <= p.clientWidth && p.scrollHeight <= p.clientHeight;
+      });
+      assert.ok(entiere, `${nom} : phrase de « Demander la position » coupée ou hors de l'écran`);
+      assert.ok(await large(page) <= sans, `${nom} : la phrase de « Demander la position » ajoute un défilement horizontal`);
+      await suivi.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(shots, `7-position-${viewport.width}.png`) });
+      await context.close();
+    }
+  }));
+  ok("320 px et texte à 200 % : « Demande envoyée… » et « Pas encore de réponse… » se lisent jusqu'au bout, sans rien ajouter en largeur");
+  ok("320 px et texte à 200 % : la phrase de « Demander la position » tient dans la page");
 
   console.log(`direct : ${passed} contrôles OK`);
 } finally {

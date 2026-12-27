@@ -290,6 +290,11 @@ lentement (l'âge de la demande se compte avec l'horloge de l'ordinateur du pare
 sur celle du serveur). Sur « Règles d'accès », les lignes sous les boutons disaient déjà
 « Envoyé… », « Reçu par le téléphone… », puis le résultat et son heure.
 
+Ces phrases sont plus longues que celles d'avant. Sur un téléphone dont le texte est grossi à
+200 %, un message plus haut que la place qui reste sous le bandeau défile maintenant dans son
+cadre : la zone des messages est collée en haut, et la fin de la phrase sortait de l'écran sans
+pouvoir être lue (c'était déjà le cas de « Pas encore de réponse du téléphone… »).
+
 **Coût pour le téléphone de l'enfant** (estimé, non mesuré) : une relève rapide est une petite
 requête, 20 par minute en plus des 20 du direct. Poids estimé : 1 à 2 Ko chacune, soit 20 à 40 Ko
 par minute de relève rapide ; une visite de 5 minutes du parent en ajoute environ 0,3 Mo au plus.
