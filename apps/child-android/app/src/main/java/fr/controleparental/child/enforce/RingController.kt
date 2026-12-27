@@ -122,6 +122,9 @@ object RingController {
         val started = synchronized(lock) {
             replaced = tracker.end(AttentionPolicy.RingStop.OTHER).takeIf { it.wasRinging }
             stopLocked(app)
+            // Le son court d'un message a pu relever le volume d'alarme : celui de l'enfant est
+            // remis d'abord, c'est lui que la sonnerie note et rétablira.
+            runCatching { AttentionCoordinator.restoreChimeVolume(app) }
             // Volume d'alarme au maximum le temps de la sonnerie, rétabli ensuite.
             // Mémorisé AVANT d'être changé : rétabli même si le processus meurt.
             runCatching {

@@ -219,7 +219,8 @@ class AttentionPolicyTest {
         val all = RingPolicy.FILTER_ALL
         assertTrue(AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_NORMAL, all, null))
         assertFalse("une minute après le précédent", AttentionPolicy.chimeAllowed(10_000L, 70_000L, AudioManager.MODE_NORMAL, all, null))
-        assertTrue("5 minutes après", AttentionPolicy.chimeAllowed(10_000L, 10_000L + AttentionPolicy.CHIME_MIN_INTERVAL_MS, AudioManager.MODE_NORMAL, all, null))
+        assertTrue("2 minutes après", AttentionPolicy.chimeAllowed(10_000L, 10_000L + AttentionPolicy.CHIME_MIN_INTERVAL_MS, AudioManager.MODE_NORMAL, all, null))
+        assertEquals("deux minutes entre deux sons (27/12/2026)", 120_000L, AttentionPolicy.CHIME_MIN_INTERVAL_MS)
         assertTrue("horloge repartie de zéro (redémarrage)", AttentionPolicy.chimeAllowed(500_000L, 1_000L, AudioManager.MODE_NORMAL, all, null))
         assertFalse("appel en cours", AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_IN_CALL, all, null))
         assertFalse("téléphone qui sonne", AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_RINGTONE, all, null))
@@ -234,9 +235,13 @@ class AttentionPolicyTest {
     private fun codeEnGrand(son: Boolean?, d: AttentionPolicy.Display = AttentionPolicy.Display.OVERLAY, premier: Boolean = true, peutSonner: Boolean = true) =
         AttentionPolicy.withSound(AttentionPolicy.messageResultCode(d)!!, AttentionPolicy.largeSound(son, d, premier, peutSonner))
 
-    /** Canal silencieux ou non, et code rapporté pour un message en petit. */
+    /** Canal (avec son, sans bruit ou caché) et code rapporté pour un message en petit. */
     private fun enPetit(son: Boolean?, occupe: Boolean = false, peutSonner: Boolean = true, audible: Boolean = true) =
-        AttentionPolicy.small(son, occupe, peutSonner, audible).let { it.silent to AttentionPolicy.withSound(CommandPolicy.MESSAGE_SHOWN, it.sound) }
+        AttentionPolicy.small(son, occupe, peutSonner, audible).let { it.channel to AttentionPolicy.withSound(CommandPolicy.MESSAGE_SHOWN, it.sound) }
+
+    private val avecSon = AttentionPolicy.SmallChannel.SOUND
+    private val sansBruit = AttentionPolicy.SmallChannel.QUIET
+    private val cache = AttentionPolicy.SmallChannel.HIDDEN
 
     @Test
     fun leSonEstUnBooleenOuRien() {
@@ -253,13 +258,14 @@ class AttentionPolicyTest {
     fun lesQuatreCombinaisonsTailleEtSon() {
         assertEquals("message_fullscreen_sound_on", codeEnGrand(true))
         assertEquals("message_fullscreen_sound_off", codeEnGrand(false))
-        assertEquals(false to "message_shown_sound_on", enPetit(true))
-        assertEquals("sans son : canal silencieux", true to "message_shown_sound_off", enPetit(false))
+        assertEquals(avecSon to "message_shown_sound_on", enPetit(true))
+        // 27/12/2026 : « Sans son » s'affiche en bandeau (canal sans bruit), il n'est plus caché dans le volet.
+        assertEquals("sans son : bandeau, sans bruit", sansBruit to "message_shown_sound_off", enPetit(false))
         // Le parent n'a rien dit du son : mêmes codes et même canal qu'avant le lot.
         assertEquals("message_fullscreen", codeEnGrand(null))
         assertEquals("message_waiting", codeEnGrand(null, AttentionPolicy.Display.DEFER))
-        assertEquals(false to "message_shown", enPetit(null))
-        assertEquals("la limite de 5 minutes ne concerne pas ces messages", false to "message_shown", enPetit(null, peutSonner = false, audible = false))
+        assertEquals(avecSon to "message_shown", enPetit(null))
+        assertEquals("la limite de 2 minutes ne concerne pas ces messages", avecSon to "message_shown", enPetit(null, peutSonner = false, audible = false))
     }
 
     @Test
@@ -269,13 +275,13 @@ class AttentionPolicyTest {
         assertEquals("message_fullscreen_sound_limited", codeEnGrand(true, premier = false))
         assertEquals("message_fullscreen_sound_limited", codeEnGrand(true, peutSonner = false))
         assertEquals("message_priority_notification_sound_on", codeEnGrand(true, AttentionPolicy.Display.PRIORITY_NOTIFICATION))
-        // En petit : un autre son il y a moins de 5 minutes (ou sonnerie en cours) → sans bruit.
-        assertEquals(true to "message_shown_sound_limited", enPetit(true, peutSonner = false))
+        // En petit : un autre son il y a moins de 2 minutes (ou sonnerie en cours) → bandeau, sans bruit.
+        assertEquals(sansBruit to "message_shown_sound_limited", enPetit(true, peutSonner = false))
         // Téléphone en silencieux ou « Ne pas déranger » : c'est le système qui tait le canal habituel.
-        assertEquals(false to "message_shown_sound_limited", enPetit(true, audible = false))
+        assertEquals(avecSon to "message_shown_sound_limited", enPetit(true, audible = false))
         // « Sans son » reste « comme demandé » dans tous les cas.
         assertEquals("message_waiting_sound_off", codeEnGrand(false, AttentionPolicy.Display.DEFER, premier = false, peutSonner = false))
-        assertEquals(true to "message_shown_sound_off", enPetit(false, peutSonner = false, audible = false))
+        assertEquals(sansBruit to "message_shown_sound_off", enPetit(false, peutSonner = false, audible = false))
     }
 
     @Test
@@ -284,15 +290,41 @@ class AttentionPolicyTest {
         val occupes = listOf(free.copy(inCall = true), free.copy(emergencyInFront = true), free.copy(sosInFront = true), free.copy(emergencyHold = true))
         for (ecran in occupes) {
             assertTrue(ecran.mustDefer)
-            assertEquals(true to "message_shown_sound_limited", enPetit(true, occupe = ecran.mustDefer))
-            assertEquals(true to "message_shown_sound_off", enPetit(false, occupe = ecran.mustDefer))
-            assertEquals("même quand le parent n'a rien dit du son", true to "message_shown", enPetit(null, occupe = ecran.mustDefer))
+            assertEquals(cache to "message_shown_sound_limited", enPetit(true, occupe = ecran.mustDefer))
+            assertEquals(cache to "message_shown_sound_off", enPetit(false, occupe = ecran.mustDefer))
+            assertEquals("même quand le parent n'a rien dit du son", cache to "message_shown", enPetit(null, occupe = ecran.mustDefer))
         }
         assertFalse(free.mustDefer)
     }
 
     @Test
-    fun unSeulSonToutesLesCinqMinutesPourLesDeuxTailles() {
+    fun enPetitToujoursUnBandeauQuandLeTelephoneEstLibre() {
+        // 27/12/2026 — « le message en petit ne passe pas » : sans bandeau, le parent le croyait perdu.
+        // Téléphone libre : jamais le canal caché, quels que soient le son choisi et les limites du son.
+        for (son in listOf(true, false, null)) for (peutSonner in listOf(true, false)) for (audible in listOf(true, false)) {
+            val canal = AttentionPolicy.small(son, mustDefer = false, canChime = peutSonner, audible = audible).channel
+            assertTrue("son=$son, peutSonner=$peutSonner, audible=$audible : $canal", canal != cache)
+        }
+    }
+
+    @Test
+    fun leSonCourtReleveLeVolumeDAlarmeLeTempsDuSonSeulement() {
+        // 27/12/2026 — « avec son » arrivait sans son : volume d'alarme presque nul sur le téléphone.
+        assertEquals("muet : relevé à 60 % du maximum", 9, AttentionPolicy.chimeVolume(0, 15))
+        assertEquals(9, AttentionPolicy.chimeVolume(8, 15))
+        assertNull("déjà assez fort : rien n'est changé", AttentionPolicy.chimeVolume(9, 15))
+        assertNull(AttentionPolicy.chimeVolume(15, 15))
+        assertEquals("petite échelle : arrondi au-dessus", 5, AttentionPolicy.chimeVolume(1, 7))
+        assertNull("volume illisible", AttentionPolicy.chimeVolume(0, 0))
+        // Après le son : le volume d'avant est remis, sauf si quelqu'un l'a changé entre-temps.
+        assertTrue(AttentionPolicy.chimeVolumeRestore(saved = 2, raised = 9, current = 9))
+        assertFalse("l'enfant a baissé le son pendant le bip", AttentionPolicy.chimeVolumeRestore(saved = 2, raised = 9, current = 4))
+        assertFalse("une sonnerie a pris le volume", AttentionPolicy.chimeVolumeRestore(saved = 2, raised = 9, current = 15))
+        assertTrue("le bip de secours reste court", AttentionPolicy.CHIME_BEEP_MS in 200..2_000)
+    }
+
+    @Test
+    fun unSeulSonToutesLesDeuxMinutesPourLesDeuxTailles() {
         val compteur = AttentionPolicy.ChimeCounter()
         fun peutSonner(id: String, t: Long) = AttentionPolicy.chimeSpaced(compteur.lastFor(id), t)
         assertTrue("jamais sonné", peutSonner("petit-1", 1_000L))
@@ -301,7 +333,7 @@ class AttentionPolicyTest {
         assertTrue("le message qui a pris le son n'est pas bloqué par lui-même", peutSonner("petit-1", 1_500L))
         val apres = 1_000L + AttentionPolicy.CHIME_MIN_INTERVAL_MS
         assertFalse(peutSonner("grand-1", apres - 1))
-        assertTrue("5 minutes après", peutSonner("grand-1", apres))
+        assertTrue("2 minutes après", peutSonner("grand-1", apres))
         compteur.take("grand-1", apres)
         assertFalse("en petit, juste après un message en grand", peutSonner("petit-2", apres + 1_000L))
     }

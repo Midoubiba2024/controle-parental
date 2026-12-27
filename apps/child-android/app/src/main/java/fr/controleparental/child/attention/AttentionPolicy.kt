@@ -22,11 +22,12 @@ import org.json.JSONObject
  *     de la remise ; après le bouton « 112 » de la carte, plus rien n'est posé
  *     tant qu'un appel dure et pendant [EMERGENCY_HOLD_MS] ensuite ;
  *   * l'enfant peut toujours fermer la carte (« J'ai lu ») et appeler le 112 ;
- *   * un message ne sonne qu'une fois toutes les 5 minutes au plus ([chimeAllowed],
+ *   * un message ne sonne qu'une fois toutes les 2 minutes au plus ([chimeAllowed],
  *     [ChimeCounter]) : pas de harcèlement par sonneries ;
  *   * LOT 36 — la taille et le son sont deux choix séparés du parent ([levelOf],
  *     [soundOf]) ; un message en petit reçu pendant un appel ou un SOS arrive sans
- *     bruit ni bandeau ([small]) ;
+ *     bruit ni bandeau ([small]) ; partout ailleurs il s'affiche en bandeau, même
+ *     « Sans son » (27/12/2026 : sans bandeau, le parent le croyait perdu) ;
  *   * la sonnerie s'arrête par le bouton à l'écran, un bouton physique (volume,
  *     marche/arrêt), la commande du parent, au bout d'une minute ou quand un appel
  *     commence — et le volume d'alarme est rétabli DANS TOUS LES CAS ([ringStopPlan]).
@@ -75,23 +76,34 @@ object AttentionPolicy {
         else -> Sound.LIMITED
     }
 
-    /** Message en petit : canal silencieux ou non, et son décidé (null : le parent n'a rien dit). */
-    data class Small(val silent: Boolean, val sound: Sound?)
+    /** Où arrive un message en petit. */
+    enum class SmallChannel {
+        /** Bandeau et son du téléphone, comme toute notification. */
+        SOUND,
+        /** Bandeau, sans son ni vibration. */
+        QUIET,
+        /** Ni bandeau, ni son, ni vibration : le message attend dans le volet (règle n° 3). */
+        HIDDEN,
+    }
+
+    /** Message en petit : son canal, et le son décidé (null : le parent n'a rien dit). */
+    data class Small(val channel: SmallChannel, val sound: Sound?)
 
     /**
      * Message en petit (notification). Règle n° 3 : pendant un appel, devant l'écran SOS ou le
      * composeur, et 2 minutes après ce dernier ([Screen.mustDefer]), TOUJOURS sur le canal
-     * silencieux (ni son, ni vibration, ni bandeau), même si le parent n'a rien dit du son. [canChime] : ni
-     * sonnerie en cours, ni son il y a moins de 5 minutes. [audible] : une notification
-     * s'entendrait ; sinon (téléphone en silencieux, « Ne pas déranger ») le système la tait
-     * lui-même, comme l'enfant l'a réglé.
+     * caché (ni son, ni vibration, ni bandeau), même si le parent n'a rien dit du son. Partout
+     * ailleurs le message s'affiche en bandeau : « Sans son », ou trop tôt après un autre son,
+     * sur le canal sans bruit. [canChime] : ni sonnerie en cours, ni son il y a moins de
+     * [CHIME_MIN_INTERVAL_MS]. [audible] : une notification s'entendrait ; sinon (téléphone en
+     * silencieux, « Ne pas déranger ») le système la tait lui-même, comme l'enfant l'a réglé.
      */
     fun small(sound: Boolean?, mustDefer: Boolean, canChime: Boolean, audible: Boolean): Small = when {
-        sound == false -> Small(silent = true, Sound.OFF)
-        mustDefer -> Small(silent = true, sound?.let { Sound.LIMITED })
-        sound == null -> Small(silent = false, null)
-        !canChime -> Small(silent = true, Sound.LIMITED)
-        else -> Small(silent = false, if (audible) Sound.ON else Sound.LIMITED)
+        mustDefer -> Small(SmallChannel.HIDDEN, if (sound == false) Sound.OFF else sound?.let { Sound.LIMITED })
+        sound == false -> Small(SmallChannel.QUIET, Sound.OFF)
+        sound == null -> Small(SmallChannel.SOUND, null)
+        !canChime -> Small(SmallChannel.QUIET, Sound.LIMITED)
+        else -> Small(SmallChannel.SOUND, if (audible) Sound.ON else Sound.LIMITED)
     }
 
     // --- Où et comment afficher -------------------------------------------------
@@ -341,8 +353,30 @@ object AttentionPolicy {
 
     // --- Son ------------------------------------------------------------------
 
-    const val CHIME_MIN_INTERVAL_MS = 5 * 60_000L
+    /** 2 minutes (5 jusqu'au 27/12/2026 : deux messages envoyés de suite, le second restait muet). */
+    const val CHIME_MIN_INTERVAL_MS = 2 * 60_000L
     const val CHIME_MAX_MS = 4_000L
+    /** Durée du bip de secours, quand le son de notification du téléphone ne peut pas être joué. */
+    const val CHIME_BEEP_MS = 600
+    /** Part du volume d'alarme maximal sous laquelle le son court ne s'entendrait pas assez. */
+    const val CHIME_VOLUME_PERCENT = 60
+
+    /**
+     * Volume d'alarme à régler le temps du son court (27/12/2026 : « Avec son » rapporté joué,
+     * mais inaudible sur un téléphone au volume d'alarme très bas). null : le volume actuel
+     * suffit, rien n'est changé.
+     */
+    fun chimeVolume(current: Int, max: Int): Int? {
+        if (max <= 0) return null
+        val wanted = (max * CHIME_VOLUME_PERCENT + 99) / 100
+        return wanted.takeIf { current < it }
+    }
+
+    /**
+     * Après le son court : remettre le volume d'avant ? Oui s'il est resté celui que le son a
+     * réglé ; changé entre-temps (par l'enfant, par une sonnerie), il est respecté.
+     */
+    fun chimeVolumeRestore(saved: Int, raised: Int, current: Int): Boolean = current == raised && saved != raised
 
     /**
      * Le message Important peut-il sonner ? Jamais pendant un appel, jamais quand

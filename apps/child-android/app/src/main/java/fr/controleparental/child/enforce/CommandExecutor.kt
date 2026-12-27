@@ -153,7 +153,11 @@ class CommandExecutor(
     }
 
     /** Canal d'un message en petit. */
-    private fun smallChannel(small: AttentionPolicy.Small): String = if (small.silent) CHANNEL_SILENT else CHANNEL
+    private fun smallChannel(small: AttentionPolicy.Small): String = when (small.channel) {
+        AttentionPolicy.SmallChannel.SOUND -> CHANNEL
+        AttentionPolicy.SmallChannel.QUIET -> CHANNEL_QUIET
+        AttentionPolicy.SmallChannel.HIDDEN -> CHANNEL_SILENT
+    }
 
     /** Les notifications sont-elles réellement affichables (app + [channel], celui qui servira) ? */
     private fun canNotify(channel: String): Boolean {
@@ -340,15 +344,20 @@ class CommandExecutor(
     private fun ensureChannel(nm: NotificationManager, channel: String = CHANNEL) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
-                if (channel == CHANNEL_SILENT) {
-                    // LOT 36 — ni son, ni vibration, ni bandeau : le message attend dans le volet.
-                    NotificationChannel(channel, context.getString(R.string.parent_messages_silent_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                when (channel) {
+                    // LOT 36 — appel, SOS, composeur : ni son, ni vibration, ni bandeau, le message attend dans le volet.
+                    CHANNEL_SILENT -> NotificationChannel(channel, context.getString(R.string.parent_messages_silent_channel), NotificationManager.IMPORTANCE_LOW).apply {
                         description = context.getString(R.string.parent_messages_silent_channel_description)
                         setSound(null, null)
                         enableVibration(false)
                     }
-                } else {
-                    NotificationChannel(channel, context.getString(R.string.parent_messages_channel), NotificationManager.IMPORTANCE_HIGH)
+                    // 27/12/2026 — « Sans son » : le message s'affiche en bandeau, sans son ni vibration.
+                    CHANNEL_QUIET -> NotificationChannel(channel, context.getString(R.string.parent_messages_quiet_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                        description = context.getString(R.string.parent_messages_quiet_channel_description)
+                        setSound(null, null)
+                        enableVibration(false)
+                    }
+                    else -> NotificationChannel(channel, context.getString(R.string.parent_messages_channel), NotificationManager.IMPORTANCE_HIGH)
                 },
             )
         }
@@ -383,8 +392,10 @@ class CommandExecutor(
         val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         const val CHANNEL = "parent_messages"
-        /** LOT 36 — « Sans son », et tout message en petit reçu pendant un appel ou un SOS. */
+        /** LOT 36 — tout message en petit reçu pendant un appel ou un SOS : ni bandeau, ni son. */
         const val CHANNEL_SILENT = "parent_messages_silent"
+        /** 27/12/2026 — « Sans son », ou trop tôt après un autre son : bandeau, sans son ni vibration. */
+        const val CHANNEL_QUIET = "parent_messages_quiet"
         // Plages d'ID DISJOINTES : la commande `message` (one-shot) a son ID dédié,
         // les messages sondés occupent [3000,3999] via un hash stable de leur id.
         const val CMD_MSG_NOTIF_ID = NotificationIds.PARENT_MESSAGE_COMMAND

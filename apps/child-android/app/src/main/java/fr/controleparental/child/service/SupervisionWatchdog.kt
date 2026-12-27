@@ -100,6 +100,8 @@ object SupervisionWatchdog {
         scope.launch {
             // Sonnerie interrompue par la mort du processus : volume d'alarme rétabli.
             runCatching { RingController.restoreAfterRestart(app) }
+            // De même pour le son court d'un message (volume relevé quelques secondes).
+            runCatching { fr.controleparental.child.attention.AttentionCoordinator.restoreChimeVolume(app) }
             lock.withLock {
                 val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return@withLock
                 store.supervisionStopState = null
