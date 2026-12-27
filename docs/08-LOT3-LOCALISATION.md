@@ -189,7 +189,8 @@ d'autre). Elles n'écrivent rien.
 5 minutes** jusqu'à 8 jours, **une par 15 minutes** jusqu'à 32 jours, **une par 45 minutes**
 au-delà, par appareil. Les positions demandées par le parent (`on_demand`) et celles d'un SOS sont
 toujours gardées. Une lecture ne ramène jamais plus de quelques milliers de lignes : chaque
-tranche est lue par l'index `(child_id, captured_at desc)`, une ligne à la fois.
+tranche est lue par l'index `(device_id, captured_at)`, une ligne à la fois ; les positions
+demandées et SOS par l'index `(child_id, source, captured_at desc)`, sans lire les régulières.
 
 > **Pourquoi ces lectures sont comptées.** La règle d'accès de `location_fixes` coûte environ
 > 0,2 ms **par ligne lue** (appel de `app.is_parent_of`). Compter 130 000 positions prend 25 s ;
@@ -202,7 +203,14 @@ tranche est lue par l'index `(child_id, captured_at desc)`, une ligne à la fois
 
 - **Récent · Jour · Semaine · Mois · De… à…**, avec les flèches précédent / suivant. La semaine va
   du lundi au dimanche, le mois est celui du calendrier. Jamais une date à venir, jamais plus de
-  **90 jours** en arrière ; une saisie refusée est expliquée et ne part pas au serveur.
+  **90 jours** en arrière ; une saisie refusée est expliquée et ne part pas au serveur. Une flèche
+  arrivée au bout (aujourd'hui, 90 jours) est annoncée sans effet (`aria-disabled`) mais n'est
+  jamais « disabled » : au clavier, elle garde le focus.
+- **Une période qui contient aujourd'hui n'est pas figée** : quand une position arrive (canal en
+  direct, ou relecture des dernières positions), la période est relue — au plus une fois par
+  30 secondes, et pas plus souvent que le pas d'allègement (5, 15 ou 45 minutes). Une période
+  passée n'est jamais relue. « Récent » reste l'affichage en direct d'avant : ses 60 dernières
+  positions sont reliées par un seul trait, sans tenir compte des trous ni de l'appareil.
 - **Arrêts et trajets** écrits dans l'ordre du temps : heure de début et de fin, durée, et le nom
   de la zone du parent où tombe l'arrêt. Un arrêt = au moins 10 minutes au même endroit (150 m,
   ou l'imprécision annoncée des positions). Toucher une ligne place la carte dessus. Ce calcul
