@@ -25,9 +25,11 @@ import { dayStillThere } from "../../lib/pageLogic";
    sur cette page) et affiché à l'enfant dans « mes données ».
    ============================================================================= */
 
-// Suivi d'une demande de position (S6), jusqu'à un statut final ou la date limite : relue au
-// rythme des autres commandes (toutes les 2 s pendant 2 minutes, puis toutes les 10 s) ; page
-// cachée, nouvel essai 5 s plus tard. Horloge du bandeau SOS : 15 s.
+// Suivi d'une demande de position (S6), jusqu'à un statut final ou la date limite : relue toutes
+// les 2 s pendant ses 2 premières minutes, comme les autres commandes, puis toutes les 5 s. Jamais
+// plus lentement que ces 5 s : l'âge de la demande se compte avec l'horloge de l'ordinateur du
+// parent, qui peut avancer sur celle du serveur. Page cachée : nouvel essai 5 s plus tard.
+// Horloge du bandeau SOS : 15 s.
 const LOCATE_POLL_MS = 5_000;
 const SOS_TICK_MS = 15_000;
 
@@ -58,7 +60,8 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   useEffect(() => {
     if (!tracked || !locateOpen) return;
     const hidden = document.visibilityState !== "visible";
-    const delay = hidden ? LOCATE_POLL_MS : commandPollDelay([tracked.cmd], Date.now(), tracked.fetchedAt) ?? LOCATE_POLL_MS;
+    const delay = hidden ? LOCATE_POLL_MS
+      : Math.min(LOCATE_POLL_MS, commandPollDelay([tracked.cmd], Date.now(), tracked.fetchedAt) ?? LOCATE_POLL_MS);
     const id = window.setTimeout(() => {
       // Page cachée : on attend (nouvel essai 5 s plus tard).
       if (document.visibilityState !== "visible") { setLocateTick((n) => n + 1); return; }

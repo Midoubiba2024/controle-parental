@@ -33,6 +33,8 @@
         phrase dit ce qui va se passer sans promettre l'instant, puis l'heure d'arrivée
         du compte rendu du téléphone.
     15. « Demander la position » : même chose, avec l'heure limite de la demande.
+    16. Ordinateur du parent en avance sur le serveur : la demande de position n'est jamais relue
+        plus lentement qu'avant (5 s).
    Réseau : Supabase est servi par des fixtures (e2e/fixtures.mjs) ; rien ne sort.
    Le temps de la page est avancé à la main (page.clock) : aucune attente réelle.
    ============================================================================= */
@@ -92,10 +94,11 @@ function session() {
  * lues ensemble pour un enfant) qui répondent par une erreur. [sos] : un SOS en cours.
  */
 const DONNEES = ["usage_daily", "device_status", "app_inventory", "comm_events", "devices"];
-function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, prenom = "Léa" } = {}) {
+function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, prenom = "Léa", avanceDuParent = 0 } = {}) {
   // [corps] : champs de chaque battement ; [envoyees] : commandes écrites par la page, telles que le
-  // serveur les rend (l'essai y écrit ensuite la réponse du téléphone).
-  const etat = { avance: 0, battement, enPanne, battements: [], corps: [], lectures: [], commandes: [], envoyees: [] };
+  // serveur les rend (l'essai y écrit ensuite la réponse du téléphone). [avanceDuParent] : de combien
+  // l'horloge de l'ordinateur du parent avance sur celle du serveur, qui date les commandes.
+  const etat = { avance: 0, battement, enPanne, avanceDuParent, battements: [], corps: [], lectures: [], commandes: [], envoyees: [] };
   etat.maintenant = () => Date.now() + etat.avance;
   etat.iso = (ilYa = 0) => new Date(etat.maintenant() - ilYa).toISOString();
   etat.dernierReleve = etat.iso(8 * MIN);
@@ -170,7 +173,7 @@ async function simulerReseau(context, etat) {
         // Comme le serveur : en attente, valable 10 minutes.
         const ligne = {
           id: `cmd-envoyee-${etat.envoyees.length + 1}`, ...envoi, status: "pending", result_code: null,
-          created_at: etat.iso(), expires_at: etat.iso(-10 * MIN), delivered_at: null, acked_at: null,
+          created_at: etat.iso(etat.avanceDuParent), expires_at: etat.iso(etat.avanceDuParent - 10 * MIN), delivered_at: null, acked_at: null,
         };
         etat.envoyees.push(ligne);
         return json((req.headers()["accept"] || "").includes("vnd.pgrst.object") ? ligne : [ligne], 201);
@@ -264,6 +267,15 @@ const texte = async (l) => (await l.innerText()).replace(/\s+/g, " ").trim();
 /** Le texte attendu finit par s'afficher (React écrit un instant après la réponse du serveur) ; sinon, dit ce qui est écrit. */
 const dit = async (l, motif, quoi) => {
   await attendre(async () => motif.test(await texte(l)), quoi ?? String(motif)).catch(() => {});
+  assert.match(await texte(l), motif, quoi);
+};
+/**
+ * Comme [dit], mais 1,5 s au plus : pour juger un RYTHME de relecture. L'horloge de la page continue
+ * d'avancer pendant une attente : après 5 s d'attente, une relecture deux fois plus lente passerait aussi.
+ */
+const ditVite = async (l, motif, quoi) => {
+  const fin = Date.now() + 1500;
+  while (!motif.test(await texte(l)) && Date.now() < fin) await new Promise((r) => setTimeout(r, 50));
   assert.match(await texte(l), motif, quoi);
 };
 const tables = (etat) => new Set(etat.lectures.map((l) => l.table));
@@ -850,15 +862,33 @@ try {
     const [demande] = etat.envoyees;
     await dit(suivi, new RegExp(`^Envoyée Demande envoyée\\. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil, jusqu’à ${heure(demande.expires_at)} au plus tard\\.$`));
     ok("demande envoyée : ce qui va se passer, et jusqu'à quelle heure elle reste valable");
+    // 2,5 s puis une attente courte : une relecture toutes les 5 s, comme avant, ne passerait pas.
     Object.assign(demande, { status: "delivered", delivered_at: etat.iso() });
-    await avancer(page, etat, 2 * S);
-    await dit(suivi, /^Reçue par le téléphone Demande reçue par le téléphone — en attente de sa position\.$/);
+    await avancer(page, etat, 2.5 * S);
+    await ditVite(suivi, /^Reçue par le téléphone Demande reçue par le téléphone — en attente de sa position\.$/);
     ok("relue toutes les 2 secondes : « reçue par le téléphone » s'affiche sans attendre");
     const arrivee = etat.iso();
     Object.assign(demande, { status: "acked", result_code: "position_sent", acked_at: arrivee });
-    await avancer(page, etat, 2 * S);
-    await dit(suivi, new RegExp(`^Exécutée Position envoyée\\. Réponse reçue à ${heure(arrivee)}\\.$`));
+    await avancer(page, etat, 2.5 * S);
+    await ditVite(suivi, new RegExp(`^Exécutée Position envoyée\\. Réponse reçue à ${heure(arrivee)}\\.$`));
     ok(`compte rendu du téléphone : « Réponse reçue à ${heure(arrivee)} »`);
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+
+  // --- 16. Horloge du parent en avance sur celle du serveur ----------------------------------
+  // La demande est datée par le serveur : vue de l'ordinateur du parent, elle a déjà 3 minutes.
+  {
+    const etat = serveur({ avanceDuParent: 3 * MIN });
+    const { context, page, erreurs } = await ouvrir(etat, { vue: "location" });
+    await page.getByRole("button", { name: "Demander la position" }).click();
+    await attendre(() => etat.envoyees.length === 1, "demande de position envoyée");
+    const suivi = page.locator('p.msg[role="status"]');
+    await dit(suivi, /^Envoyée Demande envoyée\. /);
+    Object.assign(etat.envoyees[0], { status: "delivered", delivered_at: etat.iso(etat.avanceDuParent) });
+    await avancer(page, etat, 6 * S);
+    await ditVite(suivi, /^Reçue par le téléphone /, "6 s après la réponse du téléphone, la page ne l'a pas encore lue");
+    ok("ordinateur du parent en avance de 3 minutes : la demande de position est relue toutes les 5 s au plus, comme avant");
     assert.deepEqual(erreurs, []);
     await context.close();
   }

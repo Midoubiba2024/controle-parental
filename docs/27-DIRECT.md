@@ -285,8 +285,10 @@ sont à jour. » L'heure est celle où le serveur a reçu le compte rendu du té
 § 5), pas celle où l'application l'a lu. Sans réponse au bout de 90 s, le message d'avant ce lot :
 « Pas encore de réponse du téléphone… ». Après « Demander la position » : la même phrase, avec
 l'heure limite de la demande, puis « Réponse reçue à 14:32. » ; la demande est relue toutes les
-2 s pendant 2 minutes, comme les autres commandes. Sur « Règles d'accès », les lignes sous les
-boutons disaient déjà « Envoyé… », « Reçu par le téléphone… », puis le résultat et son heure.
+2 s pendant ses 2 premières minutes, comme les autres commandes, puis toutes les 5 s, et jamais plus
+lentement (l'âge de la demande se compte avec l'horloge de l'ordinateur du parent, qui peut avancer
+sur celle du serveur). Sur « Règles d'accès », les lignes sous les boutons disaient déjà
+« Envoyé… », « Reçu par le téléphone… », puis le résultat et son heure.
 
 **Coût pour le téléphone de l'enfant** (estimé, non mesuré) : une relève rapide est une petite
 requête, 20 par minute en plus des 20 du direct. Poids estimé : 1 à 2 Ko chacune, soit 20 à 40 Ko
