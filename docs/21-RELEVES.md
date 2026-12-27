@@ -18,7 +18,8 @@ le serveur (CHECK + RPC `set_report_interval` + RLS), jamais seulement par la co
 
 **Jamais soumis à cette fréquence** (décision du parent) : le **SOS** (instantané, position
 en direct toutes les ~12 s) et le **canal des commandes** (~15 s : « Faire sonner »,
-messages, pause, verrouillage, réponses aux demandes).
+messages, pause, verrouillage, réponses aux demandes ; ~3 s pour les commandes tant que le
+parent est actif dans son application, [`27-DIRECT.md`](27-DIRECT.md) § 11).
 
 ## 2. Côté téléphone
 
@@ -34,7 +35,8 @@ messages, pause, verrouillage, réponses aux demandes).
   sur événement à moins de 10 s, et au plus 6 par 10 min — l'octroi de l'accès au temps
   d'écran a son propre plafond (2 par 10 min), démarrage et appairage aucun — (l'événement attend, regroupé
   avec les suivants ; il n'est jamais perdu).
-- **« Actualiser maintenant »** : commande `refresh_report` (0059) relevée en ~15 s →
+- **« Actualiser maintenant »** : commande `refresh_report` (0059) relevée en ~15 s (~3 s tant
+  que le parent est actif dans son application, [`27-DIRECT.md`](27-DIRECT.md) § 11) →
   relevé complet lancé HORS du verrou des commandes (`RefreshTracker` : « Faire sonner »,
   pause, messages passent pendant ce temps) → compte rendu `report_sent` /
   `report_failed` / `supervision_*` dès la fin du relevé.
