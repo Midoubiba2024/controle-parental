@@ -272,6 +272,12 @@ test("variables : l'invitant sans nom affiché est désigné par son adresse ; s
   assert.match(compose(vide, INVITE).text, /^Bonjour,\nUn parent vous invite à rejoindre sa famille/);
   const sans = parsePayload(JSON.stringify({ ...VARIABLES, inviter: undefined }))!;
   assert.match(compose(sans, INVITE).text, /\nUn parent vous invite/);
+  // Le nom affiché est choisi par l'adulte : un lien glissé dedans ne passe pas dans l'e-mail.
+  const lien = parsePayload(JSON.stringify({ ...VARIABLES, inviter: "Papa https://ailleurs.exemple.invalid/gagnez WWW.ailleurs.exemple.invalid" }))!;
+  assert.match(compose(lien, INVITE).text, /^Bonjour,\nPapa vous invite à rejoindre sa famille/);
+  assert.equal([...compose(lien, INVITE).text.matchAll(/https?:\/\//g)].length, 1, "un seul lien : celui de l'invitation");
+  const queLien = parsePayload(JSON.stringify({ ...VARIABLES, inviter: "http://ailleurs.exemple.invalid" }))!;
+  assert.match(compose(queLien, INVITE).text, /\nUn parent vous invite/);
   // Aucune variable oubliée dans le texte, et rien que la base n'envoie pas.
   assert.ok(!/[{}]/.test(compose(p, INVITE).text));
   assert.deepEqual([...TEXT_CATALOG.fr.body.matchAll(/\{(\w+)\}/g)].map((x) => x[1]).sort(), ["code", "email", "expires", "inviter", "link"]);

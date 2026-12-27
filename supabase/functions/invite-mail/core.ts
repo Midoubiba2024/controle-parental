@@ -161,7 +161,11 @@ export function parsePayload(raw: string): Payload | null {
   if (appUrl.length > 300 || !/^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?\/[A-Za-z0-9._~/-]*$/.test(appUrl)) return null;
   if (!/^[0-9]{2}\/[0-9]{2}\/[0-9]{4} à [0-9]{2}:[0-9]{2}$/.test(expires)) return null;
   const lang: Lang = typeof j.lang === "string" && Object.hasOwn(TEXT_CATALOG, j.lang) ? j.lang as Lang : "fr";
-  return { lang, inviter: clean(j.inviter, 254), code, appUrl, expires };
+  return { lang, inviter: plainName(clean(j.inviter, 254)), code, appUrl, expires };
+}
+/** Le nom affiché est choisi par l'adulte qui invite : il ne peut pas glisser un lien dans l'e-mail. */
+function plainName(name: string): string {
+  return name.replace(/(?:https?:\/\/|www\.)\S*/gi, "").replace(/\s{2,}/g, " ").trim();
 }
 
 /** Lien de l'invitation : le même que celui de l'application parent (inviteUrl). Le code
