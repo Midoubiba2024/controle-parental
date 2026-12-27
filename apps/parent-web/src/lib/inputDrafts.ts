@@ -20,6 +20,8 @@ export interface FieldTraits {
   autocomplete: string;
   /** Clavier demandé : « numeric » pour des chiffres. */
   inputmode: string;
+  /** Le champ demande à ne JAMAIS être gardé (data-no-draft) : texte promis « non gardé » au parent. */
+  noDraft?: boolean;
   /** Champ d'un code (translate="no") : code de secours, d'invitation, à usage unique. */
   code: boolean;
 }
@@ -45,6 +47,7 @@ export function countsAsInput(f: FieldTraits): boolean {
 export function canDraft(f: FieldTraits): boolean {
   if (f.tag !== "TEXTAREA" && !(f.tag === "INPUT" && TEXT_TYPES.has(f.type))) return false;
   const digits = f.inputmode === "numeric" && f.type !== "number";
+  if (f.noDraft) return false;
   return f.type !== "password" && !/password|one-time-code/.test(f.autocomplete) && !f.code && !digits;
 }
 

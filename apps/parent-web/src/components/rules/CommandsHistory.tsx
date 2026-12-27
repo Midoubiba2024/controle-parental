@@ -35,12 +35,14 @@ export function CommandsHistory({ familyId, child, commands, fetchedAt, onErased
   useEffect(() => { checked.current = sel.selected; });
 
   if (commands.length === 0) return null;
+  // La ligne d'état compte ce qui est montré (les dernières), pas ce qui a été lu.
+  const shown = shownCommands(commands, sel.selected);
   return (
     <PartieRegles id="history" titre={t("views.rules.history.title")} icone={History} tone="neutral"
-      resume={t("views.rules.history.resume", { count: commands.length })}>
+      resume={t("views.rules.history.resume", { count: shown.length })}>
       <EraseBar kind="commands" familyId={familyId} child={child} sel={sel} onErased={onErased} />
       <ul className="plain">
-        {shownCommands(commands, sel.selected).map((c) => {
+        {shown.map((c) => {
           // Statut AFFICHÉ, calculé à l'heure de LECTURE de la liste : « expirée » seulement si
           // la date limite était déjà passée à cette lecture ; passée depuis → « en attente de
           // confirmation du téléphone » (relecture en cours).

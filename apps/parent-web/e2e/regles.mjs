@@ -196,7 +196,8 @@ async function commeLeServeur(page, serveur) {
   const quotidienne = politique.daily_limit_minutes ?? (parJour ? reserve.daily : null);
   assert.equal(await temps(page).getByPlaceholder("aucune").inputValue(), String(quotidienne ?? ""), "limite quotidienne");
   for (const [nom, d] of Object.entries(JOURS)) {
-    const attendu = parJour ? serveur.ligne("screen_time_limits", { day_of_week: d })?.limit_minutes : reserve.days?.[d];
+    // Réglage d'avant 0108 (les deux limites) : un jour sans ligne montre la quotidienne, qui s'y applique.
+    const attendu = parJour ? serveur.ligne("screen_time_limits", { day_of_week: d })?.limit_minutes ?? politique.daily_limit_minutes : reserve.days?.[d];
     assert.equal(await jour(page, nom).inputValue(), String(attendu ?? ""), `limite du ${nom}`);
   }
   for (const [nom, cat] of [["Jeux", "game"], ["Vidéo", "video"]]) {
@@ -231,13 +232,16 @@ essai("Limite quotidienne OU limites par jour : une seule à la fois, deux bouto
     const [quotidienne, parJour] = [bouton(temps(page), QUOTIDIENNE), bouton(temps(page), PAR_JOUR)];
     assert.deepEqual([await grise(quotidienne), await grise(parJour)], [false, false]);
     await temps(page).getByText(/En ce moment les deux jouent/).waitFor();
-    ok("réglage d'avant (les deux limites) : c'est dit, et les deux boutons « Enregistrer » sont actifs");
+    // Un jour sans ligne suivait la limite quotidienne : son champ montre ce qui s'y applique (150).
+    assert.deepEqual([await jour(page, "Lun").inputValue(), await jour(page, "Sam").inputValue()], ["150", "60"]);
+    ok("réglage d'avant (les deux limites) : c'est dit, chaque jour montre la limite qui s'y applique, et les deux boutons « Enregistrer » sont actifs");
 
     // Les jours ne partent plus à la sortie du champ : rien n'est écrit avant le bouton.
     await centrer(jour(page, "Mar"));
     await jour(page, "Lun").fill("90");
     await jour(page, "Mar").click();
     assert.ok(await estLeMemeEtActif(page));
+    await page.keyboard.press("ControlOrMeta+a");   // le champ montre 150 : le parent le remplace
     await page.keyboard.type("45");
     await jour(page, "Mer").click();
     await serveur.calme(page);
@@ -247,7 +251,8 @@ essai("Limite quotidienne OU limites par jour : une seule à la fois, deux bouto
     await sansBouger(page, serveur, parJour, () => parJour.click(), "limites par jour, « Enregistrer »");
     assert.ok(await estLeMemeEtActif(page));
     assert.equal(serveur.ecritures.length, 1);
-    assert.deepEqual(serveur.ecritures[0].corps, { p_child: LEA, p_mode: "weekday", p_days: { 1: 90, 2: 45, 6: 60 } });
+    // Les sept jours partent : ceux que le parent n'a pas touchés gardent la limite qu'ils avaient (150).
+    assert.deepEqual(serveur.ecritures[0].corps, { p_child: LEA, p_mode: "weekday", p_days: { 0: 150, 1: 90, 2: 45, 3: 150, 4: 150, 5: 150, 6: 60 } });
     assert.equal(politique().daily_limit_minutes, null);
     assert.deepEqual(politique().limit_set_aside, { daily: 150 });
     assert.deepEqual([await pastille(page, "weekday"), await pastille(page, "daily")], ["Appliquée", "En réserve"]);
@@ -262,7 +267,7 @@ essai("Limite quotidienne OU limites par jour : une seule à la fois, deux bouto
     assert.equal(serveur.ecritures.length, 1);
     await jour(page, "Mer").fill("30");
     assert.equal(await grise(parJour), false);
-    await jour(page, "Mer").fill("");
+    await jour(page, "Mer").fill("150");
     assert.equal(await grise(parJour), true);
     ok("bouton grisé : un appui n'envoie rien ; il redevient actif dès qu'un jour change, et se regrise si le parent revient en arrière");
 
@@ -271,14 +276,14 @@ essai("Limite quotidienne OU limites par jour : une seule à la fois, deux bouto
     await parJour.click();
     await serveur.calme(page);
     assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 2 }), null);
-    assert.equal(serveur.lignes("screen_time_limits").length, 2);
+    assert.equal(serveur.lignes("screen_time_limits").length, 6);
     ok("« Mar » vidé puis « Enregistrer » : ce jour n'a plus de limite, les autres restent");
 
     await quotidienne.click();
     await serveur.calme(page);
     assert.deepEqual(serveur.ecritures.at(-1).corps, { p_child: LEA, p_mode: "daily", p_daily: 150 });
     assert.equal(politique().daily_limit_minutes, 150);
-    assert.deepEqual(politique().limit_set_aside, { days: { 1: 90, 6: 60 } });
+    assert.deepEqual(politique().limit_set_aside, { days: { 0: 150, 1: 90, 3: 150, 4: 150, 5: 150, 6: 60 } });
     assert.equal(serveur.lignes("screen_time_limits").length, 0);
     assert.deepEqual([await pastille(page, "daily"), await pastille(page, "weekday")], ["Appliquée", "En réserve"]);
     assert.deepEqual([await grise(quotidienne), await grise(parJour)], [true, false]);
@@ -286,7 +291,7 @@ essai("Limite quotidienne OU limites par jour : une seule à la fois, deux bouto
     ok("« Enregistrer » de la limite quotidienne : elle seule s'applique, les jours passent en réserve et restent affichés ; les boutons s'inversent");
 
     // Aucun jour rempli : rien ne part, et la page dit comment n'avoir aucune limite.
-    for (const nom of ["Lun", "Sam"]) await jour(page, nom).fill("");
+    for (const nom of ["Lun", "Mer", "Jeu", "Ven", "Sam", "Dim"]) await jour(page, nom).fill("");
     await parJour.click();
     await temps(page).getByRole("alert").getByText(/Remplissez au moins un jour/).waitFor();
     await serveur.calme(page);
@@ -298,14 +303,29 @@ essai("Limite quotidienne OU limites par jour : une seule à la fois, deux bouto
     assert.equal(await temps(page).getByRole("alert").count(), 0);
     ok("aucun jour rempli : rien n'est envoyé, le message l'explique ; un jour rempli, et le message s'en va");
 
-    // Limite quotidienne vidée : plus aucune limite de temps.
+    // Limite quotidienne vidée alors que les limites par jour s'appliquent : « Enregistrer » retirerait
+    // TOUTE limite. La page le demande d'abord ; « Annuler » ne change rien.
+    const avant = serveur.ecritures.length;
     await temps(page).getByPlaceholder("aucune").fill("");
     await quotidienne.click();
+    const question = temps(page).getByRole("group", { name: "Retirer toute limite de temps ?" });
+    await question.waitFor();
+    assert.equal(await quotidienne.getAttribute("aria-expanded"), "true");
+    await question.getByRole("button", { name: "Annuler" }).click();
+    await serveur.calme(page);
+    assert.deepEqual([serveur.ecritures.length, await question.count(), await quotidienne.evaluate((b) => b === document.activeElement)], [avant, 0, true]);
+    assert.equal(serveur.lignes("screen_time_limits").length, 1);
+    ok("limite quotidienne vide, limites par jour appliquées : « Enregistrer » demande d'abord ; « Annuler » n'écrit rien et rend le focus");
+
+    await quotidienne.click();
+    await question.getByRole("button", { name: "Retirer la limite" }).click();
     await serveur.calme(page);
     assert.equal(politique().daily_limit_minutes, null);
     assert.equal(serveur.lignes("screen_time_limits").length, 0);
     await temps(page).locator("summary").getByText(/aucune limite/).waitFor();
-    ok("limite quotidienne vidée puis enregistrée : aucune limite, et la ligne d'état de la partie le dit");
+    assert.equal(await pastille(page, "daily"), "Aucune limite");
+    await temps(page).getByText(/Les limites par jour sont en réserve/).waitFor();
+    ok("« Retirer la limite » : aucune limite, la pastille et la ligne d'état le disent, les jours restent en réserve");
   });
 });
 
@@ -1279,7 +1299,7 @@ essai("Page rangée : des parties repliées, chacune avec son état", async () =
     assert.match(etats[0], /^Aujourd’hui : /);
     assert.match(etats[1], /^2 règles$/);
     assert.match(etats[4], /^1 planning appliqué$/);
-    assert.match(etats[6], /^1 commande envoyée au téléphone$/);
+    assert.match(etats[6], /^La dernière commande envoyée au téléphone$/);
     const hauteur = await page.evaluate(() => document.querySelector(".rules-cols").getBoundingClientRect().height);
     if (captures) await page.screenshot({ path: join(captures, "page-rangee-390.png"), fullPage: true });
     ok("« Pause & verrouillage » toujours ouverte ; 7 parties repliées, chacune avec son état en une ligne");
@@ -1384,6 +1404,31 @@ essai("Aucune nouvelle application : la page le dit, et propose de tout voir", a
     assert.ok(await applis.getByRole("combobox").count() > 1);
     assert.equal(await applis.getByRole("checkbox", { name: /Nouvelles apps/ }).isChecked(), false);
     ok("aucune application récente : « Aucune nouvelle application depuis 3 jours. », et un bouton montre toutes les applications");
+  });
+});
+
+essai("Application en attente de validation depuis plus de 3 jours : elle reste sous « Nouvelles apps », et se valide une seule fois", async () => {
+  // Tout a été vu il y a 40 jours (première synchro), sauf une application installée 20 jours plus tard :
+  // « Bloquer les nouvelles applications » la tient en attente sur le téléphone tant qu'elle n'est pas validée.
+  const cible = TABLES.app_inventory.find((a) => !a.is_system);
+  const inventaire = TABLES.app_inventory.map((a) => ({ ...a, first_seen_at: new Date(Date.now() - (a === cible ? 20 : 40) * 24 * H).toISOString() }));
+  const serveur = new ServeurRegles({ tables: { app_inventory: inventaire, app_rules: [], requests: [] } });
+  await avecPage(serveur, async (page) => {
+    const applis = carte(page, "Règles par application");
+    const valider = applis.getByRole("button", { name: `Valider la nouvelle application ${cible.app_label}` });
+    await valider.waitFor();
+    assert.ok(await applis.getByRole("checkbox", { name: /Nouvelles apps/ }).isChecked());
+    assert.equal(await applis.getByText("Aucune nouvelle application depuis 3 jours.").count(), 0);
+    assert.equal(await applis.getByRole("combobox").count(), 1);
+    ok("« Nouvelles apps » coché : l'application en attente de validation est listée, même vue il y a 20 jours");
+
+    serveur.retard = () => 300;
+    await valider.dblclick();
+    await serveur.calme(page);
+    const validations = serveur.lignes("requests").filter((r) => r.kind === "unblock_app" && r.payload.package_name === cible.package_name);
+    assert.equal(validations.length, 1);
+    await applis.getByText("Validée", { exact: false }).first().waitFor();
+    ok("double appui sur « Valider » : une seule validation écrite, la ligne le dit");
   });
 });
 

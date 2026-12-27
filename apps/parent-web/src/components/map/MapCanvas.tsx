@@ -72,7 +72,7 @@ function useThemeVersion(): number {
 }
 
 export function MapCanvas({
-  markers = [], circles = [], path, height = 420, onClick, className,
+  markers = [], circles = [], path, height = 420, onClick, className, refit = 0,
 }: {
   markers?: MapMarker[];
   circles?: MapCircle[];
@@ -80,6 +80,8 @@ export function MapCanvas({
   height?: number;
   onClick?: (lat: number, lng: number) => void;
   className?: string;
+  /** Change de valeur quand la vue DOIT se recadrer, même si le parent a déplacé la carte (adresse validée). */
+  refit?: number;
 }) {
   const elRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -92,6 +94,7 @@ export function MapCanvas({
   const userInteractedRef = useRef(false);
   const programmaticRef = useRef(false);
   const lastFitSigRef = useRef<string | null>(null);
+  const refitRef = useRef(refit);
   const resizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const themeVersion = useThemeVersion();
 
@@ -176,6 +179,11 @@ export function MapCanvas({
     // Recadrage DÉCOUPLÉ : seulement si l'utilisateur n'a pas pris la main ET si
     // l'ensemble des positions a changé (signature = centres, hors rayon pour ne
     // pas recadrer à chaque ajustement de rayon dans l'éditeur de zone).
+    if (refit !== refitRef.current) {          // recadrage demandé : la main est rendue à la carte
+      refitRef.current = refit;
+      userInteractedRef.current = false;
+      lastFitSigRef.current = null;
+    }
     if (userInteractedRef.current || pts.length === 0) return;
     const sig = JSON.stringify({
       m: markers.map((m) => [round(m.lat), round(m.lng)]),
@@ -194,7 +202,7 @@ export function MapCanvas({
     }
     // Rend la main après que les événements de mouvement programmatiques soient passés.
     setTimeout(() => { programmaticRef.current = false; }, 0);
-  }, [markers, circles, path, themeVersion]);
+  }, [markers, circles, path, themeVersion, refit]);
 
   return (
     <div

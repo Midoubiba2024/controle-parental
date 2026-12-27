@@ -70,6 +70,10 @@ test("brouillon : du texte seulement, jamais un mot de passe ni un code", () => 
   assert.equal(D.canDraft(champ({ type: "number", inputmode: "numeric" })), true, "une durée : gardée");
   assert.equal(D.canDraft(champ({ type: "tel", inputmode: "tel" })), true, "un numéro de téléphone : gardé");
   assert.equal(D.canDraft(champ({ autocomplete: "off" })), true, "un nom, une adresse : gardés");
+  // Adresse cherchée pour une zone : promise « non gardée » au parent (data-no-draft).
+  assert.equal(D.canDraft(champ({ type: "search" })), true, "un champ de recherche ordinaire garde son brouillon");
+  assert.equal(D.canDraft(champ({ type: "search", noDraft: true })), false, "l'adresse d'une zone : jamais de brouillon");
+  assert.equal(D.countsAsInput(champ({ type: "search", noDraft: true })), true, "… mais sa saisie compte toujours comme « en cours »");
 });
 
 /** Champs de saisie écrits dans les vues : attributs en texte, ou code de l'expression. */
@@ -178,4 +182,48 @@ test("enfant affiché : celui qui est demandé, sinon celui qui était gardé, s
   assert.equal(S.pickId(null, "parti", enfants), LEA, "enfant devenu inaccessible : retour au premier");
   assert.equal(S.pickId("parti", HUGO, enfants), HUGO);
   assert.equal(S.pickId(HUGO, HUGO, []), null, "aucun enfant");
+});
+
+/* --- Recherche d'adresse (src/lib/adresses.ts) : ce qui part, et ce que valent un refus ou un silence --- */
+test("recherche d'adresse : texte refusé = aucune adresse ; panne ou silence = « ne répond pas » ; rien d'inutile ne part", async () => {
+  const A = await load("src/lib/adresses.ts");
+  const vraiFetch = globalThis.fetch;
+  const signal = () => new AbortController().signal;
+  const vues = [];
+  try {
+    // Le service refuse le texte (HTTP 400) : « aucune adresse trouvée », pas une panne.
+    globalThis.fetch = async (url, options) => { vues.push({ url: new URL(url), options }); return new Response("{}", { status: 400 }); };
+    assert.deepEqual(await A.chercherAdresses("  !! 12 rue des lilas ", signal()), []);
+    assert.equal(vues.length, 1);
+    assert.equal(vues[0].url.searchParams.get("q"), "12 rue des lilas", "ponctuation de tête retirée");
+    assert.deepEqual([vues[0].options.cache, vues[0].options.credentials, vues[0].options.referrerPolicy], ["no-store", "omit", "no-referrer"]);
+    // Erreur du service : panne.
+    globalThis.fetch = async () => new Response("", { status: 503 });
+    assert.equal(await A.chercherAdresses("12 rue des lilas", signal()), null);
+    // Le service ne répond jamais : panne après le délai, la demande est abandonnée.
+    let abandonnee = false;
+    globalThis.fetch = (url, options) => new Promise((_, refuser) =>
+      options.signal.addEventListener("abort", () => { abandonnee = true; refuser(new Error("abandon")); }));
+    assert.equal(await A.chercherAdresses("12 rue des lilas", signal(), 20), null);
+    assert.equal(abandonnee, true);
+    // Le parent a continué à taper : la demande en cours est abandonnée aussitôt.
+    const frappe = new AbortController();
+    const enCours = A.chercherAdresses("12 rue des lilas", frappe.signal, 60_000);
+    frappe.abort();
+    assert.equal(await enCours, null);
+    // Moins de 4 caractères utiles : rien ne part.
+    vues.length = 0;
+    globalThis.fetch = async (url) => { vues.push(url); return new Response("{}"); };
+    assert.deepEqual(await A.chercherAdresses("?? 12", signal()), []);
+    assert.equal(vues.length, 0);
+    // Réponse correcte : les adresses lisibles, sans doublon.
+    globalThis.fetch = async () => new Response(JSON.stringify({ features: [
+      { geometry: { coordinates: [4.83, 45.76] }, properties: { label: "12 Rue des Lilas 69001 Lyon" } },
+      { geometry: { coordinates: [4.83, 45.76] }, properties: { label: "12 Rue des Lilas 69001 Lyon" } },
+      { geometry: { coordinates: [200, 95] }, properties: { label: "Hors du globe" } },
+    ] }));
+    assert.deepEqual(await A.chercherAdresses("12 rue des lilas", signal()), [{ label: "12 Rue des Lilas 69001 Lyon", lat: 45.76, lng: 4.83 }]);
+  } finally {
+    globalThis.fetch = vraiFetch;
+  }
 });

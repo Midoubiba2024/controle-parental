@@ -366,8 +366,15 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
   const circles: MapCircle[] = [{ id: "edit", lat, lng, radiusM: radius, color: geofenceColor(type) }];
   const markers: MapMarker[] = [{ id: "center", lat, lng, color: geofenceColor(type), kind: "position", label: t("views.security.zoneForm.centerMarker") }];
 
+  // Adresse tapée ou choisie mais pas « validée » : la zone resterait à l'ancien centre sans rien dire.
+  const [adresseEnAttente, setAdresseEnAttente] = useState(false);
+  const [rappelAdresse, setRappelAdresse] = useState(0);
+  const [champAdresse, setChampAdresse] = useState(0);   // champ remis à neuf quand le parent vise la carte
+  const [recadrage, setRecadrage] = useState(0);         // adresse validée : la carte y revient, même déplacée
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (adresseEnAttente) { setRappelAdresse((n) => n + 1); return; }
     void saving.run("zone", async () => {
       const res = await saveGeofence(familyId, child.id, {
         id, name: name.trim(), type, center_lat: lat, center_lng: lng,
@@ -384,9 +391,10 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
       <p ref={start} tabIndex={-1} className="muted small" style={{ marginTop: 0 }}>
         {t("views.security.zoneForm.mapHint")}
       </p>
-      <AdresseField onValider={(a) => { setLat(Number(a.lat.toFixed(6))); setLng(Number(a.lng.toFixed(6))); }} />
-      <div className="map-frame"><MapCanvas markers={markers} circles={circles} height={300}
-        onClick={(la, ln) => { setLat(Number(la.toFixed(6))); setLng(Number(ln.toFixed(6))); }} /></div>
+      <AdresseField key={champAdresse} rappel={rappelAdresse} onEnAttente={setAdresseEnAttente}
+        onValider={(a) => { setLat(Number(a.lat.toFixed(6))); setLng(Number(a.lng.toFixed(6))); setRecadrage((n) => n + 1); }} />
+      <div className="map-frame"><MapCanvas markers={markers} circles={circles} height={300} refit={recadrage}
+        onClick={(la, ln) => { setLat(Number(la.toFixed(6))); setLng(Number(ln.toFixed(6))); setChampAdresse((n) => n + 1); }} /></div>
       <div className="row" style={{ gap: 14, marginTop: 14, alignItems: "flex-end" }}>
         <label className="fld" style={{ flex: 1, minWidth: 160 }}>
           {t("views.security.zoneForm.nameLabel")}

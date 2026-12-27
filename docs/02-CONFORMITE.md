@@ -202,8 +202,9 @@ migration 0098) ; l'application enfant redemande l'avis de l'enfant à la mise �
 **27/12/2026, sans montée de version** (décision du parent) : pour placer une zone de sécurité,
 le parent peut taper une adresse au lieu de viser la carte. Les adresses proposées viennent du
 service public français des adresses (Géoplateforme de l'IGN, sans compte ni clé), qui reçoit le
-texte tapé par le parent, jamais l'enfant ni sa position ; l'adresse n'est pas gardée, seule la
-position de la zone l'est. La politique de confidentialité le dit en une ligne. Rien de nouveau
+texte tapé par le parent, son adresse internet et l'adresse du site de la console (en-tête imposé
+par le navigateur), jamais l'enfant ni sa position ; la console ne garde pas l'adresse tapée (ni
+brouillon, ni cache), seule la position de la zone est enregistrée. La politique de confidentialité le dit en une ligne. Rien de nouveau
 n'est recueilli sur l'enfant : aucune confirmation n'est redemandée au parent, et l'écran
 d'accord de l'enfant ne se rouvre pas.
 

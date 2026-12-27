@@ -52,7 +52,9 @@ export function useCardNotes() {
   const messagesAt = useCallback((spot: string) => notesAt(notes, spot), [notes]);
   /** Le dernier enregistrement de ce réglage a échoué. */
   const failed = useCallback((control: string) => hasFailed(notes, control), [notes]);
-  return { begin, written, read, forget, messagesAt, failed };
+  /** Une phrase attend d'être lue dans cette carte (« time », « guards »…) : un refus, un texte non enregistré. */
+  const notedIn = useCallback((card: string) => notes.some((n) => n.spot.startsWith(`${card}:`)), [notes]);
+  return { begin, written, read, forget, messagesAt, failed, notedIn };
 }
 
 /**
@@ -80,6 +82,8 @@ export interface SettingsWriter {
   messagesAt: (spot: string) => string[];
   /** Le dernier enregistrement de ce réglage a échoué. */
   failed: (control: string) => boolean;
+  /** Une phrase attend d'être lue dans cette carte : sa partie le signale, même repliée. */
+  notedIn: (card: string) => boolean;
   /** Le champ montre de nouveau la valeur enregistrée : son message s'en va. */
   forget: (control: string) => void;
   /** Le champ montre un texte que la page n'a pas enregistré : `message` le dit, comme après un refus. */
@@ -93,7 +97,7 @@ export interface SettingsWriter {
 
 export function useSettingsWriter(reload: () => Promise<string | null>): SettingsWriter {
   const { t } = useI18n();
-  const { begin, written, read, forget, messagesAt, failed } = useCardNotes();
+  const { begin, written, read, forget, messagesAt, failed, notedIn } = useCardNotes();
   const unsaved = useCallback((spot: string, control: string, message: string) =>
     written(begin(spot, control, true), message), [begin, written]);
   const [running, setRunning] = useState<readonly { id: number; control: string }[]>([]);
@@ -129,6 +133,7 @@ export function useSettingsWriter(reload: () => Promise<string | null>): Setting
     saving: (control) => running.some((g) => g.control === control),
     messagesAt,
     failed,
+    notedIn,
     forget,
     unsaved,
     round: (card) => rounds[card] ?? 0,

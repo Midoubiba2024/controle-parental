@@ -1107,6 +1107,8 @@ cas("Zones : adresses proposées pendant la frappe, « Valider » place la zone"
   verifier(!("authorization" in derniere.entetes) && !("apikey" in derniere.entetes) && !("referer" in derniere.entetes) && !("cookie" in derniere.entetes),
     `rien d'autre que le texte tapé ne part : ${Object.keys(derniere.entetes).join(", ")}`);
   egal(await centre(page), avant, "centre de la zone avant « Valider »");
+  await pause(1_200);   // la garde de saisie relit les champs chaque seconde
+  verifier(!(await page.evaluate(() => sessionStorage.getItem("cp.drafts") ?? "")).includes("lilas"), "l'adresse tapée est gardée en brouillon");
 
   // Au clavier : flèche, Entrée choisit, Entrée valide ; le formulaire de la zone n'est pas envoyé.
   await adresse.press("ArrowDown");
@@ -1139,14 +1141,98 @@ cas("Zones : recherche d'adresse en panne ou sans résultat → c'est dit, la ca
   await adresse.fill("12 rue des lilas");
   await page.getByText("La recherche d’adresse ne répond pas.", { exact: false }).waitFor();
   verifier(await page.getByRole("button", { name: "Valider" }).isDisabled(), "« Valider » actif sans proposition");
+  // Le service refuse le texte (HTTP 400) : ce n'est pas une panne, il n'y a simplement pas d'adresse.
+  reponse = (route) => route.fulfill({ status: 400, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"code":400}' });
+  await adresse.fill("12 rue ???");
+  await page.getByText("Aucune adresse trouvée.", { exact: false }).waitFor();
+  reponse = (route) => route.abort("connectionrefused");
+  await adresse.fill("12 rue des lilas lyon");
+  await page.getByText("La recherche d’adresse ne répond pas.", { exact: false }).waitFor();
   reponse = (route) => route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"type":"FeatureCollection","features":[]}' });
   await adresse.fill("zzzz qqqq");
   await page.getByText("Aucune adresse trouvée.", { exact: false }).waitFor();
-  // La zone se place toujours en touchant la carte.
+  // La zone se place toujours en touchant la carte ; le texte resté dans « Adresse » s'en va, et ne retient pas la zone.
   const avant = await centre(page);
   await page.locator(".map-frame").click({ position: { x: 60, y: 60 } });
   await jusquA(async () => (await centre(page)) !== avant, "centre déplacé en touchant la carte");
+  egal(await adresse.inputValue(), "", "champ « Adresse » après avoir visé la carte");
   egal(s.ecritures("geofences").length, 0, "rien n'est enregistré avant « Créer la zone »");
+  await page.locator("form").getByRole("textbox").first().fill("Parc");
+  await page.locator("form").getByRole("button", { name: "Créer la zone" }).click();
+  await jusquA(() => s.tables.geofences.some((g) => g.name === "Parc"), "zone créée au point visé sur la carte");
+});
+
+cas("Zones : adresse choisie mais pas validée → « Créer la zone » le dit et n'enregistre rien ; une liste dépassée n'est jamais validée", "security", null, async ({ s, page }) => {
+  let attente = 0;
+  await serviceAdresses(page, async (route) => {
+    if (attente) await pause(attente);
+    return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(ADRESSES) });
+  });
+  await page.getByRole("button", { name: "Ajouter une zone" }).click();
+  const adresse = page.getByRole("combobox", { name: "Adresse" });
+  const valider = page.getByRole("button", { name: "Valider" });
+  const propositions = page.getByRole("listbox", { name: "Adresses proposées" }).getByRole("option");
+  const creer = page.locator("form").getByRole("button", { name: "Créer la zone" });
+  const rappel = page.getByRole("alert").filter({ hasText: "Cette adresse n’est pas encore placée sur la carte." });
+  const avant = await centre(page);
+
+  // Le parent retape et la réponse tarde : la liste encore affichée répond à l'ancien texte.
+  await adresse.fill("12 rue des lilas");
+  await propositions.first().waitFor();
+  await page.getByRole("status").filter({ hasText: "2 adresses proposées" }).waitFor();   // dit au lecteur d'écran
+  attente = 1_500;
+  await adresse.pressSequentially(" marseille", { delay: 10 });
+  verifier(await valider.isDisabled(), "« Valider » actif alors que la liste affichée répond à l'ancien texte");
+  await adresse.press("Enter");
+  await pause(300);
+  egal([await centre(page), await page.getByText("Adresse placée sur la carte.", { exact: false }).count()], [avant, 0], "Entrée sur une liste dépassée");
+  await jusquA(async () => !(await valider.isDisabled()), "« Valider » de nouveau actif quand la réponse au nouveau texte arrive");
+  attente = 0;
+
+  // Une adresse choisie dans la liste, sans « Valider » : la zone ne part pas à l'ancien centre sans rien dire.
+  await propositions.first().click();
+  await page.locator("form").getByRole("textbox").first().fill("Chez Mamie");
+  await creer.click();
+  await rappel.waitFor();
+  egal([s.ecritures("geofences").length, await aLeFocus(adresse), await centre(page)], [0, true, avant], "zone écrite, focus et centre quand l'adresse n'est pas placée");
+  // « Valider » : le rappel s'en va, la zone se crée à l'adresse.
+  await valider.click();
+  await page.getByText("Adresse placée sur la carte.", { exact: false }).waitFor();
+  egal(await rappel.count(), 0, "rappel encore affiché après « Valider »");
+  await creer.click();
+  await jusquA(() => s.tables.geofences.some((g) => g.name === "Chez Mamie"), "zone créée");
+  const creee = s.tables.geofences.find((g) => g.name === "Chez Mamie");
+  egal([creee.center_lat, creee.center_lng], [45.764043, 4.835659], "centre enregistré");
+});
+
+cas("Zones : la carte revient sur l'adresse validée, même si le parent l'avait déplacée", "security", null, async ({ page }) => {
+  await serviceAdresses(page);
+  await page.getByRole("button", { name: "Ajouter une zone" }).click();
+  const cadre = page.locator(".map-frame");
+  const repere = cadre.locator(".leaflet-marker-pane > *, .leaflet-overlay-pane path").first();
+  /** Le repère du centre est-il dans le cadre de la carte ? */
+  const visible = () => page.evaluate(() => {
+    const boite = document.querySelector(".map-frame").getBoundingClientRect();
+    return [...document.querySelectorAll(".map-frame .leaflet-marker-pane > *, .map-frame .leaflet-overlay-pane path")].some((e) => {
+      const r = e.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return x >= boite.left && x <= boite.right && y >= boite.top && y <= boite.bottom;
+    });
+  });
+  await repere.waitFor({ state: "attached" });
+  // Le parent fait glisser la carte : elle ne se recadre plus toute seule.
+  const boite = await cadre.boundingBox();
+  await page.mouse.move(boite.x + boite.width / 2, boite.y + boite.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(boite.x + boite.width / 2 + 120, boite.y + boite.height / 2 + 60, { steps: 6 });
+  await page.mouse.up();
+  const adresse = page.getByRole("combobox", { name: "Adresse" });
+  await adresse.fill("12 rue des lilas");
+  await page.getByRole("listbox", { name: "Adresses proposées" }).getByRole("option").first().click();
+  await page.getByRole("button", { name: "Valider" }).click();
+  await page.getByText("Adresse placée sur la carte.", { exact: false }).waitFor();
+  egal(await centre(page), "Centre : 45.76404, 4.83566", "centre après « Valider »");
+  await jusquA(visible, "le centre de la zone est dans la carte affichée après « Valider »");
 });
 
 cas("Zones : une réponse tardive ne ferme pas le formulaire ouvert entre-temps", "security", null, async ({ s, page }) => {
