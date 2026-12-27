@@ -1,13 +1,15 @@
 import type {
   DomainEvent, FilterCategory, FilterPolicy, FilterRule, FilterStatus, YoutubeMode, AgeProfile,
 } from "./types";
+import { serviceOfHost, type ServiceKind } from "./knownServices";
 
 /* =============================================================================
-   LOT 13b — Logique PURE du filtrage côté console (aucun import d'exécution :
-   testée par scripts/check-filter.mjs, lancé avant chaque build).
+   LOT 13b — Logique PURE du filtrage côté console : un seul import d'exécution,
+   la liste des services connus (lib/knownServices.ts, données sans import).
+   Testée par scripts/check-filter.mjs, lancé avant chaque build.
    LIGNE ROUGE : on ne manipule que des NOMS de sites et des heures. Les vues
-   « moteurs de recherche » et « vidéo » disent QUELLES adresses ont été
-   contactées, jamais ce qui a été cherché ou regardé (l'appareil ne le sait pas).
+   « moteurs de recherche » et « réseaux sociaux et vidéo » disent QUELLES adresses
+   ont été contactées, jamais ce qui a été cherché ou regardé (l'appareil ne le sait pas).
    ============================================================================= */
 
 /* --------------------------- Réglages par défaut ------------------------- */
@@ -368,26 +370,6 @@ const SEARCH_ENGINES: { key: string; label: string; test: (host: string, site: s
   { key: "baidu", label: "Baidu", test: (_h, s) => s === "baidu.com" },
 ];
 
-// ytimg.com (vignettes) est volontairement ABSENT : les résultats d'un moteur de
-// recherche en affichent sans qu'aucune vidéo ne soit ouverte.
-const VIDEO_SERVICES: { key: string; label: string; sites: string[]; hosts?: string[] }[] = [
-  { key: "youtube", label: "YouTube", sites: ["youtube.com", "youtu.be", "googlevideo.com", "youtube-nocookie.com"],
-    hosts: ["youtubei.googleapis.com", "youtube.googleapis.com"] },
-  { key: "tiktok", label: "TikTok", sites: ["tiktok.com", "tiktokcdn.com", "tiktokv.com"] },
-  { key: "twitch", label: "Twitch", sites: ["twitch.tv", "ttvnw.net"] },
-  { key: "netflix", label: "Netflix", sites: ["netflix.com", "nflxvideo.net"] },
-  { key: "disney", label: "Disney+", sites: ["disneyplus.com"] },
-  { key: "primevideo", label: "Prime Video", sites: ["primevideo.com"] },
-  { key: "dailymotion", label: "Dailymotion", sites: ["dailymotion.com"] },
-  { key: "vimeo", label: "Vimeo", sites: ["vimeo.com"] },
-  { key: "francetv", label: "france.tv", sites: ["france.tv"] },
-  { key: "arte", label: "Arte", sites: ["arte.tv"] },
-  { key: "tf1", label: "TF1+", sites: ["tf1.fr"] },
-  { key: "m6", label: "M6+", sites: ["6play.fr", "m6.fr"] },
-  { key: "canal", label: "Canal+", sites: ["canalplus.com", "mycanal.fr"] },
-  { key: "molotov", label: "Molotov", sites: ["molotov.tv"] },
-];
-
 export function searchEngineOf(host: string): KnownService | null {
   const h = host.toLowerCase();
   const s = baseSiteOf(h);
@@ -395,11 +377,10 @@ export function searchEngineOf(host: string): KnownService | null {
   return hit ? { key: hit.key, label: hit.label } : null;
 }
 
+/** Service de vidéo (liste unique : lib/knownServices.ts) auquel appartient [host] ; null sinon. */
 export function videoServiceOf(host: string): KnownService | null {
-  const h = host.toLowerCase();
-  const s = baseSiteOf(h);
-  const hit = VIDEO_SERVICES.find((v) => v.sites.includes(s) || (v.hosts ?? []).includes(h));
-  return hit ? { key: hit.key, label: hit.label } : null;
+  const hit = serviceOfHost(host);
+  return hit && hit.kinds.includes("video") ? { key: hit.key, label: hit.label } : null;
 }
 
 /* --------------------------- Motif d'une ligne du journal ----------------- */
@@ -506,12 +487,13 @@ export function groupJournal(
 }
 
 /* --------------------------- Vues du journal ------------------------------ */
-export type JournalView = "sites" | "search" | "video";
+export type JournalView = "sites" | "search" | "socialVideo";
 
 /**
  * Recherche et filtre à appliquer CÔTÉ SERVEUR pour la vue [view]. Seule la vue
- * « Sites » les utilise : « Moteurs de recherche » et « Vidéo » se calculent sur
- * le journal NON filtré (sinon elles cacheraient ou sous-compteraient des services).
+ * « Sites » les utilise : « Moteurs de recherche » et « Réseaux sociaux et vidéo »
+ * se calculent sur le journal NON filtré (sinon elles cacheraient ou
+ * sous-compteraient des services).
  */
 export function journalQueryFor(view: JournalView, query: string, filter: JournalFilter): { query: string; filter: JournalFilter } {
   return view === "sites" ? { query: query.trim(), filter } : { query: "", filter: "all" };
@@ -579,7 +561,7 @@ export function loadedPeriod(events: readonly Pick<DomainEvent, "occurred_at">[]
   return from && to ? { from, to } : null;
 }
 
-/* --------------------------- Vues « moteurs » et « vidéo » ---------------- */
+/* --------------------------- Vue « moteurs de recherche » ----------------- */
 export interface ServiceUsage {
   key: string;
   label: string;
@@ -618,9 +600,64 @@ export function searchEnginesUsed(events: Pick<DomainEvent, "domain" | "action" 
   return usage(events, searchEngineOf);
 }
 
-/** Services de vidéo dont une adresse a été contactée. JAMAIS les vidéos regardées. */
-export function videoServicesUsed(events: Pick<DomainEvent, "domain" | "action" | "occurred_at">[]): ServiceUsage[] {
-  return usage(events, videoServiceOf);
+/* --------------------------- Vue « réseaux sociaux et vidéo » -------------- */
+/** Ce que le journal a relevé pour un service, un jour donné (fuseau du navigateur du parent). */
+export interface ServiceDay {
+  day: string;        // YYYY-MM-DD
+  hosts: string[];    // adresses distinctes relevées ce jour-là, triées
+  blocked: number;    // lignes « bloqué » — pas des visites (une ligne par adresse et par 10 minutes au plus)
+  opened: number;     // lignes « contacté » : adresse jointe, mode restreint compris
+  lastAt: string;
+}
+
+export interface SocialVideoUsage extends ServiceUsage {
+  /** Type du service ; le premier est celui qu'on affiche. */
+  kinds: ServiceKind[];
+  /** Détail par jour, du plus récent au plus ancien. */
+  byDay: ServiceDay[];
+}
+
+/**
+ * Services de réseaux sociaux et de vidéo (lib/knownServices.ts) dont une adresse a
+ * été contactée ou bloquée, avec le détail par jour. JAMAIS les pages ouvertes ni
+ * les vidéos regardées : le journal ne contient que des noms de sites et des heures.
+ * Du service relevé le plus récemment au plus ancien.
+ */
+export function socialVideoUsed(events: Pick<DomainEvent, "domain" | "action" | "occurred_at">[]): SocialVideoUsage[] {
+  const acc = new Map<string, SocialVideoUsage & { _days: Map<string, ServiceDay & { _hosts: Set<string> }> }>();
+  for (const ev of events) {
+    const svc = serviceOfHost(ev.domain);
+    if (!svc) continue;
+    let u = acc.get(svc.key);
+    if (!u) {
+      u = { key: svc.key, label: svc.label, kinds: [...svc.kinds], days: 0, lastAt: ev.occurred_at,
+        blocked: false, opened: false, safe: false, byDay: [], _days: new Map() };
+      acc.set(svc.key, u);
+    }
+    const blocked = ev.action === "blocked";
+    if (ev.occurred_at > u.lastAt) u.lastAt = ev.occurred_at;
+    if (blocked) u.blocked = true; else u.opened = true;
+    if (ev.action === "rewritten") u.safe = true;
+
+    const day = localDay(ev.occurred_at);
+    let d = u._days.get(day);
+    if (!d) {
+      d = { day, hosts: [], blocked: 0, opened: 0, lastAt: ev.occurred_at, _hosts: new Set() };
+      u._days.set(day, d);
+    }
+    if (blocked) d.blocked++; else d.opened++;
+    if (ev.occurred_at > d.lastAt) d.lastAt = ev.occurred_at;
+    d._hosts.add(cleanHost(ev.domain));
+  }
+  return [...acc.values()]
+    .map(({ _days, ...u }) => ({
+      ...u,
+      days: _days.size,
+      byDay: [..._days.values()]
+        .map(({ _hosts, ...d }) => ({ ...d, hosts: [..._hosts].sort() }))
+        .sort((a, b) => (a.day < b.day ? 1 : -1)),
+    }))
+    .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
 }
 
 /* --------------------------- État de la protection ------------------------ */

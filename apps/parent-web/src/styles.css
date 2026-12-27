@@ -1951,3 +1951,18 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .adresse-liste > li > svg { flex: none; color: var(--c-accent-text); }
 .adresse-liste > li:is(:hover, .visee) { background: var(--c-accent-soft); }
 .adresse-liste[hidden] { display: none; }
+
+/* Observation n° 14 — réseaux sociaux et vidéo : services du journal (Filtrage), tableau par jour (Applications). */
+.service-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 18px 0 2px; }
+.service-head > h3 { margin: 0; }
+/* Petits tableaux empilés (un par service, un par jour) : mêmes colonnes de l'un à l'autre (<colgroup>),
+   le texte long va à la ligne au lieu d'élargir le tableau. Sur téléphone, le tableau n'a plus de colonnes. */
+@media (min-width: 641px) {
+  table.tbl.cols-fixes { table-layout: fixed; }
+  table.tbl.cols-fixes td { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 640px) {
+  table.tbl.cols-fixes colgroup { display: none; }
+  /* Écran étroit, texte agrandi : la valeur passe sous son libellé au lieu de sortir de la carte. */
+  table.tbl.cols-fixes td { flex-wrap: wrap; }
+}

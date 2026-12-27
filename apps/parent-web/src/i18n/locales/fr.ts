@@ -1269,7 +1269,7 @@ const fr = {
         emptyTitle: "Aucun événement",
         emptyHint: "Les sites bloqués (et autorisés, si activé) remonteront ici.",
         viewsLabel: "Vue du journal",
-        view: { sites: "Sites", search: "Moteurs de recherche", video: "Vidéo" },
+        view: { sites: "Sites", search: "Moteurs de recherche", socialVideo: "Réseaux sociaux et vidéo" },
         searchLabel: "Rechercher un site",
         searchPlaceholder: "Rechercher un site…",
         filterLabel: "Afficher",
@@ -1303,10 +1303,16 @@ const fr = {
         periodMore: "Il y a des lignes plus anciennes : « Charger les lignes plus anciennes », en bas du journal.",
         periodAll: "Pas de ligne plus ancienne.",
         searchIntro: "Moteurs de recherche dont une adresse a été contactée par le téléphone, y compris en arrière-plan : le navigateur contacte parfois Google tout seul. Cela ne prouve pas une recherche, et les mots recherchés ne sont jamais connus.",
-        videoIntro: "Services de vidéo dont une adresse a été contactée par le téléphone, y compris en arrière-plan ou par une vidéo intégrée à un autre site. Cela ne prouve pas qu’une vidéo a été regardée, et les vidéos ne sont jamais connues.",
         searchEmpty: "Aucun moteur de recherche dans le journal chargé",
-        videoEmpty: "Aucun service de vidéo dans le journal chargé",
         partialHint: "Seuls les blocages et les passages par la recherche sécurisée sont consignés. Pour voir aussi les services simplement contactés, cochez « Consigner aussi les sites autorisés ».",
+        // Profil « jeune enfant » : le serveur refuse de consigner les sites autorisés.
+        partialHintYoung: "Pour un jeune enfant, seuls les blocages et les passages par la recherche sécurisée ou le mode restreint sont notés. Les sites simplement ouverts ne le sont jamais.",
+        // Vue « Réseaux sociaux et vidéo » : services connus (lib/knownServices.ts), détail par jour.
+        socialVideoIntro: "Réseaux sociaux et services de vidéo dont une adresse a été contactée ou bloquée sur le téléphone, y compris en arrière-plan ou par un contenu intégré à un autre site. Vous voyez le nom du service, le jour et l’heure. Cela ne prouve pas qu’une page a été ouverte ni qu’une vidéo a été regardée.",
+        socialVideoEmpty: "Aucun réseau social ni service de vidéo dans le journal chargé",
+        kind: { social: "Réseau social", video: "Vidéo" },
+        colDay: "Jour",
+        colAddresses: "Adresses relevées",
         // {count} = nombre de jours distincts, {when} = dernière fois
         serviceSeen: { one: "relevé sur {count} jour — dernière fois {when}", other: "relevé sur {count} jours — dernière fois {when}" },
         safeBadgeSearch: "recherche sécurisée",

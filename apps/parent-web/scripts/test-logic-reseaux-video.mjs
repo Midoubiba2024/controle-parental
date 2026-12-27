@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+/* =============================================================================
+   Observation n° 14 — « Réseaux sociaux et vidéo » (npm run test:logic).
+     * la liste UNIQUE des services connus (src/lib/knownServices.ts) : noms de
+       sites et noms d'applications Android, sans doublon ni ambiguïté, en phase
+       avec la liste « réseaux sociaux » du téléphone.
+   La vue du journal (socialVideoUsed, src/lib/filterJournal.ts) est vérifiée par
+   scripts/check-filter.mjs, lancé avant chaque build.
+   Données fictives.
+   ============================================================================= */
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { join, dirname, basename } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import ts from "typescript";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const work = mkdtempSync(join(tmpdir(), "logic-reseaux-video-"));
+process.on("exit", () => rmSync(work, { recursive: true, force: true }));
+const lire = (rel) => readFileSync(join(root, rel), "utf8");
+
+/**
+ * Transpile des modules .ts PURS et les importe. Seuls imports d'exécution permis : un
+ * autre module de la même liste (`./nom`), déjà transpilé — donc cité avant.
+ */
+async function charger(...rels) {
+  const prets = new Set();
+  let dernier;
+  for (const rel of rels) {
+    const nom = basename(rel).replace(/\.ts$/, "");
+    const sortie = ts.transpileModule(lire(rel), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } }).outputText
+      .replace(/^(import \{[^}]*\} from )"\.\/([A-Za-z]+)";/gm, (ligne, debut, cible) => (prets.has(cible) ? `${debut}"./${cible}.mjs";` : ligne));
+    const restants = [...sortie.matchAll(/^\s*import\s.*$/gm)].map((m) => m[0]).filter((l) => !/from "\.\/[A-Za-z]+\.mjs";$/.test(l));
+    if (restants.length) throw new Error(`${rel} n'est pas pur : ${restants.join(" | ")}`);
+    writeFileSync(join(work, `${nom}.mjs`), sortie);
+    prets.add(nom);
+    dernier = await import(pathToFileURL(join(work, `${nom}.mjs`)).href);
+  }
+  return dernier;
+}
+
+const fr = (await charger("src/i18n/locales/fr.ts")).default;
+const { SOCIAL_VIDEO_SERVICES: SERVICES, KNOWN_SERVICES_REVISED, serviceOfHost, serviceOfPackage } = await charger("src/lib/knownServices.ts");
+
+const cle = (hote) => serviceOfHost(hote)?.key ?? null;
+const SITE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+const PAQUET = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
+const couvre = (site, hote) => hote === site || hote.endsWith(`.${site}`);
+
+/* --------------------------- La liste des services connus ------------------- */
+test("liste : un fichier de données sans import, daté", () => {
+  assert.ok(!/^\s*import\s/m.test(lire("src/lib/knownServices.ts")), "knownServices.ts ne doit rien importer");
+  assert.match(KNOWN_SERVICES_REVISED, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(!Number.isNaN(Date.parse(`${KNOWN_SERVICES_REVISED}T00:00:00Z`)), "date de relecture illisible");
+  assert.ok(SERVICES.length >= 25, "liste anormalement courte");
+});
+
+test("liste : chaque service a un nom, un type, au moins un site et une application", () => {
+  const cles = new Set();
+  for (const s of SERVICES) {
+    assert.match(s.key, /^[a-z0-9]+$/, `clé « ${s.key} »`);
+    assert.ok(!cles.has(s.key), `clé en double : ${s.key}`);
+    cles.add(s.key);
+    assert.ok(s.label.trim().length > 0 && s.label === s.label.trim(), `${s.key} : nom`);
+    assert.ok(s.kinds.length >= 1 && s.kinds.length === new Set(s.kinds).size, `${s.key} : types`);
+    for (const k of s.kinds) assert.ok(k === "social" || k === "video", `${s.key} : type « ${k} » inconnu`);
+    assert.ok(s.sites.length >= 1, `${s.key} : aucun site`);
+    assert.ok(s.packages.length >= 1, `${s.key} : aucune application`);
+  }
+});
+
+test("liste : des noms de sites nus, en minuscules, jamais une adresse complète", () => {
+  for (const s of SERVICES) {
+    for (const site of [...s.sites, ...(s.hosts ?? [])]) {
+      assert.match(site, SITE, `${s.key} : « ${site} » n'est pas un nom de site`);
+      assert.ok(!site.startsWith("www."), `${s.key} : « ${site} » — sans « www. »`);
+    }
+  }
+});
+
+test("liste : aucun site ni aucune application ne désigne deux services", () => {
+  const sites = SERVICES.flatMap((s) => s.sites.map((site) => ({ s: s.key, site })));
+  for (const a of sites) {
+    for (const b of sites) {
+      if (a === b) continue;
+      // Deux lignes du même service peuvent se recouvrir sans dommage ; deux services, jamais.
+      if (a.s === b.s) { assert.notEqual(a.site, b.site, `${a.s} : « ${a.site} » en double`); continue; }
+      assert.ok(!couvre(b.site, a.site), `« ${a.site} » (${a.s}) est couvert par « ${b.site} » (${b.s})`);
+    }
+  }
+  for (const s of SERVICES) {
+    for (const h of s.hosts ?? []) {
+      const autres = sites.filter((x) => x.s !== s.key && couvre(x.site, h));
+      assert.deepEqual(autres, [], `adresse exacte « ${h} » (${s.key}) couverte par un autre service`);
+    }
+  }
+  const paquets = SERVICES.flatMap((s) => s.packages);
+  for (const p of paquets) assert.match(p, PAQUET, `« ${p} » n'est pas un nom d'application Android`);
+  assert.equal(new Set(paquets).size, paquets.length, "une application figure deux fois");
+});
+
+test("liste : les domaines partagés ne désignent aucun service", () => {
+  // Vignettes de YouTube (affichées par les moteurs de recherche), images communes à Facebook,
+  // Instagram et WhatsApp, services Google du téléphone : les compter serait trompeur.
+  for (const h of ["i.ytimg.com", "ytimg.com", "scontent.fbcdn.net", "fonts.googleapis.com", "googleapis.com",
+    "www.google.com", "play.google.com", "mtalk.google.com", "gstatic.com", "exemple.fr", ""]) {
+    assert.equal(cle(h), null, h);
+  }
+});
+
+test("un nom de site relevé est rangé sous son service : sous-domaines, majuscules, point final", () => {
+  assert.equal(cle("www.youtube.com"), "youtube");
+  assert.equal(cle("rr4---sn-exemple.googlevideo.com"), "youtube");
+  assert.equal(cle("youtubei.googleapis.com"), "youtube", "adresse exacte de l'application YouTube");
+  assert.equal(cle("autre.youtubei.googleapis.com"), null, "une adresse exacte ne couvre pas ses sous-domaines");
+  assert.equal(cle("WWW.Instagram.COM."), "instagram");
+  assert.equal(cle("  scontent.cdninstagram.com "), "instagram");
+  assert.equal(cle("v16-webapp.tiktokcdn-eu.com"), "tiktok");
+  assert.equal(cle("api.x.com"), "x");
+  assert.equal(cle("pbs.twimg.com"), "x");
+  assert.equal(cle("www.youtubekids.com"), "youtubekids");
+  assert.equal(cle("www.france.tv"), "francetv");
+});
+
+test("un homonyme n'est pas le service", () => {
+  for (const h of ["monyoutube.com", "youtube.com.exemple.fr", "notx.com", "x.com.br", "faux-tiktok.com", "instagram.com.exemple.net",
+    "exemple-snapchat.com", "netflix.exemple.fr"]) {
+    assert.equal(cle(h), null, h);
+  }
+});
+
+test("une application est reconnue par son nom exact, jamais par ressemblance", () => {
+  assert.equal(serviceOfPackage("com.google.android.youtube")?.key, "youtube");
+  assert.equal(serviceOfPackage("com.google.android.apps.youtube.kids")?.key, "youtubekids");
+  assert.equal(serviceOfPackage(" com.zhiliaoapp.musically ")?.key, "tiktok");
+  assert.equal(serviceOfPackage("com.instagram.android")?.key, "instagram");
+  assert.equal(serviceOfPackage("com.snapchat.android")?.key, "snapchat");
+  // YouTube Music est de la musique ; un nom qui ressemble n'est pas l'application.
+  for (const p of ["com.google.android.apps.youtube.music", "com.exemple.youtube", "com.instagram", "com.exemple.messagerie", ""]) {
+    assert.equal(serviceOfPackage(p), null, p);
+  }
+});
+
+test("les services de vidéo déjà reconnus avant ce lot le sont toujours, par les mêmes adresses", () => {
+  const avant = {
+    youtube: ["youtube.com", "youtu.be", "googlevideo.com", "youtube-nocookie.com", "youtubei.googleapis.com", "youtube.googleapis.com"],
+    tiktok: ["tiktok.com", "tiktokcdn.com", "tiktokv.com"], twitch: ["twitch.tv", "ttvnw.net"], netflix: ["netflix.com", "nflxvideo.net"],
+    disney: ["disneyplus.com"], primevideo: ["primevideo.com"], dailymotion: ["dailymotion.com"], vimeo: ["vimeo.com"],
+    francetv: ["france.tv"], arte: ["arte.tv"], tf1: ["tf1.fr"], m6: ["6play.fr", "m6.fr"], canal: ["canalplus.com", "mycanal.fr"],
+    molotov: ["molotov.tv"],
+  };
+  for (const [service, sites] of Object.entries(avant)) {
+    for (const site of sites) {
+      const s = serviceOfHost(site);
+      assert.equal(s?.key, service, site);
+      assert.ok(s.kinds.includes("video"), `${service} doit rester un service de vidéo`);
+    }
+  }
+});
+
+test("réseaux sociaux : exactement les sites de la liste « réseaux sociaux » du téléphone", () => {
+  const telephone = lire("../child-android/listes-sites/base/social.txt").split("\n")
+    .map((l) => l.replace(/#.*$/, "").trim().toLowerCase()).filter(Boolean);
+  assert.ok(telephone.length >= 30, "liste du téléphone illisible");
+  // Tout site que la catégorie « Réseaux sociaux » bloque sur le téléphone est montré comme réseau social…
+  for (const site of telephone) {
+    const s = serviceOfHost(site);
+    assert.ok(s, `« ${site} » est bloqué comme réseau social sur le téléphone, mais inconnu de l'application parent`);
+    assert.ok(s.kinds.includes("social"), `« ${site} » (${s.key}) doit être un réseau social`);
+  }
+  // … et l'application parent n'appelle « réseau social » aucun site que cette catégorie ne bloque pas.
+  const ici = SERVICES.filter((s) => s.kinds.includes("social")).flatMap((s) => s.sites);
+  assert.deepEqual([...ici].sort(), [...new Set(telephone)].sort());
+  // Les messageries n'en font pas partie, comme sur le téléphone.
+  for (const h of ["web.whatsapp.com", "whatsapp.net", "signal.org", "telegram.org"]) assert.equal(cle(h), null, h);
+});
+
+/* --------------------------- Vue du journal : textes ------------------------- */
+test("textes : la vue « Vidéo » est devenue « Réseaux sociaux et vidéo »", () => {
+  const J = fr.views.filtering.journal;
+  assert.deepEqual(Object.keys(J.view), ["sites", "search", "socialVideo"]);
+  assert.equal(J.view.socialVideo, "Réseaux sociaux et vidéo");
+  assert.deepEqual(Object.keys(J.kind).sort(), ["social", "video"]);
+  // La phrase de prudence reste : un nom de service contacté ne prouve pas une visite.
+  assert.match(J.socialVideoIntro, /ne prouve pas/);
+  assert.match(J.partialHintYoung, /jeune enfant/);
+});

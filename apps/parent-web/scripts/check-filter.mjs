@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* =============================================================================
-   LOT 13b — Tests de la logique PURE du filtrage (src/lib/filterJournal.ts).
+   LOT 13b — Tests de la logique PURE du filtrage (src/lib/filterJournal.ts, avec la
+   liste des services connus src/lib/knownServices.ts).
    Usage : npm run check:filter (lancé aussi avant chaque build).
    Sans dépendance : le .ts est transpilé avec le compilateur TypeScript du projet.
    Données fictives uniquement.
@@ -15,11 +16,21 @@ import ts from "typescript";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // Listes de l'app enfant (miroir vérifié plus bas).
 const KOTLIN_LISTS = join(root, "../child-android/app/src/main/java/fr/controleparental/child/filter/DomainLists.kt");
-const out = ts.transpileModule(readFileSync(join(root, "src/lib/filterJournal.ts"), "utf8"), {
+const transpile = (rel) => ts.transpileModule(readFileSync(join(root, rel), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 }).outputText;
-if (/^\s*import\s/m.test(out)) throw new Error("filterJournal.ts doit rester pur (aucun import d'exécution).");
+// Liste des services de réseaux sociaux et de vidéo : des données, sans aucun import.
+const services = transpile("src/lib/knownServices.ts");
+if (/^\s*import\s/m.test(services)) throw new Error("knownServices.ts doit rester pur (aucun import).");
+// Seul import d'exécution permis à filterJournal.ts : cette liste.
+const SERVICES_IMPORT = /^import \{[^}]*\} from "\.\/knownServices";\r?\n/m;
+const journal0 = transpile("src/lib/filterJournal.ts");
+if (/^\s*import\s/m.test(journal0.replace(SERVICES_IMPORT, ""))) {
+  throw new Error("filterJournal.ts doit rester pur (aucun import d'exécution, hormis ./knownServices).");
+}
+const out = journal0.replace('from "./knownServices";', 'from "./knownServices.mjs";');
 const dir = mkdtempSync(join(tmpdir(), "filter-"));
+writeFileSync(join(dir, "knownServices.mjs"), services);
 writeFileSync(join(dir, "m.mjs"), out);
 const m = await import(pathToFileURL(join(dir, "m.mjs")).href);
 rmSync(dir, { recursive: true, force: true });
@@ -141,10 +152,47 @@ test("vue « vidéo » : l'appli YouTube et ses adresses techniques comptent pou
     assert.equal(m.videoServiceOf(h)?.key, "youtube", h);
   }
   assert.equal(m.videoServiceOf("fonts.googleapis.com"), null);
-  const used = m.videoServicesUsed([
+  const used = m.socialVideoUsed([
     ev("youtubei.googleapis.com", "rewritten", at(2, 8)), ev("www.tiktok.com", "blocked", at(2, 9), "social"),
   ]);
   assert.deepEqual(used.map((u) => [u.key, u.blocked, u.safe]), [["tiktok", true, false], ["youtube", false, true]]);
+});
+test("vue « réseaux sociaux et vidéo » : services connus, détail par jour, jamais plus que des noms de sites", () => {
+  const used = m.socialVideoUsed([
+    ev("www.instagram.com", "blocked", at(3, 18, 5), "social"),
+    ev("scontent.cdninstagram.com", "blocked", at(3, 18, 6), "social"),
+    ev("www.instagram.com", "blocked", at(3, 7, 30), "social"),
+    ev("rr1---sn-xyz.googlevideo.com", "allowed", at(2, 21, 10)),
+    ev("WWW.YouTube.com.", "rewritten", at(2, 21, 0)),
+    ev("www.youtube.com", "rewritten", at(1, 8, 0)),
+    ev("i.ytimg.com", "allowed", at(3, 19, 0)),                 // vignettes : pas « YouTube »
+    ev("www.exemple.fr", "allowed", at(3, 20, 0)),              // ni réseau social ni vidéo
+    ev("moninstagram.com", "allowed", at(3, 20, 5)),            // homonyme : pas Instagram
+  ]);
+  assert.deepEqual(used.map((u) => u.key), ["instagram", "youtube"], "le plus récent d'abord");
+  const [insta, youtube] = used;
+  assert.deepEqual(insta.kinds, ["social"]);
+  assert.deepEqual({ days: insta.days, blocked: insta.blocked, opened: insta.opened, safe: insta.safe, lastAt: insta.lastAt },
+    { days: 1, blocked: true, opened: false, safe: false, lastAt: at(3, 18, 6) });
+  assert.deepEqual(insta.byDay, [{ day: "2026-11-03", hosts: ["scontent.cdninstagram.com", "www.instagram.com"],
+    blocked: 3, opened: 0, lastAt: at(3, 18, 6) }]);
+  assert.deepEqual(youtube.kinds, ["video"]);
+  assert.deepEqual({ days: youtube.days, blocked: youtube.blocked, opened: youtube.opened, safe: youtube.safe },
+    { days: 2, blocked: false, opened: true, safe: true });
+  assert.deepEqual(youtube.byDay, [
+    { day: "2026-11-02", hosts: ["rr1---sn-xyz.googlevideo.com", "www.youtube.com"], blocked: 0, opened: 2, lastAt: at(2, 21, 10) },
+    { day: "2026-11-01", hosts: ["www.youtube.com"], blocked: 0, opened: 1, lastAt: at(1, 8, 0) },
+  ], "jours du plus récent au plus ancien ; nom de site en minuscules, sans point final");
+  // Rien d'autre que ce que le journal contient déjà : pas d'adresse complète, pas de titre.
+  assert.deepEqual(Object.keys(insta).sort(), ["blocked", "byDay", "days", "key", "kinds", "label", "lastAt", "opened", "safe"]);
+  assert.deepEqual(Object.keys(insta.byDay[0]).sort(), ["blocked", "day", "hosts", "lastAt", "opened"]);
+  assert.deepEqual(m.socialVideoUsed([]), []);
+});
+test("TikTok est à la fois un réseau social et de la vidéo ; un réseau social seul n'est pas un service de vidéo", () => {
+  assert.deepEqual(m.socialVideoUsed([ev("v16.tiktokcdn-eu.com", "blocked", at(2, 9))])[0].kinds, ["social", "video"]);
+  assert.equal(m.videoServiceOf("www.tiktok.com")?.key, "tiktok");
+  assert.equal(m.videoServiceOf("www.instagram.com"), null);
+  assert.equal(m.videoServiceOf("www.youtubekids.com")?.key, "youtubekids");
 });
 
 // --- État de la protection (défauts 2 et 3) ---------------------------------------------
@@ -600,11 +648,11 @@ test("U7 : « Autoriser » saisi dans les listes — règles « Bloquer » plus 
   assert.deepEqual(m.rulesBlockingAllow("exemple.fr", [rule("autre.fr", "block"), rule("exemple.fr", "allow")]), []);
 });
 
-// --- U6 : vues « moteurs » et « vidéo » sur le journal non filtré ----------------------------
-test("U6 : recherche et filtre seulement en vue « Sites » ; remis à zéro pour « Moteurs » et « Vidéo »", () => {
+// --- U6 : vues « moteurs » et « réseaux sociaux et vidéo » sur le journal non filtré ----------
+test("U6 : recherche et filtre seulement en vue « Sites » ; remis à zéro pour « Moteurs » et « Réseaux sociaux et vidéo »", () => {
   assert.deepEqual(m.journalQueryFor("sites", "  exemple ", "blocked"), { query: "exemple", filter: "blocked" });
   assert.deepEqual(m.journalQueryFor("sites", "", "all"), { query: "", filter: "all" });
-  for (const v of ["search", "video"]) {
+  for (const v of ["search", "socialVideo"]) {
     assert.deepEqual(m.journalQueryFor(v, "exemple", "blocked"), { query: "", filter: "all" }, v);
     assert.deepEqual(m.journalQueryFor(v, "", "allowed"), { query: "", filter: "all" }, v);
   }
