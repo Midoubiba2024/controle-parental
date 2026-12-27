@@ -3026,6 +3026,15 @@ const fr = {
       noActivityToday: "Aucune activité aujourd’hui",
       topAppsToday: "Applications les plus utilisées aujourd’hui",
       tilesLabel: "Indicateurs du jour",
+      // « Demander la position » depuis la Vue d'ensemble : aucune position n'est lue avant la demande.
+      locate: {
+        title: "Où est {name} ?",
+        hint: "Le téléphone de {name} envoie sa position quand vous la demandez. Une notification le lui dit à chaque fois.",
+        sharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Vous pouvez l’activer dans la page Localisation (« Partage de position »).",
+        coarse: "Position peu précise : le téléphone s’est repéré sans GPS (antennes, Wi-Fi). Le réglage « Précision » est dans la page Localisation.",
+        openMap: "Voir sur la carte",
+        openLocation: "Ouvrir la page Localisation",
+      },
       topAppsSubtitle: "Durées cumulées, sans aucun contenu consulté",
       seeAllApps: "Toutes les applications",
       categorySubtitle: "Répartition du temps d’écran",
