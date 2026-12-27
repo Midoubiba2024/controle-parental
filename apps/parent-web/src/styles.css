@@ -1251,6 +1251,7 @@ button.emoji:hover { background: var(--c-sunken); color: var(--c-ink); }
 /* Panneau ouvert sous une ligne de champs (« À table ! ») : le bloc vide ne prend aucune place. */
 .emoji-slot:not(:empty) { margin-top: 10px; }
 
+/* =============================================================================
    Trajets par période (observation n° 15) : choix de la période sous la carte,
    puis arrêts, trajets et trous dans l'ordre du temps.
    ============================================================================= */

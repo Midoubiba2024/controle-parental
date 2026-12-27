@@ -503,7 +503,7 @@ cas("Demander la position (Localisation) : le bouton reste utilisable pendant l'
   const bouton = carteDeLaCarte(page).getByRole("button", { name: "Demander la position" });
   await choisir(page, "Jour");
   await bouton.click();
-  await carteDeLaCarte(page).getByText("Position demandée — en attente du téléphone.").waitFor();
+  await carteDeLaCarte(page).getByText(/^Envoyée Demande envoyée\. Le téléphone la prend/).waitFor();
   egal(await bouton.getAttribute("aria-busy"), "true", "demande en cours annoncée");
   verifier(await bouton.isEnabled(), "le bouton est désactivé pendant sa propre demande");
   await bouton.click();
@@ -548,7 +548,7 @@ cas("Vue d'ensemble : « Demander la position » sans rien lire avant la demande
     "à l'ouverture : aucune position lue, rien au journal");
 
   await bouton.click();
-  await carte.getByText("Position demandée — en attente du téléphone.").waitFor();
+  await carte.getByText(/^Envoyée Demande envoyée\. Le téléphone la prend/).waitFor();
   egal(await bouton.getAttribute("aria-busy"), "true", "demande en cours annoncée");
   verifier(await bouton.isEnabled(), "le bouton est désactivé pendant sa propre demande");
   const debut = heure();

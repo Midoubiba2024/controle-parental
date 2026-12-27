@@ -493,6 +493,9 @@ cas("enfant-retire", "Enfant mémorisé devenu inaccessible : retour propre au p
   await p.page.locator("#child-picker").selectOption(HUGO.id);
   await p.page.getByRole("heading", { name: "Conversation avec Hugo" }).waitFor();
   await p.champMessage().fill("Hugo, pense à ton sac de sport");
+  // Les lectures que la page de Hugo a encore en route se terminent AVANT le rechargement : sinon,
+  // sur une machine chargée, l'une d'elles arrive après lui et passe pour une lecture de la nouvelle page.
+  await p.page.waitForLoadState("networkidle");
   p.base.tables.children = [LEA];
   await p.page.reload();
   await p.page.getByRole("heading", { name: "Conversation avec Léa" }).waitFor();
