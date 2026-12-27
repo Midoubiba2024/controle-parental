@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, requestLocate, readLocateCommand, GEOFENCE_TRANSITION_LABEL, LOCATION_MODE_LABEL,
   geofenceColor, activeSos, type LocateCommand } from "../../lib/location";
 import { GEOFENCE_TYPE_LABEL } from "../../lib/location";
-import { commandView, isOpenCommand, isSosFixOf, locateAvailability, sosPositionState } from "../../lib/commands";
+import { commandPollDelay, commandView, isOpenCommand, isSosFixOf, locateAvailability, reportArrivalMs, sosPositionState } from "../../lib/commands";
 import { fmtAgo, fmtDateTime, fmtDuration, localDayKey } from "../../lib/format";
 import { Crosshair, DoorOpen, House, Map as MapIcon, MapPin, Radio, ShieldCheck, Siren } from "lucide-react";
 import { Tile, EmptyState, ViewSkeleton, useClockTick } from "../Ui";
@@ -25,8 +25,9 @@ import { dayStillThere } from "../../lib/pageLogic";
    sur cette page) et affiché à l'enfant dans « mes données ».
    ============================================================================= */
 
-// Suivi d'une demande de position (S6) : relue toutes les 5 s jusqu'à un statut
-// final ou la date limite. Horloge du bandeau SOS : 15 s.
+// Suivi d'une demande de position (S6), jusqu'à un statut final ou la date limite : relue au
+// rythme des autres commandes (toutes les 2 s pendant 2 minutes, puis toutes les 10 s) ; page
+// cachée, nouvel essai 5 s plus tard. Horloge du bandeau SOS : 15 s.
 const LOCATE_POLL_MS = 5_000;
 const SOS_TICK_MS = 15_000;
 
@@ -56,6 +57,8 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const locateOpen = locateView != null && isOpenCommand(locateView.status);
   useEffect(() => {
     if (!tracked || !locateOpen) return;
+    const hidden = document.visibilityState !== "visible";
+    const delay = hidden ? LOCATE_POLL_MS : commandPollDelay([tracked.cmd], Date.now(), tracked.fetchedAt) ?? LOCATE_POLL_MS;
     const id = window.setTimeout(() => {
       // Page cachée : on attend (nouvel essai 5 s plus tard).
       if (document.visibilityState !== "visible") { setLocateTick((n) => n + 1); return; }
@@ -65,7 +68,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         if (row) setLocate((cur) => (cur && cur.cmd.id === row.id ? { ...cur, cmd: row, fetchedAt: startedAt } : cur));
         setLocateTick((n) => n + 1);
       });
-    }, LOCATE_POLL_MS);
+    }, delay);
     return () => window.clearTimeout(id);
   }, [tracked, locateOpen, locateTick]);
   // Position envoyée : on relit les positions (au cas où le canal Realtime l'a manquée).
@@ -233,15 +236,19 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
           </p>
         )}
         {msg && <p className="msg error" style={{ marginTop: 0 }}>{msg}</p>}
-        {/* Suivi honnête de la demande : statut réel et, le cas échéant, la raison. */}
-        {locateView && (
+        {/* Suivi honnête de la demande : statut réel et, le cas échéant, la raison ; envoyée, ce qui
+            va se passer, sans promettre l'instant ; réponse arrivée, son heure. */}
+        {tracked && locateView && (
           <p className={`msg${locateView.tone === "warn" ? " error" : ""}`} role="status" style={{ marginTop: 0 }}>
             <span className="badge">{t(`views.rules.instantControl.commandStatus.${locateView.status}`)}</span>{" "}
             {locateView.reason
               ? t(`views.rules.instantControl.result.${locateView.reason}`)
               : locateView.status === "pending"
-                ? t("views.location.checkInRequested")
+                ? t("views.location.checkInRequested", { time: fmt.time(tracked.cmd.expires_at) })
                 : t(`views.location.locateStatus.${locateView.status}`)}
+            {locateView.status === "acked" && (
+              <>{" "}{t("views.location.locateAnsweredAt", { time: fmt.time(reportArrivalMs(tracked.cmd, tracked.fetchedAt)) })}</>
+            )}
           </p>
         )}
 

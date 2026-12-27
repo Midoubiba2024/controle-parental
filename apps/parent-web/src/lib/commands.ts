@@ -92,6 +92,15 @@ export function resultTimeMs(
   return Date.parse(view.status === "expired" ? c.expires_at : c.delivered_at ?? c.created_at);
 }
 
+/**
+ * Heure à laquelle le compte rendu du téléphone est ARRIVÉ (« Reçu à 14:32 ») : celle du serveur
+ * (acked_at, 0094) ; à défaut, celle où l'application l'a lu.
+ */
+export function reportArrivalMs(c: { acked_at?: string | null }, readAtMs: number): number {
+  const at = c.acked_at ? Date.parse(c.acked_at) : NaN;
+  return Number.isNaN(at) ? readAtMs : at;
+}
+
 /** La commande peut-elle encore changer (attente du téléphone ou de son compte rendu) ? */
 export function isOpenCommand(status: CommandDisplayStatus): boolean {
   return status === "pending" || status === "delivered" || status === "awaiting_report";

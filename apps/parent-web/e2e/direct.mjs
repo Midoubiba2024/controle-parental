@@ -29,6 +29,10 @@
     12. Listes d'applications : même ordre avant et après deux relevés (LOTS 29 et 34).
     13. Relève rapide demandée dès l'ouverture sur toutes les pages ; le battement ne porte
         que l'enfant et ce choix, et aucun geste ne fait partir de commande.
+    14. « Actualiser » : un battement part AU MOMENT de l'envoi, avant la commande ; la
+        phrase dit ce qui va se passer sans promettre l'instant, puis l'heure d'arrivée
+        du compte rendu du téléphone.
+    15. « Demander la position » : même chose, avec l'heure limite de la demande.
    Réseau : Supabase est servi par des fixtures (e2e/fixtures.mjs) ; rien ne sort.
    Le temps de la page est avancé à la main (page.clock) : aucune attente réelle.
    ============================================================================= */
@@ -786,6 +790,78 @@ try {
   }));
   ok("Applications, Localisation, Messages, Famille, Réglages : relève rapide demandée dès l'ouverture, arrêtée après 2 minutes sans geste");
   ok("le battement ne porte que l'enfant et le choix de la relève rapide ; aucun geste ne fait partir de commande");
+
+  /** Heure affichée par la page (« 14:32 ») pour une date du serveur. */
+  const heure = (iso) => new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: FUSEAU }).format(new Date(iso));
+  const partis = (page) => page.evaluate(() => window.partis);
+
+  // --- 14. « Actualiser » : battement au moment de l'envoi, phrase vraie, heure d'arrivée ------
+  {
+    const etat = serveur();
+    const { context, page, erreurs } = await ouvrir(etat);
+    await avancer(page, etat, 3 * S);
+    assert.equal(etat.battements.length, 1, "dernier battement il y a plus de 5 s, le suivant n'est dû que dans 20 s");
+    await page.evaluate(() => { window.partis.length = 0; });
+    await page.locator(".topbar").getByRole("button", { name: /^Actualiser maintenant/ }).click();
+    await attendre(() => etat.commandes.length === 1 && etat.battements.length === 2, "battement et commande au moment de l'envoi");
+    assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
+    assert.deepEqual(etat.commandes.map((c) => c.type), ["refresh_report"]);
+    assert.deepEqual(await partis(page), ["battement", "commande"]);
+    ok("« Actualiser » : un battement part au moment de l'envoi, avant la commande, et demande la relève rapide");
+
+    const zone = page.locator(".zone-message");
+    const envoyee = zone.getByText("Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil.");
+    await envoyee.waitFor();
+    await avancer(page, etat, 3 * S);
+    assert.ok(await envoyee.isVisible(), "sans réponse du téléphone, la phrase reste");
+    ok("demande acceptée par le serveur : la phrase dit ce qui va se passer, sans promettre l'instant");
+
+    // Le téléphone répond ; l'application ne peut le lire qu'une minute plus tard (réseau du parent).
+    const arrivee = etat.iso();
+    Object.assign(etat.envoyees[0], { status: "acked", result_code: "report_sent", delivered_at: arrivee, acked_at: arrivee });
+    etat.enPanne = ["commands"];
+    await avancer(page, etat, 63 * S);
+    assert.ok(await envoyee.isVisible(), "compte rendu pas encore lu : rien n'est affirmé");
+    etat.enPanne = [];
+    await avancer(page, etat, 3 * S);
+    await zone.getByText(`Relevé reçu à ${heure(arrivee)} : les données sont à jour.`).waitFor();
+    assert.notEqual(heure(arrivee), heure(etat.iso()), "l'essai doit lire le compte rendu à une autre minute que celle de son arrivée");
+    ok(`compte rendu du téléphone : « Relevé reçu à ${heure(arrivee)} », l'heure de son arrivée, pas celle de sa lecture`);
+    assert.ok(etat.battements.length <= 5, `${etat.battements.length} battements en 70 s`);
+    assert.deepEqual([...new Set(etat.corps)], ["p_child, p_fast"]);
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
+
+  // --- 15. « Demander la position » ----------------------------------------------------------
+  {
+    const etat = serveur();
+    const { context, page, erreurs } = await ouvrir(etat, { vue: "location" });
+    await avancer(page, etat, 3 * S);
+    await page.evaluate(() => { window.partis.length = 0; });
+    await page.getByRole("button", { name: "Demander la position" }).click();
+    await attendre(() => etat.commandes.length === 1 && etat.battements.length === 2, "battement et commande au moment de l'envoi");
+    assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
+    assert.deepEqual(etat.commandes.map((c) => c.type), ["locate"]);
+    assert.deepEqual(await partis(page), ["battement", "commande"]);
+    ok("« Demander la position » : un battement part au moment de l'envoi, avant la commande");
+
+    const suivi = page.locator('p.msg[role="status"]');
+    const [demande] = etat.envoyees;
+    await dit(suivi, new RegExp(`^Envoyée Demande envoyée\\. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil, jusqu’à ${heure(demande.expires_at)} au plus tard\\.$`));
+    ok("demande envoyée : ce qui va se passer, et jusqu'à quelle heure elle reste valable");
+    Object.assign(demande, { status: "delivered", delivered_at: etat.iso() });
+    await avancer(page, etat, 2 * S);
+    await dit(suivi, /^Reçue par le téléphone Demande reçue par le téléphone — en attente de sa position\.$/);
+    ok("relue toutes les 2 secondes : « reçue par le téléphone » s'affiche sans attendre");
+    const arrivee = etat.iso();
+    Object.assign(demande, { status: "acked", result_code: "position_sent", acked_at: arrivee });
+    await avancer(page, etat, 2 * S);
+    await dit(suivi, new RegExp(`^Exécutée Position envoyée\\. Réponse reçue à ${heure(arrivee)}\\.$`));
+    ok(`compte rendu du téléphone : « Réponse reçue à ${heure(arrivee)} »`);
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }
 
   console.log(`direct : ${passed} contrôles OK`);
 } finally {

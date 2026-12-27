@@ -272,8 +272,8 @@ export async function deleteGeofence(id: string): Promise<{ error: string | null
 }
 
 /** Ce que la console suit d'une demande de position (commande « locate »). */
-export type LocateCommand = Pick<Command, "id" | "status" | "expires_at" | "result_code" | "created_at">;
-const LOCATE_COLUMNS = "id,status,expires_at,result_code,created_at";
+export type LocateCommand = Pick<Command, "id" | "status" | "expires_at" | "result_code" | "created_at"> & Partial<Pick<Command, "acked_at">>;
+const LOCATE_COLUMNS = "id,status,expires_at,result_code,created_at,acked_at";
 
 /**
  * Demande un check-in de position ponctuel (D2) via une commande 'locate'. Renvoie

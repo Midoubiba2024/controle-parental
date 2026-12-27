@@ -116,9 +116,11 @@ const fr = {
       buttonShort: "Actualiser",
       // Bandeau du haut, sur toutes les pages : dit de quel enfant le téléphone est relevé.
       buttonFor: "Actualiser maintenant : téléphone de {child}",
-      sending: "Demande envoyée au téléphone…",
-      waiting: "En attente du téléphone (moins de 30 secondes en général)…",
-      done: "Relevé reçu : les données sont à jour.",
+      sending: "Envoi…",
+      // Demande acceptée par le serveur : ce qui va se passer, sans promettre l'instant.
+      waiting: "Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil.",
+      // {time} = heure d'arrivée du compte rendu du téléphone (« 14:32 »).
+      done: "Relevé reçu à {time} : les données sont à jour.",
       timeout: "Pas encore de réponse du téléphone (éteint, sans réseau ou supervision arrêtée). Le relevé arrivera dès qu’il se reconnectera.",
       sendFailed: "Demande non envoyée. La mise à jour du serveur n’est peut-être pas encore appliquée : réessayez plus tard.",
       failed: "Le téléphone n’a pas pu envoyer son relevé.",
@@ -1566,8 +1568,11 @@ const fr = {
     },
     location: {
       loading: "Chargement de la localisation…",
-      // Demande envoyée, pas encore relevée par le téléphone (suivi toutes les 5 s).
-      checkInRequested: "Position demandée — en attente du téléphone.",
+      // Demande envoyée, pas encore relevée par le téléphone : ce qui va se passer, sans promettre
+      // l'instant. {time} = heure limite de la demande (« 14:42 »).
+      checkInRequested: "Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil, jusqu’à {time} au plus tard.",
+      // Après le compte rendu du téléphone. {time} = heure de son arrivée (« 14:32 »).
+      locateAnsweredAt: "Réponse reçue à {time}.",
       // Suivi de la demande de position (statut affiché de la commande « locate »).
       locateStatus: {
         delivered: "Demande reçue par le téléphone — en attente de sa position.",

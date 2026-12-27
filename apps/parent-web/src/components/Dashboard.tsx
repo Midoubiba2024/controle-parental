@@ -514,7 +514,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const unreadFailure = !childrenRead && childrenFailure?.family === familyId ? childrenFailure.message : null;
 
   const youngChild = currentChild?.age_profile === "young_child";
-  const refreshNote = refreshMessage(refresh.state, t);
+  const refreshNote = refreshMessage(refresh.state, { t, fmt });
 
   const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
   // Téléphone : la date courte, pour que tout le bandeau tienne sur une ligne.

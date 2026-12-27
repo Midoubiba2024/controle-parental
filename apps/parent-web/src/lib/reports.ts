@@ -317,8 +317,8 @@ export function permissionLoss(key: PermissionKey, everGranted: readonly string[
   return everGranted?.includes(key) ? "removed" : "not_yet";
 }
 
-/** Suivi de « Actualiser maintenant » : relève rapide de la commande, bornée. */
-export const REFRESH_POLL_MS = 3_000;
+/** Suivi de « Actualiser maintenant » : relève rapide de la commande (le rythme des autres commandes), bornée. */
+export const REFRESH_POLL_MS = 2_000;
 export const REFRESH_GIVE_UP_MS = 90_000;
 
 /** Fréquence d'une appli d'avant le LOT 17 (aucun accusé) : relevé horaire. */
