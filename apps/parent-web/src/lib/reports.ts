@@ -141,6 +141,65 @@ export function expireDirect(d: DirectState, nowMs: number): DirectState {
   return d.phase === "on" && d.beat && nowMs - d.receivedAt <= d.beat.valid_ms ? d : DIRECT_OFF;
 }
 
+/* --- Observation n° 2 du 27/12/2026 — relève rapide des commandes sur TOUTES les pages -------
+   Le téléphone relève ses commandes toutes les 3 s, au lieu de 15, tant que le battement le
+   demande (p_fast). Avant : seulement sur « Règles d'accès ». « Actualiser » est sur toutes les
+   pages : la relève rapide est donc demandée partout, mais seulement tant que le parent est
+   ACTIF (un geste il y a moins de 2 minutes), pour la batterie de l'enfant. Sur « Règles
+   d'accès », rien ne change : elle dure tant que le direct n'est pas en pause.
+   Tout est décidé ici, sans horloge propre : lib/watchBeat.ts ne fait qu'exécuter. */
+
+/** Hors de « Règles d'accès » : sans geste depuis ce temps, le battement ne demande plus la relève rapide. */
+export const FAST_IDLE_MS = 2 * 60_000;
+/** Envois rapprochés (deux boutons de suite) : un battement « à l'envoi » toutes les 5 s au plus. */
+export const SEND_BEAT_GAP_MS = 5_000;
+
+export interface BeatMemo {
+  /** Dernier signe du parent : geste, ouverture, retour au premier plan ou envoi (horloge du navigateur, ms). */
+  activityAt: number;
+  /** Dernier battement PARTI, même resté sans réponse (ms) ; null : aucun. */
+  sentAt: number | null;
+  /** Ce battement demandait la relève rapide. */
+  sentFast: boolean;
+  /** 10 minutes sans geste : plus aucun battement ne part. */
+  paused: boolean;
+}
+export const newBeatMemo = (nowMs: number): BeatMemo => ({ activityAt: nowMs, sentAt: null, sentFast: false, paused: false });
+
+/**
+ * « timer » : les 30 s sont passées ; « wake » : ouverture, autre enfant, retour au premier plan ;
+ * « gesture » : geste du parent, ou entrée dans « Règles d'accès » ; « send » : quelque chose part
+ * vers le téléphone.
+ */
+export type BeatWhy = "timer" | "wake" | "gesture" | "send";
+
+/**
+ * Que faire à l'instant [nowMs] ? [memo] est mis à jour.
+ *  - null : rien (le battement suivant part à son heure) ;
+ *  - « pause » : 10 minutes sans geste, plus de battement jusqu'au prochain geste ;
+ *  - { fast } : un battement part MAINTENANT, avec ou sans relève rapide.
+ * Un geste ou un envoi ne fait partir un battement que s'il change quelque chose pour le
+ * téléphone : reprise après une pause, relève rapide retombée, ou (envoi) dernier battement
+ * vieux de plus de 5 s — le téléphone garde ainsi sa relève rapide 90 s à partir de l'envoi.
+ */
+export function nextBeat(memo: BeatMemo, why: BeatWhy, nowMs: number, rulesPage: boolean): { fast: boolean } | "pause" | null {
+  if (why !== "timer") {
+    const due = why === "wake" || memo.paused || !memo.sentFast
+      || (why === "send" && (memo.sentAt == null || nowMs - memo.sentAt >= SEND_BEAT_GAP_MS));
+    memo.activityAt = nowMs;
+    if (!due) return null;
+  }
+  if (nowMs - memo.activityAt >= DIRECT_IDLE_MS) {
+    memo.paused = true;
+    return "pause";
+  }
+  const fast = rulesPage || nowMs - memo.activityAt < FAST_IDLE_MS;
+  memo.paused = false;
+  memo.sentAt = nowMs;
+  memo.sentFast = fast;
+  return { fast };
+}
+
 /**
  * Un relevé est-il arrivé depuis notre dernière lecture ? Deux ÂGES sont comparés, chacun
  * mesuré par une seule horloge : celui du relevé (serveur), celui de la lecture (navigateur).
