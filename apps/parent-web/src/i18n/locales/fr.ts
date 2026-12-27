@@ -1720,7 +1720,8 @@ const fr = {
       steps: {
         title: "Arrêts et trajets",
         hint: "Un arrêt : au moins 10 minutes au même endroit. Touchez une ligne pour la voir sur la carte. Quand aucune position n’est arrivée, c’est écrit, et la carte ne trace rien.",
-        stop: "Arrêt",
+        // « halt », pas « stop » : le téléphone virtuel retrouve « Arrêter le partage » par le nom de sa clé.
+        halt: "Arrêt",
         move: "Trajet",
         point: { periodic: "Position", on_demand: "Position demandée", sos: "Position SOS" },
         // {what} = « Arrêt », « Position demandée »… ; {zone} = nom d'une zone du parent

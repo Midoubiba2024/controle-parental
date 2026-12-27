@@ -30,7 +30,7 @@ export function useStepTexts() {
   };
   const inZone = (what: string, zone: { name: string } | null) => (zone ? t("views.location.steps.inZone", { what, zone: zone.name }) : what);
   /** Ce que c'est : « Arrêt — Maison », « Trajet », « Aucune position de 12:10 à 13:30 ». */
-  const what = (s: Step): string => (s.kind === "stop" ? inZone(t("views.location.steps.stop"), s.zone)
+  const what = (s: Step): string => (s.kind === "stop" ? inZone(t("views.location.steps.halt"), s.zone)
     : s.kind === "move" ? t("views.location.steps.move")
       : s.kind === "point" ? inZone(t(`views.location.steps.point.${s.src}`), s.zone)
         : span(s.from, s.to, "gap"));
