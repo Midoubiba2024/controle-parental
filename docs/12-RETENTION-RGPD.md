@@ -18,7 +18,7 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 
 | Donnée (table) | Conservation | Base / justification |
 |----------------|--------------|----------------------|
-| `location_fixes` | **réglable par enfant** (`location_settings.retention_days`, défaut **30 j**) | Données sensibles ; durée choisie par le parent, courte par défaut. |
+| `location_fixes` | **réglable par enfant** (`location_settings.retention_days`, défaut **30 j** ; l'application parent propose 7, 30 ou 90 j) | Données sensibles ; durée choisie par le parent, courte par défaut. Le réglage ne vaut que pour l'avenir (allonger ne fait rien revenir, raccourcir supprime à la passe suivante) : la page Localisation le dit, annonce « Vous gardez N jours : rien avant le … » quand la période demandée remonte plus loin, et donne l'ordre de grandeur des positions gardées dès 20 000 (fréquence serrée × longue durée). Lecture par période bornée à 92 j (0109, docs/08 §4 bis). |
 | `domain_events` | **réglable par enfant** (`filter_policy.retention_days`, défaut **30 j**) | Journal de domaines (métadonnées de filtrage). |
 | `device_status` | **30 j** | Relevés batterie/stockage, fort volume, faible valeur dans le temps. |
 | `comm_events` | **90 j** | Métadonnées d'appels, avec les 4 derniers chiffres du numéro (docs/26 §3). Les SMS ne sont jamais collectés ; jamais de contenu, de nom, ni de numéro entier. |

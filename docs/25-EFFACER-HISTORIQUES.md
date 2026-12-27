@@ -22,7 +22,7 @@ Sur chaque historique de la console, une même barre :
 | Alertes | alertes (`parent_alerts`) | une alerte |
 | Sécurité / SOS | historique SOS (`sos_events`) | un épisode, avec ses messages, photos, positions SOS, relais et alertes |
 | Sécurité / SOS | alertes de batterie (`safety_alerts`) | une alerte |
-| Localisation | positions (`location_fixes`) | **un jour** (toutes ses positions) |
+| Localisation | positions (`location_fixes`) | **un jour** (toutes ses positions) ; les jours listés viennent de `location_days` (0109, 92 jours) et non plus des seules 1 000 dernières positions — sans cette fonction, la liste d'avant |
 | Localisation | entrées et sorties de zones (`geofence_events`) | un passage |
 | Filtrage | journal des sites (`domain_events`) | un site un jour donné |
 | Demandes | demandes traitées (`requests`) | une demande |

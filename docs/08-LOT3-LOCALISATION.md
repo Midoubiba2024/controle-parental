@@ -47,6 +47,9 @@
     s'applique au flux (Realtime Authorization) — chaque parent ne reçoit que sa famille.
 - **`0013_l3_locate_command`** : ajoute la valeur `locate` à l'enum
   `app.command_type` (check-in ponctuel à la demande, **D2**).
+- **`0109_trajets_par_periode`** (27/12/2026, observation n° 15 du parent) : deux fonctions de
+  **lecture** — `location_days` et `location_track` — décrites au §4 bis. Aucune table, aucun
+  index, aucune donnée de plus : elles lisent `location_fixes` avec les droits de l'appelant.
 
 **RLS** (100 % des tables), helpers réutilisés (`app.is_parent_of`,
 `app.current_child_id`, `app.device_belongs_to_current_child`) ; `family_id ↔ child_id`
@@ -148,8 +151,8 @@ la permission du manifeste fusionné :
 - **Localisation** : carte **Leaflet + tuiles OpenStreetMap** (MIT, sans clé API —
   meilleur choix archi vs Google Maps : respectueux de la vie privée, pas de
   dépendance propriétaire). Dernière position, précision, zones dessinées,
-  **historique de trajets** par jour, arrivées/départs, bouton **« Demander un
-  check-in »** (commande `locate`). Marqueurs **CVD-safe** (palette validée,
+  **historique de trajets** par période (§4 bis), arrivées/départs, bouton **« Demander la
+  position »** (commande `locate`). Marqueurs **CVD-safe** (palette validée,
   identité portée aussi par l'icône/le libellé, jamais la couleur seule).
 - **Sécurité / SOS** : bandeau **SOS actif** avec position **live** (Realtime) +
   **« Aide en route »** (ACK E6 — affichée chez l'enfant en quelques secondes, avec
@@ -164,6 +167,72 @@ la permission du manifeste fusionné :
 - Navigation branchée dans `Dashboard.tsx` (`NAV`, `VIEW_TITLE`, type `View`).
 - Leaflet isolé en chunk dédié (Vite `manualChunks`). Vérifs : `npm run typecheck`
   + `npm run build` OK.
+
+## 4 bis. Trajets par période et position à la demande (27/12/2026)
+
+Observation n° 15 du parent : « trajets par intervalle personnalisé, jour, semaine, mois, 3 mois
+au plus, et lieu exact à la demande ». Ce qui est livré ne recueille ni ne transmet rien de plus
+sur l'enfant : c'est un autre affichage de positions déjà partagées. L'application enfant, les
+textes légaux et les autorisations Android sont inchangés.
+
+**Serveur — migration `0109`** (banc `supabase/tests/49_trajets_test.sql`). Deux fonctions
+`STABLE`, `SECURITY INVOKER`, `search_path` vide, réservées aux comptes connectés : la RLS de
+`location_fixes` décide (un parent lit sa famille, un enfant ses propres positions, personne
+d'autre). Elles n'écrivent rien.
+
+| Fonction | Rend | Bornes |
+|---|---|---|
+| `location_days(p_child_id, p_tz)` | les jours qui ont des positions, dans le fuseau demandé : `day`, `count`, `first_at`, `last_at` | 92 jours ; `count` exact tant que 3 000 positions n'ont pas été lues, `null` au-delà (les heures restent données) |
+| `location_track(p_child_id, p_from, p_to)` | `{ step_sec, truncated, devices, points:[{t, lat, lng, acc, src, dev}] }` | période de 92 jours au plus (`period_too_long`), 4 000 points au plus (`truncated`) |
+
+`location_track` allège selon la longueur : **toutes** les positions jusqu'à 26 heures, **une par
+5 minutes** jusqu'à 8 jours, **une par 15 minutes** jusqu'à 32 jours, **une par 45 minutes**
+au-delà, par appareil. Les positions demandées par le parent (`on_demand`) et celles d'un SOS sont
+toujours gardées. Une lecture ne ramène jamais plus de quelques milliers de lignes : chaque
+tranche est lue par l'index `(child_id, captured_at desc)`, une ligne à la fois.
+
+> **Pourquoi ces lectures sont comptées.** La règle d'accès de `location_fixes` coûte environ
+> 0,2 ms **par ligne lue** (appel de `app.is_parent_of`). Compter 130 000 positions prend 25 s ;
+> les deux fonctions lisent donc par sondes bornées (mesuré sur le banc : 90 jours de positions
+> à la minute → moins d'une seconde, 2 000 points rendus). `location_track` fixe pour elle seule
+> `enable_sort = off` et `jit = off` : sans cela le planificateur trie parfois toute la période.
+
+**Application parent — page Localisation** (`views/LocationView.tsx`, `map/PeriodPicker.tsx`,
+`map/TrackSteps.tsx`, `lib/locationPeriod.ts`, logique pure `lib/trajets.ts`) :
+
+- **Récent · Jour · Semaine · Mois · De… à…**, avec les flèches précédent / suivant. La semaine va
+  du lundi au dimanche, le mois est celui du calendrier. Jamais une date à venir, jamais plus de
+  **90 jours** en arrière ; une saisie refusée est expliquée et ne part pas au serveur.
+- **Arrêts et trajets** écrits dans l'ordre du temps : heure de début et de fin, durée, et le nom
+  de la zone du parent où tombe l'arrêt. Un arrêt = au moins 10 minutes au même endroit (150 m,
+  ou l'imprécision annoncée des positions). Toucher une ligne place la carte dessus. Ce calcul
+  est fait dans le navigateur du parent : rien n'est enregistré ni envoyé.
+- Un **trou** est écrit (« Aucune position de 12:00 à 13:30 ») et la carte **ne relie jamais**
+  les deux positions qui l'entourent. Seuil : trois fois la fréquence réglée, deux fois le pas
+  d'allègement, 20 minutes au moins. Deux téléphones du même enfant font deux listes et deux traits.
+- Période plus longue que la conservation réglée : « Vous gardez N jours de positions : rien avant
+  le … », avec un bouton qui mène au réglage « Conservation » (7, 30 ou 90 jours). La page ne
+  change jamais ce réglage toute seule, et dit qu'il ne vaut que pour l'avenir.
+- La liste des jours à effacer vient de `location_days` (elle ne voyait que les 1 000 dernières
+  positions). Un jour effacé (`history_erase`) quitte la liste et la carte.
+- **Repli** : si l'une des deux fonctions manque (application publiée avant la migration), la page
+  garde son fonctionnement d'avant — « Récent » et un bouton par jour — sans message d'erreur.
+- La consultation reste notée au journal comme avant (`audit_view('location_map')`, une entrée
+  par demi-heure) ; lire une période n'écrit rien.
+
+**« Demander la position »** (`lib/locateRequest.ts`, `map/LocateStatus.tsx`) : le résultat est
+écrit en clair — « Léa était à 210 m de « Maison » à 14:32 (précision ±8 m) » ou « dans la zone
+« École des Tilleuls » » — à partir des zones du parent ; aucune adresse n'est cherchée, rien ne
+part vers un tiers. Une position peu précise (plus de ±50 m, réglage « Équilibrée ») est signalée.
+Le bouton existe aussi sur la **Vue d'ensemble** (`LocateCard.tsx`) : aucune position n'y est lue
+avant la demande, et la position affichée est notée au journal comme l'ouverture de la carte.
+
+Essais : `npm run test:logic` (`scripts/test-logic-trajets.mjs`), parcours `e2e/trajets.mjs`.
+
+**Hors de ce lot** (décision du parent, montée de version des textes ou application enfant) :
+forcer un relevé GPS précis à la demande quel que soit le réglage de précision (application
+enfant) ; écrire le nom de la rue (la position partirait vers un service d'adresses, donc un
+tiers) ; dire à l'enfant, dans « Mes données », que ses trajets se lisent par période.
 
 ## 5. Déclaration Google Play (à préparer, finalisée en L8)
 
