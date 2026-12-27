@@ -645,10 +645,16 @@ légal, aucune autorisation Android, aucune migration ; application parent seule
   durée, leur nombre d'ouvertures et leur dernière utilisation (`usage_daily`, plusieurs
   appareils additionnés). Une application y figure si elle est dans la liste des services
   connus, sinon si elle se déclare elle-même « réseaux sociaux » ou « vidéo » sur le
-  téléphone (type Android, souvent absent ou inexact : la liste passe avant).
-- **Encadré « Ce qui ne se voit pas, et pourquoi »** sous les deux, même sans aucune donnée :
-  ce qui se voit (noms de services, jour et heure ; temps, ouvertures, dernière utilisation),
-  ce qui ne se voit pas (pages, comptes suivis, vidéos, recherches, messages) et pourquoi ;
+  téléphone (type Android, souvent absent ou inexact : la liste passe avant). Dans une
+  fenêtre étroite (tablette, petit portable), le type, la durée et le nombre ne sont jamais
+  coupés : le tableau défile dans son cadre s'il manque de place ; sur téléphone, chaque
+  valeur porte son libellé.
+- **Encadré « Ce qui ne se voit pas, et pourquoi »** sous les deux, même quand il n'y a rien à
+  montrer (journal vide, aucune application de réseaux sociaux ni de vidéo) — sauf sur la page
+  Applications tant que le téléphone n'a encore remonté aucune application : elle ne montre
+  alors que son message d'attente. Il dit ce qui se voit (noms de services, jour et heure ;
+  temps, ouvertures, dernière utilisation), ce qui ne se voit pas (pages, comptes suivis,
+  vidéos, recherches, messages) et pourquoi ;
   le temps passé sur un site ouvert dans le navigateur est compté avec le navigateur.
 
 **Liste des services connus** : un seul fichier de données, `apps/parent-web/src/lib/knownServices.ts`
@@ -669,11 +675,18 @@ l'application parent ne s'y connecte jamais et ne demande jamais son mot de pass
 1. *Voir les vidéos regardées sur YouTube* (historique du compte Google de l'enfant) :
    1. prendre le téléphone de l'enfant, en sa présence, et vérifier qu'il est connecté à son
       compte Google ;
-   2. ouvrir « Mon activité », directement sur l'historique YouTube :
-      <https://myactivity.google.com/product/youtube> ;
-   3. si la liste des vidéos n'apparaît pas, toucher « Historique YouTube », puis « Gérer
-      l'historique » ;
+   2. sur ce téléphone, ouvrir le navigateur et taper l'adresse `myactivity.google.com`
+      (« Mon activité » de Google) ;
+   3. toucher « Historique YouTube », puis « Gérer l'historique » : la liste des vidéos
+      s'affiche ;
    4. faire défiler : vidéos regardées et recherches, rangées par jour.
+
+   L'adresse se tape **sur le téléphone de l'enfant**. Le bouton de l'application parent
+   (« Ouvrir l'historique YouTube sur cet appareil », vers
+   <https://myactivity.google.com/product/youtube>) ouvre la page là où l'application parent
+   est ouverte : il montre l'historique du compte Google connecté sur CET appareil, donc celui
+   du parent si ce n'est pas le téléphone de l'enfant. C'est écrit juste au-dessus du bouton,
+   pour qu'un parent ne prenne pas son propre historique pour celui de son enfant.
 
    L'historique peut être incomplet (YouTube regardé sans compte, avec un autre compte ou en
    navigation privée ; historique mis en pause ou effacé). Aide de YouTube pour les parents
