@@ -470,3 +470,29 @@ Règles d'accès › « Sauvegarde des réglages ».
   reste ouverte.
 - **Jamais dans le fichier** : localisation, analyse de bien-être, historique complet des sites,
   partage des appels, numéros de téléphone. Un fichier ne peut donc activer aucune collecte.
+
+## Page « Règles d'accès » rangée, une seule limite de temps (27/12/2026)
+
+Demandes du parent du 27/12/2026 (migration 0108, `RulesView.tsx`, `e2e/regles.mjs`) :
+
+- **Page rangée** : « Pause & verrouillage » reste ouverte ; chaque autre sujet (Temps d'écran,
+  Règles par catégorie, Règles par application, Mode vacances & verrous, Plannings, Sauvegarde des
+  réglages, Historique des commandes) est une **partie repliable** qui dit son état en une ligne
+  (`rules/PartieRegles.tsx`). Le choix est gardé pour l'onglet du navigateur ; le contenu reste
+  monté, une saisie en cours n'est jamais perdue en repliant.
+- **Une seule limite de temps à la fois** : la limite quotidienne OU les limites par jour de la
+  semaine, chacune avec son bouton « Enregistrer ». `public.time_limits_save` écrit celle que le
+  parent enregistre et met l'autre **en réserve** (`access_policies.limit_set_aside`, jamais lue
+  par le téléphone), d'où elle est réaffichée. Le bouton de la limite appliquée est grisé tant que
+  ses champs montrent ce qui est enregistré ; l'autre reste actif. Un jour laissé vide n'a pas de
+  limite ce jour-là. Un réglage d'avant (les deux limites) continue de s'appliquer comme avant
+  tant que le parent n'enregistre rien, et la page le dit. Un repère par âge (semaine et week-end
+  différents) s'écrit comme sept limites par jour. Le fichier de réglages emporte la réserve.
+- **Pause** : en plus des durées proposées, « Autre durée… » accepte 1 à 1 440 minutes.
+- **« Nouvelles apps »** est coché à l'ouverture ; la recherche porte toujours sur toutes les
+  applications, et sans application récente la page propose « Voir toutes les applications ».
+- **Plus rien ne se grise pendant un enregistrement** (les écritures se suivent déjà une à une) :
+  cocher une case ne désactive plus les listes des autres cartes.
+- **« Dernières commandes »** n'est plus dans « Pause & verrouillage » : l'état de la dernière
+  commande reste sous chaque bouton, et l'historique (toujours effaçable, LOT 25) est la dernière
+  partie repliée de la page.
