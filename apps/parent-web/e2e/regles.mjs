@@ -982,7 +982,7 @@ essai("Message : taille, son, et ce que le téléphone en a fait", async () => {
     assert.equal(await zone.locator("ul.plain").count(), 0);
     const liste = historique(page).locator("ul.plain");
     await liste.getByText("Message affiché en grand sur l’écran du téléphone.").waitFor();
-    await liste.getByText(/Le son n’a pas été joué à l’arrivée du message \(un son toutes les 5 minutes au plus/).waitFor();
+    await liste.getByText(/Le son n’a pas été joué à l’arrivée du message \(un son toutes les 2 minutes au plus/).waitFor();
     await liste.getByText(/^Lu à \d\d:\d\d$/).waitFor();
     assert.ok(!(await zone.innerText()).includes("sound_"));
     assert.ok(!(await historique(page).innerText()).includes("sound_"));
