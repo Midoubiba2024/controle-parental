@@ -9,7 +9,7 @@ Version du 2026-12-26. Texte affiché dans la console parent, page Confidentiali
 
 Ce service de contrôle parental est installé et administré par votre famille, pour votre famille. Le responsable du traitement est le parent propriétaire de la famille dans la console. Pour toute question, adressez-vous à lui, puis à la personne qui administre l’hébergement du service.
 
-Les données sont hébergées chez Supabase (société américaine), dans son centre de données de Paris (Union européenne). La console parent est une page web publiée sur GitHub Pages. Les e-mails du compte (confirmation, mot de passe oublié) passent par le service d’envoi d’e-mails choisi par la personne qui administre l’hébergement.
+Les données sont hébergées chez Supabase (société américaine), dans son centre de données de Paris (Union européenne). La console parent est une page web publiée sur GitHub Pages. Les e-mails du compte (confirmation, mot de passe oublié) passent par le service d’envoi d’e-mails choisi par la personne qui administre l’hébergement. L’invitation d’un adulte peut partir par ce même service : elle porte son adresse, le nom affiché de l’adulte qui invite (à défaut son adresse e-mail) et le code d’invitation, jamais le nom de la famille ni celui d’un enfant.
 
 Il n’y a ni publicité, ni mesure d’audience, ni revente, ni partage des données de l’enfant à des fins commerciales.
 
