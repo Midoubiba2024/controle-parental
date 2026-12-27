@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { errorMessage, labelMap, t } from "../i18n";
 import { useSaving, type Saving } from "./pageActions";
 import { chosenColumns, latestReads, mergeSos } from "./pageLogic";
+import { noteSend } from "./sendSignal";
 import type {
   Command, Device, Geofence, GeofenceEvent, LocationFix, LocationSettings,
   SafetyAlert, SosEvent,
@@ -271,8 +272,8 @@ export async function deleteGeofence(id: string): Promise<{ error: string | null
 }
 
 /** Ce que la console suit d'une demande de position (commande « locate »). */
-export type LocateCommand = Pick<Command, "id" | "status" | "expires_at" | "result_code" | "created_at">;
-const LOCATE_COLUMNS = "id,status,expires_at,result_code,created_at";
+export type LocateCommand = Pick<Command, "id" | "status" | "expires_at" | "result_code" | "created_at"> & Partial<Pick<Command, "acked_at">>;
+const LOCATE_COLUMNS = "id,status,expires_at,result_code,created_at,acked_at";
 
 /**
  * Demande un check-in de position ponctuel (D2) via une commande 'locate'. Renvoie
@@ -282,6 +283,7 @@ const LOCATE_COLUMNS = "id,status,expires_at,result_code,created_at";
 export async function requestLocate(
   familyId: string, childId: string, deviceId: string,
 ): Promise<{ error: string | null; command: LocateCommand | null }> {
+  noteSend();   // battement tout de suite : le téléphone garde sa relève rapide (lib/watchBeat.ts)
   const { data, error } = await supabase.from("commands").insert({
     family_id: familyId, child_id: childId, device_id: deviceId,
     type: "locate", payload: {},
@@ -289,7 +291,8 @@ export async function requestLocate(
   if (error) return { error: errorMessage(error), command: null };
   // Pas d'appel à l'Edge Function dispatch-push (tour 3, T7 : elle utilise
   // service_role, n'est pas déployée et sera supprimée par le LOT 14). Le téléphone
-  // relève ses commandes toutes les ~15 s : la vue suit la demande jusqu'au compte rendu.
+  // relève ses commandes toutes les 15 s, ou toutes les 3 s tant que le parent est actif dans
+  // l'application : la vue suit la demande jusqu'au compte rendu.
   return { error: null, command: data as LocateCommand };
 }
 

@@ -81,6 +81,7 @@ function session() {
  * Serveur simulé : les données communes, plus ce que `etat` y change, à tout moment :
  *   tables  { table: lignes }        enPanne Set des tables que le serveur refuse (erreur 500)
  *   attente { table: promesse }      reponse  état de la commande « Actualiser »
+ *   recuA   heure d'arrivée de son compte rendu sur le serveur
  * Il note le nombre de lectures finies par table (`lues`) et celles en cours (`enCours`).
  */
 function nouvelEtat(plus = {}) {
@@ -115,7 +116,7 @@ async function reseauSimule(context, etat) {
       let rows = etat.tables[table] ?? TABLES[table] ?? [];
       if (table === "commands") {
         rows = [...rows, { ...TABLES.commands[0], id: "cmd-actualiser", type: "refresh_report", status: etat.reponse,
-          result_code: null, created_at: ilYA(5), expires_at: ilYA(-600) }];
+          result_code: null, created_at: ilYA(5), expires_at: ilYA(-600), acked_at: etat.reponse === "acked" ? etat.recuA ?? null : null }];
       }
       const statuts = table === "sos_events" ? url.searchParams.get("status") : null;
       if (statuts?.startsWith("in.")) rows = rows.filter((r) => statuts.includes(r.status));
@@ -1052,7 +1053,7 @@ async function controlerActualiser(taille) {
   const avant = await positions(page);
   await page.locator(".topbar").getByRole("button", { name: "Actualiser maintenant" }).click();
   await page.mouse.move(1, 1);
-  const attente = message(page, /^En attente du téléphone/);
+  const attente = message(page, "Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil.");
   await attente.waitFor();
   verifier(await positions(page) === avant, `${nom} : l'attente d'« Actualiser » ne déplace rien dans la page`);
   if (A_CAPTURER.has(nom)) await capture(page, `actualiser-attente-${nom}`);
@@ -1061,7 +1062,9 @@ async function controlerActualiser(taille) {
   await page.mouse.move(1, 1);
   verifier(await attente.isVisible(), `${nom} : l'attente reste affichée jusqu'à la réponse, même sur une autre page`);
   etat.reponse = "acked";
-  const recu = message(page, "Relevé reçu : les données sont à jour.");
+  etat.recuA = new Date().toISOString();
+  const heure = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).format(new Date(etat.recuA));
+  const recu = message(page, `Relevé reçu à ${heure} : les données sont à jour.`);
   await recu.waitFor();
   const debut = Date.now();
   await recu.waitFor({ state: "detached", timeout: 15_000 });

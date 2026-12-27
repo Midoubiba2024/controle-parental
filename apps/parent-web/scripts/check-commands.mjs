@@ -566,6 +566,17 @@ assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).s
   assert.equal(heure({}, "cancelled"), "08:00", "annulée : l'heure n'est pas connue, on garde celle de l'envoi");
 }
 
+// --- Observation n° 2 du 27/12/2026 : « Reçu à 14:32 », heure d'ARRIVÉE du compte rendu ------
+{
+  const { reportArrivalMs } = m;
+  const lu = Date.parse("2026-12-01T09:45:10Z");
+  const heure = (o) => new Date(reportArrivalMs(o, lu)).toISOString().slice(11, 19);
+  assert.equal(heure({ acked_at: "2026-12-01T09:43:57Z" }), "09:43:57", "l'heure où le serveur a reçu le compte rendu, pas celle de sa lecture");
+  assert.equal(heure({ acked_at: null }), "09:45:10", "heure d'arrivée inconnue : celle de la lecture");
+  assert.equal(heure({}), "09:45:10", "serveur qui ne la rend pas : celle de la lecture");
+  assert.equal(heure({ acked_at: "pas une date" }), "09:45:10", "heure illisible : celle de la lecture");
+}
+
 // --- LOT 29 : téléphone visé, gardé tant qu'il est actif -----------------------------------
 {
   const { pickTarget } = m;

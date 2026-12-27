@@ -390,6 +390,11 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .zone-message.error { --ton: var(--c-danger); --ton-fond: var(--c-danger-soft); }
 .zone-message > svg { flex: none; color: var(--ton); }
 .zone-message p { flex: 1 1 auto; min-width: 0; margin: 0; padding-block: 8px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+/* Texte grossi à 200 % sur téléphone : une phrase plus haute que la place qui reste sous le bandeau
+   défile dans son message. La zone est collée : sans cela, sa fin sortirait de l'écran sans pouvoir
+   être lue. 24 px : 8 au-dessus du message, 8 de cadre, 8 au-dessous. */
+.zone-message p { max-height: max(80px, calc(100vh - var(--h-bandeau) - var(--h-alerte) - 24px)); overflow-y: auto; }
+@supports (height: 100dvh) { .zone-message p { max-height: max(80px, calc(100dvh - var(--h-bandeau) - var(--h-alerte) - 24px)); } }
 .zone-message .icon-btn { flex: none; border-color: transparent; background: transparent; }
 @media (max-width: 580px) { .message-stack { align-items: stretch; } }
 

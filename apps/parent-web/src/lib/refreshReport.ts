@@ -1,18 +1,23 @@
 // LOT 17 — « Actualiser maintenant » : commande refresh_report envoyée au téléphone
-// par le canal des commandes (relève ~15 s), puis suivi de son compte rendu. Le
+// par le canal des commandes (relève toutes les 15 s ; toutes les 3 s tant que le parent
+// est actif dans l'application, lib/watchBeat.ts), puis suivi de son compte rendu. Le
 // relevé complet (usage, applications, état de l'appareil) arrive alors en moins
-// de 30 s ; la console relit ses données dès que le téléphone confirme.
+// de 30 s ; l'application relit ses données dès que le téléphone confirme, et dit à quelle
+// heure son compte rendu est arrivé.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { commandView, type CommandResultCode } from "./commands";
+import { commandView, reportArrivalMs, type CommandResultCode } from "./commands";
 import { REFRESH_GIVE_UP_MS, REFRESH_POLL_MS, reportIntervalOf } from "./reports";
+import { noteSend } from "./sendSignal";
 import type { Command, DeviceReportState } from "./types";
 
 export type RefreshState =
   | { phase: "idle" }
   | { phase: "sending" }
   | { phase: "waiting"; commandId: string; sentAt: number }
-  | { phase: "done"; ok: boolean; reason: CommandResultCode | "timeout" | "send_failed" | null; error?: string };
+  /** `at` : heure d'arrivée du compte rendu du téléphone (ms). */
+  | { phase: "done"; ok: true; reason: CommandResultCode | null; at: number }
+  | { phase: "done"; ok: false; reason: CommandResultCode | "timeout" | "send_failed" | null; error?: string };
 
 export interface RefreshTarget { familyId: string; childId: string; deviceId: string }
 
@@ -31,6 +36,7 @@ export function useRefreshReport(target: RefreshTarget | null, onReport: () => v
     if (!target) return;
     const forKey = keyRef.current;
     setState({ phase: "sending" });
+    noteSend();   // battement tout de suite : relève rapide demandée au téléphone
     const { data, error } = await supabase.from("commands").insert({
       family_id: target.familyId, child_id: target.childId, device_id: target.deviceId,
       type: "refresh_report", payload: {},
@@ -52,13 +58,13 @@ export function useRefreshReport(target: RefreshTarget | null, onReport: () => v
     const id = window.setInterval(async () => {
       const readAt = Date.now();
       const { data } = await supabase.from("commands")
-        .select("status,result_code,expires_at,created_at").eq("id", state.commandId).maybeSingle();
+        .select("status,result_code,expires_at,created_at,acked_at").eq("id", state.commandId).maybeSingle();
       if (!active || keyRef.current !== forKey) return;
-      const row = data as Pick<Command, "status" | "result_code" | "expires_at" | "created_at"> | null;
+      const row = data as Pick<Command, "status" | "result_code" | "expires_at" | "created_at" | "acked_at"> | null;
       if (row) {
         const v = commandView(row, Date.now(), readAt);
         if (v.status === "acked") {
-          setState({ phase: "done", ok: true, reason: v.reason });
+          setState({ phase: "done", ok: true, reason: v.reason, at: reportArrivalMs(row, readAt) });
           onReportRef.current();
           return;
         }

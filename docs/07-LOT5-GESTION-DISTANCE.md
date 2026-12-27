@@ -20,7 +20,9 @@
   elle n'a jamais rien pu envoyer, et c'était le dernier usage de `service_role`.
   Elle est **supprimée**, ainsi que ses appels dans la console.
 - Les commandes et les messages sont relevés par le téléphone **toutes les ~15 s**
-  (`SupervisionService`) ; c'est le seul chemin, et il est fiable sous Doze.
+  (`SupervisionService`) ; c'est le seul chemin. Les commandes le sont toutes les ~3 s tant que
+  le parent est actif dans son application ; en veille, cette relève attend le réveil du
+  téléphone ([`27-DIRECT.md`](27-DIRECT.md), § 6 et § 11).
 - Les notifications vers les **parents** sont décrites dans
   [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md).
 
