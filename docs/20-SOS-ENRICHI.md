@@ -23,7 +23,7 @@ Message et relais sont des **compléments**, jamais un préalable ni un retard :
 | Appeler papa / maman | Numéros que les parents ont choisi de montrer (RPC `sos_call_contacts`), gardés sur le téléphone pour marcher hors ligne ; **composeur pré-rempli** (`ACTION_DIAL`), l'enfant appuie lui-même sur « Appeler » ; aucune autorisation `CALL_PHONE` |
 | Retour d'un message rapide (LOT 24) | Le bouton touché affiche aussitôt « ✓ Pris en compte : … (envoi en cours) » puis « ✓ Envoyé : … » (état réel de la file, annoncé au lecteur d'écran) ; le clavier se referme et « Tes messages » (placé juste sous les messages rapides) est ramené à l'écran. **Anti-rebond** : le même message rapide n'est pas renvoyé pour le même SOS dans les 30 s (`SosExtras.recentQuick`) — le premier part toujours sans délai |
 | Nouvel appui sur SOS (LOT 24) | Pendant un SOS en cours sur l'appareil (fenêtre de diffusion de 15 min, pas lu clos), l'appui **réutilise le même épisode** : renvoi immédiat sous le même identifiant (upsert idempotent — c'est aussi la reprise hors ligne), « Ton SOS est déjà lancé » sur la carte. S'il se révèle clos côté serveur, un nouveau SOS part aussitôt. Refus certain (4xx), SOS clos ou hors fenêtre : nouvel épisode (`SosRepeat`) |
-| Relance (LOT 24, migration 0084) | Chaque appui répété est **compté** sur l'épisode (RPC `sos_repress` : `repress_count`, `last_repress_at`) et les parents sont **alertés de nouveau au plus une fois par 2 min et par SOS** (notification « sos » avec le nombre d'appuis) — la première relance alerte toujours, y compris après « Aide en route » (« relance après Aide en route »). Les SMS / WhatsApp / Telegram « Relance : … » (type d'envoi `repress`) attendent 2 min après le dernier message du SOS, le premier compris (0106). Règle pure `SosRealert` (JVM) = `app.sos_realert_due` (SQL). L'enfant lit « Tes parents sont prévenus à nouveau » / « viennent d'être prévenus : ton nouvel appui est compté », ou seulement « ton nouvel appui est compté » si aucun téléphone de parent ne peut recevoir l'alerte. Console : « Léa a appuyé de nouveau sur SOS (×3, dernier à 21:27) ». **À appliquer en PROD : 0084 + redéploiement de `sos-relay`.** |
+| Relance (LOT 24, migration 0084) | Chaque appui répété est **compté** sur l'épisode (RPC `sos_repress` : `repress_count`, `last_repress_at`) et les parents sont **alertés de nouveau au plus une fois par 30 s et par SOS** (0108) (notification « sos » avec le nombre d'appuis) — la première relance alerte toujours, y compris après « Aide en route » (« relance après Aide en route »). Les SMS / WhatsApp / Telegram « Relance : … » (type d'envoi `repress`) attendent 30 s après le dernier message du SOS, le premier compris (0106, 0108). Au-delà de 10 notifications de SOS d'un même enfant en 10 minutes, l'anti-rafale de 0041 n'en laisse plus partir qu'une par minute ; les SMS gardent leurs 30 secondes. Règle pure `SosRealert` (JVM) = `app.sos_realert_due` (SQL). L'enfant lit « Tes parents sont prévenus à nouveau » / « viennent d'être prévenus : ton nouvel appui est compté », ou seulement « ton nouvel appui est compté » si aucun téléphone de parent ne peut recevoir l'alerte. Console : « Léa a appuyé de nouveau sur SOS (×3, dernier à 21:27) ». **À appliquer en PROD : 0084 + redéploiement de `sos-relay`.** |
 | « Tes parents ont été prévenus » | Aussi quand un SMS / WhatsApp du SOS a été **accepté par le prestataire** (`notified_at`) ; un SMS en cours compte pour `can_notify` (l'enfant ne lit plus « le téléphone de tes parents ne peut pas recevoir l'alerte » alors qu'un SMS part) |
 
 ## 3. Relais SMS / WhatsApp
@@ -47,8 +47,8 @@ base ──(pg_net, requête signée HMAC-SHA256)──▶ Edge Function sos-rel
 - **Numéros vérifiés** par un code à 6 chiffres reçu dessus (10 min, 5 essais, 3 codes / h) :
   une faute de frappe enverrait sinon le prénom et le message de l'enfant à un inconnu. Le
   code n'est gardé qu'en empreinte (et en clair le temps de l'envoi).
-- **Plafonds** par famille et par canal : 10 messages par SOS, 30 par 24 h ; le premier message
-  d'un nouveau SOS garde une réserve de 10. Un envoi plafonné est visible (« Plafond atteint »)
+- **Plafonds** par famille et par canal : 20 messages par SOS, 60 par 24 h ; le premier message
+  d'un nouveau SOS garde une réserve de 20 (0108 : les relances sont quatre fois plus rapprochées). Un envoi plafonné est visible (« Plafond atteint »)
   et le SOS lui-même reste enregistré et notifié par les autres moyens.
 - **Regroupement** : les messages ajoutés dans les 15 s partent en un seul SMS.
 - **SOS terminé** : un message de fin vers les numéros qui ont reçu le SOS.
@@ -307,8 +307,8 @@ Ouvrez l'application parent.
 - **Pas de lien** : c'est la notification de l'application qui ouvre la fiche ; le SMS est le secours.
   Telegram, CallMeBot et le modèle WhatsApp gardent leur lien, dans le même message.
 - **Pas de relance immédiate** (`app.relay_repress_due`, 0106) : un message de relance part au plus tôt
-  2 minutes après le dernier message de ce SOS, le premier compris. La notification de l'application,
-  elle, repart dès le premier appui répété, puis au plus une fois par 2 minutes.
+  30 secondes après le dernier message de ce SOS, le premier compris. La notification de l'application,
+  elle, repart dès le premier appui répété, puis au plus une fois par 30 secondes (0108).
 - **Pas de doublon** (`app.relay_free_line`, 0106) : deux numéros enregistrés avec les mêmes
   identifiants Free sont une seule ligne ; seul le plus ancien est servi. Identifiants illisibles :
   on envoie quand même, un doublon vaut mieux qu'un SOS perdu.

@@ -11,11 +11,11 @@ import { exiger, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
 import { declencherSos, cloreSos } from "./s10-sos.mjs";
 
 /**
- * Simule « 2 minutes plus tard » pour la fenêtre de relance de CE SOS (base locale jetable :
+ * Simule « 30 secondes plus tard » pour la fenêtre de relance de CE SOS (base locale jetable :
  * les gardes de sos_events sont mises de côté le temps de cette seule écriture).
  */
 async function vieillirRelance(base, sosId) {
-  await base.executer(`set session_replication_role = replica; update public.sos_events set last_realert_at = now() - interval '121 seconds' where id = '${sosId}'; set session_replication_role = origin;`);
+  await base.executer(`set session_replication_role = replica; update public.sos_events set last_realert_at = now() - interval '31 seconds' where id = '${sosId}'; set session_replication_role = origin;`);
 }
 
 /** Élément de l'appli trouvé par son identifiant (testTag), à l'écran maintenant. */
@@ -28,7 +28,7 @@ export default {
   titre: "Ergonomie du SOS : appuis répétés sur SOS et sur un message rapide (LOT 24)",
   fonctions: {
     "S27.1": "Trois appuis rapprochés sur « SOS » : un SEUL épisode, les deux appuis de plus y sont comptés (×2) avec UNE seule nouvelle alerte aux parents ; l'enfant lit que son appui est compté (sans prétendre ses parents prévenus : aucun de leurs téléphones n'est abonné sur le banc) ; la console affiche « a appuyé de nouveau sur SOS (×2, dernier à …) » ; SOS et 112 restent utilisables",
-    "S27.4": "Relance : une nouvelle alerte au plus une fois par 2 minutes et par SOS — après 2 minutes, un appui alerte de nouveau, y compris après « Aide en route » (alerte « relance après Aide en route »)",
+    "S27.4": "Relance : une nouvelle alerte au plus une fois par 30 secondes et par SOS — après 30 secondes, un appui alerte de nouveau, y compris après « Aide en route » (alerte « relance après Aide en route »)",
     "S27.2": "Appuis répétés sur « Je suis perdu(e) », clavier ouvert : retour « ✓ » immédiat SUR le bouton touché, un SEUL message envoyé, clavier refermé et « Tes messages » à l'écran",
     "S27.3": "Une fois le SOS clos par le parent, un nouvel appui crée bien un NOUVEL épisode (la réutilisation ne bloque jamais un SOS)",
   },
@@ -63,7 +63,7 @@ export default {
         const [compte] = await base.lignes(`select repress_count, last_repress_at, last_realert_at from public.sos_events where id = '${sos.id}'`);
         const alertes = await base.compter("public.parent_alerts", `source_id = '${sos.id}' and type = 'sos'`);
         exiger(compte?.repress_count === 2, `Appuis répétés comptés : ${compte?.repress_count} (attendu : 2).`);
-        exiger(alertes === 2, `${alertes} alertes « sos » pour ce SOS (attendu : 2 — le SOS, puis UNE relance dans la fenêtre de 2 min).`);
+        exiger(alertes === 2, `${alertes} alertes « sos » pour ce SOS (attendu : 2 — le SOS, puis UNE relance dans la fenêtre de 30 s).`);
         exiger(deja, `L'enfant ne lit pas « ${T("sos_repress_counted")} » après un nouvel appui.`);
         exiger(!pretendu.length, `L'appli affirme « ${pretendu[0]?.texte} » alors qu'aucun téléphone de parent ne peut recevoir l'alerte.`);
         // Console : le bandeau du SOS en cours montre les appuis répétés.
@@ -140,13 +140,13 @@ export default {
           await tel.toucherPoint(b.x, b.y);
           await dormir(6_000);
         };
-        // Horloge du SERVEUR avancée de 2 min pour ce SOS (base locale jetable seulement).
-        etape("2 minutes plus tard (fenêtre de relance passée), nouvel appui");
+        // Horloge du SERVEUR avancée de 30 s pour ce SOS (base locale jetable seulement).
+        etape("30 secondes plus tard (fenêtre de relance passée), nouvel appui");
         await vieillirRelance(base, sos.id);
         await appuyer();
-        const apres2min = await jusqua(async () => { const n = await alertes(); return n > avant ? n : null; },
-          { delai: 20_000, quoi: "la nouvelle alerte de relance après 2 minutes" });
-        etape("le parent répond « Aide en route », puis 2 minutes plus tard l'enfant appuie encore");
+        const apresFenetre = await jusqua(async () => { const n = await alertes(); return n > avant ? n : null; },
+          { delai: 20_000, quoi: "la nouvelle alerte de relance après 30 secondes" });
+        etape("le parent répond « Aide en route », puis 30 secondes plus tard l'enfant appuie encore");
         await etat.parent.modifier("sos_events", `id=eq.${sos.id}`, { status: "acked", acked_at: new Date().toISOString(), acked_by: etat.parent.id });
         await vieillirRelance(base, sos.id);
         await appuyer();
@@ -157,7 +157,7 @@ export default {
         const [s] = await base.lignes(`select repress_count, status from public.sos_events where id = '${sos.id}'`);
         exiger(derniere, "Après « Aide en route », la relance n'alerte pas les parents (detail.after_help absent).");
         exiger((await episodes(sos.t0)).length === 1, "Un nouvel épisode a été créé pendant le SOS en cours.");
-        return `Après 2 min : nouvelle alerte (${avant} → ${apres2min}) ; après « Aide en route » (statut ${s.status}) : nouvelle alerte « relance après Aide en route » ; compteur ×${s.repress_count} ; toujours 1 épisode.`;
+        return `Après 30 s : nouvelle alerte (${avant} → ${apresFenetre}) ; après « Aide en route » (statut ${s.status}) : nouvelle alerte « relance après Aide en route » ; compteur ×${s.repress_count} ; toujours 1 épisode.`;
       });
 
       await verifier("S27.3", async () => {

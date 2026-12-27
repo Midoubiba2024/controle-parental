@@ -178,6 +178,16 @@ export function commandPollDelay(
 
 /** Durées de pause proposées (minutes) ; null = jusqu'à « Reprendre ». */
 export const PAUSE_DURATIONS: readonly (number | null)[] = [null, 15, 30, 60];
+/** Durée tapée par le parent : bornes de la base (0090), en minutes. */
+export const PAUSE_MAX_MINUTES = 1440;
+
+/** Texte du champ « Autre durée » → minutes entières permises, ou null. */
+export function customPauseMinutes(text: string): number | null {
+  const clean = text.trim();
+  if (!/^\d{1,4}$/.test(clean)) return null;
+  const minutes = Number(clean);
+  return minutes >= 1 && minutes <= PAUSE_MAX_MINUTES ? minutes : null;
+}
 
 /**
  * Charge utile d'une commande de pause (durée seulement). Le message du parent
@@ -547,7 +557,7 @@ export function ringButton<C extends ButtonRow & Pick<Command, "delivered_at" | 
   return { action: "ring", device: target, last: target == null ? null : lastOf(target) };
 }
 
-/** Nombre de commandes récentes affichées sous les boutons. */
+/** Nombre de commandes affichées dans l'historique (plus celles qui sont cochées). */
 export const COMMANDS_SHOWN = 6;
 
 /**

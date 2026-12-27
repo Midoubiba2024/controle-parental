@@ -13,7 +13,10 @@
     <string name="app_version_named">Appli enfant v%1$d</string>
     <string name="app_version_short">v%1$d</string>
 
-    <!-- Canal des messages « En petit » sans son (réglages Android) -->
-    <string name="parent_messages_silent_channel">Messages des parents, sans son</string>
-    <string name="parent_messages_silent_channel_description">Messages que tes parents envoient sans son, ou qui arrivent pendant un appel, un SOS, ou juste après un autre message.</string>
+    <!-- Canaux des messages « En petit » (réglages Android). Depuis le 27/12/2026, « Sans son » s'affiche
+         en bandeau (canal « quiet ») ; seul un appel, un SOS ou le clavier d'appel retient le bandeau. -->
+    <string name="parent_messages_quiet_channel">Messages des parents, sans son</string>
+    <string name="parent_messages_quiet_channel_description">Messages que tes parents envoient sans son, ou juste après un autre message : ils s\'affichent en haut de l\'écran, sans son ni vibration.</string>
+    <string name="parent_messages_silent_channel">Messages des parents pendant un appel ou un SOS</string>
+    <string name="parent_messages_silent_channel_description">Messages de tes parents arrivés pendant un appel, un SOS ou devant le clavier d\'appel : ils attendent dans les notifications, sans son et sans rien afficher par-dessus.</string>
 </resources>

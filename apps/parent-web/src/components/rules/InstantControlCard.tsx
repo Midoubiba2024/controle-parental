@@ -7,25 +7,27 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BellOff, BellRing, Lock, Pause, Play, Send, Smartphone } from "lucide-react";
 import { fmt, Trans, useI18n } from "../../i18n";
 import {
-  DEFAULT_MESSAGE_LEVEL, DEFAULT_MESSAGE_SOUND, DEVICES_REFRESH_MS, MESSAGE_LEVELS, MESSAGE_MAX, PAUSE_DURATIONS,
+  DEFAULT_MESSAGE_LEVEL, DEFAULT_MESSAGE_SOUND, DEVICES_REFRESH_MS, MESSAGE_LEVELS, MESSAGE_MAX, PAUSE_DURATIONS, PAUSE_MAX_MINUTES, customPauseMinutes,
   deviceSignal, isOpenCommand, lastCommandOf, messagePayload, pauseButton, pauseView, pausePayload, pickTarget,
   resultTimeMs, ringButton, ringView, samePendingMessage, signalAgeMs, type ButtonCommand, type CommandView, type MessageLevel,
 } from "../../lib/commands";
 import { activeDevicesNewestFirst } from "../../lib/devices";
-import { fmtAgo } from "../../lib/format";
+import { fmtAgo, fmtDuration } from "../../lib/format";
 import type { ObservationData } from "../../lib/observation";
 import { useServerClockOffset } from "../../lib/serverClock";
 import type { Child, Command, Device } from "../../lib/types";
 import { ic } from "../icons";
 import { EmptyState, useClockTick } from "../Ui";
 import { commandName, readText, resultText, ringText, soundText, statusText } from "./commandText";
-import { RecentCommands } from "./RecentCommands";
 import { useEmptiedField } from "./SavedField";
 import { SettingNotes } from "./SettingNotes";
 import { useInstantCommands, usePauseReport, type InstantButton } from "./useInstantCommands";
 import { useFocusBack } from "./useSettingsWriter";
 
-/** Un résultat plus ancien que ça à l'ouverture de la page n'est montré que dans la liste. */
+/** Choix « Autre durée… » de la liste des durées de pause. */
+const CUSTOM = "custom";
+
+/** Un résultat plus ancien que ça à l'ouverture de la page n'est plus montré. */
 const RECENT_RESULT_MS = 10 * 60_000;
 
 /** Ligne sous un bouton ; `more` : phrases ajoutées au résultat ; `cancel` : commande annulable. */
@@ -131,13 +133,21 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
   }
 
   const [minutes, setMinutes] = useState("");
+  const [customText, setCustomText] = useState("");
+  const custom = customPauseMinutes(customText);
   const pressLock = () => void sendWithMessage("lock", "lock_now", { replaces: unreceived(lock) });
   const pressResume = () => {
     if (target != null) void cmd.send("pause", target, "resume", { replaces: unreceived(pause.last) });
   };
   const pressPause = () => {
     if (pause.action === "resume") return pressResume();
-    void sendWithMessage("pause", "pause", { payload: pausePayload(minutes ? Number(minutes) : null), replaces: unreceived(pause.last) });
+    // « Autre durée » illisible ou vide : rien ne part, surtout pas une pause sans fin.
+    if (minutes === CUSTOM && custom == null) {
+      cmd.say("pause", t("views.rules.instantControl.pauseCustomInvalid", { max: PAUSE_MAX_MINUTES }));
+      return;
+    }
+    const chosen = minutes === CUSTOM ? custom : minutes ? Number(minutes) : null;
+    void sendWithMessage("pause", "pause", { payload: pausePayload(chosen), replaces: unreceived(pause.last) });
   };
   const pressRing = () => {
     if (ring.device == null) return;
@@ -259,6 +269,7 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
                 <p className="card-sub">{pause.pause.until == null ? t("views.rules.instantControl.pausedUntilResume")
                   : t("views.rules.instantControl.pausedUntil", { time: fmt.time(pause.pause.until) })}</p>
               ) : (
+                <>
                 <label className="instant-duration">
                   <span className="small">{t("views.rules.instantControl.pauseDuration")}</span>
                   <select value={minutes} disabled={target == null || busy("pause", pause.last)} onChange={(e) => setMinutes(e.target.value)}>
@@ -268,8 +279,22 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
                           : t("views.rules.instantControl.pauseMinutes", { count: m })}
                       </option>
                     ))}
+                    <option value={CUSTOM}>{t("views.rules.instantControl.pauseCustom")}</option>
                   </select>
                 </label>
+                {minutes === CUSTOM && (
+                  <label className="instant-duration">
+                    <span className="small">{t("views.rules.instantControl.pauseCustomLabel")}</span>
+                    <input type="number" inputMode="numeric" min={1} max={PAUSE_MAX_MINUTES} name={`pause-duree-${childId}`} value={customText}
+                      disabled={target == null || busy("pause", pause.last)} style={{ width: 96 }}
+                      onChange={(e) => {
+                        setCustomText(e.target.value);
+                        if (cmd.notes.failed("instant:pause")) cmd.say("pause", null);
+                      }} />
+                    <span className="small muted">{custom != null && custom >= 60 ? t("views.rules.instantControl.pauseCustomEquals", { duration: fmtDuration(custom * 60_000) }) : ""}</span>
+                  </label>
+                )}
+                </>
               )}
               {/* État inconnu : un téléphone en pause doit toujours pouvoir être libéré. */}
               {target != null && pause.resumeLink && report != null && flights.pause == null && (
@@ -346,7 +371,6 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
           </details>
         </>
       )}
-      <RecentCommands familyId={familyId} child={child} commands={commands} now={now} readAt={readAt} onErased={() => void read()} />
     </div>
   );
 }

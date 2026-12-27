@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * LOT 24 — Appui répété sur SOS : compté sur le même épisode, et nouvelle alerte aux
- * parents au plus une fois par 2 minutes et par SOS (le premier appui de relance alerte
+ * parents au plus une fois par 30 secondes et par SOS (0108) (le premier appui de relance alerte
  * toujours). L'enfant lit ce qui s'est réellement passé, jamais plus.
  */
 class SosRealertTest {
@@ -16,7 +16,7 @@ class SosRealertTest {
     private val t0 = 1_800_000_000_000L
 
     @Test
-    fun `une alerte au plus par 2 minutes - la première relance alerte toujours`() {
+    fun `une alerte au plus par 30 secondes - la première relance alerte toujours`() {
         assertTrue("aucune relance encore", SosRealert.due(null, t0))
         assertFalse(SosRealert.due(t0, t0 + 1_000))
         assertFalse(SosRealert.due(t0, t0 + SosRealert.WINDOW_MS - 1))
@@ -29,22 +29,22 @@ class SosRealertTest {
             if (SosRealert.due(last, now)) { alerts++; last = now }
         }
         assertEquals(1, alerts)
-        // Appuis toutes les 30 s pendant 5 min : une alerte toutes les 2 min (0, 2, 4 min).
+        // Appuis toutes les 10 s pendant 1 min : une alerte toutes les 30 s (0, 30, 60 s).
         last = null; alerts = 0
-        (0..10).forEach { i ->
-            val now = t0 + i * 30_000L
+        (0..6).forEach { i ->
+            val now = t0 + i * 10_000L
             if (SosRealert.due(last, now)) { alerts++; last = now }
         }
         assertEquals(3, alerts)
     }
 
     @Test
-    fun `même règle que le serveur (migration 0084)`() {
-        val sql = RepoFiles.text("supabase/migrations/0084_l24_sos_relance.sql")
+    fun `même règle que le serveur (migration 0108)`() {
+        val sql = RepoFiles.text("supabase/migrations/0108_relance_30s_limite_unique.sql")
         val rule = sql.substringAfter("create or replace function app.sos_realert_due(").substringBefore("$$;")
-        assertTrue("fenêtre du serveur : 2 minutes", rule.contains("p_now - p_last >= interval '2 minutes'"))
+        assertTrue("fenêtre du serveur : 30 secondes", rule.contains("p_now - p_last >= interval '30 seconds'"))
         assertTrue("première relance toujours", rule.contains("p_last is null"))
-        assertEquals(120_000L, SosRealert.WINDOW_MS)
+        assertEquals(30_000L, SosRealert.WINDOW_MS)
     }
 
     @Test

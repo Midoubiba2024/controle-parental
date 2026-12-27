@@ -56,7 +56,7 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   /** Famille rejointe par code : la console l'affiche avec un message. */
   onJoined?: (familyId: string, familyName: string) => void;
   /** Ouvre une page de la console pour un enfant donné (notes d'âge). */
-  onNavigate?: (view: "rules" | "security", childId?: string) => void;
+  onNavigate?: (view: "rules" | "location", childId?: string) => void;
   /** Notes d'âge relues (une a pu être marquée comme lue) : la console met à jour sa pastille. */
   onNoticesChanged?: () => void;
 }) {

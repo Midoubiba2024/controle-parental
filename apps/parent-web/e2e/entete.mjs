@@ -645,6 +645,39 @@ async function controlerNomEnDeuxMots(taille) {
   await context.close();
 }
 
+/**
+ * Demande du parent du 27/12/2026 : le nom de la page ne doit plus être en noir, il doit se voir.
+ * Il est dans la couleur d'accent de l'apparence choisie ; sur téléphone et sur grand écran, il porte
+ * l'icône de la page sur une pastille ; sur téléphone, il est au milieu de sa ligne.
+ */
+async function controlerNomEnCouleur(taille) {
+  const nom = nomTaille(taille);
+  const { context, page, erreurs } = await ouvrir(taille, { vue: "rules" });
+  const m = await page.evaluate(() => {
+    const titre = document.querySelector("main h1");
+    const pastille = titre?.querySelector(".page-name-pill");
+    if (!titre || !pastille) return null;
+    const r = pastille.getBoundingClientRect();
+    const icone = pastille.querySelector("svg");
+    return {
+      couleur: getComputedStyle(pastille).color,
+      encre: getComputedStyle(document.body).color,
+      fond: getComputedStyle(pastille).backgroundColor,
+      icone: !!icone && icone.getBoundingClientRect().width > 0,
+      milieu: (r.left + r.right) / 2, largeur: document.documentElement.clientWidth,
+      texte: pastille.textContent.trim(),
+    };
+  });
+  verifier(m != null && erreurs.length === 0, `${nom} : le nom de la page est dans sa pastille`, erreurs.join(" ; "));
+  if (m) {
+    verifier(m.couleur !== m.encre && m.texte === "Règles d’accès", `${nom} : le nom de la page est en couleur, plus en noir`, `${m.texte} : ${m.couleur}, texte courant ${m.encre}`);
+    const large = taille.width < 660 || taille.width > 1240;
+    if (large) verifier(m.icone && m.fond !== "rgba(0, 0, 0, 0)", `${nom} : le nom de la page porte l'icône de la page, sur une pastille`, `icône ${m.icone}, fond ${m.fond}`);
+    if (taille.width < 660) verifier(proche(m.milieu, m.largeur / 2, 2), `${nom} : le nom de la page est au milieu de sa ligne`, `milieu à ${Math.round(m.milieu)} px sur ${m.largeur}`);
+  }
+  await context.close();
+}
+
 /** Clarté et Jardin ont leurs propres polices, de largeurs différentes : le haut de page y tient aussi, aux mêmes tailles. */
 async function controlerApparence(apparence, police) {
   const { context, page, erreurs, etat } = await ouvrir(TAILLES[0], { apparence });
@@ -1163,6 +1196,7 @@ const taches = [
   ...[t(195, 422), t(320, 568), t(390, 844), t(600, 340), t(901, 800)].map((x) => [`noms longs ${nomTaille(x)}`, () => controlerNomsLongs(x)]),
   ...[t(1024, 768), t(1280, 800)].map((x) => [`nom en deux mots ${nomTaille(x)}`, () => controlerNomEnDeuxMots(x)]),
   ...[["clarte", "Manrope"], ["jardin", "Nunito Sans"]].map(([a, police]) => [`apparence ${a}`, () => controlerApparence(a, police)]),
+  ...[t(390, 844), t(768, 1024), t(1280, 800)].map((x) => [`nom en couleur ${nomTaille(x)}`, () => controlerNomEnCouleur(x)]),
   ...[t(320, 568), t(1280, 800)].map((x) => [`familles ${nomTaille(x)}`, () => controlerPlusieursFamilles(x)]),
   ...[t(390, 844), t(320, 568), t(1280, 800)].map((x) => [`connexion ${nomTaille(x)}`, () => controlerConnexion(x)]),
 ];

@@ -9,6 +9,7 @@ import { Tile, EmptyState, ViewSkeleton, useClockTick } from "../Ui";
 import { ic } from "../icons";
 import { useI18n, Trans } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
+import { PositionSharingCard } from "../map/PositionSharingCard";
 import type { Child, LocationFix } from "../../lib/types";
 import { latestActiveDevice } from "../../lib/devices";
 import { EraseBar, RowCheck } from "../EraseBar";
@@ -20,8 +21,8 @@ import { dayStillThere } from "../../lib/pageLogic";
    LOT 3 — Vue « Localisation » : carte (Leaflet + OpenStreetMap), dernière
    position, zones de sécurité, historique de trajets. Live SOS via Realtime.
    TRANSPARENCE : positions de NOTRE app uniquement, jamais occultes, visibles de
-   l'enfant. Le partage dépend du réglage (mode) piloté par le parent (onglet
-   Sécurité) et affiché à l'enfant dans « mes données ».
+   l'enfant. Le partage dépend du réglage (mode) piloté par le parent (plus bas
+   sur cette page) et affiché à l'enfant dans « mes données ».
    ============================================================================= */
 
 // Suivi d'une demande de position (S6) : relue toutes les 5 s jusqu'à un statut
@@ -273,6 +274,8 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
           </>
         )}
       </div>
+
+      <PositionSharingCard child={child} loc={loc} />
 
       {(days.length > 0 || positions.erased) && (
         <div className="card" id="positions-history" {...positions.page}>

@@ -29,7 +29,7 @@ Sur chaque historique de la console, une même barre :
 | Messages | messagerie interne (`messages`) | un message |
 | Appels | journal des appels, métadonnées (`comm_events`) | un appel |
 | Bien-être | signaux (`safety_signals`) | un signal |
-| Règles | dernières commandes (`commands`) | une commande |
+| Règles | historique des commandes (`commands`), partie repliée en bas de la page | une commande |
 
 **Confirmation explicite** avant toute suppression : le serveur calcule d'abord ce qui
 partirait (aperçu, rien n'est effacé) ; la confirmation donne le nombre d'éléments, dit

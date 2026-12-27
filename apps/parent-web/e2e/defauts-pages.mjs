@@ -932,11 +932,12 @@ for (const [vue, sorte, texte, preparer] of [
   });
 }
 
-/* ================================ Sécurité ================================= */
+/* ======================= Localisation : partage de position ======================= */
+// La carte était dans « Sécurité / SOS » jusqu'au 27/12/2026 (demande du parent).
 const partage = (page) => page.locator(".card", { has: page.getByRole("heading", { name: /^Partage de position/ }) });
 const reglagePosition = (s) => s.tables.location_settings[0];
 
-cas("Sécurité : précision et conservation changent tout de suite, l'une après l'autre", "security", null, async ({ s, page }) => {
+cas("Localisation : précision et conservation changent tout de suite, l'une après l'autre", "location", null, async ({ s, page }) => {
   const envoi = s.retenir("POST location_settings", { moment: "avant", fois: 1 });
   const precision = partage(page).getByLabel("Précision");
   const garder = partage(page).getByLabel("Conservation");
@@ -954,7 +955,7 @@ cas("Sécurité : précision et conservation changent tout de suite, l'une aprè
   egal([await precision.inputValue(), await garder.inputValue()], ["high", "90"], "réglages à l'écran");
 });
 
-cas("Sécurité : fréquence de la position affichée tout de suite, sans perdre le focus", "security", null, async ({ s, page }) => {
+cas("Localisation : fréquence de la position affichée tout de suite, sans perdre le focus", "location", null, async ({ s, page }) => {
   const envoi = s.retenir("POST location_settings", { moment: "avant", fois: 1 });
   const frequence = partage(page).getByLabel("Fréquence");
   await frequence.focus();
@@ -967,7 +968,7 @@ cas("Sécurité : fréquence de la position affichée tout de suite, sans perdre
   await jusquA(() => reglagePosition(s).periodic_interval_sec === 1_800, "fréquence enregistrée");
 });
 
-cas("Sécurité : réglage de position refusé → retour à la valeur du serveur, message à côté", "security", null, async ({ s, page }) => {
+cas("Localisation : réglage de position refusé → retour à la valeur du serveur, message à côté", "location", null, async ({ s, page }) => {
   s.refuser("POST location_settings", { ...REFUS, fois: 1 });
   const mode = partage(page).getByLabel("Mode de partage");
   await mode.selectOption("off");
@@ -979,6 +980,19 @@ cas("Sécurité : réglage de position refusé → retour à la valeur du serveu
   await aCote(mode, page.getByText(TEXTE_REFUS), "échec après une relecture");
 });
 
+cas("Sécurité / SOS : plus de carte « Partage de position » (elle est dans Localisation)", "security", null, async ({ page }) => {
+  await page.getByRole("button", { name: "Ajouter une zone" }).waitFor();
+  egal(await partage(page).count(), 0, "cartes « Partage de position » dans Sécurité / SOS");
+});
+
+cas("Localisation : « Partage de position » sous la carte, avec ses quatre réglages", "location", null, async ({ page }) => {
+  await partage(page).getByLabel("Mode de partage").waitFor();
+  const [carte, reglage] = [await page.locator(".map-frame").first().boundingBox(), await partage(page).boundingBox()];
+  verifier(reglage.y > carte.y + carte.height, "le réglage du partage n'est pas sous la carte");
+  for (const nom of ["Fréquence", "Conservation", "Précision"]) verifier(await partage(page).getByLabel(nom).isVisible(), `réglage « ${nom} » absent`);
+});
+
+/* ================================ Sécurité ================================= */
 const zone = (page, nom) => page.locator(".zone-row", { hasText: nom });
 const alertesZones = (page) => page.getByRole("checkbox", { name: /Alertes d’entrée et de sortie de zones/ });
 
@@ -1029,7 +1043,7 @@ cas("Zones : échec de « Désactiver » et de « Supprimer » affiché dans la 
 
 cas("Zones : le formulaire s'ouvre à son début, et se ferme sur « Ajouter une zone »", "security", null, async ({ s, page }) => {
   const ajouter = page.getByRole("button", { name: "Ajouter une zone" });
-  const debut = page.getByText("Cliquez sur la carte pour placer le centre", { exact: false });
+  const debut = page.getByText("touchez la carte pour placer le centre", { exact: false });
   const modifier = zone(page, "École des Tilleuls").getByRole("button", { name: "Modifier" });
   await amener(page, modifier, 60);
   await modifier.click();
@@ -1051,6 +1065,174 @@ cas("Zones : le formulaire s'ouvre à son début, et se ferme sur « Ajouter une
   envoi.ouvrir();
   await zone(page, "École du Parc").waitFor();
   egal([s.ecritures("geofences").length, await aLeFocus(ajouter)], [1, true], "envois pour deux appuis, focus après « Enregistrer »");
+});
+
+/* --- Zones : adresse cherchée pendant la frappe (demande du parent du 27/12/2026) --- */
+const ADRESSES = { type: "FeatureCollection", features: [
+  { type: "Feature", geometry: { type: "Point", coordinates: [4.835659, 45.764043] }, properties: { label: "12 Rue des Lilas 69001 Lyon" } },
+  { type: "Feature", geometry: { type: "Point", coordinates: [2.3522, 48.8566] }, properties: { label: "12 Rue des Lilas 75019 Paris" } },
+  { type: "Feature", geometry: null, properties: { label: "Réponse abîmée" } },
+] };
+/** Le service public des adresses, simulé : note ce que la page lui envoie. */
+async function serviceAdresses(page, repondre = (route) => route.fulfill({
+  contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(ADRESSES) })) {
+  const demandes = [];
+  await page.route("https://data.geopf.fr/**", (route) => {
+    const requete = route.request();
+    demandes.push({ url: new URL(requete.url()), entetes: requete.headers() });
+    return repondre(route);
+  });
+  return demandes;
+}
+const centre = async (page) => propre(await page.locator("form").getByText(/^Centre/).innerText());
+
+cas("Zones : adresses proposées pendant la frappe, « Valider » place la zone", "security", null, async ({ s, page }) => {
+  const demandes = await serviceAdresses(page);
+  await page.getByRole("button", { name: "Ajouter une zone" }).click();
+  const adresse = page.getByRole("combobox", { name: "Adresse" });
+  const valider = page.getByRole("button", { name: "Valider" });
+  const propositions = page.getByRole("listbox", { name: "Adresses proposées" }).getByRole("option");
+  const avant = await centre(page);
+  verifier(await valider.isDisabled(), "« Valider » actif sans adresse");
+  await adresse.fill("12 ");
+  await pause(500);
+  egal(demandes.length, 0, "recherches lancées avant 4 caractères");
+
+  await adresse.pressSequentially("rue des lilas", { delay: 15 });
+  await propositions.first().waitFor();
+  egal(await propositions.allInnerTexts(), ["12 Rue des Lilas 69001 Lyon", "12 Rue des Lilas 75019 Paris"], "adresses proposées (la réponse abîmée est ignorée)");
+  verifier(demandes.length <= 2, `une recherche par pause dans la frappe, pas par lettre : ${demandes.length}`);
+  const derniere = demandes.at(-1);
+  egal([derniere.url.searchParams.get("q"), [...derniere.url.searchParams.keys()].sort()], ["12 rue des lilas", ["autocomplete", "limit", "q"]], "ce qui part au service des adresses");
+  verifier(!("authorization" in derniere.entetes) && !("apikey" in derniere.entetes) && !("referer" in derniere.entetes) && !("cookie" in derniere.entetes),
+    `rien d'autre que le texte tapé ne part : ${Object.keys(derniere.entetes).join(", ")}`);
+  egal(await centre(page), avant, "centre de la zone avant « Valider »");
+  await pause(1_200);   // la garde de saisie relit les champs chaque seconde
+  verifier(!(await page.evaluate(() => sessionStorage.getItem("cp.drafts") ?? "")).includes("lilas"), "l'adresse tapée est gardée en brouillon");
+
+  // Au clavier : flèche, Entrée choisit, Entrée valide ; le formulaire de la zone n'est pas envoyé.
+  await adresse.press("ArrowDown");
+  await adresse.press("ArrowDown");
+  await adresse.press("Enter");
+  egal([await adresse.inputValue(), await propositions.count(), await centre(page)], ["12 Rue des Lilas 75019 Paris", 0, avant], "adresse choisie au clavier, rien ne bouge encore");
+  await adresse.press("Enter");
+  await page.getByText("Adresse placée sur la carte.", { exact: false }).waitFor();
+  egal(await centre(page), "Centre : 48.85660, 2.35220", "centre après « Valider »");
+  egal(s.ecritures("geofences").length, 0, "zones écrites par la touche Entrée");
+
+  // À la souris : une autre adresse, puis la zone est créée à cet endroit.
+  await adresse.fill("12 rue des lilas lyon");
+  await propositions.first().click();
+  await valider.click();
+  egal(await centre(page), "Centre : 45.76404, 4.83566", "centre après le second « Valider »");
+  await page.locator("form").getByRole("textbox").first().fill("Chez Mamie");
+  await page.locator("form").getByRole("button", { name: "Créer la zone" }).click();
+  await jusquA(() => s.tables.geofences.some((g) => g.name === "Chez Mamie"), "zone créée");
+  const creee = s.tables.geofences.find((g) => g.name === "Chez Mamie");
+  egal([creee.center_lat, creee.center_lng], [45.764043, 4.835659], "centre enregistré");
+  verifier(!JSON.stringify(creee).includes("Lilas"), "l'adresse tapée n'est pas gardée : seule la position de la zone l'est");
+});
+
+cas("Zones : recherche d'adresse en panne ou sans résultat → c'est dit, la carte sert toujours", "security", null, async ({ s, page }) => {
+  let reponse = (route) => route.abort("connectionrefused");
+  await serviceAdresses(page, (route) => reponse(route));
+  await page.getByRole("button", { name: "Ajouter une zone" }).click();
+  const adresse = page.getByRole("combobox", { name: "Adresse" });
+  await adresse.fill("12 rue des lilas");
+  await page.getByText("La recherche d’adresse ne répond pas.", { exact: false }).waitFor();
+  verifier(await page.getByRole("button", { name: "Valider" }).isDisabled(), "« Valider » actif sans proposition");
+  // Le service refuse le texte (HTTP 400) : ce n'est pas une panne, il n'y a simplement pas d'adresse.
+  reponse = (route) => route.fulfill({ status: 400, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"code":400}' });
+  await adresse.fill("12 rue ???");
+  await page.getByText("Aucune adresse trouvée.", { exact: false }).waitFor();
+  reponse = (route) => route.abort("connectionrefused");
+  await adresse.fill("12 rue des lilas lyon");
+  await page.getByText("La recherche d’adresse ne répond pas.", { exact: false }).waitFor();
+  reponse = (route) => route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"type":"FeatureCollection","features":[]}' });
+  await adresse.fill("zzzz qqqq");
+  await page.getByText("Aucune adresse trouvée.", { exact: false }).waitFor();
+  // La zone se place toujours en touchant la carte ; le texte resté dans « Adresse » s'en va, et ne retient pas la zone.
+  const avant = await centre(page);
+  await page.locator(".map-frame").click({ position: { x: 60, y: 60 } });
+  await jusquA(async () => (await centre(page)) !== avant, "centre déplacé en touchant la carte");
+  egal(await adresse.inputValue(), "", "champ « Adresse » après avoir visé la carte");
+  egal(s.ecritures("geofences").length, 0, "rien n'est enregistré avant « Créer la zone »");
+  await page.locator("form").getByRole("textbox").first().fill("Parc");
+  await page.locator("form").getByRole("button", { name: "Créer la zone" }).click();
+  await jusquA(() => s.tables.geofences.some((g) => g.name === "Parc"), "zone créée au point visé sur la carte");
+});
+
+cas("Zones : adresse choisie mais pas validée → « Créer la zone » le dit et n'enregistre rien ; une liste dépassée n'est jamais validée", "security", null, async ({ s, page }) => {
+  let attente = 0;
+  await serviceAdresses(page, async (route) => {
+    if (attente) await pause(attente);
+    return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(ADRESSES) });
+  });
+  await page.getByRole("button", { name: "Ajouter une zone" }).click();
+  const adresse = page.getByRole("combobox", { name: "Adresse" });
+  const valider = page.getByRole("button", { name: "Valider" });
+  const propositions = page.getByRole("listbox", { name: "Adresses proposées" }).getByRole("option");
+  const creer = page.locator("form").getByRole("button", { name: "Créer la zone" });
+  const rappel = page.getByRole("alert").filter({ hasText: "Cette adresse n’est pas encore placée sur la carte." });
+  const avant = await centre(page);
+
+  // Le parent retape et la réponse tarde : la liste encore affichée répond à l'ancien texte.
+  await adresse.fill("12 rue des lilas");
+  await propositions.first().waitFor();
+  await page.getByRole("status").filter({ hasText: "2 adresses proposées" }).waitFor();   // dit au lecteur d'écran
+  attente = 1_500;
+  await adresse.pressSequentially(" marseille", { delay: 10 });
+  verifier(await valider.isDisabled(), "« Valider » actif alors que la liste affichée répond à l'ancien texte");
+  await adresse.press("Enter");
+  await pause(300);
+  egal([await centre(page), await page.getByText("Adresse placée sur la carte.", { exact: false }).count()], [avant, 0], "Entrée sur une liste dépassée");
+  await jusquA(async () => !(await valider.isDisabled()), "« Valider » de nouveau actif quand la réponse au nouveau texte arrive");
+  attente = 0;
+
+  // Une adresse choisie dans la liste, sans « Valider » : la zone ne part pas à l'ancien centre sans rien dire.
+  await propositions.first().click();
+  await page.locator("form").getByRole("textbox").first().fill("Chez Mamie");
+  await creer.click();
+  await rappel.waitFor();
+  egal([s.ecritures("geofences").length, await aLeFocus(adresse), await centre(page)], [0, true, avant], "zone écrite, focus et centre quand l'adresse n'est pas placée");
+  // « Valider » : le rappel s'en va, la zone se crée à l'adresse.
+  await valider.click();
+  await page.getByText("Adresse placée sur la carte.", { exact: false }).waitFor();
+  egal(await rappel.count(), 0, "rappel encore affiché après « Valider »");
+  await creer.click();
+  await jusquA(() => s.tables.geofences.some((g) => g.name === "Chez Mamie"), "zone créée");
+  const creee = s.tables.geofences.find((g) => g.name === "Chez Mamie");
+  egal([creee.center_lat, creee.center_lng], [45.764043, 4.835659], "centre enregistré");
+});
+
+cas("Zones : la carte revient sur l'adresse validée, même si le parent l'avait déplacée", "security", null, async ({ page }) => {
+  await serviceAdresses(page);
+  await page.getByRole("button", { name: "Ajouter une zone" }).click();
+  const cadre = page.locator(".map-frame");
+  const repere = cadre.locator(".leaflet-marker-pane > *, .leaflet-overlay-pane path").first();
+  /** Le repère du centre est-il dans le cadre de la carte ? */
+  const visible = () => page.evaluate(() => {
+    const boite = document.querySelector(".map-frame").getBoundingClientRect();
+    return [...document.querySelectorAll(".map-frame .leaflet-marker-pane > *, .map-frame .leaflet-overlay-pane path")].some((e) => {
+      const r = e.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return x >= boite.left && x <= boite.right && y >= boite.top && y <= boite.bottom;
+    });
+  });
+  await repere.waitFor({ state: "attached" });
+  // Le parent fait glisser la carte : elle ne se recadre plus toute seule.
+  const boite = await cadre.boundingBox();
+  await page.mouse.move(boite.x + boite.width / 2, boite.y + boite.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(boite.x + boite.width / 2 + 120, boite.y + boite.height / 2 + 60, { steps: 6 });
+  await page.mouse.up();
+  const adresse = page.getByRole("combobox", { name: "Adresse" });
+  await adresse.fill("12 rue des lilas");
+  await page.getByRole("listbox", { name: "Adresses proposées" }).getByRole("option").first().click();
+  await page.getByRole("button", { name: "Valider" }).click();
+  await page.getByText("Adresse placée sur la carte.", { exact: false }).waitFor();
+  egal(await centre(page), "Centre : 45.76404, 4.83566", "centre après « Valider »");
+  await jusquA(visible, "le centre de la zone est dans la carte affichée après « Valider »");
 });
 
 cas("Zones : une réponse tardive ne ferme pas le formulaire ouvert entre-temps", "security", null, async ({ s, page }) => {
@@ -1262,7 +1444,7 @@ cas("SOS effacé par l'autre parent pendant une relecture : il ne revient pas", 
   await bandeau(page).waitFor();
   await jusquA(() => s.abonnes("sos_events") > 0, "temps réel branché");
   const relecture = s.retenir(relectureSos, { moment: "avant", fois: 1 });
-  await partage(page).getByLabel("Mode de partage").selectOption("on_demand");   // enregistré : toute la page est relue
+  await alertesZones(page).click();   // enregistré : toute la page est relue
   await relecture.attendre();
   await aide(bandeau(page)).click();
   await jusquA(async () => (await titreSos(bandeau(page))) === "SOS — Aide en route", "état relu");
@@ -1290,7 +1472,7 @@ cas("SOS : « Aide en route » ne s'affiche qu'une fois relu du serveur", "secur
 cas("SOS : une relecture partie avant « Aide en route » et arrivée après ne réaffiche pas « Actif »", "security", unSos, async ({ s, page }) => {
   await bandeau(page).waitFor();
   const ancienne = s.retenir(relectureSos, { fois: 1 });   // lue maintenant (« actif »), reçue plus tard
-  await partage(page).getByLabel("Mode de partage").selectOption("on_demand");   // enregistré : toute la page est relue
+  await alertesZones(page).click();   // enregistré : toute la page est relue
   await ancienne.attendre();
   await aide(bandeau(page)).click();
   await jusquA(async () => (await titreSos(bandeau(page))) === "SOS — Aide en route", "état relu");
@@ -1424,7 +1606,7 @@ cas("Bilan : trois phrases, et rien si la lecture échoue", "overview", null, as
 });
 
 /* ============ Sauvegarde des réglages dans un fichier ========================= */
-const carteFichier = (page) => page.locator("section", { has: page.getByRole("heading", { name: "Sauvegarde des réglages" }) });
+const carteFichier = (page) => page.locator(".card", { has: page.getByRole("heading", { name: "Sauvegarde des réglages" }) });
 cas("Sauvegarde : enregistrer, remettre après accord, puis revenir aux réglages d'avant", "rules", null, async ({ s, page }) => {
   const carte = carteFichier(page);
   const limite = () => s.tables.access_policies[0].daily_limit_minutes;

@@ -21,7 +21,7 @@ La **taille** et le **son** sont deux choix séparés (LOT 36).
 | Son (`payload.sound`) | En grand | En petit |
 |---|---|---|
 | **Avec son** (`true`) | Son court (≈ 4 s), qui s'entend même en mode silencieux | Son de notification, qui respecte le silencieux |
-| **Sans son** (`false`) | Carte sans son (écran éteint ou verrouillé, elle passe par une notification qui peut vibrer) | Notification dans le volet : ni son, ni vibration, ni bandeau |
+| **Sans son** (`false`) | Carte sans son (écran éteint ou verrouillé, elle passe par une notification qui peut vibrer) | Notification en bandeau, sans son ni vibration (depuis le 27/12/2026 ; avant, cachée dans le volet, le parent la croyait perdue) |
 
 Une commande sans niveau (console ancienne, essais existants) reste **en petit** ; sans champ
 `sound`, elle se comporte **comme avec son**, comme avant le LOT 36.
@@ -29,6 +29,7 @@ Une commande sans niveau (console ancienne, essais existants) reste **en petit**
 Pendant un appel, devant l'écran SOS ou le composeur, et encore 2 minutes après le composeur
 (prolongées par l'appel qui suit), un message en petit arrive **toujours** sans son, sans vibration
 et sans bandeau, quel que soit le choix du parent : rien ne sonne ni ne recouvre le 112.
+C'est le seul cas où un message en petit n'affiche pas de bandeau.
 
 Affichage d'un message en grand (« Important » ; décision pure et **prudente** :
 `attention/AttentionPolicy.decide`).
@@ -49,11 +50,15 @@ composeur d'urgence.
   l'appli l'attend, 8 secondes au plus. Le parent lit alors ce que l'enfant voit vraiment, et non
   « en notification » pour un message affiché en grand aussitôt après.
 * **Son en grand** : flux ALARME (s'entend en silencieux), jamais pendant un appel, respecte
-  « Ne pas déranger » qui coupe les alarmes (réglage jamais modifié), volume du
-  téléphone non modifié.
-* **Au plus un son toutes les 5 minutes**, pour les deux tailles ensemble (pas de
-  harcèlement par sonneries) : au-delà, la carte ou la notification s'affiche quand même,
-  sans son. Un message en petit sans champ `sound` n'est pas compté : il ne change pas.
+  « Ne pas déranger » qui coupe les alarmes (réglage jamais modifié). Depuis le 27/12/2026
+  (« avec son » rapporté joué mais inaudible) : si le volume d'alarme est sous 60 % du maximum,
+  il y est porté le temps du son (4 s au plus) puis remis — noté avant d'être changé, donc remis
+  même si le processus meurt, et jamais par-dessus un réglage changé entre-temps ; une sonnerie
+  qui commence retrouve d'abord le volume de l'enfant. Si le son de notification du téléphone ne
+  peut pas être joué (aucun son choisi, fichier retiré), un bip court le remplace.
+* **Au plus un son toutes les 15 secondes** (5 minutes jusqu'au 27/12/2026 ; délai choisi par le parent), pour les deux tailles
+  ensemble (pas de harcèlement par sonneries) : au-delà, la carte ou la notification s'affiche
+  quand même, en bandeau, sans son. Un message en petit sans champ `sound` n'est pas compté : il ne change pas.
 * « Sans son » est gardé avec le message en grand qui attend : affiché plus tard, ou après
   un redémarrage, il reste sans son.
 * **Compte rendu du son** : quand le parent a choisi le son, le code de résultat se termine
@@ -131,7 +136,7 @@ rapport dérivé d'un appel. En particulier :
 * un message Important différé est rapporté `message_waiting` (« pas encore affiché en
   grand, il le sera dès que possible ») sans cause : l'appareil ne remonte aucune raison
   « appel » ;
-* `_sound_limited` est le même pour un son joué il y a moins de 5 minutes, un téléphone en
+* `_sound_limited` est le même pour un son joué il y a moins de 15 secondes, un téléphone en
   silencieux, une sonnerie en cours ou un téléphone occupé : il ne révèle pas un appel ;
 * seule l'inférence « occupé » d'une action du parent impossible à exécuter
   (`ring_in_call`, préexistante) subsiste, divulguée par le LOT 21.
@@ -186,9 +191,12 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
   boucle du service (report / reprise / retrait), son court, envoi des accusés
   (réessayés au cycle réseau suivant), remise à zéro au désenrôlement ; canal et son d'un
   message en petit (`decideSmall`).
-* `CommandExecutor.notifyMessage` : message en petit, sur le canal `parent_messages` ou, sans
-  son, sur `parent_messages_silent` (« Messages des parents, sans son »), même numéro de
-  notification. Le canal vérifié avant l'envoi est celui qui sert : si l'enfant l'a coupé, le
+* `CommandExecutor.notifyMessage` : message en petit, sur trois canaux (`AttentionPolicy.SmallChannel`),
+  chaque message avec SA notification (`NotificationIds.parentMessage` : un second message ne
+  remplace pas le premier dans le volet et ne coupe pas son son) : `parent_messages` (bandeau et son du téléphone),
+  `parent_messages_quiet` (« Messages des parents, sans son » : bandeau, ni son ni vibration —
+  « Sans son », ou trop tôt après un autre son) et `parent_messages_silent` (« Messages des
+  parents pendant un appel ou un SOS » : ni bandeau, ni son). Le canal vérifié avant l'envoi est celui qui sert : si l'enfant l'a coupé, le
   parent lit « notifications coupées ».
 * `AttentionOverlay`, `AttentionActivity` (`showWhenLocked`, `turnScreenOn`),
   `AttentionViews` (écrans fidèles aux maquettes, textes dans `strings_attention.xml`).
@@ -206,7 +214,7 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
 
 * JVM : `AttentionPolicyTest` (dont l'ordre « sonnerie coupée avant le composeur », la
   retenue armée par le composeur, les quatre combinaisons taille × son, la limite des
-  5 minutes et les suffixes), `RingStopTest`, `AttentionUrgenceVisibleTest`
+  15 secondes, le bandeau garanti téléphone libre, le volume relevé puis remis, et les suffixes), `RingStopTest`, `AttentionUrgenceVisibleTest`
   (Robolectric : 112 et « J'ai lu » entiers, cliquables, hors défilement — message de
   500 caractères, texte à 200 %, 320 / 360 × 640 dp et paysage ; écran de sonnerie).
 * Banc SQL : `supabase/tests/09_l19_messages_sonnerie_test.sql` et, pour 0090 et 0091,
@@ -221,5 +229,5 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
   déverrouiller, arrêt depuis la console, touche volume, bouton 112 de la sonnerie qui
   coupe le son avant le composeur, volume d'alarme rétabli). S23 envoie sans champ `sound` :
   il prouve « absent = comme avant ». `S30` : les quatre combinaisons taille × son, la limite
-  des 5 minutes, et deux messages en petit reçus sans bruit ni bandeau devant le composeur
+  des 15 secondes (deux messages envoyés ensemble : un seul son), et deux messages en petit reçus sans bruit ni bandeau devant le composeur
   ouvert sur le 112 (jamais appelé).

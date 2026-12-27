@@ -12,6 +12,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -98,8 +99,22 @@ object AttentionCoordinator {
     private val emergency = AttentionPolicy.EmergencyHold()
     /** La même après le 112 de l'appli ou de l'écran de pause, pour les MESSAGES seulement ([onDialerOpening]). */
     private val dialer = AttentionPolicy.EmergencyHold()
+    /** Son court en cours : le son de notification du téléphone, ou le bip de secours. */
+    private class Chime(val player: MediaPlayer? = null, val tone: ToneGenerator? = null) {
+        fun release() {
+            runCatching { player?.release() }
+            runCatching { tone?.stopTone() }
+            runCatching { tone?.release() }
+        }
+    }
+
     /** Fil principal : son court en cours, pour pouvoir le couper ([stopChime]). */
-    private var chiming: MediaPlayer? = null
+    private var chiming: Chime? = null
+    /** Contexte du dernier son court, pour remettre le volume quand il se termine. */
+    @Volatile private var chimeApp: Context? = null
+    private val chimeVolumeLock = Any()
+    /** Volume d'alarme d'avant le son court, et celui que le son a réglé ; null : rien de changé. */
+    @Volatile private var chimeVolume: Pair<Int, Int>? = null
     /** Dernier son d'un message, en grand ou en petit. */
     private val chimes = AttentionPolicy.ChimeCounter()
 
@@ -666,7 +681,7 @@ object AttentionCoordinator {
 
     /**
      * Le message en grand [id] peut-il sonner maintenant ? Jamais pendant un appel ni pendant
-     * une sonnerie ; « Ne pas déranger » respecté ; au plus un son toutes les 5 minutes.
+     * une sonnerie ; « Ne pas déranger » respecté ; au plus un son toutes les 15 secondes.
      */
     private fun canChime(app: Context, id: String): Boolean {
         if (RingController.session.value != null) return false
@@ -698,14 +713,26 @@ object AttentionCoordinator {
 
     /**
      * Son court (≤ [AttentionPolicy.CHIME_MAX_MS]) sur le flux ALARME : il s'entend en
-     * silencieux. Volume du téléphone NON modifié. Rien si le parent a choisi « Sans son »,
-     * même pour un message affiché plus tard, ni quand [canChime] l'interdit.
+     * silencieux. Rien si le parent a choisi « Sans son », même pour un message affiché plus
+     * tard, ni quand [canChime] l'interdit.
+     *
+     * 27/12/2026 — « Avec son » arrivait sans son : le son était joué au volume d'alarme du
+     * téléphone, parfois presque nul, et rien ne sortait si aucun son de notification n'y est
+     * choisi. Le volume d'alarme est donc relevé le temps du son puis remis
+     * ([raiseChimeVolume], [restoreChimeVolume]), et un bip prend le relais d'un son illisible
+     * ([beep]). « Ne pas déranger » n'est jamais modifié.
      */
     private fun chime(app: Context, p: AttentionPolicy.Pending) {
         if (p.sound == false || !canChime(app, p.id)) return
-        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
+        stopChime()   // un seul son à la fois ; le volume d'avant est remis avant d'être relevé
+        chimes.take(p.id, SystemClock.elapsedRealtime())
+        chimeApp = app
+        raiseChimeVolume(app)
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        if (uri == null) { beep(); return }
         val mp = MediaPlayer()
-        chiming = mp
+        val current = Chime(player = mp)
+        chiming = current
         try {
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
@@ -714,31 +741,138 @@ object AttentionCoordinator {
                     .build(),
             )
             mp.setDataSource(app, uri)
-            mp.setOnCompletionListener { endChime(it) }
-            mp.setOnErrorListener { player, _, _ -> endChime(player); true }
+            mp.setOnCompletionListener { endChime(current) }
+            mp.setOnErrorListener { _, _, _ -> replaceByBeep(current); true }
             // Préparation ASYNCHRONE : rien de lent sur le fil principal.
             mp.setOnPreparedListener { player ->
-                if (RingController.session.value != null) { endChime(player); return@setOnPreparedListener }
+                if (chiming !== current) return@setOnPreparedListener   // coupé entre-temps
+                if (RingController.session.value != null) { endChime(current); return@setOnPreparedListener }
                 runCatching { player.start() }
-                main.postDelayed({ endChime(player) }, AttentionPolicy.CHIME_MAX_MS)
+                main.postDelayed({ endChime(current) }, AttentionPolicy.CHIME_MAX_MS)
             }
-            chimes.take(p.id, SystemClock.elapsedRealtime())
             mp.prepareAsync()
         } catch (_: Exception) {
-            endChime(mp)
+            replaceByBeep(current)
         }
     }
 
-    /** Fil principal : son court fini, ou coupé en cours de route. */
-    private fun endChime(player: MediaPlayer) {
-        runCatching { player.release() }
-        if (chiming === player) chiming = null
+    /** Fil principal : le son de notification est illisible, le bip de secours le remplace. */
+    private fun replaceByBeep(failed: Chime) {
+        val wasCurrent = chiming === failed
+        failed.release()
+        if (!wasCurrent) return   // déjà coupé (appel, composeur, SOS) : aucun bip
+        chiming = null
+        beep()
+    }
+
+    /** Bip de secours (fil principal), sur le flux ALARME lui aussi. Aucun son possible : volume remis. */
+    private fun beep() {
+        val tone = if (RingController.session.value != null) null else {
+            runCatching { ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME) }.getOrNull()
+        }
+        if (tone == null) {
+            chimeApp?.let { restoreChimeVolume(it) }
+            return
+        }
+        val current = Chime(tone = tone)
+        chiming = current
+        runCatching { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, AttentionPolicy.CHIME_BEEP_MS) }
+        main.postDelayed({ endChime(current) }, AttentionPolicy.CHIME_BEEP_MS + 200L)
+    }
+
+    /** Fil principal : son court fini, ou coupé en cours de route ; le volume d'avant est remis. */
+    private fun endChime(chime: Chime) {
+        chime.release()
+        if (chiming === chime) chiming = null
+        if (chiming == null && chimeVolume != null) chimeApp?.let { restoreChimeVolume(it) }
     }
 
     /** Règle n° 3 : le son court d'un message se tait tout de suite. */
     private fun stopChime() {
         chiming?.let { endChime(it) }
     }
+
+    /**
+     * Fil principal : relève le volume d'alarme si le son court ne s'entendrait pas
+     * ([AttentionPolicy.chimeVolume]). Le volume d'avant est noté AVANT d'être changé, dans un
+     * fichier simple (ce n'est pas une donnée sur l'enfant) : il est remis même si le processus
+     * meurt pendant le son.
+     */
+    private fun raiseChimeVolume(app: Context) {
+        synchronized(chimeVolumeLock) {
+            if (chimeVolume != null) return
+            runCatching {
+                val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val before = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                val wanted = AttentionPolicy.chimeVolume(before, am.getStreamMaxVolume(AudioManager.STREAM_ALARM))
+                if (wanted != null) {
+                    chimePrefs(app).edit().putInt(KEY_CHIME_BEFORE, before).putInt(KEY_CHIME_SET, wanted).commit()
+                    chimeVolume = before to wanted
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, wanted, 0)
+                }
+            }
+        }
+    }
+
+    /**
+     * Remet le volume d'alarme d'avant le son court (n'importe quel fil), à la fin du son. Une
+     * sonnerie qui démarre passe par [withChimeVolumeRestored], le démarrage du service par
+     * [restoreChimeVolumeAfterRestart]. Un volume changé entre-temps est respecté
+     * ([AttentionPolicy.chimeVolumeRestore]).
+     */
+    fun restoreChimeVolume(context: Context) {
+        val app = context.applicationContext ?: context
+        synchronized(chimeVolumeLock) { restoreChimeVolumeLocked(app) }
+    }
+
+    /**
+     * Au démarrage du service : volume laissé relevé par un processus mort pendant le son. Si un
+     * son court de CE processus est en cours, sa fin remettra le volume : on n'y touche pas (le
+     * service redémarre à chaque retour de l'enfant dans l'appli, parfois au milieu du son).
+     */
+    fun restoreChimeVolumeAfterRestart(context: Context) {
+        val app = context.applicationContext ?: context
+        synchronized(chimeVolumeLock) {
+            if (chimeVolume == null) restoreChimeVolumeLocked(app)
+        }
+    }
+
+    /**
+     * Pour une sonnerie qui démarre : remet le volume d'avant le son court, PUIS exécute [block]
+     * sous le même verrou. Un son court ne peut pas relever le volume entre les deux : la sonnerie
+     * note bien le volume de l'enfant, pas celui du son court.
+     */
+    fun <T> withChimeVolumeRestored(context: Context, block: () -> T): T {
+        val app = context.applicationContext ?: context
+        return synchronized(chimeVolumeLock) {
+            restoreChimeVolumeLocked(app)
+            block()
+        }
+    }
+
+    /** Sous [chimeVolumeLock]. */
+    private fun restoreChimeVolumeLocked(app: Context) {
+        val change = chimeVolume ?: savedChimeVolume(app) ?: return
+        chimeVolume = null
+        runCatching {
+            val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (AttentionPolicy.chimeVolumeRestore(change.first, change.second, am.getStreamVolume(AudioManager.STREAM_ALARM))) {
+                am.setStreamVolume(AudioManager.STREAM_ALARM, change.first, 0)
+            }
+        }
+        runCatching { chimePrefs(app).edit().remove(KEY_CHIME_BEFORE).remove(KEY_CHIME_SET).commit() }
+    }
+
+    private fun chimePrefs(app: Context): SharedPreferences =
+        app.getSharedPreferences("attention_chime", Context.MODE_PRIVATE)
+
+    /** Volume noté par un processus précédent (avant, réglé) ; null : rien. */
+    private fun savedChimeVolume(app: Context): Pair<Int, Int>? = runCatching {
+        val p = chimePrefs(app)
+        val before = p.getInt(KEY_CHIME_BEFORE, -1)
+        val raised = p.getInt(KEY_CHIME_SET, -1)
+        if (before >= 0 && raised >= 0) before to raised else null
+    }.getOrNull()
 
     // --- Stockage --------------------------------------------------------------------
 
@@ -771,4 +905,6 @@ object AttentionCoordinator {
     private const val KEY_QUEUE = "queue"
     private const val KEY_OUTBOX = "outbox"
     private const val KEY_DEVICE = "device"
+    private const val KEY_CHIME_BEFORE = "alarm_volume_before"
+    private const val KEY_CHIME_SET = "alarm_volume_set"
 }

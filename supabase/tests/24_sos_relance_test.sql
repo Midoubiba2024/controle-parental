@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Tests LOT 24 — SOS répété (0084) : un nouvel appui pendant un SOS en cours est
 -- compté sur le MÊME épisode, et les parents sont alertés de nouveau au plus une
--- fois par 2 minutes et par SOS (notification + SMS / WhatsApp quand configurés).
+-- fois par 30 secondes et par SOS (0108) (notification + SMS / WhatsApp quand configurés).
 -- Lancé par run.sh en dernier (réutilise t.act / t.ok / t.err / t.leftovers).
 -- pg_net est un BOUCHON (stubs.sql). Données fictives : famille « DURAND 24 »
 -- (Léa, Tom), « MARTIN 24 » (Zoé), numéro de la plage réservée à la fiction.
@@ -46,8 +46,8 @@ values (:'PA', '+33639980024', 'Papa', now(), true) returning id as ph \gset
 
 -- --- Règle pure ---------------------------------------------------------------------
 select t.ok(app.sos_realert_due(null, now()), 'R0 aucune relance encore : la première alerte toujours');
-select t.ok(not app.sos_realert_due(now() - interval '119 seconds', now()), 'R0 moins de 2 min après la dernière : seulement comptée');
-select t.ok(app.sos_realert_due(now() - interval '120 seconds', now()), 'R0 2 min après : nouvelle alerte');
+select t.ok(not app.sos_realert_due(now() - interval '29 seconds', now()), 'R0 moins de 30 s après la dernière : seulement comptée');
+select t.ok(app.sos_realert_due(now() - interval '30 seconds', now()), 'R0 30 s après : nouvelle alerte');
 
 -- --- SOS de Léa, puis appuis répétés --------------------------------------------------
 select gen_random_uuid() as sos \gset
@@ -78,20 +78,20 @@ select public.sos_repress(:'sos') as r3 \gset
 reset role;
 select t.ok((:'r3'::jsonb ->> 'repress_count')::int = 3 and not (:'r2'::jsonb ->> 'alerted')::boolean
             and not (:'r3'::jsonb ->> 'alerted')::boolean,
-            'R2 appuis suivants dans les 2 min : comptés (×3), sans nouvelle alerte');
+            'R2 appuis suivants dans les 30 s : comptés (×3), sans nouvelle alerte');
 select t.ok((select count(*) from public.parent_alerts where source_id = :'sos' and type = 'sos') = 2
             and (select count(*) from app.sos_relay_outbox where sos_id = :'sos' and kind = 'repress') = 0,
             'R2 ni notification ni SMS de plus dans la fenêtre');
 select t.ok((select repress_count = 3 and last_repress_at is not null from public.sos_events where id = :'sos'),
             'R2 le compteur et l''heure du dernier appui sont sur l''épisode (fiche SOS de la console)');
 
--- 0106 — les messages ont leur propre fenêtre : 2 min après le PREMIER SMS, un appui relance
+-- 0106 — les messages ont leur propre fenêtre : 30 s après le PREMIER SMS, un appui relance
 -- par SMS, même si la notification, elle, vient de repartir.
-select t.ok(not app.relay_repress_due(:'sos', (select max(created_at) from app.sos_relay_outbox where sos_id = :'sos') + interval '119 seconds')
-            and app.relay_repress_due(:'sos', (select max(created_at) from app.sos_relay_outbox where sos_id = :'sos') + interval '120 seconds')
+select t.ok(not app.relay_repress_due(:'sos', (select max(created_at) from app.sos_relay_outbox where sos_id = :'sos') + interval '29 seconds')
+            and app.relay_repress_due(:'sos', (select max(created_at) from app.sos_relay_outbox where sos_id = :'sos') + interval '30 seconds')
             and app.relay_repress_due(gen_random_uuid(), now()),
-            'R2bis relance par message : pas avant 2 min après le dernier ; due si aucun n''est parti');
-update app.sos_relay_outbox set created_at = created_at - interval '121 seconds' where sos_id = :'sos';
+            'R2bis relance par message : pas avant 30 s après le dernier ; due si aucun n''est parti');
+update app.sos_relay_outbox set created_at = created_at - interval '31 seconds' where sos_id = :'sos';
 select t.act(:'AL', true); set role authenticated;
 select public.sos_repress(:'sos') as r3b \gset
 select public.sos_repress(:'sos') as r3c \gset
@@ -99,7 +99,7 @@ reset role;
 select t.ok((:'r3b'::jsonb ->> 'alerted')::boolean and not (:'r3c'::jsonb ->> 'alerted')::boolean
             and (select count(*) from app.sos_relay_outbox where sos_id = :'sos' and kind = 'repress') = 1
             and (select count(*) from public.parent_alerts where source_id = :'sos' and type = 'sos') = 2,
-            'R2bis 2 min après le premier SMS : UN SMS de relance, l''appui suivant n''en ajoute pas');
+            'R2bis 30 s après le premier SMS : UN SMS de relance, l''appui suivant n''en ajoute pas');
 
 -- Charge utile du SMS de relance : le nombre d'appuis, jamais de position.
 select t.ok((select (app.relay_payload(o.id) ->> 'repress')::int = 5 and (app.relay_payload(o.id) ->> 'kind') = 'repress'
@@ -112,8 +112,8 @@ select t.err($$update public.sos_events set repress_count = 99 where id = '$$ ||
              'relances réservées au serveur', 'R5 l''appareil n''écrit pas le compteur directement');
 reset role;
 
--- 2 minutes plus tard (horloge du serveur simulée), puis « Aide en route » du parent.
-update public.sos_events set last_realert_at = now() - interval '121 seconds' where id = :'sos';
+-- 30 secondes plus tard (horloge du serveur simulée), puis « Aide en route » du parent.
+update public.sos_events set last_realert_at = now() - interval '31 seconds' where id = :'sos';
 set session_replication_role = replica;
 update public.sos_events set status = 'acked', acked_by = :'PA', acked_at = now() where id = :'sos';
 set session_replication_role = origin;
@@ -122,7 +122,7 @@ select public.sos_repress(:'sos') as r4 \gset
 reset role;
 select t.ok((:'r4'::jsonb ->> 'alerted')::boolean and (:'r4'::jsonb ->> 'after_help')::boolean
             and (:'r4'::jsonb ->> 'repress_count')::int = 6,
-            'R4 après 2 min, et même après « Aide en route » : les parents sont alertés de nouveau');
+            'R4 après 30 s, et même après « Aide en route » : les parents sont alertés de nouveau');
 select t.ok((select (detail ->> 'after_help')::boolean from public.parent_alerts
               where source_id = :'sos' and type = 'sos' order by created_at desc limit 1),
             'R4 l''alerte dit « relance après Aide en route »');

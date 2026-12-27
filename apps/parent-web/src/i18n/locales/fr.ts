@@ -421,6 +421,7 @@ const fr = {
   // Réglages d'un enfant dans un fichier (Règles d'accès).
   settingsFile: {
     title: "Sauvegarde des réglages",
+    resume: "Un fichier à garder, pour remettre ces réglages plus tard",
     sub: "Enregistrez les réglages de {name} dans un fichier sur cet appareil, pour les remettre plus tard ou les donner à un autre enfant.",
     save: "Enregistrer dans un fichier",
     saved: "Fichier enregistré dans vos téléchargements. Il contient l’adresse de vos lieux : gardez-le pour vous.",
@@ -729,7 +730,7 @@ const fr = {
       recoveredButton: "Pas encore enregistré : « {field} ». La page s’est rechargée avant. Touchez « Enregistrer ».",
 
       // Actions possibles d'une règle (catégorie ou application).
-      // Type d'une commande envoyée à l'appareil (liste « Dernières commandes »).
+      // Type d'une commande envoyée à l'appareil (historique des commandes).
       commandType: {
         lock_now: "Verrouillage",
         pause: "Pause",
@@ -741,6 +742,13 @@ const fr = {
         update_app: "Mise à jour de l’application",
         ring_stop: "Arrêt de la sonnerie",
       },
+      history: {
+        title: "Historique des commandes",
+        resume: { one: "La dernière commande envoyée au téléphone", other: "Les {count} dernières commandes envoyées au téléphone" },
+      },
+      // Pastille d'une partie (même repliée) où un refus ou une saisie non enregistrée attend
+      toCheck: "À vérifier",
+      resumeRules: { zero: "Aucune règle", one: "{count} règle", other: "{count} règles" },
       ruleAction: {
         free: "Libre",
         limit: "Limiter",
@@ -757,14 +765,33 @@ const fr = {
         usageOfLimit: "{used} / {limit}",
         bonusToday: "+{minutes} min de bonus aujourd’hui",
         presetsTitle: "Préréglages par âge",
-        presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment. Un repère remplace la limite quotidienne, celles de chaque jour et celles des catégories conseillées.",
+        presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment. Un repère règle la limite de chaque jour (semaine et week-end) et celles des catégories conseillées.",
+        // {usage} = « 45 min / 1 h 30 », ou la durée seule.
+        resume: "Aujourd’hui : {usage}",
+        resumeNone: "Aujourd’hui : {usage} · aucune limite",
+        choiceTitle: "Limite de temps : l’une ou l’autre",
+        choiceHint: "Une seule des deux s’applique : celle que vous enregistrez en dernier. L’autre reste en réserve, prête à être remise.",
+        choiceBoth: "En ce moment les deux jouent : chaque jour montre la limite qui s’y applique. Touchez « Enregistrer » sous celle que vous voulez garder seule.",
+        applied: "Appliquée",
+        notApplied: "En réserve",
+        noLimit: "Aucune limite",
+        noLimitHint: "Aucune limite de temps ne s’applique en ce moment.",
+        noLimitDaysAside: "Aucune limite de temps ne s’applique en ce moment. Les limites par jour sont en réserve : « Enregistrer » à côté les remet.",
+        removeAllQuestion: "Retirer toute limite de temps ?",
+        removeAllHint: "Le champ est vide : sans durée, il n’y aura plus aucune limite de temps. Les limites par jour seront mises en réserve.",
+        removeAllConfirm: "Retirer la limite",
+        removeAllCancel: "Annuler",
+        saveDailyAria: "Enregistrer la limite quotidienne",
+        saveDaysAria: "Enregistrer les limites par jour",
+        noDay: "Remplissez au moins un jour. Pour ne mettre aucune limite, videz la limite quotidienne et enregistrez-la.",
+        weekdayHint: "Un jour laissé vide n’a pas de limite de temps ce jour-là.",
         // {error} = phrase d'erreur complète.
         presetPartial: "Préréglage appliqué en partie seulement : vérifiez les limites, ou recommencez. {error}",
         dailyLimitTitle: "Limite quotidienne (tous les jours)",
         dailyLimitPlaceholder: "aucune",
         minutesPerDay: "minutes / jour",
         save: "Enregistrer",
-        weekdayTitle: "Par jour de la semaine (remplace la limite quotidienne)",
+        weekdayTitle: "Limite par jour de la semaine",
         // {duration} = durée formatée.
         exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — hors limite",
         sharedTitle: "Téléphone et tablette",
@@ -836,12 +863,12 @@ const fr = {
           important: "« En grand » : au milieu de l’écran, avec un bouton « J’ai lu » : vous voyez quand l’enfant l’a lu. Écran éteint, il s’affiche par-dessus l’écran verrouillé si l’autorisation « Notifications plein écran » est accordée sur le téléphone (sur Android 14 et plus, l’enfant l’accorde avec le bouton « Autoriser » de la carte ou de la notification du message ; sinon, une notification prioritaire), sans le texte tant que le téléphone n’est pas déverrouillé. Il n’est jamais posé par-dessus certains écrans du téléphone (urgence, SOS) : il s’affiche alors plus tard, jusqu’à 2 minutes après.",
           normal: "« En petit » : dans une notification, comme les autres applications, sans bouton « J’ai lu ».",
         },
-        messageSoundHint: "« Avec son » : un son court quand le message arrive, au plus un toutes les 5 minutes, et jamais si le téléphone est occupé. « En grand », il s’entend même en mode silencieux ; « En petit », seulement si le téléphone n’est pas en silencieux. « Sans son » : le message s’affiche sans bruit.",
+        messageSoundHint: "« Avec son » : un son court quand le message arrive, au plus un toutes les 15 secondes, et jamais si le téléphone est occupé. « En grand », il s’entend même en mode silencieux ; « En petit », seulement si le téléphone n’est pas en silencieux. « Sans son » : le message s’affiche sans bruit ; « En petit », en haut de l’écran.",
         // Ce que le téléphone a décidé en recevant le message : jamais « son joué ».
         soundResult: {
           on: "Avec son : accepté par le téléphone.",
           off: "Sans son, comme demandé.",
-          limited: "Le son n’a pas été joué à l’arrivée du message (un son toutes les 5 minutes au plus, téléphone occupé ou silencieux, ou message pas encore affiché).",
+          limited: "Le son n’a pas été joué à l’arrivée du message (un son toutes les 15 secondes au plus, téléphone occupé ou silencieux, ou message pas encore affiché).",
           unsupported: "Cette version de l’appli enfant ne tient pas encore compte du choix du son.",
         },
         readAt: "Lu à {time}",
@@ -861,6 +888,12 @@ const fr = {
         send: "Envoyer",
         pauseDuration: "Durée de la pause",
         pauseUntilResume: "Jusqu’à « Reprendre »",
+        pauseCustom: "Autre durée…",
+        pauseCustomLabel: "Durée en minutes",
+        // {duration} = « 1 h 30 ».
+        pauseCustomEquals: "soit {duration}",
+        // {max} = nombre de minutes.
+        pauseCustomInvalid: "Tapez une durée entre 1 et {max} minutes. Rien n’a été envoyé.",
         pauseMinutes: { one: "{count} minute", other: "{count} minutes" },
         pauseDurationHint: "La pause se termine toute seule à la fin de la durée, même si le téléphone n’a plus de réseau.",
         ringHint: "« Faire sonner » : le téléphone sonne jusqu’à une minute, même en silencieux ou en vibreur. Il ne sonne pas quand le téléphone est occupé (appel ou écran d’urgence, et jusqu’à 2 minutes après), quand la supervision est arrêtée, ni quand « Ne pas déranger » coupe les alarmes. Un grand bouton « Arrêter la sonnerie » s’affiche sur le téléphone (par-dessus l’écran verrouillé si l’écran était éteint et que l’autorisation « Notifications plein écran » est accordée sur le téléphone ; sinon la notification « Arrêter la sonnerie ») ; un bouton de volume l’arrête aussi, et vous pouvez l’arrêter d’ici.",
@@ -870,7 +903,6 @@ const fr = {
         supervisionStopped: "La supervision est arrêtée sur ce téléphone, jusqu’à ce que l’enfant rouvre l’application. En attendant, les limites de temps et d’applications ne s’appliquent plus, et ni l’activité ni la position ne sont partagées. Continuent : le filtrage web et les blocages du mode Renforcé. « Verrouiller » (si le verrouillage de l’écran à distance est activé) et les messages passent encore, mais avec du retard : le téléphone ne relève alors ses commandes qu’environ toutes les 15 minutes, parfois moins souvent quand il est en veille. « Verrouiller » n’est valable que 15 minutes : il peut expirer avant d’être relevé. « Faire sonner » ne fonctionne pas, et une pause ne s’affichera qu’à la reprise.",
         deviceSilent: "Dernier signal de ce téléphone : {ago}. Depuis, plus rien. Il est peut-être éteint ou sans réseau, ou l’application a été désinstallée. Les commandes envoyées maintenant risquent d’expirer.",
         lastSignal: "Dernier signal du téléphone : {ago}.",
-        recentCommands: "Dernières commandes",
         // Statut d'une commande envoyée à l'appareil.
         commandStatus: {
           pending: "Envoyée",
@@ -897,7 +929,7 @@ const fr = {
           message_shown: "Message affiché dans une notification.",
           notifications_off: "Message non affiché : les notifications sont coupées sur le téléphone. Utilisez l’onglet Messages : l’enfant retrouve vos messages sur l’accueil de son appli.",
           position_sent: "Position envoyée.",
-          location_sharing_off: "Aucune position : le partage de position est désactivé pour cet enfant (onglet Sécurité / SOS, « Partage de position »).",
+          location_sharing_off: "Aucune position : le partage de position est désactivé pour cet enfant (page Localisation, « Partage de position »).",
           location_permission_denied: "Aucune position : l’autorisation de localisation est refusée sur le téléphone.",
           location_unavailable: "Aucune position : le téléphone n’a pas pu se localiser (localisation éteinte ou pas de signal).",
           position_upload_failed: "Position obtenue mais non envoyée (problème de réseau). Réessayez.",
@@ -940,7 +972,9 @@ const fr = {
         holiday: "{name} : {from} – {until}",
         holidays: { autumn: "Toussaint", christmas: "Noël", winter: "Hiver", spring: "Printemps", summer: "Été" },
         keepBedtime: "Garder l’heure du coucher pendant les vacances",
-        vacationActive: "actif",
+        vacationActive: "Vacances en cours",
+        resumeNoVacation: "Pas de vacances en cours",
+        resumeLocks: { zero: "aucun verrou", one: "{count} verrou actif", other: "{count} verrous actifs" },
         // Libellés « Du [date] » / « Au [date] ».
         from: "Du",
         until: "Au",
@@ -967,6 +1001,9 @@ const fr = {
         title: "Règles par application",
         searchPlaceholder: "Rechercher une application…",
         newApps: "Nouvelles apps",
+        resumeNew: { one: "{count} nouvelle application", other: "{count} nouvelles applications" },
+        noNew: "Aucune nouvelle application depuis 3 jours.",
+        showAll: "Voir toutes les applications",
         newAppsWithCount: "Nouvelles apps <b>({count})</b>",
         emptyTitle: "Aucune application",
         emptyHint: "L’inventaire remonte depuis l’appareil enfant une fois la supervision active.",
@@ -979,8 +1016,9 @@ const fr = {
       },
 
       schedules: {
-        title: "Plannings <note>(réutilisables pour tous vos enfants)</note>",
-        intro: "Horaires autorisés ou interdits, heure du coucher, mode École. Cochez « Appliqué à cet enfant » pour l’activer ; les créneaux se règlent dans chaque planning.",
+        title: "Plannings",
+        resume: { zero: "Aucun planning appliqué", one: "{count} planning appliqué", other: "{count} plannings appliqués" },
+        intro: "Réutilisables pour tous vos enfants. Horaires autorisés ou interdits, heure du coucher, mode École. Cochez « Appliqué à cet enfant » pour l’activer ; les créneaux se règlent dans chaque planning.",
         namePlaceholder: "Nom du planning",
         nameHint: "Par exemple : Nuit en semaine.",
         addSchedule: "Ajouter le planning",
@@ -1489,9 +1527,24 @@ const fr = {
         delete: "Supprimer",
         confirmDelete: "Supprimer « {name} » ?",
       },
+      address: {
+        label: "Adresse",
+        placeholder: "12 rue des Lilas, Lyon",
+        list: "Adresses proposées",
+        validate: "Valider",
+        hint: "Tapez le début de l’adresse, choisissez-la dans la liste, puis touchez « Valider » : la zone se place sur la carte. Le texte tapé ici est envoyé au service public des adresses (IGN), sans rien sur votre enfant ; l’application ne le garde pas.",
+        // {count} = nombre d'adresses proposées (dit au lecteur d'écran)
+        found: { one: "Une adresse proposée : flèche vers le bas pour la choisir, puis Entrée.", other: "{count} adresses proposées : flèches pour choisir, puis Entrée." },
+        pending: "Cette adresse n’est pas encore placée sur la carte. Touchez « Valider » pour y placer la zone, ou effacez l’adresse pour garder le point choisi sur la carte.",
+        state: {
+          rien: "Aucune adresse trouvée. Vérifiez l’orthographe, ou ajoutez la ville.",
+          panne: "La recherche d’adresse ne répond pas. Vous pouvez placer la zone en touchant la carte.",
+          placee: "Adresse placée sur la carte. Réglez le rayon, puis enregistrez la zone.",
+        },
+      },
       zoneForm: {
         centerMarker: "Centre de la zone",
-        mapHint: "Cliquez sur la carte pour placer le centre de la zone, puis ajustez le rayon.",
+        mapHint: "Cherchez une adresse, ou touchez la carte pour placer le centre de la zone, puis ajustez le rayon.",
         nameLabel: "Nom",
         namePlaceholder: "Maison, École…",
         typeLabel: "Type",
@@ -1537,7 +1590,7 @@ const fr = {
         cancelled: "Demande annulée.",
       },
       // Bouton désactivé : le téléphone répondrait « partage désactivé ».
-      locateSharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Pour demander sa position, activez le partage dans l’onglet Sécurité / SOS (« Partage de position »).",
+      locateSharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Pour demander sa position, activez le partage plus bas sur cette page (« Partage de position »).",
       transparency: {
         title: "Localisation transparente.",
         // <b> = mode de partage actuel
@@ -1634,7 +1687,7 @@ const fr = {
       // Phrase de chaque alerte. {name} = prénom de l'enfant.
       text: {
         sos: "{name} a appuyé sur le bouton SOS.",
-        // LOT 24 — appui répété pendant le même SOS (nouvelle alerte au plus une fois par 2 min).
+        // LOT 24 — appui répété pendant le même SOS (nouvelle alerte au plus une fois par 30 s).
         sos_repress: "Relance : {name} a appuyé de nouveau sur SOS (×{count}).",
         sos_repress_after_help: "Relance après « Aide en route » : {name} a appuyé de nouveau sur SOS (×{count}).",
         sos_ended: "Le SOS de {name} est terminé.",
@@ -2359,6 +2412,7 @@ const fr = {
           analysis_enabled: "Analyse activée", analysis_active: "Analyse en cours", mutual_visibility: "Visibilité mutuelle",
           enforcement_mode: "Mode d’application", daily_limit_minutes: "Limite (minutes par jour)",
           shared_limit: "Limite commune à tous les appareils", vacation_keep_bedtime: "Coucher gardé pendant les vacances",
+          limit_set_aside: "Limite de temps en réserve (non appliquée)",
           grace_enabled: "Délai de grâce", grace_minutes: "Délai de grâce (minutes)", grace_uses_per_day: "Délais de grâce par jour",
           block_new_apps: "Nouvelles applications bloquées", max_content_rating: "Classification maximale",
           lock_system_settings: "Réglages du système verrouillés", vacation_from: "Vacances du", vacation_until: "Vacances jusqu’au",
@@ -2372,6 +2426,9 @@ const fr = {
         },
         // « Clé : valeur » dans une cellule détaillée.
         pair: "{key} : {value}",
+        // Limite de temps mise de côté : {minutes} = durée, {day} = jour de la semaine
+        asideDaily: "Quotidienne : {minutes} min",
+        asideDay: "{day} : {minutes} min",
         values: {
           keys: {
             message: "Message", minutes: "Minutes", package_name: "Application", scope: "Portée",
@@ -3448,7 +3505,7 @@ const fr = {
       },
       s6: {
         title: "6. Qui peut voir ces données",
-        body: "• Les adultes de la famille (propriétaire, parent, tuteur) invités par le propriétaire.\n• L’enfant, pour ses propres données, depuis son appareil.\n• La personne qui administre l’hébergement du service pour la famille a un accès technique à la base de données.\n• Supabase (hébergement) et GitHub (publication de la console) agissent comme prestataires techniques. Supabase garde des journaux techniques (dont l’adresse internet des appareils et des navigateurs), selon ses propres durées.\n• Quand le filtrage web est actif, le téléphone de l’enfant demande l’adresse des sites autorisés au service Quad9 (fondation suisse) : Quad9 voit le nom de ces sites et l’adresse internet du téléphone, jamais le nom de l’enfant.\n• Sur Android, la position est calculée par les services de localisation de Google présents sur le téléphone.\n• Le fond de carte vient d’OpenStreetMap : pour l’afficher, le navigateur du parent demande les images de la zone regardée aux serveurs d’OpenStreetMap, qui voient donc cette zone et l’adresse internet du parent, jamais l’identité de l’enfant.\n• Si un parent active les notifications sur un appareil, chaque notification passe par le service de notification de son navigateur (Google, Mozilla, Apple ou Microsoft, selon le navigateur). Le message est chiffré pour ce seul appareil : ce service ne peut pas le lire ; il voit l’adresse d’abonnement de l’appareil, l’heure de l’envoi, un identifiant technique de l’alerte et si l’envoi est urgent (c’est le cas d’un SOS). Sur l’appareil du parent, la notification affiche le prénom de l’enfant et le type d’alerte (par exemple « SOS de Léa »), sans position ni détail, y compris sur l’écran verrouillé selon les réglages du téléphone.\n• Si un parent choisit d’être prévenu d’un SOS par SMS ou par WhatsApp : ces messages passent par Twilio (société américaine, prestataire d’envoi), et, pour WhatsApp, par Meta (WhatsApp). Ils contiennent le prénom de l’enfant, l’heure du SOS, un lien vers la console (connexion requise), le texte des derniers messages que l’enfant a joints à son SOS et le nombre de photos jointes ; jamais sa position, jamais les photos elles-mêmes. Ils s’affichent sur l’écran du téléphone du parent, y compris verrouillé. Ces données peuvent être traitées hors de l’Union européenne : le transfert repose sur les garanties prévues par le RGPD (clauses contractuelles types de la Commission européenne, ou cadre de protection des données UE–États-Unis quand le prestataire y adhère). Le numéro du parent est aussi connu de ces prestataires. Un parent abonné Free Mobile peut aussi recevoir ces SMS par l’option gratuite « Notifications par SMS » de son propre abonnement : le SMS est alors remis directement par Free Mobile (opérateur français, sans transfert hors de l’Union européenne), sans passer par Twilio ; l’identifiant et la clé de cette option, saisis par le parent, sont gardés chiffrés et ne sont jamais réaffichés.\n• Si un parent l’active explicitement pour son numéro, l’alerte d’un SOS peut aussi lui parvenir sur WhatsApp par CallMeBot, un service gratuit NON officiel (sans lien avec WhatsApp ni Meta), sans garantie de délai ni de confidentialité, qui peut traiter les données hors de l’Union européenne. Ce message ne contient que le prénom de l’enfant, l’heure du SOS et un lien vers la console (connexion requise) : jamais le texte de l’enfant, sa position, ses photos ni leur nombre. CallMeBot connaît aussi le numéro WhatsApp du parent. La clé de ce service, saisie par le parent, est gardée chiffrée et n’est jamais réaffichée.\n• Si un adulte de la famille relie son compte Telegram (choix de chaque adulte, par un « bot » que la famille crée elle-même auprès de Telegram), l’alerte d’un SOS peut aussi lui parvenir par Telegram, un service gratuit situé hors de l’Union européenne (Telegram Messenger). Ce message ne contient que le prénom de l’enfant, l’heure du SOS et un lien vers la console (connexion requise) : jamais le texte de l’enfant, sa position, ses photos ni leur nombre. Telegram connaît le compte Telegram de l’adulte qui reçoit l’alerte. Le jeton du bot, saisi par un parent, et l’identifiant de la conversation sont gardés chiffrés et ne sont jamais réaffichés.\n\nPersonne d’autre que ces prestataires. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe, ni abonner un appareil à ses alertes.",
+        body: "• Les adultes de la famille (propriétaire, parent, tuteur) invités par le propriétaire.\n• L’enfant, pour ses propres données, depuis son appareil.\n• La personne qui administre l’hébergement du service pour la famille a un accès technique à la base de données.\n• Supabase (hébergement) et GitHub (publication de la console) agissent comme prestataires techniques. Supabase garde des journaux techniques (dont l’adresse internet des appareils et des navigateurs), selon ses propres durées.\n• Quand le filtrage web est actif, le téléphone de l’enfant demande l’adresse des sites autorisés au service Quad9 (fondation suisse) : Quad9 voit le nom de ces sites et l’adresse internet du téléphone, jamais le nom de l’enfant.\n• Sur Android, la position est calculée par les services de localisation de Google présents sur le téléphone.\n• Le fond de carte vient d’OpenStreetMap : pour l’afficher, le navigateur du parent demande les images de la zone regardée aux serveurs d’OpenStreetMap, qui voient donc cette zone et l’adresse internet du parent, jamais l’identité de l’enfant.\n• Quand un parent cherche une adresse pour placer une zone de sécurité, le texte qu’il tape est envoyé au service public français des adresses (Géoplateforme de l’IGN), qui propose des adresses : ce service voit ce texte, l’adresse internet du parent et l’adresse du site de la console, jamais l’identité de l’enfant ni sa position. La console ne garde pas l’adresse tapée : seule la position de la zone est enregistrée.\n• Si un parent active les notifications sur un appareil, chaque notification passe par le service de notification de son navigateur (Google, Mozilla, Apple ou Microsoft, selon le navigateur). Le message est chiffré pour ce seul appareil : ce service ne peut pas le lire ; il voit l’adresse d’abonnement de l’appareil, l’heure de l’envoi, un identifiant technique de l’alerte et si l’envoi est urgent (c’est le cas d’un SOS). Sur l’appareil du parent, la notification affiche le prénom de l’enfant et le type d’alerte (par exemple « SOS de Léa »), sans position ni détail, y compris sur l’écran verrouillé selon les réglages du téléphone.\n• Si un parent choisit d’être prévenu d’un SOS par SMS ou par WhatsApp : ces messages passent par Twilio (société américaine, prestataire d’envoi), et, pour WhatsApp, par Meta (WhatsApp). Ils contiennent le prénom de l’enfant, l’heure du SOS, un lien vers la console (connexion requise), le texte des derniers messages que l’enfant a joints à son SOS et le nombre de photos jointes ; jamais sa position, jamais les photos elles-mêmes. Ils s’affichent sur l’écran du téléphone du parent, y compris verrouillé. Ces données peuvent être traitées hors de l’Union européenne : le transfert repose sur les garanties prévues par le RGPD (clauses contractuelles types de la Commission européenne, ou cadre de protection des données UE–États-Unis quand le prestataire y adhère). Le numéro du parent est aussi connu de ces prestataires. Un parent abonné Free Mobile peut aussi recevoir ces SMS par l’option gratuite « Notifications par SMS » de son propre abonnement : le SMS est alors remis directement par Free Mobile (opérateur français, sans transfert hors de l’Union européenne), sans passer par Twilio ; l’identifiant et la clé de cette option, saisis par le parent, sont gardés chiffrés et ne sont jamais réaffichés.\n• Si un parent l’active explicitement pour son numéro, l’alerte d’un SOS peut aussi lui parvenir sur WhatsApp par CallMeBot, un service gratuit NON officiel (sans lien avec WhatsApp ni Meta), sans garantie de délai ni de confidentialité, qui peut traiter les données hors de l’Union européenne. Ce message ne contient que le prénom de l’enfant, l’heure du SOS et un lien vers la console (connexion requise) : jamais le texte de l’enfant, sa position, ses photos ni leur nombre. CallMeBot connaît aussi le numéro WhatsApp du parent. La clé de ce service, saisie par le parent, est gardée chiffrée et n’est jamais réaffichée.\n• Si un adulte de la famille relie son compte Telegram (choix de chaque adulte, par un « bot » que la famille crée elle-même auprès de Telegram), l’alerte d’un SOS peut aussi lui parvenir par Telegram, un service gratuit situé hors de l’Union européenne (Telegram Messenger). Ce message ne contient que le prénom de l’enfant, l’heure du SOS et un lien vers la console (connexion requise) : jamais le texte de l’enfant, sa position, ses photos ni leur nombre. Telegram connaît le compte Telegram de l’adulte qui reçoit l’alerte. Le jeton du bot, saisi par un parent, et l’identifiant de la conversation sont gardés chiffrés et ne sont jamais réaffichés.\n\nPersonne d’autre que ces prestataires. Un adulte qui a activé la double authentification ne peut rien lire sans son code, même avec son mot de passe, ni abonner un appareil à ses alertes.",
       },
       s7: {
         title: "7. Combien de temps",

@@ -1,20 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { supabase } from "../../lib/supabase";
 import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
-  isNotCountedToday, isVacationActive, matchingAgePreset, minutesToHHMM, saveCategoryLimits, saveDayLimits, savePolicy, saveQuota,
-  saveRule, validateNewApp, type RuleScope } from "../../lib/rules";
+  isNotCountedToday, isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, saveCategoryLimits, savePolicy, saveQuota,
+  saveRule, saveTimeLimit, timeLimitState, validateNewApp, type RuleScope } from "../../lib/rules";
 import { settleInput, type FieldRules } from "../../lib/settingsForm";
 import { inventoryBaselines, installedAfterBaseline } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, dayKey, fmtDuration, shiftDay } from "../../lib/format";
 import { SCHOOL_ZONES, keepZone, nextHolidays, readZone } from "../../lib/schoolHolidays";
 import type { CSSProperties } from "react";
-import { CalendarDays, Check, CircleCheck, Plus, Smartphone, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, CircleCheck, Clock, LayoutGrid, Palmtree, Plus, Smartphone, Trash2, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { SettingsFileCard } from "../rules/SettingsFileCard";
 import { InstantControlCard } from "../rules/InstantControlCard";
+import { CommandsHistory } from "../rules/CommandsHistory";
+import { PartieRegles } from "../rules/PartieRegles";
 import { SavedField, useEmptiedField } from "../rules/SavedField";
 import { SettingNotes } from "../rules/SettingNotes";
 import { usePendingValue, useSettingsWriter, type SettingsWriter, type WriteResult } from "../rules/useSettingsWriter";
@@ -29,7 +31,7 @@ const CATEGORIES = ["social", "game", "video", "audio", "productivity", "maps", 
 
 // Champ vidé : la limite d'un jour (ou une date) s'efface ; un quota ou un délai de grâce
 // revient à la valeur enregistrée (vide, il valait 0 minute : tout était bloqué).
-const DAY_LIMIT: FieldRules = { type: "number", empty: "clear" };
+const DAY_LIMIT: FieldRules = { type: "number", empty: "clear", max: 1440 };
 const QUOTA: FieldRules = { type: "number", empty: "restore" };
 const GRACE_MINUTES: FieldRules = { type: "number", empty: "restore", max: 15 };
 const DATE: FieldRules = { type: "date", empty: "clear" };
@@ -78,44 +80,26 @@ export function RulesView({ familyId, child, obs }: {
 
   const card = { r, w, familyId, childId };
   return (
-    <div className="grid dash rules-cols">
+    <div className="stack rules-cols">
       {/* Premier chargement en échec : les cartes montrent des valeurs par défaut, il faut le dire. */}
       {r.error && (
-        <div className="row" style={{ gridColumn: "1 / -1" }}>
+        <div className="row">
           <p className="msg error" role="alert">{r.error}</p>
           <button type="button" className="link" onClick={() => void r.reload()}>{t("common.retry")}</button>
         </div>
       )}
 
-      {/* Deux colonnes INDÉPENDANTES : une carte haute ne crée pas de vide dans l'autre. */}
-      {/* Sur mobile (une colonne), les .stack s'effacent et .rs-* fixe l'ordre :
-          Pause & verrouillage d'abord (action immédiate), puis limites, garde-fous… */}
-      <div className="stack">
-        <div className="rs rs-time">
-          <TimeLimitsCard {...card} advised={child.age_profile} usageTodayTotal={usageTodayTotal} usageTodayExempt={usageTodayExempt} />
-        </div>
-        <div className="rs rs-categories">
-          <CategoryRulesCard {...card} usageByCat={usageTodayByCat} />
-        </div>
-        <div className="rs rs-apps">
-          <AppRulesCard {...card} inventory={obs.inventory} usageByPkg={usageTodayByPkg} anchorDay={obs.anchorDay} />
-        </div>
-      </div>
-      <div className="stack">
-        <div className="rs rs-instant">
-          <InstantControlCard familyId={familyId} child={child} obs={obs}
-            commands={r.commands} commandsFetchedAt={r.commandsFetchedAt} refreshCommands={r.refreshCommands} />
-        </div>
-        <div className="rs rs-guards">
-          <GuardsCard {...card} />
-        </div>
-        <div className="rs rs-schedules">
-          <SchedulesCard {...card} childName={child.display_name} />
-        </div>
-        <div className="rs rs-file">
-          <SettingsFileCard child={child} reload={r.reload} />
-        </div>
-      </div>
+      {/* L'action immédiate, toujours ouverte ; puis une partie repliable par sujet, avec son état. */}
+      <InstantControlCard child={child} obs={obs} familyId={familyId}
+        commands={r.commands} commandsFetchedAt={r.commandsFetchedAt} refreshCommands={r.refreshCommands} />
+      <TimeLimitsCard {...card} advised={child.age_profile} usageTodayTotal={usageTodayTotal} usageTodayExempt={usageTodayExempt} />
+      <CategoryRulesCard {...card} usageByCat={usageTodayByCat} />
+      <AppRulesCard {...card} inventory={obs.inventory} usageByPkg={usageTodayByPkg} anchorDay={obs.anchorDay} />
+      <GuardsCard {...card} />
+      <SchedulesCard {...card} childName={child.display_name} />
+      <SettingsFileCard child={child} reload={r.reload} />
+      <CommandsHistory familyId={familyId} child={child} commands={r.commands} fetchedAt={r.commandsFetchedAt}
+        onErased={() => void r.refreshCommands()} />
     </div>
   );
 }
@@ -150,8 +134,43 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
 }) {
   const { t } = useI18n();
   const policy = r.policy;
+
+  // Une seule des deux limites s'applique (0108). Le bouton de celle qui s'applique est grisé tant
+  // que ses champs montrent ce qui est enregistré ; toucher un champ, ou enregistrer l'autre, le rend.
+  const limit = timeLimitState(policy, r.limits);
   const saveDaily = useRef<(() => void) | null>(null);
-  const limitFor = (d: number) => r.limits.find((l) => l.day_of_week === d)?.limit_minutes ?? null;
+  const [dayReaders] = useState<Record<number, MutableRefObject<(() => string) | null>>>(() =>
+    Object.fromEntries(DOW_ORDER.map((d) => [d, { current: null }])));
+  const savedDaily = limit.daily?.toString() ?? "";
+  // Réglage d'avant 0108 (« les deux ») : un jour sans ligne suit la quotidienne. Le champ le montre,
+  // pour qu'« Enregistrer » garde sur le téléphone ce qui s'y applique déjà.
+  const savedDay = (d: number) => (limit.days[String(d)] ?? (limit.inForce === "both" ? limit.daily : null))?.toString() ?? "";
+  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({});
+  const showing = useCallback((key: string, text: string) =>
+    setTexts((all) => (all[key] === text ? all : { ...all, [key]: text })), []);
+  const dailyDone = limit.inForce === "daily" && (texts.daily ?? savedDaily) === savedDaily;
+  // Champ vide alors que les limites par jour s'appliquent : « Enregistrer » retirerait TOUTE limite.
+  const [removingAll, setRemovingAll] = useState(false);
+  const dailySaver = useRef<HTMLButtonElement | null>(null);
+  const noLimitAtAll = limit.inForce === "daily" && limit.daily == null;
+  function pressDaily() {
+    if (limit.inForce !== "daily" && (texts.daily ?? savedDaily) === "") { setRemovingAll(true); return; }
+    saveDaily.current?.();
+  }
+  const daysDone = limit.inForce === "weekday" && DOW_ORDER.every((d) => (texts[d] ?? savedDay(d)) === savedDay(d));
+
+  // Un jour retouché : ce qui était dit du dernier essai (refus, « remplissez un jour ») ne vaut plus.
+  const dayTexts = DOW_ORDER.map((d) => texts[d] ?? savedDay(d)).join("|");
+  const { forget } = w;
+  useEffect(() => { forget("limites-par-jour"); }, [forget, dayTexts]);
+
+  function saveDays() {
+    const typed = DOW_ORDER.map((d) => [String(d), dayReaders[d].current?.() ?? savedDay(d)] as const).filter(([, text]) => text !== "");
+    if (typed.length === 0) { w.unsaved("time:weekday", "limites-par-jour", t("views.rules.timeLimits.noDay")); return; }
+    // Comme un champ : en cas d'échec, les jours tapés ne sont nulle part ailleurs, le message reste.
+    void w.save({ spot: "time:weekday", control: "limites-par-jour", field: true },
+      () => saveTimeLimit(childId, { days: Object.fromEntries(typed.map(([d, text]) => [d, Number(text)])) }));
+  }
 
   const effLimit = effectiveDailyLimit(policy, r.limits, r.grantsToday);
   const bonusToday = r.grantsToday.filter((g) => g.scope_package == null)
@@ -162,15 +181,12 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
 
   const inForce = matchingAgePreset(policy, r.limits, r.appRules);
 
-  /** Quatre écritures : la première qui échoue arrête tout, et la carte dit ce qui est resté. */
+  /** Deux écritures : la première qui échoue arrête tout, et la carte dit ce qui est resté. */
   async function applyPreset(profile: AgeProfile): Promise<WriteResult> {
     const p = AGE_PRESETS[profile];
     const steps = [
-      () => savePolicy(familyId, childId, { daily_limit_minutes: p.dailyMinutes }),
-      // Week-end (samedi=6, dimanche=0) surchargé.
-      () => saveDayLimits(familyId, childId, [6, 0], p.weekendMinutes),
-      // Une limite propre au lundi, par exemple, resterait sinon plus forte que le repère choisi.
-      () => saveDayLimits(familyId, childId, [1, 2, 3, 4, 5], null),
+      // Semaine et week-end différents : ce sont des limites par jour, sur les sept jours.
+      () => saveTimeLimit(childId, { days: presetDays(p) }),
       // Catégories conseillées (action 'limit').
       () => saveCategoryLimits(familyId, childId, p.categoryLimits),
     ];
@@ -181,17 +197,23 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
     return { error: null };
   }
 
+  const usage = effLimit != null
+    ? t("views.rules.timeLimits.usageOfLimit", { used: fmtDuration(usageTodayTotal), limit: fmtDuration(effLimit * 60_000) })
+    : fmtDuration(usageTodayTotal);
+  const badge = (applied: boolean, none = false) => (
+    <span className={applied && !none ? "badge good" : "badge"}>
+      {t(none ? "views.rules.timeLimits.noLimit" : applied ? "views.rules.timeLimits.applied" : "views.rules.timeLimits.notApplied")}
+    </span>
+  );
+
   return (
-    <div className="card">
-      <h2>{t("views.rules.timeLimits.title")}</h2>
+    <PartieRegles id="time" titre={t("views.rules.timeLimits.title")} icone={Clock} tone="accent"
+      aVerifier={w.notedIn("time") || (texts.daily ?? savedDaily) !== savedDaily || DOW_ORDER.some((d) => (texts[d] ?? savedDay(d)) !== savedDay(d))}
+      resume={t(effLimit != null ? "views.rules.timeLimits.resume" : "views.rules.timeLimits.resumeNone", { usage })}>
 
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
         <span className="muted small">{t("views.rules.timeLimits.today")}</span>
-        <span style={{ fontWeight: 700 }}>
-          {effLimit != null
-            ? t("views.rules.timeLimits.usageOfLimit", { used: fmtDuration(usageTodayTotal), limit: fmtDuration(effLimit * 60_000) })
-            : fmtDuration(usageTodayTotal)}
-        </span>
+        <span style={{ fontWeight: 700 }}>{usage}</span>
       </div>
       <Meter value={usageTodayTotal / 60000} max={effLimit ?? Math.max(1, usageTodayTotal / 60000)}
         color={effLimit != null && usageTodayTotal / 60000 > effLimit ? "var(--c-danger)" : "var(--c-accent)"} />
@@ -201,8 +223,8 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.presetsTitle")}</h3>
       <div className="row presets" style={{ gap: 8 }}>
         {(Object.keys(AGE_PRESETS) as AgeProfile[]).map((k) => (
-          <button key={k} type="button" className={inForce === k ? "" : "ghost"} aria-pressed={inForce === k} disabled={w.busy}
-            onClick={() => void w.save({ spot: "time:preset", resets: true }, () => applyPreset(k))}>
+          <button key={k} type="button" className={inForce === k ? "" : "ghost"} aria-pressed={inForce === k} aria-busy={w.saving("time:preset")}
+            onClick={() => { if (!w.saving("time:preset")) void w.save({ spot: "time:preset", resets: true }, () => applyPreset(k)); }}>
             {AGE_PRESETS[k].label}
             {k === advised && <span className="preset-advised">{t("views.filtering.status.presetAdvised")}</span>}
           </button>
@@ -218,36 +240,59 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
         {t("views.rules.timeLimits.presetsHint")}
       </p>
 
-      <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.dailyLimitTitle")}</h3>
-      <div className="inline">
-        <span className="unit-field">
-          <SavedField w={w} spot="time:daily" name={`limite-quotidienne-${childId}`} rules={DAY_LIMIT}
-            saved={policy?.daily_limit_minutes?.toString() ?? ""} submit={saveDaily}
-            write={(text) => savePolicy(familyId, childId, { daily_limit_minutes: minutesOf(text) })}
-            inputMode="numeric" aria-label={t("views.rules.timeLimits.dailyLimitTitle")}
-            placeholder={t("views.rules.timeLimits.dailyLimitPlaceholder")} style={{ width: 120 }} />
-          <span aria-hidden="true">{t("views.rules.timeLimits.minutesPerDay")}</span>
-        </span>
-        <button type="button" disabled={w.busy} onClick={() => saveDaily.current?.()}>
-          {t("views.rules.timeLimits.save")}
-        </button>
+      <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.choiceTitle")}</h3>
+      <p className="muted small" style={{ marginTop: -6 }}>
+        {t(limit.inForce === "both" ? "views.rules.timeLimits.choiceBoth" : "views.rules.timeLimits.choiceHint")}
+      </p>
+      <div className="limit-choice">
+        <section className={limit.inForce !== "weekday" ? "limit-panel on" : "limit-panel"} data-testid="limit-daily">
+          <div className="limit-head"><h4>{t("views.rules.timeLimits.dailyLimitTitle")}</h4>{badge(limit.inForce !== "weekday", noLimitAtAll)}</div>
+          <span className="unit-field">
+            <SavedField w={w} spot="time:daily" name={`limite-quotidienne-${childId}`} rules={DAY_LIMIT}
+              saved={savedDaily} submit={saveDaily} onText={(text) => showing("daily", text)}
+              write={(text) => saveTimeLimit(childId, { daily: minutesOf(text) })}
+              inputMode="numeric" aria-label={t("views.rules.timeLimits.dailyLimitTitle")}
+              placeholder={t("views.rules.timeLimits.dailyLimitPlaceholder")} style={{ width: 120 }} />
+            <span aria-hidden="true">{t("views.rules.timeLimits.minutesPerDay")}</span>
+          </span>
+          <SaveLimit done={dailyDone} busy={w.saving(`limite-quotidienne-${childId}`)} label={t("views.rules.timeLimits.saveDailyAria")}
+            onPress={pressDaily} button={dailySaver} expanded={removingAll} />
+          {removingAll && (
+            <ConfirmBox question={t("views.rules.timeLimits.removeAllQuestion")}
+              actions={<>
+                <button type="button" className="btn-danger solid"
+                  onClick={() => { setRemovingAll(false); saveDaily.current?.(); dailySaver.current?.focus(); }}>{t("views.rules.timeLimits.removeAllConfirm")}</button>
+                <button type="button" className="ghost"
+                  onClick={() => { setRemovingAll(false); dailySaver.current?.focus(); }}>{t("views.rules.timeLimits.removeAllCancel")}</button>
+              </>}>
+              <p style={{ margin: 0 }}>{t("views.rules.timeLimits.removeAllHint")}</p>
+            </ConfirmBox>
+          )}
+          {noLimitAtAll && (
+            <p className="muted small" style={{ margin: 0 }}>
+              {t(Object.keys(limit.days).length > 0 ? "views.rules.timeLimits.noLimitDaysAside" : "views.rules.timeLimits.noLimitHint")}
+            </p>
+          )}
+          <SettingNotes w={w} spot="time:daily" />
+        </section>
+        <section className={limit.inForce !== "daily" ? "limit-panel on" : "limit-panel"} data-testid="limit-weekday">
+          <div className="limit-head"><h4>{t("views.rules.timeLimits.weekdayTitle")}</h4>{badge(limit.inForce !== "daily")}</div>
+          <div className="weekday-grid">
+            {DOW_ORDER.map((d) => (
+              <label key={d} style={{ alignItems: "center", gap: 4, fontWeight: 500, color: "var(--c-muted)" }}>
+                <span>{DOW_LABELS[d]}</span>
+                <SavedField w={w} spot="time:weekday" name={`limite-jour-${childId}-${d}`} rules={DAY_LIMIT}
+                  saved={savedDay(d)} read={dayReaders[d]} onText={(text) => showing(String(d), text)}
+                  inputMode="numeric" placeholder={t("common.none")}
+                  style={{ width: "100%", textAlign: "center", padding: "0 4px" }} />
+              </label>
+            ))}
+          </div>
+          <p className="muted small" style={{ margin: 0 }}>{t("views.rules.timeLimits.weekdayHint")}</p>
+          <SaveLimit done={daysDone} busy={w.saving("limites-par-jour")} label={t("views.rules.timeLimits.saveDaysAria")} onPress={saveDays} />
+          <SettingNotes w={w} spot="time:weekday" />
+        </section>
       </div>
-      <SettingNotes w={w} spot="time:daily" />
-
-      <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.weekdayTitle")}</h3>
-      <div className="weekday-grid">
-        {DOW_ORDER.map((d) => (
-          <label key={d} style={{ alignItems: "center", gap: 4, fontWeight: 500, color: "var(--c-muted)" }}>
-            <span>{DOW_LABELS[d]}</span>
-            <SavedField w={w} spot="time:weekday" name={`limite-jour-${childId}-${d}`} rules={DAY_LIMIT}
-              saved={limitFor(d)?.toString() ?? ""}
-              write={(text) => saveDayLimits(familyId, childId, [d], minutesOf(text))}
-              inputMode="numeric" placeholder={t("common.none")}
-              style={{ width: "100%", textAlign: "center", padding: "0 4px" }} />
-          </label>
-        ))}
-      </div>
-      <SettingNotes w={w} spot="time:weekday" />
 
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.sharedTitle")}</h3>
       <SettingCheck w={w} spot="time:shared" saved={policy?.shared_limit ?? true}
@@ -280,7 +325,20 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
         </div>
       )}
       <SettingNotes w={w} spot="time:grace" />
-    </div>
+    </PartieRegles>
+  );
+}
+
+/** « Enregistrer » d'une limite : grisé quand elle s'applique déjà telle quelle (il garde le focus). */
+function SaveLimit({ done, busy, label, onPress, button, expanded }: {
+  done: boolean; busy: boolean; label: string; onPress: () => void;
+  /** Le bouton ouvre une confirmation : elle lui rend le focus, et il dit qu'elle est ouverte. */
+  button?: MutableRefObject<HTMLButtonElement | null>; expanded?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <button ref={button} type="button" className="limit-save" aria-label={label} aria-disabled={done} aria-busy={busy} aria-expanded={expanded}
+      onClick={() => { if (!done && !busy) onPress(); }}>{t("views.rules.timeLimits.save")}</button>
   );
 }
 
@@ -318,9 +376,11 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
     return result;
   }
 
+  const locks = [policy?.block_new_apps, policy?.lock_system_settings].filter(Boolean).length;
   return (
-    <div className="card">
-      <h2>{t("views.rules.guards.title")}</h2>
+    <PartieRegles id="guards" titre={t("views.rules.guards.title")} icone={Palmtree} tone="sand" aVerifier={w.notedIn("guards")}
+      resume={<>{t(vac ? "views.rules.guards.vacationActive" : "views.rules.guards.resumeNoVacation")}{" · "}
+        {t("views.rules.guards.resumeLocks", { count: locks })}</>}>
 
       <h3>{t("views.rules.guards.vacationTitle")}</h3>
       <p className="muted small" style={{ marginTop: -6 }}>
@@ -339,9 +399,9 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
             onRestored={() => { delete waiting.current.vacation_until; }} />
         </label>
         {(policy?.vacation_from || policy?.vacation_until) && (
-          <button type="button" className="link" disabled={w.busy}
-            onClick={() => void w.save({ spot: "guards:dates", control: "effacer-dates", resets: true },
-              () => saveDates({ vacation_from: "", vacation_until: "" }))}>{t("views.rules.guards.clear")}</button>
+          <button type="button" className="link" aria-busy={w.saving("effacer-dates")}
+            onClick={() => void (w.saving("effacer-dates") || w.save({ spot: "guards:dates", control: "effacer-dates", resets: true },
+              () => saveDates({ vacation_from: "", vacation_until: "" })))}>{t("views.rules.guards.clear")}</button>
         )}
       </div>
       <SettingNotes w={w} spot="guards:dates" />
@@ -358,9 +418,9 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
         {holidays.map((h) => {
           const chosen = policy?.vacation_from === h.from && policy?.vacation_until === h.until;
           return (
-            <button key={h.from} type="button" className={chosen ? "" : "ghost"} aria-pressed={chosen} disabled={w.busy}
-              onClick={() => void w.save({ spot: "guards:dates", control: `vacances-${h.from}`, resets: true },
-                () => saveDates({ vacation_from: h.from, vacation_until: h.until }))}>
+            <button key={h.from} type="button" className={chosen ? "" : "ghost"} aria-pressed={chosen} aria-busy={w.saving(`vacances-${h.from}`)}
+              onClick={() => void (w.saving(`vacances-${h.from}`) || w.save({ spot: "guards:dates", control: `vacances-${h.from}`, resets: true },
+                () => saveDates({ vacation_from: h.from, vacation_until: h.until })))}>
               {t("views.rules.guards.holiday", { name: t(`views.rules.guards.holidays.${h.name}`),
                 from: fmt.date(`${h.from}T12:00:00`, { day: "numeric", month: "short" }), until: fmt.date(`${h.until}T12:00:00`, { day: "numeric", month: "short" }) })}
             </button>
@@ -388,7 +448,7 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
       </SettingCheck>
       <SettingNotes w={w} spot="guards:system" />
       <p className="muted small"><Trans k="views.rules.guards.systemLockHint" tags={{ b: (c) => <b>{c}</b> }} /></p>
-    </div>
+    </PartieRegles>
   );
 }
 
@@ -407,7 +467,7 @@ function RuleControls({ w, spot, scope, rule, label, options }: {
     w.save({ spot, control }, () => saveRule(scope, next || null)));
   return (
     <>
-      <select aria-label={label} value={action} disabled={w.blocked(control)}
+      <select aria-label={label} value={action}
         onChange={(e) => setAction(e.target.value as RuleAction | "")}>
         <option value="">{t("views.rules.ruleAction.free")}</option>
         {options.map((o) => <option key={o} value={o}>{t(`views.rules.ruleAction.${RULE_ACTION_LABEL[o]}`)}</option>)}
@@ -435,9 +495,10 @@ function CategoryRulesCard({ r, w, familyId, childId, usageByCat }: CardBase & {
   usageByCat: Map<string, number>;
 }) {
   const { t } = useI18n();
+  const count = r.appRules.filter((x) => x.target_type === "category" && CATEGORIES.includes(x.target_value)).length;
   return (
-    <div className="card">
-      <h2>{t("views.rules.categoryRules.title")}</h2>
+    <PartieRegles id="categories" titre={t("views.rules.categoryRules.title")} icone={LayoutGrid} tone="plum" aVerifier={w.notedIn("category")}
+      resume={t("views.rules.resumeRules", { count })}>
       <div className="tbl-wrap"><table className="tbl rules-cat">
         <thead><tr>
           <th>{t("views.rules.categoryRules.colCategory")}</th><th>{t("views.rules.categoryRules.colToday")}</th>
@@ -465,7 +526,7 @@ function CategoryRulesCard({ r, w, familyId, childId, usageByCat }: CardBase & {
           })}
         </tbody>
       </table></div>
-    </div>
+    </PartieRegles>
   );
 }
 
@@ -475,10 +536,25 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const [onlyRecent, setOnlyRecent] = useState(false);
+  const [onlyRecent, setOnlyRecent] = useState(true);   // coché d'office (parent, 27/12/2026)
   const recentCut = shiftDay(anchorDay, -2); // apps vues pour la 1re fois dans les 3 derniers jours
 
   const ruleFor = (pkg: string) => r.appRules.find((x) => x.target_type === "package" && x.target_value === pkg) ?? null;
+  // Base de chaque appareil (≈ sa première synchro), comme celle que le téléphone
+  // fige pour repérer les nouvelles applications (K10).
+  const baselines = useMemo(() => inventoryBaselines(inventory), [inventory]);
+  const blockNewApps = r.policy?.block_new_apps ?? false;
+  // Nouvelle application que le TÉLÉPHONE met en attente (B2, K10) : blocage des nouvelles applis
+  // actif, application non système, sans règle, vue après la base de son appareil.
+  const awaits = (a: ObservationData["inventory"][number]) =>
+    blockNewApps && ruleFor(a.package_name) == null && installedAfterBaseline(a, baselines);
+  // « Nouvelles apps » : vues depuis 3 jours, ET celles qui attendent encore « Valider », même plus
+  // anciennes (sinon la case, cochée d'office, cacherait une application bloquée sur le téléphone).
+  // Une application validée pendant cette visite reste à sa place, avec « Validée ».
+  const [justValidated, setJustValidated] = useState<ReadonlySet<string>>(new Set());
+  const isNew = (a: ObservationData["inventory"][number]) =>
+    Boolean(a.first_seen_at && a.first_seen_at.slice(0, 10) >= recentCut)
+    || (awaits(a) && (!r.validatedApps.has(a.package_name) || justValidated.has(a.package_name)));
 
   // Relue à chaque relevé : la ligne visée ne doit pas bouger sous le doigt, sinon la règle part sur une
   // autre application. L'ordre ne change que par un geste du parent, ou une fois quand les durées arrivent.
@@ -487,24 +563,23 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
     const q = query.trim().toLowerCase();
     const sorted = [...inventory]
       .filter((a) => !a.removed_at)
-      .filter((a) => !onlyRecent || (a.first_seen_at && a.first_seen_at.slice(0, 10) >= recentCut))
+      // Une recherche porte toujours sur TOUTES les applications.
+      .filter((a) => q || !onlyRecent || isNew(a))
       .filter((a) => !q || appLabelOf(a.app_label, a.package_name).toLowerCase().includes(q) || a.package_name.toLowerCase().includes(q))
       // Même tri que la vue Applications : usage décroissant, puis nom.
       .sort((a, b) => (usageByPkg.get(b.package_name) ?? 0) - (usageByPkg.get(a.package_name) ?? 0)
         || appLabelOf(a.app_label, a.package_name).localeCompare(appLabelOf(b.app_label, b.package_name)));
     return steady(`${onlyRecent} ${usageByPkg.size > 0} ${q}`, sorted, (a) => a.package_name);
-  }, [inventory, query, onlyRecent, recentCut, usageByPkg, steady]);
+    // isNew lit r.appRules, r.validatedApps, baselines et blockNewApps : la liste les suit.
+  }, [inventory, query, onlyRecent, recentCut, usageByPkg, steady, r.appRules, r.validatedApps, baselines, blockNewApps, justValidated]);
 
-  const newCount = inventory.filter((a) => !a.removed_at && a.first_seen_at && a.first_seen_at.slice(0, 10) >= recentCut).length;
+  const newCount = inventory.filter((a) => !a.removed_at && isNew(a)).length;
   const { visible, button, truncated } = useShowMore(apps);
-  // Base de chaque appareil (≈ sa première synchro), comme celle que le téléphone
-  // fige pour repérer les nouvelles applications (K10).
-  const baselines = useMemo(() => inventoryBaselines(inventory), [inventory]);
-  const blockNewApps = r.policy?.block_new_apps ?? false;
 
+  const count = r.appRules.filter((x) => x.target_type === "package").length;
   return (
-    <div className="card" style={{ gridColumn: "1 / -1" }}>
-      <h2>{t("views.rules.appRules.title")}</h2>
+    <PartieRegles id="apps" titre={t("views.rules.appRules.title")} icone={Smartphone} tone="sage" aVerifier={w.notedIn("app")}
+      resume={<>{t("views.rules.resumeRules", { count })}{newCount > 0 && <>{" · "}{t("views.rules.appRules.resumeNew", { count: newCount })}</>}</>}>
       <div className="inline" style={{ marginBottom: 10 }}>
         <input type="search" aria-label={t("views.rules.appRules.searchPlaceholder")} placeholder={t("views.rules.appRules.searchPlaceholder")} value={query}
           onChange={(e) => setQuery(e.target.value)} style={{ flex: "1 1 200px" }} />
@@ -515,18 +590,20 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
             : t("views.rules.appRules.newApps")}</span>
         </label>
       </div>
-      {apps.length === 0 ? <EmptyState icon={Smartphone} title={t("views.rules.appRules.emptyTitle")}
+      {apps.length === 0 && onlyRecent && !query.trim() && inventory.length > 0 ? (
+        <div className="stack" style={{ gap: 8, alignItems: "flex-start" }}>
+          <p className="muted small" style={{ margin: 0 }}>{t("views.rules.appRules.noNew")}</p>
+          <button type="button" className="ghost" onClick={() => setOnlyRecent(false)}>{t("views.rules.appRules.showAll")}</button>
+        </div>
+      ) : apps.length === 0 ? <EmptyState icon={Smartphone} title={t("views.rules.appRules.emptyTitle")}
         hint={t("views.rules.appRules.emptyHint")} /> : (
         <>
         <div className={truncated ? "truncated" : undefined}>
           {visible.map((a) => {
             const rule = ruleFor(a.package_name);
             const ms = usageByPkg.get(a.package_name) ?? 0;
-            // Nouvelle application que le TÉLÉPHONE met en attente (B2, K10) :
-            // blocage des nouvelles applis actif, application non système, sans
-            // règle, vue après la base de son appareil. « Valider » la sort de
-            // l'attente SANS la dispenser des limites.
-            const awaitsValidation = blockNewApps && rule == null && installedAfterBaseline(a, baselines);
+            // « Valider » sort l'application de l'attente SANS la dispenser des limites.
+            const awaitsValidation = awaits(a);
             const isValidated = r.validatedApps.has(a.package_name);
             const canValidate = awaitsValidation && !isValidated;
             const label = appLabelOf(a.app_label, a.package_name);
@@ -546,10 +623,14 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
                 </span>
                 <span className="rule-cell">
                   {canValidate && (
-                    <button type="button" className="soft" disabled={w.busy}
+                    <button type="button" className="soft" aria-busy={w.saving(`valider-${a.package_name}`)}
                       aria-label={t("views.rules.appRules.validateAria", { app: label })}
-                      onClick={() => void w.save({ spot, control: `valider-${a.package_name}` },
-                        () => validateNewApp({ familyId, childId, packageName: a.package_name }))}>
+                      onClick={() => {      // un double appui n'écrit pas deux validations
+                        const control = `valider-${a.package_name}`;
+                        if (w.saving(control)) return;
+                        setJustValidated((kept) => new Set(kept).add(a.package_name));
+                        void w.save({ spot, control }, () => validateNewApp({ familyId, childId, packageName: a.package_name }));
+                      }}>
                       <Check {...ic} size={16} />{t("views.rules.appRules.validate")}
                     </button>
                   )}
@@ -567,7 +648,7 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
         {button}
         </>
       )}
-    </div>
+    </PartieRegles>
   );
 }
 
@@ -611,14 +692,14 @@ function SchedulesCard({ r, w, familyId, childId, childName }: CardBase & { chil
   }
 
   return (
-    <div className="card" style={{ gridColumn: "1 / -1" }}>
-      <h2 ref={title} tabIndex={-1}><Trans k="views.rules.schedules.title" tags={{ note: (c) => <span className="muted small">{c}</span> }} /></h2>
-      <p className="muted small" style={{ marginTop: -8 }}>
+    <PartieRegles id="schedules" titre={t("views.rules.schedules.title")} icone={CalendarDays} tone="neutral" refTitre={title} aVerifier={w.notedIn("schedules")}
+      resume={t("views.rules.schedules.resume", { count: r.schedules.filter((s) => assignedIds.has(s.id)).length })}>
+      <p className="muted small" style={{ marginTop: 0 }}>
         {t("views.rules.schedules.intro")}
       </p>
       <form className="inline" style={{ marginBottom: 12 }} onSubmit={(e) => {
         e.preventDefault();
-        if (name.trim() && !w.busy) void w.save({ spot: "schedules:new" }, createSchedule);
+        if (name.trim() && !w.saving("schedules:new")) void w.save({ spot: "schedules:new" }, createSchedule);
       }}>
         <div className="fld field-with-hint">
           <input key={nameField.key} {...nameField.props} aria-label={t("views.rules.schedules.namePlaceholder")} aria-describedby="schedule-name-hint"
@@ -629,7 +710,7 @@ function SchedulesCard({ r, w, familyId, childId, childName }: CardBase & { chil
           {(Object.keys(SCHEDULE_KIND_LABEL) as ScheduleKind[]).map((k) =>
             <option key={k} value={k}>{SCHEDULE_KIND_LABEL[k]}</option>)}
         </select>
-        <button disabled={w.busy || !name.trim()} type="submit"><Plus {...ic} size={18} strokeWidth={2} />{t("views.rules.schedules.addSchedule")}</button>
+        <button disabled={!name.trim()} aria-busy={w.saving("schedules:new")} type="submit"><Plus {...ic} size={18} strokeWidth={2} />{t("views.rules.schedules.addSchedule")}</button>
       </form>
       <SettingNotes w={w} spot="schedules:new" />
 
@@ -641,7 +722,7 @@ function SchedulesCard({ r, w, familyId, childId, childName }: CardBase & { chil
             childName={childName} uses={r.scheduleUses.get(s.id) ?? 0} onRemove={() => removeSchedule(s)} />
         ))
       )}
-    </div>
+    </PartieRegles>
   );
 }
 
@@ -704,7 +785,7 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle, childName, uses
             <span className="small">{t("views.rules.schedules.assigned")}</span>
           </SettingCheck>
           <button ref={remover} type="button" className="link zone-delete" aria-label={t("views.rules.schedules.removeLabel", { name: schedule.name })}
-            aria-expanded={removing} disabled={w.busy} onClick={() => setRemoving(true)}>
+            aria-expanded={removing} onClick={() => setRemoving(true)}>
             <Trash2 {...ic} size={18} /><span aria-hidden="true">{t("views.rules.schedules.remove")}</span>
           </button>
         </div>
@@ -712,7 +793,7 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle, childName, uses
       {removing && (
         <ConfirmBox question={t("views.rules.schedules.removeQuestion", { name: schedule.name })} style={{ marginTop: 10 }}
           actions={<>
-            <button type="button" className="btn-danger solid" disabled={w.busy}
+            <button type="button" className="btn-danger solid"
               onClick={() => { setRemoving(false); void onRemove(); }}>{t("views.rules.schedules.removeConfirm")}</button>
             <button type="button" className="ghost" onClick={() => setRemoving(false)}>{t("views.rules.schedules.removeCancel")}</button>
           </>}>
@@ -743,8 +824,8 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle, childName, uses
           </label>
         </div>
         <div className="inline">
-          <button type="button" className="ghost" disabled={w.busy || mask === 0}
-            onClick={() => void w.save({ spot: `${spot}:new` }, addWindow)}><Plus {...ic} size={18} strokeWidth={2} />{t("views.rules.schedules.addWindow")}</button>
+          <button type="button" className="ghost" disabled={mask === 0} aria-busy={w.saving(`${spot}:new`)}
+            onClick={() => { if (!w.saving(`${spot}:new`)) void w.save({ spot: `${spot}:new` }, addWindow); }}><Plus {...ic} size={18} strokeWidth={2} />{t("views.rules.schedules.addWindow")}</button>
         </div>
         <SettingNotes w={w} spot={`${spot}:new`} />
       </div>
@@ -758,9 +839,9 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle, childName, uses
             {t("views.rules.schedules.window", {
               days: dowMaskLabel(x.dow_mask), start: minutesToHHMM(x.start_minute), end: minutesToHHMM(x.end_minute),
             })}
-            <button type="button" className="icon-btn sm" disabled={w.busy}
+            <button type="button" className="icon-btn sm" aria-busy={w.saving(`creneau-${x.id}`)}
               aria-label={t("views.rules.schedules.removeWindow")} title={t("views.rules.schedules.removeWindow")}
-              onClick={() => void w.save({ spot: `${spot}:windows`, control: `creneau-${x.id}` }, () => delWindow(x.id))}><X {...ic} size={16} /></button>
+              onClick={() => { if (!w.saving(`creneau-${x.id}`)) void w.save({ spot: `${spot}:windows`, control: `creneau-${x.id}` }, () => delWindow(x.id)); }}><X {...ic} size={16} /></button>
           </span>
         ))}
       </div>

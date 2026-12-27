@@ -498,7 +498,7 @@ select t.ok(app.has_current_attestation(:'lea'), 'D8 ré-attestée');
 -- mêmes plafonds, même priorité ; CallMeBot garde un contenu minimal.
 update app.sos_relay_outbox set requested_at = clock_timestamp() - interval '30 seconds'
  where phone_id = :'ph_or' and route = 'callmebot';                 -- débit : 20 s écoulées
-update app.sos_relay_outbox set created_at = created_at - interval '121 seconds' where sos_id = :'sos3';   -- 2 min plus tard (0106)
+update app.sos_relay_outbox set created_at = created_at - interval '31 seconds' where sos_id = :'sos3';   -- 30 s plus tard (0108)
 select t.act(:'AL', true); set role authenticated;
 select public.sos_repress(:'sos3') as rep \gset
 reset role;
@@ -523,7 +523,7 @@ select t.relay_answer_all('{"outcome":"sent","provider_status":200}');
 -- Plafond par SOS appliqué à la relance, sur les deux routes.
 update app.relay_config set episode_cap = 1;
 update public.sos_events set last_realert_at = now() - interval '5 minutes' where id = :'sos3';
-update app.sos_relay_outbox set created_at = created_at - interval '121 seconds' where sos_id = :'sos3';   -- 2 min plus tard (0106)
+update app.sos_relay_outbox set created_at = created_at - interval '31 seconds' where sos_id = :'sos3';   -- 30 s plus tard (0108)
 select t.act(:'AL', true); set role authenticated;
 select public.sos_repress(:'sos3') \g /dev/null
 reset role;

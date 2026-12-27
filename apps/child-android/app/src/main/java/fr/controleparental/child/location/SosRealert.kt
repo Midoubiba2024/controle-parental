@@ -15,8 +15,8 @@ import org.json.JSONObject
  */
 object SosRealert {
 
-    /** Au plus une nouvelle alerte aux parents par 2 minutes et par SOS. */
-    const val WINDOW_MS = 2 * 60_000L
+    /** Au plus une nouvelle alerte aux parents par 30 secondes et par SOS (0108). */
+    const val WINDOW_MS = 30_000L
 
     /** Nouvelle alerte due ? (aucune encore, ou la dernière date d'au moins [WINDOW_MS]). */
     fun due(lastAlertAtMs: Long?, nowMs: Long): Boolean = lastAlertAtMs == null || nowMs - lastAlertAtMs >= WINDOW_MS

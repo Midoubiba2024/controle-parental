@@ -10,7 +10,7 @@ batterie, stockage, autorisations, supervision).
 | Réglage | Choix | Défaut | Où |
 |---|---|---|---|
 | Fréquence des relevés | 1, 5, 15, 30, 45, 60 min ou personnalisé (1 à 240 min) | 15 min | Console → Famille → fiche de l'enfant |
-| Position périodique | mêmes choix ; personnalisé 1 à 360 min (60 s à 6 h) | 15 min | Console → Sécurité / SOS → Partage de position |
+| Position périodique | mêmes choix ; personnalisé 1 à 360 min (60 s à 6 h) | 15 min | Console → Localisation → Partage de position |
 
 Chaque choix affiche sa consommation (faible ≥ 15 min, moyenne 5–14 min, élevée < 5 min) ;
 sous 5 min, la position affiche un avertissement batterie. Les bornes sont contrôlées par
@@ -93,7 +93,7 @@ peut espacer les envois » — aucun verrou de veille permanent n'est pris.
   décidé par le SERVEUR (`device_report_state.granted_*`, tenu depuis l'appairage), pas
   par les lignes lues — et âge de l'état affiché (« État relevé il y a 47 min … »).
 - Fiche de l'enfant : « Appliqué sur le téléphone » seulement après l'accusé de l'appareil.
-- Sécurité, position périodique : « Appliquée sur le téléphone » seulement quand CHAQUE
+- Localisation, position périodique : « Appliquée sur le téléphone » seulement quand CHAQUE
   appareil actif a accusé la cadence (`applied_location_interval_sec`), sinon « En
   attente d'application sur le téléphone ».
 

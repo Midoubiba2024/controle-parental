@@ -10,7 +10,7 @@ import { atMost, newId } from "../../lib/pageLogic";
 import { fmtAgo, fmtDateTime, fmtDuration } from "../../lib/format";
 import { SOS_FOLLOW_MAX_MS, sosNoLongerFollowed } from "../../lib/sosWatch";
 import { isSosFixOf, sosPositionState } from "../../lib/commands";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 import { BatteryLow, Check, House, LifeBuoy, MapPin, Plus, School, Siren, Trash2 } from "lucide-react";
 import { EmptyState, ViewSkeleton, useClockTick } from "../Ui";
 import { ActionError } from "../ActionError";
@@ -18,19 +18,18 @@ import { SettingCheck } from "../SettingCheck";
 import { ic } from "../icons";
 import { Trans, useI18n, t as tr } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
+import { AdresseField } from "../map/AdresseField";
 import { SosDetails } from "../SosDetails";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection } from "../../lib/historyErase";
-import type { Child, Geofence, GeofenceType, LocationMode, LocationSettings, SosEvent } from "../../lib/types";
-import { CadencePicker } from "../CadencePicker";
-import { LOCATION_BATTERY_WARN_SEC, LOCATION_DEFAULT_SEC, LOCATION_MAX_SEC, LOCATION_MIN_SEC, locationCadenceApplication, minutesToSec, secToMinutes } from "../../lib/reports";
+import type { Child, Geofence, GeofenceType, SosEvent } from "../../lib/types";
 import { DOW_LABELS, DOW_ORDER, dowBit, dowMaskHas, dowMaskLabel, hhmmToMinutes, minutesToHHMM } from "../../lib/rules";
-import { useDeviceReportState } from "../../lib/refreshReport";
 
 /* =============================================================================
    LOT 3 — Vue « Sécurité / SOS » : épisodes SOS (position live, accusé « aide en
    route » E6), alertes de sécurité (batterie faible D7), édition des zones de
-   sécurité (geofences D4/D5) et réglage du partage de position (graduation âge).
+   sécurité (geofences D4/D5, recherche d'adresse). Le partage de position se règle
+   dans « Localisation » (27/12/2026).
    ============================================================================= */
 
 export function SecurityView({ familyId, child, focusSos }: { familyId: string; child: Child; focusSos?: string | null }) {
@@ -54,8 +53,6 @@ export function SecurityView({ familyId, child, focusSos }: { familyId: string; 
       {loc.error && <p className="msg error">{loc.error}</p>}
 
       {openSos.map((s) => <SosBanner key={s.id} sos={s} loc={loc} childName={child.display_name} />)}
-
-      <SettingsCard child={child} loc={loc} />
 
       <ZonesCard familyId={familyId} child={child} loc={loc} />
 
@@ -247,104 +244,6 @@ function SosBanner({ sos, loc, childName }: {
   );
 }
 
-/* ------------------------------ Réglage du partage ---------------------- */
-function SettingsCard({ child, loc }: { child: Child; loc: ReturnType<typeof useLocation> }) {
-  const { t } = useI18n();
-  const s = loc.settings;
-  // LOT 15 (W2) : sans réglage, la position est désactivée (défaut serveur, 0052).
-  const mode: LocationMode = s?.mode ?? "off";
-  // Repère par âge : jeune enfant → périodique OK ; (pré)ado → privilégier le
-  // check-in à la demande (CNIL : autonomie croissante, moins intrusif).
-  const suggestPeriodic = child.age_profile === "young_child";
-  // Revue N5 : « appliqué » seulement sur accusé de chaque téléphone actif (0061).
-  const requestedSec = s?.periodic_interval_sec ?? LOCATION_DEFAULT_SEC;
-  const [tick, setTick] = useState(0);
-  const states = useDeviceReportState(mode === "periodic" ? child.id : null, `${tick}:${requestedSec}`);
-  const application = mode !== "periodic" ? null
-    : locationCadenceApplication(requestedSec, loc.devices.filter((d) => !d.revoked_at).map((d) => d.id), states);
-  // En attente : relecture toutes les 5 s pendant une minute.
-  useEffect(() => {
-    if (application !== "pending") return;
-    let n = 0;
-    const id = window.setInterval(() => { n += 1; setTick((x) => x + 1); if (n >= 12) window.clearInterval(id); }, 5_000);
-    return () => window.clearInterval(id);
-  }, [application, requestedSec]);
-
-  return (
-    <div className="card">
-      <h2>{t("views.security.settings.title")} <span className="muted small">{t("views.security.settings.titleHint")}</span></h2>
-      <p className="muted small" style={{ marginTop: 0 }}>
-        {suggestPeriodic
-          ? t("views.security.settings.youngChildAdvice")
-          : t("views.security.settings.teenAdvice")}
-      </p>
-      <div className="row settings-row" style={{ gap: 18, flexWrap: "wrap" }}>
-        <SettingSelect loc={loc} column="mode" label={t("views.security.settings.modeLabel")} value={mode}
-          patch={(v) => ({ mode: v as LocationMode })}>
-          <option value="off">{t("views.security.settings.modeOff")}</option>
-          <option value="on_demand">{t(!suggestPeriodic ? "views.security.settings.modeOnDemandRecommended" : "views.security.settings.modeOnDemand")}</option>
-          <option value="periodic">{t(suggestPeriodic ? "views.security.settings.modePeriodicRecommended" : "views.security.settings.modePeriodic")}</option>
-        </SettingSelect>
-
-        {mode === "periodic" && (
-          // LOT 17 : mêmes choix que les relevés (1 à 60 min, personnalisé jusqu'à 6 h) ;
-          // plancher serveur 60 s (0057), avertissement batterie sous 5 min.
-          <div className="stack" style={{ gap: 8 }}>
-            <CadencePicker label={t("views.security.settings.frequencyLabel")}
-              minutes={secToMinutes(s?.periodic_interval_sec ?? LOCATION_DEFAULT_SEC)}
-              min={secToMinutes(LOCATION_MIN_SEC)} max={secToMinutes(LOCATION_MAX_SEC)}
-              batteryWarnBelow={secToMinutes(LOCATION_BATTERY_WARN_SEC)}
-              busy={loc.busy("periodic_interval_sec")}
-              onSave={(m, field) => loc.save("periodic_interval_sec", { periodic_interval_sec: minutesToSec(m) }, field)} />
-            <ActionError text={loc.errorOf("periodic_interval_sec")} />
-          </div>
-        )}
-        {application === "applied" && (
-          <p className="msg ok" style={{ margin: 0, alignSelf: "center" }}>{t("views.security.settings.frequencyApplied")}</p>
-        )}
-        {application === "pending" && (
-          <p className="muted small" role="status" style={{ margin: 0, alignSelf: "center" }}>{t("views.security.settings.frequencyPending")}</p>
-        )}
-
-        <SettingSelect loc={loc} column="retention_days" label={t("views.security.settings.retentionLabel")} value={s?.retention_days ?? 30}
-          patch={(v) => ({ retention_days: Number(v) })}>
-          <option value={7}>{t("views.security.settings.retentionDays", { days: 7 })}</option>
-          <option value={30}>{t("views.security.settings.retentionDays", { days: 30 })}</option>
-          <option value={90}>{t("views.security.settings.retentionDays", { days: 90 })}</option>
-        </SettingSelect>
-
-        <SettingSelect loc={loc} column="high_accuracy" label={t("views.security.settings.accuracyLabel")} value={s?.high_accuracy ? "high" : "balanced"}
-          patch={(v) => ({ high_accuracy: v === "high" })}>
-          <option value="balanced">{t("views.security.settings.accuracyBalanced")}</option>
-          <option value="high">{t("views.security.settings.accuracyHigh")}</option>
-        </SettingSelect>
-      </div>
-    </div>
-  );
-}
-
-/** Liste d'un réglage de position : change tout de suite, s'enregistre seule, échec juste dessous. */
-function SettingSelect({ loc, column, label, value, patch, children }: {
-  loc: ReturnType<typeof useLocation>;
-  column: keyof LocationSettings;
-  label: string;
-  value: string | number;
-  patch: (value: string) => Partial<LocationSettings>;
-  children: ReactNode;
-}) {
-  return (
-    <div className="fld">
-      <label className="fld">
-        {label}
-        <select value={value} aria-busy={loc.busy(column)} onChange={(e) => loc.save(column, patch(e.target.value), e.target)}>
-          {children}
-        </select>
-      </label>
-      <ActionError text={loc.errorOf(column)} />
-    </div>
-  );
-}
-
 /* ------------------------------ Zones de sécurité ----------------------- */
 function ZonesCard({ familyId, child, loc }: {
   familyId: string; child: Child;
@@ -467,8 +366,15 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
   const circles: MapCircle[] = [{ id: "edit", lat, lng, radiusM: radius, color: geofenceColor(type) }];
   const markers: MapMarker[] = [{ id: "center", lat, lng, color: geofenceColor(type), kind: "position", label: t("views.security.zoneForm.centerMarker") }];
 
+  // Adresse tapée ou choisie mais pas « validée » : la zone resterait à l'ancien centre sans rien dire.
+  const [adresseEnAttente, setAdresseEnAttente] = useState(false);
+  const [rappelAdresse, setRappelAdresse] = useState(0);
+  const [champAdresse, setChampAdresse] = useState(0);   // champ remis à neuf quand le parent vise la carte
+  const [recadrage, setRecadrage] = useState(0);         // adresse validée : la carte y revient, même déplacée
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (adresseEnAttente) { setRappelAdresse((n) => n + 1); return; }
     void saving.run("zone", async () => {
       const res = await saveGeofence(familyId, child.id, {
         id, name: name.trim(), type, center_lat: lat, center_lng: lng,
@@ -485,8 +391,10 @@ function ZoneForm({ familyId, child, loc, zone, onDone, onCancel }: {
       <p ref={start} tabIndex={-1} className="muted small" style={{ marginTop: 0 }}>
         {t("views.security.zoneForm.mapHint")}
       </p>
-      <div className="map-frame"><MapCanvas markers={markers} circles={circles} height={300}
-        onClick={(la, ln) => { setLat(Number(la.toFixed(6))); setLng(Number(ln.toFixed(6))); }} /></div>
+      <AdresseField key={champAdresse} rappel={rappelAdresse} onEnAttente={setAdresseEnAttente}
+        onValider={(a) => { setLat(Number(a.lat.toFixed(6))); setLng(Number(a.lng.toFixed(6))); setRecadrage((n) => n + 1); }} />
+      <div className="map-frame"><MapCanvas markers={markers} circles={circles} height={300} refit={recadrage}
+        onClick={(la, ln) => { setLat(Number(la.toFixed(6))); setLng(Number(ln.toFixed(6))); setChampAdresse((n) => n + 1); }} /></div>
       <div className="row" style={{ gap: 14, marginTop: 14, alignItems: "flex-end" }}>
         <label className="fld" style={{ flex: 1, minWidth: 160 }}>
           {t("views.security.zoneForm.nameLabel")}

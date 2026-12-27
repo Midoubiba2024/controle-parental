@@ -880,7 +880,8 @@ try {
     await page.locator(".shell h1").waitFor();
     await settle(page);
     expect(await page.locator("#child-picker").inputValue() === "child-old", "la page s'ouvre pour Hugo, l'enfant de la note");
-    expect((await page.locator(".shell h1").textContent()).includes("Sécurité"), "… sur la page Sécurité, où se règle la position");
+    expect((await page.locator(".shell h1").textContent()).includes("Localisation"), "… sur la page Localisation, où se règle la position");
+    await page.getByRole("heading", { name: "Partage de position" }).waitFor();
     await context.close();
   });
 

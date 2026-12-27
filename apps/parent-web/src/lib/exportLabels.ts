@@ -73,6 +73,20 @@ function valueOf(section: string, column: string, v: unknown): string | null {
     const items = v.map((x) => (typeof x === "string" ? (codeLabel(section, column, x) ?? enumLabel("filterCategory", x) ?? x) : valueOf(section, column, x) ?? String(x)));
     return items.join(t("enums.dowMask.separator"));
   }
+  // Limite de temps mise de côté (0108) : { daily?: minutes, days?: { "0" … "6": minutes } }.
+  if (column === "limit_set_aside" && typeof v === "object") {
+    const aside = v as { daily?: unknown; days?: unknown };
+    const parts: string[] = [];
+    if (typeof aside.daily === "number") parts.push(t("views.privacy.exportReadable.asideDaily", { minutes: fmt.number(aside.daily) }));
+    if (aside.days && typeof aside.days === "object") {
+      for (const [day, minutes] of Object.entries(aside.days as Record<string, unknown>)) {
+        if (typeof minutes === "number") {
+          parts.push(t("views.privacy.exportReadable.asideDay", { day: known(`${V}.dow.${day}`) ?? day, minutes: fmt.number(minutes) }));
+        }
+      }
+    }
+    return parts.length > 0 ? parts.join(" · ") : null;
+  }
   if (typeof v === "object") {
     // Objet : seulement les valeurs aux clés connues, avec leur libellé ; le reste
     // (identifiants techniques) est dans le fichier brut.

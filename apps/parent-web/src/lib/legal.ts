@@ -12,6 +12,9 @@ import { t } from "../i18n";
  * 2026-12-12 (LOT 28) : alertes SOS par Telegram (Bot API officielle, hors UE).
  * 2026-12-26 (LOT 38) : détail des appels, seulement avec l'accord de l'enfant ; le numéro
  * passe par le serveur, qui n'en garde qu'un code et les 4 derniers chiffres (docs/26-APPELS-ACCORD.md).
+ * 27/12/2026, SANS montée de version (décision du parent) : une ligne d'information dit que les
+ * adresses proposées pour placer une zone viennent du service public des adresses. Rien n'est
+ * recueilli de plus sur l'enfant ; aucune nouvelle confirmation n'est demandée.
  */
 export const LEGAL_VERSION = "2026-12-26";
 

@@ -153,9 +153,14 @@ la permission du manifeste fusionné :
   identité portée aussi par l'icône/le libellé, jamais la couleur seule).
 - **Sécurité / SOS** : bandeau **SOS actif** avec position **live** (Realtime) +
   **« Aide en route »** (ACK E6 — affichée chez l'enfant en quelques secondes, avec
-  confirmation d'affichage dans la console, LOT 14) + clôture ; réglage du **partage par âge** ; édition
-  des **zones de sécurité** (placement sur la carte, rayon, alertes) ; alertes
+  confirmation d'affichage dans la console, LOT 14) + clôture ; édition
+  des **zones de sécurité** (adresse cherchée pendant la frappe puis « Valider », ou placement
+  sur la carte ; rayon, alertes) ; alertes
   **batterie faible**. Live via Supabase Realtime (**polling = socle de repli**).
+- Depuis le 27/12/2026 (demande du parent), le réglage du **partage de position** (mode, fréquence,
+  conservation, précision) est dans **Localisation**, sous la carte (`map/PositionSharingCard.tsx`),
+  et plus dans Sécurité / SOS. La recherche d'adresse (`lib/adresses.ts`, `map/AdresseField.tsx`)
+  n'envoie que le texte tapé au service public des adresses ; rien ne bouge avant « Valider ».
 - Navigation branchée dans `Dashboard.tsx` (`NAV`, `VIEW_TITLE`, type `View`).
 - Leaflet isolé en chunk dédié (Vite `manualChunks`). Vérifs : `npm run typecheck`
   + `npm run build` OK.

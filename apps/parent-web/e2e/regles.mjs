@@ -11,6 +11,9 @@
         deux bascules, le téléphone visé, le message (taille et son), « Annuler ».
      4. Horloges fausses, serveur sans public.server_now().
      5. Affichage : 320 px, texte à 200 %, écriture de droite à gauche.
+     6. Demandes du parent du 27/12/2026 : parties repliables, une seule limite de temps à la
+        fois (deux boutons « Enregistrer »), durée de pause libre, « Nouvelles apps » coché
+        d'office, plus rien de grisé pendant un enregistrement, historique des commandes en bas.
    Réseau : un serveur simulé qui garde les écritures (e2e/lib/serveur-regles.mjs).
    ============================================================================= */
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -23,6 +26,7 @@ import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, USER } from "./fixtures.mjs";
 import { ServeurRegles } from "./lib/serveur-regles.mjs";
+import { deplierLesRegles } from "./lib/regles-ouvertes.mjs";
 import { fuseauDeMidi } from "./lib/fuseau.mjs";
 
 /** Un seul fuseau pour tout le parcours. */
@@ -117,7 +121,7 @@ async function choisirDate(champ, date) {
  * Ouvre « Règles d'accès », donne la page à `essai`, puis vérifie qu'aucun squelette n'est
  * revenu et qu'aucune erreur n'a eu lieu. `chargee: false` : sans attendre toutes les lectures.
  */
-async function avecPage(serveur, essai, { largeur = 390, hauteur = 844, echelle = 1, chargee = true } = {}) {
+async function avecPage(serveur, essai, { largeur = 390, hauteur = 844, echelle = 1, chargee = true, repliee = false } = {}) {
   const context = await browser.newContext({
     locale: "fr-FR", timezoneId: FUSEAU, reducedMotion: "reduce",
     viewport: { width: largeur, height: hauteur }, deviceScaleFactor: echelle,
@@ -127,6 +131,8 @@ async function avecPage(serveur, essai, { largeur = 390, hauteur = 844, echelle 
     localStorage.setItem(cle, jeton);
     localStorage.setItem("cp.view", "rules");
   }, [STORAGE_KEY, JSON.stringify(session())]);
+  // Les parties de la page s'ouvrent repliées : les essais des réglages les déplient toutes d'abord.
+  if (!repliee) await deplierLesRegles(context);
   await context.clock.install();
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
@@ -144,7 +150,13 @@ const carte = (page, titre) => page.locator(".card", { has: page.getByRole("head
 const temps = (page) => carte(page, "Temps d’écran");
 const instant = (page) => carte(page, "Pause & verrouillage");
 const verrous = (page) => carte(page, "Mode vacances & verrous");
-const plannings = (page) => carte(page, "Plannings (réutilisables pour tous vos enfants)");
+const plannings = (page) => carte(page, "Plannings");
+const historique = (page) => carte(page, "Historique des commandes");
+const QUOTIDIENNE = "Enregistrer la limite quotidienne";
+const PAR_JOUR = "Enregistrer les limites par jour";
+/** Pastille d'une des deux limites : « Appliquée » ou « En réserve ». */
+const pastille = (page, laquelle) => temps(page).getByTestId(`limit-${laquelle}`).locator(".badge").innerText();
+const grise = async (b) => (await b.getAttribute("aria-disabled")) === "true";
 const bouton = (zone, nom) => zone.getByRole("button", { name: nom, exact: true });
 const jour = (page, nom) => temps(page).locator(".weekday-grid label", { hasText: nom }).locator("input");
 const categorie = (page, nom) => page.locator("table.rules-cat tr", { hasText: nom });
@@ -178,9 +190,14 @@ async function sansBouger(page, serveur, cible, geste, quoi) {
 /** Toutes les valeurs affichées sont celles du serveur. */
 async function commeLeServeur(page, serveur) {
   const politique = serveur.ligne("access_policies", { child_id: LEA });
-  assert.equal(await temps(page).getByPlaceholder("aucune").inputValue(), String(politique.daily_limit_minutes ?? ""), "limite quotidienne");
+  // Celle des deux limites qui ne s'applique pas montre ce qui a été mis de côté (0108).
+  const reserve = politique.limit_set_aside ?? {};
+  const parJour = serveur.lignes("screen_time_limits").some((l) => l.day_of_week != null);
+  const quotidienne = politique.daily_limit_minutes ?? (parJour ? reserve.daily : null);
+  assert.equal(await temps(page).getByPlaceholder("aucune").inputValue(), String(quotidienne ?? ""), "limite quotidienne");
   for (const [nom, d] of Object.entries(JOURS)) {
-    const attendu = serveur.ligne("screen_time_limits", { day_of_week: d })?.limit_minutes;
+    // Réglage d'avant 0108 (les deux limites) : un jour sans ligne montre la quotidienne, qui s'y applique.
+    const attendu = parJour ? serveur.ligne("screen_time_limits", { day_of_week: d })?.limit_minutes ?? politique.daily_limit_minutes : reserve.days?.[d];
     assert.equal(await jour(page, nom).inputValue(), String(attendu ?? ""), `limite du ${nom}`);
   }
   for (const [nom, cat] of [["Jeux", "game"], ["Vidéo", "video"]]) {
@@ -206,51 +223,109 @@ const essais = [];
 const essai = (nom, faire) => essais.push({ nom, faire });
 
 /* ----------------------------------------------------------------------------- 1. Réglages */
-essai("Limites par jour : quitter un champ, toucher le suivant", async () => {
+essai("Limite quotidienne OU limites par jour : une seule à la fois, deux boutons « Enregistrer »", async () => {
+  // Famille d'avant le 27/12/2026 : une limite quotidienne (150) ET une limite le samedi (60).
   const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
   serveur.retard = () => 60;
   await avecPage(serveur, async (page) => {
-    // Quitter un champ sans rien changer.
-    await centrer(jour(page, "Sam"));
-    await jour(page, "Sam").click();
-    await jour(page, "Dim").click();
-    await serveur.calme(page);
-    assert.deepEqual(serveur.ecritures, []);
-    assert.ok(await page.evaluate(() => window.suivi.isConnected));
-    ok("quitter un champ sans le changer n'écrit rien et le laisse en place");
+    const politique = () => serveur.ligne("access_policies", { child_id: LEA });
+    const [quotidienne, parJour] = [bouton(temps(page), QUOTIDIENNE), bouton(temps(page), PAR_JOUR)];
+    assert.deepEqual([await grise(quotidienne), await grise(parJour)], [false, false]);
+    await temps(page).getByText(/En ce moment les deux jouent/).waitFor();
+    // Un jour sans ligne suivait la limite quotidienne : son champ montre ce qui s'y applique (150).
+    assert.deepEqual([await jour(page, "Lun").inputValue(), await jour(page, "Sam").inputValue()], ["150", "60"]);
+    ok("réglage d'avant (les deux limites) : c'est dit, chaque jour montre la limite qui s'y applique, et les deux boutons « Enregistrer » sont actifs");
 
-    // Écrire dans « Lun », puis toucher « Mar » : c'est « Mar » qui doit rester sous le doigt.
-    await sansBouger(page, serveur, jour(page, "Mar"), async () => {
-      await jour(page, "Lun").fill("90");
-      await jour(page, "Mar").click();
-    }, "limite du lundi");
+    // Les jours ne partent plus à la sortie du champ : rien n'est écrit avant le bouton.
+    await centrer(jour(page, "Mar"));
+    await jour(page, "Lun").fill("90");
+    await jour(page, "Mar").click();
     assert.ok(await estLeMemeEtActif(page));
+    await page.keyboard.press("ControlOrMeta+a");   // le champ montre 150 : le parent le remplace
     await page.keyboard.type("45");
     await jour(page, "Mer").click();
     await serveur.calme(page);
-    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 1 }).limit_minutes, 90);
-    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 2 }).limit_minutes, 45);
-    assert.equal(serveur.ecritures.length, 2);
-    ok("« Lun » enregistré, « Mar » touché ensuite garde le clavier : l'écran n'a pas bougé, 2 écritures pour 2 changements");
+    assert.deepEqual(serveur.ecritures, []);
+    ok("« Lun » et « Mar » remplis, champ après champ : rien n'est écrit avant « Enregistrer », le clavier suit le doigt");
 
-    // Trois champs à la suite, plus vite que le serveur.
-    for (const [nom, minutes] of [["Mer", "30"], ["Jeu", "35"], ["Ven", "40"]]) {
-      await jour(page, nom).click();
-      await page.keyboard.type(minutes);
-    }
-    await page.keyboard.press("Tab");
-    await serveur.calme(page);
+    await sansBouger(page, serveur, parJour, () => parJour.click(), "limites par jour, « Enregistrer »");
+    assert.ok(await estLeMemeEtActif(page));
+    assert.equal(serveur.ecritures.length, 1);
+    // Les sept jours partent : ceux que le parent n'a pas touchés gardent la limite qu'ils avaient (150).
+    assert.deepEqual(serveur.ecritures[0].corps, { p_child: LEA, p_mode: "weekday", p_days: { 0: 150, 1: 90, 2: 45, 3: 150, 4: 150, 5: 150, 6: 60 } });
+    assert.equal(politique().daily_limit_minutes, null);
+    assert.deepEqual(politique().limit_set_aside, { daily: 150 });
+    assert.deepEqual([await pastille(page, "weekday"), await pastille(page, "daily")], ["Appliquée", "En réserve"]);
+    assert.deepEqual([await grise(parJour), await grise(quotidienne)], [true, false]);
     await commeLeServeur(page, serveur);
-    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 5 }).limit_minutes, 40);
-    ok("trois jours saisis plus vite que le serveur : tous enregistrés, aucun appui perdu");
+    assert.equal(await temps(page).getByText(/En ce moment les deux jouent/).count(), 0);
+    ok("« Enregistrer » des jours : une seule écriture, la limite quotidienne passe en réserve (150 reste affiché) ; ce bouton se grise, l'autre reste actif");
 
-    // Un champ vidé retire la limite de ce jour.
-    await jour(page, "Sam").fill("");
-    await jour(page, "Dim").click();
+    // Grisé tant que rien ne change ; un appui ne renvoie rien.
+    await parJour.click({ force: true });
     await serveur.calme(page);
-    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 6 }), null);
-    assert.equal(serveur.lignes("screen_time_limits").length, 5);
-    ok("« Sam » vidé : sa limite est retirée, les autres restent");
+    assert.equal(serveur.ecritures.length, 1);
+    await jour(page, "Mer").fill("30");
+    assert.equal(await grise(parJour), false);
+    await jour(page, "Mer").fill("150");
+    assert.equal(await grise(parJour), true);
+    ok("bouton grisé : un appui n'envoie rien ; il redevient actif dès qu'un jour change, et se regrise si le parent revient en arrière");
+
+    // Un jour vidé perd sa limite ; l'autre limite peut être reprise d'un geste.
+    await jour(page, "Mar").fill("");
+    await parJour.click();
+    await serveur.calme(page);
+    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 2 }), null);
+    assert.equal(serveur.lignes("screen_time_limits").length, 6);
+    ok("« Mar » vidé puis « Enregistrer » : ce jour n'a plus de limite, les autres restent");
+
+    await quotidienne.click();
+    await serveur.calme(page);
+    assert.deepEqual(serveur.ecritures.at(-1).corps, { p_child: LEA, p_mode: "daily", p_daily: 150 });
+    assert.equal(politique().daily_limit_minutes, 150);
+    assert.deepEqual(politique().limit_set_aside, { days: { 0: 150, 1: 90, 3: 150, 4: 150, 5: 150, 6: 60 } });
+    assert.equal(serveur.lignes("screen_time_limits").length, 0);
+    assert.deepEqual([await pastille(page, "daily"), await pastille(page, "weekday")], ["Appliquée", "En réserve"]);
+    assert.deepEqual([await grise(quotidienne), await grise(parJour)], [true, false]);
+    await commeLeServeur(page, serveur);
+    ok("« Enregistrer » de la limite quotidienne : elle seule s'applique, les jours passent en réserve et restent affichés ; les boutons s'inversent");
+
+    // Aucun jour rempli : rien ne part, et la page dit comment n'avoir aucune limite.
+    for (const nom of ["Lun", "Mer", "Jeu", "Ven", "Sam", "Dim"]) await jour(page, nom).fill("");
+    await parJour.click();
+    await temps(page).getByRole("alert").getByText(/Remplissez au moins un jour/).waitFor();
+    await serveur.calme(page);
+    assert.equal(serveur.ecritures.length, 3);
+    await jour(page, "Dim").fill("120");
+    await parJour.click();
+    await serveur.calme(page);
+    assert.deepEqual(serveur.ecritures.at(-1).corps, { p_child: LEA, p_mode: "weekday", p_days: { 0: 120 } });
+    assert.equal(await temps(page).getByRole("alert").count(), 0);
+    ok("aucun jour rempli : rien n'est envoyé, le message l'explique ; un jour rempli, et le message s'en va");
+
+    // Limite quotidienne vidée alors que les limites par jour s'appliquent : « Enregistrer » retirerait
+    // TOUTE limite. La page le demande d'abord ; « Annuler » ne change rien.
+    const avant = serveur.ecritures.length;
+    await temps(page).getByPlaceholder("aucune").fill("");
+    await quotidienne.click();
+    const question = temps(page).getByRole("group", { name: "Retirer toute limite de temps ?" });
+    await question.waitFor();
+    assert.equal(await quotidienne.getAttribute("aria-expanded"), "true");
+    await question.getByRole("button", { name: "Annuler" }).click();
+    await serveur.calme(page);
+    assert.deepEqual([serveur.ecritures.length, await question.count(), await quotidienne.evaluate((b) => b === document.activeElement)], [avant, 0, true]);
+    assert.equal(serveur.lignes("screen_time_limits").length, 1);
+    ok("limite quotidienne vide, limites par jour appliquées : « Enregistrer » demande d'abord ; « Annuler » n'écrit rien et rend le focus");
+
+    await quotidienne.click();
+    await question.getByRole("button", { name: "Retirer la limite" }).click();
+    await serveur.calme(page);
+    assert.equal(politique().daily_limit_minutes, null);
+    assert.equal(serveur.lignes("screen_time_limits").length, 0);
+    await temps(page).locator("summary").getByText(/aucune limite/).waitFor();
+    assert.equal(await pastille(page, "daily"), "Aucune limite");
+    await temps(page).getByText(/Les limites par jour sont en réserve/).waitFor();
+    ok("« Retirer la limite » : aucune limite, la pastille et la ligne d'état le disent, les jours restent en réserve");
   });
 });
 
@@ -261,16 +336,16 @@ essai("Deux saisies de suite dans le même champ : la dernière reste", async ()
     let relire;
     const relecture = new Promise((fin) => { relire = fin; });
     serveur.retard = ({ methode }) => (methode === "GET" ? relecture : 0);
-    const sam = jour(page, "Sam");
-    for (const [rang, minutes] of ["45", "60"].entries()) {
-      await sam.fill(minutes);
-      await sam.blur();
-      await jusqua(() => serveur.ecritures.length === rang + 1, `« Sam » à ${minutes} minutes`);
+    const video = categorie(page, "Vidéo").locator("input");
+    for (const [rang, minutes] of ["50", "45"].entries()) {
+      await video.fill(minutes);
+      await video.blur();
+      await jusqua(() => serveur.ecritures.length === rang + 1, `« Vidéo » à ${minutes} minutes`);
     }
     relire();
     await serveur.calme(page);
     await commeLeServeur(page, serveur);
-    ok("« Sam » passé à 45, puis remis aussitôt à 60 : l'écran montre 60, comme le serveur");
+    ok("quota « Vidéo » passé à 50, puis remis aussitôt à 45 : l'écran montre 45, comme le serveur");
   });
 });
 
@@ -284,8 +359,8 @@ essai("Une saisie faite pendant un enregistrement reste au parent", async () => 
       serveur.retard = (r) => (r.table === table && r.methode !== "GET" ? passage : 0);
     };
     const quotidienne = temps(page).getByPlaceholder("aucune");
-    const enregistrer = bouton(temps(page), "Enregistrer");
-    retenir("access_policies");
+    const enregistrer = bouton(temps(page), QUOTIDIENNE);
+    retenir("time_limits_save");
     await quotidienne.fill("60");
     await enregistrer.click();
     await quotidienne.fill("90");
@@ -302,19 +377,19 @@ essai("Une saisie faite pendant un enregistrement reste au parent", async () => 
     ok("limite quotidienne : 90 tapé pendant l'enregistrement de 60 reste dans le champ, puis s'enregistre");
 
     // « Entrée » garde le clavier dans le champ : la saisie suivante, refusée, reste aussi.
-    const sam = jour(page, "Sam");
-    await sam.fill("45");
-    await sam.press("Enter");
-    await jusqua(() => serveur.ligne("screen_time_limits", { day_of_week: 6 }).limit_minutes === 45, "« Sam » à 45 minutes");
+    const video = categorie(page, "Vidéo").locator("input");
+    await video.fill("40");
+    await video.press("Enter");
+    await jusqua(() => serveur.ligne("app_rules", { target_value: "video" }).daily_limit_minutes === 40, "« Vidéo » à 40 minutes");
     await serveur.calme(page);
-    serveur.refus = (r) => (r.table === "screen_time_limits" && r.methode !== "GET" ? { code: "42501", message: "permission denied", statut: 403 } : null);
-    await sam.fill("50");
-    await sam.blur();
+    serveur.refus = (r) => (r.table === "app_rules" && r.methode !== "GET" ? { code: "42501", message: "permission denied", statut: 403 } : null);
+    await video.fill("50");
+    await video.blur();
     await serveur.calme(page);
-    assert.equal(await sam.inputValue(), "50");
-    assert.equal(await sam.getAttribute("aria-invalid"), "true");
+    assert.equal(await video.inputValue(), "50");
+    assert.equal(await video.getAttribute("aria-invalid"), "true");
     serveur.refus = null;
-    ok("« Sam » enregistré avec « Entrée », puis nouvelle valeur refusée : elle reste dans le champ, en erreur");
+    ok("quota « Vidéo » enregistré avec « Entrée », puis nouvelle valeur refusée : elle reste dans le champ, en erreur");
 
     // Créneau suivant préparé pendant l'envoi du premier.
     const planning = plannings(page);
@@ -361,16 +436,19 @@ essai("Page fermée pendant une saisie : le texte revient dans son champ, et se 
     if (captures) await temps(page).screenshot({ path: join(captures, "saisie-retrouvee-390.png") });
     ok("« Lun » : 45 revient dans ce seul jour, la page dit qu'il n'est pas enregistré, et rien n'est parti tout seul");
 
+    await pasEnregistre(temps(page), "Lun").getByText("Touchez « Enregistrer ».").waitFor();
     await jour(page, "Mar").fill("50");
     await jour(page, "Mer").click();
     await serveur.calme(page);
     assert.equal(await pasEnregistre(temps(page), "Lun").count(), 1);
-    await jour(page, "Lun").click();
-    await jour(page, "Mer").click();
+    assert.deepEqual(serveur.ecritures, []);
+    await bouton(temps(page), PAR_JOUR).click();
     await serveur.calme(page);
     assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 1 }).limit_minutes, 45);
+    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 2 }).limit_minutes, 50);
     assert.equal(await temps(page).getByRole("alert").count(), 0);
-    ok("« Mar » enregistré ne dit rien de « Lun » ; « Lun » touché puis quitté est enregistré, le message s'en va");
+    assert.equal(await page.locator("[aria-invalid=true]").count(), 0);
+    ok("« Lun » retrouvé renvoie au bouton « Enregistrer » des jours : il enregistre « Lun » et « Mar » ensemble, le message s'en va");
     await fermerPuisRevenir(page, serveur);
     assert.equal(await brouillons(), null);
     await commeLeServeur(page, serveur);
@@ -394,7 +472,7 @@ essai("Page fermée pendant une saisie : le texte revient dans son champ, et se 
     await temps(page).getByLabel(quotidienne).fill("90");
     await fermerPuisRevenir(page, serveur);
     await pasEnregistre(temps(page), quotidienne).getByText("Touchez « Enregistrer ».").waitFor();
-    await bouton(temps(page), "Enregistrer").click();
+    await bouton(temps(page), QUOTIDIENNE).click();
     await serveur.calme(page);
     assert.equal(serveur.ligne("access_policies").daily_limit_minutes, 90);
     assert.equal(await temps(page).getByRole("alert").count(), 0);
@@ -426,14 +504,15 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
       assert.ok(await estLeMemeEtActif(page), `${quoi} : le focus est perdu`);
       ok(`${quoi} : même place, même focus`);
     };
-    const enregistrer = bouton(temps(page), "Enregistrer");
+    const enregistrer = bouton(temps(page), QUOTIDIENNE);
     await dansLaCarte(enregistrer, async () => {
       await temps(page).getByPlaceholder("aucune").fill("100");
       await enregistrer.click();
     }, "limite quotidienne, « Enregistrer »");
     assert.equal(politique().daily_limit_minutes, 100);
-    assert.deepEqual(Object.keys(serveur.ecritures.at(-1).corps).sort(), ["child_id", "daily_limit_minutes", "family_id"]);
-    ok("seule la colonne modifiée est écrite");
+    assert.deepEqual(serveur.ecritures.at(-1).corps, { p_child: LEA, p_mode: "daily", p_daily: 100 });
+    assert.equal(serveur.ecritures.length, 1);
+    ok("une seule écriture, qui ne porte que la limite");
 
     const reglages = page.getByText("Empêcher la modification de l’heure").locator("..").locator("input");
     const duree = temps(page).getByLabel("Durée (min)");
@@ -559,7 +638,11 @@ essai("Un réglage n'en annule pas un autre : l'écran montre ce que le serveur 
     await sansBouger(page, serveur, jeune, () => jeune.click(), "préréglage");
     assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 6 }).limit_minutes, 60);
     assert.equal(serveur.ligne("app_rules", { target_value: "game" }).daily_limit_minutes, 20);
-    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 1 }), null);
+    // Semaine et week-end différents : le repère est écrit jour par jour, lundi compris (il valait 10).
+    assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 1 }).limit_minutes, 45);
+    assert.equal(serveur.lignes("screen_time_limits").length, 7);
+    assert.equal(serveur.ligne("access_policies").daily_limit_minutes, null);
+    assert.deepEqual([await pastille(page, "weekday"), await pastille(page, "daily")], ["Appliquée", "En réserve"]);
     assert.equal(await jeune.getAttribute("aria-pressed"), "true");
     assert.equal(await temps(page).getByTestId("time-preset-current").count(), 0);
     ok("préréglage : le repère en vigueur est toujours visible, « Personnalisé » si aucun ne correspond");
@@ -650,28 +733,27 @@ essai("Un échec se lit là où le parent vient d'appuyer", async () => {
     if (captures) await page.screenshot({ path: join(captures, "erreur-dans-la-carte-390.png") });
     ok("échec dans la carte du bas : le message est sous le bouton, visible sans défiler ; le nom tapé reste");
 
-    refuser("screen_time_limits");
-    await centrer(jour(page, "Lun"));
+    refuser("time_limits_save");
+    await centrer(bouton(temps(page), PAR_JOUR));
     await jour(page, "Lun").fill("25");
-    await jour(page, "Mar").click();
+    await bouton(temps(page), PAR_JOUR).click();
     await serveur.calme(page);
     const messageJour = temps(page).getByRole("alert");
     assert.ok(await estVisibleSansDefiler(messageJour));
     assert.equal(await jour(page, "Lun").inputValue(), "25");
-    assert.equal(await jour(page, "Lun").getAttribute("aria-invalid"), "true");
+    assert.equal(await grise(bouton(temps(page), PAR_JOUR)), false);
     // Un autre réglage réussi ne fait pas croire que « Lun » est enregistré.
     serveur.refus = null;
     await temps(page).getByLabel("Fois / jour").fill("2");
     await page.keyboard.press("Tab");
     await serveur.calme(page);
     assert.equal(await messageJour.count(), 1);
-    ok("jour refusé : la saisie reste, bordée en erreur, et le message aussi tant qu'elle n'est pas enregistrée");
-    await jour(page, "Lun").focus();
-    await page.keyboard.press("Enter");
+    ok("limites par jour refusées : la saisie reste, le bouton reste actif, et le message aussi tant qu'elles ne sont pas enregistrées");
+    await bouton(temps(page), PAR_JOUR).click();
     await serveur.calme(page);
     assert.equal(serveur.ligne("screen_time_limits", { day_of_week: 1 }).limit_minutes, 25);
     assert.equal(await messageJour.count(), 0);
-    ok("nouvel essai avec « Entrée » : enregistré, le message disparaît");
+    ok("nouvel essai avec « Enregistrer » : enregistré, le message disparaît");
 
     // La case revient à la valeur du serveur.
     refuser("access_policies");
@@ -858,7 +940,7 @@ essai("Bascule « Faire sonner » / « Arrêter la sonnerie », et téléphone v
     assert.equal(serveur.derniere("ring_stop").device_id, TEL);
     serveur.repond(serveur.derniere("ring_stop"), "ring_stopped");
     serveur.derniere("ring").command_receipts = { read_at: null, ring_ended_at: serveur.heure(), ring_end_reason: "parent" };
-    await zone.getByText("Sonnerie arrêtée par vous.").first().waitFor();
+    await historique(page).getByText("Sonnerie arrêtée par vous.").first().waitFor();
     await bouton(zone, "Faire sonner").waitFor();
     await choix.selectOption(TEL);
     await etat(page, "Faire sonner").getByText("Sonnerie arrêtée par vous.").waitFor();
@@ -917,12 +999,14 @@ essai("Message : taille, son, et ce que le téléphone en a fait", async () => {
     serveur.repond(second, "message_shown_sound_off");
     await etat(page, "Envoyer").getByText("Message affiché dans une notification.").waitFor();
     await etat(page, "Envoyer").getByText("Sans son, comme demandé.").waitFor();
-    const liste = zone.locator("ul.plain");
+    assert.equal(await zone.locator("ul.plain").count(), 0);
+    const liste = historique(page).locator("ul.plain");
     await liste.getByText("Message affiché en grand sur l’écran du téléphone.").waitFor();
-    await liste.getByText(/Le son n’a pas été joué à l’arrivée du message \(un son toutes les 5 minutes au plus/).waitFor();
+    await liste.getByText(/Le son n’a pas été joué à l’arrivée du message \(un son toutes les 15 secondes au plus/).waitFor();
     await liste.getByText(/^Lu à \d\d:\d\d$/).waitFor();
     assert.ok(!(await zone.innerText()).includes("sound_"));
-    ok("comptes rendus avec suffixe de son : traduits, « Lu à … » affiché, aucun code brut");
+    assert.ok(!(await historique(page).innerText()).includes("sound_"));
+    ok("comptes rendus avec suffixe de son : traduits, « Lu à … » affiché, aucun code brut ; la liste n'est plus dans « Pause & verrouillage »");
 
     // Une appli enfant plus ancienne ne sait pas couper le son : la console ne promet rien.
     await champ.fill("Range ta chambre");
@@ -1101,7 +1185,7 @@ essai("Effacer des commandes : la sélection survit aux nouvelles", async () => 
   for (let i = 0; i < 6; i++) serveur.commande("message", { ilYaMs: (7 - i) * H, statut: "acked", resultat: "message_shown", payload: { message: `Bonjour ${i}`, level: "normal" } });
   await avecPage(serveur, async (page) => {
     const zone = instant(page);
-    const cases = zone.locator("ul.plain input.row-check");
+    const cases = historique(page).locator("ul.plain input.row-check");
     await cases.last().check();
     await bouton(zone, "Verrouiller").click();
     await serveur.calme(page);
@@ -1129,7 +1213,7 @@ essai("Horloge du parent fausse, ou serveur sans public.server_now()", async () 
       await etat(page, "Verrouiller").getByText("Envoyé, en attente du téléphone…").waitFor();
       await serveur.calme(page);
       assert.ok(await bouton(zone, "Verrouiller").isDisabled());
-      assert.equal(await zone.locator("ul.plain").getByText("Expirée").count(), 0);
+      assert.equal(await historique(page).locator("ul.plain").getByText("Expirée").count(), 0);
       ok(`horloge du parent qui ${quoi} : pause, sonnerie et attente restent justes`);
     });
   }
@@ -1160,7 +1244,7 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
     serveur.commande("pause", { ilYaMs: 3 * MIN });
     serveur.commande("ring", { ilYaMs: 5_000, statut: "acked", resultat: "ringing" });
     serveur.commande("message", { ilYaMs: 2 * MIN, statut: "acked", resultat: "message_priority_notification_sound_limited", payload: { message: "À table !", level: "important", sound: true } });
-    serveur.refus = (r) => (["screen_time_limits", "app_rules", "child_schedules"].includes(r.table) && r.methode !== "GET"
+    serveur.refus = (r) => (["time_limits_save", "app_rules", "child_schedules"].includes(r.table) && r.methode !== "GET"
       ? { code: "42501", message: "permission denied", statut: 403 } : null);
     await avecPage(serveur, async (page) => {
       await page.evaluate((dir) => {
@@ -1169,7 +1253,9 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
       }, sens);
       // Un message d'erreur dans chaque carte : il doit tenir, lui aussi.
       await jour(page, "Lun").fill("90");
+      await bouton(temps(page), PAR_JOUR).click();
       await categorie(page, "Jeux").locator("input").fill("25");
+      await page.getByRole("checkbox", { name: /Nouvelles apps/ }).uncheck();
       await choisir(page.getByRole("combobox", { name: "YouTube Kids" }), "block");
       await serveur.calme(page);
       await plannings(page).getByRole("checkbox").first().click();
@@ -1194,6 +1280,156 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
       ok(`${largeur} × ${hauteur}${sens === "rtl" ? " de droite à gauche" : ""} : rien ne dépasse, explications et messages d'erreur compris`);
     }, { largeur, hauteur });
   }
+});
+
+/* ------------------------------------------------------- 6. Demandes du parent du 27/12/2026 */
+essai("Page rangée : des parties repliées, chacune avec son état", async () => {
+  const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
+  serveur.commande("lock_now", { ilYaMs: 3 * H, statut: "acked", resultat: "screen_locked" });
+  await avecPage(serveur, async (page) => {
+    const parties = page.locator(".rules-cols details.regles-partie");
+    const ouvertes = () => page.locator(".rules-cols details.regles-partie[open]").evaluateAll((els) => els.map((el) => el.dataset.testid));
+    assert.deepEqual(await parties.locator("summary h2").allInnerTexts(), ["Temps d’écran", "Règles par catégorie",
+      "Règles par application", "Mode vacances & verrous", "Plannings", "Sauvegarde des réglages", "Historique des commandes"]);
+    assert.deepEqual(await ouvertes(), []);
+    assert.ok(await bouton(instant(page), "Verrouiller").isVisible());
+    assert.equal(await temps(page).getByPlaceholder("aucune").isVisible(), false);
+    const etats = await parties.locator("summary .regles-resume").allInnerTexts();
+    assert.ok(etats.every((texte) => texte.trim().length > 0), `une partie sans état : ${JSON.stringify(etats)}`);
+    assert.match(etats[0], /^Aujourd’hui : /);
+    assert.match(etats[1], /^2 règles$/);
+    assert.match(etats[4], /^1 planning appliqué$/);
+    assert.match(etats[6], /^La dernière commande envoyée au téléphone$/);
+    const hauteur = await page.evaluate(() => document.querySelector(".rules-cols").getBoundingClientRect().height);
+    if (captures) await page.screenshot({ path: join(captures, "page-rangee-390.png"), fullPage: true });
+    ok("« Pause & verrouillage » toujours ouverte ; 7 parties repliées, chacune avec son état en une ligne");
+
+    await temps(page).locator("summary").click();
+    assert.deepEqual(await ouvertes(), ["regles-time"]);
+    await temps(page).getByPlaceholder("aucune").fill("75");
+    await temps(page).locator("summary").click();
+    assert.deepEqual(await ouvertes(), []);
+    await temps(page).locator("summary").click();
+    assert.equal(await temps(page).getByPlaceholder("aucune").inputValue(), "75");
+    await verrous(page).locator("summary").click();
+    assert.deepEqual(await ouvertes(), ["regles-time", "regles-guards"]);
+    ok("une partie s'ouvre d'un appui ; refermée puis rouverte, la saisie en cours y est toujours ; plusieurs peuvent rester ouvertes");
+
+    await fermerPuisRevenir(page, serveur);
+    assert.deepEqual(await ouvertes(), ["regles-time", "regles-guards"]);
+    assert.ok(hauteur < 2000, `page repliée de ${Math.round(hauteur)} px sur un téléphone`);
+    ok("page rechargée : les mêmes parties sont ouvertes");
+  }, { repliee: true });
+});
+
+essai("Pause : une durée tapée par le parent", async () => {
+  const serveur = new ServeurRegles();
+  await avecPage(serveur, async (page) => {
+    const zone = instant(page);
+    await zone.getByLabel("Durée de la pause").selectOption({ label: "Autre durée…" });
+    const minutes = zone.getByLabel("Durée en minutes");
+    for (const refusee of ["", "0", "1441", "12.5"]) {
+      await minutes.fill(refusee);
+      await bouton(zone, "Pause").click();
+      await zone.getByRole("alert").getByText("Tapez une durée entre 1 et 1440 minutes. Rien n’a été envoyé.").waitFor();
+    }
+    await serveur.calme(page);
+    assert.equal(serveur.lignes("commands").length, 0);
+    ok("durée vide, nulle, de plus de 24 h ou à virgule : c'est dit, et aucune pause ne part (surtout pas une pause sans fin)");
+
+    await minutes.fill("90");
+    assert.equal(await zone.getByRole("alert").count(), 0);
+    await zone.getByText("soit 1 h 30", { exact: true }).waitFor();
+    await bouton(zone, "Pause").click();
+    await etat(page, "Pause").getByText("Envoyé, en attente du téléphone…").waitFor();
+    assert.deepEqual(serveur.derniere("pause").payload, { duration_minutes: 90 });
+    serveur.repond(serveur.derniere("pause"), "paused");
+    await zone.getByText(/^En pause jusqu’à \d\d:\d\d\.$/).waitFor();
+    if (captures) await zone.screenshot({ path: join(captures, "pause-duree-libre-390.png") });
+    ok("90 minutes tapées : « soit 1 h 30 », la pause part avec cette durée et sa fin est affichée");
+  });
+});
+
+essai("« Nouvelles apps » coché d'office, et plus rien de grisé pendant un enregistrement", async () => {
+  const serveur = new ServeurRegles();
+  await avecPage(serveur, async (page) => {
+    const applis = carte(page, "Règles par application");
+    const nouvelles = applis.getByRole("checkbox", { name: /Nouvelles apps/ });
+    const listes = () => applis.getByRole("combobox").count();
+    assert.ok(await nouvelles.isChecked());
+    assert.equal(await listes(), 1);
+    await applis.getByRole("searchbox", { name: "Rechercher une application" }).fill("duolingo");
+    await applis.getByRole("combobox", { name: "Duolingo ABC" }).waitFor();
+    await applis.getByRole("searchbox", { name: "Rechercher une application" }).fill("");
+    await nouvelles.uncheck();
+    assert.ok(await listes() > 1);
+    ok("« Nouvelles apps » coché à l'ouverture : seule la nouvelle application est listée ; la recherche porte sur toutes ; décoché, tout revient");
+
+    // Demande n° 12 : cocher une case grisait une seconde les listes de « Règles par catégorie ».
+    let laisserPasser;
+    let arrivee;
+    const passage = new Promise((fin) => { laisserPasser = fin; });
+    const recue = new Promise((fin) => { arrivee = fin; });
+    serveur.retard = (r) => {
+      if (r.table !== "access_policies" || r.methode === "GET") return 0;
+      arrivee();
+      return passage;
+    };
+    const coucher = verrous(page).getByText("Garder l’heure du coucher pendant les vacances").locator("..").locator("input");
+    await coucher.click();
+    await recue;
+    // L'écriture est retenue : tout ce qui se grisait avant se verrait maintenant.
+    const grises = await page.locator(".rules-cols details.regles-partie").locator("select, input[type=checkbox], input.saved-field").evaluateAll((els) =>
+      els.filter((el) => el.disabled).map((el) => el.getAttribute("aria-label") ?? el.name ?? el.closest("tr, label")?.textContent ?? ""));
+    assert.deepEqual(grises, [], "liste, case ou champ grisé pendant l'enregistrement d'une case");
+    // Un autre réglage, choisi pendant ce temps, attend son tour et s'enregistre.
+    await choisir(categorie(page, "Jeux").locator("select"), "block");
+    laisserPasser();
+    await serveur.calme(page);
+    assert.equal(serveur.ligne("access_policies").vacation_keep_bedtime, false);
+    assert.equal(serveur.ligne("app_rules", { target_value: "game" }).action, "block");
+    assert.equal(await categorie(page, "Jeux").locator("select").inputValue(), "block");
+    ok("case cochée, serveur lent : aucune liste ne se grise ; un autre réglage choisi pendant ce temps s'enregistre aussi");
+  });
+});
+
+essai("Aucune nouvelle application : la page le dit, et propose de tout voir", async () => {
+  const anciennes = TABLES.app_inventory.map((a) => ({ ...a, first_seen_at: new Date(Date.now() - 40 * 24 * H).toISOString() }));
+  const serveur = new ServeurRegles({ tables: { app_inventory: anciennes } });
+  await avecPage(serveur, async (page) => {
+    const applis = carte(page, "Règles par application");
+    await applis.getByText("Aucune nouvelle application depuis 3 jours.").waitFor();
+    assert.equal(await applis.getByRole("combobox").count(), 0);
+    await bouton(applis, "Voir toutes les applications").click();
+    assert.ok(await applis.getByRole("combobox").count() > 1);
+    assert.equal(await applis.getByRole("checkbox", { name: /Nouvelles apps/ }).isChecked(), false);
+    ok("aucune application récente : « Aucune nouvelle application depuis 3 jours. », et un bouton montre toutes les applications");
+  });
+});
+
+essai("Application en attente de validation depuis plus de 3 jours : elle reste sous « Nouvelles apps », et se valide une seule fois", async () => {
+  // Tout a été vu il y a 40 jours (première synchro), sauf une application installée 20 jours plus tard :
+  // « Bloquer les nouvelles applications » la tient en attente sur le téléphone tant qu'elle n'est pas validée.
+  const cible = TABLES.app_inventory.find((a) => !a.is_system);
+  const inventaire = TABLES.app_inventory.map((a) => ({ ...a, first_seen_at: new Date(Date.now() - (a === cible ? 20 : 40) * 24 * H).toISOString() }));
+  const serveur = new ServeurRegles({ tables: { app_inventory: inventaire, app_rules: [], requests: [] } });
+  await avecPage(serveur, async (page) => {
+    const applis = carte(page, "Règles par application");
+    const valider = applis.getByRole("button", { name: `Valider la nouvelle application ${cible.app_label}` });
+    await valider.waitFor();
+    assert.ok(await applis.getByRole("checkbox", { name: /Nouvelles apps/ }).isChecked());
+    assert.equal(await applis.getByText("Aucune nouvelle application depuis 3 jours.").count(), 0);
+    assert.equal(await applis.getByRole("combobox").count(), 1);
+    ok("« Nouvelles apps » coché : l'application en attente de validation est listée, même vue il y a 20 jours");
+
+    serveur.retard = () => 300;
+    await valider.dblclick();
+    await serveur.calme(page);
+    const validations = serveur.lignes("requests").filter((r) => r.kind === "unblock_app" && r.payload.package_name === cible.package_name);
+    assert.equal(validations.length, 1);
+    await applis.getByText("Validée", { exact: false }).first().waitFor();
+    ok("double appui sur « Valider » : une seule validation écrite, la ligne le dit");
+  });
 });
 
 /* ------------------------------------------------------------------- Captures pour le parent */

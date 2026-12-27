@@ -115,6 +115,8 @@ export function resolveTemplate(key: string, params?: Record<string, unknown>): 
   }
   if (typeof value === "string") return value;
   const count = Number(params?.count ?? 0);
+  // « Aucune règle » plutôt que « 0 règle » : la forme zero, quand elle existe, vaut dans toutes les langues.
+  if (count === 0 && value.zero) return value.zero;
   const cat = pluralRules(currentLocale).select(count) as keyof PluralForms;
   return value[cat] ?? value.other;
 }

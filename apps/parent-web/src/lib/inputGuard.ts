@@ -45,7 +45,7 @@ function traits(el: Field): FieldTraits {
   return {
     tag: el.tagName, type: el instanceof HTMLInputElement ? el.type : "", inForm: el.form !== null,
     autocomplete: el.getAttribute("autocomplete") ?? "", inputmode: el.getAttribute("inputmode") ?? "",
-    code: el.getAttribute("translate") === "no",
+    code: el.getAttribute("translate") === "no", noDraft: el.hasAttribute("data-no-draft"),
   };
 }
 

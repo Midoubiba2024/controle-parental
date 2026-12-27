@@ -120,7 +120,7 @@ export function AttestBox({ child, onDone, refresh = false }: { child: Child; on
 export function NoticesCard({ notices, children, onChanged, onOpen }: {
   notices: ChildNotice[]; children: Child[]; onChanged: () => void;
   /** Ouvre la page indiquée POUR l'enfant de la note. */
-  onOpen?: (view: "rules" | "security", childId: string) => void;
+  onOpen?: (view: "rules" | "location", childId: string) => void;
 }) {
   const { t, fmt } = useI18n();
   const [err, setErr] = useState<string | null>(null);
@@ -128,7 +128,7 @@ export function NoticesCard({ notices, children, onChanged, onOpen }: {
   const nameOf = (id: string) => children.find((c) => c.id === id)?.display_name ?? t("common.none");
   const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-  type Link = { view: "rules" | "security"; label: string } | null;
+  type Link = { view: "rules" | "location"; label: string } | null;
   function text(n: ChildNotice): { title: string; hint: string; link: Link } {
     const name = nameOf(n.child_id);
     const rules: Link = { view: "rules", label: t("views.family.notices.seeRules") };
@@ -136,8 +136,8 @@ export function NoticesCard({ notices, children, onChanged, onOpen }: {
       return {
         title: t("views.family.notices.locationReview", { name }),
         hint: t("views.family.notices.locationReviewHint", { name }),
-        // Les réglages de position sont dans la page Sécurité (la carte n'en a pas).
-        link: { view: "security", label: t("views.family.notices.seeLocation") },
+        // Le « Partage de position » se règle dans la page Localisation (depuis le 27/12/2026).
+        link: { view: "location", label: t("views.family.notices.seeLocation") },
       };
     }
     if (n.kind === "profile_changed") {

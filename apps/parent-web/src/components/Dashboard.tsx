@@ -114,6 +114,7 @@ const NAV: { section: "follow" | "protect" | "exchange" | "account"; items: { ke
     { key: "settings", icon: Settings },
   ] },
 ];
+const VIEW_ICON = Object.fromEntries(NAV.flatMap((s) => s.items.map((i) => [i.key, i.icon]))) as Record<View, LucideIcon>;
 const ALL_VIEWS = NAV.flatMap((s) => s.items.map((i) => i.key));
 
 // Même seuil que le tiroir dans styles.css (dont iPhone en paysage).
@@ -502,6 +503,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
 
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
   const themeTitle = t(`dashboard.theme.${theme}`);
+  const PageIcon = VIEW_ICON[view];
   const currentChild = children.find((c) => c.id === childId) ?? null;
   const currentFamily = families.find((f) => f.id === familyId) ?? null;
   // Vues sans enfant sélectionné : Famille, Demandes (toute la famille), Réglages.
@@ -672,7 +674,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             {wide && <div className="header-ctl">{identity}</div>}
             <div className="header-where">
               {/* Le nom de la page reste à l'écran, lui aussi (parent, 25/12/2026). */}
-              <h1>{t(`dashboard.viewTitle.${view}`)}</h1>
+              <h1><span key={view} className="page-name-pill"><PageIcon {...ic} /><span>{t(`dashboard.viewTitle.${view}`)}</span></span></h1>
               <p className="header-date">
                 {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
                 <ConsoleVersionShort className="header-version" />{" "}

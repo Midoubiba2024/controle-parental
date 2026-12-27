@@ -122,14 +122,19 @@ object RingController {
         val started = synchronized(lock) {
             replaced = tracker.end(AttentionPolicy.RingStop.OTHER).takeIf { it.wasRinging }
             stopLocked(app)
+            // Le son court d'un message a pu relever le volume d'alarme : celui de l'enfant est
+            // remis d'abord, c'est lui que la sonnerie note et rétablira. Les deux se font sous le
+            // verrou du son court : il ne peut pas relever le volume entre la remise et la lecture.
             // Volume d'alarme au maximum le temps de la sonnerie, rétabli ensuite.
             // Mémorisé AVANT d'être changé : rétabli même si le processus meurt.
             runCatching {
-                val previous = am.getStreamVolume(AudioManager.STREAM_ALARM)
-                previousVolume = previous
-                cache(app)?.ringSavedAlarmVolume = previous
-                alarmMaxSet = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-                am.setStreamVolume(AudioManager.STREAM_ALARM, alarmMaxSet, 0)
+                AttentionCoordinator.withChimeVolumeRestored(app) {
+                    val previous = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                    previousVolume = previous
+                    cache(app)?.ringSavedAlarmVolume = previous
+                    alarmMaxSet = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, alarmMaxSet, 0)
+                }
             }
             // Flux alarme encore muet : « Ne pas déranger » le coupe (réglage non modifié).
             val muted = runCatching { am.isStreamMute(AudioManager.STREAM_ALARM) }.getOrDefault(false)
