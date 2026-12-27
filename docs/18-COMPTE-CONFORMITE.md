@@ -75,12 +75,51 @@ l'adresse. **Un compte d'appareil ne peut jamais accepter** (claim du jeton,
 `auth.users.is_anonymous`, lien à un appareil, appartenance `child`, plus le
 déclencheur 4a de 0031).
 
-**L'application n'envoie aucun e-mail d'invitation** (aucune fonction ne détient la clé
-`service_role`). Le parent envoie lui-même le message préparé (e-mail, WhatsApp ou copie). Son
-lien porte le code et l'adresse dans le **fragment** (`#invitation=…&adresse=…`), jamais reçu par
-un serveur ; à l'ouverture ils quittent la barre d'adresse et restent 24 h au plus sur l'appareil
-(`cp.invitation`), le temps de confirmer l'e-mail, puis sont effacés dès la famille rejointe
-(`lib/inviteLink.ts`).
+**Message d'invitation.** Le parent envoie lui-même le message préparé (e-mail, WhatsApp ou
+copie). Son lien porte le code et l'adresse dans le **fragment** (`#invitation=…&adresse=…`),
+jamais reçu par un serveur ; à l'ouverture ils quittent la barre d'adresse et restent 24 h au
+plus sur l'appareil (`cp.invitation`), le temps de confirmer l'e-mail, puis sont effacés dès la
+famille rejointe (`lib/inviteLink.ts`).
+
+**E-mail d'invitation automatique (migration 0110, observation n° 19 du 27/12/2026)** — livré
+**dormant** ; mise en service : `SETUP.md`, « E-mail d'invitation automatique ». Une fois en
+service, le même message part tout seul de la boîte de l'application :
+
+```
+family_invite_create ──(pg_net, requête signée HMAC-SHA256)──▶ Edge Function invite-mail ──▶ SMTP, port 465 (TLS)
+                     ◀──(réponse lue dans net._http_response, family_invite_mail_status)──
+```
+
+- **Même modèle que `push-send` et `sos-relay`** : la fonction n'est appelée que par la base,
+  n'a ni clé Supabase ni accès à la base (toujours **aucun `service_role`**), et vérifie
+  signature et fraîcheur avant tout. Le mot de passe SMTP réglé dans Supabase Auth n'étant
+  lisible par aucune fonction, la boîte d'envoi a un **second** mot de passe d'application,
+  secret de la fonction (`INVITE_SMTP_USER`, `INVITE_SMTP_PASS`).
+- **Pas de relais ouvert** : le destinataire est l'adresse de l'invitation que le propriétaire
+  vient de créer ; le texte est dans le catalogue de la fonction (`TEXT_CATALOG`), rempli par
+  quatre variables posées par la base : nom affiché de l'adulte qui invite (à défaut son
+  adresse), code, adresse de l'application parent, échéance (heure de Paris). **Jamais le nom
+  d'un enfant ni celui de la famille.** Aucun client ne choisit le texte, le lien ou l'adresse
+  de la fonction (`app.invite_mail_config`, illisible par un client).
+- **Plafonds** sur 24 h : 3 e-mails par adresse (toutes familles confondues), 10 par famille,
+  50 pour tout le service. Au-delà, l'invitation est créée, l'e-mail ne part pas.
+- **Aucune trace du code en clair** : il ne vit que dans la requête postée. Le suivi
+  (`app.invitation_mails`) garde l'état de l'envoi et une empreinte de l'adresse (pour le
+  plafond), ni le code ni l'adresse ; il s'efface après 24 h. La fonction ne journalise rien.
+- **L'e-mail ne peut jamais empêcher l'invitation.** `family_invite_create` garde sa signature
+  et ses champs ; sa réponse porte en plus `mail.status` : `queued` (posté), `not_configured`
+  (dormant : rien n'est posté, le code ne quitte pas la base), `capped`, `unavailable`.
+- **Application parent** (`lib/inviteMail.ts`, `components/family/Members.tsx`) : « Envoi de
+  l'e-mail… » puis « E-mail envoyé à … » quand la boîte d'envoi l'a accepté ; sinon — serveur
+  sans 0110, envoi pas en service, plafond, échec, confirmation jamais arrivée (16 s) — les
+  boutons « Par e-mail », « Par WhatsApp » et « Copier » restent, sans message d'erreur.
+  « Renvoyer » (ticket et invitations en attente) recrée l'invitation : nouveau code, l'ancien
+  est annulé.
+- **Essais** : `supabase/tests/50_invitation_mail_test.sql` (banc SQL), `node --test
+  supabase/functions/invite-mail/core.test.ts` (faux serveur SMTP ; contrat de signature rejoué
+  par le banc), `scripts/test-logic-invitation.mjs`, parcours `e2e/invitation.mjs`. Le téléphone
+  virtuel (S26) reste sur le chemin de secours : sa pile locale n'a pas de fonction `invite-mail`.
+  Le **port 465 depuis une Edge Function** ne se prouve que par l'essai réel de la mise en service.
 
 `memberships` n'est **plus inscriptible côté client** : avant ce lot, tout adulte
 pouvait s'y nommer propriétaire ou y ajouter n'importe quel compte. Tout passe par
@@ -353,8 +392,9 @@ authentification.
 | RPC | Rôle |
 |---|---|
 | `family_members(p_family_id)` | adultes : rôle, nom affiché, e-mail, double authentification |
-| `family_invite_create(p_family_id, p_email, p_role)` | propriétaire ; code renvoyé **une fois** |
+| `family_invite_create(p_family_id, p_email, p_role)` | propriétaire ; code renvoyé **une fois** ; depuis 0110, champ `mail` en plus (§1.3) |
 | `family_invite_revoke(p_invitation_id)` | propriétaire |
+| `family_invite_mail_status(p_invitation_id)` | propriétaire ; l'e-mail automatique (0110) est-il parti : `none`, `queued`, `sent`, `failed` — jamais la raison, l'adresse ni le code |
 | `family_invite_accept(p_code)` | adulte connecté, e-mail confirmé ; erreurs **renvoyées** |
 | `family_member_set_role(p_family_id, p_user_id, p_role)` | propriétaire ; jamais le dernier propriétaire |
 | `family_member_remove(p_family_id, p_user_id)` | propriétaire, ou départ volontaire |

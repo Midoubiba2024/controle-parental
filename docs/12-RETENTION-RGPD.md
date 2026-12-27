@@ -41,6 +41,7 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `requests` (traitées / annulées) | **180 j** | LOT 15. Une demande **en attente** n'est jamais purgée. |
 | `pairing_codes` | **30 j après usage ou expiration** | LOT 15. Empreintes seulement, jamais le code. |
 | `family_invitations` | **30 j après usage, annulation ou expiration** | LOT 15. Contient l'adresse e-mail de l'invité (tiers). |
+| `app.invitation_mails` (suivi des e-mails d'invitation) | **24 h** | Migration 0110. État de l'envoi (posté, envoyé, non envoyé), un mot court en cas d'échec, et une **empreinte** de l'adresse invitée pour le plafond (3 e-mails par adresse en 24 h). **Ni le code, ni l'adresse en clair.** Sans clé étrangère, comme `app.relay_attempts` : effacer une invitation ou une famille ne remet pas le plafond à zéro ; les lignes ne désignent plus rien et partent à la purge quotidienne. Inaccessible aux comptes. |
 | `data_requests` (closes) | **365 j** | LOT 15. Preuve de la réponse donnée à l'enfant. |
 | `child_notices` | **90 j après lecture**, 365 j sinon | LOT 15. Notes d'âge au parent. |
 | `consents` | **tant que le profil existe** | LOT 15. Registre en ajout seul (preuve des accords). |
