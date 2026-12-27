@@ -1,6 +1,6 @@
 import { useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, CircleCheck, CircleHelp, CircleMinus, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, CircleHelp, CircleMinus, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useI18n } from "../../i18n";
 import type { Ligne, Ton } from "../../lib/reglagesEtat";
 import { ic, icSm } from "../icons";
@@ -9,7 +9,7 @@ import { garderEnPlace } from "./garderEnPlace";
 import { idTete, type IdPartie } from "./parties";
 
 const ICONE_TON: Record<Ton, LucideIcon> = {
-  actif: CircleCheck, neutre: CircleMinus, alerte: TriangleAlert, inconnu: CircleHelp,
+  actif: CircleCheck, neutre: CircleMinus, attention: CircleAlert, alerte: TriangleAlert, inconnu: CircleHelp,
 };
 
 /** Une ligne d'état : icône et phrase, jamais la couleur seule. */

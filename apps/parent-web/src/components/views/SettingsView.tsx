@@ -18,6 +18,7 @@ import type { Ligne } from "../../lib/reglagesEtat";
 import { AccountSection } from "../settings/AccountSection";
 import { garderEnPlace } from "../settings/garderEnPlace";
 import { LignesEtat, PartieReglages } from "../settings/PartieReglages";
+import { ServerSpace } from "../settings/ServerSpace";
 import { usePartieOuverte, useRelecture, type IdPartie } from "../settings/parties";
 
 /* =============================================================================
@@ -27,7 +28,8 @@ import { usePartieOuverte, useRelecture, type IdPartie } from "../settings/parti
      SOS » (SMS et WhatsApp), « Telegram » (un bot PAR FAMILLE, LOT 28) ;
    - « Apparence » (« Apparence et langue » dès qu'une 2ᵉ langue est active) ;
    - « Mon compte et sécurité » (LOT 15) ;
-   - « À propos » : version de la console.
+   - « À propos » : version de la console, et place utilisée sur le serveur (jauge de la
+     base, 0111 ; rien sur un serveur qui n'a pas encore la fonction).
    L'en-tête d'une partie montre l'état de ce qu'elle contient et toute ALERTE : rien
    d'important n'est caché. Son contenu reste monté (il lit le serveur, et une saisie
    en cours n'est pas perdue).
@@ -57,6 +59,8 @@ export function SettingsView({ userId, familyId = null, familyName = null, luLe 
   const [relais, setRelais] = useState<Ligne[]>([]);
   const [telegram, setTelegram] = useState<Ligne[]>([]);
   const [compte, setCompte] = useState<Ligne[]>([]);
+  /** Place sur le serveur : une ligne à partir de 70 % de la limite, sinon rien. */
+  const [base, setBase] = useState<Ligne[]>([]);
 
   // Vignettes : la police de TITRE de chaque identité (seule utilisée par « Aa »).
   useEffect(() => { PALETTE_IDS.forEach((p) => { void loadPaletteFonts(p); }); }, []);
@@ -155,9 +159,13 @@ export function SettingsView({ userId, familyId = null, familyName = null, luLe 
         <AccountSection tour={tour} onEtat={setCompte} />
       </PartieReglages>
 
-      {/* Ouverte, la version est dans le contenu : pas deux fois à l'écran. */}
+      {/* Ouverte, la version est dans le contenu : pas deux fois à l'écran. Une place qui
+          vient à manquer sur le serveur se voit toujours, partie ouverte ou fermée. */}
       <PartieReglages {...partie("a-propos", t("views.settings.parties.aPropos"), Info, "sand")}
-        resume={ouverte !== "a-propos" && <span className="reglages-resume">{consoleVersion}</span>}>
+        resume={<>
+          {ouverte !== "a-propos" && <span className="reglages-resume">{consoleVersion}</span>}
+          {base.length > 0 && <LignesEtat lignes={base} />}
+        </>}>
         <section aria-labelledby="settings-version">
           <h3 id="settings-version">{t("views.settings.version.title")}</h3>
           <p className="card-sub" style={{ marginBottom: 8 }} data-testid="settings-console-version">
@@ -171,6 +179,7 @@ export function SettingsView({ userId, familyId = null, familyName = null, luLe 
           )}
           <p className="msg">{t("views.settings.version.auto")}</p>
         </section>
+        {familyId && <ServerSpace key={familyId} familyId={familyId} tour={tour} onEtat={setBase} />}
       </PartieReglages>
 
       <p className="note settings-note">{t("views.settings.note")}</p>

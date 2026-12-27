@@ -1798,6 +1798,10 @@ const fr = {
         mfa_unread: "Double authentification : état non lu",
         mfa_no_codes: "Plus aucun code de secours",
         email_pending: "Changement d’adresse e-mail à confirmer",
+        // Jauge de la base (0111). {count} = pourcentage de la place déjà utilisée.
+        db_attention: "Place sur le serveur : {count}\u00A0% utilisés, à surveiller",
+        db_alert: "Place sur le serveur : {count}\u00A0% utilisés, presque plein",
+        db_full: "Place sur le serveur : limite dépassée ({count}\u00A0%)",
       },
       // LOT 14 — Alertes et notifications (préférences du parent connecté).
       notifications: {
@@ -2206,6 +2210,34 @@ const fr = {
         // LOT 24 — le commit, en détail sous le numéro lisible (`dashboard.consoleVersionDated`).
         commit: "Détail technique : commit {commit}",
         auto: "La console passe toute seule à la nouvelle version dès sa publication, même ouverte. Elle attend la fin d’une saisie en cours et ne se recharge jamais pendant un SOS affiché.",
+      },
+      // Jauge de la base (0111) — place prise sur le serveur, dans « À propos »
+      // (components/settings/ServerSpace.tsx). {used} et {limit} : des Mo entiers.
+      database: {
+        title: "Place sur le serveur",
+        line: "Place utilisée sur le serveur : {used}\u00A0Mo sur {limit}\u00A0Mo",
+        // {percent} = pourcentage de la place déjà utilisée (attention dès 70 %, alerte dès 85 %,
+        // « full » dès 100 %).
+        level: {
+          ok: "Il reste largement de la place : rien à faire.",
+          attention: "{percent}\u00A0% de la place sont utilisés : à surveiller.",
+          alert: "{percent}\u00A0% de la place sont utilisés : le serveur est presque plein. Plein, il peut ne plus rien enregistrer de nouveau (positions, messages, SOS).",
+          full: "La limite est dépassée ({percent}\u00A0% utilisés) : le serveur peut ne plus rien enregistrer de nouveau (positions, messages, SOS). Libérez de la place sans attendre.",
+        },
+        advice: "Pour libérer de la place : réduisez la durée de conservation des positions (page « Localisation », « Partage de position »), ou effacez un historique dont vous n’avez plus besoin (« Tout effacer… », sur la page de cet historique).",
+        // Les gros historiques de la famille ; les tailles sont des estimations.
+        partsTitle: "Ce que votre famille y garde, à peu près",
+        parts: {
+          locations: "Positions",
+          sos_photos: "Photos des SOS",
+          web: "Journal des sites",
+          messages: "Messages",
+        },
+        partSize: "{size}\u00A0Mo",
+        partUnder: "moins de 1\u00A0Mo",
+        partNone: "rien",
+        note: "{limit}\u00A0Mo : la place offerte par l’hébergeur du serveur dans son offre gratuite. C’est un repère, pas une garantie. Le chiffre du haut compte tout ce que le serveur garde ; le détail ne compte que votre famille. Après un effacement, il ne baisse pas toujours tout de suite.",
+        unread: "Place utilisée sur le serveur : pas lue pour l’instant.",
       },
       // Rappel : ces réglages ne changent RIEN à ce qui est observé chez l'enfant.
       note: "Les réglages d’apparence, de langue et de notifications ne changent que l’affichage de votre console et vos notifications : ni les données recueillies, ni ce que voit l’enfant dans « Mes données ».",

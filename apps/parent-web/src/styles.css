@@ -1734,7 +1734,30 @@ button.emoji:hover { background: var(--c-sunken); color: var(--c-ink); }
   padding: 4px 10px; border-radius: var(--r-md); background: var(--c-danger-soft); color: var(--c-danger); font-weight: 600;
 }
 .reglages-ligne.ton-alerte > svg { color: inherit; }
+/* À surveiller (place sur le serveur à 70 %) : moins fort qu'une alerte, mais vu. */
+.reglages-ligne.ton-attention {
+  padding: 4px 10px; border-radius: var(--r-md); background: var(--c-warning-soft); color: var(--c-warning); font-weight: 600;
+}
+.reglages-ligne.ton-attention > svg { color: inherit; }
 .reglages-resume { display: block; font-size: 14px; line-height: 1.45; color: var(--c-muted); overflow-wrap: anywhere; }
+
+/* Jauge de la base (0111) — place utilisée sur le serveur, dans « À propos ». */
+.server-space { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--c-divider); }
+.server-space-line { margin: 0 0 8px; font-weight: 600; color: var(--c-ink); overflow-wrap: anywhere; }
+.server-space-bar {
+  block-size: 10px; margin-block-end: 10px; border-radius: 999px; overflow: hidden;
+  background: var(--c-sunken); border: 1px solid var(--c-border);
+}
+.server-space-bar > span { display: block; block-size: 100%; min-inline-size: 4px; border-radius: inherit; background: var(--c-good); }
+.server-space-bar.level-attention > span { background: var(--c-warning); }
+.server-space-bar.level-alert > span { background: var(--c-danger); }
+.server-space .msg { margin-block-start: 10px; }
+.server-space-parts { list-style: none; margin: 0; padding: 0; max-inline-size: 420px; }
+.server-space-parts > li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding-block: 5px;
+  border-bottom: 1px solid var(--c-divider); font-size: 14px; color: var(--c-ink-2);
+}
+.server-space-parts > li > :last-child { color: var(--c-ink); font-weight: 600; }
 
 /* Explications et réglages rares, repliés dans une partie. */
 .repli { border: 1px solid var(--c-border); border-radius: var(--r-panel); }

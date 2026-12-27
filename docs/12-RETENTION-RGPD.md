@@ -301,3 +301,53 @@ un état :
 
 Aucune de ces remontées ne contient de contenu : seulement des booléens d'état et des
 horodatages (lignes rouges respectées).
+
+---
+
+## 6. Place sur le serveur : la jauge de la base (27/12/2026, migration 0111)
+
+La base de l'offre gratuite de l'hébergeur est limitée en taille. Les positions (jusqu'à
+90 jours), les photos jointes à un SOS, le journal des sites et les messages la remplissent
+peu à peu ; pleine, elle peut refuser d'enregistrer, y compris un SOS. Rien ne le montrait.
+
+**Serveur** — `public.database_usage(p_family)`
+([`0111_jauge_de_la_base.sql`](../supabase/migrations/0111_jauge_de_la_base.sql)) : lecture
+seule, `SECURITY DEFINER`, `search_path` fixé, réservée aux **adultes de la famille**
+(`app.is_parent_of` ; l'appareil de l'enfant, une autre famille et un visiteur sans compte
+sont refusés, SQLSTATE 42501). Elle rend :
+
+| Champ | Ce que c'est |
+|---|---|
+| `database_bytes` | Taille de **toutes** les bases du serveur, comptée comme l'hébergeur la compte (somme de `pg_database_size`). Un total : il ne dit rien de personne. |
+| `limit_bytes` | `app.database_limit_bytes()` : **500 Mo** (500 × 1024 × 1024 octets), la taille comprise dans l'offre gratuite, relevée le 27/12/2026. **Une constante documentée, pas une promesse** : si l'offre change, une migration remplace cette fonction (et l'essai `scripts/test-logic-jauge.mjs` de l'application parent, qui la relit). |
+| `family` | Part **estimée** de la famille dans les quatre grosses tables : `locations` (`location_fixes`), `sos_photos` (`sos_photos` et `app.sos_photo_blobs`, au prorata du poids des images), `web` (`domain_events`), `messages`. Place de la table, index compris, × lignes de la famille / lignes de la table. **Rien d'une autre famille** : sans ligne à soi, 0. |
+| `measured_at` | Heure de la mesure. |
+
+Rien de nouveau n'est relevé ni conservé : la fonction mesure ce qui existe déjà. Aucune
+table, donc aucune politique RLS à ajouter.
+
+**Application parent** — Réglages → « À propos » → « Place sur le serveur »
+(`src/components/settings/ServerSpace.tsx`, règles : `src/lib/databaseUsage.ts`) :
+
+* une ligne simple, « Place utilisée sur le serveur : 82 Mo sur 500 Mo », une barre, et le
+  détail de la famille (« Positions », « Photos des SOS », « Journal des sites »,
+  « Messages ») ;
+* **attention à 70 %** de la limite, **alerte à 85 %** (« limite dépassée » à 100 %) :
+  l'état est écrit en toutes lettres, avec une icône, et remonte dans l'en-tête de la partie
+  « À propos », ouverte ou fermée ; une phrase dit quoi faire — réduire la durée de
+  conservation des positions (« Localisation » → « Partage de position »), ou effacer un
+  historique (`docs/25-EFFACER-HISTORIQUES.md`) ;
+* les Mo et le pourcentage sont arrondis vers le bas : l'écran n'annonce jamais un seuil
+  qui n'est pas atteint ;
+* **serveur pas encore à jour** (fonction absente : `PGRST202`, `42883`), compte qui n'y a
+  pas droit (`42501`) ou réponse vide : rien ne s'affiche, sans erreur. Lecture en échec :
+  « pas lue pour l'instant », jamais un chiffre inventé.
+
+**À savoir** : après un effacement, le chiffre du haut ne baisse pas toujours tout de
+suite (la base rend la place plus tard, et pas toujours au système) ; le détail de la
+famille, lui, suit les lignes et baisse aussitôt.
+
+**Essais** : `supabase/tests/51_jauge_test.sql` (droits, total, parts au prorata, rien
+d'une autre famille, lecture seule), `apps/parent-web/scripts/test-logic-jauge.mjs`
+(seuils, arrondis, réponses incomplètes), `apps/parent-web/e2e/jauge.mjs` (les trois états,
+fonction absente, lecture en échec, téléphone, texte à 200 %).
