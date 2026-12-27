@@ -22,7 +22,7 @@ import { dayStillThere } from "../../lib/pageLogic";
 import { useLocationDays, useLocationTrack } from "../../lib/locationPeriod";
 import { COARSE_ACCURACY_M, locateSentence, useLocateRequest } from "../../lib/locateRequest";
 import {
-  byDevice, dayKeyOf, dayStart, gapThresholdMs, locateAnswer, retentionGap, runsOf, stepsOf, zoneRefs,
+  byDevice, dayKeyOf, dayStart, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, retentionGap, runsOf, stepsOf, zoneRefs,
   type DayInfo, type Period, type Step,
 } from "../../lib/trajets";
 
@@ -149,6 +149,34 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const retention = loc.settings?.retention_days ?? 30;
   const notKept = period ? retentionGap(period, retention, today) : null;
 
+  // Période qui contient aujourd'hui : une position qui arrive y a sa place. Sans relecture, la
+  // journée d'aujourd'hui resterait figée à l'heure où elle a été ouverte, à côté de « Temps
+  // réel ». Relue au plus une fois par 30 s, et pas plus souvent que le pas d'allègement.
+  const periodKey = period ? `${period.from}|${period.to}` : null;
+  const livePeriod = period != null && periodIsLive(period, today);
+  const newestId = loc.fixes[0]?.id ?? null;
+  const liveStep = track.track ? track.track.stepSec : null;   // null : période pas encore lue
+  const live = useRef({ seen: newestId, readAt: 0, timer: 0 });
+  useEffect(() => {
+    const s = live.current;
+    s.readAt = Date.now();   // la période vient d'être demandée
+    return () => { window.clearTimeout(s.timer); s.timer = 0; };
+  }, [child.id, periodKey]);
+  useEffect(() => {
+    const s = live.current;
+    // Hors d'une période en cours, rien à relire : la position sera dans la prochaine lecture.
+    if (!livePeriod) { s.seen = newestId; return; }
+    // Lecture en route : on attend sa réponse pour savoir si la position y est.
+    if (liveStep === null || newestId === s.seen) return;
+    s.seen = newestId;
+    if (newestId === null || s.timer) return;
+    s.timer = window.setTimeout(() => {
+      s.timer = 0;
+      s.readAt = Date.now();
+      setTrackVersion((n) => n + 1);
+    }, liveRereadDelayMs(liveStep, s.readAt, Date.now()));
+  }, [livePeriod, liveStep, newestId]);
+
   const circles: MapCircle[] = useMemo(() => loc.geofences.filter((g) => g.enabled).map((g) => ({
     id: g.id, lat: g.center_lat, lng: g.center_lng, radiusM: g.radius_m,
     color: geofenceColor(g.type),
@@ -216,8 +244,11 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     ? (periodView?.groups ?? []).flatMap((g) => g.runs.filter((r) => r.length > 1).map((r) => r.map(({ lat, lng }) => ({ lat, lng }))))
     : [shown.map((f) => ({ lat: f.latitude, lng: f.longitude }))]), [period, periodView, shown]);
 
+  // Chaque appui replace la carte, même sur la ligne déjà désignée (la carte a pu être déplacée).
+  const shows = useRef(0);
   const showStep = (step: Step) => {
-    setFocus((cur) => ({ key: `${step.key}#${cur ? cur.key.length : 0}`, points: stepPoints(step), step }));
+    shows.current += 1;
+    setFocus({ key: `${step.key}#${shows.current}`, points: stepPoints(step), step });
     // Petit écran : la carte est plus haut que la liste.
     mapBox.current?.scrollIntoView({ block: "nearest" });
   };
@@ -388,7 +419,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
                 {periodView.groups.map((g, n) => (
                   <section key={g.device ?? n} aria-label={periodView.groups.length > 1 ? deviceName(g.device) : undefined}>
                     {periodView.groups.length > 1 && <p className="trip-device">{deviceName(g.device)}</p>}
-                    <TrackSteps steps={g.steps} dayHeadings={period.from !== period.to} shownKey={focus?.step?.key ?? null} onShow={showStep} />
+                    <TrackSteps key={periodKey} steps={g.steps} dayHeadings={period.from !== period.to} shownKey={focus?.step?.key ?? null} onShow={showStep} />
                   </section>
                 ))}
               </>

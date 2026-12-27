@@ -132,6 +132,29 @@ export function retentionGap(p: Period, retentionDays: number, today: string): {
   return p.from < firstKept ? { firstKept } : null;
 }
 
+/* -------------------- Période qui contient aujourd'hui ----------------------- */
+
+/** La période contient aujourd'hui : de nouvelles positions peuvent encore y arriver. */
+export function periodIsLive(p: Period, today: string): boolean {
+  return p.from <= today && today <= p.to;
+}
+
+/** Une période en cours n'est jamais relue plus d'une fois par 30 secondes. */
+export const LIVE_REREAD_MIN_MS = 30_000;
+/** Plusieurs positions arrivent souvent ensemble : on attend un instant avant de relire. */
+const LIVE_REREAD_SETTLE_MS = 2_000;
+
+/**
+ * Une position vient d'arriver pendant que le parent regarde une période en cours : dans
+ * combien de temps la relire. Jamais plus d'une lecture par 30 secondes, ni plus souvent
+ * que le pas d'allègement du serveur (une position de plus n'y changerait rien).
+ * `lastReadMs` : heure de la dernière lecture de cette période.
+ */
+export function liveRereadDelayMs(stepSec: number, lastReadMs: number, nowMs: number): number {
+  const every = Math.max(LIVE_REREAD_MIN_MS, stepSec * 1000);
+  return Math.max(LIVE_REREAD_SETTLE_MS, lastReadMs + every - nowMs);
+}
+
 /* ----------------------- Réponses du serveur (0109) -------------------------- */
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

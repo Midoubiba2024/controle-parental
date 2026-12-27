@@ -125,6 +125,24 @@ test("période plus longue que la conservation : premier jour encore gardé", ()
   assert.equal(T.retentionGap(T.periodOf("month", "2026-10-01"), 90, AUJOURDHUI), null);
 });
 
+test("période qui contient aujourd'hui : relue quand une position arrive, sans excès", () => {
+  assert.equal(T.periodIsLive(T.periodOf("day", AUJOURDHUI), AUJOURDHUI), true, "aujourd'hui");
+  assert.equal(T.periodIsLive(T.periodOf("week", AUJOURDHUI), AUJOURDHUI), true, "la semaine en cours");
+  assert.equal(T.periodIsLive(T.periodOf("month", AUJOURDHUI), AUJOURDHUI), true, "le mois en cours");
+  assert.equal(T.periodIsLive(T.periodOf("day", "2026-12-26"), AUJOURDHUI), false, "hier est terminé : rien n'y arrivera plus");
+  assert.equal(T.periodIsLive({ kind: "custom", from: "2026-12-01", to: "2026-12-26" }, AUJOURDHUI), false);
+  assert.equal(T.periodIsLive({ kind: "custom", from: "2026-12-01", to: AUJOURDHUI }, AUJOURDHUI), true);
+
+  const lue = Date.parse("2026-12-27T16:00:00+01:00");
+  // Un jour (toutes les positions) : jamais plus d'une lecture par 30 secondes.
+  assert.equal(T.liveRereadDelayMs(0, lue, lue + 5_000), 25_000, "position arrivée 5 s après la lecture : on attend la fin des 30 s");
+  assert.equal(T.liveRereadDelayMs(0, lue, lue + 10 * 60_000), 2_000, "lecture ancienne : relue presque tout de suite");
+  assert.equal(T.liveRereadDelayMs(0, lue, lue + 29_500), 2_000, "jamais moins de 2 s : plusieurs positions arrivent souvent ensemble");
+  // Une semaine (une position par 5 minutes) ou plus : pas plus souvent que le pas d'allègement.
+  assert.equal(T.liveRereadDelayMs(300, lue, lue + 60_000), 4 * 60_000, "semaine : une lecture par 5 minutes au plus");
+  assert.equal(T.liveRereadDelayMs(2700, lue, lue + 60_000), 44 * 60_000, "trois mois : une lecture par 45 minutes au plus");
+});
+
 /* --------------------------- Réponses du serveur --------------------------- */
 
 test("jours : une réponse inattendue vaut « serveur pas encore à jour »", () => {

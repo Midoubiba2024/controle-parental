@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CircleOff, LocateFixed, MapPin, Route } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { fmtDuration, localDayKey } from "../../lib/format";
@@ -57,10 +57,9 @@ export function TrackSteps({ steps, dayHeadings, shownKey, onShow }: {
 }) {
   const { t, fmt } = useI18n();
   const texts = useStepTexts();
+  // Autre période : la liste repart de son début (la page lui donne alors une autre `key`). Une
+  // position qui arrive dans la période affichée ne la referme pas.
   const [all, setAll] = useState(false);
-  // Autre période, autres étapes : la liste repart de son début.
-  const first = steps[0]?.key ?? "";
-  useEffect(() => { setAll(false); }, [first, steps.length]);
   const visible = all ? steps : steps.slice(0, FIRST_STEPS);
 
   let day = "";
