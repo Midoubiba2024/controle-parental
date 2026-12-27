@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../i18n";
 import { lastCommandOf, pauseView, type PauseView } from "./commands";
 import { useOnReturn } from "./onReturn";
+import { noteSend } from "./sendSignal";
 import { supabase } from "./supabase";
 import type { Command, Device } from "./types";
 
@@ -67,6 +68,9 @@ export function useFamilyPause(familyId: string, offset: number) {
   const send = useCallback(async (rpc: "family_pause" | "family_resume", args: Record<string, unknown>) => {
     setSending(true);
     setError(null);
+    // Le battement ne sert que le téléphone de l'enfant affiché (lib/watchBeat.ts) : les autres
+    // téléphones de la famille prennent la pause à leur relève habituelle, 15 s au plus.
+    noteSend();
     const { error: refused } = await Promise.resolve(supabase.rpc(rpc, { p_family: familyId, ...args }))
       .catch((e: unknown) => ({ error: e }));
     if (refused) setError(errorMessage(refused));

@@ -4,8 +4,11 @@
    téléphone environ chaque minute).              npm run e2e:tous -- direct
    Famille fictive DURAND, enfants Léa (tablette) et Hugo (sans relevé).
      1. Battement tout de suite à l'ouverture, puis toutes les 30 s ; tout de
-        suite aussi à l'entrée dans « Règles d'accès » (commandes rapides) et au
-        changement d'enfant.
+        suite aussi au changement d'enfant. Il demande la relève rapide des commandes
+        tant que le parent est actif : sur « Règles d'accès », tant que le direct n'est
+        pas en pause ; ailleurs, 2 minutes après le dernier geste. Relève rapide
+        retombée : le premier geste, ou l'entrée dans « Règles d'accès », fait partir
+        un battement tout de suite (observation n° 2 du 27/12/2026).
      2. Un relevé arrive : relecture LÉGÈRE seulement (ce que le relevé contient, pas
         l'historique), et la pastille dit « environ chaque minute ». Aucun relevé : rien
         n'est relu. Plus rien ne vient ensuite : elle le dit, et n'est plus verte.
@@ -24,6 +27,8 @@
     10. Page « Localisation » : rien ne laisse croire que la position suit chaque minute.
     11. Bandeau des protections : il compte le dernier relevé réussi.
     12. Listes d'applications : même ordre avant et après deux relevés (LOTS 29 et 34).
+    13. Relève rapide demandée dès l'ouverture sur toutes les pages ; le battement ne porte
+        que l'enfant et ce choix, et aucun geste ne fait partir de commande.
    Réseau : Supabase est servi par des fixtures (e2e/fixtures.mjs) ; rien ne sort.
    Le temps de la page est avancé à la main (page.clock) : aucune attente réelle.
    ============================================================================= */
@@ -84,7 +89,9 @@ function session() {
  */
 const DONNEES = ["usage_daily", "device_status", "app_inventory", "comm_events", "devices"];
 function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, prenom = "Léa" } = {}) {
-  const etat = { avance: 0, battement, enPanne, battements: [], lectures: [], commandes: [] };
+  // [corps] : champs de chaque battement ; [envoyees] : commandes écrites par la page, telles que le
+  // serveur les rend (l'essai y écrit ensuite la réponse du téléphone).
+  const etat = { avance: 0, battement, enPanne, battements: [], corps: [], lectures: [], commandes: [], envoyees: [] };
   etat.maintenant = () => Date.now() + etat.avance;
   etat.iso = (ilYa = 0) => new Date(etat.maintenant() - ilYa).toISOString();
   etat.dernierReleve = etat.iso(8 * MIN);
@@ -108,6 +115,7 @@ function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, 
       acked_by: null, acked_at: null, ended_at: null, children: { display_name: prenom },
     }] : TABLES.sos_events,
     usage_daily: etat.usage, device_status: etat.status, app_inventory: etat.applis, comm_events: etat.appels,
+    commands: [...TABLES.commands, ...etat.envoyees],
     devices: [{ ...TABLES.devices[0], last_seen_at: etat.dernierSignal }],
     device_report_state: [{
       device_id: DEV, child_id: LEA, applied_interval_min: 15, applied_at: etat.iso(24 * 60 * MIN),
@@ -135,6 +143,7 @@ async function simulerReseau(context, etat) {
       if (fn === "parent_watch_beat") {
         const args = JSON.parse(req.postData() || "{}");
         etat.battements.push({ enfant: args.p_child, rapide: args.p_fast });
+        etat.corps.push(Object.keys(args).sort().join(", "));
         if (etat.battement === "vide") return json(null);
         if (etat.battement === "absent") return json({ code: "PGRST202", message: "Could not find the function public.parent_watch_beat" }, 404);
         if (etat.battement === "panne") return json({ message: "indisponible" }, 503);
@@ -151,10 +160,18 @@ async function simulerReseau(context, etat) {
     }
     if (path.startsWith("/rest/v1/")) {
       const table = path.slice("/rest/v1/".length);
-      if (req.method() !== "GET" && req.method() !== "HEAD") {
-        if (table === "commands") etat.commandes.push(JSON.parse(req.postData()));
-        return json([], 201);
+      if (req.method() === "POST" && table === "commands") {
+        const envoi = JSON.parse(req.postData());
+        etat.commandes.push(envoi);
+        // Comme le serveur : en attente, valable 10 minutes.
+        const ligne = {
+          id: `cmd-envoyee-${etat.envoyees.length + 1}`, ...envoi, status: "pending", result_code: null,
+          created_at: etat.iso(), expires_at: etat.iso(-10 * MIN), delivered_at: null, acked_at: null,
+        };
+        etat.envoyees.push(ligne);
+        return json((req.headers()["accept"] || "").includes("vnd.pgrst.object") ? ligne : [ligne], 201);
       }
+      if (req.method() !== "GET" && req.method() !== "HEAD") return json([], 201);
       etat.lectures.push({ table, params: url.searchParams });
       if (etat.enPanne.includes(table)) return json({ message: "indisponible" }, 500);
       let rows = etat.tables()[table] ?? [];
@@ -190,6 +207,16 @@ async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height
     let visible = "visible";
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visible });
     window.montrer = (oui) => { visible = oui ? "visible" : "hidden"; document.dispatchEvent(new Event("visibilitychange")); };
+    // Ordre dans lequel le battement et les commandes PARTENT de la page (avant le réseau).
+    window.partis = [];
+    const envoyer = window.fetch;
+    window.fetch = (...appel) => {
+      const adresse = String(appel[0]?.url ?? appel[0]);
+      const methode = appel[1]?.method ?? appel[0]?.method ?? "GET";
+      if (adresse.includes("/rpc/parent_watch_beat")) window.partis.push("battement");
+      else if (methode === "POST" && adresse.includes("/rest/v1/commands")) window.partis.push("commande");
+      return envoyer(...appel);
+    };
     if (droite) document.addEventListener("DOMContentLoaded", () => { document.documentElement.dir = "rtl"; });
   }, [STORAGE_KEY, JSON.stringify(session()), vue, rtl]);
   const page = await context.newPage();
@@ -242,17 +269,17 @@ try {
   {
     const etat = serveur();
     const { context, page, erreurs, pastille } = await ouvrir(etat);
-    assert.deepEqual(etat.battements, [{ enfant: LEA, rapide: false }]);
-    ok("ouverture : un battement tout de suite, pour l'enfant affiché, sans commandes rapides");
+    assert.deepEqual(etat.battements, [{ enfant: LEA, rapide: true }]);
+    ok("ouverture : un battement tout de suite, pour l'enfant affiché, qui demande la relève rapide des commandes");
     assert.equal(await texte(pastille), "Appareil de Léa · relevé il y a 8 min Relevé demandé, rien reçu pour l’instant");
     ok("la pastille dit « demandé, rien reçu pour l'instant », sans heure annoncée ni cause supposée");
     await pastille.screenshot({ path: join(shots, "1-demande.png") });
 
     etat.lectures.length = 0;
     await avancer(page, etat, 30 * S);
-    assert.equal(etat.battements.length, 2);
+    assert.deepEqual(etat.battements.slice(1), [{ enfant: LEA, rapide: true }]);
     assert.equal(etat.lectures.filter((l) => ["usage_daily", "device_status", "app_inventory", "comm_events"].includes(l.table)).length, 0);
-    ok("30 s après : deuxième battement ; aucun relevé nouveau, donc rien n'est relu");
+    ok("30 s après : deuxième battement, relève rapide encore demandée ; aucun relevé nouveau, donc rien n'est relu");
 
     const total = () => page.locator(".tile-value").first().innerText();
     const avant = await total();
@@ -291,19 +318,41 @@ try {
     assert.match(await pastille.getAttribute("class"), /stale/);
     ok("des relevés arrivaient, puis plus rien : la pastille le dit, et n'est plus verte");
 
-    // Règles d'accès : battement immédiat avec les commandes rapides.
+    // 5 minutes sans geste, hors de « Règles d'accès » : la relève rapide n'est plus demandée.
+    assert.equal(etat.battements.at(-1).rapide, false);
+    assert.ok(etat.battements.filter((b) => !b.rapide).length >= 5, "plusieurs battements sans relève rapide");
+    ok("plus de 2 minutes sans geste : les battements continuent, sans demander la relève rapide");
+
+    // Règles d'accès : battement immédiat avec la relève rapide.
     let n = etat.battements.length;
     await page.locator('.sidebar .nav-item', { hasText: "Règles d’accès" }).click();
     await attendre(() => etat.battements.length > n, "battement à l'entrée dans Règles d'accès");
     assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
-    ok("entrée dans « Règles d'accès » : battement immédiat, commandes rapides demandées");
-    await avancer(page, etat, 30 * S);
-    assert.equal(etat.battements.at(-1).rapide, true);
+    await page.waitForTimeout(200);
+    assert.equal(etat.battements.length, n + 1, "un seul battement pour l'appui et le changement de page");
+    ok("entrée dans « Règles d'accès » : un battement immédiat, relève rapide demandée");
+    await avancer(page, etat, 5 * MIN);
+    assert.ok(etat.battements.slice(n).length >= 10 && etat.battements.slice(n).every((b) => b.rapide));
+    ok("« Règles d'accès », 5 minutes sans geste : la relève rapide reste demandée, comme avant");
     n = etat.battements.length;
     await page.locator('.sidebar .nav-item', { hasText: "Vue d’ensemble" }).click();
-    await attendre(() => etat.battements.length > n, "battement à la sortie");
+    await avancer(page, etat, 60 * S);
+    assert.deepEqual(etat.battements.slice(n), [{ enfant: LEA, rapide: true }, { enfant: LEA, rapide: true }]);
+    ok("en quittant la page : aucun battement de plus, et la relève rapide reste demandée tant que le parent est actif");
+    await avancer(page, etat, 2 * MIN);
     assert.equal(etat.battements.at(-1).rapide, false);
-    ok("en quittant la page, les battements ne demandent plus les commandes rapides");
+    ok("2 minutes sans geste : les battements ne demandent plus la relève rapide");
+    n = etat.battements.length;
+    await page.mouse.move(300, 300);
+    await page.mouse.move(340, 320);
+    await attendre(() => etat.battements.length === n + 1, "battement au premier geste");
+    assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
+    await page.mouse.move(380, 330);
+    await page.keyboard.press("Tab");
+    await page.mouse.wheel(0, 40);
+    await page.waitForTimeout(200);
+    assert.equal(etat.battements.length, n + 1);
+    ok("premier geste : battement immédiat, relève rapide de nouveau demandée ; les gestes suivants n'en font partir aucun");
 
     // Autre enfant : battement immédiat pour lui, et plus pour Léa.
     n = etat.battements.length;
@@ -359,10 +408,15 @@ try {
     await attendre(async () => !EN_PAUSE.test(await texte(pastille)), "ligne « en pause » retirée");
     ok("premier geste : battement immédiat, la ligne disparaît");
     await avancer(page, etat, 9 * MIN);
+    // La relève rapide est retombée depuis 7 minutes : ce geste fait aussi partir un battement.
+    const avantLeGeste = etat.battements.length;
     await page.mouse.move(200, 200);
     await page.mouse.move(260, 240);
+    await attendre(() => etat.battements.length === avantLeGeste + 1, "battement au geste, relève rapide retombée");
     const m = etat.battements.length;
-    await avancer(page, etat, 5 * MIN);
+    // Les battements suivants partent 30 s après celui du geste, quelques millisecondes après le
+    // pas de l'essai : 10 s de plus pour compter le dixième.
+    await avancer(page, etat, 5 * MIN + 10 * S);
     assert.equal(etat.battements.length, m + 10);
     ok("chaque geste repousse la pause de 10 minutes");
     await avancer(page, etat, 6 * MIN);
@@ -713,6 +767,25 @@ try {
     assert.deepEqual(erreurs, []);
     await context.close();
   }));
+
+  // --- 13. Relève rapide sur toutes les pages ; le battement ne porte rien d'autre -----------
+  await Promise.all(["apps", "location", "messages", "family", "settings"].map(async (vue) => {
+    const etat = serveur();
+    const { context, page, erreurs } = await ouvrir(etat, { vue });
+    assert.deepEqual(etat.battements, [{ enfant: LEA, rapide: true }], `page ${vue} : battement d'ouverture`);
+    await page.mouse.move(400, 300);
+    await page.mouse.move(430, 320);
+    await page.mouse.wheel(0, 60);
+    await avancer(page, etat, 3 * MIN);
+    assert.ok(etat.battements.length >= 6, `page ${vue} : ${etat.battements.length} battements en 3 minutes`);
+    assert.equal(etat.battements.at(-1).rapide, false, `page ${vue} : relève rapide arrêtée après 2 minutes sans geste`);
+    assert.deepEqual([...new Set(etat.corps)], ["p_child, p_fast"], `page ${vue} : champs du battement`);
+    assert.equal(etat.commandes.length, 0, `page ${vue} : une commande est partie sans que le parent l'envoie`);
+    assert.deepEqual(erreurs, []);
+    await context.close();
+  }));
+  ok("Applications, Localisation, Messages, Famille, Réglages : relève rapide demandée dès l'ouverture, arrêtée après 2 minutes sans geste");
+  ok("le battement ne porte que l'enfant et le choix de la relève rapide ; aucun geste ne fait partir de commande");
 
   console.log(`direct : ${passed} contrôles OK`);
 } finally {

@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { dayKey } from "./format";
 import { errorMessage, labelMap, t } from "../i18n";
 import { PAUSE_RESULT_CODES } from "./commands";
+import { noteSend } from "./sendSignal";
 import type { RequestAnswerChoice } from "./requestAnswer";
 import type {
   AccessPolicy, AccessRequest, AgeProfile, AppRule, ChildSchedule, Command, RuleAction,
@@ -555,12 +556,13 @@ export async function sendCommand(
     type: Command["type"]; payload?: Record<string, unknown>;
   },
 ): Promise<{ error: string | null }> {
+  // Pas de réveil par push : le téléphone vient chercher ses commandes, toutes les 15 s, ou
+  // toutes les 3 s tant que le battement de l'application le demande. Il part donc maintenant.
+  noteSend();
   const { error } = await supabase.from("commands").insert({
     family_id: args.familyId, child_id: args.childId, device_id: args.deviceId,
     type: args.type, payload: args.payload ?? {},
   });
-  // Pas de réveil par push : le téléphone relève ses commandes toutes les ~15 s
-  // (LOT 14 : l'Edge Function dispatch-push, qui ne pouvait rien envoyer, est retirée).
   return { error: error ? errorMessage(error) : null };
 }
 

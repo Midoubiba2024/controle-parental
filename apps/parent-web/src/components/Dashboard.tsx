@@ -413,7 +413,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   }, [drawerOpen, closeDrawer]);
 
   const obs = useObservation(childId);
-  // LOT 30 — console ouverte : relevé du téléphone chaque minute, données relues à chaque relevé.
+  // LOT 30 — application ouverte : relevé du téléphone chaque minute, données relues à chaque relevé.
+  // Parent actif, sur n'importe quelle page : le téléphone relève aussi ses commandes toutes les 3 s.
   const direct = useWatchBeat(childId, view === "rules", obs);
   const reloadObs = obs.reload;
   // LOT 17 — fréquence des relevés de l'enfant (relue à chaque relecture) et
