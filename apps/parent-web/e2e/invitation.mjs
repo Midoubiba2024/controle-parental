@@ -13,8 +13,9 @@
         de secours, une phrase calme, jamais de message d'erreur.
      6. Réseau coupé un instant pendant l'attente : la page redemande ; réseau qui ne
         répond plus du tout : les boutons de secours arrivent quand même.
-     7. « Renvoyer » depuis les invitations en attente ; un bouton occupé n'est jamais
-        désactivé, et un second appui n'envoie rien de plus.
+     7. « Renvoyer » depuis les invitations en attente (e-mail automatique en service ou
+        non) ; un bouton occupé n'est jamais désactivé, et un second appui n'envoie rien
+        de plus.
      8. Petit écran et adresse longue : rien ne dépasse.
    Réseau : serveur simulé avec état (e2e/lib/console-simulee.mjs) ; rien ne sort,
    aucun e-mail n'est envoyé. Données fictives (parent2@exemple.fr, tiers@exemple.fr).
@@ -292,6 +293,20 @@ cas("Invitations en attente : « Renvoyer » recrée l'invitation ; occupé mais
     await etat(page).getByText("E-mail envoyé à tiers@exemple.fr.").waitFor();
     egal(await carte(page).getByText("tiers@exemple.fr · Tuteur").count(), 1, "l'ancienne invitation a quitté la liste");
     await sansErreur(page, "renvoyer depuis la liste");
+  }, { tables: EN_ATTENTE });
+
+cas("Invitations en attente, envoi pas en service : « Renvoyer » donne un nouveau code et les boutons de secours",
+  invitations({ mail: { status: "not_configured" } }), async ({ s, page }) => {
+    await carte(page).getByRole("button", { name: "Renvoyer l’invitation à tiers@exemple.fr" }).click();
+    await billets(page).getByText(groupe(CODES[0])).waitFor();
+    verifier((await etat(page).innerText()).startsWith("Rien ne part tout seul : envoyez-lui l’invitation."), "le ticket dit que rien ne part tout seul");
+    egal(await boutons(page), SECOURS, "boutons du ticket");
+    await messagePret(page, CODES[0], "tiers@exemple.fr");
+    verifier(await billets(page).evaluate((e) => e === document.activeElement), "le ticket reçoit le focus");
+    egal(await carte(page).getByText("tiers@exemple.fr · Tuteur").count(), 1, "une seule invitation en attente pour cette adresse");
+    await pause(2_200);
+    egal(questions(s).length, 0, "aucune question sur l'e-mail");
+    await sansErreur(page, "renvoyer, envoi pas en service");
   }, { tables: EN_ATTENTE });
 
 cas("« Créer l'invitation » : occupé mais jamais désactivé pendant la création", invitations(), async ({ s, page }) => {
