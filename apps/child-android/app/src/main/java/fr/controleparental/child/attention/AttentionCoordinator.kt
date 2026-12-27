@@ -815,24 +815,52 @@ object AttentionCoordinator {
     }
 
     /**
-     * Remet le volume d'alarme d'avant le son court (n'importe quel fil) : à la fin du son, juste
-     * avant qu'une sonnerie ne note et règle le sien, et au démarrage du service si le processus
-     * est mort pendant le son. Un volume changé entre-temps est respecté
+     * Remet le volume d'alarme d'avant le son court (n'importe quel fil), à la fin du son. Une
+     * sonnerie qui démarre passe par [withChimeVolumeRestored], le démarrage du service par
+     * [restoreChimeVolumeAfterRestart]. Un volume changé entre-temps est respecté
      * ([AttentionPolicy.chimeVolumeRestore]).
      */
     fun restoreChimeVolume(context: Context) {
         val app = context.applicationContext ?: context
+        synchronized(chimeVolumeLock) { restoreChimeVolumeLocked(app) }
+    }
+
+    /**
+     * Au démarrage du service : volume laissé relevé par un processus mort pendant le son. Si un
+     * son court de CE processus est en cours, sa fin remettra le volume : on n'y touche pas (le
+     * service redémarre à chaque retour de l'enfant dans l'appli, parfois au milieu du son).
+     */
+    fun restoreChimeVolumeAfterRestart(context: Context) {
+        val app = context.applicationContext ?: context
         synchronized(chimeVolumeLock) {
-            val change = chimeVolume ?: savedChimeVolume(app) ?: return
-            chimeVolume = null
-            runCatching {
-                val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                if (AttentionPolicy.chimeVolumeRestore(change.first, change.second, am.getStreamVolume(AudioManager.STREAM_ALARM))) {
-                    am.setStreamVolume(AudioManager.STREAM_ALARM, change.first, 0)
-                }
-            }
-            runCatching { chimePrefs(app).edit().remove(KEY_CHIME_BEFORE).remove(KEY_CHIME_SET).commit() }
+            if (chimeVolume == null) restoreChimeVolumeLocked(app)
         }
+    }
+
+    /**
+     * Pour une sonnerie qui démarre : remet le volume d'avant le son court, PUIS exécute [block]
+     * sous le même verrou. Un son court ne peut pas relever le volume entre les deux : la sonnerie
+     * note bien le volume de l'enfant, pas celui du son court.
+     */
+    fun <T> withChimeVolumeRestored(context: Context, block: () -> T): T {
+        val app = context.applicationContext ?: context
+        return synchronized(chimeVolumeLock) {
+            restoreChimeVolumeLocked(app)
+            block()
+        }
+    }
+
+    /** Sous [chimeVolumeLock]. */
+    private fun restoreChimeVolumeLocked(app: Context) {
+        val change = chimeVolume ?: savedChimeVolume(app) ?: return
+        chimeVolume = null
+        runCatching {
+            val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (AttentionPolicy.chimeVolumeRestore(change.first, change.second, am.getStreamVolume(AudioManager.STREAM_ALARM))) {
+                am.setStreamVolume(AudioManager.STREAM_ALARM, change.first, 0)
+            }
+        }
+        runCatching { chimePrefs(app).edit().remove(KEY_CHIME_BEFORE).remove(KEY_CHIME_SET).commit() }
     }
 
     private fun chimePrefs(app: Context): SharedPreferences =

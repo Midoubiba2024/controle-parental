@@ -244,7 +244,9 @@ class CommandExecutor(
                     val small = AttentionCoordinator.decideSmall(context, c.id, sound, CHANNEL)
                     val channel = smallChannel(small)
                     if (canNotify(channel)) {
-                        notifyMessage(text, CMD_MSG_NOTIF_ID, channel)
+                        // Chaque message a SA notification : un second message ne remplace pas le
+                        // premier dans le volet, et ne coupe pas son son (une mise à jour sans son l'arrête).
+                        notifyMessage(text, NotificationIds.parentMessage(c.id), channel)
                         // Message Important dont la file sécurisée n'a pas pu s'ouvrir : simple
                         // notification, code propre (le parent ne lit pas « appli à mettre à jour »).
                         val code = if (important is AttentionCoordinator.Delivery.StorageUnavailable) {
@@ -366,6 +368,9 @@ class CommandExecutor(
     private fun notifyMessage(message: String, notifId: Int, channel: String) {
         val nm = notificationManager()
         ensureChannel(nm, channel)
+        // Téléphone déjà installé : l'ancien canal caché s'appelait comme le nouveau canal sans bruit.
+        // Le recréer le renomme (Android garde l'importance et les choix de l'enfant).
+        if (channel != CHANNEL_SILENT) ensureChannel(nm, CHANNEL_SILENT)
         fun parentMessage() = NotificationCompat.Builder(context, channel)
             .setContentTitle(context.getString(R.string.parent_message_title))
             .setContentText(message)

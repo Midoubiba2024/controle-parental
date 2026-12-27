@@ -24,7 +24,10 @@ object NotificationIds {
     const val SUPERVISION_STOPPED = 1003
 
     // --- Notifications ponctuelles : 2000-2999 ---------------------------------
-    /** Commande `message` du parent (CommandExecutor). */
+    /**
+     * Résumé du groupe des messages du parent sur Android 16 (CommandExecutor). Chaque message, sondé
+     * ou reçu par commande, a sa propre notification dans la plage [parentMessage].
+     */
     const val PARENT_MESSAGE_COMMAND = 2002
     /** Filtrage coupé : « Réactiver » (FilterNotifications, LOT 13b). */
     const val FILTER_ALERT = 2003
@@ -60,7 +63,7 @@ object NotificationIds {
     /** Avertissement avant une pause, « encore 5 / 1 minute(s) » (PauseScreenController, LOT 13a). */
     const val PAUSE_WARNING = 2101
 
-    // --- Messages du parent sondés (onglet Messages) : plage réservée -----------
+    // --- Messages du parent (sondés, ou reçus par commande) : plage réservée -----
     /** Premier identifiant de la plage ; un message = PARENT_MESSAGES_FIRST + (hash % COUNT). */
     const val PARENT_MESSAGES_FIRST = 3000
     const val PARENT_MESSAGES_COUNT = 1000
