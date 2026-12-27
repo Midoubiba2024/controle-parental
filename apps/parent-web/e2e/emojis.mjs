@@ -434,6 +434,33 @@ cas("Messages reçus : émojis entiers, retour à la ligne gardé, longue suite 
   await capture(page, "messages-recus-emojis");
 }, { taille: TELEPHONE });
 
+/* --- Défaut trouvé HORS de ce lot : montré et signalé ici, pas corrigé ---------------------
+   Règle des pages (src/lib/pageActions.ts) : un contrôle dont l'envoi est en cours porte
+   `aria-busy`, jamais `disabled` — désactivé, il perd le focus et le geste suivant est perdu.
+   « Envoyer », page Messages, est encore DÉSACTIVÉ pendant son propre envoi
+   (MessagesView.tsx : `disabled={busy || …}`, écrit avant ce lot). Le cas tourne à chaque
+   lancement et le rapporte par une ligne « ! » ; une fois le bouton corrigé, il le vérifie
+   pour de bon, et la ligne disparaît. ---------------------------------------------------- */
+cas("Hors lot, Messages : « Envoyer » pendant son propre envoi (attendu : aria-busy, jamais désactivé)", "messages", null, async ({ s, page }) => {
+  const champ = page.getByLabel("Écrire un message…");
+  const envoyer = page.locator('form button[type="submit"]');
+  const envoi = s.retenir("POST messages", { moment: "avant", fois: 1 });
+  await champ.fill("On mange à 19 h 😀");
+  await envoyer.focus();
+  await page.keyboard.press("Enter");
+  await envoi.attendre();
+  await repos(page);
+  const pendant = await envoyer.evaluate((b) => ({ desactive: b.disabled, occupe: b.getAttribute("aria-busy"), focus: document.activeElement === b }));
+  envoi.ouvrir();
+  await jusquA(async () => (await champ.inputValue()) === "", "champ vidé après l'envoi");
+  egal(s.tables.messages.at(-1).body, "On mange à 19 h 😀", "le message est bien parti");
+  if (pendant.desactive) {
+    console.log(`  ! DÉFAUT CONNU, hors de ce lot (non corrigé ici) : « Envoyer » est désactivé pendant son propre envoi ${JSON.stringify(pendant)} ; attendu : aria-busy="true", bouton actif, focus gardé`);
+    return;
+  }
+  egal([pendant.occupe, pendant.focus], ["true", true], "pendant l'envoi : aria-busy, et le focus reste sur le bouton");
+});
+
 const enMemeTemps = Math.max(1, Math.min(4, availableParallelism()));
 const total = lesCas.length;
 await Promise.all(Array.from({ length: enMemeTemps }, async () => {

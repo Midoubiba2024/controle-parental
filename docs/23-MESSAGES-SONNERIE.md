@@ -260,7 +260,9 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
 * Émojis : `apps/parent-web/scripts/test-logic-emojis.mjs` (graphèmes : famille, drapeau, teinte de
   peau ; coupe, ajout au curseur, limites égales à celles du serveur et du téléphone ; liste) et
   `apps/parent-web/e2e/emojis.mjs` (souris, doigt, clavier, limite, les quatre champs, écran étroit,
-  texte à 200 %, écriture de droite à gauche, messages reçus).
+  texte à 200 %, écriture de droite à gauche, messages reçus). Ce parcours rapporte aussi, par une
+  ligne « ! », un défaut connu et pas encore corrigé : « Envoyer », page Messages, est désactivé
+  pendant son propre envoi et perd le focus (règle : `aria-busy`, jamais `disabled`).
 * Téléphone virtuel : scénario `S23` (message Important écran allumé / éteint — texte
   caché tant que verrouillé —, « J'ai lu » → « Lu à » en console, report pendant un appel
   fictif, bouton 112 de la carte : composeur ouvert avec 112 pré-rempli SANS appeler et
