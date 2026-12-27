@@ -395,7 +395,11 @@ function InviteTicket({ invite, onNoted, onResend }: { invite: InviteResult; onN
           <button type="button" className="copy" onClick={onResend} data-testid="invite-resend-mail">{t("views.family.invite.resend")}</button>
         )}
         {!expired && view === "sent" && !myself && (
-          <button type="button" className="copy" onClick={() => setMyself(true)}>{t("views.family.invite.sendMyself")}</button>
+          // Ce bouton disparaît au clic : le focus passe au ticket (sinon il retombe en haut de
+          // la page), et Tab mène aux boutons de secours. La page ne bouge pas.
+          <button type="button" className="copy" onClick={() => { setMyself(true); ref.current?.focus({ preventScroll: true }); }}>
+            {t("views.family.invite.sendMyself")}
+          </button>
         )}
         <button type="button" className="copy" onClick={onNoted}>{manual ? t("views.family.invite.noted") : t("views.family.invite.close")}</button>
       </div>

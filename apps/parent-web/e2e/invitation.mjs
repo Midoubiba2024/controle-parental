@@ -162,6 +162,10 @@ cas("E-mail parti : « Envoi… » puis « E-mail envoyé à … », secours à 
     // Les boutons de secours restent à portée de main.
     await billets(page).getByRole("button", { name: "L’envoyer moi-même" }).click();
     egal(await boutons(page), ["Par e-mail", "Par WhatsApp", "Copier le message", "Renvoyer", "C’est envoyé"], "secours à la demande");
+    // Le bouton cliqué disparaît : le focus ne retombe pas en haut de la page (clavier, lecteur d'écran).
+    verifier(await billets(page).evaluate((e) => e.contains(document.activeElement)), "après « L’envoyer moi-même », le focus reste dans le ticket");
+    await page.keyboard.press("Tab");
+    egal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Par e-mail", "Tab mène au premier bouton de secours");
     await messagePret(page, CODES[0]);
     await billets(page).getByRole("button", { name: "C’est envoyé" }).click();
     egal(await billets(page).count(), 0, "ticket fermé");
