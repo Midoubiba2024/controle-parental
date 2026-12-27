@@ -129,4 +129,8 @@ test("catalogue : une phrase par niveau, par part et par ligne d'état ; la phra
   assert.match(textes.advice, /effacez un historique/);
   assert.match(textes.note, /\{limit\}\u00A0Mo/);
   assert.match(textes.note, /pas une garantie/);
+  // Après un effacement, la base garde la place libérée (51_jauge_test.sql, D) : la note ne promet pas une baisse.
+  assert.match(textes.note, /ne baissent pas toujours/);
+  assert.match(textes.note, /cessent de monter/);
+  assert.doesNotMatch(textes.note, /tout de suite/);
 });

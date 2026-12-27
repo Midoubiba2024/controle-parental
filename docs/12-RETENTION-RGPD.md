@@ -343,11 +343,19 @@ table, donc aucune politique RLS à ajouter.
   pas droit (`42501`) ou réponse vide : rien ne s'affiche, sans erreur. Lecture en échec :
   « pas lue pour l'instant », jamais un chiffre inventé.
 
-**À savoir** : après un effacement, le chiffre du haut ne baisse pas toujours tout de
-suite (la base rend la place plus tard, et pas toujours au système) ; le détail de la
-famille, lui, suit les lignes et baisse aussitôt.
+**À savoir — un effacement ne fait pas toujours baisser les chiffres.** PostgreSQL garde la
+place libérée pour les lignes qui s'enregistreront ensuite ; il ne la rend au système que si
+la fin de la table est vide (cas d'un « Tout effacer… », après le passage de l'autovacuum),
+et les index ne rétrécissent pas. Après une conservation réduite ou un effacement partiel, le
+chiffre du haut **cesse de monter** mais ne redescend pas. Le détail de la famille répartit
+la place de chaque table au prorata des lignes : il tombe à 0 quand il ne reste aucune ligne
+à la famille, mais une famille seule dans la base garde la même part après un effacement
+partiel. L'écran le dit (« ces chiffres ne baissent pas toujours… L'important est qu'ils
+cessent de monter ») : il ne promet aucune baisse. Rendre la place tout de suite demande un
+`VACUUM FULL` de la table, lancé par la personne qui administre le serveur (éditeur SQL de
+l'hébergeur) ; l'application ne le fait pas.
 
 **Essais** : `supabase/tests/51_jauge_test.sql` (droits, total, parts au prorata, rien
-d'une autre famille, lecture seule), `apps/parent-web/scripts/test-logic-jauge.mjs`
+d'une autre famille, effacement entier et partiel, lecture seule), `apps/parent-web/scripts/test-logic-jauge.mjs`
 (seuils, arrondis, réponses incomplètes), `apps/parent-web/e2e/jauge.mjs` (les trois états,
 fonction absente, lecture en échec, téléphone, texte à 200 %).

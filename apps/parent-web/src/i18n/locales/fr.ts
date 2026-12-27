@@ -2236,7 +2236,7 @@ const fr = {
         partSize: "{size}\u00A0Mo",
         partUnder: "moins de 1\u00A0Mo",
         partNone: "rien",
-        note: "{limit}\u00A0Mo : la place offerte par l’hébergeur du serveur dans son offre gratuite. C’est un repère, pas une garantie. Le chiffre du haut compte tout ce que le serveur garde ; le détail ne compte que votre famille. Après un effacement, il ne baisse pas toujours tout de suite.",
+        note: "{limit}\u00A0Mo : la place offerte par l’hébergeur du serveur dans son offre gratuite. C’est un repère, pas une garantie. Le chiffre du haut compte tout ce que le serveur garde ; le détail ne compte que votre famille. Après un effacement, ces chiffres ne baissent pas toujours : le serveur garde la place libérée pour ce qui s’enregistrera ensuite. L’important est qu’ils cessent de monter.",
         unread: "Place utilisée sur le serveur : pas lue pour l’instant.",
       },
       // Rappel : ces réglages ne changent RIEN à ce qui est observé chez l'enfant.

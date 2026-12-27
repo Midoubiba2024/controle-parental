@@ -6,7 +6,8 @@
 --   B  total de toutes les bases, comme l'hébergeur le compte ; limite = la constante
 --   C  parts : place de la table × lignes de la famille / lignes de la table ; rien d'une
 --      autre famille (0 sans ligne à soi, même si l'autre en a)
---   D  un historique effacé ne pèse plus ; la fonction ne fait que lire
+--   D  un historique effacé EN ENTIER ne pèse plus ; effacé en partie, la table ne rétrécit pas
+--      (la base garde la place libérée) ; la fonction ne fait que lire
 -- =============================================================================
 \set ON_ERROR_STOP 1
 \pset tuples_only on
@@ -145,6 +146,23 @@ select t.ok(:effacees = 30 and (:'apres'::jsonb ->> 'locations')::bigint = 0 and
 select t.act(:'PB', false); set role authenticated;
 select t.ok((public.database_usage(:'fm') -> 'family' ->> 'locations')::bigint > 0, '51 D les positions de l''autre famille sont toujours là');
 reset role;
+-- Effacement PARTIEL (2 messages sur 4) : la base garde la place libérée pour ce qui s'enregistrera
+-- ensuite, la table ne rétrécit pas ; la part reste « place de la table × lignes de la famille /
+-- lignes de la table ». L'application parent ne promet donc pas une baisse (note de la jauge).
+-- VACUUM d'abord : ce que la base pouvait rendre d'elle-même l'est déjà, la mesure ne bouge plus.
+vacuum public.messages;
+select pg_total_relation_size('public.messages') as place_avant \gset
+select t.act(:'PA', false); set role authenticated;
+select (public.history_erase('messages', :'lea',
+          p_ids => (select array_agg(x.id) from (select id from public.messages where child_id = :'lea' order by id limit 2) x)) ->> 'deleted')::int as retires \gset
+select public.database_usage(:'fd') -> 'family' ->> 'messages' as part_apres, pg_total_relation_size('public.messages') as place_apres \gset
+reset role;
+select count(*) as lignes_apres, count(*) filter (where family_id = :'fd') as les_siennes from public.messages \gset
+select t.ok(:retires = 2 and :les_siennes = 2 and :place_apres >= :place_avant,
+  '51 D effacement partiel (2 messages sur 4) : la table ne rétrécit pas, la base garde la place libérée');
+select t.ok(:part_apres > 0 and :part_apres = round(:place_apres::numeric * :les_siennes / :lignes_apres)::bigint
+        and (:lignes_apres > :les_siennes or :part_apres = :place_apres),
+  '51 D effacement partiel : la part suit le prorata des lignes ; seule dans la table, la famille garde toute sa place (aucune baisse promise à l''écran)');
 select count(*) as journal_avant from public.audit_log \gset
 select t.act(:'PA', false); set role authenticated;
 select public.database_usage(:'fd') \g /dev/null

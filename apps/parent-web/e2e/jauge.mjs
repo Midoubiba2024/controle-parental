@@ -132,7 +132,8 @@ cas("Il reste de la place : la ligne simple, le détail de la famille, rien dans
     ["Positions12 Mo", "Photos des SOS3 Mo", "Journal des sitesmoins de 1 Mo", "Messagesrien"], "les quatre historiques de la famille");
   const note = await texte(jauge(page).locator(".settings-hint"));
   verifier(note.startsWith("500 Mo : la place offerte par l’hébergeur") && note.includes("pas une garantie")
-    && note.includes("ne baisse pas toujours tout de suite"), `la note dit ce que vaut la limite : ${note}`);
+    && note.includes("ces chiffres ne baissent pas toujours") && note.includes("garde la place libérée")
+    && note.includes("cessent de monter"), `la note dit ce que vaut la limite, et ce qu'un effacement change vraiment : ${note}`);
   egal(await aPropos(page).getByRole("alert").count(), 0, "aucune alerte");
   await sansDebordement(page, "ordinateur");
   await capture(page, "jauge-ok");
