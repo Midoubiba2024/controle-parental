@@ -39,11 +39,13 @@ export async function createInvitation(familyId: string, email: string, role: st
 /**
  * 0110 — L'e-mail de cette invitation est-il parti ? Rend l'état du serveur ("queued", "sent",
  * "failed", "none") ; "absent" si le serveur n'a pas encore cette fonction ; null s'il n'a pas
- * répondu. Jamais d'erreur affichée : sans confirmation, la page garde ses boutons de secours.
+ * répondu (ou si la question a été abandonnée par `signal`). Jamais d'erreur affichée : sans
+ * confirmation, la page garde ses boutons de secours.
  */
-export async function inviteMailStatus(invitationId: string): Promise<string | null> {
+export async function inviteMailStatus(invitationId: string, signal?: AbortSignal): Promise<string | null> {
   try {
-    const { data, error } = await supabase.rpc("family_invite_mail_status", { p_invitation_id: invitationId });
+    const call = supabase.rpc("family_invite_mail_status", { p_invitation_id: invitationId });
+    const { data, error } = await (signal ? call.abortSignal(signal) : call);
     if (error) return error.code === "PGRST202" || error.code === "42883" ? "absent" : null;
     const status = (data as { status?: unknown } | null)?.status;
     return typeof status === "string" ? status : "absent";

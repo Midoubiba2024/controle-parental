@@ -111,8 +111,9 @@ family_invite_create ──(pg_net, requête signée HMAC-SHA256)──▶ Edge 
   (dormant : rien n'est posté, le code ne quitte pas la base), `capped`, `unavailable`.
 - **Application parent** (`lib/inviteMail.ts`, `components/family/Members.tsx`) : « Envoi de
   l'e-mail… » puis « E-mail envoyé à … » quand la boîte d'envoi l'a accepté ; sinon — serveur
-  sans 0110, envoi pas en service, plafond, échec, confirmation jamais arrivée (16 s) — les
-  boutons « Par e-mail », « Par WhatsApp » et « Copier » restent, sans message d'erreur.
+  sans 0110, envoi pas en service, plafond, échec, confirmation jamais arrivée (16 s ; une
+  vingtaine au plus quand le réseau ne répond plus : chaque question est abandonnée après 4 s) —
+  les boutons « Par e-mail », « Par WhatsApp » et « Copier » restent, sans message d'erreur.
   « Renvoyer » (ticket et invitations en attente) recrée l'invitation : nouveau code, l'ancien
   est annulé.
 - **Essais** : `supabase/tests/50_invitation_mail_test.sql` (banc SQL), `node --test

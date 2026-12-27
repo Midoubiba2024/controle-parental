@@ -27,6 +27,22 @@ export function mailViewAfterCreate(mail: unknown): InviteMailView {
 export const MAIL_POLL_DELAYS_MS: readonly number[] = [1500, 2500, 4000, 4000, 4000];
 
 /**
+ * Une question restée sans réponse est abandonnée après ce délai (téléphone qui capte mal :
+ * ni réponse ni erreur). Sans cela, le ticket resterait sur « Envoi de l’e-mail… », sans ses
+ * boutons de secours, tant que le navigateur attend.
+ */
+export const MAIL_ANSWER_TIMEOUT_MS = 4000;
+
+/**
+ * Attente avant la question n° `n` : le temps déjà passé à attendre la réponse précédente
+ * (`waitedMs`) en est retiré, pour que les boutons de secours arrivent au plus tard une
+ * vingtaine de secondes après la création, même si le serveur ne répond jamais.
+ */
+export function mailPollDelay(n: number, waitedMs: number): number {
+  return Math.max(0, MAIL_POLL_DELAYS_MS[n] - Math.max(0, waitedMs));
+}
+
+/**
  * Après une question au serveur (family_invite_mail_status). `status` : sa réponse ; null
  * s'il n'a pas répondu (réseau) ; "absent" si le serveur n'a pas cette fonction.
  * `last` : c'était la dernière question.

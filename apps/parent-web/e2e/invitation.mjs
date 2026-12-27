@@ -11,7 +11,8 @@
      4. « Renvoyer » : l'invitation est recréée (même adresse, même rôle, nouveau code).
      5. E-mail pas parti (échec, plafond, fonction absente, jamais confirmé) : les boutons
         de secours, une phrase calme, jamais de message d'erreur.
-     6. Réseau coupé un instant pendant l'attente : la page redemande.
+     6. Réseau coupé un instant pendant l'attente : la page redemande ; réseau qui ne
+        répond plus du tout : les boutons de secours arrivent quand même.
      7. « Renvoyer » depuis les invitations en attente ; un bouton occupé n'est jamais
         désactivé, et un second appui n'envoie rien de plus.
      8. Petit écran et adresse longue : rien ne dépasse.
@@ -196,8 +197,8 @@ cas("« Renvoyer » sur le ticket : invitation recréée, même adresse, même r
 /* --- 5. E-mail pas parti : secours, sans inquiéter ------------------------------------------------ */
 const PAS_PARTI = "L’e-mail n’est pas parti tout seul cette fois : envoyez-lui l’invitation. Elle contient le lien, son adresse et ce code, à utiliser avec cette adresse seulement.";
 const SECOURS_ET_RENVOI = ["Par e-mail", "Par WhatsApp", "Copier le message", "Renvoyer", "C’est envoyé"];
-async function pasParti(page, quoi) {
-  await etat(page).getByText("L’e-mail n’est pas parti tout seul cette fois").waitFor({ timeout: 20_000 });
+async function pasParti(page, quoi, delai = 20_000) {
+  await etat(page).getByText("L’e-mail n’est pas parti tout seul cette fois").waitFor({ timeout: delai });
   egal(await etat(page).innerText(), PAS_PARTI, `${quoi} : phrase du ticket`);
   egal(await boutons(page), SECOURS_ET_RENVOI, `${quoi} : boutons du ticket`);
   await messagePret(page, CODES[0]);
@@ -248,6 +249,19 @@ cas("Réseau coupé pendant l'attente : la page redemande, puis « E-mail envoy�
   await etat(page).getByText("E-mail envoyé à parent2@exemple.fr.").waitFor();
   egal(questions(s).length, 2, "une question perdue, une réponse");
   await sansErreur(page, "réseau coupé un instant");
+});
+
+cas("Réseau qui ne répond plus pendant l'attente : les boutons de secours arrivent quand même", invitations({ mail: { status: "queued" } }), async ({ s, page }) => {
+  // Aucune réponse, aucune erreur : les questions restent en l'air (téléphone qui capte mal).
+  const muet = s.retenir("RPC family_invite_mail_status", { moment: "avant" });
+  await inviter(page);
+  const debut = Date.now();
+  await pasParti(page, "réseau muet", 30_000);
+  const duree = Date.now() - debut;
+  verifier(duree < 26_000, `boutons de secours après ${duree} ms`);
+  egal(muet.nombre, 5, "cinq questions, chacune abandonnée faute de réponse");
+  await pause(4_500);
+  egal(muet.nombre, 5, "plus aucune question ensuite");
 });
 
 /* --- 7. Invitations en attente : « Renvoyer » ; boutons occupés ------------------------------------- */

@@ -5,7 +5,10 @@ import {
   acceptInvitation, createInvitation, inviteMailStatus, listInvitations, listMembers, removeMember, revokeInvitation,
   setMemberRole, setMyName, type InviteResult,
 } from "../../lib/family";
-import { canResendMail, MAIL_POLL_DELAYS_MS, mailViewAfterCreate, mailViewAfterStatus, type InviteMailView } from "../../lib/inviteMail";
+import {
+  canResendMail, MAIL_ANSWER_TIMEOUT_MS, MAIL_POLL_DELAYS_MS, mailPollDelay, mailViewAfterCreate, mailViewAfterStatus,
+  type InviteMailView,
+} from "../../lib/inviteMail";
 import { appBaseUrl, formatCode, inviteUrl, isCode, normalizeCode } from "../../lib/accountLogic";
 import { clearPendingInvite, pendingInvite } from "../../lib/inviteLink";
 import { roleLabel } from "../../lib/labels";
@@ -336,16 +339,24 @@ function InviteTicket({ invite, onNoted, onResend }: { invite: InviteResult; onN
     if (view !== "checking") return;
     let stopped = false;
     let timer = 0;
-    const ask = (n: number) => {
+    let call: AbortController | null = null;
+    const ask = (n: number, waited: number) => {
       timer = window.setTimeout(async () => {
-        const status = await inviteMailStatus(invite.invitation_id);
+        // Réseau qui ne répond plus (ni réponse ni erreur) : la question est abandonnée, pour
+        // que les boutons de secours arrivent quand même.
+        const asked = Date.now();
+        const current = new AbortController();
+        call = current;
+        const limit = window.setTimeout(() => current.abort(), MAIL_ANSWER_TIMEOUT_MS);
+        const status = await inviteMailStatus(invite.invitation_id, current.signal);
+        window.clearTimeout(limit);
         if (stopped) return;
         const next = mailViewAfterStatus(status, n >= MAIL_POLL_DELAYS_MS.length - 1);
-        if (next === "checking") ask(n + 1); else setView(next);
-      }, MAIL_POLL_DELAYS_MS[n]);
+        if (next === "checking") ask(n + 1, Date.now() - asked); else setView(next);
+      }, mailPollDelay(n, waited));
     };
-    ask(0);
-    return () => { stopped = true; window.clearTimeout(timer); };
+    ask(0, 0);
+    return () => { stopped = true; window.clearTimeout(timer); call?.abort(); };
   }, [view, invite.invitation_id]);
 
   async function copy() {

@@ -74,6 +74,20 @@ test("l'application parent attend plus longtemps que la base, qui attend plus lo
   assert.ok(base > fonction.SMTP_TIMEOUT_MS, `la fonction se donne ${fonction.SMTP_TIMEOUT_MS} ms`);
 });
 
+test("réseau qui ne répond plus : chaque question est abandonnée, les boutons de secours arrivent en 25 s au plus", () => {
+  assert.equal(m.mailPollDelay(0, 0), m.MAIL_POLL_DELAYS_MS[0]);
+  assert.equal(m.mailPollDelay(2, 300), m.MAIL_POLL_DELAYS_MS[2] - 300, "le temps d'une réponse est repris sur l'attente suivante");
+  assert.equal(m.mailPollDelay(1, 60_000), 0, "jamais d'attente négative");
+  assert.equal(m.mailPollDelay(1, -5), m.MAIL_POLL_DELAYS_MS[1], "horloge reculée : jamais plus que l'attente prévue");
+  // Au pire, le serveur ne répond à aucune question.
+  let pire = 0;
+  m.MAIL_POLL_DELAYS_MS.forEach((_, n) => {
+    pire += m.mailPollDelay(n, n === 0 ? 0 : m.MAIL_ANSWER_TIMEOUT_MS) + m.MAIL_ANSWER_TIMEOUT_MS;
+  });
+  assert.ok(pire <= 25_000, `au pire ${pire} ms avant les boutons de secours`);
+  assert.ok(m.MAIL_ANSWER_TIMEOUT_MS >= 3000, "une réponse seulement lente n'est pas abandonnée trop tôt");
+});
+
 test("e-mail automatique et message envoyé par le parent : mêmes étapes, mot pour mot, même objet", () => {
   const etapes = (texte) => texte.split("\n").filter((l) => /^[1-4]\. /.test(l));
   assert.equal(etapes(textes.message).length, 4);
