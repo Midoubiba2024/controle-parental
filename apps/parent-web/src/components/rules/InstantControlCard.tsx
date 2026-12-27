@@ -12,10 +12,12 @@ import {
   resultTimeMs, ringButton, ringView, samePendingMessage, signalAgeMs, type ButtonCommand, type CommandView, type MessageLevel,
 } from "../../lib/commands";
 import { activeDevicesNewestFirst } from "../../lib/devices";
+import { cutText } from "../../lib/emoji";
 import { fmtAgo, fmtDuration } from "../../lib/format";
 import type { ObservationData } from "../../lib/observation";
 import { useServerClockOffset } from "../../lib/serverClock";
 import type { Child, Command, Device } from "../../lib/types";
+import { EmojiField } from "../EmojiField";
 import { ic } from "../icons";
 import { EmptyState, useClockTick } from "../Ui";
 import { commandName, readText, resultText, ringText, soundText, statusText } from "./commandText";
@@ -104,7 +106,8 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
   const [level, setLevel] = useState<MessageLevel>(DEFAULT_MESSAGE_LEVEL);
   const [sound, setSound] = useState(DEFAULT_MESSAGE_SOUND);
   const field = useEmptiedField();
-  const message = messagePayload(text, level, sound);
+  // Le champ tient déjà la limite ; cutText garantit qu'aucun émoji ne partirait coupé en deux.
+  const message = messagePayload(cutText(text.trim(), MESSAGE_MAX), level, sound);
   const sameWaits = target != null && samePendingMessage(commands, target, message, now, readAt) != null;
 
   async function sendMessage(deviceId: string) {
@@ -318,11 +321,11 @@ export function InstantControlCard({ familyId, child, obs, commands, commandsFet
             </Slot>
 
             <div className="instant-message">
-              <input key={field.key} {...field.props} name={`message-${childId}`} maxLength={MESSAGE_MAX} value={text}
+              <EmojiField key={field.key} {...field.props} name={`message-${childId}`} max={MESSAGE_MAX} value={text}
                 aria-label={t("views.rules.instantControl.messagePlaceholder")} aria-describedby="lock-msg-hint"
                 placeholder={t("views.rules.instantControl.messagePlaceholder")}
-                onChange={(e) => {
-                  setText(e.target.value);
+                onText={(written) => {
+                  setText(written);
                   if (cmd.notes.failed("instant:message")) cmd.say("message", null);
                 }} />
               <div className="instant-choices">

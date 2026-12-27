@@ -91,6 +91,43 @@ composeur d'urgence.
 * Les messages Importants non lus attendent sur le téléphone (24 h, 5 au plus), un à la
   fois, les plus anciens d'abord ; ils survivent à un redémarrage du processus.
 
+### Émojis dans les messages du parent (27/12/2026, observation n° 18)
+
+Partout où le parent écrit à son enfant — page « Messages », message de « Pause & verrouillage »,
+message de « À table ! », raison d'une réponse à une demande —, un bouton **« Ajouter un émoji »**
+ouvre **sous le champ** un panneau de 192 émojis rangés en huit groupes (visages, gestes, cœurs,
+famille et école, activités, animaux et nature, repas, signes). Composant :
+`apps/parent-web/src/components/EmojiField.tsx` ; liste : `src/lib/emojiData.ts` ; titres des
+groupes : catalogue (`emoji.groups`). Rien n'est recueilli ni transmis de plus : c'est du texte.
+
+* **Ni bibliothèque, ni image, ni police, ni requête** : les émojis sont ceux de l'appareil. La
+  liste s'en tient à des émojis anciens (Unicode 12 au plus), sans drapeau (Windows ne les dessine
+  pas) ni émoji composé de plusieurs personnes ; le clavier de l'appareil les propose toujours.
+* **Souris** : un appui ajoute l'émoji à la place du curseur (ou de la sélection) et rend le focus
+  au champ ; **doigt** : le clavier du téléphone ne s'ouvre pas tout seul ; **clavier** : flèches,
+  Début / Fin, Page précédente / suivante (groupe d'à côté), Entrée ou Espace pour ajouter, Échap
+  pour refermer — le champ reprend le focus, curseur après l'ajout. Le panneau reste ouvert pour
+  ajouter plusieurs émojis ; il se referme après un geste ailleurs dans la page (après ce geste :
+  le bouton touché ne bouge pas sous le doigt). Dans « À table ! », il s'ouvre sous la ligne.
+* **Un émoji n'est jamais coupé en deux.** Ces champs n'ont plus de `maxLength` (le navigateur
+  coupe au milieu d'un émoji composé). La longueur se compte en unités UTF-16, comme sur le
+  téléphone (`String.length`), et le texte ne se coupe qu'entre deux graphèmes
+  (`src/lib/emoji.ts` : `Intl.Segmenter`, avec un découpage de secours) : ce qui dépasse est
+  retiré par signes entiers, un émoji qui n'entre plus n'est pas ajouté et le panneau le dit.
+  Ce compte est le plus sévère des trois : le serveur compte en caractères Unicode
+  (`char_length`, jamais plus que `length`) et accepte donc toujours ; l'application enfant, qui
+  recoupe à 500 unités le message d'une commande (`CommandPolicy.messageOf`), n'a jamais à le faire.
+  Limites inchangées : 2000 (messages), 500 (commande `message`), 200 (raison), 120 (« À table ! »).
+* **Lecture** : une bulle garde les retours à la ligne tapés par l'enfant (`white-space: pre-wrap`)
+  et se replie même sans espace ; le libellé d'une case « Sélectionner » prend 40 signes entiers.
+* **Application enfant : inchangée.** Le clavier du téléphone a ses émojis ; le champ de l'onglet
+  « Messages » refuse en entier ce qui dépasserait 500 (jamais une moitié). À reprendre au prochain
+  APK : le mot joint à une demande « Mes données » (`CompliancePages.kt`, `note = it.take(NOTE_MAX)`,
+  et `ComplianceModels.cleanNote`) peut couper un émoji tapé au 500ᵉ caractère ; les coupes de
+  `CommandPolicy.messageOf`, `PauseTimer` et `PolicyCache` (`take(MAX_MESSAGE)`) et de
+  `Conversation.clean` sont sans effet tant que l'expéditeur tient la limite, mais comptent aussi en
+  unités UTF-16.
+
 ### « Faire sonner »
 
 * Pendant la sonnerie : **grand écran « Arrêter la sonnerie »** — superposition si
@@ -221,6 +258,12 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
   `supabase/tests/29_commandes_test.sql`.
 * Console : `apps/parent-web/e2e/regles.mjs` (boutons, attente, message, sonnerie) et
   `apps/parent-web/scripts/check-commands.mjs` (horloges décalées, comptes rendus du son).
+* Émojis : `apps/parent-web/scripts/test-logic-emojis.mjs` (graphèmes : famille, drapeau, teinte de
+  peau ; coupe, ajout au curseur, limites égales à celles du serveur et du téléphone ; liste) et
+  `apps/parent-web/e2e/emojis.mjs` (souris, doigt, clavier, limite, les quatre champs, écran étroit,
+  texte à 200 %, écriture de droite à gauche, messages reçus). Ce parcours rapporte aussi, par une
+  ligne « ! », un défaut connu et pas encore corrigé : « Envoyer », page Messages, est désactivé
+  pendant son propre envoi et perd le focus (règle : `aria-busy`, jamais `disabled`).
 * Téléphone virtuel : scénario `S23` (message Important écran allumé / éteint — texte
   caché tant que verrouillé —, « J'ai lu » → « Lu à » en console, report pendant un appel
   fictif, bouton 112 de la carte : composeur ouvert avec 112 pré-rempli SANS appeler et

@@ -1,3 +1,4 @@
+import type { DatabaseLevel } from "./databaseUsage";
 import type { ParentPhone, RelayChannel, RelayOverview } from "./sosRelay";
 import type { TelegramOverview } from "./telegram";
 
@@ -15,8 +16,8 @@ import type { TelegramOverview } from "./telegram";
    (views.settings.etat.<code>).
    ============================================================================= */
 
-/** actif = ça marche ; neutre = rien à signaler ; alerte = à regarder ; inconnu = pas lu. */
-export type Ton = "actif" | "neutre" | "alerte" | "inconnu";
+/** actif = ça marche ; neutre = rien à signaler ; attention = à surveiller ; alerte = à regarder ; inconnu = pas lu. */
+export type Ton = "actif" | "neutre" | "attention" | "alerte" | "inconnu";
 
 export type CodeEtat =
   | "push_active" | "push_inactive" | "push_ios" | "push_lockdown" | "push_unsupported" | "push_server"
@@ -28,7 +29,8 @@ export type CodeEtat =
   | "cmb_refused"
   | "tg_linked" | "tg_not_linked" | "tg_checking" | "tg_unavailable" | "tg_unread" | "tg_terms"
   | "tg_token_refused" | "tg_blocked"
-  | "mfa_on" | "mfa_off" | "mfa_unread" | "mfa_no_codes" | "email_pending";
+  | "mfa_on" | "mfa_off" | "mfa_unread" | "mfa_no_codes" | "email_pending"
+  | "db_attention" | "db_alert" | "db_full";
 
 /** Une ligne : `count` numéros, dont `part` par la route gratuite ; `noms` = numéros concernés. */
 export interface Ligne { code: CodeEtat; ton: Ton; count: number; part: number; noms: string[] }
@@ -239,4 +241,17 @@ export function etatCompte(c: EtatCompte): Ligne[] {
     ...(c.adresseEnAttente ? [ligne("email_pending", "alerte")] : []),
     c.mfa === null ? ligne("mfa_unread", "inconnu") : ligne(c.mfa ? "mfa_on" : "mfa_off", c.mfa ? "actif" : "neutre"),
   ];
+}
+
+/* --- À propos : place sur le serveur (lib/databaseUsage.ts) -------------------- */
+
+/**
+ * Rien tant qu'il reste de la place (ou que la jauge n'a pas été lue) ; une ligne dès
+ * 70 % de la limite, une alerte dès 85 % (« limite dépassée » dès 100 %).
+ * `count` = pourcentage utilisé.
+ */
+export function etatBase(niveau: DatabaseLevel | null, pourcent: number): Ligne[] {
+  if (niveau === "alert") return [ligne(pourcent >= 100 ? "db_full" : "db_alert", "alerte", { count: pourcent })];
+  if (niveau === "attention") return [ligne("db_attention", "attention", { count: pourcent })];
+  return [];
 }

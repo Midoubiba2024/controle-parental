@@ -1212,11 +1212,44 @@ a.copy { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; 
 .bubble-wrap { max-width: 78%; }
 .bubble-wrap.mine { align-self: flex-end; }
 .bubble-wrap.theirs { align-self: flex-start; }
-.bubble { border-radius: var(--r-card); padding: 10px 14px; font-size: 15px; overflow-wrap: anywhere; }
+/* pre-wrap : un retour à la ligne tapé par l'enfant reste un retour à la ligne. */
+.bubble { border-radius: var(--r-card); padding: 10px 14px; font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .mine .bubble { background: var(--c-accent); color: var(--c-accent-ink); border-end-end-radius: var(--r-sm); }
 .theirs .bubble { background: var(--c-sunken); color: var(--c-ink); border: 1px solid var(--c-border); border-end-start-radius: var(--r-sm); }
 .bubble-meta { font-size: var(--fs-caption); color: var(--c-muted); margin-top: 4px; }
 .mine .bubble-meta { text-align: end; }
+
+/* =============================================================================
+   Émojis — champ d'un message à l'enfant, son bouton et son panneau
+   (components/EmojiField.tsx). Le panneau est DANS la page, sous le champ : il ne
+   recouvre rien et ne sort jamais de l'écran, même étroit ou zoomé.
+   ============================================================================= */
+.emoji-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+/* Trop étroit pour le champ, le bouton et « Envoyer » : « Envoyer » passe à la ligne.
+   width: 0 : sans lui, la largeur « naturelle » d'un champ (une vingtaine de lettres) empêche
+   le bloc de rétrécir sur un écran étroit ou zoomé ; c'est flex qui donne sa largeur au champ. */
+.emoji-field > input { flex: 1 1 80px; width: 0; min-width: 0; }
+.emoji-toggle[aria-expanded="true"] { background: var(--c-sunken); border-color: var(--c-ink); }
+.emoji-panel {
+  flex: 1 1 100%; min-width: 0; border: 1px solid var(--c-border); border-radius: var(--r-panel);
+  background: var(--c-surface); font-weight: 400;
+}
+.emoji-scroll { max-height: min(264px, 45dvh); overflow-y: auto; overscroll-behavior: contain; padding: 2px 10px 10px; }
+.emoji-title { margin: 10px 2px 4px; font-size: var(--fs-caption); font-weight: 700; color: var(--c-ink-2); }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; }
+/* Polices d'émojis de l'appareil, nommées : la police du texte n'en dessine aucun. */
+button.emoji {
+  min-height: 44px; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; box-shadow: none; color: var(--c-ink);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif; font-size: 24px; font-weight: 400; line-height: 1;
+}
+button.emoji:hover { background: var(--c-sunken); color: var(--c-ink); }
+.emoji-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px;
+  padding: 0 12px; border-top: 1px solid var(--c-divider);
+}
+.emoji-status { flex: 1 1 160px; min-width: 0; margin: 0; font-size: var(--fs-small); color: var(--c-ink-2); }
+/* Panneau ouvert sous une ligne de champs (« À table ! ») : le bloc vide ne prend aucune place. */
+.emoji-slot:not(:empty) { margin-top: 10px; }
 
 /* =============================================================================
    Carte Leaflet (LOT 3)
@@ -1706,7 +1739,30 @@ a.copy { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; 
   padding: 4px 10px; border-radius: var(--r-md); background: var(--c-danger-soft); color: var(--c-danger); font-weight: 600;
 }
 .reglages-ligne.ton-alerte > svg { color: inherit; }
+/* À surveiller (place sur le serveur à 70 %) : moins fort qu'une alerte, mais vu. */
+.reglages-ligne.ton-attention {
+  padding: 4px 10px; border-radius: var(--r-md); background: var(--c-warning-soft); color: var(--c-warning); font-weight: 600;
+}
+.reglages-ligne.ton-attention > svg { color: inherit; }
 .reglages-resume { display: block; font-size: 14px; line-height: 1.45; color: var(--c-muted); overflow-wrap: anywhere; }
+
+/* Jauge de la base (0111) — place utilisée sur le serveur, dans « À propos ». */
+.server-space { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--c-divider); }
+.server-space-line { margin: 0 0 8px; font-weight: 600; color: var(--c-ink); overflow-wrap: anywhere; }
+.server-space-bar {
+  block-size: 10px; margin-block-end: 10px; border-radius: 999px; overflow: hidden;
+  background: var(--c-sunken); border: 1px solid var(--c-border);
+}
+.server-space-bar > span { display: block; block-size: 100%; min-inline-size: 4px; border-radius: inherit; background: var(--c-good); }
+.server-space-bar.level-attention > span { background: var(--c-warning); }
+.server-space-bar.level-alert > span { background: var(--c-danger); }
+.server-space .msg { margin-block-start: 10px; }
+.server-space-parts { list-style: none; margin: 0; padding: 0; max-inline-size: 420px; }
+.server-space-parts > li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding-block: 5px;
+  border-bottom: 1px solid var(--c-divider); font-size: 14px; color: var(--c-ink-2);
+}
+.server-space-parts > li > :last-child { color: var(--c-ink); font-weight: 600; }
 
 /* Explications et réglages rares, repliés dans une partie. */
 .repli { border: 1px solid var(--c-border); border-radius: var(--r-panel); }
