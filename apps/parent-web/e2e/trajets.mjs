@@ -12,6 +12,8 @@
      - la liste des jours à effacer vient du serveur (au-delà des 1 000 dernières
        positions) ; un jour effacé ne reste nulle part à l'écran ;
      - serveur pas encore à jour : la page marche comme avant, sans message ;
+     - la journée d'aujourd'hui n'est pas figée : une position qui arrive y est ajoutée ;
+     - au clavier, une flèche arrivée au bout garde le focus ; à 320 px rien ne dépasse ;
      - « Demander la position » : le résultat est écrit en clair, sur la page
        Localisation et sur la Vue d'ensemble, où rien n'est lu avant la demande.
    Le serveur est simulé (e2e/lib/console-simulee.mjs) : les deux fonctions de la
@@ -131,16 +133,16 @@ const demande = (process.argv[2] ?? "").toLowerCase();
 const lesCas = [];
 const echecs = [];
 
-/** Déclare un cas ; ils sont tous lancés à la fin du fichier. `avant` : réglage du serveur simulé. */
-function cas(nom, vue, preparer, essai, avant = aJour) {
-  if (!demande || nom.toLowerCase().includes(demande)) lesCas.push({ nom, vue, preparer, essai, avant });
+/** Déclare un cas ; ils sont tous lancés à la fin du fichier. `avant` : réglage du serveur simulé ; `taille` : écran. */
+function cas(nom, vue, preparer, essai, avant = aJour, taille = undefined) {
+  if (!demande || nom.toLowerCase().includes(demande)) lesCas.push({ nom, vue, preparer, essai, avant, taille });
 }
-async function jouer({ nom, vue, preparer, essai, avant }) {
+async function jouer({ nom, vue, preparer, essai, avant, taille }) {
   let ouverte = null;
   try {
     const serveur = creerServeur(preparer ?? undefined);
     if (avant) avant(serveur);
-    ouverte = await app.ouvrir(serveur, vue, { style: STYLE });
+    ouverte = await app.ouvrir(serveur, vue, { style: STYLE, taille });
     await essai({ s: serveur, page: ouverte.page });
     egal(ouverte.erreurs.join(" | "), "", "aucune erreur dans la page");
     console.log(`✓ ${nom}`);
@@ -169,6 +171,9 @@ const carteDeLaCarte = (page) => page.locator(".card", { has: page.getByRole("he
 const periode = (page) => page.getByRole("group", { name: "Période affichée sur la carte" });
 const choisir = (page, nom) => periode(page).getByRole("button", { name: nom, exact: true }).click();
 const titreDePeriode = async (page) => propre(await page.locator(".period-label").innerText());
+const fleche = (page, nom) => page.getByRole("button", { name: nom, exact: true });
+/** Flèche arrivée au bout : annoncée sans effet (aria-disabled), jamais « disabled » — elle garde le focus du clavier. */
+const auBout = (page, nom) => fleche(page, nom).evaluate((el) => el.getAttribute("aria-disabled") === "true" && !el.disabled);
 const resultat = (page) => page.getByTestId("period-result");
 /** Les étapes écrites, une par ligne : « Arrêt — Maison | de 07:00 à 08:00 · 1 h ». */
 const etapes = async (page) => (await page.locator(".trip-step").evaluateAll((lignes) => lignes.map((li) =>
@@ -190,8 +195,10 @@ cas("Jour : arrêts et trajets écrits avec leur zone, le trou est écrit et la 
 
   await choisir(page, "Jour");
   egal(await titreDePeriode(page), enToutesLettres(0), "le jour proposé est aujourd'hui");
-  verifier(await page.getByRole("button", { name: "Jour suivant" }).isDisabled(), "« Jour suivant » mène à demain : il doit être désactivé");
+  verifier(await auBout(page, "Jour suivant"), "« Jour suivant » mène à demain : il doit être sans effet, sans être « disabled »");
   await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
+  await fleche(page, "Jour suivant").click({ force: true });   // sans attendre qu'elle soit « active » : elle ne le sera pas
+  egal([await titreDePeriode(page), s.recues("RPC location_track").length], [enToutesLettres(0), 1], "« Jour suivant » au bout : ni demain affiché, ni lecture demandée");
 
   await page.getByRole("button", { name: "Jour précédent" }).click();
   egal(await titreDePeriode(page), enToutesLettres(1), "jour précédent");
@@ -218,8 +225,16 @@ cas("Jour : arrêts et trajets écrits avec leur zone, le trou est écrit et la 
   await jusquA(async () => (await anneaux(page)) === 1, "le lieu désigné est entouré sur la carte");
   await capture(page, "trajets-jour");
 
-  await page.getByRole("button", { name: "Jour suivant" }).click();
+  // Au clavier : la flèche ramène à aujourd'hui, arrive au bout, et garde le focus (un bouton « disabled » le perdrait).
+  await fleche(page, "Jour suivant").focus();
+  await page.keyboard.press("Enter");
   egal(await titreDePeriode(page), enToutesLettres(0), "retour à aujourd'hui");
+  verifier(await auBout(page, "Jour suivant"), "revenue à aujourd'hui, la flèche est au bout");
+  verifier(await fleche(page, "Jour suivant").evaluate((el) => el === document.activeElement), "la flèche arrivée au bout a perdu le focus du clavier");
+  const lectures = s.recues("RPC location_track").length;
+  await page.keyboard.press("Enter");
+  await repos(page);
+  egal([await titreDePeriode(page), s.recues("RPC location_track").length], [enToutesLettres(0), lectures], "Entrée sur la flèche au bout : rien ne change");
   egal(await anneaux(page), 0, "l'anneau d'hier ne reste pas sur la carte d'aujourd'hui");
   await aucuneErreur(page, "trajets du jour");
 });
@@ -241,7 +256,7 @@ cas("Jour : deux téléphones du même enfant font deux listes, jamais un seul t
 cas("Semaine et mois : du lundi au dimanche, le mois du calendrier, et l'allègement est annoncé", "location", hierEtAujourdhui, async ({ s, page }) => {
   await choisir(page, "Semaine");
   verifier(/^Du \d{1,2} \S+ au \d{1,2} \S+ \d{4}$/.test(await titreDePeriode(page)), `semaine mal écrite : « ${await titreDePeriode(page)} »`);
-  verifier(await page.getByRole("button", { name: "Semaine suivante" }).isDisabled(), "« Semaine suivante » mène après aujourd'hui : désactivé");
+  verifier(await auBout(page, "Semaine suivante"), "« Semaine suivante » mène après aujourd'hui : sans effet");
   const semaine = derniere(s, "RPC location_track");
   egal((Date.parse(semaine.p_to) - Date.parse(semaine.p_from)) / 86_400_000 >= 6.9, true, "sept jours demandés");
   egal(new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, weekday: "long" }).format(new Date(semaine.p_from)), "lundi", "la semaine commence le lundi");
@@ -251,7 +266,7 @@ cas("Semaine et mois : du lundi au dimanche, le mois du calendrier, et l'allège
   await page.getByRole("button", { name: "Semaine précédente" }).click();
   await jusquA(() => s.recues("RPC location_track").length === 2, "semaine précédente demandée");
   egal(Date.parse(semaine.p_from) - Date.parse(derniere(s, "RPC location_track").p_from) >= 6.9 * 86_400_000, true, "une semaine plus tôt");
-  verifier(await page.getByRole("button", { name: "Semaine suivante" }).isEnabled(), "« Semaine suivante » doit ramener à cette semaine");
+  egal(await fleche(page, "Semaine suivante").getAttribute("aria-disabled"), "false", "« Semaine suivante » doit ramener à cette semaine");
 
   await choisir(page, "Mois");
   const mois = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, month: "long", year: "numeric" }).format(new Date(derniere(s, "RPC location_track").p_from));
@@ -260,6 +275,71 @@ cas("Semaine et mois : du lundi au dimanche, le mois du calendrier, et l'allège
   egal(jourLocal(derniere(s, "RPC location_track").p_from, FUSEAU).slice(8), "01", "le mois commence le 1er");
   await aucuneErreur(page, "semaine et mois");
 });
+
+/* ===================== Aujourd'hui : rien de figé ============================ */
+/** Le téléphone envoie une position ; la page l'apprend (ici au retour au premier plan : le serveur simulé n'a pas de canal en direct). */
+async function positionArrive(s, page, lieu) {
+  const lues = s.recues("GET location_fixes").length;
+  s.tables.location_fixes.unshift(position(new Date().toISOString(), lieu));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await jusquA(() => s.recues("GET location_fixes").length > lues, "dernières positions relues");
+  await repos(page);
+}
+cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée, sans relire plus d'une fois par 30 secondes", "location", hierEtAujourdhui, async ({ s, page }) => {
+  const lectures = () => s.recues("RPC location_track").length;
+  await choisir(page, "Jour");
+  await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
+  egal(lectures(), 1, "journée lue une fois");
+  await page.clock.install();
+
+  await positionArrive(s, page, ECOLE);
+  await page.clock.fastForward(20_000);
+  await repos(page);
+  egal(lectures(), 1, "20 secondes après la lecture : pas encore relue");
+  await page.clock.fastForward(11_000);
+  await resultat(page).getByText(/^2 positions · /).waitFor();
+  egal(lectures(), 2, "journée relue une fois");
+  egal(await page.locator(".trip-step", { hasText: "École des Tilleuls" }).count(), 1, "la position arrivée est écrite dans la liste");
+
+  // Deux positions coup sur coup : une seule relecture, 30 secondes après la précédente.
+  await positionArrive(s, page, entre(MAISON, ECOLE, 1 / 2));
+  await positionArrive(s, page, MAISON);
+  await page.clock.fastForward(10_000);
+  await repos(page);
+  egal(lectures(), 2, "pas de relecture à chaque position");
+  await page.clock.fastForward(21_000);
+  await resultat(page).getByText(/^4 positions · /).waitFor();
+  egal(lectures(), 3, "une seule relecture pour les deux positions");
+
+  // Hier est terminé : une position qui arrive aujourd'hui n'y change rien, rien n'est relu.
+  await fleche(page, "Jour précédent").click();
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  const avant = lectures();
+  await positionArrive(s, page, ECOLE);
+  await page.clock.fastForward(60_000);
+  await repos(page);
+  egal(lectures(), avant, "journée passée : aucune relecture");
+  await aucuneErreur(page, "journée d'aujourd'hui");
+});
+
+cas("Écran de 320 px, texte agrandi à 200 % : la période, ses dates et la liste des arrêts ne dépassent pas", "location", hierEtAujourdhui, async ({ page }) => {
+  const depasse = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  await choisir(page, "Jour");
+  await fleche(page, "Jour précédent").click();
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  egal(await depasse(), 0, "journée et liste des arrêts à 320 px");
+  await choisir(page, "De… à…");
+  await page.getByLabel("Du", { exact: true }).fill(jour(120));
+  await page.getByText(/Les positions sont gardées 90 jours au plus/).waitFor();
+  egal(await depasse(), 0, "deux dates et message de refus à 320 px");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await repos(page);
+  egal(await depasse(), 0, "deux dates, texte à 200 %");
+  await choisir(page, "Semaine");
+  await resultat(page).getByText(/une position toutes les 5 minutes est affichée/).waitFor();
+  egal(await depasse(), 0, "semaine, texte à 200 %");
+  await capture(page, "trajets-320");
+}, aJour, { width: 320, height: 700 });
 
 /* ============================ De… à… ========================================= */
 cas("De… à… : une date à venir, plus de 90 jours ou deux dates à l'envers sont refusées, sans rien demander au serveur", "location", hierEtAujourdhui, async ({ s, page }) => {
