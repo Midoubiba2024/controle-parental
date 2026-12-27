@@ -132,7 +132,7 @@ export default {
     "S30.1": "Message « En grand », « Sans son » : la carte s'affiche en grand et l'appli ne lance aucun son",
     "S30.2": "Message « En petit », « Sans son » : la notification s'affiche (canal en bandeau), sans son ni vibration, et l'appli ne lance aucun son",
     "S30.3": "Message « En grand », « Avec son » : la carte s'affiche en grand et un son se lance, que le mode silencieux ne coupe pas",
-    "S30.4": "Deux messages « En petit », « Avec son » envoyés ensemble : un seul sonne (au plus un son toutes les 15 secondes, les deux tailles confondues) ; l'autre s'affiche quand même, sans bruit",
+    "S30.4": "Deux messages « En petit », « Avec son » envoyés ensemble : un seul sonne (au plus un son toutes les 15 secondes) ; l'autre s'affiche quand même, sans bruit, et aucun ne remplace l'autre dans le volet",
     "S30.5": "« En petit », « Avec son », sans autre son récent : la notification arrive avec son, comme avant",
     "S30.6": "Chez une enfant de 6 ans : le SOS et l'appel d'urgence (112) sont sur l'accueil, une seule fois, à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; sur les cinq onglets, le numéro de version de l'appli est écrit une fois, en haut à gauche, sans les toucher",
     "S30.7": "Composeur ouvert sur le 112 (jamais appelé) : un message « En petit » arrive sans son, sans vibration et sans bandeau, même envoyé « Avec son » ou sans choix du son",
@@ -195,12 +195,16 @@ export default {
         const resultats = fins.map((f) => f.resultat).sort();
         exiger(resultats[0] === "message_shown_sound_limited" && resultats[1] === "message_shown_sound_on",
           `Comptes rendus inattendus : ${resultats.join(", ")} (attendu : un « avec son » et un « son non joué à l'arrivée »).`);
-        // Les deux messages ont le même numéro de notification : le second traité, celui qui n'a pas sonné, reste affiché.
-        const muet = envoyes[fins.findIndex((f) => f.resultat === "message_shown_sound_limited")].payload.message;
-        const notification = await jusqua(async () => (await tel.notifications(APPLI)).find((n) => n.texte.includes(muet)),
-          { delai: 15_000, pas: 500, quoi: "la notification du message qui n'a pas sonné" });
-        await exigerBandeauSansBruit(tel, { resultat: "message_shown_sound_limited", canal: notification.canal }, "message_shown_sound_limited");
-        return `Deux messages « Avec son » envoyés ensemble : un seul compte rendu « avec son » ; l'autre s'affiche sur le canal « ${CANAL_SANS_BRUIT} » (bandeau, ni son ni vibration), et son compte rendu dit que le son n'a pas été joué à l'arrivée, sans dire pourquoi.`;
+        // Chaque message a SA notification : le second ne remplace pas le premier dans le volet (et ne
+        // coupe donc pas son son). Les deux restent, chacun sur son canal.
+        const texteDe = (resultat) => envoyes[fins.findIndex((f) => f.resultat === resultat)].payload.message;
+        const notificationDe = (texte, quoi) => jusqua(async () => (await tel.notifications(APPLI)).find((n) => n.texte.includes(texte)),
+          { delai: 15_000, pas: 500, quoi });
+        const muette = await notificationDe(texteDe("message_shown_sound_limited"), "la notification du message qui n'a pas sonné");
+        await exigerBandeauSansBruit(tel, { resultat: "message_shown_sound_limited", canal: muette.canal }, "message_shown_sound_limited");
+        const sonore = await notificationDe(texteDe("message_shown_sound_on"), "la notification du message qui a sonné (elle ne doit pas être remplacée par l'autre)");
+        exiger(sonore.canal === CANAL_AVEC_SON, `Le message qui a sonné est sur le canal « ${sonore.canal} » (attendu : « ${CANAL_AVEC_SON} »).`);
+        return `Deux messages « Avec son » envoyés ensemble : un seul compte rendu « avec son », sa notification reste sur « ${CANAL_AVEC_SON} » ; l'autre s'affiche à côté sur le canal « ${CANAL_SANS_BRUIT} » (bandeau, ni son ni vibration), et son compte rendu dit que le son n'a pas été joué à l'arrivée, sans dire pourquoi.`;
       });
 
       await verifier("S30.5", async () => {

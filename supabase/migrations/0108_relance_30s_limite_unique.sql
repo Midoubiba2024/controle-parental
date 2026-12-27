@@ -3,7 +3,10 @@
 --
 -- 1. SOS : un appui répété relance les parents (notification et SMS) au bout de 30 secondes, au
 --    lieu de 2 minutes. Le premier SMS n'attend toujours pas, et des appuis coup sur coup ne
---    donnent toujours qu'un seul SMS.
+--    donnent toujours qu'un seul SMS. Les plafonds de messages suivent (20 par SOS, 60 par jour,
+--    réserve de 20). L'anti-rafale des notifications (0041) n'est pas touché : au-delà de 10
+--    notifications de SOS d'un enfant en 10 minutes, une par minute au plus ; les SMS gardent
+--    leurs 30 secondes.
 -- 2. Temps d'écran : la limite quotidienne OU les limites par jour, jamais les deux à la fois.
 --    `public.time_limits_save` écrit celle que le parent enregistre et met l'autre de côté
 --    (`access_policies.limit_set_aside`) : la console la réaffiche, le téléphone ne la voit pas.
@@ -21,9 +24,19 @@ revoke execute on function app.sos_realert_due(timestamptz, timestamptz) from pu
 comment on function public.sos_repress(uuid) is
   'Appui répété sur SOS pendant un SOS en cours (appareil de l''enfant) : compté ; notification au plus une fois par 30 secondes, message (SMS, WhatsApp, Telegram) au plus tôt 30 secondes après le précédent, le premier compris.';
 
+comment on column public.sos_events.last_realert_at is
+  'LOT24 : heure serveur de la dernière nouvelle alerte aux parents pour un appui répété (au plus une par 30 secondes, 0108).';
+
 -- Relances quatre fois plus rapprochées : le plafond par SOS suit, pour que le SMS de fin parte aussi.
 alter table app.relay_config alter column episode_cap set default 20;
 update app.relay_config set episode_cap = 20 where episode_cap = 10;
+-- Le plafond du jour et sa réserve suivent aussi, par famille et par canal : sinon un seul SOS
+-- prendrait la moitié de la journée, et un second SOS le même jour serait vite muet. Même
+-- rapport qu'avant : quatre SOS au plafond avant d'épuiser la journée.
+alter table app.relay_config alter column daily_cap set default 60;
+update app.relay_config set daily_cap = 60 where daily_cap = 30;
+alter table app.relay_config alter column sos_reserve set default 20;
+update app.relay_config set sos_reserve = 20 where sos_reserve = 10;
 
 -- --- Limite de temps : une seule à la fois ------------------------------------------
 alter table public.access_policies add column if not exists limit_set_aside jsonb;

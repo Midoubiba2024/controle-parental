@@ -192,7 +192,8 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
   (réessayés au cycle réseau suivant), remise à zéro au désenrôlement ; canal et son d'un
   message en petit (`decideSmall`).
 * `CommandExecutor.notifyMessage` : message en petit, sur trois canaux (`AttentionPolicy.SmallChannel`),
-  même numéro de notification : `parent_messages` (bandeau et son du téléphone),
+  chaque message avec SA notification (`NotificationIds.parentMessage` : un second message ne
+  remplace pas le premier dans le volet et ne coupe pas son son) : `parent_messages` (bandeau et son du téléphone),
   `parent_messages_quiet` (« Messages des parents, sans son » : bandeau, ni son ni vibration —
   « Sans son », ou trop tôt après un autre son) et `parent_messages_silent` (« Messages des
   parents pendant un appel ou un SOS » : ni bandeau, ni son). Le canal vérifié avant l'envoi est celui qui sert : si l'enfant l'a coupé, le
