@@ -384,8 +384,17 @@ async function encadreEtGuide(page) {
   egal([await youtube.evaluate((d) => d.open), await temps.evaluate((d) => d.open)], [false, false], "guides repliés à l'arrivée");
   await youtube.locator("summary").click();
   egal(await youtube.evaluate((d) => d.open), true, "guide YouTube ouvert");
+  // L'adresse de « Mon activité » est écrite en toutes lettres : elle se tape sur le téléphone de l'enfant.
+  const adresse = new URL(OFFICIAL_TOOLS.youtubeHistory).host;
   egal((await youtube.locator("ol > li").allInnerTexts()).map(propre),
-    [1, 2, 3, 4].map((n) => propre(AIDE.official.youtube[`step${n}`])), "guide YouTube : quatre étapes, dans l'ordre");
+    [1, 2, 3, 4].map((n) => propre(texte(AIDE.official.youtube[`step${n}`], { address: adresse }))), "guide YouTube : quatre étapes, dans l'ordre");
+  verifier(propre(await youtube.locator("ol > li").nth(1).innerText()).includes(`l’adresse ${adresse}`), "l'étape 2 donne l'adresse à taper");
+  verifier(!/bouton/i.test(await youtube.locator("ol").innerText()), "aucune étape ne renvoie au bouton de l'application parent");
+  // Le bouton ouvre la page sur l'appareil du parent : c'est dit juste avant lui, pas après.
+  const avertissement = youtube.getByTestId("official-youtubeHistory-here");
+  egal(propre(await avertissement.innerText()), propre(AIDE.official.youtube.here), "avertissement : « sur l'appareil que vous utilisez », « votre propre historique »");
+  egal(await avertissement.evaluate((p) => Boolean(p.compareDocumentPosition(p.parentElement.querySelector('[data-testid="official-youtubeHistory"]')) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    true, "l'avertissement précède le bouton");
   verifier(propre(await youtube.innerText()).includes(propre(AIDE.official.youtube.limits)), "le guide dit que l'historique peut être incomplet");
   await temps.locator("summary").focus();
   await page.keyboard.press("Enter");

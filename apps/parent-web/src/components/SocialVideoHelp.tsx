@@ -10,7 +10,9 @@ import { Repli } from "./settings/PartieReglages";
    Ce détail n'est PAS relevé : il faudrait lire l'écran ou le contenu, ce que
    l'application enfant ne fait jamais (règle n° 1). Cet encadré le dit tel quel,
    puis renvoie vers les deux outils officiels qui le montrent, à lire sur le
-   téléphone ou avec le compte de l'enfant, avec lui.
+   téléphone ou avec le compte de l'enfant, avec lui. Le guide de YouTube donne l'adresse à
+   taper SUR LE TÉLÉPHONE DE L'ENFANT ; le bouton, lui, ouvre la page sur l'appareil du parent,
+   où il montrerait l'historique du parent : c'est écrit juste au-dessus du bouton.
 
    Montré sous la vue « Réseaux sociaux et vidéo » du journal (Filtrage) et sous le
    tableau par jour de la page Applications. Rien n'est lu ni envoyé : du texte et
@@ -54,10 +56,12 @@ export function SocialVideoHelp() {
       <Repli titre={t("views.filtering.socialVideoHelp.official.youtube.title")} data-testid="guide-youtube">
         <ol className="guide-steps">
           <li>{t("views.filtering.socialVideoHelp.official.youtube.step1")}</li>
-          <li>{t("views.filtering.socialVideoHelp.official.youtube.step2")}</li>
+          {/* L'adresse se tape sur le téléphone de l'enfant : le bouton, lui, ouvre la page sur l'appareil du parent. */}
+          <li>{t("views.filtering.socialVideoHelp.official.youtube.step2", { address: new URL(OFFICIAL_TOOLS.youtubeHistory).host })}</li>
           <li>{t("views.filtering.socialVideoHelp.official.youtube.step3")}</li>
           <li>{t("views.filtering.socialVideoHelp.official.youtube.step4")}</li>
         </ol>
+        <p className="muted small" data-testid="official-youtubeHistory-here">{t("views.filtering.socialVideoHelp.official.youtube.here")}</p>
         <p><OfficialLink tool="youtubeHistory" primary>{t("views.filtering.socialVideoHelp.official.youtube.open")}</OfficialLink></p>
         <p className="muted small">{t("views.filtering.socialVideoHelp.official.youtube.limits")}</p>
         <p className="small"><OfficialLink tool="youtubeParentHelp">{t("views.filtering.socialVideoHelp.official.youtube.help")}</OfficialLink></p>

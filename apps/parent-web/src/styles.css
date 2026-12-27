@@ -1987,5 +1987,6 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .social-video-unseen { min-width: 0; overflow-wrap: anywhere; }
 .social-video-unseen > strong { display: block; color: var(--c-ink); }
 .social-video-unseen > p { margin: 6px 0 0; }
-.guide-steps { margin: 4px 0 12px; padding-inline-start: 22px; }
+/* overflow-wrap : l'adresse à taper (étape 2 du guide de YouTube) se replie sur un écran étroit au texte agrandi. */
+.guide-steps { margin: 4px 0 12px; padding-inline-start: 22px; overflow-wrap: anywhere; }
 .guide-steps > li + li { margin-top: 6px; }

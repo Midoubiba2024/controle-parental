@@ -329,6 +329,8 @@ test("textes : l'encadré dit ce qui ne se voit pas et pourquoi, le guide dit o�
   assert.match(H.unseen.hidden, /pages ouvertes/);
   assert.match(H.unseen.hidden, /vidéos regardées/);
   assert.match(H.unseen.why, /ne lit ni l’écran ni le contenu/);
+  // C'est l'application qui ne voit que le nom du site : le téléphone, lui, affiche bien les pages.
+  assert.match(H.unseen.why, /elle n’en voit que le nom du site/);
   // Les outils officiels se lisent sur le téléphone ou le compte de l'enfant, avec lui.
   assert.match(H.official.intro, /sur le téléphone de votre enfant ou avec son compte/);
   assert.match(H.official.intro, /avec votre enfant/);
@@ -340,6 +342,26 @@ test("textes : l'encadré dit ce qui ne se voit pas et pourquoi, le guide dit o�
     assert.match(guide.step1, /en sa présence/);
   }
   assert.match(H.official.youtube.limits, /incomplet/);
+});
+
+test("guide YouTube : l'adresse se tape sur le téléphone de l'enfant ; le bouton dit qu'il ouvre la page sur l'appareil du parent", () => {
+  const Y = fr.views.filtering.socialVideoHelp.official.youtube;
+  // Le bouton est dans l'application parent : touché sur l'appareil du parent, il montre l'historique
+  // du compte Google du parent. Aucune étape ne doit donc y renvoyer.
+  for (const etape of [Y.step1, Y.step2, Y.step3, Y.step4]) assert.ok(!/bouton/i.test(etape), `une étape renvoie au bouton : ${etape}`);
+  assert.match(Y.step2, /^Sur ce téléphone/);
+  assert.match(Y.step2, /tapez l’adresse \{address\}/);
+  assert.match(Y.step3, /« Historique YouTube », puis « Gérer l’historique »/);
+  // L'adresse à taper est celle de la page officielle, prise dans la liste des liens.
+  assert.equal(new URL(outils.OFFICIAL_TOOLS.youtubeHistory).host, "myactivity.google.com");
+  const source = lire("src/components/SocialVideoHelp.tsx");
+  assert.match(source, /youtube\.step2", \{ address: new URL\(OFFICIAL_TOOLS\.youtubeHistory\)\.host \}/);
+  // Le bouton dit où il ouvre la page, et ce qu'on y verrait ; c'est écrit AVANT le bouton.
+  assert.match(Y.here, /sur l’appareil que vous utilisez en ce moment/);
+  assert.match(Y.here, /si ce n’est pas le téléphone de votre enfant, vous verrez votre propre historique, pas le sien/);
+  assert.match(Y.open, /sur cet appareil$/);
+  const [avertissement, bouton] = [source.indexOf("official.youtube.here"), source.indexOf('tool="youtubeHistory"')];
+  assert.ok(avertissement > 0 && avertissement < bouton, "l'avertissement doit précéder le bouton");
 });
 
 test("textes : des phrases pour un parent — « application parent », jamais « console »", () => {
