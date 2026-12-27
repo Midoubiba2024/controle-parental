@@ -1960,6 +1960,15 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 @media (min-width: 641px) {
   table.tbl.cols-fixes { table-layout: fixed; }
   table.tbl.cols-fixes td { white-space: normal; overflow-wrap: anywhere; }
+  /* .valeurs-courtes (tableau par jour des applications) : type, durée et nombre ne se coupent jamais
+     et ne passent jamais sur la colonne voisine. Les largeurs du <colgroup> ne sont alors qu'un souhait,
+     tenu dès que la place suffit ; dans une fenêtre étroite (tablette, petit portable), chaque colonne
+     garde la largeur de son contenu et le tableau défile dans son cadre, comme les autres tableaux. */
+  table.tbl.cols-fixes.valeurs-courtes { table-layout: auto; }
+  table.tbl.cols-fixes.valeurs-courtes td { white-space: nowrap; overflow-wrap: normal; }
+  /* Le nom de l'application, la date écrite en entier et un titre de colonne de deux mots peuvent aller à la ligne. */
+  table.tbl.cols-fixes.valeurs-courtes td:is(:first-child, :last-child) { white-space: normal; min-width: 6em; }
+  table.tbl.cols-fixes.valeurs-courtes th { white-space: normal; }
 }
 @media (max-width: 640px) {
   table.tbl.cols-fixes colgroup { display: none; }

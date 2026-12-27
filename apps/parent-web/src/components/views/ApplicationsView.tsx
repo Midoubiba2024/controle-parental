@@ -171,8 +171,9 @@ function SocialVideoDayTable({ day }: { day: SocialVideoDay }) {
   return (
     <section style={{ marginTop: 14 }} data-testid={`social-video-day-${day.day}`}>
       <h3>{fmt.dayFull(day.day)} <span className="muted small">{t("views.applications.socialVideo.dayTotal", { duration: fmtDuration(day.ms) })}</span></h3>
-      {/* Colonnes de même largeur d'un jour à l'autre ; sur téléphone, chaque valeur garde son libellé. */}
-      <div className="tbl-wrap"><table className="tbl cols-fixes">
+      {/* Colonnes de même largeur d'un jour à l'autre tant que la place suffit (valeurs courtes jamais
+          coupées : styles.css) ; sur téléphone, chaque valeur garde son libellé. */}
+      <div className="tbl-wrap"><table className="tbl cols-fixes valeurs-courtes">
         <colgroup>
           <col style={{ width: "26%" }} /><col style={{ width: "20%" }} /><col style={{ width: "12%" }} /><col style={{ width: "14%" }} /><col style={{ width: "28%" }} />
         </colgroup>

@@ -505,6 +505,71 @@ for (const [nom, options] of [["320 px", { taille: { width: 320, height: 640 } }
   }, options);
 }
 
+/* ============================== Fenêtres étroites d'un ordinateur ============================== */
+// Entre le téléphone (tableau sans colonnes, jusqu'à 640 px) et le grand écran, les colonnes sont
+// serrées : tablette, fenêtre réduite, petit portable (le menu de gauche prend sa place dès 901 px).
+const FENETRES_ETROITES = [641, 720, 901, 960, 1024];
+/**
+ * Dans les tableaux de la carte qui contient `repere` : ce qui sort de sa cellule (et recouvrirait
+ * la cellule voisine), et les valeurs des colonnes `courtes` (rangs à partir de 0 : type, durée,
+ * nombre) écrites sur plus d'une ligne — « 1 h 05 » coupé en « 1 h 0 » et « 5 » ne se lit plus.
+ */
+const cellulesAbimees = (page, repere, courtes) => page.evaluate(([repere, courtes]) => {
+  const defauts = [];
+  const carte = document.querySelector(`[data-testid="${repere}"]`).closest(".card");
+  for (const cellule of carte.querySelectorAll("table.tbl th, table.tbl td")) {
+    const cadre = cellule.getBoundingClientRect();
+    const quoi = `« ${(cellule.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 30)} »`;
+    const dUneLigne = cellule.tagName === "TD" && courtes.includes(cellule.cellIndex);
+    const textes = document.createTreeWalker(cellule, NodeFilter.SHOW_TEXT);
+    for (let texte = textes.nextNode(); texte; texte = textes.nextNode()) {
+      const plage = document.createRange();
+      plage.selectNodeContents(texte);
+      const lignes = [...plage.getClientRects()].filter((r) => r.width > 0);
+      if (lignes.some((r) => r.right > cadre.right + 1 || r.left < cadre.left - 1)) defauts.push(`${quoi} sort de sa cellule`);
+      if (dUneLigne && new Set(lignes.map((r) => Math.round(r.top))).size > 1) defauts.push(`${quoi} est coupé en plusieurs lignes`);
+    }
+    for (const el of cellule.querySelectorAll("*")) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && (r.right > cadre.right + 1 || r.left < cadre.left - 1)) defauts.push(`${quoi} sort de sa cellule`);
+    }
+  }
+  return [...new Set(defauts)];
+}, [repere, courtes]);
+/** Une application au nom long, plus de dix heures et plus de mille ouvertures : les valeurs les plus larges. */
+const tempsEcranCharge = (t) => {
+  tempsEcran(t);
+  t.usage_daily = [...t.usage_daily, { id: "rv-charge", child_id: LEA, device_id: DEV, day: dayKey(0), package_name: "com.exemple.reseaudesamisdelecole",
+    app_label: "Le réseau des amis de l’école", category: "social", total_foreground_ms: 605 * MIN, launch_count: 1234, last_used_at: il(2 * H) }]
+    .sort((a, b) => b.day.localeCompare(a.day));
+};
+
+cas("Fenêtre étroite d'ordinateur (641 à 1024 px) : tableau par jour des applications — aucune valeur coupée, aucune colonne sur sa voisine", "apps", tempsEcranCharge, async ({ page }) => {
+  await carte(page).waitFor();
+  for (const largeur of FENETRES_ETROITES) {
+    await page.setViewportSize({ width: largeur, height: 900 });
+    await repos(page);
+    // Type, durée et nombre d'ouvertures : des valeurs courtes, qui se lisent d'un seul tenant.
+    egal(await cellulesAbimees(page, "social-video-apps", [1, 2, 3]), [], `tableau par jour à ${largeur} px`);
+    await rienNeDepasse(page, "social-video-apps", `Applications, ${largeur} px`);
+    // Les cinq colonnes se voient d'un coup. Seule exception : juste au-dessus de 900 px, quand le menu de
+    // gauche vient de prendre sa place, le tableau défile de quelques dizaines de pixels dans son cadre.
+    const cache = await jours(page).first().locator(".tbl-wrap").evaluate((cadre) => cadre.scrollWidth - cadre.clientWidth);
+    if (largeur !== 901) verifier(cache <= 1, `à ${largeur} px, le tableau par jour défile de ${cache} px dans son cadre : une colonne est cachée`);
+    await capture(page, `fenetre-applications-${largeur}`);
+  }
+}, ORDINATEUR);
+
+cas("Fenêtre étroite d'ordinateur (641 à 1024 px) : services du journal — aucune colonne sur sa voisine", "filter", journal, async ({ page }) => {
+  await ouvrirVue(page);
+  for (const largeur of FENETRES_ETROITES) {
+    await page.setViewportSize({ width: largeur, height: 900 });
+    await repos(page);
+    egal(await cellulesAbimees(page, "social-video-journal", []), [], `services du journal à ${largeur} px`);
+    await rienNeDepasse(page, "social-video-journal", `Filtrage, ${largeur} px`);
+  }
+}, ORDINATEUR);
+
 const enMemeTemps = Math.max(1, Math.min(4, availableParallelism()));
 const total = lesCas.length;
 await Promise.all(Array.from({ length: enMemeTemps }, async () => {
