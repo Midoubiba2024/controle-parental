@@ -36,6 +36,7 @@ import { build, preview } from "vite";
 import { chromium } from "playwright-core";
 import { TABLES, RPC, USER, dayKey } from "./fixtures.mjs";
 import { fuseauDeMidi } from "./lib/fuseau.mjs";
+import { deplierLesRegles } from "./lib/regles-ouvertes.mjs";
 
 // L'essai et la page partagent le même fuseau, donc le même « aujourd'hui » : avec une machine à l'heure
 // universelle et une page à l'heure de Paris, leurs dates différaient d'un jour entre minuit et 1 h.
@@ -181,6 +182,7 @@ async function simulerReseau(context, etat) {
 async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height: 800 }, rtl = false, vu = ".status-pill" } = {}) {
   const context = await browser.newContext({ locale: "fr-FR", timezoneId: FUSEAU, reducedMotion: "reduce", viewport, deviceScaleFactor: 2 });
   await simulerReseau(context, etat);
+  await deplierLesRegles(context);
   await context.addInitScript(([k, s, v, droite]) => {
     localStorage.setItem(k, s);
     if (!localStorage.getItem("cp.view")) localStorage.setItem("cp.view", v);
@@ -692,6 +694,8 @@ try {
     const etat = serveur();
     const { context, page, erreurs } = await ouvrir(etat, { vue });
     const carte = page.locator(".card").filter({ has: page.getByRole("searchbox") });
+    // Règles d'accès : « Nouvelles apps » est coché d'office (27/12/2026) ; l'essai porte sur toute la liste.
+    if (vue === "rules") await carte.getByRole("checkbox", { name: /Nouvelles apps/ }).uncheck();
     const noms = async () => (await carte.locator(".nm").allInnerTexts()).map((n) => n.trim());
     await attendre(async () => (await noms()).length >= 3, `${quoi} : liste d'applications`);
     const avant = await noms();

@@ -14,6 +14,7 @@
    Rien ne sort : toute autre origine est coupée. Données 100 % fictives.
    ============================================================================= */
 import { randomUUID } from "node:crypto";
+import { deplierLesRegles } from "./regles-ouvertes.mjs";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -505,6 +506,7 @@ export async function demarrer({ nom, port }) {
       await serveur.brancher(context, base);
       await context.addInitScript(([k, s, v]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", v); },
         [STORAGE_KEY, JSON.stringify(session()), vue]);
+      await deplierLesRegles(context);
       const page = await context.newPage();
       page.setDefaultTimeout(8_000);
       const erreurs = [];

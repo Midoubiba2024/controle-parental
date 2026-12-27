@@ -2,7 +2,7 @@
 <!-- Fichier GÉNÉRÉ depuis apps/parent-web/src/i18n/locales/fr.ts (clés legal.child6 / legal.child11) : ne pas modifier ici. -->
 <!-- Régénérer : cd apps/parent-web && npm run legal:export. Lignes : « ## » = titre de section, « - » = puce. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr" tools:ignore="MissingTranslation">
-    <string name="notice_version" translatable="false">2026-12-26</string>
+    <string name="notice_version" translatable="false">2026-12-27</string>
     <string name="notice_child6_title">Ce que fait cette application — pour toi (6-10 ans)</string>
     <string-array name="notice_child6_lines">
         <item>## Pourquoi cette application est là</item>

@@ -9,7 +9,7 @@ import type { Child } from "../../lib/types";
 import { ActionError } from "../ActionError";
 import { ConfirmBox } from "../ConfirmBox";
 import { ic } from "../icons";
-import { CardHead } from "../Ui";
+import { PartieRegles } from "./PartieRegles";
 
 type Action = "save" | "restore" | "undo";
 
@@ -60,8 +60,8 @@ export function SettingsFileCard({ child, reload }: { child: Child; reload: () =
   }, t("settingsFile.undone"));
 
   return (
-    <section className="card stack-card" aria-labelledby="settings-file">
-      <CardHead id="settings-file" title={t("settingsFile.title")} sub={t("settingsFile.sub", { name })} />
+    <PartieRegles id="file" titre={t("settingsFile.title")} icone={Download} tone="neutral" resume={t("settingsFile.resume")}>
+      <p className="card-sub">{t("settingsFile.sub", { name })}</p>
       <div className="row" style={{ gap: 8 }}>
         <button type="button" aria-busy={busy === "save"} onClick={() => void run("save", () => saveSettingsFile(child), t("settingsFile.saved"))}>
           <Download {...ic} size={18} />{t("settingsFile.save")}
@@ -98,6 +98,6 @@ export function SettingsFileCard({ child, reload }: { child: Child; reload: () =
         </button>
       )}
       <p className="muted small" style={{ margin: "10px 0 0" }}>{t("settingsFile.notIncluded")}</p>
-    </section>
+    </PartieRegles>
   );
 }

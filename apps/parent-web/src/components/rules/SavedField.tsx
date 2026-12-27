@@ -12,7 +12,7 @@ import type { SettingsWriter, WriteResult } from "./useSettingsWriter";
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>,
   "name" | "type" | "value" | "defaultValue" | "max" | "min" | "onInput" | "onBlur" | "onKeyDown">;
 
-export function SavedField({ w, spot, name, saved, rules, write, onRestored, submit, className, ...input }: InputProps & {
+export function SavedField({ w, spot, name, saved, rules, write, onRestored, submit, read, onText, className, ...input }: InputProps & {
   w: SettingsWriter;
   /** Endroit de la carte où s'affiche un échec (« carte:endroit »). */
   spot: string;
@@ -22,7 +22,7 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
   saved: string;
   rules: FieldRules;
   /** Enregistre le texte ("" = plus de valeur). */
-  write: (text: string) => Promise<WriteResult>;
+  write?: (text: string) => Promise<WriteResult>;
   /** Le parent a remis lui-même la valeur enregistrée : une saisie refusée est abandonnée. */
   onRestored?: () => void;
   /**
@@ -30,7 +30,12 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
    * que ce bouton appelle.
    */
   submit?: MutableRefObject<(() => void) | null>;
+  /** Plusieurs champs pour UN bouton : le composant y pose la fonction qui rend son texte, une fois vérifié. */
+  read?: MutableRefObject<(() => string) | null>;
+  /** Texte montré par le champ, à chaque changement (pour savoir s'il reste quelque chose à enregistrer). */
+  onText?: (text: string) => void;
 }) {
+  const byButton = submit != null || read != null;
   const { t } = useI18n();
   const el = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
@@ -72,7 +77,11 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
     setVersion((v) => v + 1);
   });
 
+  // Le champ a pu être recréé ou corrigé : la page sait toujours ce qu'il montre.
+  useEffect(() => { onText?.(el.current?.value ?? ""); });
+
   async function send(text: string, quiet: boolean) {
+    if (!write) return;
     const input = el.current;
     const m = memory.current;
     const turn = ++m.turn;
@@ -120,7 +129,7 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
     const input = el.current;
     if (!input || document.activeElement === input || input.value === memory.current.base) return;
     const field = input.getAttribute("aria-label") ?? input.labels?.[0]?.textContent?.trim() ?? "";
-    w.unsaved(spot, name, t(submit ? "views.rules.recoveredButton" : "views.rules.recovered", { field }));
+    w.unsaved(spot, name, t(byButton ? "views.rules.recoveredButton" : "views.rules.recovered", { field }));
   }
 
   /** Champ enregistré par un bouton : le quitter n'écrit rien. */
@@ -129,27 +138,31 @@ export function SavedField({ w, spot, name, saved, rules, write, onRestored, sub
     rerender((n) => n + 1);
   }
 
-  /** Bouton « Enregistrer » : enregistre toujours ; une saisie illisible redevient la valeur enregistrée. */
-  function press() {
+  /** Texte à enregistrer ; une saisie illisible redevient la valeur enregistrée. */
+  function checked(): string {
     const input = el.current;
     const m = memory.current;
-    if (!input) return;
     const current = m.sent ?? m.base;
+    if (!input) return current;
     const decision = decideField(input.value, input.validity.badInput, current, rules);
     const text = decision.kind === "save" ? decision.text : current;
     input.value = text;
-    void send(text, false);
+    return text;
   }
-  useEffect(() => { if (submit) submit.current = press; });
+  /** Bouton « Enregistrer » : enregistre toujours, même un texte inchangé. */
+  useEffect(() => {
+    if (submit) submit.current = () => { void send(checked(), false); };
+    if (read) read.current = checked;
+  });
 
   return (
     <input {...input} key={version} ref={el} name={name} type={rules.type} defaultValue={memory.current.base}
       min={rules.type === "number" ? 0 : undefined} max={rules.max}
       className={["saved-field", className].filter(Boolean).join(" ")}
       aria-invalid={w.failed(name) || undefined}
-      onInput={recovered}
-      onBlur={submit ? quit : leave}
-      onKeyDown={submit ? undefined : (e) => { if (e.key === "Enter") leave(); }} />
+      onInput={(e) => { onText?.(e.currentTarget.value); recovered(); }}
+      onBlur={byButton ? quit : leave}
+      onKeyDown={byButton ? undefined : (e) => { if (e.key === "Enter") leave(); }} />
   );
 }
 

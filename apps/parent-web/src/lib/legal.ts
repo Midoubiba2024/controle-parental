@@ -5,15 +5,17 @@ import { t } from "../i18n";
 
 /**
  * Version en vigueur des textes. DOIT rester égale à app.legal_version() — la
- * dernière migration qui la définit (LOT 38 : 0098) — vérifié par test:logic.
+ * dernière migration qui la définit (0108) — vérifié par test:logic.
  * À changer dès qu'un texte change sur le fond.
  * 2026-12-11 (LOT 26) : SMS par l'opérateur du parent (Free) et WhatsApp gratuit par
  * CallMeBot (service non officiel, possiblement hors UE).
  * 2026-12-12 (LOT 28) : alertes SOS par Telegram (Bot API officielle, hors UE).
  * 2026-12-26 (LOT 38) : détail des appels, seulement avec l'accord de l'enfant ; le numéro
  * passe par le serveur, qui n'en garde qu'un code et les 4 derniers chiffres (docs/26-APPELS-ACCORD.md).
+ * 2026-12-27 : recherche d'une adresse pour une zone de sécurité, par le service public des
+ * adresses (Géoplateforme de l'IGN), qui ne reçoit que le texte tapé par le parent (0108).
  */
-export const LEGAL_VERSION = "2026-12-26";
+export const LEGAL_VERSION = "2026-12-27";
 
 /**
  * LOT 26 — Version de BASE (= app.legal_base_version()) : une attestation sur cette
@@ -49,8 +51,11 @@ export function legalVersionOk(v: string | null | undefined): boolean {
  * 2026-12-12 (LOT 28) : l'alerte peut aussi passer par Telegram (prénom, heure, lien).
  * 2026-12-26 (LOT 38) : l'enfant décide seul de partager ou non le détail de ses appels ; le
  * numéro devient un code ; les secours et les numéros d'aide ne sont jamais montrés.
+ * 2026-12-27 : texte inchangé pour l'enfant. La version suit celle des textes du parent
+ * (jamais antérieure, test:logic et NoticeEnfantVersionTest) ; l'écran d'accord se rouvre une
+ * fois, sans rien bloquer.
  */
-export const CHILD_NOTICE_VERSION = "2026-12-26";
+export const CHILD_NOTICE_VERSION = "2026-12-27";
 
 /** Version d'un document légal (les notices enfant ont la leur). */
 export function legalVersionOf(doc: LegalDocId): string {

@@ -1,25 +1,34 @@
-// Dernières commandes envoyées au téléphone (LOT 13d, LOT 19), effaçables (LOT 25).
+// Commandes envoyées au téléphone (LOT 13d, LOT 19), effaçables (LOT 25). Retirées de « Pause &
+// verrouillage » à la demande du parent (27/12/2026) : une partie repliée, tout en bas de la page,
+// pour qu'elles restent effaçables.
 import { useEffect, useRef } from "react";
+import { History } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { commandView, messageLevelOf, messageReadView, ringView, shownCommands } from "../../lib/commands";
 import { fmtDateTime } from "../../lib/format";
 import { useEraseSelection } from "../../lib/historyErase";
 import type { Child, Command } from "../../lib/types";
 import { EraseBar, RowCheck } from "../EraseBar";
+import { useServerClockOffset } from "../../lib/serverClock";
+import { PartieRegles } from "./PartieRegles";
 import { commandName, readText, resultText, ringText, soundText, statusText } from "./commandText";
 
 /** Seules les commandes closes s'effacent (exécutées, expirées, annulées…). */
 const isClosed = (c: Command) => c.status !== "pending" && c.status !== "delivered";
 
-export function RecentCommands({ familyId, child, commands, now, readAt, onErased }: {
+export function CommandsHistory({ familyId, child, commands, fetchedAt, onErased }: {
   familyId: string;
   child: Child;
   commands: readonly Command[];
-  /** Heure courante et heure de lecture de la liste, à l'heure du serveur. */
-  now: number; readAt: number;
+  /** Heure de lecture de la liste (horloge du navigateur). */
+  fetchedAt: number | null;
   onErased: () => void;
 }) {
   const { t } = useI18n();
+  // Heure courante et heure de lecture de la liste, à l'heure du serveur.
+  const offset = useServerClockOffset();
+  const now = Date.now() + offset;
+  const readAt = (fetchedAt ?? Date.now()) + offset;
   // Une commande cochée reste affichée, donc cochée, même quand de nouvelles arrivent.
   const checked = useRef<ReadonlySet<string>>(new Set());
   const sel = useEraseSelection(shownCommands(commands, checked.current).filter(isClosed).map((c) => c.id));
@@ -27,8 +36,8 @@ export function RecentCommands({ familyId, child, commands, now, readAt, onErase
 
   if (commands.length === 0) return null;
   return (
-    <>
-      <h3 style={{ marginTop: 16 }}>{t("views.rules.instantControl.recentCommands")}</h3>
+    <PartieRegles id="history" titre={t("views.rules.history.title")} icone={History} tone="neutral"
+      resume={t("views.rules.history.resume", { count: commands.length })}>
       <EraseBar kind="commands" familyId={familyId} child={child} sel={sel} onErased={onErased} />
       <ul className="plain">
         {shownCommands(commands, sel.selected).map((c) => {
@@ -65,6 +74,6 @@ export function RecentCommands({ familyId, child, commands, now, readAt, onErase
           );
         })}
       </ul>
-    </>
+    </PartieRegles>
   );
 }

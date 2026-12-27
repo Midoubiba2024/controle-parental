@@ -191,16 +191,33 @@ export async function savePolicy(
   return { error: error ? errorMessage(error) : null };
 }
 
-/** Limite d'un ou de plusieurs jours de la semaine (0 = dimanche … 6 = samedi) ; null = plus de limite. */
-export async function saveDayLimits(
-  familyId: string, childId: string, days: readonly number[], minutes: number | null,
+/** Limites par jour : jour (0 = dimanche … 6 = samedi) → minutes. */
+export type DayLimits = Readonly<Record<string, number>>;
+
+/** LA limite de temps de l'enfant : quotidienne (null = aucune) ou par jour. L'autre est mise de côté (0108). */
+export async function saveTimeLimit(
+  childId: string, limit: { daily: number | null } | { days: DayLimits },
 ): Promise<{ error: string | null }> {
-  const { error } = minutes == null
-    ? await supabase.from("screen_time_limits").delete().eq("child_id", childId).in("day_of_week", [...days])
-    : await supabase.from("screen_time_limits").upsert(
-      days.map((day) => ({ family_id: familyId, child_id: childId, day_of_week: day, limit_minutes: minutes })),
-      { onConflict: "child_id,day_of_week" });
+  const { error } = await supabase.rpc("time_limits_save", "days" in limit
+    ? { p_child: childId, p_mode: "weekday", p_days: limit.days }
+    : { p_child: childId, p_mode: "daily", p_daily: limit.daily });
   return { error: error ? errorMessage(error) : null };
+}
+
+/**
+ * Laquelle des deux limites s'applique, et ce que chaque champ montre. `both` : réglage d'avant
+ * le 27/12/2026, où les limites par jour remplaçaient la quotidienne ces jours-là seulement.
+ */
+export function timeLimitState(
+  policy: Pick<AccessPolicy, "daily_limit_minutes" | "limit_set_aside"> | null,
+  limits: readonly { day_of_week: number | null; limit_minutes: number }[],
+): { inForce: "daily" | "weekday" | "both"; daily: number | null; days: DayLimits } {
+  const days = Object.fromEntries(limits.filter((l) => l.day_of_week != null).map((l) => [String(l.day_of_week), l.limit_minutes]));
+  const daily = policy?.daily_limit_minutes ?? null;
+  if (Object.keys(days).length === 0) return { inForce: "daily", daily, days: policy?.limit_set_aside?.days ?? {} };
+  return daily == null
+    ? { inForce: "weekday", daily: policy?.limit_set_aside?.daily ?? null, days }
+    : { inForce: "both", daily, days };
 }
 
 /** Une catégorie ou une application de l'enfant. */
@@ -372,14 +389,19 @@ export function matchingAgePreset(
   limits: readonly { day_of_week: number | null; limit_minutes: number }[],
   appRules: readonly { target_type: string; target_value: string; action: string; daily_limit_minutes: number | null }[],
 ): AgeProfile | null {
-  const days = limits.filter((l) => l.day_of_week != null);
+  // Ce qui s'applique vraiment chaque jour : sa limite, sinon la quotidienne (réglages d'avant 0108).
+  const inForce = (day: number) => limits.find((l) => l.day_of_week === day)?.limit_minutes ?? policy?.daily_limit_minutes ?? null;
   return (Object.keys(AGE_PRESETS) as AgeProfile[]).find((k) => {
     const p = AGE_PRESETS[k];
-    return policy?.daily_limit_minutes === p.dailyMinutes
-      && days.length === 2 && [6, 0].every((d) => days.some((l) => l.day_of_week === d && l.limit_minutes === p.weekendMinutes))
+    return Object.entries(presetDays(p)).every(([day, minutes]) => inForce(Number(day)) === minutes)
       && p.categoryLimits.every((c) => appRules.some((r) => r.target_type === "category" && r.target_value === c.category
         && r.action === "limit" && r.daily_limit_minutes === c.minutes));
   }) ?? null;
+}
+
+/** Un repère par âge a deux durées, semaine et week-end : ce sont des limites par jour. */
+export function presetDays(p: Pick<AgePreset, "dailyMinutes" | "weekendMinutes">): DayLimits {
+  return Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [String(d), d === 0 || d === 6 ? p.weekendMinutes : p.dailyMinutes]));
 }
 
 /* --------------------------- Limite effective du jour -------------------- */

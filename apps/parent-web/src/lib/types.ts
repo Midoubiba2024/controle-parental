@@ -232,6 +232,8 @@ export interface AccessPolicy {
   child_id: string;
   enforcement_mode: DeviceMode;
   daily_limit_minutes: number | null;
+  /** Limite que le parent n'applique pas en ce moment, gardée pour être réaffichée (0108). */
+  limit_set_aside?: { daily?: number; days?: Record<string, number> } | null;
   grace_enabled: boolean;
   grace_minutes: number;
   grace_uses_per_day: number;

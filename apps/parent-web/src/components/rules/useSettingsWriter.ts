@@ -5,9 +5,9 @@
 //   * chaque écriture est suivie d'une relecture, même après un échec : l'écran montre
 //     ce que le serveur a vraiment ;
 //   * un message d'échec s'affiche à l'endroit touché, jamais en tête de page ;
-//   * pendant l'enregistrement d'un bouton, d'une case ou d'une liste (relecture comprise),
-//     les autres boutons et listes attendent. Quitter un CHAMP ne désactive rien : sinon le
-//     bouton touché juste après serait désactivé sous le doigt, et l'appui perdu.
+//   * RIEN ne se grise pendant un enregistrement (demande du parent du 27/12/2026 : cocher une
+//     case faisait passer au gris, une seconde, les listes des autres cartes). Un geste fait
+//     entre-temps attend son tour ; seul le même bouton, touché deux fois, ne part qu'une fois.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, useI18n } from "../../i18n";
 import { afterRead, afterWrite, forgetField, hasFailed, notesAt, type CardNote, type Gesture } from "../../lib/settingsForm";
@@ -25,7 +25,7 @@ export interface SaveOptions {
   control?: string;
   /** Champ de saisie : en cas d'échec, il garde le texte tapé. */
   field?: boolean;
-  /** Sortie d'un champ : ne fait attendre aucun bouton ni aucune liste. */
+  /** Sortie d'un champ : aucun bouton n'est montré « en cours ». */
   quiet?: boolean;
   /** Ce geste remplace les autres réglages de la carte (préréglage) : ses champs suivent le serveur. */
   resets?: boolean;
@@ -74,10 +74,8 @@ export function useFocusBack(busy: boolean): () => void {
 }
 
 export interface SettingsWriter {
-  /** Un bouton, une case ou une liste est en cours d'enregistrement (relecture comprise). */
-  busy: boolean;
-  /** Une liste attend-elle ? Pas celle qu'on vient de toucher : la désactiver lui ferait perdre le focus. */
-  blocked: (control: string) => boolean;
+  /** Ce bouton est en cours d'enregistrement (relecture comprise) : le toucher encore ne renvoie rien. */
+  saving: (control: string) => boolean;
   /** Phrases à afficher à un endroit. */
   messagesAt: (spot: string) => string[];
   /** Le dernier enregistrement de ce réglage a échoué. */
@@ -102,14 +100,11 @@ export function useSettingsWriter(reload: () => Promise<string | null>): Setting
   const [rounds, setRounds] = useState<Readonly<Record<string, number>>>({});
   const [reads, setReads] = useState(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const busy = running.length > 0;
-  const rememberFocus = useFocusBack(busy);
 
   const save = useCallback(async (options: SaveOptions, write: () => Promise<WriteResult>): Promise<SaveOutcome> => {
     const { spot, control = options.spot, field = false, quiet = false, resets = false } = options;
     const gesture = begin(spot, control, field);
     if (!quiet) {
-      rememberFocus();
       setRunning((list) => [...list, { id: gesture.start, control }]);
     }
     const writing = queue.current.then(write).catch((e: unknown): WriteResult => ({ error: errorMessage(e) }));
@@ -128,11 +123,10 @@ export function useSettingsWriter(reload: () => Promise<string | null>): Setting
     if (!quiet) setRunning((list) => list.filter((g) => g.id !== gesture.start));
     if (error != null) return gone ? "gone" : "failed";
     return unread == null ? "saved" : "unread";
-  }, [begin, written, read, reload, rememberFocus, t]);
+  }, [begin, written, read, reload, t]);
 
   return useMemo(() => ({
-    busy,
-    blocked: (control) => busy && !running.some((g) => g.control === control),
+    saving: (control) => running.some((g) => g.control === control),
     messagesAt,
     failed,
     forget,
@@ -140,7 +134,7 @@ export function useSettingsWriter(reload: () => Promise<string | null>): Setting
     round: (card) => rounds[card] ?? 0,
     reads,
     save,
-  }), [busy, running, messagesAt, failed, forget, unsaved, rounds, reads, save]);
+  }), [running, messagesAt, failed, forget, unsaved, rounds, reads, save]);
 }
 
 /**

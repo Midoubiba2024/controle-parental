@@ -180,6 +180,27 @@ export class ServeurRegles {
     return refusee ? { code: "23505", message: "command_already_pending" } : null;
   }
 
+  /** public.time_limits_save (0108) : une seule limite à la fois, l'autre est mise de côté. */
+  limites({ p_child, p_mode, p_daily = null, p_days = null }) {
+    const politique = this.ligne("access_policies", { child_id: p_child });
+    const autres = this.tables.screen_time_limits.filter((l) => l.child_id !== p_child);
+    const jours = this.tables.screen_time_limits.filter((l) => l.child_id === p_child && l.day_of_week != null);
+    const reserve = { ...(politique.limit_set_aside ?? {}) };
+    if (p_mode === "daily") {
+      if (jours.length) reserve.days = Object.fromEntries(jours.map((l) => [String(l.day_of_week), l.limit_minutes]));
+      delete reserve.daily;
+      this.tables.screen_time_limits = autres;
+      politique.daily_limit_minutes = p_daily;
+    } else {
+      if (politique.daily_limit_minutes != null) reserve.daily = politique.daily_limit_minutes;
+      delete reserve.days;
+      this.tables.screen_time_limits = [...autres, ...Object.entries(p_days).map(([d, minutes]) => (
+        { id: `lim-${d}`, family_id: politique.family_id, child_id: p_child, day_of_week: Number(d), limit_minutes: minutes }))];
+      politique.daily_limit_minutes = null;
+    }
+    politique.limit_set_aside = Object.keys(reserve).length ? reserve : null;
+  }
+
   // --- Branchement au navigateur -----------------------------------------------------
   /** À appeler avant d'installer l'horloge simulée. */
   async brancher(context, { base, supabase, session }) {
@@ -215,6 +236,11 @@ export class ServeurRegles {
       const refus = this.refus?.(requete);
       if (refus) return json({ details: null, hint: null, ...refus }, refus.statut ?? 400);
       if (table === "server_now" && !(table in this.rpc)) return json(this.heure());
+      if (table === "time_limits_save") {
+        this.ecritures.push({ methode, table, cible: "", corps });
+        this.limites(corps);
+        return json(null);
+      }
       const repondre = this.rpc[table] ?? RPC[table];
       return json(repondre ? repondre(corps) : null);
     }

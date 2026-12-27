@@ -576,7 +576,15 @@ assert.equal(sosPositionState({ ...sos, started_at: "?" }, [], at("10:05:00")).s
   assert.equal(pickTarget([], "A"), null, "plus aucun téléphone actif");
 }
 
-// --- LOT 29 : dernières commandes, avec celles qui sont cochées -----------------------------
+// --- 27/12/2026 : durée de pause tapée par le parent -------------------------------------
+{
+  const { customPauseMinutes } = m;
+  assert.equal(customPauseMinutes("45"), 45);
+  assert.equal(customPauseMinutes(" 1440 "), 1440, "24 heures au plus");
+  for (const refuse of ["", "0", "1441", "-5", "1.5", "1e2", "abc"]) assert.equal(customPauseMinutes(refuse), null, `« ${refuse} » : pas une durée`);
+}
+
+// --- LOT 29 : historique des commandes, avec celles qui sont cochées ------------------------
 {
   const { shownCommands, COMMANDS_SHOWN } = m;
   assert.equal(COMMANDS_SHOWN, 6);

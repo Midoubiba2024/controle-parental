@@ -342,6 +342,29 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
   .header-top:not(.wide) h1 { order: 0; flex: none; white-space: nowrap; }
   .header-top:not(.wide) .header-date { flex: none; font-size: var(--fs-caption); line-height: 1.35; }
 }
+/* Nom de la page (parent, 27/12/2026) : en couleur, avec l'icône de la page dans le menu, sur une
+   pastille qui arrive en douceur à chaque changement de page. La couleur suit l'identité et le thème
+   choisis. Le titre garde sa boîte, sa taille et sa hauteur de ligne : la barre ne change pas de
+   hauteur, et le nom reste à la même place d'une page à l'autre. */
+.page-name-pill {
+  display: inline-flex; align-items: center; gap: .45em; max-width: 100%; vertical-align: top;
+  padding-inline: .5em .7em; border-radius: var(--r-round);
+  background: var(--c-accent-soft); box-shadow: 0 0 0 3px var(--c-accent-soft); color: var(--c-accent-text);
+  animation: page-name-in 320ms var(--ease) both;
+}
+.page-name-pill > svg { flex: none; width: 1.05em; height: 1.05em; }
+.page-name-pill > span { min-width: 0; }
+@keyframes page-name-in { from { opacity: 0; transform: translateX(-10px); } }
+@media (prefers-reduced-motion: reduce) { .page-name-pill { animation: none; } }
+/* Téléphone : au milieu de sa ligne, comme le titre d'une application. */
+@media (max-width: 659px) { .header-top:not(.wide) h1 { text-align: center; } }
+/* Tablette et petit ordinateur : le nom partage sa ligne (menu, date) ; très petit écran ou texte à
+   200 % : la place manque. La couleur seule, sans pastille ni icône : rien ne s'ajoute à sa largeur,
+   les noms longs tiennent toujours sur une ligne. */
+@media (max-width: 299px), (min-width: 660px) and (max-width: 1240px) {
+  .page-name-pill { padding-inline: 0; background: none; box-shadow: none; }
+  .page-name-pill > svg { display: none; }
+}
 /* De 900 à 1023 px, le menu reste ouvert à côté : la place est celle d'un téléphone couché. */
 @media (min-width: 760px) and (max-width: 899px) { .header-top:not(.wide) h1 { font-size: 19px; } }
 
@@ -1101,18 +1124,19 @@ body, .modal-layer { transition: none !important; }
   table.tbl.rules-cat :is(th, td) { padding-inline: 8px; }
   table.tbl.rules-cat td:last-child { width: 100%; min-width: 130px; max-width: 0; }
 }
-/* Règles d'accès en une colonne : ordre d'importance, « Pause & verrouillage » d'abord. */
-@media (max-width: 1100px), (max-height: 500px) {
-  .rules-cols > .stack { display: contents; }
-  .rules-cols .rs-instant { order: 1; }
-  .rules-cols .rs-time { order: 2; }
-  .rules-cols .rs-guards { order: 3; }
-  .rules-cols .rs-categories { order: 4; }
-  .rules-cols .rs-apps { order: 5; }
-  .rules-cols .rs-schedules { order: 6; }
-  .rules-cols .rs-file { order: 7; }
+/* Règles d'accès : une carte toujours ouverte, puis une partie repliable par sujet (27/12/2026). */
+.rules-cols { gap: 14px; max-width: 1080px; }
+.regles-resume { display: block; padding-inline-end: 46px; font-size: 14px; line-height: 1.45; color: var(--c-muted); }
+/* Les deux limites de temps, côte à côte : celle qui s'applique est entourée. */
+.limit-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 14px; }
+.limit-panel { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--c-border); border-radius: var(--r-panel); }
+.limit-panel.on { border-color: var(--c-accent); box-shadow: inset 0 0 0 1px var(--c-accent); }
+.limit-panel .weekday-grid { width: 100%; }
+.limit-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; width: 100%; }
+.limit-head h4 { margin: 0; font-size: 15px; }
+button.limit-save[aria-disabled="true"], button.limit-save[aria-disabled="true"]:hover {
+  background: var(--c-sunken); color: var(--c-muted); border-color: var(--c-border); box-shadow: none; transform: none; cursor: default;
 }
-.rs { min-width: 0; }
 .dow-grid button { min-width: 0; }
 /* LOT 29 — texte agrandi à 200 % sur un téléphone (195 px de large) : rien ne sort des cartes. */
 .rules-cols :is(.fld, .rule-cell, .unit-field) { min-width: 0; max-width: 100%; }
@@ -1915,3 +1939,15 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 @media (max-width: 640px) {
   .erase-clear { margin-inline-start: 0; }
 }
+
+/* Zones : recherche d'une adresse (27/12/2026). */
+.adresse { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 14px; }
+.adresse-ligne { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+/* Texte agrandi sur un petit téléphone : le champ rétrécit, « Valider » passe dessous. */
+.adresse-ligne > input { flex: 1 1 180px; width: 0; min-width: 0; max-width: 100%; }
+.adresse-ligne > button { max-width: 100%; }
+.adresse-liste { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--c-control); border-radius: var(--r-md); background: var(--c-surface); box-shadow: var(--shadow-card); }
+.adresse-liste > li { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border-radius: var(--r-md); cursor: pointer; overflow-wrap: anywhere; }
+.adresse-liste > li > svg { flex: none; color: var(--c-accent-text); }
+.adresse-liste > li:is(:hover, .visee) { background: var(--c-accent-soft); }
+.adresse-liste[hidden] { display: none; }
