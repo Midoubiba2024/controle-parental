@@ -130,6 +130,15 @@ declare
   s_src  text[]             := '{}';
   v_trop boolean := false;
   v_out  jsonb;
+  -- Première position de chaque tranche, par appareil (tableaux parallèles).
+  b_dev  uuid[]             := '{}';
+  b_at   timestamptz[]      := '{}';
+  b_lat  double precision[] := '{}';
+  b_lng  double precision[] := '{}';
+  b_acc  real[]             := '{}';
+  b_src  text[]             := '{}';
+  v_dev  uuid;
+  v_t    timestamptz;
 begin
   if p_child_id is null or p_from is null or p_to is null or p_to <= p_from then
     raise exception 'invalid_period' using errcode = '22023';
@@ -160,21 +169,34 @@ begin
     end loop;
   end if;
 
-  with appareils as (
-    -- Seulement les appareils de l'enfant qui ont une position dans la période.
-    select d.id
-      from public.devices d
-     where v_step > 0 and d.child_id = p_child_id
-       and exists (select 1 from public.location_fixes x
-                    where x.device_id = d.id and x.child_id = p_child_id
-                      and x.captured_at >= p_from and x.captured_at < p_to)
-  ),
-  tranches as (
-    select g as debut
-      from generate_series(p_from, p_to - interval '1 microsecond', make_interval(secs => greatest(v_step, 1))) g
-     where v_step > 0
-  ),
-  choisies as (
+  if v_step > 0 then
+    -- Période plus longue qu'un jour : la première position de chaque tranche, pour chaque appareil.
+    -- On saute de position en position : « la première position à partir de cet instant », lue par
+    -- l'index (appareil, heure), puis on reprend au début de la tranche suivante. Une seule ligne
+    -- lue par point gardé, et aucune pour une tranche vide. La borne de fin se vérifie ICI, pas dans
+    -- la requête : écrite comme un calcul, elle n'est plus une condition d'index sous la règle
+    -- d'accès, et une tranche vide ferait alors lire toutes les positions suivantes (constaté sur
+    -- PostgreSQL 18 : 22 millions de lignes lues pour trois mois).
+    for v_dev in select d.id from public.devices d where d.child_id = p_child_id order by d.id loop
+      v_t := p_from;
+      loop
+        select x.device_id, x.captured_at, x.latitude, x.longitude, x.accuracy_m, x.source into r
+          from public.location_fixes x
+         where x.device_id = v_dev and x.child_id = p_child_id and x.captured_at >= v_t
+         order by x.captured_at
+         limit 1;
+        exit when not found or r.captured_at >= p_to;
+        b_dev := b_dev || r.device_id;  b_at  := b_at  || r.captured_at;
+        b_lat := b_lat || r.latitude;   b_lng := b_lng || r.longitude;
+        b_acc := b_acc || r.accuracy_m; b_src := b_src || r.source::text;
+        -- Début de la tranche suivante (tranches comptées depuis p_from).
+        v_t := p_from + make_interval(secs => v_step * (floor(extract(epoch from (r.captured_at - p_from)) / v_step) + 1));
+        exit when v_t >= p_to;
+      end loop;
+    end loop;
+  end if;
+
+  with choisies as (
     -- Un jour : tout (les plus récentes d'abord, jusqu'au garde-fou).
     (select x.device_id, x.captured_at, x.latitude, x.longitude, x.accuracy_m, x.source::text as source
        from public.location_fixes x
@@ -183,18 +205,10 @@ begin
       order by x.captured_at desc
       limit v_max + 1)
     union
-    -- Période plus longue : la première position de chaque tranche, pour chaque appareil.
-    select f.device_id, f.captured_at, f.latitude, f.longitude, f.accuracy_m, f.source
-      from appareils a
-     cross join tranches t
-     cross join lateral (
-       select x.device_id, x.captured_at, x.latitude, x.longitude, x.accuracy_m, x.source::text as source
-         from public.location_fixes x
-        where x.device_id = a.id and x.child_id = p_child_id
-          and x.captured_at >= t.debut
-          and x.captured_at < least(t.debut + make_interval(secs => v_step), p_to)
-        order by x.captured_at
-        limit 1) f
+    -- Période plus longue : la première position de chaque tranche (relevée plus haut).
+    select b.device_id, b.captured_at, b.latitude, b.longitude, b.accuracy_m, b.source
+      from unnest(b_dev, b_at, b_lat, b_lng, b_acc, b_src)
+           as b(device_id, captured_at, latitude, longitude, accuracy_m, source)
     union
     -- Toujours gardées : positions demandées par le parent, positions d'un SOS.
     select s.device_id, s.captured_at, s.latitude, s.longitude, s.accuracy_m, s.source

@@ -188,8 +188,12 @@ d'autre). Elles n'écrivent rien.
 `location_track` allège selon la longueur : **toutes** les positions jusqu'à 26 heures, **une par
 5 minutes** jusqu'à 8 jours, **une par 15 minutes** jusqu'à 32 jours, **une par 45 minutes**
 au-delà, par appareil. Les positions demandées par le parent (`on_demand`) et celles d'un SOS sont
-toujours gardées. Une lecture ne ramène jamais plus de quelques milliers de lignes : chaque
-tranche est lue par l'index `(device_id, captured_at)`, une ligne à la fois ; les positions
+toujours gardées. Une lecture ne ramène jamais plus de quelques milliers de lignes : la fonction
+saute de position en position (« la première position de cet appareil à partir de tel instant »,
+puis le début de la tranche suivante), par l'index `(device_id, captured_at)` : une ligne lue par
+point gardé, aucune pour une tranche vide. La borne de fin de période se vérifie dans la fonction,
+pas dans la requête : écrite comme un calcul, elle cesse d'être une condition d'index sous la règle
+d'accès (constaté sur PostgreSQL 18 : 22 millions de lignes lues pour trois mois). Les positions
 demandées et SOS par l'index `(child_id, source, captured_at desc)`, sans lire les régulières.
 
 > **Pourquoi ces lectures sont comptées.** La règle d'accès de `location_fixes` coûte environ
